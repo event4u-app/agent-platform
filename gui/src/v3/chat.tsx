@@ -237,7 +237,8 @@ function ChatRowView({ row, on, agent }: { row: ChatRow; on: ChatHandlers; agent
     case "user":
       return <Bubble images={row.images}>{row.text}</Bubble>;
     case "assistant":
-      return <Markdown source={row.text} live={row.live} className={cn("max-w-[86%]", row.live && "[&>*:last-child]:after:ml-0.5 [&>*:last-child]:after:animate-pulse [&>*:last-child]:after:content-['▍']")} />;
+      // Prose keeps a readable measure; a table may use the whole width of the chat.
+      return <Markdown source={row.text} live={row.live} className={cn("[&>*]:max-w-[86%] [&>[data-md-table]]:max-w-full", row.live && "[&>*:last-child]:after:ml-0.5 [&>*:last-child]:after:animate-pulse [&>*:last-child]:after:content-['▍']")} />;
     case "tool":
       return <ToolCard row={row} />;
     case "subagent":

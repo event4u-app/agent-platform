@@ -164,3 +164,39 @@ describe("Markdown — streaming (2.5)", () => {
     }
   });
 });
+
+describe("tables read like tables", () => {
+  const src = ["| Bilder | Woher | Anteil |", "|---|---|---|", "| 1.098 | Berichte von LV 2981 | 88,1 % |", "| 122 | kein Bericht | 9,8 % |", "| 27 | LV 3422 | |"].join("\n");
+  const align = (c: Element) => (c as HTMLElement).style.textAlign;
+  it("a column of plain numbers is right-aligned, header included; a text column is not", () => {
+    const { container } = render(<Markdown source={src} />);
+    const head = [...container.querySelectorAll("th")];
+    const first = [...container.querySelectorAll("tbody tr:first-child td")];
+    expect(head.map(align)).toEqual(["right", "left", "right"]);
+    expect(first.map(align)).toEqual(["right", "left", "right"]);
+    expect((first[0] as HTMLElement).className).toMatch(/tabular-nums/);
+  });
+  it("an alignment the source states wins", () => {
+    const { container } = render(<Markdown source={src.replace("|---|---|---|", "|:---|---|:-:|")} />);
+    expect([...container.querySelectorAll("th")].map(align)).toEqual(["left", "left", "center"]);
+  });
+  it("a column with one word among numbers stays left", () => {
+    const { container } = render(<Markdown source={["| n |", "|---|", "| 12 |", "| many |"].join("\n")} />);
+    expect(align(container.querySelector("th")!)).toBe("left");
+  });
+  it("the table's frame is marked so the chat can let it use the full width", () => {
+    const { container } = render(<Markdown source={src} />);
+    expect(container.querySelector("table")!.parentElement!.hasAttribute("data-md-table")).toBe(true);
+  });
+});
+
+describe("a table has room around it, more below than any other block (owner, 2026-11-26)", () => {
+  it("16 px above, 24 px below; none at the very start or end of a message", () => {
+    const { container } = render(<Markdown source={"before\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nafter"} />);
+    const frame = container.querySelector("[data-md-table]")!;
+    expect(frame.className).toMatch(/\bmt-4\b/);
+    expect(frame.className).toMatch(/\bmb-6\b/);
+    expect(frame.className).toMatch(/first:mt-0/);
+    expect(frame.className).toMatch(/last:mb-0/);
+  });
+});

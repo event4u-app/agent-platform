@@ -129,6 +129,21 @@ export function Markdown({ source, live = false, className }: { source: string; 
   );
 }
 
+const plain = (c: readonly Inline[]): string => c.map((x) => (x.t === "text" || x.t === "code" ? x.v : x.t === "br" ? " " : plain(x.c))).join("");
+/** A plain number: an optional sign, digits with thousands or decimal separators, an optional %. */
+const NUMBER = /^[-+−±]?\d[\d.,'\u00a0\u202f ]*\s?%?$/;
+
+/** Each column's alignment: what the source states, else right for a column of plain numbers (the usual
+ *  way to set figures), else left. Empty cells do not decide; one word among numbers keeps it left. Pure. */
+export function tableAlign(b: Extract<Block, { t: "table" }>): ("left" | "center" | "right")[] {
+  return b.head.map((_, i) => {
+    const said = b.align[i];
+    if (said) return said;
+    const cells = b.rows.map((r) => plain(r[i] ?? []).trim()).filter(Boolean);
+    return cells.length > 0 && cells.every((c) => NUMBER.test(c)) ? "right" : "left";
+  });
+}
+
 const BlockView = memo(function BlockView({ b, inert }: { b: Block; inert: boolean }) {
   return <>{block(b, inert)}</>;
 });
@@ -168,14 +183,16 @@ function block(b: Block, inert: boolean): ReactNode {
         <ul className="my-2 list-disc space-y-0.5 pl-5 first:mt-0 last:mb-0 [&_ol]:my-0.5 [&_ul]:my-0.5">{items}</ul>
       );
     }
-    case "table":
+    case "table": {
+      const align = tableAlign(b);
       return (
-        <div className="my-2 max-w-full overflow-x-auto rounded-[10px] border border-ac-line">
+        // Marked so a chat can let it run the full width while prose keeps its measure; more room below than above.
+        <div data-md-table="" className="mb-6 mt-4 max-w-full overflow-x-auto rounded-[10px] border border-ac-line first:mt-0 last:mb-0">
           <table className="w-max min-w-full border-collapse text-[12.5px]">
             <thead className="bg-ac-panel">
               <tr>
                 {b.head.map((c, i) => (
-                  <th key={i} className="border-b border-ac-line px-2.5 py-1.5 font-semibold text-ac-text" style={{ textAlign: b.align[i] ?? "left" }}>
+                  <th key={i} className="border-b border-ac-line px-2.5 py-1.5 font-semibold text-ac-text" style={{ textAlign: align[i] }}>
                     {inlines(c, inert)}
                   </th>
                 ))}
@@ -185,7 +202,7 @@ function block(b: Block, inert: boolean): ReactNode {
               {b.rows.map((r, ri) => (
                 <tr key={ri} className="border-t border-ac-line first:border-t-0">
                   {r.map((c, i) => (
-                    <td key={i} className="px-2.5 py-1.5 align-top" style={{ textAlign: b.align[i] ?? "left" }}>
+                    <td key={i} className={cn("px-2.5 py-1.5 align-top", align[i] === "right" && "tabular-nums")} style={{ textAlign: align[i] }}>
                       {inlines(c, inert)}
                     </td>
                   ))}
@@ -195,6 +212,7 @@ function block(b: Block, inert: boolean): ReactNode {
           </table>
         </div>
       );
+    }
     case "code":
       return (
         <CodeFrame lang={b.lang} text={b.text}>
