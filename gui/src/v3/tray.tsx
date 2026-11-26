@@ -104,7 +104,6 @@ export function V3Tray({
   const pick = picks?.[tab];
   // The CLI's pick outranks the preferred-account guess the marks start from.
   const limits = accounts.filter((a) => a.tool === tab).map((a) => (pick?.name ? { ...a, next: a.name === pick.name } : a));
-  const reason = pick?.name ? pick.why[pick.why.length - 1] : undefined;
   return (
     <div
       className="w-[360px] overflow-hidden rounded-xl border border-ac-line2 bg-ac-panel"
@@ -222,12 +221,6 @@ export function V3Tray({
               <div className="flex h-7 items-center px-2 text-[11px] font-semibold text-ac-soft">
                 Limits
               </div>
-              {pick?.name && (
-                <p className="truncate px-2 pb-1 text-[11px] text-ac-muted" title={pick.why.join("\n")}>
-                  Next start → {pick.name}
-                  {reason ? `: ${reason}` : ""}
-                </p>
-              )}
               {limits.map((a) => (
                 <TrayAccount
                   key={a.key}
