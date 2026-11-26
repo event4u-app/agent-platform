@@ -121,3 +121,14 @@ describe("many accounts (owner, 2026-11-24)", () => {
     expect(screen.getByRole("radio", { name: /^Codex/ }).getAttribute("aria-checked")).toBe("true");
   });
 });
+
+describe("the limits strip before any account is read (skeleton)", () => {
+  it("shows placeholder rows while loading with no data, nothing of the sort once read or with data", () => {
+    const { rerender } = render(<LimitsStrip accounts={[]} loading nowMs={NOW} openKey={null} onOpen={vi.fn()} onSignIn={vi.fn()} />);
+    expect(screen.getByRole("status", { name: "Loading limits" })).toBeTruthy();
+    rerender(<LimitsStrip accounts={[acct()]} loading nowMs={NOW} openKey={null} onOpen={vi.fn()} onSignIn={vi.fn()} />);
+    expect(screen.queryByRole("status", { name: "Loading limits" })).toBeNull();
+    rerender(<LimitsStrip accounts={[]} nowMs={NOW} openKey={null} onOpen={vi.fn()} onSignIn={vi.fn()} />);
+    expect(screen.queryByRole("status", { name: "Loading limits" })).toBeNull();
+  });
+});

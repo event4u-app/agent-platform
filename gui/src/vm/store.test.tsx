@@ -1,17 +1,19 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { installMemoryStorage } from "../redesign/engines/test-storage.js";
+import { readSnapshot, saveSnapshot } from "./snapshot.js";
 import { act, cleanup, render } from "@testing-library/react";
 import { emptyViewModel } from "./load.js";
 import { ASProvider, TERMINAL_BUSY_TOAST, useAS, type Store } from "./store.js";
 import type { ViewModel } from "./types.js";
 
-function harness(props: { load?: () => Promise<ViewModel> } = {}) {
+function harness(props: { load?: () => Promise<ViewModel>; snapshotKey?: string } = {}) {
   const ref: { current: Store | null } = { current: null };
   function Grab() {
     ref.current = useAS();
     return null;
   }
   render(
-    <ASProvider initial={emptyViewModel(1)} load={props.load}>
+    <ASProvider initial={emptyViewModel(1)} load={props.load} snapshotKey={props.snapshotKey}>
       <Grab />
     </ASProvider>,
   );
@@ -151,5 +153,32 @@ describe("store — reload ordering", () => {
     });
     // An error settles the first read too: screens may show their empty or error state now.
     expect(s().loaded).toBe(true);
+  });
+});
+
+describe("store — opens with the last data read, swaps in fresh data when it is read", () => {
+  beforeEach(() => installMemoryStorage());
+  afterEach(cleanup);
+  const vmWith = (now: number): ViewModel => emptyViewModel(now);
+
+  it("a saved snapshot is shown at once, marked as such, and stays until the read lands", async () => {
+    saveSnapshot("vm", vmWith(111));
+    const d = deferred<ViewModel>();
+    const s = harness({ load: () => d.promise, snapshotKey: "vm" });
+    expect(s().now).toBe(111);
+    expect(s().fromSnapshot).toBe(true);
+    expect(s().loaded).toBe(false);
+    await act(async () => (d.resolve(vmWith(222)), await flush()));
+    expect(s().now).toBe(222);
+    expect(s().fromSnapshot).toBe(false);
+    expect(readSnapshot<ViewModel>("vm")?.now).toBe(222);
+  });
+
+  it("without a snapshot it starts from `initial`; a failed read keeps what is shown and saves nothing", async () => {
+    const d = deferred<ViewModel>();
+    const s = harness({ load: () => d.promise, snapshotKey: "vm" });
+    expect(s().fromSnapshot).toBe(false);
+    await act(async () => (d.reject(new Error("down")), await flush()));
+    expect(readSnapshot("vm")).toBeNull();
   });
 });

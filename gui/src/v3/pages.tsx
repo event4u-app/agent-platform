@@ -4,6 +4,7 @@
  * heads. Adapted from the reference boards; data and actions come in as props.
  */
 
+import { Skeleton } from "../ui/Skeleton.js";
 import { useMemo, useState, type ReactNode } from "react";
 import { Archive, ArchiveRestore, CircleAlert, Clock, Ellipsis, GitBranch, LogIn, Pin, Play, Plus, RefreshCw, Search, Shield, SquareTerminal, Tag, Vault } from "lucide-react";
 import { CopyButton } from "../ui/CopyButton.js";
@@ -156,7 +157,7 @@ export interface AccountActions {
 export type AccountsView = "accounts" | "history" | "pools" | "mcp";
 
 /** Usage history and Projects & pools are the 2.11 screens, passed in as views (spec §10.1). */
-export function AccountsPage({ accounts, nowMs, nextRefreshMs, view, onView, history, pools, poolCount, mcp, on }: { accounts: PageAccount[]; nowMs: number; nextRefreshMs: number | null; view: AccountsView; onView: (v: AccountsView) => void; history: ReactNode; pools: ReactNode; poolCount: number; mcp?: ReactNode; on: AccountActions }) {
+export function AccountsPage({ accounts, nowMs, nextRefreshMs, view, onView, history, pools, poolCount, mcp, on, loading }: { accounts: PageAccount[]; nowMs: number; nextRefreshMs: number | null; view: AccountsView; onView: (v: AccountsView) => void; history: ReactNode; pools: ReactNode; poolCount: number; mcp?: ReactNode; on: AccountActions; /** The first read has not settled and nothing is known yet: placeholder rows. */ loading?: boolean }) {
   const groups = (["claude", "codex", "antigravity"] as const).map((t) => [t, accounts.filter((a) => a.tool === t)] as const).filter(([, l]) => l.length);
   return (
     <PageBody
@@ -189,6 +190,18 @@ export function AccountsPage({ accounts, nowMs, nextRefreshMs, view, onView, his
       {view === "history" && history}
       {view === "pools" && pools}
       {view === "mcp" && mcp}
+      {view === "accounts" && loading && accounts.length === 0 && (
+        <div role="status" aria-label="Loading accounts" className="overflow-hidden rounded-[10px] border border-ac-line bg-ac-panel">
+          {[30, 24, 34].map((w) => (
+            <div key={w} className="flex items-center gap-4 border-b border-ac-line px-4 py-3.5 last:border-b-0">
+              <Skeleton className="size-2.5 shrink-0 rounded-full" />
+              <Skeleton className="h-3 shrink-0" width={`${w}%`} />
+              <Skeleton className="h-1.5 flex-1 rounded-full" />
+              <Skeleton className="h-1.5 flex-1 rounded-full" />
+            </div>
+          ))}
+        </div>
+      )}
       {view === "accounts" &&
         groups.map(([tool, list]) => {
           const name = tool === "claude" ? "Claude" : tool === "codex" ? "Codex" : "Antigravity";

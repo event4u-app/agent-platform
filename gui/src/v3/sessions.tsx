@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Skeleton } from "../ui/Skeleton.js";
 import { Bot, ChevronDown, ChevronRight, Folder, Gavel, SquareTerminal, Swords, Users, Workflow as WorkflowIcon, X } from "lucide-react";
 import { cn } from "../lib/utils.js";
 import { SessionStateIcon, type StateSource } from "../ui/SessionStateIcon.js";
@@ -958,6 +959,17 @@ export function SessionsZone({
             : []),
           <div key="d:paused" className="mx-1.5 my-1 h-px bg-ac-line" />,
         ]}
+        {live.length === 0 && loading && (
+          // The first read has not settled and there is no data from before: rows' shape, not an empty list.
+          <div role="status" aria-label="Loading sessions" className="flex flex-col gap-1 px-1.5 py-1">
+            {[72, 56, 64].map((w) => (
+              <div key={w} className="flex h-7 items-center gap-2">
+                <Skeleton className="size-2 shrink-0 rounded-full" />
+                <Skeleton className="h-2.5" width={`${w}%`} />
+              </div>
+            ))}
+          </div>
+        )}
         {live.length === 0 && !loading && (
           <p className="px-2 py-1.5 text-[12px] text-ac-muted">
             No sessions running.{" "}

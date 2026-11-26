@@ -14,7 +14,7 @@ import { AppLogo } from "../ui/AppLogo.js";
 import { Button } from "../ui/Button.js";
 import { Segmented } from "../ui/Segmented.js";
 import type { BatchActions } from "./kit.js";
-import { TrayAccount, type LimitAccount } from "./limits.js";
+import { LimitSkeleton, TrayAccount, type LimitAccount } from "./limits.js";
 import { NeedsZone, type AwayDigest, type NeedItem } from "./needs.js";
 import { DEFAULT_SORT, SessionsZone, sortLive, type RowSession } from "./sessions.js";
 import { useEngaged, useHeldOrder } from "./held-order.js";
@@ -208,6 +208,12 @@ export function V3Tray({
               </button>
             )}
           </div>
+          {loading && accounts.length === 0 && (
+            <section aria-label="Limits" className="border-t border-ac-line px-1.5 pb-1.5 pt-1">
+              <div className="flex h-7 items-center px-2 text-[11px] font-semibold text-ac-soft">Limits</div>
+              <LimitSkeleton rows={2} />
+            </section>
+          )}
           {limits.length > 0 && (
             <section
               aria-label="Limits"

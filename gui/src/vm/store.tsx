@@ -10,6 +10,7 @@ import type { Actions } from "./actions.js";
 import type { Session, ViewModel } from "./types.js";
 import type { StartChoice } from "../ipc.js";
 import { recordDebug } from "../debug-log.js";
+import { readSnapshot, saveSnapshot } from "./snapshot.js";
 
 export type Screen = "home" | "sessions" | "accounts" | "tools" | "activity" | "health" | "settings";
 export type SettingsTab =
@@ -101,6 +102,8 @@ export interface Store extends ViewModel {
    *  lists mean "not read yet", not "there is nothing" — screens must not say
    *  "No sessions" then. */
   loaded: boolean;
+  /** What is shown came from the last run's snapshot and this run has not read yet: show it, no empty state. */
+  fromSnapshot: boolean;
 }
 
 const StoreContext = createContext<Store | null>(null);
@@ -119,6 +122,8 @@ export interface ASProviderProps {
   actions?: (getVm: () => ViewModel, reload: () => Promise<void>) => Actions;
   load?: () => Promise<ViewModel>;
   onNoticesRead?: (at: number) => void;
+  /** Open with the last data read under this key (`vm/snapshot.ts`) and save each successful read there. */
+  snapshotKey?: string;
   startScreen?: Screen;
   startOverlay?: Overlay;
   startSettingsTab?: SettingsTab;
@@ -132,6 +137,7 @@ export function ASProvider({
   actions,
   load,
   onNoticesRead,
+  snapshotKey,
   startScreen = "home",
   startOverlay = { kind: "none" },
   startSettingsTab = "general",
@@ -139,7 +145,9 @@ export function ASProvider({
   startAccountsTab = "accounts",
   children,
 }: ASProviderProps) {
-  const [vm, setVm] = useState<ViewModel>(initial);
+  const [snap] = useState(() => (snapshotKey && load ? readSnapshot<ViewModel>(snapshotKey) : null));
+  const [vm, setVm] = useState<ViewModel>(() => (snap ? { ...initial, ...snap } : initial));
+  const [fromSnapshot, setFromSnapshot] = useState(!!snap);
   const [screen, setScreen] = useState<Screen>(startScreen);
   const [overlay, setOverlay] = useState<Overlay>(startOverlay);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(startSettingsTab);
@@ -175,7 +183,11 @@ export function ASProvider({
     setLoading(true);
     try {
       const next = await load();
-      if (latest()) setVm(next);
+      if (latest()) {
+        setVm(next);
+        setFromSnapshot(false);
+        if (snapshotKey && !next.error) saveSnapshot(snapshotKey, next);
+      }
     } catch (e) {
       if (latest()) setVm((prev) => ({ ...prev, error: e instanceof Error ? e.message : String(e) }));
     } finally {
@@ -184,7 +196,7 @@ export function ASProvider({
         setLoaded(true);
       }
     }
-  }, [load]);
+  }, [load, snapshotKey]);
 
   const setTerminalBusy = useCallback((busy: boolean) => {
     terminalBusy.current = busy;
@@ -246,8 +258,9 @@ export function ASProvider({
       reload,
       loading,
       loaded,
+      fromSnapshot,
     }),
-    [vm, screen, settingsTab, accountsTab, toolsTab, overlay, act, toasts, toast, dismissToast, reload, loading, loaded, onNoticesRead, terminalHolds],
+    [vm, screen, settingsTab, accountsTab, toolsTab, overlay, act, toasts, toast, dismissToast, reload, loading, loaded, fromSnapshot, onNoticesRead, terminalHolds],
   );
 
   return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;

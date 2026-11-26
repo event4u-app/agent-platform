@@ -57,7 +57,7 @@ export async function readPicks(resolve: (p: TrayTool) => Promise<ipc.DirResolut
 function V3TrayFrame() {
   const s = useAS();
   const ref = useFitWindow();
-  const { feeds, refresh: refreshFeeds } = useV3Feeds(TRAY_DEPS);
+  const { feeds, refresh: refreshFeeds } = useV3Feeds(TRAY_DEPS, "feeds.tray");
   const [picks, setPicks] = useState<Picks>({});
   const refresh = () => {
     refreshFeeds();
@@ -112,7 +112,7 @@ function V3TrayFrame() {
         sessions={d.sessions}
         accounts={d.limits}
         nowMs={d.nowMs}
-        loading={!s.loaded}
+        loading={!s.loaded && !s.fromSnapshot}
         ready={s.loaded ? s.readiness === "ready" : undefined}
         lastActiveOf={(k) => d.table.find((t) => t.key === k)?.lastActiveMs ?? null}
         appFor={app}
@@ -128,7 +128,7 @@ export default function V3TrayApp() {
   const { vars, mode } = useTheme();
   return (
     <AcRoot mode={mode} style={vars as CSSProperties}>
-      <ASProvider initial={emptyViewModel()} load={loadViewModel} actions={trayActions}>
+      <ASProvider initial={emptyViewModel()} load={loadViewModel} snapshotKey="vm" actions={trayActions}>
         <LangKeyed>
           <V3TrayFrame />
         </LangKeyed>

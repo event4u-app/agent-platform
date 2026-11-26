@@ -179,7 +179,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     // A tray verb: its item, focused in this window, where the verb acts.
     (id) => setNeedFocus((p) => ({ id, n: (p?.n ?? 0) + 1 })),
   );
-  const { feeds, refresh: refreshFeeds } = useV3Feeds();
+  const { feeds, refresh: refreshFeeds } = useV3Feeds(undefined, "feeds.window");
   const { appearance, prefersDark, vars } = theme;
   const setAppearanceState = theme.setAppearance;
   const [focusTerminal, setFocusTerminalState] = useState(getFocusTerminal);
@@ -299,7 +299,8 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     }),
   });
   // Until the first read settles, empty lists are "not read yet" (no empty states).
-  data.loading = !s.loaded;
+  // Data from the last run stands in until this run's first read: no empty state, no skeleton then.
+  data.loading = !s.loaded && !s.fromSnapshot;
 
   const byKey = useMemo(() => new Map(rows.map((r) => [sessionKey(r), r])), [rows]);
   byKeyRef.current = byKey;
@@ -594,7 +595,7 @@ export default function V3App() {
   const theme = useTheme();
   return (
     <AcRoot className="h-full" mode={theme.mode} style={theme.vars as CSSProperties}>
-      <ASProvider initial={emptyViewModel()} load={loadViewModel} actions={allActions} onNoticesRead={setNotifLastRead}>
+      <ASProvider initial={emptyViewModel()} load={loadViewModel} snapshotKey="vm" actions={allActions} onNoticesRead={setNotifLastRead}>
         <LangKeyed>
           <V3Frame theme={theme} />
         </LangKeyed>

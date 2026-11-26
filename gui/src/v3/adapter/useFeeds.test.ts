@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { installMemoryStorage } from "../../redesign/engines/test-storage.js";
+import { readSnapshot, saveSnapshot } from "../../vm/snapshot.js";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { emptyFeeds, engineSuspect, pollFeeds, useV3Feeds, type FeedDeps } from "./useFeeds.js";
 
@@ -129,5 +131,25 @@ describe("the activity feed (owner, 2026-11-24)", () => {
     const second = await pollFeeds(first, deps({ activity: fail() }), false, 2);
     expect(second.activity).toEqual(entries);
     expect(second.readAt.activity).toBe(1);
+  });
+});
+
+describe("feeds open with the last values read (no empty start)", () => {
+  beforeEach(() => installMemoryStorage());
+  it("shows the snapshot until the first read lands, without its read times or engine state, then saves the fresh one", async () => {
+    const hosted = [{ key: "claude/w/1", alive: true }];
+    saveSnapshot("feeds.window", { ...emptyFeeds(), host: { mode: "persistent", hosted }, engine: { running: false }, readAt: { host: 5 } });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const fresh = { mode: "persistent" as const, hosted: [] };
+    const d = deps({ host: vi.fn(async () => (await gate, fresh)) });
+    const { result, unmount } = renderHook(() => useV3Feeds(d, "feeds.window"));
+    expect(result.current.feeds.host?.hosted).toEqual(hosted);
+    expect(result.current.feeds.engine).toBeNull();
+    expect(result.current.feeds.readAt).toEqual({});
+    await act(async () => release());
+    await waitFor(() => expect(result.current.feeds.host?.hosted).toEqual([]));
+    expect(readSnapshot<{ host: unknown }>("feeds.window")?.host).toEqual(fresh);
+    unmount();
   });
 });

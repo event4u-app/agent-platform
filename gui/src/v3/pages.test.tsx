@@ -263,3 +263,14 @@ describe("All sessions by time (owner, 2026-11-24)", () => {
     expect((screen.getByRole("gridcell", { name: /^Wednesday,? 25 November/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe("the Accounts page before any account is read (skeleton)", () => {
+  it("shows placeholder cards while loading with no data, none once read", () => {
+    const on = actions();
+    const props = { nowMs: NOW, nextRefreshMs: null, view: "accounts" as const, onView: vi.fn(), history: null, pools: null, poolCount: 0, on };
+    const { rerender } = render(<AccountsPage {...props} accounts={[]} loading />);
+    expect(screen.getByRole("status", { name: "Loading accounts" })).toBeTruthy();
+    rerender(<AccountsPage {...props} accounts={[]} />);
+    expect(screen.queryByRole("status", { name: "Loading accounts" })).toBeNull();
+  });
+});

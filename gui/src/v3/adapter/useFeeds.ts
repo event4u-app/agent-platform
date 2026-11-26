@@ -9,6 +9,7 @@ import * as ipc from "../../ipc.js";
 import type { SessionRow } from "../../transforms.js";
 import type { AwayDigest, NeedItem } from "../needs.js";
 import type { AgentsList, RemoteState, EngineHealth, HistoryRow, HostList, LibraryList, OpenTargetsGlobal } from "./feeds.js";
+import { readSnapshot, saveSnapshot } from "../../vm/snapshot.js";
 
 export const FEEDS_POLL_MS = 10_000;
 /** Library, Open-in, Agents and Remote settings change only through the app: every 6th tick. */
@@ -112,8 +113,18 @@ export function engineSuspect(f: V3Feeds): boolean {
 
 /** Poll the v3 feeds; a hidden window polls every other tick. `refresh()` runs
  *  a full round now (after an action). */
-export function useV3Feeds(deps: FeedDeps = realDeps): { feeds: V3Feeds; refresh: () => void } {
-  const [feeds, setFeeds] = useState<V3Feeds>(emptyFeeds);
+/** Feeds from the last run (`vm/snapshot.ts`): shown until read again. Their read times and the engine's
+ *  state are dropped — nothing may treat an old value as just read, or an old engine state as now. */
+function fromSnapshot(key: string | undefined): V3Feeds {
+  const snap = key ? readSnapshot<Partial<V3Feeds>>(key) : null;
+  return snap ? { ...emptyFeeds(), ...snap, engine: null, readAt: {} } : emptyFeeds();
+}
+/** A snapshot is written at most this often: the feeds are read every few seconds. */
+const SNAPSHOT_EVERY_MS = 30_000;
+
+/** `snapshotKey`: open with the last values this window read and keep saving them (one key per window, as each reads its own set). */
+export function useV3Feeds(deps: FeedDeps = realDeps, snapshotKey?: string): { feeds: V3Feeds; refresh: () => void } {
+  const [feeds, setFeeds] = useState<V3Feeds>(() => fromSnapshot(snapshotKey));
   const ref = useRef(feeds);
   ref.current = feeds;
   const kick = useRef<() => void>(() => {});
@@ -121,12 +132,17 @@ export function useV3Feeds(deps: FeedDeps = realDeps): { feeds: V3Feeds; refresh
     let alive = true;
     let busy = false;
     let tick = 0;
+    let savedAt = 0;
     const round = async (slow: boolean) => {
       if (busy) return;
       busy = true;
       try {
         const next = await pollFeeds(ref.current, deps, slow, Date.now());
         if (alive) setFeeds(next);
+        if (alive && snapshotKey && Date.now() - savedAt >= SNAPSHOT_EVERY_MS) {
+          savedAt = Date.now();
+          saveSnapshot(snapshotKey, next);
+        }
       } finally {
         busy = false;
       }
@@ -151,6 +167,6 @@ export function useV3Feeds(deps: FeedDeps = realDeps): { feeds: V3Feeds; refresh
       document.removeEventListener("visibilitychange", onShow);
       window.removeEventListener("focus", onShow);
     };
-  }, [deps]);
+  }, [deps, snapshotKey]);
   return { feeds, refresh: () => kick.current() };
 }

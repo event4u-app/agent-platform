@@ -170,3 +170,12 @@ describe("tray accounts (like the v2 tray)", () => {
     expect(order(container)).toEqual([3, 1, 2]);
   });
 });
+
+describe("the tray's limits before any account is read (skeleton)", () => {
+  it("shows placeholder rows while loading with no accounts, none once read", () => {
+    const { rerender } = render(<V3Tray nowMs={0} needs={[]} away={null} sessions={[]} accounts={[]} loading on={on()} />);
+    expect(screen.getByRole("status", { name: "Loading limits" })).toBeTruthy();
+    rerender(<V3Tray nowMs={0} needs={[]} away={null} sessions={[]} accounts={[]} on={on()} />);
+    expect(screen.queryByRole("status", { name: "Loading limits" })).toBeNull();
+  });
+});

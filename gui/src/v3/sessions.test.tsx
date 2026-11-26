@@ -370,3 +370,14 @@ describe("the Paused group (road-to-sessions-that-come-back, step 1)", () => {
     expect(onDismiss).toHaveBeenCalledWith("id-p1");
   });
 });
+
+describe("the first read, before any data (skeleton)", () => {
+  it("shows placeholder rows while nothing is read yet, and neither the empty text nor them once read", () => {
+    const { rerender } = render(zone([], { loading: true }));
+    expect(screen.getByRole("status", { name: "Loading sessions" })).toBeTruthy();
+    expect(screen.queryByText(/No sessions running/)).toBeNull();
+    rerender(zone([], { loading: false }));
+    expect(screen.queryByRole("status", { name: "Loading sessions" })).toBeNull();
+    expect(screen.getByText(/No sessions running/)).toBeTruthy();
+  });
+});

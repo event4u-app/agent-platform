@@ -6,6 +6,7 @@
  * reference boards; nothing here ever switches an account.
  */
 
+import { Skeleton } from "../ui/Skeleton.js";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Segmented } from "../ui/Segmented.js";
 import { cn } from "../lib/utils.js";
@@ -169,7 +170,22 @@ export const STRIP_ROWS = 4;
  * 2026-11-24): the open session's tool first, Claude otherwise — and the rows
  * sit in a dark box like the tray's, always STRIP_ROWS high, scrolling past that.
  */
-export function LimitsStrip({ accounts, nowMs, openKey, currentKey, onOpen, onSignIn }: { accounts: LimitAccount[]; nowMs: number; openKey: string | null; /** The open session's account; absent: none marked. */ currentKey?: string | null; onOpen: (key: string) => void; onSignIn: (key: string) => void }) {
+/** Rows shaped like limit rows while no account is read yet (first start, no data from before). */
+export function LimitSkeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <div role="status" aria-label="Loading limits" className="flex flex-col gap-1.5 px-1.5 py-1">
+      {[38, 30, 34, 26].slice(0, rows).map((w) => (
+        <div key={w} className="flex h-5 items-center gap-2">
+          <Skeleton className="h-2.5 shrink-0" width={`${w}%`} />
+          <Skeleton className="h-1.5 flex-1 rounded-full" />
+          <Skeleton className="h-2.5 w-8 shrink-0" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function LimitsStrip({ accounts, nowMs, openKey, currentKey, onOpen, onSignIn, loading }: { accounts: LimitAccount[]; nowMs: number; openKey: string | null; /** The open session's account; absent: none marked. */ currentKey?: string | null; onOpen: (key: string) => void; onSignIn: (key: string) => void; /** The first read has not settled and nothing is known yet: placeholder rows. */ loading?: boolean }) {
   const tools = (["claude", "codex"] as const).filter((t) => accounts.some((a) => a.tool === t));
   const currentTool = accounts.find((a) => a.key === currentKey)?.tool;
   const [picked, setPicked] = useState<"claude" | "codex" | null>(null);
@@ -218,6 +234,7 @@ export function LimitsStrip({ accounts, nowMs, openKey, currentKey, onOpen, onSi
         <span className="col-span-3 justify-self-end text-ac-muted">resets</span>
       </div>
       <div ref={box} data-limit-rows="" role="region" aria-label={tools.length > 1 ? `${tab === "claude" ? "Claude" : "Codex"} limits` : undefined} className="mx-1 h-[106px] overflow-y-auto rounded-md border border-ac-line bg-ac-bg p-1">
+        {loading && accounts.length === 0 && <LimitSkeleton />}
         {shown.map((a) => (
           <LimitRow key={a.key} a={a} nowMs={nowMs} open={a.key === openKey} current={a.key === currentKey} toolShown={tools.length > 1} onOpen={onOpen} onSignIn={onSignIn} />
         ))}
