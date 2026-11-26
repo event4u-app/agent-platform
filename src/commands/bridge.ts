@@ -30,7 +30,7 @@ import { TmuxHost, type HostedRow, type HostedSession } from "../host/tmux-host.
 import { logDebug } from "../debug-log.js";
 import { inheritedMode } from "../bridge/permission-mode.js";
 import { restoreAfterChat } from "./view.js";
-import { configDir, die, readBinaryPath, requireProfile, ROOT } from "../profiles.js";
+import { configDir, die, readBinaryPath, readPromptSuggestions, requireProfile, ROOT } from "../profiles.js";
 import { provider as providerOf, type ProviderId } from "../providers.js";
 import { readSessionHeader } from "../sessions.js";
 import { fromClaudeText, readClaudeTranscript } from "../timeline/claude.js";
@@ -529,6 +529,7 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
         fresh: !!t.sessionId && !t.transcript,
         mode,
         model,
+        suggestions: readPromptSuggestions(),
         staging: stagingDir(ROOT, t.key),
         onSession: (id) => sessionNamed(id),
         onApprovals: (items) => approvals(items),

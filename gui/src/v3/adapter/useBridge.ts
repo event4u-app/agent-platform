@@ -26,6 +26,8 @@ export interface BridgeState {
   /** A turn this bridge started has not ended. Never read from the history: a transcript
    *  often has no record of a turn's end, so its last turn would look open forever. */
   turnOpen: boolean;
+  /** The agent's guess at the next prompt (`--prompt-suggestions`): greyed in the input until a turn starts or something is sent. */
+  suggestion?: string | null;
 }
 
 export interface BridgeActions {
@@ -78,13 +80,13 @@ function shownMode(m: ipc.BridgeSpec["mode"] | undefined): ipc.ChatMode {
   return asChatMode(m) ?? "default";
 }
 
-export function bridgeLine(line: string): { event?: AsEvent; bridge?: { kind: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: string[] } } {
+export function bridgeLine(line: string): { event?: AsEvent; bridge?: { kind: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: string[]; text?: string } } {
   try {
-    const o = JSON.parse(line) as { event?: AsEvent; bridge?: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: unknown };
+    const o = JSON.parse(line) as { event?: AsEvent; bridge?: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: unknown; text?: unknown };
     if (o.event) return { event: o.event };
     if (typeof o.bridge === "string") {
       const commands = Array.isArray(o.commands) ? o.commands.filter((c): c is string => typeof c === "string") : undefined;
-      return { bridge: { kind: o.bridge, message: o.message, count: o.count, mode: o.mode, key: o.key, model: o.model, commands } };
+      return { bridge: { kind: o.bridge, message: o.message, count: o.count, mode: o.mode, key: o.key, model: o.model, commands, ...(typeof o.text === "string" ? { text: o.text } : {}) } };
     }
   } catch {
     /* the bridge only writes JSON; anything else is not ours */
@@ -100,22 +102,23 @@ export function failed(p: BridgeState, message: string): BridgeState {
 }
 
 export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDeps): BridgeState & BridgeActions {
-  const [s, set] = useState<BridgeState>({ events: [], status: "starting", error: null, queued: 0, mode: shownMode(spec?.mode), session: null, earlier: null, stale: new Set(), turnOpen: false });
+  const [s, set] = useState<BridgeState>({ events: [], status: "starting", error: null, queued: 0, mode: shownMode(spec?.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null });
   const proc = useRef<ipc.BridgeProcess | null>(null);
   const specKey = spec ? JSON.stringify(spec) : null;
 
   useEffect(() => {
     if (!spec) return;
     let alive = true;
-    set({ events: [], status: "starting", error: null, queued: 0, mode: shownMode(spec.mode), session: null, earlier: null, stale: new Set(), turnOpen: false });
+    set({ events: [], status: "starting", error: null, queued: 0, mode: shownMode(spec.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null });
     const onLine = (line: string) => {
       if (!alive) return;
       const r = bridgeLine(line);
       if (r.event) {
         const t = r.event.t;
-        set((p) => ({ ...p, events: [...p.events, r.event!], turnOpen: t === "turn" ? true : t === "turn.end" ? false : p.turnOpen }));
+        set((p) => ({ ...p, events: [...p.events, r.event!], turnOpen: t === "turn" ? true : t === "turn.end" ? false : p.turnOpen, suggestion: t === "turn" ? null : p.suggestion }));
       }
       else if (r.bridge?.kind === "ready") set((p) => ({ ...p, status: "ready", mode: asChatMode(r.bridge!.mode) ?? p.mode }));
+      else if (r.bridge?.kind === "suggestion") set((p) => ({ ...p, suggestion: r.bridge!.text?.trim() ? r.bridge!.text! : null }));
       else if (r.bridge?.kind === "queued") set((p) => ({ ...p, queued: r.bridge!.count ?? 0 }));
       // The agent says which mode it really runs in (`manual` is the chat's `default`).
       else if (r.bridge?.kind === "session" && r.bridge.key) set((p) => ({ ...p, mode: asChatMode(r.bridge!.mode) ?? p.mode, session: { key: r.bridge!.key!, model: r.bridge!.model ?? null, commands: r.bridge!.commands ?? [] } }));
@@ -162,7 +165,7 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
   );
   return {
     ...s,
-    send: (text, attachments) => send({ cmd: "send", text, ...(attachments?.length ? { attachments } : {}) }),
+    send: (text, attachments) => (set((p) => (p.suggestion ? { ...p, suggestion: null } : p)), send({ cmd: "send", text, ...(attachments?.length ? { attachments } : {}) })),
     steer: (text) => send({ cmd: "steer", text }),
     approve: (id, always) => send({ cmd: "approve", id, always }),
     deny: (id, message) => send({ cmd: "deny", id, ...(message ? { message } : {}) }),

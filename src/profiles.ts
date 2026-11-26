@@ -130,6 +130,9 @@ export interface State {
    *  credit when a Codex account reaches its limit (at most once per reset
    *  cycle). Default false — a credit is scarce and cannot be returned. */
   codexAutoReset: boolean;
+  /** "Suggest the next prompt" in the chat (claude's `--prompt-suggestions`): one small extra model
+   *  call per turn on the session's account. Default true, like the terminal; off saves that call. */
+  promptSuggestions: boolean;
   /** "Let agent-config connect": `mcp serve` offers its tools and agent-config
    *  wires itself to it (road-to-the-agent-config-link). Default true — also for
    *  a state file written before the key existed. Off is the safety switch. */
@@ -362,6 +365,7 @@ export function readState(): State {
     const keepSignedIn = raw?.keepSignedIn !== false;
     const terminalSync = raw?.terminalSync !== false;
     const codexAutoReset = raw?.codexAutoReset === true;
+    const promptSuggestions = raw?.promptSuggestions !== false;
     const linkAutoConnect = raw?.linkAutoConnect !== false;
     const linkExecutor: LinkExecutor = raw?.linkExecutor === "service" ? "service" : "app";
     const paceSuggest = raw?.paceSuggest !== false;
@@ -371,12 +375,12 @@ export function readState(): State {
     const guard = normalizeGuard(raw?.guard);
     // v1: { active: "<name>" } — a single Claude profile.
     if (typeof raw?.active === "string") {
-      return { active: { ...emptyActive(), claude: raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, linkAutoConnect, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
+      return { active: { ...emptyActive(), claude: raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, promptSuggestions, linkAutoConnect, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
     }
     if (raw?.active && typeof raw.active === "object") {
-      return { active: { ...emptyActive(), ...raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, linkAutoConnect, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
+      return { active: { ...emptyActive(), ...raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, promptSuggestions, linkAutoConnect, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
     }
-    return { active: emptyActive(), labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, linkAutoConnect, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
+    return { active: emptyActive(), labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, promptSuggestions, linkAutoConnect, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
   } catch {
     /* absent / unparsable → default */
   }
@@ -384,7 +388,7 @@ export function readState(): State {
   // 2.1.0 install can have profiles and no state file — that user must keep the
   // pre-2.2 default (block), not be treated as new.
   const fresh = !fs.existsSync(STATE_FILE) && listAllProfiles().length === 0;
-  return { active: emptyActive(), labels: {}, colors: {}, disabled: [], autoSwitch: emptyAutoSwitch(), providers: emptyProviders(), binaryPaths: {}, osNotifications: false, keepSignedIn: true, terminalSync: true, codexAutoReset: false, linkAutoConnect: true, linkExecutor: "app", paceSuggest: true, quietHours: null, strategy: {}, rebind: { ...DEFAULT_REBIND_STATE }, guard: fresh ? FRESH_INSTALL_GUARD_POLICY : DEFAULT_GUARD_POLICY };
+  return { active: emptyActive(), labels: {}, colors: {}, disabled: [], autoSwitch: emptyAutoSwitch(), providers: emptyProviders(), binaryPaths: {}, osNotifications: false, keepSignedIn: true, terminalSync: true, codexAutoReset: false, promptSuggestions: true, linkAutoConnect: true, linkExecutor: "app", paceSuggest: true, quietHours: null, strategy: {}, rebind: { ...DEFAULT_REBIND_STATE }, guard: fresh ? FRESH_INSTALL_GUARD_POLICY : DEFAULT_GUARD_POLICY };
 }
 
 export function readOsNotifications(): boolean {
@@ -502,6 +506,18 @@ export function setCodexAutoReset(on: boolean): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.codexAutoReset = on;
+    writeState(state);
+  });
+}
+
+export function readPromptSuggestions(): boolean {
+  return readState().promptSuggestions;
+}
+
+export function setPromptSuggestions(on: boolean): void {
+  return withFileLockSync(STATE_FILE, () => {
+    const state = readState();
+    state.promptSuggestions = on;
     writeState(state);
   });
 }

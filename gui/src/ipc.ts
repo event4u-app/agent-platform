@@ -1631,6 +1631,16 @@ export async function setCodexAutoReset(on: boolean): Promise<void> {
   await runCli(["auto-reset", on ? "on" : "off"]);
 }
 
+/** "Suggest the next prompt in chats" (`prompt-suggestions`): a Claude chat asks for a predicted next prompt after each turn. */
+export async function getPromptSuggestions(): Promise<boolean> {
+  const { enabled } = JSON.parse(await runCli(["prompt-suggestions", "status", "--json"]));
+  return enabled !== false;
+}
+
+export async function setPromptSuggestions(on: boolean): Promise<void> {
+  await runCli(["prompt-suggestions", on ? "on" : "off"]);
+}
+
 // ---- desktop pet (road-to-desktop-pet) --------------------------------------
 
 /** Show the pet overlay window. Resolves true when the window was freshly

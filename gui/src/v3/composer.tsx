@@ -63,7 +63,10 @@ export function Composer({
   commands = [],
   findFiles,
   disabled,
+  nextPrompt,
 }: {
+  /** The agent's guess at the next prompt: greyed in the empty input, Tab or → takes it (as in the terminal). */
+  nextPrompt?: string | null;
   running: boolean;
   queued: number;
   mode: Mode;
@@ -88,6 +91,8 @@ export function Composer({
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const tok = tokenAt(text, caret);
+  /** Shown only while the input is empty and nothing else completes; typing hides it. */
+  const ghost = !text && !chips.length && !disabled && nextPrompt?.trim() ? nextPrompt.trim() : null;
 
   useEffect(() => {
     let alive = true;
@@ -124,6 +129,12 @@ export function Composer({
     setChips([]);
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (ghost && (e.key === "Tab" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      setText(ghost);
+      setCaret(ghost.length);
+      return;
+    }
     if (suggest.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
       const n = suggest.length;
@@ -203,7 +214,7 @@ export function Composer({
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={onKey}
           onPaste={onPaste}
-          placeholder={running ? "Queue a message — sent when this turn ends · @ files · / commands · drop images" : "Message — @ files · / commands · drop images"}
+          placeholder={ghost ? `${ghost}  ·  Tab` : running ? "Queue a message — sent when this turn ends · @ files · / commands · drop images" : "Message — @ files · / commands · drop images"}
           className="block min-h-[54px] w-full resize-none bg-transparent px-3 py-2 text-[13px] text-ac-text outline-none placeholder:text-ac-faint"
         />
         <div className="flex items-center gap-2 px-2 pb-2">

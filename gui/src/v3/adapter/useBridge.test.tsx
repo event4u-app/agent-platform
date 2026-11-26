@@ -127,3 +127,23 @@ describe("closing a chat on purpose (road-to-sessions-that-come-back)", () => {
     expect(f.sent).toEqual([{ cmd: "close", reason: "user" }, { cmd: "close" }]);
   });
 });
+
+describe("the next-prompt suggestion (prompt-suggestions)", () => {
+  it("holds the agent's suggestion until the next turn starts or something is sent", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    f.emit({ bridge: "suggestion", text: "run the tests" });
+    await flush();
+    expect(api!.suggestion).toBe("run the tests");
+    f.emit({ event: { t: "turn", id: "t2", at: null } });
+    await flush();
+    expect(api!.suggestion).toBeNull();
+    f.emit({ bridge: "suggestion", text: "commit it" });
+    await flush();
+    act(() => api!.send("something else"));
+    await flush();
+    expect(api!.suggestion).toBeNull();
+  });
+});

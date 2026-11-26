@@ -33,6 +33,7 @@ describe("v3 IPC calls", () => {
     [() => ipc.setLibraryFlag("k", "archive", false), ["sessions", "unarchive", "k"]],
     [() => ipc.setAutoKeep(false), ["sessions", "keep", "auto", "off"]],
     [() => ipc.dismissLaunch("l_abc123"), ["launches", "dismiss", "l_abc123"]],
+    [() => ipc.setPromptSuggestions(false), ["prompt-suggestions", "off"]],
     [() => ipc.sessionChanges("k"), ["changes", "k", "--json"]],
     [() => ipc.hostStart("claude", "/r", "work"), ["host", "start", "work", "--provider", "claude", "--cwd", "/r", "--json"]],
     [() => ipc.hostStart("claude", "/r", "work", { model: "opus", effort: "high", worktree: true }), ["host", "start", "work", "--provider", "claude", "--cwd", "/r", "--model", "opus", "--effort", "high", "--worktree", "--json"]],

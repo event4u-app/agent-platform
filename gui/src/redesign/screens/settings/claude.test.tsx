@@ -15,10 +15,12 @@ const ipcMock = vi.hoisted(() => ({
   followSyncNow: vi.fn(async () => ({ ran: true, confirmNew: false, targets: [] })),
   setFollowConfirm: vi.fn(async () => {}),
   followApprove: vi.fn(async () => {}),
+  getPromptSuggestions: vi.fn(async () => true),
+  setPromptSuggestions: vi.fn(async () => {}),
 }));
 vi.mock("../../../ipc.js", async (orig) => ({ ...(await orig<typeof import("../../../ipc.js")>()), ...ipcMock }));
 
-import { ClaudeSettings, FollowCard } from "./claude.js";
+import { ClaudeSettings, FollowCard, SuggestionsCard } from "./claude.js";
 
 const status = (over: Partial<ClaudeSettingsStatus> = {}): ClaudeSettingsStatus => ({
   file: "/Users/me/.claude/settings.json",
@@ -209,5 +211,23 @@ describe("Settings › Claude Code › updates for every account", () => {
     mountCard();
     await waitFor(() => expect(ipcMock.followStatus).toHaveBeenCalled());
     expect(screen.queryByRole("switch", { name: "Ask before new plugins and extensions" })).toBeNull();
+  });
+});
+
+describe("Settings › Claude Code › suggest the next prompt (prompt-suggestions)", () => {
+  const mountCard = () =>
+    render(
+      <AcRoot>
+        <ASProvider initial={emptyViewModel()} actions={() => ({})}>
+          <SuggestionsCard />
+        </ASProvider>
+      </AcRoot>,
+    );
+  it("reads the switch from the CLI and turns it off there", async () => {
+    mountCard();
+    const sw = await screen.findByRole("switch", { name: "Suggest the next prompt in chats" });
+    await waitFor(() => expect(sw.getAttribute("aria-checked")).toBe("true"));
+    fireEvent.click(sw);
+    await waitFor(() => expect(ipcMock.setPromptSuggestions).toHaveBeenCalledWith(false));
   });
 });

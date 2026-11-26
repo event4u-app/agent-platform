@@ -73,6 +73,7 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf }: { b: BridgeSt
         commands={b.session?.commands}
         findFiles={findFiles}
         disabled={b.status !== "ready"}
+        nextPrompt={running ? null : b.suggestion}
       />
     </div>
   );

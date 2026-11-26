@@ -61,6 +61,7 @@ test("activeFor / setActive are per-provider", () => {
     keepSignedIn: true,
     terminalSync: true,
     codexAutoReset: false,
+    promptSuggestions: true,
     linkAutoConnect: true,
     linkExecutor: "app",
     paceSuggest: true,
@@ -152,6 +153,7 @@ test("legacy global auto-switch migrates onto every provider", () => {
     keepSignedIn: true,
     terminalSync: true,
     codexAutoReset: false,
+    promptSuggestions: true,
     linkAutoConnect: true,
     linkExecutor: "app",
     paceSuggest: true,
@@ -416,4 +418,17 @@ test("terminal sync: on by default, also for a state file written before it exis
   assert.equal(JSON.parse(fs.readFileSync(P.STATE_FILE, "utf8")).terminalSync, false);
   P.setTerminalSync(true);
   assert.equal(P.readTerminalSync(), true);
+});
+
+test("promptSuggestions defaults ON — the chat suggests the next prompt like the terminal — and persists a change", () => {
+  fs.rmSync(P.STATE_FILE, { force: true });
+  assert.equal(P.readPromptSuggestions(), true);
+  fs.writeFileSync(P.STATE_FILE, JSON.stringify({ active: {}, keepSignedIn: true }));
+  assert.equal(P.readPromptSuggestions(), true); // upgraded install without the key → on
+  P.setPromptSuggestions(false);
+  assert.equal(P.readPromptSuggestions(), false);
+  P.setActive("codex", null); // survives an unrelated state write
+  assert.equal(P.readPromptSuggestions(), false);
+  P.setPromptSuggestions(true);
+  assert.equal(P.readPromptSuggestions(), true);
 });

@@ -392,6 +392,8 @@ export const settings = {
   "settings.claude.follow.confirm": "Ask before new plugins and extensions",
   "settings.claude.follow.confirmDetail": "Off: new plugins and Desktop extensions are installed in every account automatically. On: they wait until you approve them here; updates of what an account already has always go through.",
   "settings.claude.follow.unsynced": "not passed on yet",
+  "settings.claude.suggestions.title": "Suggest the next prompt in chats",
+  "settings.claude.suggestions.detail": "After each turn Claude guesses what you might ask next; it shows greyed in the empty input and Tab takes it, as in the terminal. One small extra call per turn on the chat's account. Applies to chats started after the change.",
   "settings.claude.follow.approve": "Approve",
   "settings.claude.model": "Model",
   "settings.claude.modelDetail": "The model a new session starts with. Default leaves it to Claude Code.",

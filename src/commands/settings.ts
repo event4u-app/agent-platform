@@ -4,7 +4,7 @@
  */
 
 import { parseQuietHours, formatQuietHours } from "../quiet-hours.js";
-import { die, readOsNotifications, setOsNotifications, readQuietHours, setQuietHours, readKeepSignedIn, setKeepSignedIn, readTerminalSync, setTerminalSync, readCodexAutoReset, setCodexAutoReset } from "../profiles.js";
+import { die, readOsNotifications, setOsNotifications, readQuietHours, setQuietHours, readKeepSignedIn, setKeepSignedIn, readTerminalSync, setTerminalSync, readCodexAutoReset, setCodexAutoReset, readPromptSuggestions, setPromptSuggestions } from "../profiles.js";
 import { readActivity, ACTIVITY_MAX_LINES } from "../activity.js";
 import { readGuiSettings, writeGuiSettings, applyGuiSetting, type GuiSettingUpdate } from "../gui-settings.js";
 import { appendNotification, readNotifications, clearNotifications, NotificationKind } from "../notifications.js";
@@ -187,4 +187,19 @@ export function cmdActivity(flags: Record<string, string | boolean>): void {
   for (const e of entries) {
     console.log(`${e.at}  ${e.ok ? " " : "!"} ${e.kind.padEnd(10)} ${e.target ?? "-"}  ${e.action} — ${e.reason}`);
   }
+}
+
+/** `agent-switch prompt-suggestions [on|off|status] [--json]` — whether a chat asks claude for
+ *  a predicted next prompt after each turn (one small extra call on the session's account). */
+export function cmdPromptSuggestions(sub: string | undefined, json = false): void {
+  if (sub === "on" || sub === "off") {
+    const on = sub === "on";
+    if (readPromptSuggestions() !== on) {
+      setPromptSuggestions(on);
+      logActivity("settings", null, `suggest the next prompt in chats ${on ? "on" : "off"}`, "user changed it");
+    }
+  } else if (sub && sub !== "status") die("usage: agent-switch prompt-suggestions [on|off|status] [--json]");
+  const enabled = readPromptSuggestions();
+  if (json) console.log(JSON.stringify({ enabled }));
+  else console.log(`Suggest the next prompt in chats ${enabled ? "ON" : "OFF"}${enabled ? " — new chats ask claude for one after each turn" : ""}.`);
 }

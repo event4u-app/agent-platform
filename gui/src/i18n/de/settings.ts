@@ -409,6 +409,8 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.claude.follow.confirm": "Vor neuen Plugins und Erweiterungen fragen",
   "settings.claude.follow.confirmDetail": "Aus: Neue Plugins und Desktop-Erweiterungen landen automatisch in jedem Account. An: Sie warten, bis du sie hier freigibst; Updates von dem, was ein Account schon hat, laufen immer durch.",
   "settings.claude.follow.unsynced": "noch nicht verteilt",
+  "settings.claude.suggestions.title": "Nächste Eingabe im Chat vorschlagen",
+  "settings.claude.suggestions.detail": "Nach jedem Turn rät Claude, was du als Nächstes fragen könntest; der Vorschlag steht grau in der leeren Eingabe, Tab übernimmt ihn, wie im Terminal. Ein kleiner zusätzlicher Aufruf pro Turn auf dem Account des Chats. Gilt für Chats, die nach der Änderung starten.",
   "settings.claude.follow.approve": "Freigeben",
   "settings.claude.model": "Modell",
   "settings.claude.modelDetail": "Das Modell, mit dem eine neue Sitzung startet. Standard überlässt es Claude Code.",

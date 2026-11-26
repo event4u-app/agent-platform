@@ -86,3 +86,27 @@ describe("Composer", () => {
     expect(chip.kind).toBe("file");
   });
 });
+
+describe("the next-prompt suggestion, as in the terminal", () => {
+  it("shows greyed in the empty input; Tab takes it, nothing is sent yet", () => {
+    const { box, onSend } = setup({ nextPrompt: "run the tests" });
+    expect(box.placeholder).toMatch(/^run the tests/);
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(box.value).toBe("run the tests");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+  it("→ takes it too; typing hides it and Tab then does nothing to the text", () => {
+    const first = setup({ nextPrompt: "commit it" });
+    fireEvent.keyDown(first.box, { key: "ArrowRight" });
+    expect(first.box.value).toBe("commit it");
+    cleanup();
+    const { box } = setup({ nextPrompt: "commit it" });
+    type(box, "no");
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(box.value).toBe("no");
+  });
+  it("without a suggestion the input reads as before", () => {
+    const { box } = setup();
+    expect(box.placeholder).toMatch(/^Message/);
+  });
+});

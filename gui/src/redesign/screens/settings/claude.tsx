@@ -166,6 +166,30 @@ export function FollowCard({ load = ipc.followStatus }: { load?: () => Promise<i
   );
 }
 
+/** Settings › Claude Code › Chat: the greyed next-prompt suggestion in the app's chats (`prompt-suggestions`). */
+export function SuggestionsCard() {
+  const run = useRun();
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    ipc
+      .getPromptSuggestions()
+      .then(setOn)
+      .catch(() => setOn(null));
+  }, []);
+  async function toggle(next: boolean) {
+    setOn(next);
+    const ok = await run(async () => (await ipc.setPromptSuggestions(next), true));
+    if (!ok) setOn(!next);
+  }
+  return (
+    <Card className="px-4 py-3.5">
+      <SettingRow title={t("settings.claude.suggestions.title")} detail={t("settings.claude.suggestions.detail")}>
+        <Switch label={t("settings.claude.suggestions.title")} checked={on ?? false} disabled={on === null} onChange={(v) => void toggle(v)} />
+      </SettingRow>
+    </Card>
+  );
+}
+
 /** Settings › Claude Code: ~/.claude/settings.json, applied to every Claude account. */
 export function ClaudeSettings({ load = ipc.claudeSettings }: { load?: () => Promise<ClaudeSettingsStatus> }) {
   const run = useRun();
@@ -248,6 +272,7 @@ export function ClaudeSettings({ load = ipc.claudeSettings }: { load?: () => Pro
       </Card>
       {!status.valid && <p className="px-1 text-xs text-ac-alert-text">{t("settings.claude.invalid")}</p>}
       <FollowCard />
+      <SuggestionsCard />
 
       <label className="relative block">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ac-faint" />

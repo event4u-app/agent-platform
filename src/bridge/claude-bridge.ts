@@ -48,6 +48,8 @@ export type BridgeOutput =
   | { bridge: "session"; key: string; model: string | null; mode: string | null; commands: string[] }
   | { bridge: "exit"; code: number | null }
   | { bridge: "error"; message: string }
+  /** The agent's guess at the next prompt after a turn (`--prompt-suggestions`): shown greyed in the input, never stored. */
+  | { bridge: "suggestion"; text: string }
   | { event: AsEvent };
 
 export interface ClaudeBridgeOptions {
@@ -63,6 +65,8 @@ export interface ClaudeBridgeOptions {
   fresh?: boolean;
   mode: PermissionMode;
   model?: string;
+  /** Ask for a predicted next prompt after each turn (`--prompt-suggestions`, Settings › Chat). */
+  suggestions?: boolean;
   /** Where dropped files outside the session's folder are copied. */
   staging?: string;
   /** Told the session id once the agent names it (a new session has none before). */
@@ -83,7 +87,7 @@ export interface ClaudeBridgeOptions {
 
 type Json = Record<string, unknown>;
 
-export function claudeArgs(o: Pick<ClaudeBridgeOptions, "sessionId" | "fresh" | "mode" | "model">): string[] {
+export function claudeArgs(o: Pick<ClaudeBridgeOptions, "sessionId" | "fresh" | "mode" | "model" | "suggestions">): string[] {
   if (!PERMISSION_MODES.includes(o.mode)) throw new Error(`permission mode ${String(o.mode)} is not offered in the client`);
   return [
     "-p",
@@ -95,6 +99,7 @@ export function claudeArgs(o: Pick<ClaudeBridgeOptions, "sessionId" | "fresh" | 
     "--permission-mode", o.mode,
     ...(o.sessionId ? [o.fresh ? "--session-id" : "--resume", o.sessionId] : []),
     ...(o.model ? ["--model", o.model] : []),
+    ...(o.suggestions ? ["--prompt-suggestions"] : []),
   ];
 }
 
@@ -121,7 +126,7 @@ export class ClaudeBridge {
   start(): void {
     const spawn = this.o.spawn ?? nodeSpawn;
     const startedAt = Date.now();
-    const child = spawn(this.o.bin, claudeArgs({ sessionId: this.o.sessionId, fresh: this.o.fresh, mode: this.mode, model: this.o.model }), {
+    const child = spawn(this.o.bin, claudeArgs({ sessionId: this.o.sessionId, fresh: this.o.fresh, mode: this.mode, model: this.o.model, suggestions: this.o.suggestions }), {
       cwd: this.o.cwd,
       env: { ...process.env, ...this.o.env, CLAUDE_CONFIG_DIR: this.o.configDir },
       stdio: ["pipe", "pipe", "pipe"],
@@ -183,6 +188,10 @@ export class ClaudeBridge {
       if (e.type === "control_request" && (e.request as Json | undefined)?.subtype === "can_use_tool") {
         this.pending.set(String(e.request_id), e);
         this.approvalsChanged();
+      }
+      if (e.type === "prompt_suggestion") {
+        if (typeof e.suggestion === "string" && e.suggestion.trim()) this.o.out({ bridge: "suggestion", text: e.suggestion });
+        continue;
       }
       if (e.type === "system" && e.subtype === "init" && !this.announced) {
         this.announced = true;

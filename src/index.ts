@@ -84,6 +84,7 @@ import {
   cmdKeepSignedIn,
   cmdTerminalSync,
   cmdAutoReset,
+  cmdPromptSuggestions,
   cmdNotifications,
   cmdNotify,
   cmdOsNotify,
@@ -179,6 +180,7 @@ async function main(): Promise<void> {
     case "keep-signed-in": return cmdKeepSignedIn(positional[0], !!flags.json);
     case "terminal-sync": return cmdTerminalSync(positional[0], !!flags.json);
     case "auto-reset": return cmdAutoReset(positional[0], !!flags.json);
+    case "prompt-suggestions": return cmdPromptSuggestions(positional[0], !!flags.json);
     case "uninstall": return cmdUninstall(flags);
     case "run": {
       let r: ReturnType<typeof parseRun>;

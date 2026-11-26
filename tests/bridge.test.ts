@@ -330,3 +330,14 @@ test("claude bridge: an answered or skipped question is resolved in the timeline
   assert.deepEqual((f.written.at(-1) as { response: { response: unknown } }).response.response, { behavior: "deny", message: "skipped" });
   assert.deepEqual(events(out).at(-1), { t: "question.resolved", id: "q2", answers: null }, "a skipped question is not an approval");
 });
+
+test("claude bridge: asks for prompt suggestions only when told, and passes each one on as a bridge signal", async () => {
+  assert.ok(claudeArgs({ sessionId: null, mode: "default", suggestions: true }).includes("--prompt-suggestions"));
+  assert.ok(!claudeArgs({ sessionId: null, mode: "default" }).includes("--prompt-suggestions"));
+  const { f, out } = claude();
+  f.stdout.write(JSON.stringify({ type: "prompt_suggestion", suggestion: "run the tests", uuid: "u1", session_id: "s1" }) + "\n");
+  f.stdout.write(JSON.stringify({ type: "prompt_suggestion", suggestion: 7 }) + "\n");
+  await tick();
+  assert.deepEqual(out.filter((o) => "bridge" in o && o.bridge === "suggestion"), [{ bridge: "suggestion", text: "run the tests" }]);
+  assert.ok(!events(out).some((e) => e.t === "unknown"), "a suggestion is no timeline event");
+});
