@@ -102,6 +102,14 @@ export function XtermBox({
     // renderer falls back to the font, which leaves gaps (spec §6.4). Without
     // WebGL the DOM renderer stays.
     let disposed = false;
+    // Every fit that changes the grid must reach the pty too; set once the pty is attached below.
+    let refit: () => void = () => {
+      try {
+        fit.fit();
+      } catch {
+        /* the observer fits */
+      }
+    };
     if (look && !location.search.includes("nogl"))
       void import("@xterm/addon-webgl")
         .then(({ WebglAddon }) => {
@@ -134,15 +142,15 @@ export function XtermBox({
       void xtermLineHeight(look).then((lh) => {
         if (disposed || lh === term.options.lineHeight) return;
         term.options.lineHeight = lh;
-        try {
-          fit.fit();
-        } catch {
-          /* the observer fits */
-        }
+        refit();
       });
+    // The terminal font loads after the first fit and has its own cell width: fit (and tell the pty) again.
+    void document.fonts?.ready.then(() => {
+      if (!disposed) refit();
+    });
     term.focus();
     const ctrl = attachTerminal(term, backend, args, onExit, onError);
-    const refit = () => {
+    refit = () => {
       try {
         fit.fit();
         ctrl.resize(term.rows, term.cols);
@@ -150,7 +158,7 @@ export function XtermBox({
         /* transient layout */
       }
     };
-    const ro = new ResizeObserver(refit);
+    const ro = new ResizeObserver(() => refit());
     ro.observe(host);
     return () => {
       disposed = true;

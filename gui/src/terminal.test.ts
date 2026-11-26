@@ -150,3 +150,23 @@ describe("bufferText (road-to-a-chat-that-reads-well 3.2)", () => {
     expect(bufferText(buf([[""], ["  "]]))).toBe("");
   });
 });
+
+describe("the pty always ends up at the terminal's size (the shifted input line)", () => {
+  it("a resize before the pty is open is applied once it opens", async () => {
+    const { term } = fakeTerm();
+    const { backend, calls } = fakeBackend();
+    const ctrl = attachTerminal(term, backend, ["host", "attach", "k"], () => {});
+    ctrl.resize(30, 132); // the fit after the font loaded, while term_open is still running
+    await flush();
+    expect(calls.open[0]).toMatchObject({ rows: 24, cols: 80 });
+    expect(calls.resize).toEqual([{ i: 7, r: 30, c: 132 }]);
+  });
+  it("no extra resize when the size did not change before opening", async () => {
+    const { term } = fakeTerm();
+    const { backend, calls } = fakeBackend();
+    const ctrl = attachTerminal(term, backend, ["x"], () => {});
+    ctrl.resize(24, 80);
+    await flush();
+    expect(calls.resize).toEqual([]);
+  });
+});

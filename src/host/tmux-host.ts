@@ -318,6 +318,11 @@ export class TmuxHost {
     // set-option takes a pane target: `=name` alone is refused as "no such session", the colon makes it the session.
     const view = (opt: string, value: string) => ["set-option", "-t", `=${name}:`, opt, value];
     this.tmux([...view("status", "off"), ";", ...view("prefix", "None"), ";", ...view("prefix2", "None")]);
+    // Two views of one window (the app and the user's terminal) differ in size: the larger one showed rows of
+    // dots past the window, and a view of another window still sized this one. Each in its own call: a tmux
+    // older than 3.3 refuses fill-character, and that must not cost the view.
+    this.tmux(["set-option", "-g", "-w", "fill-character", " "]);
+    this.tmux(["set-option", "-g", "-w", "aggressive-resize", "on"]);
     this.tmux(["select-window", "-t", `=${name}:${s.window}`]);
     // destroy-unattached ends a session with no client at once, so it is set only once the viewer is in.
     return [this.tmuxBin, "-L", this.socket, "-f", "/dev/null", "attach-session", "-t", `=${name}`, ";", ...view("destroy-unattached", "on")];

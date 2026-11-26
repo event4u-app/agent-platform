@@ -46,15 +46,20 @@ export function attachTerminal(
 ): TerminalController {
   let id: number | null = null;
   let closed = false;
+  // A fit can land while term_open runs (the font loads, the box settles): kept, then sent once open.
+  // Dropped, the pty stayed at the first size and the agent drew lines wider than the terminal shows.
+  const at = { rows: term.rows, cols: term.cols };
+  let want: { rows: number; cols: number } | null = null;
 
   const opened = backend
-    .open(args, term.rows, term.cols, (e) => {
+    .open(args, at.rows, at.cols, (e) => {
       if (e.kind === "data") term.write(e.data);
       else if (!closed) onExit(e.code);
     })
     .then(
       (newId) => {
         id = newId;
+        if (want && !closed && (want.rows !== at.rows || want.cols !== at.cols)) void backend.resize(newId, want.rows, want.cols);
         return newId;
       },
       (e: unknown) => {
@@ -70,6 +75,7 @@ export function attachTerminal(
   return {
     resize(rows, cols) {
       if (id !== null) void backend.resize(id, rows, cols);
+      else want = { rows, cols };
     },
     async dispose() {
       closed = true;

@@ -137,6 +137,10 @@ test("respawn keeps the window and the session id, moves the key to the new acco
     // Read back from the real server: set-option takes a pane target, so a bare `=view-app1` is refused there.
     const opts = spawnSync("tmux", ["-L", socket, "show-options", "-t", "=view-app1:"], { encoding: "utf8" }).stdout;
     for (const line of ["status off", "prefix None", "prefix2 None"]) assert.match(opts, new RegExp(`^${line}$`, "m"), `the view has ${line}: ${opts}`);
+    // A view larger than the window shows blank space, not rows of dots, and a window sizes to the views that show it.
+    const win = spawnSync("tmux", ["-L", socket, "show-options", "-g", "-w"], { encoding: "utf8" }).stdout;
+    assert.match(win, /^fill-character " "$/m, win);
+    assert.match(win, /^aggressive-resize on$/m, win);
     spawnSync("tmux", ["-L", socket, "kill-session", "-t", "=view-app1"]);
     assert.equal(host.list()[0].alive, true, "closing the view leaves the session running");
     assert.throws(() => host.view(moved.key, "../x"));
@@ -398,4 +402,18 @@ test("a terminal start in the real host: the env file reaches the program and is
   } finally {
     host.killServer();
   }
+});
+
+test("a view never shows tmux's dots and a window follows the views that show it; an old tmux without the option still attaches", { skip: process.platform === "win32" ? "the recording tmux stand-in is a shell script" : false }, () => {
+  const root = tmp();
+  const t = recordingTmux(root);
+  const host = new TmuxHost(root, { socket: "rec", tmux: t.bin });
+  const s = host.start({ provider: "claude", account: "work", configDir: "/cfg", cwd: root, bin: "claude" }, "agent-switch");
+  const before = t.calls().length;
+  const attach = host.view(s.key, "app1");
+  const calls = t.calls().slice(before).map((c) => c.slice(4));
+  const fill = calls.find((c) => c.includes("fill-character"));
+  assert.deepEqual(fill, ["set-option", "-g", "-w", "fill-character", " "], "set in a call of its own, so a tmux that refuses it changes nothing else");
+  assert.ok(calls.some((c) => c.join(" ") === "set-option -g -w aggressive-resize on"));
+  assert.ok(attach.includes("attach-session"));
 });
