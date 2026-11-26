@@ -77,7 +77,7 @@ describe("Sessions zone (spec §5.2)", () => {
   });
 
   it("no 'Done today' link under the list — it lives on the left stripe (owner, 2026-11-26)", () => {
-    render(zone([s("a"), s("d1", { state: "done", doneToday: true }), s("d2", { state: "done", doneToday: true })]));
+    render(zone([s("a"), s("d1", { state: "done", doneToday: true }), s("d2", { state: "done", doneToday: true })], { endedCounts: [{ id: "Done today", count: 2 }, { id: "Older", count: 0 }] }));
     expect(screen.queryByText(/Done today/)).toBeNull();
     expect(screen.queryByText("Clean up")).toBeNull();
   });
@@ -344,5 +344,29 @@ describe("the running count's glyph names what runs", () => {
 
   it("a running arena shows the swords", () => {
     expect(glyph([arena("working"), bot("done")]).svg).toMatch(/lucide-swords/);
+  });
+});
+
+describe("the Paused group (road-to-sessions-that-come-back, step 1)", () => {
+  const p = (key: string, note = "Paused · not running") => s(key, { state: "done", paused: { status: "paused", note, launchId: `id-${key}` } });
+  it("lists the sessions that stopped with the app, open while short, each saying why", () => {
+    const onSelect = vi.fn();
+    render(zone([s("a")], { pausedRows: [p("p1"), p("p2", "Interrupted before it saved")], onSelect }));
+    const head = screen.getByRole("button", { name: /^Paused\s*\d+$/ });
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    expect(head.textContent).toMatch(/Paused.*2/);
+    expect(screen.getByText("Interrupted before it saved")).toBeTruthy();
+    fireEvent.click(screen.getByText("title p1"));
+    expect(onSelect).toHaveBeenCalledWith("p1");
+  });
+  it("folds when long", () => {
+    render(zone([], { pausedRows: ["1", "2", "3", "4", "5", "6"].map((k) => p(k)) }));
+    expect(screen.getByRole("button", { name: /^Paused\s*\d+$/ }).getAttribute("aria-expanded")).toBe("false");
+  });
+  it("Dismiss hides a row by its launch id", () => {
+    const onDismiss = vi.fn();
+    render(zone([], { pausedRows: [p("p1")], onDismiss }));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss title p1" }));
+    expect(onDismiss).toHaveBeenCalledWith("id-p1");
   });
 });

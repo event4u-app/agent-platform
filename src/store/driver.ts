@@ -6,6 +6,8 @@
  * neither, `openDriver` reports why and the engine keeps its JSON files.
  */
 
+import { createRequire } from "node:module";
+
 export interface Driver {
   readonly name: string;
   exec(sql: string): void;
@@ -38,6 +40,30 @@ function wrap(name: string, db: RawDb): Driver {
     get: <T>(sql: string, ...p: SqlValue[]) => (prep(sql).get(...p) ?? undefined) as T | undefined,
     close: () => db.close(),
   };
+}
+
+/**
+ * `openDriver` without the await, for paths that must stay synchronous (a launch
+ * record written right before a blocking spawn). `readOnly` opens no write
+ * handle at all.
+ */
+export function openDriverSync(file: string, opts: { readOnly?: boolean } = {}): Driver {
+  if (typeof (globalThis as { Bun?: unknown }).Bun !== "undefined") {
+    const mod: any = createRequire(import.meta.url)("bun:sqlite");
+    return wrap("bun:sqlite", opts.readOnly ? new mod.Database(file, { readonly: true }) : new mod.Database(file));
+  }
+  const emit = process.emitWarning;
+  process.emitWarning = ((w: string | Error, ...rest: unknown[]) => {
+    if (!String(typeof w === "string" ? w : w.message).startsWith("SQLite is an experimental feature")) (emit as (...a: unknown[]) => void).call(process, w, ...rest);
+  }) as typeof process.emitWarning;
+  try {
+    const load = (process as { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule;
+    const mod: any = load?.call(process, "node:sqlite");
+    if (!mod) throw new StoreUnavailable(`node:sqlite is not available in Node ${process.versions.node}; the event store needs Node 22.13 or later (or Bun)`);
+    return wrap("node:sqlite", opts.readOnly ? new mod.DatabaseSync(file, { readOnly: true }) : new mod.DatabaseSync(file));
+  } finally {
+    process.emitWarning = emit;
+  }
 }
 
 /** Open `file` with whichever SQLite the running engine has. */

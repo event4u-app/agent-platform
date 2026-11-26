@@ -10,6 +10,7 @@ import type * as net from "node:net";
 import { engineAddress } from "../protocol/messages.js";
 import { Store, importEventRings, storeFile } from "../store/store.js";
 import { startEngineServer, storeHandler } from "./server.js";
+import { pruneLaunches } from "../commands/launches.js";
 
 export interface RunningEngine {
   address: string;
@@ -36,6 +37,14 @@ export async function startEngine(root: string, log: (l: string) => void): Promi
     return null;
   }
   log(`engine listening on ${address} (${store.db.name})`);
+  // Housekeeping for the launch records, once per engine start; status never waits for it.
+  setTimeout(() => {
+    try {
+      pruneLaunches({ root, scan: true });
+    } catch (err: any) {
+      log(`engine: launch records not reconciled: ${err?.message ?? err}`);
+    }
+  }, 1_000).unref();
   return {
     address,
     stop: () =>

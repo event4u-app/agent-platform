@@ -32,6 +32,19 @@
           "args": [
             "--version"
           ]
+        },
+        {
+          "name": "as-launches",
+          "cmd": "agent-switch",
+          "args": [
+            "launches",
+            {
+              "validator": "dismiss|undismiss"
+            },
+            {
+              "validator": "[A-Za-z0-9._-]{4,64}"
+            }
+          ]
         }
       ]
     },

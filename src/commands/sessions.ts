@@ -54,6 +54,7 @@ import { runtimeState, type RuntimeState } from "../runtime-state.js";
 import { gitFacts, type GitFacts } from "../git-facts.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache } from "../pr-facts.js";
 import { Store, storeFile } from "../store/store.js";
+import { launchFields } from "./launches.js";
 import { libraryFacts } from "./library.js";
 import { takeInHook } from "../hook-intake.js";
 import { codexHomeTrust, codexHooksNeedMigration, installCodexHooks, readCodexHooks, uninstallCodexHooks, type CodexTrust } from "../codex-hooks.js";
@@ -553,6 +554,8 @@ export async function cmdSessions(
     }));
     const withRuntime = (children: Child[]): Child[] =>
       children.map((ch) => ("sessionKey" in ch && runtimeOf.has(ch.sessionKey) ? { ...ch, runtime: runtimeOf.get(ch.sessionKey)! } : ch));
+    // Where each row came from and, for a start AS recorded, how it stands now; read-only.
+    const launches = launchFields(providerId, all, profiles);
     const json = all.map((r) => {
       const c = contextForRow(providerId, r);
       const key = `${providerId}/${r.profile}/${r.sessionId}`;
@@ -584,8 +587,10 @@ export async function cmdSessions(
         ...kids,
         ...(providerId === "claude" && r.file ? boardFields(r.file, r.live, r.cwd ?? undefined) : {}),
         ...(parent ? { parent } : r.codexThreadSource ? { root: false, relation: "unknown" } : relationUnknown(r.cwd, false, TEMP_ROOTS) ? { relation: "unknown" } : {}),
+        ...launches.of(r),
       };
     });
+    (json as unknown[]).push(...launches.extra);
     store?.close();
     if (flags.tree) {
       type Row = (typeof json)[number];

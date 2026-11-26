@@ -62,6 +62,8 @@ pub fn term_open(
     if let Ok(path) = std::env::var("PATH") {
         cmd.env("PATH", path);
     }
+    // A session started here is recorded as started in the app's terminal (`run` reads it).
+    cmd.env("AGENT_SWITCH_ORIGIN", "pty");
     // Start in the app's own global dir (~/.agent-switch), not $HOME: the
     // terminal then touches one dedicated folder instead of every subfolder
     // under the user's home, keeping the macOS folder-access surface small.

@@ -54,6 +54,8 @@ export interface V3Data {
   /** The CLI's activity log, newest first: the History sheet (as v2). Absent = none read. */
   activity?: ActivityEvent[];
   sessions: RowSession[];
+  /** Sessions the app started that stopped without being closed (the app quit, a crash): each with `paused`. */
+  paused?: RowSession[];
   limits: LimitAccount[];
   accounts: PageAccount[];
   table: TableSession[];
@@ -143,6 +145,7 @@ export type V3Action =
   | { type: "account"; op: "add" | "refresh" | "use" | "sign-in" | "terminal" | "more"; key?: string }
   | { type: "library"; op: "auto-keep"; value: boolean }
   | { type: "library"; op: "pin" | "archive"; key: string; value: boolean }
+  | { type: "launch"; op: "dismiss"; id: string }
   | { type: "library"; op: "resume"; key: string }
   | { type: "palette"; entry: PaletteEntry; newTab: boolean }
   | { type: "appearance"; value: Appearance }
@@ -1003,6 +1006,8 @@ export function V3Window({
           onPeek={onPeek}
           focusKey={focusChild}
           divider={false}
+          // Running: the sessions the app started that stopped when it quit, so they are found where they ran.
+          {...(paneTab === "running" ? { pausedRows: pinnedOnly ? (data.paused ?? []).filter((x) => pinned.has(x.key)) : data.paused, onDismiss: (id: string) => act({ type: "launch", op: "dismiss", id }) } : {})}
           selection={selection}
           openKeys={openKids}
           onSelect={openSession}

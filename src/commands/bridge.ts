@@ -10,6 +10,7 @@
 
 import { sessionAgentConfigEnv } from "../agent-config-root.js";
 import { spawnSync } from "node:child_process";
+import * as crypto from "node:crypto";
 import * as path from "node:path";
 import * as readline from "node:readline";
 
@@ -40,8 +41,12 @@ import { fromCodexThread } from "../timeline/codex.js";
 import type { AsEvent } from "../timeline/events.js";
 import { resolveSession } from "./library.js";
 import { resolveDir } from "./routing.js";
+import { bindSession, defaultLivenessDeps, deleteLaunch, deriveStatus, findLaunch, gatherLiveness, LaunchWriter, recordResumeError, refreshLaunch } from "../launches.js";
+import { launchFile, pruneLaunches, transcriptOf } from "./launches.js";
 
 export const LEASE_RENEW_MS = 5_000;
+/** A resume that is still alive this long after it started worked; a failure before it is recorded. */
+export const RESUME_GRACE_MS = 5_000;
 const INBOX_POLL_MS = 300;
 const DEFAULT_PAGE = 200;
 
@@ -235,6 +240,23 @@ function runsElsewhere(t: Target): boolean {
   return liveSessions(configDir("claude", t.account)).some((s) => s.sessionId === t.sessionId);
 }
 
+/**
+ * The resume pre-flight: an earlier start of this session in AS may still run (an agent
+ * that outlived its killed bridge writes no pid file `runsElsewhere` could see). Live or
+ * can't-tell refuses; a held lease is left to the lease check, which hands over.
+ */
+function stillRuns(t: Target): boolean {
+  if (!t.sessionId) return false;
+  const rec = findLaunch(launchFile(), t.provider, t.account, t.sessionId);
+  if (!rec) return false;
+  const held = new InputLeases(ROOT).read(t.key);
+  if (held && !new InputLeases(ROOT).stale(held)) return false;
+  const deps = defaultLivenessDeps(ROOT, (p, a) => configDir(p as ProviderId, a));
+  const seen = transcriptOf(rec);
+  const s = deriveStatus(rec, { liveness: gatherLiveness(rec, seen?.mtimeMs ?? null, deps), transcript: seen !== null }, deps.nowMs, deps.bootMs).status;
+  return s === "live" || s === "unknown";
+}
+
 /** What an ACP bridge runs: the agent row and, for a resume, the session. */
 export function acpTarget(arg: string | undefined, flags: Record<string, string | boolean>, cwdNow: string = process.cwd()): { agent: Agent; sessionId: string | null; cwd: string; key: string } {
   if (flags.new) {
@@ -336,7 +358,9 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
     const cwd = path.resolve(typeof flags.cwd === "string" ? flags.cwd : process.cwd());
     const routed = arg ? requireProfile(providerId, arg, "bridge") : resolveDir(providerId, false, cwd).name;
     if (!routed) die(`no ${providerId} account to start on`);
-    t = { key: `${providerId}/${routed}/new`, provider: providerId, account: routed, sessionId: null, cwd, transcript: null };
+    // Claude: AS picks the id, so the session is known (and its lease held) from the start.
+    const minted = providerId === "claude" ? crypto.randomUUID() : null;
+    t = { key: `${providerId}/${routed}/${minted ?? "new"}`, provider: providerId, account: routed, sessionId: minted, cwd, transcript: null };
   } else {
     if (!arg) die("usage: agent-switch bridge <session> [--mode inherit|default|acceptEdits|plan|auto] [--model M] · bridge --new [profile] --cwd DIR");
     const hosted = TmuxHost.available() ? new TmuxHost(ROOT).list() : [];
@@ -346,11 +370,13 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
     // Its window in Agent Switch runs the program (any provider): the chat starts only once the window is parked for it.
     if (terminalHolds(t.key, hosted)) return refuse(t.key, `${t.key} is open in its terminal in Agent Switch; switch it to the chat there`);
     if (runsElsewhere(t)) return refuse(t.key, `${t.key} is running in a terminal; open it there, or take it over first`);
+    if (stillRuns(t)) return refuse(t.key, `${t.key} is still running from an earlier start in Agent Switch; wait for it to end, then resume it`);
   }
 
   const mode: PermissionMode =
     askedMode !== "inherit" ? (askedMode as PermissionMode) : t.provider === "claude" ? inheritedMode(t.transcript, configDir("claude", t.account)) : "default";
   const out = (o: BridgeOutput) => {
+    if ("bridge" in o && o.bridge === "exit") exitCode = o.code;
     // What the chat showed as an error, and how the agent ended, without the conversation itself.
     if ("bridge" in o && o.bridge === "error") logDebug({ kind: "bridge", what: "error", key: t.key, ok: false, error: o.message });
     if ("bridge" in o && o.bridge === "exit") logDebug({ kind: "bridge", what: "agent exited", key: t.key, detail: { code: o.code ?? "signal" } });
@@ -360,6 +386,31 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
     process.stdout.write(JSON.stringify(o) + "\n");
   };
   cleanStaging(ROOT);
+  // The launch record: best-effort throughout, never a reason for the chat not to start.
+  const file = launchFile();
+  const minted = !!flags.new && t.provider === "claude";
+  let launch: LaunchWriter | null = null;
+  if (flags.new) {
+    launch = new LaunchWriter(file, { id: minted ? t.sessionId! : LaunchWriter.newId(t.provider), provider: t.provider, account: t.account, sessionId: t.sessionId, origin: "as-chat", cwd: t.cwd, mode, model: model ?? null, startedAt: new Date().toISOString() });
+    launch.write({});
+  } else if (t.sessionId) {
+    // A session AS did not start gets no record.
+    const rec = findLaunch(file, t.provider, t.account, t.sessionId);
+    if (rec && refreshLaunch(file, rec.id, { pid: process.pid, mode, model: model ?? null })) {
+      launch = new LaunchWriter(file, { id: rec.id, provider: rec.provider, account: rec.account, sessionId: rec.sessionId, origin: rec.origin, cwd: rec.cwd, startedAt: rec.startedAt });
+    }
+  }
+  const resumed = !flags.new && launch !== null;
+  let spawnedAt = Date.now();
+  let exitCode: number | null | undefined;
+  let closedByUser = false;
+  let firstPrompt = false;
+  const spawned = (pid: number | undefined) => {
+    spawnedAt = Date.now();
+    if (!launch) return;
+    launch.write(pid === undefined ? { pid: process.pid, failReason: "spawn-failed" } : { pid: process.pid, childPid: pid });
+    launch.alive(true);
+  };
   const leases = new InputLeases(ROOT);
   const holder: Holder = { id: `bridge:${process.pid}`, pid: process.pid, kind: "app" };
   let send: (c: BridgeCommand) => void = () => {};
@@ -416,6 +467,11 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
   /** A new session gets its key once the agent names it: the lease and the queue entry follow. */
   const sessionNamed = (id: string) => {
     if (t.sessionId) return;
+    // First: the binding is by the process that owns the launch, never guessed later.
+    if (launch) {
+      bindSession(file, launch.id, id);
+      launch.base = { ...launch.base, sessionId: id };
+    }
     t.key = `${t.provider}/${t.account}/${id}`;
     t.sessionId = id;
     try {
@@ -430,7 +486,10 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
     pendingNow = items.map((i) => ({ ...i, since: prev.get(i.id) ?? since }));
     writePending(ROOT, { key: t.key, pid: process.pid, items: pendingNow });
   };
-  const renew = setInterval(() => t.sessionId && leases.acquire(t.key, holder), LEASE_RENEW_MS);
+  const renew = setInterval(() => {
+    if (t.sessionId) leases.acquire(t.key, holder);
+    launch?.alive();
+  }, LEASE_RENEW_MS);
   const done = () => {
     clearInterval(renew);
     clearInterval(inbox);
@@ -446,12 +505,17 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
   let finished: Promise<void>;
   if (t.provider === "codex") {
     const server = AppServer.spawn(readBinaryPath("codex") ?? providerOf("codex").binary, configDir("codex", t.account));
+    spawned(server.pid ?? undefined);
     finished = new Promise((res) => {
       const b = new CodexBridge({ key: t.key, threadId: t.sessionId, cwd: t.cwd, server, out: (o) => (out(o), "bridge" in o && o.bridge === "exit" && res()), onSession: (id) => sessionNamed(id), onApprovals: (items) => approvals(items) });
       send = (c) => b.command(c);
       openNow = () => b.openApprovals;
       busy = () => b.isRunning;
-      b.start().catch((e: unknown) => out({ bridge: "error", message: e instanceof Error ? e.message : String(e) }));
+      b.start().catch((e: unknown) => {
+        const message = e instanceof Error ? e.message : String(e);
+        if (resumed && launch && Date.now() - spawnedAt < RESUME_GRACE_MS) recordResumeError(file, launch.id, message);
+        out({ bridge: "error", message });
+      });
     });
   } else {
     finished = new Promise((res) => {
@@ -468,7 +532,34 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
         staging: stagingDir(ROOT, t.key),
         onSession: (id) => sessionNamed(id),
         onApprovals: (items) => approvals(items),
-        out: (o) => (out(o), "bridge" in o && o.bridge === "exit" && res()),
+        onSpawn: (pid) => spawned(pid),
+        ...(minted
+          ? {
+              onMintRejected: () => {
+                // The agent refused the minted id: go on unnamed, bound at `init` like a Codex thread.
+                logDebug({ kind: "bridge", what: "session id refused, starting unnamed", key: t.key, ok: false });
+                leases.release(t.key, holder);
+                if (launch) {
+                  deleteLaunch(file, launch.id);
+                  launch = new LaunchWriter(file, { ...launch.base, id: LaunchWriter.newId("codex"), sessionId: null, startedAt: new Date().toISOString() });
+                  launch.write({});
+                }
+                t.key = `${t.provider}/${t.account}/new`;
+                t.sessionId = null;
+                return t.key;
+              },
+            }
+          : {}),
+        out: (o) => {
+          if (resumed && launch && "bridge" in o && o.bridge === "exit" && o.code !== 0 && Date.now() - spawnedAt < RESUME_GRACE_MS) {
+            const id = launch.id;
+            void b.stderrTail().then((tail) => recordResumeError(file, id, tail || `the agent exited with code ${o.code ?? "signal"}`)).finally(() => res());
+            out(o);
+            return;
+          }
+          out(o);
+          if ("bridge" in o && o.bridge === "exit") res();
+        },
       });
       send = (c) => b.command(c);
       openNow = () => b.openApprovals;
@@ -480,18 +571,31 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
   const rl = readline.createInterface({ input: process.stdin });
   rl.on("line", (line) => {
     if (!line.trim()) return;
+    let c: BridgeCommand;
     try {
-      send(JSON.parse(line) as BridgeCommand);
+      c = JSON.parse(line) as BridgeCommand;
     } catch {
-      out({ bridge: "error", message: "not a JSON command" });
+      return out({ bridge: "error", message: "not a JSON command" });
     }
+    if (c?.cmd === "send" && !firstPrompt) {
+      firstPrompt = true;
+      launch?.write({ firstPromptAt: new Date().toISOString() });
+    }
+    // Closed on purpose (the person closed the tab), not by the app going away: done, not paused.
+    if (c?.cmd === "close" && c.reason === "user" && !closedByUser) {
+      closedByUser = true;
+      launch?.write({ closedReason: "user" });
+    }
+    send(c);
   });
   rl.on("close", () => send({ cmd: "close" }));
   wired = true;
   logDebug({ kind: "bridge", what: "started", key: t.key, ok: true, detail: { provider: t.provider, mode } });
+  if (flags.new) setTimeout(() => pruneLaunches({ throttle: true }), 3_000).unref();
   await finished;
   rl.close();
   done();
+  launch?.end({ code: exitCode, transcript: transcriptOf({ provider: t.provider, account: t.account, sessionId: t.sessionId }) !== null, ...(closedByUser ? { closedReason: "user" } : {}) });
   logDebug({ kind: "bridge", what: "ended", key: t.key, detail: { handedOver } });
   process.off("SIGTERM", onTerm);
   process.off("SIGUSR2", onHandover);

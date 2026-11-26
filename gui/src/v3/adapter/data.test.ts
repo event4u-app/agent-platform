@@ -810,3 +810,41 @@ describe("the New session prefill", () => {
     expect(p.worktree).toBe(false);
   });
 });
+
+describe("sessions Agent Switch started come back after a restart (road-to-sessions-that-come-back, step 1)", () => {
+  const launch = (id: string, over: Record<string, unknown> = {}) => ({ id, lastAliveAt: new Date(NOW - 5 * 60_000).toISOString(), ...over });
+  it("a paused launch is in `paused` with what it says, not in the active list", () => {
+    const rows = [row("live"), row("p", { live: false, mtimeMs: NOW - 20 * 3600_000, status: "paused", origin: "as-chat", launch: launch("p") })];
+    const d = toV3Data(vmWith([account("work")], rows), emptyFeeds(), env());
+    expect(d.paused?.map((s) => s.key)).toEqual(["claude/work/p"]);
+    expect(d.paused?.[0]?.paused).toMatchObject({ status: "paused", launchId: "p", note: "Paused · not running" });
+    expect(d.sessions.map((s) => s.key)).toEqual(["claude/work/live"]);
+  });
+  it("each status says what happened; an uncertain pause and a failed resume say so", () => {
+    const rows = [
+      row("i", { live: false, status: "interrupted", launch: launch("i") }),
+      row("f", { live: false, status: "failed", launch: launch("f", { failReason: "spawn-failed" }) }),
+      row("u", { live: false, status: "unknown", launch: launch("u") }),
+      row("m", { live: false, status: "paused", launch: launch("m", { uncertain: true }) }),
+      row("r", { live: false, status: "paused", launch: launch("r", { resumeError: "folder is gone" }) }),
+    ];
+    const d = toV3Data(vmWith([account("work")], rows), emptyFeeds(), env());
+    const note = (id: string) => d.paused?.find((s) => s.key === `claude/work/${id}`)?.paused?.note;
+    expect(note("i")).toBe("Interrupted before it saved");
+    expect(note("f")).toBe("Didn't start");
+    expect(note("u")).toBe("Can't tell if it is running");
+    expect(note("m")).toBe("Paused · may still be running");
+    expect(note("r")).toBe("Resume failed");
+    expect(d.paused?.find((s) => s.key === "claude/work/r")?.paused?.error).toBe("folder is gone");
+  });
+  it("a dismissed launch, a user-closed one and a running one are not paused; they list like any session", () => {
+    const rows = [
+      row("d", { live: false, status: "paused", launch: launch("d", { dismissedAt: new Date(NOW).toISOString() }) }),
+      row("e", { live: false, mtimeMs: NOW - 3600_000, status: "ended", launch: launch("e", { closedReason: "user" }) }),
+      row("l", { live: true, status: "live", launch: launch("l") }),
+    ];
+    const d = toV3Data(vmWith([account("work")], rows), emptyFeeds(), env());
+    expect(d.paused ?? []).toEqual([]);
+    expect(d.sessions.map((s) => s.key).sort()).toEqual(["claude/work/d", "claude/work/e", "claude/work/l"]);
+  });
+});

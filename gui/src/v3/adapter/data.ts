@@ -466,6 +466,23 @@ export function projectLabels(roots: readonly string[]): Map<string, string> {
 export const DEFAULT_DONE_AFTER_MS = 15 * 60_000;
 /** Quiet longer than this and a session moves to the folded "Older than a day" group. */
 const OLDER_MS = 24 * 3600_000;
+/** The Paused group lists at most this many, most recently alive first. */
+const PAUSED_ROWS = 50;
+
+/** What a paused row says about a session the app started that stopped without being closed. Pure. */
+export function pausedFacts(r: SessionRow): NonNullable<RowSession["paused"]> {
+  const status = r.status === "interrupted" || r.status === "failed" || r.status === "unknown" ? r.status : "paused";
+  const launchId = r.launch?.id ?? r.sessionId;
+  const error = r.launch?.resumeError ?? (status === "failed" ? r.launch?.failReason : undefined);
+  const note =
+    status === "interrupted" ? "Interrupted before it saved"
+    : status === "failed" ? "Didn't start"
+    : status === "unknown" ? "Can't tell if it is running"
+    : r.launch?.resumeError ? "Resume failed"
+    : r.launch?.uncertain ? "Paused · may still be running"
+    : "Paused · not running";
+  return { status, note, launchId, ...(error ? { error } : {}) };
+}
 
 export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Data {
   const now = env.now;
@@ -513,7 +530,9 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
   const titleOf = (r: SessionRow) => r.library?.name || r.summary || basename(r.cwd) || r.sessionId.slice(0, 8);
 
   const childCtx: ChildContext = { accountOf: (provider, profile) => { const a = accounts.get(accountId(provider, profile)); return a ? { color: a.color, nearLimit: nearLimit(a) } : undefined; }, needing, now };
-  const roots = rows.filter((r) => !r.parent && (r.live || r.mtimeMs >= today));
+  // A session the app started that stopped without being closed: the Paused group, not "done".
+  const isPaused = (r: SessionRow) => !r.live && !r.launch?.dismissedAt && (r.status === "paused" || r.status === "interrupted" || r.status === "failed" || r.status === "unknown");
+  const roots = rows.filter((r) => !r.parent && !isPaused(r) && (r.live || r.mtimeMs >= today));
   // Active, quiet past the done-after time (Done today), or quiet for over a day (Older).
   // Something that needs the user or is working never leaves the active list.
   const doneAfter = env.doneAfterMs ?? DEFAULT_DONE_AFTER_MS;
@@ -524,7 +543,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
   };
   // Keys the sidebar files under Done today or Older though they still run, for the table's tabs.
   const endedLive = new Set<string>();
-  const sessions: RowSession[] = roots.map((r) => {
+  const toRow = (r: SessionRow): RowSession => {
     const key = sessionKey(r);
     const pr = prsOf(r)[0];
     const own = sessionFromRow(r, now);
@@ -550,7 +569,14 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
       needsYou,
       ...(when === "older" ? { older: true } : when === "done" ? { doneToday: true } : {}),
     };
-  });
+  };
+  const sessions: RowSession[] = roots.map(toRow);
+  const lastAlive = (r: SessionRow) => Date.parse(r.launch?.lastAliveAt ?? "") || r.mtimeMs;
+  const paused: RowSession[] = rows
+    .filter(isPaused)
+    .sort((a, b) => lastAlive(b) - lastAlive(a))
+    .slice(0, PAUSED_ROWS)
+    .map((r) => ({ ...toRow(r), paused: pausedFacts(r) }));
 
   const limits = vm.accounts.filter((a) => !a.disabled).map((a) => limitAccount(a, now)).filter((a): a is LimitAccount => a !== null);
   const pageAccounts: PageAccount[] = vm.accounts.flatMap((a): PageAccount[] => {
@@ -673,6 +699,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     history: doneToday(feeds.needs?.history ?? [], now),
     activity: activityFromEntries(feeds.activity ?? []),
     sessions,
+    paused,
     limits,
     accounts: pageAccounts,
     table,

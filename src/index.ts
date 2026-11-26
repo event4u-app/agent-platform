@@ -55,6 +55,7 @@ import { cmdPr, cmdWorktrees } from "./commands/pr.js";
 import { cmdPrCreate } from "./commands/pr-create.js";
 import { cmdChanges } from "./commands/changes.js";
 import { cmdBridge, cmdFiles, cmdTimeline } from "./commands/bridge.js";
+import { cmdLaunches } from "./commands/launches.js";
 import { cmdArena, cmdWorkflows } from "./commands/workflows.js";
 import { cmdDeliberation } from "./commands/deliberation.js";
 import { cmdAgents } from "./commands/agents.js";
@@ -231,6 +232,7 @@ async function main(): Promise<void> {
     case "arena": return cmdArena(positional, flags);
     case "deliberation": return cmdDeliberation(positional, flags);
     case "bridge": return cmdBridge(providerId, positional[0], flags);
+    case "launches": return cmdLaunches(positional[0], positional[1], flags);
     case "agents": return cmdAgents(positional, flags, rest.includes("--") ? rest.slice(rest.indexOf("--") + 1) : undefined);
     case "files": return cmdFiles(positional[0], flags);
     case "diff": return cmdDiff(positional[0], positional[1], flags);

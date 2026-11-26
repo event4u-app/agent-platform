@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bot, ChevronDown, ChevronRight, Folder, Gavel, SquareTerminal, Swords, Users, Workflow as WorkflowIcon } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight, Folder, Gavel, SquareTerminal, Swords, Users, Workflow as WorkflowIcon, X } from "lucide-react";
 import { cn } from "../lib/utils.js";
 import { SessionStateIcon, type StateSource } from "../ui/SessionStateIcon.js";
 import type { IdentityColor, SessionState } from "../vm/types.js";
@@ -72,6 +72,8 @@ export interface RowSession {
   stateSource?: StateSource | null;
   /** D3: "no update in 34m" — working by the host's word, nothing changed since. */
   quiet?: string | null;
+  /** A session Agent Switch started that stopped without being closed (the app quit, a crash): the Paused group. */
+  paused?: { status: "paused" | "interrupted" | "failed" | "unknown"; note: string; launchId: string; error?: string };
 }
 
 /** A subagent's label: its type and, when known, the first line of its Task description. Pure. */
@@ -119,6 +121,8 @@ export const statusGroup = (s: RowSession): StatusGroup => (statusRank(s) <= 1 ?
 
 /** A group longer than this shows its first rows and "N more" (proposal B). */
 export const GROUP_ROWS = 5;
+/** The Paused group opens by itself up to this many rows; past it, it starts folded with its count. */
+const PAUSED_OPEN_MAX = 5;
 
 /** The default order of the list, the same in window and tray (spec §5.2). */
 export const DEFAULT_SORT: SortBy = "status";
@@ -240,6 +244,7 @@ export function trailing(s: RowSession, { counts = true, second = false }: { cou
     const waiting = waitingChild(s.children);
     if (s.needsYou || waiting) return <span className="size-1.5 shrink-0 rounded-full bg-ac-warn" aria-label="needs you" title={waiting ? `${waiting.label} needs you` : undefined} />;
   }
+  if (s.paused) return <span className={cn("min-w-0 shrink truncate text-[11px]", s.paused.error || s.paused.status === "failed" ? "text-ac-alert-text" : "text-ac-muted")} title={s.paused.error ?? s.paused.note}>{s.paused.note}</span>;
   if (s.quiet) return <span className="shrink-0 text-[11px] text-ac-muted">{s.quiet}</span>;
   const running = counts ? runningOf(s.children) : 0;
   if (running)
@@ -257,7 +262,7 @@ export function childrenSlot(s: RowSession, { second = false }: { second?: boole
   if (second) return runningOf(s.children) > 0;
   if (s.account.nearLimit || (prProblem(s) && !second)) return false;
   if (s.state !== "needs-you" && (s.needsYou || waitingChild(s.children))) return !!waitingChild(s.children);
-  if (s.quiet) return false;
+  if (s.paused || s.quiet) return false;
   return runningOf(s.children) > 0;
 }
 
@@ -765,7 +770,16 @@ export function SessionsZone({
   onRowMenu,
   currentChild,
   under,
+  endedCounts,
+  pausedRows,
+  onDismiss,
 }: {
+  /** Sessions the app started that stopped without being closed: a Paused group above the list, open while short. */
+  pausedRows?: RowSession[];
+  /** Hides a paused row (by its launch id); the session itself, its transcript and library row stay. */
+  onDismiss?: (launchId: string) => void;
+  /** Done today and Older counted over the window's whole list; absent: counted from `sessions` (the tray, whose list holds them). */
+  endedCounts?: ReturnType<typeof endedRows>;
   /** Inside a tile, under its session row: what the session asks of you (Needs you › Sessions). */
   under?: (key: string) => ReactNode;
   /** A subagent open in the workbench: its row is selected under its (active) session. */
@@ -831,7 +845,10 @@ export function SessionsZone({
   const order = useHeldOrder(sorted.map((s) => s.key), engaged || !!holdOrder);
   const byKey = new Map(sorted.map((s) => [s.key, s]));
   const live = order.map((k) => byKey.get(k)!);
-  const doneRows = endedRows(sessions, nowMs, lastActiveOf).filter((g) => g.count > 0);
+  const ended = endedCounts ?? endedRows(sessions, nowMs, lastActiveOf);
+  const [pausedFold, setPausedFold] = useState<boolean | null>(null);
+  const pausedOpen = pausedFold ?? (pausedRows?.length ?? 0) <= PAUSED_OPEN_MAX;
+  const doneRows = ended.filter((g) => g.count > 0);
   const byStatus = group === "status";
   const grouped = byStatus || (group !== "none" && !!groupOf);
   const groupKey = (s: RowSession) => (byStatus ? statusGroup(s) : (groupOf!(s.key) ?? ""));
@@ -893,6 +910,54 @@ export function SessionsZone({
       {selection && <BatchBar compact count={selection.size} actions={batch} className={cn("mb-1.5", card ? "mx-2.5" : "mx-1.5")} />}
       {/* Cards line up with the tabs over them and the filter under them (owner, 2026-11-25): the same 10 px inset. */}
       <div className={card ? "px-2.5" : "px-1.5"} data-session-list {...holdBind}>
+        {pausedRows && pausedRows.length > 0 && [
+          <button
+            key="h:paused"
+            type="button"
+            aria-expanded={pausedOpen}
+            onClick={() => setPausedFold(!pausedOpen)}
+            title="Started here and stopped without being closed, as when the app quit. Open one to continue it."
+            className="flex h-7 w-full items-center gap-1.5 rounded-md px-1.5 text-left text-[11.5px] text-ac-muted hover:bg-ac-raise"
+          >
+            {pausedOpen ? <ChevronDown className="size-3 shrink-0" /> : <ChevronRight className="size-3 shrink-0" />}
+            <span className="min-w-0 truncate font-medium text-ac-soft">Paused</span>
+            <span data-group-count="" className="ml-auto inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-ac-raise px-1.5 text-[10.5px] tabular-nums leading-none text-ac-soft">{pausedRows.length}</span>
+          </button>,
+          ...(pausedOpen
+            ? pausedRows.map((s) => (
+                <div key={`p:${s.key}`} data-paused-row="" className="group/paused relative">
+                  <SessionRow
+                    s={s}
+                    active={s.key === activeKey}
+                    comfortable={comfortable}
+                    selecting={!!selection}
+                    checked={selection?.has(s.key)}
+                    open={openKeys.has(s.key)}
+                    onSelect={onSelect}
+                    onToggleChildren={onToggleChildren}
+                    onCheck={onCheck}
+                    onPeek={onPeek}
+                    onSubagent={onSubagent}
+                    onBoard={onBoard}
+                    age={ageOf(s)}
+                    onMenu={onRowMenu}
+                  />
+                  {onDismiss && s.paused && (
+                    <button
+                      type="button"
+                      aria-label={`Dismiss ${s.title}`}
+                      title="Dismiss: hide it here. The session stays in All sessions."
+                      onClick={() => onDismiss(s.paused!.launchId)}
+                      className="absolute right-1 top-1 hidden size-5 items-center justify-center rounded text-ac-muted hover:bg-ac-raise hover:text-ac-text focus-visible:inline-flex group-hover/paused:inline-flex"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  )}
+                </div>
+              ))
+            : []),
+          <div key="d:paused" className="mx-1.5 my-1 h-px bg-ac-line" />,
+        ]}
         {live.length === 0 && !loading && (
           <p className="px-2 py-1.5 text-[12px] text-ac-muted">
             No sessions running.{" "}

@@ -32,6 +32,8 @@ export interface DispatchIpc {
   hostEnd(key: string): Promise<void>;
   hostRespawn(key: string, change: { model?: string; effort?: string }): Promise<void>;
   setLibraryFlag(key: string, flag: "pin" | "archive", on: boolean): Promise<void>;
+  /** Hides a paused session the app started (`launches dismiss`); absent: the Paused rows have no Dismiss. */
+  dismissLaunch?(id: string): Promise<void>;
   setAutoKeep(on: boolean): Promise<void>;
   setOpenDefault(target: string, repo?: string): Promise<void>;
   setOpenTerminal(id: string): Promise<void>;
@@ -486,6 +488,8 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       if (a.op === "auto-keep") return run(deps, "Auto-keep", deps.ipc.setAutoKeep(a.value));
       if (a.op === "resume") return deps.open({ kind: "terminal", run: { args: ["sessions", "resume", a.key, "--yes"], title: "Resume" } });
       return run(deps, a.op === "pin" ? "Pin" : "Archive", deps.ipc.setLibraryFlag(a.key, a.op, a.value));
+    case "launch":
+      return deps.ipc.dismissLaunch ? run(deps, "Dismiss", deps.ipc.dismissLaunch(a.id)) : undefined;
     case "palette":
       if (a.entry.id === NEW_CHAT) return deps.newChat?.();
       return;

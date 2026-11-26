@@ -112,3 +112,18 @@ describe("useBridge", () => {
     expect(bridgeLine(JSON.stringify({ bridge: "session", key: "k", commands: ["a", 1] })).bridge?.commands).toEqual(["a"]);
   });
 });
+
+describe("closing a chat on purpose (road-to-sessions-that-come-back)", () => {
+  it("close() tells the bridge the person closed it, so the session is not shown as paused; an unmount does not", async () => {
+    const f = fake();
+    const { unmount } = render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    await flush();
+    act(() => api!.close());
+    await flush();
+    unmount();
+    await flush();
+    expect(f.sent).toEqual([{ cmd: "close", reason: "user" }, { cmd: "close" }]);
+  });
+});

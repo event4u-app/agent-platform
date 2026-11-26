@@ -319,6 +319,11 @@ export async function setLibraryFlag(key: string, flag: "pin" | "archive", on: b
   await runCli(["sessions", on ? flag : `un${flag}`, key]);
 }
 
+/** `launches dismiss <id>`: hides a paused session the app started; its transcript and library row stay. */
+export async function dismissLaunch(id: string): Promise<void> {
+  await runCli(["launches", "dismiss", id]);
+}
+
 /** `timeline <session> --json`: one page of the session's history as AS events — `limit` drawn
  *  rows before index `before`, or every event from index `from` on. `earlierPrompts`: prompts
  *  before the page; `hidden`: the bookkeeping lines left out, by kind. */

@@ -6,7 +6,9 @@
  * import is a no-op, and kept in arrival order per producer. Everything else —
  * `sessions`, `lineage` — is a projection that `rebuildProjections` can drop and
  * replay from `events` at any time. `library`, `vault`, `git_facts`, `pr_cache`
- * and `attention` are created here and filled by later phases.
+ * and `attention` are created here and filled by later phases. `launches` is not
+ * a projection either: it holds what AS meant to start and the user's dismissals
+ * (src/launches.ts), facts no event carries.
  *
  * Identities follow ADR-007: a session key is `provider/account/sessionId`,
  * a subagent `provider/account/sessionId#agentId`. Privacy floor: no prompt or
@@ -21,6 +23,16 @@ import * as path from "node:path";
 import { openDriver, type Driver } from "./driver.js";
 
 export const STORE_SCHEMA_VERSION = 1;
+
+/** Additive and unversioned: an older binary ignores the table. Also run alone by the launch path's short connection. */
+export const LAUNCHES_SCHEMA = `
+CREATE TABLE IF NOT EXISTS launches (
+  id TEXT PRIMARY KEY, provider TEXT NOT NULL, account TEXT NOT NULL, session_id TEXT, origin TEXT NOT NULL, cwd TEXT NOT NULL,
+  mode TEXT, model TEXT, started_at TEXT NOT NULL, pid INTEGER, child_pid INTEGER, first_prompt_at TEXT, last_alive_at TEXT,
+  ended_at TEXT, closed_reason TEXT, fail_reason TEXT, resume_error TEXT, resume_error_at TEXT, dismissed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS launches_session ON launches (provider, account, session_id);
+`;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (
@@ -81,7 +93,7 @@ CREATE TABLE IF NOT EXISTS attention (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, subject TEXT NOT NULL, created_at TEXT NOT NULL,
   snoozed_until_change TEXT, done_at TEXT
 );
-`;
+${LAUNCHES_SCHEMA}`;
 
 /** The fields a stored event may carry. Anything else is dropped at ingest. */
 const ALLOWED: Record<string, "string" | "resume" | "lineage"> = {

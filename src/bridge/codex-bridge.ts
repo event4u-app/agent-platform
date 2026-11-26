@@ -37,6 +37,10 @@ export class AppServer {
     });
   }
 
+  get pid(): number | null {
+    return this.child.pid ?? null;
+  }
+
   static spawn(bin: string, codexHome: string, spawn: (c: string, a: string[], o: SpawnOptions) => ChildProcess = nodeSpawn): AppServer {
     return new AppServer(spawn(bin, ["app-server"], { env: { ...process.env, CODEX_HOME: codexHome }, stdio: ["pipe", "pipe", "pipe"] }));
   }

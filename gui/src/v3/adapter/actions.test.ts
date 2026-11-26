@@ -27,6 +27,7 @@ function deps(needs: NeedItem[] = [need({ id: "n1" }), need({ id: "n2", kind: "l
     hostEnd: vi.fn(async () => {}),
     hostRespawn: vi.fn(async () => {}),
     setLibraryFlag: vi.fn(async () => {}),
+    dismissLaunch: vi.fn(async () => {}),
     setAutoKeep: vi.fn(async () => {}),
     setOpenDefault: vi.fn(async () => {}),
     setOpenTerminal: vi.fn(async () => {}),
@@ -773,5 +774,14 @@ describe("End…", () => {
     expect(d.ipc.hostEnd).not.toHaveBeenCalled();
     await dispatchV3({ type: "end", key: "claude/work/h" }, d);
     expect(d.ipc.hostEnd).toHaveBeenCalledWith("claude/work/h");
+  });
+});
+
+describe("a paused session is dismissed by its launch id (road-to-sessions-that-come-back)", () => {
+  it("runs the CLI and refreshes", async () => {
+    const d = deps();
+    await dispatchV3({ type: "launch", op: "dismiss", id: "l_abc123" }, d);
+    expect(d.ipc.dismissLaunch).toHaveBeenCalledWith("l_abc123");
+    expect(d.refresh).toHaveBeenCalled();
   });
 });

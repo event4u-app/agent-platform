@@ -57,6 +57,7 @@ import { choiceArgs, newWorktree, type StartChoice } from "../start-choice.js";
 import { commandPlan, terminalName } from "../terminals.js";
 import { openSettingsFile, readOpenSettings, realEnv } from "../open-in.js";
 import { routedStart } from "./routing.js";
+import { runLaunch, transcriptOf } from "./launches.js";
 import {
   CLAUDE_HOME,
   CLAUDE_JSON,
@@ -445,6 +446,9 @@ export function cmdRun(
     die((e as Error).message);
   }
 
+  // An interactive Claude start is recorded (and gets its id from here); anything else runs untouched.
+  const rec = providerId === "claude" ? runLaunch(n, passthrough) : { args: passthrough, writer: null };
+  passthrough = rec.args;
   if (wantTmux) {
     if (!tmuxAvailable()) {
       console.log("(--tmux unavailable — tmux not found or Windows; running normally.)");
@@ -455,10 +459,15 @@ export function cmdRun(
       recordManagedSession(sess, { provider: providerId, profile: n });
       const argv = newSessionArgs(sess, p.envVar, configDir(providerId, n), [p.binary, ...passthrough], sessionAgentConfigEnv(providerId, n));
       const res = spawnSync("tmux", argv, { stdio: "inherit" });
+      // A detach also returns here while the session runs on: no close reason, the pid file decides.
+      rec.writer?.end({});
       process.exit(res.status ?? 1);
     }
   }
-  process.exit(launch(p, n, passthrough));
+  const code = launch(p, n, passthrough);
+  // `launch` returns only when the agent itself ended (a killed `run` never gets here): exit 0 is the person quitting it.
+  rec.writer?.end({ code, transcript: transcriptOf(rec.writer.base) !== null, ...(code === 0 ? { closedReason: "user" } : {}) });
+  process.exit(code);
 }
 
 function printProfileLine(providerId: ProviderId, name: string, showLive: boolean): void {

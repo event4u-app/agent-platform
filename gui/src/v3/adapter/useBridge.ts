@@ -171,7 +171,8 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
     review: () => send({ cmd: "review", target: "uncommitted" }),
     setModel: (model) => send({ cmd: "set-model", model }),
     setMode: (mode) => (set((p) => ({ ...p, mode })), send({ cmd: "set-mode", mode })),
-    close: () => send({ cmd: "close" }),
+    // The person closed the chat: the launch record ends as closed, not paused. An unmount (the app quitting) sends a plain close.
+    close: () => send({ cmd: "close", reason: "user" }),
     loadEarlier: async () => {
       const at = s.earlier;
       if (!spec || !("key" in spec) || !at) return;

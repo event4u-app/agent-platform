@@ -118,6 +118,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-switch keep-signed-in [on|off|status] [--json]   let the service keep unused logins from lapsing (default on)
   agent-switch terminal-sync [on|off|status] [--json]   a claude or codex typed in your terminal runs in Agent Switch, so the app types into the same session (default on)
   agent-switch auto-reset [on|off|status] [--json]   at 100 % the service redeems one banked Codex reset by itself, once per cycle (default off)
+  agent-switch launches [list|dismiss|undismiss] [id] [--json]   sessions the app started; a dismissed one leaves the Paused group, its transcript stays
   agent-switch uninstall [--force]             remove all agent-switch data + daemon
   agent-switch usage history [--provider P] [--profile <name>] [--json]   daemon-recorded usage samples per profile
   agent-switch tooling [--json]                ecosystem tool readout (agent-config, rtk, provider CLIs)

@@ -37,7 +37,8 @@ export type BridgeCommand =
   | { cmd: "review"; target: "uncommitted" | { baseBranch: string } }
   | { cmd: "set-model"; model: string }
   | { cmd: "set-mode"; mode: PermissionMode }
-  | { cmd: "close" };
+  /** `reason: "user"`: the person closed the chat on purpose (it then reads as done, not paused). */
+  | { cmd: "close"; reason?: "user" };
 
 /** What the bridge writes; one JSON object per stdout line. */
 export type BridgeOutput =
@@ -68,6 +69,14 @@ export interface ClaudeBridgeOptions {
   onSession?: (sessionId: string) => void;
   /** Told whenever the open approvals change, so the Needs-you queue can show them. */
   onApprovals?: (open: { id: string; tool: string; summary: string }[]) => void;
+  /** Told the agent's pid right after each spawn (undefined: the spawn failed). */
+  onSpawn?: (pid: number | undefined) => void;
+  /**
+   * The session id was minted here: should the agent reject `--session-id` (it exits non-zero
+   * within 3 s, before `init` and before any message), it is started once more without one.
+   * Returns the key to go on under.
+   */
+  onMintRejected?: () => string;
   out: (o: BridgeOutput) => void;
   spawn?: (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess;
 }
@@ -99,30 +108,57 @@ export class ClaudeBridge {
   private readonly pending = new Map<string, Json>();
   private mode: PermissionMode;
   private announced = false;
+  /** Written to an agent that has not said `init` yet: replayed if that agent turns out to have refused the id. */
+  private unacked: Json[] = [];
+  private closing = false;
+  private errTail = "";
+  private stderrEnded: Promise<void> = Promise.resolve();
 
-  constructor(private readonly o: ClaudeBridgeOptions) {
+  constructor(private o: ClaudeBridgeOptions) {
     this.mode = o.mode;
   }
 
   start(): void {
     const spawn = this.o.spawn ?? nodeSpawn;
+    const startedAt = Date.now();
     const child = spawn(this.o.bin, claudeArgs({ sessionId: this.o.sessionId, fresh: this.o.fresh, mode: this.mode, model: this.o.model }), {
       cwd: this.o.cwd,
       env: { ...process.env, ...this.o.env, CLAUDE_CONFIG_DIR: this.o.configDir },
       stdio: ["pipe", "pipe", "pipe"],
     });
     this.child = child;
+    this.o.onSpawn?.(child.pid);
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (d: string) => this.onData(d));
-    child.stderr?.on("data", () => {
-      /* the agent's own diagnostics; the events carry what the window needs */
+    // The agent's own diagnostics: the events carry what the window needs; the tail is kept for a failed resume.
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (d: string) => {
+      this.errTail = (this.errTail + d).slice(-1000);
+    });
+    this.stderrEnded = new Promise((res) => {
+      if (!child.stderr) return res();
+      child.stderr.on("close", () => res());
+      child.stderr.on("end", () => res());
     });
     // A start that fails (binary missing) emits no exit: end the bridge here, or it waits forever.
     child.on("error", (err) => {
       this.o.out({ bridge: "error", message: err.message });
       this.o.out({ bridge: "exit", code: null });
     });
-    child.on("exit", (code) => this.o.out({ bridge: "exit", code }));
+    child.on("exit", (code) => {
+      const rejected = this.o.fresh && this.o.onMintRejected && code !== 0 && code !== null && !this.announced && Date.now() - startedAt < 3000;
+      if (!rejected) return this.o.out({ bridge: "exit", code });
+      const key = this.o.onMintRejected!();
+      this.o = { ...this.o, key, sessionId: null, fresh: false, onMintRejected: undefined };
+      this.errTail = "";
+      this.buf = "";
+      const replay = this.unacked;
+      this.unacked = [];
+      this.start();
+      // The refused agent never read it; the window already shows it as sent.
+      for (const m of replay) this.write(m);
+      if (this.closing) this.child?.stdin?.end();
+    });
     this.o.out({ bridge: "ready", key: this.o.key, mode: this.mode });
   }
 
@@ -150,6 +186,7 @@ export class ClaudeBridge {
       }
       if (e.type === "system" && e.subtype === "init" && !this.announced) {
         this.announced = true;
+        this.unacked = [];
         const [provider, account] = this.o.key.split("/");
         const commands = Array.isArray(e.slash_commands) ? (e.slash_commands as unknown[]).filter((c): c is string => typeof c === "string") : [];
         this.o.out({ bridge: "session", key: `${provider}/${account}/${String(e.session_id)}`, model: typeof e.model === "string" ? e.model : null, mode: typeof e.permissionMode === "string" ? e.permissionMode : null, commands });
@@ -183,6 +220,7 @@ export class ClaudeBridge {
 
   private dispatch(msg: Json): void {
     this.running = true;
+    if (!this.announced && this.o.onMintRejected) this.unacked.push(msg);
     this.write(msg);
     // The stream does not echo the user's message; the timeline shows it when it is sent.
     const content = (msg.message as Json).content;
@@ -271,6 +309,7 @@ export class ClaudeBridge {
       case "review":
         return this.o.out({ bridge: "error", message: "Claude has no review command here; ask for a review in the chat" });
       case "close":
+        this.closing = true;
         this.child?.stdin?.end();
         return;
     }
@@ -285,5 +324,13 @@ export class ClaudeBridge {
   }
   get queued(): number {
     return this.queue.length;
+  }
+  get pid(): number | null {
+    return this.child?.pid ?? null;
+  }
+  /** The last of what the agent wrote on stderr, once its stream has ended (bounded wait). */
+  async stderrTail(waitMs = 500): Promise<string> {
+    await Promise.race([this.stderrEnded, new Promise((r) => setTimeout(r, waitMs).unref())]);
+    return this.errTail.trim();
   }
 }
