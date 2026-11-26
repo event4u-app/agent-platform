@@ -77,14 +77,20 @@ pub fn term_open(
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
 
     // Stream pty output to the channel until EOF (process closed the pty),
-    // then report exit. Lossy UTF-8 is fine for terminal display.
+    // then report exit. A character split across two reads is held back until
+    // its remaining bytes arrive (see take_utf8).
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];
+        let mut pending: Vec<u8> = Vec::new();
         loop {
             match reader.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    let data = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    pending.extend_from_slice(&buf[..n]);
+                    let data = take_utf8(&mut pending);
+                    if data.is_empty() {
+                        continue;
+                    }
                     if on_event.send(TermEvent::Data { data }).is_err() {
                         break;
                     }
@@ -96,6 +102,41 @@ pub fn term_open(
 
     state.0.lock().unwrap().insert(id, Session { writer, master: pair.master, child });
     Ok(id)
+}
+
+/// Decode the complete UTF-8 in `pending` and leave an incomplete trailing
+/// sequence in it for the next read. A pty read can end mid-character (`─` is
+/// three bytes); decoding each chunk on its own turned the halves into `�`,
+/// which also takes up the wrong number of columns and shifts every following
+/// cursor move. Genuinely invalid bytes still become `�`.
+fn take_utf8(pending: &mut Vec<u8>) -> String {
+    let mut out = String::new();
+    let mut start = 0;
+    loop {
+        match std::str::from_utf8(&pending[start..]) {
+            Ok(s) => {
+                out.push_str(s);
+                start = pending.len();
+                break;
+            }
+            Err(e) => {
+                let valid = start + e.valid_up_to();
+                out.push_str(std::str::from_utf8(&pending[start..valid]).unwrap());
+                match e.error_len() {
+                    Some(bad) => {
+                        out.push('\u{FFFD}');
+                        start = valid + bad;
+                    }
+                    None => {
+                        start = valid;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    pending.drain(..start);
+    out
 }
 
 #[tauri::command]
@@ -120,4 +161,40 @@ pub fn term_close(state: State<PtyState>, id: u64) -> Result<(), String> {
         let _ = s.child.kill();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::take_utf8;
+
+    fn feed(chunks: &[&[u8]]) -> String {
+        let mut pending = Vec::new();
+        let mut out = String::new();
+        for c in chunks {
+            pending.extend_from_slice(c);
+            out.push_str(&take_utf8(&mut pending));
+        }
+        out
+    }
+
+    #[test]
+    fn a_character_split_across_reads_is_reassembled() {
+        let line = "──── ❯ Try".as_bytes();
+        for cut in 0..=line.len() {
+            assert_eq!(feed(&[&line[..cut], &line[cut..]]), "──── ❯ Try", "cut at {cut}");
+        }
+    }
+
+    #[test]
+    fn an_incomplete_tail_waits_for_the_next_read() {
+        let mut pending = "a─".as_bytes()[..2].to_vec();
+        assert_eq!(take_utf8(&mut pending), "a");
+        assert_eq!(pending, vec![0xE2]);
+    }
+
+    #[test]
+    fn invalid_bytes_still_become_replacement_characters() {
+        assert_eq!(feed(&[b"a\xFFb"]), "a\u{FFFD}b");
+        assert_eq!(feed(&[b"\xE2\x94x"]), "\u{FFFD}x");
+    }
 }
