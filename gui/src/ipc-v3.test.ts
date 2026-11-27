@@ -63,7 +63,8 @@ describe("v3 IPC calls", () => {
 
   it("changes and the review carry the count of files past the cap", async () => {
     execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ files: [{ status: "M", path: "a b.ts", added: 1, removed: 0 }], more: 4 }), stderr: "" });
-    expect(await ipc.sessionChanges("k")).toEqual({ files: [{ status: "M", path: "a b.ts", added: 1, removed: 0 }], more: 4 });
+    // A CLI that names no source, shelf or stash: git, and none of either (Changes | Shelf | Stash, 2026-11-27).
+    expect(await ipc.sessionChanges("k")).toEqual({ files: [{ status: "M", path: "a b.ts", added: 1, removed: 0 }], more: 4, source: { kind: "git" }, stashes: [], shelves: [] });
     execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ files: [], shared: [], base: null, baseRef: "HEAD", note: null, omitted: 0, more: 4, fingerprint: "f" }), stderr: "" });
     expect(await ipc.sessionReview("k", "uncommitted")).toMatchObject({ more: 4 });
   });

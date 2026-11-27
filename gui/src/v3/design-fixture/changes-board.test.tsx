@@ -30,7 +30,7 @@ afterEach(cleanup);
 describe("the Changes board", () => {
   it("its steps reach the Changes window, which names the commits and offers Create PR", () => {
     render(<Scene />);
-    for (const s of BOARDS.changes.steps ?? []) {
+    for (const s of BOARDS["changes-pr"].steps ?? []) {
       if (!("click" in s)) continue;
       fireEvent.click(screen.getAllByRole("button", { name: new RegExp(s.click.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) })[0]);
     }
