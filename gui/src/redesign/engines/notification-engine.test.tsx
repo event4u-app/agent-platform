@@ -20,9 +20,9 @@ const h = vi.hoisted(() => ({
 vi.mock("../../ipc.js", async (orig) => ({
   ...(await orig<typeof import("../../ipc.js")>()),
   listNotifications: async () => h.log,
-  recordNotification: async (kind: AppNotification["kind"], title: string, message: string) => {
+  recordNotification: async (kind: AppNotification["kind"], title: string, message: string, _repeat?: boolean, category?: AppNotification["category"]) => {
     h.recorded.push(title);
-    h.log = [{ id: `r${h.log.length}`, ts: Date.now() + 1, kind, title, message }, ...h.log];
+    h.log = [{ id: `r${h.log.length}`, ts: Date.now() + 1, kind, title, message, ...(category ? { category } : {}) }, ...h.log];
   },
   getOsNotify: async () => true,
   installSessionHooks: async () => {},
@@ -76,7 +76,6 @@ afterEach(cleanup);
 describe("notification engine", () => {
   it("never re-delivers history, but delivers what is recorded while open (desktop, then toast fallback)", async () => {
     h.log = [{ id: "old", ts: 1, kind: "warning", title: "Old event", message: "" }];
-    localStorage.setItem("agent-switch-muted-notif-kinds", "[]"); // default mutes warnings
     mount();
     await waitFor(() => expect(screen.getByTestId("notices").textContent).toBe("Old event"));
     expect(h.desktop).toEqual([]);
@@ -85,14 +84,25 @@ describe("notification engine", () => {
     expect(await screen.findByText(/Usage limit near — claude\/work hit/)).toBeTruthy();
   });
 
-  it("keeps muted kinds out of the sheet and the badge", async () => {
-    localStorage.setItem("agent-switch-muted-notif-kinds", JSON.stringify(["info"]));
+  it("keeps a muted alert type out of the sheet and the badge, and nothing else", async () => {
+    localStorage.setItem("agent-switch-muted-notices", JSON.stringify(["threshold"]));
     h.log = [
-      { id: "a", ts: 1, kind: "info", title: "Muted", message: "" },
-      { id: "b", ts: 2, kind: "error", title: "Shown", message: "" },
+      { id: "a", ts: 1, kind: "info", title: "Muted", message: "", key: "threshold:claude/work" },
+      { id: "b", ts: 2, kind: "info", title: "Claude finished", message: "" },
+      { id: "c", ts: 3, kind: "error", title: "Shown", message: "" },
     ];
     mount();
-    await waitFor(() => expect(screen.getByTestId("notices").textContent).toBe("Shown"));
+    await waitFor(() => expect(screen.getByTestId("notices").textContent).toBe("Claude finished,Shown"));
+  });
+
+  it("by default a waiting session reaches the desktop; a fetch failure stays in the list only", async () => {
+    mount();
+    await waitFor(() => expect(h.click).not.toBeNull());
+    await act(() => notify("warning", "Claude is waiting", "claude/work needs your input."));
+    await waitFor(() => expect(h.desktop).toEqual(["Claude is waiting"]));
+    await act(() => notify("warning", "Usage fetch failed", "claude/work", { category: "fetch" }));
+    await waitFor(() => expect(h.recorded).toContain("Usage fetch failed"));
+    expect(h.desktop).toEqual(["Claude is waiting"]);
   });
 
   it("a clicked desktop notification opens the notifications sheet", async () => {

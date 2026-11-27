@@ -9,8 +9,8 @@ import {
   setAgentConfigNotifiedVersion,
   getNextUsageRefreshAt,
   setNextUsageRefreshAt,
-  getMutedKinds,
-  setMutedKinds,
+  getMutedNotices,
+  setMutedNotices,
   getShareGlobal,
   setShareGlobalFlag,
   getAutoUpdateCheck,
@@ -117,13 +117,18 @@ describe("getNextUsageRefreshAt / setNextUsageRefreshAt", () => {
   });
 });
 
-describe("getMutedKinds default", () => {
-  it("mutes `warning` (fetch failures) when never set; an explicit value wins", () => {
-    expect(getMutedKinds()).toEqual(["warning"]); // unset → default-muted
-    setMutedKinds([]); // user explicitly unmutes everything
-    expect(getMutedKinds()).toEqual([]);
-    setMutedKinds(["error"]);
-    expect(getMutedKinds()).toEqual(["error"]);
+describe("getMutedNotices default", () => {
+  it("mutes only fetch failures when never set; an explicit value wins", () => {
+    expect(getMutedNotices()).toEqual(["fetch"]); // unset → default-muted
+    setMutedNotices([]); // user explicitly unmutes everything
+    expect(getMutedNotices()).toEqual([]);
+    setMutedNotices(["error"]);
+    expect(getMutedNotices()).toEqual(["error"]);
+  });
+
+  it("carries a set stored per notification kind over to the alert type each switch was labelled", () => {
+    localStorage.setItem("agent-switch-muted-notif-kinds", JSON.stringify(["success", "info", "error"]));
+    expect(getMutedNotices()).toEqual(["switch", "threshold", "error"]);
   });
 });
 

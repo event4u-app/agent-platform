@@ -1,7 +1,7 @@
 /**
  * The Sessions zone of the Sessions window (spec §5.2) and the children under
  * a row (§5.2, §9.3; C2): one shared order, one trailing slot by priority, the
- * active row's second line, "Done today", multi-select with the batch bar, and
+ * active row's second line, "Last 7 days", multi-select with the batch bar, and
  * children that unfold under their row with their provenance. Adapted from the
  * reference boards; the data is `sessions --json`.
  */
@@ -61,13 +61,16 @@ export interface RowSession {
   /** Its last activity, for the row's age. */
   lastActiveMs?: number | null;
   branch: string | null;
-  pr: { number: number; ci: string; mergeable: string } | null;
+  /** Why `branch` is null: a checkout on no branch, or no repository. Absent when not known (a row nobody read yet). */
+  noBranch?: "detached" | "none";
+  /** The session's open or draft PR; `lifecycle` as GitHub names it (OPEN, DRAFT). */
+  pr: { number: number; ci: string; mergeable: string; lifecycle?: string } | null;
   children: ChildModel[];
   /** A Needs-you item points at this session. */
   needsYou: boolean;
-  /** Finished today (the "Done today" row), not in the live list. */
-  doneToday?: boolean;
-  /** Quiet for over a day: listed folded under "Older than a day", not in the live list. */
+  /** Ended, or quiet for over a day, within the last 7 days (the "Last 7 days" row); not in the live list. */
+  lastWeek?: boolean;
+  /** Last active more than 7 days ago (the "Older" row); not in the live list. */
   older?: boolean;
   /** Who reported `state` (the dot's tooltip). */
   stateSource?: StateSource | null;
@@ -76,6 +79,9 @@ export interface RowSession {
   /** A session Agent Switch started that stopped without being closed (the app quit, a crash): the Paused group. */
   paused?: { status: "paused" | "interrupted" | "failed" | "unknown"; note: string; launchId: string; error?: string };
 }
+
+/** The branch as a row says it: its name, "detached HEAD", "no repo", or nothing when not known. Pure. */
+export const branchText = (s: Pick<RowSession, "branch" | "noBranch">): string | null => s.branch ?? (s.noBranch === "detached" ? "detached HEAD" : s.noBranch === "none" ? "no repo" : null);
 
 /** A subagent's label: its type and, when known, the first line of its Task description. Pure. */
 export function subagentLabel(c: { type?: unknown; description?: unknown }): string {
@@ -152,7 +158,7 @@ const statusRank = (x: RowSession) => (x.needsYou || x.state === "needs-you" ? 0
 
 /** One order everywhere (window, tray): needs you · CI failing · working · rest; done sessions are not listed. Pure. */
 export function liveOrder(sessions: readonly RowSession[]): RowSession[] {
-  return sessions.filter((s) => s.state !== "done" && !s.doneToday && !s.older).sort((a, b) => statusRank(a) - statusRank(b));
+  return sessions.filter((s) => s.state !== "done" && !s.lastWeek && !s.older).sort((a, b) => statusRank(a) - statusRank(b));
 }
 
 /** The first descendant that needs the user, depth first (D6). Pure. */
@@ -705,8 +711,12 @@ export function SessionRow({
           <div className="mt-0.5 flex min-w-0 items-center gap-1.5 pl-4 text-[11px] text-ac-muted">
             {s.account.color && <AccountMark color={s.account.color} />}
             <span className="shrink-0">{s.account.name}</span>
-            <span>·</span>
-            <span className="truncate">{s.branch ?? "no repo"}</span>
+            {branchText(s) && (
+              <>
+                <span>·</span>
+                <span className="truncate">{branchText(s)}</span>
+              </>
+            )}
             {s.pr && <span className="shrink-0">· #{s.pr.number}</span>}
             {age && <span className="ml-auto shrink-0 pl-1">{age}</span>}
           </div>
@@ -722,17 +732,14 @@ export function SessionRow({
 }
 
 /**
- * Status grouping: ended sessions stay one click away in two rows pinned under the list,
- * Done today and Older; each opens the All sessions window (owner, 2026-11-24).
- * The data marks a long-quiet session `older` instead of `doneToday`; midnight still decides the row. Pure.
+ * Status grouping: sessions out of the live list stay one click away in two rows pinned under it,
+ * Last 7 days and Older; each opens the All sessions window (owner, 2026-11-27). The data decides
+ * the row (`lastWeek` or `older`). Pure.
  */
-export function endedRows(sessions: readonly RowSession[], nowMs: number | undefined, lastActiveOf: (key: string) => number | null = () => null): { id: "Done today" | "Older"; count: number }[] {
-  const ended = sessions.filter((s) => s.doneToday || s.older);
-  const midnight = nowMs == null ? null : new Date(nowMs).setHours(0, 0, 0, 0);
-  const endedAt = (s: RowSession) => s.lastActiveMs ?? lastActiveOf(s.key);
+export function endedRows(sessions: readonly RowSession[]): { id: "Last 7 days" | "Older"; count: number }[] {
   return [
-    { id: "Done today", count: ended.filter((s) => midnight == null || (endedAt(s) ?? midnight) >= midnight).length },
-    { id: "Older", count: ended.filter((s) => midnight != null && (endedAt(s) ?? midnight) < midnight).length },
+    { id: "Last 7 days", count: sessions.filter((s) => s.lastWeek).length },
+    { id: "Older", count: sessions.filter((s) => s.older).length },
   ];
 }
 
@@ -779,7 +786,7 @@ export function SessionsZone({
   pausedRows?: RowSession[];
   /** Hides a paused row (by its launch id); the session itself, its transcript and library row stay. */
   onDismiss?: (launchId: string) => void;
-  /** Done today and Older counted over the window's whole list; absent: counted from `sessions` (the tray, whose list holds them). */
+  /** Last 7 days and Older counted over the window's whole list; absent: counted from `sessions` (the tray, whose list holds them). */
   endedCounts?: ReturnType<typeof endedRows>;
   /** Inside a tile, under its session row: what the session asks of you (Needs you › Sessions). */
   under?: (key: string) => ReactNode;
@@ -789,7 +796,7 @@ export function SessionsZone({
   onRowMenu?: (key: string, at: { x: number; y: number }) => void;
   /** The "Sessions N · Status" head; the window's tabs name the list instead (owner, 2026-11-25). */
   head?: boolean;
-  /** Done today and Older pinned at the foot; the window draws them under its search instead. */
+  /** Last 7 days and Older pinned at the foot; the window draws them under its search instead. */
   pinned?: boolean;
   /** The Running tab: each session a card (owner, 2026-11-25, alternative B). */
   card?: boolean;
@@ -807,8 +814,8 @@ export function SessionsZone({
   onSelect: (key: string) => void;
   onToggleChildren: (key: string) => void;
   onCheck: (key: string) => void;
-  /** Opens All sessions; `which` picks its Done today or Older tab. */
-  onDoneToday: (which?: "today" | "older") => void;
+  /** Opens All sessions; `which` picks its Last 7 days or Older tab. */
+  onDoneToday: (which?: "week" | "older") => void;
   /** The empty zone's one action (spec §5.2). */
   onStart?: () => void;
   /** The list's order and grouping (the zone head shows and opens them). */
@@ -846,7 +853,7 @@ export function SessionsZone({
   const order = useHeldOrder(sorted.map((s) => s.key), engaged || !!holdOrder);
   const byKey = new Map(sorted.map((s) => [s.key, s]));
   const live = order.map((k) => byKey.get(k)!);
-  const ended = endedCounts ?? endedRows(sessions, nowMs, lastActiveOf);
+  const ended = endedCounts ?? endedRows(sessions);
   const [pausedFold, setPausedFold] = useState<boolean | null>(null);
   const pausedOpen = pausedFold ?? (pausedRows?.length ?? 0) <= PAUSED_OPEN_MAX;
   const doneRows = ended.filter((g) => g.count > 0);
@@ -883,7 +890,7 @@ export function SessionsZone({
   const isFolded = (g: string) => folded.has(g);
   const fold = (g: string) => setFolded((f) => (f.has(g) ? new Set([...f].filter((x) => x !== g)) : new Set([...f, g])));
   return (
-    // A column that fills the window, so Done today and Older sit at its foot, right above the limits.
+    // A column that fills the window, so Last 7 days and Older sit at its foot, right above the limits.
     <section aria-label="Sessions" className="flex flex-1 flex-col">
       {!head ? <div className="h-1.5" /> : divider ? <div className="mx-3.5 my-1.5 h-px bg-ac-line" /> : <div className="h-2" />}
       {head && <div className={cn("flex items-center gap-2 px-3.5", tray ? "mt-0.5 h-6" : "sticky top-0 z-[1] h-8 bg-ac-panel")}>
@@ -1046,13 +1053,13 @@ export function SessionsZone({
           ];
           }),
         ])}
-        {/* No "Done today" link under the list (owner, 2026-11-26): Done today and Older live on the left stripe. */}
+        {/* No link under the list (owner, 2026-11-26): Last 7 days and Older live on the left stripe. */}
       </div>
       {pinned && byStatus && doneRows.length > 0 && (
         <div data-done-groups="" className="sticky bottom-0 z-[1] mt-auto border-t border-ac-line bg-ac-panel px-1.5 py-1">
           {/* Each row is one full-width button; Clean up lives in All sessions for now (owner, 2026-11-24). */}
           {doneRows.map((g) => (
-            <button key={g.id} type="button" onClick={() => onDoneToday(g.id === "Older" ? "older" : "today")} title={`Open All sessions · ${g.id}`} className="flex h-6 w-full items-center gap-1.5 rounded-md px-1.5 text-left text-[11.5px] text-ac-muted hover:bg-ac-raise hover:text-ac-text">
+            <button key={g.id} type="button" onClick={() => onDoneToday(g.id === "Older" ? "older" : "week")} title={`Open All sessions · ${g.id}`} className="flex h-6 w-full items-center gap-1.5 rounded-md px-1.5 text-left text-[11.5px] text-ac-muted hover:bg-ac-raise hover:text-ac-text">
               <ChevronRight className="size-3 shrink-0" />
               <span className="font-medium text-ac-soft">{g.id}</span>
               <span data-group-count="" className="ml-auto inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-ac-raise px-1.5 text-[10.5px] tabular-nums leading-none text-ac-soft">{g.count}</span>

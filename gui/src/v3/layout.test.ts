@@ -45,6 +45,8 @@ describe("window layout", () => {
   it("restores the saved tabs that still exist, and their active one", () => {
     expect(startTabs({ tabs: ["gone", "b", "a"], active: "a" }, [s("a", "idle"), s("b", "idle")])).toEqual({ tabs: ["b", "a"], active: "a" });
     expect(startTabs({ tabs: ["b"], active: "gone" }, [s("a", "idle"), s("b", "idle")])).toEqual({ tabs: ["b"], active: "b" });
+    // A copy of a tab comes back with its session, the active one too.
+    expect(startTabs({ tabs: ["a", "a#2", "gone#2"], active: "a#2" }, [s("a", "idle")])).toEqual({ tabs: ["a", "a#2"], active: "a#2" });
   });
 
   it("else opens the first live session: needs you before CI failing before working", () => {

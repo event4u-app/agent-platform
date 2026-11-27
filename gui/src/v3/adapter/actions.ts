@@ -11,10 +11,11 @@ import { requestKind, requestsForMoves } from "../../vm/switch-requests.js";
 import type { Overlay, TerminalRun, Toast } from "../../vm/store.js";
 import type { ProviderId } from "../../transforms.js";
 import { answeredThere, type NeedItem } from "../needs.js";
+import { holdUpdates, isUpdateItem } from "../update-later.js";
 import type { Appearance } from "../themes/resolve.js";
 import type { SessionMenuItem, V3Action } from "../window.js";
 import type { MoveHow, NewSessionPlan, SheetMove } from "../dialogs.js";
-import { canFocus, ciPrompt, ciSession, CODEX_RESPAWN_WHY, conflictPrompt, menuFor, NEW_CHAT, nextStep, sessionKey, startChoice } from "./data.js";
+import { canFocus, ciPrompt, ciSession, CODEX_RESPAWN_WHY, conflictPrompt, menuFor, NEW_CHAT, nextStep, sessionKey, startChoice, waitsInTerminal } from "./data.js";
 import { parsePr } from "./feeds.js";
 import { PrConfirm, type PrConfirmState } from "./PrConfirm.js";
 /** The CLI calls the dispatcher makes (a subset of `ipc.ts`, injectable for tests). */
@@ -26,7 +27,8 @@ export interface DispatchIpc {
   needsSeen(): Promise<void>;
   /** Allow once or deny an approval through the inbox of the chat that holds it. */
   needsAnswer(key: string, approvalId: string, decision: "allow" | "deny"): Promise<void>;
-  hostStart(provider: ProviderId, cwd: string, profile?: string, choice?: StartChoice): Promise<void>;
+  /** Resolves to the new session's key when the CLI names it. */
+  hostStart(provider: ProviderId, cwd: string, profile?: string, choice?: StartChoice): Promise<string | null | void>;
   /** Starts a session in a new window of the user's terminal (`run … --new-window`). */
   startInTerminal(provider: ProviderId, cwd: string, profile?: string, choice?: StartChoice): Promise<void>;
   hostEnd(key: string): Promise<void>;
@@ -34,6 +36,8 @@ export interface DispatchIpc {
   setLibraryFlag(key: string, flag: "pin" | "archive", on: boolean): Promise<void>;
   /** Hides a paused session the app started (`launches dismiss`); absent: the Paused rows have no Dismiss. */
   dismissLaunch?(id: string): Promise<void>;
+  /** Copies a Library entry's transcript back from the vault (`sessions vault <key> restore`). */
+  vaultRestore?(key: string): Promise<void>;
   setAutoKeep(on: boolean): Promise<void>;
   setOpenDefault(target: string, repo?: string): Promise<void>;
   setOpenTerminal(id: string): Promise<void>;
@@ -171,12 +175,11 @@ function blocker(key: string, deps: DispatchDeps): Promise<void> | void {
   const row = deps.rows().get(key);
   if (!row) return;
   // The same rule as the window's next step (data.ts): focus only a terminal that can be focused.
-  const waits = deps.needs().some((x) => x.subject === key) && canFocus(row, deps.hosted(key) || !!deps.chatOf?.(key), deps.focusTerminal?.() ?? true);
+  const waits = deps.needs().some((x) => x.subject === key && waitsInTerminal(x)) && canFocus(row, deps.hosted(key) || !!deps.chatOf?.(key), deps.focusTerminal?.() ?? true);
   const n = nextStep(row, waits);
   if (!n) return;
   if (n.prompt) return sendPrompt(key, n.prompt, deps) || copyPrompt(n.prompt, deps);
   if (n.does === "focus") return run(deps, "Focus", deps.ipc.focusSessionTerminal(key));
-  if (n.does === "create-pr") return createPr(key, deps);
   const url = prUrl(row);
   if (url) deps.openUrl(n.does === "open-checks" ? `${url}/checks` : url);
 }
@@ -370,11 +373,14 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
     case "away":
       return run(deps, "Away summary", deps.ipc.needsSeen());
     case "need-later":
+      // A tool update is the app's own item: the CLI does not know it, so it is held here until the next version.
+      if (isUpdateItem(a.id)) return void (a.version && holdUpdates([{ id: a.id, version: a.version }]), deps.refresh());
       return run(deps, "Later", deps.ipc.needsLater(a.id));
     case "need-answer":
       return onAnswer(a.item, a.decision, deps);
     case "needs-later-all":
-      return run(deps, "Later", Promise.all(deps.needs().map((n) => deps.ipc.needsLater(n.id))));
+      holdUpdates(a.updates ?? []);
+      return run(deps, "Later", Promise.all(deps.needs().filter((n) => !isUpdateItem(n.id)).map((n) => deps.ipc.needsLater(n.id))));
     case "start": {
       const p = a.plan;
       deps.draftStart?.(null);
@@ -382,9 +388,17 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       const chosen = Object.keys(choice).length > 0;
       // The command the dialog previewed: hosted here, or a new window of the user's terminal.
       const go = p.where === "hosted" ? deps.ipc.hostStart : deps.ipc.startInTerminal;
-      const started = chosen ? go(p.tool, p.folder, p.account, choice) : p.account ? go(p.tool, p.folder, p.account) : go(p.tool, p.folder);
-      // Remembered for the next start only once this one went through.
-      return run(deps, "Start", started.then(() => deps.rememberStart?.(p)));
+      const started: Promise<string | null | void> = chosen ? go(p.tool, p.folder, p.account, choice) : p.account ? go(p.tool, p.folder, p.account) : go(p.tool, p.folder);
+      // Remembered for the next start only once this one went through. A hosted session opens in the
+      // main tab right away: it has no transcript before its first prompt, so it would sit unseen in Other.
+      return run(
+        deps,
+        "Start",
+        started.then((key) => {
+          deps.rememberStart?.(p);
+          if (p.where === "hosted" && typeof key === "string") deps.openTab?.(key);
+        }),
+      );
     }
     case "start-draft":
       return deps.draftStart?.(a.plan);
@@ -477,7 +491,6 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       if (a.op === "add") return deps.open({ kind: "add-account" });
       if (a.op === "refresh") return run(deps, "Refresh", deps.act.refreshUsage?.() ?? Promise.resolve());
       if (!a.key) return;
-      if (a.op === "use") return run(deps, "Use", deps.act.setDefault?.(a.key) ?? Promise.resolve());
       if (a.op === "sign-in") return deps.open({ kind: "reauth", accountId: a.key });
       if (a.op === "terminal") {
         const [tool, name] = splitAccountId(a.key);
@@ -486,7 +499,15 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       return deps.open({ kind: "account", id: a.key });
     case "library":
       if (a.op === "auto-keep") return run(deps, "Auto-keep", deps.ipc.setAutoKeep(a.value));
-      if (a.op === "resume") return deps.open({ kind: "terminal", run: { args: ["sessions", "resume", a.key, "--yes"], title: "Resume" } });
+      if (a.op === "resume") {
+        const resume = () => deps.open({ kind: "terminal", run: { args: ["sessions", "resume", a.key, "--yes"], title: "Resume" } });
+        // `sessions resume` needs the transcript: a vault-only entry is restored from the vault first.
+        if (!a.fromVault) return resume();
+        const key = a.key;
+        return deps.ipc.vaultRestore
+          ? deps.ipc.vaultRestore(key).then(resume, (e) => deps.toast({ tone: "alert", text: `Restore from the vault failed: ${e instanceof Error ? e.message : String(e)}` }))
+          : resume();
+      }
       return run(deps, a.op === "pin" ? "Pin" : "Archive", deps.ipc.setLibraryFlag(a.key, a.op, a.value));
     case "launch":
       return deps.ipc.dismissLaunch ? run(deps, "Dismiss", deps.ipc.dismissLaunch(a.id)) : undefined;

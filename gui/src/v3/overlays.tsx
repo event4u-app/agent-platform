@@ -63,7 +63,7 @@ export function filterPalette(entries: readonly PaletteEntry[], query: string, s
   );
 }
 
-export function Palette({ entries, onOpen, onClose }: { entries: PaletteEntry[]; onOpen: (e: PaletteEntry, newTab: boolean) => void; onClose: () => void }) {
+export function Palette({ entries, onOpen, onClose, platform = "mac" }: { entries: PaletteEntry[]; onOpen: (e: PaletteEntry, newTab: boolean) => void; onClose: () => void; /** ⌘↵ on macOS, Ctrl+↵ elsewhere. */ platform?: "mac" | "other" }) {
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<"all" | "week">("all");
   const [cursor, setCursor] = useState(0);
@@ -78,7 +78,7 @@ export function Palette({ entries, onOpen, onClose }: { entries: PaletteEntry[];
       pick(PALETTE_TABS[(i + (e.shiftKey ? PALETTE_TABS.length - 1 : 1)) % PALETTE_TABS.length].id);
     } else if (e.key === "ArrowDown") setCursor((c) => Math.min(c + 1, ordered.length - 1));
     else if (e.key === "ArrowUp") setCursor((c) => Math.max(c - 1, 0));
-    else if (e.key === "Enter" && ordered[cursor]) onOpen(ordered[cursor], e.metaKey);
+    else if (e.key === "Enter" && ordered[cursor]) onOpen(ordered[cursor], platform === "mac" ? e.metaKey : e.ctrlKey);
     else if (e.key === "Escape") onClose();
     else return;
     e.preventDefault();
@@ -96,7 +96,7 @@ export function Palette({ entries, onOpen, onClose }: { entries: PaletteEntry[];
             value={query}
             onChange={(e) => (setQuery(e.target.value), setCursor(0))}
             onKeyDown={key}
-            placeholder="Go to session, account, branch, PR, or run a command…"
+            placeholder="Go to session, branch, PR, or run a command…"
             className="flex-1 bg-transparent text-[14px] text-ac-text outline-none placeholder:text-ac-muted"
           />
           <span className="ml-auto flex gap-1">
@@ -164,7 +164,7 @@ export function Palette({ entries, onOpen, onClose }: { entries: PaletteEntry[];
             <Kbd>↵</Kbd> open
           </span>
           <span>
-            <Kbd>⌘↵</Kbd> in new tab
+            <Kbd>{platform === "mac" ? "⌘↵" : "Ctrl+↵"}</Kbd> in new tab
           </span>
           <span className="ml-auto">
             <Kbd>&gt;</Kbd> commands only
@@ -185,6 +185,8 @@ export interface RecentSession {
   color: IdentityColor;
   branch: string | null;
   needsYou: boolean;
+  /** The key that picks its tab (⌘1–9); absent when it has no such tab. */
+  hint?: string;
 }
 
 export function Switcher({ recent, pick, onClose }: { recent: RecentSession[]; pick: number; onClose: () => void }) {
@@ -209,7 +211,7 @@ export function Switcher({ recent, pick, onClose }: { recent: RecentSession[]; p
                 needs you
               </Chip>
             )}
-            {i < 9 && <span className="font-ac-mono text-[10.5px] text-ac-muted">⌘{i + 1}</span>}
+            {s.hint && <span className="font-ac-mono text-[10.5px] text-ac-muted">{s.hint}</span>}
           </div>
         ))}
       </div>
@@ -277,11 +279,16 @@ export function InboxPopover({ items, history, focusedId, nowMs, onVerb, onAllLa
     <div role="dialog" aria-label="Needs you" className={cn("w-[420px] bg-ac-panel p-2", sheet ? "h-full overflow-y-auto border-l border-ac-line2" : "rounded-xl border border-ac-line2")} style={{ boxShadow: "var(--ac-shadow)" }}>
       <div className="flex h-8 items-center gap-2 px-2">
         <span className="ac-caps">Needs you</span>
-        <span className="text-[11px] text-ac-muted">⌘J next · ↵ do it · L later</span>
-        <button type="button" onClick={onAllLater} className="ml-auto text-[11px] text-ac-muted hover:text-ac-text">
-          All later
-        </button>
+        {items.length > 0 && (
+          <>
+            <span className="text-[11px] text-ac-muted">⌘J next · ↵ do it · L later</span>
+            <button type="button" onClick={onAllLater} className="ml-auto text-[11px] text-ac-muted hover:text-ac-text">
+              All later
+            </button>
+          </>
+        )}
       </div>
+      {items.length === 0 && <p className="px-2 py-2 text-[12px] text-ac-muted">Nothing needs you right now.</p>}
       {items.map((n) => (
         <NeedRow key={n.id} n={n} focused={n.id === focus} always={always(n)} onVerb={onVerb} />
       ))}

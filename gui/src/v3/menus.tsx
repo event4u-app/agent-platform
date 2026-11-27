@@ -213,7 +213,7 @@ export interface OpenFacts {
   defaultTarget: string | null;
   lastUsed: string | null;
   /** The desktop app of the session's own tool; never another tool's. */
-  agentApp: { id: string; label: string } | null;
+  agentApp: { id: string; label: string; account: string } | null;
   pr: { number: number; url: string } | null;
   /** The session runs in the user's own terminal and can be brought to the front. */
   focusable: boolean;
@@ -265,7 +265,7 @@ export function OpenInMenu({ f, onPick }: { f: OpenFacts; onPick: (p: OpenPick) 
     ],
     app: f.agentApp
       ? [
-          { id: f.agentApp.id, label: f.agentApp.label, icon: <AppMono m={monogram(f.agentApp.id, f.agentApp.label)} />, hint: "opens this project", onClick: () => onPick({ kind: "app", app: f.agentApp!.id }) },
+          { id: f.agentApp.id, label: f.agentApp.label, icon: <AppMono m={monogram(f.agentApp.id, f.agentApp.label)} />, hint: `opens on ${f.agentApp.account}`, onClick: () => onPick({ kind: "app", app: f.agentApp!.id }) },
           { label: "", note: "Only the app for this session's tool is offered. Continuing the same conversation there appears only where that app supports it." },
         ]
       : [],

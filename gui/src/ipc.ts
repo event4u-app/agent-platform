@@ -11,6 +11,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { enable as autostartEnable, disable as autostartDisable, isEnabled as autostartIsEnabled } from "@tauri-apps/plugin-autostart";
 import type { ProfileRow, StatusJson, ProviderId, ProfileLabel, AutoSwitchTag, UsageSnapshot, ProvidersStatus, ProviderSurface, SessionRow, SessionPreview } from "./transforms.js";
 import type { AppNotification, NotificationKind } from "./notifications.js";
+import { parseMutedNotices, type NoticeCategory } from "./notice-category.js";
 import {
   parseAgents,
   parseRemote,
@@ -52,6 +53,7 @@ import { claimPetWelcome as claimPetWelcomeWith } from "./pet/welcome.js";
 const TRAY_READ_SCOPES: readonly [string, RegExp][] = [
   ["as-read-list", /^list --json$/],
   ["as-read-sessions", /^sessions --recent [0-9]{1,4} --json$/],
+  ["as-read-codex-sessions", /^sessions --recent [0-9]{1,4} --provider codex --json$/],
   ["as-read-tooling", /^tooling --json$/],
   ["as-read-notifications", /^notifications --json$/],
   ["as-read-providers", /^providers status --json$/],
@@ -324,6 +326,11 @@ export async function dismissLaunch(id: string): Promise<void> {
   await runCli(["launches", "dismiss", id]);
 }
 
+/** `sessions vault <session> restore`: the vault copy back where the tool reads its transcript. */
+export async function vaultRestore(key: string): Promise<void> {
+  await runCli(["sessions", "vault", key, "restore"]);
+}
+
 /** `timeline <session> --json`: one page of the session's history as AS events — `limit` drawn
  *  rows before index `before`, or every event from index `from` on. `earlierPrompts`: prompts
  *  before the page; `hidden`: the bookkeeping lines left out, by kind. */
@@ -559,9 +566,16 @@ export function choiceFlags(c: StartChoice | undefined): string[] {
   return [...(c?.model ? ["--model", c.model] : []), ...(c?.effort ? ["--effort", c.effort] : []), ...(c?.worktree ? ["--worktree"] : [])];
 }
 
-/** `host start [profile] --cwd DIR [--model M] [--effort E] [--worktree]`: a hosted session. */
-export async function hostStart(provider: ProviderId, cwd: string, profile?: string, choice?: StartChoice): Promise<void> {
-  await runCli(["host", "start", ...(profile ? [profile] : []), "--provider", provider, "--cwd", cwd, ...choiceFlags(choice), "--json"]);
+/** `host start [profile] --cwd DIR [--model M] [--effort E] [--worktree]`: a hosted session.
+ *  Resolves to the new session's key, null when the CLI names none. */
+export async function hostStart(provider: ProviderId, cwd: string, profile?: string, choice?: StartChoice): Promise<string | null> {
+  const out = await runCli(["host", "start", ...(profile ? [profile] : []), "--provider", provider, "--cwd", cwd, ...choiceFlags(choice), "--json"]);
+  try {
+    const key = (JSON.parse(out) as { key?: unknown }).key;
+    return typeof key === "string" && key ? key : null;
+  } catch {
+    return null;
+  }
 }
 
 /** `run [profile] --provider P --cwd DIR [--model M] [--effort E] [--worktree] --new-window`:
@@ -1487,8 +1501,20 @@ export async function listNotifications(): Promise<AppNotification[]> {
 }
 
 /** Record a notification event in the shared log (the daemon appends its own). */
-export async function recordNotification(kind: NotificationKind, title: string, message: string, repeat = false): Promise<void> {
-  await runCli(["notify", "--kind", kind, "--title", title, "--message", message, ...(repeat ? ["--repeat"] : [])]);
+export async function recordNotification(kind: NotificationKind, title: string, message: string, repeat = false, category?: NoticeCategory): Promise<void> {
+  await runCli(["notify", "--kind", kind, "--title", title, "--message", message, ...(repeat ? ["--repeat"] : []), ...(category ? ["--category", category] : [])]);
+}
+
+/** The alert types muted in Settings, as the CLI (and so the daemon) holds
+ *  them; `set` is false while nothing was stored there yet. */
+export async function getNoticeMutes(): Promise<{ muted: NoticeCategory[]; set: boolean }> {
+  const { muted, set } = JSON.parse(await runCli(["notify-mute", "status", "--json"]));
+  return { muted: parseMutedNotices(muted) ?? [], set: set === true };
+}
+
+/** Store the muted alert types where the daemon reads them. */
+export async function setNoticeMutes(muted: readonly NoticeCategory[]): Promise<void> {
+  await runCli(["notify-mute", muted.length ? muted.join(",") : "none"]);
 }
 
 /** Empty the notification log. */
@@ -1777,6 +1803,37 @@ export interface ProtectionRow {
   profile: string;
   enabled: boolean;
   thresholdPct: number;
+  /** Claude Code's own wait at the limit (`autoContinueAtUsageLimit`); null for
+   *  other providers, absent from an older CLI. */
+  hostWaits?: HostWaits | null;
+}
+
+/** `on`/`off` pinned, `default` = not set (Claude Code waits and continues), `unknown` = settings.json unreadable. */
+export type HostWaits = "on" | "off" | "default" | "unknown";
+
+/** What a new account gets (`protection default --json`). */
+export async function getProtectionDefault(): Promise<{ enabled: boolean; thresholdPct: number }> {
+  return JSON.parse(await runCli(["protection", "default", "--json"]));
+}
+
+/** `protection default [--on|--off] [--threshold N] --json`: changes only accounts
+ *  added afterwards — the CLI pins the existing ones to what they had. */
+export async function setProtectionDefault(patch: { enabled?: boolean; thresholdPct?: number }): Promise<{ enabled: boolean; thresholdPct: number }> {
+  const args = ["protection", "default"];
+  if (patch.enabled !== undefined) args.push(patch.enabled ? "--on" : "--off");
+  if (patch.thresholdPct !== undefined) {
+    if (!Number.isInteger(patch.thresholdPct) || patch.thresholdPct < 1 || patch.thresholdPct > 100) {
+      throw new Error("Threshold must be a whole number between 1 and 100.");
+    }
+    args.push("--threshold", String(patch.thresholdPct));
+  }
+  if (args.length === 2) throw new Error("Nothing to change.");
+  return JSON.parse(await runCli([...args, "--json"]));
+}
+
+/** `protection wait on|off --all --yes`: Claude Code's auto-continue for every Claude profile. */
+export async function setProtectionWaitAll(on: boolean): Promise<void> {
+  await runCli(["protection", "wait", on ? "on" : "off", "--all", "--yes"]);
 }
 
 export async function listProtection(): Promise<ProtectionRow[]> {

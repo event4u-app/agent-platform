@@ -29,27 +29,36 @@ import { worktreeOf } from "./data.js";
 import { modelLabel } from "../model-label.js";
 import { AgentConfigCard, INSTALLABLE_TOOLS, copyCommand, NoAgentConfigCard, agentConfigMissing, forgetFailedReleaseLookups, isolatedLabel, sortTools, useAgentConfigLatest } from "../../redesign/screens/tools.js";
 import { useAS } from "../../vm/store.js";
+import { getDevMode } from "../../settings-store.js";
 import { toolStatus } from "../../vm/rules.js";
 import { ToolsPage, type ToolRowView } from "../tools.js";
 
 /** The 2.11 settings screens behind the v3 settings nav. Appearance, Open in,
  *  Agents and Remote are v3's own and never reach this function. */
-export function settingsSection(section: SettingsSection): ReactNode {
-  const screen = legacyScreen(section);
+export function settingsSection(section: SettingsSection, nav: SettingsNav = {}): ReactNode {
+  const screen = legacyScreen(section, nav);
   // The 2.11 screens leave their spacing to the parent column, as in 2.11's Settings.
   return screen && <div className="flex min-w-0 flex-col gap-5">{screen}</div>;
 }
 
-function legacyScreen(section: SettingsSection): ReactNode {
+/** The v3 window's own navigation the 2.11 screens may call (they cannot reach
+ *  its pages through the 2.11 store). */
+export interface SettingsNav {
+  /** Open Accounts › pools. */
+  accountsPools?: () => void;
+}
+
+function legacyScreen(section: SettingsSection, nav: SettingsNav): ReactNode {
   switch (section) {
     case "General":
-      return <GeneralSettings />;
+      // v3's own Appearance page themes the window; the 2.11 Light/Dark/System row would not.
+      return <GeneralSettings appearance={false} />;
     case "Sign-ins":
       return <SignInSettings />;
     case "Protection":
       return <ProtectionSettings />;
     case "Distribution":
-      return <DistributionSettings />;
+      return <DistributionSettings onProjectsAndPools={nav.accountsPools} />;
     case "Notifications":
       return <NotificationSettings />;
     case "Desktop pet":
@@ -121,7 +130,7 @@ export function ReadOnlyTimeline({ t, row, where, focusable = false, terminal, s
     <p role="status" className="shrink-0 border-b border-ac-line bg-ac-warn-tint px-4 py-1.5 text-xs text-ac-warn-text">
       The conversation could not be read: {t.error}
     </p>
-  ) : t.newerThanFixtures ? (
+  ) : t.newerThanFixtures && getDevMode() ? (
     <p role="status" className="shrink-0 border-b border-ac-line bg-ac-info-tint px-4 py-1.5 text-xs text-ac-info-text">
       Claude Code {t.version} is newer than the versions Agent Switch was tested with — some steps may show as not shown. Focus the terminal to see everything.
     </p>
@@ -159,6 +168,7 @@ export function ToolsSlot() {
     // Only tools with a verified `tooling install|upgrade` get a button (2.11 rule).
     installable: INSTALLABLE_TOOLS.has(t.id),
     how: INSTALLABLE_TOOLS.has(t.id) ? null : copyCommand(t),
+    hint: t.healthy ? null : t.hint || null,
   }));
   const terminal = (toolId: string, action: "install" | "update") => INSTALLABLE_TOOLS.has(toolId) && s.open({ kind: "terminal", toolId, action });
   return (

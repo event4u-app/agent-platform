@@ -29,6 +29,8 @@ export interface V3Feeds {
   codexRows: SessionRow[];
   /** `activity --limit 200 --json`: the History sheet (owner, 2026-11-24, as v2). */
   activity: ipc.ActivityEntry[] | null;
+  /** `dir --provider <tool> --plain --json`: the account a plain start lands on, per tool (null: none); absent until read. */
+  plainStart?: PlainStart;
   /** Feed name → epoch ms of its last good read. */
   readAt: Partial<Record<FeedName, number>>;
   /** Stopped-engine readings in a row since it was last seen running, and
@@ -37,7 +39,23 @@ export interface V3Feeds {
   engineMissSince?: number;
 }
 
-export type FeedName = "needs" | "engine" | "host" | "library" | "openTargets" | "agents" | "remote" | "terminalSync" | "codexRows" | "activity";
+export type FeedName = "needs" | "engine" | "host" | "library" | "openTargets" | "agents" | "remote" | "terminalSync" | "codexRows" | "activity" | "plainStart";
+
+export type PlainStart = Partial<Record<"claude" | "codex", string | null>>;
+
+/** Each tool's plain-start account; a tool whose read fails is left out. */
+export async function readPlainStart(resolve: (p: "claude" | "codex") => Promise<ipc.DirResolution> = ipc.resolvePlainStart): Promise<PlainStart> {
+  const out: PlainStart = {};
+  await Promise.all(
+    (["claude", "codex"] as const).map((t) =>
+      resolve(t).then(
+        (r) => void (out[t] = r.profile ? r.profile.slice(r.profile.indexOf("/") + 1) : null),
+        () => undefined,
+      ),
+    ),
+  );
+  return out;
+}
 
 export const emptyFeeds = (): V3Feeds => ({ needs: null, engine: null, host: null, library: null, openTargets: null, agents: null, remote: null, terminalSync: null, codexRows: [], activity: null, readAt: {} });
 
@@ -53,6 +71,8 @@ export interface FeedDeps {
   codexRows: () => Promise<SessionRow[]>;
   /** Optional: a caller without it simply has no History. */
   activity?: () => Promise<ipc.ActivityEntry[]>;
+  /** Optional: without it the active profile stands in for the plain-start account. */
+  plainStart?: () => Promise<PlainStart>;
 }
 
 export const realDeps: FeedDeps = {
@@ -66,11 +86,12 @@ export const realDeps: FeedDeps = {
   terminalSync: async () => ({ enabled: await ipc.getTerminalSync() }),
   codexRows: () => ipc.listSessions(undefined, 20, "codex"),
   activity: () => ipc.listActivity(200),
+  plainStart: () => readPlainStart(),
 };
 
 /** One poll round. `slow` adds the reads that change rarely. */
 export async function pollFeeds(prev: V3Feeds, deps: FeedDeps, slow: boolean, now: number): Promise<V3Feeds> {
-  const names: FeedName[] = ["needs", "engine", "host", "codexRows", ...(deps.activity ? (["activity"] as FeedName[]) : []), ...(slow ? (["library", "openTargets", "agents", "remote", "terminalSync"] as FeedName[]) : [])];
+  const names: FeedName[] = ["needs", "engine", "host", "codexRows", ...(deps.activity ? (["activity"] as FeedName[]) : []), ...(slow ? (["library", "openTargets", "agents", "remote", "terminalSync", ...(deps.plainStart ? (["plainStart"] as FeedName[]) : [])] as FeedName[]) : [])];
   const results = await Promise.allSettled(names.map((n) => deps[n]!()));
   const next: V3Feeds = { ...prev, readAt: { ...prev.readAt } };
   results.forEach((r, i) => {

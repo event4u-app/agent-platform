@@ -60,7 +60,7 @@ export interface UsageDeps {
 const defaultDeps: UsageDeps = {
   fetch: (p, n) => profileUsage(p, n).catch(() => null),
   onFailure: (p, n) =>
-    notify("warning", noticeEn("engines.notice.usageFetchFailedTitle"), noticeEn("engines.notice.usageFetchFailedBody", { profile: `${p}/${n}` })),
+    notify("warning", noticeEn("engines.notice.usageFetchFailedTitle"), noticeEn("engines.notice.usageFetchFailedBody", { profile: `${p}/${n}` }), { category: "fetch" }),
   sleep: (ms) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve()),
   now: () => Date.now(),
 };

@@ -2,14 +2,14 @@
  *  scopes (capabilities/tray.json), so it reads the queue and the hosted
  *  sessions and nothing else; every action opens or drives the main window; a Needs-you verb goes to its item there. */
 
-import { getDoneAfterMin } from "../../settings-store.js";
 import { useEffect, useState, type CSSProperties } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 import { LangKeyed } from "../../i18n/LangKeyed.js";
 import * as ipc from "../../ipc.js";
-import { forwardNeedToMain, forwardToMain, openAppFromTray, openMainWindow } from "../../redesign/tray/bridge.js";
+import { forwardNeedToMain, forwardToMain, openAppFromTray, openMainWindow, type ForwardedOverlay } from "../../redesign/tray/bridge.js";
 import { appFor } from "../../redesign/screens/logic.js";
+import { useAgentConfigLatest } from "../../redesign/screens/tools.js";
 import type { LimitAccount } from "../limits.js";
 import { TrayBridge, TrayLifecycle, trayActions, useFitWindow } from "../../redesign/tray/TrayApp.js";
 import { AcRoot } from "../../ui/AcRoot.js";
@@ -17,6 +17,7 @@ import { emptyViewModel, loadViewModel } from "../../vm/load.js";
 import { ASProvider, useAS } from "../../vm/store.js";
 import { DEFAULT_APPEARANCE } from "../themes/resolve.js";
 import { allNeeds } from "../tools.js";
+import { useHeldUpdates } from "../update-later.js";
 import { V3Tray, type TrayTool } from "../tray.js";
 import { toV3Data } from "./data.js";
 import { useV3Feeds, type FeedDeps } from "./useFeeds.js";
@@ -34,8 +35,27 @@ export const TRAY_DEPS: FeedDeps = {
   agents: notInTray,
   remote: notInTray,
   terminalSync: notInTray,
-  codexRows: notInTray,
+  // Codex sessions the app does not host (the user's own terminal, the Codex app), as the window reads them.
+  codexRows: () => ipc.listSessions(undefined, 20, "codex"),
 };
+
+/** What each tray control does: the main window comes up on what it names (a session, an account, its
+ *  sign-in, the Needs-you sheet); the rest only bring the window up. */
+export function trayHandlers(io: { forward: (o: ForwardedOverlay) => Promise<void>; need: (id: string) => Promise<void>; main: () => Promise<void> } = { forward: forwardToMain, need: forwardNeedToMain, main: openMainWindow }) {
+  const main = () => void io.main();
+  const inbox = () => void io.forward({ kind: "notifications" });
+  return {
+    verb: (n: { id: string }) => void io.need(n.id),
+    moreNeeds: inbox,
+    away: inbox,
+    session: (key: string) => void io.forward({ kind: "session", id: key }),
+    moreSessions: main,
+    account: (key: string) => void io.forward({ kind: "account", id: key }),
+    signIn: (key: string) => void io.forward({ kind: "reauth", accountId: key }),
+    start: () => void io.forward({ kind: "start" }),
+    open: main,
+  };
+}
 
 type Picks = Partial<Record<TrayTool, { name: string | null; why: string[] }>>;
 
@@ -56,6 +76,8 @@ export async function readPicks(resolve: (p: TrayTool) => Promise<ipc.DirResolut
 
 function V3TrayFrame() {
   const s = useAS();
+  // agent-config's latest comes from its releases, not the load: looked up here too, so the tray counts its update.
+  useAgentConfigLatest(s);
   const ref = useFitWindow();
   const { feeds, refresh: refreshFeeds } = useV3Feeds(TRAY_DEPS, "feeds.tray");
   const [picks, setPicks] = useState<Picks>({});
@@ -93,9 +115,8 @@ function V3TrayFrame() {
     terminalApp: "",
     changes: new Map(),
     wantChanges: () => {},
-    doneAfterMs: getDoneAfterMin() * 60_000,
   });
-  const main = () => void openMainWindow();
+  const held = useHeldUpdates();
   // Same rule as the v2 tray: a detected desktop app, for a usable account.
   const app = (a: LimitAccount) => {
     const id = appFor(s, a.tool);
@@ -107,17 +128,17 @@ function V3TrayFrame() {
       <TrayBridge />
       <TrayLifecycle />
       <V3Tray
-        needs={allNeeds(d)}
+        needs={allNeeds({ ...d, held })}
         away={d.away}
         sessions={d.sessions}
-        accounts={d.limits}
+        accounts={d.trayAccounts}
         nowMs={d.nowMs}
         loading={!s.loaded && !s.fromSnapshot}
         ready={s.loaded ? s.readiness === "ready" : undefined}
         lastActiveOf={(k) => d.table.find((t) => t.key === k)?.lastActiveMs ?? null}
         appFor={app}
         picks={picks}
-        on={{ verb: (n) => void forwardNeedToMain(n.id), moreNeeds: main, away: main, session: main, moreSessions: main, account: main, signIn: main, start: () => void forwardToMain({ kind: "start" }), open: main }}
+        on={trayHandlers()}
       />
     </div>
   );

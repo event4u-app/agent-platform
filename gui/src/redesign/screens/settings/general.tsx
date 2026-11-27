@@ -45,8 +45,9 @@ function writeAutoRefresh(on: boolean) {
   if (on) setNextUsageRefreshAt(Date.now() + getRefreshMinutes() * 60_000);
 }
 
-/** Settings › General (bundle `lR`, artboard 27). */
-export function GeneralSettings() {
+/** Settings › General (bundle `lR`, artboard 27). `appearance: false` leaves out
+ *  Light/Dark/System: the v3 window themes itself from its own Appearance page. */
+export function GeneralSettings({ appearance = true }: { appearance?: boolean } = {}) {
   const s = useAS();
   const run = useRun();
   const [autostart, setAutostartState] = useState<boolean | null>(() =>
@@ -109,17 +110,6 @@ export function GeneralSettings() {
           <Switch label={t("settings.general.startAtLogin")} checked={on} disabled={autostart === null} onChange={(v) => void toggleAutostart(v)} />
         </SettingRow>
         <SettingRow
-          title={t("settings.general.openOnStart")}
-          detail={
-            <WithReason
-              detail={t("settings.general.openOnStartDetail")}
-              reason={t("settings.general.openOnStartReason")}
-            />
-          }
-        >
-          <Switch label={t("settings.general.openOnStart")} checked={false} disabled onChange={() => {}} />
-        </SettingRow>
-        <SettingRow
           title={t("settings.general.trayShowDisabled")}
           detail={t("settings.general.trayShowDisabledDetail")}
         >
@@ -140,19 +130,21 @@ export function GeneralSettings() {
             <Switch label={t("settings.general.minimizeToDock")} checked={minimizeToDock} onChange={setMinimizeToDock} />
           </SettingRow>
         )}
-        <SettingRow title={t("settings.general.appearance")} detail={t("settings.general.appearanceDetail")}>
-          <Segmented<Theme>
-            label={t("settings.general.appearance")}
-            size="sm"
-            value={theme}
-            onChange={setTheme}
-            options={[
-              { value: "light", label: t("settings.general.themeLight") },
-              { value: "dark", label: t("settings.general.themeDark") },
-              { value: "system", label: t("settings.general.themeSystem") },
-            ]}
-          />
-        </SettingRow>
+        {appearance && (
+          <SettingRow title={t("settings.general.appearance")} detail={t("settings.general.appearanceDetail")}>
+            <Segmented<Theme>
+              label={t("settings.general.appearance")}
+              size="sm"
+              value={theme}
+              onChange={setTheme}
+              options={[
+                { value: "light", label: t("settings.general.themeLight") },
+                { value: "dark", label: t("settings.general.themeDark") },
+                { value: "system", label: t("settings.general.themeSystem") },
+              ]}
+            />
+          </SettingRow>
+        )}
         <SettingRow title={t("settings.general.language")} detail={t("settings.general.languageDetail")}>
           <Segmented<LanguagePref>
             label={t("settings.general.language")}

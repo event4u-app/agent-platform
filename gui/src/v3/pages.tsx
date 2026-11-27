@@ -5,7 +5,7 @@
  */
 
 import { Skeleton } from "../ui/Skeleton.js";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Archive, ArchiveRestore, CircleAlert, Clock, Ellipsis, GitBranch, LogIn, Pin, Play, Plus, RefreshCw, Search, Shield, SquareTerminal, Tag, Vault } from "lucide-react";
 import { CopyButton } from "../ui/CopyButton.js";
 import { cn } from "../lib/utils.js";
@@ -18,7 +18,7 @@ import { Switch } from "../ui/Switch.js";
 import { TextInput } from "../ui/TextInput.js";
 import type { IdentityColor, SessionState } from "../vm/types.js";
 import { Act, AccountMark, BatchBar, CheckBox, Chip, PageHeader, ago, checkedAgo, duration, type BatchActions } from "./kit.js";
-import { LimitBar, isStale, tightest, tone, type LimitAccount } from "./limits.js";
+import { LimitBar, isStale, limitWord, staleNext, tightest, tone, type LimitAccount } from "./limits.js";
 
 export function PageBody({ eyebrow, title, sub, actions, children }: { eyebrow?: string; title?: string; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
@@ -65,11 +65,17 @@ export const matches = (q: string, ...fields: (string | null | undefined)[]) => 
 
 // ---------- Accounts (spec §10.1) ----------
 
-export interface PageAccount extends LimitAccount {
+export interface PageAccount extends Omit<LimitAccount, "tool"> {
+  /** Antigravity accounts are listed too, without usage windows. */
+  tool: LimitAccount["tool"] | "antigravity";
   email: string | null;
   label: string | null;
   isDefault: boolean;
   running: number;
+  /** Switched off in the account list; absent = enabled. */
+  disabled?: boolean;
+  /** Whether protection warns for this account; absent = on. */
+  protectOn?: boolean;
 }
 
 /** The accounts board's columns. Each has the width the board gives it as its
@@ -89,14 +95,16 @@ function AccountRowFull({ a, i, nowMs, on }: { a: PageAccount; i: number; nowMs:
           <AccountMark color={a.color} />
           <span className="truncate text-[13px] font-medium text-ac-text">{a.name}</span>
           {a.isDefault && <Chip>Default</Chip>}
-          {a.next && <Chip>next</Chip>}
+          {/* The same account as Default says nothing new. */}
+          {a.next && !a.isDefault && <Chip>next</Chip>}
+          {a.disabled && <Chip>Disabled</Chip>}
           {a.signIn ? (
             <Chip>Sign-in needed</Chip>
           ) : (
             !stale &&
-            (tone(tightest(a)?.used ?? null, a.protect) === "warn" || tone(tightest(a)?.used ?? null, a.protect) === "alert") && (
+            limitWord(tone(tightest(a)?.used ?? null, a.protect)) && (
               <Chip kind="status" tone="warn">
-                Near limit
+                {limitWord(tone(tightest(a)?.used ?? null, a.protect))}
               </Chip>
             )
           )}
@@ -114,23 +122,30 @@ function AccountRowFull({ a, i, nowMs, on }: { a: PageAccount; i: number; nowMs:
         {a.windows.length ? (
           a.windows.map((w) => <LimitBar key={w.label} w={w} protect={a.protect} stale={stale} nowMs={nowMs} />)
         ) : (
-          <span className="text-xs text-ac-muted">No usage before the first sign-in</span>
+          <span className="text-xs text-ac-muted">{a.tool === "antigravity" ? "Usage is not read for Antigravity" : "No usage before the first sign-in"}</span>
         )}
         {a.routines && <div className="text-[11px] text-ac-soft">{`Routines ${a.routines.used}/${a.routines.limit} today`}</div>}
-        {a.windows.length > 0 && a.checkedMs != null && <div className={cn("text-[10.5px]", stale ? "text-ac-warn-text" : "text-ac-faint")}>{checkedAgo(nowMs - a.checkedMs)}{stale ? " · stale, refreshing" : ""}</div>}
+        {a.windows.length > 0 && a.checkedMs != null && <div className={cn("text-[10.5px]", stale ? "text-ac-warn-text" : "text-ac-faint")}>{checkedAgo(nowMs - a.checkedMs)}{stale ? ` · stale, ${staleNext(a)}` : ""}</div>}
       </div>
-      <span className="inline-flex items-center gap-1 text-xs text-ac-soft" title="Warns at this share">
-        <Shield className="size-3.5 text-ac-muted" /> {a.protect}%
-      </span>
+      {a.protectOn === false ? (
+        <span className="inline-flex items-center gap-1 text-xs text-ac-muted" title="Protection is off: no warning for this account">
+          <Shield className="size-3.5 text-ac-faint" /> Off
+        </span>
+      ) : (
+        <span className="inline-flex items-center gap-1 text-xs text-ac-soft" title="Warns at this share">
+          <Shield className="size-3.5 text-ac-muted" /> {a.protect}%
+        </span>
+      )}
       <span className="flex items-center justify-end gap-1">
         {a.signIn ? (
           <Act kind="accent" onClick={() => on.signIn(a.key)}>
             <LogIn /> Sign in
           </Act>
         ) : (
-          !a.isDefault && (
-            <Button size="sm" variant="ghost" onClick={() => on.use(a.key)}>
-              Use
+          // A session on this account (owner, 2026-11-26): the start dialog opens with it picked; Automatic stays a choice there.
+          !a.disabled && (
+            <Button size="sm" variant="ghost" aria-label={`New session on ${a.name}`} title={`New session on ${a.name}`} onClick={() => on.start(a.key)}>
+              <Plus /> New session
             </Button>
           )
         )}
@@ -148,7 +163,8 @@ function AccountRowFull({ a, i, nowMs, on }: { a: PageAccount; i: number; nowMs:
 export interface AccountActions {
   add: () => void;
   refresh: () => void;
-  use: (key: string) => void;
+  /** Opens the New session dialog with this account picked. */
+  start: (key: string) => void;
   signIn: (key: string) => void;
   terminal: (key: string) => void;
   more: (key: string) => void;
@@ -205,16 +221,19 @@ export function AccountsPage({ accounts, nowMs, nextRefreshMs, view, onView, his
       {view === "accounts" &&
         groups.map(([tool, list]) => {
           const name = tool === "claude" ? "Claude" : tool === "codex" ? "Codex" : "Antigravity";
-          const def = list.find((a) => a.isDefault) ?? list[0];
+          // Where a plain start lands (`dir --plain`); not named while no account is known to take it.
+          const def = list.find((a) => a.next);
           return (
             <section key={tool} className="mb-6">
               <div className="mb-2 flex items-center gap-2">
                 <span className="ac-caps">{name}</span>
                 <span className="font-ac-mono text-[11px] text-ac-faint">{list.length}</span>
-                <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-ac-muted">
-                  <SquareTerminal className="size-3.5" /> Plain <span className="font-ac-mono">{tool}</span> starts on
-                  <AccountMark color={def.color} /> <span className="text-ac-text">{def.name}</span>
-                </span>
+                {def && (
+                  <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-ac-muted">
+                    <SquareTerminal className="size-3.5" /> Plain <span className="font-ac-mono">{tool}</span> starts on
+                    <AccountMark color={def.color} /> <span className="text-ac-text">{def.name}</span>
+                  </span>
+                )}
               </div>
               <div className="overflow-x-auto overflow-y-hidden rounded-[10px] border border-ac-line bg-ac-panel">
                 <div className={ACCOUNT_TABLE_MIN}>
@@ -245,12 +264,13 @@ export interface TableSession {
   title: string;
   state: SessionState;
   live: boolean;
-  /** Still running but quiet past the done-after time: the sidebar counts it under Done today or Older, so the tabs do too. */
+  /** Still running but quiet for over a day: the sidebar counts it under Last 7 days or Older, so the tabs do too. */
   ended?: boolean;
   tool: "claude" | "codex" | "antigravity";
   account: { name: string; color: IdentityColor };
   branch: string | null;
-  pr: { number: number; ci: string } | null;
+  /** The session's open or draft PR. */
+  pr: { number: number; ci: string; lifecycle?: string } | null;
   model: string | null;
   thinking: string | null;
   contextPct: number | null;
@@ -283,22 +303,22 @@ export function inListOrder(rows: readonly TableSession[], order: readonly strin
 }
 
 /** The status tabs of All sessions (proposal E), in their order; "live" is every running or idle one, "done" every ended one.
- *  Ended sessions split as in the sidebar (owner, 2026-11-24): Done today since midnight, Older before. */
-export type TableStatus = "all" | "needs" | "running" | "idle" | "today" | "older" | "done" | "live";
+ *  Ended sessions split as in the sidebar (owner, 2026-11-27): Last 7 days, Older before. */
+export type TableStatus = "all" | "needs" | "running" | "idle" | "week" | "older" | "done" | "live";
 export type StatusTab = Exclude<TableStatus, "live" | "done">;
 const STATUS_TAB: { value: StatusTab; label: string }[] = [
   { value: "all", label: "All" },
   { value: "needs", label: "Needs you" },
   { value: "running", label: "Running" },
   { value: "idle", label: "Idle" },
-  { value: "today", label: "Done today" },
+  { value: "week", label: "Last 7 days" },
   { value: "older", label: "Older" },
 ];
 
-/** An ended row: Done today (ended since local midnight) or Older. Without a clock, today. Pure. */
-export function endedWhen(s: TableSession, nowMs?: number): "today" | "older" {
-  if (nowMs == null || s.lastActiveMs == null) return "today";
-  return s.lastActiveMs >= new Date(nowMs).setHours(0, 0, 0, 0) ? "today" : "older";
+/** An ended row: Last 7 days (active within a week) or Older. Without a clock, the week. Pure. */
+export function endedWhen(s: TableSession, nowMs?: number): "week" | "older" {
+  if (nowMs == null || s.lastActiveMs == null) return "week";
+  return nowMs - s.lastActiveMs < 7 * 86_400_000 ? "week" : "older";
 }
 
 /** A row's status: waiting for you (or its CI is failing), running, idle, or done. Pure. */
@@ -313,7 +333,7 @@ export function inStatus(s: TableSession, state: TableStatus, nowMs?: number): b
   if (state === "all") return true;
   if (state === "live") return s.live;
   const st = tableStatus(s);
-  if (state === "today" || state === "older") return st === "done" && endedWhen(s, nowMs) === state;
+  if (state === "week" || state === "older") return st === "done" && endedWhen(s, nowMs) === state;
   return st === state;
 }
 
@@ -342,7 +362,7 @@ function shared<T>(rows: readonly TableSession[], f: (s: TableSession) => T): T 
  * above the table instead of in every row. Grouping by project follows the
  * Sessions window's own Group menu.
  */
-export function AllSessionsPage({ sessions, order, nowMs, onOpen, batch, group: initialGroup = "none", onGroup, status: initialStatus = "all" }: { /** Each switch between List and Projects, for the window to keep. */ onGroup?: (g: "none" | "project") => void; /** The tab it opens on (Done today or Older from the sidebar). */ status?: StatusTab; sessions: TableSession[]; /** The sidebar's order (its keys); absent keeps the given order. */ order?: readonly string[]; nowMs: number; onOpen: (key: string) => void; batch: (keys: string[]) => BatchActions; /** The Sessions window's grouping: by project, or one list. */ group?: "none" | "project" }) {
+export function AllSessionsPage({ sessions, order, nowMs, onOpen, batch, group: initialGroup = "none", onGroup, status: initialStatus = "all" }: { /** Each switch between List and Projects, for the window to keep. */ onGroup?: (g: "none" | "project") => void; /** The tab it opens on (Last 7 days or Older from the sidebar). */ status?: StatusTab; sessions: TableSession[]; /** The sidebar's order (its keys); absent keeps the given order. */ order?: readonly string[]; nowMs: number; onOpen: (key: string) => void; batch: (keys: string[]) => BatchActions; /** The Sessions window's grouping: by project, or one list. */ group?: "none" | "project" }) {
   const [q, setQ] = useState("");
   // Status and time as dropdowns (owner, 2026-11-24): several statuses at once; nothing ticked = every status.
   const [state, setState] = useState<ReadonlySet<Exclude<StatusTab, "all">>>(() => new Set(initialStatus === "all" ? [] : [initialStatus]));
@@ -368,6 +388,20 @@ export function AllSessionsPage({ sessions, order, nowMs, onOpen, batch, group: 
   const cols = oneAccount === null ? (oneModel === null ? "grid-cols-[24px_minmax(0,2fr)_minmax(0,0.9fr)_minmax(0,1fr)_56px_76px]" : "grid-cols-[24px_minmax(0,2fr)_minmax(0,0.9fr)_56px_76px]") : oneModel === null ? "grid-cols-[24px_minmax(0,2fr)_minmax(0,1fr)_56px_76px]" : "grid-cols-[24px_minmax(0,2fr)_56px_76px]";
   const heads = ["", "Session", ...(oneAccount === null ? ["Account"] : []), ...(oneModel === null ? ["Model"] : []), "Context", "Active"];
   const toggle = (k: string) => setSel((c) => (c.has(k) ? new Set([...c].filter((x) => x !== k)) : new Set([...c, k])));
+  const clearSel = () => setSel(new Set());
+  // The bar's X says Esc: a key nothing else took ends the selection.
+  const selecting = sel.size > 0;
+  useEffect(() => {
+    if (!selecting) return;
+    const onKey = (e: KeyboardEvent) => void (e.key === "Escape" && !e.defaultPrevented && clearSel());
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selecting]);
+  // Clear, Pin and Archive end the page's own selection, not only the sidebar's.
+  const batchFor = (keys: string[]): BatchActions => {
+    const b = batch(keys);
+    return { ...b, onClear: () => (b.onClear(), clearSel()), onPin: () => (b.onPin(), clearSel()), onArchive: () => (b.onArchive(), clearSel()) };
+  };
   return (
     <PageBody title="All sessions" sub="Scan, filter and act on many sessions at once.">
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -377,7 +411,7 @@ export function AllSessionsPage({ sessions, order, nowMs, onOpen, batch, group: 
         <DateRange label="Active" value={range} onChange={setRange} nowMs={nowMs} width={180} />
         <Segmented size="sm" label="Group" value={group} onChange={(g) => (setGroup(g), onGroup?.(g))} options={[{ value: "none", label: "List" }, { value: "project", label: "Projects" }]} />
       </div>
-      {sel.size > 0 && <BatchBar count={sel.size} className="mb-2" actions={batch([...sel])} />}
+      {sel.size > 0 && <BatchBar count={sel.size} className="mb-2" actions={batchFor([...sel])} />}
       {rows.length > 1 && sharedLine && <p className="mb-2 text-xs text-ac-muted">Every session here runs {sharedLine}.</p>}
       {sections.map((sec) => (
         <div key={sec.project ?? "-"} className={group === "project" ? "mb-4" : undefined}>
@@ -478,7 +512,7 @@ export function nextDeadline(rows: readonly LibraryRow[]): LibraryRow | null {
   return soon.sort((a, b) => (a.vault as { cleanupInDays: number }).cleanupInDays - (b.vault as { cleanupInDays: number }).cleanupInDays)[0] ?? null;
 }
 
-export function LibraryPage({ rows, vaultBytes, autoKeep, nowMs, on }: { rows: LibraryRow[]; vaultBytes: number; autoKeep: boolean; nowMs: number; on: { autoKeep: (v: boolean) => void; pin: (key: string, pinned: boolean) => void; resume: (key: string) => void; archive: (key: string, archived: boolean) => void } }) {
+export function LibraryPage({ rows, vaultBytes, autoKeep, nowMs, on }: { rows: LibraryRow[]; vaultBytes: number; autoKeep: boolean; nowMs: number; on: { autoKeep: (v: boolean) => void; pin: (key: string, pinned: boolean) => void; /** `fromVault`: only the vault copy is left; it is restored before the resume. */ resume: (key: string, fromVault: boolean) => void; archive: (key: string, archived: boolean) => void } }) {
   const [q, setQ] = useState("");
   const [show, setShow] = useState<"all" | "pinned" | "archived">("all");
   // "All" is everything, archived rows included with their chip (G1, as on the boards).
@@ -554,7 +588,7 @@ export function LibraryPage({ rows, vaultBytes, autoKeep, nowMs, on }: { rows: L
             <VaultCell v={e.vault} />
             <span className="flex items-center justify-end gap-1">
               {e.transcript || e.vault.state === "saved" ? (
-                <Button size="sm" onClick={() => on.resume(e.key)}>
+                <Button size="sm" title={e.transcript ? undefined : "Its transcript is gone: restores it from the vault, then resumes"} onClick={() => on.resume(e.key, !e.transcript)}>
                   <Play /> Resume…
                 </Button>
               ) : (

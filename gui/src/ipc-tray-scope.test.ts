@@ -45,6 +45,8 @@ const TRAY_CALLS: string[][] = [
   // The v3 tray card (V3TrayApp): the queue and the hosted sessions.
   ["needs", "--json"],
   ["host", "list", "--json"],
+  // Codex sessions the app does not host, as the window reads them.
+  ["sessions", "--recent", "20", "--provider", "codex", "--json"],
   // TrayLifecycle: the stored readouts, every minute and when the tray opens.
   ["limits", "--json"],
   // The v3 tray's "Next start" line: where a plain start goes, and why.

@@ -15,8 +15,11 @@ describe("History sheet (owner, 2026-11-24, as v2)", () => {
     render(<HistorySheet events={ev} nowMs={NOW} />);
     const rows = () => [...document.querySelectorAll("[data-history-row]")].map((r) => r.textContent);
     expect(rows()).toEqual(["Fix wedge: started on side5m ago", "Codex · personal: sign-in failedfailedstored login expired30m ago", "Agent Switch updated1h 30m ago"]);
+    expect(screen.getByText("3 events")).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: "Accounts" }));
     expect(rows()).toEqual(["Codex · personal: sign-in failedfailedstored login expired30m ago"]);
+    // The count says what the filter shows, out of the whole log.
+    expect(screen.getByText("1 of 3 events")).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: "Sessions" }));
     expect(rows()).toHaveLength(1);
   });

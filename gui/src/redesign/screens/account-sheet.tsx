@@ -18,7 +18,7 @@ import { TextInput } from "../../ui/TextInput.js";
 import { isStale, nextInPools, TOOL_LABEL } from "../../vm/rules.js";
 import { useAS, type AccountSection } from "../../vm/store.js";
 import { IDENTITY_COLORS, type AuthHealth, type AuthState, type IdentityColor } from "../../vm/types.js";
-import { attempt, confirmRedeem, confirmRemove, makeDefault, PlainStartStar, refreshOne, turnOffPlainStarts } from "./account-actions.js";
+import { attempt, confirmRedeem, confirmRemove, refreshOne } from "./account-actions.js";
 import { canSaveName, hasReadout, nameProblem, tagLabel } from "./account-logic.js";
 import { appFor, hasLauncher } from "./logic.js";
 import { AccountStateBadge } from "./rows.js";
@@ -133,6 +133,9 @@ export function PoolsPicker({ value, onChange }: { value: string[]; onChange: (v
 }
 
 /** Account detail sheet. Bundle `GP` (sheet 500). */
+/** Ended sessions are added this many at a time. */
+const OLDER_STEP = 10;
+
 export function AccountSheet({ id, section }: { id: string; section?: AccountSection }) {
   const s = useAS();
   const a = s.accountById(id);
@@ -143,6 +146,7 @@ export function AccountSheet({ id, section }: { id: string; section?: AccountSec
   const [pools, setPools] = useState<string[]>(a?.pools ?? []);
   const history = useUsageHistory(a ? [a] : [], s.now);
   const [refreshing, setRefreshing] = useState(false);
+  const [olderShown, setOlderShown] = useState(0);
   const exists = !!a;
   // A menu entry names a section: open there, with the name ready to edit.
   // Runs after the sheet's own open-focus, so the name field keeps the focus.
@@ -163,6 +167,10 @@ export function AccountSheet({ id, section }: { id: string; section?: AccountSec
   const app = appFor(s, a.tool);
   const next = nextInPools(s.accounts, a.tool, s.pools, s.now).get(a.id);
   const sessions = s.sessions.filter((x) => x.accountId === a.id && !x.trashed);
+  // Running first; the ended ones newest first, shown ten at a time (owner, 2026-11-26).
+  const byRecent = (x: { lastActiveAt: number }, y: { lastActiveAt: number }) => y.lastActiveAt - x.lastActiveAt;
+  const active = sessions.filter((x) => x.state !== "done").sort(byRecent);
+  const older = sessions.filter((x) => x.state === "done").sort(byRecent);
   const surfaces = s.surfaces.filter((x) => x.tool === a.tool);
   const valid = canSaveName(name, a.name);
 
@@ -238,16 +246,6 @@ export function AccountSheet({ id, section }: { id: string; section?: AccountSec
                   <AppWindow /> {t("accounts.sheet.openApp", { tool: TOOL_LABEL[a.tool] })}
                 </Button>
               )}
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-pressed={a.isDefault}
-                onClick={() => (a.isDefault ? turnOffPlainStarts(a, s) : makeDefault(a, s))}
-                disabled={!a.isDefault && (a.state === "signed-out" || !!a.disabled)}
-                title={a.isDefault ? t("accounts.sheet.usedForPlainTitle") : t("accounts.action.usePlain")}
-              >
-                <PlainStartStar on={a.isDefault} /> {t("accounts.action.usePlain")}
-              </Button>
             </span>
           }
         >
@@ -394,29 +392,6 @@ export function AccountSheet({ id, section }: { id: string; section?: AccountSec
           </SheetSection>
         )}
 
-        <SheetSection title={t("accounts.sheet.sessions", { count: sessions.length })}>
-          {sessions.length ? (
-            <div className="flex flex-col gap-1.5">
-              {sessions.map((x) => (
-                <button
-                  key={x.id}
-                  type="button"
-                  onClick={() => s.open({ kind: "session", id: x.id })}
-                  className="flex items-center gap-2.5 rounded-md px-1 py-1 text-left text-xs hover:bg-ac-raise"
-                >
-                  <SessionStateIcon state={x.state} />
-                  <span className="min-w-0 flex-1 truncate text-ac-text">
-                    {x.project} · {x.title}
-                  </span>
-                  <span className="text-ac-faint">{ago(x.lastActiveAt, s.now)}</span>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p className="text-xs text-ac-faint">{t("accounts.sheet.noSessions")}</p>
-          )}
-        </SheetSection>
-
         <SheetSection id="account-edit" title={t("accounts.sheet.editTitle")}>
           <div className="flex flex-col gap-1.5">
             <label className="ac-caps" htmlFor="acc-name">
@@ -446,6 +421,36 @@ export function AccountSheet({ id, section }: { id: string; section?: AccountSec
               <Trash2 /> {t("accounts.sheet.removeButton")}
             </Button>
           </div>
+        </SheetSection>
+
+        {/* Last in the sheet (owner, 2026-11-26): the running sessions; older ones ten at a time on request. */}
+        <SheetSection title={t("accounts.sheet.sessions", { count: sessions.length })}>
+          {sessions.length ? (
+            <div className="flex flex-col gap-1.5">
+              {active.length === 0 && <p className="text-xs text-ac-faint">{t("accounts.sheet.noActiveSessions")}</p>}
+              {[...active, ...older.slice(0, olderShown)].map((x) => (
+                <button
+                  key={x.id}
+                  type="button"
+                  onClick={() => s.open({ kind: "session", id: x.id })}
+                  className="flex items-center gap-2.5 rounded-md px-1 py-1 text-left text-xs hover:bg-ac-raise"
+                >
+                  <SessionStateIcon state={x.state} />
+                  <span className="min-w-0 flex-1 truncate text-ac-text">
+                    {x.project} · {x.title}
+                  </span>
+                  <span className="text-ac-faint">{ago(x.lastActiveAt, s.now)}</span>
+                </button>
+              ))}
+              {older.length > olderShown && (
+                <button type="button" onClick={() => setOlderShown((n) => n + OLDER_STEP)} className="self-start px-1 py-1 text-xs text-ac-brand-text hover:underline">
+                  {tp("accounts.sheet.showOlder", Math.min(OLDER_STEP, older.length - olderShown))}
+                </button>
+              )}
+            </div>
+          ) : (
+            <p className="text-xs text-ac-faint">{t("accounts.sheet.noSessions")}</p>
+          )}
         </SheetSection>
       </div>
     </Sheet>

@@ -18,6 +18,7 @@ import {
   noticeFromNotification,
   poolMembership,
   poolsFromRows,
+  protectionFromRow,
   readinessFromDoctor,
   sessionFromRow,
   surfacesFromApps,
@@ -255,6 +256,12 @@ describe("deriveAttention", () => {
     expect(deriveAttention([alone, off], [], null, NOW)).toEqual([]);
   });
 
+  it("raises nothing for an account whose protection is off (no warning for it)", () => {
+    const fine = accountFromProfile(row(), usage([20]));
+    const near = accountFromProfile(row({ name: "side", liveSessions: 1 }), usage([99]), { protection: { enabled: false, thresholdPct: 90 } });
+    expect(deriveAttention([near, fine], [], null, NOW)).toEqual([]);
+  });
+
   it("stays quiet on stale usage and on unchecked tools", () => {
     const stale = accountFromProfile(row(), usage([99], NOW - 30 * MIN));
     expect(deriveAttention([stale], tools, null, NOW)).toEqual([]);
@@ -489,5 +496,12 @@ describe("desktop apps", () => {
     ]);
     expect(claude.copiesSettings).toBe(true);
     expect(codex.copiesSettings).toBe(false);
+  });
+});
+
+describe("protectionFromRow", () => {
+  it("keeps what Claude Code does at the limit (hostWaits); an older CLI without it reads null", () => {
+    expect(protectionFromRow({ profile: "claude/a", enabled: true, thresholdPct: 98, hostWaits: "default" })).toEqual({ enabled: true, thresholdPct: 98, hostWaits: "default" });
+    expect(protectionFromRow({ profile: "codex/b", enabled: false, thresholdPct: 90 })).toEqual({ enabled: false, thresholdPct: 90, hostWaits: null });
   });
 });

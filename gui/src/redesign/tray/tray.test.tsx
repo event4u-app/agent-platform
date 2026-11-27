@@ -196,10 +196,12 @@ describe("tray bridge", () => {
     expect(forwardable({ kind: "notifications" })).toBe(true);
     expect(forwardable({ kind: "quit" })).toBe(true);
     expect(forwardable({ kind: "start", cwd: "/x", tool: "claude" })).toBe(true);
+    // The tray's Sign in opens the account's sign-in sheet there; the user starts the sign-in in it.
+    expect(forwardable({ kind: "reauth", accountId: "claude:work" })).toBe(true);
+    expect(forwardable({ kind: "reauth" })).toBe(false);
     // Never a terminal (it would run a command) or anything else.
     expect(forwardable({ kind: "terminal", run: { args: ["uninstall"], title: "x" } })).toBe(false);
     expect(forwardable({ kind: "terminal", toolId: "rtk", action: "install" })).toBe(false);
-    expect(forwardable({ kind: "reauth", accountId: "claude:work" })).toBe(false);
     expect(forwardable({ kind: "fix", checkId: "a" })).toBe(false);
     // Wrong shapes.
     expect(forwardedOverlay({ kind: "account" })).toBeNull();

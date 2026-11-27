@@ -14,6 +14,7 @@ export function data(): V3Data {
     away: null,
     history: [{ id: "h", who: "Checkout flow", what: "asked you", doneAt: new Date(NOW - 600_000).toISOString() }],
     sessions: [{ key: "s1", title: "Event store", state: "working", account: { name: "work", nearLimit: true }, branch: "feat/store", pr: null, children: [], needsYou: false }],
+    runs: [],
     limits: [limit],
     accounts: [{ ...limit, email: "me@example.com", label: null, isDefault: true, running: 1 }],
     table: [],

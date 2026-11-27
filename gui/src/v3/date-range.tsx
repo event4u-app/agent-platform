@@ -19,15 +19,21 @@ export const ANY_TIME: TimeRange = { from: null, to: null };
 const DAY = 86_400_000;
 const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
 
-/** The quick picks, as ranges ending now or at a midnight. Pure. */
+/** The quick picks, as ranges ending now or at a midnight; month and quarter are the previous calendar ones. Pure. */
 export function presets(nowMs: number): { id: string; label: string; range: TimeRange }[] {
   const today = midnight(nowMs);
+  const d = new Date(nowMs);
+  const monthStart = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  const quarterStart = new Date(d.getFullYear(), d.getMonth() - (d.getMonth() % 3), 1).getTime();
   return [
     { id: "any", label: "Any time", range: ANY_TIME },
     { id: "today", label: "Today", range: { from: today, to: null } },
     { id: "yesterday", label: "Yesterday", range: { from: midnight(today - DAY / 2), to: today - 1 } },
+    { id: "3d", label: "Last 3 days", range: { from: midnight(today - 2 * DAY), to: null } },
     { id: "7d", label: "Last 7 days", range: { from: midnight(today - 6 * DAY), to: null } },
     { id: "30d", label: "Last 30 days", range: { from: midnight(today - 29 * DAY), to: null } },
+    { id: "month", label: "Last month", range: { from: new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime(), to: monthStart - 1 } },
+    { id: "quarter", label: "Last quarter", range: { from: new Date(d.getFullYear(), d.getMonth() - (d.getMonth() % 3) - 3, 1).getTime(), to: quarterStart - 1 } },
   ];
 }
 

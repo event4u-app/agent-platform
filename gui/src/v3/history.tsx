@@ -27,7 +27,7 @@ export function HistorySheet({ events, nowMs }: { events: readonly ActivityEvent
       <div className="shrink-0 space-y-2 p-2 pb-1.5">
         <div className="flex h-8 items-center px-2">
           <span className="ac-caps">History</span>
-          <span className="ml-auto text-[11px] text-ac-muted">{events.length} events</span>
+          <span className="ml-auto text-[11px] text-ac-muted">{filter === "all" ? events.length : `${rows.length} of ${events.length}`} events</span>
         </div>
         <Segmented size="sm" fill label="Show" value={filter} onChange={setFilter} options={FILTERS} />
       </div>

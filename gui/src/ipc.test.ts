@@ -72,6 +72,9 @@ import {
 import {
   listProtection,
   setProtection,
+  getProtectionDefault,
+  setProtectionDefault,
+  setProtectionWaitAll,
   listPools,
   createPool,
   renamePool,
@@ -221,6 +224,21 @@ describe("ipc", () => {
     expect(create).toHaveBeenCalledWith("agent-switch", ["autoswitch", "on", "--provider", "codex", "--threshold", "80"]);
     await setAutoSwitch("antigravity", false);
     expect(create).toHaveBeenCalledWith("agent-switch", ["autoswitch", "off", "--provider", "antigravity"]);
+  });
+
+  it("getProtectionDefault / setProtectionDefault run `protection default`; setProtectionWaitAll writes every Claude profile", async () => {
+    execute.mockResolvedValue({ code: 0, stdout: '{"enabled":true,"thresholdPct":98}', stderr: "" });
+    expect(await getProtectionDefault()).toEqual({ enabled: true, thresholdPct: 98 });
+    expect(create).toHaveBeenCalledWith("agent-switch", ["protection", "default", "--json"]);
+    await setProtectionDefault({ enabled: false });
+    expect(create).toHaveBeenCalledWith("agent-switch", ["protection", "default", "--off", "--json"]);
+    await setProtectionDefault({ thresholdPct: 95 });
+    expect(create).toHaveBeenCalledWith("agent-switch", ["protection", "default", "--threshold", "95", "--json"]);
+    await expect(setProtectionDefault({ thresholdPct: 0 })).rejects.toThrow(/Threshold/);
+    await setProtectionWaitAll(true);
+    expect(create).toHaveBeenCalledWith("agent-switch", ["protection", "wait", "on", "--all", "--yes"]);
+    await setProtectionWaitAll(false);
+    expect(create).toHaveBeenCalledWith("agent-switch", ["protection", "wait", "off", "--all", "--yes"]);
   });
 
   it("listSessions runs `sessions --recent N --json`; takeoverArgs builds the CLI args", async () => {

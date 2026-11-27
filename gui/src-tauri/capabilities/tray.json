@@ -35,6 +35,20 @@
           ]
         },
         {
+          "name": "as-read-codex-sessions",
+          "cmd": "agent-switch",
+          "args": [
+            "sessions",
+            "--recent",
+            {
+              "validator": "[0-9]{1,4}"
+            },
+            "--provider",
+            "codex",
+            "--json"
+          ]
+        },
+        {
           "name": "as-read-tooling",
           "cmd": "agent-switch",
           "args": [

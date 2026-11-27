@@ -504,17 +504,12 @@ function sessionAt(cwd: string): ViewModel["sessions"][number] {
 }
 
 describe("Account sheet", () => {
-  it("shows plain starts as one star toggle: filled while set, a click takes it back", async () => {
-    const deactivate = vi.fn(() => Promise.resolve());
-    const setDefault = vi.fn(() => Promise.resolve());
-    mount(fixture(), { overlay: { kind: "account", id: "claude:work" }, act: { deactivate, setDefault } });
+  it("offers no Use for plain starts: the start strategy places new sessions, an account row starts one on that account (owner, 2026-11-26)", async () => {
+    mount(fixture(), { overlay: { kind: "account", id: "claude:work" } });
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).queryByText(/Turn off/)).toBeNull();
-    const on = within(dialog).getByRole("button", { name: /Use for plain starts/ });
-    expect(on.getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(on);
-    await waitFor(() => expect(deactivate).toHaveBeenCalledWith("claude"));
-    expect(within(dialog).getByRole("button", { name: /Use for plain starts/ }).getAttribute("aria-pressed")).toBe("false");
+    expect(within(dialog).queryByRole("button", { name: /Use for plain starts/ })).toBeNull();
+    // The 2.x account list's own menu (not in the v3 window) keeps its entry.
     const menu = accountMenu({ ...store!.accounts.find((a) => a.id === "claude:work")!, isDefault: true }, store!);
     expect(menu.find((i) => i.id === "off")?.label).toBe("Use for plain starts");
   });
@@ -947,5 +942,32 @@ describe("Claude Desktop sign-in", () => {
     act(() => store!.open({ kind: "account", id: "claude:work" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/Its Claude Desktop window is signed in as side/)).toBeTruthy();
+  });
+});
+
+describe("Account sheet — sessions last, the active ones first, older ones ten at a time (owner, 2026-11-26)", () => {
+  const sess = (i: number, state: "working" | "done"): ViewModel["sessions"][number] => ({ ...sessionAt("/r"), id: `claude:s${i}`, project: "p", title: `${state} ${i}`, state, lastActiveAt: NOW - i * 60_000 });
+  it("lists only the running sessions, then 10 more per click, and the section is the sheet's last", async () => {
+    const sessions = [sess(0, "working"), sess(1, "working"), ...Array.from({ length: 25 }, (_, i) => sess(i + 2, "done"))];
+    mount(fixture({ sessions }), { overlay: { kind: "account", id: "claude:work" } });
+    const dialog = await screen.findByRole("dialog");
+    const rows = () => within(dialog).queryAllByText(/^p · (working|done) \d+$/);
+    expect(rows().map((r) => r.textContent)).toEqual(["p · working 0", "p · working 1"]);
+    const sections = [...dialog.querySelectorAll("section")];
+    expect(sections.at(-1)?.textContent).toMatch(/Sessions · 27/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show 10 older sessions" }));
+    expect(rows()).toHaveLength(12);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show 10 older sessions" }));
+    expect(rows()).toHaveLength(22);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show 5 older sessions" }));
+    expect(rows()).toHaveLength(27);
+    expect(within(dialog).queryByRole("button", { name: /older sessions/ })).toBeNull();
+  });
+  it("with nothing running it says so and still offers the older ones", async () => {
+    mount(fixture({ sessions: [sess(1, "done")] }), { overlay: { kind: "account", id: "claude:work" } });
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("No session is running on this account.")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show 1 older session" }));
+    expect(within(dialog).getByText("p · done 1")).toBeTruthy();
   });
 });

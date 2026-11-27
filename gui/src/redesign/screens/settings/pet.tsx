@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t } from "../../../i18n/index.js";
+import { t, type TKey } from "../../../i18n/index.js";
 import * as ipc from "../../../ipc.js";
 import { cn } from "../../../lib/utils.js";
 import type { NotificationKind } from "../../../notifications.js";
@@ -40,8 +40,15 @@ import { Segmented } from "../../../ui/Segmented.js";
 import { Select } from "../../../ui/Select.js";
 import { SettingGroup, SettingRow } from "../../../ui/Setting.js";
 import { Switch } from "../../../ui/Switch.js";
-import { KIND_LABELS } from "./notifications.js";
 import { usePref } from "./prefs.js";
+
+/** The pet reacts per notification kind; each label says what the app files under it. */
+const KIND_LABELS: { kind: NotificationKind; labelKey: TKey; hintKey: TKey }[] = [
+  { kind: "success", labelKey: "settings.pet.kindSuccess", hintKey: "settings.pet.kindSuccessHint" },
+  { kind: "warning", labelKey: "settings.pet.kindWarning", hintKey: "settings.pet.kindWarningHint" },
+  { kind: "info", labelKey: "settings.pet.kindInfo", hintKey: "settings.pet.kindInfoHint" },
+  { kind: "error", labelKey: "settings.pet.kindError", hintKey: "settings.pet.kindErrorHint" },
+];
 
 /** Display names per pet (bundle `O0`). */
 export const PET_NAMES: Record<PetId, string> = {

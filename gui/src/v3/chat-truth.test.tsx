@@ -16,6 +16,7 @@ import { useTimeline } from "./adapter/useTimeline.js";
 import { ReadOnlyTimeline } from "./adapter/slots.js";
 import type { Chat } from "./adapter/chats.js";
 import type * as ipc from "../ipc.js";
+import { setDevModeFlag } from "../settings-store.js";
 
 afterEach(cleanup);
 
@@ -159,6 +160,23 @@ describe("the approval card", () => {
     render(<ReadOnlyTimeline t={t} where="your terminal" focusable={false} />);
     expect(screen.getByText("Answer it in your terminal.")).toBeTruthy();
     expect(screen.queryByText(/Focus terminal brings it up/)).toBeNull();
+  });
+
+  it("the newer-than-tested notice shows only in developer mode (owner, 2026-11-27)", () => {
+    const t = { loaded: true, events: ask(), error: null, newerThanFixtures: true, version: "2.1.330" } as unknown as Parameters<typeof ReadOnlyTimeline>[0]["t"];
+    // jsdom's localStorage is an unreliable stub here: an in-memory one, as settings-store.test does.
+    const map = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k), clear: () => map.clear() });
+    try {
+      const { unmount } = render(<ReadOnlyTimeline t={t} />);
+      expect(screen.queryByText(/is newer than the versions Agent Switch was tested with/)).toBeNull();
+      unmount();
+      setDevModeFlag(true);
+      render(<ReadOnlyTimeline t={t} />);
+      expect(screen.getByText(/Claude Code 2\.1\.330 is newer than the versions Agent Switch was tested with/)).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("ChatView names the agent from the session key", () => {

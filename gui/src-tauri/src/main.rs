@@ -23,10 +23,15 @@ use tauri::{
 // Whether the yellow "minimize" button minimizes the window into the Dock
 // (macOS standard) or drops the app out of the Dock entirely — same as close.
 // Pushed from the UI (Settings → General) via `set_minimize_to_dock`. Default
-// off: minimizing behaves like closing (the app leaves the Dock).
-#[derive(Default)]
+// on: minimizing only minimizes, until the UI says otherwise.
 struct DockPrefs {
     minimize_to_dock: AtomicBool,
+}
+
+impl Default for DockPrefs {
+    fn default() -> Self {
+        Self { minimize_to_dock: AtomicBool::new(true) }
+    }
 }
 
 // Show the main window and give the app a Dock presence. On macOS the Regular

@@ -42,6 +42,8 @@ export interface LimitAccount {
   /** Signed-in identity (email) and plan, as the CLI reports them; null = not read. */
   identity?: string | null;
   plan?: string | null;
+  /** Turned off in Agent Switch: in the menu bar only when Settings › Show disabled accounts is on. */
+  disabled?: boolean;
 }
 
 /** Data older than this is drawn greyed with its age (spec §13.9). */
@@ -66,10 +68,16 @@ export function tone(used: number | null, protect: number): "ok" | "warn" | "ale
 const FILL = { ok: "bg-ac-ok", warn: "bg-ac-warn", alert: "bg-ac-alert", none: "bg-ac-faint" } as const;
 const TEXT = { ok: "text-ac-soft", warn: "text-ac-warn-text", alert: "text-ac-alert-text", none: "text-ac-muted" } as const;
 
-export const isStale = (a: LimitAccount, nowMs: number) => a.checkedMs !== null && nowMs - a.checkedMs > STALE_MS;
+export const isStale = (a: Pick<LimitAccount, "checkedMs">, nowMs: number) => a.checkedMs !== null && nowMs - a.checkedMs > STALE_MS;
+
+/** The chip word for a tone: at or over the protect line the account is at its limit (the CLI no longer uses it), below it near. Pure. */
+export const limitWord = (t: ReturnType<typeof tone>): string | null => (t === "alert" ? "At limit" : t === "warn" ? "Near limit" : null);
+
+/** What follows an old reading: a signed-out account is not refreshed until it is signed in again. Pure. */
+export const staleNext = (a: Pick<LimitAccount, "signIn">) => (a.signIn ? "sign in to update" : "refreshing");
 
 /** The window nearest to running out. Pure. */
-export function tightest(a: LimitAccount): LimitWindow | undefined {
+export function tightest(a: Pick<LimitAccount, "windows">): LimitWindow | undefined {
   return [...a.windows].sort((x, y) => (y.used ?? -1) - (x.used ?? -1))[0];
 }
 
@@ -114,7 +122,7 @@ export function LimitRow({ a, nowMs, open, current, toolShown, onOpen, onSignIn 
   const w = rowWindow(a);
   const stale = isStale(a, nowMs);
   const age = stale ? `${duration(nowMs - a.checkedMs!)} old` : null;
-  const tip = [age && `Read ${age} — refreshing`, ...a.windows.map((x) => `${x.label} ${pct(x.used)}${x.resetsAtMs ? ` · resets in ${duration(x.resetsAtMs - nowMs)}` : ""}`)].filter(Boolean).join("\n");
+  const tip = [age && `Read ${age} — ${staleNext(a)}`, ...a.windows.map((x) => `${x.label} ${pct(x.used)}${x.resetsAtMs ? ` · resets in ${duration(x.resetsAtMs - nowMs)}` : ""}`)].filter(Boolean).join("\n");
   return (
     <div
       role="button"
@@ -270,7 +278,7 @@ export function PaceLine({ a }: { a: LimitAccount }) {
 
 /** From a Limits-strip row: every window, pace in words, actions. Never switches on its own. */
 export function LimitsPopover({ a, nowMs, moveWhy, onMove, onAccounts, running }: { a: LimitAccount; nowMs: number; /** Why its sessions cannot move now; absent: they can. */ moveWhy?: string | null; onMove: () => void; onAccounts: () => void; /** What runs on this account ("Running on …"). */ running?: ReactNode }) {
-  const near = tone(tightest(a)?.used ?? null, a.protect);
+  const word = limitWord(tone(tightest(a)?.used ?? null, a.protect));
   return (
     <div role="dialog" aria-label={`${a.name} limits`} className="w-[320px] rounded-xl border border-ac-line2 bg-ac-panel p-3" style={{ boxShadow: "var(--ac-shadow)" }}>
       <div className="mb-2 flex items-center gap-2">
@@ -278,9 +286,9 @@ export function LimitsPopover({ a, nowMs, moveWhy, onMove, onAccounts, running }
         <span className="text-[13px] font-medium text-ac-text">
           {a.tool === "claude" ? "Claude" : "Codex"} · {a.name}
         </span>
-        {(near === "warn" || near === "alert") && (
+        {word && (
           <Chip kind="status" tone="warn">
-            Near limit
+            {word}
           </Chip>
         )}
         <span className="ml-auto text-[11px] text-ac-muted">{a.checkedMs === null ? "" : nowMs - a.checkedMs < 60_000 ? "checked just now" : `checked ${duration(nowMs - a.checkedMs)} ago`}</span>
@@ -315,9 +323,9 @@ export function RoomLeft({ accounts, nowMs }: { accounts: LimitAccount[]; nowMs:
             <AccountMark color={a.color} />
             <span className="truncate text-xs font-medium text-ac-text">{a.name}</span>
             {a.next && <span className="shrink-0 text-[10.5px] text-ac-info-text">→ next</span>}
-            {!isStale(a, nowMs) && (tone(tightest(a)?.used ?? null, a.protect) === "warn" || tone(tightest(a)?.used ?? null, a.protect) === "alert") && (
+            {!isStale(a, nowMs) && limitWord(tone(tightest(a)?.used ?? null, a.protect)) && (
               <Chip kind="status" tone="warn">
-                Near limit
+                {limitWord(tone(tightest(a)?.used ?? null, a.protect))}
               </Chip>
             )}
             <span className="ml-auto shrink-0 font-ac-mono text-[10.5px] text-ac-muted">{a.checkedMs === null ? "" : nowMs - a.checkedMs < 60_000 ? "just now" : `${duration(nowMs - a.checkedMs)} ago`}</span>
@@ -367,13 +375,14 @@ export function TrayAccount({ a, nowMs, onOpen, onSignIn, app }: { a: LimitAccou
           <CopyButton text={a.identity} label="Copy email" className="-ml-1 opacity-0 focus-visible:opacity-100 group-hover:opacity-100" />
         )}
         {a.next && <span className="shrink-0 text-[10.5px] text-ac-info-text">→ next</span>}
+        {a.disabled && <span className="shrink-0 text-[10.5px] text-ac-muted">disabled</span>}
         {(t === "warn" || t === "alert") && (
           <Chip kind="status" tone={t}>
-            Near limit
+            {limitWord(t)}
           </Chip>
         )}
         {a.checkedMs !== null && (
-          <span className={cn("shrink-0 font-ac-mono text-[10.5px]", stale ? "text-ac-warn-text" : "text-ac-muted")} title={stale ? "Usage data is old — refreshing" : undefined}>
+          <span className={cn("shrink-0 font-ac-mono text-[10.5px]", stale ? "text-ac-warn-text" : "text-ac-muted")} title={stale ? `Usage data is old — ${staleNext(a)}` : undefined}>
             {stale ? `${duration(nowMs - a.checkedMs)} old` : checkedAgo(nowMs - a.checkedMs).replace("checked ", "")}
           </span>
         )}

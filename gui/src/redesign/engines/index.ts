@@ -12,13 +12,14 @@ import { useStartupEngines } from "./startup.js";
 import { useUpdateWatchers } from "./updates.js";
 import { useUsageAutoRefresh } from "./usage-refresh.js";
 
-/** `chatsHere`: how many chats this window runs right now. */
-export function useEngines(opts: { chatsHere?: () => number } = {}): void {
+/** `chatsHere`: how many chats this window runs right now. `limitAutoOpen: false`
+ *  leaves the 2.11 near-limit sheet shut: the v3 window opens its own DecisionSheet. */
+export function useEngines(opts: { chatsHere?: () => number; limitAutoOpen?: boolean } = {}): void {
   useNotificationEngine();
   useUsageAutoRefresh();
   useSessionsPoll();
   useUpdateWatchers(opts.chatsHere);
   usePetAndTray();
   useStartupEngines();
-  useLimitAutoOpen();
+  useLimitAutoOpen(opts.limitAutoOpen !== false);
 }

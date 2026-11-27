@@ -12,7 +12,7 @@ import { ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, Chevron
 import { Button, IconButton } from "../ui/Button.js";
 import { Kbd } from "../ui/Typography.js";
 import type { ActivityEvent, IdentityColor, ToolEntry } from "../vm/types.js";
-import { DecisionSheet, EndDialog, NewSessionDialog, type MoveHow, type NewSessionFacts, type NewSessionPlan, type SheetMove, type SheetSession } from "./dialogs.js";
+import { DecisionSheet, EndDialog, NewSessionDialog, thinkingFor, type MoveHow, type NewSessionFacts, type NewSessionPlan, type SheetMove, type SheetSession } from "./dialogs.js";
 import { Shell, useFrame, type PageId } from "./frame.js";
 import { LimitsPopover, LimitsStrip, RoomLeft, type LimitAccount } from "./limits.js";
 import { RunningOn, runningOn } from "./running-on.js";
@@ -23,7 +23,7 @@ import { answeredThere, NeedsZone, type AwayDigest, type NeedItem } from "./need
 import { limitToOpen, markLimitOpened, openedLimits, wasOpened } from "./adapter/limit-auto.js";
 import { accountOfKey } from "../vm/switch-requests.js";
 import { HistorySheet } from "./history.js";
-import { RunsPage, runRows, runningCounts } from "./runs.js";
+import { RunsPage, runningCounts, type RunRow } from "./runs.js";
 import { InboxPopover, Palette, PeekCard, type DoneItem, type PaletteEntry } from "./overlays.js";
 import { AccountsPage, AllSessionsPage, LibraryPage, type AccountsView, type LibraryRow, type PageAccount, type TableSession, type StatusTab } from "./pages.js";
 import { ChangesWindow, ChildrenWindow, SummaryWindow, type ChangedFile, type SummaryFacts } from "./panels.js";
@@ -34,6 +34,7 @@ import { SubagentView } from "./subagent-view.js";
 import { AgentsSettings, AppearanceSettings, OpenInSettings, RemoteSettings, SettingsPage, type AgentRowView, type AgentSuggestionView, type OpenTarget, type SettingsSection } from "./settings.js";
 import type { Appearance } from "./themes/resolve.js";
 import { allNeeds } from "./tools.js";
+import { useHeldUpdates } from "./update-later.js";
 import { AFTER_TURN_DOWN_WHY, BlockerStrip, HintStrip, ModelPopover, SessionBar, StatusBar, SystemBanner, TabStrip, engineDownText, HOSTED_HINT, type BarChipId, type BarSession, type ModelChoices, type TabItem } from "./workbench.js";
 import { AccountMark, Act, inShell, type BatchActions } from "./kit.js";
 import { Anchored, Menu, OpenInButton, OpenInMenu, POPOVER_TRIGGER, monogram, type MenuItem, type OpenFacts, type OpenPick } from "./menus.js";
@@ -42,6 +43,7 @@ import { actionFor, DEFAULT_KEYS, label as keyLabel, type Action, type Binding }
 import { EMPTY_TABS, canReopen, canShift, closable, closeOthers, closeTab, closeToLeft, closeToRight, closeUnpinned, shiftTab, isPageTab, mainTab, moveTab, nextActive, openAnother, openInDefault, openTab, pinTab, reopenTab, seedTabs, sessionOf, unpinTab, type TabState } from "./tabs.js";
 import { NeedRow, needSession, nextFocus } from "./needs.js";
 import { canCopy, copyConversation } from "./copy-source.js";
+import { stopTurn } from "./turn-stop.js";
 import { Switcher } from "./overlays.js";
 import { DEFAULT_GROUP, GROUP_LABEL, SORT_LABEL, liveOrder, type GroupBy, type SortBy } from "./sessions.js";
 
@@ -56,6 +58,8 @@ export interface V3Data {
   sessions: RowSession[];
   /** Sessions the app started that stopped without being closed (the app quit, a crash): each with `paused`. */
   paused?: RowSession[];
+  /** Every arena, council and panel the listed sessions ran (`runRows`), for the run pages and their badges. */
+  runs: RunRow[];
   limits: LimitAccount[];
   accounts: PageAccount[];
   table: TableSession[];
@@ -87,6 +91,8 @@ export interface V3Data {
   changes: (key: string) => ChangedFile[];
   /** Changed files past the Changes list's cap (it names them as a count). */
   changesMore?: (key: string) => number;
+  /** Commits pushed without a PR: a dot on the Changes button and Create PR in that window. */
+  withoutPr?: (key: string) => { ahead: number; branch: string } | null;
   next:(key: string) => { text: string; action: string } | null;
   /** The session-menu entries that do something for this session; all when absent. */
   menu?: (key: string) => readonly SessionMenuItem[];
@@ -115,17 +121,20 @@ export interface V3Slots {
   /** `onSession`: back to the session the board belongs to (its chat or terminal). */
   board?: (key: string, focus?: string, onSession?: () => void) => ReactNode;
   /** The 2.11 settings screens v3 keeps, by section. */
-  settings: (section: SettingsSection) => ReactNode;
+  /** `nav.accountsPools` opens Accounts › pools from a settings section. */
+  settings: (section: SettingsSection, nav: { accountsPools: () => void }) => ReactNode;
 }
 
 export type V3Action =
   | { type: "need"; item: NeedItem }
   | { type: "reveal" }
   | { type: "need-more" }
-  | { type: "need-later"; id: string }
+  /** `version`: the version a tool-update item offers, held until a newer one. */
+  | { type: "need-later"; id: string; version?: string }
   | { type: "need-answer"; item: NeedItem; decision: "allow" | "always" | "deny" }
   | { type: "away" }
-  | { type: "needs-later-all" }
+  /** `updates`: the tool-update items in the queue, held by the app (the CLI does not know them). */
+  | { type: "needs-later-all"; updates?: { id: string; version: string }[] }
   | { type: "start"; plan: NewSessionPlan }
   /** The New-session dialog changed (null: it closed without starting). */
   | { type: "start-draft"; plan: NewSessionPlan | null }
@@ -142,11 +151,12 @@ export type V3Action =
   | { type: "set-thinking"; key: string; level: string }
   | { type: "blocker"; key: string }
   | { type: "create-pr" | "open-pr" | "review" | "commit"; key: string }
-  | { type: "account"; op: "add" | "refresh" | "use" | "sign-in" | "terminal" | "more"; key?: string }
+  | { type: "account"; op: "add" | "refresh" | "sign-in" | "terminal" | "more"; key?: string }
   | { type: "library"; op: "auto-keep"; value: boolean }
   | { type: "library"; op: "pin" | "archive"; key: string; value: boolean }
   | { type: "launch"; op: "dismiss"; id: string }
-  | { type: "library"; op: "resume"; key: string }
+  /** `fromVault`: the transcript is gone; it is restored from the vault before the resume. */
+  | { type: "library"; op: "resume"; key: string; fromVault?: boolean }
   | { type: "palette"; entry: PaletteEntry; newTab: boolean }
   | { type: "appearance"; value: Appearance }
   | { type: "open-default"; target: string; repo?: string }
@@ -214,6 +224,7 @@ const SESSION_ICON: Record<SessionMenuItem, ReactNode> = {
 };
 /** Why "Move to another account" has nothing to show: the decision sheet is built from the account's usage. */
 export const NO_USAGE_WHY = "This account's usage has not been read yet — refresh it on the Accounts page first";
+export const NO_SESSION_WHY = "No session runs on this account";
 
 /** The palette's own commands: pages the window can open (spec §7.1). */
 export const PAGE_COMMANDS: PaletteEntry[] = [
@@ -225,7 +236,7 @@ export const PAGE_COMMANDS: PaletteEntry[] = [
 ];
 
 /** ⌘ on macOS, Ctrl elsewhere (spec §12). */
-const PLATFORM: "mac" | "other" = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent) ? "mac" : "other";
+export const PLATFORM: "mac" | "other" = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent) ? "mac" : "other";
 
 export function V3Window({
   data,
@@ -234,6 +245,7 @@ export function V3Window({
   focus,
   needFocus,
   newSession,
+  inbox,
   layout,
   keys = DEFAULT_KEYS,
   platform = PLATFORM,
@@ -247,6 +259,8 @@ export function V3Window({
   needFocus?: { id: string; n: number };
   /** Open the New-session dialog (the tray's Start session); `n` is the request, so each opens it once. */
   newSession?: { n: number };
+  /** Open the Needs-you sheet (the tray's "N more" and Away); `n` is the request, so each opens it once. */
+  inbox?: { n: number };
   layout?: LayoutStore;
   keys?: Record<Action, Binding>;
   platform?: "mac" | "other";
@@ -261,6 +275,8 @@ export function V3Window({
   const [active, setActive] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<null | "palette" | "inbox" | "history" | "new" | "sessions-menu" | { listView: number } | { switcher: number } | { limits: string } | { model: string; x: number; chip: "model" | "thinking"; at?: "limits" } | { decide: string } | { menu: string; at?: Anchor; moved?: BarChipId[] } | { end: string } | { openin: string; at?: Anchor } | { tabMenu: string; x: number; y: number } | { rowMenu: string; x: number; y: number } | { pageMenu: string; x: number; y: number }>(null);
   const [accountsView, setAccountsView] = useState<AccountsView>("accounts");
+  // The start dialog opened from an account's New session (owner, 2026-11-26): that account and its tool picked.
+  const [startPreset, setStartPreset] = useState<NewSessionPlan | null>(null);
   const [section, setSection] = useState<SettingsSection>("General");
   const [selection, setSelection] = useState<Set<string> | null>(null);
   const [openKids, setOpenKids] = useState<Set<string>>(new Set());
@@ -308,9 +324,9 @@ export function V3Window({
     setStrip((cur) => (newTab ? openTab(cur, id) : openInDefault(cur, id).state));
     setActive(id);
   }, []);
-  // Done today and Older in the stripe open All sessions on that tab (owner, 2026-11-25).
-  const frame = useFrame((p, newTab) => (p === ("done-today" as PageId) || p === ("older" as PageId) ? (setTableTab((t) => ({ status: p === ("older" as PageId) ? "older" : "today", n: t.n + 1 })), openPage("sessions-table", newTab)) : openPage(p, newTab)));
-  /** The tab All sessions opens on, and a counter that remounts it when Done today or Older asks again. */
+  // Last 7 days and Older in the stripe open All sessions on that tab (owner, 2026-11-25).
+  const frame = useFrame((p, newTab) => (p === ("last-7-days" as PageId) || p === ("older" as PageId) ? (setTableTab((t) => ({ status: p === ("older" as PageId) ? "older" : "week", n: t.n + 1 })), openPage("sessions-table", newTab)) : openPage(p, newTab)));
+  /** The tab All sessions opens on, and a counter that remounts it when Last 7 days or Older asks again. */
   const [tableTab, setTableTab] = useState<{ status: StatusTab; n: number }>({ status: "all", n: 0 });
   /** The session's Review tab, at `file` when one was picked; every open is new, so the review goes back to Uncommitted. */
   const openReview = (key: string, file?: string) => {
@@ -333,6 +349,18 @@ export function V3Window({
     const r = openInDefault(strip, key);
     setStrip(r.state);
     setActive(r.id);
+  };
+  /** The start dialog with this account picked, on its tool: model and thinking follow the tool as in the dialog itself. */
+  const startOnAccount = (key: string) => {
+    const a = data.accounts.find((x) => x.key === key);
+    if (!a) return;
+    const init = data.newSession.initial;
+    const tool = a.tool as NewSessionPlan["tool"];
+    const plan: NewSessionPlan = { ...init, tool, account: a.name, model: tool === init.tool ? init.model : "", thinking: thinkingFor(data.newSession.facts.thinkingLevels[tool] ?? [], init.thinking) };
+    setStartPreset(plan);
+    // The facts (the account box, the preview) follow the plan as the dialog shows it.
+    act({ type: "start-draft", plan });
+    setOverlay("new");
   };
   const openInNewTab = (key: string, after?: string) => {
     const r = openAnother(strip, key, after);
@@ -386,11 +414,16 @@ export function V3Window({
     const next = f(strip);
     if (next === strip) return;
     setStrip(next);
-    setActive(nextActive(strip.order, next.order, active ?? "", active));
+    // Only a close of the active tab hands over to its neighbour.
+    setActive(active && next.order.includes(active) ? active : nextActive(strip.order, next.order, active ?? "", active));
+  };
+  /** A closed tab that can open again: its page, or its session among every row (the palette opens any). */
+  const reopenable = (id: string): boolean => {
+    const known = new Set([...data.sessions.map((x) => x.key), ...data.table.map((x) => x.key)]);
+    return isPageTab(id) ? isKnownPage(id.slice(5), known) : known.has(sessionOf(id));
   };
   const reopenClosed = (): boolean => {
-    const known = new Set(data.sessions.map((x) => x.key));
-    const r = reopenTab(strip, (id) => (isPageTab(id) ? isKnownPage(id.slice(5), known) : known.has(id)));
+    const r = reopenTab(strip, reopenable);
     setStrip(r.state);
     if (r.id) setActive(r.id);
     return !!r.id;
@@ -423,7 +456,7 @@ export function V3Window({
       { id: "close-right", label: "Close tabs to the right", icon: <ArrowRightToLine />, disabled: !closable(strip, after).length, onClick: run(() => changeStrip((s) => closeToRight(s, id))) },
       { id: "close-unpinned", label: "Close all unpinned tabs", icon: <SquareX />, disabled: !closable(strip, strip.order).length, onClick: run(() => changeStrip(closeUnpinned)) },
       { divider: true, label: "" },
-      { id: "reopen", label: "Reopen closed tab", icon: <RotateCcw />, kbd: keyLabel(keys.reopenTab, platform), disabled: !canReopen(strip), onClick: run(() => void reopenClosed()) },
+      { id: "reopen", label: "Reopen closed tab", icon: <RotateCcw />, kbd: keyLabel(keys.reopenTab, platform), disabled: !canReopen(strip, reopenable), onClick: run(() => void reopenClosed()) },
     ];
     if (isPageTab(id)) return items;
     return [...items, { divider: true, label: "" }, ...sessionMenuItems(sessionOf(id))];
@@ -488,7 +521,8 @@ export function V3Window({
   }, [focus?.n]);
 
   // Tool updates join the queue (spec §10.4); limit items open the decision sheet.
-  const needs = useMemo(() => allNeeds({ needs: data.needs, tools: data.tools, nowMs: data.nowMs }), [data.needs, data.tools, data.nowMs]);
+  const heldUpdates = useHeldUpdates();
+  const needs = useMemo(() => allNeeds({ needs: data.needs, tools: data.tools, nowMs: data.nowMs, held: heldUpdates }), [data.needs, data.tools, data.nowMs, heldUpdates]);
   const needsKind = needsKindPick ?? (needs.some((n) => !!needSession(n)) || data.sessions.some((x) => statusGroup(x) === "Needs you") ? "sessions" : "system");
   // The tray's Start session opens the same New-session dialog as ⌘N, once per request.
   const newSessionDone = useRef<number | null>(null);
@@ -497,6 +531,16 @@ export function V3Window({
     newSessionDone.current = newSession.n;
     setOverlay("new");
   }, [newSession]);
+  // The sheet opens on its first item, so ↵ and L answer the row it shows focused (its head says so).
+  const inboxShown = overlay === "inbox";
+  const openInbox = () => (setFocusedNeed(needs[0]?.id ?? null), setOverlay("inbox"));
+  const inboxDone = useRef<number | null>(null);
+  useEffect(() => {
+    if (!inbox || inboxDone.current === inbox.n) return;
+    inboxDone.current = inbox.n;
+    openInbox();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inbox]);
   // A tray verb points at one Needs-you item: the window shows it focused, with its keys (as ⌘J does).
   // The window's own read may lag the tray's by a poll: the request waits until the item is here.
   const needFocusDone = useRef<number | null>(null);
@@ -525,6 +569,8 @@ export function V3Window({
       // An item about a child focuses the child's row in the tree instead: the tab that lists its session.
       const root = focusChild ? findChild(data.sessions, focusChild)?.root : undefined;
       const want = focusChild ? (root && statusGroup(root) === "Idle" ? "other" : "running") : "you";
+      // In the sheet the item is shown there: the panes behind it stay as they are.
+      if (overlay === "inbox") return void [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-label="Needs you"] [data-need]')].find((el) => el.dataset.need === focusedNeed)?.focus();
       if (paneTab !== want) return setPaneTab(want);
       const item = needs.find((n) => n.id === focusedNeed);
       const kind = item && needSession(item) ? "sessions" : "system";
@@ -537,7 +583,7 @@ export function V3Window({
     const lost = !now || now === document.body || !now.isConnected || zoneHolds(now);
     if (opener?.isConnected && lost) opener.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusedNeed, paneTab, needsKind]);
+  }, [focusedNeed, paneTab, needsKind, inboxShown]);
   // A session at its limit opens its decision sheet by itself (once per item
   // version) and brings the window forward — the user still confirms the move.
   // agent-config's question opens it too (once per request), and a limit it
@@ -565,7 +611,12 @@ export function V3Window({
   /** Why a move of `key` cannot open its decision sheet now: there is no usage to decide on. A
    *  stopped engine does not stop a move — a switch now, a take-over and a send are CLI calls;
    *  only "After this turn" waits for the background service, and the sheet says so there. */
-  const moveWhy = (key: string): string | null => (data.decision(key) ? null : NO_USAGE_WHY);
+  const moveWhy = (key: string): string | null => {
+    const d = data.decision(key);
+    if (!d) return NO_USAGE_WHY;
+    // An account with nothing running would open a sheet with nothing to move.
+    return d.sessions.length ? null : NO_SESSION_WHY;
+  };
   /** Every entry point to the decision sheet (menu, chip, ⌘⇧M, hint, Limits) goes through here. */
   const openMove = (key: string) => {
     if (!moveWhy(key)) setOverlay({ decide: key });
@@ -587,9 +638,17 @@ export function V3Window({
   };
 
   const activeSession = active && !active.startsWith("page:") ? sessionOf(active) : null;
-  const runs = runRows(data.sessions);
+  // The ⌃Tab switcher's order: the sessions shown most recently first (spec §7.2).
+  const [mru, setMru] = useState<string[]>([]);
+  useEffect(() => {
+    if (activeSession) setMru((m) => (m[0] === activeSession ? m : [activeSession, ...m.filter((k) => k !== activeSession)]));
+  }, [activeSession]);
+  /** A session's title and state: the sidebar's row, else any row the window knows. */
+  const rowOf = (key: string): { title: string; state: RowSession["state"] } | undefined => data.sessions.find((x) => x.key === key) ?? data.table.find((x) => x.key === key);
+  const runs = data.runs;
   const bar = activeSession ? data.bar(activeSession) : null;
   const next = activeSession && !dismissed.has(activeSession) ? data.next(activeSession) : null;
+  const withoutPr = activeSession ? (data.withoutPr?.(activeSession) ?? null) : null;
   const tabs: TabItem[] = strip.order.map((id): TabItem => {
     if (isPageTab(id)) {
       const p = id.slice(5) as Page;
@@ -603,7 +662,8 @@ export function V3Window({
             : PAGE_TAB[p as PageId | "sessions-table"]),
       };
     }
-    const s = data.sessions.find((x) => x.key === sessionOf(id));
+    // The sidebar lists today's roots; a tab opened from the palette can be any row.
+    const s = rowOf(sessionOf(id));
     return { kind: "session" as const, id, title: s?.title ?? sessionOf(id), state: s?.state ?? "idle" };
   });
   const batch = (keys: string[]): BatchActions => ({
@@ -631,7 +691,7 @@ export function V3Window({
           pools={slots.pools}
           poolCount={slots.poolCount}
           mcp={slots.mcp}
-          on={{ add: () => act({ type: "account", op: "add" }), refresh: () => act({ type: "account", op: "refresh" }), use: (key) => act({ type: "account", op: "use", key }), signIn: (key) => act({ type: "account", op: "sign-in", key }), terminal: (key) => act({ type: "account", op: "terminal", key }), more: (key) => act({ type: "account", op: "more", key }) }}
+          on={{ add: () => act({ type: "account", op: "add" }), refresh: () => act({ type: "account", op: "refresh" }), start: (key) => startOnAccount(key), signIn: (key) => act({ type: "account", op: "sign-in", key }), terminal: (key) => act({ type: "account", op: "terminal", key }), more: (key) => act({ type: "account", op: "more", key }) }}
         />
       );
     if (p === "library")
@@ -641,13 +701,13 @@ export function V3Window({
           vaultBytes={data.vaultBytes}
           autoKeep={data.autoKeep}
           nowMs={data.nowMs}
-          on={{ autoKeep: (value) => act({ type: "library", op: "auto-keep", value }), pin: (key, value) => act({ type: "library", op: "pin", key, value }), resume: (key) => act({ type: "library", op: "resume", key }), archive: (key, value) => act({ type: "library", op: "archive", key, value }) }}
+          on={{ autoKeep: (value) => act({ type: "library", op: "auto-keep", value }), pin: (key, value) => act({ type: "library", op: "pin", key, value }), resume: (key, fromVault) => act({ type: "library", op: "resume", key, ...(fromVault ? { fromVault } : {}) }), archive: (key, value) => act({ type: "library", op: "archive", key, value }) }}
         />
       );
     // 8.6: the table in the sidebar's order (its sort), ended sessions after it.
     if (p === "sessions-table") return <AllSessionsPage key={tableTab.n} status={tableTab.status} sessions={data.table} order={sortLive(data.sessions, sortBy, lastActiveOf).map((row) => row.key)} group={tableGroup ?? (groupBy === "project" ? "project" : "none")} onGroup={setTableGroup} nowMs={data.nowMs} onOpen={openSession} batch={batch} />;
     if (p === "tools") return slots.tools;
-    if (p === "arenas" || p === "councils" || p === "panels") return <RunsPage key={p} kind={RUN_KIND[p]} rows={runs} onOpen={(id) => openBoard?.(id)} />;
+    if (p === "arenas" || p === "councils" || p === "panels") return <RunsPage key={p} kind={RUN_KIND[p]} rows={runs} onOpen={(id, r) => (id.startsWith("board:") ? openBoard?.(id) : openSession(r.sessionKey))} />;
     return (
       <SettingsPage current={section} onSection={setSection}>
         {section === "Appearance" ? (
@@ -662,21 +722,27 @@ export function V3Window({
         ) : section === "Remote" ? (
           <RemoteSettings claudeAccounts={data.accounts.filter((a) => a.tool === "claude").map((a) => a.name)} remoteControl={data.remote.remoteControl} ssh={data.remote.ssh} on={{ rc: (account, value) => act({ type: "remote-rc", account, value }), ssh: (value) => act({ type: "remote-ssh", value }) }} />
         ) : (
-          slots.settings(section)
+          slots.settings(section, { accountsPools: () => (setAccountsView("pools"), openPage("accounts")) })
         )}
       </SettingsPage>
     );
   };
 
+  // What `open <key>` opens: the repository's own default where it is installed, else the global one (src/open-in.ts defaultTarget).
+  const installedTarget = (id: string | null | undefined) => (id ? (data.openIn.targets.find((t) => t.installed && t.target === id) ?? null) : null);
+  const defaultFor = (key: string): string | null => {
+    const repo = data.bar(key)?.repo;
+    return (repo && installedTarget(data.openIn.perRepo[repo])?.target) || data.openIn.defaultTarget;
+  };
   const openFacts = (key: string): OpenFacts => {
     const tool = key.split("/")[0];
     const app = data.openIn.agentApps.find((a) => a.tool === tool);
     const pr = data.summary(key)?.pr;
     return {
       targets: data.openIn.targets,
-      defaultTarget: data.openIn.defaultTarget,
+      defaultTarget: defaultFor(key),
       lastUsed: data.openIn.lastUsed,
-      agentApp: app ? { id: app.id, label: app.label } : null,
+      agentApp: app ? { id: app.id, label: app.label, account: key.split("/")[1] ?? "" } : null,
       pr: pr ? { number: pr.number, url: pr.url } : null,
       // Where the adapter knows the terminal, only where Focus reaches it; a design board without that fact keeps "Claude, not hosted". The Focus terminal switch turns it off.
       focusable: data.openIn.focusTerminal && (data.bar(key)?.focusable ?? (tool === "claude" && !data.bar(key)?.hosted)),
@@ -684,7 +750,7 @@ export function V3Window({
     };
   };
   const openDefault = (key: string) => act({ type: "open-in", key, pick: { kind: "default" } });
-  const defTarget = data.openIn.targets.find((t) => t.installed && t.target === data.openIn.defaultTarget) ?? null;
+  const defTarget = activeSession ? installedTarget(defaultFor(activeSession)) : null;
   // The v3 keyboard (spec §12): one listener; app keys never take a key the CLI
   // needs while the terminal has focus (keys.ts).
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
@@ -695,7 +761,7 @@ export function V3Window({
     if (focused && !typing && !inTerminal && !e.metaKey && !e.ctrlKey && !e.altKey) {
       // A focused Needs-you item answers to its own keys (spec §5.1).
       if (e.key === "Enter" && !e.shiftKey) return void (e.preventDefault(), setFocusedNeed(null), onVerb(focused));
-      if (e.key.toLowerCase() === "l") return void (e.preventDefault(), setFocusedNeed(nextFocus(needs.filter((n) => n.id !== focused.id), focused.id)), act({ type: "need-later", id: focused.id }));
+      if (e.key.toLowerCase() === "l") return void (e.preventDefault(), setFocusedNeed(nextFocus(needs.filter((n) => n.id !== focused.id), focused.id)), act({ type: "need-later", id: focused.id, ...(focused.kind === "update" ? { version: focused.version } : {}) }));
       // An answer goes through the chat's inbox (`needs allow`), not the engine: it works while the engine is stopped.
       if (focused.kind === "approval" && !answeredThere(focused)) {
         const always = e.key === "Enter" && e.shiftKey;
@@ -706,8 +772,9 @@ export function V3Window({
       }
     }
     const a = actionFor(e, keys, platform, inTerminal);
-    if (!a || (typing && a !== "close" && a !== "palette")) return;
-    const recent = sessionTabs.length ? sessionTabs : liveOrder(data.sessions).map((s) => s.key);
+    // A ⌘/Ctrl key is never typed text, so it works from a field too; a key the field took for itself stays there.
+    if (!a || (typing && a !== "close" && a !== "palette" && (e.defaultPrevented || !(keys[a].mod || keys[a].ctrl)))) return;
+    const recent = recentKeys;
     const handled = ((): boolean => {
       switch (a) {
         case "palette":
@@ -734,14 +801,14 @@ export function V3Window({
         case "moveSession":
           return activeSession ? (openMove(activeSession), true) : false;
         case "switcher":
-          return recent.length ? (setOverlay((o) => ({ switcher: o && typeof o === "object" && "switcher" in o ? (o.switcher + 1) % recent.length : Math.min(1, recent.length - 1) })), true) : false;
+          return recent.length ? (setOverlay((o) => ({ switcher: o && typeof o === "object" && "switcher" in o ? (o.switcher + 1) % recent.length : recent[0] === activeSession ? Math.min(1, recent.length - 1) : 0 })), true) : false;
         case "settings":
           return (openPage("settings"), true);
         case "close":
           if (!overlay && !selection && !focusedNeed) return false;
           return (setOverlay(null), setSelection(null), setFocusedNeed(null), true);
         case "stopTurn":
-          return false;
+          return activeSession ? stopTurn(activeSession) : false;
         case "reopenTab":
           return reopenClosed();
         default: {
@@ -763,7 +830,10 @@ export function V3Window({
     return () => (window.removeEventListener("keydown", on), window.removeEventListener("keyup", up));
   }, []);
   const switcherUp = useRef<() => void>(() => undefined);
-  const recentKeys = sessionTabs.length ? sessionTabs : liveOrder(data.sessions).map((s) => s.key);
+  // One list for the rows, the pick and the release: sessions (a copy is its session), most recently used first.
+  const tabSessions = [...new Set(sessionTabs.map(sessionOf))];
+  const openOrder = tabSessions.length ? tabSessions : liveOrder(data.sessions).map((s) => s.key);
+  const recentKeys = [...mru.filter((k) => openOrder.includes(k)), ...openOrder.filter((k) => !mru.includes(k))].filter((k) => rowOf(k));
   switcherUp.current = () => {
     if (overlay && typeof overlay === "object" && "switcher" in overlay) {
       const key = recentKeys[overlay.switcher];
@@ -889,7 +959,7 @@ export function V3Window({
       const f = data.summary(activeSession);
       return f && <SummaryWindow f={f} onNext={() => act({ type: "blocker", key: activeSession })} onCreatePr={() => act({ type: "create-pr", key: activeSession })} onOpenPr={() => act({ type: "open-pr", key: activeSession })} onHide={() => frame.setRight(null)} moreOpen={moreOpen} onToggleMore={() => setMoreOpen((v) => !v)} onReview={slots.review ? () => openReview(activeSession) : undefined} />;
     }
-    if (frame.right === "changes") return <ChangesWindow files={data.changes(activeSession)} more={data.changesMore?.(activeSession) ?? 0} reviewAvailable={!!slots.review} commitAvailable={data.commitAvailable ?? true} onReview={(file) => (slots.review ? openReview(activeSession, file) : act({ type: "review", key: activeSession }))} onCommit={() => (slots.review ? openReview(activeSession) : act({ type: "commit", key: activeSession }))} onHide={() => frame.setRight(null)} />;
+    if (frame.right === "changes") return <ChangesWindow files={data.changes(activeSession)} more={data.changesMore?.(activeSession) ?? 0} reviewAvailable={!!slots.review} commitAvailable={data.commitAvailable ?? true} onReview={(file) => (slots.review ? openReview(activeSession, file) : act({ type: "review", key: activeSession }))} onCommit={() => (slots.review ? openReview(activeSession) : act({ type: "commit", key: activeSession }))} withoutPr={withoutPr} onCreatePr={() => act({ type: "create-pr", key: activeSession })} onHide={() => frame.setRight(null)} />;
     const s = data.sessions.find((x) => x.key === activeSession);
     return s && <ChildrenWindow noun={childNoun(s)} children={s.children} onHide={() => frame.setRight(null)} subagents={!!openSubagent} onOpen={(c) => (childOpens(c) ? openSession(c.id) : openSubagent?.(activeSession, c.id))} />;
   })();
@@ -898,12 +968,14 @@ export function V3Window({
   const modelChoices = modelOf ? (data.models?.(modelOf) ?? null) : null;
   const limitsOpen = overlay && typeof overlay === "object" && "limits" in overlay ? overlay.limits : null;
   const limitsAccount = limitsOpen ? data.limits.find((a) => a.key === limitsOpen) : undefined;
+  /** The peek's word for a PR: CI failing, else its lifecycle ("open", "draft"). */
+  const prWord = (pr: { ci: string; lifecycle?: string }) => (pr.ci === "FAILURE" ? "CI failing" : (pr.lifecycle ?? "open").toLowerCase());
   const peekFacts = (key: string) => {
     const s = data.sessions.find((x) => x.key === key);
     const t = data.table.find((x) => x.key === key);
     if (!s) return childPeek(key, t);
     if (!t) return null;
-    return { title: s.title, state: s.state, lastActiveMs: t.lastActiveMs, tool: t.tool[0].toUpperCase() + t.tool.slice(1), account: t.account.name, color: t.account.color, model: t.model, thinking: t.thinking, branch: t.branch, pr: s.pr ? { number: s.pr.number, state: s.pr.ci === "FAILURE" ? "CI failing" : "open" } : null, children: s.children.reduce((n, c) => n + (c.count ?? 1), 0), lastLine: null };
+    return { title: s.title, state: s.state, lastActiveMs: t.lastActiveMs, tool: t.tool[0].toUpperCase() + t.tool.slice(1), account: t.account.name, color: t.account.color, model: t.model, thinking: t.thinking, branch: t.branch ?? (s.noBranch === "detached" ? "detached HEAD" : null), pr: s.pr ? { number: s.pr.number, state: prWord(s.pr) } : null, children: s.children.reduce((n, c) => n + (c.count ?? 1), 0), lastLine: null };
   };
   /** 2.3: a child's peek — its own session's facts where it is one, else what the tree knows (a subagent). */
   const childPeek = (key: string, t: (typeof data.table)[number] | undefined) => {
@@ -913,11 +985,11 @@ export function V3Window({
     const tool = t?.tool ?? c.tool ?? "claude";
     const color = t?.account.color ?? c.account?.color;
     if (!color) return null;
-    return { title: c.label, state: c.state, lastActiveMs: t?.lastActiveMs ?? null, tool: tool[0].toUpperCase() + tool.slice(1), account: t?.account.name ?? c.account?.name ?? "", color, model: t?.model ?? null, thinking: t?.thinking ?? null, branch: t?.branch ?? (c.worktree ? `worktree ${c.worktree}` : hit.root.branch), pr: t?.pr ? { number: t.pr.number, state: t.pr.ci === "FAILURE" ? "CI failing" : "open" } : null, children: (c.children ?? []).reduce((n, k) => n + (k.count ?? 1), 0), lastLine: null };
+    return { title: c.label, state: c.state, lastActiveMs: t?.lastActiveMs ?? null, tool: tool[0].toUpperCase() + tool.slice(1), account: t?.account.name ?? c.account?.name ?? "", color, model: t?.model ?? null, thinking: t?.thinking ?? null, branch: t?.branch ?? (c.worktree ? `worktree ${c.worktree}` : hit.root.branch), pr: t?.pr ? { number: t.pr.number, state: prWord(t.pr) } : null, children: (c.children ?? []).reduce((n, k) => n + (k.count ?? 1), 0), lastLine: null };
   };
   const pinned = new Set(data.library.filter((l) => l.pinned).map((l) => l.key));
   // The pane's tabs and filter (owner, 2026-11-25, alternative B + A's search).
-  const liveSessions = (pinnedOnly ? data.sessions.filter((x) => pinned.has(x.key)) : data.sessions).filter((x) => !x.doneToday && !x.older);
+  const liveSessions = (pinnedOnly ? data.sessions.filter((x) => pinned.has(x.key)) : data.sessions).filter((x) => !x.lastWeek && !x.older);
   // No filter of its own: the search in the title bar finds sessions (owner, 2026-11-25).
   const found = liveSessions;
   const foundNeeds = needs;
@@ -943,7 +1015,7 @@ export function V3Window({
         </span>
       </div>
       {/* Alternative B (owner, 2026-11-25): three tabs instead of stacked zones — Needs you, Running, Other —
-          one list at a time; Done today and Older at the foot. The title bar's search finds sessions. */}
+          one list at a time; Last 7 days and Older at the foot. The title bar's search finds sessions. */}
       <div className="shrink-0 px-2.5 pt-2" data-pane-tabs="">
         <Segmented
           label="Show"
@@ -976,7 +1048,7 @@ export function V3Window({
           </div>
         )}
         {paneTab === "you" && needsKind === "system" ? (
-          <NeedsZone full items={foundNeeds.filter((n) => !needSession(n))} away={data.away} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onMore={() => setOverlay("inbox")} onAway={() => act({ type: "away" })} />
+          <NeedsZone full items={foundNeeds.filter((n) => !needSession(n))} away={data.away} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onMore={openInbox} onAway={() => act({ type: "away" })} />
         ) : (
         <SessionsZone
           // Needs you › Sessions: the waiting sessions as normal tiles; Running; Other: inactive, older ones.
@@ -1023,7 +1095,7 @@ export function V3Window({
         />
         )}
         {paneTab === "you" && needsKind === "sessions" && orphanNeeds.length > 0 && (
-          <NeedsZone full items={orphanNeeds} away={null} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onMore={() => setOverlay("inbox")} onAway={() => act({ type: "away" })} />
+          <NeedsZone full items={orphanNeeds} away={null} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onMore={openInbox} onAway={() => act({ type: "away" })} />
         )}
       </div>
       <LimitsStrip accounts={data.limits} loading={data.loading} nowMs={data.nowMs} openKey={limitsOpen} currentKey={bar && activeSession ? (data.limits.find((l) => l.tool === activeSession.split("/")[0] && l.name === bar.account.name)?.key ?? null) : null} onOpen={(key) => setOverlay((o) => (o && typeof o === "object" && "limits" in o && o.limits === key ? null : { limits: key }))} onSignIn={(key) => act({ type: "account", op: "sign-in", key })} />
@@ -1032,6 +1104,8 @@ export function V3Window({
 
   const decision = overlay && typeof overlay === "object" && "decide" in overlay ? data.decision(overlay.decide) : null;
   const close = () => setOverlay(null);
+  // The sheet's focus was its own: closing it leaves no item focused behind it.
+  const closeInbox = () => (close(), setFocusedNeed(null));
   /** The End dialog's facts: what stops with the session (its running children) and whether the vault keeps it. */
   const endFacts = (key: string) => {
     const s = data.sessions.find((x) => x.key === key);
@@ -1045,15 +1119,17 @@ export function V3Window({
   const overlayNode =
     overlay === "palette" ? (
       <Palette
-        entries={[...data.palette, ...PAGE_COMMANDS]}
+        entries={[...data.palette, ...PAGE_COMMANDS.map((c) => (c.id === "page:settings" ? { ...c, hint: keyLabel(keys.settings, platform) } : c))]}
+        platform={platform}
         onClose={close}
         onOpen={(entry, newTab) => {
           close();
           // From the palette, All sessions opens on every status.
           if (entry.id === "page:sessions-table") setTableTab((t) => ({ status: "all", n: t.n + 1 }));
-          if (entry.id.startsWith("page:")) openPage(entry.id.slice(5) as Page);
-          else if (entry.group === "sessions") openSession(entry.id);
-          else if (entry.group === "branches" && entry.id.startsWith("pr:")) openSession(entry.id.slice(3));
+          const session = (key: string) => (newTab ? openInNewTab(key) : openSession(key));
+          if (entry.id.startsWith("page:")) openPage(entry.id.slice(5) as Page, newTab);
+          else if (entry.group === "sessions") session(entry.id);
+          else if (entry.group === "branches" && entry.id.startsWith("pr:")) session(entry.id.slice(3));
           else act({ type: "palette", entry, newTab });
         }}
       />
@@ -1063,21 +1139,25 @@ export function V3Window({
       </Anchored>
     ) : overlay === "inbox" ? (
       // Full height under the title bar, on the right, like v2's notifications sheet (owner, 2026-11-24).
-      <Anchored onClose={close} className="absolute bottom-0 right-0 top-11 z-10">
-        <InboxPopover sheet items={needs} history={data.history} focusedId={null} nowMs={data.nowMs} always={(n) => !!data.chatHere?.(n.subject)} onVerb={(n) => (close(), onVerb(n))} onAllLater={() => (close(), act({ type: "needs-later-all" }))} />
+      <Anchored onClose={closeInbox} className="absolute bottom-0 right-0 top-11 z-10">
+        <InboxPopover sheet items={needs} history={data.history} focusedId={focusedNeed} nowMs={data.nowMs} always={(n) => !!data.chatHere?.(n.subject)} onVerb={(n) => (closeInbox(), onVerb(n))} onAllLater={() => (closeInbox(), act({ type: "needs-later-all", updates: needs.filter((n) => n.kind === "update").map((n) => ({ id: n.id, version: n.version })) }))} />
       </Anchored>
     ) : overlay === "new" ? (
-      <NewSessionDialog key={data.newSession.initial.folder} initial={data.newSession.initial} facts={data.newSession.facts} onClose={() => (close(), act({ type: "start-draft", plan: null }))} onChange={(plan) => act({ type: "start-draft", plan })} onStart={(plan) => (close(), act({ type: "start", plan }))} />
+      <NewSessionDialog key={`${data.newSession.initial.folder}|${startPreset?.account ?? ""}`} initial={startPreset ?? data.newSession.initial} facts={data.newSession.facts} onClose={() => (close(), setStartPreset(null), act({ type: "start-draft", plan: null }))} onChange={(plan) => act({ type: "start-draft", plan })} onStart={(plan) => (close(), setStartPreset(null), act({ type: "start", plan }))} />
     ) : decision ? (
       <DecisionSheet {...decision} afterTurnWhy={down ? AFTER_TURN_DOWN_WHY : null} room={<RoomLeft accounts={data.limits.filter((a) => a.tool === (decision.tool ?? data.limits.find((l) => l.name === decision.account)?.tool))} nowMs={data.nowMs} />} onClose={close} onKeep={() => (close(), act({ type: "keep-account", account: decision.account, ...(decision.tool ? { tool: decision.tool } : {}) }))} onDecide={(how, moves) => (close(), act({ type: "move", how, moves }))} />
     ) : overlay && typeof overlay === "object" && "switcher" in overlay ? (
       <Switcher
         pick={overlay.switcher}
         onClose={close}
-        recent={recentKeys.flatMap((k) => {
+        recent={recentKeys.map((k) => {
           const s = data.sessions.find((x) => x.key === k);
+          const t = data.table.find((x) => x.key === k);
           const b = data.bar(k);
-          return s ? [{ key: k, title: s.title, state: s.state, account: s.account.name, color: b?.account.color ?? "blue", branch: s.branch, needsYou: s.needsYou }] : [];
+          // Its ⌘N is its tab's place in the strip, as ⌘1–9 pick them.
+          const n = sessionTabs.findIndex((id) => sessionOf(id) === k) + 1;
+          const hint = n >= 1 && n <= 9 ? keyLabel(keys[`tab${n}` as Action], platform) : undefined;
+          return { key: k, title: rowOf(k)!.title, state: rowOf(k)!.state, account: s?.account.name ?? t?.account.name ?? "", color: b?.account.color ?? t?.account.color ?? "blue", branch: s ? s.branch : (t?.branch ?? null), needsYou: s?.needsYou ?? false, ...(hint ? { hint } : {}) };
         })}
       />
     ) : modelOf && modelChoices ? (
@@ -1133,7 +1213,10 @@ export function V3Window({
           label="Sessions view"
           width={240}
           items={[
-            { id: "select", label: "Select", onClick: () => (close(), setSelection(new Set())) },
+            // The System list has no rows to tick: selecting there would start a selection nothing shows.
+            paneTab === "you" && needsKind === "system"
+              ? { id: "select", label: "Select", disabled: true, why: "Select works on a list of sessions" }
+              : { id: "select", label: "Select", onClick: () => (close(), setSelection(new Set())) },
             { id: "density", label: "Density", hint: comfortable ? "Comfortable" : "Compact", onClick: () => (close(), setComfortable((v) => !v)) },
             { id: "pinned", label: "Show pinned only", checked: pinnedOnly, onClick: () => (close(), setPinnedOnly((v) => !v)) },
           ]}
@@ -1182,7 +1265,7 @@ export function V3Window({
               onClick: () => {
                 close();
                 frame.selectLeft(overlay.pageMenu, true);
-                const p = overlay.pageMenu === "done-today" || overlay.pageMenu === "older" ? "sessions-table" : overlay.pageMenu;
+                const p = overlay.pageMenu === "last-7-days" || overlay.pageMenu === "older" ? "sessions-table" : overlay.pageMenu;
                 setStrip((s) => pinTab(s, `page:${p}`));
               },
             },
@@ -1224,6 +1307,7 @@ export function V3Window({
       status={activeSession && bar?.place ? <StatusBar place={bar.place} extra={slots.deliberation && bar.tool === "claude" ? slots.deliberation.chip(activeSession) : undefined} /> : null}
       needsYou={needs.length > 0}
       blocker={!!next}
+      changesNote={withoutPr && `${withoutPr.ahead} commit${withoutPr.ahead === 1 ? "" : "s"} without a PR`}
       rightWhy={activeSession ? null : "no session in this tab"}
       sessionsWindow={sessionsWindow}
       centre={centre}
@@ -1236,7 +1320,7 @@ export function V3Window({
           </div>
         ))
       }
-      actions={{ onSearch: () => setOverlay("palette"), onStart: () => setOverlay("new"), onSettings: (newTab) => openPage("settings", newTab), onInbox: () => setOverlay((o) => (o === "inbox" ? null : "inbox")), onHistory: () => setOverlay((o) => (o === "history" ? null : "history")), onRestart: () => act({ type: "restart-engine" }) }}
+      actions={{ onSearch: () => setOverlay("palette"), onStart: () => setOverlay("new"), onSettings: (newTab) => openPage("settings", newTab), onInbox: () => (overlay === "inbox" ? setOverlay(null) : openInbox()), onHistory: () => setOverlay((o) => (o === "history" ? null : "history")), onRestart: () => act({ type: "restart-engine" }) }}
     />
   );
 }

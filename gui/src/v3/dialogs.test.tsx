@@ -18,6 +18,43 @@ const facts = (over: Partial<NewSessionFacts> = {}): NewSessionFacts => ({
   ...over,
 });
 
+describe("New session — audit fixes", () => {
+  it("hosting that turns out available after the dialog opened is offered again, and a hosted plan stays hosted", () => {
+    const onStart = vi.fn();
+    const hosted = { ...plan, where: "hosted" as const };
+    const { rerender } = render(<NewSessionDialog initial={hosted} facts={facts({ hosting: "ephemeral" })} onStart={onStart} onClose={vi.fn()} />);
+    expect(screen.getByRole("radio", { name: /Your terminal/ }).getAttribute("aria-checked")).toBe("true");
+    rerender(<NewSessionDialog initial={hosted} facts={facts({ hosting: "persistent" })} onStart={onStart} onClose={vi.fn()} />);
+    expect(screen.getByRole("radio", { name: /Host in Agent Switch/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByText(/Start here/));
+    expect(onStart.mock.calls[0][0].where).toBe("hosted");
+  });
+
+  it("a tool with no account to start on: the box says so and Start is off", () => {
+    render(<NewSessionDialog initial={plan} facts={facts({ noAccount: true, account: { ...facts().account, name: "—", reason: "no Claude account to start on" } })} onStart={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByText("no Claude account to start on")).toBeTruthy();
+    expect((screen.getByText(/Start in Terminal.app/).closest("button") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("a tool that takes no thinking choice shows a disabled control that says so, not an empty one", () => {
+    render(<NewSessionDialog initial={{ ...plan, tool: "antigravity", model: "", thinking: "" }} facts={facts({ thinkingLevels: { claude: ["high"], codex: ["high"], antigravity: [] } })} onStart={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByText("Antigravity's own thinking")).toBeTruthy();
+    expect(screen.queryByRole("radiogroup", { name: "Thinking" })).toBeNull();
+  });
+
+  it("a folder of ~ starts in the home folder, never a literal ~", () => {
+    const onStart = vi.fn();
+    render(<NewSessionDialog initial={{ ...plan, folder: "~" }} facts={facts()} onStart={onStart} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByText(/Start in Terminal.app/));
+    expect(onStart.mock.calls[0][0].folder).toBe("/Users/me");
+  });
+
+  it("with no home known, a bare ~ cannot be started", () => {
+    render(<NewSessionDialog initial={{ ...plan, folder: "~" }} facts={facts({ home: null })} onStart={vi.fn()} onClose={vi.fn()} />);
+    expect((screen.getByText(/Start in Terminal.app/).closest("button") as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe("New session (spec §8.1)", () => {
   it("prefilled, one primary naming the outcome, your terminal by default", () => {
     const onStart = vi.fn();

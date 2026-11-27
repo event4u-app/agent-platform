@@ -5,7 +5,7 @@ import { emptyViewModel } from "../../vm/load.js";
 import type { Account, ViewModel } from "../../vm/types.js";
 import { DEFAULT_APPEARANCE } from "../themes/resolve.js";
 import { statusGroup } from "../sessions.js";
-import { chatStart, childrenOf, decisionFor, doneToday, hasOpenPr, initialPlan, nextStep, sessionKey, startCommand, startKey, toV3Data, windowLabel, worktreeOf, type AdapterEnv } from "./data.js";
+import { chatStart, childrenOf, commitsWithoutPr, decisionFor, doneToday, hasOpenPr, initialPlan, lastStartFolder, nextStep, sessionKey, startCommand, startKey, toV3Data, windowLabel, worktreeOf, type AdapterEnv } from "./data.js";
 import { emptyFeeds, type V3Feeds } from "./useFeeds.js";
 import { inStatus } from "../pages.js";
 
@@ -98,27 +98,32 @@ describe("toV3Data", () => {
     expect(d.limits.map((l) => l.key).sort()).toEqual(names.map((n) => `claude:${n}`).sort());
     expect(d.accounts).toHaveLength(names.length);
     expect(d.table.map((t) => t.key).sort()).toEqual(rows.map(sessionKey).sort());
-    // The sessions zone: roots only, live or finished today.
-    const startOfToday = new Date(NOW).setHours(0, 0, 0, 0);
+    // The sessions zone: roots, live or active in the last 24 hours. A child is a root of its own only while its
+    // parent is not listed or does not run and it does: a running session never hides under it.
+    const dayAgo = NOW - 24 * 3_600_000;
+    const nested = (r: SessionRow) => {
+      const p = r.parent ? rows.find((x) => sessionKey(x) === r.parent) : undefined;
+      return !!p && (p.live || !r.live);
+    };
     expect(d.sessions.every((s) => {
       const r = rows.find((x) => sessionKey(x) === s.key)!;
-      return !r.parent && (r.live || r.mtimeMs >= startOfToday) && (r.live || s.doneToday === true);
+      return !nested(r) && (r.live || r.mtimeMs >= dayAgo) && (r.live || s.lastWeek === true);
     })).toBe(true);
   });
 
-  it("a session only written lately (recently active, no live process) is not filed as done today", () => {
+  it("a session only written lately (recently active, no live process) is not filed under Last 7 days", () => {
     const rows = [
       row("recent", { live: false, recentlyActive: true, surface: "desktop-app", mtimeMs: NOW - 60_000 }),
       row("done", { live: false, mtimeMs: NOW - 60_000 }),
       row("live", { live: true, mtimeMs: NOW - 60_000 }),
     ];
     const d = toV3Data(vmWith([account("work")], rows), emptyFeeds(), env());
-    const done = (id: string) => d.sessions.find((s) => s.key === `claude/work/${id}`)?.doneToday ?? false;
+    const done = (id: string) => d.sessions.find((s) => s.key === `claude/work/${id}`)?.lastWeek ?? false;
     expect([done("recent"), done("done"), done("live")]).toEqual([false, true, false]);
   });
 
   it("a live session whose own turn is idle stays Running while its workflow or arena runs under it", () => {
-    const idle = { runtime: { state: "idle" as const, source: "host" as const, observedAt: NOW - 20 * 60_000 }, mtimeMs: NOW - 20 * 60_000 };
+    const idle = { runtime: { state: "idle" as const, source: "host" as const, observedAt: NOW - 70 * 60_000 }, mtimeMs: NOW - 70 * 60_000 };
     const wf = (status: string) => ({ runId: "wf_1", name: "arena-lines", status, done: 3, total: 10, phase: "Generate" });
     const rows = [
       row("wf", { ...idle, workflows: [wf("running")] }),
@@ -130,58 +135,141 @@ describe("toV3Data", () => {
     ];
     const d = toV3Data(vmWith([account("work")], rows), emptyFeeds(), env());
     const of = (id: string) => d.sessions.find((s) => s.key === `claude/work/${id}`)!;
-    expect(["wf", "arena", "ended", "named"].map((id) => [of(id).state, statusGroup(of(id)), !!of(id).doneToday])).toEqual([
+    // Quiet 70 minutes, well inside the list's 24 hours: idle ones stay listed too.
+    expect(["wf", "arena", "ended", "named"].map((id) => [of(id).state, statusGroup(of(id)), !!of(id).lastWeek])).toEqual([
       ["working", "Running", false],
       ["working", "Running", false],
-      ["idle", "Idle", true],
-      ["idle", "Idle", true],
+      ["idle", "Idle", false],
+      ["idle", "Idle", false],
     ]);
     expect(of("wf").stateSource).toBe("children");
     expect(of("dead").state).not.toBe("working");
   });
 
-  it("a session quiet for the done-after time moves to Done today; one quiet for over a day moves to Older; one that needs you stays", () => {
+  it("the list holds the last 24 hours; quiet longer moves to Last 7 days, quiet over a week to Older; one that needs you stays", () => {
     const H = 3600_000;
     const rows = [
       row("busy", { mtimeMs: NOW - 2 * 60_000 }),
-      row("quiet", { mtimeMs: NOW - 20 * 60_000 }),
-      row("stale", { mtimeMs: NOW - 30 * H }),
-      row("asks", { mtimeMs: NOW - 30 * H, waiting: true }),
+      row("quiet", { mtimeMs: NOW - 23 * H }),
+      row("day", { mtimeMs: NOW - 25 * H }),
+      row("week", { mtimeMs: NOW - 6 * 24 * H }),
+      row("stale", { mtimeMs: NOW - 8 * 24 * H }),
+      row("asks", { mtimeMs: NOW - 8 * 24 * H, waiting: true }),
+      row("ended", { live: false, mtimeMs: NOW - 60_000 }),
     ];
     const at = (d: ReturnType<typeof toV3Data>, id: string) => {
       const x = d.sessions.find((s) => s.key === `claude/work/${id}`)!;
-      return x.older ? "older" : x.doneToday ? "done" : "active";
+      return x.older ? "older" : x.lastWeek ? "week" : "active";
     };
     const d = toV3Data(vmWith([account("work")], rows), emptyFeeds(), env());
-    expect(["busy", "quiet", "stale", "asks"].map((id) => at(d, id))).toEqual(["active", "done", "older", "active"]);
-    // The time is a setting: at 30 minutes the 20-minute-quiet session is still active.
-    const later = toV3Data(vmWith([account("work")], rows), emptyFeeds(), env({ doneAfterMs: 30 * 60_000 }));
-    expect(at(later, "quiet")).toBe("active");
+    expect(["busy", "quiet", "day", "week", "stale", "asks", "ended"].map((id) => at(d, id))).toEqual(["active", "active", "week", "week", "older", "active", "week"]);
   });
 
-  it("All sessions lists under Done today and Older exactly the sessions the sidebar counts there", () => {
+  it("a running session is never hidden under a parent that does not run or is not listed; under a running parent it stays a child", () => {
+    const key = (id: string) => `claude/work/${id}`;
+    const rows = [
+      // /clear: the old id no longer runs, the new one works.
+      row("old", { live: false, mtimeMs: NOW - 7 * 3_600_000, children: [{ kind: "cleared", sessionKey: key("new") }] }),
+      row("new", { parent: key("old"), runtime: { state: "working", source: "host", observedAt: NOW } }),
+      // Its parent is not among the rows (older than the list, or the same session on the account it came from).
+      row("orphan", { parent: "claude/other/orphan" }),
+      // A seat under a running parent stays its child.
+      row("lead", { children: [{ kind: "council", sessionKey: key("seat") }] }),
+      row("seat", { parent: key("lead") }),
+    ];
+    const d = toV3Data(vmWith([account("work")], rows), emptyFeeds(), env());
+    const top = d.sessions.map((s) => s.key);
+    expect(top).toContain(key("new"));
+    expect(top).toContain(key("orphan"));
+    expect(top).not.toContain(key("seat"));
+    expect(d.sessions.find((s) => s.key === key("lead"))!.children.map((c) => c.id)).toContain(key("seat"));
+    // Promoted, so not listed a second time under the parent it left.
+    const old = d.sessions.find((s) => s.key === key("old"));
+    expect(old?.children.map((c) => c.id) ?? []).not.toContain(key("new"));
+  });
+
+  it("the run pages see every listed session's runs: ended before today, and nested under a running parent (audit 75, 87, 88)", () => {
+    const key = (id: string) => `claude/work/${id}`;
+    const rows = [
+      row("yesterday", { live: false, mtimeMs: NOW - 30 * 3_600_000, brackets: [{ run: "old-arena", round: 5, phase: "done", alive: 1, total: 8, champion: "L007" }], boards: ["bracket", "council"] }),
+      row("lead", { children: [{ kind: "helper", sessionKey: key("seat") }] }),
+      row("seat", { parent: key("lead"), workflows: [{ runId: "wf_1", name: "pr-gate-arena", status: "running", done: 2, total: 9 }] }),
+    ];
+    const d = toV3Data(vmWith([account("work")], rows), emptyFeeds(), env());
+    expect(d.sessions.map((s) => s.key)).not.toContain(key("yesterday"));
+    expect(d.runs.map((r) => [r.kind, r.sessionKey, r.running])).toEqual([
+      ["arena", key("yesterday"), false],
+      ["council", key("yesterday"), false],
+      ["arena", key("seat"), true],
+    ]);
+  });
+
+  it("All sessions lists under Last 7 days and Older exactly the sessions the sidebar counts there", () => {
     const H = 3600_000;
     const rows = [
       row("busy", { mtimeMs: NOW - 2 * 60_000 }),
-      row("quiet", { mtimeMs: NOW - 20 * 60_000 }),
+      row("quiet", { mtimeMs: NOW - 70 * 60_000 }),
       row("stale", { mtimeMs: NOW - 30 * H }),
+      row("gone", { mtimeMs: NOW - 9 * 24 * H }),
       row("ended", { live: false, mtimeMs: NOW - 60_000 }),
     ];
     const d = toV3Data(vmWith([account("work")], rows), emptyFeeds(), env());
-    const midnight = new Date(NOW).setHours(0, 0, 0, 0);
-    const sidebar = (tab: "today" | "older") =>
-      d.sessions.filter((s) => (s.doneToday || s.older) && (tab === "today") === (s.lastActiveMs! >= midnight)).map((s) => s.key).sort();
-    const listed = (tab: "today" | "older") => d.table.filter((s) => inStatus(s, tab, NOW)).map((s) => s.key).sort();
-    expect(listed("today")).toEqual(sidebar("today"));
+    const sidebar = (tab: "week" | "older") => d.sessions.filter((s) => (tab === "week" ? s.lastWeek : s.older)).map((s) => s.key).sort();
+    const listed = (tab: "week" | "older") => d.table.filter((s) => inStatus(s, tab, NOW)).map((s) => s.key).sort();
+    expect(listed("week")).toEqual(sidebar("week"));
     expect(listed("older")).toEqual(sidebar("older"));
-    expect(listed("today")).toContain("claude/work/quiet");
-    expect(d.table.filter((s) => inStatus(s, "idle", NOW)).map((s) => s.key)).toEqual(["claude/work/busy"]);
+    expect(listed("week")).toEqual(["claude/work/ended", "claude/work/stale"]);
+    expect(listed("older")).toEqual(["claude/work/gone"]);
+    expect(d.table.filter((s) => inStatus(s, "idle", NOW)).map((s) => s.key).sort()).toEqual(["claude/work/busy", "claude/work/quiet"]);
   });
 
   it("an account's routines reach its Accounts-page row; absent stays absent", () => {
     const d = toV3Data(vmWith([account("a", { routines: { used: 3, limit: 15 } }), account("b")], []), emptyFeeds(), env());
     expect(d.accounts.find((a) => a.name === "a")?.routines).toEqual({ used: 3, limit: 15 });
     expect(d.accounts.find((a) => a.name === "b")?.routines ?? null).toBeNull();
+  });
+
+  it("next is where a plain start lands (dir --plain), not the active profile; Default stays the active one", () => {
+    const vm = vmWith([account("work", { isDefault: true }), account("home")], []);
+    const d = toV3Data(vm, { ...emptyFeeds(), plainStart: { claude: "home" } }, env());
+    expect(d.limits.map((l) => [l.name, l.next])).toEqual([["work", false], ["home", true]]);
+    expect(d.accounts.map((a) => [a.name, a.next, a.isDefault])).toEqual([["work", false, true], ["home", true, false]]);
+    // Before the pick is read, the active profile is the best guess.
+    expect(toV3Data(vm, emptyFeeds(), env()).limits.map((l) => l.next)).toEqual([true, false]);
+  });
+
+  it("the Accounts page lists every account: Antigravity without usage, disabled ones marked, protection off passed on", () => {
+    const agy: Account = { ...account("mx"), id: "antigravity:mx", tool: "antigravity", windows: [], disabled: true };
+    const vm = vmWith([account("work", { protection: { enabled: false, thresholdPct: 98 } }), account("off", { disabled: true }), agy], []);
+    const d = toV3Data(vm, emptyFeeds(), env());
+    expect(d.accounts.map((a) => [a.key, a.tool, a.disabled ?? false])).toEqual([["claude:work", "claude", false], ["claude:off", "claude", true], ["antigravity:mx", "antigravity", true]]);
+    expect(d.accounts.find((a) => a.name === "mx")!.windows).toEqual([]);
+    expect(d.accounts.find((a) => a.name === "work")!.protectOn).toBe(false);
+    expect(d.accounts.find((a) => a.name === "off")!.protectOn).toBe(true);
+    // The limits strip still shows only usable tools and enabled accounts.
+    expect(d.limits.map((l) => l.name)).toEqual(["work"]);
+  });
+
+  it("the menu bar lists disabled accounts only when Show disabled accounts is on; the limits strip never does", () => {
+    const vm = vmWith([account("work"), account("off", { disabled: true })], []);
+    const hidden = toV3Data(vm, emptyFeeds(), env());
+    expect(hidden.trayAccounts.map((a) => a.name)).toEqual(["work"]);
+    const shown = toV3Data({ ...vm, trayShowDisabled: true }, emptyFeeds(), env());
+    expect(shown.trayAccounts.map((a) => [a.name, a.disabled ?? false, a.next])).toEqual([["work", false, false], ["off", true, false]]);
+    expect(shown.limits.map((l) => l.name)).toEqual(["work"]);
+  });
+
+  it("Hide session summaries: no session title anywhere in v3 is the summary; a name the user gave stays", () => {
+    const rows = [row("a1b2c3d4e5"), row("f6", { cwd: null }), row("k", { library: { name: "Kept name" } as SessionRow["library"] })];
+    const vm = { ...vmWith([account("work"), account("home")], rows), hideSummaries: true };
+    const d = toV3Data(vm, emptyFeeds(), env());
+    const titles = [...d.sessions.map((s) => s.title), ...d.table.map((s) => s.title), ...d.palette.filter((p) => p.group === "sessions").map((p) => p.title)];
+    expect(titles.some((t) => t.startsWith("task "))).toBe(false);
+    expect(d.sessions.map((s) => s.title)).toEqual(["app", "f6", "Kept name"]);
+    const sheet = decisionFor("claude/work", vm, rows, NOW)!;
+    expect([...sheet.sessions, ...sheet.alsoOn].some((s) => s.title.startsWith("task "))).toBe(false);
+    // Off (the default): the summary titles the session, as before.
+    expect(toV3Data({ ...vm, hideSummaries: false }, emptyFeeds(), env()).sessions[0]!.title).toBe("task a1b2c3d4e5");
   });
 
   it("a session in the user's own terminal opens as chat and keeps the view picked for it; a hosted one starts in the terminal", () => {
@@ -416,8 +504,12 @@ describe("pieces", () => {
     expect(nextStep(pr({ review: "CHANGES_REQUESTED" }), false)?.does).toBe("open-pr");
     expect(nextStep(pr({}), false)).toBeNull();
     const git = { toplevel: "/r", branch: "feat", headSha: "a", dirty: false, changed: 0, ahead: 2, behind: 0, upstream: "origin/feat", remote: "git@github.com:o/r.git", worktree: false, cwd: "/r", cwdSource: "hook" as const };
-    expect(nextStep(row("y", { git }), false)).toEqual({ text: "2 commits on feat without a PR", action: "Create PR", does: "create-pr" });
-    expect(nextStep(row("y", { git: { ...git, ahead: 0 } }), false)).toBeNull();
+    // Commits without a PR are no next step (owner, 2026-11-27): the Changes window says so instead.
+    expect(nextStep(row("y", { git }), false)).toBeNull();
+    expect(commitsWithoutPr(row("y", { git }))).toEqual({ ahead: 2, branch: "feat" });
+    expect(commitsWithoutPr(row("y", { git: { ...git, ahead: 0 } }))).toBeNull();
+    expect(commitsWithoutPr(row("y", { git: { ...git, remote: "git@gitlab.com:o/r.git" } }))).toBeNull();
+    expect(commitsWithoutPr(row("y", { git: { ...git, upstream: null } }))).toBeNull();
     expect(nextStep(row("y"), true)?.does).toBe("focus");
   });
 
@@ -473,6 +565,49 @@ describe("pieces", () => {
     expect(d.sessions.map((s) => s.target).sort()).toEqual(["a", "b"]);
   });
 
+  it("decisionFor never offers an account the CLI would not use: at or near its limit, signed out, or with a stale reading", () => {
+    const w = (five: number, week: number) => [
+      { key: "five_hour", label: "5h", utilization: five, resetsAt: null },
+      { key: "seven_day", label: "All", utilization: week, resetsAt: null },
+    ];
+    const vm = vmWith(
+      [
+        account("work", { state: "near-limit", windows: w(95, 40), liveSessions: 3 }),
+        // Idle but used up: its room is 0, yet with no sessions it used to outrank the busy accounts.
+        account("full", { state: "limited", windows: w(2, 100) }),
+        account("near", { state: "near-limit", windows: w(5, 96) }),
+        // Last read hours ago: its 0 % says nothing about now.
+        account("old", { windows: w(0, 0), checkedAt: NOW - 8 * 3_600_000 }),
+        account("busy", { windows: w(30, 50), liveSessions: 19 }),
+      ],
+      [],
+    );
+    const d = decisionFor("claude/work", vm, [row("a"), row("b"), row("c")], NOW)!;
+    expect(d.targets.map((t) => t.name)).toEqual(["busy"]);
+    expect(d.suggestion).toBe("busy");
+    expect(new Set(d.sessions.map((s) => s.target))).toEqual(new Set(["busy"]));
+  });
+
+  it("decisionFor heads the sheet with the window that binds: a full week beats an empty 5h", () => {
+    const vm = vmWith(
+      [
+        account("full", {
+          state: "limited",
+          windows: [
+            { key: "five_hour", label: "5h", utilization: 2, resetsAt: new Date(NOW + 3 * 3_600_000).toISOString() },
+            { key: "seven_day", label: "All", utilization: 100, resetsAt: new Date(NOW + 8 * 3_600_000).toISOString() },
+          ],
+        }),
+        account("home"),
+      ],
+      [],
+    );
+    expect(decisionFor("claude/full", vm, [], NOW)).toMatchObject({ pctUsed: 100, window: "week", resetsIn: "8 h 0 min" });
+    // A tie keeps the 5h window.
+    const tie = vmWith([account("t", { windows: [{ key: "seven_day", label: "All", utilization: 50, resetsAt: null }, { key: "five_hour", label: "5h", utilization: 50, resetsAt: null }] }), account("home")], []);
+    expect(decisionFor("claude/t", tie, [], NOW)?.window).toBe("5h");
+  });
+
   it("startCommand shows the model, thinking and worktree the start will use; your terminal is a new window of it", () => {
     const p = { folder: "/r", gitState: null, worktree: true, tool: "claude" as const, model: "opus", thinking: "high", where: "hosted" as const };
     expect(startCommand(p, "work")).toBe("agent-switch host start work --provider claude --cwd /r --model opus --effort high --worktree");
@@ -494,6 +629,38 @@ describe("pieces", () => {
     expect(startKey("/r/app", rows)).toBe("/r/app");
     expect(startKey("/r/app2", rows)).toBe("/r/app2");
     expect(startKey("/elsewhere", rows)).toBe("/elsewhere");
+  });
+});
+
+describe("start dialog defaults (audit)", () => {
+  it("the folder a new session opens on is the newest session's, whatever order the rows come in; home without one", () => {
+    const rows = [row("old", { cwd: "/r/old", mtimeMs: NOW - 5_000 }), row("none", { cwd: undefined, mtimeMs: NOW }), row("new", { cwd: "/r/new", mtimeMs: NOW - 1_000 })];
+    expect(lastStartFolder(rows, "/Users/me")).toBe("/r/new");
+    expect(lastStartFolder([], "/Users/me")).toBe("/Users/me");
+    expect(lastStartFolder([], null)).toBe("~");
+  });
+
+  it("before `host list` has answered, hosting is not reported as missing", () => {
+    expect(toV3Data(vmWith([account("work")], []), emptyFeeds(), env()).newSession.facts.hosting).toBe("persistent");
+  });
+
+  it("a disabled account is never the one a start is shown to run on; with none left the box says so", () => {
+    const agy = account("MatneX", { tool: "antigravity", disabled: true });
+    const vm = vmWith([account("off", { isDefault: true, disabled: true }), account("work"), agy], []);
+    expect(toV3Data(vm, emptyFeeds(), env()).newSession.facts.account.name).toBe("work");
+    const draft = { ...env().plan, tool: "antigravity" as const, model: "", thinking: "" };
+    const facts = toV3Data(vm, emptyFeeds(), env({ draft })).newSession.facts;
+    expect(facts.account.name).toBe("—");
+    expect(facts.account.reason).toBe("no Antigravity account to start on");
+    expect(facts.noAccount).toBe(true);
+    expect(toV3Data(vm, emptyFeeds(), env()).newSession.facts.noAccount).toBeUndefined();
+  });
+
+  it("a session on Fable shows Fable checked in the model popover", () => {
+    const vm = vmWith([account("work")], [row("f", { context: { model: "claude-fable-5-2" } as SessionRow["context"] })]);
+    const m = toV3Data(vm, emptyFeeds(), env()).models!("claude/work/f");
+    expect(m?.models.map((x) => x.id)).toContain("fable");
+    expect(m?.current).toBe("fable");
   });
 });
 
@@ -544,7 +711,7 @@ describe("start dialog routing", () => {
     const vm = vmWith([account("work")], [row("a", { cwd: "/r/one", mtimeMs: NOW - 10 }), row("b", { cwd: "/r/two", mtimeMs: NOW - 5 }), row("c", { cwd: "/r/one", mtimeMs: NOW - 1 })]);
     const facts = toV3Data(vm, emptyFeeds(), env()).newSession.facts;
     expect(facts.folders).toEqual(["/r/one", "/r/two"]);
-    expect(facts.models.claude.map((m) => m.id)).toEqual(["opus", "sonnet", "haiku"]);
+    expect(facts.models.claude.map((m) => m.id)).toEqual(["fable", "opus", "sonnet", "haiku"]);
     expect(facts.models.antigravity).toEqual([]);
   });
 
@@ -585,7 +752,7 @@ describe("worktreeOf", () => {
     const rows = [row("a", { context: { pct: 1, model: "claude-opus-4-7", effort: "high" } as never }), row("c", { provider: "codex" as never })];
     const d = toV3Data(vmWith([], rows), emptyFeeds(), env({ chats: new Set(["claude/work/a"]) }));
     const a = d.models!("claude/work/a")!;
-    expect(a.models.map((m) => m.id)).toEqual(["opus", "sonnet", "haiku"]);
+    expect(a.models.map((m) => m.id)).toEqual(["fable", "opus", "sonnet", "haiku"]);
     expect([a.current, a.currentThinking]).toEqual(["opus", "high"]);
     expect(a.thinkingWhy).toMatch(/chat starts/);
     const c = d.models!("codex/work/c")!;
@@ -772,6 +939,25 @@ describe("Focus terminal, model and thinking are offered only where they work (7
     const claude = row("a1");
     expect(toV3Data(vmWith([], [claude]), { ...emptyFeeds(), host: host("claude/work/a1") }, env()).bar("claude/work/a1")?.respawnWhy).toBeUndefined();
   });
+
+  it("a Codex session in the chat locks model and thinking too: nothing in its popover could change", () => {
+    const codex = row("c1", { provider: "codex" });
+    const chats = new Set(["codex/work/c1"]);
+    const inChat = toV3Data(vmWith([], [codex]), emptyFeeds(), env({ chats })).bar("codex/work/c1");
+    expect(inChat?.hosted).toBe(true);
+    expect(inChat?.respawnWhy).toMatch(/Codex/);
+    // Hosted and in the chat at once: still locked.
+    expect(toV3Data(vmWith([], [codex]), { ...emptyFeeds(), host: host("codex/work/c1", "codex") }, env({ chats })).bar("codex/work/c1")?.respawnWhy).toMatch(/Codex/);
+    // A Claude chat keeps its model choices.
+    expect(toV3Data(vmWith([], [row("a1")]), emptyFeeds(), env({ chats: new Set(["claude/work/a1"]) })).bar("claude/work/a1")?.respawnWhy).toBeUndefined();
+  });
+
+  it("the bar names the session's repository, keyed like the CLI's per-repo Open default", () => {
+    const git = { toplevel: "/r/app.worktrees/x", branch: "b", headSha: null, dirty: false, changed: 0, ahead: null, behind: null, upstream: null, remote: null, worktree: true, repoRoot: "/r/app", cwd: "/r/app.worktrees/x", cwdSource: "hook" as const };
+    const d = toV3Data(vmWith([], [row("g1", { git }), row("n1")]), emptyFeeds(), env());
+    expect(d.bar("claude/work/g1")?.repo).toBe("/r/app");
+    expect(d.bar("claude/work/n1")?.repo ?? null).toBeNull();
+  });
 });
 
 describe("the New-session dialog shows the folder's git state (spec §8.1)", () => {
@@ -791,11 +977,15 @@ describe("the New-session dialog shows the folder's git state (spec §8.1)", () 
 });
 
 describe("the New session prefill", () => {
-  it("first start in a project: your terminal, nothing claimed as remembered", () => {
+  it("first start in a project: hosted by Agent Switch (owner, 2026-11-26), nothing claimed as remembered", () => {
     const p = initialPlan("/r", null);
-    expect(p.where).toBe("terminal");
+    expect(p.where).toBe("hosted");
     expect(p.remembered).toBeFalsy();
     expect(p.folder).toBe("/r");
+  });
+
+  it("first start without tmux: your terminal (host start refuses there)", () => {
+    expect(initialPlan("/r", null, "ephemeral").where).toBe("terminal");
   });
 
   it("a remembered hosted start without tmux falls back to your terminal (host start refuses there)", () => {
@@ -808,6 +998,96 @@ describe("the New session prefill", () => {
     const p = initialPlan("/r", { tool: "codex", model: "gpt-5", thinking: "low", where: "hosted" });
     expect([p.tool, p.model, p.thinking, p.where, p.remembered]).toEqual(["codex", "gpt-5", "low", "hosted", true]);
     expect(p.worktree).toBe(false);
+  });
+});
+
+describe("only a PR that is still open is the session's PR (audit 1)", () => {
+  const pr = (number: number, lifecycle: string, ci = "FAILURE") => ({ number, url: `https://github.com/o/r/pull/${number}`, lifecycle, mergeable: "MERGEABLE", review: "NONE", ci, failingChecks: ["lint"] });
+  const git = { toplevel: "/r", branch: "feat", headSha: "a", dirty: false, changed: 0, ahead: 2, behind: 0, upstream: "origin/feat", remote: "git@github.com:o/r.git", worktree: false, cwd: "/r", cwdSource: "hook" as const };
+
+  it("a merged or closed PR with a failed CI is not the row's PR, does not put it under Needs you, and offers no Create PR", () => {
+    for (const lifecycle of ["MERGED", "CLOSED"]) {
+      const r = row("a1", { prs: [pr(7, lifecycle)], git });
+      const d = toV3Data(vmWith([], [r]), emptyFeeds(), env());
+      expect(d.sessions[0].pr).toBeNull();
+      expect(statusGroup(d.sessions[0])).not.toBe("Needs you");
+      expect(d.table[0].pr).toBeNull();
+      expect(inStatus(d.table[0], "needs", NOW)).toBe(false);
+      expect(d.palette.some((p) => p.id.startsWith("pr:"))).toBe(false);
+      // A PR already made from this head: no new one is offered.
+      expect(nextStep(r, false)).toBeNull();
+      expect(commitsWithoutPr(r)).toBeNull();
+      expect(d.withoutPr?.("claude/work/a1")).toBeNull();
+      // Summary still names it, with its lifecycle.
+      expect(d.summary("claude/work/a1")?.pr?.lifecycle).toBe(lifecycle);
+    }
+  });
+
+  it("an open or draft PR behind a merged one is the row's PR and carries its lifecycle", () => {
+    const r = row("a1", { prs: [pr(7, "MERGED", "SUCCESS"), pr(8, "OPEN")], git });
+    const d = toV3Data(vmWith([], [r]), emptyFeeds(), env());
+    expect(d.sessions[0].pr).toMatchObject({ number: 8, ci: "FAILURE", lifecycle: "OPEN" });
+    expect(d.table[0].pr).toMatchObject({ number: 8, lifecycle: "OPEN" });
+    expect(nextStep(r, false)?.does).toBe("open-checks");
+    expect(d.summary("claude/work/a1")?.pr?.number).toBe(8);
+    const draft = toV3Data(vmWith([], [row("a1", { prs: [pr(9, "DRAFT", "SUCCESS")], git })]), emptyFeeds(), env());
+    expect(draft.sessions[0].pr).toMatchObject({ number: 9, lifecycle: "DRAFT" });
+  });
+});
+
+describe("why a row has no branch (audit 2)", () => {
+  const git = { toplevel: "/r", branch: null, headSha: "a", dirty: false, changed: 0, ahead: null, behind: null, upstream: null, remote: null, worktree: true, cwd: "/r", cwdSource: "hook" as const };
+  it("a detached checkout, no repository, or not read yet (a hosted session without a transcript)", () => {
+    const hosted = { mode: "persistent" as const, hosted: [{ key: "claude/work/h1", provider: "claude", account: "work", sessionId: "h1", cwd: "/r", startedAt: "", alive: true, parked: false }] };
+    const d = toV3Data(vmWith([], [row("d1", { git }), row("n1", { git: null }), row("b1", { git: { ...git, branch: "feat" } })]), { ...emptyFeeds(), host: hosted }, env());
+    const by = new Map(d.sessions.map((s) => [s.key, s]));
+    expect(by.get("claude/work/d1")?.noBranch).toBe("detached");
+    expect(by.get("claude/work/n1")?.noBranch).toBe("none");
+    expect(by.get("claude/work/b1")?.noBranch).toBeUndefined();
+    expect(by.get("claude/work/h1")?.noBranch).toBeUndefined();
+  });
+});
+
+describe("Create PR is not offered on the branch a PR would go into (audit 5)", () => {
+  const git = (branch: string, upstream: string, defaultBranch?: string | null) => ({ toplevel: "/r", branch, headSha: "a", dirty: false, changed: 0, ahead: 2, behind: 0, upstream, remote: "git@github.com:o/r.git", worktree: false, cwd: "/r", cwdSource: "hook" as const, ...(defaultBranch === undefined ? {} : { defaultBranch }) });
+  it("on the default branch tracking itself nothing is offered; a feature branch or another tracked base still is", () => {
+    expect(commitsWithoutPr(row("a", { git: git("main", "origin/main") }))).toBeNull();
+    expect(commitsWithoutPr(row("a", { git: git("master", "origin/master", null) }))).toBeNull();
+    expect(commitsWithoutPr(row("a", { git: git("develop", "origin/develop", "develop") }))).toBeNull();
+    // The CLI names another default: main is then an ordinary branch whose PR goes into trunk.
+    expect(commitsWithoutPr(row("a", { git: git("main", "origin/main", "trunk") }))).toEqual({ ahead: 2, branch: "main" });
+    expect(commitsWithoutPr(row("a", { git: git("feat", "origin/feat") }))).toEqual({ ahead: 2, branch: "feat" });
+    // A local branch tracking main under another name: its PR goes into main.
+    expect(commitsWithoutPr(row("a", { git: git("fix", "origin/main") }))).toEqual({ ahead: 2, branch: "fix" });
+    // The window reads it per session.
+    const d = toV3Data(vmWith([], [row("a", { git: git("feat", "origin/feat") })]), emptyFeeds(), env());
+    expect(d.withoutPr?.("claude/work/a")).toEqual({ ahead: 2, branch: "feat" });
+    expect(d.next("claude/work/a")).toBeNull();
+    expect(d.summary("claude/work/a")?.next).toBeNull();
+  });
+});
+
+describe("a session stopped at its limit does not wait in its terminal (audit 10)", () => {
+  const item = (kind: string) => ({ items: [{ id: kind, kind, subject: "claude/work/a1", who: "w", what: "x", verb: kind === "limit" ? "Decide" : "Focus terminal", since: "", version: "1" }], away: null, history: [] });
+  it("only a question or an approval makes the next step Focus terminal", () => {
+    const d = (kind: string) => toV3Data(vmWith([], [row("a1")]), { ...emptyFeeds(), needs: item(kind) as never }, env());
+    expect(d("question").next("claude/work/a1")?.action).toBe("Focus terminal");
+    expect(d("approval").next("claude/work/a1")?.action).toBe("Focus terminal");
+    expect(d("limit").next("claude/work/a1")).toBeNull();
+    expect(d("limit").summary("claude/work/a1")?.next).toBeNull();
+  });
+});
+
+describe("Earlier today lists each item once (audit 78)", () => {
+  it("an item resolved several times shows once, at its latest time", () => {
+    const at = (h: number, m = 0) => new Date(new Date(NOW).setHours(h, m, 0, 0)).toISOString();
+    const h = [
+      { id: "a", kind: "question", who: "w", what: "x", doneAt: at(9) },
+      { id: "b", kind: "question", who: "w", what: "y", doneAt: at(10) },
+      { id: "a", kind: "question", who: "w", what: "x again", doneAt: at(11) },
+      { id: "a", kind: "question", who: "w", what: "x", doneAt: at(10, 30) },
+    ];
+    expect(doneToday(h, NOW).map((x) => [x.id, x.what])).toEqual([["a", "x again"], ["b", "y"]]);
   });
 });
 

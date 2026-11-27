@@ -10,7 +10,7 @@ import { cn } from "../lib/utils.js";
 import { IconButton } from "../ui/Button.js";
 import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import type { IdentityColor, SessionState } from "../vm/types.js";
-import { Act, AccountMark, Chip, inShell } from "./kit.js";
+import { Act, AccountMark, Chip, inShell, Strip } from "./kit.js";
 import { Segmented } from "../ui/Segmented.js";
 import { tone } from "./limits.js";
 import { XtermBox } from "../redesign/screens/terminal-sheet.js";
@@ -266,6 +266,8 @@ export interface BarSession {
   respawnWhy?: string;
   /** No terminal to switch to (a session started in the chat): the Terminal segment is off and says why. */
   terminalWhy?: string;
+  /** The main checkout of the session's repository: the key of its own Open-in default. */
+  repo?: string | null;
   /** Where the agent works, for the status bar under the chat (owner, 2026-11-26). */
   place?: SessionPlace | null;
 }
@@ -601,16 +603,22 @@ export function ModelPopover({ c, tool, onModel, onThinking }: { c: ModelChoices
 export function BlockerStrip({ text, action, blocked, summaryOpen, onAction, onDismiss }: { text: string; action: string; /** Why the action cannot run now (the engine is stopped); absent: it can. */ blocked?: string | null; summaryOpen: boolean; onAction: () => void; onDismiss: () => void }) {
   if (summaryOpen) return null;
   return (
-    <div role="alert" className="flex shrink-0 items-center gap-3 border-b border-ac-line bg-ac-panel px-4 py-2">
-      <CircleX className="size-4 shrink-0 text-ac-alert" />
-      <span className="min-w-0 flex-1 text-xs leading-snug text-ac-soft">{text}</span>
-      <Act kind="accent" blocked={blocked} onClick={onAction}>
-        {action}
-      </Act>
-      <IconButton label="Dismiss" className="size-6" onClick={onDismiss}>
-        <X />
-      </IconButton>
-    </div>
+    <Strip
+      role="alert"
+      icon={<CircleX className="text-ac-alert" />}
+      end={
+        <>
+          <Act kind="accent" blocked={blocked} onClick={onAction}>
+            {action}
+          </Act>
+          <IconButton label="Dismiss" className="size-6" onClick={onDismiss}>
+            <X />
+          </IconButton>
+        </>
+      }
+    >
+      {text}
+    </Strip>
   );
 }
 

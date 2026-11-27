@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useRef } from "react";
-import { getOsNotify, getQuietHours, installSessionHooks, listNotifications, petDeliver } from "../../ipc.js";
+import { getNoticeMutes, getOsNotify, getQuietHours, installSessionHooks, listNotifications, petDeliver, setNoticeMutes } from "../../ipc.js";
 import { inQuietHours, parseQuietHours } from "../../quiet-hours.js";
 import {
   onNotificationClick,
@@ -17,8 +17,9 @@ import {
   type AppNotification,
   type NotificationKind,
 } from "../../notifications.js";
+import { isNoticeMuted, type NoticeCategory } from "../../notice-category.js";
 import { bubbleAction, decidePetRouting, type PetTier } from "../../pet/model.js";
-import { getMutedKinds, getNotifLastRead, getPetEnabled, getPetReactKinds, getPetTier, getSessionMonitoring } from "../../settings-store.js";
+import { getMutedNotices, setMutedNotices, getNotifLastRead, getPetEnabled, getPetReactKinds, getPetTier, getSessionMonitoring } from "../../settings-store.js";
 import { noticeFromNotification } from "../../vm/build.js";
 import { useAS, type Toast } from "../../vm/store.js";
 import { onSyncRequest } from "./bus.js";
@@ -34,7 +35,7 @@ export interface FireContext {
   petEnabled: boolean;
   petTier: PetTier;
   petKinds: NotificationKind[];
-  muted: NotificationKind[];
+  muted: NoticeCategory[];
   /** The "Desktop notifications" master; off → the toast stands in. */
   osNotify: boolean;
   /** Inside quiet hours: nothing goes to the desktop, the toast stands in. */
@@ -73,10 +74,9 @@ export function freshSince(list: readonly AppNotification[], since: number): { f
 
 /** Deliver fresh events. The pet is gated by its OWN per-kind set (not the
  *  desktop mutes); in tier "pet-only" it replaces desktop + toast for the
- *  events it handles. Events the daemon already showed, and muted kinds, skip
- *  desktop + toast. */
+ *  events it handles. Events the daemon already showed, and muted alert types,
+ *  skip desktop + toast. */
 export async function deliver(fresh: readonly AppNotification[], ctx: FireContext, sinks: FireSinks): Promise<void> {
-  const muted = new Set(ctx.muted);
   for (const n of fresh.slice(0, MAX_DELIVER)) {
     const routing = decidePetRouting({
       petEnabled: ctx.petEnabled,
@@ -86,7 +86,7 @@ export async function deliver(fresh: readonly AppNotification[], ctx: FireContex
       osNotified: !!n.osNotified,
     });
     if (routing.toPet) sinks.pet(n);
-    if (n.osNotified || muted.has(n.kind)) continue;
+    if (n.osNotified || isNoticeMuted(n, ctx.muted)) continue;
     if (routing.suppressDesktopAndToast) continue;
     const shown = ctx.osNotify && !ctx.quiet ? await sinks.desktop(...desktopText(n)) : false;
     if (!shown) sinks.toast(n);
@@ -112,7 +112,7 @@ async function readFireContext(): Promise<FireContext> {
     petEnabled: getPetEnabled(),
     petTier: getPetTier(),
     petKinds: getPetReactKinds(),
-    muted: getMutedKinds(),
+    muted: getMutedNotices(),
     osNotify: await getOsNotify().catch(() => false),
     quiet: quietNow(window, new Date()),
   };
@@ -131,9 +131,9 @@ export function useNotificationEngine(): void {
     const run = (async () => {
       const list = await listNotifications().catch(() => null);
       if (!list) return;
-      const muted = new Set(getMutedKinds());
+      const muted = getMutedNotices();
       const lastRead = getNotifLastRead();
-      sRef.current.update({ notices: list.filter((n) => !muted.has(n.kind)).map((n) => noticeFromNotification(n, lastRead)) });
+      sRef.current.update({ notices: list.filter((n) => !isNoticeMuted(n, muted)).map((n) => noticeFromNotification(n, lastRead)) });
       const { fresh, since } = freshSince(list, sinceRef.current);
       sinceRef.current = since;
       if (fresh.length === 0) return;
@@ -157,6 +157,15 @@ export function useNotificationEngine(): void {
   }, [s.accounts, sync]);
 
   useEffect(() => onSyncRequest(() => void sync()), [sync]);
+
+  // The daemon keeps muted alert types off the desktop from the CLI's copy:
+  // once stored there it wins; until then the app hands over its own (which
+  // also carries a set made before the daemon honoured mutes).
+  useEffect(() => {
+    void getNoticeMutes()
+      .then((cli) => (cli.set ? setMutedNotices(cli.muted) : setNoticeMutes(getMutedNotices())))
+      .catch(() => {});
+  }, []);
 
   // Session monitoring: re-ensure the hooks once (a profile created since gets
   // them too — install is idempotent), then poll fast while it stays on.

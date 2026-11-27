@@ -43,6 +43,8 @@ describe("the tray window stays inside its capability", () => {
     await loadViewModel();
     await Promise.allSettled([TRAY_DEPS.needs(), TRAY_DEPS.host(), TRAY_DEPS.engine(), TRAY_DEPS.library(), TRAY_DEPS.openTargets(), TRAY_DEPS.codexRows(), readPicks()]);
     expect(calls.filter((c) => c.name === "as-read-plain-start").map((c) => c.args[2]).sort()).toEqual(["claude", "codex"]);
+    // Codex sessions come from their own read, as in the window (not "not read in the tray").
+    expect(calls.some((c) => c.name === "as-read-codex-sessions")).toBe(true);
     await reportVisibility(true);
     expect(calls.length).toBeGreaterThan(5);
     const outside = calls.filter((c) => !allowedNames.has(c.name)).map((c) => `${c.name}: ${c.args.join(" ")}`);

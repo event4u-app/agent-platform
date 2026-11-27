@@ -22,16 +22,12 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
     "Konnte nicht beim System registriert werden – versuch es erneut oder prüf die Anmeldeobjekte des Systems.",
   "settings.general.startAtLoginUnavailable": "Start bei der Anmeldung am System ist nicht verfügbar.",
   "settings.general.checked": "Geprüft",
-  "settings.general.openOnStart": "Fenster beim Start öffnen",
-  "settings.general.openOnStartDetail": "Aus: Nur das Menüleisten-Symbol erscheint.",
-  "settings.general.openOnStartReason":
-    "Noch nicht einstellbar – Agent Switch startet immer in der Menüleiste; öffne das Fenster von dort.",
   "settings.general.trayShowDisabled": "Deaktivierte Konten in der Menüleiste zeigen",
   "settings.general.trayShowDisabledDetail":
     "Aus (Standard): Das Popover am Menüleisten-Symbol listet nur aktivierte Konten. Die Kontenansicht zeigt immer alle.",
   "settings.general.minimizeToDock": "Ins Dock minimieren",
   "settings.general.minimizeToDockDetail":
-    "An: Der gelbe Knopf minimiert das Fenster ins Dock (macOS-Standard). Aus (Standard): Minimieren oder Schließen entfernt Agent Switch aus dem Dock – es bleibt in der Menüleiste und öffnet sich von dort wieder.",
+    "An (Standard): Der gelbe Knopf minimiert das Fenster ins Dock (macOS-Standard). Aus: Minimieren oder Schließen entfernt Agent Switch aus dem Dock – es bleibt in der Menüleiste und öffnet sich von dort wieder.",
   "settings.general.appearance": "Erscheinungsbild",
   "settings.general.appearanceDetail": "System folgt der Hell/Dunkel-Einstellung deines Betriebssystems.",
   "settings.general.themeLight": "Hell",
@@ -82,20 +78,11 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.signIns.keepDetail":
     "Unbenutzte Konten werden von ihrem eigenen Werkzeug – Claude Code, Codex oder agy – erneuert, bevor sie ablaufen. Nie mit einer Modellanfrage, nie während eine Sitzung dieses Kontos läuft. Braucht den Hintergrunddienst.",
   "settings.signIns.keepCoverage": "Antigravity nur auf macOS, wo seine Anmeldung im Schlüsselbund liegt.",
-  "settings.signIns.remind": "Erinnern, bevor eine Anmeldung abläuft",
-  "settings.signIns.remindDetail": "Einmal vorher und noch einmal, wenn sie abgelaufen ist. Erfolgreiche Erneuerungen bleiben still.",
-  "settings.signIns.remindUnavailable": "Noch nicht einstellbar – die CLI verschickt heute keine Ablauf-Erinnerungen.",
-  "settings.signIns.daysBefore_one": "{count} Tag vorher",
-  "settings.signIns.daysBefore_other": "{count} Tage vorher",
-  "settings.signIns.likeClaudeCode": "Wie Claude Code",
   "settings.signIns.cantPrevent": "Was Agent Switch nicht verhindern kann",
   "settings.signIns.cantPreventDetail":
     "Eine Passwortänderung, eine Abmeldung auf einem anderen Gerät, ein Sitzungslimit vom Admin oder ein entzogener Zugriff beenden eine Anmeldung endgültig. Dann bekommst du einen Hinweis und einen einzigen Knopf, der die Anmeldung des Anbieters für genau dieses Konto öffnet. Agent Switch speichert nie Passwörter oder Tokens.",
 
   // Protection
-  "settings.protection.newUnavailable":
-    "An für jedes neue Konto (98\u00a0%) – hier noch nicht einstellbar; ändere es unten pro Konto.",
-  "settings.protection.autoResumeUnavailable": "Braucht die Schutz-Engine – Agent Switch warnt heute nur an der Schwelle.",
   "settings.protection.unknownUsageUnavailable":
     "Heute gibt es keine Warnung, solange die Nutzung unbekannt ist – sie zählt nie als frei, und nichts wird pausiert. Noch nicht einstellbar.",
   "settings.protection.warnsAt": "Warnt bei {pct}\u00a0% des maßgeblichen Fensters.",
@@ -109,14 +96,18 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.protection.protectNew": "Neue Konten schützen",
   "settings.protection.protectNewDetail":
     "Neue Konten bekommen die Limit-Warnung: einen Hinweis an der Schwelle – nichts wird pausiert oder gewechselt. Jedes Konto kann das selbst ändern.",
+  "settings.protection.newWarnAt": "Neue Konten warnen bei",
+  "settings.protection.newNotRead": "Der Standard für neue Konten wurde nicht gelesen (die CLI hat ihn nicht gemeldet).",
+  "settings.protection.continueMixed": "Unterschiedlich je Konto: {on} warten am Limit, {off} stoppen. Der Schalter setzt jedes Claude-Konto.",
+  "settings.protection.continueUnread": "Für kein Claude-Konto gelesen (die CLI hat es nicht gemeldet).",
   "settings.protection.continueAfterReset": "Nach dem Reset weitermachen",
   "settings.protection.continueAfterResetDetail":
-    "Nur wo die App das sicher unterstützt (Claude CLI: natives Auto-Continue). Sonst bekommst du eine Benachrichtigung.",
+    "Das eigene Auto-Continue von Claude Code, für jedes Claude-Konto: am Limit wartet eine Sitzung auf den Reset und macht selbst weiter. Andere Apps haben das nicht – dort bekommst du eine Benachrichtigung.",
   "settings.protection.unknownUsage": "Wenn die Nutzung unbekannt ist",
   "settings.protection.nearLimit": "Kurz vor dem Limit",
   "settings.protection.notifyNearLimit": "Kurz vor dem Limit benachrichtigen",
   "settings.protection.notifyNearLimitDetail":
-    "Benachrichtigt dich und schlägt das Konto mit dem meisten Spielraum vor, wenn eines kurz vor dem Limit ist – wechselt nie automatisch. Ausschalten deaktiviert die Vorschläge unten.",
+    "Benachrichtigt dich und schlägt das Konto mit dem meisten Spielraum vor, wenn das aktive die Schwelle unten erreicht – wechselt nie automatisch. Ausschalten deaktiviert diese Vorschläge; die Nutzungshinweise bei 75 % und 90 % und die Schutz-Warnung je Konto bleiben davon unberührt.",
   "settings.protection.notifyNearLimitFor": "Kurz vor dem Limit benachrichtigen für {name}",
   "settings.protection.notifyAtUsage": "Benachrichtigen, wenn das aktive Konto diese Nutzung erreicht.",
   "settings.protection.needsTwo": "Braucht mindestens 2 {name}-Konten, um zwischen ihnen vorzuschlagen.",
@@ -153,19 +144,9 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.protection.tagAccounts": "Konten mit Label {tag}",
 
   // Distribution
-  "settings.distribution.unboundUnavailable":
-    "Noch nicht einstellbar – ohne Projektbindung nutzt ein einfacher Start das Standardkonto.",
-  "settings.distribution.perAccountUnavailable": "Noch nicht einstellbar – die CLI setzt kein Limit für Sitzungen pro Konto.",
   "settings.distribution.createdPool": "Pool „{tag}“ erstellt.",
   "settings.distribution.unbound": "Starts ohne Projektbindung",
   "settings.distribution.unboundDetail": "Projektbindungen haben immer Vorrang. Das hier entscheidet den Rest.",
-  "settings.distribution.mostLeft": "Meiste übrig im Pool",
-  "settings.distribution.defaultAccount": "Standardkonto",
-  "settings.distribution.askMe": "Mich fragen",
-  "settings.distribution.perAccount": "Sitzungen pro Konto",
-  "settings.distribution.perAccountDetail": "Mehrere Sitzungen können sich ein Konto teilen; sie teilen sich dessen Kapazität.",
-  "settings.distribution.noLimit": "Kein Limit",
-  "settings.distribution.upTo": "Bis zu {n}",
   "settings.distribution.accountsAndPools": "Konten und Pools",
   "settings.distribution.accountsAndPoolsDetail":
     "Tags beschreiben ein Konto (Work, Personal, Other). Pools legen fest, welche Konten ein Projekt nutzen darf; ein Konto kann in mehreren Pools sein. Pools addieren nie Anbieter-Limits.",
@@ -178,19 +159,19 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
 
   // Notifications
   "settings.notifications.kindSwitches": "Kontowechsel",
-  "settings.notifications.kindSwitchesHint": "Kontowechsel, die du gemacht hast, und eingelöste Codex-Resets.",
+  "settings.notifications.kindSwitchesHint": "Wechsel, die du gemacht hast, vorgemerkte Wechsel, die liefen oder nicht, und für dich eingelöste Codex-Resets.",
   "settings.notifications.kindFetch": "Abruffehler",
   "settings.notifications.kindFetchHint": "Ein Abruf der Nutzungslimits, der nicht geklappt hat.",
   "settings.notifications.kindThreshold": "Schwelle überschritten",
-  "settings.notifications.kindThresholdHint": "Das aktive Konto überschreitet eine Nutzungsschwelle.",
+  "settings.notifications.kindThresholdHint": "Ein Konto überschreitet eine Nutzungsschwelle oder nähert sich seinem Limit.",
   "settings.notifications.kindErrors": "Fehler",
-  "settings.notifications.kindErrorsHint": "Unerwartete Fehler.",
+  "settings.notifications.kindErrorsHint": "Ein fehlgeschlagener Wechsel und andere unerwartete Fehler.",
   "settings.notifications.permGranted": "Erteilt",
   "settings.notifications.permDenied": "Abgelehnt",
   "settings.notifications.permDefault": "Noch nicht angefragt",
   "settings.notifications.permUnavailable": "Nicht verfügbar",
   "settings.notifications.sessionEventsUnavailable":
-    "Noch nicht einstellbar – für dieses Ereignis gibt es keinen eigenen Schalter; „Claude-Sitzungen überwachen“ oben deckt fertige und wartende Antworten ab.",
+    "Folgt „Claude-Sitzungen überwachen“ oben – für dieses Ereignis gibt es keinen eigenen Schalter.",
   "settings.notifications.notOnPlatform": "Auf dieser Plattform nicht verfügbar.",
   "settings.notifications.blockedByOs":
     "Vom Betriebssystem blockiert – erlaube Benachrichtigungen für Agent Switch in den Systemeinstellungen.",
@@ -210,12 +191,12 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.notifications.monitorDetail":
     "Beobachtet jede Claude-Sitzung und meldet sich, wenn die Antwort fertig ist oder Claude auf dich wartet – praktisch, wenn es in einem Terminal läuft, das du gerade nicht im Blick hast. Installiert zusätzliche, umkehrbare Hooks in die Einstellungen jedes Claude-Kontos; funktioniert, solange diese App offen ist.",
   "settings.notifications.alertTypes": "Hinweisarten",
+  "settings.notifications.alertTypesDetail":
+    "Eine stummgeschaltete Art bleibt in der Liste, zeigt aber keine Desktop-Benachrichtigung, keinen Toast und kein Badge. Sitzungshinweise, Limit-Fragen, Limit-Resets und Schutzhinweise kommen immer durch.",
   "settings.notifications.contextAlerts": "Kontext-Hinweise",
   "settings.notifications.contextAlertsDetail": "Das Kontextfenster einer Sitzung überschreitet eine Schwelle.",
   "settings.notifications.contextAlertsDetailWith": "Das Kontextfenster einer Sitzung überschreitet eine Schwelle ({list}).",
   "settings.notifications.sessionsAndSignIns": "Sitzungen und Anmeldungen",
-  "settings.notifications.eventPaused": "Eine Sitzung wurde pausiert",
-  "settings.notifications.eventPausedDetail": "Der Schutz hat sie an einem sicheren Punkt angehalten.",
   "settings.notifications.eventContinued": "Eine Sitzung lief nach dem Reset weiter",
   "settings.notifications.eventFinished": "Eine Sitzung ist fertig",
   "settings.notifications.eventSignIn": "Eine Anmeldung ist nötig oder sieht falsch aus",
@@ -244,8 +225,15 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.pet.routingPetOnly": "Nur Pet",
   "settings.pet.routingOsOnly": "Nur Dekoration",
   "settings.pet.reactsTo": "Pet reagiert auf",
-  "settings.pet.reactsToDetail":
-    "Unabhängig von den Desktop-Stummschaltungen – das Pet kann Arten abdecken, die du dort stummgeschaltet hast.",
+  "settings.pet.reactsToDetail": "Nach Art der Benachrichtigung, unabhängig von den unter Benachrichtigungen stummgeschalteten Hinweisarten.",
+  "settings.pet.kindSuccess": "Gute Nachrichten",
+  "settings.pet.kindSuccessHint": "Ein Wechsel, der lief, und ein für dich eingelöster Codex-Reset.",
+  "settings.pet.kindWarning": "Warnungen",
+  "settings.pet.kindWarningHint": "Eine Sitzung, die auf dich wartet oder gestoppt hat, ein Wechsel, der nicht lief, ein fehlgeschlagener Nutzungsabruf.",
+  "settings.pet.kindInfo": "Neuigkeiten",
+  "settings.pet.kindInfoHint": "Fertige Antworten, überschrittene Schwellen, Limit-Fragen und -Resets, Schutzhinweise.",
+  "settings.pet.kindError": "Fehler",
+  "settings.pet.kindErrorHint": "Ein fehlgeschlagener Wechsel und andere unerwartete Fehler.",
   "settings.pet.reactsToKind": "Pet reagiert auf {kind}",
   "settings.pet.look": "Aussehen",
   "settings.pet.bubbles": "Sprechblasen",
@@ -334,25 +322,18 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.updates.toolsNote": "agent-config, rtk und die Agent-CLIs werden unter Tools aktualisiert.",
 
   // Advanced
-  "settings.advanced.diagnosticsUnavailable":
-    "Noch nicht verfügbar – die CLI hat keinen Diagnose-Export. Zustand zeigt jede Prüfung.",
   "settings.advanced.window": "Hauptfenster",
   "settings.advanced.windowDetail": "Das neue Fenster oder für diese Version noch das aus 2.11. Beim Wechsel lädt das Fenster neu.",
   "settings.advanced.windowV3": "Neu",
   "settings.advanced.windowPrevious": "Vorheriges",
   "settings.advanced.chatMarkdown": "Chat-Antworten formatieren",
   "settings.advanced.chatMarkdownDetail": "Tabellen, Code, Diffs und aufklappbare Abschnitte in Agent-Antworten. Aus zeigt jede Antwort als reinen Text.",
-  "settings.advanced.doneAfter": "Done today nach",
-  "settings.advanced.doneAfterDetail": "Eine Sitzung, die so lange ruht, verlässt die Sitzungsliste und zählt unter Done today; ruht sie länger als einen Tag, unter „Older than a day“. Wartet sie auf Dich oder arbeitet sie, bleibt sie.",
   "settings.advanced.sameAccount": "Gleiches Konto an zwei Orten",
   "settings.advanced.sameAccountDetail":
     "Warnen passt für die meisten Setups; Blockieren nur für Anmeldungen, die beim Teilen kaputtgehen.",
   "settings.advanced.policyNotRead": "Die aktuelle Regel wurde nicht gelesen – wähl eine aus, um sie zu setzen.",
   "settings.advanced.warn": "Warnen",
   "settings.advanced.block": "Blockieren",
-  "settings.advanced.diagnostics": "Diagnose",
-  "settings.advanced.diagnosticsDetail": "Ein Bericht ohne Tokens, Cookies oder Projektpfade, zum Anhängen an ein Issue.",
-  "settings.advanced.export": "Exportieren",
   "settings.advanced.dangerZone": "Gefahrenbereich",
   "settings.advanced.uninstall": "Agent Switch deinstallieren",
   "settings.advanced.uninstallDetail":

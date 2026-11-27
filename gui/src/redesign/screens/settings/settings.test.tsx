@@ -18,6 +18,8 @@ import {
 import { readStarAsk, REDDIT_POST_URL, REPO_URL } from "../../../star-ask.js";
 import { providerRows } from "./providers.js";
 import { Settings, SETTINGS_GROUPS } from "./Settings.js";
+import { DistributionSettings } from "./distribution.js";
+import { GeneralSettings } from "./general.js";
 
 const nearLimit = vi.hoisted(() => ({ fireNearLimitIfCrossed: vi.fn(async () => false) }));
 vi.mock("../../engines/near-limit.js", () => nearLimit);
@@ -47,11 +49,15 @@ const ipcMock = vi.hoisted(() => ({
   setNotify: vi.fn(),
   installSessionHooks: vi.fn(),
   uninstallSessionHooks: vi.fn(),
+  setNoticeMutes: vi.fn(),
   setMinimizeToDock: vi.fn(),
   petShow: vi.fn(),
   petHide: vi.fn(),
   createPool: vi.fn(),
   addPoolMember: vi.fn(),
+  getProtectionDefault: vi.fn(),
+  setProtectionDefault: vi.fn(),
+  setProtectionWaitAll: vi.fn(),
 }));
 
 vi.mock("../../../ipc.js", async (orig) => ({ ...(await orig<typeof import("../../../ipc.js")>()), ...ipcMock }));
@@ -160,6 +166,9 @@ beforeEach(() => {
   ipcMock.petHide.mockResolvedValue(undefined);
   ipcMock.createPool.mockResolvedValue({ id: "work", label: "Work", members: [] });
   ipcMock.addPoolMember.mockResolvedValue({ id: "work", label: "Work", members: [] });
+  ipcMock.getProtectionDefault.mockResolvedValue({ enabled: true, thresholdPct: 98 });
+  ipcMock.setProtectionDefault.mockImplementation(async (patch: object) => ({ enabled: true, thresholdPct: 98, ...patch }));
+  ipcMock.setProtectionWaitAll.mockResolvedValue(undefined);
 });
 afterEach(() => {
   cleanup();
@@ -243,7 +252,23 @@ describe("General", () => {
     expect(screen.getByRole("switch", { name: "Hide session summaries" }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("switch", { name: "Start at login" }));
     expect(setAutostart).toHaveBeenCalledWith(false);
-    expect((screen.getByRole("switch", { name: "Open the window on start" }) as HTMLButtonElement).disabled).toBe(true);
+    // Nothing can turn "Open the window on start" on (no setting, no startup read): the row is gone.
+    expect(screen.queryByRole("switch", { name: "Open the window on start" })).toBeNull();
+  });
+
+  it("offers Light/Dark/System only where it themes the window: not in v3, which has its own Appearance page", () => {
+    const { unmount } = render(
+      <AcRoot>
+        <ASProvider initial={fixture()} actions={() => ({})}>
+          <GeneralSettings appearance={false} />
+        </ASProvider>
+      </AcRoot>,
+    );
+    expect(screen.queryByRole("radio", { name: "Light" })).toBeNull();
+    expect(screen.getByRole("radio", { name: "Deutsch" })).toBeTruthy();
+    unmount();
+    mount("general");
+    expect(screen.getByRole("radio", { name: "Light" })).toBeTruthy();
   });
 
   it("persists Show disabled accounts in the menu bar (default off)", () => {
@@ -309,10 +334,14 @@ describe("General", () => {
     });
   });
 
-  it("pushes minimize-into-Dock to Rust", () => {
+  it("minimize-into-Dock is on until switched off, and the change goes to Rust", () => {
+    localStorage.removeItem("agent-switch-minimize-to-dock");
     mount("general");
-    fireEvent.click(screen.getByRole("switch", { name: "Minimize into Dock" }));
-    expect(ipcMock.setMinimizeToDock).toHaveBeenCalledWith(true);
+    const sw = screen.getByRole("switch", { name: "Minimize into Dock" });
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(sw);
+    expect(ipcMock.setMinimizeToDock).toHaveBeenCalledWith(false);
+    expect(localStorage.getItem("agent-switch-minimize-to-dock")).toBe("off");
   });
 });
 
@@ -325,8 +354,9 @@ describe("Sign-ins", () => {
     fireEvent.click(sw());
     await waitFor(() => expect(ipcMock.setKeepSignedIn).toHaveBeenCalledWith(false));
     expect(sw().getAttribute("aria-checked")).toBe("false");
-    // Only the reminder is still unavailable; the one coverage limit left is named.
-    expect(screen.getAllByTestId("unavailable-reason")).toHaveLength(1);
+    // The expiry reminder had no backend and is gone; the one coverage limit left is named.
+    expect(screen.queryAllByTestId("unavailable-reason")).toHaveLength(0);
+    expect(screen.queryByRole("combobox", { name: "Remind me before a sign-in expires" })).toBeNull();
     expect(screen.getByText(/Antigravity only on macOS/)).toBeTruthy();
     expect(screen.getByText("What Agent Switch can't prevent")).toBeTruthy();
   });
@@ -413,12 +443,16 @@ describe("Protection", () => {
     mount("protection", { setProtection });
     fireEvent.click(screen.getByRole("switch", { name: "Protect Claude · work" }));
     await waitFor(() => expect(setProtection).toHaveBeenCalledWith("claude:work", { enabled: false }));
-    expect((screen.getByRole("switch", { name: "Protect new accounts" }) as HTMLButtonElement).disabled).toBe(true);
     const perTool = await screen.findByRole("switch", { name: "Notify near limit for Claude" });
     expect(perTool.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("switch", { name: "Notify near limit" }));
     await waitFor(() => expect(ipcMock.setAutoSwitch).toHaveBeenCalledWith("claude", false));
     expect(localStorage.getItem("agent-switch-autoswitch-global")).toBe("off");
+  });
+
+  it("Notify near limit says what it leaves on: the 75/90 % usage notices and each account's protection", async () => {
+    mount("protection");
+    expect(await screen.findByText(/usage notices at 75 % and 90 % and each account's protection warning are not affected/)).toBeTruthy();
   });
 
   it("fires the near-limit test notice only when the threshold write succeeded", async () => {
@@ -445,9 +479,6 @@ describe("Protection", () => {
 
   it("shows the values in force on its disabled controls", () => {
     mount("protection");
-    // New accounts are protected by default (DEFAULT_PROTECTION, 98 %).
-    expect(screen.getByRole("switch", { name: "Protect new accounts" }).getAttribute("aria-checked")).toBe("true");
-    expect(screen.queryByText(/the CLI has no default for new accounts/)).toBeNull();
     // Unknown usage: no option is in force today, and the text says what happens instead.
     expect(screen.getAllByText(/no warning is sent while usage is unknown/).length).toBeGreaterThan(0);
     // No choice offered while no option is in force.
@@ -455,7 +486,99 @@ describe("Protection", () => {
   });
 });
 
+describe("Protection: new accounts, continue after the reset, accounts without a readout", () => {
+  it("reads the default for new accounts from the CLI and writes the switch and the threshold back", async () => {
+    mount("protection");
+    const sw = () => screen.getByRole("switch", { name: "Protect new accounts" }) as HTMLButtonElement;
+    await waitFor(() => expect(sw().disabled).toBe(false));
+    expect(sw().getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(sw());
+    await waitFor(() => expect(ipcMock.setProtectionDefault).toHaveBeenCalledWith({ enabled: false }));
+    await waitFor(() => expect(sw().getAttribute("aria-checked")).toBe("false"));
+    fireEvent.click(screen.getByRole("combobox", { name: "Warn new accounts at" }));
+    fireEvent.click(screen.getByRole("option", { name: /95 %/ }));
+    await waitFor(() => expect(ipcMock.setProtectionDefault).toHaveBeenCalledWith({ thresholdPct: 95 }));
+    expect(screen.queryByText(/not adjustable here yet/)).toBeNull();
+  });
+
+  it("keeps the new-accounts switch disabled while the CLI did not report the default", async () => {
+    ipcMock.getProtectionDefault.mockRejectedValue(new Error("older CLI"));
+    mount("protection");
+    await waitFor(() => expect(ipcMock.getProtectionDefault).toHaveBeenCalled());
+    expect((screen.getByRole("switch", { name: "Protect new accounts" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("Continue after the reset shows Claude's real wait (default = on) and writes every Claude profile", async () => {
+    const vm = fixture({
+      accounts: [
+        acc("work", { protection: { enabled: true, thresholdPct: 98, hostWaits: "default" } }),
+        acc("side", { protection: { enabled: true, thresholdPct: 98, hostWaits: "on" } }),
+        acc("cx", { id: "codex:cx", tool: "codex", protection: { enabled: true, thresholdPct: 98, hostWaits: null } }),
+      ],
+    });
+    mount("protection", {}, vm);
+    const sw = screen.getByRole("switch", { name: "Continue after the reset" }) as HTMLButtonElement;
+    expect(sw.disabled).toBe(false);
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(screen.queryByText(/Needs the protection engine/)).toBeNull();
+    fireEvent.click(sw);
+    await waitFor(() => expect(ipcMock.setProtectionWaitAll).toHaveBeenCalledWith(false));
+  });
+
+  it("Continue after the reset says when the Claude accounts differ, and is disabled when none was read", () => {
+    mount(
+      "protection",
+      {},
+      fixture({
+        accounts: [
+          acc("work", { protection: { enabled: true, thresholdPct: 98, hostWaits: "off" } }),
+          acc("side", { protection: { enabled: true, thresholdPct: 98, hostWaits: "default" } }),
+        ],
+      }),
+    );
+    expect(screen.getByText(/Differs between accounts: 1 waits? at the limit, 1 stops?/)).toBeTruthy();
+    cleanup();
+    mount("protection", {}, fixture({ accounts: [acc("work", { protection: { enabled: true, thresholdPct: 98 } })] }));
+    expect((screen.getByRole("switch", { name: "Continue after the reset" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("draws no protection row for an account without a usage readout (Antigravity)", () => {
+    mount("protection", {}, fixture({ accounts: [acc("work"), acc("MatneX", { id: "antigravity:MatneX", tool: "antigravity" })] }));
+    expect(screen.getByRole("switch", { name: "Protect Claude · work" })).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: /Protect Antigravity/ })).toBeNull();
+  });
+});
+
 describe("Distribution", () => {
+  it("Starts without a project binding shows the real start strategy per tool and writes a change", async () => {
+    mount("distribution");
+    const claude = () => screen.getByRole("combobox", { name: "Claude starts" }) as HTMLButtonElement;
+    await waitFor(() => expect(claude().disabled).toBe(false));
+    expect(claude().textContent).toMatch(/Spread/);
+    expect(screen.queryByText(/a plain start uses the default account/)).toBeNull();
+    // No per-account session cap exists in the CLI: no permanently disabled picker for one.
+    expect(screen.queryByRole("combobox", { name: "Sessions per account" })).toBeNull();
+    fireEvent.click(claude());
+    fireEvent.click(screen.getByRole("option", { name: /Ask me/ }));
+    await waitFor(() => expect(ipcMock.setStrategy).toHaveBeenCalledWith("claude", "ask"));
+  });
+
+  it("Projects & pools uses the window's own navigation when it is given (v3)", () => {
+    const open = vi.fn();
+    render(
+      <AcRoot>
+        <ASProvider initial={fixture()} startScreen="settings" startSettingsTab="distribution" actions={() => ({})}>
+          <DistributionSettings onProjectsAndPools={open} />
+          <Where />
+        </ASProvider>
+      </AcRoot>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Projects & pools" }));
+    expect(open).toHaveBeenCalledTimes(1);
+    // The 2.11 store's screen is left alone: v3 never reads it.
+    expect(screen.getByTestId("where").textContent).toMatch(/^settings\/distribution\//);
+  });
+
   it("creates a suggested pool from tagged accounts", async () => {
     mount("distribution");
     fireEvent.click(screen.getByRole("button", { name: "Create pool" }));
@@ -475,6 +598,35 @@ describe("Notifications", () => {
     expect(ipcMock[mon.getAttribute("aria-checked") === "true" ? "installSessionHooks" : "uninstallSessionHooks"]).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("switch", { name: "Desktop notifications" }));
     await waitFor(() => expect(ipcMock.setOsNotify).toHaveBeenCalledWith(true));
+  });
+});
+
+describe("Notification alert types", () => {
+  it("each switch says what it mutes, fetch failures start muted, and a change reaches the background service", async () => {
+    mount("notifications");
+    const fetch = await screen.findByRole("switch", { name: "Fetch failures" });
+    expect(fetch.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText(/Session notices, limit asks, limit resets and protection notices always come through/)).toBeTruthy();
+    const threshold = screen.getByRole("switch", { name: "Threshold crossings" });
+    expect(threshold.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(threshold);
+    await waitFor(() => expect(ipcMock.setNoticeMutes).toHaveBeenCalledWith(["fetch", "threshold"]));
+  });
+
+  it("session events show the Monitor Claude sessions state, and there is no paused row", async () => {
+    mount("notifications");
+    const finished = await screen.findByRole("switch", { name: "A session finished" });
+    expect(finished.getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByText("A session paused")).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "Monitor Claude sessions" }));
+    expect(screen.getByRole("switch", { name: "A session finished" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("switch", { name: "A session continued after the reset" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("the pet's switches name notification kinds, not the desktop alert types", () => {
+    mount("pet");
+    expect(screen.getByRole("switch", { name: "Pet reacts to Warnings" })).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: "Pet reacts to Fetch failures" })).toBeNull();
   });
 });
 
@@ -540,7 +692,9 @@ describe("Advanced", () => {
     mount("advanced", { setGuard, uninstall, quit });
     fireEvent.click(screen.getByRole("radio", { name: "Block" }));
     await waitFor(() => expect(setGuard).toHaveBeenCalledWith("block"));
-    expect((screen.getByRole("button", { name: "Export" }) as HTMLButtonElement).disabled).toBe(true);
+    // No diagnostics export exists (doctor's report carries paths and account names): no dead Export button.
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    expect(screen.queryByText("Diagnostics")).toBeNull();
     const go = screen.getByRole("button", { name: /Uninstall Agent Switch/ }) as HTMLButtonElement;
     expect(go.disabled).toBe(true);
     fireEvent.change(screen.getByPlaceholderText("uninstall"), { target: { value: "uninstall" } });

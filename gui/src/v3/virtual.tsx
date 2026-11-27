@@ -50,7 +50,18 @@ export function visibleRange(count: number, heights: readonly (number | undefine
   return { start, end: Math.max(start, end), top, total };
 }
 
-export function VirtualList<T>({ items, keyOf, render, estimate = 64, className, label }: { items: readonly T[]; keyOf: (t: T) => string; render: (t: T) => ReactNode; estimate?: number; className?: string; label?: string }) {
+/** The row at the top of the view: the first whose bottom lies below `scrollTop`. Pure. */
+export function topRow(heights: readonly (number | undefined)[], estimate: number, scrollTop: number): number {
+  let bottom = 0;
+  for (let i = 0; i < heights.length; i++) {
+    bottom += heights[i] ?? estimate;
+    if (bottom > scrollTop) return i;
+  }
+  return Math.max(0, heights.length - 1);
+}
+
+/** `onTop`: the index of the row at the top of the view, each time it changes. */
+export function VirtualList<T>({ items, keyOf, render, estimate = 64, className, label, onTop }: { items: readonly T[]; keyOf: (t: T) => string; render: (t: T) => ReactNode; estimate?: number; className?: string; label?: string; onTop?: (index: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const heights = useRef(new Map<string, number>());
   const [scroll, setScroll] = useState({ top: 0, height: 800 });
@@ -85,6 +96,13 @@ export function VirtualList<T>({ items, keyOf, render, estimate = 64, className,
   );
   const hs = items.map((t) => heights.current.get(keyOf(t)));
   const r = visibleRange(items.length, hs, estimate, scroll.top, scroll.height);
+  const top = topRow(hs, estimate, scroll.top);
+  const told = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (!onTop || told.current === top) return;
+    told.current = top;
+    onTop(top);
+  });
   // Rows put in front (earlier turns loaded) must not move what the user is reading:
   // the row that was first stays where it was (or, from the bottom, comes into view), until the user scrolls themselves.
   const first = useRef<string | null>(null);

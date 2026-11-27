@@ -23,7 +23,7 @@ export const TRAY_APP_EVENT = "tray:app";
 export const TRAY_NEED_EVENT = "tray:need";
 export const MAIN_WINDOW = "main";
 
-export type ForwardedOverlay = Extract<Overlay, { kind: "start" | "account" | "session" | "limit" | "notifications" | "quit" }>;
+export type ForwardedOverlay = Extract<Overlay, { kind: "start" | "account" | "session" | "limit" | "notifications" | "quit" | "reauth" }>;
 export type ForwardedScreen = Extract<Screen, "tools" | "health">;
 
 const FORWARDED_SCREENS: readonly ForwardedScreen[] = ["tools", "health"];
@@ -53,6 +53,9 @@ export function forwardedOverlay(x: unknown): ForwardedOverlay | null {
       return str(o.attentionId) ? { kind: "limit", attentionId: o.attentionId } : null;
     case "notifications":
       return { kind: "notifications" };
+    // The account's sign-in sheet; the user still starts the sign-in there.
+    case "reauth":
+      return str(o.accountId) ? { kind: "reauth", accountId: o.accountId } : null;
     case "quit":
       return { kind: "quit" };
     default:

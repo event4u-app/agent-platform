@@ -6,13 +6,15 @@
 import type { SessionRow } from "../../transforms.js";
 import { accountId, activityFromEntries } from "../../vm/build.js";
 import { sessionFromRow } from "../../vm/build.js";
+import { TOOL_LABEL } from "../../vm/rules.js";
 import type { Account, IdentityColor, SessionState, ViewModel } from "../../vm/types.js";
 import type { NewSessionFacts, NewSessionPlan, SheetSession } from "../dialogs.js";
-import { paceFor, type LimitAccount, type LimitWindow } from "../limits.js";
+import { STALE_MS, paceFor, type LimitAccount, type LimitWindow } from "../limits.js";
 import type { DoneItem, PaletteEntry } from "../overlays.js";
 import type { LibraryRow, PageAccount, TableSession } from "../pages.js";
 import type { ChangedFile, SummaryFacts } from "../panels.js";
 import { childNoun, subagentLabel, type ChildModel, type ChildSource, type ChildTool, type RowSession } from "../sessions.js";
+import { runRows } from "../runs.js";
 import type { OpenTarget } from "../settings.js";
 import type { Appearance } from "../themes/resolve.js";
 import { SESSION_MENU, type SessionMenuItem, type V3Data } from "../window.js";
@@ -21,7 +23,7 @@ import type { BarSession, ModelChoices } from "../workbench.js";
 import { modelLabel } from "../model-label.js";
 import { shortAge } from "../../ui/format.js";
 import { choiceFlags, type StartChoice } from "../../ipc.js";
-import type { RememberedStart } from "../../settings-store.js";
+import { type RememberedStart } from "../../settings-store.js";
 import { answeredElsewhere, cliAccount, requestKind } from "../../vm/switch-requests.js";
 import { parsePr, type HistoryRow, type PrFacts } from "./feeds.js";
 import type { V3Feeds } from "./useFeeds.js";
@@ -35,8 +37,6 @@ export interface AdapterEnv {
   engineDownSince: number | null;
   plan: NewSessionPlan;
   terminalApp: string;
-  /** How long a session stays quiet before it moves to Done today (a setting; default 15 minutes). */
-  doneAfterMs?: number;
   /** Changed files per session key, as last read (`changes <s> --json`). */
   changes: ReadonlyMap<string, ChangedFile[]>;
   /** Changed files past the list's cap, per session key (`more` of the same read). */
@@ -97,6 +97,7 @@ export const sessionKey = (r: Pick<SessionRow, "provider" | "profile" | "session
 /** Local midnight before `now`. */
 /** Claude's model aliases for the next turn (`--model`), with the boards' hints (spec §7.6). */
 export const CLAUDE_MODELS: ModelChoices["models"] = [
+  { id: "fable", label: "Fable", hint: "the newest model" },
   { id: "opus", label: "Opus", hint: "deepest · uses the most limit" },
   { id: "sonnet", label: "Sonnet", hint: "balanced" },
   { id: "haiku", label: "Haiku", hint: "fast · light on limits" },
@@ -114,12 +115,15 @@ export function startOfDay(now: number): number {
 /** Resolved queue items since local midnight, newest first. Pure. */
 export function doneToday(history: readonly HistoryRow[], now: number): DoneItem[] {
   const from = startOfDay(now);
+  // An item that came back and was resolved again is one line, at its latest time.
+  const seen = new Set<string>();
   return history
     .filter((h) => {
       const t = Date.parse(h.doneAt);
       return Number.isFinite(t) && t >= from && t <= now;
     })
     .sort((a, b) => b.doneAt.localeCompare(a.doneAt))
+    .filter((h) => !seen.has(h.id) && !!seen.add(h.id))
     .map(({ id, who, what, doneAt }) => ({ id, who, what, doneAt }));
 }
 
@@ -132,8 +136,8 @@ export function windowLabel(key: string, label: string): string {
   return label;
 }
 
-function limitAccount(a: Account, now: number): LimitAccount | null {
-  if (a.tool !== "claude" && a.tool !== "codex") return null;
+/** `plain`: the account a plain start of this tool lands on (`dir --plain`), null when none; undefined until read. */
+function limitFields(a: Account, now: number, plain?: string | null): Omit<LimitAccount, "tool"> {
   const windows: LimitWindow[] = a.windows.map((w) => {
     const label = windowLabel(w.key, w.label);
     const resetsAtMs = w.resetsAt ? Date.parse(w.resetsAt) : null;
@@ -141,11 +145,11 @@ function limitAccount(a: Account, now: number): LimitAccount | null {
   });
   return {
     key: a.id,
-    tool: a.tool,
     name: a.name,
     color: a.color,
     protect: a.threshold,
-    next: a.isDefault,
+    // Where a new plain session starts; under a balance strategy that is not the active profile.
+    next: !a.disabled && (plain === undefined ? a.isDefault : plain === a.name),
     signIn: a.state === "signed-out" || a.state === "wrong-account",
     checkedMs: a.checkedAt,
     windows,
@@ -153,6 +157,11 @@ function limitAccount(a: Account, now: number): LimitAccount | null {
     identity: a.identity,
     plan: a.plan,
   };
+}
+
+function limitAccount(a: Account, now: number, plain?: string | null): LimitAccount | null {
+  if (a.tool !== "claude" && a.tool !== "codex") return null;
+  return { ...limitFields(a, now, plain), tool: a.tool, ...(a.disabled ? { disabled: true as const } : {}) };
 }
 
 const fiveH = (a: Account | undefined) => a?.windows.find((w) => w.key === "five_hour")?.utilization ?? null;
@@ -184,6 +193,8 @@ export interface ChildContext {
   accountOf?: (provider: string, profile: string) => { color: IdentityColor; nearLimit: boolean } | undefined;
   needing?: ReadonlySet<string>;
   now?: number;
+  /** Child sessions listed as rows of their own: not repeated under their parent. */
+  skip?: ReadonlySet<string>;
 }
 
 /**
@@ -200,7 +211,7 @@ export function childrenOf(r: SessionRow, rowOf?: (key: string) => SessionRow | 
     const o = c as Record<string, unknown>;
     const kind = typeof o.kind === "string" ? o.kind : "other";
     const sessionKeyOf = typeof o.sessionKey === "string" ? o.sessionKey : null;
-    if (sessionKeyOf && above.has(sessionKeyOf)) continue;
+    if (sessionKeyOf && (above.has(sessionKeyOf) || ctx.skip?.has(sessionKeyOf))) continue;
     const id = typeof o.agentId === "string" ? o.agentId : (sessionKeyOf ?? `${kind}-${out.length}`);
     const label = typeof o.label === "string" ? o.label : typeof o.agentId === "string" ? subagentLabel(o) : typeof o.type === "string" ? o.type : kind;
     const source = CHILD_SOURCES.has(o.source as ChildSource) ? (o.source as ChildSource) : "unknown";
@@ -349,11 +360,24 @@ function externalWhere(r: SessionRow, key: string, here: boolean, env: AdapterEn
 const prsOf = (r: SessionRow): PrFacts[] => (r.prs ?? []).map(parsePr).filter((p): p is PrFacts => p !== null);
 /** True when the session has an open PR: Create PR is then not offered. */
 export const hasOpenPr = (r: SessionRow): boolean => prsOf(r).some((p) => p.lifecycle === "OPEN");
+/** The session's PR: an open or draft one. A merged or closed PR from the same head is history, not its PR. */
+const currentPr = (r: SessionRow): PrFacts | undefined => prsOf(r).find((p) => p.lifecycle === "OPEN" || p.lifecycle === "DRAFT");
+
+/** A Needs-you item the session waits on in its own terminal: a question or an approval, not a limit or a CI run. Pure. */
+export const waitsInTerminal = (n: { kind: string }): boolean => n.kind === "question" || n.kind === "approval";
+
+/** The session sits on the branch its PR would go into: the default branch, tracking itself on the remote
+ *  (as `pr create` decides its base). Without the CLI's default branch, main or master. Pure. */
+function onBaseBranch(g: NonNullable<SessionRow["git"]>): boolean {
+  if (!g.branch || !g.upstream) return false;
+  if (g.upstream.slice(g.upstream.indexOf("/") + 1) !== g.branch) return false;
+  return g.defaultBranch ? g.branch === g.defaultBranch : g.branch === "main" || g.branch === "master";
+}
 
 export interface NextStep {
   text: string;
   action: string;
-  does: "open-checks" | "open-pr" | "create-pr" | "focus";
+  does: "open-checks" | "open-pr" | "focus";
   /** What the agent is asked to do about it: sent where the app can type, copied elsewhere. */
   prompt?: string;
 }
@@ -410,7 +434,7 @@ export function ciSession(n: { subject: string; session?: string }, byKey: Reado
 
 /** The one next step for a session, by its PR and git state (spec §6.4). Pure. */
 export function nextStep(r: SessionRow, needsYou: boolean): NextStep | null {
-  const pr = prsOf(r)[0];
+  const pr = currentPr(r);
   if (needsYou) return { text: "Waits for you in its terminal", action: "Focus terminal", does: "focus" };
   if (pr && pr.lifecycle === "OPEN") {
     if (pr.ci === "FAILURE") return { text: `CI failing: ${pr.failingChecks.join(", ") || "checks"}`, action: "Open checks", does: "open-checks", prompt: ciPrompt(pr) };
@@ -422,10 +446,15 @@ export function nextStep(r: SessionRow, needsYou: boolean): NextStep | null {
     }
     return null;
   }
+  return null;
+}
+
+/** Commits pushed to a GitHub branch no PR was ever made from: the Changes window offers one
+ *  (owner, 2026-11-27; no longer a next step above the session). Pure. */
+export function commitsWithoutPr(r: SessionRow): { ahead: number; branch: string } | null {
   const g = r.git;
-  if (!pr && g && g.branch && g.upstream !== null && (g.ahead ?? 0) > 0 && r.git?.remote?.includes("github.com")) {
-    return { text: `${g.ahead} commit${g.ahead === 1 ? "" : "s"} on ${g.branch} without a PR`, action: "Create PR", does: "create-pr" };
-  }
+  // Any PR made from this head, merged or closed too, means no new one is offered.
+  if (!prsOf(r).length && g && g.branch && g.upstream !== null && (g.ahead ?? 0) > 0 && g.remote?.includes("github.com") && !onBaseBranch(g)) return { ahead: g.ahead!, branch: g.branch };
   return null;
 }
 
@@ -462,10 +491,8 @@ export function projectLabels(roots: readonly string[]): Map<string, string> {
 }
 
 /** The whole window's data. */
-/** Quiet this long and a session moves to Done today, unless the setting says otherwise. */
-export const DEFAULT_DONE_AFTER_MS = 15 * 60_000;
-/** Quiet longer than this and a session moves to the folded "Older than a day" group. */
-const OLDER_MS = 24 * 3600_000;
+/** The session list holds what was active in the last 24 hours (owner, 2026-11-27); out of it within WEEK_MS: Last 7 days, before that Older. */
+const LIST_MS = 24 * 3600_000;
 /** The Paused group lists at most this many, most recently alive first. */
 const PAUSED_ROWS = 50;
 
@@ -484,7 +511,7 @@ export function pausedFacts(r: SessionRow): NonNullable<RowSession["paused"]> {
   return { status, note, launchId, ...(error ? { error } : {}) };
 }
 
-export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Data {
+export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Data & { trayAccounts: LimitAccount[] } {
   const now = env.now;
   // One row per account, whatever the reads returned (a reload racing a poll can repeat one).
   const vm: ViewModel = { ...vmIn, accounts: [...new Map(vmIn.accounts.map((a) => [a.id, a])).values()] };
@@ -525,27 +552,38 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     return n;
   });
   const needing = new Set(needs.map((n) => n.subject));
-  const today = startOfDay(now);
+  /** Sessions waiting in their own terminal: the next step focuses it. */
+  const waitingIn = new Set(needs.filter(waitsInTerminal).map((n) => n.subject));
   const stateOf = (r: SessionRow) => sessionFromRow(r, now).state;
-  const titleOf = (r: SessionRow) => r.library?.name || r.summary || basename(r.cwd) || r.sessionId.slice(0, 8);
+  const titleOf = (r: SessionRow) => r.library?.name || (vm.hideSummaries ? null : r.summary) || basename(r.cwd) || r.sessionId.slice(0, 8);
+  // The run pages read every listed session, nested or not, ended or not — not the sidebar's 24-hour cut (audit 75, 87, 88).
+  const runs = runRows(rows.map((r) => ({ key: sessionKey(r), title: titleOf(r), cwd: r.cwd, bornMs: r.birthtimeMs, children: boardChildren(r), panels: r.panels })));
 
-  const childCtx: ChildContext = { accountOf: (provider, profile) => { const a = accounts.get(accountId(provider, profile)); return a ? { color: a.color, nearLimit: nearLimit(a) } : undefined; }, needing, now };
+  // A row stays under its parent only while that parent is listed and runs (or it does not run itself).
+  // Otherwise it is a row of its own: a session after /clear, a continuation on another account, or a
+  // child whose parent fell out of the list would vanish from every tab while it works or waits on you.
+  const nested = (r: SessionRow) => {
+    if (!r.parent) return false;
+    const p = byKey.get(r.parent);
+    return !!p && (p.live || !r.live);
+  };
+  const promoted = new Set(rows.filter((r) => r.parent && !nested(r)).map(sessionKey));
+  const childCtx: ChildContext = { accountOf: (provider, profile) => { const a = accounts.get(accountId(provider, profile)); return a ? { color: a.color, nearLimit: nearLimit(a) } : undefined; }, needing, now, skip: promoted };
   // A session the app started that stopped without being closed: the Paused group, not "done".
   const isPaused = (r: SessionRow) => !r.live && !r.launch?.dismissedAt && (r.status === "paused" || r.status === "interrupted" || r.status === "failed" || r.status === "unknown");
-  const roots = rows.filter((r) => !r.parent && !isPaused(r) && (r.live || r.mtimeMs >= today));
-  // Active, quiet past the done-after time (Done today), or quiet for over a day (Older).
+  const roots = rows.filter((r) => !nested(r) && !isPaused(r) && (r.live || r.mtimeMs >= now - LIST_MS));
+  // Active (running or idle, active in the last 24 hours), ended or quiet up to a week (Last 7 days), or Older.
   // Something that needs the user or is working never leaves the active list.
-  const doneAfter = env.doneAfterMs ?? DEFAULT_DONE_AFTER_MS;
-  const whenOf = (r: SessionRow, state: string, needsYou: boolean): "active" | "done" | "older" => {
+  const whenOf = (r: SessionRow, state: string, needsYou: boolean): "active" | "week" | "older" => {
     const quietFor = state === "needs-you" || state === "working" || needsYou ? 0 : now - r.mtimeMs;
-    if (quietFor > OLDER_MS) return "older";
-    return !(r.live || r.recentlyActive) || quietFor >= doneAfter ? "done" : "active";
+    if ((r.live || r.recentlyActive) && quietFor < LIST_MS) return "active";
+    return quietFor < WEEK_MS ? "week" : "older";
   };
-  // Keys the sidebar files under Done today or Older though they still run, for the table's tabs.
+  // Keys the sidebar files under Last 7 days or Older though they still run, for the table's tabs.
   const endedLive = new Set<string>();
   const toRow = (r: SessionRow): RowSession => {
     const key = sessionKey(r);
-    const pr = prsOf(r)[0];
+    const pr = currentPr(r);
     const own = sessionFromRow(r, now);
     const children = childrenOf(r, (k) => byKey.get(k), childCtx);
     // A turn that ended after starting a background workflow or agents reads idle, and its transcript goes quiet while they work.
@@ -563,11 +601,13 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
       tool: toolOf(r.provider),
       lastActiveMs: r.mtimeMs,
       branch: r.git?.branch ?? null,
-      pr: pr ? { number: pr.number, ci: pr.ci, mergeable: pr.mergeable } : null,
+      // Why there is no branch; a row the CLI has not read (hosted, no transcript yet) says nothing.
+      ...(r.git ? (r.git.branch ? {} : { noBranch: "detached" as const }) : r.git === null ? { noBranch: "none" as const } : {}),
+      pr: pr ? { number: pr.number, ci: pr.ci, mergeable: pr.mergeable, lifecycle: pr.lifecycle } : null,
       children,
       // D6: a Needs-you item on this session or any descendant.
       needsYou,
-      ...(when === "older" ? { older: true } : when === "done" ? { doneToday: true } : {}),
+      ...(when === "older" ? { older: true } : when === "week" ? { lastWeek: true } : {}),
     };
   };
   const sessions: RowSession[] = roots.map(toRow);
@@ -578,11 +618,16 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     .slice(0, PAUSED_ROWS)
     .map((r) => ({ ...toRow(r), paused: pausedFacts(r) }));
 
-  const limits = vm.accounts.filter((a) => !a.disabled).map((a) => limitAccount(a, now)).filter((a): a is LimitAccount => a !== null);
-  const pageAccounts: PageAccount[] = vm.accounts.flatMap((a): PageAccount[] => {
-    const l = limitAccount(a, now);
-    return l ? [{ ...l, email: a.identity, label: a.label, isDefault: a.isDefault, running: a.liveSessions }] : [];
-  });
+  const plainOf = (tool: string) => (tool === "claude" || tool === "codex" ? feeds.plainStart?.[tool] : undefined);
+  const limits = vm.accounts.filter((a) => !a.disabled).map((a) => limitAccount(a, now, plainOf(a.tool))).filter((a): a is LimitAccount => a !== null);
+  // The menu bar's list: disabled accounts too when Settings › Show disabled accounts says so. Decisions read `limits`.
+  const trayAccounts = vm.trayShowDisabled ? vm.accounts.map((a) => limitAccount(a, now, plainOf(a.tool))).filter((a): a is LimitAccount => a !== null) : limits;
+  // Every account the CLI lists, Antigravity (no usage windows) and disabled ones included.
+  const pageAccounts: PageAccount[] = vm.accounts.flatMap((a): PageAccount[] =>
+    a.tool === "claude" || a.tool === "codex" || a.tool === "antigravity"
+      ? [{ ...limitFields(a, now, plainOf(a.tool)), tool: a.tool, email: a.identity, label: a.label, isDefault: a.isDefault, running: a.liveSessions, disabled: a.disabled, protectOn: a.protection?.enabled ?? true }]
+      : [],
+  );
 
   // A project is the repository (its main checkout, from git's common dir, so every worktree joins it), else the folder (D7).
   // Keyed on the full path; labelled by its folder name, with as much of the parent path as tells two apart.
@@ -593,7 +638,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     return dir ? (labels.get(dir) ?? null) : null;
   };
   const table: TableSession[] = rows.map((r) => {
-    const pr = prsOf(r)[0];
+    const pr = currentPr(r);
     return {
       key: sessionKey(r),
       title: titleOf(r),
@@ -603,7 +648,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
       tool: r.provider === "codex" ? "codex" : r.provider === "antigravity" ? "antigravity" : "claude",
       account: { name: r.profile, color: colorOf(r) },
       branch: r.git?.branch ?? null,
-      pr: pr ? { number: pr.number, ci: pr.ci } : null,
+      pr: pr ? { number: pr.number, ci: pr.ci, lifecycle: pr.lifecycle } : null,
       model: modelLabel(runsOn(r, env).modelId),
       thinking: runsOn(r, env).effort,
       contextPct: r.context?.pct ?? null,
@@ -643,7 +688,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
       ...(now - r.mtimeMs > WEEK_MS ? { old: true } : {}),
     })),
     ...rows.flatMap((r) => {
-      const pr = prsOf(r)[0];
+      const pr = currentPr(r);
       return pr ? [{ id: `pr:${sessionKey(r)}`, group: "branches" as const, title: `#${pr.number} ${r.git?.branch ?? ""}`.trim(), meta: r.profile }] : [];
     }),
   ];
@@ -659,14 +704,17 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
   const routedName = route?.profile && route.profile.startsWith(`${live.tool}/`) ? route.profile.slice(live.tool.length + 1) : null;
   const routed = routedName ? vm.accounts.find((a) => a.tool === live.tool && a.name === routedName) : undefined;
   const chosen = live.account ? vm.accounts.find((a) => a.tool === live.tool && a.name === live.account) : undefined;
-  const shown = chosen ?? routed ?? vm.accounts.find((a) => a.tool === live.tool && a.isDefault) ?? vm.accounts.find((a) => a.tool === live.tool);
-  const planLimits = shown ? limitAccount(shown, now) : null;
+  // A disabled account is never started on (the CLI skips it), so it is never shown as the target.
+  const startable = vm.accounts.filter((a) => a.tool === live.tool && !a.disabled);
+  const shown = chosen ?? routed ?? startable.find((a) => a.isDefault) ?? startable[0];
+  const planLimits = shown ? limitAccount(shown, now, plainOf(shown.tool)) : null;
   const ask = askCandidates(route, vm.accounts, live.tool);
   const accountsOf = (tool: string) => vm.accounts.filter((a) => a.tool === tool && !a.disabled).map((a) => ({ name: a.name, color: a.color }));
   const facts: NewSessionFacts = {
     gitState: folderGitState(live.folder, rows),
     terminalApp: startTerminalName(feeds.openTargets, env.terminalApp),
-    hosting: feeds.host?.mode ?? "ephemeral",
+    // Until `host list` has answered, hosting is not claimed missing (the plan assumes the same).
+    hosting: feeds.host?.mode ?? "persistent",
     thinkingLevels: THINKING_LEVELS,
     models: { claude: CLAUDE_MODELS.map((m) => ({ id: m.id, label: m.label })), codex: [], antigravity: [] },
     folders: recentFolders(rows),
@@ -676,13 +724,14 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
       name: shown?.name ?? "—",
       color: shown?.color ?? "blue",
       ...(chosen ? { chosen: true as const } : {}),
-      reason: chosen ? "chosen here" : route?.blocked ? route.blocked : routed ? (route?.why[0] ?? "the folder's rule") : shown?.isDefault ? "the account for plain starts" : "the only account of this tool",
+      reason: !shown ? `no ${TOOL_LABEL[live.tool]} account to start on` : chosen ? "chosen here" : route?.blocked ? route.blocked : routed ? (route?.why[0] ?? "the folder's rule") : shown?.isDefault ? "the account for plain starts" : "the only account of this tool",
       limits: planLimits ?? { key: "none", tool: live.tool === "codex" ? "codex" : "claude", name: "—", color: "blue", protect: 98, next: false, signIn: false, checkedMs: null, windows: [] },
       // Reasons belong to the routed account; shown beside another one they would mislead.
       why: routed && !chosen ? (route?.why ?? []) : [],
       paceText: null,
     },
     ...(ask ? { ask } : {}),
+    ...(!shown ? { noAccount: true as const } : {}),
     // What the start passes: the account chosen here, else none — the CLI routes, as the box shows.
     command: startCommand(live, live.account ?? (ask ? "ask" : null)),
     nowMs: now,
@@ -700,7 +749,9 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     activity: activityFromEntries(feeds.activity ?? []),
     sessions,
     paused,
+    runs,
     limits,
+    trayAccounts,
     accounts: pageAccounts,
     table,
     library,
@@ -740,7 +791,8 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
         // Started in the chat: there is no program in a terminal to switch to.
         ...(env.chats?.has(key) && !hosted.has(key) ? { terminalWhy: NO_TERMINAL_WHY } : {}),
         ...externalWhere(r, key, hosted.has(key) || !!env.chats?.has(key), env),
-        ...(r.provider === "codex" && hosted.has(key) && !env.chats?.has(key) ? { respawnWhy: CODEX_RESPAWN_WHY } : {}),
+        // In the chat too: its popover would offer no model, and thinking only says it was set at the start.
+        ...(r.provider === "codex" && (hosted.has(key) || !!env.chats?.has(key)) ? { respawnWhy: CODEX_RESPAWN_WHY } : {}),
         // v3.1: chat and terminal share one conversation for Claude and Codex.
         chatAvailable: r.provider === "claude" || r.provider === "codex",
         view: env.chats?.has(key) ? "chat" : hosted.has(key) ? "terminal" : (env.ownViews?.get(key) ?? "chat"),
@@ -752,6 +804,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
         tool: r.provider,
         contextTokens: r.context?.contextTokens ?? null,
         cache: r.cache ?? null,
+        repo: r.git?.repoRoot ?? null,
         place: { cwd: r.cwd ?? null, project: projectOf(r), projectRoot: rootOf(r), branch: r.git?.branch ?? null, worktree: !!r.git?.worktree, changed: env.changes.has(key) ? env.changes.get(key)!.length + (env.changesMore?.get(key) ?? 0) : (r.git?.changed ?? null), ahead: r.git?.ahead ?? undefined, behind: r.git?.behind ?? undefined },
       };
     },
@@ -774,9 +827,10 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     summary: (key): SummaryFacts | null => {
       const r = byKey.get(key);
       if (!r) return null;
-      const pr = prsOf(r)[0];
+      // The open PR, else the newest one made from this head: Summary says its lifecycle.
+      const pr = currentPr(r) ?? prsOf(r)[0];
       const a = accountOf(r);
-      const n = nextStep(r, needing.has(key) && focusOk(r, key));
+      const n = nextStep(r, waitingIn.has(key) && focusOk(r, key));
       // The Changes list is the authority: once read, the count is its length, so Summary and
       // Changes agree. Before the first read the hooks' count stands in.
       if (r.git) env.wantChanges(key);
@@ -800,9 +854,13 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
       return env.changes.get(key) ?? [];
     },
     changesMore: (key) => env.changesMore?.get(key) ?? 0,
+    withoutPr: (key) => {
+      const r = byKey.get(key);
+      return r ? commitsWithoutPr(r) : null;
+    },
     next: (key) => {
       const r = byKey.get(key);
-      const n = r ? nextStep(r, needing.has(key) && focusOk(r, key)) : null;
+      const n = r ? nextStep(r, waitingIn.has(key) && focusOk(r, key)) : null;
       return n && { text: n.text, action: n.prompt ? promptAction(canType(key)) : n.action };
     },
     menu: (key) => menuFor(byKey.get(key), hosted.has(key), feeds.host?.mode ?? "ephemeral"),
@@ -833,10 +891,11 @@ export function chatStart(route: Route, accounts: readonly Account[]): { profile
 }
 
 /** What the New-session dialog opens with: the project's last start, or — on
- *  the first start there — your terminal (spec Principle 5). Pure. */
+ *  the first start there — hosted by Agent Switch (owner, 2026-11-26), your terminal where
+ *  there is no tmux to host in. Pure. */
 export function initialPlan(folder: string, last: RememberedStart | null, hosting: "persistent" | "ephemeral" = "persistent"): NewSessionPlan {
   const base = { folder, gitState: null, worktree: false };
-  if (!last) return { ...base, tool: "claude", model: "opus", thinking: "high", where: "terminal" };
+  if (!last) return { ...base, tool: "claude", model: "opus", thinking: "high", where: hosting === "persistent" ? "hosted" : "terminal" };
   // `host start` refuses without tmux, so a remembered hosted start opens in the user's terminal there.
   return { ...base, ...last, ...(last.where === "hosted" && hosting !== "persistent" ? { where: "terminal" as const } : {}), remembered: true };
 }
@@ -868,6 +927,11 @@ export function startTerminalName(o: V3Feeds["openTargets"], fallback: string): 
   if (!id) return fallback;
   if (id === "warp") return "Terminal";
   return o.terminals.find((t) => t.id === id)?.name ?? fallback;
+}
+
+/** The folder a new session opens on: the newest session's, else home ("~" until home is known). Pure. */
+export function lastStartFolder(rows: readonly SessionRow[], home: string | null): string {
+  return recentFolders(rows, 1)[0] ?? home ?? "~";
 }
 
 /** The folders sessions ran in, newest first. Pure. */
@@ -909,10 +973,11 @@ export function decisionFor(subject: string, vm: ViewModel, rows: readonly Sessi
   const id = subject.includes(":") ? subject : `${parts[0]}:${parts[1]}`;
   const a = vm.accounts.find((x) => x.id === id);
   if (!a) return null;
-  const w = a.windows.find((x) => x.key === "five_hour") ?? a.windows[0];
+  const w = bindingWindow(a);
   if (!w) return null;
+  // Only accounts the CLI would itself use: ready (not near or at its limit, signed in) and read recently.
   const others = vm.accounts
-    .filter((x) => x.tool === a.tool && x.id !== a.id && !x.disabled && x.state !== "signed-out")
+    .filter((x) => x.tool === a.tool && x.id !== a.id && !x.disabled && x.state === "ready" && x.checkedAt !== null && now - x.checkedAt <= STALE_MS)
     .sort((x, y) => roomOf(y) - roomOf(x) || x.liveSessions - y.liveSessions);
   const resetsAt = w.resetsAt ? Date.parse(w.resetsAt) : NaN;
   const mins = Number.isFinite(resetsAt) ? Math.max(0, Math.round((resetsAt - now) / 60_000)) : null;
@@ -923,7 +988,7 @@ export function decisionFor(subject: string, vm: ViewModel, rows: readonly Sessi
     moving.map(({ r, state }) => ({ key: sessionKey(r), demand: sessionDemand(r, state) })),
     others,
   );
-  const titleOf = (r: SessionRow) => r.library?.name || r.summary || r.sessionId.slice(0, 8);
+  const titleOf = (r: SessionRow) => r.library?.name || (vm.hideSummaries ? null : r.summary) || r.sessionId.slice(0, 8);
   const sessions: SheetSession[] = moving.map(({ r, state }) => ({ key: sessionKey(r), title: titleOf(r), model: modelLabel(r.context?.model), target: assigned.get(sessionKey(r)) ?? "", state }));
   // A Desktop session runs on Desktop's own login: a rebind of the profile does not move it.
   const alsoOn = rows.filter((r) => r.live && r.surface !== "desktop-app" && accountId(r.provider, r.profile) === a.id).map((r) => ({ key: sessionKey(r), title: titleOf(r) }));
@@ -963,6 +1028,14 @@ function paceWording(vm: ViewModel, a: Account, now: number): { pace?: { title: 
   const reset = Number.isFinite(resetMs) && resetMs > 0 ? `Its limit resets only in ${hoursText(resetMs / 3_600_000)}. ` : "";
   const spare = to ? `${to.target.split("/")[1] ?? to.target} would let ${to.spareAtReset ?? 0}% expire unused at its reset. ` : "";
   return { pace: { title: `${a.name} runs out in about ${hoursText(r.reason.etaFull ?? 0)}`, sub: `${reset}${spare}Moving spreads your limits; nothing changes until you choose.` } };
+}
+
+/** The window that binds an account: the fullest one, the 5h window on a tie (as the limits strip). Pure. */
+function bindingWindow(a: Account): Account["windows"][number] | undefined {
+  const five = a.windows.find((x) => x.key === "five_hour");
+  let best = five ?? a.windows[0];
+  for (const x of a.windows) if ((x.utilization ?? -1) > (best?.utilization ?? -1)) best = x;
+  return best;
 }
 
 /** Percent left on an account: its fullest 5h or week window decides. Pure. */

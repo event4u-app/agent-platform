@@ -11,6 +11,7 @@
 import { isPermissionGranted, requestPermission, sendNotification, removeAllActive, onAction } from "@tauri-apps/plugin-notification";
 import { invoke } from "@tauri-apps/api/core";
 import { redactSecrets } from "./redact.js";
+import type { NoticeCategory } from "./notice-category.js";
 
 export type NotificationKind = "success" | "error" | "warning" | "info";
 
@@ -24,6 +25,10 @@ export interface AppNotification {
   /** The daemon already fired an OS notification for this event → the GUI skips
    *  its own desktop notification / toast (still shown in the flyout). */
   osNotified?: boolean;
+  /** Category + account the CLI keys repeats on (e.g. `threshold:claude/work`). */
+  key?: string;
+  /** The alert-type switch that governs a keyless notice. */
+  category?: NoticeCategory;
 }
 
 /**

@@ -3,14 +3,14 @@
  *  caller passes the approval and question handlers (a bridged session). */
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, ChevronUp, ClipboardCopy, FolderGit2, Hand, ListChecks, MessageCircleQuestion, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, ChevronUp, ClipboardCopy, FolderGit2, Hand, ListChecks, MessageCircleQuestion, MessageSquare, TriangleAlert } from "lucide-react";
 
 import { cn } from "../lib/utils.js";
 import { Button } from "../ui/Button.js";
 import { TextInput } from "../ui/TextInput.js";
 import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import { sessionMarkdown } from "./chat-export.js";
-import { Act } from "./kit.js";
+import { Act, Strip } from "./kit.js";
 import { Markdown } from "./markdown/Markdown.js";
 import { fold, type AsEvent, type ChatRow, type DiffHunk } from "./timeline.js";
 import { VirtualList } from "./virtual.js";
@@ -372,11 +372,84 @@ export interface Earlier {
   all: () => Promise<readonly AsEvent[]>;
 }
 
+/** The latest prompt above the row at the top of the view; none while it is still in view. Pure. */
+export function promptAbove(rows: readonly ChatRow[], top: number): Extract<ChatRow, { k: "user" }> | null {
+  for (let i = Math.min(top, rows.length) - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (r.k === "user") return r;
+  }
+  return null;
+}
+
+/** The prompts that give the pinned one its context: the last five up to it, and the chat's
+ *  first when it is not among them. Pure. */
+export function promptContext(rows: readonly ChatRow[], pinned: Extract<ChatRow, { k: "user" }>): { recent: string[]; first: string | null } {
+  const prompts = rows.filter((r): r is Extract<ChatRow, { k: "user" }> => r.k === "user");
+  const upTo = prompts.slice(0, prompts.findIndex((r) => r.id === pinned.id) + 1);
+  const recent = upTo.slice(-5);
+  return { recent: recent.map((r) => r.text), first: upTo.length > recent.length ? upTo[0].text : null };
+}
+
+/** Longer than this, or on more than two lines, a single prompt is cut and its strip unfolds. */
+const PIN_CUT = 180;
+
+/** The prompt the view is answering, in the same IDE strip as the session's blocker strip
+ *  (owner, 2026-11-27): two lines. Its button unfolds the chat's first prompt and the last five,
+ *  for the whole context; `loadFirst` reads the first prompt when the chat is read from the end. */
+export function PromptPin({ recent, first, loadFirst }: { recent: readonly string[]; first: string | null; loadFirst?: () => Promise<string | null> }) {
+  const [open, setOpen] = useState(false);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const text = recent[recent.length - 1] ?? "";
+  const head = first ?? loaded;
+  const more = recent.length > 1 || first != null || !!loadFirst || text.length > PIN_CUT || text.split("\n").length > 2;
+  const toggle = () => {
+    if (!open && loadFirst && first == null && loaded == null) void loadFirst().then((t) => setLoaded(t && !recent.includes(t) ? t : null), () => undefined);
+    setOpen((o) => !o);
+  };
+  return (
+    <Strip
+      role="note"
+      label="Your last message"
+      icon={<MessageSquare className="text-ac-muted" aria-hidden />}
+      end={
+        more && (
+          <Act kind="ghost" expanded={open} onClick={toggle}>
+            {open ? "Hide" : "Show context"}
+          </Act>
+        )
+      }
+      below={
+        open && (
+          <ol aria-label="Context" className="max-h-[50vh] overflow-y-auto border-t border-ac-line px-4 py-2 pl-11">
+            {[...(head ? [{ k: "first", t: head }] : []), ...recent.map((t, i) => ({ k: `r${i}`, t }))].map((m, i) => (
+              <li key={m.k} className={cn("py-1.5 text-xs leading-snug", i > 0 && "border-t border-ac-line")}>
+                {m.k === "first" && <span className="ac-caps mb-0.5 block text-ac-faint">First message</span>}
+                <span data-prompt-body="" className="block whitespace-pre-wrap text-ac-soft">
+                  {m.t}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )
+      }
+    >
+      <p data-prompt-text="" className="line-clamp-2 whitespace-pre-wrap">
+        {text}
+      </p>
+    </Strip>
+  );
+}
+
 /** The timeline of one session. `notice` sits above it (version or read-only banner).
  *  `copyBar={false}`: the caller puts "Copy conversation" into its own header.
  *  `earlier`: the events start after the beginning; a strip says so and loads the turns before. */
 export function ChatTimeline({ events, on = {}, notice, copyBar = true, agent, earlier }: { events: readonly AsEvent[]; on?: ChatHandlers; notice?: ReactNode; copyBar?: boolean; /** Who asks, on approval cards: Claude unless said. */ agent?: string; earlier?: Earlier | null }) {
   const f = useMemo(() => fold(events), [events]);
+  const [top, setTop] = useState(0);
+  const pinned = promptAbove(f.rows, top);
+  const context = useMemo(() => (pinned ? promptContext(f.rows, pinned) : null), [f.rows, pinned]);
+  // Read from the end, the chat's first prompt is not among the rows: the strip reads it when it unfolds.
+  const loadFirst = earlier ? () => earlier.all().then((all) => fold(all).rows.find((r) => r.k === "user")?.text ?? null) : undefined;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {notice}
@@ -389,7 +462,10 @@ export function ChatTimeline({ events, on = {}, notice, copyBar = true, agent, e
       {f.rows.length === 0 ? (
         <p className="m-auto text-[13px] text-ac-muted">Nothing in this session yet.</p>
       ) : (
-        <VirtualList label="Conversation" className="relative min-h-0 flex-1 overflow-y-auto px-6 py-4" items={f.rows} keyOf={(r) => `${r.k}:${r.id}`} render={(r) => <ChatRowView row={r} on={on} agent={agent} />} />
+        <div className="flex min-h-0 flex-1 flex-col">
+          {pinned && context && <PromptPin key={pinned.id} recent={context.recent} first={context.first} loadFirst={context.first == null ? loadFirst : undefined} />}
+          <VirtualList label="Conversation" className="relative min-h-0 flex-1 overflow-y-auto px-6 py-4" items={f.rows} keyOf={(r) => `${r.k}:${r.id}`} render={(r) => <ChatRowView row={r} on={on} agent={agent} />} onTop={setTop} />
+        </div>
       )}
     </div>
   );

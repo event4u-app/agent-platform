@@ -36,7 +36,9 @@ import {
   FOCUS_RESWEEP_MS,
   forceDoctorOnNextLoad,
   forceToolsOnNextLoad,
+  LATEST_RECHECK_MS,
   LATEST_TTL_MS,
+  recheckLatestOnNextLoad,
   resetSlowCache,
   resweepToolsIfStale,
   SHARED_KEY,
@@ -108,6 +110,30 @@ describe("slow parts of a load are cached", () => {
     now += 2;
     await cachedLatest("rtk", lookup, () => now);
     expect(lookup).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Check now asks for the latest versions again", () => {
+  beforeEach(() => resetSlowCache());
+
+  it("a failed lookup and one older than a few minutes run again; a fresh hit is kept", async () => {
+    let now = 1_000;
+    const failed = vi.fn(async () => null);
+    const old = vi.fn(async () => "1.0");
+    const fresh = vi.fn(async () => "2.0");
+    await cachedLatest("rtk", failed, () => now);
+    await cachedLatest("claude", old, () => now);
+    now += LATEST_RECHECK_MS + 1;
+    await cachedLatest("codex", fresh, () => now);
+    now += 1;
+    recheckLatestOnNextLoad(() => now);
+    await cachedLatest("rtk", failed, () => now);
+    await cachedLatest("claude", old, () => now);
+    await cachedLatest("codex", fresh, () => now);
+    expect([failed.mock.calls.length, old.mock.calls.length, fresh.mock.calls.length]).toEqual([2, 2, 1]);
+    // Once asked again, the next reload keeps the hourly rule.
+    await cachedLatest("rtk", failed, () => now + 10);
+    expect(failed).toHaveBeenCalledTimes(2);
   });
 });
 

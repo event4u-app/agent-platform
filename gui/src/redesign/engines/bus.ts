@@ -22,6 +22,7 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { recordNotification } from "../../ipc.js";
 import type { NotificationKind } from "../../notifications.js";
+import type { NoticeCategory } from "../../notice-category.js";
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -50,10 +51,11 @@ export function requestNotificationSync(): void {
 }
 
 /** Best-effort: a failed record never throws into the caller's flow.
- *  `repeat`: an identical notice is still its own moment (not collapsed). */
-export async function notify(kind: NotificationKind, title: string, message: string, opts: { repeat?: boolean } = {}): Promise<void> {
+ *  `repeat`: an identical notice is still its own moment (not collapsed).
+ *  `category`: the alert-type switch in Settings that mutes it. */
+export async function notify(kind: NotificationKind, title: string, message: string, opts: { repeat?: boolean; category?: NoticeCategory } = {}): Promise<void> {
   try {
-    await recordNotification(kind, title, message, opts.repeat);
+    await recordNotification(kind, title, message, opts.repeat, opts.category);
   } catch {
     /* best-effort — the log is the source of truth */
   }

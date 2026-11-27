@@ -23,7 +23,7 @@ describe("tokenAt", () => {
 });
 
 describe("Composer", () => {
-  it("Enter sends text and chips, Shift+Enter does not, ⌘. stops", () => {
+  it("Enter sends text and chips, Shift+Enter does not; ⌘. is the window's stopTurn key, the Stop button stops", () => {
     const c = setup({ running: true });
     expect(c.box.placeholder).toBe("Queue a message — sent when this turn ends · @ files · / commands · drop images");
     type(c.box, "hello");
@@ -32,8 +32,16 @@ describe("Composer", () => {
     fireEvent.keyDown(c.box, { key: "Enter" });
     expect(c.onSend).toHaveBeenCalledWith("hello", []);
     expect(c.box.value).toBe("");
-    fireEvent.keyDown(c.box, { key: ".", metaKey: true });
+    // The window owns ⌘. (keys.stopTurn), so a rebind holds in the composer too; the composer leaves the key alone.
+    expect(fireEvent.keyDown(c.box, { key: ".", metaKey: true })).toBe(true);
+    expect(c.onStop).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Stop/ }));
     expect(c.onStop).toHaveBeenCalled();
+  });
+
+  it("the Stop button names the stop key as the window binds it", () => {
+    setup({ running: true, stopKbd: "Ctrl+." });
+    expect(screen.getByRole("button", { name: /Stop/ }).textContent).toContain("Ctrl+.");
   });
 
   it("@ suggests repository files; picking one becomes an @file chip sent as a path", async () => {

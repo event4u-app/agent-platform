@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { fmtNumber, t, type TKey } from "../../../i18n/index.js";
 import { tx } from "../../../i18n/react.js";
 import * as ipc from "../../../ipc.js";
-import { desktopPermission, requestDesktopPermission, type DesktopPermission, type NotificationKind } from "../../../notifications.js";
+import { desktopPermission, requestDesktopPermission, type DesktopPermission } from "../../../notifications.js";
+import type { NoticeCategory } from "../../../notice-category.js";
 import {
-  getMutedKinds,
+  getMutedNotices,
   getNotifyOnSwitch,
   getSessionMonitoring,
-  setMutedKinds,
+  setMutedNotices,
   setNotifyOnSwitchFlag,
   setSessionMonitoringFlag,
 } from "../../../settings-store.js";
@@ -18,12 +19,13 @@ import { TextInput } from "../../../ui/TextInput.js";
 import { describeError, usePref, useRun } from "./prefs.js";
 import { WithReason } from "./shared.js";
 
-/** Per-kind alert labels (bundle `$0`) as translation keys; hints follow what the app actually records. */
-export const KIND_LABELS: { kind: NotificationKind; labelKey: TKey; hintKey: TKey }[] = [
-  { kind: "success", labelKey: "settings.notifications.kindSwitches", hintKey: "settings.notifications.kindSwitchesHint" },
-  { kind: "warning", labelKey: "settings.notifications.kindFetch", hintKey: "settings.notifications.kindFetchHint" },
-  { kind: "info", labelKey: "settings.notifications.kindThreshold", hintKey: "settings.notifications.kindThresholdHint" },
-  { kind: "error", labelKey: "settings.notifications.kindErrors", hintKey: "settings.notifications.kindErrorsHint" },
+/** The alert-type switches (bundle `$0`): each mutes exactly the notices
+ *  `noticeCategory` files under it. */
+const ALERT_TYPES: { category: NoticeCategory; labelKey: TKey; hintKey: TKey }[] = [
+  { category: "switch", labelKey: "settings.notifications.kindSwitches", hintKey: "settings.notifications.kindSwitchesHint" },
+  { category: "fetch", labelKey: "settings.notifications.kindFetch", hintKey: "settings.notifications.kindFetchHint" },
+  { category: "threshold", labelKey: "settings.notifications.kindThreshold", hintKey: "settings.notifications.kindThresholdHint" },
+  { category: "error", labelKey: "settings.notifications.kindErrors", hintKey: "settings.notifications.kindErrorsHint" },
 ];
 
 const PERMISSION_LABEL: Record<DesktopPermission, TKey> = {
@@ -33,14 +35,14 @@ const PERMISSION_LABEL: Record<DesktopPermission, TKey> = {
   unavailable: "settings.notifications.permUnavailable",
 };
 
-/** Key of the reason the per-event switches are unavailable (translate with `t()` at render). */
+/** Key of why the per-event switches follow Monitor Claude sessions (translate with `t()` at render). */
 export const SESSION_EVENTS_UNAVAILABLE = "settings.notifications.sessionEventsUnavailable" satisfies TKey;
 
-const SESSION_EVENTS: readonly (readonly [TKey, TKey | undefined])[] = [
-  ["settings.notifications.eventPaused", "settings.notifications.eventPausedDetail"],
-  ["settings.notifications.eventContinued", undefined],
-  ["settings.notifications.eventFinished", undefined],
-  ["settings.notifications.eventSignIn", undefined],
+/** Session events the hooks report; each is on exactly while monitoring is. */
+const SESSION_EVENTS: readonly TKey[] = [
+  "settings.notifications.eventContinued",
+  "settings.notifications.eventFinished",
+  "settings.notifications.eventSignIn",
 ];
 
 function writeSessionMonitoring(on: boolean) {
@@ -128,7 +130,14 @@ export function NotificationSettings() {
   const [hint, setHint] = useState<string | null>(null);
   const [notifyOnSwitch, setNotifyOnSwitch] = usePref(getNotifyOnSwitch, setNotifyOnSwitchFlag);
   const [monitoring, setMonitoring] = usePref(getSessionMonitoring, writeSessionMonitoring);
-  const [muted, setMuted] = usePref<NotificationKind[]>(getMutedKinds, setMutedKinds);
+  const [muted, setMutedPref] = usePref<NoticeCategory[]>(getMutedNotices, setMutedNotices);
+
+  // The daemon reads the CLI's copy, so a muted type stays off the desktop
+  // while the app is closed too.
+  function setMuted(next: NoticeCategory[]) {
+    setMutedPref(next);
+    void run(() => ipc.setNoticeMutes(next));
+  }
 
   useEffect(() => {
     desktopPermission()
@@ -229,7 +238,7 @@ export function NotificationSettings() {
         <QuietHoursRow />
       </SettingGroup>
 
-      <SettingGroup title={t("settings.notifications.alertTypes")}>
+      <SettingGroup title={t("settings.notifications.alertTypes")} detail={t("settings.notifications.alertTypesDetail")}>
         <SettingRow
           title={t("settings.notifications.contextAlerts")}
           detail={
@@ -245,25 +254,21 @@ export function NotificationSettings() {
             onChange={(v) => void toggleContext(v)}
           />
         </SettingRow>
-        {KIND_LABELS.map(({ kind, labelKey, hintKey }) => (
-          <SettingRow key={kind} title={t(labelKey)} detail={t(hintKey)}>
+        {ALERT_TYPES.map(({ category, labelKey, hintKey }) => (
+          <SettingRow key={category} title={t(labelKey)} detail={t(hintKey)}>
             <Switch
               label={t(labelKey)}
-              checked={!muted.includes(kind)}
-              onChange={(on) => setMuted(on ? muted.filter((k) => k !== kind) : [...muted, kind])}
+              checked={!muted.includes(category)}
+              onChange={(on) => setMuted(on ? muted.filter((k) => k !== category) : [...muted, category])}
             />
           </SettingRow>
         ))}
       </SettingGroup>
 
       <SettingGroup title={t("settings.notifications.sessionsAndSignIns")}>
-        {SESSION_EVENTS.map(([titleKey, detailKey]) => (
-          <SettingRow
-            key={titleKey}
-            title={t(titleKey)}
-            detail={<WithReason detail={detailKey && t(detailKey)} reason={t(SESSION_EVENTS_UNAVAILABLE)} />}
-          >
-            <Switch label={t(titleKey)} checked={false} disabled onChange={() => {}} />
+        {SESSION_EVENTS.map((titleKey) => (
+          <SettingRow key={titleKey} title={t(titleKey)} detail={<WithReason reason={t(SESSION_EVENTS_UNAVAILABLE)} />}>
+            <Switch label={t(titleKey)} checked={monitoring} disabled onChange={() => {}} />
           </SettingRow>
         ))}
       </SettingGroup>

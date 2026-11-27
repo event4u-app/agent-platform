@@ -27,6 +27,8 @@ const SETTINGS: Step[] = [{ click: "Settings" }];
 export const BOARDS: Record<string, Board> = {
   main: {},
   summary: { steps: [{ click: "Summary" }] },
+  // Commits pushed without a PR: the Changes window names them and creates one (owner, 2026-11-27).
+  changes: { steps: [{ click: "Signing arena: stable TCC identity" }, { click: "Changes · 8 commits without a PR" }] },
   peek: { steps: [{ hover: "Release plan" }, { wait: 700 }] },
   limits: { steps: [{ click: "side" }] },
   comfortable: { scene: { layout: { comfortable: true } } },

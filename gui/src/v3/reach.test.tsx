@@ -35,7 +35,7 @@ describe("every 2.11 function in ≤ 2 clicks (spec §11)", () => {
 
   it("Sessions list, filters, trash: the window, All sessions (palette), Library (stripe)", () => {
     const w = open();
-    w.click(screen.getByText("Go to session, account, branch, PR, or run a command…"));
+    w.click(screen.getByText("Go to session, branch, PR, or run a command…"));
     w.click(screen.getByText("All sessions"));
     expect(screen.getByText("Scan, filter and act on many sessions at once.")).toBeTruthy();
     expect(w.clicks()).toBeLessThanOrEqual(2);
@@ -209,5 +209,16 @@ describe("v3.1 Review page", () => {
     fireEvent.click(within(screen.getByLabelText("Sessions window")).getByText("Event store"));
     fireEvent.click(screen.getByLabelText("Changes"));
     expect((screen.getByText("Review changes").closest("button") as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("settings sections reach the window's own pages", () => {
+  it("Distribution's Projects & pools opens Accounts › pools", () => {
+    const withNav = { ...slots, settings: (s: string, nav: { accountsPools: () => void }) => <button onClick={nav.accountsPools}>{`${s} pools button`}</button> };
+    render(<V3Window data={data()} slots={withNav} act={vi.fn()} />);
+    fireEvent.click(screen.getByLabelText("Settings ⌘,"));
+    fireEvent.click(screen.getByRole("button", { name: "Distribution" }));
+    fireEvent.click(screen.getByRole("button", { name: "Distribution pools button" }));
+    expect(screen.getByText("projects and pools view")).toBeTruthy();
   });
 });

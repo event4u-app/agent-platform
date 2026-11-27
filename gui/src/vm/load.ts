@@ -8,7 +8,8 @@ import { t } from "../i18n/index.js";
 import * as ipc from "../ipc.js";
 import type { ToolingEntry } from "../ipc.js";
 import { paceAttention } from "./switch-requests.js";
-import { getHideSummaries, getTrayShowDisabled, getMutedKinds, getNextUsageRefreshAt, getNotifLastRead } from "../settings-store.js";
+import { getHideSummaries, getTrayShowDisabled, getMutedNotices, getNextUsageRefreshAt, getNotifLastRead } from "../settings-store.js";
+import { isNoticeMuted } from "../notice-category.js";
 import { latestToolVersion, toolUpdateAvailable, UPDATE_CHECK_TOOLS, versionToken } from "../tool-updates.js";
 import { hasUsageReadout, type ProfileRow, type UsageSnapshot } from "../transforms.js";
 import {
@@ -148,8 +149,8 @@ export async function loadViewModel(): Promise<ViewModel> {
   const acTool = tools.find((t) => t.id === "agent-config");
 
   const lastRead = getNotifLastRead();
-  // Muted kinds stay out of the sheet and the unread badge (classic semantics).
-  const muted = new Set(getMutedKinds());
+  // Muted alert types stay out of the sheet and the unread badge.
+  const muted = getMutedNotices();
   const autostart = value(autostartR);
   const failures = [profilesR, toolingR, providersR].filter((r) => r.status === "rejected");
   const cliError = profilesR.status === "rejected" ? String(profilesR.reason?.message ?? profilesR.reason) : null;
@@ -166,7 +167,7 @@ export async function loadViewModel(): Promise<ViewModel> {
     tools,
     toolsCheckedAt,
     agentConfig: agentConfigFromStatus(value(acR), acTool?.latest ?? null, acR.status === "fulfilled" ? now : null),
-    notices: (value(notifsR) ?? []).filter((n) => !muted.has(n.kind)).map((n) => noticeFromNotification(n, lastRead)),
+    notices: (value(notifsR) ?? []).filter((n) => !isNoticeMuted(n, muted)).map((n) => noticeFromNotification(n, lastRead)),
     surfaces: surfacesFromApps(value(appsR) ?? []),
     launchers: launchersFromRows(value(launchersR) ?? []),
     activity: activityFromEntries(value(activityR) ?? []),

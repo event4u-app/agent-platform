@@ -128,6 +128,8 @@ export interface SessionRow {
   boards?: string[];
   /** v3: a council table of this session listens right now. */
   councilLive?: boolean;
+  /** v3: the `/panel decide|review` runs the transcript shows: `{ command, args, running }`. */
+  panels?: unknown[];
   /** v3: the session key of the parent, when this one is a helper. */
   parent?: string;
   /** v3: library entry and whether the transcript is kept. */
@@ -159,6 +161,8 @@ export interface SessionGit {
   worktree: boolean;
   /** The main checkout's root, shared by every worktree; absent from an older CLI. */
   repoRoot?: string;
+  /** The upstream remote's default branch (its HEAD), when it tracks one; absent from an older CLI. */
+  defaultBranch?: string | null;
   cwd: string;
   cwdSource: "hook" | "process" | "transcript";
 }

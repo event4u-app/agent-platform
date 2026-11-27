@@ -34,6 +34,6 @@ export function nearLimitMessage(accounts: readonly Account[], tool: ProviderId,
 export async function fireNearLimitIfCrossed(accounts: readonly Account[], tool: ProviderId, threshold: number, tag?: AutoSwitchTag): Promise<boolean> {
   const message = nearLimitMessage(accounts, tool, threshold, tag);
   if (!message) return false;
-  await notify("warning", noticeEn("engines.notice.limitNearTitle"), message);
+  await notify("warning", noticeEn("engines.notice.limitNearTitle"), message, { category: "threshold" });
   return true;
 }

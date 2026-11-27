@@ -60,6 +60,7 @@ export function Composer({
   onSend,
   onSteer,
   onStop,
+  stopKbd = "⌘.",
   commands = [],
   findFiles,
   disabled,
@@ -74,7 +75,10 @@ export function Composer({
   onSend: (text: string, attachments: Attachment[]) => void;
   /** ⌥↵ while a turn runs: add to it now (Codex steering) instead of queueing. */
   onSteer?: (text: string) => void;
+  /** The Stop button's click. The key (keys.stopTurn) belongs to the window, so a rebind holds here too. */
   onStop: () => void;
+  /** The stop key's label, as the window binds it. */
+  stopKbd?: string;
   commands?: string[];
   findFiles?: (query: string) => Promise<string[]>;
   disabled?: boolean;
@@ -155,9 +159,6 @@ export function Composer({
     } else if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       submit();
-    } else if (e.key === "." && (e.metaKey || e.ctrlKey)) {
-      e.preventDefault();
-      onStop();
     }
   };
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -239,7 +240,7 @@ export function Composer({
           {queued > 0 && <span className="text-[11px] text-ac-muted">{queued} queued</span>}
           <span className="ml-auto flex items-center gap-1.5">
             <Act onClick={onStop} disabled={!running}>
-              <Square /> Stop <span className="font-ac-mono text-[10px] opacity-70">⌘.</span>
+              <Square /> Stop <span className="font-ac-mono text-[10px] opacity-70">{stopKbd}</span>
             </Act>
             <Act kind="accent" kbd="↵" onClick={submit} disabled={disabled || (!text.trim() && !chips.length)}>
               <Send /> {running ? "Queue" : "Send"}

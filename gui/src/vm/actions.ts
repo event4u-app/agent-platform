@@ -16,7 +16,7 @@ import { clearDesktopNotifications, requestDesktopPermission, type DesktopPermis
 import type { ProfileLabel, ProviderId, ProviderSurface } from "../transforms.js";
 import { checkForUpdate, withdrawnReason, type ReleaseInfo, type UpdateCheck } from "../updates.js";
 import { dropUsageSnapshot } from "../usage-cache.js";
-import { forceDoctorOnNextLoad, forceToolsOnNextLoad } from "./slow-cache.js";
+import { forceDoctorOnNextLoad, forceToolsOnNextLoad, recheckLatestOnNextLoad } from "./slow-cache.js";
 import { forceUsageFor, forceUsageOnNextLoad, restartUsageCountdown } from "./usage-loader.js";
 import type { IdentityColor, Session, ViewModel } from "./types.js";
 
@@ -137,9 +137,10 @@ export function createActions(getVm: () => ViewModel, reload: () => Promise<void
       forceUsageFor(`${provider}/${profile}`);
       await reload();
     },
-    // "Check now": a fresh tooling sweep (latest versions stay hourly).
+    // "Check now": a fresh tooling sweep, and the latest versions that failed or are a few minutes old.
     recheckTools: async () => {
       forceToolsOnNextLoad();
+      recheckLatestOnNextLoad();
       await reload();
     },
     trashSession: async (id: string, from?: Session) => {

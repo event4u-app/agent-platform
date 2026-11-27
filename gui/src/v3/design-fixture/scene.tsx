@@ -4,12 +4,13 @@
  * markdown, hints, Claude settings). No IPC, no engine. Used by design.html
  * (main.tsx) and by the Claude Design embed (embed.tsx). Not shipped.
  */
+import { runRows } from "../runs.js";
 import { useState, type CSSProperties } from "react";
 import "../../index.css";
 import { AcRoot } from "../../ui/AcRoot.js";
 import { themeById } from "../themes/registry.js";
 import { DEFAULT_APPEARANCE, resolveTheme, type Accent } from "../themes/resolve.js";
-import { SESSION_MENU, V3Window, type V3Data, type V3Slots } from "../window.js";
+import { SESSION_MENU, V3Window, type V3Action, type V3Data, type V3Slots } from "../window.js";
 import type { WindowLayout } from "../layout.js";
 import { V3Tray } from "../tray.js";
 import { FirstRun } from "../firstrun.js";
@@ -24,7 +25,7 @@ import { ToolsPage, allNeeds } from "../tools.js";
 import { ExternalBody, HostedTerminal } from "../workbench.js";
 import type { LimitAccount } from "../limits.js";
 import type { RowSession } from "../sessions.js";
-import type { TableSession } from "../pages.js";
+import type { PageAccount, TableSession } from "../pages.js";
 import type { ChangedFile, SummaryFacts } from "../panels.js";
 import { Review } from "../review.js";
 import type { ReviewFileJson } from "../../ipc.js";
@@ -36,7 +37,9 @@ import { Markdown } from "../markdown/Markdown.js";
 import { HintStrip, type BarSession } from "../workbench.js";
 import { ClaudeSettings } from "../../redesign/screens/settings/claude.js";
 import { SettingsPage } from "../settings.js";
-import { ASProvider } from "../../vm/store.js";
+import { ASProvider, useAS } from "../../vm/store.js";
+import { OverlayHost } from "../../redesign/Hosts.js";
+import type { Account, ViewModel } from "../../vm/types.js";
 import { emptyViewModel } from "../../vm/load.js";
 
 const NOW = Date.now();
@@ -102,12 +105,12 @@ const SESSIONS: RowSession[] = [
     ] }),
   S({ key: "claude/side/s-wedge", title: "Fix wedge on daemon restart", state: "working", account: { name: "side", nearLimit: true }, branch: "fix/wedge-restart", pr: { number: 88, ci: "SUCCESS", mergeable: "MERGEABLE" },
     children: [{ id: "board:claude/side/s-wedge|workflow:wf_panel_wedge", label: "panel-decide · 2/4 · Lenses", kind: "workflow", state: "working", source: "files" }] }),
-  S({ key: "claude/personal/s-notes", title: "Release notes 2.11", state: "done", account: { name: "personal", nearLimit: false }, branch: "docs/release-2.11", pr: { number: 140, ci: "SUCCESS", mergeable: "MERGEABLE" }, doneToday: true,
+  S({ key: "claude/personal/s-notes", title: "Release notes 2.11", state: "done", account: { name: "personal", nearLimit: false }, branch: "docs/release-2.11", pr: { number: 140, ci: "SUCCESS", mergeable: "MERGEABLE" }, lastWeek: true,
     children: [{ id: "board:claude/personal/s-notes|workflow:wf_panel_notes", label: "panel-review · 25/25", kind: "workflow", state: "done", source: "files" }] }),
   S({ key: "claude/personal/s-checkout", title: "Checkout flow accessibility", state: "needs-you", account: { name: "personal", nearLimit: false }, branch: "a11y/checkout", pr: { number: 311, ci: "FAILURE", mergeable: "CONFLICTING" }, needsYou: true,
     children: [{ id: "u1", label: "claude --print in /tmp/tmp.k2J9", kind: "unknown", state: "done", source: "unknown" }] }),
   // Ended yesterday: the status grouping's "Older" group.
-  S({ key: "claude/work/s-spike", title: "Spike: tmux control mode", state: "done", branch: "spike/tmux-cc", lastActiveMs: NOW - 26 * 60 * MIN, doneToday: true }),
+  S({ key: "claude/work/s-spike", title: "Spike: tmux control mode", state: "done", branch: "spike/tmux-cc", lastActiveMs: NOW - 26 * 60 * MIN, lastWeek: true }),
 ];
 
 const BAR: Record<string, { model: string; thinking: string; ctx: number; hosted: boolean; acct: string; color: "teal" | "pink" | "purple" | "orange"; five: number; protect: number }> = {
@@ -230,6 +233,7 @@ export function makeData(o: { theme: string; accent: Accent; health?: string; aw
     { id: "a7", at: NOW - 26 * H, kind: "guard" as const, text: "Guard policy loaded", detail: "2 rules" },
   ],
   sessions: SESSIONS,
+  runs: runRows(SESSIONS),
   limits: LIMITS,
   accounts: LIMITS.map((a, i) => ({ ...a, email: a.tool === "codex" ? null : `${a.name}@example.com`, label: ["Work", "Personal", "Other", "Work", "Personal"][i], isDefault: a.name === "work", running: [2, 2, 1, 1, 0][i] })),
   table: SESSIONS.map((s, i) => ({ key: s.key, title: s.title, state: s.state, live: s.state !== "done", tool: s.key.startsWith("codex") ? "codex" : "claude", account: { name: s.account.name, color: BAR[s.key].color }, branch: s.branch, pr: s.pr && { number: s.pr.number, ci: s.pr.ci }, model: BAR[s.key].model, thinking: BAR[s.key].thinking, contextPct: BAR[s.key].ctx, lastActiveMs: s.lastActiveMs ?? NOW - i * 7 * MIN, project: "agent-switch" })),
@@ -312,6 +316,8 @@ export function makeData(o: { theme: string; accent: Accent; health?: string; aw
       ? { next: { text: "CI fails on e2e and the branch conflicts with main. One prompt: rebase, then fix e2e (log attached).", action: "Send to agent" }, pr: { number: 311, url: "#", ci: "FAILURE", lifecycle: "OPEN", mergeable: "CONFLICTING", review: "CHANGES_REQUESTED", failingChecks: ["e2e (chromium)"] }, git: { branch: "a11y/checkout", worktree: false, changed: changesOf("claude/personal/s-checkout").length, ahead: 5, behind: 9 }, limit: null, more: { id: "claude:personal/7a1c…e02", host: "tmux · as-personal-2", library: "not pinned", children: "1 related session" } }
       : { next: { text: "#142 needs a review; you'll hear when CI is done.", action: "Request review" }, pr: { number: 142, url: "#", ci: "PENDING", lifecycle: "OPEN", mergeable: "MERGEABLE", review: "REVIEW_REQUIRED", failingChecks: [] }, git: { branch: "feat/event-store", worktree: true, changed: changesOf("claude/work/s-store").length, ahead: 3, behind: 0 }, limit: null, more: { id: "claude:work/9f2c…e41a", host: "tmux · as-work-3", library: "pinned · in vault", children: "3 subagents" } },
   changes: (key) => changesOf(key),
+  // The arena's session works on dev/v3, pushed without a PR: the Changes button's dot and Create PR.
+  withoutPr: (key) => (key.endsWith("s-arena") ? { ahead: 8, branch: "dev/v3" } : null),
   next: (key) => (key.endsWith("s-checkout") ? { text: "CI fails on e2e and the branch conflicts with main. One prompt: rebase, then fix e2e (log attached).", action: "Send to agent" } : null),
   };
 }
@@ -534,7 +540,54 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
   }
   return (
     <AcRoot className="h-full" mode={def.mode} style={vars as CSSProperties}>
-      <V3Window data={data} slots={slots} platform={platform} layout={layout && { load: () => layout, save: () => {} }} act={(a) => (a.type === "view" ? setViews((v) => ({ ...v, [a.key]: a.view })) : console.log("[act]", JSON.stringify(a).slice(0, 200)))} />
+      {/* The app's 2.11 sheets (the account's profile flyout) read the store: the window gets one built from the fixture's accounts. */}
+      <ASProvider initial={fixtureViewModel(data.accounts)} actions={() => ({})}>
+        <FixtureWindow data={data} slots={slots} platform={platform} layout={layout} onView={(key, v) => setViews((p) => ({ ...p, [key]: v }))} />
+        <OverlayHost />
+      </ASProvider>
     </AcRoot>
   );
+}
+
+/** The window with the act the canvas answers: a view switch, and Accounts › More opening the profile flyout as in the app. */
+function FixtureWindow({ data, slots, platform, layout, onView }: { data: V3Data; slots: V3Slots; platform: SceneOptions["platform"]; layout: SceneOptions["layout"]; onView: (key: string, view: "chat" | "terminal") => void }) {
+  const s = useAS();
+  const act = (a: V3Action) => {
+    if (a.type === "view") return onView(a.key, a.view);
+    if (a.type === "account" && a.op === "more" && a.key) return s.open({ kind: "account", id: a.key });
+    console.log("[act]", JSON.stringify(a).slice(0, 200));
+  };
+  return <V3Window data={data} slots={slots} platform={platform} layout={layout && { load: () => layout, save: () => {} }} act={act} />;
+}
+
+const WINDOW_KEY: Record<string, string> = { "5h": "five_hour", week: "seven_day", "week · Opus": "seven_day_opus" };
+
+/** The fixture's page accounts as the store's accounts, keyed by the page's key (the flyout opens by it). Pure. */
+export function fixtureViewModel(accounts: readonly PageAccount[]): ViewModel {
+  const vm = emptyViewModel(NOW);
+  return {
+    ...vm,
+    accounts: accounts.map(
+      (p): Account => ({
+        id: p.key,
+        tool: p.tool,
+        name: p.name,
+        identity: p.email ?? p.identity ?? null,
+        plan: p.plan ?? null,
+        label: p.label === "Work" || p.label === "Personal" || p.label === "Other" ? p.label : null,
+        color: p.color,
+        isDefault: p.isDefault,
+        state: p.signIn ? "signed-out" : p.windows.some((w) => (w.used ?? 0) >= p.protect) ? "near-limit" : "ready",
+        windows: p.windows.map((w) => ({ key: WINDOW_KEY[w.label] ?? w.label, label: w.label, utilization: w.used, resetsAt: w.resetsAtMs == null ? null : new Date(w.resetsAtMs).toISOString() })),
+        checkedAt: p.checkedMs,
+        resetCredits: null,
+        threshold: p.protect,
+        protection: { enabled: p.protectOn ?? true, thresholdPct: p.protect },
+        auth: null,
+        surfaces: [],
+        liveSessions: p.running,
+        pools: [],
+      }),
+    ),
+  };
 }

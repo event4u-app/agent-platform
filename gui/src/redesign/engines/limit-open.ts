@@ -54,10 +54,10 @@ export function nearLimitToOpen(
   return null;
 }
 
-export function useLimitAutoOpen(): void {
+export function useLimitAutoOpen(enabled = true): void {
   const s = useAS();
   useEffect(() => {
-    if (s.overlay.kind !== "none" || !getLimitAutoOpen()) return;
+    if (!enabled || s.overlay.kind !== "none" || !getLimitAutoOpen()) return;
     const hit = nearLimitToOpen(s.attention, s.accounts, openedLimits(), {
       answered: (id) => answeredElsewhere(s.switchRequests, id, s.now) !== null,
       requested: (id) =>
@@ -68,5 +68,5 @@ export function useLimitAutoOpen(): void {
     s.open({ kind: "limit", attentionId: hit.item.id });
     void ipc.showWindow().catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.attention, s.accounts, s.overlay.kind, s.switchRequests]);
+  }, [enabled, s.attention, s.accounts, s.overlay.kind, s.switchRequests]);
 }

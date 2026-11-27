@@ -61,6 +61,25 @@ describe("Open in (spec §7.7)", () => {
     expect(act).toHaveBeenCalledWith({ type: "open-in", key: "claude/work/s1", pick: { kind: "default" } });
   });
 
+  it("names the repository's own default where one is set, as the click opens it (audit)", () => {
+    const perRepo = (repo: Record<string, string>): Partial<V3Data> => ({ ...withTargets(), openIn: { ...withTargets().openIn!, perRepo: repo }, bar: () => ({ ...data().bar("s1")!, key: "claude/work/s1", repo: "/code/shop" }) });
+    mount(perRepo({ "/code/shop": "vscode" }));
+    openSession();
+    expect(screen.getByTitle("Open in VS Code (default) · ⌘O")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open in…" }));
+    const items = within(screen.getByRole("menu", { name: "Open in" })).getAllByRole("menuitem").map((b) => b.textContent);
+    expect(items[0]).toBe("VSVS Codedefault1");
+    cleanup();
+    // Another repository's default, or one that is not installed, leaves the global default.
+    mount(perRepo({ "/code/other": "vscode" }));
+    openSession();
+    expect(screen.getByTitle("Open in PhpStorm (default) · ⌘O")).toBeTruthy();
+    cleanup();
+    mount(perRepo({ "/code/shop": "cursor" }));
+    openSession();
+    expect(screen.getByTitle("Open in PhpStorm (default) · ⌘O")).toBeTruthy();
+  });
+
   it("the caret opens the menu outside the clipping session bar", () => {
     mount(withTargets());
     openSession();
@@ -122,7 +141,7 @@ describe("Open in (spec §7.7)", () => {
     expect(within(screen.getByRole("menu", { name: "Terminal" })).queryByRole("menuitem", { name: /Attach/ })).toBeNull();
   });
 
-  it("offers only the agent app of the session's own tool, as opening the project", () => {
+  it("offers only the agent app of the session's own tool, as opening on the session's account", () => {
     const { act } = mount(withTargets());
     openSession();
     fireEvent.click(screen.getByRole("button", { name: "Open in…" }));
@@ -131,7 +150,9 @@ describe("Open in (spec §7.7)", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: /Agent app/ }));
     const sub = screen.getByRole("menu", { name: "Agent app" });
     expect(sub.textContent).toContain("Claude Desktop");
-    expect(sub.textContent).toContain("opens this project");
+    // It launches the app on the session's account; no folder or session is passed (audit).
+    expect(sub.textContent).toContain("opens on work");
+    expect(sub.textContent).not.toContain("opens this project");
     expect(sub.textContent).not.toContain("Codex");
     fireEvent.click(within(sub).getByRole("menuitem", { name: /Claude Desktop/ }));
     expect(act).toHaveBeenCalledWith({ type: "open-in", key: "claude/work/s1", pick: { kind: "app", app: "claude-desktop" } });
@@ -427,7 +448,8 @@ describe("the v3 keyboard (spec §12)", () => {
     expect(screen.getByRole("dialog", { name: "Recent sessions" })).toBeTruthy();
     fireEvent.keyUp(window, { key: "Control" });
     expect(screen.queryByRole("dialog", { name: "Recent sessions" })).toBeNull();
-    expect(screen.getByRole("tab", { name: /Checkout flow/ }).getAttribute("aria-selected")).toBe("true");
+    // Most recently used first: the first ⌃Tab goes back to the session shown before this one.
+    expect(screen.getByRole("tab", { name: /Event store/ }).getAttribute("aria-selected")).toBe("true");
   });
 
   it("keys typed into the terminal stay there off macOS", () => {
@@ -567,5 +589,36 @@ describe("a long active title keeps its ellipsis (v3-render, seeded)", () => {
     } finally {
       raf.mockRestore();
     }
+  });
+});
+
+describe("the peek says the PR's lifecycle and a detached checkout (audit 1, 2)", () => {
+  it("a draft PR reads draft, not open; a checkout on no branch reads detached HEAD", () => {
+    vi.useFakeTimers();
+    try {
+      const d = data();
+      const t = { key: "s2", title: "Checkout flow", state: "idle" as const, live: true, tool: "claude" as const, account: { name: "work", color: "teal" as const }, branch: null, pr: { number: 5, ci: "SUCCESS", lifecycle: "DRAFT" }, model: "Opus 4.7", thinking: "high", contextPct: 40, lastActiveMs: d.nowMs - 120_000 };
+      mount({ sessions: [d.sessions[0], { ...d.sessions[0], key: "s2", title: "Checkout flow", branch: null, noBranch: "detached", pr: { number: 5, ci: "SUCCESS", mergeable: "MERGEABLE", lifecycle: "DRAFT" } }], table: [{ ...t, key: "s1", title: "Event store" }, t] });
+      fireEvent.mouseEnter(within(screen.getByLabelText("Sessions window")).getByText("Checkout flow").closest("[role=button]")!);
+      act(() => void vi.advanceTimersByTime(400));
+      const tip = screen.getByRole("tooltip").textContent;
+      expect(tip).toContain("detached HEAD · #5 draft");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("Select is offered only where a session list shows (audit 4)", () => {
+  it("on Needs you › System the item is off, so no hidden selection starts", () => {
+    mount();
+    paneTab("Needs you");
+    fireEvent.click(screen.getByRole("radio", { name: /^System/ }));
+    fireEvent.click(screen.getByLabelText("Select · density · show pinned"));
+    const item = within(screen.getByRole("menu", { name: "Sessions view" })).getByRole("menuitem", { name: /Select/ });
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(item);
+    paneTab("Running");
+    expect(within(screen.getByLabelText("Sessions window")).queryAllByRole("checkbox")).toHaveLength(0);
   });
 });

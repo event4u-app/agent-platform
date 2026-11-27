@@ -6,6 +6,7 @@
 
 import type { Corner, PetAnchor } from "./pet-anchor.js";
 import type { NotificationKind } from "./notifications.js";
+import { DEFAULT_MUTED_NOTICES, parseMutedNotices, type NoticeCategory } from "./notice-category.js";
 import {
   DEFAULT_PET,
   asPetId,
@@ -186,14 +187,13 @@ const MINIMIZE_TO_DOCK_KEY = "agent-switch-minimize-to-dock";
 
 /** macOS only: whether the yellow minimize button minimizes the window into the
  *  Dock (standard) or drops the app out of the Dock — same as closing. Default
- *  OFF: the app shows in the Dock while open, but minimizing/closing removes it
- *  from the Dock (it stays reachable from the menu-bar tray). Only the literal
- *  "on" enables minimize-into-Dock. */
+ *  ON: minimizing only minimizes. Only the literal "off" makes minimizing leave
+ *  the Dock (the app stays reachable from the menu-bar tray). */
 export function getMinimizeToDock(): boolean {
   try {
-    return localStorage.getItem(MINIMIZE_TO_DOCK_KEY) === "on";
+    return localStorage.getItem(MINIMIZE_TO_DOCK_KEY) !== "off";
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -438,27 +438,34 @@ export function setDevModeFlag(on: boolean): void {
   }
 }
 
-const MUTED_KINDS_KEY = "agent-switch-muted-notif-kinds";
+const MUTED_NOTICES_KEY = "agent-switch-muted-notices";
+/** Before alert types, mutes were stored per notification kind under this key. */
+const LEGACY_MUTED_KINDS_KEY = "agent-switch-muted-notif-kinds";
+/** The alert type each per-kind switch was labelled as. */
+const LEGACY_KIND_TO_NOTICE: Record<NotificationKind, NoticeCategory> = { success: "switch", warning: "fetch", info: "threshold", error: "error" };
 
-/** Notification kinds the user has muted — suppressed from desktop, toast, and
- *  the unread badge (they still land in the CLI log). Default: none muted. */
-export function getMutedKinds(): NotificationKind[] {
+/** Alert types the user muted — kept off desktop, toast and the unread badge
+ *  (they still land in the CLI log). The app's copy; the daemon reads the CLI's
+ *  (`notify-mute`), which the settings screen writes alongside this one.
+ *  Default: fetch failures only. */
+export function getMutedNotices(): NoticeCategory[] {
   try {
-    const stored = localStorage.getItem(MUTED_KINDS_KEY);
-    // Default (never set): mute `warning` — the "Usage fetch failed" class — so a
-    // transient rate-limit blip doesn't nag on desktop/toast/badge (it still
-    // lands in the flyout log). An explicit stored value (incl. `[]`) wins.
-    if (stored === null) return ["warning"];
-    const raw: unknown = JSON.parse(stored);
-    return Array.isArray(raw) ? (raw.filter((k) => typeof k === "string") as NotificationKind[]) : [];
+    const stored = localStorage.getItem(MUTED_NOTICES_KEY);
+    if (stored !== null) return parseMutedNotices(JSON.parse(stored)) ?? [...DEFAULT_MUTED_NOTICES];
+    const legacy = localStorage.getItem(LEGACY_MUTED_KINDS_KEY);
+    if (legacy !== null) {
+      const raw: unknown = JSON.parse(legacy);
+      if (Array.isArray(raw)) return parseMutedNotices(raw.map((k) => LEGACY_KIND_TO_NOTICE[k as NotificationKind])) ?? [];
+    }
+    return [...DEFAULT_MUTED_NOTICES];
   } catch {
-    return ["warning"];
+    return [...DEFAULT_MUTED_NOTICES];
   }
 }
 
-export function setMutedKinds(kinds: NotificationKind[]): void {
+export function setMutedNotices(muted: NoticeCategory[]): void {
   try {
-    localStorage.setItem(MUTED_KINDS_KEY, JSON.stringify(kinds));
+    localStorage.setItem(MUTED_NOTICES_KEY, JSON.stringify(muted));
   } catch {
     /* no/blocked localStorage → in-memory only for this session */
   }
@@ -979,29 +986,6 @@ export function getChatMarkdown(): boolean {
 export function setChatMarkdown(on: boolean): void {
   try {
     localStorage.setItem(CHAT_MARKDOWN_KEY, on ? "on" : "off");
-  } catch {
-    /* no/blocked localStorage → in-memory only for this session */
-  }
-}
-
-const DONE_AFTER_KEY = "agent-switch-done-after-min";
-/** The minutes a session may stay quiet before it moves to Done today. */
-export const DONE_AFTER_CHOICES = [5, 15, 30, 60] as const;
-export type DoneAfterMin = (typeof DONE_AFTER_CHOICES)[number];
-
-/** Default 15 (owner request 2026-11-24); anything stored that is not a choice reads as the default. */
-export function getDoneAfterMin(): DoneAfterMin {
-  try {
-    const n = Number(localStorage.getItem(DONE_AFTER_KEY));
-    return (DONE_AFTER_CHOICES as readonly number[]).includes(n) ? (n as DoneAfterMin) : 15;
-  } catch {
-    return 15;
-  }
-}
-
-export function setDoneAfterMin(min: DoneAfterMin): void {
-  try {
-    localStorage.setItem(DONE_AFTER_KEY, String(min));
   } catch {
     /* no/blocked localStorage → in-memory only for this session */
   }

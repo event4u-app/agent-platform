@@ -5,7 +5,7 @@ import * as ipc from "../../../ipc.js";
 import type { AutoSwitchMap } from "../../../ipc.js";
 import { getAutoSwitchGlobal, getLimitAutoOpen, setAutoSwitchGlobalFlag, setLimitAutoOpen } from "../../../settings-store.js";
 import { fireNearLimitIfCrossed } from "../../engines/near-limit.js";
-import type { AutoSwitchTag, ProviderId } from "../../../transforms.js";
+import { hasUsageReadout, type AutoSwitchTag, type ProviderId } from "../../../transforms.js";
 import { AccountDot } from "../../../ui/AccountDot.js";
 import { Select } from "../../../ui/Select.js";
 import { SettingGroup, SettingRow } from "../../../ui/Setting.js";
@@ -22,11 +22,8 @@ import {
   useFoundation,
   useRun,
 } from "./prefs.js";
-import { WithReason } from "./shared.js";
 
 /** Keys of the unavailable reasons (translate with `t()` at render). */
-export const PROTECT_NEW_UNAVAILABLE = "settings.protection.newUnavailable" satisfies TKey;
-export const AUTO_RESUME_UNAVAILABLE = "settings.protection.autoResumeUnavailable" satisfies TKey;
 export const UNKNOWN_USAGE_UNAVAILABLE = "settings.protection.unknownUsageUnavailable" satisfies TKey;
 
 function AccountProtectionRow({ account: a }: { account: Account }) {
@@ -68,6 +65,86 @@ function AccountProtectionRow({ account: a }: { account: Account }) {
         checked={!!p?.enabled}
         disabled={!p}
         onChange={(on) => void run(() => fa.setProtection(a.id, { enabled: on }))}
+      />
+    </SettingRow>
+  );
+}
+
+/** "Protect new accounts" — `protection default`: what an account added from
+ *  now on gets. Existing accounts keep their own row below. */
+function ProtectNewRow() {
+  const run = useRun();
+  // null until read: the controls stay disabled rather than showing a guess.
+  const [policy, setPolicy] = useState<{ enabled: boolean; thresholdPct: number } | null>(null);
+  useEffect(() => {
+    ipc
+      .getProtectionDefault()
+      .then(setPolicy)
+      .catch(() => setPolicy(null));
+  }, []);
+
+  async function change(patch: { enabled?: boolean; thresholdPct?: number }) {
+    const prev = policy;
+    if (prev) setPolicy({ ...prev, ...patch });
+    const next = await run(() => ipc.setProtectionDefault(patch));
+    setPolicy(next ?? prev);
+  }
+
+  return (
+    <SettingRow
+      title={t("settings.protection.protectNew")}
+      detail={policy ? t("settings.protection.protectNewDetail") : t("settings.protection.newNotRead")}
+    >
+      <div className="w-[120px]">
+        <Select
+          ariaLabel={t("settings.protection.newWarnAt")}
+          value={String(policy?.thresholdPct ?? 98)}
+          disabled={!policy}
+          onChange={(v) => void change({ thresholdPct: Number(v) })}
+          options={protectionThresholds(policy?.thresholdPct ?? null).map((pct) => ({
+            value: String(pct),
+            label: `${pct} %`,
+            hint: pct === 98 ? t("settings.protection.recommended") : undefined,
+          }))}
+        />
+      </div>
+      <Switch label={t("settings.protection.protectNew")} checked={!!policy?.enabled} disabled={!policy} onChange={(on) => void change({ enabled: on })} />
+    </SettingRow>
+  );
+}
+
+/** "Continue after the reset" — Claude Code's own auto-continue
+ *  (`protection wait on|off --all`). `default` is Claude's own behaviour: wait
+ *  and continue, so it counts as on. */
+function ContinueAfterResetRow({ accounts }: { accounts: Account[] }) {
+  const s = useAS();
+  const run = useRun();
+  const states = accounts.filter((a) => a.tool === "claude").map((a) => a.protection?.hostWaits ?? null);
+  const known = states.filter((w): w is "on" | "off" | "default" => w === "on" || w === "off" || w === "default");
+  const waiting = known.filter((w) => w !== "off").length;
+  const stopping = known.length - waiting;
+  const [busy, setBusy] = useState(false);
+
+  async function toggle(on: boolean) {
+    setBusy(true);
+    await run(() => ipc.setProtectionWaitAll(on));
+    await s.reload();
+    setBusy(false);
+  }
+
+  const detail =
+    known.length === 0
+      ? t("settings.protection.continueUnread")
+      : waiting > 0 && stopping > 0
+        ? t("settings.protection.continueMixed", { on: waiting, off: stopping })
+        : t("settings.protection.continueAfterResetDetail");
+  return (
+    <SettingRow title={t("settings.protection.continueAfterReset")} detail={detail}>
+      <Switch
+        label={t("settings.protection.continueAfterReset")}
+        checked={known.length > 0 && stopping === 0}
+        disabled={known.length === 0 || busy}
+        onChange={(on) => void toggle(on)}
       />
     </SettingRow>
   );
@@ -117,31 +194,14 @@ export function ProtectionSettings() {
         title={t("settings.protection.session")}
         detail={t("settings.protection.sessionDetail")}
       >
-        <SettingRow
-          title={t("settings.protection.protectNew")}
-          detail={
-            <WithReason
-              detail={t("settings.protection.protectNewDetail")}
-              reason={t(PROTECT_NEW_UNAVAILABLE)}
-            />
-          }
-        >
-          <Switch label={t("settings.protection.protectNew")} checked disabled onChange={() => {}} />
-        </SettingRow>
-        {s.accounts.map((a) => (
-          <AccountProtectionRow key={a.id} account={a} />
-        ))}
-        <SettingRow
-          title={t("settings.protection.continueAfterReset")}
-          detail={
-            <WithReason
-              detail={t("settings.protection.continueAfterResetDetail")}
-              reason={t(AUTO_RESUME_UNAVAILABLE)}
-            />
-          }
-        >
-          <Switch label={t("settings.protection.continueAfterReset")} checked={false} disabled onChange={() => {}} />
-        </SettingRow>
+        <ProtectNewRow />
+        {/* Only accounts with a usage readout can ever reach a threshold. */}
+        {s.accounts
+          .filter((a) => a.tool !== "gemini" && hasUsageReadout(a.tool))
+          .map((a) => (
+            <AccountProtectionRow key={a.id} account={a} />
+          ))}
+        <ContinueAfterResetRow accounts={s.accounts} />
         {/* No option is in force yet, so this is a statement, not a choice. */}
         <SettingRow title={t("settings.protection.unknownUsage")} detail={t(UNKNOWN_USAGE_UNAVAILABLE)} />
       </SettingGroup>
@@ -242,6 +302,16 @@ const STRATEGY_TOOLS: ProviderId[] = ["claude", "codex"];
 
 /** "New sessions" — the CLI's `strategy`, per tool. */
 function StartStrategyGroup() {
+  return (
+    <SettingGroup title={t("settings.protection.newSessions")} detail={t("settings.protection.newSessionsDetail")}>
+      <StartStrategyRows />
+    </SettingGroup>
+  );
+}
+
+/** One row per tool for the CLI's `strategy` (what a start without a folder
+ *  rule does). Also shown under Settings › Distribution. */
+export function StartStrategyRows() {
   const run = useRun();
   const [values, setValues] = useState<Partial<Record<ProviderId, ipc.StartStrategy>>>({});
   useEffect(() => {
@@ -261,7 +331,7 @@ function StartStrategyGroup() {
   }
 
   return (
-    <SettingGroup title={t("settings.protection.newSessions")} detail={t("settings.protection.newSessionsDetail")}>
+    <>
       {STRATEGY_TOOLS.map((p) => {
         const name = TOOL_LABEL[p];
         return (
@@ -283,7 +353,7 @@ function StartStrategyGroup() {
           </SettingRow>
         );
       })}
-    </SettingGroup>
+    </>
   );
 }
 

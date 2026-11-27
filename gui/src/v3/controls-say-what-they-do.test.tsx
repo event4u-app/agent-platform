@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { V3Window, type V3Data } from "./window.js";
+import { NO_SESSION_WHY, V3Window, type V3Data } from "./window.js";
 import { data, slots } from "./window-fixture.js";
 import { paneTab } from "./pane-tabs.test-helper.js";
 import { AFTER_TURN_DOWN_WHY } from "./workbench.js";
@@ -136,6 +136,17 @@ describe("engine stopped: moves and sends go through the CLI, so their entry poi
     fireEvent.click(move);
     expect(screen.queryByRole("dialog", { name: "work limits" })).toBeNull();
     expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("the Limits popover's Move its session… is off with a reason when no session runs on the account", () => {
+    const d = data();
+    mount({ decision: (k) => ({ ...d.decision(k)!, sessions: [] }) });
+    fireEvent.click(within(screen.getByLabelText("Limits")).getByText("work"));
+    const move = within(screen.getByRole("dialog", { name: "work limits" })).getByText("Move its session…");
+    expect(move.getAttribute("aria-disabled")).toBe("true");
+    expect(move.getAttribute("title")).toBe(NO_SESSION_WHY);
+    fireEvent.click(move);
+    expect(screen.getByRole("dialog", { name: "work limits" })).toBeTruthy();
   });
 
   it("the blocker strip's Send to agent sends (continue types through tmux); Copy prompt still works", () => {

@@ -71,11 +71,14 @@ describe("notification fire path", () => {
     expect(log.toast).toEqual([]);
   });
 
-  it("skips desktop + toast for events the daemon already showed, and for muted kinds", async () => {
+  it("skips desktop + toast for events the daemon already showed, and for muted alert types only", async () => {
     const { s, log } = sinks(false);
-    await deliver([n("a", 1, { osNotified: true }), n("b", 2, { kind: "info" })], ctx({ muted: ["info"] }), s);
-    expect(log.desktop).toEqual([]);
-    expect(log.toast).toEqual([]);
+    await deliver(
+      [n("a", 1, { osNotified: true }), n("b", 2, { kind: "info", key: "threshold:claude/w" }), n("c", 3, { kind: "info" })],
+      ctx({ muted: ["threshold"] }),
+      s,
+    );
+    expect(log.toast).toEqual(["c"]);
   });
 
   it("inside quiet hours nothing reaches the desktop; the in-window toast still shows it", async () => {

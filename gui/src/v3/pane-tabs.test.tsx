@@ -1,6 +1,6 @@
 /**
  * The Sessions window, alternative B (owner, 2026-11-25): three tabs — Needs you, Running, All —
- * one list at a time, and alternative A's filter at the foot over Done today and Older.
+ * one list at a time, and alternative A's filter at the foot over Last 7 days and Older.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -15,7 +15,7 @@ const sessions = () => {
   return [
     base,
     { ...base, key: "s2", title: "Checkout flow", branch: "a11y/checkout", state: "idle" as const },
-    { ...base, key: "s3", title: "Release notes", state: "done" as const, doneToday: true },
+    { ...base, key: "s3", title: "Release notes", state: "done" as const, lastWeek: true },
   ];
 };
 const mount = () => {
@@ -68,10 +68,10 @@ describe("the Sessions window's tabs", () => {
     expect(win.queryByLabelText("Filter sessions")).toBeNull();
   });
 
-  it("Done today and Older live in the left stripe as icons, no count; each opens All sessions on its tab", () => {
+  it("Last 7 days and Older live in the left stripe as icons, no count; each opens All sessions on its tab", () => {
     const win = mount();
-    expect(win.queryByText("Done today")).toBeNull();
-    const done = screen.getByRole("button", { name: "Done today" });
+    expect(win.queryByText("Last 7 days")).toBeNull();
+    const done = screen.getByRole("button", { name: "Last 7 days" });
     expect(done.textContent).toBe("");
     fireEvent.click(done);
     expect(screen.getByRole("tab", { name: /All sessions/ }).getAttribute("aria-selected")).toBe("true");

@@ -143,6 +143,13 @@ describe("tray accounts (like the v2 tray)", () => {
     expect(within(limits).getByText("→ next")).toBeTruthy();
   });
 
+  it("a disabled account (listed when Show disabled accounts is on) says it is disabled", () => {
+    render(<V3Tray nowMs={0} needs={[]} away={null} sessions={[]} accounts={[acc("claude", "work"), { ...acc("claude", "off"), disabled: true }]} on={on()} />);
+    const limits = screen.getByRole("region", { name: "Limits" });
+    expect(within(limits).getAllByText("disabled")).toHaveLength(1);
+    expect(within(limits).getByText("disabled").parentElement!.textContent).toContain("off");
+  });
+
   it("old readings say how old in amber; signed-out accounts offer Sign in instead of bars", () => {
     const handlers = on();
     const old: LimitAccount = { ...acc("claude", "work"), checkedMs: 0 };

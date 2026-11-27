@@ -34,7 +34,7 @@ const defaults: SwitchEffectDeps = {
 
 export function withSwitchEffects(a: Actions, getVm: () => ViewModel, d: SwitchEffectDeps = defaults): Actions {
   const relink = () => d.relink().catch(() => {});
-  const announce = (title: string, message: string) => (d.notifyOnSwitch() ? d.notify("success", title, message) : Promise.resolve());
+  const announce = (title: string, message: string) => (d.notifyOnSwitch() ? d.notify("success", title, message, { category: "switch" }) : Promise.resolve());
   const out: Actions = { ...a };
   if (a.setDefault) {
     const setDefault = a.setDefault;

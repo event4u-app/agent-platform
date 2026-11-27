@@ -9,6 +9,8 @@ import { DEFAULT_APPEARANCE } from "../themes/resolve.js";
 import type { V3Action } from "../window.js";
 import { dispatchV3, menuFor, type DispatchDeps } from "./actions.js";
 import { canTakeOver, decisionFor } from "./data.js";
+import { allNeeds } from "../tools.js";
+import { heldUpdates, resetHeldUpdates } from "../update-later.js";
 
 const plan = (over: Partial<PrPlanJson> = {}): PrPlanJson => ({ branch: "feat/x", head: "aaaaaaa1", base: "main", baseRemote: "origin", bases: ["dev/v3", "main"], remote: "origin", ref: "refs/heads/feat/x", pushUrl: "git@github.com:o/r.git", repo: "o/r", upstream: null, setsUpstream: true, ahead: 2, title: "feat: the change", uncommitted: 1, existing: null, problem: null, ...over });
 const PR = { number: 9, url: "https://github.com/o/r/pull/9", lifecycle: "OPEN", mergeable: "MERGEABLE", review: "NONE", ci: "FAILURE", failingChecks: ["lint"] };
@@ -117,6 +119,43 @@ describe("dispatchV3", () => {
     expect(d.refresh).toHaveBeenCalled();
   });
 
+  // An update item is the GUI's own: Later holds it here until the next version, never through the CLI.
+  it("later on a tool update holds it until a newer version and never asks the CLI", async () => {
+    resetHeldUpdates();
+    const d = deps();
+    await dispatchV3({ type: "need-later", id: "update:claude", version: "2.2.0" }, d);
+    expect(d.ipc.needsLater).not.toHaveBeenCalled();
+    expect(d.toast).not.toHaveBeenCalled();
+    expect(d.refresh).toHaveBeenCalled();
+    const tools = [{ id: "claude", name: "Claude Code", role: "agent", present: true, version: "2.1.0", latest: "2.2.0", healthy: true }] as never;
+    expect(allNeeds({ needs: [], tools, nowMs: 0, held: heldUpdates() })).toEqual([]);
+    const newer = [{ id: "claude", name: "Claude Code", role: "agent", present: true, version: "2.1.0", latest: "2.3.0", healthy: true }] as never;
+    expect(allNeeds({ needs: [], tools: newer, nowMs: 0, held: heldUpdates() }).map((n) => n.id)).toEqual(["update:claude"]);
+  });
+
+  it("later for all holds the update items too and sends only the CLI's ids to the CLI", async () => {
+    resetHeldUpdates();
+    const d = deps();
+    await dispatchV3({ type: "needs-later-all", updates: [{ id: "update:codex", version: "0.150.0" }] }, d);
+    expect(d.ipc.needsLater.mock.calls).toEqual([["n1"], ["n2"]]);
+    expect(heldUpdates()).toEqual({ "update:codex": "0.150.0" });
+  });
+
+  // A vault-only entry has no transcript for `sessions resume`: it is restored from the vault first.
+  it("resume of an entry kept only in the vault restores it first, then resumes", async () => {
+    const d = deps();
+    const vaultRestore = vi.fn(async () => {});
+    (d.ipc as Record<string, unknown>).vaultRestore = vaultRestore;
+    await dispatchV3({ type: "library", op: "resume", key: "k", fromVault: true }, d);
+    expect(vaultRestore).toHaveBeenCalledWith("k");
+    expect(d.open).toHaveBeenLastCalledWith({ kind: "terminal", run: { args: ["sessions", "resume", "k", "--yes"], title: "Resume" } });
+    vaultRestore.mockRejectedValueOnce(new Error("the vault copy of k does not match its hash"));
+    d.open.mockClear();
+    await dispatchV3({ type: "library", op: "resume", key: "k", fromVault: true }, d);
+    expect(d.open).not.toHaveBeenCalled();
+    expect(d.toast).toHaveBeenLastCalledWith({ tone: "alert", text: "Restore from the vault failed: the vault copy of k does not match its hash" });
+  });
+
   it("keep an account also puts off its pace suggestion, in the queue and as an answer", async () => {
     const d = { ...deps([need({ id: "n2", kind: "limit", subject: "claude/work" }), need({ id: "p", kind: "pace", subject: "claude/work" })]), requests: () => [{ id: "r-pace", account: "claude/work", state: "open", expiresAt: new Date(Date.now() + 3_600_000).toISOString(), reason: { kind: "pace", window: "seven_day", fill: 60, resetsAt: null }, session: null, rev: 1, raisedBy: "as-daemon", raisedAt: "", candidates: [] }] as never };
     const decide = vi.fn(async () => {});
@@ -134,6 +173,19 @@ describe("dispatchV3", () => {
     await dispatchV3({ type: "start", plan: { ...plan, where: "terminal" } }, d);
     expect(d.ipc.startInTerminal).toHaveBeenCalledWith("claude", "/r");
     expect(d.open).not.toHaveBeenCalled();
+  });
+
+  it("start: a hosted session opens in the main tab once it runs; a terminal start opens nothing here", async () => {
+    const d = deps();
+    const openTab = vi.fn();
+    Object.assign(d, { openTab });
+    d.ipc.hostStart.mockResolvedValueOnce("claude/work/new-id" as never);
+    const plan = { folder: "/r", gitState: null, worktree: false, tool: "claude" as const, model: "", thinking: "", where: "hosted" as const };
+    await dispatchV3({ type: "start", plan }, d);
+    expect(openTab).toHaveBeenCalledWith("claude/work/new-id");
+    openTab.mockClear();
+    await dispatchV3({ type: "start", plan: { ...plan, where: "terminal" } }, d);
+    expect(openTab).not.toHaveBeenCalled();
   });
 
   it("start: the model, thinking and new worktree shown in the dialog reach the session, hosted or in the terminal", async () => {
@@ -315,6 +367,12 @@ describe("dispatchV3", () => {
     expect(d.openUrl).not.toHaveBeenCalled();
   });
 
+  it("blocker: a session stopped at its usage limit does not wait in its terminal; its PR step runs (audit 10)", async () => {
+    const d = deps([need({ id: "l1", kind: "limit", subject: "claude/work/a" })]);
+    await dispatchV3({ type: "blocker", key: "claude/work/a" }, d);
+    expect(d.ipc.focusSessionTerminal).not.toHaveBeenCalled();
+  });
+
   it("Open PR opens the PR's page", () => {
     const d = deps([]);
     dispatchV3({ type: "open-pr", key: "claude/work/a" }, d);
@@ -437,8 +495,6 @@ describe("dispatchV3", () => {
     const d = deps();
     dispatchV3({ type: "account", op: "add" }, d);
     expect(d.open).toHaveBeenLastCalledWith({ kind: "add-account" });
-    await dispatchV3({ type: "account", op: "use", key: "claude:home" }, d);
-    expect(d.act.setDefault).toHaveBeenCalledWith("claude:home");
     dispatchV3({ type: "account", op: "more", key: "claude:home" }, d);
     expect(d.open).toHaveBeenLastCalledWith({ kind: "account", id: "claude:home" });
     dispatchV3({ type: "account", op: "terminal", key: "codex:cx" }, d);

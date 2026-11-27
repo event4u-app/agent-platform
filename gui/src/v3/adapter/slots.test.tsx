@@ -13,6 +13,17 @@ describe("2.11 settings screens inside the v3 settings page", () => {
     expect(String((el as ReactElement<{ className?: string }>).props.className)).toMatch(/\bflex-col\b.*\bgap-5\b/);
   });
 
+  it("Distribution gets the v3 window's way to Accounts › pools (the 2.11 store's screen is not read in v3)", () => {
+    const accountsPools = () => {};
+    const el = settingsSection("Distribution", { accountsPools }) as ReactElement<{ children: ReactElement<{ onProjectsAndPools?: () => void }> }>;
+    expect(el.props.children.props.onProjectsAndPools).toBe(accountsPools);
+  });
+
+  it("General leaves out the 2.11 Light/Dark/System row: v3's own Appearance page themes the window", () => {
+    const el = settingsSection("General") as ReactElement<{ children: ReactElement<{ appearance?: boolean }> }>;
+    expect(el.props.children.props.appearance).toBe(false);
+  });
+
   it("v3's own sections stay out of it", () => {
     expect(settingsSection("Appearance")).toBeNull();
   });

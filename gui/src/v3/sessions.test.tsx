@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { SessionRow, SessionsZone, childNoun, childrenFromCli, liveOrder, sortLive, type RowSession } from "./sessions.js";
+import { SessionRow, SessionsZone, childNoun, childrenFromCli, endedRows, liveOrder, sortLive, type RowSession } from "./sessions.js";
 
 afterEach(cleanup);
 const s = (key: string, over: Partial<RowSession> = {}): RowSession => ({ key, title: `title ${key}`, state: "idle", account: { name: "work", nearLimit: false }, branch: "main", pr: null, children: [], needsYou: false, ...over });
@@ -76,9 +76,9 @@ describe("Sessions zone (spec §5.2)", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("no 'Done today' link under the list — it lives on the left stripe (owner, 2026-11-26)", () => {
-    render(zone([s("a"), s("d1", { state: "done", doneToday: true }), s("d2", { state: "done", doneToday: true })], { endedCounts: [{ id: "Done today", count: 2 }, { id: "Older", count: 0 }] }));
-    expect(screen.queryByText(/Done today/)).toBeNull();
+  it("no 'Last 7 days' link under the list — it lives on the left stripe (owner, 2026-11-26)", () => {
+    render(zone([s("a"), s("d1", { state: "done", lastWeek: true }), s("d2", { state: "done", lastWeek: true })], { endedCounts: [{ id: "Last 7 days", count: 2 }, { id: "Older", count: 0 }] }));
+    expect(screen.queryByText(/Last 7 days/)).toBeNull();
     expect(screen.queryByText("Clean up")).toBeNull();
   });
 });
@@ -305,18 +305,18 @@ describe("ended sessions under the status grouping", () => {
   const NOW = new Date(2026, 10, 24, 15, 0).getTime();
   const rows = [
     s("claude/w/live", { state: "working" }),
-    s("claude/w/today", { state: "done", doneToday: true, lastActiveMs: NOW - 60 * 60_000 }),
-    s("claude/w/old", { state: "done", doneToday: true, lastActiveMs: NOW - 26 * 60 * 60_000 }),
+    s("claude/w/week", { state: "done", lastWeek: true, lastActiveMs: NOW - 26 * 60 * 60_000 }),
+    s("claude/w/old", { state: "done", older: true, lastActiveMs: NOW - 8 * 24 * 60 * 60_000 }),
   ];
-  it("pins Done today and Older below the list; each opens All sessions", () => {
+  it("pins Last 7 days and Older below the list; each opens All sessions", () => {
     const onDoneToday = vi.fn();
     render(zone(rows, { group: "status", nowMs: NOW, onDoneToday }));
     const pinned = document.querySelector("[data-done-groups]") as HTMLElement;
-    expect(pinned.textContent).toMatch(/Done today1.*Older1/);
+    expect(pinned.textContent).toMatch(/Last 7 days1.*Older1/);
     expect(screen.queryByText("title claude/w/today")).toBeNull();
     for (const b of pinned.querySelectorAll('button[title^="Open All sessions"]')) fireEvent.click(b);
     // Each opens All sessions on its own tab.
-    expect(onDoneToday.mock.calls).toEqual([["today"], ["older"]]);
+    expect(onDoneToday.mock.calls).toEqual([["week"], ["older"]]);
   });
   it("leaves an empty row out", () => {
     render(zone(rows.slice(0, 2), { group: "status", nowMs: NOW }));
@@ -344,6 +344,31 @@ describe("the running count's glyph names what runs", () => {
 
   it("a running arena shows the swords", () => {
     expect(glyph([arena("working"), bot("done")]).svg).toMatch(/lucide-swords/);
+  });
+});
+
+describe("the card's branch says why there is none (audit 2)", () => {
+  const on = { onSelect: () => {}, onToggleChildren: () => {}, onCheck: () => {} };
+  const line = (over: Partial<RowSession>) => {
+    const { container, unmount } = render(<SessionRow s={s("a", { branch: null, ...over })} comfortable {...on} />);
+    const text = (container.querySelector(".mt-0\\.5") as HTMLElement).textContent;
+    unmount();
+    return text;
+  };
+  it("detached HEAD for a checkout on no branch, no repo only without a repository, nothing when not known", () => {
+    expect(line({ noBranch: "detached" })).toContain("detached HEAD");
+    expect(line({ noBranch: "none" })).toContain("no repo");
+    const unknown = line({});
+    expect(unknown).not.toContain("no repo");
+    expect(unknown).toBe("work");
+    expect(line({ branch: "feat/x", pr: { number: 3, ci: "SUCCESS", mergeable: "MERGEABLE" } })).toBe("work·feat/x· #3");
+  });
+});
+
+describe("the Last 7 days and Older counts follow the data's buckets (owner, 2026-11-27)", () => {
+  it("counts each session under the row the data filed it in; listed ones under neither", () => {
+    const rows = [s("a"), s("w1", { state: "done", lastWeek: true }), s("w2", { state: "idle", lastWeek: true }), s("o", { state: "done", older: true })];
+    expect(endedRows(rows)).toEqual([{ id: "Last 7 days", count: 2 }, { id: "Older", count: 1 }]);
   });
 });
 

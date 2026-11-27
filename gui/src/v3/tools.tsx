@@ -25,6 +25,8 @@ export interface ToolRowView {
   installable?: boolean;
   /** The command the tool's own hint names, for a tool the app cannot install. */
   how?: string | null;
+  /** Why an unhealthy tool needs a look (the CLI's hint), shown on its chip. */
+  hint?: string | null;
 }
 
 const STATUS_CHIP: Partial<Record<ToolStatus, string>> = { ok: "up to date", unknown: "latest unknown", attention: "needs a look" };
@@ -66,7 +68,7 @@ export function ToolsPage({ rows, checking, on, below }: { rows: ToolRowView[]; 
                   <Download /> Install
                 </Act>
               ) : (
-                <Chip tone={t.status === "attention" ? "warn" : undefined} kind={t.status === "attention" ? "status" : "meta"}>
+                <Chip tone={t.status === "attention" ? "warn" : undefined} kind={t.status === "attention" ? "status" : "meta"} title={t.status === "attention" ? (t.hint ?? undefined) : undefined}>
                   {STATUS_CHIP[t.status] ?? t.status}
                 </Chip>
               )}
@@ -80,14 +82,14 @@ export function ToolsPage({ rows, checking, on, below }: { rows: ToolRowView[]; 
 }
 
 /** The whole Needs-you queue: the CLI's items, then one update per outdated tool. The one count the window and the tray show (5.3). Pure. */
-export function allNeeds(d: { needs: readonly NeedItem[]; tools: readonly ToolEntry[]; nowMs: number }): NeedItem[] {
-  return [...d.needs, ...updateNeeds(d.tools, new Date(d.nowMs).toISOString())];
+export function allNeeds(d: { needs: readonly NeedItem[]; tools: readonly ToolEntry[]; nowMs: number; held?: Readonly<Record<string, string>> }): NeedItem[] {
+  return [...d.needs, ...updateNeeds(d.tools, new Date(d.nowMs).toISOString(), d.held)];
 }
 
-/** One "update" item per installed tool behind its latest version; dismissing with Later holds until the next version. Pure. */
-export function updateNeeds(tools: readonly ToolEntry[], since: string): NeedItem[] {
+/** One "update" item per installed tool behind its latest version; one put off with Later (`held`: id → version) stays away until the next version. Pure. */
+export function updateNeeds(tools: readonly ToolEntry[], since: string, held: Readonly<Record<string, string>> = {}): NeedItem[] {
   return tools
-    .filter((t) => t.present && t.version && t.latest && t.latest !== t.version)
+    .filter((t) => t.present && t.version && t.latest && t.latest !== t.version && held[`update:${t.id}`] !== t.latest)
     .map((t) => ({
       id: `update:${t.id}`,
       kind: "update",

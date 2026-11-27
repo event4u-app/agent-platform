@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { LimitsPopover, LimitsStrip, aheadOfPace, paceFor, tightest, tone, type LimitAccount } from "./limits.js";
+import { LimitsPopover, LimitsStrip, RoomLeft, aheadOfPace, paceFor, tightest, tone, type LimitAccount } from "./limits.js";
 
 afterEach(cleanup);
 const NOW = Date.UTC(2026, 10, 2, 12);
@@ -94,6 +94,25 @@ describe("limits (spec §5.3, §7.5)", () => {
     fireEvent.click(screen.getByText("Move its session…"));
     expect(onMove).toHaveBeenCalledOnce();
     expect(aheadOfPace(acct({ windows: [{ label: "5h", used: 50, resetsAtMs: null, pace: 45 }] }))).toEqual([]);
+  });
+});
+
+describe("limit words that match the account", () => {
+  it("the popover and Room left say At limit at the protect line", () => {
+    const full = acct({ windows: [{ label: "week", used: 100, resetsAtMs: null, pace: null }] });
+    render(<LimitsPopover a={full} nowMs={NOW} onMove={vi.fn()} onAccounts={vi.fn()} />);
+    expect(screen.getByText("At limit")).toBeTruthy();
+    expect(screen.queryByText("Near limit")).toBeNull();
+    cleanup();
+    render(<RoomLeft accounts={[full]} nowMs={NOW} />);
+    expect(screen.getByText("At limit")).toBeTruthy();
+  });
+
+  it("a stale row of a signed-out account asks for a sign-in on hover, never 'refreshing'", () => {
+    render(<LimitsStrip accounts={[acct({ signIn: true, checkedMs: NOW - 7 * H })]} nowMs={NOW} openKey={null} onOpen={vi.fn()} onSignIn={vi.fn()} />);
+    const tip = screen.getByText("Sign in ›").closest("[role=button]")!.getAttribute("title")!;
+    expect(tip).toMatch(/sign in to update/);
+    expect(tip).not.toMatch(/refreshing/);
   });
 });
 

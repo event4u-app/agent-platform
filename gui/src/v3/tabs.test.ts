@@ -139,6 +139,18 @@ describe("tab strip state", () => {
     expect(nextActive(["a", "b", "c"], ["c"], "a", "b")).toBe("c");
     expect(nextActive(["a"], [], "a", "a")).toBeNull();
   });
+
+  it("a tab asked for by its copy id is that tab; nothing is replaced", async () => {
+    const { openInDefault } = await import("./tabs.js");
+    const s = { ...EMPTY_TABS, order: ["m", "a", "b", "b#2"] };
+    expect(openInDefault(s, "b#2")).toEqual({ state: s, id: "b#2" });
+  });
+
+  it("nothing to reopen when no closed tab can open any more", () => {
+    const s = closeTab({ ...EMPTY_TABS, order: ["m", "gone"] }, "gone");
+    expect(canReopen(s)).toBe(true);
+    expect(canReopen(s, (id) => id !== "gone")).toBe(false);
+  });
 });
 
 describe("the default tab and more tabs of one session (owner, 2026-11-25)", () => {

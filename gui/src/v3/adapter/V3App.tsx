@@ -11,26 +11,26 @@ import { useEngines } from "../../redesign/engines/index.js";
 import { OverlayHost } from "../../redesign/Hosts.js";
 import { PoolsSection } from "../../redesign/screens/pools-panel.js";
 import { UsageHistory, useUsageHistory } from "../../redesign/screens/usage-history.js";
-import { openExternal } from "../../redesign/screens/tools.js";
+import { openExternal, useAgentConfigLatest } from "../../redesign/screens/tools.js";
 import { appRequest, useTrayRequests } from "../../redesign/tray/bridge.js";
-import { getDoneAfterMin, getFocusTerminal, getLimitAutoOpen, getStartChoice, setFocusTerminalFlag, setNotifLastRead, setStartChoice } from "../../settings-store.js";
+import { getFocusTerminal, getLimitAutoOpen, getStartChoice, setFocusTerminalFlag, setNotifLastRead, setStartChoice } from "../../settings-store.js";
 import { AcRoot } from "../../ui/AcRoot.js";
 import { useHomeDir } from "../../lib/paths.js";
 import { Toaster } from "../../ui/Toaster.js";
 import { emptyViewModel, loadViewModel } from "../../vm/load.js";
-import { ASProvider, useAS } from "../../vm/store.js";
+import { ASProvider, useAS, type Overlay } from "../../vm/store.js";
 import type { IdentityColor } from "../../vm/types.js";
 import { useServiceOutcomes } from "../../vm/service-outcomes.js";
 import { ChatAccountDialog, Modal, TakeoverDialog, type NewSessionPlan } from "../dialogs.js";
 import { Act } from "../kit.js";
 import type { ChangedFile } from "../panels.js";
 import type { Appearance } from "../themes/resolve.js";
-import { V3Window, type V3Action, type V3Slots } from "../window.js";
+import { PLATFORM, V3Window, type V3Action, type V3Slots } from "../window.js";
 import { localLayout } from "../layout.js";
-import { KEYS_STORAGE, withRebinds } from "../keys.js";
+import { KEYS_STORAGE, label as keyLabel, withRebinds } from "../keys.js";
 import { dispatchV3, type DispatchDeps } from "./actions.js";
 import { applyAppearance, loadAppearance, saveAppearance, themeVars } from "./appearance.js";
-import { chatStart, hasOpenPr, initialPlan, nextTurnReached, NO_TERMINAL_WHY, sessionKey, startKey, toV3Data, worktreeOf, type AdapterEnv, type NextTurn, type SessionTerminal } from "./data.js";
+import { chatStart, hasOpenPr, initialPlan, lastStartFolder, nextTurnReached, NO_TERMINAL_WHY, sessionKey, startKey, toV3Data, worktreeOf, type AdapterEnv, type NextTurn, type SessionTerminal } from "./data.js";
 import { SessionBody, SubagentTranscript, ToolsSlot, settingsSection } from "./slots.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./deliberation.js";
 import { BoardPage } from "../board/BoardPage.js";
@@ -140,8 +140,20 @@ export function useTheme(): ThemeState & { mode: "dark" | "light" } {
   return { appearance, setAppearance, prefersDark, vars, mode };
 }
 
+/** Where a tray request lands in this window: a session opens as its tab, the Needs-you sheet as the
+ *  window's own inbox, Start as the New-session dialog, the rest as the store's overlays. */
+export function routeTrayOverlay(o: Overlay, h: { start: () => void; session: (key: string) => void; inbox: () => void; open: (o: Overlay) => void }): void {
+  if (o.kind === "start") return h.start();
+  if (o.kind === "session") return h.session(o.id);
+  if (o.kind === "notifications") return h.inbox();
+  h.open(o);
+}
+
 export function V3Frame({ theme }: { theme: ThemeState }) {
   const s = useAS();
+  // agent-config's latest comes from its releases, not the load: looked up whatever page is open,
+  // so Needs you, the badge and the tray count its update (a reload would drop a Tools-page-only patch).
+  useAgentConfigLatest(s);
   // Terminal or chat for each session that runs in the user's own terminal (both read-only), kept across restarts.
   const [ownViews, setOwnViewsState] = useState<ReadonlyMap<string, OwnView>>(() => {
     try {
@@ -165,12 +177,22 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
   const sRef = useRef(s);
   sRef.current = s;
   const chatsRunning = useRef(0);
-  useEngines({ chatsHere: () => chatsRunning.current });
+  // v3's window opens its own limit DecisionSheet; the 2.11 one would open a second sheet for the same limit.
+  useEngines({ chatsHere: () => chatsRunning.current, limitAutoOpen: false });
   const [needFocus, setNeedFocus] = useState<{ id: string; n: number } | undefined>(undefined);
   // The tray's Start session opens this window's v3 New-session dialog, not the 2.11 one.
   const [newSession, setNewSession] = useState<{ n: number } | undefined>(undefined);
+  // The tray's "N more" and Away open this window's Needs-you sheet; a session row its tab (set once openTab exists).
+  const [inbox, setInbox] = useState<{ n: number } | undefined>(undefined);
+  const openTabRef = useRef<(key: string) => void>(() => undefined);
   useTrayRequests(
-    (o) => (o.kind === "start" ? setNewSession((p) => ({ n: (p?.n ?? 0) + 1 })) : s.open(o)),
+    (o) =>
+      routeTrayOverlay(o, {
+        start: () => setNewSession((p) => ({ n: (p?.n ?? 0) + 1 })),
+        session: (key) => openTabRef.current(key),
+        inbox: () => setInbox((p) => ({ n: (p?.n ?? 0) + 1 })),
+        open: s.open,
+      }),
     undefined,
     (payload) => {
       const req = appRequest(sRef.current, payload);
@@ -231,7 +253,9 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
   }, []);
 
   const rows = useMemo(() => [...(s.sessionRows ?? []), ...feeds.codexRows], [s.sessionRows, feeds.codexRows]);
-  const lastFolder = rows.find((r) => r.cwd)?.cwd ?? "~";
+  const home = useHomeDir();
+  // The rows come grouped by account, so the newest session's folder is looked for, not the first row's.
+  const lastFolder = useMemo(() => lastStartFolder(rows, home), [rows, home]);
   // Read again after each start, so the dialog opens on the choice just made.
   const [startsMade, setStartsMade] = useState(0);
   // Until `host list` has answered, a remembered hosted start stays as remembered.
@@ -248,7 +272,6 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
   );
   const live = draft ?? plan;
   const terminalApp = terminalAppFor(s.platform);
-  const home = useHomeDir();
   const route = useRoute(live.tool, live.folder);
   // A new chat is Claude's: its route is read for Claude, whatever the dialog last showed.
   const chatRoute = useRoute("claude", lastFolder);
@@ -259,6 +282,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
   chatsRunning.current = chats.rows.filter((r) => r.live).length;
   const [focus, setFocus] = useState<{ key: string; n: number } | undefined>(undefined);
   const openTab = (key: string) => setFocus((f) => ({ key: chats.tabOf(key) ?? key, n: (f?.n ?? 0) + 1 }));
+  openTabRef.current = openTab;
   const [chatAsk, setChatAsk] = useState<{ name: string; color: IdentityColor }[] | null>(null);
   const startChat = (profile: string) => {
     const tab = `claude/${profile}/chat-${Date.now().toString(36)}`;
@@ -284,7 +308,6 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     terminalApp,
     changes,
     changesMore,
-    doneAfterMs: getDoneAfterMin() * 60_000,
     wantChanges,
     terminals,
     wantTerminal,
@@ -459,7 +482,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     body: (key) => {
       const tab = chats.tabOf(key);
       const chat = tab ? chats.states.get(tab) : undefined;
-      if (tab) return chat ? <ChatView b={chat} sessionKey={key} findFiles={(q) => ipc.sessionFiles(chat.session?.key ?? key, q)} worktreeOf={worktreeOf(byKey.get(chat.session?.key ?? key))} /> : <p className="m-auto text-[13px] text-ac-muted">Starting the chat…</p>;
+      if (tab) return chat ? <ChatView b={chat} sessionKey={key} stopKbd={keyLabel(keys.stopTurn, PLATFORM)} findFiles={(q) => ipc.sessionFiles(chat.session?.key ?? key, q)} worktreeOf={worktreeOf(byKey.get(chat.session?.key ?? key))} /> : <p className="m-auto text-[13px] text-ac-muted">Starting the chat…</p>;
       // Last seen in the chat (still parked for it): opening the session brings the chat back — once per
       // opening, and never after the person chose the terminal here.
       const resume = resumesChat({ inChat: false, hosted: hostedKeys.has(key), parked: parkedKeys.has(key) });
@@ -536,7 +559,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
 
   return (
     <>
-      <V3Window data={data} slots={slots} act={act} focus={focus} needFocus={needFocus} newSession={newSession} layout={localLayout} keys={keys} autoOpenLimits={getLimitAutoOpen()} />
+      <V3Window data={data} slots={slots} act={act} focus={focus} needFocus={needFocus} newSession={newSession} inbox={inbox} layout={localLayout} keys={keys} autoOpenLimits={getLimitAutoOpen()} />
       {chats.runners}
       <OverlayHost />
       <Toaster toasts={s.toasts} onDismiss={s.dismissToast} />

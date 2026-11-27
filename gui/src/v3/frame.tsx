@@ -61,7 +61,7 @@ export function TitleBar({
       <div data-tauri-drag-region className="flex flex-1 justify-center self-stretch items-center">
         <button type="button" onClick={onSearch} className="inline-flex h-7 w-[420px] items-center gap-2 rounded-md border border-ac-line2 bg-ac-bg px-2.5 text-xs text-ac-muted">
           <Search className="size-3.5" />
-          <span className="flex-1 truncate text-left">Go to session, account, branch, PR, or run a command…</span>
+          <span className="flex-1 truncate text-left">Go to session, branch, PR, or run a command…</span>
           <Kbd>⌘K</Kbd>
         </button>
       </div>
@@ -190,7 +190,7 @@ export function leftItems(needsYouHidden: boolean, running: Record<RunKind, numb
     { id: "accounts", label: "Accounts", icon: <Layers /> },
     { id: "tools", label: "Tools", icon: <Wrench /> },
     // Ended sessions, one click from anywhere (owner, 2026-11-25): All sessions on that tab; no count.
-    { id: "done-today", label: "Done today", icon: <CalendarCheck />, gap: true },
+    { id: "last-7-days", label: "Last 7 days", icon: <CalendarCheck />, gap: true },
     { id: "older", label: "Older", icon: <Archive /> },
     // Bottom (owner, 2026-11-25): what runs across sessions, each with its running count — Councils, Arenas, Panels.
     { id: "councils", label: "Councils", icon: <Users />, badge: running.council, bottom: true },
@@ -199,10 +199,11 @@ export function leftItems(needsYouHidden: boolean, running: Record<RunKind, numb
   ];
 }
 
-export function rightItems(blocker: boolean): StripeItem[] {
+/** `changesNote`: commits that wait for a PR — a dot on Changes, said in its label. */
+export function rightItems(blocker: boolean, changesNote: string | null = null): StripeItem[] {
   return [
     { id: "summary", label: "Summary  ⌘I", icon: <PanelLeft className="rotate-180" />, dot: blocker },
-    { id: "changes", label: "Changes", icon: <FileDiff /> },
+    { id: "changes", label: changesNote ? `Changes · ${changesNote}` : "Changes", icon: <FileDiff />, dot: !!changesNote },
     { id: "children", label: "Children", icon: <Network /> },
   ];
 }
@@ -242,6 +243,7 @@ export function Shell({
   inboxOpen,
   needsYou,
   blocker,
+  changesNote,
   rightWhy,
   sessionsWindow,
   centre,
@@ -262,6 +264,8 @@ export function Shell({
   needsYou: boolean;
   /** The active session has a blocker: the Summary button dots while Summary is closed. */
   blocker: boolean;
+  /** Commits waiting for a PR ("8 commits without a PR"): a dot on the Changes button; null: none. */
+  changesNote?: string | null;
   /** Why the session panels cannot open (a page tab is active); absent: they can. */
   rightWhy?: string | null;
   sessionsWindow: ReactNode;
@@ -293,7 +297,7 @@ export function Shell({
           <Island grow>{centre}</Island>
           {frame.right && !rightWhy && rightWindow && <Island>{rightWindow}</Island>}
         </div>
-        <Stripe side="right" items={rightItems(blocker && frame.right !== "summary")} active={frame.right} why={rightWhy} onSelect={frame.selectRight} />
+        <Stripe side="right" items={rightItems(blocker && frame.right !== "summary", frame.right === "changes" ? null : (changesNote ?? null))} active={frame.right} why={rightWhy} onSelect={frame.selectRight} />
       </div>
       {/* The status bar sits on the frame under the islands, as PhpStorm's breadcrumb line. */}
       {status}

@@ -5,6 +5,7 @@
  */
 
 import { liveOrder, type RowSession } from "./sessions.js";
+import { sessionOf } from "./tabs.js";
 
 export interface WindowLayout {
   tabs: string[];
@@ -73,7 +74,8 @@ export function parseLayout(raw: string | null): Partial<WindowLayout> | null {
  */
 export function startTabs(saved: Partial<WindowLayout> | null, sessions: readonly RowSession[]): { tabs: string[]; active: string | null } {
   const known = new Set(sessions.map((s) => s.key));
-  const tabs = (saved?.tabs ?? []).filter((k) => known.has(k));
+  // A copy (`<key>#2`) comes back while its session is still there.
+  const tabs = (saved?.tabs ?? []).filter((k) => known.has(sessionOf(k)));
   if (tabs.length) return { tabs, active: saved?.active && tabs.includes(saved.active) ? saved.active : tabs[0] };
   const first = liveOrder(sessions)[0];
   return first ? { tabs: [first.key], active: first.key } : { tabs: [], active: null };

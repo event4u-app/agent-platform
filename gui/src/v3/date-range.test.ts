@@ -11,6 +11,16 @@ describe("time range", () => {
     expect(p.yesterday).toEqual({ from: at(23), to: at(24) - 1 });
     expect(p["7d"]).toEqual({ from: at(18), to: null });
   });
+  it("quick picks: last 3 days from a midnight, last month and last quarter as the previous calendar ones", () => {
+    const p = Object.fromEntries(presets(NOW).map((x) => [x.id, x.range]));
+    expect(p["3d"]).toEqual({ from: at(22), to: null });
+    expect(p.month).toEqual({ from: new Date(2026, 9, 1).getTime(), to: new Date(2026, 10, 1).getTime() - 1 });
+    expect(p.quarter).toEqual({ from: new Date(2026, 6, 1).getTime(), to: new Date(2026, 9, 1).getTime() - 1 });
+    // January: the previous month and quarter lie in the year before.
+    const jan = Object.fromEntries(presets(new Date(2027, 0, 10, 9).getTime()).map((x) => [x.id, x.range]));
+    expect(jan.month).toEqual({ from: new Date(2026, 11, 1).getTime(), to: new Date(2027, 0, 1).getTime() - 1 });
+    expect(jan.quarter).toEqual({ from: new Date(2026, 9, 1).getTime(), to: new Date(2027, 0, 1).getTime() - 1 });
+  });
   it("open ends let everything through; an unknown time only passes Any time", () => {
     expect(inRange(at(20), ANY_TIME)).toBe(true);
     expect(inRange(null, ANY_TIME)).toBe(true);

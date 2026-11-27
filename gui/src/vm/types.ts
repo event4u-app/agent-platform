@@ -28,6 +28,8 @@ export type AccountState = "ready" | "near-limit" | "checking" | "limited" | "wr
 export interface Protection {
   enabled: boolean;
   thresholdPct: number;
+  /** Claude Code's own wait at the limit; null when not read or not Claude. */
+  hostWaits?: "on" | "off" | "default" | "unknown" | null;
 }
 
 export type AuthState = "connected" | "refreshing" | "expiring" | "sign-in-needed" | "wrong-account" | "unknown";

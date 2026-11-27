@@ -6,9 +6,10 @@
  *
  * - tooling sweep: kept until "Check now" forces one, or a focus finds it
  *   older than FOCUS_RESWEEP_MS;
- * - latest-version lookups: at most once per LATEST_TTL_MS per tool, forced
- *   sweep or not (a failure is remembered too — a rate-limited answer must not
- *   be retried on the next reload);
+ * - latest-version lookups: at most once per LATEST_TTL_MS per tool (a failure
+ *   is remembered too — a rate-limited answer must not be retried on the next
+ *   reload); "Check now" asks again for a failed one or one older than
+ *   LATEST_RECHECK_MS;
  * - doctor: kept until Health asks again (screen open, "Check again", a repair).
  *
  * One cache for both windows: the tray and the main window are separate
@@ -20,6 +21,8 @@
 
 export const FOCUS_RESWEEP_MS = 60_000;
 export const LATEST_TTL_MS = 3_600_000;
+/** "Check now" asks again for a latest version older than this (a failed one always). */
+export const LATEST_RECHECK_MS = 5 * 60_000;
 
 interface Entry<T> {
   at: number;
@@ -116,10 +119,20 @@ export async function cachedDoctor<T>(run: () => Promise<T>, now: () => number =
   return cached(doctor, force, run, (e) => ((doctor = e), writeShared((s) => void (s.doctor = e))), now);
 }
 
-/** A tool's latest version, looked up at most once per LATEST_TTL_MS. */
+/** When "Check now" asked for the latest versions again (this window); null: never. */
+let latestRecheckAt: number | null = null;
+
+/** "Check now": the next load asks again for each latest version that failed or is older
+ *  than LATEST_RECHECK_MS. A lookup made after this keeps the hourly rule. */
+export function recheckLatestOnNextLoad(now: () => number = Date.now): void {
+  latestRecheckAt = now();
+}
+
+/** A tool's latest version, looked up at most once per LATEST_TTL_MS (or again after "Check now"). */
 export async function cachedLatest(id: string, lookup: () => Promise<string | null>, now: () => number = Date.now): Promise<string | null> {
   const hit = newer(latest.get(id), readShared().latest?.[id]);
-  if (hit && now() - hit.at < LATEST_TTL_MS) return hit.value;
+  const recheck = hit && latestRecheckAt !== null && hit.at < latestRecheckAt && (hit.value === null || latestRecheckAt - hit.at > LATEST_RECHECK_MS);
+  if (hit && !recheck && now() - hit.at < LATEST_TTL_MS) return hit.value;
   const value = await lookup().catch(() => null);
   const entry = { at: now(), value };
   latest.set(id, entry);
@@ -132,6 +145,7 @@ export function resetSlowCache(): void {
   tooling = null;
   doctor = null;
   latest.clear();
+  latestRecheckAt = null;
   forceTooling = false;
   forceDoctor = false;
   try {

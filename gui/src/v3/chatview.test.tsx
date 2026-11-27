@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import fx from "./fixtures/timeline-claude-2.1.316.json";
 import { ChatView } from "./chatview.js";
+import { stopTurn } from "./turn-stop.js";
 import type { Chat } from "./adapter/chats.js";
 import { fold, type AsEvent } from "./timeline.js";
 
@@ -36,6 +37,18 @@ function chat(over: Partial<Chat> = {}): Chat {
 }
 
 describe("ChatView", () => {
+  it("registers its stop for the window's ⌘. while a turn runs, under the tab's key", () => {
+    const running = [{ t: "turn", id: "u", at: null }, { t: "message", id: "u", role: "user", text: "go", images: 0 }] as AsEvent[];
+    const c = chat({ events: running });
+    const { unmount } = render(<ChatView b={c} sessionKey="claude/w/tab" />);
+    expect(stopTurn("claude/w/tab")).toBe(true);
+    expect(c.interrupt).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(stopTurn("claude/w/tab")).toBe(false);
+    render(<ChatView b={chat({ turnOpen: false })} sessionKey="claude/w/idle" />);
+    expect(stopTurn("claude/w/idle")).toBe(false);
+  });
+
   it("header: model, mode, the last turn and what it cost; the approval card answers through the bridge", () => {
     const c = chat();
     render(<ChatView b={c} />);

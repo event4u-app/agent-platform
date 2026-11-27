@@ -12,7 +12,7 @@ import { Button, IconButton } from "../ui/Button.js";
 import { Segmented } from "../ui/Segmented.js";
 import { Select } from "../ui/Select.js";
 import { TextInput } from "../ui/TextInput.js";
-import { typedFolder } from "../lib/paths.js";
+import { expandHome, typedFolder } from "../lib/paths.js";
 import type { IdentityColor, SessionState } from "../vm/types.js";
 import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import { Kbd } from "../ui/Typography.js";
@@ -108,6 +108,8 @@ export interface NewSessionFacts {
   account: { name: string; color: IdentityColor; chosen?: true; reason: string; limits: LimitAccount; why: string[]; paceText: string | null };
   /** Strategy `ask`: the accounts to choose from; Start waits for a choice. */
   ask?: { name: string; color: IdentityColor }[];
+  /** No account of the tool can start (none, or all disabled): the box says so and Start is off. */
+  noAccount?: true;
   /** The exact command the start runs, for the preview. */
   command: string;
   nowMs: number;
@@ -125,7 +127,9 @@ export function thinkingFor(levels: string[], current: string): string {
 export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }: { initial: NewSessionPlan; facts: NewSessionFacts; onChange?: (p: NewSessionPlan) => void; onStart: (p: NewSessionPlan) => void; onClose: () => void }) {
   // Without tmux nothing here keeps a hosted session running, so it is not offered.
   const hostable = facts.hosting === "persistent";
-  const [p, setP] = useState<NewSessionPlan>(() => (hostable || initial.where !== "hosted" ? initial : { ...initial, where: "terminal" }));
+  // Read on every render, not once: hosting may be learned after the dialog opened.
+  const [plan, setP] = useState<NewSessionPlan>(initial);
+  const p: NewSessionPlan = hostable || plan.where !== "hosted" ? plan : { ...plan, where: "terminal" };
   const [why, setWhy] = useState(false);
   const [preview, setPreview] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -133,7 +137,8 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
   const [typed, setTyped] = useState("");
   const [typedError, setTypedError] = useState<string | null>(null);
   const set = (patch: Partial<NewSessionPlan>) => {
-    const next = { ...p, ...patch };
+    // From the plan as kept, so a hosted choice survives while hosting is not known yet.
+    const next = { ...plan, ...patch };
     if (patch.tool && patch.tool !== p.tool) {
       // A chosen account and a model belong to the tool they were chosen for:
       // another tool starts on its routed account and its own default model.
@@ -143,14 +148,16 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
     }
     if (patch.account === undefined && "account" in patch) delete next.account;
     setP(next);
-    onChange?.(next);
+    onChange?.(hostable || next.where !== "hosted" ? next : { ...next, where: "terminal" });
   };
   const toolName = TOOL_NAME[p.tool];
   const asks = !!facts.ask;
-  const ready = !asks || !!p.account;
+  // No shell sits between the GUI and the CLI: the `~` stand-in for no folder yet goes out as the home folder.
+  const folder = p.folder === "~" ? expandHome(p.folder, facts.home) : p.folder;
+  const ready = (!asks || !!p.account) && !facts.noAccount && folder !== "~";
   // ⌘↵ starts right away (the subtitle promises it).
   const start = useRef(() => onStart(p));
-  start.current = () => ready && onStart(p);
+  start.current = () => ready && onStart(folder === p.folder ? p : { ...p, folder });
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.preventDefault(), start.current());
@@ -243,8 +250,17 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
           <Select ariaLabel="Model" value={p.model} disabled={p.tool === "antigravity"} onChange={(model) => set({ model })} options={p.tool === "antigravity" ? [{ value: "", label: "Antigravity's own model" }] : modelOptions} />
         </div>
         <div>
-          <Label aside="higher = slower, uses more limit">Thinking</Label>
-          <Segmented label="Thinking" size="sm" fill value={p.thinking} onChange={(thinking) => set({ thinking })} options={facts.thinkingLevels[p.tool].map((l) => ({ value: l, label: l[0].toUpperCase() + l.slice(1) }))} />
+          {facts.thinkingLevels[p.tool].length > 0 ? (
+            <>
+              <Label aside="higher = slower, uses more limit">Thinking</Label>
+              <Segmented label="Thinking" size="sm" fill value={p.thinking} onChange={(thinking) => set({ thinking })} options={facts.thinkingLevels[p.tool].map((l) => ({ value: l, label: l[0].toUpperCase() + l.slice(1) }))} />
+            </>
+          ) : (
+            <>
+              <Label>Thinking</Label>
+              <Select ariaLabel="Thinking" value="own" disabled onChange={() => {}} options={[{ value: "own", label: `${toolName}'s own thinking` }]} />
+            </>
+          )}
         </div>
       </div>
       <div className="mt-4">

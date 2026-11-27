@@ -26,6 +26,9 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({ getCurrentWebviewWindow: () =>
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn() }));
 vi.mock("@tauri-apps/plugin-autostart", () => ({ enable: vi.fn(), disable: vi.fn(), isEnabled: vi.fn(async () => false) }));
+// The 2.11 limit auto-open would open its own sheet next to v3's DecisionSheet: V3App must switch it off.
+const limitAutoOpen = vi.hoisted(() => ({ args: [] as unknown[] }));
+vi.mock("../../redesign/engines/limit-open.js", () => ({ useLimitAutoOpen: (on?: boolean) => void limitAutoOpen.args.push(on) }));
 vi.mock("@tauri-apps/plugin-notification", () => ({ isPermissionGranted: vi.fn(async () => false), requestPermission: vi.fn(), sendNotification: vi.fn(), onAction: vi.fn(async () => ({ unregister() {} })) }));
 
 import V3App from "./V3App.js";
@@ -122,6 +125,13 @@ describe("V3App on fixture CLI output (spec §11)", () => {
     expect(screen.getByText("Limits")).toBeTruthy();
   });
 
+  it("Limit auto-open: only v3's decision sheet opens itself, the 2.11 one stays off", async () => {
+    limitAutoOpen.args.length = 0;
+    await mount();
+    expect(limitAutoOpen.args.length).toBeGreaterThan(0);
+    expect(limitAutoOpen.args.every((on) => on === false)).toBe(true);
+  });
+
   it("Library: one click on the stripe", async () => {
     await mount();
     click(screen.getByLabelText("Library"));
@@ -185,6 +195,8 @@ describe("V3App on fixture CLI output (spec §11)", () => {
     click(screen.getByText("Start session"));
     const dialog = await screen.findByRole("dialog", { name: /in \/code\/store/ });
     click(within(dialog).getByRole("radio", { name: "Codex" }));
+    // A first start is hosted by default (owner, 2026-11-26); this one asks for the user's terminal.
+    click(within(dialog).getByRole("radio", { name: /^Your terminal/ }));
     // The account box and the preview are the Codex ones, read from `dir --provider codex`.
     expect(await within(dialog).findByText("cx has the most room")).toBeTruthy();
     click(within(dialog).getByRole("button", { name: "Command preview" }));
@@ -194,6 +206,19 @@ describe("V3App on fixture CLI output (spec §11)", () => {
     await vi.waitFor(() => expect(calls.slice(before).map((c) => c.args.join(" "))).toContain("run --provider codex --cwd /code/store --effort high --new-window"));
     // No second start dialog: the start went straight to the terminal. (The limit's decision sheet may open on its own.)
     expect(screen.queryAllByRole("dialog").map((d) => d.getAttribute("aria-label")).filter((l) => /start|session|store/i.test(l ?? ""))).toEqual([]);
+  });
+
+  it("Accounts › New session on an account opens the start dialog on that account and its tool; Automatic stays a choice", async () => {
+    await mount();
+    click(screen.getByLabelText("Accounts"));
+    click(await screen.findByRole("button", { name: "New session on cx" }));
+    const dialog = await screen.findByRole("dialog", { name: /in \/code\/store/ });
+    expect(within(dialog).getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true");
+    expect(within(dialog).getByText("cx")).toBeTruthy();
+    // Automatic (the start strategy) is still one pick away.
+    click(within(dialog).getByRole("button", { name: "Choose another…" }));
+    expect(within(dialog).getByRole("radio", { name: "Automatic" }).getAttribute("aria-checked")).toBe("false");
+    expect(within(dialog).getByRole("radio", { name: "cx" }).getAttribute("aria-checked")).toBe("true");
   });
 
   it("Start session: Start, then Why?", async () => {

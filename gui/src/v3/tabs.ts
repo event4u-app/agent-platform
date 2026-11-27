@@ -51,6 +51,8 @@ export function copyId(s: TabState, key: string): string {
  * tab, a new one. A new tab only when asked for. Returns the new state and the tab to show. Pure.
  */
 export function openInDefault(s: TabState, key: string): { state: TabState; id: string } {
+  // A tab asked for by its own id (a copy, `<key>#2`) is that tab.
+  if (s.order.includes(key)) return { state: s, id: key };
   const own = s.order.find((id) => (isPageTab(key) ? id === key : !isPageTab(id) && sessionOf(id) === key));
   if (own) return { state: s, id: own };
   const slot = mainTab(s);
@@ -167,8 +169,8 @@ export function reopenTab(s: TabState, exists: (id: string) => boolean): { state
   return { state: { ...s, closed }, id: null };
 }
 
-/** Whether anything is left to reopen (a hint for the menu; reopen still checks). */
-export const canReopen = (s: TabState): boolean => s.closed.some((c) => !s.order.includes(c.id));
+/** Whether anything is left to reopen that can still open (`exists`, as reopenTab checks it). */
+export const canReopen = (s: TabState, exists: (id: string) => boolean = () => true): boolean => s.closed.some((c) => !s.order.includes(c.id) && exists(c.id));
 
 /**
  * Drop `id` before or after `target`. A drop into another group lands at the

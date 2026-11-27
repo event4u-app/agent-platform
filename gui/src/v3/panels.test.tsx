@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ChangesWindow, ChildrenWindow, SummaryWindow, changedFiles, type SummaryFacts } from "./panels.js";
+import { rightItems } from "./frame.js";
 
 afterEach(cleanup);
 const facts = (over: Partial<SummaryFacts> = {}): SummaryFacts => ({
@@ -33,6 +34,29 @@ describe("right tool windows (spec §9)", () => {
     expect(screen.queryByText("Send to agent")).toBeNull();
     fireEvent.click(screen.getByText("Create PR…"));
     expect(onCreatePr).toHaveBeenCalledOnce();
+  });
+
+  it("Changes names commits without a PR and creates one there (owner, 2026-11-27); none: no line", () => {
+    const onCreatePr = vi.fn();
+    const { unmount } = render(<ChangesWindow files={[]} withoutPr={{ ahead: 8, branch: "dev/v3" }} onCreatePr={onCreatePr} onReview={vi.fn()} onCommit={vi.fn()} onHide={vi.fn()} reviewAvailable />);
+    expect(screen.getByText("8 commits on dev/v3 without a PR")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Create PR…" }));
+    expect(onCreatePr).toHaveBeenCalledOnce();
+    unmount();
+    render(<ChangesWindow files={[]} withoutPr={{ ahead: 1, branch: "feat" }} onCreatePr={vi.fn()} onReview={vi.fn()} onCommit={vi.fn()} onHide={vi.fn()} reviewAvailable />);
+    expect(screen.getByText("1 commit on feat without a PR")).toBeTruthy();
+    cleanup();
+    render(<ChangesWindow files={[]} withoutPr={null} onCreatePr={vi.fn()} onReview={vi.fn()} onCommit={vi.fn()} onHide={vi.fn()} reviewAvailable />);
+    expect(screen.queryByText(/without a PR/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create PR…" })).toBeNull();
+  });
+
+  it("the Changes stripe button carries a dot and says why while commits wait for a PR", () => {
+    const changes = (note: string | null) => rightItems(false, note).find((i) => i.id === "changes")!;
+    expect(changes(null).dot).toBeFalsy();
+    expect(changes(null).label).toBe("Changes");
+    expect(changes("8 commits without a PR").dot).toBe(true);
+    expect(changes("8 commits without a PR").label).toBe("Changes · 8 commits without a PR");
   });
 
   it("Changes: summary line, status letters, Review waits for v3.1", () => {

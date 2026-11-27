@@ -154,7 +154,7 @@ export function withStoredUsage(accounts: Account[], stored: ReadonlyMap<string,
 }
 
 export function protectionFromRow(r: ProtectionRow): Protection {
-  return { enabled: r.enabled, thresholdPct: r.thresholdPct };
+  return { enabled: r.enabled, thresholdPct: r.thresholdPct, hostWaits: r.hostWaits ?? null };
 }
 
 /** `auth-status` → AuthHealth. The CLI reads the store, never refreshes it, so
@@ -417,6 +417,8 @@ export function deriveAttention(accounts: Account[], tools: ToolEntry[], toolsCh
       continue;
     }
     if ((a.state !== "near-limit" && a.state !== "limited") || isStale(a.checkedAt, now)) continue;
+    // Protection off for the account: no warning for it (Settings › Protection).
+    if (a.protection?.enabled === false) continue;
     // "Decide" only when there is something to decide: a running session to
     // move, and another account of the same tool that can take it. Otherwise
     // the row's own Near-limit badge says it all.

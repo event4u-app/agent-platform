@@ -1,21 +1,18 @@
 import { useState } from "react";
 import { Trash2, TriangleAlert } from "lucide-react";
-import { t, type TKey } from "../../../i18n/index.js";
+import { t } from "../../../i18n/index.js";
 import { tx } from "../../../i18n/react.js";
 import { Button } from "../../../ui/Button.js";
 import { Segmented } from "../../../ui/Segmented.js";
 import { SettingGroup, SettingRow } from "../../../ui/Setting.js";
 import { TextInput } from "../../../ui/TextInput.js";
 import { useAS } from "../../../vm/store.js";
-import { DONE_AFTER_CHOICES, getChatMarkdown, getDoneAfterMin, getUiWindow, setChatMarkdown, setDoneAfterMin, setUiWindow, type DoneAfterMin, type UiWindow } from "../../../settings-store.js";
+import { getChatMarkdown, getUiWindow, setChatMarkdown, setUiWindow, type UiWindow } from "../../../settings-store.js";
 import { Switch } from "../../../ui/Switch.js";
 import { setMarkdownEnabled } from "../../../v3/markdown/Markdown.js";
 import type { GuardPolicy } from "../../../vm/types.js";
 import { uninstallArmed, useFoundation, useRun } from "./prefs.js";
 import { WithReason } from "./shared.js";
-
-/** Key of the reason the diagnostics export is unavailable (translate with `t()` at render). */
-export const DIAGNOSTICS_UNAVAILABLE = "settings.advanced.diagnosticsUnavailable" satisfies TKey;
 
 /** The word the user types to arm uninstall (see `uninstallArmed`); never translated. */
 const UNINSTALL_WORD = "uninstall";
@@ -27,7 +24,6 @@ export function AdvancedSettings() {
   const run = useRun();
   const [confirm, setConfirm] = useState("");
   const [markdown, setMarkdown] = useState(getChatMarkdown);
-  const [doneAfter, setDoneAfter] = useState(getDoneAfterMin);
   const [busy, setBusy] = useState(false);
   const armed = uninstallArmed(confirm);
 
@@ -55,19 +51,6 @@ export function AdvancedSettings() {
               { value: "v3", label: t("settings.advanced.windowV3") },
               { value: "2.11", label: t("settings.advanced.windowPrevious") },
             ]}
-          />
-        </SettingRow>
-        <SettingRow title={t("settings.advanced.doneAfter")} detail={t("settings.advanced.doneAfterDetail")}>
-          <Segmented<`${DoneAfterMin}`>
-            label={t("settings.advanced.doneAfter")}
-            size="sm"
-            value={`${doneAfter}`}
-            onChange={(v) => {
-              const min = Number(v) as DoneAfterMin;
-              setDoneAfterMin(min);
-              setDoneAfter(min);
-            }}
-            options={DONE_AFTER_CHOICES.map((m) => ({ value: `${m}` as `${DoneAfterMin}`, label: t("settings.general.minutes", { n: m }) }))}
           />
         </SettingRow>
         <SettingRow title={t("settings.advanced.chatMarkdown")} detail={t("settings.advanced.chatMarkdownDetail")}>
@@ -100,19 +83,6 @@ export function AdvancedSettings() {
               { value: "off", label: t("common.off") },
             ]}
           />
-        </SettingRow>
-        <SettingRow
-          title={t("settings.advanced.diagnostics")}
-          detail={
-            <WithReason
-              detail={t("settings.advanced.diagnosticsDetail")}
-              reason={t(DIAGNOSTICS_UNAVAILABLE)}
-            />
-          }
-        >
-          <Button size="sm" disabled title={t(DIAGNOSTICS_UNAVAILABLE)}>
-            {t("settings.advanced.export")}
-          </Button>
         </SettingRow>
       </SettingGroup>
       <SettingGroup title={t("settings.advanced.dangerZone")}>

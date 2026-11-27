@@ -14,6 +14,12 @@ describe("Tools (spec §10.4)", () => {
     expect(items[0].detail).toBe("Running sessions keep the version they started with.");
   });
 
+  // A tool that needs a look says why: the CLI's hint, on the chip.
+  it("'needs a look' carries the CLI's hint", () => {
+    render(<ToolsPage rows={[{ id: "rtk", name: "rtk", where: "/x/rtk", version: "0.1", status: "attention", latest: null, hint: "this rtk is another program — reinstall it (cargo install rtk)" }]} checking={false} on={{ check: vi.fn(), update: vi.fn(), install: vi.fn() }} />);
+    expect(screen.getByText("needs a look").closest("[title]")?.getAttribute("title")).toBe("this rtk is another program — reinstall it (cargo install rtk)");
+  });
+
   // tools.png: one card, one row per tool — name over path, version, then
   // "up to date" or "Update to x"; Check now in the header; the agent-config
   // card (spec §11) under the table, never above it.

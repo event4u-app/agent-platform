@@ -79,6 +79,7 @@ export function Act({
   onClick,
   disabled,
   blocked,
+  expanded,
 }: {
   kind?: "primary" | "accent" | "secondary" | "ghost" | "danger";
   children: ReactNode;
@@ -89,8 +90,10 @@ export function Act({
   disabled?: boolean;
   /** Why the control cannot act now: it stays focusable and says so (tooltip, accessible description). */
   blocked?: string | null;
+  /** A toggle: whether what it unfolds is open (aria-expanded). */
+  expanded?: boolean;
 }) {
-  const off = blocked ? { "aria-disabled": true, "aria-description": blocked } : {};
+  const off = { ...(blocked ? { "aria-disabled": true, "aria-description": blocked } : {}), ...(expanded === undefined ? {} : { "aria-expanded": expanded }) };
   if (blocked) {
     title = blocked;
     onClick = undefined;
@@ -289,4 +292,20 @@ export function inShell(el: Element): { top: number; left: number; bottom: numbe
   if (!shell || !box) return { top: r.top, left: r.left, bottom: r.bottom, right: r.right, width: r.width };
   const k = shell.offsetWidth ? box.width / shell.offsetWidth || 1 : 1;
   return { top: (r.top - box.top) / k, left: (r.left - box.left) / k, bottom: (r.bottom - box.top) / k, right: (r.right - box.left) / k, width: shell.offsetWidth || box.width };
+}
+
+/** The IDE strip under the session bar (owner, 2026-11-27): icon · one or two lines of text ·
+ *  its controls at the end; `below` unfolds under the row. The blocker strip and the last-message
+ *  strip are both this, so they look alike. */
+export function Strip({ icon, children, end, below, role, label }: { icon: ReactNode; children: ReactNode; end?: ReactNode; below?: ReactNode; role?: "alert" | "note"; label?: string }) {
+  return (
+    <div role={role} aria-label={label} className="shrink-0 border-b border-ac-line bg-ac-panel">
+      <div className="flex items-center gap-3 px-4 py-2">
+        <span className="inline-flex shrink-0 [&_svg]:size-4">{icon}</span>
+        <div className="min-w-0 flex-1 text-xs leading-snug text-ac-soft">{children}</div>
+        {end}
+      </div>
+      {below}
+    </div>
+  );
 }

@@ -5,7 +5,7 @@ import { AccountsPage, AllSessionsPage, LibraryPage, byProject, filterSessions, 
 afterEach(cleanup);
 const NOW = Date.UTC(2026, 10, 2, 12);
 const acct = (over: Partial<PageAccount>): PageAccount => ({ key: "claude/work", tool: "claude", name: "work", color: "teal", protect: 98, next: false, signIn: false, checkedMs: NOW - 30_000, windows: [{ label: "5h", used: 39, resetsAtMs: null, pace: null }], email: "me@example.com", label: null, isDefault: true, running: 2, ...over });
-const actions = () => ({ add: vi.fn(), refresh: vi.fn(), use: vi.fn(), signIn: vi.fn(), terminal: vi.fn(), more: vi.fn() });
+const actions = () => ({ add: vi.fn(), refresh: vi.fn(), start: vi.fn(), signIn: vi.fn(), terminal: vi.fn(), more: vi.fn() });
 const sess = (key: string, over: Partial<TableSession> = {}): TableSession => ({ key, title: `session ${key}`, state: "idle", live: true, tool: "claude", account: { name: "work", color: "teal" }, branch: "main", pr: null, model: "Opus", thinking: "high", contextPct: 40, lastActiveMs: NOW - 60_000, ...over });
 const lib = (key: string, over: Partial<LibraryRow> = {}): LibraryRow => ({ key, name: `entry ${key}`, summary: null, tags: [], color: "teal", project: "agent-switch", branch: "main", pr: null, lastMs: NOW - 3_600_000, pinned: false, archived: false, vault: { state: "none", cleanupInDays: 20 }, transcript: true, ...over });
 
@@ -18,14 +18,61 @@ describe("Accounts page (spec §10.1)", () => {
     expect(screen.getByText("Codex")).toBeTruthy();
     expect(screen.getByText("No usage before the first sign-in")).toBeTruthy();
     expect(screen.getAllByText("checked just now")).toHaveLength(2);
-    fireEvent.click(screen.getByText("Use"));
-    expect(on.use).toHaveBeenCalledWith("claude/side");
+    // No "Use" (owner, 2026-11-26): every usable account starts a session on it, the default one too.
+    expect(screen.queryByText("Use")).toBeNull();
+    const starts = screen.getAllByRole("button", { name: /^New session on / });
+    expect(starts.map((b) => b.getAttribute("aria-label"))).toEqual(["New session on work", "New session on side"]);
+    fireEvent.click(starts[1]);
+    expect(on.start).toHaveBeenCalledWith("claude/side");
     fireEvent.click(screen.getByText("Sign in"));
     expect(on.signIn).toHaveBeenCalledWith("codex/x");
     fireEvent.click(screen.getByRole("radio", { name: "Usage history" }));
     expect(onView).toHaveBeenCalledWith("history");
     rerender(<AccountsPage nowMs={NOW} nextRefreshMs={null} view="history" onView={onView} history={<p>history view</p>} pools={null} poolCount={4} on={on} accounts={[acct({})]} />);
     expect(screen.getByText("history view")).toBeTruthy();
+  });
+});
+
+describe("Accounts page › what each row claims", () => {
+  const page = (accounts: PageAccount[]) => render(<AccountsPage nowMs={NOW} nextRefreshMs={null} view="accounts" onView={vi.fn()} history={null} pools={null} poolCount={0} on={actions()} accounts={accounts} />);
+  const row = (name: string) => screen.getByText(name, { selector: "span.font-medium" }).closest("div.grid") as HTMLElement;
+
+  it("the plain-start line names where a plain start lands; next is only marked when it differs from Default", () => {
+    page([acct({}), acct({ key: "claude/side", name: "side", isDefault: false, next: true })]);
+    expect(screen.getByText(/starts on/).parentElement!.textContent).toMatch(/starts on\s*side$/);
+    expect(row("side").textContent).toContain("next");
+    cleanup();
+    page([acct({ next: true })]);
+    expect(row("work").textContent).not.toContain("next");
+  });
+
+  it("Protect says Off for an account whose protection is off", () => {
+    page([acct({ protectOn: false }), acct({ key: "claude/side", name: "side", isDefault: false })]);
+    expect(row("work").textContent).toContain("Off");
+    expect(row("work").textContent).not.toContain("98%");
+    expect(row("side").textContent).toContain("98%");
+  });
+
+  it("an Antigravity account has its own section; a disabled account says so and offers no New session", () => {
+    page([acct({}), acct({ key: "claude/old", name: "old", isDefault: false, disabled: true }), acct({ key: "antigravity:mx", tool: "antigravity", name: "mx", isDefault: false, disabled: true, windows: [] })]);
+    expect(screen.getByText("Antigravity")).toBeTruthy();
+    expect(row("mx")).toBeTruthy();
+    expect(row("old").textContent).toContain("Disabled");
+    expect(screen.queryByRole("button", { name: "New session on old" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New session on mx" })).toBeNull();
+  });
+
+  it("a stale reading of a signed-out account asks for a sign-in instead of promising a refresh", () => {
+    page([acct({ signIn: true, checkedMs: NOW - 7 * 3_600_000 })]);
+    expect(screen.getByText(/sign in to update/)).toBeTruthy();
+    expect(screen.queryByText(/refreshing/)).toBeNull();
+  });
+
+  it("an account at its protect line reads At limit, one in the warn band Near limit", () => {
+    page([acct({ windows: [{ label: "week", used: 100, resetsAtMs: null, pace: null }] }), acct({ key: "claude/side", name: "side", isDefault: false, windows: [{ label: "5h", used: 90, resetsAtMs: null, pace: null }] })]);
+    expect(row("work").textContent).toContain("At limit");
+    expect(row("work").textContent).not.toContain("Near limit");
+    expect(row("side").textContent).toContain("Near limit");
   });
 });
 
@@ -84,9 +131,9 @@ describe("All sessions page (spec §10.2)", () => {
     expect(filterSessions(rows, "", "all", "codex").map((r) => r.key)).toEqual(["c"]);
     expect(filterSessions(rows, "", "all", new Set(["codex"] as const)).map((r) => r.key)).toEqual(["c"]);
     expect(filterSessions(rows, "", "all", new Set()).length, "nothing ticked = every tool").toBe(3);
-    // Ended sessions split like the sidebar (owner, 2026-11-24): since midnight is Done today, before is Older.
-    const old = sess("o", { live: false, lastActiveMs: new Date(NOW).setHours(0, 0, 0, 0) - 60_000 });
-    expect(filterSessions([...rows, old], "", "today", "any", NOW).map((r) => r.key)).toEqual(["b"]);
+    // Ended sessions split like the sidebar (owner, 2026-11-27): within 7 days is Last 7 days, before is Older.
+    const old = sess("o", { live: false, lastActiveMs: NOW - 7 * 86_400_000 - 60_000 });
+    expect(filterSessions([...rows, old], "", "week", "any", NOW).map((r) => r.key)).toEqual(["b"]);
     expect(filterSessions([...rows, old], "", "older", "any", NOW).map((r) => r.key)).toEqual(["o"]);
     const onOpen = vi.fn();
     const batch = vi.fn(() => ({ onClear: vi.fn(), onPin: vi.fn(), onArchive: vi.fn(), onClean: vi.fn(), onEnd: vi.fn() }));
@@ -108,6 +155,46 @@ describe("All sessions page (spec §10.2)", () => {
   });
 });
 
+
+describe("Library resume of a vault-only entry", () => {
+  it("says it restores from the vault first and passes that on", () => {
+    const resume = vi.fn();
+    render(<LibraryPage rows={[lib("v", { transcript: false, vault: { state: "saved", bytes: 10 } }), lib("t")]} vaultBytes={0} autoKeep={false} nowMs={NOW} on={{ autoKeep: vi.fn(), pin: vi.fn(), resume, archive: vi.fn() }} />);
+    const [restore, plain] = screen.getAllByRole("button", { name: /Resume…/ });
+    expect(restore.getAttribute("title")).toBe("Its transcript is gone: restores it from the vault, then resumes");
+    fireEvent.click(restore);
+    expect(resume).toHaveBeenLastCalledWith("v", true);
+    expect(plain.getAttribute("title")).toBeNull();
+    fireEvent.click(plain);
+    expect(resume).toHaveBeenLastCalledWith("t", false);
+  });
+});
+
+describe("All sessions batch bar ends the page's selection", () => {
+  it("Clear (X or Esc), Pin and Archive untick every row and hide the bar; the window's action still runs", () => {
+    const acts = { onClear: vi.fn(), onPin: vi.fn(), onArchive: vi.fn(), onClean: vi.fn(), onEnd: vi.fn() };
+    render(<AllSessionsPage sessions={[sess("a"), sess("b")]} nowMs={NOW} onOpen={vi.fn()} batch={() => acts} />);
+    const pick = () => (fireEvent.click(screen.getByLabelText("Select session a")), fireEvent.click(screen.getByLabelText("Select session b")));
+    const ticked = () => screen.getAllByRole("checkbox").filter((c) => (c as HTMLInputElement).checked || c.getAttribute("aria-checked") === "true").length;
+    pick();
+    expect(ticked()).toBe(2);
+    fireEvent.click(screen.getByRole("button", { name: /Clear selection/ }));
+    expect(acts.onClear).toHaveBeenCalled();
+    expect(ticked()).toBe(0);
+    expect(screen.queryByRole("button", { name: /Clear selection/ })).toBeNull();
+    pick();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(ticked()).toBe(0);
+    pick();
+    fireEvent.click(screen.getByRole("button", { name: "Pin" }));
+    expect(acts.onPin).toHaveBeenCalled();
+    expect(ticked()).toBe(0);
+    pick();
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    expect(acts.onArchive).toHaveBeenCalled();
+    expect(ticked()).toBe(0);
+  });
+});
 
 describe("All sessions follows the sidebar's order (8.6)", () => {
   it("rows in the sidebar's order first, then the rest newest first", () => {
@@ -225,8 +312,8 @@ describe("All sessions, fewer columns (proposal E)", () => {
 });
 
 describe("All sessions opens on the tab the sidebar asked for (owner, 2026-11-24)", () => {
-  it("Older opens on Older and lists only what ended before today", () => {
-    const rows = [sess("t", { live: false, title: "Today one" }), sess("o", { live: false, title: "Old one", lastActiveMs: new Date(NOW).setHours(0, 0, 0, 0) - 60_000 })];
+  it("Older opens on Older and lists only what ended over a week ago", () => {
+    const rows = [sess("t", { live: false, title: "Today one", lastActiveMs: NOW - 6 * 86_400_000 }), sess("o", { live: false, title: "Old one", lastActiveMs: NOW - 8 * 86_400_000 })];
     render(<AllSessionsPage sessions={rows} nowMs={NOW} status="older" onOpen={vi.fn()} batch={() => ({}) as never} />);
     expect(screen.getByRole("button", { name: "Status: Older" })).toBeTruthy();
     expect(screen.getByText("Old one")).toBeTruthy();
