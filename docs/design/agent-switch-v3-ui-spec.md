@@ -256,7 +256,7 @@ Dividers are full-height 1 px `--ac-line`. Tone order, from outside in: rail
 ### 4.1 Title bar (h 44, rail)
 
 - Left padding 84 px for the macOS traffic lights. Then the logo and "Agent Switch".
-- **Search field** (centre, w 420, h 28): "Go to session, account, branch, PR, or run a command…" with `⌘K`. Clicking it opens the palette (§7.1).
+- **Search field** (centre, w 420, h 28): "Go to session, branch, PR, or run a command…" with `⌘K`. Clicking it opens the palette (§7.1).
 - **"Engine stopped"** (alert tint, only when the engine is down). Clicking it shows the restart banner.
 - **Inbox pill** `⊡ N`: **only visible when the Sessions window is hidden** (focus mode). Otherwise the Needs-you zone is already on screen.
   - It is amber tint normally, and alert tint while any CI is failing.
@@ -361,7 +361,7 @@ soft title and a muted count). It has three zones, top to bottom.
   - It is shown inline only when it matters: "relation unknown ⓘ" in warn, or "counted" in muted for children known only by count.
 - **Group by project** groups by the repository: the main checkout's root from git's common dir (`git.repoRoot`), so every worktree joins its repository; outside git, the folder. When a project has live sessions in more than one worktree, each worktree gets a sub-header: branch, a "worktree" chip for a linked one, session count. One worktree, no sub-header.
 - **The list holds still.** While the pointer is inside the list or a row has keyboard focus, rows keep their place: rows that left disappear, arrivals go where the new order puts them; the live order applies once the pointer and focus leave. The tray's session list does the same. The Needs-you zone is never held.
-- **Done today N ›** is one collapsed row at the end with "Clean up" on the right. Merged sessions archive themselves after 24 h into the Library. "Clean up" removes merged worktrees (dirty ones are skipped).
+- **The list holds the last 24 hours** (owner, 2026-11-27): Needs you, Running and Idle show what was active in the last 24 hours; a session that needs you or is working always stays. Out of the list, **Last 7 days** holds what ended, or went quiet, between then and a week ago, and **Older** the rest. Both sit on the left stripe and open All sessions on that tab, where the Active filter adds quick picks (Today, Yesterday, Last 3 / 7 / 30 days, Last month, Last quarter). There is no setting for the 24 hours. Merged sessions archive themselves after 24 h into the Library.
 - **Multi-select** (⋯ › Select; proposal: also ⇧/⌘-click) shows the compact batch bar on top of the window: × clear (Esc) · "N selected" · Pin · Archive · Clean worktrees · **End…** (danger). It is the same component as on the All sessions page, there with labels.
 
 ### 5.3 Limits strip (zone 3, pinned to the bottom)
@@ -426,6 +426,8 @@ replaces the caret, the chip is at 60 % opacity and the tooltip says why:
 - It appears under the session bar when the active session has a blocker, e.g. CI failing plus a merge conflict, **and** Summary is closed. With Summary open, the same "Next step" shows there instead, never twice.
 - Layout: red `CircleX` · one or two lines of plain text explaining the problem and the fix · **one** accent action (e.g. "Send to agent") · dismiss ×.
 - The right stripe's Summary button shows the amber corner dot while a blocker exists.
+- Commits pushed without a PR are no blocker (owner, 2026-11-27): Changes says so (§9.2).
+- **Last message strip** (owner, 2026-11-27): once the user's last message has scrolled out above the chat, the same strip (one shared component) shows it at the top of the chat: `MessageSquare` · at most two lines · "Show context" (ghost) at the end. It unfolds under the strip: the chat's first message ("First message") and the last five messages up to this one, whole; "Hide" folds it. No button when there is nothing more than one short message. Scrolled further up, it is the message the visible part answers.
 
 ### 6.4 Terminal (default body)
 
@@ -512,7 +514,7 @@ right. Tables are 10 px cards on panel with 11 px muted column heads.
   2. The last used target (e.g. Claude Desktop), with hint "last used" and key `2`.
   3. Divider.
   4. Submenus: **Editor** › detected editors (default checked; not installed = disabled with "not installed"), Copy path, Open PR on GitHub.
-  5. **Agent app** › only the app matching the session's tool (Claude → Claude Desktop, Codex → Codex Desktop), hint "opens this project". A note says that continuing the same conversation there appears only where that app supports it.
+  5. **Agent app** › only the app matching the session's tool (Claude → Claude Desktop, Codex → Codex Desktop), hint "opens on <account>" (it launches the app on the session's account; no folder or session is passed). A note says that continuing the same conversation there appears only where that app supports it.
   6. **Terminal** › focus / new here / attach tmux.
   7. **Files** › reveal / copy path.
   8. **Web** › PR / CI run (hint "PR #142").
@@ -602,6 +604,7 @@ The header (h 36) has the title, optional aside text and "Hide ⌘I" (−).
 - Aside: "worktree vs HEAD". Summary line: "7 files · +363 −29".
 - File rows: status letter (A green, M info) · dimmed directory plus file name in mono · `+n` · `−n`.
 - Actions: "Review changes" (accent) opens the Review page tab (v3.1). "Commit…" (secondary).
+- Commits pushed to a GitHub branch no PR was made from: a card on top, `GitPullRequest` · "8 commits on dev/v3 without a PR" · "Create PR…" (accent). The right stripe's Changes button then shows the amber corner dot, and its label says "8 commits without a PR".
 
 ### 9.3 Children
 
@@ -783,7 +786,7 @@ focus. All keys can be rebound.
 7. **Ending is explicit.** Closing a tab never ends a session.
 8. **Merged sessions auto-archive after 24 h.** Worktree cleanup skips dirty worktrees.
 9. **Stale usage is drawn greyed with its age, never as current.**
-10. **"Open in" uses launchers, not URL schemes.** Agent-app entries only claim "opens this project" until resuming the same conversation there is verified for that app version.
+10. **"Open in" uses launchers, not URL schemes.** Agent-app entries only claim "opens on <account>" until opening the project or resuming the same conversation there is verified for that app version.
 
 ---
 
@@ -806,4 +809,4 @@ focus. All keys can be rebound.
 
 1. Should comfortable density (account · branch on every row) be the default? Today it is compact; only the active row has the second line.
 2. Limits strip: pinned to the bottom (today) or right under the session list?
-3. Claude Desktop / Codex Desktop: can they resume the same conversation, or only open the project? It is unverified, so the menu says "opens this project".
+3. Claude Desktop / Codex Desktop: can they resume the same conversation, or only open the project? It is unverified, and the launcher passes no folder, so the menu says "opens on <account>".
