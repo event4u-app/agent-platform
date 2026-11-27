@@ -36,7 +36,7 @@ import { ProviderId } from "./providers.js";
 import { listAllProfiles, profileDir } from "./profiles.js";
 import { startEngine } from "./engine/run.js";
 import { appHidden, visibilityFile } from "./app-visibility.js";
-import { fetchUsage, liveSessionPids, liveSessions, readProfileCredential } from "./api.js";
+import { fetchUsage, liveSessions, readProfileCredential } from "./api.js";
 import { claudeLoginRefreshAllowed, defaultFreshenDeps, usageToken } from "./token-freshen.js";
 import { codexProfilesWithSession, keepAliveSweep } from "./login-keepalive.js";
 import { servedStatuslineSnapshot, statuslineFresh } from "./statusline.js";
@@ -44,11 +44,12 @@ import { parseUsage, resolveClaudeUsage, detectCrossings, pickSwitchTarget, maxU
 import { readCodexUsage, rolloutUsage } from "./codex-usage.js";
 import { autoRedeemDue, redeemResetCredit, resetReflected, usageAfterRedeem } from "./codex-reset.js";
 import { LATEST_FILE, readHistory, recordHistorySample, writeLatestSnapshot } from "./history.js";
-import { appendNotification, markOsNotified, Notification } from "./notifications.js";
+import { appendNotification, markOsNotified, Notification, readMutedNotices } from "./notifications.js";
+import { isNoticeMuted } from "./notice-category.js";
 import { readOsNotifications, readPaceSuggest, readQuietHours } from "./profiles.js";
 import { inQuietHours, parseQuietHours, type QuietHours } from "./quiet-hours.js";
 import { osNotify } from "./os-notify.js";
-import { SessionRow, listSessions, listCodexSessions, markLive } from "./sessions.js";
+import { SessionRow, listSessions, listCodexSessions, liveSessionsHere, markLive } from "./sessions.js";
 import { readContext } from "./telemetry.js";
 import {
   readTelemetryConfig,
@@ -81,18 +82,22 @@ export interface NotifyDeps {
   quiet: () => QuietHours | null;
   os: (title: string, body: string) => boolean;
   now: () => Date;
+  /** Alert types muted in Settings › Notifications; read from disk when absent. */
+  muted?: () => readonly string[];
 }
 
-const NOTIFY_DEPS: NotifyDeps = { osOn: readOsNotifications, quiet: () => parseQuietHours(readQuietHours()), os: osNotify, now: () => new Date() };
+const NOTIFY_DEPS: NotifyDeps = { osOn: readOsNotifications, quiet: () => parseQuietHours(readQuietHours()), os: osNotify, now: () => new Date(), muted: readMutedNotices };
 
 /** Append an event to the shared log and, when the operator opted into
  *  daemon-side OS notifications, fire a desktop notification too — marking the
  *  record so the GUI does not show it a second time. Deduped events (append
  *  returns null) never OS-notify; a `key` (category + account) mutes repeats for
- *  NOTIFY_COOLDOWN_MS. Inside quiet hours the event is only logged. */
+ *  NOTIFY_COOLDOWN_MS. Inside quiet hours, or when its alert type is muted, the
+ *  event is only logged. */
 export function notify(event: Pick<Notification, "kind" | "title" | "message" | "key">, opts: { os?: boolean } = {}, deps: NotifyDeps = NOTIFY_DEPS): void {
   const created = appendNotification(event);
-  if (created && opts.os !== false && deps.osOn() && !inQuietHours(deps.quiet(), deps.now()) && deps.os(event.title, event.message)) {
+  const muted = () => isNoticeMuted(event, (deps.muted ?? readMutedNotices)());
+  if (created && opts.os !== false && deps.osOn() && !inQuietHours(deps.quiet(), deps.now()) && !muted() && deps.os(event.title, event.message)) {
     markOsNotified(created.id);
   }
 }
@@ -777,10 +782,11 @@ interface CycleResult {
 function raiseSwitchRequests(provider: ProviderId, name: string, snapshot: UsageSnapshot, state: DaemonState, log: (l: string) => void): void {
   try {
     const now = Date.now();
-    const sessions = provider === "claude" ? liveSessions(configDir("claude", name)).map((l) => l.sessionId).filter((x): x is string => !!x) : null;
+    // The sessions of this account (a takeover's old terminal runs nothing here).
+    const sessions = provider === "claude" ? liveSessionsHere(configDir("claude", name)).map((l) => l.sessionId).filter((x): x is string => !!x) : null;
     const busy = (id: string) => {
       const [p, n] = id.split("/");
-      return p === "claude" ? liveSessionPids(configDir("claude", n)).length > 0 : codexProfilesWithSession([n]).has(n);
+      return p === "claude" ? liveSessionsHere(configDir("claude", n)).length > 0 : codexProfilesWithSession([n]).has(n);
     };
     const historyOf = (id: string) => readHistory(path.join(profileDir(id.split("/")[0] as ProviderId, id.split("/")[1]), "usage-history.json"));
     const candidates = () => {
@@ -798,11 +804,13 @@ function raiseSwitchRequests(provider: ProviderId, name: string, snapshot: Usage
       return candidatesFor(`${provider}/${name}`, report, busy);
     };
     const account = `${provider}/${name}`;
+    const policy = readProtection(provider, name);
     const created = raiseAsks(requestStore(), {
       account,
       sessions,
       snapshot,
-      thresholdPct: readProtection(provider, name).thresholdPct,
+      thresholdPct: policy.thresholdPct,
+      limitOn: policy.enabled,
       now,
       candidates,
       paceOn: readPaceSuggest(),
@@ -843,8 +851,9 @@ async function pollProvider(
   // Codex writes no session pid file; its running processes are read from the
   // process table once per cycle (CODEX_HOME = the profile).
   const codexLive = provider === "codex" ? codexProfilesWithSession(names) : null;
+  // A session of the account (as the app counts it); a program left over after its session moved on runs nothing here.
   const isLive = (n: string) =>
-    provider === "claude" ? liveSessionPids(configDir("claude", n)).length > 0 : (codexLive?.has(n) ?? false);
+    provider === "claude" ? liveSessionsHere(configDir("claude", n)).length > 0 : (codexLive?.has(n) ?? false);
   // Every start without a folder rule is balanced across all enabled accounts
   // (dir-resolve.ts), so each one needs fresh numbers — at the pool cadence.
   const pooled = names;
@@ -1055,8 +1064,10 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
   let running = true;
   // v3 engine: store + protocol socket. Off (with a log line) where SQLite is missing.
   const engine = opts.engine === false ? null : await startEngine(ROOT, log);
+  const gitAbort = new AbortController();
   const stop = () => {
     running = false;
+    gitAbort.abort();
     releaseSingleInstance(process.pid);
     log("stopped.");
     void (engine?.stop() ?? Promise.resolve()).finally(() => process.exit(0));
@@ -1087,12 +1098,32 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
   const stopArmWatcher = startArmWatcher(armWatchDeps(log));
   const stopRequestExecutor = startRequestExecutor(log);
   const stopFollowSync = startFollowSync(log);
+  if (opts.prs !== false) {
+    // The first round needs facts too: list the sessions once (each folder a
+    // miss, no git) and read their folders before the loop starts.
+    const { setGitMissPolicy, refreshGitMemo } = await import("./commands/sessions.js");
+    setGitMissPolicy("defer");
+    try {
+      (await import("./commands/pr.js")).sessionsWithGit(20);
+      await refreshGitMemo({ onlyMisses: true, signal: gitAbort.signal });
+    } catch (err: any) {
+      log(`git warm-up: ${err?.message ?? err}`);
+    }
+  }
   while (running) {
     try {
       const { failures, attempted } = await pollOnce(state, thresholds, notifiedReset, backoff, baseInterval, log);
       consecutiveFailures = nextConsecutiveFailures(consecutiveFailures, failures, attempted);
-      if (opts.prs !== false) await refreshPrs(log);
-      if (opts.prs !== false) await libraryRoundLogged(log);
+      if (opts.prs !== false) {
+        // Git runs off the loop that answers the app: the PR block reads facts
+        // the refresh fetched, and folders it meets for the first time are read
+        // after it, for the next round.
+        const { refreshGitMemo } = await import("./commands/sessions.js");
+        await refreshGitMemo({ signal: gitAbort.signal });
+        await refreshPrs(log);
+        await libraryRoundLogged(log);
+        await refreshGitMemo({ onlyMisses: true, signal: gitAbort.signal });
+      }
     } catch (err: any) {
       consecutiveFailures++;
       state.lastError = String(err?.message ?? err);

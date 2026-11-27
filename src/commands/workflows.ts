@@ -12,9 +12,10 @@ import * as path from "node:path";
 import { bracketRoot, bracketRuns, readBracket, readLineOutput, setRunName, type BracketView } from "../bracket.js";
 import { councilNames, councilRoot, liveRoot, readCouncils, readLiveTables, writeInbox, type CouncilView, type InboxMessage } from "../council-runs.js";
 import { openTool, readConfined, readTail, sessionFolder } from "../lineage.js";
-import { die } from "../profiles.js";
+import { die, ROOT } from "../profiles.js";
 import { readWorkflows, summarize, workflowRecordsDir, type WorkflowRun, type WorkflowSummary } from "../workflows.js";
 import { readSessionHeader } from "../sessions.js";
+import { MarkMemo, marksText } from "../board-marks.js";
 import { target } from "./bridge.js";
 
 /** How much of the parent transcript is searched for the runs it names. */
@@ -55,6 +56,11 @@ export function namedBrackets(runs: readonly string[], mentions: string): string
   return runs.filter((r) => mentions.includes(`runtime/bracket/${r}`) || mentions.includes(`bracket/${r}/`));
 }
 
+/** In-process marks when the caller keeps none on disk. */
+const PROCESS_MARKS = new MarkMemo();
+/** Where `sessions` and `workflows` keep what each transcript names, across polls. */
+export const marksFile = (root: string) => path.join(root, "board-marks.json");
+
 const COUNCIL_CALL = /\bcouncil[:_ ]|ai_council|council_cli/i;
 
 /**
@@ -63,10 +69,11 @@ const COUNCIL_CALL = /\bcouncil[:_ ]|ai_council|council_cli/i;
  * its runs where it started them, so every one is searched; a run found in
  * two of them counts once.
  */
-export function readOrchestration(transcript: string, cwds: string | readonly string[], key: string, live: boolean): Orchestration {
+export function readOrchestration(transcript: string, cwds: string | readonly string[], key: string, live: boolean, memo: MarkMemo = PROCESS_MARKS): Orchestration {
   const folders = [...new Set(typeof cwds === "string" ? [cwds] : cwds)];
   const workflows = readWorkflows(transcript, live, true);
-  const mentions = mentionsOf(transcript, workflows);
+  // The whole transcript names the runs, as on the session row (audit 84).
+  const mentions = `${mentionsOf(transcript, workflows)}\n${marksText(memo.marks(transcript))}`;
   const brackets: BracketView[] = [];
   const councils: CouncilView[] = [];
   for (const cwd of folders) {
@@ -105,46 +112,72 @@ export interface BoardFields {
   brackets?: BracketSummary[];
   /** A council table of this session listens right now (agent-config live.jsonl). */
   councilLive?: boolean;
+  /** `/panel decide|review` runs the transcript shows, oldest first. */
+  panels?: PanelSummary[];
+}
+
+/** One panel run in a session row. */
+export interface PanelSummary {
+  command: string;
+  args: string;
+  running: boolean;
 }
 
 /**
  * The compact fields `sessions --json` adds to a Claude row: workflow
- * summaries, which boards the session's recent text names, and — for a
- * named bracket under `cwd` — its round and who is left. Only a session
- * that runs or ran a workflow pays for the tail read.
+ * summaries, which boards the session's text names, its `/panel` runs, and —
+ * for a named bracket — its round and who is left. The whole transcript
+ * counts, ended or not: `memo` remembers what it names, so each byte is read
+ * once (audit 83, 84). `cwd`: where the session runs now; where it started is
+ * searched too.
  */
-export function boardFields(transcript: string, live: boolean, cwd?: string): BoardFields {
+export function boardFields(transcript: string, live: boolean, cwd?: string, memo: MarkMemo = PROCESS_MARKS): BoardFields {
   const out: BoardFields = {};
   const runs = readWorkflows(transcript, live, false);
   if (runs.length) out.workflows = runs.map(summarize);
+  const marks = memo.marks(transcript);
+  if (marks.panels.length) {
+    // The newest panel runs while it is the newest invocation of a live session that has a tool open.
+    const busy = live && !!openTool(readTail(transcript, BOARD_HINT_BYTES));
+    const newest = marks.panels[marks.panels.length - 1]!;
+    out.panels = marks.panels.map((p) => ({ command: p.command, args: p.args, running: busy && p === newest && p.at >= marks.lastInvocation }));
+  }
+  if (!cwd) return out;
+  // The marks cover every whole line of the transcript, so no tail read is needed.
+  const mentions = `${marksText(marks)}\n${mentionsOf(transcript, [], 0)}`;
+  // Most sessions name no run folder at all: their folders are not read.
+  const namesBracket = mentions.includes("bracket/");
+  const namesCouncil = mentions.includes("responses/");
+  if (!namesBracket && !namesCouncil) return out;
   // Every agent-config session carries rule and skill text that names councils
   // and brackets, so a word is no evidence: only a run's own folder or file is.
-  const bRoot = cwd ? bracketRoot(cwd) : null;
-  const cRoot = cwd ? councilRoot(cwd) : null;
-  if (!cwd || (!bRoot && !cRoot && !liveRoot(cwd))) return out;
-  if (!live && !runs.length) return out;
-  const mentions = `${readTail(transcript, BOARD_HINT_BYTES)}\n${mentionsOf(transcript, [], 0)}`;
+  const folders = sessionCwds({ cwd, transcript }).filter((c) => bracketRoot(c) || councilRoot(c) || liveRoot(c));
   const boards: ("bracket" | "council")[] = [];
-  if (bRoot) {
-    const brackets = namedBrackets(bracketRuns(bRoot), mentions)
-      .map((r) => readBracket(cwd, r))
-      .filter((b): b is BracketView => b !== null)
-      .map((b) => ({ run: b.run, round: b.round, phase: b.phase, alive: b.lines.filter((l) => l.status === "alive").length, total: b.lines.length, champion: b.champion, ...(b.name && (b.nameBy === "user" || b.nameBy === "agent") ? { name: b.name } : {}), ...(b.decision && b.decisionBy !== "id" ? { decision: b.decision } : {}) }));
-    if (brackets.length) {
-      out.brackets = brackets;
-      boards.push("bracket");
-    }
+  const brackets: BracketSummary[] = [];
+  let council = false;
+  for (const dir of folders) {
+    const bRoot = namesBracket ? bracketRoot(dir) : null;
+    if (bRoot)
+      for (const b of namedBrackets(bracketRuns(bRoot), mentions).map((r) => readBracket(dir, r)))
+        if (b && !brackets.some((x) => x.run === b.run)) brackets.push({ run: b.run, round: b.round, phase: b.phase, alive: b.lines.filter((l) => l.status === "alive").length, total: b.lines.length, champion: b.champion, ...(b.name && (b.nameBy === "user" || b.nameBy === "agent") ? { name: b.name } : {}), ...(b.decision && b.decisionBy !== "id" ? { decision: b.decision } : {}) });
+    if (!namesCouncil) continue;
+    const cRoot = councilRoot(dir);
+    const named = cRoot ? councilNames(cRoot, mentions) : { files: [], debates: [] };
+    const tables = readLiveTables(dir, mentions, live);
+    if (named.files.length || named.debates.length || tables.length) council = true;
+    if (tables.some((t) => t.live.listening)) out.councilLive = true;
   }
-  const named = cRoot ? councilNames(cRoot, mentions) : { files: [], debates: [] };
-  const tables = readLiveTables(cwd, mentions, live);
-  if (named.files.length || named.debates.length || tables.length) boards.push("council");
-  if (tables.some((t) => t.live.listening)) out.councilLive = true;
+  if (brackets.length) {
+    out.brackets = brackets;
+    boards.push("bracket");
+  }
+  if (council) boards.push("council");
   if (boards.length) out.boards = boards;
   return out;
 }
 
 /** The folders a session worked in: where it runs now (its last hook), and where its transcript says it started. */
-function sessionCwds(t: { cwd: string; transcript: string | null }): string[] {
+export function sessionCwds(t: { cwd: string; transcript: string | null }): string[] {
   const started = t.transcript ? readSessionHeader(t.transcript).cwd : null;
   return [...new Set([t.cwd, ...(started ? [started] : [])])];
 }
@@ -212,7 +245,9 @@ export function cmdWorkflows(arg: string | undefined, flags: Record<string, stri
       live = false;
     }
   }
-  const o = readOrchestration(t.transcript, sessionCwds(t), t.key, live);
+  const memo = new MarkMemo(marksFile(ROOT));
+  const o = readOrchestration(t.transcript, sessionCwds(t), t.key, live, memo);
+  memo.save();
   if (flags.json) return void console.log(JSON.stringify(o));
   for (const w of o.workflows) {
     const s = summarize(w);

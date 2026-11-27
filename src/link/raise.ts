@@ -77,12 +77,14 @@ export function raisePaceForAccount(store: RequestStore, i: RaisePaceForAccount)
 export interface RaiseAsks extends RaisePaceForAccount {
   /** `pace.suggest`: off leaves only the limit ask. */
   paceOn: boolean;
+  /** The account's protection; off: no limit ask for it. Absent = on. */
+  limitOn?: boolean;
 }
 
 /** One poll's asks for a live account: the limit ask first; the pace ask only
  *  when the limit has nothing to say and the setting is on. */
 export function raiseAsks(store: RequestStore, i: RaiseAsks): SwitchRequest[] {
-  const limit = raiseForAccount(store, i);
+  const limit = i.limitOn === false ? [] : raiseForAccount(store, i);
   if (limit.length || !i.paceOn || askWindow(i.snapshot, i.now, i.thresholdPct)) return limit;
   return raisePaceForAccount(store, i);
 }

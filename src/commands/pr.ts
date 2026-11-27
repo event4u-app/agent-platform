@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 
 import { eventFile, readEvents } from "../hooks.js";
 import { configDir, die, listProfiles, ROOT } from "../profiles.js";
-import { listCodexSessions, listSessions, markLive, type SessionRow } from "../sessions.js";
+import { listCodexSessions, listSessions, markLive, pidCwds, type SessionRow } from "../sessions.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache, refreshRepos, writePrCache, type PullRequest } from "../pr-facts.js";
 import type { ProviderId } from "../providers.js";
 import { gitFor } from "./sessions.js";
@@ -23,19 +23,22 @@ export interface SessionGitRow {
   git: (GitFacts & { cwd: string; cwdSource: string }) | null;
 }
 
-/** Recent sessions of every Claude and Codex account, with their git facts. */
-export function sessionsWithGit(limit = 10): SessionGitRow[] {
-  const out: SessionGitRow[] = [];
+/** Recent sessions of every Claude and Codex account, with their git facts.
+ *  The working folders of the live ones are looked up in one go. */
+export function sessionsWithGit(limit = 10, cwdsOf: (pids: readonly number[]) => Map<number, string> = pidCwds): SessionGitRow[] {
+  const found: { key: string; row: SessionRow; events: ReturnType<typeof readEvents> }[] = [];
   for (const providerId of ["claude", "codex"] as ProviderId[]) {
     for (const p of listProfiles(providerId)) {
       const cfg = configDir(providerId, p);
       const rows = providerId === "codex" ? listCodexSessions(cfg, limit) : listSessions(cfg, limit);
       if (providerId === "claude") markLive(cfg, rows);
       const events = providerId === "claude" ? readEvents(eventFile(ROOT, providerId, p)) : [];
-      for (const r of rows) out.push({ key: `${providerId}/${p}/${r.sessionId}`, row: r, git: gitFor(r, events) });
+      for (const r of rows) found.push({ key: `${providerId}/${p}/${r.sessionId}`, row: r, events });
     }
   }
-  return out;
+  const pids = [...new Set(found.flatMap((f) => (f.row.pid ? [f.row.pid] : [])))];
+  const cwds = pids.length ? cwdsOf(pids) : new Map<number, string>();
+  return found.map((f) => ({ key: f.key, row: f.row, git: gitFor(f.row, f.events, (pid) => cwds.get(pid) ?? null) }));
 }
 
 /** Refresh the PR cache for the repositories these sessions work in. */

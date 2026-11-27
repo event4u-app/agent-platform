@@ -551,13 +551,20 @@ function pidAlive(pid: number): boolean {
   }
 }
 
+/** States in which nothing is being worked on: `idle`, and `waiting` — the session
+ *  waits on your input (a question, an approval, the usage-limit dialog). */
+const BETWEEN_TURNS = new Set(["idle", "waiting"]);
+
 /** End the session's own process so it can move. Never mid-turn: the turn's
  *  work would be lost. Waits for the exit so nothing appends after the move. */
 export function stopBetweenTurns(sessionId: string, procs: LiveSession[]): void {
-  const busy = procs.filter((p) => p.status !== null && p.status !== "idle");
+  const busy = procs.filter((p) => p.status !== null && !BETWEEN_TURNS.has(p.status));
   if (busy.length > 0) {
     die(`session ${sessionId} is mid-turn (PID ${busy.map((p) => p.pid).join(", ")}, ${busy[0].status}). Wait until the turn ends, then move it.`);
   }
+  // What it waited for is not carried over: the moved session sees that question or approval unanswered.
+  // stderr: takeover --json and host adopt --json keep stdout for their JSON.
+  if (procs.some((p) => p.status === "waiting")) console.error(`Session ${sessionId} waited for your input; that open question or approval ends with it.`);
   for (const p of procs) {
     try {
       process.kill(p.pid, "SIGTERM");

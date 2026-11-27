@@ -117,6 +117,85 @@ test("readSessionHeader takes Claude Code's newest ai-title, which lands past th
   }
 });
 
+test("readSessionHeader: the user's /rename title beats agent-config's refined title, which beats the ai-title (ADR-305)", () => {
+  const root = tmp();
+  try {
+    const pad = (n: number) => JSON.stringify({ type: "assistant", pad: "p".repeat(n) });
+    const ai = (t: string) => JSON.stringify({ type: "ai-title", aiTitle: t, sessionId: UID });
+    const f = path.join(root, `${UID}.jsonl`);
+    const sidecar = path.join(root, `${UID}.agent-title.json`);
+    fs.writeFileSync(f, [JSON.stringify({ type: "user", cwd: "/r" }), ai("First prompt guess")].join("\n") + "\n");
+    assert.equal(readSessionHeader(f).summary, "First prompt guess");
+
+    fs.writeFileSync(sidecar, JSON.stringify({ schema: 1, session_id: UID, title: "Billing CSV export", revision: 2 }));
+    assert.equal(readSessionHeader(f).summary, "Billing CSV export");
+
+    // A /rename lands mid-file and is repeated later; the tail read finds it past the head cap.
+    const custom = JSON.stringify({ type: "custom-title", customTitle: "Meine Session", sessionId: UID });
+    fs.appendFileSync(f, [pad(80 * 1024), custom, ai("First prompt guess"), pad(80 * 1024), custom].join("\n") + "\n");
+    assert.equal(readSessionHeader(f).summary, "Meine Session");
+
+    // agent-config's sessions.auto_title: false hides refined titles (ADR-305).
+    const home = path.join(root, "ev");
+    fs.mkdirSync(path.join(home, "settings"), { recursive: true });
+    const prev = process.env.EVENT4U_CONFIG_HOME;
+    process.env.EVENT4U_CONFIG_HOME = home;
+    try {
+      fs.unlinkSync(path.join(root, `${UID}.jsonl`));
+      fs.writeFileSync(f, ai("First prompt guess") + "\n");
+      S.resetRefinedTitlesCache();
+      assert.equal(readSessionHeader(f).summary, "Billing CSV export");
+      fs.writeFileSync(path.join(home, "settings", ".agent-settings.yml"), "personal:\n  ide: x\nsessions:\n  auto_title: false\n");
+      S.resetRefinedTitlesCache();
+      assert.equal(readSessionHeader(f).summary, "First prompt guess");
+    } finally {
+      if (prev === undefined) delete process.env.EVENT4U_CONFIG_HOME;
+      else process.env.EVENT4U_CONFIG_HOME = prev;
+      S.resetRefinedTitlesCache();
+    }
+
+    // A broken sidecar degrades to the host title, never to an error.
+    const g = path.join(root, "other.jsonl");
+    fs.writeFileSync(g, ai("Host title") + "\n");
+    fs.writeFileSync(path.join(root, "other.agent-title.json"), "{not json");
+    assert.equal(readSessionHeader(g).summary, "Host title");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the refined-title sidecar travels with its session: transfer, fork cleanup, trash, restore, purge", () => {
+  const root = tmp();
+  try {
+    const sidecar = (jsonl: string) => jsonl.replace(/\.jsonl$/, "") + ".agent-title.json";
+    const src = path.join(root, "src-cfg");
+    const tgt = path.join(root, "tgt-cfg");
+    seedSession(src, "-proj", UID, {});
+    const loc = locateSession(src, UID)!;
+    fs.writeFileSync(sidecar(loc.jsonl), JSON.stringify({ title: "Moved title" }));
+    const res = transferSession(loc, tgt, false);
+    assert.equal(fs.existsSync(sidecar(loc.jsonl)), false);
+    assert.equal(readSessionHeader(res.targetJsonl).summary, "Moved title");
+
+    cleanupForkVehicle(tgt, "-proj", UID);
+    assert.equal(fs.existsSync(sidecar(res.targetJsonl)), false);
+
+    const cfg = path.join(root, "cfg");
+    seedSession(cfg, "-proj", UID, { cwd: "/proj" });
+    const l2 = locateSession(cfg, UID)!;
+    fs.writeFileSync(sidecar(l2.jsonl), JSON.stringify({ title: "Trashed title" }));
+    const del = deleteSession(l2, { now: 1000 });
+    assert.equal(fs.existsSync(sidecar(l2.jsonl)), false);
+    restoreSession(cfg, del.trashId!);
+    assert.equal(readSessionHeader(l2.jsonl).summary, "Trashed title");
+
+    deleteSession(locateSession(cfg, UID)!, { purge: true });
+    assert.equal(fs.existsSync(sidecar(l2.jsonl)), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("readSessionHeader reads the legacy first-line header, defensively", () => {
   const root = tmp();
   try {

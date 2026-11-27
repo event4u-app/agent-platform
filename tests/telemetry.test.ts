@@ -68,6 +68,16 @@ test("contextWindowFor: the 5.x model ids Claude Code ships today have a window"
   assert.equal(contextWindowFor("claude-haiku-5-5"), 200_000);
 });
 
+test("contextWindowFor: Fable point releases share the family window", () => {
+  assert.equal(contextWindowFor("claude-fable-5-2"), 1_000_000);
+  // the next point release must not drop out of the table again
+  assert.equal(contextWindowFor("claude-fable-5-9"), 1_000_000);
+  // an override still wins over the family fallback
+  assert.equal(contextWindowFor("claude-fable-5-2", { "claude-fable-5-2": 7 }), 7);
+  // the prefix does not reach other families
+  assert.equal(contextWindowFor("claude-fable-6"), null);
+});
+
 // ---------- readClaudeContext: the core formula ----------
 
 test("readClaudeContext: sums input side, excludes output, computes pct", () => {

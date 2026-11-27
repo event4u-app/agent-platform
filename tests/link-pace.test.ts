@@ -165,3 +165,11 @@ test("a poll at the ask mark raises the limit request, not a pace one", () => {
   assert.equal(created.length, 1);
   assert.equal(created[0].reason.kind, undefined);
 });
+
+test("protection off: no limit request at the ask mark, and no pace request in its place", () => {
+  const created = raiseAsks(store(), {
+    account: "claude/work", sessions: ["s1"], snapshot: snap([["seven_day", 99, 48]]), history: [sample(-2, { seven_day: 70 })],
+    thresholdPct: 98, now: NOW, candidates: () => [cand("claude/idle")], busy: busyNone, projected: () => 10, paceOn: true, limitOn: false,
+  });
+  assert.equal(created.length, 0);
+});

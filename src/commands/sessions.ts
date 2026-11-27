@@ -48,10 +48,11 @@ import {
   hooksRecordSubagents,
   HookEventRecord,
 } from "../hooks.js";
-import { boardFields } from "./workflows.js";
+import { boardFields, marksFile } from "./workflows.js";
+import { MarkMemo } from "../board-marks.js";
 import { buildTree, childSource, childrenWithHooks, helperIndex, relationUnknown, subagentFacts, subagentsFromFiles, type Child, type TreeNode } from "../lineage.js";
 import { runtimeState, type RuntimeState } from "../runtime-state.js";
-import { gitFacts, type GitFacts } from "../git-facts.js";
+import { gitFacts, gitFactsAsync, type GitFacts } from "../git-facts.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache } from "../pr-facts.js";
 import { Store, storeFile } from "../store/store.js";
 import { launchFields } from "./launches.js";
@@ -215,17 +216,89 @@ function cmdCodexHooks(action: string, name?: string): void {
  * (start or turn end), else the live process's folder, else the transcript's
  * first folder — `cwdSource` says which. null outside a repo.
  */
-export function gitFor(r: SessionRow, events: readonly HookEventRecord[]): (GitFacts & { cwd: string; cwdSource: "hook" | "process" | "transcript" }) | null {
+export function gitFor(
+  r: SessionRow,
+  events: readonly HookEventRecord[],
+  cwdOf: (pid: number) => string | null = pidCwd,
+): (GitFacts & { cwd: string; cwdSource: "hook" | "process" | "transcript" }) | null {
   const hook = lastHookCwd(events, r.sessionId);
-  const proc = !hook && r.pid ? pidCwd(r.pid) : null;
+  const proc = !hook && r.pid ? cwdOf(r.pid) : null;
   const cwd = hook ?? proc ?? r.cwd;
   if (!cwd) return null;
-  // Many sessions share a folder: ask git once per folder per run.
-  if (!gitMemo.has(cwd)) gitMemo.set(cwd, gitFacts(cwd));
-  const facts = gitMemo.get(cwd)!;
+  const facts = memoFacts(cwd);
   return facts ? { ...facts, cwd, cwdSource: hook ? "hook" : proc ? "process" : "transcript" } : null;
 }
-const gitMemo = new Map<string, GitFacts | null>();
+
+/** Many sessions share a folder: git is asked once per folder. */
+const gitMemo = new Map<string, { facts: GitFacts | null; seenRound: number }>();
+const gitMisses = new Set<string>();
+let gitRound = 0;
+let missPolicy: "sync" | "defer" = "sync";
+
+/** "sync" (a CLI run, the default): a folder not yet asked runs git now.
+ *  "defer" (the daemon): it answers null and is read by the next
+ *  refreshGitMemo, so the event loop that answers the app never waits on git. */
+export function setGitMissPolicy(p: "sync" | "defer"): void {
+  missPolicy = p;
+}
+
+function memoFacts(cwd: string): GitFacts | null {
+  const e = gitMemo.get(cwd);
+  if (e) {
+    e.seenRound = gitRound;
+    return e.facts;
+  }
+  if (missPolicy === "defer") {
+    gitMisses.add(cwd);
+    return null;
+  }
+  const facts = gitFacts(cwd);
+  gitMemo.set(cwd, { facts, seenRound: gitRound });
+  return facts;
+}
+
+/** Rounds a folder stays remembered after the last session that worked in it. */
+export const GIT_MEMO_EVICT_ROUNDS = 30;
+let gitRefresh: Promise<void> | null = null;
+
+/**
+ * Read git again for every remembered folder (or only the folders missed since
+ * the last refresh), at most `concurrency` gits at a time, off the event loop.
+ * A folder whose git gives no answer gets null, never its last facts: an old
+ * HEAD could match an old merged PR and archive a session that moved on. The
+ * daemon reads no untracked files, so `dirty`/`changed` count tracked changes
+ * only there. A second call while one runs gets the running one.
+ */
+export function refreshGitMemo(
+  opts: { onlyMisses?: boolean; concurrency?: number; signal?: AbortSignal; factsOf?: (cwd: string) => Promise<GitFacts | null> } = {},
+): Promise<void> {
+  if (gitRefresh) return gitRefresh;
+  const factsOf = opts.factsOf ?? ((cwd: string) => gitFactsAsync(cwd, { untracked: "no", signal: opts.signal }));
+  gitRefresh = (async () => {
+    gitRound++;
+    for (const [cwd, e] of gitMemo) if (gitRound - e.seenRound > GIT_MEMO_EVICT_ROUNDS) gitMemo.delete(cwd);
+    const todo = [...new Set([...gitMisses, ...(opts.onlyMisses ? [] : gitMemo.keys())])];
+    gitMisses.clear();
+    let next = 0;
+    const worker = async () => {
+      while (next < todo.length && !opts.signal?.aborted) {
+        const cwd = todo[next++];
+        const facts = await factsOf(cwd);
+        gitMemo.set(cwd, { facts, seenRound: gitMemo.get(cwd)?.seenRound ?? gitRound });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(opts.concurrency ?? 4, todo.length) }, worker));
+  })().finally(() => {
+    gitRefresh = null;
+  });
+  return gitRefresh;
+}
+
+/** Forget every folder's git facts. */
+export function resetGitMemo(): void {
+  gitMemo.clear();
+  gitMisses.clear();
+}
 
 /** Where helper runs (council seats, scripted `claude -p`) usually work. */
 const TEMP_ROOTS = [...new Set([os.tmpdir(), "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"])];
@@ -554,6 +627,7 @@ export async function cmdSessions(
     }));
     const withRuntime = (children: Child[]): Child[] =>
       children.map((ch) => ("sessionKey" in ch && runtimeOf.has(ch.sessionKey) ? { ...ch, runtime: runtimeOf.get(ch.sessionKey)! } : ch));
+    const marks = new MarkMemo(marksFile(ROOT));
     // Where each row came from and, for a start AS recorded, how it stands now; read-only.
     const launches = launchFields(providerId, all, profiles);
     const json = all.map((r) => {
@@ -585,13 +659,14 @@ export async function cmdSessions(
         prs,
         ...(store ? libraryFacts(store, key, { transcript: r.file ?? "", sessionDir: path.join(configDir(providerId, r.profile), "projects", r.projectDir, r.sessionId), fileHistory: path.join(configDir(providerId, r.profile), "file-history", r.sessionId) }) : {}),
         ...kids,
-        ...(providerId === "claude" && r.file ? boardFields(r.file, r.live, r.cwd ?? undefined) : {}),
+        ...(providerId === "claude" && r.file ? boardFields(r.file, r.live, r.cwd ?? undefined, marks) : {}),
         ...(parent ? { parent } : r.codexThreadSource ? { root: false, relation: "unknown" } : relationUnknown(r.cwd, false, TEMP_ROOTS) ? { relation: "unknown" } : {}),
         ...launches.of(r),
       };
     });
     (json as unknown[]).push(...launches.extra);
     store?.close();
+    marks.save();
     if (flags.tree) {
       type Row = (typeof json)[number];
       const keyOf = (r: Row) => `${providerId}/${r.profile}/${r.sessionId}`;

@@ -176,3 +176,23 @@ test("libraryRound: open PR → auto-kept and vaulted; merged > 24 h → archive
   assert.equal(e.kept.state, "kept");
   assert.equal(e.cwd, repo);
 });
+
+// A pinned session older than the 50 newest of its account keeps its own summary and folder (audit #70).
+test("library facts outside the recent sessions: read from the transcript, else the vault copy", async () => {
+  const { headerFacts } = await import("../src/commands/library.js");
+  const dir = tmp();
+  const line = (o: object) => JSON.stringify(o) + "\n";
+  const transcript = path.join(dir, "t.jsonl");
+  fs.writeFileSync(transcript, line({ type: "summary", summary: "Release notes" }) + line({ type: "user", cwd: "/code/app" }));
+  assert.deepEqual(headerFacts(KEY, transcript, null), { summary: "Release notes", cwd: "/code/app" });
+  // The transcript is gone: the vault copy answers.
+  const vault = path.join(dir, "vault");
+  fs.mkdirSync(vault);
+  fs.writeFileSync(path.join(vault, "transcript.jsonl"), line({ type: "user", cwd: "/code/kept" }) + line({ type: "summary", summary: "Kept one" }));
+  assert.deepEqual(headerFacts(KEY, path.join(dir, "gone.jsonl"), vault), { summary: "Kept one", cwd: "/code/kept" });
+  assert.deepEqual(headerFacts(KEY, path.join(dir, "gone.jsonl"), null), { summary: null, cwd: null });
+  // A Codex rollout names its folder in its meta line.
+  const rollout = path.join(dir, "rollout.jsonl");
+  fs.writeFileSync(rollout, line({ type: "session_meta", payload: { cwd: "/code/cx" } }));
+  assert.equal(headerFacts("codex/x/019a", rollout, null).cwd, "/code/cx");
+});

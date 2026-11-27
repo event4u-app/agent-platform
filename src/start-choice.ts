@@ -49,6 +49,13 @@ export interface MadeWorktree {
   branch: string;
 }
 
+/** The top of the git checkout `cwd` is in; throws when it is in none, as a worktree start does. */
+export function gitToplevel(cwd: string): string {
+  const top = spawnSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: 30_000 });
+  if (top.status !== 0) throw new Error(`not a git repository: ${cwd}`);
+  return top.stdout.trim();
+}
+
 /**
  * A new worktree for a session in `cwd`: branch `agent-switch/<name>` at the
  * folder's HEAD, checked out in `<repo>.worktrees/<name>` beside the main
@@ -62,9 +69,8 @@ export interface MadeWorktree {
  */
 export function newWorktree(cwd: string, providerId: ProviderId, at: Date = new Date()): MadeWorktree {
   const git = (...a: string[]) => spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8", timeout: 30_000 });
-  const top = git("rev-parse", "--show-toplevel");
-  if (top.status !== 0) throw new Error(`not a git repository: ${cwd}`);
-  const main = mainCheckout(cwd) ?? top.stdout.trim();
+  const top = gitToplevel(cwd);
+  const main = mainCheckout(cwd) ?? top;
   const base = worktreeName(providerId, at);
   const prefix = git("rev-parse", "--show-prefix").stdout.trim();
   for (let n = 1; n <= 50; n++) {

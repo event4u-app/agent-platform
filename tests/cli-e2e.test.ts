@@ -349,6 +349,9 @@ test("`needs` lists what waits, says where to answer, hides on later and keeps h
     fs.utimesSync(file, t, t);
     fs.mkdirSync(path.join(home, "events"));
     fs.writeFileSync(path.join(home, "events", "claude-work.jsonl"), JSON.stringify({ event: "Notification", sessionId: "0000-asks", notificationType: "permission_prompt", at: new Date(t.getTime() + 1000).toISOString() }) + "\n");
+    // The asking session still runs (this test's own process stands in for it): only a running session asks.
+    fs.mkdirSync(path.join(cfg, "sessions"));
+    fs.writeFileSync(path.join(cfg, "sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "0000-asks", status: "waiting" }));
     seed(home, "claude", "side"); // no account at all
 
     const first = JSON.parse(run(home, ["needs", "--json"]));
@@ -374,8 +377,20 @@ test("`needs` names a near-limit window by its label when the usage history is t
     // History samples keep only the key; the window still reads "5h", never "five_hour".
     const at = new Date(Date.now() - 60_000).toISOString();
     fs.writeFileSync(path.join(home, "claude", "work", "usage-history.json"), JSON.stringify({ samples: [{ at, windows: [{ key: "five_hour", utilization: 100 }, { key: "seven_day_opus", utilization: 99 }] }] }));
-    const limits = JSON.parse(run(home, ["needs", "--json"])).items.filter((i: any) => i.kind === "limit");
-    assert.deepEqual(limits.map((i: any) => i.what), ["100% of 5h"]);
+    const limits = () => JSON.parse(run(home, ["needs", "--json"])).items.filter((i: any) => i.kind === "limit");
+    // Nothing runs on the account: nothing to warn about (owner, 2026-11-26).
+    assert.deepEqual(limits(), []);
+    // A program left over from a session that moved on to another account: its transcript is there, so nothing runs here.
+    const sess = path.join(home, "claude", "work", "config", "sessions");
+    fs.mkdirSync(sess, { recursive: true });
+    seed(home, "claude", "side");
+    seedTranscript(home, "side", "-tmp-proj", "0000-moved-away");
+    fs.writeFileSync(path.join(sess, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "0000-moved-away", status: "idle" }));
+    assert.deepEqual(limits(), [], "a leftover program of a session that lives on another account");
+    // A session of this account runs (this test's own process stands in for it): the warning names the window by its label.
+    seedTranscript(home, "work", "-tmp-proj", "0000-live");
+    fs.writeFileSync(path.join(sess, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "0000-live", status: "busy" }));
+    assert.deepEqual(limits().map((i: any) => i.what), ["100% of 5h"]);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -775,6 +790,33 @@ test("`takeover` of a running session refuses; `--stop-source` ends it between t
   }
 });
 
+test("`takeover --stop-source` moves a session that waits on you (status waiting); busy and shell still refuse", gate, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  const pid = sleeperPid();
+  try {
+    seed(home, "claude", "privat");
+    seed(home, "claude", "work");
+    seedTranscript(home, "privat", "-tmp-proj", "0000-wait-id");
+    const sess = path.join(home, "claude", "privat", "config", "sessions");
+    fs.mkdirSync(sess, { recursive: true });
+    const pidFile = path.join(sess, `${pid}.json`);
+    for (const status of ["busy", "shell"]) {
+      fs.writeFileSync(pidFile, JSON.stringify({ pid, sessionId: "0000-wait-id", status }));
+      assert.throws(() => run(home, ["takeover", "0000-wait-id", "--to", "work", "--print-only", "--stop-source"]), /mid-turn/);
+    }
+    // Nothing runs while it waits on an answer (a question, an approval, the limit dialog): no work to lose.
+    fs.writeFileSync(pidFile, JSON.stringify({ pid, sessionId: "0000-wait-id", status: "waiting", waitingFor: "input needed" }));
+    const r = runRaw(home, ["takeover", "0000-wait-id", "--to", "work", "--print-only", "--stop-source"]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /waited for your input/);
+    assert.equal(isAlive(pid), false, "the waiting session was ended");
+    assert.equal(fs.existsSync(path.join(home, "claude", "work", "config", "projects", "-tmp-proj", "0000-wait-id.jsonl")), true);
+  } finally {
+    if (isAlive(pid)) process.kill(pid);
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 /** A process that lives 30 s. On POSIX it is orphaned on purpose: a direct child
  *  would linger as a zombie (still "alive" to kill -0) because this test blocks
  *  in spawnSync and never reaps it. Windows has no zombies, and `sh` there would
@@ -828,6 +870,49 @@ test("`takeover` on a shared history tree does no file ops, prints the resume co
     assert.match(out, /share one history tree/);
     assert.match(out, /run work -- --resume 0000-shared-id/);
     assert.equal(fs.existsSync(src), true); // untouched
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("`list --json` counts a session on the account whose transcript lives there; a program left over after its session moved on counts nowhere", gate, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  try {
+    seed(home, "claude", "work");
+    const sess = path.join(home, "claude", "work", "config", "sessions");
+    fs.mkdirSync(sess, { recursive: true });
+    const live = () => JSON.parse(run(home, ["list", "--json"])).find((p: any) => p.provider === "claude" && p.name === "work").liveSessions;
+    // This test's own process stands in for the program. A session started a moment ago has no transcript yet: it runs here.
+    fs.writeFileSync(path.join(sess, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "0000-fresh", status: "idle" }));
+    assert.equal(live(), 1, "a fresh session with no transcript anywhere yet");
+    // Its transcript lives on another account: a leftover program of a session that continues there.
+    seed(home, "claude", "side");
+    seedTranscript(home, "side", "-tmp-proj", "0000-moved-away");
+    fs.writeFileSync(path.join(sess, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "0000-moved-away", status: "idle" }));
+    assert.equal(live(), 0, "a leftover program of a session that continues on another account");
+    seedTranscript(home, "work", "-tmp-proj", "0000-here");
+    fs.writeFileSync(path.join(sess, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "0000-here", status: "busy" }));
+    assert.equal(live(), 1);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("`list` text and `list --json` agree on live sessions: a leftover program is a load, not a session", gate, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  try {
+    seed(home, "claude", "work");
+    seed(home, "claude", "side");
+    const sess = path.join(home, "claude", "work", "config", "sessions");
+    fs.mkdirSync(sess, { recursive: true });
+    const line = () => run(home, ["list", "--provider", "claude"]).split("\n").find((l) => / work /.test(l)) ?? "";
+    seedTranscript(home, "work", "-tmp-proj", "0000-here");
+    fs.writeFileSync(path.join(sess, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "0000-here", status: "idle" }));
+    assert.match(line(), /\[1 live session\]/);
+    seedTranscript(home, "side", "-tmp-proj", "0000-moved-away");
+    fs.writeFileSync(path.join(sess, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "0000-moved-away", status: "idle" }));
+    assert.doesNotMatch(line(), /1 live session/);
+    assert.match(line(), /no live session/);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -1761,6 +1846,15 @@ test("run --new-window: the user's terminal runs the same start; nothing starts 
     assert.doesNotMatch(script, /--new-window/);
     assert.equal(fs.existsSync(tool), false, "the tool itself did not start here");
     assert.equal(fs.existsSync(path.join(root, "app.worktrees")), false, "the worktree is made by the start in the terminal");
+
+    // A worktree outside git fails here, where the caller sees it, not in the new window.
+    fs.rmSync(osa, { force: true });
+    const plain = path.join(root, "plain");
+    fs.mkdirSync(plain);
+    const noGit = runLogin(home, bin, ["run", "--cwd", plain, "--worktree", "--new-window"]);
+    assert.notEqual(noGit.status, 0);
+    assert.match(noGit.stderr, /not a git repository/);
+    assert.equal(fs.existsSync(osa), false, "no window opens for a start that cannot be made");
 
     // Refused by the guard: no window opens.
     fs.rmSync(osa, { force: true });

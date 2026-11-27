@@ -48,12 +48,13 @@ import { renamePoolMember } from "../pools.js";
 import { GUARD_REFUSED_EXIT } from "../single-load.js";
 import { mappingRows, pruneMappings, remoteRows, setMapping, setRemoteMapping } from "../mappings.js";
 import { liveSessionPids } from "../api.js";
+import { liveSessionsHere } from "../sessions.js";
 import { codexSessionCounts } from "../login-keepalive.js";
 import { serviceInstall, serviceTarget } from "../service.js";
 import { fileURLToPath } from "node:url";
 import { removeLaunchersFor, renameLaunchersFor } from "../launchers.js";
 import { newSessionArgs, recordManagedSession, tmuxAvailable, tmuxSessionName } from "../tmux.js";
-import { choiceArgs, newWorktree, type StartChoice } from "../start-choice.js";
+import { choiceArgs, gitToplevel, newWorktree, type StartChoice } from "../start-choice.js";
 import { commandPlan, terminalName } from "../terminals.js";
 import { openSettingsFile, readOpenSettings, realEnv } from "../open-in.js";
 import { routedStart } from "./routing.js";
@@ -429,7 +430,15 @@ export function cmdRun(
 
   if (own.newWindow) {
     // The user's terminal runs this same start with the account named, so it
-    // lands where it was routed here; the worktree is made by that start.
+    // lands where it was routed here; the worktree is made by that start —
+    // but a folder outside git is refused here, where the caller sees it.
+    if (own.worktree) {
+      try {
+        gitToplevel(process.cwd());
+      } catch (e) {
+        die((e as Error).message);
+      }
+    }
     const line = [
       selfCommand(),
       ...["run", n, "--provider", providerId, "--cwd", process.cwd(), ...(own.model !== undefined ? ["--model", own.model] : []), ...(own.effort !== undefined ? ["--effort", own.effort] : []), ...(own.worktree ? ["--worktree"] : []), ...(wantTmux ? ["--tmux"] : []), ...(forced ? ["--force"] : []), ...(extra.length ? ["--", ...extra] : [])].map(shellQuote),
@@ -475,11 +484,18 @@ function printProfileLine(providerId: ProviderId, name: string, showLive: boolea
   const id = identity(providerId, name) ?? "not logged in";
   let live = "";
   if (showLive && providerId === "claude") {
-    const pids = liveSessionPids(configDir("claude", name));
-    // More than one session on one account is the state the single-load guard
+    const cfg = configDir("claude", name);
+    // Loads: every program on the account's login (what the single-load guard counts).
+    // Sessions: the ones that run on this account, as `list --json` counts them — a
+    // program left over after its session moved on is a load, not a session here.
+    const loads = liveSessionPids(cfg).length;
+    const sessions = liveSessionsHere(cfg).length;
+    const word = sessions === 1 ? "1 live session" : sessions ? `${sessions} live sessions` : "no live session";
+    // More than one load on one account is the state the single-load guard
     // exists to prevent, so it is marked rather than blending into the count.
-    if (pids.length > 1) live = `  ⚠️  [loaded ${pids.length}× — ${pids.length} live sessions]`;
-    else if (pids.length === 1) live = "  [1 live session]";
+    if (loads > 1) live = `  ⚠️  [loaded ${loads}× — ${word}]`;
+    else if (sessions === 1) live = "  [1 live session]";
+    else if (loads === 1) live = `  [loaded 1× — ${word}]`;
   }
   console.log(`${mark} ${name.padEnd(16)} ${id}${live}`);
 }
@@ -506,7 +522,8 @@ export function cmdList(providerId?: ProviderId, json = false): void {
         color: colorOf(pid, n),
         disabled: isDisabled(pid, n),
         active: activeFor(pid) === n,
-        liveSessions: pid === "claude" ? liveSessionPids(configDir("claude", n)).length : pid === "codex" ? (codexLive.get(n) ?? 0) : 0,
+        // Sessions of this account, not every program on its login (a takeover's old terminal runs nothing here).
+        liveSessions: pid === "claude" ? liveSessionsHere(configDir("claude", n)).length : pid === "codex" ? (codexLive.get(n) ?? 0) : 0,
         // Claude only: the profile's own agent-config root, null = the shared one.
         ...(pid === "claude" ? { agentConfigRoot: agentConfigRootFor(n) } : {}),
       })),

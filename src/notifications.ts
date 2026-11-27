@@ -18,6 +18,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { ROOT } from "./profiles.js";
 import { redactSecrets } from "./activity.js";
+import { DEFAULT_MUTED_NOTICES, parseMutedNotices, type NoticeCategory } from "./notice-category.js";
 
 export type NotificationKind = "success" | "error" | "warning" | "info";
 
@@ -34,6 +35,8 @@ export interface Notification {
   osNotified?: boolean;
   /** Stable identity (category + account) the cooldown is keyed on. */
   key?: string;
+  /** The alert-type switch that governs a keyless notice (see notice-category). */
+  category?: NoticeCategory;
 }
 
 export const NOTIFICATIONS_FILE = path.join(ROOT, "notifications.json");
@@ -42,6 +45,29 @@ export const MAX_NOTIFICATIONS = 25;
 export const DEDUP_WINDOW_MS = 30 * 60_000;
 /** A keyed event is muted this long after the same key last fired. */
 export const NOTIFY_COOLDOWN_MS = 10 * 60_000;
+
+/** The alert types the operator muted (Settings › Notifications), shared with
+ *  the daemon so a muted type never pops on the desktop. */
+export const NOTICE_MUTES_FILE = path.join(ROOT, "notice-mutes.json");
+
+/** The muted alert types; DEFAULT_MUTED_NOTICES until one was stored. */
+export function readMutedNotices(file: string = NOTICE_MUTES_FILE): NoticeCategory[] {
+  return storedMutedNotices(file) ?? [...DEFAULT_MUTED_NOTICES];
+}
+
+/** The stored set, or null when none was stored (or it is unreadable). */
+export function storedMutedNotices(file: string = NOTICE_MUTES_FILE): NoticeCategory[] | null {
+  try {
+    return parseMutedNotices(JSON.parse(fs.readFileSync(file, "utf8")));
+  } catch {
+    return null;
+  }
+}
+
+export function writeMutedNotices(muted: readonly NoticeCategory[], file: string = NOTICE_MUTES_FILE): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(parseMutedNotices(muted) ?? []));
+}
 
 export function readNotifications(file: string = NOTIFICATIONS_FILE): Notification[] {
   try {
@@ -68,7 +94,7 @@ function writeNotifications(list: Notification[], file: string): void {
  * wants surfaced, so a solo session's repeated turns are never swallowed.
  */
 export function appendNotification(
-  event: Pick<Notification, "kind" | "title" | "message" | "key">,
+  event: Pick<Notification, "kind" | "title" | "message" | "key" | "category">,
   now: number = Date.now(),
   file: string = NOTIFICATIONS_FILE,
   dedupe = true,
@@ -95,6 +121,7 @@ export function appendNotification(
     title: redactSecrets(event.title),
     message: redactSecrets(event.message),
     ...(event.key ? { key: event.key } : {}),
+    ...(event.category ? { category: event.category } : {}),
   };
   writeNotifications([...list, created], file);
   return created;

@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { gitFacts, parseStatusV2, stripCredentials } from "../src/git-facts.js";
+import { gitFacts, gitFactsAsync, gitFactsWith, parseStatusV2, stripCredentials, type GitCmd, type GitRun } from "../src/git-facts.js";
 
 test("parseStatusV2 reads branch, head, ahead/behind and counts every kind of change", () => {
   const out = [
@@ -101,5 +101,130 @@ test("repoRoot is the main checkout's root for the main checkout, a worktree out
     assert.deepEqual([i.repoRoot, i.toplevel, i.worktree], [repo, inside, true]);
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("the sync and the async driver read the same facts from one repo", async () => {
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "gf-drv-")));
+  try {
+    const origin = path.join(base, "origin.git");
+    g(base, "init", "-q", "--bare", origin);
+    const repo = path.join(base, "repo");
+    g(base, "clone", "-q", origin, repo);
+    fs.writeFileSync(path.join(repo, "a.txt"), "1");
+    g(repo, "add", ".");
+    g(repo, "commit", "-qm", "one");
+    g(repo, "push", "-q", "-u", "origin", "HEAD:main");
+    fs.writeFileSync(path.join(repo, "new.txt"), "x");
+    const wt = path.join(base, "wt");
+    g(repo, "worktree", "add", "-q", "-b", "side", wt);
+    for (const dir of [repo, wt, base, path.join(base, "missing")]) {
+      for (const untracked of ["normal", "no"] as const) {
+        assert.deepEqual(await gitFactsAsync(dir, { untracked }), gitFacts(dir, undefined, { untracked }), `${dir} ${untracked}`);
+      }
+    }
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("untracked: no leaves new files out of the count; normal counts them", () => {
+  const repo = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "gf-untr-")));
+  try {
+    g(repo, "init", "-q", "-b", "main");
+    g(repo, "commit", "-q", "--allow-empty", "-m", "c");
+    fs.writeFileSync(path.join(repo, "new.txt"), "x");
+    assert.deepEqual([gitFacts(repo)!.changed, gitFacts(repo)!.dirty], [1, true]);
+    assert.deepEqual([gitFacts(repo, undefined, { untracked: "no" })!.changed, gitFacts(repo, undefined, { untracked: "no" })!.dirty], [0, false]);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("a git config that timed out is asked again next time; a remote that has no URL is remembered", () => {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "gf-remote-")));
+  try {
+    const status = "# branch.oid 1234567\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +0 -0\n";
+    const runner = (config: GitRun) => {
+      const asked: GitCmd[] = [];
+      const run = (c: GitCmd): GitRun => {
+        asked.push(c);
+        if (c.args[0] === "rev-parse") return { status: 0, stdout: `${dir}\n${dir}/.git\n${dir}/.git\n` };
+        if (c.args[0] === "status") return { status: 0, stdout: status };
+        return config;
+      };
+      return { asked, run, configCalls: () => asked.filter((c) => c.args[0] === "config").length };
+    };
+    const timedOut = runner(null);
+    assert.equal(gitFactsWith(dir, timedOut.run)!.remote, null);
+    assert.equal(gitFactsWith(dir, timedOut.run)!.remote, null);
+    assert.equal(timedOut.configCalls(), 2, "a timeout is not an answer: ask again");
+
+    const answered = runner({ status: 0, stdout: "https://u:t@github.com/o/r.git\n" });
+    assert.equal(gitFactsWith(dir, answered.run)!.remote, "https://github.com/o/r.git");
+    assert.equal(gitFactsWith(dir, answered.run)!.remote, "https://github.com/o/r.git");
+    assert.equal(answered.configCalls(), 1, "a real answer is cached");
+
+    const fresh = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "gf-remote2-")));
+    try {
+      const noUrl = (c: GitCmd): GitRun => c.args[0] === "rev-parse" ? { status: 0, stdout: `${fresh}\n${fresh}/.git\n${fresh}/.git\n` } : c.args[0] === "status" ? { status: 0, stdout: status } : { status: 1, stdout: "" };
+      let calls = 0;
+      const counted = (c: GitCmd) => (c.args[0] === "config" && calls++, noUrl(c));
+      assert.equal(gitFactsWith(fresh, counted)!.remote, null);
+      assert.equal(gitFactsWith(fresh, counted)!.remote, null);
+      assert.equal(calls, 1, "exit 1 means no URL is set: that is an answer");
+    } finally {
+      fs.rmSync(fresh, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the upstream remote's default branch is read from its HEAD and remembered; a timeout is asked again", () => {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "gf-default-")));
+  try {
+    const status = (branch: string, upstream: string | null) => `# branch.oid 1234567\n# branch.head ${branch}\n${upstream ? `# branch.upstream ${upstream}\n# branch.ab +2 -0\n` : ""}`;
+    const runner = (head: GitRun, st: string) => {
+      const asked: GitCmd[] = [];
+      const run = (c: GitCmd): GitRun => {
+        asked.push(c);
+        if (c.args[0] === "rev-parse") return { status: 0, stdout: `${dir}\n${dir}/.git\n${dir}/.git\n` };
+        if (c.args[0] === "status") return { status: 0, stdout: st };
+        if (c.args[0] === "symbolic-ref") return head;
+        return { status: 0, stdout: "git@github.com:o/r.git\n" };
+      };
+      return { run, headCalls: () => asked.filter((c) => c.args[0] === "symbolic-ref").length, asked };
+    };
+    const onMain = runner({ status: 0, stdout: "origin/develop\n" }, status("main", "origin/main"));
+    assert.equal(gitFactsWith(dir, onMain.run)!.defaultBranch, "develop");
+    assert.deepEqual(onMain.asked.find((c) => c.args[0] === "symbolic-ref")!.args, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+    assert.equal(gitFactsWith(dir, onMain.run)!.defaultBranch, "develop");
+    assert.equal(onMain.headCalls(), 1, "an answer is remembered");
+
+    const timedOut = runner(null, status("feat", "upstream/feat"));
+    assert.equal(gitFactsWith(dir, timedOut.run)!.defaultBranch, null);
+    assert.equal(gitFactsWith(dir, timedOut.run)!.defaultBranch, null);
+    assert.equal(timedOut.headCalls(), 2, "a timeout is not an answer: ask again");
+
+    const unset = runner({ status: 1, stdout: "" }, status("feat", "fork/feat"));
+    assert.equal(gitFactsWith(dir, unset.run)!.defaultBranch, null, "no HEAD on the remote: none");
+
+    const local = runner({ status: 0, stdout: "origin/main\n" }, status("feat", null));
+    assert.equal(gitFactsWith(dir, local.run)!.defaultBranch, null, "no upstream: no remote to ask");
+    assert.equal(local.headCalls(), 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a rev-parse or status that does not answer gives null, never a guess", () => {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "gf-null-")));
+  try {
+    assert.equal(gitFactsWith(dir, () => null), null);
+    assert.equal(gitFactsWith(dir, (c) => (c.args[0] === "rev-parse" ? { status: 0, stdout: `${dir}\n${dir}/.git\n${dir}/.git\n` } : null)), null);
+    assert.equal(gitFactsWith(dir, () => ({ status: 128, stdout: "" })), null, "not a repo");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

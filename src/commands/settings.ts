@@ -7,12 +7,13 @@ import { parseQuietHours, formatQuietHours } from "../quiet-hours.js";
 import { die, readOsNotifications, setOsNotifications, readQuietHours, setQuietHours, readKeepSignedIn, setKeepSignedIn, readTerminalSync, setTerminalSync, readCodexAutoReset, setCodexAutoReset, readPromptSuggestions, setPromptSuggestions } from "../profiles.js";
 import { readActivity, ACTIVITY_MAX_LINES } from "../activity.js";
 import { readGuiSettings, writeGuiSettings, applyGuiSetting, type GuiSettingUpdate } from "../gui-settings.js";
-import { appendNotification, readNotifications, clearNotifications, NotificationKind } from "../notifications.js";
+import { appendNotification, readNotifications, clearNotifications, NotificationKind, readMutedNotices, storedMutedNotices, writeMutedNotices } from "../notifications.js";
+import { NOTICE_CATEGORIES, isNoticeCategory } from "../notice-category.js";
 import { logActivity } from "./shared.js";
 
 const NOTIFICATION_KINDS: NotificationKind[] = ["success", "error", "warning", "info"];
 
-/** `agent-switch notify --kind <k> --title <t> --message <m> [--json]` — record
+/** `agent-switch notify --kind <k> --title <t> --message <m> [--category <c>] [--json]` — record
  *  an event in the shared notification log. The GUI uses this for its own
  *  limit-fetch failures; the daemon appends directly via the module. `--json`
  *  echoes the created notification (or `null` when it was deduplicated). */
@@ -24,9 +25,11 @@ export function cmdNotify(flags: Record<string, string | boolean>): void {
     die(`usage: agent-switch notify --kind <${NOTIFICATION_KINDS.join("|")}> --title <t> --message <m> [--json]`);
   }
   if (!title && !message) die("agent-switch notify needs at least --title or --message");
+  const category = flags.category;
+  if (category !== undefined && !isNoticeCategory(category)) die(`usage: agent-switch notify … --category <${NOTICE_CATEGORIES.join("|")}>`);
   // --repeat: each occurrence is its own moment (a session waiting again), so
   // an identical notice is not collapsed into the last one.
-  const created = appendNotification({ kind: kind as NotificationKind, title, message }, undefined, undefined, !flags.repeat);
+  const created = appendNotification({ kind: kind as NotificationKind, title, message, ...(category ? { category } : {}) }, undefined, undefined, !flags.repeat);
   if (flags.json) console.log(JSON.stringify(created));
 }
 
@@ -42,6 +45,22 @@ export function cmdOsNotify(sub: string | undefined, json = false): void {
     console.log(`Daemon OS notifications ${enabled ? "ON" : "OFF"}.`);
     if (enabled && process.platform === "darwin") console.log("On macOS the daemon shows none itself — the Agent Switch app shows them while it runs.");
   }
+}
+
+/** `agent-switch notify-mute [status|none|<type>[,<type>…]] [--json]` — the
+ *  alert types (switch, fetch, threshold, error) whose notices stay in the list
+ *  but are not shown on the desktop, by the daemon or the app. */
+export function cmdNotifyMute(sub: string | undefined, json = false): void {
+  const usage = `usage: agent-switch notify-mute [status|none|<type>[,<type>…]] [--json] — types: ${NOTICE_CATEGORIES.join(", ")}`;
+  if (sub === "none") writeMutedNotices([]);
+  else if (sub && sub !== "status") {
+    const list = sub.split(",").map((x) => x.trim()).filter(Boolean);
+    if (!list.length || !list.every(isNoticeCategory)) die(usage);
+    writeMutedNotices(list.filter(isNoticeCategory));
+  }
+  const muted = readMutedNotices();
+  if (json) console.log(JSON.stringify({ muted, set: storedMutedNotices() !== null }));
+  else console.log(muted.length ? `Muted alert types: ${muted.join(", ")} (listed, not shown on the desktop).` : "No alert type muted.");
 }
 
 /** `agent-switch quiet-hours [off|HH:MM-HH:MM|status] [--json]` — a daily

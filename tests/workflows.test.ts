@@ -312,3 +312,61 @@ test("councilMessage: one of say, pause, resume, stop", () => {
   assert.equal(councilMessage({}), null);
   assert.throws(() => councilMessage({ say: "hi", stop: true }), /one at a time/);
 });
+
+// ---- run pages: every arena, council and panel a session ran (audit 83, 84, 86) ----
+
+import { MarkMemo, marksIn } from "../src/board-marks.js";
+
+test("boardFields: an ended session that ran no Workflow keeps its arena and council", () => {
+  const p = project();
+  fs.mkdirSync(path.join(p.cwd, "agents", "runtime", "council", "responses"), { recursive: true });
+  fs.writeFileSync(path.join(p.cwd, "agents", "runtime", "council", "responses", "c1.json"), JSON.stringify({ members: [], responses: [] }));
+  const ended = path.join(tmp(), `${SID}.jsonl`);
+  fs.writeFileSync(ended, line({ type: "user", message: { content: "see agents/runtime/bracket/demo/bracket.json and agents/runtime/council/responses/c1.json" } }));
+  const f = boardFields(ended, false, p.cwd);
+  assert.deepEqual(f.boards, ["bracket", "council"]);
+  assert.equal(f.brackets![0]!.run, "demo");
+});
+
+test("boardFields: a council named early in a long transcript is still found", () => {
+  const p = project();
+  fs.mkdirSync(path.join(p.cwd, "agents", "runtime", "council", "responses"), { recursive: true });
+  fs.writeFileSync(path.join(p.cwd, "agents", "runtime", "council", "responses", "early.json"), JSON.stringify({ members: [], responses: [] }));
+  const long = path.join(tmp(), `${SID}.jsonl`);
+  const filler = line({ type: "user", message: { content: "x".repeat(1000) } }).repeat(1500);
+  fs.writeFileSync(long, line({ type: "user", message: { content: "wrote agents/runtime/council/responses/early.json" } }) + filler);
+  assert.deepEqual(boardFields(long, true, p.cwd).boards, ["council"]);
+});
+
+test("boardFields: runs are found where the session started, not only where it runs now", () => {
+  const p = project();
+  const moved = path.join(tmp(), `${SID}.jsonl`);
+  fs.writeFileSync(moved, line({ type: "user", cwd: p.cwd, message: { content: "see agents/runtime/bracket/demo/bracket.json" } }));
+  assert.deepEqual(boardFields(moved, false, tmp()).boards, ["bracket"]);
+});
+
+test("boardFields: a /panel the session ran is a panel; skill names in a catalogue are not", () => {
+  const t = path.join(tmp(), `${SID}.jsonl`);
+  const use = { type: "assistant", message: { content: [{ type: "tool_use", id: "p1", name: "Skill", input: { skill: "panel:decide", args: "plan.md §3" } }] }, wireToolInputs: { p1: { skill: "panel:decide", args: "plan.md §3" } } };
+  fs.writeFileSync(t, line({ type: "user", message: { content: "skills: - panel:decide - panel:review" } }) + line(use) + line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "p1", content: "ok" }] } }) + line({ type: "user", message: { content: "<command-name>/panel:review</command-name>\n<command-args>docs/spec.md</command-args>" } }));
+  const f = boardFields(t, false, tmp());
+  assert.deepEqual(f.panels, [{ command: "panel:decide", args: "plan.md §3", running: false }, { command: "panel:review", args: "docs/spec.md", running: false }]);
+  const running = path.join(tmp(), `${SID}.jsonl`);
+  fs.writeFileSync(running, line(use) + line({ type: "assistant", message: { content: [{ type: "tool_use", id: "a1", name: "Agent", input: { description: "judge point 1" } }] } }));
+  assert.deepEqual(boardFields(running, true, tmp()).panels, [{ command: "panel:decide", args: "plan.md §3", running: true }], "the newest invocation with a tool still open runs");
+});
+
+test("MarkMemo: a transcript is read once, then only what it appends; the memo survives on disk", () => {
+  const dir = tmp();
+  const file = path.join(dir, "marks.json");
+  const t = path.join(dir, "t.jsonl");
+  fs.writeFileSync(t, line({ m: "agents/runtime/bracket/one/" }));
+  const memo = new MarkMemo(file);
+  assert.deepEqual(memo.marks(t).brackets, ["one"]);
+  memo.save();
+  fs.appendFileSync(t, line({ m: "agents/runtime/council/responses/r.json" }) + '{"m":"bracket/torn');
+  const again = new MarkMemo(file);
+  const m = again.marks(t);
+  assert.deepEqual([m.brackets, m.responses], [["one"], ["r.json"]], "a line still being written is not read");
+  assert.deepEqual(marksIn('x "name":"Skill","input":{"skill":"panel-review"} y', 10).panels, [{ command: "panel:review", args: "", at: 12 }]);
+});

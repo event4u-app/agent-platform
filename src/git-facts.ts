@@ -5,10 +5,11 @@
  * timeout; a folder that is not a repo, or a git that hangs, gives null — never
  * a guess. Status is read fresh every time (a new untracked file changes no
  * index or HEAD timestamp a cache could key on); only the remote URL is cached,
- * per (toplevel, config mtime).
+ * per (toplevel, config mtime). A sync driver serves the CLI, an async one the
+ * daemon.
  */
 
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -29,14 +30,29 @@ export interface GitFacts {
   worktree: boolean;
   /** The main checkout's root, the same for every worktree of one repository. */
   repoRoot: string;
+  /** The upstream remote's default branch (`refs/remotes/<remote>/HEAD`); null without an upstream or a known HEAD.
+   *  The app offers no Create PR on it, as `pr create` refuses a PR from the branch it would go into. */
+  defaultBranch?: string | null;
 }
 
 export const GIT_TIMEOUT_MS = 1000;
 
-function git(cwd: string, args: string[], timeoutMs: number): string | null {
-  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", timeout: timeoutMs, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" } });
-  return r.status === 0 && !r.error ? r.stdout : null;
+/** One git invocation the derivation needs. */
+export interface GitCmd {
+  cwd: string;
+  args: string[];
 }
+/** How a git call ended: its exit status and output, or null when it gave no
+ *  answer at all (timed out, killed, could not start). */
+export type GitRun = { status: number; stdout: string } | null;
+
+export interface GitFactsOptions {
+  /** "no" skips the untracked-file scan: `dirty`/`changed` then count tracked
+   *  changes only. Several times cheaper on a big repo. */
+  untracked?: "normal" | "no";
+}
+
+const GIT_ENV = { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" };
 
 /** Parse `git status --porcelain=v2 --branch`. Pure. */
 export function parseStatusV2(out: string): Pick<GitFacts, "branch" | "headSha" | "dirty" | "changed" | "ahead" | "behind" | "upstream"> {
@@ -64,6 +80,7 @@ export function stripCredentials(url: string): string {
 }
 
 const remoteCache = new Map<string, { key: string; remote: string | null }>();
+const headCache = new Map<string, { key: string; branch: string | null }>();
 
 function mtime(p: string): number {
   try {
@@ -91,17 +108,19 @@ export function repoRootOf(commonDir: string, toplevel: string, worktree: boolea
   return worktree ? commonDir : toplevel;
 }
 
-export function gitFacts(cwd: string, timeoutMs = GIT_TIMEOUT_MS): GitFacts | null {
+/** Which git commands make up the facts, and how their output becomes facts.
+ *  Written once; a driver answers each yielded command. */
+function* gitFactsSteps(cwd: string, opts: GitFactsOptions): Generator<GitCmd, GitFacts | null, GitRun> {
   if (!cwd || !fs.existsSync(cwd)) return null;
-  const rp = git(cwd, ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"], timeoutMs);
-  if (!rp) return null;
-  const [topRaw, gitDir, commonRaw] = rp.trim().split("\n");
+  const rp = yield { cwd, args: ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"] };
+  if (rp?.status !== 0) return null;
+  const [topRaw, gitDir, commonRaw] = rp.stdout.trim().split("\n");
   if (!topRaw || !gitDir) return null;
   const toplevel = canonical(topRaw);
   const commonDir = canonical(path.resolve(cwd, commonRaw ?? gitDir));
-  const st = git(toplevel, ["status", "--porcelain=v2", "--branch", "--untracked-files=normal"], timeoutMs);
-  if (st === null) return null;
-  const s = parseStatusV2(st);
+  const st = yield { cwd: toplevel, args: ["status", "--porcelain=v2", "--branch", `--untracked-files=${opts.untracked ?? "normal"}`] };
+  if (st?.status !== 0) return null;
+  const s = parseStatusV2(st.stdout);
   let remote: string | null = null;
   const remoteName = s.upstream?.split("/")[0];
   if (remoteName) {
@@ -109,11 +128,69 @@ export function gitFacts(cwd: string, timeoutMs = GIT_TIMEOUT_MS): GitFacts | nu
     const hit = remoteCache.get(toplevel);
     if (hit && hit.key === key) remote = hit.remote;
     else {
-      const url = git(toplevel, ["config", "--get", `remote.${remoteName}.url`], timeoutMs);
-      remote = url ? stripCredentials(url.trim()) : null;
-      remoteCache.set(toplevel, { key, remote });
+      const url = yield { cwd: toplevel, args: ["config", "--get", `remote.${remoteName}.url`] };
+      remote = url?.status === 0 ? stripCredentials(url.stdout.trim()) : null;
+      // Exit 1 means no URL is set, which is an answer; a call that timed out is not.
+      if (url) remoteCache.set(toplevel, { key, remote });
+    }
+  }
+  let defaultBranch: string | null = null;
+  if (remoteName) {
+    // A symbolic ref is a loose file: its mtime keys the answer.
+    const key = `${remoteName}:${mtime(path.join(commonDir, "refs", "remotes", remoteName, "HEAD"))}`;
+    const hit = headCache.get(toplevel);
+    if (hit && hit.key === key) defaultBranch = hit.branch;
+    else {
+      const head = yield { cwd: toplevel, args: ["symbolic-ref", "--quiet", "--short", `refs/remotes/${remoteName}/HEAD`] };
+      const short = head?.status === 0 ? head.stdout.trim() : "";
+      defaultBranch = short.startsWith(`${remoteName}/`) ? short.slice(remoteName.length + 1) : null;
+      // Exit 1 means the remote has no HEAD set, which is an answer; a call that timed out is not.
+      if (head) headCache.set(toplevel, { key, branch: defaultBranch });
     }
   }
   const worktree = canonical(gitDir) !== commonDir;
-  return { toplevel, ...s, remote, worktree, repoRoot: repoRootOf(commonDir, toplevel, worktree) };
+  return { toplevel, ...s, remote, worktree, repoRoot: repoRootOf(commonDir, toplevel, worktree), defaultBranch };
+}
+
+/** The facts with a caller-supplied way to run git. */
+export function gitFactsWith(cwd: string, run: (cmd: GitCmd) => GitRun, opts: GitFactsOptions = {}): GitFacts | null {
+  const it = gitFactsSteps(cwd, opts);
+  let r = it.next();
+  while (!r.done) r = it.next(run(r.value));
+  return r.value;
+}
+
+export function gitFacts(cwd: string, timeoutMs = GIT_TIMEOUT_MS, opts: GitFactsOptions = {}): GitFacts | null {
+  return gitFactsWith(
+    cwd,
+    (c) => {
+      const r = spawnSync("git", ["-C", c.cwd, ...c.args], { encoding: "utf8", timeout: timeoutMs, env: GIT_ENV });
+      return r.error || r.status === null ? null : { status: r.status, stdout: r.stdout };
+    },
+    opts,
+  );
+}
+
+/** The same facts without blocking the event loop: each git runs as a child the
+ *  loop does not wait on. For the daemon, which also answers the app's socket. */
+export async function gitFactsAsync(cwd: string, opts: GitFactsOptions & { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<GitFacts | null> {
+  const it = gitFactsSteps(cwd, opts);
+  let r = it.next();
+  while (!r.done) {
+    const c = r.value;
+    const out = await new Promise<GitRun>((resolve) =>
+      execFile(
+        "git",
+        ["-C", c.cwd, ...c.args],
+        { encoding: "utf8", timeout: opts.timeoutMs ?? GIT_TIMEOUT_MS, env: GIT_ENV, signal: opts.signal, maxBuffer: 16 << 20 },
+        (err, stdout) => {
+          if (!err) return resolve({ status: 0, stdout });
+          const e = err as NodeJS.ErrnoException & { killed?: boolean };
+          resolve(typeof e.code === "number" && !e.killed ? { status: e.code, stdout } : null);
+        },
+      ),
+    );
+    r = it.next(out);
+  }
+  return r.value;
 }

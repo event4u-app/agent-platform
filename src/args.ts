@@ -37,6 +37,8 @@ const VALUE_FLAGS = new Set([
   "kind",
   "title",
   "message",
+  // `notify --category <switch|fetch|threshold|error>`: the alert-type switch that governs it.
+  "category",
   "surface",
   "path",
   "tag",

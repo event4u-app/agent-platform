@@ -228,8 +228,18 @@ function autoArchived(store: Store, key: string): boolean {
   return !!store.db.get("SELECT 1 AS x FROM library_auto_archived WHERE key = ?", key);
 }
 
+/** A session's summary and folder from its own file: the transcript, else the vault's copy
+ *  (`vaultPath`); a Codex rollout names only its folder. Nothing readable: both null. */
+export function headerFacts(key: string, transcript: string | null, vaultPath: string | null): { summary: string | null; cwd: string | null } {
+  const file = transcript && fs.existsSync(transcript) ? transcript : vaultPath ? path.join(vaultPath, "transcript.jsonl") : null;
+  if (!file) return { summary: null, cwd: null };
+  if (key.startsWith("codex/")) return { summary: null, cwd: codexSessionMeta(file)?.cwd ?? null };
+  return readSessionHeader(file);
+}
+
 /** The Library page: every library entry with its session facts where the
- *  session is still on disk, plus the vault total and the auto-keep switch. */
+ *  session is still on disk, plus the vault total and the auto-keep switch.
+ *  An entry outside the 50 newest of its account reads them from its own file. */
 export function libraryList(store: Store, nowMs = Date.now()) {
   const recent = new Map(sessionsWithGit(50).map((r) => [r.key, r]));
   const cache = readPrCache(prCacheFile(ROOT));
@@ -239,11 +249,13 @@ export function libraryList(store: Store, nowMs = Date.now()) {
     const pr = r ? prsForRow(r, cache)[0] : undefined;
     const f = libraryFacts(store, e.key, s?.files ?? null, nowMs);
     const mtime = s && fs.existsSync(s.files.transcript) ? fs.statSync(s.files.transcript).mtimeMs : null;
+    const own = r ? null : headerFacts(e.key, s?.files.transcript ?? null, vaultEntry(store, e.key)?.path ?? null);
+    const ownCwd = own?.cwd && fs.existsSync(own.cwd) ? own.cwd : null;
     return {
       ...e,
-      summary: r?.row.summary ?? null,
-      cwd: r?.git?.cwd ?? r?.row.cwd ?? null,
-      branch: r?.git?.branch ?? null,
+      summary: r ? (r.row.summary ?? null) : (own?.summary ?? null),
+      cwd: r ? (r.git?.cwd ?? r.row.cwd ?? null) : (own?.cwd ?? null),
+      branch: r ? (r.git?.branch ?? null) : ownCwd ? (gitFacts(ownCwd)?.branch ?? null) : null,
       pr: pr ? { number: pr.number, lifecycle: pr.lifecycle } : null,
       lastMs: mtime ?? Date.parse(e.updatedAt),
       kept: f.kept,

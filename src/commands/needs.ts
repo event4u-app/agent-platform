@@ -19,12 +19,17 @@ import {
   snooze,
   writeAttention,
   type Candidate,
+  type HistoryEntry,
 } from "../attention.js";
 import { eventFile, notificationAsks, readEvents, type HookEventRecord } from "../hooks.js";
 import { configDir, die, identity, listProfiles, ROOT } from "../profiles.js";
 import { readProtection } from "../protection.js";
+import { liveSessions } from "../api.js";
+import { codexSessionCounts } from "../login-keepalive.js";
+import type { UsageSnapshot } from "../usage.js";
 import type { ProviderId } from "../providers.js";
-import { listSessions, openQuestion } from "../sessions.js";
+import { listSessions, liveSessionsHere, openQuestion } from "../sessions.js";
+import { proseQuestion } from "../prose-question.js";
 import { cachedUsage } from "./shared.js";
 import { sessionsWithGit } from "./pr.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache } from "../pr-facts.js";
@@ -36,20 +41,63 @@ import { requestKind, type SwitchRequest } from "../link/requests.js";
 import { requestStore } from "../link/store.js";
 import { hoursText } from "../link/summary.js";
 
+/**
+ * An account over its protection threshold, as a limit item — only while a session runs on it.
+ * With nothing running there is nothing to move and nothing that can run out (owner, 2026-11-26):
+ * the warning would only come back at every new window. The Accounts page still shows the number.
+ */
+export function accountLimitCandidate(providerId: ProviderId, profile: string, snap: UsageSnapshot | null | undefined, protectPct: number, hasLiveSession: boolean, protectOn = true): Candidate | null {
+  // Protection off for the account: no warning for it (Settings › Protection).
+  if (!protectOn || !hasLiveSession || !snap) return null;
+  const tight = snap.windows.filter((w) => w.utilization !== null && w.utilization >= protectPct).sort((a, b) => b.utilization! - a.utilization!)[0];
+  if (!tight) return null;
+  return { kind: "limit", subject: `${providerId}/${profile}`, who: profile, what: `${tight.utilization}% of ${tight.label}`, since: snap.capturedAt, version: `${tight.key}:${tight.resetsAt ?? ""}` };
+}
+
+/**
+ * Whether a session runs on the account now: Claude by a live program whose session lives in this
+ * account (a program left over after its session moved on to another account runs nothing here),
+ * Codex by its running programs.
+ */
+function liveOn(): (providerId: ProviderId, profile: string) => boolean {
+  let codex: Map<string, number> | null = null;
+  return (providerId, profile) => {
+    if (providerId === "claude") return liveSessionsHere(configDir("claude", profile)).length > 0;
+    if (providerId === "codex") return ((codex ??= codexSessionCounts(listProfiles("codex"))).get(profile) ?? 0) > 0;
+    return false;
+  };
+}
+
+/**
+ * The history `needs --json` returns, newest first: everything resolved since local
+ * midnight — the app's Earlier today — and at least the last 20, as before. Pure.
+ */
+export function historyForJson(history: readonly HistoryEntry[], now: number): HistoryEntry[] {
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const from = history.length - 20;
+  return history.filter((h, i) => i >= from || Date.parse(h.doneAt) >= midnight).reverse();
+}
+
 /** Everything that could wait for the user right now, unordered. */
 export function gatherCandidates(): Candidate[] {
   const out: Candidate[] = [];
+  const running = liveOn();
+  const hosted = hostedKeys();
   for (const profile of listProfiles("claude")) {
     const cfg = configDir("claude", profile);
     const rows = listSessions(cfg, 20);
+    // A session that no longer runs asks nothing: nobody is there to answer (owner, 2026-11-26).
+    const live = new Set(liveSessions(cfg).map((x) => x.sessionId).filter((id): id is string => !!id));
     const events = readEvents(eventFile(ROOT, "claude", profile));
     const last = new Map<string, HookEventRecord>();
     // A subagent's start and stop say nothing about whether the session itself waits.
     for (const e of events) if (e.sessionId && e.event !== "SubagentStart" && e.event !== "SubagentStop") last.set(e.sessionId, e);
     for (const r of rows) {
       const key = `claude/${profile}/${r.sessionId}`;
+      const alive = live.has(r.sessionId) || hosted.has(key);
       const who = r.summary ?? (r.cwd ? path.basename(r.cwd) : r.sessionId.slice(0, 8));
-      const q = r.file ? openQuestion(r.file) : null;
+      // A question tool waiting for its answer, or a turn that ended on a question in plain text.
+      const q = alive && r.file ? (openQuestion(r.file) ?? proseQuestion(r.file)) : null;
       if (q) {
         // AS cannot answer into a terminal it does not host (D-approve): the verb says where to go.
         out.push({ kind: "question", subject: key, who, what: "asks you", since: new Date(r.mtimeMs).toISOString(), version: q, verb: "Focus terminal" });
@@ -57,12 +105,12 @@ export function gatherCandidates(): Candidate[] {
       }
       const e = last.get(r.sessionId);
       if (!e || Date.parse(e.at) + 2000 < r.mtimeMs) continue; // answered since: the transcript moved on
-      if (e.event === "Notification" && notificationAsks(e.notificationType)) {
+      if (alive && e.event === "Notification" && notificationAsks(e.notificationType)) {
         const approval = e.notificationType === "permission_prompt";
         out.push({ kind: approval ? "approval" : "question", subject: key, who, what: approval ? "wants your approval" : "waits for you", since: e.at, version: e.at, verb: "Focus terminal" });
       } else if (e.event === "StopFailure" && (e.error === "authentication_failed" || e.error === "oauth_org_not_allowed")) {
         out.push({ kind: "signin", subject: `claude/${profile}`, who: profile, what: "is signed out", since: e.at, version: e.at });
-      } else if (e.event === "StopFailure" && e.error === "rate_limit") {
+      } else if (alive && e.event === "StopFailure" && e.error === "rate_limit") {
         out.push({ kind: "limit", subject: key, who, what: `stopped at the usage limit of ${profile}`, since: e.at, version: e.at });
       }
     }
@@ -75,12 +123,9 @@ export function gatherCandidates(): Candidate[] {
         }
         continue;
       }
-      const snap = cachedUsage(providerId, profile).snapshot;
-      const protect = readProtection(providerId, profile).thresholdPct;
-      const tight = snap?.windows.filter((w) => w.utilization !== null && w.utilization >= protect).sort((a, b) => b.utilization! - a.utilization!)[0];
-      if (tight) {
-        out.push({ kind: "limit", subject: `${providerId}/${profile}`, who: profile, what: `${tight.utilization}% of ${tight.label}`, since: snap!.capturedAt, version: `${tight.key}:${tight.resetsAt ?? ""}` });
-      }
+      const policy = readProtection(providerId, profile);
+      const limit = accountLimitCandidate(providerId, profile, cachedUsage(providerId, profile).snapshot, policy.thresholdPct, running(providerId, profile), policy.enabled);
+      if (limit) out.push(limit);
     }
   }
   out.push(...ciCandidates());
@@ -212,7 +257,7 @@ export function cmdNeeds(sub: string | undefined, arg: string | undefined, flags
   const next = { ...afterRead(state, items, new Set(candidates.map((c) => itemId(c.kind, c.subject))), now), awaySince: away?.since ?? null };
   writeAttention(file, next);
   if (flags.json) {
-    console.log(JSON.stringify({ items, away, history: next.history.slice(-20).reverse() }, null, 2));
+    console.log(JSON.stringify({ items, away, history: historyForJson(next.history, Date.parse(now)) }, null, 2));
     return;
   }
   if (away) console.log(`While you were away: ${away.finishedTurns} finished turns, ${away.stoppedOnError} stopped on an error, ${away.resolved} resolved, ${away.mergedPrs} PRs merged, ${away.ciBreaks} CI breaks.`);

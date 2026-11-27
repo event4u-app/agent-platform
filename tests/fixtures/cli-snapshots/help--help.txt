@@ -77,6 +77,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-switch autoswitch on|off|status [--provider P] [--threshold <1-100>]   notify + suggest near a usage limit; never switches automatically (default OFF)
   agent-switch reset <profile> --provider codex [--yes]                        redeem one banked Codex rate-limit reset (asks on a terminal)
   agent-switch protection [--json] | protection set <provider/name> [--on|--off] [--threshold N]   per-profile limit warning (default on, 98%)
+  agent-switch protection default [--on|--off] [--threshold N] [--json]   what new accounts get; existing accounts keep their own setting
   agent-switch protection wait on|off|default <claude/name>   Claude Code's own auto-continue at the limit (wait, stop, or Claude's default)
   agent-switch protection wait on|off|default --all [--yes]  The same for every Claude profile: previews each settings file (shared links once), writes only with --yes
   agent-switch pool [list|create|rename|delete|add|remove|suggest] [--json]    optional groups a folder rule can point at
@@ -105,7 +106,8 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-switch shellenv install [--shell S] [--json]   add it to your shell's startup file
   agent-switch service run|start|stop|status|install|uninstall   background usage daemon
   agent-switch notifications [clear] [--json]  recent notifications (usage-limit suggestions, fetch failures)
-  agent-switch notify --kind K --title T --message M [--json]   record a notification event
+  agent-switch notify --kind K --title T --message M [--category C] [--json]   record a notification event
+  agent-switch notify-mute [status|none|switch,fetch,threshold,error] [--json]   alert types kept off the desktop (still listed; default fetch)
   agent-switch os-notify [on|off|status] [--json]   daemon-side OS desktop notifications, Linux/Windows (default off; macOS: the app shows them)
   agent-switch quiet-hours [off|HH:MM-HH:MM|status] [--json]   no desktop notification in this daily window (still listed)
   agent-switch keep-signed-in [on|off|status] [--json]   let the service keep unused logins from lapsing (default on)

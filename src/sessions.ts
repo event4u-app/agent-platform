@@ -31,6 +31,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { LiveSession, liveSessionPids, liveSessions } from "./api.js";
+import { configDir as profileConfigDir, listProfiles } from "./profiles.js";
 
 /** The documented encoding of a project cwd into its transcript dir name:
  *  every non-alphanumeric character of the absolute path becomes `-`. */
@@ -53,6 +54,54 @@ function aiTitle(parsed: any): string | null {
   return parsed?.type === "ai-title" && typeof parsed.aiTitle === "string" && parsed.aiTitle.trim() ? parsed.aiTitle.trim() : null;
 }
 
+/** The user's own title (`/rename`). Claude Code repeats it like `ai-title`, so the tail sees it too. */
+function customTitle(parsed: any): string | null {
+  return parsed?.type === "custom-title" && typeof parsed.customTitle === "string" && parsed.customTitle.trim()
+    ? parsed.customTitle.trim()
+    : null;
+}
+
+/** agent-config's refined title (ADR-305): a sidecar beside the transcript,
+ *  `<id>.agent-title.json`. Not a transcript read — the file is agent-config's
+ *  own, written atomically; anything unreadable degrades to null. */
+export const REFINED_TITLE_SUFFIX = ".agent-title.json";
+export function refinedTitlePath(jsonl: string): string {
+  return jsonl.replace(/\.jsonl$/, "") + REFINED_TITLE_SUFFIX;
+}
+/** agent-config's `sessions.auto_title` (ADR-305), user-global only, later file wins.
+ *  Off hides refined titles already written. Read without a YAML parser: the
+ *  key is a two-line block, and anything unreadable means on, the shipped default. */
+let autoTitleCache: { at: number; on: boolean } | null = null;
+export function refinedTitlesEnabled(env: NodeJS.ProcessEnv = process.env, now = Date.now()): boolean {
+  if (autoTitleCache !== null && now - autoTitleCache.at < 5000) return autoTitleCache.on;
+  const root = env.EVENT4U_CONFIG_HOME || path.join(os.homedir(), ".event4u", "agent-config");
+  let on = true;
+  for (const f of [path.join(root, "agent-settings.yml"), path.join(root, "settings", ".agent-settings.yml")]) {
+    try {
+      const m = /^sessions:[ \t]*\n(?:[ \t]+.*\n|[ \t]*\n)*?[ \t]+auto_title:[ \t]*["']?(\w+)/m.exec(fs.readFileSync(f, "utf8"));
+      if (m) on = !["false", "off", "no"].includes((m[1] as string).toLowerCase());
+    } catch {
+      // Missing file: this layer does not decide.
+    }
+  }
+  autoTitleCache = { at: now, on };
+  return on;
+}
+export function resetRefinedTitlesCache(): void {
+  autoTitleCache = null;
+}
+
+export function readRefinedTitle(file: string): string | null {
+  if (!refinedTitlesEnabled()) return null;
+  try {
+    const raw = JSON.parse(fs.readFileSync(refinedTitlePath(file), "utf8"));
+    const t = typeof raw?.title === "string" ? raw.title.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim() : "";
+    return t ? t.slice(0, 120) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function readSessionHeader(file: string): SessionHeader {
   const none: SessionHeader = { cwd: null, summary: null };
   let fd: number;
@@ -73,6 +122,7 @@ export function readSessionHeader(file: string): SessionHeader {
     let cwd: string | null = null;
     let summary: string | null = null;
     let title: string | null = null;
+    let custom: string | null = null;
     for (const line of lines) {
       let parsed: any;
       try {
@@ -83,6 +133,7 @@ export function readSessionHeader(file: string): SessionHeader {
       if (cwd === null && typeof parsed?.cwd === "string") cwd = parsed.cwd;
       if (summary === null && typeof parsed?.summary === "string") summary = parsed.summary;
       title = aiTitle(parsed) ?? title;
+      custom = customTitle(parsed) ?? custom;
     }
     // Current Claude Code writes no summary line but repeats an `ai-title`
     // record, the first one far past the head; the newest sits in the tail.
@@ -93,13 +144,16 @@ export function readSessionHeader(file: string): SessionHeader {
       fs.readSync(fd, tail, 0, len, size - len);
       for (const line of tail.toString("utf8").split("\n")) {
         try {
-          title = aiTitle(JSON.parse(line)) ?? title;
+          const parsed = JSON.parse(line);
+          title = aiTitle(parsed) ?? title;
+          custom = customTitle(parsed) ?? custom;
         } catch {
           continue;
         }
       }
     }
-    return { cwd, summary: title ?? summary };
+    // User's own title > agent-config's refined title > host-generated title.
+    return { cwd, summary: custom ?? readRefinedTitle(file) ?? title ?? summary };
   } catch {
     return none;
   } finally {
@@ -379,6 +433,39 @@ export function pidCwd(pid: number): string | null {
   return null;
 }
 
+/** pid → cwd from an `lsof -Fpn` listing. Pure. */
+export function parseLsofCwds(out: string): Map<number, string> {
+  const cwds = new Map<number, string>();
+  let pid: number | null = null;
+  for (const line of out.split("\n")) {
+    if (line.startsWith("p")) pid = Number(line.slice(1));
+    else if (line.startsWith("n") && pid !== null) cwds.set(pid, line.slice(1));
+  }
+  return cwds;
+}
+
+/** The working folders of many processes in one `lsof`: the daemon asks for
+ *  every live session each round, and one call per pid held its loop for
+ *  seconds. A pid that is gone is simply missing from the map. */
+export function pidCwds(pids: readonly number[]): Map<number, string> {
+  if (pids.length === 0) return new Map();
+  if (process.platform !== "darwin") {
+    const out = new Map<number, string>();
+    for (const pid of pids) {
+      const cwd = pidCwd(pid);
+      if (cwd) out.set(pid, cwd);
+    }
+    return out;
+  }
+  const args = ["-a", "-p", pids.join(","), "-d", "cwd", "-Fpn"];
+  try {
+    return parseLsofCwds(execFileSync("lsof", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+  } catch (err: any) {
+    // lsof exits 1 when any pid is gone, and still lists the others.
+    return parseLsofCwds(typeof err?.stdout === "string" ? err.stdout : "");
+  }
+}
+
 /**
  * Mark the sessions that belong to a live Claude process. When the process's
  * registry file names its session id, that row is live and carries the host's
@@ -465,6 +552,21 @@ export interface SessionLocation {
 }
 
 /** Where a session id lives inside ONE profile config dir, or null. */
+/**
+ * The live programs that run a session OF this account. Left out is only a program whose session's
+ * transcript lives on ANOTHER Claude account: one left over after its session moved on there (a
+ * takeover whose old terminal stayed open) runs nothing here, though it still holds the account's
+ * login. A session started a moment ago has no transcript anywhere yet and counts; so does a program
+ * that names no session (an older Claude). For "does a session run on this account"; a login swap
+ * asks `liveSessionPids` instead, which counts every program.
+ */
+export function liveSessionsHere(configDir: string): LiveSession[] {
+  const here = path.resolve(configDir);
+  let others: string[] | null = null;
+  const elsewhere = (id: string) => (others ??= listProfiles("claude").map((n) => profileConfigDir("claude", n)).filter((d) => path.resolve(d) !== here)).some((d) => locateSession(d, id) !== null);
+  return liveSessions(configDir).filter((x) => !x.sessionId || locateSession(configDir, x.sessionId) !== null || !elsewhere(x.sessionId));
+}
+
 export function locateSession(configDir: string, sessionId: string): SessionLocation | null {
   const projects = path.join(configDir, "projects");
   let dirs: string[];
@@ -544,9 +646,17 @@ export function transferSession(loc: SessionLocation, tgtConfigDir: string, keep
     throw new Error(`transcript copy failed verification (${srcSize} != ${tgtSize} bytes)`);
   }
   actions.push(`copied transcript (${srcSize} bytes, verified)`);
+  // The refined title travels with its transcript; best-effort, a title is not data.
+  const srcTitle = refinedTitlePath(loc.jsonl);
+  try {
+    if (fs.existsSync(srcTitle)) fs.copyFileSync(srcTitle, refinedTitlePath(tgtJsonl));
+  } catch {
+    // The session moves without its refined title; the host title remains.
+  }
 
   if (!keepSource) {
     fs.rmSync(loc.jsonl, { force: true });
+    fs.rmSync(srcTitle, { force: true });
     if (loc.checkpointDir) fs.rmSync(loc.checkpointDir, { recursive: true, force: true });
     actions.push("removed source copy (move complete)");
   } else {
@@ -561,6 +671,7 @@ export function transferSession(loc: SessionLocation, tgtConfigDir: string, keep
 export function cleanupForkVehicle(tgtConfigDir: string, projectDir: string, sessionId: string): void {
   const proj = path.join(tgtConfigDir, "projects", projectDir);
   fs.rmSync(path.join(proj, `${sessionId}.jsonl`), { force: true });
+  fs.rmSync(refinedTitlePath(path.join(proj, `${sessionId}.jsonl`)), { force: true });
   fs.rmSync(path.join(proj, sessionId), { recursive: true, force: true });
 }
 
@@ -673,6 +784,7 @@ export function deleteSession(
     } catch {
       residue.push(loc.jsonl);
     }
+    fs.rmSync(refinedTitlePath(loc.jsonl), { force: true });
     return { mode: "purge", trashId: null, removed, residue };
   }
 
@@ -688,6 +800,8 @@ export function deleteSession(
   }
   moveInto(loc.jsonl, path.join(destProj, path.basename(loc.jsonl)), false);
   removed.push(loc.jsonl);
+  const title = refinedTitlePath(loc.jsonl);
+  if (fs.existsSync(title)) moveInto(title, refinedTitlePath(path.join(destProj, path.basename(loc.jsonl))), false);
 
   const manifest: TrashManifest = {
     id,
@@ -718,6 +832,8 @@ export function restoreSession(configDir: string, trashId: string): { restored: 
     moveInto(path.join(trashProj, manifest.id), path.join(backProj, manifest.id), true);
   }
   moveInto(path.join(trashProj, `${manifest.id}.jsonl`), backJsonl, false);
+  const trashedTitle = refinedTitlePath(path.join(trashProj, `${manifest.id}.jsonl`));
+  if (fs.existsSync(trashedTitle)) moveInto(trashedTitle, refinedTitlePath(backJsonl), false);
   fs.rmSync(dest, { recursive: true, force: true });
   return { restored: backJsonl };
 }

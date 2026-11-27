@@ -23,7 +23,7 @@ import {
   readBinaryPath,
 } from "../profiles.js";
 import { ProviderId, PROVIDER_IDS, provider } from "../providers.js";
-import { applyWait, autoContinueState, clearAutoContinue, readProtection, setAutoContinue, setProtection, waitTargets } from "../protection.js";
+import { applyWait, autoContinueState, clearAutoContinue, readProtection, readProtectionDefault, setAutoContinue, setProtection, setProtectionDefault, waitTargets } from "../protection.js";
 import { HistorySample, LATEST_FILE, readHistory, recordHistorySample, writeLatestSnapshot } from "../history.js";
 import { checkAuth, fetchProfile } from "../api.js";
 import { claudeLoginRefreshAllowed, defaultFreshenDeps, usageToken } from "../token-freshen.js";
@@ -299,7 +299,7 @@ function waitAll(state: "on" | "off" | "default", named: string | undefined, fla
 
 export function cmdProtection(sub: string | undefined, args: string[], flags: Record<string, string | boolean>): void {
   const usageLine =
-    "usage: agent-switch protection [--json] | protection set <provider/name> [--on|--off] [--threshold <1-100>] | protection wait <on|off|default> <claude/name> | protection wait <on|off|default> --all [--yes]";
+    "usage: agent-switch protection [--json] | protection set <provider/name> [--on|--off] [--threshold <1-100>] | protection default [--on|--off] [--threshold <1-100>] [--json] | protection wait <on|off|default> <claude/name> | protection wait <on|off|default> --all [--yes]";
   if (sub === undefined || sub === "status" || sub === "list") {
     const rows = listAllProfiles().map((p) => ({
       profile: `${p.provider}/${p.name}`,
@@ -356,6 +356,27 @@ export function cmdProtection(sub: string | undefined, args: string[], flags: Re
     }
     console.log(`Claude auto-continue ${state} for ${targets}.`);
     console.log(state === "on" ? "At the limit, a session waits for the reset and continues by itself." : "At the limit, Claude Code offers the wait as a choice instead.");
+    return;
+  }
+  if (sub === "default") {
+    if (flags.on && flags.off) die("pass either --on or --off, not both");
+    const dThreshold = typeof flags.threshold === "string" ? Number(flags.threshold) : undefined;
+    if (dThreshold !== undefined && !(Number.isInteger(dThreshold) && dThreshold >= 1 && dThreshold <= 100)) die("--threshold must be a whole number between 1 and 100");
+    const change = !!flags.on || !!flags.off || dThreshold !== undefined;
+    const policy = change
+      ? setProtectionDefault(
+          {
+            ...(flags.on ? { enabled: true } : {}),
+            ...(flags.off ? { enabled: false } : {}),
+            ...(dThreshold !== undefined ? { thresholdPct: dThreshold } : {}),
+          },
+          listAllProfiles().map((p) => ({ provider: p.provider, name: p.name })),
+        )
+      : readProtectionDefault();
+    if (change) logActivity("protection", "new accounts", `${policy.enabled ? "on" : "off"} at ${policy.thresholdPct}%`, "user ran `agent-switch protection default`");
+    if (flags.json) return void console.log(JSON.stringify(policy, null, 2));
+    console.log(`New accounts: ${policy.enabled ? "on" : "off"} at ${policy.thresholdPct}%.`);
+    if (change) console.log("Existing accounts keep their own setting; change one with `agent-switch protection set <provider/name>`.");
     return;
   }
   if (sub !== "set") die(usageLine);

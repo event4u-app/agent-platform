@@ -38,31 +38,76 @@ function validThreshold(v: unknown): v is number {
   return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 100;
 }
 
-function load(file: string): Stored {
+interface StoredFile {
+  profiles: Stored;
+  /** What a profile without its own entry reads; absent = DEFAULT_PROTECTION. */
+  defaults?: Partial<ProtectionPolicy>;
+}
+
+function loadFile(file: string): StoredFile {
   try {
     const raw = JSON.parse(fs.readFileSync(file, "utf8"));
-    return raw && typeof raw.profiles === "object" && raw.profiles ? raw.profiles : {};
+    const profiles = raw && typeof raw.profiles === "object" && raw.profiles ? raw.profiles : {};
+    const defaults = raw && typeof raw.defaults === "object" && raw.defaults ? raw.defaults : undefined;
+    return { profiles, ...(defaults ? { defaults } : {}) };
   } catch {
-    return {};
+    return { profiles: {} };
   }
 }
 
-function save(profiles: Stored, file: string): void {
+function load(file: string): Stored {
+  return loadFile(file).profiles;
+}
+
+/** Writes the profiles and keeps the stored default unless `defaults` replaces it. */
+function save(profiles: Stored, file: string, defaults: Partial<ProtectionPolicy> | undefined = loadFile(file).defaults): void {
   if (file === PROTECTION_FILE) ensureRoot();
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ schema: 1, profiles }, null, 2) + "\n", { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify({ schema: 1, ...(defaults ? { defaults } : {}), profiles }, null, 2) + "\n", { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 
-function normalize(raw: Partial<ProtectionPolicy> | undefined): ProtectionPolicy {
+function normalize(raw: Partial<ProtectionPolicy> | undefined, fallback: ProtectionPolicy = DEFAULT_PROTECTION): ProtectionPolicy {
   return {
-    enabled: typeof raw?.enabled === "boolean" ? raw.enabled : DEFAULT_PROTECTION.enabled,
-    thresholdPct: validThreshold(raw?.thresholdPct) ? raw!.thresholdPct! : DEFAULT_PROTECTION.thresholdPct,
+    enabled: typeof raw?.enabled === "boolean" ? raw.enabled : fallback.enabled,
+    thresholdPct: validThreshold(raw?.thresholdPct) ? raw!.thresholdPct! : fallback.thresholdPct,
   };
 }
 
+/** The policy a profile without its own entry gets — a new account. */
+export function readProtectionDefault(file: string = PROTECTION_FILE): ProtectionPolicy {
+  return normalize(loadFile(file).defaults);
+}
+
 export function readProtection(providerId: ProviderId, name: string, file: string = PROTECTION_FILE): ProtectionPolicy {
-  return normalize(load(file)[key(providerId, name)]);
+  const stored = loadFile(file);
+  return normalize(stored.profiles[key(providerId, name)], normalize(stored.defaults));
+}
+
+/**
+ * Change what new accounts get. Every existing profile without its own entry is
+ * pinned first to the policy it reads now, so the change reaches only accounts
+ * added afterwards — never one that already exists.
+ */
+export function setProtectionDefault(
+  patch: Partial<ProtectionPolicy>,
+  existing: readonly { provider: ProviderId; name: string }[],
+  file: string = PROTECTION_FILE,
+): ProtectionPolicy {
+  return withFileLockSync(file, () => {
+    if (patch.thresholdPct !== undefined && !validThreshold(patch.thresholdPct)) {
+      throw new Error("threshold must be a whole number between 1 and 100");
+    }
+    const stored = loadFile(file);
+    const before = normalize(stored.defaults);
+    for (const p of existing) {
+      const k = key(p.provider, p.name);
+      if (!(k in stored.profiles)) stored.profiles[k] = before;
+    }
+    const next = normalize({ ...before, ...patch });
+    save(stored.profiles, file, next);
+    return next;
+  });
 }
 
 export function setProtection(
@@ -75,8 +120,9 @@ export function setProtection(
     if (patch.thresholdPct !== undefined && !validThreshold(patch.thresholdPct)) {
       throw new Error("threshold must be a whole number between 1 and 100");
     }
-    const all = load(file);
-    const next = normalize({ ...normalize(all[key(providerId, name)]), ...patch });
+    const stored = loadFile(file);
+    const all = stored.profiles;
+    const next = normalize({ ...normalize(all[key(providerId, name)], normalize(stored.defaults)), ...patch });
     all[key(providerId, name)] = next;
     save(all, file);
     return next;

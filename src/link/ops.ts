@@ -4,7 +4,7 @@
  * requests are raised and decided; the service executes approved ones.
  */
 
-import { liveSessionPids } from "../api.js";
+import { liveSessionsHere } from "../sessions.js";
 import { cachedUsage } from "../commands/shared.js";
 import { FRESH_USAGE_MS } from "../dir-resolve.js";
 import { codexProfilesWithSession } from "../login-keepalive.js";
@@ -34,7 +34,8 @@ export function readLimits(provider?: ProviderId, now: number = Date.now()): Lim
 
 export function accountBusy(id: string): boolean {
   const [p, n] = id.split("/");
-  if (p === "claude") return liveSessionPids(configDir("claude", n)).length > 0;
+  // A session of the account, not every program on its login (a takeover's old terminal runs nothing here).
+  if (p === "claude") return liveSessionsHere(configDir("claude", n)).length > 0;
   if (p === "codex") return codexProfilesWithSession([n]).has(n);
   return false;
 }

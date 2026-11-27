@@ -87,6 +87,7 @@ import {
   cmdPromptSuggestions,
   cmdNotifications,
   cmdNotify,
+  cmdNotifyMute,
   cmdOsNotify,
   cmdQuietHours,
 } from "./commands/settings.js";
@@ -176,6 +177,7 @@ async function main(): Promise<void> {
     case "notify": return cmdNotify(flags);
     case "notifications": return cmdNotifications(positional[0], !!flags.json);
     case "os-notify": return cmdOsNotify(positional[0], !!flags.json);
+    case "notify-mute": return cmdNotifyMute(positional[0], !!flags.json);
     case "quiet-hours": return cmdQuietHours(positional[0], !!flags.json);
     case "keep-signed-in": return cmdKeepSignedIn(positional[0], !!flags.json);
     case "terminal-sync": return cmdTerminalSync(positional[0], !!flags.json);

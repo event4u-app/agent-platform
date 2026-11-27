@@ -47,6 +47,7 @@ export const SUPPORTED_CLAUDE = ["2.1"];
  *  tokens, never guess a percentage). User overrides via state.json merge on
  *  top. Codex needs no table — its rollout carries model_context_window. */
 export const CONTEXT_WINDOWS: Record<string, number> = {
+  "claude-fable-5-2": 1_000_000,
   "claude-fable-5-1": 1_000_000,
   "claude-opus-5-5": 1_000_000,
   "claude-sonnet-5-5": 1_000_000,
@@ -87,8 +88,12 @@ export function contextWindowFor(
   overrides: Record<string, number> = {},
 ): number | null {
   if (!model) return null;
-  return overrides[model] ?? CONTEXT_WINDOWS[model] ?? null;
+  return overrides[model] ?? CONTEXT_WINDOWS[model] ?? FAMILY_WINDOWS.find(([re]) => re.test(model))?.[1] ?? null;
 }
+
+/** Point releases ship faster than this table is edited; a family whose
+ *  window has held across every release so far falls back to it. */
+const FAMILY_WINDOWS: Array<[RegExp, number]> = [[/^claude-fable-5(-\d+)*$/, 1_000_000]];
 
 /** Read the last `cap` bytes of a file as complete lines. When the file is
  *  larger than the cap, the first (partial) line is dropped. Returns [] on any
