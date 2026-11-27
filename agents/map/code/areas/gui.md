@@ -19,5 +19,5 @@
 
 ## What this area depends on outside itself
 
-- `gui/src/ipc.ts` (infra) — 226 link(s)
+- `gui/src/ipc.ts` (infra) — 235 link(s)
 - `gui/package-lock.json` (infra) — 9 link(s)

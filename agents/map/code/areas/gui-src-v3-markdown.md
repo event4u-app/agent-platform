@@ -2,13 +2,13 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-9 files · cohesion 74.7 % · tests 33.3 % · outside hub folder 0 %
+9 files · cohesion 72.4 % · tests 33.3 % · outside hub folder 0 %
 
 ## Files, most used first
 
 | File | Role | Used by | Uses |
 |---|---|---|---|
-| `gui/src/v3/markdown/Markdown.tsx` | code | 5 | 7 |
+| `gui/src/v3/markdown/Markdown.tsx` | code | 7 | 7 |
 | `gui/src/v3/markdown/fixtures.ts` | code | 5 | 0 |
 | `gui/src/v3/markdown/parse.ts` | code | 5 | 4 |
 | `gui/src/v3/markdown/links.ts` | code | 3 | 1 |
