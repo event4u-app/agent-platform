@@ -2,14 +2,14 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-23 files · cohesion 12.3 % · tests 8.7 % · outside hub folder 0 %
+23 files · cohesion 12.2 % · tests 8.7 % · outside hub folder 0 %
 
 ## Files, most used first
 
 | File | Role | Used by | Uses |
 |---|---|---|---|
-| `gui/src/ui/Button.tsx` | code | 48 | 2 |
-| `gui/src/ui/Segmented.tsx` | code | 25 | 3 |
+| `gui/src/ui/Button.tsx` | code | 49 | 2 |
+| `gui/src/ui/Segmented.tsx` | code | 26 | 3 |
 | `gui/src/ui/Typography.tsx` | code | 24 | 2 |
 | `gui/src/ui/AcRoot.tsx` | code | 22 | 1 |
 | `gui/src/ui/Card.tsx` | code | 21 | 2 |

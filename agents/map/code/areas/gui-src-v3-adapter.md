@@ -2,22 +2,22 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-35 files · cohesion 35.9 % · tests 51.4 % · outside hub folder 0 %
+35 files · cohesion 36.2 % · tests 51.4 % · outside hub folder 0 %
 
 ## Files, most used first
 
 | File | Role | Used by | Uses |
 |---|---|---|---|
 | `gui/src/v3/adapter/data.ts` | code | 12 | 22 |
+| `gui/src/v3/adapter/feeds.ts` | code | 8 | 5 |
 | `gui/src/v3/adapter/useBridge.ts` | code | 8 | 10 |
 | `gui/src/v3/adapter/useFeeds.ts` | code | 8 | 8 |
-| `gui/src/v3/adapter/feeds.ts` | code | 7 | 5 |
 | `gui/src/v3/adapter/actions.ts` | code | 6 | 16 |
-| `gui/src/v3/adapter/slots.tsx` | code | 6 | 28 |
-| `gui/src/v3/adapter/V3App.tsx` | code | 5 | 42 |
+| `gui/src/v3/adapter/slots.tsx` | code | 6 | 29 |
+| `gui/src/v3/adapter/V3App.tsx` | code | 5 | 43 |
 | `gui/src/v3/adapter/appearance.ts` | code | 5 | 3 |
 | `gui/src/v3/adapter/useTimeline.ts` | code | 5 | 5 |
-| `gui/src/v3/adapter/V3TrayApp.tsx` | code | 4 | 21 |
+| `gui/src/v3/adapter/V3TrayApp.tsx` | code | 4 | 20 |
 | `gui/src/v3/adapter/chats.tsx` | code | 4 | 6 |
 | `gui/src/v3/adapter/limit-auto.ts` | code | 4 | 1 |
 | `gui/src/v3/adapter/data.test.ts` | test | 3 | 9 |
@@ -47,13 +47,13 @@
 ## What this area depends on outside itself
 
 - `gui/package-lock.json` (infra) — 42 link(s)
-- `gui/src/ipc.ts` (infra) — 37 link(s)
+- `gui/src/ipc.ts` (infra) — 38 link(s)
 - `gui/src/vm/load.ts` (gui-src-vm) — 22 link(s)
 - `gui/src/v3/themes/resolve.ts` (gui-src-v3-themes) — 21 link(s)
-- `gui/src/settings-store.ts` (gui-src) — 19 link(s)
 - `gui/src/vm/build.ts` (gui-src-vm) — 19 link(s)
 - `gui/src/redesign/screens/tools.tsx` (gui-src-redesign-screens) — 18 link(s)
 - `gui/src/redesign/tray/bridge.ts` (gui-src-redesign-tray) — 15 link(s)
+- `gui/src/settings-store.ts` (gui-src) — 15 link(s)
 - `gui/src/vm/switch-requests.ts` (gui-src-vm) — 15 link(s)
 - `gui/src/v3/window.tsx` (gui-src-v3) — 14 link(s)
 - `gui/src/vm/store.tsx` (infra) — 14 link(s)

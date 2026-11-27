@@ -1,16 +1,16 @@
 {
   "schema": 1,
-  "generation": "eb6d3ef32dff247c",
-  "commit": "58fd7cd50bc7",
-  "built": "2026-11-26",
-  "built_at_commit": "58fd7cd50bc7",
+  "generation": "50d4d951d461b93f",
+  "commit": "4d4ed4f10f42",
+  "built": "2026-11-27",
+  "built_at_commit": "4d4ed4f10f42",
   "state": "edited",
   "areas": {
     "code": {
       "path": "code/map.json",
       "source": "code-graph",
       "freshness": "edited",
-      "facts": 887
+      "facts": 893
     },
     "data": {
       "path": "data/data.json",
@@ -62,7 +62,7 @@
       "source": "review-risk over the working diff",
       "freshness": "incomplete",
       "completeness": "partial",
-      "facts": 628,
+      "facts": 197,
       "findings": 0,
       "reason": "the reader saw only part of its population"
     },
@@ -71,7 +71,7 @@
       "source": "code-graph CLI and MCP surface",
       "freshness": "stale",
       "completeness": "complete",
-      "facts": 0,
+      "facts": 54,
       "findings": 0,
       "reason": "graph state edited"
     }

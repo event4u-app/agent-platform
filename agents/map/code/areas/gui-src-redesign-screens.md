@@ -2,7 +2,7 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-47 files · cohesion 25.5 % · tests 19.1 % · outside hub folder 34.2 %
+47 files · cohesion 25.6 % · tests 19.1 % · outside hub folder 34.2 %
 
 ## Files, most used first
 
@@ -59,7 +59,7 @@
 ## What this area depends on outside itself
 
 - `gui/src/i18n/index.ts` (gui-src-i18n) — 183 link(s)
-- `gui/src/settings-store.ts` (gui-src) — 120 link(s)
+- `gui/src/settings-store.ts` (gui-src) — 113 link(s)
 - `gui/src/vm/store.tsx` (infra) — 104 link(s)
 - `gui/src/vm/types.ts` (infra) — 98 link(s)
 - `gui/package-lock.json` (infra) — 76 link(s)

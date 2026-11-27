@@ -2,7 +2,7 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-49 files · cohesion 9.5 % · tests 24.5 % · outside hub folder 0 %
+51 files · cohesion 11.5 % · tests 25.5 % · outside hub folder 0 %
 
 ## Files, most used first
 
@@ -11,14 +11,14 @@
 | `src/commands/shared.ts` | code | 23 | 24 |
 | `src/commands/bridge.ts` | code | 12 | 30 |
 | `src/commands/needs.ts` | code | 11 | 21 |
-| `src/commands/library.ts` | code | 9 | 12 |
+| `src/commands/library.ts` | code | 9 | 13 |
 | `src/commands/profiles.ts` | code | 9 | 23 |
+| `src/commands/changes.ts` | code | 7 | 3 |
 | `src/commands/continue.ts` | code | 7 | 3 |
 | `src/commands/pr.ts` | code | 7 | 7 |
 | `src/commands/routing.ts` | code | 7 | 15 |
 | `src/commands/sessions.ts` | code | 7 | 28 |
 | `src/commands/usage.ts` | code | 7 | 11 |
-| `src/commands/changes.ts` | code | 5 | 2 |
 | `src/commands/launches.ts` | code | 5 | 5 |
 | `src/commands/takeover.ts` | code | 5 | 19 |
 | `src/commands/view.ts` | code | 5 | 10 |
@@ -37,6 +37,7 @@
 | `src/commands/open-in.ts` | code | 2 | 12 |
 | `src/commands/pr-create.ts` | code | 2 | 3 |
 | `src/commands/sharing.ts` | code | 2 | 5 |
+| `src/commands/shelf.ts` | code | 2 | 1 |
 | `src/commands/statusline.ts` | code | 2 | 2 |
 | `src/commands/system.ts` | code | 2 | 12 |
 | `tests/diff-review.test.ts` | test | 2 | 3 |
@@ -57,10 +58,11 @@
 | `tests/mcp-read.test.ts` | test | 0 | 1 |
 | `tests/needs-history.test.ts` | test | 0 | 1 |
 | `tests/needs-limit.test.ts` | test | 0 | 2 |
+| `tests/shelf.test.ts` | test | 0 | 2 |
 
 ## What this area depends on outside itself
 
-- `src/profiles.ts` (infra) — 611 link(s)
+- `src/profiles.ts` (infra) — 613 link(s)
 - `src/sessions.ts` (src) — 130 link(s)
 - `src/hooks.ts` (src) — 84 link(s)
 - `src/providers.ts` (src) — 75 link(s)
