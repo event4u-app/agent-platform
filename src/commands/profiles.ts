@@ -15,6 +15,7 @@ import {
   die,
   ensureRoot,
   identity,
+  stampedIdentity,
   listProfiles,
   profileDir,
   profileExists,
@@ -39,9 +40,10 @@ import {
   readProviders,
   ROOT,
 } from "../profiles.js";
-import { browserWrapperScript, defaultBrowserDeps, firstIsolatable, isIsolatable, isolatedWrapperScript, listBrowsers, locateBrowser, playwrightWrapperScript } from "../browsers.js";
+import { browserWrapperScript, defaultBrowserDeps, firstIsolatable, isIsolatable, isolatedWrapperScript, listBrowsers, locateBrowser, playwrightWrapperScript, wrapperScript } from "../browsers.js";
+import { PLAYWRIGHT_BRAND, planSignIn, readSeatAt, refusalMessage, removalNote, settleBrand, witnessSeatAt } from "../browser-seat.js";
 import { Provider, ProviderId, PROVIDER_IDS, provider } from "../providers.js";
-import { borrowerOf, discardBinding, readBinding, releaseBorrowedAccount } from "../rebind.js";
+import { borrowerOf, discardBinding, readBinding, releaseBorrowedAccount, resolveAccountViaApi } from "../rebind.js";
 import { withProperLock } from "../locks.js";
 import { renameProtection, forgetProtection } from "../protection.js";
 import { renamePoolMember } from "../pools.js";
@@ -68,17 +70,21 @@ import {
   credentials,
   launch,
   launchIn,
+  launchInAsync,
   logActivity,
   selfCommand,
   shellQuote,
 } from "./shared.js";
-import { Account, Verdict, WRONG_ACCOUNT_EXIT, accountIn, commitStaged, discardStaging, judgeSignIn, makeStaging, signedInAt, sweepStaleStaging } from "../staged-login.js";
+import { Account, LoginGateDeps, Verdict, WRONG_ACCOUNT_EXIT, accountIn, commitStaged, discardStaging, idNamesAccount, judgeSignIn, loginGate, makeStaging, signedInAt, sweepStaleStaging } from "../staged-login.js";
+import { adoptPin, pinSignIn, readPinAt } from "../account-pin.js";
+import { effectiveAccount, runRefusal } from "../lease.js";
+import { prepareMailLink } from "./mail.js";
 
 export function cmdAdd(providerId: ProviderId, name: string | undefined, browserId?: string, isolated = false): void {
   if (!name) die(`usage: agent-switch add [--provider ${providerId}] <profile> [--browser B] [--isolated]`);
   if (profileExists(providerId, name)) die(`profile "${name}" already exists for ${providerId}`);
   const p = provider(providerId);
-  const env = isolated ? isolatedEnv(browserId, providerId, name) : browserId ? browserEnv(browserId, providerId) : {};
+  const env = signInBrowser(providerId, name, browserId, isolated).env;
   ensureRoot();
   const dir = configDir(providerId, name);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -139,6 +145,7 @@ function browserEnv(browserId: string, providerId: ProviderId, isolateFor?: stri
   }
   if (isolateFor) {
     if (!isIsolatable(browserId)) die(`--isolated needs a Chromium-family browser (chrome, chrome-canary, chromium, brave, edge, vivaldi); ${browserId} is not one.`);
+    settleOwnFolder(providerId, isolateFor, browserId);
     const userDataDir = browserDir(providerId, isolateFor);
     fs.mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
     const wrapper = path.join(ROOT, "browsers", `${providerId}-${isolateFor}-${browserId}`);
@@ -165,6 +172,7 @@ function isolatedEnv(browserId: string | undefined, providerId: ProviderId, name
   if (process.platform === "win32") die("--isolated is not supported on Windows yet.");
   const id = browserId ?? firstIsolatable(defaultBrowserDeps(HOME));
   if (id) return browserEnv(id, providerId, name);
+  settleOwnFolder(providerId, name, PLAYWRIGHT_BRAND);
   const userDataDir = browserDir(providerId, name);
   const wrapper = path.join(ROOT, "browsers", `${providerId}-${name}-playwright`);
   fs.mkdirSync(path.dirname(wrapper), { recursive: true, mode: 0o700 });
@@ -172,6 +180,50 @@ function isolatedEnv(browserId: string | undefined, providerId: ProviderId, name
   fs.chmodSync(wrapper, 0o700);
   console.log("No Chrome, Brave, Edge, Vivaldi or Chromium is installed; signing in with Playwright's Chromium in this account's own profile. If Google refuses that browser, install one of them and sign in again.");
   return { BROWSER: wrapper };
+}
+
+/**
+ * `--isolated` opens the account's own folder, so it is held to the folder's
+ * brand (constraint 4) and settles an unknown one. A linked seat is left as it
+ * is: the flag is a one-run override.
+ */
+function settleOwnFolder(providerId: ProviderId, name: string, brand: string): void {
+  const dir = profileDir(providerId, name);
+  const seat = readSeatAt(dir);
+  if (seat && seat.kind !== "own-folder") return;
+  if (seat?.createdBy && seat.createdBy !== brand) die(refusalMessage({ code: "brand-mismatch", createdBy: seat.createdBy, asked: brand }, `${providerId}/${name}`, `${name}${providerId === "claude" ? "" : ` --provider ${providerId}`}`));
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  settleBrand(dir, seat, brand);
+}
+
+/**
+ * The sign-in's `$BROWSER`: `--isolated` / `--browser` as one-run overrides,
+ * else the account's browser seat (3.1), else today's behaviour (no override).
+ * `viaSeat`: the sign-in opens the seat, so a committed one may witness it.
+ */
+function signInBrowser(providerId: ProviderId, name: string, browserId: string | undefined, isolated: boolean): { env: NodeJS.ProcessEnv; viaSeat: boolean } {
+  if (isolated) {
+    const env = isolatedEnv(browserId, providerId, name);
+    return { env, viaSeat: readSeatAt(profileDir(providerId, name))?.kind === "own-folder" };
+  }
+  if (browserId) return { env: browserEnv(browserId, providerId), viaSeat: false };
+  if (process.platform === "win32" || !profileExists(providerId, name)) return { env: {}, viaSeat: false };
+  const dir = profileDir(providerId, name);
+  const seat = readSeatAt(dir);
+  const plan = planSignIn(seat, dir, defaultBrowserDeps(HOME));
+  if (!plan) return { env: {}, viaSeat: false };
+  const flag = providerId === "claude" ? "" : ` --provider ${providerId}`;
+  if (!plan.ok) die(`${refusalMessage(plan.refusal, `${providerId}/${name}`, `${name}${flag}`)} Or sign in with another browser for this run: agent-switch login ${name}${flag} --browser <id>`);
+  if (plan.createFolder) fs.mkdirSync(plan.createFolder, { recursive: true, mode: 0o700 });
+  if (plan.settle) settleBrand(dir, seat?.kind === "own-folder" ? seat : null, plan.settle);
+  const script = plan.plan.command === PLAYWRIGHT_BRAND ? playwrightWrapperScript(process.execPath, process.argv[1]!, plan.plan.args[0]!) : wrapperScript(plan.plan);
+  const wrapper = path.join(ROOT, "browsers", `${providerId}-${name}-seat`);
+  fs.mkdirSync(path.dirname(wrapper), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(wrapper, script, { mode: 0o700 });
+  fs.chmodSync(wrapper, 0o700);
+  if (providerId !== "claude") console.log(`Note: ${provider(providerId).binary} may open your default browser itself. If it does, open the link it prints in ${plan.browser} — this account's browser.`);
+  else console.log(`Signing in in this account's browser (${plan.browser}).`);
+  return { env: { BROWSER: wrapper }, viaSeat: true };
 }
 
 /** Codex's sign-in listens on 127.0.0.1:1455 (verified with codex-cli 0.166.0),
@@ -212,16 +264,31 @@ const LOGIN_ARGS: Record<ProviderId, string[]> = {
  * account the profile already belongs to is copied in, so picking the wrong
  * Google account in the browser never replaces the profile's login.
  */
-export async function cmdLogin(providerId: ProviderId, name: string | undefined, browserId?: string, isolated = false): Promise<void> {
+export async function cmdLogin(providerId: ProviderId, name: string | undefined, browserId?: string, isolated = false, mailLink = false): Promise<void> {
   const n = requireProfile(providerId, name, "login");
+  if (mailLink && providerId !== "claude") console.log("--mail-link is for Claude accounts; this sign-in runs as always.");
   const p = provider(providerId);
-  const env = isolated ? isolatedEnv(browserId, providerId, n) : browserId ? browserEnv(browserId, providerId) : {};
+  const { env, viaSeat } = signInBrowser(providerId, n, browserId, isolated);
   const args = loginArgsFor(providerId);
   console.log(`Signing ${providerId}/${n} in with \`${[p.binary, ...args].join(" ")}\` (finish it in the browser if one opens)...`);
   if (providerId === "antigravity") return loginInPlace(p, n, args, env);
 
   const profileConfig = configDir(providerId, n);
-  const expected = accountIn(providerId, profileConfig);
+  const gate = await loginGate(profileDir(providerId, n), loginGateDeps(providerId, n));
+  if (gate.kind === "bound") {
+    const how = gate.lentTo ? `its account is lent to ${providerId}/${gate.lentTo}` : `it serves ${providerId}/${gate.borrowing}'s account`;
+    console.error(`${providerId}/${n}: ${how} through a rebind, so a sign-in now would be judged against the wrong account. Nothing was changed. End the rebind first: agent-switch rebind --restore --profile ${gate.restore}`);
+    process.exit(1);
+  }
+  if (gate.kind === "stamp-disputed") {
+    console.error(
+      `${providerId}/${n}: its stored login belongs to another account than ${gate.stamp.email}, the account it names, and it has no pinned account to settle that. Nothing was changed. See \`agent-switch accounts check\`.`,
+    );
+    process.exit(1);
+  }
+  const expected = gate.expected;
+  // 6.4: the login mail, read by code, for the account the profile is pinned to; null = today's flow (6.6).
+  const mail = mailLink && providerId === "claude" ? await prepareMailLink(providerId, n, expected.email) : null;
   sweepStaleStaging(credentials);
   const staging = makeStaging(providerId, n);
   const cleanup = () => discardStaging(providerId, staging, credentials);
@@ -231,10 +298,27 @@ export async function cmdLogin(providerId: ProviderId, name: string | undefined,
   let code: number;
   try {
     if (providerId === "claude") seedClaudeOnboarding(staging);
-    code = launchIn(p, staging, args, env);
-    staged = accountIn(providerId, staging);
-    verdict = judgeSignIn(expected, staged, signedInAt(providerId, staging, credentials));
-    if (verdict === "commit") await withProperLock(profileConfig, () => commitStaged(providerId, staging, profileConfig, credentials));
+    const run = mail?.start() ?? null;
+    try {
+      code = run ? await launchInAsync(p, staging, args, env) : launchIn(p, staging, args, env);
+      staged = accountIn(providerId, staging);
+      verdict = judgeSignIn(expected, staged, signedInAt(providerId, staging, credentials));
+      if (verdict === "commit") {
+        await withProperLock(profileConfig, () => {
+          commitStaged(providerId, staging, profileConfig, credentials);
+          pinSignIn(profileDir(providerId, n), staged);
+        });
+      }
+    } catch (e) {
+      await run?.finish(false);
+      throw e;
+    }
+    // The used login mail goes to Deleted Items once the sign-in is saved (6.4).
+    await run?.finish(verdict === "commit");
+    if (verdict === "commit") {
+      // The witness (3.2): the seat this sign-in went through is signed in as the committed account.
+      if (viaSeat && staged.email) witnessSeatAt(profileDir(providerId, n), staged.email);
+    }
   } finally {
     cleanup();
     process.removeListener("exit", cleanup);
@@ -266,11 +350,32 @@ export async function cmdLogin(providerId: ProviderId, name: string | undefined,
   console.log(`${providerId}/${n} is signed in${id ? ` as ${id}` : ""}.`);
 }
 
+/** Where `login` learns about rebinds and whether a stamp is confirmed. Codex's
+ *  identity is read from its credential, so a signed-in Codex profile confirms
+ *  its own stamp; Claude's credential names no account, so the profile
+ *  endpoint is asked (offline → unknown, never a guess). */
+function loginGateDeps(providerId: ProviderId, n: string): LoginGateDeps {
+  const cfg = configDir(providerId, n);
+  return {
+    borrowing: () => (providerId === "claude" ? (readBinding(cfg)?.boundToProfile ?? null) : null),
+    lentTo: () => (providerId === "claude" ? borrowerOf(n) : null),
+    stamp: () => accountIn(providerId, cfg),
+    credentialAgreement: async (stamp) => {
+      if (providerId !== "claude") return signedInAt(providerId, cfg, credentials) ? "agrees" : "unknown";
+      const cred = credentials.read(cfg);
+      return idNamesAccount(cred ? await resolveAccountViaApi(cred) : null, stamp);
+    },
+  };
+}
+
 /** Antigravity's `agy` signs in inside a session under the profile HOME and keeps
  *  its token in that HOME's keychain, so it cannot be staged. A changed account
  *  is reported; it is not undone. */
 function loginInPlace(p: Provider, n: string, args: string[], env: NodeJS.ProcessEnv): void {
-  const before = identity(p.id, n);
+  const stamp = stampedIdentity(p.id, n);
+  // agy's identity comes from the token itself, so a readable one confirms it.
+  if (stamp) adoptPin(profileDir(p.id, n), { stamp: { email: stamp, org: null }, credential: "agrees", bound: false });
+  const before = readPinAt(profileDir(p.id, n))?.email ?? stamp;
   const code = launch(p, n, args, env);
   const after = authStatusFor(p.id, n);
   const ok = after.state === "connected" || after.state === "expiring";
@@ -279,7 +384,7 @@ function loginInPlace(p: Provider, n: string, args: string[], env: NodeJS.Proces
     console.error(`${p.id}/${n} is still not signed in (${after.detail})${code !== 0 ? ` — ${p.binary} exited with ${code}` : ""}.`);
     process.exit(1);
   }
-  const id = identity(p.id, n);
+  const id = stampedIdentity(p.id, n);
   if (before && id && before.toLowerCase() !== id.toLowerCase()) {
     console.error(`${p.id}/${n} is now signed in as ${id}, not ${before}. ${p.binary} signs in in place, so this could not be prevented; sign in again with ${before} if that was not intended.`);
     process.exit(WRONG_ACCOUNT_EXIT);
@@ -411,6 +516,8 @@ export function cmdRun(
   }
   // No account named: the same routing, folder rules and pick record as a plain start here.
   const n = name !== undefined ? requireProfile(providerId, name, "run") : routedStart(providerId, process.cwd());
+  const lent = runRefusal(n, effectiveAccount(providerId, n));
+  if (lent) die(lent);
   const extra = passthrough;
   try {
     // The tool's own flags come first: whatever follows `--` can still override them.
@@ -598,7 +705,8 @@ export async function cmdRemove(providerId: ProviderId, name?: string, force = f
   }
 
   const who = identity(providerId, n);
-  if (!(await confirmAction(`Remove ${providerId} profile "${n}"${who ? ` (${who})` : ""} and its login? This cannot be undone.`, yes))) {
+  const seatNote = removalNote(readSeatAt(profileDir(providerId, n)), profileDir(providerId, n));
+  if (!(await confirmAction(`Remove ${providerId} profile "${n}"${who ? ` (${who})` : ""} and its login?${seatNote ? ` ${seatNote}` : ""} This cannot be undone.`, yes))) {
     console.log("Cancelled — nothing removed.");
     return;
   }

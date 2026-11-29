@@ -23,6 +23,7 @@ import { canSaveName, hasReadout, nameProblem, tagLabel } from "./account-logic.
 import { appFor, hasLauncher } from "./logic.js";
 import { AccountStateBadge } from "./rows.js";
 import { Sparkline, useUsageHistory } from "./usage-history.js";
+import { WebButton } from "../../v3/web-seat.js";
 
 const LABELS: ProfileLabel[] = ["Work", "Personal", "Other"];
 
@@ -246,6 +247,8 @@ export function AccountSheet({ id, section }: { id: string; section?: AccountSec
                   <AppWindow /> {t("accounts.sheet.openApp", { tool: TOOL_LABEL[a.tool] })}
                 </Button>
               )}
+              {/* The v3 window's web button; without its provider (the 2.11 window) none shows. */}
+              <WebButton a={{ key: a.id, tool: a.tool, name: a.name, identity: a.identity }} className="size-7" />
             </span>
           }
         >

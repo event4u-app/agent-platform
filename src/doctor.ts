@@ -23,6 +23,9 @@ import { readGuiSettings, type GuiSettings } from "./gui-settings.js";
 import { agyKeychainState, type AgyKeychainState } from "./agy-keychain.js";
 import { buildFreshness, buildFreshnessCheck, checkoutOf } from "./build-freshness.js";
 import { readDaemonState } from "./daemon.js";
+import { type AccountRow, checkAccounts, loginCommand } from "./accounts.js";
+import { seatOf, seatProblems, sharedNativeProfiles, type SeatRefusal, type SeatRow } from "./browser-seat.js";
+import { defaultBrowserDeps, type BrowserDeps } from "./browsers.js";
 
 export type CheckStatus = "ok" | "warn" | "error" | "info";
 
@@ -189,6 +192,60 @@ export function signInIsolationCheck(rows: { provider: ProviderId; name: string;
   };
 }
 
+/** The non-`own` rows of `accounts check`, one finding each. Unpinned is only
+ *  info: every profile from before the pin starts so, and its next sign-in pins it. */
+export function accountChecks(rows: AccountRow[]): DoctorCheck[] {
+  return rows
+    .filter((r) => r.verdict !== "own")
+    .map((r) => {
+      const bound = r.verdict === "lent" || r.verdict === "lease" || r.verdict === "stash-ends";
+      return {
+        id: `account-${r.provider}-${r.name}`,
+        status: r.verdict === "unpinned" ? "info" : "warn",
+        title: `${r.provider}/${r.name}: ${r.label}`,
+        detail: r.pinned && r.stamped && r.pinned.toLowerCase() !== r.stamped.toLowerCase() ? `Pinned to ${r.pinned}; the store names ${r.stamped}.` : "",
+        fix: bound ? "agent-switch accounts repair" : loginCommand(r.provider, r.name),
+      };
+    });
+}
+
+const SEAT_PROBLEM: Record<SeatRefusal["code"], (r: SeatRefusal) => string> = {
+  "seat-none": () => "no browser seat",
+  "agent-browser-unbuilt": () => "seat is an Agent Browser profile (not supported yet)",
+  "no-chromium": () => "no Chromium-family browser installed",
+  "browser-missing": (r) => `seat browser ${(r as { browser: string }).browser} is not installed`,
+  "own-folder-missing": (r) => `own browser folder ${(r as { path: string }).path} is gone`,
+  "linked-profile-missing": (r) => `linked browser profile ${(r as { path: string }).path} is gone`,
+  "brand-mismatch": (r) => `own folder made by ${(r as { createdBy: string }).createdBy} is set to open in ${(r as { asked: string }).asked}`,
+};
+
+/**
+ * Browser seats (road-to-a-browser-that-opens-as-the-account 1.4): one row per
+ * problem of a recorded seat, one per native profile two accounts of one
+ * provider are linked to (DP-d). Healthy seats and accounts without one add nothing.
+ */
+export function browserSeatChecks(rows: SeatRow[], dirOf: (p: ProviderId, name: string) => string, deps: BrowserDeps): DoctorCheck[] {
+  const checks: DoctorCheck[] = [];
+  for (const r of rows) {
+    if (!r.seat) continue;
+    const problems = seatProblems(r.seat, dirOf(r.provider, r.name), deps);
+    if (problems.length === 0) continue;
+    const flag = r.provider === "claude" ? "" : ` --provider ${r.provider}`;
+    const fix = problems.some((x) => x.code === "linked-profile-missing") ? `agent-switch browser unlink ${r.name}${flag}` : `agent-switch browser new-folder ${r.name}${flag}`;
+    checks.push({ id: `browser-seat-${r.provider}-${r.name}`, status: "warn", title: `${r.provider}/${r.name}: browser seat cannot open`, detail: problems.map((x) => SEAT_PROBLEM[x.code](x)).join("; "), fix });
+  }
+  for (const g of sharedNativeProfiles(rows)) {
+    checks.push({
+      id: `browser-seat-shared-${g.provider}-${g.browser}-${g.profileDirectory}`,
+      status: "warn",
+      title: `Two ${g.provider} accounts on one ${g.browser} profile`,
+      detail: `${g.names.join(", ")} are linked to "${g.profileDirectory}"; one browser profile holds one sign-in.`,
+      fix: `agent-switch browser unlink ${g.names[1]}${g.provider === "claude" ? "" : ` --provider ${g.provider}`}`,
+    });
+  }
+  return checks;
+}
+
 function readOrNull(p: string): string | null {
   try {
     return fs.readFileSync(p, "utf8");
@@ -347,6 +404,10 @@ export async function collectDoctorReport(): Promise<DoctorReport> {
       identities.filter((r) => !sharesDefaultLogin(r.provider, r.name) && r.identity !== null && r.identity === defaults.get(r.provider)),
     ),
   );
+
+  checks.push(...accountChecks(checkAccounts()));
+  const seatRows = allProviders().flatMap((p) => listProfiles(p.id).map((n) => ({ provider: p.id, name: n, seat: seatOf(p.id, n) })));
+  checks.push(...browserSeatChecks(seatRows, profileDir, defaultBrowserDeps(os.homedir())));
 
   // Share-link health (Claude-config sharing).
   for (const n of listProfiles("claude")) {

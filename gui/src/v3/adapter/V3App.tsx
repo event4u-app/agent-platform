@@ -14,7 +14,7 @@ import { PoolsSection } from "../../redesign/screens/pools-panel.js";
 import { UsageHistory, useUsageHistory } from "../../redesign/screens/usage-history.js";
 import { openExternal, useAgentConfigLatest } from "../../redesign/screens/tools.js";
 import { appRequest, useTrayRequests } from "../../redesign/tray/bridge.js";
-import { getFocusTerminal, getLimitAutoOpen, getStartChoice, setFocusTerminalFlag, setNotifLastRead, setStartChoice } from "../../settings-store.js";
+import { getFocusTerminal, getLimitAutoOpen, getLinksAsAccount, getStartChoice, setFocusTerminalFlag, setLinksAsAccountFlag, setNotifLastRead, setStartChoice } from "../../settings-store.js";
 import { AcRoot } from "../../ui/AcRoot.js";
 import { useHomeDir } from "../../lib/paths.js";
 import { Toaster } from "../../ui/Toaster.js";
@@ -44,6 +44,8 @@ import { afterChatClosed, loadOwnViews, OWN_VIEWS_STORAGE, rememberOwnView, Resu
 import { keyOf, recordDebug } from "../../debug-log.js";
 import { sessionFromRow } from "../../vm/build.js";
 import { ChatView } from "../chatview.js";
+import { clickAction, WebSeatsContext } from "../web-seat.js";
+import { BrowserSeatHost, useWebSeats, webRequest } from "./web-seats.js";
 
 const CHANGES_FRESH_MS = 10_000;
 /** How long a read of where a session runs stands before it is read again. */
@@ -186,6 +188,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
   // The tray's "N more" and Away open this window's Needs-you sheet; a session row its tab (set once openTab exists).
   const [inbox, setInbox] = useState<{ n: number } | undefined>(undefined);
   const openTabRef = useRef<(key: string) => void>(() => undefined);
+  const web = useWebSeats({ open: s.open, toast: s.toast });
   useTrayRequests(
     (o) =>
       routeTrayOverlay(o, {
@@ -201,11 +204,21 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     },
     // A tray verb: its item, focused in this window, where the verb acts.
     (id) => setNeedFocus((p) => ({ id, n: (p?.n ?? 0) + 1 })),
+    // The tray's web button: validated here, then the same action as this window's button.
+    (payload) => {
+      const req = webRequest(sRef.current.accounts, payload);
+      if (!req) return;
+      // The tray cannot read seats: an open with nothing to open becomes the sheet here, which shows the window.
+      const action = req.action === "sign-in" || req.action === "seat" ? req.action : clickAction(web.seats.seatOf(req.accountId)) === "seat" ? "seat" : req.action;
+      if (action === "seat" || action === "sign-in") void ipc.showWindow().catch(() => {});
+      web.seats.act(req.accountId, action);
+    },
   );
   const { feeds, refresh: refreshFeeds } = useV3Feeds(undefined, "feeds.window");
   const { appearance, prefersDark, vars } = theme;
   const setAppearanceState = theme.setAppearance;
   const [focusTerminal, setFocusTerminalState] = useState(getFocusTerminal);
+  const [linksAsAccount, setLinksAsAccountState] = useState(getLinksAsAccount);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [changes, setChanges] = useState<Map<string, ChangedFile[]>>(new Map());
   const [changesMore, setChangesMore] = useState<Map<string, number>>(new Map());
@@ -305,6 +318,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     appearance,
     prefersDark,
     focusTerminal,
+    linksAsAccount,
     engineDownSince: downSince.current,
     plan,
     draft,
@@ -357,6 +371,8 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     setAppearance: (a) => (saveAppearance(a), setAppearanceState(a)),
     setFocusTerminal: (on) => (setFocusTerminalFlag(on), setFocusTerminalState(on)),
     focusTerminal: () => focusTerminal,
+    linksAsAccount: () => linksAsAccount,
+    setLinksAsAccount: (on) => (setLinksAsAccountFlag(on), setLinksAsAccountState(on)),
     prompt: setPrompt,
     newChat,
     openTab,
@@ -563,11 +579,13 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     settings: settingsSection,
   };
 
+  const seatFor = s.overlay.kind === "browser-seat" ? s.accountById(s.overlay.accountId) : undefined;
   return (
-    <>
+    <WebSeatsContext.Provider value={web.seats}>
       <V3Window data={data} slots={slots} act={act} focus={focus} needFocus={needFocus} newSession={newSession} inbox={inbox} layout={localLayout} keys={keys} autoOpenLimits={getLimitAutoOpen()} />
       {chats.runners}
       <OverlayHost />
+      {seatFor && <BrowserSeatHost key={seatFor.id} account={seatFor} list={web.list} reload={web.reload} close={s.close} toast={s.toast} />}
       <Toaster toasts={s.toasts} onDismiss={s.dismissToast} />
       {prompt && <PromptSheet req={prompt} onClose={() => setPrompt(null)} />}
       {takeover && (
@@ -582,7 +600,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
         />
       )}
       {chatAsk && <ChatAccountDialog folder={lastFolder} ask={chatAsk} onClose={() => setChatAsk(null)} onStart={(name) => (setChatAsk(null), startChat(name))} />}
-    </>
+    </WebSeatsContext.Provider>
   );
 }
 

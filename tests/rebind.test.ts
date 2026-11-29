@@ -11,6 +11,8 @@ import {
   readBinding,
   bindingCredentials,
   readBindingRegistry,
+  leaseEndsAt,
+  LEASE_MAX_MS,
   accountFingerprint,
   RebindError,
   FRESHEN_FLOOR_MS,
@@ -1060,4 +1062,93 @@ test("rebind ignores a live session on the RUNNING profile — that session is t
   await rebind({ account: "A", profile: "P" }, f.deps);
   assert.equal(f.kc.get(pSvc), cred("tokA"));
   assert.ok(f.calls.some((c) => c.startsWith(`kcAdd:${pSvc}`)), "the running profile now holds the target's login");
+});
+
+// ---------- 3.2 / 3.4: a rebind is a lease; the own credential is re-read under the lock ----------
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Replace the running profile's own store just as the per-profile lock is taken
+ *  — a refresh landing between the pre-lock read and the stash. */
+function withRunningRotationUnderLock(f: Fake, next: string): void {
+  const orig = f.deps.withLock;
+  let fired = false;
+  f.deps.withLock = async (target, fn) => {
+    if (target === pConfig && !fired) (fired = true), f.kc.set(pSvc, next);
+    return orig(target, fn);
+  };
+}
+
+test("3.2: the marker records the session and ends the lease a day before the stashed own login stops refreshing", async () => {
+  const f = makeFake();
+  f.kc.set(pSvc, credWith({ refreshToken: "r", refreshTokenExpiresAt: NOW + 10 * DAY }, "tokP"));
+  f.kc.set(aSvc, cred("tokA"));
+  await rebind({ account: "A", profile: "P", sessionId: "sid-1" }, f.deps);
+  const m = readBinding(pConfig, f.deps)!;
+  assert.equal(m.sessionId, "sid-1");
+  assert.equal(m.endsAt, new Date(NOW + 9 * DAY).toISOString());
+  assert.equal(leaseEndsAt(m), NOW + 9 * DAY);
+});
+
+test("3.2: an unknown refresh end caps the lease at seven days; no session id is recorded when none is known", async () => {
+  const f = makeFake();
+  f.kc.set(pSvc, cred("tokP"));
+  f.kc.set(aSvc, cred("tokA"));
+  await rebind({ account: "A", profile: "P" }, f.deps);
+  const m = readBinding(pConfig, f.deps)!;
+  assert.equal(m.sessionId, undefined);
+  assert.equal(m.endsAt, new Date(NOW + LEASE_MAX_MS).toISOString());
+  assert.equal(LEASE_MAX_MS, 7 * DAY);
+});
+
+test("3.2: a marker written before leases stays valid and ends seven days after it was bound", () => {
+  const boundAt = new Date(NOW).toISOString();
+  const old = { boundToProfile: "A", boundAt, runningOwnStash: "s1", targetOrigStash: "s2", targetFileMoved: false };
+  const f = makeFake();
+  f.files.set(path.join(pConfig, ".agent-switch-rebind.json"), JSON.stringify(old));
+  const m = readBinding(pConfig, f.deps);
+  assert.ok(m);
+  assert.equal(leaseEndsAt(m!), NOW + 7 * DAY);
+  // A corrupt endsAt falls back the same way.
+  assert.equal(leaseEndsAt({ ...m!, endsAt: "not a date" }), NOW + 7 * DAY);
+});
+
+test("3.4: a refresh between the first read and the lock → the FRESH own credential is stashed", async () => {
+  const f = makeFake();
+  const claim = { account: { uuid: "acct-P" } };
+  f.kc.set(pSvc, credWith(claim, "tokP-old"));
+  f.kc.set(aSvc, cred("tokA"));
+  withRunningRotationUnderLock(f, credWith({ ...claim, refreshTokenExpiresAt: NOW + 20 * DAY }, "tokP-new"));
+  await rebind({ account: "A", profile: "P" }, f.deps);
+  const m = readBinding(pConfig, f.deps)!;
+  assert.equal(JSON.parse(bindingCredentials(m, f.deps)!.runningOwn).claudeAiOauth.accessToken, "tokP-new", "not the spent pre-lock token");
+  assert.equal(m.endsAt, new Date(NOW + 19 * DAY).toISOString(), "the lease is dated from the fresh credential");
+  await restoreRebind({ profile: "P" }, f.deps);
+  assert.equal(JSON.parse(f.kc.get(pSvc)!).claudeAiOauth.accessToken, "tokP-new", "restore hands back the live login");
+});
+
+test("3.4: the running profile re-logged to another account before the lock → refused, nothing moved", async () => {
+  const f = makeFake();
+  f.kc.set(pSvc, credWith({ account: { uuid: "acct-P" } }, "tokP"));
+  f.kc.set(aSvc, cred("tokA"));
+  withRunningRotationUnderLock(f, credWith({ account: { uuid: "acct-X" } }, "tokX"));
+  await assert.rejects(() => rebind({ account: "A", profile: "P" }, f.deps), /running profile "P"/);
+  assert.equal(JSON.parse(f.kc.get(pSvc)!).claudeAiOauth.accessToken, "tokX", "running store untouched");
+  assert.equal(JSON.parse(f.kc.get(aSvc)!).claudeAiOauth.accessToken, "tokA", "target store untouched");
+  assert.equal(readBinding(pConfig, f.deps), null);
+  assert.equal(readBindingRegistry(f.deps)["A"], undefined);
+});
+
+test("3.4: the running profile's store emptied before the lock → refused, nothing moved", async () => {
+  const f = makeFake();
+  f.kc.set(pSvc, cred("tokP"));
+  f.kc.set(aSvc, cred("tokA"));
+  const orig = f.deps.withLock;
+  f.deps.withLock = async (target, fn) => {
+    if (target === pConfig) f.kc.delete(pSvc);
+    return orig(target, fn);
+  };
+  await assert.rejects(() => rebind({ account: "A", profile: "P" }, f.deps), /running profile "P"/);
+  assert.equal(JSON.parse(f.kc.get(aSvc)!).claudeAiOauth.accessToken, "tokA");
+  assert.equal(readBinding(pConfig, f.deps), null);
 });

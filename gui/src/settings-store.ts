@@ -1029,6 +1029,25 @@ export function setFocusTerminalFlag(on: boolean): void {
   }
 }
 
+const LINKS_AS_ACCOUNT_KEY = "agent-switch-links-as-account";
+
+/** Open-in settings: a session's links open in its account's browser seat. Default off. */
+export function getLinksAsAccount(): boolean {
+  try {
+    return localStorage.getItem(LINKS_AS_ACCOUNT_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function setLinksAsAccountFlag(on: boolean): void {
+  try {
+    localStorage.setItem(LINKS_AS_ACCOUNT_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
 const START_CHOICE_KEY = "agent-switch-start-choice";
 
 /** The last New session choice in one folder ("Remembered for this project"). */

@@ -45,6 +45,8 @@ export interface AuthHealth {
   /** Who keeps the login fresh, as the CLI states it; null = not reported. */
   keptFreshBy: string | null;
   reason?: string;
+  /** The profile this account's login serves through a rebind lease (auth status `lentTo`). */
+  lentTo?: string;
 }
 
 export interface Account {

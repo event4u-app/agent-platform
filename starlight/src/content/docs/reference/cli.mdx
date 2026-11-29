@@ -37,15 +37,22 @@ Running `agent-switch` with no command starts the desktop app (same as
 | --- | --- |
 | `add <name> [--browser B] [--isolated]` | Create an account and sign it in with the tool's own sign-in. `--isolated`: the sign-in opens in this account's own browser profile (Chrome, Brave, Edge, Vivaldi or Chromium started with its own `--user-data-dir`; the same folder `web` uses), so every account keeps its own Google login. Without such a browser, Playwright's Chromium (Google may refuse its SSO). A second Codex sign-in while one runs uses a device code (Codex's sign-in holds port 1455). |
 | `import <name>` | Turn the login you already have into an account, without signing in again. See [below](#import-and-shared-logins). |
-| `login <name> [--browser B] [--isolated]` | Sign an existing account in again (signed out, or login expired). Gives an imported account its own login. `--isolated` as for `add`. |
+| `login <name> [--browser B] [--isolated] [--mail-link]` | Sign an existing account in again (signed out, or login expired). Gives an imported account its own login. `--isolated` as for `add`. `--mail-link` (Claude): waits up to 3 minutes for the login mail in the mailbox set up with `mail setup`, opens its link in the account's browser seat, and moves that one mail to Deleted Items after the sign-in is saved (or 10 minutes later). Without a set-up mailbox, or when no mail arrives, the sign-in runs as always. See [below](#mail). |
 | `browsers` | Browsers `--browser` can open; `--json` marks the ones `--isolated` can use (`isolatable`). <Badge text="macOS" variant="caution" /> and Linux. |
+| `browser open <name> [url] [--usage] [--new-window] [--browser B]` | Open the account's web home (claude.ai, chatgpt.com, gemini.google.com) or `url` in the account's own browser seat, signed in as that account once you signed in there. `--usage`: the usage page (Claude, Codex). `--browser`: this run only; an own folder opens only in the browser that made it. Never falls back to the browser's default profile. <Badge text="macOS" variant="caution" /> and Linux. |
+| `browser list [--json]` | Every account's seat, and the profiles of each installed Chrome-family browser (read from its `Local State` only). Firefox and Safari: "opens, cannot choose a profile". |
+| `browser link <name> <browser> <profile-directory>` · `browser unlink <name>` | Use one of your own browser profiles as the account's seat (it is never written or deleted), or stop using it. One profile holds one account per tool. |
+| `browser new-folder <name> [--browser B] [--yes]` | Give the account a fresh own browser folder (asks before deleting the old one), e.g. to move it to another browser. |
 | `mark-shared <name> [--off]` | Mark an account as sharing the default install's login (for imports made by older versions). |
 | `agent-config-root <name> [own\|global\|status] [--json]` | Claude only. `own`: the account's sessions and the app's agent-config settings use `~/.agent-switch/claude/<name>/agent-config`; `global` (the default): the shared agent-config settings. Only new sessions follow a change; nothing is copied or deleted. See [agent-config settings per account](/agent-switch/guides/agent-config/#agent-config-settings-per-account). |
 | `list` / `ls` | All accounts, grouped by tool; the preferred account is marked `*`. |
 | `status [name]` | Who each account is signed in as, plus its usage. `--json` covers the preferred account only. |
 | `current` | The preferred account per tool. |
 | `whoami [name]` | Which account identity an account is signed in as. |
-| `auth-status [--json]` | Login state per account: `connected`, `expiring`, `sign-in-needed` or `unknown`. Never prints a token. `--json` prints `{schema, profiles[]}`. |
+| `auth-status [--json]` | Login state per account: `connected`, `expiring`, `sign-in-needed`, `unknown` or `lent` (another profile serves the account through a rebind; `rebind --restore` ends it). An ended login carries an `ending`: `lent`, `refresh-window-ended`, `cleared-by-provider`, `shares-default-login` or `never-signed-in`. Never prints a token. `--json` prints `{schema, profiles[]}`. |
+| `accounts check [--json]` | Which account each account folder is, against the account it is pinned to: `own`, `lent to X`, `serves X (lease)`, `foreign account, no lease`, `shares an account with X`, `stash ends <date>`, `unpinned` or `unknown`. E-mails only, never a token. See [below](#accounts-check-and-repair). |
+| `accounts repair [--yes]` | Print a plan from `accounts check`; `--yes` ends the recorded live switches in it. Everything else becomes a `login` line. |
+| `mail status [--json]` · `mail setup --client-id <id> --tenant <t> [--confirm-dedicated]` · `mail forget` | The login mailbox `login --mail-link` reads. Off until set up. `setup` signs in to Microsoft Graph with a device code and asks you to confirm the mailbox receives only login mail; `forget` deletes its sign-in. Never prints a token or a link. <Badge text="macOS" variant="caution" /> See [below](#mail). |
 | `rename <old> <new>` | Rename an account; its tag, colour and folder rules follow. |
 | `label <name> [Work\|Personal\|Other\|none]` | Tag an account. |
 | `color <name> [orange\|red\|yellow\|green\|teal\|blue\|purple\|pink\|none]` | Pick the account's colour in the app (`colour` works too). |
@@ -67,8 +74,18 @@ and for Claude the same organization) replaces the login. A different account
 saves nothing, keeps the old login and exits with `4`. Antigravity signs in in
 place, so `login` can only report a changed account afterwards (also exit `4`).
 
+A sign-in is judged against the account the account folder is pinned to
+(`account.json` beside its `config/`, no token in it), not against the account
+the tool last wrote into its own config. The first successful `login` pins it;
+an older account folder adopts its current account once its stored login
+confirms it. `login` refuses while the account is in a live switch
+(`rebind`); end it with `rebind --restore` first.
+
 `--browser <id>` opens the Claude sign-in in that browser (ids from
-`agent-switch browsers`). It is refused on Windows. Codex opens your default
+`agent-switch browsers`). Without `--browser` or `--isolated`, an account with a
+browser seat (`browser.json` beside `account.json`) signs in through that seat,
+and a sign-in that is saved there records which account the seat is signed in
+as. Browser data separation is a convenience, not a security boundary. It is refused on Windows. Codex opens your default
 browser itself; the link it prints works in any browser.
 
 ### `import` and shared logins
@@ -85,6 +102,38 @@ So agent-switch marks such an account, and then:
 
 `agent-switch login <name>` gives it its own login and clears the mark. For an
 import made before the mark existed, set it with `mark-shared <name>`.
+
+### `accounts check` and `repair`
+
+`accounts check` reads every account folder's pin, the account its tool names
+now, and the live-switch records, and gives each one verdict. It changes
+nothing. `stash ends <date>` is a live switch whose own login, put aside for
+the restore, stops refreshing within two days.
+
+`accounts repair` only ever plans the ordinary restore of a recorded live
+switch, with all of `rebind --restore`'s checks. Every other verdict that is
+not `own` becomes `sign in again: agent-switch login …`; repair never moves a
+login on a guess. Without `--yes` it changes nothing. Run again after `--yes`,
+it plans no restore.
+
+### `mail`
+
+`login --mail-link` reads Claude's login mail ("Secure link to log in to
+Claude.ai") from one **dedicated** Microsoft 365 mailbox that receives nothing
+else, by fixed code — no model or agent reads it. It takes only a mail from
+`anthropic.com` or `mail.anthropic.com`, addressed to the account's pinned
+e-mail, received after the sign-in started, and only an `https` link to
+`claude.ai`, `www.claude.ai` or `console.anthropic.com`. The link is opened in
+the account's browser seat and never printed or logged; the activity log names
+the account and the outcome. The used mail is deleted through Graph, which
+moves it to Deleted Items.
+
+Setup: register an app in Microsoft Entra with *Allow public client flows* on
+and the delegated Graph permission `Mail.ReadWrite`, then run
+`agent-switch mail setup --client-id <app id> --tenant <tenant id or domain>`.
+It prints a code and a Microsoft URL; sign in there as the mailbox. The
+sign-in is kept in the macOS keychain only (`agent-switch.login-mail.graph`).
+Nothing reads the mailbox in the background.
 
 ### `remove`
 
@@ -432,7 +481,7 @@ the new account from its next message.
 | Form | What it does |
 | --- | --- |
 | `rebind` | Pick the account in a list (the one with the most room is pre-selected). |
-| `rebind <account> [--profile <p>]` | Switch now. |
+| `rebind <account> [--profile <p>] [--session <id>]` | Switch now. `--session` names the session the lease is for. |
 | `rebind <account> --when-idle [--session <id>]` | Switch once the session's current turn ends. Expires after 30 minutes. |
 | `rebind --cancel [--profile <p>]` | Drop a waiting `--when-idle` switch. |
 | `rebind --restore [--profile <p>]` | Give the session its own account back. |
@@ -486,7 +535,7 @@ gpg -d work-config.gpg | agent-switch config import personal
 | `launcher list` · `launcher repair` <Badge text="macOS" variant="caution" /> | List launchers, or rebuild them after Node or agent-switch moved. |
 | `launchers …` <Badge text="macOS" variant="caution" /> | Same as `launcher`. |
 | `app-settings copy <app> --from <profile\|default> --to <profile>` <Badge text="macOS" variant="caution" /> | Copy desktop settings (MCP servers, preferences, extensions). Never logins. |
-| `web <name>` <Badge text="Claude only" variant="note" /> | claude.ai in a browser profile kept per account. Needs the optional `playwright` package. |
+| `web <name>` <Badge text="Claude only" variant="note" /> | Same as `browser open <name>`: claude.ai in the account's browser seat. Playwright's Chromium (optional `playwright` package) only when no Chrome-family browser is installed. |
 | `sign-in-browser --dir <dir> <url>` | Internal: the `$BROWSER` of an `--isolated` sign-in when no Chromium-family browser is installed. Opens the URL in Playwright's Chromium with that profile folder. |
 
 App ids: `claude-desktop`, `codex-ide` (VS Code), `codex-desktop`,
@@ -541,6 +590,7 @@ of your enabled Claude and Codex accounts about every 5 minutes.
 - every account has a stored login, and no two accounts are signed in as the
   same identity;
 - accounts that share the default install's login;
+- every `accounts check` verdict other than `own` (`unpinned` as info only);
 - shared settings links are intact;
 - where `statusline on` was run: whether the status line is still Agent
   Switch's, was replaced by another one, or is gone;

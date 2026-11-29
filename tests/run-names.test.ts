@@ -55,7 +55,7 @@ test("setRunName writes name.json beside bracket.json; readBracket shows it; unk
   assert.deepEqual(setRunName(cwd, "demo", "name", "Run names", "agent"), { ok: true });
   assert.equal(readBracket(cwd, "demo")?.name, "Run names");
   assert.equal(readBracket(cwd, "demo")?.nameBy, "agent");
-  assert.equal((fs.statSync(path.join(dir, "name.json")).mode & 0o777).toString(8), "600");
+  if (process.platform !== "win32") assert.equal((fs.statSync(path.join(dir, "name.json")).mode & 0o777).toString(8), "600");
   assert.deepEqual(setRunName(cwd, "demo", "name", "Mine", "user"), { ok: true });
   assert.equal(setRunName(cwd, "demo", "name", "Agent again", "agent").ok, false);
   assert.equal(setRunName(cwd, "nope", "name", "x", "user").ok, false);

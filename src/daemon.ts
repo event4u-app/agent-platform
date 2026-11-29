@@ -38,7 +38,10 @@ import { startEngine } from "./engine/run.js";
 import { appHidden, visibilityFile } from "./app-visibility.js";
 import { fetchUsage, liveSessions, readProfileCredential } from "./api.js";
 import { claudeLoginRefreshAllowed, defaultFreshenDeps, usageToken } from "./token-freshen.js";
-import { codexProfilesWithSession, keepAliveSweep } from "./login-keepalive.js";
+import { codexProfilesWithSession, codexSessionCounts, keepAliveSweep } from "./login-keepalive.js";
+import { LoginLedger, leaseOf, type LoginLedgerLine } from "./login-ledger.js";
+import { effectiveAccount } from "./lease.js";
+import type { FreshenOutcome } from "./token-freshen.js";
 import { servedStatuslineSnapshot, statuslineFresh } from "./statusline.js";
 import { parseUsage, resolveClaudeUsage, detectCrossings, pickSwitchTarget, maxUtilization, freedAfterReset, resetPassed, SwitchCandidate, ThresholdState, UsageSnapshot, type Crossing } from "./usage.js";
 import { readCodexUsage, rolloutUsage } from "./codex-usage.js";
@@ -66,6 +69,7 @@ import { CONTINUE_TEXT, typeIntoHosted } from "./commands/continue.js";
 import { InputLeases } from "./host/lease.js";
 import { TmuxHost } from "./host/tmux-host.js";
 import { rebind } from "./rebind.js";
+import { defaultLeaseDeps, endLeasesOnce, type RefusedLeases } from "./lease.js";
 import { armsFile, watchArmsOnce, type ArmWatchDeps } from "./rebind-arm.js";
 import { executeApproved, type Continuer, type MoveContext, type Runner } from "./link/execute.js";
 import type { RequestStore, SwitchRequest } from "./link/requests.js";
@@ -697,8 +701,10 @@ async function snapshotFor(provider: ProviderId, name: string, log: (l: string) 
       // Claude Code refresh it first (cooldown-guarded, no-op while the token is
       // still good) — only while "Keep accounts signed in" allows it.
       const token = usageToken(configDir("claude", name), defaultFreshenDeps(readBinaryPath("claude")), claudeLoginRefreshAllowed(name), (outcome, reason) => {
+        refreshOutcomes.set(`claude/${name}`, outcome);
         if (outcome === "unavailable") log(`freshen: claude/${name} — could not start \`claude doctor\` (${reason}; if Claude Code is installed elsewhere, link it in the app)`);
         else if (outcome === "still-expired") log(`freshen: claude/${name} — Claude Code could not refresh the login (sign in again)`);
+        else if (outcome === "identity-changed") log(`freshen: claude/${name} — after the refresh the login is not the pinned account (${reason}); see \`agent-switch accounts check\``);
       });
       if (!token) return null;
       const raw = await fetchUsage(token);
@@ -996,6 +1002,62 @@ async function pollProvider(
   return result;
 }
 
+/** The last delegated refresh outcome per `provider/name`, for the login ledger. */
+const refreshOutcomes = new Map<string, FreshenOutcome>();
+const loginLedger = new LoginLedger();
+
+/** Write a ledger line for each profile whose login state changed (4.1). Reads
+ *  store metadata only, as `auth-status` does. */
+async function recordLoginStates(log: (l: string) => void): Promise<void> {
+  try {
+    const { authStatusFor } = await import("./commands/shared.js");
+    const at = new Date().toISOString();
+    const profiles = listAllProfiles();
+    const codexLive = codexSessionCounts(profiles.filter((p) => p.provider === "codex").map((p) => p.name));
+    const lines: LoginLedgerLine[] = profiles.map(({ provider, name }) => {
+      const s = authStatusFor(provider, name);
+      return {
+        at,
+        provider,
+        profile: name,
+        state: s.state,
+        liveSessions: provider === "claude" ? liveSessionsHere(configDir("claude", name)).length : provider === "codex" ? (codexLive.get(name) ?? 0) : 0,
+        lease: leaseOf(effectiveAccount(provider, name)),
+        refreshEndsAt: s.expiresAt,
+        lastRefreshOutcome: refreshOutcomes.get(`${provider}/${name}`) ?? null,
+      };
+    });
+    loginLedger.observe(lines);
+  } catch (e) {
+    log(`login ledger: pass failed (${(e as Error).message})`);
+  }
+}
+
+/** Restores the service tried and was refused, per running profile (3.3). */
+const refusedLeases: RefusedLeases = new Map();
+
+/** A session runs on the profile's config dir; an unreadable process table
+ *  counts as live, so a lease is never ended on a guess. */
+function claudeLive(name: string): boolean {
+  try {
+    return liveSessionsHere(configDir("claude", name)).length > 0;
+  } catch {
+    return true;
+  }
+}
+
+/** End the leases that are over: the borrowing session is gone, or `endsAt` passed. */
+async function endLeases(log: (l: string) => void): Promise<void> {
+  try {
+    await endLeasesOnce(
+      defaultLeaseDeps(log, claudeLive, (target, action, reason) => appendActivity({ kind: "rebind", target, action, reason, ok: true })),
+      refusedLeases,
+    );
+  } catch (e) {
+    log(`lease: pass failed (${(e as Error).message})`);
+  }
+}
+
 async function pollOnce(
   state: DaemonState,
   thresholds: Map<string, ThresholdState>,
@@ -1007,15 +1069,17 @@ async function pollOnce(
   const total: CycleResult = { failures: 0, attempted: 0 };
   // Before the usage reads, so a Codex login refreshed here is read with its new token.
   try {
-    await keepAliveSweep(log);
+    await keepAliveSweep(log, (p, name, outcome) => refreshOutcomes.set(`${p}/${name}`, outcome));
   } catch (e) {
     log(`keep-signed-in: sweep failed (${(e as Error).message})`);
   }
+  await endLeases(log);
   for (const provider of AUTO_PROVIDERS) {
     const r = await pollProvider(provider, state, thresholds, notifiedReset, backoff, baseMs, log);
     total.failures += r.failures;
     total.attempted += r.attempted;
   }
+  await recordLoginStates(log);
   state.lastPoll = new Date().toISOString();
   state.lastError = total.failures > 0 ? `${total.failures} profile(s) failed to poll` : null;
   return total;

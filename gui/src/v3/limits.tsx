@@ -14,6 +14,7 @@ import type { IdentityColor } from "../vm/types.js";
 import { AppWindow } from "lucide-react";
 import { CopyButton } from "../ui/CopyButton.js";
 import { AccountMark, Chip, Marker, checkedAgo, duration, pct } from "./kit.js";
+import { WebButton } from "./web-seat.js";
 
 export interface LimitWindow {
   /** "5h", "week", "week · Opus" */
@@ -44,6 +45,33 @@ export interface LimitAccount {
   plan?: string | null;
   /** Turned off in Agent Switch: in the menu bar only when Settings › Show disabled accounts is on. */
   disabled?: boolean;
+  /** A rebind lease (road-to-a-profile-that-stays-its-own-account 3.6): this account's login serves
+   *  `lentTo`, or this profile runs on `borrowedFrom`'s login. */
+  lease?: { lentTo: string; borrowedFrom?: undefined } | { borrowedFrom: string; lentTo?: undefined };
+}
+
+/** The profile whose rebind a lease is: "End now" gives it its own account back. Pure. */
+export const leaseBorrower = (a: Pick<LimitAccount, "name" | "lease">): string | null => (a.lease ? (a.lease.lentTo ?? a.name) : null);
+
+/** Why the lease note shows, for its tooltip. Pure. */
+export function leaseTitle(a: Pick<LimitAccount, "name" | "lease">): string {
+  if (a.lease?.lentTo) return `${a.name}'s login is lent to ${a.lease.lentTo} through a rebind. End now gives ${a.lease.lentTo} its own account back and ${a.name} its login.`;
+  if (a.lease?.borrowedFrom) return `${a.name} runs on ${a.lease.borrowedFrom}'s login through a rebind (a lease). End now gives it its own account back.`;
+  return "";
+}
+
+/** A lease on an account row: the borrower carries an accent mark, the lender a plain note (3.6). */
+export function LeaseNote({ a }: { a: Pick<LimitAccount, "name" | "lease"> }) {
+  if (!a.lease) return null;
+  return a.lease.lentTo ? (
+    <span data-lease="lender" className="shrink-0 text-[10.5px] text-ac-muted" title={leaseTitle(a)}>
+      lent to {a.lease.lentTo}
+    </span>
+  ) : (
+    <span data-lease="borrower" className="shrink-0 text-[10.5px] text-ac-brand-text" title={leaseTitle(a)}>
+      on {a.lease.borrowedFrom}
+    </span>
+  );
 }
 
 /** Data older than this is drawn greyed with its age (spec §13.9). */
@@ -153,6 +181,8 @@ export function LimitRow({ a, nowMs, open, current, toolShown, onOpen, onSignIn 
             →
           </span>
         )}
+        <LeaseNote a={a} />
+        <WebButton a={a} className="-my-1 ml-auto size-5" />
       </span>
       {a.signIn ? (
         <button type="button" onClick={(e) => (e.stopPropagation(), onSignIn(a.key))} className="col-span-3 justify-self-end text-[11px] font-medium text-ac-brand-text hover:underline">
@@ -277,7 +307,8 @@ export function PaceLine({ a }: { a: LimitAccount }) {
 }
 
 /** From a Limits-strip row: every window, pace in words, actions. Never switches on its own. */
-export function LimitsPopover({ a, nowMs, moveWhy, onMove, onAccounts, running }: { a: LimitAccount; nowMs: number; /** Why its sessions cannot move now; absent: they can. */ moveWhy?: string | null; onMove: () => void; onAccounts: () => void; /** What runs on this account ("Running on …"). */ running?: ReactNode }) {
+export function LimitsPopover({ a, nowMs, moveWhy, onMove, onAccounts, onEndLease, running }: { a: LimitAccount; nowMs: number; /** Why its sessions cannot move now; absent: they can. */ moveWhy?: string | null; onMove: () => void; onAccounts: () => void; /** "End now" on a lease, with the borrowing profile. */ onEndLease?: (borrower: string) => void; /** What runs on this account ("Running on …"). */ running?: ReactNode }) {
+  const borrower = leaseBorrower(a);
   const word = limitWord(tone(tightest(a)?.used ?? null, a.protect));
   return (
     <div role="dialog" aria-label={`${a.name} limits`} className="w-[320px] rounded-xl border border-ac-line2 bg-ac-panel p-3" style={{ boxShadow: "var(--ac-shadow)" }}>
@@ -299,6 +330,16 @@ export function LimitsPopover({ a, nowMs, moveWhy, onMove, onAccounts, running }
         ))}
       </div>
       <PaceLine a={a} />
+      {borrower && (
+        <div className="mt-2 flex items-center gap-2 text-[11px] text-ac-muted" title={leaseTitle(a)}>
+          <LeaseNote a={a} />
+          {onEndLease && (
+            <button type="button" onClick={() => onEndLease(borrower)} className="ml-auto h-6 rounded-md px-2 text-[11px] font-medium text-ac-brand-text hover:bg-ac-brand-tint">
+              End now
+            </button>
+          )}
+        </div>
+      )}
       {running}
       <div className="mt-2.5 flex gap-1.5">
         <button type="button" onClick={moveWhy ? undefined : onMove} aria-disabled={moveWhy ? true : undefined} title={moveWhy ?? undefined} aria-description={moveWhy ?? undefined} className={cn("h-7 rounded-md border border-ac-line2 px-2.5 text-xs", moveWhy ? "cursor-default text-ac-faint" : "text-ac-soft hover:text-ac-text")}>
@@ -376,6 +417,7 @@ export function TrayAccount({ a, nowMs, onOpen, onSignIn, app }: { a: LimitAccou
         )}
         {a.next && <span className="shrink-0 text-[10.5px] text-ac-info-text">→ next</span>}
         {a.disabled && <span className="shrink-0 text-[10.5px] text-ac-muted">disabled</span>}
+        <LeaseNote a={a} />
         {(t === "warn" || t === "alert") && (
           <Chip kind="status" tone={t}>
             {limitWord(t)}
@@ -387,10 +429,11 @@ export function TrayAccount({ a, nowMs, onOpen, onSignIn, app }: { a: LimitAccou
           </span>
         )}
         {app && (
-          <button type="button" onClick={app.onOpen} aria-label={`Open ${app.name} as ${a.name}`} title={`Open ${app.name} as ${a.name}`} className="-mr-1 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-ac-muted hover:bg-ac-line hover:text-ac-text">
+          <button type="button" onClick={app.onOpen} aria-label={`Open ${app.name} as ${a.name}`} title={`Open ${app.name} as ${a.name}`} className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-ac-muted hover:bg-ac-line hover:text-ac-text">
             <AppWindow className="size-3.5" />
           </button>
         )}
+        <WebButton a={a} className="-mr-1" />
       </div>
       {a.signIn ? (
         <div className="flex h-5 items-center gap-2 pl-[18px] text-[11px] text-ac-muted">

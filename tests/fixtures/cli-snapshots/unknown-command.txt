@@ -4,8 +4,10 @@ Provider defaults to claude; pass --provider codex|antigravity for the others.
 Run with no command to launch the tray/menubar GUI (single-instance).
 
   agent-switch add [--provider P] <name> [--browser B]   create a profile and sign it in
-  agent-switch login [--provider P] <name> [--browser <id>]   sign an existing profile in again (after a sign-out / expired login); --browser opens the Claude sign-in in that browser
+  agent-switch login [--provider P] <name> [--browser <id>] [--mail-link]   sign an existing profile in again (after a sign-out / expired login); --browser opens the Claude sign-in in that browser; --mail-link opens the login mail's link from the set-up mailbox
   agent-switch browsers [--json]               browsers --browser can open (macOS / Linux)
+  agent-switch browser open [--provider P] <name> [url] [--usage] [--new-window] [--browser B]   open the web home as that account, in its own browser seat
+  agent-switch browser list [--json] | link <name> <browser> <profile-dir> | unlink <name> | new-folder <name> [--browser B] [--yes]   browser seats; data separation is a convenience, not a security boundary
   agent-switch import [--provider P] <name>    migrate the default install (no re-login)
   agent-switch mark-shared [--provider P] <name> [--off]   mark a profile as sharing the default install's login (never refreshed or balanced)
   agent-switch agent-config-root <name> [own|global|status] [--json]   a Claude profile's own agent-config settings, or the shared ones (default); applies to new sessions and the GUI
@@ -65,9 +67,9 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-switch takeover <id> --to <profile> [--from <profile>] [--keep-source] [--in-place [--hosted <key>]] [--prompt "…"] [--print-only] [--force]   move a session to another profile and resume it (--prompt: its first message there)
   agent-switch handoff extract <session-id> --from <profile> --to <target-provider> [--print-only] [--json]   continue a session in another provider (writes a brief; lossy)
   agent-switch handoff seed --to <profile> --brief <path>   start the target agent on an existing brief
-  agent-switch rebind [<account>] [--profile <p>]   |   rebind --restore [--profile <p>]   |   rebind --reset   switch a RUNNING profile's account (macOS; no <account> = interactive picker; --restore reverses; --reset re-enables after a circuit-breaker trip)
+  agent-switch rebind [<account>] [--profile <p>] [--session <id>]   |   rebind --restore [--profile <p>]   |   rebind --reset   switch a RUNNING profile's account (macOS; no <account> = interactive picker; --restore reverses; --reset re-enables after a circuit-breaker trip)
   agent-switch rebind <account> --when-idle [--profile <p>] [--session <id>]   |   rebind --cancel [--profile <p>]   arm the switch for when the session's turn ends (runs once, expires after 30 min; --cancel drops it)
-  agent-switch web <name>                      claude.ai in a persistent browser (Claude)
+  agent-switch web <name>                      claude.ai as that account (same as browser open)
   agent-switch remove [--provider P] <name> [--force] [--yes]   delete a profile (asks on a terminal; --yes skips)
   agent-switch label [--provider P] <name> [Work|Personal|Other|none]   tag a profile
   agent-switch desktop [--json]                which accounts ran sessions in each Claude Desktop instance
@@ -121,5 +123,8 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-switch tooling install|upgrade <tool>  install/upgrade an ecosystem tool (agent-config, rtk, claude, codex)
   agent-switch tooling notes [<tool>] [--latest] [--json]   read an ecosystem tool's release notes (default agent-config; fetches from GitHub)
   agent-switch doctor [--json]                  per-OS, per-provider self-check
+  agent-switch accounts check [--json]          which account each profile is, against its pinned account (e-mails only, no secrets)
+  agent-switch accounts repair [--yes]          plan ending recorded rebinds and the sign-ins that untangle the rest; --yes ends the rebinds
+  agent-switch mail status [--json] | setup --client-id <id> --tenant <t> [--confirm-dedicated] | forget   the login mailbox (Microsoft Graph, a dedicated mailbox; off until set up, sign-in kept in the keychain)
 --- stderr ---
 --- exit 1 ---

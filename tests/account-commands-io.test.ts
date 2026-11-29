@@ -1,0 +1,102 @@
+// The new `accounts`, `browser list` and `mail status` commands, run in-process
+// against a temp home (the e2e tests run them as subprocesses, which coverage
+// does not see). HOME is a temp dir too, so no real browser profile list or
+// Keychain entry is ever read.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-cmd-io-"));
+process.env.AGENT_SWITCH_HOME = path.join(home, ".agent-switch");
+process.env.HOME = home;
+process.env.USERPROFILE = home;
+
+const { cmdAccounts, printPlan } = await import("../src/commands/accounts.js");
+const { cmdBrowserList } = await import("../src/commands/browser.js");
+const { cmdMail } = await import("../src/commands/mail.js");
+const { configDir, profileDir } = await import("../src/profiles.js");
+
+function claudeProfile(name: string, stamp: string, pin?: string): void {
+  fs.mkdirSync(configDir("claude", name), { recursive: true });
+  fs.writeFileSync(path.join(configDir("claude", name), ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: stamp, accountUuid: `uuid-${name}` } }));
+  if (pin) fs.writeFileSync(path.join(profileDir("claude", name), "account.json"), JSON.stringify({ accountUuid: null, email: pin, orgUuid: null, pinnedAt: "2026-11-01T00:00:00.000Z", pinnedBy: "sign-in" }));
+}
+
+async function output(run: () => unknown): Promise<string> {
+  const lines: string[] = [];
+  const log = console.log;
+  console.log = (...a: unknown[]) => void lines.push(a.join(" "));
+  try {
+    await run();
+  } finally {
+    console.log = log;
+  }
+  return lines.join("\n");
+}
+
+claudeProfile("work", "w@example.com", "w@example.com");
+claudeProfile("odd", "z@example.com", "o@example.com");
+
+test("accounts check: one line per profile with its verdict; --json carries the same rows", async () => {
+  const text = await output(() => cmdAccounts("check", {}));
+  assert.match(text, /claude\/odd\s+foreign account, no lease — pinned o@example\.com, the store names z@example\.com/);
+  assert.match(text, /claude\/work\s+own — w@example\.com/);
+  const json = JSON.parse(await output(() => cmdAccounts("check", { json: true })));
+  assert.equal(json.schema, 1);
+  assert.deepEqual(json.rows.map((r: { name: string; verdict: string }) => `${r.name}:${r.verdict}`).sort(), ["odd:foreign", "work:own"]);
+});
+
+test("accounts repair: a foreign account is a sign-in, never a write; nothing to restore ends there", async () => {
+  const text = await output(() => cmdAccounts("repair", {}));
+  assert.match(text, /^sign in again: agent-switch login odd$/m);
+  assert.doesNotMatch(text, /restore|Restored/);
+});
+
+test("printPlan: restores first, then the sign-ins, each a command to run", async () => {
+  const text = await output(() => printPlan({ restores: ["busy"], signInAgain: [{ provider: "codex", name: "new" }] }));
+  assert.equal(text, "restore: agent-switch rebind --restore --profile busy\nsign in again: agent-switch login --provider codex new");
+});
+
+test("browser list: every account's seat, no browser data read outside the temp home", async () => {
+  const text = await output(() => cmdBrowserList(false));
+  assert.match(text, /^Seats:/);
+  assert.match(text, /claude\/work/);
+  assert.match(text, /not a security boundary/);
+  const json = JSON.parse(await output(() => cmdBrowserList(true)));
+  assert.deepEqual(json.seats.map((s: { name: string }) => s.name).sort(), ["odd", "work"]);
+  for (const b of json.browsers) assert.deepEqual(b.profiles, [], "no Local State exists in the temp home");
+});
+
+test("mail status: off until set up, says how, and touches no keychain or network", async () => {
+  const text = await output(() => cmdMail("status", {}));
+  assert.ok(text.length > 0);
+  assert.doesNotMatch(text, /token|https:\/\/claude\.ai/i);
+  const json = JSON.parse(await output(() => cmdMail("status", { json: true })));
+  assert.equal(json.configured, false);
+});
+
+const { cmdBrowserUnlink, cmdBrowserNewFolder } = await import("../src/commands/browser.js");
+const { readSeatAt, writeSeatAt } = await import("../src/browser-seat.js");
+
+test("browser unlink: an unlinked account is left alone; a linked one drops the link, the native profile untouched", async () => {
+  assert.match(await output(() => cmdBrowserUnlink("claude", "odd")), /is not linked to a browser profile; nothing changed/);
+  const dir = profileDir("claude", "odd");
+  writeSeatAt(dir, { kind: "linked", browser: "chrome", dataDir: path.join(home, "chrome-data"), profileDirectory: "Profile 2", profileName: "Home", profileEmail: "h@example.com", witness: null });
+  const text = await output(() => cmdBrowserUnlink("claude", "odd"));
+  assert.match(text, /no longer linked to chrome profile "Home" \(left as it was\)/);
+  assert.equal(readSeatAt(dir)?.kind ?? null, null);
+});
+
+test("browser new-folder --yes: the old own folder goes, a fresh seat with an unknown brand is written", async () => {
+  const dir = profileDir("claude", "work");
+  fs.mkdirSync(path.join(dir, "browser"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "browser", "marker"), "x");
+  const text = await output(() => cmdBrowserNewFolder("claude", "work", { yes: true, browser: "chrome" }));
+  assert.match(text, /has a new own browser folder; the next open settles its browser \(chrome\)/);
+  assert.equal(fs.existsSync(path.join(dir, "browser", "marker")), false);
+  const seat = readSeatAt(dir);
+  assert.equal(seat?.kind, "own-folder");
+  if (seat?.kind === "own-folder") assert.equal(seat.createdBy, null);
+});

@@ -5,7 +5,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { spawn } from "node:child_process";
-import { browserDir, die, requireProfile, activeFor } from "../profiles.js";
+import { die, requireProfile, activeFor } from "../profiles.js";
+import { cmdBrowserOpen } from "./browser.js";
 import { APPS, buildLaunch, findApp, guiDataDir, isInstalled } from "../apps.js";
 import { copyDesktopSettings, DEFAULT_DATA_DIR, hasSettingsLayout } from "../desktop-settings.js";
 import {
@@ -32,38 +33,9 @@ export function cmdDesktop(json: boolean): void {
   }
 }
 
+/** `web <name>`: Claude's account opened in its browser seat (`browser open`, 2.2). */
 export async function cmdWeb(name?: string): Promise<void> {
-  const n = requireProfile("claude", name, "web");
-  const userDataDir = browserDir("claude", n);
-  fs.mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
-
-  let chromium: any;
-  try {
-    const mod: string = "playwright"; // non-literal so tsc doesn't require the package
-    ({ chromium } = (await import(mod)) as any);
-  } catch {
-    die("playwright is not installed. Run:\n  npm install playwright && npx playwright install chromium");
-  }
-
-  console.log(`Opening claude.ai with the persistent browser profile "${n}"...`);
-  console.log("Log in once — the session is stored in the profile and reused next time.");
-  let context: any;
-  try {
-    context = await chromium.launchPersistentContext(userDataDir, {
-      headless: false,
-      viewport: null,
-      args: ["--start-maximized"],
-    });
-  } catch (err: any) {
-    die(
-      `failed to launch a browser: ${err?.message ?? err}\n` +
-        "On a headless Linux host there is no display to open — run this from a\n" +
-        "desktop session, or ensure Chromium is installed: `npx playwright install chromium`.",
-    );
-  }
-  const page = context.pages()[0] ?? (await context.newPage());
-  await page.goto("https://claude.ai/");
-  await new Promise<void>((resolve) => context.on("close", resolve));
+  return cmdBrowserOpen("claude", name, undefined, {});
 }
 
 /**

@@ -7,7 +7,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 import { LangKeyed } from "../../i18n/LangKeyed.js";
 import * as ipc from "../../ipc.js";
-import { forwardNeedToMain, forwardToMain, openAppFromTray, openMainWindow, type ForwardedOverlay } from "../../redesign/tray/bridge.js";
+import { forwardNeedToMain, forwardToMain, openAppFromTray, openMainWindow, webFromTray, type ForwardedOverlay } from "../../redesign/tray/bridge.js";
 import { appFor } from "../../redesign/screens/logic.js";
 import { useAgentConfigLatest } from "../../redesign/screens/tools.js";
 import type { LimitAccount } from "../limits.js";
@@ -19,6 +19,7 @@ import { DEFAULT_APPEARANCE } from "../themes/resolve.js";
 import { allNeeds } from "../tools.js";
 import { useHeldUpdates } from "../update-later.js";
 import { V3Tray, type TrayTool } from "../tray.js";
+import { WebSeatsContext, type WebSeats } from "../web-seat.js";
 import { toV3Data } from "./data.js";
 import { useV3Feeds, type FeedDeps } from "./useFeeds.js";
 import { useTheme } from "./V3App.js";
@@ -74,6 +75,9 @@ export async function readPicks(resolve: (p: TrayTool) => Promise<ipc.DirResolut
   return out;
 }
 
+/** The tray may not read seats or open a browser: every web action goes to the main window, which checks it. */
+export const TRAY_WEB: WebSeats = { seatOf: () => undefined, act: (accountId, action) => void webFromTray(accountId, action) };
+
 function V3TrayFrame() {
   const s = useAS();
   // agent-config's latest comes from its releases, not the load: looked up here too, so the tray counts its update.
@@ -125,6 +129,7 @@ function V3TrayFrame() {
   };
   return (
     <div ref={ref} className="w-[360px]">
+      <WebSeatsContext.Provider value={TRAY_WEB}>
       <TrayBridge />
       <TrayLifecycle />
       <V3Tray
@@ -140,6 +145,7 @@ function V3TrayFrame() {
         picks={picks}
         on={trayHandlers()}
       />
+      </WebSeatsContext.Provider>
     </div>
   );
 }

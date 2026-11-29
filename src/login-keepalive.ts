@@ -295,7 +295,7 @@ export function keepAliveAllowed(p: KeepAliveProvider, name: string): boolean {
 
 /** One sweep over every enabled Codex and Antigravity profile — the daemon runs
  *  it each cycle. Cheap when nothing is due: one file or keychain read each. */
-export async function keepAliveSweep(log: (line: string) => void): Promise<void> {
+export async function keepAliveSweep(log: (line: string) => void, onOutcome?: (p: KeepAliveProvider, name: string, outcome: FreshenOutcome) => void): Promise<void> {
   if (!readKeepSignedIn()) return;
   for (const p of KEEPALIVE_PROVIDERS) {
     const deps = defaultKeepAliveDeps(p, readBinaryPath(p));
@@ -305,6 +305,7 @@ export async function keepAliveSweep(log: (line: string) => void): Promise<void>
       if (!keepAliveDue(deps.readExpiry(dir), deps.now(), deps.staleAfterMs)) continue;
       if (!keepAliveAllowed(p, name)) continue;
       const { outcome, reason } = await keepAlive(dir, deps);
+      onOutcome?.(p, name, outcome);
       if (outcome === "unavailable") log(`keep-signed-in: ${p}/${name} — could not start ${provider(p).binary} (${reason})`);
       else if (outcome === "still-expired") log(`keep-signed-in: ${p}/${name} — ${provider(p).binary} could not refresh the login (sign in again)`);
       else if (outcome === "refreshed") log(`keep-signed-in: ${p}/${name} — login refreshed by ${provider(p).binary}`);

@@ -140,7 +140,9 @@ describe("with the background service as executor (road-to-service-executed-move
       rows: () => new Map(),
       needs: () => [],
       requests: () => rows,
-      hosted: () => true,
+      // Not hosted: a hosted Claude session switched now moves by takeover (3.1), and
+      // these cases are about who moves, read off the rebind.
+      hosted: () => false,
       executor: vi.fn(async () => executor),
       setAppearance: vi.fn(),
       setFocusTerminal: vi.fn(),

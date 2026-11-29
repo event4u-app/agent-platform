@@ -34,6 +34,8 @@ export interface AdapterEnv {
   appearance: Appearance;
   prefersDark: boolean;
   focusTerminal: boolean;
+  /** Settings › Open in: a session's links open in its account's browser (default off). */
+  linksAsAccount?: boolean;
   /** When the engine was first seen down in this run; null while it answers. */
   engineDownSince: number | null;
   plan: NewSessionPlan;
@@ -139,8 +141,15 @@ export function windowLabel(key: string, label: string): string {
   return label;
 }
 
+/** A rebind lease on an account (3.6): its login lent to a profile, or it runs on another's login. Pure. */
+export function leaseOf(a: Pick<Account, "tool" | "name" | "auth">, all: readonly Pick<Account, "tool" | "name" | "auth">[]): LimitAccount["lease"] {
+  if (a.auth?.lentTo) return { lentTo: a.auth.lentTo };
+  const from = all.find((o) => o.tool === a.tool && o.auth?.lentTo === a.name);
+  return from ? { borrowedFrom: from.name } : undefined;
+}
+
 /** `plain`: the account a plain start of this tool lands on (`dir --plain`), null when none; undefined until read. */
-function limitFields(a: Account, now: number, plain?: string | null): Omit<LimitAccount, "tool"> {
+function limitFields(a: Account, now: number, plain?: string | null, all: readonly Account[] = []): Omit<LimitAccount, "tool"> {
   const windows: LimitWindow[] = a.windows.map((w) => {
     const label = windowLabel(w.key, w.label);
     const resetsAtMs = w.resetsAt ? Date.parse(w.resetsAt) : null;
@@ -159,12 +168,13 @@ function limitFields(a: Account, now: number, plain?: string | null): Omit<Limit
     routines: a.routines ?? null,
     identity: a.identity,
     plan: a.plan,
+    ...(leaseOf(a, all) ? { lease: leaseOf(a, all) } : {}),
   };
 }
 
-function limitAccount(a: Account, now: number, plain?: string | null): LimitAccount | null {
+function limitAccount(a: Account, now: number, plain?: string | null, all: readonly Account[] = []): LimitAccount | null {
   if (a.tool !== "claude" && a.tool !== "codex") return null;
-  return { ...limitFields(a, now, plain), tool: a.tool, ...(a.disabled ? { disabled: true as const } : {}) };
+  return { ...limitFields(a, now, plain, all), tool: a.tool, ...(a.disabled ? { disabled: true as const } : {}) };
 }
 
 const fiveH = (a: Account | undefined) => a?.windows.find((w) => w.key === "five_hour")?.utilization ?? null;
@@ -622,13 +632,13 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     .map((r) => ({ ...toRow(r), paused: pausedFacts(r) }));
 
   const plainOf = (tool: string) => (tool === "claude" || tool === "codex" ? feeds.plainStart?.[tool] : undefined);
-  const limits = vm.accounts.filter((a) => !a.disabled).map((a) => limitAccount(a, now, plainOf(a.tool))).filter((a): a is LimitAccount => a !== null);
+  const limits = vm.accounts.filter((a) => !a.disabled).map((a) => limitAccount(a, now, plainOf(a.tool), vm.accounts)).filter((a): a is LimitAccount => a !== null);
   // The menu bar's list: disabled accounts too when Settings › Show disabled accounts says so. Decisions read `limits`.
-  const trayAccounts = vm.trayShowDisabled ? vm.accounts.map((a) => limitAccount(a, now, plainOf(a.tool))).filter((a): a is LimitAccount => a !== null) : limits;
+  const trayAccounts = vm.trayShowDisabled ? vm.accounts.map((a) => limitAccount(a, now, plainOf(a.tool), vm.accounts)).filter((a): a is LimitAccount => a !== null) : limits;
   // Every account the CLI lists, Antigravity (no usage windows) and disabled ones included.
   const pageAccounts: PageAccount[] = vm.accounts.flatMap((a): PageAccount[] =>
     a.tool === "claude" || a.tool === "codex" || a.tool === "antigravity"
-      ? [{ ...limitFields(a, now, plainOf(a.tool)), tool: a.tool, email: a.identity, label: a.label, isDefault: a.isDefault, running: a.liveSessions, disabled: a.disabled, protectOn: a.protection?.enabled ?? true }]
+      ? [{ ...limitFields(a, now, plainOf(a.tool), vm.accounts), tool: a.tool, email: a.identity, label: a.label, isDefault: a.isDefault, running: a.liveSessions, disabled: a.disabled, protectOn: a.protection?.enabled ?? true }]
       : [],
   );
 
@@ -710,7 +720,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
   // A disabled account is never started on (the CLI skips it), so it is never shown as the target.
   const startable = vm.accounts.filter((a) => a.tool === live.tool && !a.disabled);
   const shown = chosen ?? routed ?? startable.find((a) => a.isDefault) ?? startable[0];
-  const planLimits = shown ? limitAccount(shown, now, plainOf(shown.tool)) : null;
+  const planLimits = shown ? limitAccount(shown, now, plainOf(shown.tool), vm.accounts) : null;
   const ask = askCandidates(route, vm.accounts, live.tool);
   const accountsOf = (tool: string) => vm.accounts.filter((a) => a.tool === tool && !a.disabled).map((a) => ({ name: a.name, color: a.color }));
   const facts: NewSessionFacts = {
@@ -772,6 +782,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
       terminal: feeds.openTargets?.terminal ?? null,
       terminals: feeds.openTargets?.terminals ?? [],
       focusTerminal: env.focusTerminal,
+      linksAsAccount: env.linksAsAccount ?? false,
       terminalSync: feeds.terminalSync?.enabled ?? null,
       // Only the desktop apps of a tool, and only where they are installed (spec §7.7).
       agentApps: vm.surfaces.filter((x) => x.kind === "desktop" && x.detected && AGENT_APPS.includes(x.id)).map((x) => ({ id: x.id, label: x.name, tool: x.tool })),

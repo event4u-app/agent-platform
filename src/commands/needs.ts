@@ -30,7 +30,9 @@ import type { UsageSnapshot } from "../usage.js";
 import type { ProviderId } from "../providers.js";
 import { listSessions, liveSessionsHere, openQuestion } from "../sessions.js";
 import { proseQuestion } from "../prose-question.js";
-import { cachedUsage } from "./shared.js";
+import { authStatusFor, cachedUsage } from "./shared.js";
+import { EXPIRING_MS, type AuthStatus } from "../auth-status.js";
+import { restoreCommand } from "../lease.js";
 import { sessionsWithGit } from "./pr.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache } from "../pr-facts.js";
 import { TmuxHost } from "../host/tmux-host.js";
@@ -78,6 +80,40 @@ export function historyForJson(history: readonly HistoryEntry[], now: number): H
   return history.filter((h, i) => i >= from || Date.parse(h.doneAt) >= midnight).reverse();
 }
 
+// "never-signed-in" is left to the identity check below, which already says "is not signed in".
+const ENDING_WHAT: Record<"refresh-window-ended" | "cleared-by-provider", string> = {
+  "refresh-window-ended": "login ended — its refresh window is over",
+  "cleared-by-provider": "was signed out by the provider",
+};
+
+/**
+ * One Needs-you item per login that is ending or ended, from auth-status rows
+ * (road-to-a-profile-that-stays-its-own-account 4.3/4.4): `expiring` days
+ * ahead, each typed ending, and a standing item for a profile on the default
+ * install's login. Each names the action that fixes it. Claude and Codex only,
+ * as the rest of the queue.
+ */
+export function authCandidates(rows: readonly AuthStatus[]): Candidate[] {
+  const out: Candidate[] = [];
+  for (const r of rows) {
+    if (r.provider !== "claude" && r.provider !== "codex") continue;
+    const subject = `${r.provider}/${r.name}`;
+    const base = { kind: "signin" as const, subject, who: r.name };
+    const login = `agent-switch login${r.provider === "claude" ? "" : ` --provider ${r.provider}`} ${r.name}`;
+    if (r.ending === "lent" && r.lentTo) {
+      out.push({ ...base, ending: "lent", what: `is lent to ${r.lentTo}`, detail: restoreCommand(r.lentTo), since: new Date(0).toISOString(), version: `lent:${r.lentTo}`, verb: "End lease" });
+    } else if (r.ending === "shares-default-login") {
+      out.push({ ...base, ending: r.ending, what: "shares the default install's login — give it its own login", detail: login, since: new Date(0).toISOString(), version: "shared", verb: "Sign in" });
+    } else if (r.ending === "refresh-window-ended" || r.ending === "cleared-by-provider") {
+      out.push({ ...base, ending: r.ending, what: ENDING_WHAT[r.ending], detail: login, since: r.expiresAt ?? new Date(0).toISOString(), version: `${r.ending}:${r.expiresAt ?? ""}`, verb: "Sign in" });
+    } else if (r.state === "expiring" && r.expiresAt) {
+      const since = new Date(Date.parse(r.expiresAt) - EXPIRING_MS).toISOString();
+      out.push({ ...base, ending: "expiring", what: `login ends ${r.expiresAt.slice(0, 10)}`, detail: login, since, version: `expiring:${r.expiresAt}`, verb: "Sign in" });
+    }
+  }
+  return out;
+}
+
 /** Everything that could wait for the user right now, unordered. */
 export function gatherCandidates(): Candidate[] {
   const out: Candidate[] = [];
@@ -115,6 +151,11 @@ export function gatherCandidates(): Candidate[] {
       }
     }
   }
+  // The login state's own items (expiring, typed endings) — after a session's
+  // "is signed out", which says more, and before the bare "is not signed in".
+  const signins = new Set(out.filter((c) => c.kind === "signin").map((c) => c.subject));
+  const authRows = (["claude", "codex"] as ProviderId[]).flatMap((p) => listProfiles(p).map((n) => authStatusFor(p, n)));
+  out.push(...authCandidates(authRows).filter((c) => !signins.has(c.subject)));
   for (const providerId of ["claude", "codex"] as ProviderId[]) {
     for (const profile of listProfiles(providerId)) {
       if (identity(providerId, profile) === null) {

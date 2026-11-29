@@ -3,6 +3,7 @@ import { ExternalLink, LoaderCircle, ShieldAlert } from "lucide-react";
 import { t, tp, type TKey } from "../../i18n/index.js";
 import { listBrowsers, listProfiles, type BrowserInfo } from "../../ipc.js";
 import { getLoginBrowser, getLoginIsolated, setLoginBrowser, setLoginIsolated } from "../../settings-store.js";
+import { signInQueue } from "../../sign-in-queue.js";
 import { tauriBackend } from "../../terminal.js";
 import type { ProviderId } from "../../transforms.js";
 import { AccountDot } from "../../ui/AccountDot.js";
@@ -130,6 +131,14 @@ export function ReauthDialog({ accountId }: { accountId: string }) {
   const [run, setRun] = useState(0);
   const [seen, setSeen] = useState<string | null>(null);
   const login = useLoginBrowser(a?.tool ?? "claude");
+  // A started sign-in holds its provider until this dialog closes; one asked for meanwhile waits (5.3).
+  const holding = step !== "start" && !!a;
+  useEffect(() => {
+    if (!holding || !a) return;
+    signInQueue.hold(a.tool, a.id);
+    return () => signInQueue.release(a.tool, a.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holding, a?.id]);
   if (!a) return null;
   const shown = seen ?? a.identity;
   const browser = login.browser;

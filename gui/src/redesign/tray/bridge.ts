@@ -19,6 +19,8 @@ import { appFor } from "../screens/logic.js";
 export const TRAY_OPEN_EVENT = "tray:open";
 export const TRAY_GO_EVENT = "tray:go";
 export const TRAY_APP_EVENT = "tray:app";
+/** The tray's web button (an account and a menu action); the main window validates and runs it. */
+export const TRAY_WEB_EVENT = "tray:web";
 /** A Needs-you item the tray points at: the main window focuses it, where its verb acts. */
 export const TRAY_NEED_EVENT = "tray:need";
 export const MAIN_WINDOW = "main";
@@ -138,6 +140,18 @@ export async function openAppFromTray(appId: string, accountId: string): Promise
   }
 }
 
+/** Tray side: have the main window run a web-button action for the account. The
+ *  browser opens on its own; only "Browser for this account" and a sign-in show the window. */
+export async function webFromTray(accountId: string, action: string): Promise<void> {
+  try {
+    await emitTo(MAIN_WINDOW, TRAY_WEB_EVENT, { accountId, action });
+    if (action === "seat" || action === "sign-in") await showMainAndHide();
+    else await invoke("tray_hide");
+  } catch {
+    /* non-Tauri env */
+  }
+}
+
 export async function openMainWindow(): Promise<void> {
   try {
     await showMainAndHide();
@@ -165,7 +179,7 @@ function useListen<T>(event: string, handle: (payload: T) => void): void {
 
 /** Main side: open what the tray forwarded (validated), and tell Rust the
  *  popover exists (left click on the tray icon opens it instead of the window). */
-export function useTrayRequests(open: (o: Overlay) => void, go?: (screen: Screen) => void, openApp?: (payload: unknown) => void, openNeed?: (id: string) => void): void {
+export function useTrayRequests(open: (o: Overlay) => void, go?: (screen: Screen) => void, openApp?: (payload: unknown) => void, openNeed?: (id: string) => void, openWeb?: (payload: unknown) => void): void {
   useEffect(() => {
     void invoke("set_tray_popover", { enabled: true }).catch(() => {});
   }, []);
@@ -178,6 +192,7 @@ export function useTrayRequests(open: (o: Overlay) => void, go?: (screen: Screen
     if (screen && go) go(screen);
   });
   const onApp = useCallbackRef((payload: unknown) => openApp?.(payload));
+  const onWeb = useCallbackRef((payload: unknown) => openWeb?.(payload));
   const onNeed = useCallbackRef((payload: unknown) => {
     const id = forwardedNeed(payload);
     if (id && openNeed) openNeed(id);
@@ -185,6 +200,7 @@ export function useTrayRequests(open: (o: Overlay) => void, go?: (screen: Screen
   useListen(TRAY_NEED_EVENT, onNeed);
   useListen(TRAY_OPEN_EVENT, onOpen);
   useListen(TRAY_APP_EVENT, onApp);
+  useListen(TRAY_WEB_EVENT, onWeb);
   useListen(TRAY_GO_EVENT, onGo);
 }
 
