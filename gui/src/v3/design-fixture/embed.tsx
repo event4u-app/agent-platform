@@ -83,6 +83,8 @@ export const BOARDS: Record<string, Board> = {
   agents: { steps: [...SETTINGS, { click: "Agents" }] },
   remote: { steps: [...SETTINGS, { click: "Remote" }] },
   chat: { scene: { chat: true } },
+  /** A long chat (40 turns, a long last reply) that opens at its end; send a message and the reply streams in (owner, 2026-11-29). */
+  "chat-long": { scene: { chat: true, long: true } },
   review: { steps: [{ click: "v3 engine" }, { click: "Changes" }, { click: "Review src/engine/ingest.ts" }] },
   markdown: { scene: { view: "markdown" } },
   hints: { scene: { view: "hints" } },
