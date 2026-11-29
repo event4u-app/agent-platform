@@ -76,3 +76,27 @@ test("mail status: off until set up, says how, and touches no keychain or networ
   const json = JSON.parse(await output(() => cmdMail("status", { json: true })));
   assert.equal(json.configured, false);
 });
+
+const { cmdBrowserUnlink, cmdBrowserNewFolder } = await import("../src/commands/browser.js");
+const { readSeatAt, writeSeatAt } = await import("../src/browser-seat.js");
+
+test("browser unlink: an unlinked account is left alone; a linked one drops the link, the native profile untouched", async () => {
+  assert.match(await output(() => cmdBrowserUnlink("claude", "odd")), /is not linked to a browser profile; nothing changed/);
+  const dir = profileDir("claude", "odd");
+  writeSeatAt(dir, { kind: "linked", browser: "chrome", dataDir: path.join(home, "chrome-data"), profileDirectory: "Profile 2", profileName: "Home", profileEmail: "h@example.com", witness: null });
+  const text = await output(() => cmdBrowserUnlink("claude", "odd"));
+  assert.match(text, /no longer linked to chrome profile "Home" \(left as it was\)/);
+  assert.equal(readSeatAt(dir)?.kind ?? null, null);
+});
+
+test("browser new-folder --yes: the old own folder goes, a fresh seat with an unknown brand is written", async () => {
+  const dir = profileDir("claude", "work");
+  fs.mkdirSync(path.join(dir, "browser"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "browser", "marker"), "x");
+  const text = await output(() => cmdBrowserNewFolder("claude", "work", { yes: true, browser: "chrome" }));
+  assert.match(text, /has a new own browser folder; the next open settles its browser \(chrome\)/);
+  assert.equal(fs.existsSync(path.join(dir, "browser", "marker")), false);
+  const seat = readSeatAt(dir);
+  assert.equal(seat?.kind, "own-folder");
+  if (seat?.kind === "own-folder") assert.equal(seat.createdBy, null);
+});
