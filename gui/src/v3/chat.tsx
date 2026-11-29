@@ -420,7 +420,7 @@ export function PromptStrip({ recent, first, loadFirst, latest = true }: { recen
         <MessageSquare className={cn("size-4 shrink-0", latest ? "text-ac-info-text" : "text-ac-muted")} aria-hidden />
         <div className="min-w-0 flex-1">
           {/* Says which message it is (owner, 2026-11-29): the last one you sent, or one further up as the view is scrolled. */}
-          <span data-prompt-label="" className={cn("ac-caps block text-[10px] leading-4", latest ? "text-ac-info-text" : "text-ac-faint")}>
+          <span data-prompt-label="" className="block text-[10px] leading-3 text-ac-faint">
             {latest ? "Your last message" : "Your earlier message"}
           </span>
           <p data-prompt-text="" className="line-clamp-2 whitespace-pre-wrap text-xs leading-snug text-ac-soft">
