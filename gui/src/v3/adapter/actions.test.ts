@@ -9,6 +9,7 @@ import { DEFAULT_APPEARANCE } from "../themes/resolve.js";
 import type { V3Action } from "../window.js";
 import { dispatchV3, menuFor, type DispatchDeps } from "./actions.js";
 import { canTakeOver, decisionFor } from "./data.js";
+import { signInQueue } from "../../sign-in-queue.js";
 
 const plan = (over: Partial<PrPlanJson> = {}): PrPlanJson => ({ branch: "feat/x", head: "aaaaaaa1", base: "main", baseRemote: "origin", bases: ["dev/v3", "main"], remote: "origin", ref: "refs/heads/feat/x", pushUrl: "git@github.com:o/r.git", repo: "o/r", upstream: null, setsUpstream: true, ahead: 2, title: "feat: the change", uncommitted: 1, existing: null, problem: null, ...over });
 const PR = { number: 9, url: "https://github.com/o/r/pull/9", lifecycle: "OPEN", mergeable: "MERGEABLE", review: "NONE", ci: "FAILURE", failingChecks: ["lint"] };
@@ -43,6 +44,8 @@ function deps(needs: NeedItem[] = [need({ id: "n1" }), need({ id: "n2", kind: "l
     openApp: vi.fn(async () => {}),
     continueSession: vi.fn(async () => {}),
     takeoverHosted: vi.fn(async () => {}),
+    endLease: vi.fn(async () => {}),
+    browserOpen: vi.fn(async () => {}),
   };
   const rows = new Map<string, SessionRow>([
     ["claude/work/a", row("a", { prs: [PR], git: { toplevel: "/r", branch: "feat/x", headSha: "h", dirty: false, changed: 0, ahead: 1, behind: 0, upstream: "origin/feat/x", remote: "git@github.com:o/r.git", worktree: false, cwd: "/r", cwdSource: "hook" } })],
@@ -194,14 +197,19 @@ describe("dispatchV3", () => {
     expect(d.open).toHaveBeenCalledWith(expect.objectContaining({ kind: "session", id: "claude:a", session: expect.objectContaining({ id: "claude:a" }) }));
   });
 
-  it("move: a Claude switch carries on — typed into a hosted window, else the user is told to send one message", async () => {
+  it("move: a hosted Claude session switched now moves by takeover in its window (no rebind); one not hosted rebinds and the user is told to send one message", async () => {
     const d = deps();
     await dispatchV3({ type: "move", how: "now", moves: [{ key: "claude/work/h", target: "home" }] }, d);
-    expect(d.act.rebind).toHaveBeenCalledWith("claude:h", "claude:home");
-    expect(d.ipc.continueSession).toHaveBeenCalledWith("claude/work/h");
+    expect(d.ipc.takeoverHosted).toHaveBeenCalledWith("claude/work/h", "home");
+    expect(d.act.rebind).not.toHaveBeenCalled();
+    expect(d.ipc.continueSession).not.toHaveBeenCalled();
     await dispatchV3({ type: "move", how: "now", moves: [{ key: "claude/work/a", target: "home" }] }, d);
-    expect(d.ipc.continueSession).toHaveBeenCalledTimes(1);
+    expect(d.act.rebind).toHaveBeenCalledWith("claude:a", "claude:home");
+    expect(d.ipc.continueSession).not.toHaveBeenCalled();
     expect(d.toast).toHaveBeenCalledWith({ tone: "info", text: "Now on home — type one message in its terminal to continue" });
+    // After the turn a hosted session stays the armed rebind.
+    await dispatchV3({ type: "move", how: "after-turn", moves: [{ key: "claude/work/h", target: "home" }] }, d);
+    expect(d.act.armRebind).toHaveBeenCalledWith("claude:h", "claude:home");
   });
 
   it("move: a Claude session bound for an account with its own session moves there (takeover) instead of rebinding", async () => {
@@ -318,6 +326,44 @@ describe("dispatchV3", () => {
     const d = deps([]);
     dispatchV3({ type: "open-pr", key: "claude/work/a" }, d);
     expect(d.openUrl).toHaveBeenLastCalledWith("https://github.com/o/r/pull/9");
+  });
+
+  it("a session's links open in its account's browser only with the setting on (browser 5.1)", async () => {
+    const d = deps([]);
+    dispatchV3({ type: "open-pr", key: "claude/work/a" }, d);
+    expect(d.ipc.browserOpen).not.toHaveBeenCalled();
+    const on = { ...d, linksAsAccount: () => true };
+    await dispatchV3({ type: "open-pr", key: "claude/work/a" }, on);
+    expect(d.ipc.browserOpen).toHaveBeenCalledWith("claude", "work", { url: "https://github.com/o/r/pull/9" });
+    expect(d.openUrl).toHaveBeenCalledTimes(1);
+    const setLinksAsAccount = vi.fn();
+    await dispatchV3({ type: "links-as-account-setting", value: true }, { ...d, setLinksAsAccount });
+    expect(setLinksAsAccount).toHaveBeenCalledWith(true);
+  });
+
+  it("a lent login's Needs-you item ends the lease instead of opening the sign-in (profile 4.3); End now does the same (3.6)", async () => {
+    const d = deps();
+    await dispatchV3({ type: "need", item: need({ kind: "signin", subject: "claude/home", who: "home", what: "is lent to work", ending: "lent", version: "lent:work", verb: "End lease" }) }, d);
+    expect(d.ipc.endLease).toHaveBeenCalledWith("work");
+    expect(d.open).not.toHaveBeenCalled();
+    await dispatchV3({ type: "end-lease", borrower: "work" }, d);
+    expect(d.ipc.endLease).toHaveBeenCalledTimes(2);
+    // Any other ending keeps the sign-in.
+    await dispatchV3({ type: "need", item: need({ kind: "signin", subject: "claude/home", ending: "refresh-window-ended" }) }, d);
+    expect(d.open).toHaveBeenCalledWith({ kind: "reauth", accountId: "claude:home" });
+  });
+
+  it("sign-in windows queue one at a time per provider (profile 5.3)", async () => {
+    const d = deps();
+    signInQueue.hold("claude", "claude:home");
+    await dispatchV3({ type: "account", op: "sign-in", key: "claude:work" }, d);
+    expect(d.open).not.toHaveBeenCalled();
+    expect(d.toast).toHaveBeenCalledWith({ tone: "info", text: "work signs in after home — one Claude sign-in window at a time" });
+    // Another provider does not wait.
+    await dispatchV3({ type: "account", op: "sign-in", key: "codex:x" }, d);
+    expect(d.open).toHaveBeenCalledWith({ kind: "reauth", accountId: "codex:x" });
+    signInQueue.release("claude", "claude:home");
+    expect(d.open).toHaveBeenLastCalledWith({ kind: "reauth", accountId: "claude:work" });
   });
 
   it("Create PR asks first with the commit, the destination ref, base and title, then sends back exactly what it showed", async () => {

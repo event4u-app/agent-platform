@@ -161,7 +161,9 @@ export function protectionFromRow(r: ProtectionRow): Protection {
  *  method / autoRefresh stay unknown; `checkedAt` is when the store was read. */
 export function authFromStatus(r: AuthStatusRow, checkedAt: number): AuthHealth {
   return {
-    state: r.state,
+    // A lent login is not over (the lease ends it); until the window shows leases
+    // (3.6) it reads as unknown, which never demotes, with the restore line as reason.
+    state: r.state === "lent" ? "unknown" : r.state,
     expiresAt: parseTime(r.expiresAt),
     lastRefreshAt: parseTime(r.lastRefreshAt),
     checkedAt,
@@ -169,6 +171,7 @@ export function authFromStatus(r: AuthStatusRow, checkedAt: number): AuthHealth 
     autoRefresh: null,
     keptFreshBy: r.keptFreshBy || null,
     reason: r.detail || undefined,
+    ...(r.lentTo ? { lentTo: r.lentTo } : {}),
   };
 }
 

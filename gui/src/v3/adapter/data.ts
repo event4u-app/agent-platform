@@ -31,6 +31,8 @@ export interface AdapterEnv {
   appearance: Appearance;
   prefersDark: boolean;
   focusTerminal: boolean;
+  /** Settings › Open in: a session's links open in its account's browser (default off). */
+  linksAsAccount?: boolean;
   /** When the engine was first seen down in this run; null while it answers. */
   engineDownSince: number | null;
   plan: NewSessionPlan;
@@ -132,7 +134,14 @@ export function windowLabel(key: string, label: string): string {
   return label;
 }
 
-function limitAccount(a: Account, now: number): LimitAccount | null {
+/** A rebind lease on an account (3.6): its login lent to a profile, or it runs on another's login. Pure. */
+export function leaseOf(a: Pick<Account, "tool" | "name" | "auth">, all: readonly Pick<Account, "tool" | "name" | "auth">[]): LimitAccount["lease"] {
+  if (a.auth?.lentTo) return { lentTo: a.auth.lentTo };
+  const from = all.find((o) => o.tool === a.tool && o.auth?.lentTo === a.name);
+  return from ? { borrowedFrom: from.name } : undefined;
+}
+
+function limitAccount(a: Account, now: number, all: readonly Account[] = []): LimitAccount | null {
   if (a.tool !== "claude" && a.tool !== "codex") return null;
   const windows: LimitWindow[] = a.windows.map((w) => {
     const label = windowLabel(w.key, w.label);
@@ -152,6 +161,7 @@ function limitAccount(a: Account, now: number): LimitAccount | null {
     routines: a.routines ?? null,
     identity: a.identity,
     plan: a.plan,
+    ...(leaseOf(a, all) ? { lease: leaseOf(a, all) } : {}),
   };
 }
 
@@ -552,9 +562,9 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     };
   });
 
-  const limits = vm.accounts.filter((a) => !a.disabled).map((a) => limitAccount(a, now)).filter((a): a is LimitAccount => a !== null);
+  const limits = vm.accounts.filter((a) => !a.disabled).map((a) => limitAccount(a, now, vm.accounts)).filter((a): a is LimitAccount => a !== null);
   const pageAccounts: PageAccount[] = vm.accounts.flatMap((a): PageAccount[] => {
-    const l = limitAccount(a, now);
+    const l = limitAccount(a, now, vm.accounts);
     return l ? [{ ...l, email: a.identity, label: a.label, isDefault: a.isDefault, running: a.liveSessions }] : [];
   });
 
@@ -691,6 +701,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
       terminal: feeds.openTargets?.terminal ?? null,
       terminals: feeds.openTargets?.terminals ?? [],
       focusTerminal: env.focusTerminal,
+      linksAsAccount: env.linksAsAccount ?? false,
       terminalSync: feeds.terminalSync?.enabled ?? null,
       // Only the desktop apps of a tool, and only where they are installed (spec §7.7).
       agentApps: vm.surfaces.filter((x) => x.kind === "desktop" && x.detected && AGENT_APPS.includes(x.id)).map((x) => ({ id: x.id, label: x.name, tool: x.tool })),

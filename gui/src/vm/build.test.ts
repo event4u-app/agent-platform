@@ -327,6 +327,13 @@ describe("protection and auth on an account", () => {
     expect(accountFromProfile(row(), usage([100]), { auth: authFromStatus(authRow({ state: "sign-in-needed" }), NOW) }).state).toBe("signed-out");
   });
 
+  it("a lent account (its login serves another profile through a lease) never demotes to signed-out, and keeps the restore line", () => {
+    const h = authFromStatus(authRow({ state: "lent", ending: "lent", lentTo: "p", detail: "Lent to p — `agent-switch rebind --restore --profile p` ends it" }), NOW);
+    expect(h.state).toBe("unknown");
+    expect(h.reason).toMatch(/rebind --restore --profile p/);
+    expect(accountFromProfile(row(), usage([20]), { auth: h }).state).toBe("ready");
+  });
+
   it("raises a sign-in attention item for a signed-out account", () => {
     const a = accountFromProfile(row(), null, { auth: authFromStatus(authRow({ state: "sign-in-needed", detail: "Login ended." }), NOW) });
     const [item] = deriveAttention([a], [], null, NOW);
