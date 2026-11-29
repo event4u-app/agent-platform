@@ -17,7 +17,8 @@ import { Switch } from "../ui/Switch.js";
 import { TextInput } from "../ui/TextInput.js";
 import type { IdentityColor, SessionState } from "../vm/types.js";
 import { Act, AccountMark, BatchBar, CheckBox, Chip, PageHeader, ago, checkedAgo, duration, type BatchActions } from "./kit.js";
-import { LimitBar, isStale, tightest, tone, type LimitAccount } from "./limits.js";
+import { LeaseNote, LimitBar, isStale, leaseBorrower, leaseTitle, tightest, tone, type LimitAccount } from "./limits.js";
+import { WebButton } from "./web-seat.js";
 
 export function PageBody({ eyebrow, title, sub, actions, children }: { eyebrow?: string; title?: string; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
@@ -74,7 +75,7 @@ export interface PageAccount extends LimitAccount {
 /** The accounts board's columns. Each has the width the board gives it as its
  *  floor: below that the table scrolls sideways instead of drawing one column
  *  over the next (the windows column alone needs its label, bar, number and reset). */
-const ACCOUNT_COLS = "grid-cols-[28px_minmax(184px,1.3fr)_88px_minmax(300px,2fr)_64px_120px]";
+const ACCOUNT_COLS = "grid-cols-[28px_minmax(184px,1.3fr)_88px_minmax(268px,2fr)_64px_152px]";
 /** The sum of those floors, the gaps and the row padding. */
 const ACCOUNT_TABLE_MIN = "min-w-[896px]";
 
@@ -89,6 +90,7 @@ function AccountRowFull({ a, i, nowMs, on }: { a: PageAccount; i: number; nowMs:
           <span className="truncate text-[13px] font-medium text-ac-text">{a.name}</span>
           {a.isDefault && <Chip>Default</Chip>}
           {a.next && <Chip>next</Chip>}
+          <LeaseNote a={a} />
           {a.signIn ? (
             <Chip>Sign-in needed</Chip>
           ) : (
@@ -122,6 +124,11 @@ function AccountRowFull({ a, i, nowMs, on }: { a: PageAccount; i: number; nowMs:
         <Shield className="size-3.5 text-ac-muted" /> {a.protect}%
       </span>
       <span className="flex items-center justify-end gap-1">
+        {leaseBorrower(a) && on.endLease && (
+          <Button size="sm" variant="ghost" title={leaseTitle(a)} onClick={() => on.endLease!(leaseBorrower(a)!)}>
+            End now
+          </Button>
+        )}
         {a.signIn ? (
           <Act kind="accent" onClick={() => on.signIn(a.key)}>
             <LogIn /> Sign in
@@ -133,6 +140,7 @@ function AccountRowFull({ a, i, nowMs, on }: { a: PageAccount; i: number; nowMs:
             </Button>
           )
         )}
+        <WebButton a={{ ...a, identity: a.email ?? a.identity }} className="size-7" />
         <IconButton label="Open a terminal on this account" className="size-7" onClick={() => on.terminal(a.key)}>
           <SquareTerminal />
         </IconButton>
@@ -151,6 +159,8 @@ export interface AccountActions {
   signIn: (key: string) => void;
   terminal: (key: string) => void;
   more: (key: string) => void;
+  /** "End now" on a lease, with the borrowing profile (3.6). */
+  endLease?: (borrower: string) => void;
 }
 
 export type AccountsView = "accounts" | "history" | "pools" | "mcp";

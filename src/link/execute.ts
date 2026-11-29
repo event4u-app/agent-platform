@@ -14,8 +14,8 @@
  * The moves match the app's (gui/src/v3/adapter/actions.ts `moveOne`), so one
  * answer does the same thing whichever side carries it out: a Claude session
  * bound for an account that runs a session of its own moves by takeover (a
- * rebind there would take that account's login away), a hosted session moves in
- * its own window, and a hosted session switched now is told to carry on.
+ * rebind there would take that account's login away), and a hosted session
+ * switched now moves in its own window by takeover, writing no store.
  */
 
 import { CONTINUE_TEXT } from "../commands/continue.js";
@@ -81,9 +81,16 @@ export function planMove(r: SwitchRequest, ctx: MoveContext = NO_SESSIONS): Plan
       if (!sid || !r.session) return { argv: null, error: `${d.target} runs a session of its own; switching the whole account would sign it out — move one session instead` };
       return takeover(r.session, sid, ["--stop-source", "--prompt", CONTINUE_TEXT]);
     }
+    // A hosted session switched now moves in its own window and writes no store
+    // (DP2). After the turn stays the armed rebind: there is no takeover arm, and
+    // an in-place respawn mid-turn would cut the turn off.
+    if (d.how === "now" && sid && r.session && ctx.hosted(r.session)) return takeover(r.session, sid, []);
     const argv = ["rebind", tgt.name, ...(d.how === "after-turn" ? ["--when-idle"] : []), "--profile", src.name];
-    if (d.how === "after-turn" && sid) argv.push("--session", sid);
-    // After the turn the arm watcher continues the session; now, the executor does.
+    // The lease records the session it was made for (rebind.ts `BindingMarker.sessionId`).
+    if (sid) argv.push("--session", sid);
+    // After the turn the arm watcher continues the session. The continuation of a
+    // rebind now is the one-line fallback should DP2 be reverted (hosted sessions
+    // take the takeover above).
     const continueKey = d.how === "now" && r.session && ctx.hosted(r.session) ? r.session : undefined;
     return continueKey ? { argv, continueKey } : { argv };
   }

@@ -1142,6 +1142,58 @@ export async function takeoverHosted(key: string, target: string): Promise<void>
   await runCli(["takeover", id, "--to", target, "--provider", provider, "--in-place", "--hosted", key, "--prompt", CONTINUE_TEXT]);
 }
 
+// ---- Browser seats (road-to-a-browser-that-opens-as-the-account; docs/contracts/browser-seat.md) ----
+
+/** An account's recorded browser seat, as `browser list --json` prints it. */
+export interface BrowserSeatJson {
+  kind: "own-folder" | "linked" | "agent-browser" | "none";
+  browser: string | null;
+  witness: { account: string; at: string } | null;
+  profileDirectory?: string;
+  profileName?: string | null;
+  profileEmail?: string | null;
+}
+
+export interface BrowserListJson {
+  seats: { provider: ProviderId; name: string; seat: BrowserSeatJson | null; problems: { code: string; browser?: string; path?: string }[] }[];
+  browsers: { id: string; name: string; isolatable: boolean; opens: string; profiles: { directory: string; name: string; email: string | null }[] }[];
+}
+
+/** `browser list --json`: every account's seat and its problems, and the installed browsers with their native profiles. */
+export async function browserList(): Promise<BrowserListJson> {
+  const o = JSON.parse(await runCli(["browser", "list", "--json"])) as Partial<BrowserListJson>;
+  return { seats: Array.isArray(o.seats) ? o.seats : [], browsers: Array.isArray(o.browsers) ? o.browsers : [] };
+}
+
+/** `browser open <name> [url] [--usage] [--new-window] --provider P`: the account's web home (or `url`) in its own seat. */
+export function browserOpenArgs(provider: ProviderId, name: string, opts: { url?: string; usage?: boolean; newWindow?: boolean } = {}): string[] {
+  assertValidName(name);
+  if (opts.url !== undefined && !/^https?:\/\//.test(opts.url)) throw new Error(`not an http(s) URL: ${opts.url}`);
+  return ["browser", "open", name, ...(opts.url ? [opts.url] : []), ...(opts.usage ? ["--usage"] : []), ...(opts.newWindow ? ["--new-window"] : []), "--provider", provider];
+}
+
+export async function browserOpen(provider: ProviderId, name: string, opts?: { url?: string; usage?: boolean; newWindow?: boolean }): Promise<void> {
+  await runCli(browserOpenArgs(provider, name, opts));
+}
+
+/** `browser link <name> <browser> <profile-directory>`: the account opens in that native profile. */
+export async function browserLink(provider: ProviderId, name: string, browser: string, profileDirectory: string): Promise<void> {
+  assertValidName(name);
+  await runCli(["browser", "link", name, browser, profileDirectory, "--provider", provider]);
+}
+
+/** `browser new-folder <name> [--browser B] [--yes]`: a fresh own folder; `replace` deletes the old one (asked first in the window). */
+export async function browserNewFolder(provider: ProviderId, name: string, browser: string | null, replace: boolean): Promise<void> {
+  assertValidName(name);
+  await runCli(["browser", "new-folder", name, ...(browser ? ["--browser", browser] : []), ...(replace ? ["--yes"] : []), "--provider", provider]);
+}
+
+/** Ends a rebind lease: the borrowing profile goes back to its own account (`rebind --restore --profile <borrower>`). */
+export async function endLease(borrower: string): Promise<void> {
+  assertValidName(borrower);
+  await runCli(["rebind", "--restore", "--profile", borrower]);
+}
+
 /** Manually redeem one banked Codex rate-limit reset. Consumes a real credit —
  *  the caller confirms first. */
 export async function redeemReset(provider: ProviderId, name: string): Promise<void> {
@@ -1975,11 +2027,16 @@ export async function resolveDir(provider: ProviderId, cwd: string): Promise<Dir
 export interface AuthStatusRow {
   provider: ProviderId;
   name: string;
-  state: "connected" | "expiring" | "sign-in-needed" | "unknown";
+  /** `lent`: another profile serves this account through a rebind lease. */
+  state: "connected" | "expiring" | "sign-in-needed" | "unknown" | "lent";
   expiresAt: string | null;
   lastRefreshAt: string | null;
   keptFreshBy: string;
   detail: string;
+  /** Why the login ended or cannot be kept (src/auth-status.ts `AuthEnding`). */
+  ending?: "lent" | "refresh-window-ended" | "cleared-by-provider" | "shares-default-login" | "never-signed-in";
+  /** The profile serving this account while it is lent. */
+  lentTo?: string;
 }
 
 /** `{schema: 1, profiles}`; a CLI older than the shape version printed the bare list. */

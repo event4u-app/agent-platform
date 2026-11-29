@@ -31,7 +31,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { accessTokenOf, liveSessionPids, readProfileCredential } from "./api.js";
-import { ROOT, configDir, readKeepSignedIn, sharesDefaultLogin } from "./profiles.js";
+import { ROOT, configDir, readJson, readKeepSignedIn, sharesDefaultLogin } from "./profiles.js";
+import { readPinAt } from "./account-pin.js";
 import { resolveBinary } from "./providers.js";
 
 /** Treat a token as spent this close to `expiresAt` — mirrors Claude Code's own
@@ -85,6 +86,10 @@ export interface FreshenDeps {
   runHealthCheck: (configDir: string) => true | string;
   cooldownMs: number;
   bufferMs: number;
+  /** The e-mail the profile is pinned to (`account.json`), null when unpinned. */
+  pinnedEmail?: (configDir: string) => string | null;
+  /** The account the store resolves to after the refresh — Claude Code's stamp. */
+  storeEmail?: (configDir: string) => string | null;
 }
 
 /** The attempt-stamp file for a config dir. Keyed by hash so the path stays
@@ -127,13 +132,20 @@ export function doctorPath(bin: string, execPath: string, inherited: string | un
   return [...new Set(dirs.filter((d): d is string => !!d))].join(path.delimiter);
 }
 
+/** Env vars that make Claude Code authenticate with something other than the
+ *  profile's own store, or talk to another endpoint — a refresh under them
+ *  would not be the profile's. */
+const REFRESH_ENV_DROPPED = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CONFIG_DIR"] as const;
+
 /**
  * The environment `claude doctor` runs with. DISABLE_AUTOUPDATER: a background
  * health check must never reinstall Claude Code — npm updates racing each
  * other can leave no install at all.
  */
 export function doctorEnv(bin: string, configDir: string, execPath: string, inherited: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return { ...inherited, CLAUDE_CONFIG_DIR: configDir, PATH: doctorPath(bin, execPath, inherited.PATH), DISABLE_AUTOUPDATER: "1" };
+  const env: NodeJS.ProcessEnv = { ...inherited };
+  for (const k of REFRESH_ENV_DROPPED) delete env[k];
+  return { ...env, CLAUDE_CONFIG_DIR: configDir, PATH: doctorPath(bin, execPath, inherited.PATH), DISABLE_AUTOUPDATER: "1" };
 }
 
 /**
@@ -164,11 +176,17 @@ export function defaultFreshenDeps(linkedBinary: string | null = null): FreshenD
     runHealthCheck: (configDir) => runClaudeDoctor(configDir, linkedBinary),
     cooldownMs: FRESHEN_COOLDOWN_MS,
     bufferMs: EXPIRY_BUFFER_MS,
+    // account.json sits beside the profile's config dir.
+    pinnedEmail: (configDir) => readPinAt(path.dirname(configDir))?.email ?? null,
+    storeEmail: (configDir) => {
+      const e = readJson(path.join(configDir, ".claude.json"))?.oauthAccount?.emailAddress;
+      return typeof e === "string" && e ? e : null;
+    },
   };
 }
 
 /** Why a freshen attempt did not happen / how it ended — for logs and tests. */
-export type FreshenOutcome = "not-needed" | "cooling-down" | "unavailable" | "refreshed" | "still-expired";
+export type FreshenOutcome = "not-needed" | "cooling-down" | "unavailable" | "refreshed" | "still-expired" | "identity-changed";
 
 /** Called with the outcome, plus why the health check could not run when it is "unavailable". */
 export type OnFreshenOutcome = (outcome: FreshenOutcome, reason?: string) => void;
@@ -180,7 +198,11 @@ function freshen(configDir: string, deps: FreshenDeps): { outcome: FreshenOutcom
   deps.recordAttempt(configDir, deps.now());
   const ran = deps.runHealthCheck(configDir);
   if (ran !== true) return { outcome: "unavailable", reason: ran };
-  return { outcome: needsFreshen(deps.readCredential(configDir), deps.now(), deps.bufferMs) ? "still-expired" : "refreshed" };
+  if (needsFreshen(deps.readCredential(configDir), deps.now(), deps.bufferMs)) return { outcome: "still-expired" };
+  const pin = deps.pinnedEmail?.(configDir) ?? null;
+  const now = pin ? (deps.storeEmail?.(configDir) ?? null) : null;
+  if (pin && now && pin.toLowerCase() !== now.toLowerCase()) return { outcome: "identity-changed", reason: `the store now names ${now}, not ${pin}` };
+  return { outcome: "refreshed" };
 }
 
 /**

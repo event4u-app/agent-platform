@@ -8,7 +8,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 import { LangKeyed } from "../../i18n/LangKeyed.js";
 import * as ipc from "../../ipc.js";
-import { forwardNeedToMain, forwardToMain, openAppFromTray, openMainWindow } from "../../redesign/tray/bridge.js";
+import { forwardNeedToMain, forwardToMain, openAppFromTray, openMainWindow, webFromTray } from "../../redesign/tray/bridge.js";
 import { appFor } from "../../redesign/screens/logic.js";
 import type { LimitAccount } from "../limits.js";
 import { TrayBridge, TrayLifecycle, trayActions, useFitWindow } from "../../redesign/tray/TrayApp.js";
@@ -18,6 +18,7 @@ import { ASProvider, useAS } from "../../vm/store.js";
 import { DEFAULT_APPEARANCE } from "../themes/resolve.js";
 import { allNeeds } from "../tools.js";
 import { V3Tray, type TrayTool } from "../tray.js";
+import { WebSeatsContext, type WebSeats } from "../web-seat.js";
 import { toV3Data } from "./data.js";
 import { useV3Feeds, type FeedDeps } from "./useFeeds.js";
 import { useTheme } from "./V3App.js";
@@ -53,6 +54,9 @@ export async function readPicks(resolve: (p: TrayTool) => Promise<ipc.DirResolut
   );
   return out;
 }
+
+/** The tray may not read seats or open a browser: every web action goes to the main window, which checks it. */
+export const TRAY_WEB: WebSeats = { seatOf: () => undefined, act: (accountId, action) => void webFromTray(accountId, action) };
 
 function V3TrayFrame() {
   const s = useAS();
@@ -104,6 +108,7 @@ function V3TrayFrame() {
   };
   return (
     <div ref={ref} className="w-[360px]">
+      <WebSeatsContext.Provider value={TRAY_WEB}>
       <TrayBridge />
       <TrayLifecycle />
       <V3Tray
@@ -119,6 +124,7 @@ function V3TrayFrame() {
         picks={picks}
         on={{ verb: (n) => void forwardNeedToMain(n.id), moreNeeds: main, away: main, session: main, moreSessions: main, account: main, signIn: main, start: () => void forwardToMain({ kind: "start" }), open: main }}
       />
+      </WebSeatsContext.Provider>
     </div>
   );
 }

@@ -239,7 +239,7 @@ export async function cmdRebind(
     return;
   }
   try {
-    const r = await rebind({ account, profile });
+    const r = await rebind({ account, profile, ...(typeof flags.session === "string" ? { sessionId: flags.session } : {}) });
     logActivity("rebind", `claude/${profile}`, `now serves ${account}'s account`, "user ran `agent-switch rebind`");
     console.log(r.uxNote);
   } catch (e) {
