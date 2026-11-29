@@ -170,6 +170,15 @@ test("planOpen: own folder opens in its creating brand", () => {
   }
 });
 
+test("planOpen: a profile folder keeps its own separators, so the plan is the same on every OS", () => {
+  const win = planOpen({ seat: ownChrome, profileDir: "C:\\Users\\u\\.agent-switch\\claude\\work", url: null, newWindow: false, deps: deps([CHROME], ["C:\\Users\\u\\.agent-switch\\claude\\work\\browser"]) });
+  assert.equal(win.ok, true);
+  if (win.ok) assert.ok(win.plan.args.includes("--user-data-dir=C:\\Users\\u\\.agent-switch\\claude\\work\\browser"));
+  const posix = planOpen({ seat: ownChrome, profileDir: "/p", url: null, newWindow: false, deps: deps([CHROME], ["/p/browser"]) });
+  assert.equal(posix.ok, true);
+  if (posix.ok) assert.ok(posix.plan.args.includes("--user-data-dir=/p/browser"));
+});
+
 test("planOpen: another brand than createdBy is refused and offers new-folder (constraint 4)", () => {
   const r = planOpen({ seat: ownChrome, profileDir: "/p", url: "u", newWindow: false, override: "brave", deps: deps([CHROME, BRAVE], ["/p/browser"]) });
   assert.equal(r.ok, false);

@@ -141,8 +141,13 @@ export function seatOf(providerId: ProviderId, name: string): Seat | null {
   return readSeatAt(profileDir(providerId, name));
 }
 
+// The planners are pure and run on fixture paths on every OS (CI includes
+// Windows): join in the separator style the given path already uses.
+const joinLike = (base: string, ...parts: string[]): string => (base.includes("\\") ? path.win32 : path.posix).join(base, ...parts);
+const isAbsoluteAnywhere = (p: string): boolean => path.posix.isAbsolute(p) || path.win32.isAbsolute(p);
+
 export function ownFolderPath(dir: string, seat: OwnFolderSeat): string {
-  return path.isAbsolute(seat.path) ? seat.path : path.join(dir, seat.path);
+  return isAbsoluteAnywhere(seat.path) ? seat.path : joinLike(dir, seat.path);
 }
 
 /**
@@ -206,7 +211,7 @@ export function seatProblems(seat: Seat, dir: string, deps: BrowserDeps): SeatRe
     if (seat.browser && seat.createdBy && seat.browser !== seat.createdBy) out.push({ code: "brand-mismatch", createdBy: seat.createdBy, asked: seat.browser });
   } else if (seat.kind === "linked") {
     if (!installed(seat.browser)) out.push({ code: "browser-missing", browser: seat.browser });
-    const p = path.join(seat.dataDir, seat.profileDirectory);
+    const p = joinLike(seat.dataDir, seat.profileDirectory);
     if (!deps.exists(p)) out.push({ code: "linked-profile-missing", path: p });
   }
   return out;
@@ -255,7 +260,7 @@ export function planOpen(i: OpenInput): OpenPlan {
     if (i.override && i.override !== seat.browser) return refuse({ code: "brand-mismatch", createdBy: seat.browser, asked: i.override });
     const located = locateBrowser(seat.browser, deps);
     if (!located) return refuse({ code: "browser-missing", browser: seat.browser });
-    const p = path.join(seat.dataDir, seat.profileDirectory);
+    const p = joinLike(seat.dataDir, seat.profileDirectory);
     if (!deps.exists(p)) return refuse({ code: "linked-profile-missing", path: p });
     return { ok: true, browser: seat.browser, plan: linkedLaunchPlan(deps.platform, located, seat.dataDir, seat.profileDirectory, url, i.newWindow) };
   }
@@ -268,7 +273,7 @@ export function planOpen(i: OpenInput): OpenPlan {
   }
 
   const own = seat?.kind === "own-folder" ? seat : null;
-  const folder = own ? ownFolderPath(i.profileDir, own) : path.join(i.profileDir, OWN_FOLDER);
+  const folder = own ? ownFolderPath(i.profileDir, own) : joinLike(i.profileDir, OWN_FOLDER);
   const brand = i.override ?? own?.browser ?? own?.createdBy ?? firstIsolatable(deps) ?? (i.lastResort ? PLAYWRIGHT_BRAND : null);
   if (!brand) return refuse({ code: "no-chromium" });
   if (own?.createdBy && own.createdBy !== brand) return refuse({ code: "brand-mismatch", createdBy: own.createdBy, asked: brand });
