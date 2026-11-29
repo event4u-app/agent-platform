@@ -37,7 +37,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const strip = () => screen.queryByRole("status", { name: "Your last message" })?.querySelector("[data-prompt-text]")?.textContent ?? null;
+const strip = () => screen.queryByRole("status", { name: /^Your (last|earlier) message$/ })?.querySelector("[data-prompt-text]")?.textContent ?? null;
 
 describe("the canvas's prompt strip on a chat board", () => {
   it("chat-long: none while the top is in view; scrolled down, the prompt above the top row", () => {

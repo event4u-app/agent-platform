@@ -65,11 +65,21 @@ describe("promptNamed", () => {
   });
 });
 
+describe("the strip says which message it is (owner, 2026-11-29)", () => {
+  it("labels the last message you sent, and an earlier one as earlier", () => {
+    render(<PromptStrip recent={["a", "b"]} first={null} />);
+    expect(screen.getByRole("status", { name: "Your last message" }).textContent).toContain("Your last message");
+    cleanup();
+    render(<PromptStrip recent={["a"]} first={null} latest={false} />);
+    expect(screen.getByRole("status", { name: "Your earlier message" }).textContent).toContain("Your earlier message");
+  });
+});
+
 describe("promptContext", () => {
   const rows = [user("u1", "the first ask"), said("a1"), user("u2", "two"), user("u3", "three"), said("a2"), user("u4", "four"), user("u5", "five"), user("u6", "six"), user("u7", "seven"), said("a3")];
   it("is the last five prompts up to the pinned one, and the chat's first prompt when it is not among them", () => {
-    expect(promptContext(rows, rows[8] as Extract<ChatRow, { k: "user" }>)).toEqual({ recent: ["three", "four", "five", "six", "seven"], first: "the first ask" });
-    expect(promptContext(rows, rows[3] as Extract<ChatRow, { k: "user" }>)).toEqual({ recent: ["the first ask", "two", "three"], first: null });
+    expect(promptContext(rows, rows[8] as Extract<ChatRow, { k: "user" }>)).toEqual({ recent: ["three", "four", "five", "six", "seven"], first: "the first ask", latest: true });
+    expect(promptContext(rows, rows[3] as Extract<ChatRow, { k: "user" }>)).toEqual({ recent: ["the first ask", "two", "three"], first: null, latest: false });
   });
 });
 

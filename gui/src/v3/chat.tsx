@@ -366,12 +366,13 @@ export interface Earlier {
 }
 
 /** The prompts that give the pinned one its context: the last five up to it, and the chat's
- *  first when it is not among them. Pure. */
-export function promptContext(rows: readonly ChatRow[], pinned: Extract<ChatRow, { k: "user" }>): { recent: string[]; first: string | null } {
+ *  first when it is not among them; `latest`: the pinned one is the last message you sent. Pure. */
+export function promptContext(rows: readonly ChatRow[], pinned: Extract<ChatRow, { k: "user" }>): { recent: string[]; first: string | null; latest: boolean } {
   const prompts = rows.filter((r): r is Extract<ChatRow, { k: "user" }> => r.k === "user");
-  const upTo = prompts.slice(0, prompts.findIndex((r) => r.id === pinned.id) + 1);
+  const at = prompts.findIndex((r) => r.id === pinned.id);
+  const upTo = prompts.slice(0, at + 1);
   const recent = upTo.slice(-5);
-  return { recent: recent.map((r) => r.text), first: upTo.length > recent.length ? upTo[0].text : null };
+  return { recent: recent.map((r) => r.text), first: upTo.length > recent.length ? upTo[0].text : null, latest: at === prompts.length - 1 };
 }
 
 /** The latest prompt above the row at the top of the view; none while it is still in view. Pure. */
@@ -402,7 +403,7 @@ const PIN_CUT = 180;
 /** The prompt the view is answering, in the compact hint's strip look (owner, 2026-11-27): shown only while
  *  that prompt is out of view (owner, 2026-11-29). Two lines; Show context unfolds the chat's first message
  *  and the last five. `loadFirst` reads the first message when only the end was read. */
-export function PromptStrip({ recent, first, loadFirst }: { recent: readonly string[]; first: string | null; loadFirst?: () => Promise<string | null> }) {
+export function PromptStrip({ recent, first, loadFirst, latest = true }: { recent: readonly string[]; first: string | null; loadFirst?: () => Promise<string | null>; /** It is the last message you sent (else one further up, as the view is scrolled). */ latest?: boolean }) {
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState<string | null>(null);
   const text = recent[recent.length - 1] ?? "";
@@ -414,12 +415,18 @@ export function PromptStrip({ recent, first, loadFirst }: { recent: readonly str
     setOpen((o) => !o);
   };
   return (
-    <div role="status" aria-label="Your last message" className="shrink-0 border-b border-ac-line bg-ac-panel">
+    <div role="status" aria-label={latest ? "Your last message" : "Your earlier message"} className="shrink-0 border-b border-ac-line bg-ac-panel">
       <div className="flex items-center gap-3 px-4 py-1.5">
-        <MessageSquare className="size-4 shrink-0 text-ac-info-text" aria-hidden />
-        <p data-prompt-text="" className="line-clamp-2 min-w-0 flex-1 whitespace-pre-wrap text-xs leading-snug text-ac-soft">
-          {text}
-        </p>
+        <MessageSquare className={cn("size-4 shrink-0", latest ? "text-ac-info-text" : "text-ac-muted")} aria-hidden />
+        <div className="min-w-0 flex-1">
+          {/* Says which message it is (owner, 2026-11-29): the last one you sent, or one further up as the view is scrolled. */}
+          <span data-prompt-label="" className={cn("ac-caps block text-[10px] leading-4", latest ? "text-ac-info-text" : "text-ac-faint")}>
+            {latest ? "Your last message" : "Your earlier message"}
+          </span>
+          <p data-prompt-text="" className="line-clamp-2 whitespace-pre-wrap text-xs leading-snug text-ac-soft">
+            {text}
+          </p>
+        </div>
         {more && (
           <Act kind="accent" expanded={open} onClick={toggle}>
             {open ? "Hide" : "Show context"}
@@ -466,7 +473,7 @@ export function ChatTimeline({ events, on = {}, notice, copyBar = true, agent, e
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
           {/* The prompt the view is answering, only while it is scrolled out of view (owner, 2026-11-29). */}
-          {pinned && context && <PromptStrip key={pinned.id} recent={context.recent} first={context.first} loadFirst={context.first == null ? loadFirst : undefined} />}
+          {pinned && context && <PromptStrip key={pinned.id} recent={context.recent} first={context.first} latest={context.latest} loadFirst={context.first == null ? loadFirst : undefined} />}
           <VirtualList label="Conversation" className="relative min-h-0 flex-1 overflow-y-auto px-6 py-4" items={f.rows} keyOf={(r) => `${r.k}:${r.id}`} render={(r) => <ChatRowView row={r} on={on} agent={agent} />} onTop={setTop} />
         </div>
       )}

@@ -114,10 +114,11 @@ export function TerminalPromptStrip({ sessionKey, line, read }: { sessionKey: st
   const rows = useMemo(() => fold(t.events).rows, [t.events]);
   const named = useMemo(() => (line ? promptNamed(rows, line) : null), [rows, line]);
   if (!line) return null;
-  const context = named ? promptContext(rows, named) : { recent: [line], first: null };
+  // A line no prompt matches is read as the last one: Claude Code's sticky line names the prompt it is answering.
+  const context = named ? promptContext(rows, named) : { recent: [line], first: null, latest: true };
   const earlier = t.earlier;
   const loadFirst = earlier && context.first == null ? () => earlier.all().then((all) => fold(all).rows.find((r) => r.k === "user")?.text ?? null) : undefined;
-  return <PromptStrip key={named?.id ?? line} recent={context.recent} first={context.first} loadFirst={loadFirst} />;
+  return <PromptStrip key={named?.id ?? line} recent={context.recent} first={context.first} latest={context.latest} loadFirst={loadFirst} />;
 }
 
 /** 7.7: one subagent's transcript, polled while it is on screen like a session's. */
