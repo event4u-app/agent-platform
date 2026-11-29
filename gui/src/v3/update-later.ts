@@ -38,9 +38,14 @@ export function holdUpdates(items: readonly { id: string; version: string }[]): 
   for (const l of listeners) l();
 }
 
-/** Tests: forget what is held in memory (the store is read again). */
+/** Tests: forget what is held, in memory and in the store. */
 export function resetHeldUpdates(): void {
   held = null;
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    /* no or blocked storage */
+  }
 }
 
 export const isUpdateItem = (id: string) => id.startsWith("update:");
