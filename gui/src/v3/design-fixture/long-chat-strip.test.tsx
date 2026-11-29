@@ -52,7 +52,7 @@ describe("the canvas's prompt strip on a chat board", () => {
     log.scrollTop = at;
     fireEvent.scroll(log);
     act(() => void vi.advanceTimersByTime(50));
-    const rows = fold(longChat()).rows;
+    const rows = fold(longChat(40, "themes")).rows;
     // jsdom measures nothing, so every row counts as the list's estimate (64 px).
     const expected = promptAbove(rows, topRow(rows.map(() => undefined), 64, at));
     expect(expected).not.toBeNull();

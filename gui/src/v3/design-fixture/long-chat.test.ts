@@ -18,3 +18,11 @@ describe("the long-chat fixture", () => {
     expect(rows.at(-1)).toMatchObject({ k: "assistant", live: false });
   });
 });
+
+describe("the Theme system session's own long chat", () => {
+  it("talks about themes and ends in its own summary", () => {
+    const rows = fold(longChat(40, "themes")).rows;
+    expect(rows.find((r) => r.k === "user")).toMatchObject({ text: expect.stringMatching(/Darcula/) });
+    expect((rows.at(-1) as { text: string }).text).toMatch(/^Here is where the theme work stands/);
+  });
+});
