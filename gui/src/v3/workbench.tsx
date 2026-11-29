@@ -103,6 +103,26 @@ export function TabStrip({
     const el = Array.from(stripRef.current?.querySelectorAll<HTMLElement>("[data-tab-id]") ?? []).find((x) => x.dataset.tabId === activeId);
     el?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [activeId]);
+  // The open tab takes the colour of what sits right under it (owner, 2026-11-27/29): a session's bar, a review's
+  // way back, Settings' side list, a page's body — wherever the tab stands. Read from the window after layout;
+  // until then (and where nothing can be read, as in tests) the class colour holds.
+  const [under, setUnder] = useState<string | null>(null);
+  useEffect(() => {
+    let raf = 0;
+    const read = () => {
+      const el = Array.from(stripRef.current?.querySelectorAll<HTMLElement>("[data-tab-id]") ?? []).find((x) => x.dataset.tabId === activeId);
+      if (!el || typeof document.elementFromPoint !== "function") return setUnder(null);
+      const r = el.getBoundingClientRect();
+      let at = document.elementFromPoint(r.left + Math.min(24, r.width / 2), r.bottom + 2) as HTMLElement | null;
+      let bg = "";
+      while (at && at !== document.body && ((bg = getComputedStyle(at).backgroundColor) === "rgba(0, 0, 0, 0)" || bg === "transparent")) at = at.parentElement;
+      setUnder(at && at !== document.body ? bg : null);
+    };
+    const later = () => (cancelAnimationFrame(raf), (raf = requestAnimationFrame(() => requestAnimationFrame(read))));
+    later();
+    window.addEventListener("resize", later);
+    return () => (cancelAnimationFrame(raf), window.removeEventListener("resize", later));
+  }, [activeId, tabs]);
   useEffect(() => {
     // After a keyboard close the closed tab is gone; its neighbour keeps the focus.
     const id = refocus.current;
@@ -151,6 +171,7 @@ export function TabStrip({
               e.stopPropagation();
             }}
             data-tab-id={t.id}
+            style={on && under ? { backgroundColor: under } : undefined}
             data-pinned={pin || undefined}
             data-main={isMain || undefined}
             onClick={() => {
