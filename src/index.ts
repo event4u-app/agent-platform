@@ -20,6 +20,7 @@ import { currentVersion } from "./updates.js";
 import { printCswapList } from "./cswap-list.js";
 import { cmdService } from "./service.js";
 import { cmdAppSettings, cmdApps, cmdDesktop, cmdLauncher, cmdOpen, cmdSignInBrowser, cmdWeb } from "./commands/desktop.js";
+import { cmdBrowser } from "./commands/browser.js";
 import { usage } from "./commands/help.js";
 import { cmdClaudeSettings } from "./commands/claude-settings.js";
 import { cmdSync } from "./commands/sync.js";
@@ -44,6 +45,8 @@ import {
   cmdWhoami,
 } from "./commands/profiles.js";
 import { cmdRebind } from "./commands/rebind.js";
+import { cmdAccounts } from "./commands/accounts.js";
+import { cmdMail } from "./commands/mail.js";
 import { cmdStore } from "./commands/store.js";
 import { cmdStatusline, cmdStatuslineCli } from "./commands/statusline.js";
 import { cmdFocus, cmdOpenDefault, cmdOpenTerminal, cmdOpenSession, cmdOpenTargets } from "./commands/open-in.js";
@@ -142,8 +145,9 @@ async function main(): Promise<void> {
 
   switch (cmd) {
     case "add": return cmdAdd(providerId, positional[0], typeof flags.browser === "string" ? flags.browser : undefined, !!flags.isolated);
-    case "login": return cmdLogin(providerId, positional[0], typeof flags.browser === "string" ? flags.browser : undefined, !!flags.isolated);
+    case "login": return cmdLogin(providerId, positional[0], typeof flags.browser === "string" ? flags.browser : undefined, !!flags.isolated, !!flags["mail-link"]);
     case "browsers": return cmdBrowsers(!!flags.json);
+    case "browser": return cmdBrowser(providerId, positional[0], positional.slice(1), flags);
     case "import": return cmdImport(providerId, positional[0]);
     case "use": return cmdUse(providerId, positional[0]);
     case "deactivate": return cmdDeactivate(providerId);
@@ -265,6 +269,8 @@ async function main(): Promise<void> {
       }
       return cmdTooling(!!flags.json);
     case "doctor": return process.exit(await runDoctor(!!flags.json));
+    case "accounts": return cmdAccounts(positional[0], flags);
+    case "mail": return cmdMail(positional[0], flags);
     case "auth-status": return cmdAuthStatus(providerExplicit ? providerId : undefined, !!flags.json);
     case "activity": return cmdActivity(flags);
     case "picks": return cmdPicks(flags);

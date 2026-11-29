@@ -64,7 +64,7 @@ export interface V3Data {
   palette: PaletteEntry[];
   appearance: Appearance;
   prefersDark: boolean;
-  openIn: { targets: OpenTarget[]; defaultTarget: string | null; lastUsed: string | null; perRepo: Record<string, string>; focusTerminal: boolean; /** `terminal-sync`; null before the first read. */ terminalSync?: boolean | null; agentApps: { id: string; label: string; tool: string }[]; terminal?: string | null; terminals?: { id: string; name: string; installed: boolean }[] };
+  openIn: { targets: OpenTarget[]; defaultTarget: string | null; lastUsed: string | null; perRepo: Record<string, string>; focusTerminal: boolean; /** A session's links open in its account's browser (default off). */ linksAsAccount?: boolean; /** `terminal-sync`; null before the first read. */ terminalSync?: boolean | null; agentApps: { id: string; label: string; tool: string }[]; terminal?: string | null; terminals?: { id: string; name: string; installed: boolean }[] };
   /** Settings › Agents (v3.2). */
   agents: { rows: AgentRowView[]; suggestions: AgentSuggestionView[] };
   /** Settings › Remote (v3.2): R1 accounts and the SSH stage. */
@@ -149,6 +149,9 @@ export type V3Action =
   | { type: "open-default"; target: string; repo?: string }
   | { type: "open-terminal"; id: string }
   | { type: "focus-terminal-setting"; value: boolean }
+  | { type: "links-as-account-setting"; value: boolean }
+  /** "End now" on a lease: the borrowing profile goes back to its own account. */
+  | { type: "end-lease"; borrower: string }
   | { type: "agent-enabled"; id: string; value: boolean }
   | { type: "agent-install"; id: string }
   | { type: "remote-rc"; account: string; value: boolean }
@@ -627,7 +630,7 @@ export function V3Window({
           pools={slots.pools}
           poolCount={slots.poolCount}
           mcp={slots.mcp}
-          on={{ add: () => act({ type: "account", op: "add" }), refresh: () => act({ type: "account", op: "refresh" }), use: (key) => act({ type: "account", op: "use", key }), signIn: (key) => act({ type: "account", op: "sign-in", key }), terminal: (key) => act({ type: "account", op: "terminal", key }), more: (key) => act({ type: "account", op: "more", key }) }}
+          on={{ add: () => act({ type: "account", op: "add" }), refresh: () => act({ type: "account", op: "refresh" }), use: (key) => act({ type: "account", op: "use", key }), signIn: (key) => act({ type: "account", op: "sign-in", key }), terminal: (key) => act({ type: "account", op: "terminal", key }), more: (key) => act({ type: "account", op: "more", key }), endLease: (borrower) => act({ type: "end-lease", borrower }) }}
         />
       );
     if (p === "library")
@@ -649,7 +652,7 @@ export function V3Window({
         {section === "Appearance" ? (
           <AppearanceSettings a={data.appearance} prefersDark={data.prefersDark} onChange={(value) => act({ type: "appearance", value })} />
         ) : section === "Open in" ? (
-          <OpenInSettings {...data.openIn} on={{ setDefault: (target, repo) => act({ type: "open-default", target, repo }), setTerminal: (id) => act({ type: "open-terminal", id }), focusTerminal: (value) => act({ type: "focus-terminal-setting", value }), terminalSync: (value) => act({ type: "terminal-sync", value }) }} />
+          <OpenInSettings {...data.openIn} on={{ setDefault: (target, repo) => act({ type: "open-default", target, repo }), setTerminal: (id) => act({ type: "open-terminal", id }), focusTerminal: (value) => act({ type: "focus-terminal-setting", value }), terminalSync: (value) => act({ type: "terminal-sync", value }), linksAsAccount: (value) => act({ type: "links-as-account-setting", value }) }} />
         ) : section === "Agents" ? (
           <>
             <AgentsSettings agents={data.agents.rows} suggestions={data.agents.suggestions} on={{ toggle: (id, value) => act({ type: "agent-enabled", id, value }), install: (id) => act({ type: "agent-install", id }) }} />
@@ -1091,6 +1094,7 @@ export function V3Window({
           moveWhy={moveWhy(limitsAccount.key)}
           onMove={() => openMove(limitsAccount.key)}
           onAccounts={() => (close(), openPage("accounts"))}
+          onEndLease={(borrower) => (close(), act({ type: "end-lease", borrower }))}
           running={
             <RunningOn
               name={limitsAccount.name}

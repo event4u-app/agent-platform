@@ -14,6 +14,8 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import type { AuthEnding } from "./auth-status.js";
+
 export const KINDS = ["approval", "question", "limit", "ci", "signin", "pace", "update"] as const;
 export type Kind = (typeof KINDS)[number];
 
@@ -39,6 +41,8 @@ export interface Candidate {
   session?: string;
   /** A "ci" item's own kind: failing checks (by name) or a merge conflict — they ask for different fixes. */
   ci?: { state: "failing" | "conflict"; checks: string[] };
+  /** A "signin" item from the login state: why it waits (auth-status's typed ending, or `expiring`). */
+  ending?: AuthEnding | "expiring";
 }
 
 export interface Item extends Candidate {

@@ -8,7 +8,7 @@ import { sessionAgentConfigEnv } from "../agent-config-root.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as readline from "node:readline";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   HOME,
   configDir,
@@ -36,6 +36,7 @@ import {
   fileMtimeMs,
   readText,
   type AuthStatus,
+  withAccountContext,
   keptFreshByFor,
 } from "../auth-status.js";
 import { LATEST_FILE, readHistory, readLatestSnapshot } from "../history.js";
@@ -60,6 +61,7 @@ import { resumeFactsFor, type HookEventRecord } from "../hooks.js";
 import { findApp, guiDataDir } from "../apps.js";
 import { scanDesktop, type DesktopInstance } from "../desktop-sessions.js";
 import { ensureAgyKeychain } from "../agy-keychain.js";
+import { effectiveAccount } from "../lease.js";
 
 // Per-OS credential store (keychain-then-file on darwin, file-only elsewhere).
 export const credentials = credentialStore();
@@ -162,6 +164,32 @@ export function launch(p: Provider, name: string, args: string[], extraEnv: Node
 
 /** `launch` with an explicit config dir — a staged sign-in runs outside the profile. */
 export function launchIn(p: Provider, home: string, args: string[], extraEnv: NodeJS.ProcessEnv = {}, admit?: () => string | null): number {
+  const env = launchEnv(p, home, extraEnv);
+  const refused = admit?.() ?? null;
+  if (refused) {
+    process.stderr.write(`agent-switch: not starting — ${refused}.\n`);
+    return GUARD_REFUSED_EXIT;
+  }
+  const res = spawnSync(resolveBinary(p.binary, readBinaryPath(p.id)), args, { env, stdio: "inherit" });
+  if (res.error && (res.error as NodeJS.ErrnoException).code === "ENOENT") notFound(p);
+  return res.status ?? 1;
+}
+
+/** `launchIn` without blocking the event loop — a `login --mail-link` polls the mailbox while the sign-in runs. */
+export function launchInAsync(p: Provider, home: string, args: string[], extraEnv: NodeJS.ProcessEnv = {}): Promise<number> {
+  const env = launchEnv(p, home, extraEnv);
+  return new Promise((resolve) => {
+    const child = spawn(resolveBinary(p.binary, readBinaryPath(p.id)), args, { env, stdio: "inherit" });
+    child.on("error", (e) => ((e as NodeJS.ErrnoException).code === "ENOENT" ? notFound(p) : resolve(1)));
+    child.on("close", (code) => resolve(code ?? 1));
+  });
+}
+
+function notFound(p: Provider): never {
+  die(`\`${p.binary}\` not found. Install ${p.id}, or link its binary: agent-switch providers link --provider ${p.id} --path <path> (Providers tab in the GUI).`);
+}
+
+function launchEnv(p: Provider, home: string, extraEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, ...extraEnv, [p.envVar]: home };
   if (p.id === "claude") syncClaudeProfile(home);
   // Antigravity's agy CLI stores its token in the macOS keychain (fixed key) —
@@ -174,16 +202,7 @@ export function launchIn(p: Provider, home: string, args: string[], extraEnv: No
     ensureAgyKeychain(home);
     env.CFFIXED_USER_HOME = home;
   }
-  const refused = admit?.() ?? null;
-  if (refused) {
-    process.stderr.write(`agent-switch: not starting — ${refused}.\n`);
-    return GUARD_REFUSED_EXIT;
-  }
-  const res = spawnSync(resolveBinary(p.binary, readBinaryPath(p.id)), args, { env, stdio: "inherit" });
-  if (res.error && (res.error as NodeJS.ErrnoException).code === "ENOENT") {
-    die(`\`${p.binary}\` not found. Install ${p.id}, or link its binary: agent-switch providers link --provider ${p.id} --path <path> (Providers tab in the GUI).`);
-  }
-  return res.status ?? 1;
+  return env;
 }
 
 /** A Claude profile's usage snapshot: a fresh statusline sample (no request),
@@ -367,8 +386,10 @@ export async function confirmAction(question: string, yes: boolean): Promise<boo
 
 export function authStatusFor(providerId: ProviderId, name: string): AuthStatus {
   const s = rawAuthStatusFor(providerId, name);
-  const keptFreshBy = keptFreshByFor(providerId, { shared: sharesDefaultLogin(providerId, name), serviceInstalled: serviceTarget() !== "not-installed", keepSignedIn: readKeepSignedIn() }, s.keptFreshBy);
-  return { ...s, keptFreshBy };
+  const shared = sharesDefaultLogin(providerId, name);
+  const keptFreshBy = keptFreshByFor(providerId, { shared, serviceInstalled: serviceTarget() !== "not-installed", keepSignedIn: readKeepSignedIn() }, s.keptFreshBy);
+  const { lentTo } = effectiveAccount(providerId, name);
+  return withAccountContext({ ...s, keptFreshBy }, { shared, ...(lentTo ? { lentTo } : {}) });
 }
 
 function rawAuthStatusFor(providerId: ProviderId, name: string): AuthStatus {

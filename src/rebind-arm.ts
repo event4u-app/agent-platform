@@ -162,7 +162,7 @@ export interface ArmWatchDeps {
   /** Live sessions on a claude profile's config dir (the host registry). */
   liveSessions(profile: string): LiveSession[];
   /** The ordinary rebind path, every guard included. Throws on a refusal. */
-  rebind(opts: { account: string; profile: string }): Promise<{ uxNote: string }>;
+  rebind(opts: { account: string; profile: string; sessionId?: string }): Promise<{ uxNote: string }>;
   notify(event: { kind: "success" | "error" | "warning" | "info"; title: string; message: string; key?: string }): void;
   activity(target: string, action: string, reason: string, ok: boolean): void;
   log(line: string): void;
@@ -229,7 +229,7 @@ export async function watchArmsOnce(d: ArmWatchDeps): Promise<string[]> {
   for (const a of due) {
     d.log(`arm: claude/${a.profile} turn ended — switching to ${a.target}`);
     try {
-      await d.rebind({ account: a.target, profile: a.profile });
+      await d.rebind({ account: a.target, profile: a.profile, sessionId: a.sessionId });
       // The session keeps its conversation; one message makes it carry on.
       const sent = d.continueSession?.(`claude/${a.profile}/${a.sessionId}`);
       const next = sent === true ? "It carries on by itself." : "Type one message in its terminal to continue.";

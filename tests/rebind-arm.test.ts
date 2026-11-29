@@ -98,7 +98,7 @@ test("several watchable sessions need --session; with it the named one is armed"
 // ---------- the daemon at the idle edge ----------
 
 function watcher(f: string, script: (string | null)[], over: Partial<ArmWatchDeps> = {}) {
-  const calls: { account: string; profile: string }[] = [];
+  const calls: { account: string; profile: string; sessionId?: string }[] = [];
   const notes: { kind: string; title: string; message: string }[] = [];
   let tick = 0;
   let now = T0;
@@ -139,7 +139,7 @@ test("scripted registry busy, busy, idle → rebind runs once, at the edge", asy
   assert.deepEqual(await w.step(), []);
   assert.equal(w.calls.length, 0, "no switch while the turn runs");
   assert.deepEqual(await w.step(), ["work"]);
-  assert.deepEqual(w.calls, [{ account: "side", profile: "work" }]);
+  assert.deepEqual(w.calls, [{ account: "side", profile: "work", sessionId: "s-1" }]); // 3.2: the lease names its session
   assert.deepEqual(readArms(f, T0), {}, "the arm is consumed");
   await w.step();
   await w.step();

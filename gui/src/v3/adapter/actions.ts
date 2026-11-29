@@ -17,6 +17,7 @@ import type { MoveHow, NewSessionPlan, SheetMove } from "../dialogs.js";
 import { canFocus, ciPrompt, ciSession, CODEX_RESPAWN_WHY, conflictPrompt, menuFor, NEW_CHAT, nextStep, sessionKey, startChoice } from "./data.js";
 import { parsePr } from "./feeds.js";
 import { PrConfirm, type PrConfirmState } from "./PrConfirm.js";
+import { signInQueue } from "../../sign-in-queue.js";
 /** The CLI calls the dispatcher makes (a subset of `ipc.ts`, injectable for tests). */
 export interface DispatchIpc {
   focusSessionTerminal(key: string): Promise<void>;
@@ -52,6 +53,10 @@ export interface DispatchIpc {
   /** Types the continuation, or `text`, into a session Agent Switch hosts. */
   continueSession(key: string, text?: string): Promise<void>;
   takeoverHosted(key: string, target: string): Promise<void>;
+  /** Ends a rebind lease: the borrowing profile goes back to its own account (`rebind --restore`). */
+  endLease(borrower: string): Promise<void>;
+  /** Opens `url` (or the web home) as the account, in its own browser seat (`browser open`). */
+  browserOpen(provider: ProviderId, name: string, opts?: { url?: string; usage?: boolean; newWindow?: boolean }): Promise<void>;
   /** Records the answer to a switch request: carried out by the app (`executed`),
    *  or left to the background service (no `executed`). */
   decideSwitchRequest?(id: string, verdict: "approve" | "snooze", opts?: { to: string; how: "after-turn" | "now"; executed?: string }): Promise<boolean | void>;
@@ -100,6 +105,24 @@ export interface DispatchDeps {
   takeOver?: (key: string) => void;
   /** A hosted session was restarted on this model or thinking: show it until its next turn reports it. */
   nextTurn?: (key: string, change: { model?: string; effort?: string }) => void;
+  /** Settings › Open in: a session's links open in its account's browser (default off). */
+  linksAsAccount?: () => boolean;
+  setLinksAsAccount?: (on: boolean) => void;
+}
+/** Sign in (again) through the window's queue: one sign-in window per provider at a
+ *  time (road-to-a-profile-that-stays-its-own-account 5.3); a second one waits and says so. */
+export function openSignIn(accountId: string, deps: Pick<DispatchDeps, "open" | "toast">): void {
+  const [tool, name] = splitAccountId(accountId);
+  const ahead = signInQueue.request(tool, accountId, () => deps.open({ kind: "reauth", accountId }));
+  if (ahead) deps.toast({ tone: "info", text: `${name} signs in after ${splitAccountId(ahead)[1]} — one ${tool === "codex" ? "Codex" : "Claude"} sign-in window at a time` });
+}
+/** A session's link (its PR, its checks): in the session account's browser when
+ *  Settings › Open in says so (road-to-a-browser-that-opens-as-the-account 5.1); else as always. */
+function openSessionLink(key: string, url: string, deps: DispatchDeps): Promise<void> | void {
+  if (!deps.linksAsAccount?.()) return deps.openUrl(url);
+  const [provider, account] = key.split("/");
+  if (!account) return deps.openUrl(url);
+  return run(deps, "Open in the account's browser", deps.ipc.browserOpen(provider as ProviderId, account, { url }));
 }
 /** Claude's `--model` aliases. */
 const vmSessionId = (key: string) => {
@@ -176,7 +199,7 @@ function blocker(key: string, deps: DispatchDeps): Promise<void> | void {
   if (n.does === "focus") return run(deps, "Focus", deps.ipc.focusSessionTerminal(key));
   if (n.does === "create-pr") return createPr(key, deps);
   const url = prUrl(row);
-  if (url) deps.openUrl(n.does === "open-checks" ? `${url}/checks` : url);
+  if (url) return openSessionLink(key, n.does === "open-checks" ? `${url}/checks` : url, deps);
 }
 /** Asks with the commit, where it goes, a base to pick and the title; then pushes and creates
  *  exactly the plan last shown, which the CLI re-checks before it pushes. */
@@ -188,7 +211,7 @@ async function createPr(key: string, deps: DispatchDeps): Promise<void> {
     return deps.toast({ tone: "alert", text: `Create PR failed: ${e instanceof Error ? e.message : String(e)}` });
   }
   if (plan.existing) {
-    deps.openUrl(plan.existing.url);
+    void openSessionLink(key, plan.existing.url, deps);
     return deps.toast({ tone: "info", text: `PR #${plan.existing.number} is already open for ${plan.ref?.replace(/^refs\/heads\//, "") ?? plan.branch} — opened it` });
   }
   if (plan.problem) return deps.toast({ tone: "alert", text: `Create PR: ${plan.problem.message} — ${plan.problem.fix}` });
@@ -207,7 +230,7 @@ async function createPr(key: string, deps: DispatchDeps): Promise<void> {
         "Create PR",
         deps.ipc.prCreate(key, confirmed).then((url) => {
           deps.toast({ tone: "ok", text: `Pull request created: ${url}` });
-          if (/^https:\/\//.test(url)) deps.openUrl(url);
+          if (/^https:\/\//.test(url)) void openSessionLink(key, url, deps);
         }),
       );
     },
@@ -230,7 +253,9 @@ const CONTINUE = "Continue where you left off.";
 async function moveOne(key: string, target: string, how: MoveHow, deps: DispatchDeps, via?: "takeover"): Promise<TerminalRun | void> {
   const [provider] = key.split("/");
   if (how === "brief") return void deps.open(sessionSheet(key, deps));
-  if (provider === "codex" || via === "takeover") {
+  // A hosted Claude session switched now moves in its window and writes no
+  // store (src/link/execute.ts `planMove`, DP2); after the turn stays the arm.
+  if (provider === "codex" || via === "takeover" || (how === "now" && deps.hosted(key))) {
     if (deps.hosted(key)) return deps.ipc.takeoverHosted(key, target);
     const id = key.split("/")[2];
     // Claude: the session may still run in the user's own terminal; end it there
@@ -316,11 +341,17 @@ function onNeed(n: NeedItem, deps: DispatchDeps): Promise<void> | void {
       return;
     }
     const url = pr?.url || `https://github.com/${m[1]}/pull/${m[2]}`;
-    return deps.openUrl(conflict ? url : `${url}/checks`);
+    const link = conflict ? url : `${url}/checks`;
+    return row ? openSessionLink(sessionKey(row), link, deps) : deps.openUrl(link);
   }
   if (n.kind === "signin") {
+    // A lent login (4.3): the one action that fixes it ends the lease; the borrower is in the item's version.
+    if (n.ending === "lent") {
+      const borrower = n.version.startsWith("lent:") ? n.version.slice(5) : "";
+      if (borrower) return run(deps, "End lease", deps.ipc.endLease(borrower).then(() => deps.toast({ tone: "ok", text: `${n.who} is back on its own login; ${borrower} on its own account` })));
+    }
     const id = accountIdFromMember(n.subject);
-    if (id) deps.open({ kind: "reauth", accountId: id });
+    if (id) openSignIn(id, deps);
   }
 }
 /** An approval answered from the Needs-you queue, by the approval id the item carries. */
@@ -437,7 +468,7 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       return deps.switchView?.(a.key, a.view);
     case "open-in": {
       const p = a.pick;
-      if (p.kind === "pr") return deps.openUrl(p.url);
+      if (p.kind === "pr") return openSessionLink(a.key, p.url, deps);
       if (p.kind === "focus") return run(deps, "Focus", deps.ipc.focusSessionTerminal(a.key));
       if (p.kind === "attach") return run(deps, "Attach", deps.ipc.hostAttachInTerminal(a.key));
       // The app opens on the session's own account; it never resumes the conversation (spike S9).
@@ -465,7 +496,7 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       return createPr(a.key, deps);
     case "open-pr": {
       const url = prUrl(deps.rows().get(a.key));
-      return url ? deps.openUrl(url) : undefined;
+      return url ? openSessionLink(a.key, url, deps) : undefined;
     }
     case "review":
     case "commit":
@@ -476,12 +507,16 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       if (a.op === "refresh") return run(deps, "Refresh", deps.act.refreshUsage?.() ?? Promise.resolve());
       if (!a.key) return;
       if (a.op === "use") return run(deps, "Use", deps.act.setDefault?.(a.key) ?? Promise.resolve());
-      if (a.op === "sign-in") return deps.open({ kind: "reauth", accountId: a.key });
+      if (a.op === "sign-in") return openSignIn(a.key, deps);
       if (a.op === "terminal") {
         const [tool, name] = splitAccountId(a.key);
         return deps.open({ kind: "terminal", run: { args: sessionArgs(tool, name), title: name } });
       }
       return deps.open({ kind: "account", id: a.key });
+    case "end-lease":
+      return run(deps, "End lease", deps.ipc.endLease(a.borrower).then(() => deps.toast({ tone: "ok", text: `${a.borrower} is back on its own account` })));
+    case "links-as-account-setting":
+      return deps.setLinksAsAccount?.(a.value);
     case "library":
       if (a.op === "auto-keep") return run(deps, "Auto-keep", deps.ipc.setAutoKeep(a.value));
       if (a.op === "resume") return deps.open({ kind: "terminal", run: { args: ["sessions", "resume", a.key, "--yes"], title: "Resume" } });

@@ -56,6 +56,8 @@ export type Overlay =
   /** Asks before the app quits; confirming quits. Restart never routes here. */
   | { kind: "quit" }
   | { kind: "reauth"; accountId: string }
+  /** "Browser for this account" (v3 window; road-to-a-browser-that-opens-as-the-account 4.3). */
+  | { kind: "browser-seat"; accountId: string }
   | { kind: "fix"; checkId: string }
   | { kind: "terminal"; toolId: string; action: "install" | "update" }
   /** Any `agent-switch <args>` run in the built-in terminal (start, take over,

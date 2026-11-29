@@ -25,6 +25,8 @@ export interface NeedItem {
   session?: string;
   /** A CI item's own kind: failing checks by name, or a merge conflict. */
   ci?: { state: "failing" | "conflict"; checks: string[] };
+  /** A sign-in item from the login state: why it waits (`lent`, `expiring`, a typed ending). */
+  ending?: string;
 }
 
 export interface AwayDigest {

@@ -78,6 +78,9 @@ const VALUE_FLAGS = new Set([
   "expect-repo",
   "subagent",
   "since",
+  // `mail setup --client-id ID --tenant T`: the login mailbox's app registration.
+  "client-id",
+  "tenant",
   "dir",
 ]);
 

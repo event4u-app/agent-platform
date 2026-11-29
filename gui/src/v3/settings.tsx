@@ -226,7 +226,7 @@ export function targetWhere(t: OpenTarget): string {
 /** The default select's value while no default is set (an option value cannot be empty). */
 const NO_DEFAULT = "none";
 
-export function OpenInSettings({ targets, agentApps = [], defaultTarget, perRepo, focusTerminal, terminalSync = null, terminal = null, terminals = [], on }: { targets: OpenTarget[]; agentApps?: { id: string; label: string; tool: string }[]; defaultTarget: string | null; perRepo: Record<string, string>; focusTerminal: boolean; /** `terminal-sync`, as last read; null before the first read. */ terminalSync?: boolean | null; terminal?: string | null; terminals?: { id: string; name: string; installed: boolean }[]; on: { setDefault: (target: string, repo?: string) => void; setTerminal?: (id: string) => void; focusTerminal: (v: boolean) => void; terminalSync?: (v: boolean) => void } }) {
+export function OpenInSettings({ targets, agentApps = [], defaultTarget, perRepo, focusTerminal, linksAsAccount = false, terminalSync = null, terminal = null, terminals = [], on }: { targets: OpenTarget[]; agentApps?: { id: string; label: string; tool: string }[]; defaultTarget: string | null; perRepo: Record<string, string>; focusTerminal: boolean; /** A session's links open in its account's browser (default off). */ linksAsAccount?: boolean; /** `terminal-sync`, as last read; null before the first read. */ terminalSync?: boolean | null; terminal?: string | null; terminals?: { id: string; name: string; installed: boolean }[]; on: { setDefault: (target: string, repo?: string) => void; setTerminal?: (id: string) => void; focusTerminal: (v: boolean) => void; terminalSync?: (v: boolean) => void; linksAsAccount?: (v: boolean) => void } }) {
   const usable = targets.filter((t) => t.installed);
   const installedTerminals = terminals.filter((t) => t.installed);
   const options = usable.map((t) => ({ value: t.target, label: t.label }));
@@ -271,6 +271,11 @@ export function OpenInSettings({ targets, agentApps = [], defaultTarget, perRepo
           <Row title="Focus terminal" detail="Lets Agent Switch bring a Claude session's own terminal to the front (Open in, Focus terminal). Works with Terminal and iTerm2; macOS asks once for Automation access (error −1743 is explained, not hidden). Off: Agent Switch never brings a terminal to the front.">
             <Switch checked={focusTerminal} onChange={on.focusTerminal} label="Focus terminal" />
           </Row>
+          {on.linksAsAccount && (
+            <Row title="Open a session's links in its account's browser" detail="A session's pull request and checks open in the browser seat of the account it runs on (Browser for this account), signed in as that account. Off: they open in your default browser.">
+              <Switch checked={linksAsAccount} onChange={on.linksAsAccount} label="Open a session's links in its account's browser" />
+            </Row>
+          )}
         </Card>
         <p className="mt-2 text-[11px] text-ac-muted">Launchers are allowlisted, paths must be inside a known worktree, arguments are passed as argv — never as a URL scheme.</p>
       </Group>

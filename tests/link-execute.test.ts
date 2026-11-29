@@ -34,6 +34,8 @@ test("plans: rebind after the turn, rebind now, Codex takeover, handoff", () => 
   assert.deepEqual(planMove(approve(a.s, a.id, "claude/b", "after-turn")).argv, ["rebind", "b", "--when-idle", "--profile", "work", "--session", "sid-1"]);
   const b = setup("claude/work", null, claudeB);
   assert.deepEqual(planMove(approve(b.s, b.id, "claude/b", "now")).argv, ["rebind", "b", "--profile", "work"]);
+  const b2 = setup("claude/work", "claude/work/sid-4", claudeB);
+  assert.deepEqual(planMove(approve(b2.s, b2.id, "claude/b", "now")).argv, ["rebind", "b", "--profile", "work", "--session", "sid-4"]);
   const c = setup("codex/one", "codex/one/sid-2", { ...codexX, target: "codex/two" });
   assert.deepEqual(planMove(approve(c.s, c.id, "codex/two", "now")).argv, ["takeover", "sid-2", "--to", "two", "--provider", "codex", "--from", "one", "--json"]);
   const d = setup("claude/work", "claude/work/sid-3", codexX);
@@ -123,36 +125,30 @@ test("2.1: the busy takeover records its resume command and the session's new ke
   assert.equal(t.outcome?.newSession, "claude/b/sid-1");
 });
 
-test("2.2: after a rebind now, a hosted session is told to carry on; a session not hosted is not", () => {
+test("3.1: a hosted Claude session switched now moves by takeover in its window — no rebind, nothing typed after", () => {
   const a = setup("claude/work", "claude/work/sid-1", claudeB);
   approve(a.s, a.id, "claude/b", "now");
   const typed: string[] = [];
+  const calls: string[][] = [];
   const hosted = ctx({ hosted: (k) => k === "claude/work/sid-1" });
-  const [r] = executeApproved(a.s, () => ({ status: 0, stdout: "now serves b's account\n", stderr: "" }), hosted, (k) => (typed.push(k), true));
-  assert.deepEqual(typed, ["claude/work/sid-1"]);
+  const [r] = executeApproved(a.s, (argv) => (calls.push(argv), { status: 0, stdout: "handed over\n", stderr: "" }), hosted, (k) => (typed.push(k), true));
+  assert.deepEqual(calls, [["takeover", "sid-1", "--to", "b", "--provider", "claude", "--in-place", "--hosted", "claude/work/sid-1", "--prompt", CONT]]);
+  assert.equal(calls.some((c) => c[0] === "rebind"), false);
+  assert.equal(typed.length, 0); // the takeover carries the continuation as its prompt
   assert.equal(r.state, "done");
-  assert.match(r.outcome?.detail ?? "", /carries on/);
+  assert.equal(r.outcome?.newSession, "claude/b/sid-1");
 
-  // The continuation fails → the move still stands, and the outcome says what to do.
-  const b = setup("claude/work", "claude/work/sid-1", claudeB);
-  approve(b.s, b.id, "claude/b", "now");
-  const [f] = executeApproved(b.s, () => ({ status: 0, stdout: "ok\n", stderr: "" }), hosted, () => "someone is typing there");
-  assert.equal(f.state, "done");
-  assert.match(f.outcome?.detail ?? "", /type one message/i);
-
-  // Not hosted, or after the turn (the arm watcher continues those): no typing here.
+  // Not hosted → still the rebind; nothing typed.
   const c = setup("claude/work", "claude/work/sid-1", claudeB);
   approve(c.s, c.id, "claude/b", "now");
-  executeApproved(c.s, () => ({ status: 0, stdout: "", stderr: "" }), ctx(), (k) => (typed.push(k), true));
+  const [n] = executeApproved(c.s, (argv) => (calls.push(argv), { status: 0, stdout: "", stderr: "" }), ctx(), (k) => (typed.push(k), true));
+  assert.equal(calls.at(-1)?.[0], "rebind");
+  assert.equal(n.state, "done");
+
+  // After the turn: no takeover arm exists, so it stays the armed rebind the watcher fires.
   const d = setup("claude/work", "claude/work/sid-1", claudeB);
-  approve(d.s, d.id, "claude/b", "after-turn");
-  executeApproved(d.s, () => ({ status: 0, stdout: "", stderr: "" }), hosted, (k) => (typed.push(k), true));
-  assert.deepEqual(typed, ["claude/work/sid-1"]);
-  // A failed rebind is never followed by a continuation.
-  const e = setup("claude/work", "claude/work/sid-1", claudeB);
-  approve(e.s, e.id, "claude/b", "now");
-  executeApproved(e.s, () => ({ status: 1, stdout: "", stderr: "refused" }), hosted, (k) => (typed.push(k), true));
-  assert.equal(typed.length, 1);
+  assert.deepEqual(planMove(approve(d.s, d.id, "claude/b", "after-turn"), hosted).argv, ["rebind", "b", "--when-idle", "--profile", "work", "--session", "sid-1"]);
+  assert.equal(typed.length, 0);
 });
 
 test("2.3: a hosted session moves in its own window — Codex, and Claude onto a busy account", () => {

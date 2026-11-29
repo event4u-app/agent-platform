@@ -189,3 +189,46 @@ test("loginRefreshAllowed: only with Keep accounts signed in on, an own login, a
   assert.equal(loginRefreshAllowed({ ...ok, sharesDefaultLogin: true }), false); // whichever side refreshes first signs the other out
   assert.equal(loginRefreshAllowed({ ...ok, liveSession: true }), false); // the running session refreshes its own login
 });
+
+test("doctorEnv: shell auth overrides and an inherited config dir never reach the refresh", () => {
+  const inherited = {
+    PATH: "/usr/bin",
+    HOME: "/h",
+    ANTHROPIC_API_KEY: "k",
+    ANTHROPIC_AUTH_TOKEN: "t",
+    CLAUDE_CODE_OAUTH_TOKEN: "o",
+    ANTHROPIC_BASE_URL: "https://proxy.invalid",
+    CLAUDE_CONFIG_DIR: "/somewhere/else",
+  };
+  const env = doctorEnv("claude", "/p/cfg", "/usr/bin/node", inherited);
+  for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"]) assert.equal(k in env, false, k);
+  assert.equal(env.CLAUDE_CONFIG_DIR, "/p/cfg");
+  assert.equal(env.HOME, "/h");
+  assert.equal(inherited.ANTHROPIC_API_KEY, "k", "the caller's env is not mutated");
+});
+
+test("freshenToken: a refresh that leaves the store on another account than the pin is identity-changed", () => {
+  const h = harness({ store: cred(NOW - 1_000), refreshTo: cred(NOW + 8 * 60 * 60 * 1000, "tok-b") });
+  let stamp = "a@example.com";
+  h.deps.runHealthCheck = (dir) => {
+    h.runs.push(dir);
+    stamp = "b@example.com";
+    return true;
+  };
+  let first = true;
+  h.deps.readCredential = () => (first ? ((first = false), cred(NOW - 1_000)) : cred(NOW + 8 * 60 * 60 * 1000, "tok-b"));
+  h.deps.pinnedEmail = () => "A@example.com";
+  h.deps.storeEmail = () => stamp;
+  assert.equal(freshenToken("/cfg", h.deps), "identity-changed");
+});
+
+test("freshenToken: the pin's own account after a refresh, or no pin at all, is refreshed", () => {
+  const same = harness({ store: cred(NOW - 1_000), refreshTo: cred(NOW + 8 * 60 * 60 * 1000, "tok-b") });
+  same.deps.pinnedEmail = () => "A@example.com";
+  same.deps.storeEmail = () => "a@example.com";
+  assert.equal(freshenToken("/cfg", same.deps), "refreshed");
+  const unpinned = harness({ store: cred(NOW - 1_000), refreshTo: cred(NOW + 8 * 60 * 60 * 1000, "tok-b") });
+  unpinned.deps.pinnedEmail = () => null;
+  unpinned.deps.storeEmail = () => "b@example.com";
+  assert.equal(freshenToken("/cfg", unpinned.deps), "refreshed");
+});

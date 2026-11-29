@@ -35,7 +35,7 @@ function fakeHost(windows: string[]) {
   };
 }
 
-test("the service rebinds a hosted session now, then types the continuation into its window", () => {
+test("the service moves a hosted session now by takeover in its window (3.1); nothing is typed after", () => {
   const store = approvedNow("claude/work/sid-1");
   const host = fakeHost(["claude/work/sid-1"]);
   const calls: string[][] = [];
@@ -48,8 +48,8 @@ test("the service rebinds a hosted session now, then types the continuation into
     notify: (n) => notes.push(n),
     log: () => {},
   });
-  assert.deepEqual(calls, [["rebind", "b", "--profile", "work"]]);
-  assert.deepEqual(host.typed, ["claude/work/sid-1"]);
+  assert.deepEqual(calls, [["takeover", "sid-1", "--to", "b", "--provider", "claude", "--in-place", "--hosted", "claude/work/sid-1", "--prompt", "Continue where you left off."]]);
+  assert.deepEqual(host.typed, []);
   assert.equal(done[0].state, "done");
   assert.equal(notes[0].kind, "success");
   assert.match(notes[0].message, /carries on by itself/);
