@@ -18,7 +18,8 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd,
 
 /** A git repo on branch `main` with one commit. */
 function repo(): string {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "asw-gitb-repo-")));
+  // .native: Windows hands out the temp folder as an 8.3 short name (RUNNER~1); the code under test sees the long one.
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-gitb-repo-")));
   git(d, "init", "-q", "-b", "main");
   git(d, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "c");
   return d;
@@ -46,7 +47,8 @@ test("parseLsofCwds reads every pid's cwd from one lsof -Fpn listing", () => {
   assert.deepEqual([...parseLsofCwds("")], []);
 });
 
-test("pidCwds: a pid that is gone does not cost the live ones their folder", () => {
+// Windows has no way to read another process's working folder: pidCwd answers null there by design.
+test("pidCwds: a pid that is gone does not cost the live ones their folder", { skip: process.platform === "win32" }, () => {
   const gone = 2 ** 22 - 7; // above macOS's pid range
   const cwds = pidCwds([process.pid, gone]);
   assert.equal(fs.realpathSync(cwds.get(process.pid)!), fs.realpathSync(process.cwd()));

@@ -36,6 +36,8 @@ const skip = await openDriver(":memory:").then(
   (e) => (e instanceof StoreUnavailable ? e.message : (() => { throw e; })()),
 );
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+/** The bridge and run tests start a fake `claude`: a script with a shebang, which Windows cannot spawn. */
+const skipFake = skip || (process.platform === "win32" ? "the fake agent is a script with a shebang" : false);
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "asw-launch-")));
 const T0 = Date.UTC(2026, 10, 20, 10, 0, 0);
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -279,7 +281,8 @@ test("store: a locked store never blocks the launch path — the whole call give
     const t = Date.now();
     assert.equal(writeLaunch(file, base(), {}), false);
     const took = Date.now() - t;
-    assert.ok(took < 400, `took ${took} ms`);
+    // A few 150 ms busy waits at most; the ceiling catches a fall back to a long timeout, with room for slow CI runners.
+    assert.ok(took < 1_200, `took ${took} ms`);
     await lock.done;
     assert.equal(writeLaunch(file, base(), { pid: 7 }), true);
     assert.equal(findLaunch(file, "claude", "work", UUID)!.pid, 7);
@@ -287,8 +290,12 @@ test("store: a locked store never blocks the launch path — the whole call give
 });
 
 test("store: an unopenable store is a skip, not a throw", () => {
-  assert.equal(writeLaunch("/dev/null/nope/agent-switch.db", base(), {}), false);
-  assert.equal(findLaunch("/dev/null/nope/agent-switch.db", "claude", "work", UUID), null);
+  // A folder under a regular file can be made on no platform (/dev/null/… can on Windows: it is just D:\dev\null).
+  const file = path.join(tmp(), "a-file");
+  fs.writeFileSync(file, "");
+  const db = path.join(file, "nope", "agent-switch.db");
+  assert.equal(writeLaunch(db, base(), {}), false);
+  assert.equal(findLaunch(db, "claude", "work", UUID), null);
 });
 
 // --- reconcile and retention ----------------------------------------------------------------
@@ -393,7 +400,7 @@ process.stdin.on("data", (d) => { buf += d; let i; while ((i = buf.indexOf("\\n"
   process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false, duration_ms: 1 }) + "\\n"); } });
 process.stdin.on("end", () => process.exit(0));`;
 
-test("bridge --new (claude): mints the session id, holds its lease from the start, records the launch; a user close reads as ended", { skip }, () => {
+test("bridge --new (claude): mints the session id, holds its lease from the start, records the launch; a user close reads as ended", { skip: skipFake }, () => {
   const h = home(CHATTY);
   const code = `const { cmdBridge } = await import(${JSON.stringify(bridgeMod)});
 const { InputLeases } = await import(${JSON.stringify(leaseMod)});
@@ -425,7 +432,7 @@ console.log(JSON.stringify({ after: leases.read(globalThis.__key) }));`;
   assert.equal(r.failReason, null);
 });
 
-test("bridge --new (claude): a chat closed without a reason (the app went away) is not marked closed", { skip }, () => {
+test("bridge --new (claude): a chat closed without a reason (the app went away) is not marked closed", { skip: skipFake }, () => {
   const h = home(CHATTY);
   const r = runIn(h, `const { cmdBridge } = await import(${JSON.stringify(bridgeMod)}); await cmdBridge("claude", "work", { new: true, cwd: process.env.AGENT_SWITCH_HOME });`, JSON.stringify({ cmd: "send", text: "hi" }) + "\n");
   assert.equal(r.status, 0, r.stderr);
@@ -434,7 +441,7 @@ test("bridge --new (claude): a chat closed without a reason (the app went away) 
   assert.ok(x.firstPromptAt && x.endedAt);
 });
 
-test("bridge --new (claude): a rejected --session-id falls back once, unnamed, and binds when init names it", { skip }, () => {
+test("bridge --new (claude): a rejected --session-id falls back once, unnamed, and binds when init names it", { skip: skipFake }, () => {
   const h = home(`if (process.argv.includes("--session-id")) process.exit(2);\n${CHATTY}`);
   const r = runIn(h, `const { cmdBridge } = await import(${JSON.stringify(bridgeMod)}); await cmdBridge("claude", "work", { new: true, cwd: process.env.AGENT_SWITCH_HOME });`, JSON.stringify({ cmd: "send", text: "hi" }) + "\n");
   assert.equal(r.status, 0, r.stderr);
@@ -447,7 +454,7 @@ test("bridge --new (claude): a rejected --session-id falls back once, unnamed, a
   assert.equal(rs[0].sessionId, "5e1d7c3a-0000-4000-8000-00000000000b");
 });
 
-test("bridge --new (claude): a second failure is recorded, not retried again", { skip }, () => {
+test("bridge --new (claude): a second failure is recorded, not retried again", { skip: skipFake }, () => {
   const h = home(`process.exit(2);`);
   const r = runIn(h, `const { cmdBridge } = await import(${JSON.stringify(bridgeMod)}); await cmdBridge("claude", "work", { new: true, cwd: process.env.AGENT_SWITCH_HOME });`);
   assert.equal(r.status, 0, r.stderr);
@@ -457,7 +464,7 @@ test("bridge --new (claude): a second failure is recorded, not retried again", {
   assert.equal(rs[0].failReason, "exit-2");
 });
 
-test("bridge resume: refreshes an AS launch, records a resume that fails within the grace period, creates none for an external session", { skip }, () => {
+test("bridge resume: refreshes an AS launch, records a resume that fails within the grace period, creates none for an external session", { skip: skipFake }, () => {
   const h = home(`process.stderr.write("No conversation found\\n"); process.exit(1);`);
   const cfg = path.join(h, "claude", "work", "config");
   fs.mkdirSync(path.join(cfg, "projects", "-w"), { recursive: true });
@@ -479,7 +486,7 @@ test("bridge resume: refreshes an AS launch, records a resume that fails within 
   assert.equal(records(h).length, 1, "an external session gets no launch record");
 });
 
-test("bridge resume: the pre-flight refuses while the launch's own evidence says it still runs", { skip }, () => {
+test("bridge resume: the pre-flight refuses while the launch's own evidence says it still runs", { skip: skipFake }, () => {
   const h = home(CHATTY);
   const cfg = path.join(h, "claude", "work", "config");
   fs.mkdirSync(path.join(cfg, "projects", "-w"), { recursive: true });
@@ -500,7 +507,7 @@ test("bridge resume: the pre-flight refuses while the launch's own evidence says
 
 const profilesMod = new URL("../src/commands/profiles.js", import.meta.url).href;
 
-test("run: a fresh interactive start gets a minted id and a record; resume, non-session and unknown invocations pass through untouched", { skip }, () => {
+test("run: a fresh interactive start gets a minted id and a record; resume, non-session and unknown invocations pass through untouched", { skip: skipFake }, () => {
   const h = home(`process.exit(0);`);
   const go = (args: string[], env: NodeJS.ProcessEnv = {}) =>
     runIn(h, `const { cmdRun } = await import(${JSON.stringify(profilesMod)}); cmdRun("claude", "work", ${JSON.stringify(args)}, process.env.AGENT_SWITCH_HOME);`, "", env);
