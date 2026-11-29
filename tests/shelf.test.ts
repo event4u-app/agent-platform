@@ -15,6 +15,8 @@ function repo() {
   const dir = tmp("asw-shelf-repo-");
   const g = (...a: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" });
   g("init", "-q", "-b", "main");
+  // Windows runners check out with CRLF by default; the files here are compared byte for byte.
+  g("config", "core.autocrlf", "false");
   fs.writeFileSync(path.join(dir, "a.ts"), "one\n");
   fs.mkdirSync(path.join(dir, "src"));
   fs.writeFileSync(path.join(dir, "src", "b.ts"), "two\n");
@@ -32,7 +34,7 @@ test("parseStashList: ref, message and branch from git's prefix", () => {
 });
 
 test("inside: only paths in the folder", () => {
-  assert.equal(inside("/r", "a/b.ts"), "/r/a/b.ts");
+  assert.equal(inside("/r", "a/b.ts"), path.resolve("/r", "a", "b.ts"));
   assert.equal(inside("/r", "../x"), null);
   assert.equal(inside("/r", "/etc/passwd"), null);
 });
