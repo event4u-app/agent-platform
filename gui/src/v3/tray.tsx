@@ -18,6 +18,7 @@ import { LimitSkeleton, TrayAccount, type LimitAccount } from "./limits.js";
 import { NeedsZone, type AwayDigest, type NeedItem } from "./needs.js";
 import { DEFAULT_SORT, SessionsZone, sortLive, type RowSession } from "./sessions.js";
 import { useEngaged, useHeldOrder } from "./held-order.js";
+import { trayMaxHeight } from "../redesign/tray/tray-height.js";
 
 export const TRAY_SESSIONS = 5;
 
@@ -57,8 +58,12 @@ export function V3Tray({
   lastActiveOf,
   appFor,
   picks,
+  maxHeight = trayMaxHeight(),
   on,
 }: {
+  /** The card's tallest height: the window follows the card and stops there, so the card stops first and its
+   *  sessions box scrolls — the footer is never cut off (owner, 2026-11-29). */
+  maxHeight?: number;
   /** Where a plain start of each tool goes and why (`dir --plain --json`); absent = not read. */
   picks?: Partial<Record<TrayTool, { name: string | null; why: string[] }>>;
   /** Last activity per session key, for the window's default order. */
@@ -106,8 +111,8 @@ export function V3Tray({
   const limits = accounts.filter((a) => a.tool === tab).map((a) => (pick?.name ? { ...a, next: a.name === pick.name } : a));
   return (
     <div
-      className="w-[360px] overflow-hidden rounded-xl border border-ac-line2 bg-ac-panel"
-      style={{ boxShadow: "var(--ac-shadow)" }}
+      className="flex w-[360px] flex-col overflow-hidden rounded-xl border border-ac-line2 bg-ac-panel [&>*]:shrink-0"
+      style={{ boxShadow: "var(--ac-shadow)", maxHeight }}
     >
       <button
         type="button"
@@ -170,12 +175,13 @@ export function V3Tray({
         />
       </div>
       {/* One box under the switch, same width and look (border, radius, inset fill).
-          The tray window stops at 720 px (TRAY_MAX_HEIGHT): the box scrolls, head and footer stay. */}
-      <div className="px-3 pb-3">
+          The card stops at `maxHeight` (720 px, less on a short screen): this box gives way and scrolls,
+          head, needs and footer keep their height. */}
+      <div className="flex min-h-0 !shrink flex-col px-3 pb-3">
         <div
           role="region"
           aria-label={TOOL_NAME[tab]}
-          className="max-h-[400px] overflow-y-auto rounded-md border border-ac-line bg-ac-bg"
+          className="max-h-[400px] min-h-0 overflow-y-auto rounded-md border border-ac-line bg-ac-bg"
         >
           <div className="pb-1" data-session-list {...holdBind}>
             <SessionsZone

@@ -184,3 +184,17 @@ describe("the tray's limits before any account is read (skeleton)", () => {
     expect(screen.queryByRole("status", { name: "Loading limits" })).toBeNull();
   });
 });
+
+describe("the tray card stops at its height (owner, 2026-11-29: the footer was cut off)", () => {
+  it("caps itself, and only the sessions box gives way: head, needs and footer keep their height", () => {
+    const { container } = render(<V3Tray nowMs={0} maxHeight={480} needs={need} away={null} sessions={[s("claude/work/1")]} accounts={[acc("claude", "work")]} on={on()} />);
+    const card = container.firstElementChild as HTMLElement;
+    expect(card.style.maxHeight).toBe("480px");
+    expect(card.className).toMatch(/flex-col/);
+    expect(card.className).toContain("[&>*]:shrink-0");
+    const box = screen.getByRole("region", { name: "Claude" });
+    expect(box.className).toContain("min-h-0");
+    expect(box.className).toContain("overflow-y-auto");
+    expect((box.parentElement as HTMLElement).className).toMatch(/min-h-0.*!shrink|!shrink.*min-h-0/);
+  });
+});
