@@ -43,11 +43,15 @@ import { startTabs, type LayoutStore } from "./layout.js";
 import { actionFor, DEFAULT_KEYS, label as keyLabel, type Action, type Binding } from "./keys.js";
 import { EMPTY_TABS, canReopen, canShift, closable, closeOthers, closeTab, closeToLeft, closeToRight, closeUnpinned, shiftTab, isPageTab, mainTab, moveTab, nextActive, openAnother, openInDefault, openTab, pinTab, reopenTab, seedTabs, sessionOf, unpinTab, type TabState } from "./tabs.js";
 import { NeedRow, needSession, nextFocus } from "./needs.js";
+import { SessionNews } from "./session-news.js";
 import { canCopy, copyConversation } from "./copy-source.js";
 import { stopTurn } from "./turn-stop.js";
 import { Switcher } from "./overlays.js";
 import { DEFAULT_GROUP, GROUP_LABEL, SORT_LABEL, liveOrder, type GroupBy, type SortBy } from "./sessions.js";
 
+
+/** A session quiet up to this long still counts as Current in the Sessions window (owner, 2026-11-29). */
+const CURRENT_MS = 3_600_000;
 export interface V3Data {
   nowMs: number;
   health: { state: "ready" } | { state: "down"; sinceMs: number; hostedRunning: number; elsewhere?: true };
@@ -310,6 +314,8 @@ export function V3Window({
   const [tableGroup, setTableGroup] = useState<"none" | "project" | undefined>(saved?.tableGroup);
   const [pinnedOnly, setPinnedOnly] = useState(saved?.pinnedOnly ?? false);
   const [focusedNeed, setFocusedNeed] = useState<string | null>(null);
+  /** The Needs-you sheet filtered to one session, from its terminal's button; null: everything. */
+  const [newsFor, setNewsFor] = useState<string | null>(null);
   // Opens on Running, as alternative B shows it (owner, 2026-11-25); ⌘J brings Needs you to the front.
   const [paneTab, setPaneTab] = useState<"you" | "running" | "other">("running");
   // Needs you splits into what a session asks and what the app asks (limits, sign-ins, updates) (owner, 2026-11-25).
@@ -547,7 +553,8 @@ export function V3Window({
   }, [newSession]);
   // The sheet opens on its first item, so ↵ and L answer the row it shows focused (its head says so).
   const inboxShown = overlay === "inbox";
-  const openInbox = () => (setFocusedNeed(needs[0]?.id ?? null), setOverlay("inbox"));
+  const openInbox = () => (setNewsFor(null), setFocusedNeed(needs[0]?.id ?? null), setOverlay("inbox"));
+  const openSessionNews = (key: string) => (setNewsFor(key), setFocusedNeed(needs.find((n) => needSession(n) === key)?.id ?? null), setOverlay("inbox"));
   const inboxDone = useRef<number | null>(null);
   useEffect(() => {
     if (!inbox || inboxDone.current === inbox.n) return;
@@ -582,7 +589,7 @@ export function V3Window({
       // ⌘J walks the Needs you items: that tab comes to the front first, then the item takes focus.
       // An item about a child focuses the child's row in the tree instead: the tab that lists its session.
       const root = focusChild ? findChild(data.sessions, focusChild)?.root : undefined;
-      const want = focusChild ? (root && statusGroup(root) === "Idle" ? "other" : "running") : "you";
+      const want = focusChild ? (root && !isCurrent(root) ? "other" : "running") : "you";
       // In the sheet the item is shown there: the panes behind it stay as they are.
       if (overlay === "inbox") return void [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-label="Needs you"] [data-need]')].find((el) => el.dataset.need === focusedNeed)?.focus();
       if (paneTab !== want) return setPaneTab(want);
@@ -1020,6 +1027,13 @@ export function V3Window({
   // What waits on you from a session: its own needs-you state, or an item (approval, question, CI) about it.
   const waitingKeys = new Set([...liveSessions.filter((x) => statusGroup(x) === "Needs you").map((x) => x.key), ...needs.map(needSession).filter((k): k is string => !!k)]);
   const waiting = found.filter((x) => waitingKeys.has(x.key));
+  // Current: what works now or was active in the last hour; 24h: every session of the day. A waiting session is
+  // in both where it fits — Needs you is a filter over the list, not a place of its own (owner, 2026-11-29).
+  const isCurrent = (x: RowSession) => {
+    const t = x.lastActiveMs ?? lastActiveOf(x.key);
+    return x.state === "working" || (t != null && data.nowMs - t <= CURRENT_MS);
+  };
+  const current = found.filter(isCurrent);
   // An item about a session this list does not hold (ended, filtered, another machine) still shows, as its own row.
   const orphanNeeds = foundNeeds.filter((n) => { const k = needSession(n); return !!k && !waiting.some((x) => x.key === k); });
   // One unit for all three counts, so Needs you reads Sessions + System: each item once, and a waiting session with no item of its own once.
@@ -1038,7 +1052,7 @@ export function V3Window({
           </IconButton>
         </span>
       </div>
-      {/* Alternative B (owner, 2026-11-25): three tabs instead of stacked zones — Needs you, Running, Other —
+      {/* Alternative B (owner, 2026-11-25): three tabs instead of stacked zones — Needs you, Current, 24h —
           one list at a time; Last 7 days and Older at the foot. The title bar's search finds sessions. */}
       <div className="shrink-0 px-2.5 pt-2" data-pane-tabs="">
         <Segmented
@@ -1050,8 +1064,8 @@ export function V3Window({
           onChange={setPaneTab}
           options={[
             { value: "you", label: <>Needs you <PaneCount n={sessionAsks + systemAsks} tone={sessionAsks + systemAsks ? "warn" : undefined} /></> },
-            { value: "running", label: <>Running <PaneCount n={liveSessions.filter((x) => !waitingKeys.has(x.key) && statusGroup(x) === "Running").length} /></> },
-            { value: "other", label: <>Other <PaneCount n={liveSessions.filter((x) => !waitingKeys.has(x.key) && statusGroup(x) === "Idle").length} /></> },
+            { value: "running", label: <>Current <PaneCount n={current.length} /></> },
+            { value: "other", label: <>24h <PaneCount n={found.length} /></> },
           ]}
         />
       </div>
@@ -1075,9 +1089,8 @@ export function V3Window({
           <NeedsZone full items={foundNeeds.filter((n) => !needSession(n))} away={data.away} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onMore={openInbox} onAway={() => act({ type: "away" })} />
         ) : (
         <SessionsZone
-          // Needs you › Sessions: the waiting sessions as normal tiles; Running; Other: inactive, older ones.
-          // Each session sits in one place only (owner, 2026-11-25).
-          sessions={paneTab === "you" ? waiting : found.filter((x) => !waitingKeys.has(x.key) && statusGroup(x) === (paneTab === "running" ? "Running" : "Idle"))}
+          // Needs you › Sessions: the waiting sessions as normal tiles; Current; 24h (owner, 2026-11-29).
+          sessions={paneTab === "you" ? waiting : paneTab === "running" ? current : found}
           activeKey={activeSession}
           sort="activity"
           // No groups, nothing to fold, no sort menu: newest activity on top, always (owner, 2026-11-25).
@@ -1129,7 +1142,7 @@ export function V3Window({
   const decision = overlay && typeof overlay === "object" && "decide" in overlay ? data.decision(overlay.decide) : null;
   const close = () => setOverlay(null);
   // The sheet's focus was its own: closing it leaves no item focused behind it.
-  const closeInbox = () => (close(), setFocusedNeed(null));
+  const closeInbox = () => (close(), setFocusedNeed(null), setNewsFor(null));
   /** The End dialog's facts: what stops with the session (its running children) and whether the vault keeps it. */
   const endFacts = (key: string) => {
     const s = data.sessions.find((x) => x.key === key);
@@ -1164,7 +1177,12 @@ export function V3Window({
     ) : overlay === "inbox" ? (
       // Full height under the title bar, on the right, like v2's notifications sheet (owner, 2026-11-24).
       <Anchored onClose={closeInbox} className="absolute bottom-0 right-0 top-11 z-10">
-        <InboxPopover sheet items={needs} history={data.history} focusedId={focusedNeed} nowMs={data.nowMs} always={(n) => !!data.chatHere?.(n.subject)} onVerb={(n) => (closeInbox(), onVerb(n))} onAllLater={() => (closeInbox(), act({ type: "needs-later-all", updates: needs.filter((n) => n.kind === "update").map((n) => ({ id: n.id, version: n.version })) }))} />
+        <InboxPopover
+          sheet
+          items={newsFor ? needs.filter((n) => needSession(n) === newsFor) : needs}
+          history={newsFor ? data.history.filter((h) => h.session === newsFor) : data.history}
+          only={newsFor ? { title: rowOf(newsFor)?.title ?? newsFor, onShowAll: () => setNewsFor(null) } : undefined}
+          focusedId={focusedNeed} nowMs={data.nowMs} always={(n) => !!data.chatHere?.(n.subject)} onVerb={(n) => (closeInbox(), onVerb(n))} onAllLater={() => (closeInbox(), act({ type: "needs-later-all", updates: needs.filter((n) => n.kind === "update").map((n) => ({ id: n.id, version: n.version })) }))} />
       </Anchored>
     ) : overlay === "new" ? (
       <NewSessionDialog key={`${data.newSession.initial.folder}|${startPreset?.account ?? ""}`} initial={startPreset ?? data.newSession.initial} facts={data.newSession.facts} onClose={() => (close(), setStartPreset(null), act({ type: "start-draft", plan: null }))} onChange={(plan) => act({ type: "start-draft", plan })} onStart={(plan) => (close(), setStartPreset(null), act({ type: "start", plan }))} />
@@ -1320,6 +1338,7 @@ export function V3Window({
     ) : null;
 
   return (
+    <SessionNews.Provider value={openSessionNews}>
     <Shell
       frame={frame}
       health={data.health.state}
@@ -1347,6 +1366,7 @@ export function V3Window({
       }
       actions={{ onSearch: () => setOverlay("palette"), onStart: () => setOverlay("new"), onSettings: (newTab) => openPage("settings", newTab), onInbox: () => (overlay === "inbox" ? setOverlay(null) : openInbox()), onHistory: () => setOverlay((o) => (o === "history" ? null : "history")), onRestart: () => act({ type: "restart-engine" }) }}
     />
+    </SessionNews.Provider>
   );
 }
 

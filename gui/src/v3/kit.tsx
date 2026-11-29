@@ -159,6 +159,15 @@ const TIP_BOX = "pointer-events-none w-max max-w-[220px] rounded-md border borde
  * pane, so a pane that scrolls or clips (a tool window's list) never cuts it (owner, 2026-11-27); it
  * stays inside the window, shifted left or right as needed. Outside a shell (tests) it stays inline.
  */
+// Focus opens a tip only when the keyboard moved it there: focus the app sets (restoring an opener, the window
+// coming forward) is not the user asking what a control does.
+let keyboard = false;
+if (typeof window !== "undefined") {
+  document.addEventListener("keydown", (e) => void (!e.metaKey && !e.ctrlKey && !e.altKey && (keyboard = true)), true);
+  document.addEventListener("pointerdown", () => void (keyboard = false), true);
+  window.addEventListener("blur", () => void (keyboard = false));
+}
+
 export function Tip({ text, children }: { text: string; children: ReactNode }) {
   const ref = useRef<HTMLSpanElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -178,7 +187,7 @@ export function Tip({ text, children }: { text: string; children: ReactNode }) {
     setAt(null);
   };
   return (
-    <span ref={ref} className="group/tip relative inline-flex" onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
+    <span ref={ref} className="group/tip relative inline-flex" onMouseEnter={show} onMouseLeave={hide} onFocus={() => keyboard && show()} onBlur={hide}>
       {children}
       {at ? (
         createPortal(<TipOnShell text={text} at={at} />, at.shell)

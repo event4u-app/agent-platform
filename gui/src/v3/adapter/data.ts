@@ -129,7 +129,7 @@ export function doneToday(history: readonly HistoryRow[], now: number): DoneItem
     })
     .sort((a, b) => b.doneAt.localeCompare(a.doneAt))
     .filter((h) => !seen.has(h.id) && !!seen.add(h.id))
-    .map(({ id, who, what, doneAt }) => ({ id, who, what, doneAt }));
+    .map(({ id, who, what, doneAt, session }) => ({ id, who, what, doneAt, ...(session ? { session } : {}) }));
 }
 
 /** The window label the limits strip uses for a usage window key. */

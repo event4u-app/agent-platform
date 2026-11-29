@@ -103,8 +103,8 @@ async function mount({ engineRunning = true } = {}) {
 
 /** Idle starts folded (owner, 2026-11-24): open it to reach an idle session's row. Not counted as a user click. */
 function openIdle() {
-  // Idle sessions are listed on the Other tab (owner, 2026-11-25); opening it was never a counted click.
-  fireEvent.click(screen.getByRole("radio", { name: /^Other/ }));
+  // Every session of the day is listed on the 24h tab (owner, 2026-11-29); opening it was never a counted click.
+  fireEvent.click(screen.getByRole("radio", { name: /^24h/ }));
 }
 
 let clicks = 0;

@@ -14,6 +14,7 @@ import { Act, AccountMark, Chip, inShell, Strip } from "./kit.js";
 import { Segmented } from "../ui/Segmented.js";
 import { tone } from "./limits.js";
 import { XtermBox } from "../redesign/screens/terminal-sheet.js";
+import { SessionNewsButton } from "./session-news.js";
 import type { TermBackend } from "../terminal.js";
 import type { SessionCache } from "../transforms.js";
 import { sessionHints, type Hint } from "./hints.js";
@@ -688,11 +689,10 @@ export function HintStrip({ s, dismissed, onDismiss, onAction, canCompact = true
 /**
  * Proposal C: no strip of its own. Where it runs is the session bar's chip;
  * Focus terminal, Take over and Copy conversation are in the session's ⋯ menu.
- * `readOnlyTitle`: what the read-only view leaves out, on hover.
  */
-export function ExternalBody({ facts, lastLine, timeline, readOnlyTitle }: { facts: ReactNode; lastLine: string | null; timeline?: ReactNode; readOnlyTitle?: string | null }) {
+export function ExternalBody({ facts, lastLine, timeline }: { facts: ReactNode; lastLine: string | null; timeline?: ReactNode }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col" title={readOnlyTitle ?? undefined}>
+    <div className="flex min-h-0 flex-1 flex-col">
       {/* v3.1: the read-only timeline replaces the facts once it can be read (D-mirror). */}
       {timeline ?? (
         <div className="min-h-0 flex-1 space-y-3 relative overflow-y-auto px-5 py-4 text-[12.5px] text-ac-soft">
@@ -753,6 +753,12 @@ export const TERMINAL_LOOK = { fontSize: 12.5, lineHeight: 1.5, fontFamily: '"IB
  * pty only runs agent-switch). Closing it ends this view only — tmux keeps the
  * session (spec §6.4: never re-rendered or summarised).
  */
-export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit }: { sessionKey: string; vars: Record<string, string>; followTheme: boolean; backend: TermBackend; onExit: (code: number | null) => void }) {
-  return <XtermBox key={sessionKey} args={["host", "attach", sessionKey]} backend={backend} onExit={onExit} look={{ theme: xtermTheme(vars, followTheme), ...TERMINAL_LOOK }} />;
+export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit, promptStrip }: { sessionKey: string; vars: Record<string, string>; followTheme: boolean; backend: TermBackend; onExit: (code: number | null) => void; /** The strip for the prompt Claude Code's sticky line names (null: no such line now); it replaces that line. */ promptStrip?: (line: string | null) => ReactNode }) {
+  const [sticky, setSticky] = useState<string | null>(null);
+  return (
+    <>
+      {promptStrip?.(sticky)}
+      <XtermBox key={sessionKey} args={["host", "attach", sessionKey]} backend={backend} onExit={onExit} look={{ theme: xtermTheme(vars, followTheme), ...TERMINAL_LOOK }} tools={<SessionNewsButton sessionKey={sessionKey} />} onStickyPrompt={promptStrip ? setSticky : undefined} />
+    </>
+  );
 }

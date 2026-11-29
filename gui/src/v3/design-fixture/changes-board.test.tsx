@@ -14,6 +14,9 @@ vi.mock("@xterm/xterm", () => ({
     open() {}
     focus() {}
     onData() {}
+    onRender() {
+      return { dispose() {} };
+    }
     write() {}
     dispose() {}
   },
@@ -37,5 +40,34 @@ describe("the Changes board", () => {
     expect(screen.getByText("8 commits on dev/v3 without a PR")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Create PR…" })).toBeTruthy();
     expect(screen.queryByRole("alert", { name: /without a PR/ })).toBeNull();
+  });
+});
+
+describe("the last-message strip in the window (owner, 2026-11-27)", () => {
+  it("sits under the session bar, as the compact hint does, with the open session's last message", () => {
+    render(<Scene />);
+    fireEvent.click(screen.getAllByRole("button", { name: /v3 engine: event store \+ ingest/ })[0]);
+    const strip = screen.getByRole("status", { name: "Your last message" });
+    expect(strip.textContent).toContain("Run the store tests and fix what fails");
+    // Under the session bar: the strip follows the bar's View switch in the document.
+    const bar = screen.getByRole("radiogroup", { name: "View" });
+    expect(bar.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show context" }));
+    expect(screen.getByRole("list", { name: "Context" }).textContent).toContain("Plan the v3 engine's event store");
+  });
+});
+
+describe("the last-message boards", () => {
+  it("their steps reach the strip, closed and with its context unfolded", () => {
+    for (const [name, open] of [["last-message", false], ["last-message-open", true]] as const) {
+      const { unmount } = render(<Scene />);
+      for (const s of BOARDS[name].steps ?? []) {
+        if (!("click" in s)) continue;
+        fireEvent.click(screen.getAllByRole("button", { name: new RegExp(s.click.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) })[0]);
+      }
+      expect(screen.getByRole("status", { name: "Your last message" })).toBeTruthy();
+      expect(!!screen.queryByRole("list", { name: "Context" })).toBe(open);
+      unmount();
+    }
   });
 });

@@ -202,6 +202,11 @@ describe("workbench (spec §6)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("the read-only chat carries no tooltip of its own: hovering anywhere in it shows nothing (bad-tooltip, 2026-11-29)", () => {
+    const { container } = render(<ExternalBody facts={null} lastLine={null} timeline={<p>the chat</p>} />);
+    expect(container.querySelector("[title]")).toBeNull();
+  });
+
   it("a session in the user's own terminal: its facts and its last line (D-mirror)", () => {
     render(<ExternalBody facts={<p>work · main</p>} lastLine="41 passed" />);
     expect(screen.getByText("work · main")).toBeTruthy();

@@ -228,7 +228,7 @@ export function parseHistory(v: unknown): HistoryRow[] {
   return arr(v)
     .map(obj)
     .filter((h) => typeof h.id === "string" && typeof h.doneAt === "string")
-    .map((h) => ({ id: h.id as string, kind: str(h.kind) ?? "", who: str(h.who) ?? "", what: str(h.what) ?? "", doneAt: h.doneAt as string }));
+    .map((h) => ({ id: h.id as string, kind: str(h.kind) ?? "", who: str(h.who) ?? "", what: str(h.what) ?? "", doneAt: h.doneAt as string, ...(typeof h.session === "string" ? { session: h.session } : {}) }));
 }
 
 export interface AgentInfo {

@@ -10,7 +10,7 @@ import { Button } from "../ui/Button.js";
 import { TextInput } from "../ui/TextInput.js";
 import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import { sessionMarkdown } from "./chat-export.js";
-import { Act, Strip } from "./kit.js";
+import { Act } from "./kit.js";
 import { Markdown } from "./markdown/Markdown.js";
 import { fold, type AsEvent, type ChatRow, type DiffHunk } from "./timeline.js";
 import { VirtualList } from "./virtual.js";
@@ -319,13 +319,6 @@ export function EarlierTurns({ prompts, load }: { prompts: number; load: () => P
   );
 }
 
-/** "3 internal lines not shown" with the kinds, for a tooltip; null when nothing was dropped. Pure. */
-export function hiddenText(hidden: Record<string, number>): string | null {
-  const n = Object.values(hidden).reduce((a, b) => a + b, 0);
-  if (!n) return null;
-  return [`${n} internal ${n === 1 ? "line" : "lines"} not shown`, ...Object.entries(hidden).map(([k, c]) => `${k}: ${c}`)].join("\n");
-}
-
 /** Put text on the clipboard that is still being read. The clipboard item is created inside the
  *  click, so the browser keeps the user's gesture while the text arrives. */
 function copyLater(text: Promise<string>): Promise<void> {
@@ -372,15 +365,6 @@ export interface Earlier {
   all: () => Promise<readonly AsEvent[]>;
 }
 
-/** The latest prompt above the row at the top of the view; none while it is still in view. Pure. */
-export function promptAbove(rows: readonly ChatRow[], top: number): Extract<ChatRow, { k: "user" }> | null {
-  for (let i = Math.min(top, rows.length) - 1; i >= 0; i--) {
-    const r = rows[i];
-    if (r.k === "user") return r;
-  }
-  return null;
-}
-
 /** The prompts that give the pinned one its context: the last five up to it, and the chat's
  *  first when it is not among them. Pure. */
 export function promptContext(rows: readonly ChatRow[], pinned: Extract<ChatRow, { k: "user" }>): { recent: string[]; first: string | null } {
@@ -390,16 +374,39 @@ export function promptContext(rows: readonly ChatRow[], pinned: Extract<ChatRow,
   return { recent: recent.map((r) => r.text), first: upTo.length > recent.length ? upTo[0].text : null };
 }
 
-/** Longer than this, or on more than two lines, a single prompt is cut and its strip unfolds. */
+/** The latest prompt above the row at the top of the view; none while it is still in view. Pure. */
+export function promptAbove(rows: readonly ChatRow[], top: number): Extract<ChatRow, { k: "user" }> | null {
+  for (let i = Math.min(top, rows.length) - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (r.k === "user") return r;
+  }
+  return null;
+}
+
+/** The prompt a terminal's own sticky line names (Claude Code shows it while the prompt is scrolled out of
+ *  view, cut to the terminal's width): the latest prompt that starts with it. Pure. */
+export function promptNamed(rows: readonly ChatRow[], line: string): Extract<ChatRow, { k: "user" }> | null {
+  const flat = (t: string) => t.replace(/\s+/g, " ").trim();
+  const head = flat(line.replace(/…\s*$/, ""));
+  if (!head) return null;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (r.k === "user" && flat(r.text).startsWith(head)) return r;
+  }
+  return null;
+}
+
+/** Longer than this, or on more than two lines, a single message is cut and its strip unfolds. */
 const PIN_CUT = 180;
 
-/** The prompt the view is answering, in the same IDE strip as the session's blocker strip
- *  (owner, 2026-11-27): two lines. Its button unfolds the chat's first prompt and the last five,
- *  for the whole context; `loadFirst` reads the first prompt when the chat is read from the end. */
-export function PromptPin({ recent, first, loadFirst }: { recent: readonly string[]; first: string | null; loadFirst?: () => Promise<string | null> }) {
+/** The prompt the view is answering, in the compact hint's strip look (owner, 2026-11-27): shown only while
+ *  that prompt is out of view (owner, 2026-11-29). Two lines; Show context unfolds the chat's first message
+ *  and the last five. `loadFirst` reads the first message when only the end was read. */
+export function PromptStrip({ recent, first, loadFirst }: { recent: readonly string[]; first: string | null; loadFirst?: () => Promise<string | null> }) {
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState<string | null>(null);
   const text = recent[recent.length - 1] ?? "";
+  if (!text) return null;
   const head = first ?? loaded;
   const more = recent.length > 1 || first != null || !!loadFirst || text.length > PIN_CUT || text.split("\n").length > 2;
   const toggle = () => {
@@ -407,36 +414,31 @@ export function PromptPin({ recent, first, loadFirst }: { recent: readonly strin
     setOpen((o) => !o);
   };
   return (
-    <Strip
-      role="note"
-      label="Your last message"
-      icon={<MessageSquare className="text-ac-muted" aria-hidden />}
-      end={
-        more && (
-          <Act kind="ghost" expanded={open} onClick={toggle}>
+    <div role="status" aria-label="Your last message" className="shrink-0 border-b border-ac-line bg-ac-panel">
+      <div className="flex items-center gap-3 px-4 py-1.5">
+        <MessageSquare className="size-4 shrink-0 text-ac-info-text" aria-hidden />
+        <p data-prompt-text="" className="line-clamp-2 min-w-0 flex-1 whitespace-pre-wrap text-xs leading-snug text-ac-soft">
+          {text}
+        </p>
+        {more && (
+          <Act kind="accent" expanded={open} onClick={toggle}>
             {open ? "Hide" : "Show context"}
           </Act>
-        )
-      }
-      below={
-        open && (
-          <ol aria-label="Context" className="max-h-[50vh] overflow-y-auto border-t border-ac-line px-4 py-2 pl-11">
-            {[...(head ? [{ k: "first", t: head }] : []), ...recent.map((t, i) => ({ k: `r${i}`, t }))].map((m, i) => (
-              <li key={m.k} className={cn("py-1.5 text-xs leading-snug", i > 0 && "border-t border-ac-line")}>
-                {m.k === "first" && <span className="ac-caps mb-0.5 block text-ac-faint">First message</span>}
-                <span data-prompt-body="" className="block whitespace-pre-wrap text-ac-soft">
-                  {m.t}
-                </span>
-              </li>
-            ))}
-          </ol>
-        )
-      }
-    >
-      <p data-prompt-text="" className="line-clamp-2 whitespace-pre-wrap">
-        {text}
-      </p>
-    </Strip>
+        )}
+      </div>
+      {open && (
+        <ol aria-label="Context" className="max-h-[50vh] overflow-y-auto border-t border-ac-line px-4 py-1.5 pl-11">
+          {[...(head ? [{ k: "first", t: head }] : []), ...recent.map((t, i) => ({ k: `r${i}`, t }))].map((m, i) => (
+            <li key={m.k} className={cn("py-1.5 text-xs leading-snug", i > 0 && "border-t border-ac-line")}>
+              {m.k === "first" && <span className="ac-caps mb-0.5 block text-ac-faint">First message</span>}
+              <span data-prompt-body="" className="block whitespace-pre-wrap text-ac-soft">
+                {m.t}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
   );
 }
 
@@ -463,7 +465,8 @@ export function ChatTimeline({ events, on = {}, notice, copyBar = true, agent, e
         <p className="m-auto text-[13px] text-ac-muted">Nothing in this session yet.</p>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
-          {pinned && context && <PromptPin key={pinned.id} recent={context.recent} first={context.first} loadFirst={context.first == null ? loadFirst : undefined} />}
+          {/* The prompt the view is answering, only while it is scrolled out of view (owner, 2026-11-29). */}
+          {pinned && context && <PromptStrip key={pinned.id} recent={context.recent} first={context.first} loadFirst={context.first == null ? loadFirst : undefined} />}
           <VirtualList label="Conversation" className="relative min-h-0 flex-1 overflow-y-auto px-6 py-4" items={f.rows} keyOf={(r) => `${r.k}:${r.id}`} render={(r) => <ChatRowView row={r} on={on} agent={agent} />} onTop={setTop} />
         </div>
       )}

@@ -427,7 +427,7 @@ replaces the caret, the chip is at 60 % opacity and the tooltip says why:
 - Layout: red `CircleX` · one or two lines of plain text explaining the problem and the fix · **one** accent action (e.g. "Send to agent") · dismiss ×.
 - The right stripe's Summary button shows the amber corner dot while a blocker exists.
 - Commits pushed without a PR are no blocker (owner, 2026-11-27): Changes says so (§9.2).
-- **Last message strip** (owner, 2026-11-27): once the user's last message has scrolled out above the chat, the same strip (one shared component) shows it at the top of the chat: `MessageSquare` · at most two lines · "Show context" (ghost) at the end. It unfolds under the strip: the chat's first message ("First message") and the last five messages up to this one, whole; "Hide" folds it. No button when there is nothing more than one short message. Scrolled further up, it is the message the visible part answers.
+- **Last message strip** (owner, 2026-11-27): under the session bar, right under the hint strip and in its layout, in the terminal and the chat view alike: `MessageSquare` · the user's last message in at most two lines · "Show context" (accent) · ×. "Show context" unfolds under the strip the chat's first message ("First message") and the last five messages, whole; "Hide" folds it. × hides it until the next message. No "Show context" when there is nothing more than one short message.
 
 ### 6.4 Terminal (default body)
 

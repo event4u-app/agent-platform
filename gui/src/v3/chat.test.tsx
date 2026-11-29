@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import fx from "./fixtures/timeline-claude-2.1.316.json";
-import { ChatTimeline, hiddenText } from "./chat.js";
+import { ChatTimeline } from "./chat.js";
 import type { AsEvent } from "./timeline.js";
 
 afterEach(cleanup);
@@ -83,10 +83,3 @@ describe("ChatTimeline", () => {
   });
 });
 
-describe("hiddenText", () => {
-  it("counts the dropped lines with their kinds, and says nothing when none were dropped", () => {
-    expect(hiddenText({})).toBeNull();
-    expect(hiddenText({ "file-history-snapshot": 2, summary: 1 })).toBe("3 internal lines not shown\nfile-history-snapshot: 2\nsummary: 1");
-    expect(hiddenText({ x: 1 })).toBe("1 internal line not shown\nx: 1");
-  });
-});

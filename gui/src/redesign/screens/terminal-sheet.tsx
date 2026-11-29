@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ClipboardCopy } from "lucide-react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -65,12 +65,22 @@ export function webglCanvasSane(host: HTMLElement, dpr = window.devicePixelRatio
   return canvas.width >= Math.floor(css * dpr) - 1;
 }
 
+/** Claude Code's own sticky line at the top of its screen: "❯ <the prompt>" on a shaded row, shown while
+ *  that prompt is scrolled out of view. The input line has the same mark on the plain background. Pure. */
+export function stickyPromptOf(line: string, shaded: boolean): string | null {
+  if (!shaded) return null;
+  const m = /^\s*❯\s+(\S.*?)\s*$/.exec(line);
+  return m ? m[1] : null;
+}
+
 export function XtermBox({
   args,
   backend,
   onExit,
   onError,
   look,
+  tools,
+  onStickyPrompt,
 }: {
   args: string[];
   backend: TermBackend;
@@ -78,9 +88,16 @@ export function XtermBox({
   onError?: (message: string) => void;
   /** The v3 workbench passes its theme's terminal palette and type; the sheet keeps the default look. */
   look?: { theme: Record<string, string>; fontSize: number; lineHeight: number; fontFamily?: string };
+  /** v3: buttons left of the copy button, shown the same way (on hover or focus). */
+  tools?: ReactNode;
+  /** The prompt Claude Code's sticky top line names, or null when it shows none. With it set, that line is
+   *  cut off the view: the caller shows the prompt in its own strip instead (owner, 2026-11-29). */
+  onStickyPrompt?: (prompt: string | null) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
+  const stickyRef = useRef(onStickyPrompt);
+  stickyRef.current = onStickyPrompt;
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
@@ -151,6 +168,24 @@ export function XtermBox({
     void document.fonts?.ready.then(() => {
       if (!disposed) refit();
     });
+    // The top row of the view, read after each render: Claude Code's sticky prompt line there is handed to
+    // the caller and cut off (shifted up by one row and clipped), so the prompt shows once, in the app's strip.
+    let sticky: string | null = null;
+    const readSticky = () => {
+      if (!stickyRef.current) return;
+      const b = term.buffer.active;
+      const row = b.getLine(b.viewportY);
+      const cell = row?.getCell(0) ?? null;
+      const next = row ? stickyPromptOf(row.translateToString(true), !!cell && !cell.isBgDefault()) : null;
+      if (next === sticky) return;
+      sticky = next;
+      const screen = host.querySelector<HTMLElement>(".xterm-screen");
+      const rowH = screen && term.rows ? screen.getBoundingClientRect().height / term.rows : 0;
+      host.style.transform = next && rowH ? `translateY(-${rowH}px)` : "";
+      host.style.clipPath = next && rowH ? `inset(${rowH}px 0 0 0)` : "";
+      stickyRef.current(next);
+    };
+    const stickyWatch = onStickyPrompt ? term.onRender(readSticky) : null;
     term.focus();
     const ctrl = attachTerminal(term, backend, args, onExit, onError);
     refit = () => {
@@ -165,6 +200,7 @@ export function XtermBox({
     ro.observe(host);
     return () => {
       disposed = true;
+      stickyWatch?.dispose();
       ro.disconnect();
       void ctrl.dispose();
       termRef.current = null;
@@ -180,7 +216,10 @@ export function XtermBox({
   return (
     <div data-terminal-frame className="group/term relative flex min-h-0 w-full flex-1 px-5 py-4" style={{ background: look.theme.background }}>
       <div ref={hostRef} data-terminal className="min-h-0 w-full flex-1 overflow-hidden" />
-      <CopyScrollback read={() => (termRef.current ? bufferText(termRef.current.buffer.active) : "")} />
+      <div className="absolute right-2 top-2 flex gap-1">
+        {tools}
+        <CopyScrollback read={() => (termRef.current ? bufferText(termRef.current.buffer.active) : "")} />
+      </div>
     </div>
   );
 }
@@ -205,7 +244,7 @@ export function CopyScrollback({ read }: { read: () => string }) {
         if (text) void navigator.clipboard?.writeText(text).then(() => setDone(true), () => {});
       }}
       className={cn(
-        "absolute right-2 top-2 inline-flex size-7 items-center justify-center rounded-md border border-ac-line bg-ac-panel text-ac-muted opacity-0 transition-opacity hover:text-ac-text focus-visible:opacity-100 group-hover/term:opacity-100 [&_svg]:size-3.5",
+        "inline-flex size-7 items-center justify-center rounded-md border border-ac-line bg-ac-panel text-ac-muted opacity-0 transition-opacity hover:text-ac-text focus-visible:opacity-100 group-hover/term:opacity-100 [&_svg]:size-3.5",
         done && "opacity-100",
       )}
     >

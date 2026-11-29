@@ -18,6 +18,9 @@ vi.mock("@xterm/xterm", () => ({
     open() {}
     focus() {}
     onData() {}
+    onRender() {
+      return { dispose() {} };
+    }
     write() {}
     dispose() {}
   },

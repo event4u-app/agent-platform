@@ -14,7 +14,7 @@ import { SESSION_MENU, V3Window, type V3Action, type V3Data, type V3Slots } from
 import type { WindowLayout } from "../layout.js";
 import { V3Tray } from "../tray.js";
 import { FirstRun } from "../firstrun.js";
-import { ChatTimeline } from "../chat.js";
+import { ChatTimeline, PromptStrip } from "../chat.js";
 import { Composer } from "../composer.js";
 import { EarlierNotShown } from "../subagent-view.js";
 import { BoardPage } from "../board/BoardPage.js";
@@ -348,6 +348,15 @@ export function makeData(o: { theme: string; accent: Accent; health?: string; aw
   };
 }
 
+/** What each session was last asked, and the chat's first message: the strip a hosted terminal shows while
+ *  Claude Code's sticky line names that prompt (the boards show that state; the recording has no such line). */
+const PROMPTS_OF: Record<string, { recent: string[]; first: string | null }> = {
+  "claude/work/s-store": {
+    first: "Plan the v3 engine's event store: one SQLite file, WAL, an ingest per producer.",
+    recent: ["Add the M1 schema and a migration test.", "Dedupe per producer: the same event id twice is one row.", "Run the store tests and fix what fails; then show me the diff."],
+  },
+};
+
 /** Where each session works: the status bar under the chat — the same folders its recorded terminal shows. */
 const CWD_OF: Record<string, string> = {
   "s-store": "agent-switch.worktrees/event-store",
@@ -413,8 +422,9 @@ export interface SceneOptions {
   long?: boolean;
 }
 
-/** The long chat with a live message box: what you send is answered in pieces, so following the end can be tried. */
-function LongChat() {
+/** The long chat's events and its live message box: what you send is answered in pieces, so following the end
+ *  can be tried. Kept by the scene, so the strip under the session bar shows the message just sent. */
+function useLongChat() {
   const [events, setEvents] = useState<AsEvent[]>(() => longChat());
   const [running, setRunning] = useState(false);
   const sent = useRef(0);
@@ -433,12 +443,7 @@ function LongChat() {
       }, 700 + r.deltas.length * 60),
     );
   };
-  return (
-    <div className="flex h-full min-h-0 flex-col bg-ac-bg">
-      <ChatTimeline events={events} copyBar={false} />
-      <Composer running={running} queued={0} mode="default" onMode={() => {}} onSend={send} onStop={() => {}} />
-    </div>
-  );
+  return { events, running, send };
 }
 
 /** One board: the real v3 window, or one of the screens that live outside it, on fixture data. */
@@ -450,6 +455,8 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
   const def = themeById(theme);
   const { vars } = resolveTheme(def, accent);
   const noop = () => {};
+  const longRun = useLongChat();
+  const chatEvents = long ? longRun.events : (CHAT.transcript as AsEvent[]);
   const slots: V3Slots = {
     // A subagent's own transcript, never its parent's; the end of a long run, as the real view reads it.
     subagent: (_parent, agentId) => <ChatTimeline events={SUBAGENT_RUNS[agentId] ?? []} notice={<EarlierNotShown />} />,
@@ -476,16 +483,14 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
         ) : (
           <ExternalBody facts={<p>as-hook p95 benchmark · ~/code/agent-switch · perf/as-hook</p>} lastLine="as-hook is 6.7× faster at p95 (6.2 ms vs 41.8 ms)." />
         )
-      ) : inChat(key) && long ? (
-        <LongChat />
       ) : inChat(key) ? (
         // As the app's ChatView: the timeline, then the message box (copy is in ⋯, proposal C).
         <div className="flex h-full min-h-0 flex-col bg-ac-bg">
-          <ChatTimeline events={CHAT.transcript as AsEvent[]} copyBar={false} />
-          <Composer running={false} queued={0} mode="default" onMode={() => {}} onSend={() => {}} onStop={() => {}} />
+          <ChatTimeline events={chatEvents} copyBar={false} />
+          <Composer running={!!long && longRun.running} queued={0} mode="default" onMode={() => {}} onSend={long ? longRun.send : () => {}} onStop={() => {}} />
         </div>
       ) : (
-        <HostedTerminal sessionKey={key} vars={vars} followTheme backend={fakeBackend(key)} onExit={() => {}} />
+        <HostedTerminal sessionKey={key} vars={vars} followTheme backend={fakeBackend(key)} onExit={() => {}} promptStrip={() => (PROMPTS_OF[key] ? <PromptStrip key={key} recent={PROMPTS_OF[key].recent} first={PROMPTS_OF[key].first} /> : null)} />
       ),
     usageHistory: <p className="text-[13px] text-ac-muted">(2.11 usage history)</p>,
     pools: <p className="text-[13px] text-ac-muted">(2.11 projects &amp; pools)</p>,

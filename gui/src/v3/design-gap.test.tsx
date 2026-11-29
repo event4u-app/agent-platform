@@ -618,7 +618,7 @@ describe("Select is offered only where a session list shows (audit 4)", () => {
     const item = within(screen.getByRole("menu", { name: "Sessions view" })).getByRole("menuitem", { name: /Select/ });
     expect(item.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(item);
-    paneTab("Running");
+    paneTab("Current");
     expect(within(screen.getByLabelText("Sessions window")).queryAllByRole("checkbox")).toHaveLength(0);
   });
 });

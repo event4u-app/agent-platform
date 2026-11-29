@@ -43,6 +43,14 @@ export const POPOVER_TRIGGER = { "data-popover-trigger": "" } as const;
  * itself or on Esc (spec §7.4), takes focus on open and gives it back on close,
  * and shifts itself back inside the window when its place would cut it off.
  */
+function clipping(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const s = getComputedStyle(p);
+    if (/hidden|auto|scroll|clip/.test(`${s.overflow} ${s.overflowX} ${s.overflowY}`)) return p;
+  }
+  return el.offsetParent as HTMLElement | null;
+}
+
 export function Anchored({ className, style, onClose, children }: { className?: string; style?: CSSProperties; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
@@ -58,14 +66,15 @@ export function Anchored({ className, style, onClose, children }: { className?: 
     document.addEventListener("pointerdown", down, true);
     return () => document.removeEventListener("pointerdown", down, true);
   }, []);
-  // Shift into the window: measured once laid out, against the element it is placed in.
+  // Shift into the window: measured once laid out, against the box that would cut it off — the nearest ancestor
+  // that clips, not the element it is positioned in (a chip's small `relative` wrapper is not the window).
   useLayoutEffect(() => {
     const el = ref.current;
-    const box = el?.offsetParent?.getBoundingClientRect();
-    if (!el || !box || !box.width) return;
+    const parent = el && clipping(el);
+    const box = parent?.getBoundingClientRect();
+    if (!el || !parent || !box || !box.width) return;
     const r = el.getBoundingClientRect();
     // Screen pixels to the parent's own (a zoomed view scales one, not the other).
-    const parent = el.offsetParent as HTMLElement;
     const k = parent.offsetWidth ? box.width / parent.offsetWidth || 1 : 1;
     // Only a layer that is cut off moves (then 4 px in); a sheet placed flush on an edge stays flush.
     const x = (r.right > box.right + 0.5 ? box.right - 4 - r.right : r.left < box.left - 0.5 ? box.left + 4 - r.left : 0) / k;

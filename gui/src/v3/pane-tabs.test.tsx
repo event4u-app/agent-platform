@@ -1,5 +1,5 @@
 /**
- * The Sessions window, alternative B (owner, 2026-11-25): three tabs — Needs you, Running, All —
+ * The Sessions window, alternative B (owner, 2026-11-25): three tabs — Needs you, Current, 24h (2026-11-29) —
  * one list at a time, and alternative A's filter at the foot over Last 7 days and Older.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -25,18 +25,37 @@ const mount = () => {
 };
 
 describe("the Sessions window's tabs", () => {
-  it("opens on Running; Other holds the rest; each tab counts what it lists, ended sessions stay out", () => {
-    const win = mount();
+  it("opens on Current: what works or was active in the last hour, waiting ones too; 24h holds every session of the day; ended ones stay out (owner, 2026-11-29)", () => {
+    const base = data().sessions[0];
+    const now = data().nowMs;
+    const min = 60_000;
+    render(
+      <V3Window
+        data={{
+          ...data(),
+          sessions: [
+            { ...base, key: "w", title: "Works now", state: "working" as const, lastActiveMs: now - 3 * 60 * min },
+            { ...base, key: "q", title: "Quiet 30 min", state: "idle" as const, lastActiveMs: now - 30 * min },
+            { ...base, key: "o", title: "Quiet 3 h", state: "idle" as const, lastActiveMs: now - 3 * 60 * min },
+            { ...base, key: "n", title: "Waits on you", state: "needs-you" as const, needsYou: true, lastActiveMs: now - 10 * min },
+            { ...base, key: "e", title: "Ended last week", state: "done" as const, lastWeek: true },
+          ],
+        }}
+        slots={slots}
+        act={vi.fn()}
+      />,
+    );
+    const win = within(screen.getByLabelText("Sessions window"));
     const tabs = win.getAllByRole("radio").map((r) => r.textContent);
     expect(tabs[0]).toMatch(/^Needs you\s*\d+$/);
-    expect(tabs.slice(1)).toEqual(["Running 1", "Other 1"]);
-    expect(win.getByRole("radio", { name: /^Running/ }).getAttribute("aria-checked")).toBe("true");
-    expect(win.getByText("Event store")).toBeTruthy();
-    expect(win.queryByText("Checkout flow")).toBeNull();
-    paneTab("Other");
-    expect(win.getByText("Checkout flow")).toBeTruthy();
-    expect(win.queryByText("Event store")).toBeNull();
-    expect(win.queryByText("Release notes")).toBeNull();
+    expect(tabs.slice(1)).toEqual(["Current 3", "24h 4"]);
+    expect(win.getByRole("radio", { name: /^Current/ }).getAttribute("aria-checked")).toBe("true");
+    const listed = () => ["Works now", "Quiet 30 min", "Quiet 3 h", "Waits on you", "Ended last week"].filter((t) => win.queryByText(t));
+    expect(listed()).toEqual(["Works now", "Quiet 30 min", "Waits on you"]);
+    paneTab("24h");
+    expect(listed()).toEqual(["Works now", "Quiet 30 min", "Quiet 3 h", "Waits on you"]);
+    paneTab("Needs you");
+    expect(listed()).toEqual(["Waits on you"]);
   });
 
   it("lists newest activity first, with no groups to fold and no sort control", () => {
@@ -121,13 +140,13 @@ describe("no red ✕ in the session bar (owner, 2026-11-25)", () => {
 });
 
 describe("Needs you: Sessions | System (owner, 2026-11-25)", () => {
-  it("splits what a session asks from what the app asks; a waiting session is not listed under Other", () => {
+  it("splits what a session asks from what the app asks; a waiting session is listed under 24h too (owner, 2026-11-29: Needs you is a filter)", () => {
     const base = data().sessions[0];
     const ask = { id: "q", kind: "question" as const, who: "Checkout flow", what: "asks you", verb: "Reply", subject: "s2" };
     render(<V3Window data={{ ...data(), needs: [...data().needs, ask] as never, sessions: [base, { ...base, key: "s2", title: "Checkout flow", state: "needs-you" as const, needsYou: true }] }} slots={slots} act={vi.fn()} />);
     const win = within(screen.getByLabelText("Sessions window"));
-    paneTab("Other");
-    expect(win.queryByText("Checkout flow")).toBeNull();
+    paneTab("24h");
+    expect(win.getByText("Checkout flow")).toBeTruthy();
     paneTab("Needs you");
     expect(win.getByRole("radio", { name: /^Sessions/ }).getAttribute("aria-checked")).toBe("true");
     expect(win.getByText("asks you")).toBeTruthy();

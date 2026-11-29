@@ -28,6 +28,9 @@ export const BOARDS: Record<string, Board> = {
   main: {},
   summary: { steps: [{ click: "Summary" }] },
   // Commits pushed without a PR: the Changes window names them and creates one (owner, 2026-11-27).
+  // The last message under the session bar, as the compact hint (owner, 2026-11-27); open: its context unfolded.
+  "last-message": { steps: [{ click: "v3 engine: event store + ingest" }] },
+  "last-message-open": { steps: [{ click: "v3 engine: event store + ingest" }, { click: "Show context" }] },
   "changes-pr": { steps: [{ click: "Signing arena: stable TCC identity" }, { click: "Changes · 8 commits without a PR" }] },
   peek: { steps: [{ hover: "Release plan" }, { wait: 700 }] },
   limits: { steps: [{ click: "side" }] },

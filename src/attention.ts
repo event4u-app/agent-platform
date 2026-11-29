@@ -56,13 +56,15 @@ export interface HistoryEntry {
   who: string;
   what: string;
   doneAt: string;
+  /** The session it was about, so the app can show one session's own history; absent: not about a session. */
+  session?: string;
 }
 
 export interface AttentionState {
   /** id → the version that was snoozed. */
   snoozed: Record<string, string>;
   /** The queue as last read, so a vanished item becomes history. */
-  last: Record<string, { kind: Kind; who: string; what: string }>;
+  last: Record<string, { kind: Kind; who: string; what: string; session?: string }>;
   history: HistoryEntry[];
   lastSeenAt: string | null;
   /** Start of an absence whose digest nobody has acknowledged yet: the digest
@@ -76,6 +78,11 @@ export const HISTORY_CAP = 200;
 export const AWAY_MS = 2 * 3600_000;
 
 export const itemId = (kind: Kind, subject: string) => crypto.createHash("sha256").update(`${kind}\0${subject}`).digest("hex").slice(0, 12);
+
+/** The session an item is about: the one it names, or — approvals, questions and CI — its subject. Pure. */
+export function sessionOf(i: Pick<Candidate, "kind" | "subject" | "session">): string | undefined {
+  return i.session ?? (i.kind === "approval" || i.kind === "question" || i.kind === "ci" ? i.subject : undefined);
+}
 
 /** Order and shape the candidates, leaving out what is snoozed at its current version. Pure. */
 export function buildQueue(candidates: readonly Candidate[], state: AttentionState): Item[] {
@@ -93,13 +100,13 @@ export function buildQueue(candidates: readonly Candidate[], state: AttentionSta
 export function afterRead(state: AttentionState, items: readonly Item[], allIds: ReadonlySet<string>, now: string): AttentionState {
   const history = [...state.history];
   for (const [id, prev] of Object.entries(state.last)) {
-    if (!allIds.has(id)) history.push({ id, kind: prev.kind, who: prev.who, what: prev.what, doneAt: now });
+    if (!allIds.has(id)) history.push({ id, kind: prev.kind, who: prev.who, what: prev.what, doneAt: now, ...(prev.session ? { session: prev.session } : {}) });
   }
   const snoozed: Record<string, string> = {};
   for (const [id, v] of Object.entries(state.snoozed)) if (allIds.has(id)) snoozed[id] = v;
   return {
     snoozed,
-    last: Object.fromEntries(items.map((i) => [i.id, { kind: i.kind, who: i.who, what: i.what }])),
+    last: Object.fromEntries(items.map((i) => [i.id, { kind: i.kind, who: i.who, what: i.what, ...(sessionOf(i) ? { session: sessionOf(i) } : {}) }])),
     history: history.slice(-HISTORY_CAP),
     lastSeenAt: now,
   };

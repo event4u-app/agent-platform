@@ -179,3 +179,15 @@ test("CLI: the away summary survives a background read and goes with `needs seen
   needs("seen");
   assert.equal(JSON.parse(needs("--json")).away, null, "seen: gone");
 });
+
+test("a resolved item remembers the session it was about, so a session's own history can be shown (session news, 2026-11-29)", () => {
+  let state = emptyState();
+  const ask = c("approval", "claude/work/s1", "t1");
+  const ci: Candidate = { ...c("ci", "owner/repo#12", "t1"), session: "claude/work/s2" };
+  const lim = c("limit", "claude/work", "t1");
+  const ids = (...xs: Candidate[]) => new Set(xs.map((x) => itemId(x.kind, x.subject)));
+  state = afterRead(state, buildQueue([ask, ci, lim], state), ids(ask, ci, lim), "2026-11-02T10:00:00.000Z");
+  state = afterRead(state, [], new Set(), "2026-11-02T10:05:00.000Z");
+  const by = Object.fromEntries(state.history.map((h) => [h.kind, h.session]));
+  assert.deepEqual(by, { approval: "claude/work/s1", ci: "claude/work/s2", limit: undefined });
+});

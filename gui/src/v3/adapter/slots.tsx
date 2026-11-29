@@ -18,7 +18,7 @@ import { ProvidersSettings } from "../../redesign/screens/settings/providers.js"
 import { SignInSettings } from "../../redesign/screens/settings/sign-ins.js";
 import { UpdatesSettings } from "../../redesign/screens/settings/updates.js";
 import type { SettingsSection } from "../settings.js";
-import { ChatTimeline, EarlierTurns, copyRows, hiddenText } from "../chat.js";
+import { ChatTimeline, EarlierTurns, PromptStrip, copyRows, promptContext, promptNamed } from "../chat.js";
 import { useCopySource } from "../copy-source.js";
 import { TranscriptTerminal } from "../transcript-terminal.js";
 import { EarlierNotShown } from "../subagent-view.js";
@@ -82,7 +82,7 @@ function legacyScreen(section: SettingsSection, nav: SettingsNav): ReactNode {
 /** The session body: Agent Switch's own terminal for a hosted session, the
  *  facts and a focus button for one in the user's terminal (D-mirror). */
 export function SessionBody({ sessionKey, row, hosted, ownView = "chat", vars, followTheme, where, onFocus, onExit }: { sessionKey: string; row: SessionRow | undefined; hosted: boolean; ownView?: "terminal" | "chat"; vars: Record<string, string>; followTheme: boolean; where: string; /** Focus reaches its terminal: the read-only view says so where it cannot answer. Focus and Take over themselves are in ⋯ (proposal C). */ onFocus: (() => void) | null; onExit: () => void }) {
-  if (hosted) return <HostedTerminal sessionKey={sessionKey} vars={vars} followTheme={followTheme} backend={tauriBackend} onExit={onExit} />;
+  if (hosted) return <HostedTerminal sessionKey={sessionKey} vars={vars} followTheme={followTheme} backend={tauriBackend} onExit={onExit} promptStrip={(line) => <TerminalPromptStrip sessionKey={sessionKey} line={line} />} />;
   const facts = row ? (
     <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1">
       <dt className="text-ac-faint">Folder</dt>
@@ -98,20 +98,26 @@ export function SessionBody({ sessionKey, row, hosted, ownView = "chat", vars, f
   return <ExternalSession sessionKey={sessionKey} row={row} view={ownView} where={row?.surface === "desktop-app" ? "Claude Desktop" : where} facts={facts} onFocus={onFocus} />;
 }
 
-/** One read of the transcript feeds the timeline and the "read-only here"
- *  tooltip, which carries the count of lines not drawn (gap §5e). */
 function ExternalSession({ sessionKey, row, view, where, facts, onFocus }: { sessionKey: string; row: SessionRow | undefined; view: "terminal" | "chat"; where: string; facts: ReactNode; onFocus: (() => void) | null }) {
   const t = useTimeline(sessionKey);
-  // The CLI leaves bookkeeping out and counts it; what it sent and the view does not draw adds to that.
-  const hidden = useMemo(() => {
-    const all = { ...t.hidden };
-    for (const [k, n] of Object.entries(fold(t.events).hidden)) all[k] = (all[k] ?? 0) + n;
-    return hiddenText(all);
-  }, [t.events, t.hidden]);
   // Copy conversation sits in the session's ⋯ menu (proposal C).
   const rows = useMemo(() => fold(t.events).rows, [t.events]);
   useCopySource(sessionKey, rows.length ? () => copyRows(rows, t.earlier ? () => t.earlier!.all().then((all) => fold(all).rows) : undefined) : null);
-  return <ExternalBody facts={facts} lastLine={null} readOnlyTitle={hidden} timeline={<ReadOnlyTimeline t={t} row={row} where={where} focusable={!!onFocus} terminal={view === "terminal"} copyBar={false} />} />;
+  return <ExternalBody facts={facts} lastLine={null} timeline={<ReadOnlyTimeline t={t} row={row} where={where} focusable={!!onFocus} terminal={view === "terminal"} copyBar={false} />} />;
+}
+
+/** In a hosted terminal, the prompt Claude Code's sticky top line names — shown only while it does, i.e.
+ *  while that prompt is scrolled out of view — in the app's strip, with its context from the transcript
+ *  (owner, 2026-11-29). A line no prompt matches still shows as it reads. */
+export function TerminalPromptStrip({ sessionKey, line, read }: { sessionKey: string; line: string | null; read?: Parameters<typeof useTimeline>[1] }) {
+  const t = useTimeline(sessionKey, read);
+  const rows = useMemo(() => fold(t.events).rows, [t.events]);
+  const named = useMemo(() => (line ? promptNamed(rows, line) : null), [rows, line]);
+  if (!line) return null;
+  const context = named ? promptContext(rows, named) : { recent: [line], first: null };
+  const earlier = t.earlier;
+  const loadFirst = earlier && context.first == null ? () => earlier.all().then((all) => fold(all).rows.find((r) => r.k === "user")?.text ?? null) : undefined;
+  return <PromptStrip key={named?.id ?? line} recent={context.recent} first={context.first} loadFirst={loadFirst} />;
 }
 
 /** 7.7: one subagent's transcript, polled while it is on screen like a session's. */

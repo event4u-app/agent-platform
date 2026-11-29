@@ -1,12 +1,15 @@
-/** The last prompt above the view stays pinned at the top of the chat (owner, 2026-11-27):
- *  an IDE strip, two lines; its button unfolds the chat's first prompt and the last five. */
+/** The prompt the view is answering, in the compact hint's strip (owner, 2026-11-27), shown only while
+ *  that prompt is out of view (owner, 2026-11-29): in the chat from the scroll position, in a hosted
+ *  terminal from Claude Code's own sticky line, which the strip replaces. */
 
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-import { PromptPin, promptAbove, promptContext } from "./chat.js";
+import { ChatTimeline, PromptStrip, promptAbove, promptContext, promptNamed } from "./chat.js";
 import { topRow } from "./virtual.js";
-import type { ChatRow } from "./timeline.js";
+import { stickyPromptOf } from "../redesign/screens/terminal-sheet.js";
+import fx from "./fixtures/timeline-claude-2.1.316.json";
+import type { AsEvent, ChatRow } from "./timeline.js";
 
 afterEach(cleanup);
 
@@ -37,6 +40,31 @@ describe("promptAbove", () => {
   });
 });
 
+describe("stickyPromptOf — Claude Code's sticky line at the top of a hosted terminal", () => {
+  it("is the prompt on a shaded row that starts with ❯", () => {
+    expect(stickyPromptOf("❯ copy-button.png", true)).toBe("copy-button.png");
+    expect(stickyPromptOf("  ❯  Ja, das nervt mich auch. Running sollte …   ", true)).toBe("Ja, das nervt mich auch. Running sollte …");
+  });
+  it("is nothing for the input line (plain background), an empty prompt, or any other row", () => {
+    expect(stickyPromptOf("❯ copy-button.png", false)).toBeNull();
+    expect(stickyPromptOf("❯ ", true)).toBeNull();
+    expect(stickyPromptOf("⎿ 1 shell command", true)).toBeNull();
+    expect(stickyPromptOf("", true)).toBeNull();
+  });
+});
+
+describe("promptNamed", () => {
+  const rows = [user("u1", "copy-button.png"), said("a1"), user("u2", "Ja, das nervt mich auch.\nRunning sollte Current werden"), said("a2"), user("u3", "copy-button.png"), said("a3")];
+  it("is the latest prompt the sticky line starts, a cut line (…) and line breaks included", () => {
+    expect(promptNamed(rows, "copy-button.png")?.id).toBe("u3");
+    expect(promptNamed(rows, "Ja, das nervt mich auch. Running sollte …")?.id).toBe("u2");
+  });
+  it("is nothing when no prompt starts with it", () => {
+    expect(promptNamed(rows, "something else")).toBeNull();
+    expect(promptNamed(rows, "…")).toBeNull();
+  });
+});
+
 describe("promptContext", () => {
   const rows = [user("u1", "the first ask"), said("a1"), user("u2", "two"), user("u3", "three"), said("a2"), user("u4", "four"), user("u5", "five"), user("u6", "six"), user("u7", "seven"), said("a3")];
   it("is the last five prompts up to the pinned one, and the chat's first prompt when it is not among them", () => {
@@ -45,17 +73,19 @@ describe("promptContext", () => {
   });
 });
 
-describe("PromptPin", () => {
-  it("an IDE strip: the pinned prompt in two lines, and a button at the end that unfolds the first and the last five prompts", () => {
-    render(<PromptPin recent={["three", "four", "the long pinned one\nsecond line\nthird line"]} first="the first ask" />);
-    const pin = screen.getByRole("note", { name: "Your last message" });
-    const text = pin.querySelector("[data-prompt-text]") as HTMLElement;
+describe("PromptStrip — the compact hint's strip, for the last message (owner, 2026-11-27)", () => {
+  it("icon · the last message in two lines · Show context (accent), no ×, like the compact hint", () => {
+    render(<PromptStrip recent={["three", "four", "the long pinned one\nsecond line\nthird line"]} first="the first ask" />);
+    const strip = screen.getByRole("status", { name: "Your last message" });
+    expect(strip.className).toContain("border-b");
+    const text = strip.querySelector("[data-prompt-text]") as HTMLElement;
     expect(text.textContent).toBe("the long pinned one\nsecond line\nthird line");
     expect(text.className).toContain("line-clamp-2");
-    expect(screen.queryByText("the first ask")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Dismiss" }), "no close button (owner, 2026-11-29)").toBeNull();
     const toggle = screen.getByRole("button", { name: "Show context" });
+    expect(toggle.className).toContain("border-ac-brand-line");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.mouseEnter(pin);
+    fireEvent.mouseEnter(strip);
     expect(screen.queryByText("the first ask"), "no hover: only the button unfolds it").toBeNull();
     fireEvent.click(toggle);
     const list = screen.getByRole("list", { name: "Context" });
@@ -65,14 +95,25 @@ describe("PromptPin", () => {
     expect(screen.queryByRole("list", { name: "Context" })).toBeNull();
   });
 
-  it("no button when there is nothing more to show: one short prompt and no first one", () => {
-    render(<PromptPin recent={["short"]} first={null} />);
+  it("no Show context when there is nothing more to show; a long single message still unfolds", () => {
+    const { unmount } = render(<PromptStrip recent={["short"]} first={null} />);
     expect(screen.queryByRole("button", { name: "Show context" })).toBeNull();
-  });
-
-  it("a long single prompt still unfolds, to show all of it", () => {
-    render(<PromptPin recent={["a".repeat(400)]} first={null} />);
+    unmount();
+    render(<PromptStrip recent={["a".repeat(400)]} first={null} />);
     fireEvent.click(screen.getByRole("button", { name: "Show context" }));
     expect(screen.getByRole("list", { name: "Context" }).querySelectorAll("li")).toHaveLength(1);
+  });
+
+  it("nothing when the session has no message yet", () => {
+    const { container } = render(<PromptStrip recent={[]} first={null} />);
+    expect(container.textContent).toBe("");
+  });
+});
+
+describe("the chat's strip", () => {
+  it("is not shown while the view starts at the top, where the first prompt is in view", () => {
+    render(<ChatTimeline events={fx.transcript as AsEvent[]} />);
+    expect(screen.getByLabelText("Conversation")).toBeTruthy();
+    expect(screen.queryByRole("status", { name: "Your last message" })).toBeNull();
   });
 });
