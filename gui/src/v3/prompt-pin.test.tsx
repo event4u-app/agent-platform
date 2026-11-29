@@ -101,6 +101,9 @@ describe("PromptStrip — the compact hint's strip, for the last message (owner,
     const list = screen.getByRole("list", { name: "Context" });
     expect([...list.querySelectorAll("li")].map((li) => li.querySelector("[data-prompt-body]")?.textContent)).toEqual(["the first ask", "three", "four", "the long pinned one\nsecond line\nthird line"]);
     expect(list.textContent).toContain("First message");
+    // Labelled as small and faint as "Your last message" above it.
+    const labels = screen.getAllByText(/^(First message|Your last message)$/);
+    expect(new Set(labels.map((l) => l.className.replace(/\bmb-\S+\s*/, "").trim())).size).toBe(1);
     fireEvent.click(screen.getByRole("button", { name: "Hide" }));
     expect(screen.queryByRole("list", { name: "Context" })).toBeNull();
   });

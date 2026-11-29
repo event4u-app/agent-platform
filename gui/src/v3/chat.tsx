@@ -437,7 +437,8 @@ export function PromptStrip({ recent, first, loadFirst, latest = true }: { recen
         <ol aria-label="Context" className="max-h-[50vh] overflow-y-auto border-t border-ac-line px-4 py-1.5 pl-11">
           {[...(head ? [{ k: "first", t: head }] : []), ...recent.map((t, i) => ({ k: `r${i}`, t }))].map((m, i) => (
             <li key={m.k} className={cn("py-1.5 text-xs leading-snug", i > 0 && "border-t border-ac-line")}>
-              {m.k === "first" && <span className="ac-caps mb-0.5 block text-ac-faint">First message</span>}
+              {/* The same small, faint label as the strip's "Your last message" (owner, 2026-11-29). */}
+              {m.k === "first" && <span data-prompt-label="" className="mb-0.5 block text-[10px] leading-3 text-ac-faint">First message</span>}
               <span data-prompt-body="" className="block whitespace-pre-wrap text-ac-soft">
                 {m.t}
               </span>
