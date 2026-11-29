@@ -4,7 +4,7 @@
  * markdown, hints, Claude settings). No IPC, no engine. Used by design.html
  * (main.tsx) and by the Claude Design embed (embed.tsx). Not shipped.
  */
-import { useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import "../../index.css";
 import { AcRoot } from "../../ui/AcRoot.js";
 import { themeById } from "../themes/registry.js";
@@ -20,6 +20,7 @@ import { BoardPage } from "../board/BoardPage.js";
 import { BOARD_FIXTURE, BOARD_WON } from "./board-fixture.js";
 import type { AsEvent } from "../timeline.js";
 import CHAT from "../fixtures/timeline-claude-2.1.316.json";
+import { cannedReply, longChat } from "./long-chat.js";
 import { ToolsPage, allNeeds } from "../tools.js";
 import { ExternalBody, HostedTerminal } from "../workbench.js";
 import type { LimitAccount } from "../limits.js";
@@ -402,10 +403,40 @@ export interface SceneOptions {
   layout?: Partial<WindowLayout>;
   /** The orchestration boards read: the running fixture, or the same arena won. */
   board?: "live" | "won";
+  /** The chat is a long one (40 turns, a long last reply); a message sent gets a streamed reply (owner, 2026-11-29). */
+  long?: boolean;
+}
+
+/** The long chat with a live message box: what you send is answered in pieces, so following the end can be tried. */
+function LongChat() {
+  const [events, setEvents] = useState<AsEvent[]>(() => longChat());
+  const [running, setRunning] = useState(false);
+  const sent = useRef(0);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  const send = (text: string) => {
+    if (!text.trim() || running) return;
+    const r = cannedReply(++sent.current, text);
+    setRunning(true);
+    setEvents((e) => [...e, ...r.start]);
+    r.deltas.forEach((d, i) => timers.current.push(setTimeout(() => setEvents((e) => [...e, { t: "message.delta", id: `sent-${sent.current}-reply`, text: d }]), 600 + i * 60)));
+    timers.current.push(
+      setTimeout(() => {
+        setEvents((e) => [...e, ...r.end]);
+        setRunning(false);
+      }, 700 + r.deltas.length * 60),
+    );
+  };
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-ac-bg">
+      <ChatTimeline events={events} copyBar={false} />
+      <Composer running={running} queued={0} mode="default" onMode={() => {}} onSend={send} onStop={() => {}} />
+    </div>
+  );
 }
 
 /** One board: the real v3 window, or one of the screens that live outside it, on fixture data. */
-export function Scene({ view = "main", theme = "darcula", accent = "theme", health, away, chat, platform, layout, board }: SceneOptions) {
+export function Scene({ view = "main", theme = "darcula", accent = "theme", health, away, chat, platform, layout, board, long }: SceneOptions) {
   // The Terminal / Chat switch is live: the window asks for a view, the fixture keeps it per session.
   const [views, setViews] = useState<Record<string, "terminal" | "chat">>({});
   const inChat = (key: string) => (views[key] ?? (chat ? "chat" : "terminal")) === "chat";
@@ -439,6 +470,8 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
         ) : (
           <ExternalBody facts={<p>as-hook p95 benchmark · ~/code/agent-switch · perf/as-hook</p>} lastLine="as-hook is 6.7× faster at p95 (6.2 ms vs 41.8 ms)." />
         )
+      ) : inChat(key) && long ? (
+        <LongChat />
       ) : inChat(key) ? (
         // As the app's ChatView: the timeline, then the message box (copy is in ⋯, proposal C).
         <div className="flex h-full min-h-0 flex-col bg-ac-bg">
