@@ -4,7 +4,7 @@
  * banner. Adapted from the reference boards; data and actions come in as props.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowLeft, ArrowDownRight, ArrowRight, ArrowUp, ArrowUpRight, Check, ChevronDown, CircleX, Ellipsis, Eye, Folder, FolderGit2, GitBranch, Lightbulb, Lock, MessageSquareText, Server, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { cn } from "../lib/utils.js";
 import { IconButton } from "../ui/Button.js";
@@ -778,7 +778,9 @@ export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit,
   const [sticky, setSticky] = useState<string | null>(null);
   return (
     <>
-      {promptStrip?.(sticky)}
+      {/* Its own slot: a strip keyed by the session would share the terminal's key in this fragment, and React
+          then keeps every old strip — one more per session switch (owner, 2026-11-29). */}
+      <Fragment key="prompt-strip">{promptStrip?.(sticky)}</Fragment>
       <XtermBox key={sessionKey} args={["host", "attach", sessionKey]} backend={backend} onExit={onExit} look={{ theme: xtermTheme(vars, followTheme), ...TERMINAL_LOOK }} tools={<SessionNewsButton sessionKey={sessionKey} />} onStickyPrompt={promptStrip ? setSticky : undefined} />
     </>
   );

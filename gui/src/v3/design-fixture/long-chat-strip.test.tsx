@@ -1,7 +1,7 @@
 /** The canvas's chat boards show the prompt the view is answering in the strip under the session bar, as
  *  the app does — only while that prompt is scrolled out of view (owner, 2026-11-29). */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { promptAbove } from "../chat.js";
 import { fold } from "../timeline.js";
 import { topRow } from "../virtual.js";
@@ -57,5 +57,16 @@ describe("the canvas's prompt strip on a chat board", () => {
     const expected = promptAbove(rows, topRow(rows.map(() => undefined), 64, at));
     expect(expected).not.toBeNull();
     expect(strip()).toBe(expected!.text);
+  });
+});
+
+describe("switching sessions in the terminal (owner, 2026-11-29: the strips piled up)", () => {
+  it("keeps one prompt strip, however often you switch", () => {
+    render(<Scene view="main" />);
+    const list = within(screen.getByLabelText("Sessions window"));
+    for (const t of ["v3 engine", "Theme system", "v3 engine", "Release plan", "v3 engine"]) {
+      fireEvent.click(list.getAllByText(new RegExp(t))[0]);
+      expect(document.querySelectorAll("[data-prompt-text]").length).toBeLessThanOrEqual(1);
+    }
   });
 });

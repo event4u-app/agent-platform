@@ -85,9 +85,36 @@ interface Topic {
   passed: string;
   /** One reply per prompt, so each answer fits its question; without it, short and medium replies take turns. */
   replies?: string[];
+  /** Per prompt, which of `tools` it runs (a question to measure runs no Edit); without it, they take turns. */
+  toolsFor?: number[][];
 }
 
-const STORE: Topic = { prompts: PROMPTS, short: SHORT, medium: MEDIUM, last: LAST, lastPrompt: "Sum up what we did and what is left.", tools: TOOLS, diff: [" const seen = new Set<string>();", "-  const k = key(e.source, e.at);", "+  const k = e.id;", " if (seen.has(k)) continue;"], passed: "214 passed" };
+const STORE: Topic = {
+  prompts: PROMPTS,
+  short: SHORT,
+  medium: MEDIUM,
+  last: LAST,
+  lastPrompt: "Sum up what we did and what is left.",
+  tools: TOOLS,
+  diff: [" const seen = new Set<string>();", "-  const k = key(e.source, e.at);", "+  const k = e.id;", " if (seen.has(k)) continue;"],
+  passed: "214 passed",
+  toolsFor: [[0, 1], [3, 2], [2], [4, 5], [3, 5], [0, 2], [1, 3], [0], [3, 2], [1], [3, 2], [5]],
+  // One answer per question, in PROMPTS' order.
+  replies: [
+    MEDIUM[0],
+    "Fixed: the dedupe key is the event id now. The new test `ingest keeps two events with the same timestamp` fails on the old code and passes on the new.",
+    "All 214 tests pass.",
+    MEDIUM[1],
+    "Batched: one transaction per 1,000 rows. The rebuild takes 1.6 s on the big fixture (was 8.1 s); `Store`'s API is unchanged.",
+    MEDIUM[2],
+    "Renamed in 14 files; the docs now say `append`. `put` stays as a deprecated alias for one release.",
+    "Failed writes are retried three times, 200 ms apart, then the batch is kept on disk and retried at the next start. Nothing is dropped silently.",
+    MEDIUM[3],
+    SHORT[3],
+    "Added: `events tail --since <ISO time>` seeks to the nearest index entry before that time and reads from there.",
+    "Ran it twice on a copy of the big log: the second run finds nothing to do and changes no row.",
+  ],
+};
 
 /** The Theme system session's chat (the board's open session), so its chat reads as its own work. */
 const THEMES: Topic = {
@@ -151,6 +178,7 @@ The branch is \`feat/themes\`, PR #145, CI green. Nothing is merged — that is 
   ],
   diff: [" const tones = {", "-  warn: p.warn,", "+  warn: ensureContrast(p.warn, p.panel, 4.5),", "   ok: p.ok,"],
   passed: "96 passed",
+  toolsFor: [[0, 3], [1, 5], [3, 2], [2], [0, 3], [4, 3], [0, 3], [5], [1, 3], [0], [0], [0]],
   replies: [
     "Done: a fresh install starts in Darcula; a theme already in `~/.agent-switch/gui.json` is kept.",
     "The warn colour is `#c77d1a` on `#f7f8fa`: **3.1 : 1**, under the 4.5 floor for text. `ensureContrast` only ran on the text tokens, not on the tint pairs.",
@@ -180,9 +208,9 @@ export function longChat(turns = 40, topic: keyof typeof TOPICS = "store"): AsEv
     out.push({ t: "turn", id, at: new Date(t0 + i * 90_000).toISOString() });
     out.push({ t: "message", id, role: "user", text: last ? T.lastPrompt : T.prompts[i % T.prompts.length], images: 0 });
     out.push({ t: "thinking", id: `${id}-think` });
-    const n = last ? 0 : 1 + (i % 3);
-    for (let k = 0; k < n; k++) {
-      const [name, summary, input] = T.tools[(i + k) % T.tools.length];
+    const picks = last ? [] : (T.toolsFor?.[i % T.toolsFor.length] ?? Array.from({ length: 1 + (i % 3) }, (_, k) => (i + k) % T.tools.length));
+    for (const [k, at] of picks.entries()) {
+      const [name, summary, input] = T.tools[at];
       const tid = `${id}-tool-${k}`;
       out.push({ t: "tool.started", id: tid, name, summary, input, parentToolId: null });
       if (name === "Edit") out.push({ t: "diff", toolId: tid, path: summary, added: 1, removed: 1, hunks: [{ oldStart: 41, newStart: 41, lines: T.diff }] });

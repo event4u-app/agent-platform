@@ -423,6 +423,7 @@ export interface SceneOptions {
 }
 
 const THEMES_KEY = "claude/personal/s-themes";
+const STORE_KEY = "claude/work/s-store";
 
 /** The long chat's events and its live message box: what you send is answered in pieces, so following the end
  *  can be tried. Kept by the scene, so the strip under the session bar shows the message just sent. */
@@ -459,9 +460,11 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
   const noop = () => {};
   // The open session (Theme system) has a long chat of its own on every board, to scroll and try the prompt strip
   // (owner, 2026-11-29); the other hosted sessions keep the recorded short one.
-  const longRun = useLongChat("themes");
-  const isLong = (key: string) => !!long || key === THEMES_KEY;
-  const chatOf = (key: string) => (isLong(key) ? longRun.events : (CHAT.transcript as AsEvent[]));
+  // The event store session (v3 engine) has one too, about its own work (owner, 2026-11-29: "der erste Chat").
+  const themesRun = useLongChat("themes");
+  const storeRun = useLongChat("store");
+  const runOf = (key: string) => (key === STORE_KEY ? storeRun : key === THEMES_KEY || long ? themesRun : null);
+  const chatOf = (key: string) => runOf(key)?.events ?? (CHAT.transcript as AsEvent[]);
   const slots: V3Slots = {
     // A subagent's own transcript, never its parent's; the end of a long run, as the real view reads it.
     subagent: (_parent, agentId) => <ChatTimeline events={SUBAGENT_RUNS[agentId] ?? []} notice={<EarlierNotShown />} />,
@@ -492,7 +495,7 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
         // As the app's ChatView: the timeline, then the message box (copy is in ⋯, proposal C).
         <div className="flex h-full min-h-0 flex-col bg-ac-bg">
           <ChatTimeline events={chatOf(key)} copyBar={false} />
-          <Composer running={isLong(key) && longRun.running} queued={0} mode="default" onMode={() => {}} onSend={isLong(key) ? longRun.send : () => {}} onStop={() => {}} />
+          <Composer running={!!runOf(key)?.running} queued={0} mode="default" onMode={() => {}} onSend={runOf(key)?.send ?? (() => {})} onStop={() => {}} />
         </div>
       ) : (
         <HostedTerminal sessionKey={key} vars={vars} followTheme backend={fakeBackend(key)} onExit={() => {}} promptStrip={() => (PROMPTS_OF[key] ? <PromptStrip key={key} recent={PROMPTS_OF[key].recent} first={PROMPTS_OF[key].first} /> : null)} />
