@@ -8,7 +8,7 @@
 
 | File | Role | Used by | Uses |
 |---|---|---|---|
-| `gui/src/redesign/Hosts.tsx` | code | 7 | 22 |
+| `gui/src/redesign/Hosts.tsx` | code | 7 | 23 |
 | `gui/src/redesign/Shell.tsx` | code | 5 | 11 |
 | `gui/src/redesign/shortcuts.ts` | code | 3 | 0 |
 | `gui/src/redesign/CommandSearch.tsx` | code | 2 | 8 |
@@ -21,9 +21,9 @@
 - `gui/src/i18n/index.ts` (gui-src-i18n) — 10 link(s)
 - `gui/src/vm/search.ts` (gui-src-vm) — 7 link(s)
 - `gui/package-lock.json` (infra) — 6 link(s)
+- `gui/src/redesign/tray/bridge.ts` (gui-src-redesign-tray) — 5 link(s)
 - `gui/src/vm/actions.ts` (gui-src-vm) — 5 link(s)
 - `gui/src/vm/load.ts` (gui-src-vm) — 5 link(s)
-- `gui/src/redesign/tray/bridge.ts` (gui-src-redesign-tray) — 4 link(s)
 - `gui/src/redesign/screens/health.tsx` (gui-src-redesign-screens) — 3 link(s)
 - `gui/src/ui/AcRoot.tsx` (gui-src-ui) — 3 link(s)
 - `gui/src/vm/build.ts` (gui-src-vm) — 3 link(s)

@@ -20,7 +20,7 @@
 | `gui/src/redesign/screens/start-session.tsx` | code | 6 | 17 |
 | `gui/src/redesign/screens/near-limit.tsx` | code | 5 | 19 |
 | `gui/src/redesign/screens/health.tsx` | code | 4 | 13 |
-| `gui/src/redesign/screens/reauth.tsx` | code | 4 | 20 |
+| `gui/src/redesign/screens/reauth.tsx` | code | 4 | 21 |
 | `gui/src/redesign/screens/screens.test.tsx` | test | 4 | 14 |
 | `gui/src/redesign/screens/settings/claude.tsx` | code | 4 | 14 |
 | `gui/src/redesign/screens/settings/distribution.tsx` | code | 4 | 9 |
@@ -29,7 +29,7 @@
 | `gui/src/redesign/screens/settings/settings.test.tsx` | test | 4 | 17 |
 | `gui/src/redesign/screens/settings/updates.tsx` | code | 4 | 11 |
 | `gui/src/redesign/screens/usage-history.tsx` | code | 4 | 14 |
-| `gui/src/redesign/screens/account-sheet.tsx` | code | 3 | 24 |
+| `gui/src/redesign/screens/account-sheet.tsx` | code | 3 | 25 |
 | `gui/src/redesign/screens/accounts.tsx` | code | 3 | 22 |
 | `gui/src/redesign/screens/activity.tsx` | code | 3 | 11 |
 | `gui/src/redesign/screens/fix-dialog.tsx` | code | 3 | 9 |

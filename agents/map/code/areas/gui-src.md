@@ -2,14 +2,14 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-44 files · cohesion 40.3 % · tests 50 % · outside hub folder 0 %
+45 files · cohesion 39.9 % · tests 48.9 % · outside hub folder 0 %
 
 ## Files, most used first
 
 | File | Role | Used by | Uses |
 |---|---|---|---|
-| `gui/src/transforms.ts` | code | 44 | 1 |
-| `gui/src/settings-store.ts` | code | 43 | 4 |
+| `gui/src/transforms.ts` | code | 45 | 1 |
+| `gui/src/settings-store.ts` | code | 44 | 4 |
 | `gui/src/notifications.ts` | code | 17 | 3 |
 | `gui/src/updates.ts` | code | 13 | 2 |
 | `gui/src/terminal.ts` | code | 12 | 1 |
@@ -20,6 +20,7 @@
 | `gui/src/tool-updates.ts` | code | 6 | 4 |
 | `gui/src/usage-cache.ts` | code | 5 | 1 |
 | `gui/src/claude-settings.ts` | code | 4 | 1 |
+| `gui/src/sign-in-queue.ts` | code | 4 | 0 |
 | `gui/src/theme.ts` | code | 4 | 0 |
 | `gui/src/pet-anchor.ts` | code | 3 | 0 |
 | `gui/src/redact.ts` | code | 3 | 0 |

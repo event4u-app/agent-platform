@@ -2,13 +2,13 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-6 files · cohesion 33.5 % · tests 50 % · outside hub folder 0 %
+6 files · cohesion 33 % · tests 50 % · outside hub folder 0 %
 
 ## Files, most used first
 
 | File | Role | Used by | Uses |
 |---|---|---|---|
-| `gui/src/redesign/tray/bridge.ts` | code | 8 | 5 |
+| `gui/src/redesign/tray/bridge.ts` | code | 9 | 5 |
 | `gui/src/redesign/tray/TrayApp.tsx` | code | 7 | 14 |
 | `gui/src/redesign/tray/Tray.tsx` | code | 5 | 16 |
 | `gui/src/redesign/tray/tray.test.tsx` | test | 5 | 7 |

@@ -1,16 +1,16 @@
 {
   "schema": 1,
-  "generation": "50d4d951d461b93f",
-  "commit": "4d4ed4f10f42",
-  "built": "2026-11-27",
-  "built_at_commit": "4d4ed4f10f42",
+  "generation": "c6d3ce23f9649786",
+  "commit": "e100ce7fa709",
+  "built": "2026-11-29",
+  "built_at_commit": "e100ce7fa709",
   "state": "edited",
   "areas": {
     "code": {
       "path": "code/map.json",
       "source": "code-graph",
       "freshness": "edited",
-      "facts": 893
+      "facts": 924
     },
     "data": {
       "path": "data/data.json",
@@ -26,7 +26,7 @@
       "source": "systems lane (lockfiles, manifests, version files, images, CI)",
       "freshness": "stale",
       "completeness": "complete",
-      "facts": 1168,
+      "facts": 1170,
       "findings": 4,
       "reason": "graph state edited"
     },
@@ -35,8 +35,8 @@
       "source": "interfaces lane (call sites, contracts, configuration names)",
       "freshness": "stale",
       "completeness": "complete",
-      "facts": 38,
-      "findings": 7,
+      "facts": 43,
+      "findings": 8,
       "reason": "graph state edited"
     },
     "runtime": {
@@ -62,7 +62,7 @@
       "source": "review-risk over the working diff",
       "freshness": "incomplete",
       "completeness": "partial",
-      "facts": 197,
+      "facts": 84,
       "findings": 0,
       "reason": "the reader saw only part of its population"
     },
@@ -71,7 +71,7 @@
       "source": "code-graph CLI and MCP surface",
       "freshness": "stale",
       "completeness": "complete",
-      "facts": 54,
+      "facts": 53,
       "findings": 0,
       "reason": "graph state edited"
     }

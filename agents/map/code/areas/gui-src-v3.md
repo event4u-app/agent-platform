@@ -2,44 +2,45 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-104 files · cohesion 58 % · tests 55.8 % · outside hub folder 0 %
+107 files · cohesion 56.5 % · tests 56.1 % · outside hub folder 0 %
 
 ## Files, most used first
 
 | File | Role | Used by | Uses |
 |---|---|---|---|
-| `gui/src/v3/kit.tsx` | code | 29 | 5 |
+| `gui/src/v3/kit.tsx` | code | 30 | 5 |
 | `gui/src/v3/window.tsx` | code | 27 | 34 |
-| `gui/src/v3/timeline.ts` | code | 22 | 0 |
+| `gui/src/v3/timeline.ts` | code | 25 | 0 |
 | `gui/src/v3/sessions.tsx` | code | 21 | 8 |
 | `gui/src/v3/window-fixture.tsx` | code | 18 | 3 |
-| `gui/src/v3/workbench.tsx` | code | 15 | 13 |
+| `gui/src/v3/workbench.tsx` | code | 16 | 13 |
 | `gui/src/v3/chat.tsx` | code | 14 | 11 |
 | `gui/src/v3/settings.tsx` | code | 14 | 12 |
-| `gui/src/v3/limits.tsx` | code | 13 | 7 |
-| `gui/src/v3/pages.tsx` | code | 12 | 14 |
-| `gui/src/v3/menus.tsx` | code | 11 | 5 |
+| `gui/src/v3/limits.tsx` | code | 13 | 8 |
+| `gui/src/v3/menus.tsx` | code | 13 | 5 |
+| `gui/src/v3/pages.tsx` | code | 12 | 15 |
 | `gui/src/v3/needs.tsx` | code | 11 | 3 |
 | `gui/src/v3/panels.tsx` | code | 11 | 6 |
 | `gui/src/v3/dialogs.tsx` | code | 8 | 14 |
 | `gui/src/v3/review.tsx` | code | 8 | 10 |
 | `gui/src/v3/tools.tsx` | code | 8 | 7 |
 | `gui/src/v3/chatview.tsx` | code | 7 | 9 |
+| `gui/src/v3/tray.tsx` | code | 7 | 10 |
+| `gui/src/v3/web-seat.tsx` | code | 7 | 8 |
 | `gui/src/v3/composer.tsx` | code | 6 | 5 |
 | `gui/src/v3/frame.tsx` | code | 6 | 7 |
 | `gui/src/v3/layout.ts` | code | 6 | 2 |
 | `gui/src/v3/overlays.tsx` | code | 6 | 10 |
 | `gui/src/v3/runs.tsx` | code | 6 | 5 |
-| `gui/src/v3/tray.tsx` | code | 6 | 10 |
 | `gui/src/v3/held-order.ts` | code | 5 | 1 |
 | `gui/src/v3/keys.ts` | code | 5 | 0 |
-| `gui/src/v3/virtual.tsx` | code | 5 | 1 |
 | `gui/src/v3/changes.tsx` | code | 4 | 7 |
 | `gui/src/v3/copy-source.ts` | code | 4 | 1 |
 | `gui/src/v3/model-label.ts` | code | 4 | 0 |
 | `gui/src/v3/tabs.ts` | code | 4 | 0 |
 | `gui/src/v3/turn-stop.ts` | code | 4 | 1 |
 | `gui/src/v3/update-later.ts` | code | 4 | 1 |
+| `gui/src/v3/virtual.tsx` | code | 4 | 1 |
 | `gui/src/v3/appearance.ts` | code | 3 | 2 |
 | `gui/src/v3/chat-export.ts` | code | 3 | 1 |
 | `gui/src/v3/composer.test.tsx` | test | 3 | 2 |
@@ -47,7 +48,7 @@
 | `gui/src/v3/focus.ts` | code | 3 | 1 |
 | `gui/src/v3/hints.ts` | code | 3 | 1 |
 | `gui/src/v3/pane-tabs.test-helper.ts` | code | 3 | 2 |
-| `gui/src/v3/subagent-view.tsx` | code | 3 | 3 |
+| `gui/src/v3/subagent-view.tsx` | code | 3 | 4 |
 | `gui/src/v3/transcript-terminal.tsx` | code | 3 | 2 |
 | `gui/src/v3/chat.test.tsx` | test | 2 | 3 |
 | `gui/src/v3/chatview.test.tsx` | test | 2 | 5 |
@@ -67,17 +68,16 @@
 | `gui/src/v3/pages.test.tsx` | test | 1 | 2 |
 | `gui/src/v3/pane-tabs.test.tsx` | test | 1 | 4 |
 | `gui/src/v3/reach.test.tsx` | test | 1 | 4 |
-| `gui/src/v3/review.test.tsx` | test | 1 | 4 |
-| … 44 more | | | |
+| … 47 more | | | |
 
 ## What this area depends on outside itself
 
-- `gui/package-lock.json` (infra) — 174 link(s)
-- `gui/src/lib/utils.ts` (gui-src-lib) — 25 link(s)
-- `gui/src/vm/types.ts` (infra) — 21 link(s)
-- `gui/src/ui/Button.tsx` (gui-src-ui) — 16 link(s)
+- `gui/package-lock.json` (infra) — 182 link(s)
+- `gui/src/lib/utils.ts` (gui-src-lib) — 26 link(s)
+- `gui/src/vm/types.ts` (infra) — 22 link(s)
+- `gui/src/ui/Button.tsx` (gui-src-ui) — 17 link(s)
+- `gui/src/ipc.ts` (infra) — 16 link(s)
 - `gui/src/v3/themes/resolve.ts` (gui-src-v3-themes) — 16 link(s)
-- `gui/src/ipc.ts` (infra) — 14 link(s)
 - `gui/src/ui/SessionStateIcon.tsx` (gui-src-ui) — 13 link(s)
 - `gui/src/v3/adapter/useBridge.ts` (gui-src-v3-adapter) — 13 link(s)
 - `gui/src/ui/Segmented.tsx` (gui-src-ui) — 12 link(s)

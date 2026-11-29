@@ -2,7 +2,7 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-23 files · cohesion 33.9 % · tests 52.2 % · outside hub folder 0 %
+23 files · cohesion 33.7 % · tests 52.2 % · outside hub folder 0 %
 
 ## Files, most used first
 
@@ -10,15 +10,15 @@
 |---|---|---|---|
 | `gui/src/vm/rules.ts` | code | 35 | 2 |
 | `gui/src/vm/load.ts` | code | 31 | 12 |
+| `gui/src/vm/actions.ts` | code | 19 | 11 |
 | `gui/src/vm/build.ts` | code | 19 | 9 |
-| `gui/src/vm/actions.ts` | code | 18 | 11 |
 | `gui/src/vm/switch-requests.ts` | code | 9 | 3 |
 | `gui/src/vm/slow-cache.ts` | code | 7 | 0 |
 | `gui/src/vm/snapshot.ts` | code | 5 | 0 |
 | `gui/src/vm/actions-foundations.ts` | code | 3 | 6 |
+| `gui/src/vm/build.test.ts` | test | 3 | 7 |
 | `gui/src/vm/service-outcomes.ts` | code | 3 | 5 |
 | `gui/src/vm/usage-loader.ts` | code | 3 | 7 |
-| `gui/src/vm/build.test.ts` | test | 2 | 7 |
 | `gui/src/vm/search.ts` | code | 2 | 5 |
 | `gui/src/vm/slow-cache.test.ts` | test | 2 | 3 |
 | `gui/src/redesign/screens/screens-b.test.tsx` | test | 1 | 12 |

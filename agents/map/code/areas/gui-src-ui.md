@@ -8,7 +8,7 @@
 
 | File | Role | Used by | Uses |
 |---|---|---|---|
-| `gui/src/ui/Button.tsx` | code | 49 | 2 |
+| `gui/src/ui/Button.tsx` | code | 50 | 2 |
 | `gui/src/ui/Segmented.tsx` | code | 26 | 3 |
 | `gui/src/ui/Typography.tsx` | code | 24 | 2 |
 | `gui/src/ui/AcRoot.tsx` | code | 22 | 1 |
@@ -20,7 +20,7 @@
 | `gui/src/ui/format.ts` | code | 17 | 1 |
 | `gui/src/ui/Select.tsx` | code | 15 | 3 |
 | `gui/src/ui/TextInput.tsx` | code | 14 | 2 |
-| `gui/src/ui/Overlay.tsx` | code | 11 | 5 |
+| `gui/src/ui/Overlay.tsx` | code | 12 | 5 |
 | `gui/src/ui/Setting.tsx` | code | 11 | 4 |
 | `gui/src/ui/CopyButton.tsx` | code | 9 | 3 |
 | `gui/src/ui/RowMenu.tsx` | code | 7 | 3 |
