@@ -10,6 +10,7 @@ import { CredentialStore, credentialStore } from "./credentials.js";
 import { DEFAULT_GUARD_POLICY, FRESH_INSTALL_GUARD_POLICY, GuardPolicy, isGuardPolicy } from "./single-load.js";
 import { START_STRATEGIES, type StartStrategy } from "./start-strategy.js";
 import { parseQuietHours } from "./quiet-hours.js";
+import { readPinAt } from "./account-pin.js";
 
 export const HOME = os.homedir();
 export const ROOT = process.env.AGENT_SWITCH_HOME ?? path.join(HOME, ".agent-switch");
@@ -253,8 +254,15 @@ export function requireProfile(providerId: ProviderId, name: string | undefined,
   return name;
 }
 
-/** Best-effort account identity for a profile, via its provider. */
+/** The account a profile belongs to: its pin (`account.json`), else the
+ *  provider's stamp. A stamp that differs from the pin is a borrowed or foreign
+ *  account, never the profile's own. */
 export function identity(providerId: ProviderId, name: string): string | null {
+  return readPinAt(profileDir(providerId, name))?.email ?? stampedIdentity(providerId, name);
+}
+
+/** Best-effort account identity the provider last stamped into the profile. */
+export function stampedIdentity(providerId: ProviderId, name: string): string | null {
   const p = provider(providerId);
   return p.readIdentity(p.configDirFor(configDir(providerId, name)));
 }

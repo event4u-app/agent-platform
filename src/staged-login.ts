@@ -10,6 +10,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { ROOT, readJson } from "./profiles.js";
+import { type AccountPin, adoptPin, pinnedAccount, readPinAt } from "./account-pin.js";
 import { ProviderId, provider } from "./providers.js";
 import type { CredentialStore } from "./credentials.js";
 
@@ -20,6 +21,8 @@ export interface Account {
   email: string | null;
   /** Claude's `organizationUuid`; null where the provider has none. */
   org: string | null;
+  /** Claude's `accountUuid`; absent or null where unknown. */
+  uuid?: string | null;
 }
 
 /** The account a config dir is signed in to, read from files that hold no secret. */
@@ -28,7 +31,8 @@ export function accountIn(providerId: ProviderId, dir: string): Account {
     const a = readJson(path.join(dir, ".claude.json"))?.oauthAccount;
     const email = typeof a?.emailAddress === "string" && a.emailAddress ? a.emailAddress : null;
     const org = typeof a?.organizationUuid === "string" && a.organizationUuid ? a.organizationUuid : null;
-    return { email, org };
+    const uuid = typeof a?.accountUuid === "string" && a.accountUuid ? a.accountUuid : null;
+    return { email, org, uuid };
   }
   const p = provider(providerId);
   return { email: p.readIdentity(p.configDirFor(dir)), org: null };
@@ -48,7 +52,56 @@ export function judgeSignIn(expected: Account, staged: Account, signedIn: boolea
   if (!staged.email) return "unreadable";
   if (staged.email.toLowerCase() !== expected.email.toLowerCase()) return "wrong-account";
   if (expected.org && staged.org && expected.org !== staged.org) return "wrong-account";
+  if (expected.uuid && staged.uuid && expected.uuid !== staged.uuid) return "wrong-account";
   return "commit";
+}
+
+export interface LoginGateDeps {
+  /** The profile whose account this one serves through a rebind, or null. */
+  borrowing: () => string | null;
+  /** The profile serving this one's account through a rebind, or null. */
+  lentTo: () => string | null;
+  /** The account Claude Code / Codex last stamped into the profile. */
+  stamp: () => Account;
+  /** Whether the profile's stored credential belongs to `stamp`. */
+  credentialAgreement: (stamp: Account) => Promise<"agrees" | "disagrees" | "unknown">;
+  now?: () => Date;
+}
+
+export type LoginGate =
+  | { kind: "judge"; expected: Account; pin: AccountPin | null }
+  /** A rebind involves the profile; `restore` is the profile `rebind --restore` must run on. */
+  | { kind: "bound"; restore: string; lentTo: string | null; borrowing: string | null }
+  /** Unpinned, and the stored credential belongs to another account than the stamp. */
+  | { kind: "stamp-disputed"; stamp: Account };
+
+/**
+ * What a sign-in into the profile at `profileDir` is judged against. The pin
+ * decides; while a rebind is live the stamp names the borrowed account, so no
+ * sign-in is judged at all. An unpinned profile adopts its stamp once its
+ * credential confirms it; an unconfirmed stamp is still the expectation (the
+ * old rule), a contradicted one is not.
+ */
+export async function loginGate(profileDir: string, d: LoginGateDeps): Promise<LoginGate> {
+  const borrowing = d.borrowing();
+  const lentTo = d.lentTo();
+  if (borrowing || lentTo) return { kind: "bound", restore: lentTo ?? path.basename(profileDir), lentTo, borrowing };
+  const pin = readPinAt(profileDir);
+  if (pin) return { kind: "judge", expected: pinnedAccount(pin), pin };
+  const stamp = d.stamp();
+  if (!stamp.email) return { kind: "judge", expected: stamp, pin: null };
+  const credential = await d.credentialAgreement(stamp);
+  if (credential === "disagrees") return { kind: "stamp-disputed", stamp };
+  const adopted = adoptPin(profileDir, { stamp, credential, bound: false }, d.now?.());
+  return { kind: "judge", expected: adopted ? pinnedAccount(adopted) : stamp, pin: adopted };
+}
+
+/** Whether a resolved account id (Anthropic's uuid, or an e-mail) names `stamp`. */
+export function idNamesAccount(id: string | null, stamp: Account): "agrees" | "disagrees" | "unknown" {
+  if (!id) return "unknown";
+  if (stamp.uuid) return id === stamp.uuid ? "agrees" : "disagrees";
+  if (id.includes("@") && stamp.email) return id.toLowerCase() === stamp.email.toLowerCase() ? "agrees" : "disagrees";
+  return "unknown";
 }
 
 const STAGING = () => path.join(ROOT, "staging");
@@ -110,15 +163,23 @@ function pidAlive(pid: number): boolean {
 function writeAtomic(file: string, text: string): void {
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, text, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  try {
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
 }
 
 /**
  * Copy a confirmed sign-in from `staging` into the profile's config dir. Claude
- * goes through the same seed `import` uses (clear the stale Keychain entry, then a
- * plaintext credential Claude Code migrates on first use — ADR-003) plus the
+ * goes through the same seed `import` uses (a plaintext credential Claude Code
+ * migrates on first use, and the stale Keychain entry cleared — ADR-003) plus the
  * `oauthAccount` block; the profile's other settings are kept. Codex: `auth.json`.
  * The caller holds the profile's lock.
+ *
+ * The new file is written before the old Keychain entry is cleared: a write that
+ * fails then leaves the old login in place instead of no login at all.
  */
 export function commitStaged(providerId: ProviderId, staging: string, profileConfig: string, store: CredentialStore): void {
   fs.mkdirSync(profileConfig, { recursive: true, mode: 0o700 });
@@ -129,8 +190,8 @@ export function commitStaged(providerId: ProviderId, staging: string, profileCon
     const configFile = path.join(profileConfig, ".claude.json");
     const config = (fs.existsSync(configFile) && readJson(configFile)) || {};
     if (account) config.oauthAccount = account;
-    store.clearStale(profileConfig);
     writeAtomic(path.join(profileConfig, ".credentials.json"), credential);
+    store.clearStale(profileConfig);
     writeAtomic(configFile, JSON.stringify(config, null, 2) + "\n");
     return;
   }

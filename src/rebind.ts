@@ -86,6 +86,41 @@ export interface BindingMarker {
    *  account's identity while the rebind is live; restore puts this back.
    *  Optional: markers written before this field existed restore without it. */
   runningOwnIdentity?: unknown;
+  /** The session the binding was made for, when it was known. */
+  sessionId?: string;
+  /** When the service ends the lease (ISO). Absent on markers written before
+   *  leases: {@link leaseEndsAt} reads those as `boundAt` + {@link LEASE_MAX_MS}. */
+  endsAt?: string;
+}
+
+/** A lease whose stashed own login gives no refresh end lasts this long. */
+export const LEASE_MAX_MS = 7 * 24 * 60 * 60 * 1000;
+/** A lease ends this long before the stashed own login stops refreshing, so a
+ *  restore never hands back a dead login (F4). */
+export const LEASE_MARGIN_MS = 24 * 60 * 60 * 1000;
+
+function refreshTokenExpiresAt(cred: string | null): number | null {
+  if (!cred) return null;
+  try {
+    const v = JSON.parse(cred)?.claudeAiOauth?.refreshTokenExpiresAt;
+    return typeof v === "number" && Number.isFinite(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** When a lease made at `now` over this stashed own credential ends (epoch ms). */
+export function leaseEnd(runningOwn: string, now: number): number {
+  const end = refreshTokenExpiresAt(runningOwn);
+  return end === null ? now + LEASE_MAX_MS : end - LEASE_MARGIN_MS;
+}
+
+/** When a binding's lease ends (epoch ms); old markers end `boundAt` + seven days. */
+export function leaseEndsAt(m: BindingMarker): number {
+  const at = m.endsAt ? Date.parse(m.endsAt) : NaN;
+  if (Number.isFinite(at)) return at;
+  const bound = Date.parse(m.boundAt);
+  return (Number.isFinite(bound) ? bound : 0) + LEASE_MAX_MS;
 }
 
 /** Injectable side-effects so the write path is unit-testable without real IO. */
@@ -140,7 +175,7 @@ const resolvedAccounts = new Map<string, string>();
  * two accounts apart: a Claude Code credential carries no account claim at all
  * (just tokens, scopes, subscription tier), so nothing local identifies its owner.
  */
-async function resolveAccountViaApi(cred: string): Promise<string | null> {
+export async function resolveAccountViaApi(cred: string): Promise<string | null> {
   const tok = accessToken(cred);
   if (!tok) return null;
   const key = crypto.createHash("sha256").update(tok).digest("hex");
@@ -613,7 +648,7 @@ export function versionCanaryCheck(d: RebindDeps): void {
  * it. `--restore` is deliberately exempt — it is the recovery path.
  */
 export async function rebind(
-  opts: { account: string; profile: string },
+  opts: { account: string; profile: string; sessionId?: string },
   d: RebindDeps = defaultDeps(),
 ): Promise<RebindResult> {
   // Council finding 3: verify Claude Code's credential-store naming contract has
@@ -657,7 +692,7 @@ export async function rebind(
 }
 
 /** The actual rebind write path (preconditions → global lock → CC lock → swap). */
-async function performRebind(opts: { account: string; profile: string }, d: RebindDeps): Promise<RebindResult> {
+async function performRebind(opts: { account: string; profile: string; sessionId?: string }, d: RebindDeps): Promise<RebindResult> {
   const { account, profile } = opts;
 
   if (d.platform !== "darwin") {
@@ -704,7 +739,7 @@ async function performRebind(opts: { account: string; profile: string }, d: Rebi
 }
 
 async function bindAccount(
-  opts: { account: string; profile: string },
+  opts: { account: string; profile: string; sessionId?: string },
   releasedFrom: string | null,
   d: RebindDeps,
 ): Promise<RebindResult> {
@@ -804,6 +839,20 @@ async function bindAccount(
       // FRESH credential (same account), not the stale pre-lock read.
       const credToMove = branch === "rotated" ? (liveTarget as string) : aCred;
 
+      // The same re-read for the running profile's own credential (F5): a refresh
+      // between the first read and this lock would otherwise stash a spent token,
+      // and the restore would hand back a dead login.
+      const liveOwn = readCred(pConfig, d);
+      const ownBranch = await compareAccounts(pCred, liveOwn, d);
+      if (ownBranch === "unparseable" || ownBranch === "indeterminate" || ownBranch === "different") {
+        throw new RebindRefused(
+          `running profile "${profile}"'s own login changed since rebind started` +
+            (ownBranch === "different" ? " to a DIFFERENT account" : ownBranch === "indeterminate" ? " and its account could not be verified" : " and is missing or unparseable now") +
+            ` — refusing (no credential mutation). Retry the switch.`,
+        );
+      }
+      const ownToStash = liveOwn as string;
+
       // All guards passed — commit the global binding record.
       reg[account] = { runningProfile: profile, boundAt: new Date(d.now()).toISOString() };
       writeRegistry(reg, d);
@@ -811,7 +860,7 @@ async function bindAccount(
       // 1. Recovery point BEFORE any store mutation: stash both originals in the
       //    Keychain (never in the marker file), then point the marker at them.
       const stash = stashServices(pConfig, d);
-      if (!d.kcAdd(stash.own, pCred) || !d.kcAdd(stash.target, credToMove)) {
+      if (!d.kcAdd(stash.own, ownToStash) || !d.kcAdd(stash.target, credToMove)) {
         d.kcDelete(stash.own);
         d.kcDelete(stash.target);
         delete reg[account];
@@ -827,6 +876,8 @@ async function bindAccount(
         // Snapshot the running profile's OWN identity stamp before the swap: from
         // here on Claude Code will overwrite it with the borrowed account's.
         runningOwnIdentity: readStampedIdentity(pConfig, d) ?? undefined,
+        ...(opts.sessionId ? { sessionId: opts.sessionId } : {}),
+        endsAt: new Date(leaseEnd(ownToStash, d.now())).toISOString(),
       };
       // 2. Empty the target's store so its family is live in exactly one store:
       //    delete its Keychain entry and move its plaintext file aside (never

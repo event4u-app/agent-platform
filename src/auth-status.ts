@@ -6,17 +6,26 @@
  * States: `connected` (a refreshable login is stored), `expiring` (the stored
  * login's refresh window ends within {@link EXPIRING_MS}), `sign-in-needed`
  * (nothing usable stored, or the refresh window is over), `unknown` (the store
- * cannot be read from here). Nothing is inferred from usage or network calls.
+ * cannot be read from here), `lent` (the store is empty because another profile
+ * serves this account through a rebind lease). Nothing is inferred from usage or
+ * network calls.
+ *
+ * Why a login is over, or cannot be kept, is the typed {@link AuthEnding}.
  */
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { lentDetail } from "./lease.js";
 import { ProviderId } from "./providers.js";
 
 export const EXPIRING_MS = 3 * 24 * 60 * 60_000;
 
-export type AuthState = "connected" | "expiring" | "sign-in-needed" | "unknown";
+export type AuthState = "connected" | "expiring" | "sign-in-needed" | "unknown" | "lent";
+
+/** Why a login is over or cannot be kept fresh — one per cause, each with its own fix. */
+export const AUTH_ENDINGS = ["lent", "refresh-window-ended", "cleared-by-provider", "shares-default-login", "never-signed-in"] as const;
+export type AuthEnding = (typeof AUTH_ENDINGS)[number];
 
 export interface AuthStatus {
   provider: ProviderId;
@@ -30,6 +39,10 @@ export interface AuthStatus {
   keptFreshBy: string;
   /** Plain-language note on what is and is not known. */
   detail: string;
+  /** Why the login ended or cannot be kept, when one of the typed causes holds. */
+  ending?: AuthEnding;
+  /** The profile serving this one's account while it is `lent`. */
+  lentTo?: string;
 }
 
 /** An API-key login has nothing to refresh. */
@@ -85,12 +98,13 @@ export function claudeAuthStatus(name: string, raw: string | null, lastRefreshMs
     oauth = null;
   }
   if (!raw) {
-    return { ...base, state: "sign-in-needed", expiresAt: null, lastRefreshAt: null, detail: "No stored login for this profile." };
+    return { ...base, state: "sign-in-needed", ending: "never-signed-in", expiresAt: null, lastRefreshAt: null, detail: "No stored login for this profile." };
   }
   if (oauth && oauth.refreshToken === "" && (oauth.accessToken === "" || oauth.accessToken == null)) {
     return {
       ...base,
       state: "sign-in-needed",
+      ending: "cleared-by-provider",
       expiresAt: null,
       lastRefreshAt: iso(lastRefreshMs),
       detail: "Claude Code cleared this login (signed out, or the refresh window ended). Sign in again.",
@@ -100,9 +114,11 @@ export function claudeAuthStatus(name: string, raw: string | null, lastRefreshMs
     return { ...base, state: "unknown", expiresAt: null, lastRefreshAt: iso(lastRefreshMs), detail: "The stored login has an unrecognised shape." };
   }
   const refreshEnds = typeof oauth.refreshTokenExpiresAt === "number" ? oauth.refreshTokenExpiresAt : null;
+  const state = windowState(refreshEnds, now);
   return {
     ...base,
-    state: windowState(refreshEnds, now),
+    state,
+    ...(state === "sign-in-needed" ? { ending: "refresh-window-ended" as const } : {}),
     expiresAt: iso(refreshEnds),
     lastRefreshAt: iso(lastRefreshMs),
     detail:
@@ -136,14 +152,14 @@ export function codexAuthStatus(name: string, raw: string | null, now: number): 
     auth = null;
   }
   if (!auth) {
-    return { ...base, state: raw ? "unknown" : "sign-in-needed", expiresAt: null, lastRefreshAt: null, detail: raw ? "auth.json is not readable JSON." : "No stored login for this profile." };
+    return { ...base, state: raw ? "unknown" : "sign-in-needed", ...(raw ? {} : { ending: "never-signed-in" as const }), expiresAt: null, lastRefreshAt: null, detail: raw ? "auth.json is not readable JSON." : "No stored login for this profile." };
   }
   const last = typeof auth.last_refresh === "string" && !isNaN(Date.parse(auth.last_refresh)) ? new Date(auth.last_refresh).toISOString() : null;
   if (typeof auth.OPENAI_API_KEY === "string" && auth.OPENAI_API_KEY) {
     return { ...base, state: "connected", expiresAt: null, lastRefreshAt: last, keptFreshBy: API_KEY_FRESHNESS, detail: "Signed in with an API key, billed per use." };
   }
   if (typeof auth?.tokens?.refresh_token !== "string" || !auth.tokens.refresh_token) {
-    return { ...base, state: "sign-in-needed", expiresAt: null, lastRefreshAt: last, detail: "No refreshable login stored." };
+    return { ...base, state: "sign-in-needed", ending: "cleared-by-provider", expiresAt: null, lastRefreshAt: last, detail: "No refreshable login stored." };
   }
   const accessEnds = jwtExpMs(auth.tokens.access_token);
   if (accessEnds !== null && accessEnds <= now) {
@@ -170,11 +186,23 @@ export function antigravityAuthStatus(name: string, keychainExists: boolean): Au
     provider: "antigravity",
     name,
     state: keychainExists ? "unknown" : "sign-in-needed",
+    ...(keychainExists ? {} : { ending: "never-signed-in" as const }),
     expiresAt: null,
     lastRefreshAt: null,
     keptFreshBy: "agy (refreshes the login when it runs)",
     detail: keychainExists ? "The login lives in the profile's keychain; its expiry is not readable from here." : "No profile keychain yet — sign in once with agy.",
   };
+}
+
+/**
+ * What the store alone cannot say: a profile lent through a rebind reads as
+ * `lent` (its store is empty on purpose), and one sharing the default install's
+ * login is marked so — unless a more specific ending already holds.
+ */
+export function withAccountContext(s: AuthStatus, o: { lentTo?: string; shared: boolean }): AuthStatus {
+  if (o.lentTo) return { ...s, state: "lent", ending: "lent", lentTo: o.lentTo, expiresAt: null, detail: lentDetail(o.lentTo) };
+  if (o.shared && !s.ending) return { ...s, ending: "shares-default-login" };
+  return s;
 }
 
 export function fileMtimeMs(p: string): number | null {
