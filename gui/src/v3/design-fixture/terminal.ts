@@ -1,4 +1,5 @@
 /** Recorded Claude Code / Codex screens (from the reference boards) as ANSI for the fake pty. */
+import type { ChatRow } from "../timeline.js";
 /** A Claude-Code-like screen for the terminal dock; colours are ANSI indices. */
 type Seg = [text: string, ansi?: number, bold?: boolean];
 const W = 60;
@@ -137,3 +138,85 @@ export const TERMINALS: Record<string, string> = {
   "claude/personal/s-checkout": ansi(TERMINAL_CHECKOUT),
   "codex/work/s-hook": ansi(TERMINAL_CODEX),
 };
+
+/** Plain text from the chat's Markdown, as Claude Code prints it: no `**` or backticks, a table's pipes kept. */
+const plain = (s: string) => s.replace(/\*\*(.+?)\*\*/g, "$1").replace(/\*([^*\s][^*]*)\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/^#+\s*/, "");
+
+/** Wrap `text` at `width`, each line after the first indented by `indent` (xterm's own wrap would lose it). */
+function wrap(text: string, width: number, indent: string): string[] {
+  const out: string[] = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    const next = line ? `${line} ${word}` : word;
+    if ([...next].length > width && line) {
+      out.push(line);
+      line = indent + word;
+    } else line = next;
+  }
+  out.push(line);
+  return out;
+}
+
+/**
+ * A whole conversation drawn the way Claude Code draws it in the terminal — `> prompt`, `●` tool lines with their
+ * `⎿` result and diff, the reply under a `●` — so a long chat can be scrolled in the Terminal view too
+ * (owner, 2026-11-29: "wo ist der lange Chat"). Ends with the empty input box, as a session waiting for you.
+ * `width`: the terminal's columns, so xterm wraps nothing and a line here is a row there; `prompts`: the row
+ * each prompt starts on.
+ */
+export function transcriptScreen(rows: readonly ChatRow[], head: { model: string; acct: string; cwd: string }, width = 96): { text: string; prompts: { line: number; id: string }[] } {
+  const prompts: { line: number; id: string }[] = [];
+  const L: Seg[][] = [
+    ...box([
+      [["✻ ", 3], ["Claude Code", undefined, true], [`  ${head.model} · ${head.acct}`, 8]],
+      [[head.cwd, 7]],
+    ]),
+  ];
+  for (const r of rows) {
+    if (r.k === "user") {
+      L.push([[""]]);
+      prompts.push({ line: L.length, id: r.id });
+      wrap(r.text, width - 2, "  ").forEach((l, i) => L.push(i ? [[l]] : [["> ", 8], [l]]));
+      L.push([[""]]);
+    } else if (r.k === "tool") {
+      L.push([["● ", r.state === "failed" ? 1 : r.name === "Bash" ? 2 : 7], [r.name, undefined, true], [`(${r.summary})`, 8]]);
+      for (const d of r.diffs) {
+        L.push([[`  ⎿  Updated ${d.path} with `, 8], [`+${d.added}`, 2], [" ", 8], [`-${d.removed}`, 1]]);
+        for (const h of d.hunks) {
+          let n = h.newStart;
+          for (const l of h.lines) {
+            const c = l[0] === "+" ? 2 : l[0] === "-" ? 1 : 8;
+            L.push([[`      ${String(n).padStart(3)} `, 8], [`${l[0] === " " ? " " : l[0]}  ${l.slice(1).trim()}`, c]]);
+            if (l[0] !== "-") n++;
+          }
+        }
+      }
+      if (r.result && !r.diffs.length) L.push([["  ⎿  ", 8], r.state === "failed" ? [`✗ ${r.result}`, 1] : [r.name === "Bash" ? `✓ ${r.result}` : r.name === "Read" ? "Read 214 lines" : r.name === "Grep" ? "Found 3 matches" : r.result, r.name === "Bash" ? 2 : 8]]);
+    } else if (r.k === "assistant") {
+      let first = true;
+      let fence = false;
+      for (const raw of r.text.split("\n")) {
+        if (raw.startsWith("```")) {
+          fence = !fence;
+          continue;
+        }
+        if (/^\|\s*-/.test(raw)) continue;
+        const text = fence ? raw : plain(raw);
+        const lines = fence ? [text] : wrap(text, width - 2, "");
+        for (const l of lines) {
+          L.push(first ? [["● ", 7], [l]] : [["  "], [l, fence ? 6 : undefined, !fence && /^#+\s/.test(raw)]]);
+          first = false;
+        }
+      }
+    }
+  }
+  L.push([[""]], ...box([[["> ", 8], ["█", 7]]]), [["  ⏵⏵ accept edits on", 5], [" (shift+tab to cycle)", 8]]);
+  return { text: ansi(L), prompts };
+}
+
+/** The prompt a terminal row sits under: the latest one that starts above `top` (the view's top row) — the one
+ *  Claude Code's sticky line would name. None while the view's top is still above every prompt. Pure. */
+export function promptAboveRow(prompts: readonly { line: number; id: string }[], top: number): string | null {
+  for (let i = prompts.length - 1; i >= 0; i--) if (prompts[i].line < top) return prompts[i].id;
+  return null;
+}

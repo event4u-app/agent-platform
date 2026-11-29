@@ -4,6 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { BOARDS } from "./embed.js";
 import { Scene } from "./scene.js";
+import { fold } from "../timeline.js";
+import { promptContext } from "../chat.js";
+import { longChat } from "./long-chat.js";
+import { promptAboveRow, transcriptScreen } from "./terminal.js";
 
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
@@ -44,30 +48,25 @@ describe("the Changes board", () => {
 });
 
 describe("the last-message strip in the window (owner, 2026-11-27)", () => {
-  it("sits under the session bar, as the compact hint does, with the open session's last message", () => {
-    render(<Scene />);
-    fireEvent.click(screen.getAllByRole("button", { name: /v3 engine: event store \+ ingest/ })[0]);
-    const strip = screen.getByRole("status", { name: "Your last message" });
-    expect(strip.textContent).toContain("Run the store tests and fix what fails");
-    // Under the session bar: the strip follows the bar's View switch in the document.
-    const bar = screen.getByRole("radiogroup", { name: "View" });
-    expect(bar.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Show context" }));
-    expect(screen.getByRole("list", { name: "Context" }).textContent).toContain("Plan the v3 engine's event store");
+  // jsdom draws no terminal rows, so the strip's scroll rule is checked on the screen the terminal prints;
+  // the boards themselves are checked rendered (scratchpad playwright) before each publish.
+  it("names the prompt above the view's top row, and none while the top is above every prompt", () => {
+    const rows = fold(longChat()).rows;
+    const s = transcriptScreen(rows, { model: "Opus 5.5", acct: "work", cwd: "~/x" }, 100);
+    const last = s.prompts.at(-1)!;
+    expect(promptAboveRow(s.prompts, 0)).toBeNull();
+    expect(promptAboveRow(s.prompts, last.line)).toBe(s.prompts.at(-2)!.id);
+    expect(promptAboveRow(s.prompts, last.line + 1)).toBe(last.id);
+    const named = rows.find((r) => r.id === last.id) as Extract<(typeof rows)[number], { k: "user" }>;
+    expect(promptContext(rows, named)).toMatchObject({ latest: true, recent: expect.arrayContaining(["Sum up what we did and what is left."]) });
   });
 });
 
 describe("the last-message boards", () => {
-  it("their steps reach the strip, closed and with its context unfolded", () => {
-    for (const [name, open] of [["last-message", false], ["last-message-open", true]] as const) {
-      const { unmount } = render(<Scene />);
-      for (const s of BOARDS[name].steps ?? []) {
-        if (!("click" in s)) continue;
-        fireEvent.click(screen.getAllByRole("button", { name: new RegExp(s.click.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) })[0]);
-      }
-      expect(screen.getByRole("status", { name: "Your last message" })).toBeTruthy();
-      expect(!!screen.queryByRole("list", { name: "Context" })).toBe(open);
-      unmount();
+  it("open the event store's terminal, the second one with the context unfolded", () => {
+    for (const name of ["last-message", "last-message-open"]) {
+      expect(BOARDS[name].steps?.[0]).toEqual({ click: "v3 engine: event store + ingest" });
     }
+    expect(BOARDS["last-message-open"].steps?.at(-1)).toEqual({ click: "Show context" });
   });
 });

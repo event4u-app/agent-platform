@@ -52,6 +52,19 @@ const LAST = `Here is where things stand after this session.
 | ingest (Windows) | flaky | stable in 50 runs |
 | migration twice | — | passes |
 
+## Files
+
+- \`src/store/ingest.ts\` — dedupe by event id
+- \`src/store/ingest.test.ts\` — two events with one timestamp; waits for the write on Windows
+- \`src/projection/rebuild.ts\` — writes in batches of 1,000 rows
+- \`bench/rebuild.mjs\` — the 120k-event fixture
+- \`src/store/store.ts\` — \`append\`, with \`put\` as a deprecated alias
+- \`src/store/errors.ts\` — \`path:line\` in front of every message
+- \`src/store/index.ts\` — seeks to the nearest index entry
+- \`src/cli/events-tail.ts\` — the \`--since\` flag
+- \`docs/store.md\` — \`append\` and the retry policy
+- \`CHANGELOG.md\` — under *Unreleased*
+
 ## Not done
 
 - The retry policy for the README is drafted in the PR description; you may want to shorten it.
@@ -87,6 +100,8 @@ interface Topic {
   replies?: string[];
   /** Per prompt, which of `tools` it runs (a question to measure runs no Edit); without it, they take turns. */
   toolsFor?: number[][];
+  /** The prompt whose test run fails, as its reply says (the flaky test, the contrast check); the others pass. */
+  fails?: number;
 }
 
 const STORE: Topic = {
@@ -99,6 +114,7 @@ const STORE: Topic = {
   diff: [" const seen = new Set<string>();", "-  const k = key(e.source, e.at);", "+  const k = e.id;", " if (seen.has(k)) continue;"],
   passed: "214 passed",
   toolsFor: [[0, 1], [3, 2], [2], [4, 5], [3, 5], [0, 2], [1, 3], [0], [3, 2], [1], [3, 2], [5]],
+  fails: 5,
   // One answer per question, in PROMPTS' order.
   replies: [
     MEDIUM[0],
@@ -157,6 +173,16 @@ const THEMES: Topic = {
 | Solarized Light | muted | 3.9 : 1 | 4.6 : 1 |
 | Nord | faint | 2.8 : 1 | 3.2 : 1 |
 
+## Files
+
+- \`gui/src/v3/themes/registry.ts\` — Darcula first, JetBrains Light and Dark added
+- \`gui/src/v3/themes/resolve.ts\` — \`ensureContrast\` on the tint pairs; \`tone\` is \`palette\`
+- \`gui/src/v3/themes/contrast.test.ts\` — every theme against the floor
+- \`gui/src/redesign/screens/terminal-sheet.tsx\` — the terminal follows the theme
+- \`gui/src/v3/appearance.tsx\` — the accent follows the theme unless you chose orange
+- \`scripts/contrast.mjs\` — the check over all 18 themes
+- \`CHANGELOG.md\` — the theme picker, under *Unreleased*
+
 ## Left
 
 - The picker has no search; with 18 themes it is fine, with 40 it would not be.
@@ -179,6 +205,7 @@ The branch is \`feat/themes\`, PR #145, CI green. Nothing is merged — that is 
   diff: [" const tones = {", "-  warn: p.warn,", "+  warn: ensureContrast(p.warn, p.panel, 4.5),", "   ok: p.ok,"],
   passed: "96 passed",
   toolsFor: [[0, 3], [1, 5], [3, 2], [2], [0, 3], [4, 3], [0, 3], [5], [1, 3], [0], [0], [0]],
+  fails: 1,
   replies: [
     "Done: a fresh install starts in Darcula; a theme already in `~/.agent-switch/gui.json` is kept.",
     "The warn colour is `#c77d1a` on `#f7f8fa`: **3.1 : 1**, under the 4.5 floor for text. `ensureContrast` only ran on the text tokens, not on the tint pairs.",
@@ -214,7 +241,8 @@ export function longChat(turns = 40, topic: keyof typeof TOPICS = "store"): AsEv
       const tid = `${id}-tool-${k}`;
       out.push({ t: "tool.started", id: tid, name, summary, input, parentToolId: null });
       if (name === "Edit") out.push({ t: "diff", toolId: tid, path: summary, added: 1, removed: 1, hunks: [{ oldStart: 41, newStart: 41, lines: T.diff }] });
-      out.push({ t: "tool.finished", id: tid, ok: !(name === "Bash" && i % 7 === 3), summary: name === "Bash" ? (i % 7 === 3 ? `1 failed, ${T.passed}` : T.passed) : name === "Edit" ? "+1 −1" : "ok" });
+      const failed = name === "Bash" && (T.fails == null ? i % 7 === 3 : i % T.prompts.length === T.fails);
+      out.push({ t: "tool.finished", id: tid, ok: !failed, summary: name === "Bash" ? (failed ? `1 failed, ${T.passed}` : T.passed) : name === "Edit" ? "+1 −1" : "ok" });
     }
     const text = last ? T.last : T.replies ? T.replies[i % T.replies.length] : i % 3 === 1 ? T.medium[i % T.medium.length] : T.short[i % T.short.length];
     out.push({ t: "message", id: `${id}-reply`, role: "assistant", text, images: 0 });

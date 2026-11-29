@@ -774,14 +774,14 @@ export const TERMINAL_LOOK = { fontSize: 12.5, lineHeight: 1.5, fontFamily: '"IB
  * pty only runs agent-switch). Closing it ends this view only — tmux keeps the
  * session (spec §6.4: never re-rendered or summarised).
  */
-export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit, promptStrip }: { sessionKey: string; vars: Record<string, string>; followTheme: boolean; backend: TermBackend; onExit: (code: number | null) => void; /** The strip for the prompt Claude Code's sticky line names (null: no such line now); it replaces that line. */ promptStrip?: (line: string | null) => ReactNode }) {
+export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit, promptStrip, onViewTop }: { sessionKey: string; vars: Record<string, string>; followTheme: boolean; backend: TermBackend; onExit: (code: number | null) => void; /** The strip for the prompt Claude Code's sticky line names (null: no such line now); it replaces that line. */ promptStrip?: (line: string | null) => ReactNode; /** The buffer row at the top of the view (the canvas's long chat). */ onViewTop?: (row: number) => void }) {
   const [sticky, setSticky] = useState<string | null>(null);
   return (
     <>
       {/* Its own slot: a strip keyed by the session would share the terminal's key in this fragment, and React
           then keeps every old strip — one more per session switch (owner, 2026-11-29). */}
       <Fragment key="prompt-strip">{promptStrip?.(sticky)}</Fragment>
-      <XtermBox key={sessionKey} args={["host", "attach", sessionKey]} backend={backend} onExit={onExit} look={{ theme: xtermTheme(vars, followTheme), ...TERMINAL_LOOK }} tools={<SessionNewsButton sessionKey={sessionKey} />} onStickyPrompt={promptStrip ? setSticky : undefined} />
+      <XtermBox key={sessionKey} args={["host", "attach", sessionKey]} backend={backend} onExit={onExit} look={{ theme: xtermTheme(vars, followTheme), ...TERMINAL_LOOK }} tools={<SessionNewsButton sessionKey={sessionKey} />} onStickyPrompt={promptStrip ? setSticky : undefined} onViewTop={onViewTop} />
     </>
   );
 }

@@ -5,7 +5,7 @@
  * (main.tsx) and by the Claude Design embed (embed.tsx). Not shipped.
  */
 import { runRows } from "../runs.js";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import "../../index.css";
 import { AcRoot } from "../../ui/AcRoot.js";
 import { themeById } from "../themes/registry.js";
@@ -32,7 +32,9 @@ import type { ShelfEntry, StashEntry } from "../changes.js";
 import { Review } from "../review.js";
 import type { ReviewFileJson } from "../../ipc.js";
 import type { TermBackend } from "../../terminal.js";
-import { TERMINALS } from "./terminal.js";
+import { TERMINALS, promptAboveRow, transcriptScreen } from "./terminal.js";
+import { fold } from "../timeline.js";
+import { promptContext } from "../chat.js";
 import { Bubble } from "../chat.js";
 import { FIXTURES } from "../markdown/fixtures.js";
 import { Markdown } from "../markdown/Markdown.js";
@@ -348,15 +350,6 @@ export function makeData(o: { theme: string; accent: Accent; health?: string; aw
   };
 }
 
-/** What each session was last asked, and the chat's first message: the strip a hosted terminal shows while
- *  Claude Code's sticky line names that prompt (the boards show that state; the recording has no such line). */
-const PROMPTS_OF: Record<string, { recent: string[]; first: string | null }> = {
-  "claude/work/s-store": {
-    first: "Plan the v3 engine's event store: one SQLite file, WAL, an ingest per producer.",
-    recent: ["Add the M1 schema and a migration test.", "Dedupe per producer: the same event id twice is one row.", "Run the store tests and fix what fails; then show me the diff."],
-  },
-};
-
 /** Where each session works: the status bar under the chat — the same folders its recorded terminal shows. */
 const CWD_OF: Record<string, string> = {
   "s-store": "agent-switch.worktrees/event-store",
@@ -384,9 +377,9 @@ function placeOf(key: string) {
 }
 
 /** A pty that prints a recorded Claude Code screen and then idles. */
-const fakeBackend = (key: string): TermBackend => ({
+const fakeBackend = (key: string, screen?: string): TermBackend => ({
   async open(_args, _rows, _cols, onEvent) {
-    setTimeout(() => onEvent({ kind: "data", data: TERMINALS[key] ?? TERMINALS.default }), 50);
+    setTimeout(() => onEvent({ kind: "data", data: screen ?? TERMINALS[key] ?? TERMINALS.default }), 50);
     return 1;
   },
   async write() {},
@@ -424,6 +417,18 @@ export interface SceneOptions {
 
 const THEMES_KEY = "claude/personal/s-themes";
 const STORE_KEY = "claude/work/s-store";
+/** The Claude Code header of the sessions with a long chat, as their recorded screens show it. */
+const HEAD_OF: Record<string, { model: string; acct: string; cwd: string }> = {
+  [STORE_KEY]: { model: "Opus 5.5", acct: "work", cwd: "~/code/agent-switch.worktrees/event-store" },
+  [THEMES_KEY]: { model: "Opus 5.5", acct: "personal", cwd: "~/code/agent-switch.worktrees/themes" },
+};
+
+/** A long chat in the Terminal view (owner, 2026-11-29: "wo ist der lange Chat"): the same turns as Claude Code
+ *  prints them, drawn at the terminal's width when it opens. */
+function longTerminal(key: string, events: AsEvent[], cols: number) {
+  const rows = fold(events).rows;
+  return { rows, ...transcriptScreen(rows, HEAD_OF[key] ?? HEAD_OF[STORE_KEY], Math.max(40, cols - 1)) };
+}
 
 /** The long chat's events and its live message box: what you send is answered in pieces, so following the end
  *  can be tried. Kept by the scene, so the strip under the session bar shows the message just sent. */
@@ -447,6 +452,40 @@ function useLongChat(topic: Parameters<typeof longChat>[1] = "store") {
     );
   };
   return { events, running, send };
+}
+
+/** The hosted terminal on a board: a long chat's turns where the session has one, else its recorded screen.
+ *  The strip stands in for Claude Code's sticky line: it names the latest prompt above the view's top row, and
+ *  is gone while that prompt is on screen — as the app shows it (owner, 2026-11-29). */
+function FixtureTerminal({ sessionKey: key, vars, events }: { sessionKey: string; vars: Record<string, string>; events: AsEvent[] | null }) {
+  const screen = useRef<ReturnType<typeof longTerminal> | null>(null);
+  const [strip, setStrip] = useState<ReturnType<typeof promptContext> | null>(null);
+  // Read once per session: the fake pty prints its screen when it opens, as an attach would.
+  const evs = useRef(events);
+  const backend = useMemo<TermBackend>(() => {
+    if (!evs.current) return fakeBackend(key);
+    return {
+      async open(_args, _rows, cols, onEvent) {
+        const s = (screen.current = longTerminal(key, evs.current!, cols));
+        setTimeout(() => onEvent({ kind: "data", data: s.text }), 50);
+        return 1;
+      },
+      async write() {},
+      async resize() {},
+      async close() {},
+    };
+  }, [key]);
+  const onViewTop = (top: number) => {
+    const s = screen.current;
+    if (!s) return;
+    const id = promptAboveRow(s.prompts, top);
+    const row = id && s.rows.find((r) => r.id === id);
+    const next = row && row.k === "user" ? promptContext(s.rows, row) : null;
+    setStrip((cur) => (cur?.recent.at(-1) === next?.recent.at(-1) && cur?.latest === next?.latest ? cur : next));
+  };
+  return (
+    <HostedTerminal sessionKey={key} vars={vars} followTheme backend={backend} onExit={() => {}} onViewTop={events ? onViewTop : undefined} promptStrip={() => (strip ? <PromptStrip key={strip.recent.at(-1)} recent={strip.recent} first={strip.first} latest={strip.latest} /> : null)} />
+  );
 }
 
 /** One board: the real v3 window, or one of the screens that live outside it, on fixture data. */
@@ -498,7 +537,7 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
           <Composer running={!!runOf(key)?.running} queued={0} mode="default" onMode={() => {}} onSend={runOf(key)?.send ?? (() => {})} onStop={() => {}} />
         </div>
       ) : (
-        <HostedTerminal sessionKey={key} vars={vars} followTheme backend={fakeBackend(key)} onExit={() => {}} promptStrip={() => (PROMPTS_OF[key] ? <PromptStrip key={key} recent={PROMPTS_OF[key].recent} first={PROMPTS_OF[key].first} /> : null)} />
+        <FixtureTerminal key={key} sessionKey={key} vars={vars} events={runOf(key) && HEAD_OF[key] ? runOf(key)!.events : null} />
       ),
     usageHistory: <p className="text-[13px] text-ac-muted">(2.11 usage history)</p>,
     pools: <p className="text-[13px] text-ac-muted">(2.11 projects &amp; pools)</p>,
