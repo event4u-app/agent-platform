@@ -1,0 +1,192 @@
+/** A chat session's bridge, owned by the window (ADR-009): the history first
+ *  (`timeline`), then the bridge's live events appended. The bridge holds the
+ *  session's input lease, so this window is its only writer while it runs. */
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import * as ipc from "../../ipc.js";
+import type { AsEvent } from "../timeline.js";
+import { errorLine, recordDebug } from "../../debug-log.js";
+
+export type BridgeStatus = "starting" | "ready" | "closed" | "error";
+
+export interface BridgeState {
+  events: AsEvent[];
+  status: BridgeStatus;
+  error: string | null;
+  queued: number;
+  /** The mode the chat runs in: as asked, then as the bridge reports it (an inherited one). */
+  mode: ipc.ChatMode;
+  /** What the agent reported: the real session key (a new chat gets one), model, slash commands. */
+  session: { key: string; model: string | null; commands: string[] } | null;
+  /** The loaded history starts at index `from`; `prompts` lie before it. Null when all of it is loaded. */
+  earlier: { from: number; prompts: number } | null;
+  /** Cards from the history: asked before this chat opened, so this bridge cannot answer them. */
+  stale: ReadonlySet<string>;
+  /** A turn this bridge started has not ended. Never read from the history: a transcript
+   *  often has no record of a turn's end, so its last turn would look open forever. */
+  turnOpen: boolean;
+  /** The agent's guess at the next prompt (`--prompt-suggestions`): greyed in the input until a turn starts or something is sent. */
+  suggestion?: string | null;
+}
+
+export interface BridgeActions {
+  send: (text: string, attachments?: Attachment[]) => void;
+  /** Add to the running turn (Codex steering); the bridge queues it where the agent cannot. */
+  steer: (text: string) => void;
+  approve: (id: string, always: boolean) => void;
+  /** `message` tells the agent why (a skipped question says it was skipped). */
+  deny: (id: string, message?: string) => void;
+  answer: (id: string, answers: Record<string, string>) => void;
+  interrupt: () => void;
+  /** Codex: ask the agent to review the uncommitted changes. */
+  review: () => void;
+  setModel: (model: string) => void;
+  setMode: (mode: ipc.ChatMode) => void;
+  close: () => void;
+  /** Read the turns before the loaded history and put them in front. */
+  loadEarlier: () => Promise<void>;
+  /** Every event of the conversation, reading what is not loaded. */
+  allEvents: () => Promise<AsEvent[]>;
+}
+
+/** An attachment the bridge turns into a content block or a staged `@file`. */
+export type Attachment = { image: { mediaType: string; data: string } } | { file: { name: string; data: string } } | { path: string };
+
+/** One page of history: the newest one, or the one ending before index `before`; `all` reads from the start. */
+export type HistoryPage = { events: AsEvent[]; from: number; earlierPrompts: number };
+
+export interface BridgeDeps {
+  open: typeof ipc.openBridge;
+  history: (key: string, before?: number, all?: boolean) => Promise<HistoryPage>;
+}
+
+const realDeps: BridgeDeps = { open: ipc.openBridge, history: (k, before, all) => ipc.sessionTimeline(k, { before, ...(all ? { from: 0 } : {}) }) };
+
+/** The ids of approval and question cards in `events`: from history they cannot be answered over a new bridge. Pure. */
+export function cardIds(events: readonly AsEvent[]): string[] {
+  return events.flatMap((e) => (e.t === "approval.requested" || e.t === "question.requested" ? [e.id] : []));
+}
+
+/** Parse one bridge output line. Pure. */
+/** A mode the chat can show and run, or null. Pure. */
+export function asChatMode(m: unknown): ipc.ChatMode | null {
+  if (m === "manual") return "default";
+  return (ipc.CHAT_MODES as readonly unknown[]).includes(m) ? (m as ipc.ChatMode) : null;
+}
+
+/** What the mode picker shows before the bridge reports: an inherited mode reads as the default until then. */
+function shownMode(m: ipc.BridgeSpec["mode"] | undefined): ipc.ChatMode {
+  return asChatMode(m) ?? "default";
+}
+
+export function bridgeLine(line: string): { event?: AsEvent; bridge?: { kind: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: string[]; text?: string } } {
+  try {
+    const o = JSON.parse(line) as { event?: AsEvent; bridge?: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: unknown; text?: unknown };
+    if (o.event) return { event: o.event };
+    if (typeof o.bridge === "string") {
+      const commands = Array.isArray(o.commands) ? o.commands.filter((c): c is string => typeof c === "string") : undefined;
+      return { bridge: { kind: o.bridge, message: o.message, count: o.count, mode: o.mode, key: o.key, model: o.model, commands, ...(typeof o.text === "string" ? { text: o.text } : {}) } };
+    }
+  } catch {
+    /* the bridge only writes JSON; anything else is not ours */
+  }
+  return {};
+}
+
+/** A bridge error: before the chat is up it is why it could not start; after, it goes into the
+ *  conversation where it happened (an answer the agent did not take), so it is never silent. Pure. */
+export function failed(p: BridgeState, message: string): BridgeState {
+  if (p.status === "starting") return { ...p, error: message, status: "error" };
+  return { ...p, error: message, events: p.status === "ready" ? [...p.events, { t: "error", message }] : p.events };
+}
+
+export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDeps): BridgeState & BridgeActions {
+  const [s, set] = useState<BridgeState>({ events: [], status: "starting", error: null, queued: 0, mode: shownMode(spec?.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null });
+  const proc = useRef<ipc.BridgeProcess | null>(null);
+  const specKey = spec ? JSON.stringify(spec) : null;
+
+  useEffect(() => {
+    if (!spec) return;
+    let alive = true;
+    set({ events: [], status: "starting", error: null, queued: 0, mode: shownMode(spec.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null });
+    const onLine = (line: string) => {
+      if (!alive) return;
+      const r = bridgeLine(line);
+      if (r.event) {
+        const t = r.event.t;
+        set((p) => ({ ...p, events: [...p.events, r.event!], turnOpen: t === "turn" ? true : t === "turn.end" ? false : p.turnOpen, suggestion: t === "turn" ? null : p.suggestion }));
+      }
+      else if (r.bridge?.kind === "ready") set((p) => ({ ...p, status: "ready", mode: asChatMode(r.bridge!.mode) ?? p.mode }));
+      else if (r.bridge?.kind === "suggestion") set((p) => ({ ...p, suggestion: r.bridge!.text?.trim() ? r.bridge!.text! : null }));
+      else if (r.bridge?.kind === "queued") set((p) => ({ ...p, queued: r.bridge!.count ?? 0 }));
+      // The agent says which mode it really runs in (`manual` is the chat's `default`).
+      else if (r.bridge?.kind === "session" && r.bridge.key) set((p) => ({ ...p, mode: asChatMode(r.bridge!.mode) ?? p.mode, session: { key: r.bridge!.key!, model: r.bridge!.model ?? null, commands: r.bridge!.commands ?? [] } }));
+      else if (r.bridge?.kind === "error") set((p) => failed(p, r.bridge!.message ?? "bridge error"));
+      else if (r.bridge?.kind === "exit") set((p) => ({ ...p, status: p.status === "error" ? "error" : "closed", turnOpen: false }));
+    };
+    (async () => {
+      // History first, so the live events continue it.
+      const none: HistoryPage = { events: [], from: 0, earlierPrompts: 0 };
+      const h = "key" in spec ? await deps.history(spec.key).catch(() => none) : none;
+      if (!alive) return;
+      set((p) => ({ ...p, events: [...h.events, ...p.events], earlier: h.from > 0 ? { from: h.from, prompts: h.earlierPrompts } : null, stale: new Set([...p.stale, ...cardIds(h.events)]) }));
+      const child = await deps.open(spec, onLine, (code, stderr) => {
+        // A bridge that failed (exit code) is in the debug log with why; a closed chat ends with 0.
+        if (code !== 0) recordDebug({ kind: "bridge", what: "chat process ended", key: "key" in spec ? spec.key : undefined, ok: false, error: errorLine(stderr), detail: { code: code ?? "signal" } });
+        if (alive) set((p) => ({ ...p, status: p.status === "error" ? "error" : "closed", turnOpen: false }));
+      });
+      // Closed while it was starting: nobody would ever close this bridge, and it would hold the session.
+      if (!alive) return void child.send({ cmd: "close" }).catch(() => {});
+      proc.current = child;
+    })().catch((e: unknown) => {
+      const message = e instanceof Error ? e.message : String(e);
+      recordDebug({ kind: "bridge", what: "chat did not start", key: "key" in spec ? spec.key : undefined, ok: false, error: message });
+      if (alive) set((p) => ({ ...p, status: "error", error: message }));
+    });
+    return () => {
+      alive = false;
+      void proc.current?.send({ cmd: "close" }).catch(() => {});
+      proc.current = null;
+    };
+    // specKey is the spec's identity; the object itself changes every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [specKey, deps]);
+
+  const send = useCallback(
+    (c: object) =>
+      void proc.current?.send(c).catch((e: unknown) => {
+        const message = e instanceof Error ? e.message : String(e);
+        // What was sent stays out: only the command's name and why it did not reach the chat.
+        recordDebug({ kind: "bridge", what: `${String((c as { cmd?: unknown }).cmd ?? "command")} did not reach the chat`, ok: false, error: message });
+        set((p) => failed(p, message));
+      }),
+    [],
+  );
+  return {
+    ...s,
+    send: (text, attachments) => (set((p) => (p.suggestion ? { ...p, suggestion: null } : p)), send({ cmd: "send", text, ...(attachments?.length ? { attachments } : {}) })),
+    steer: (text) => send({ cmd: "steer", text }),
+    approve: (id, always) => send({ cmd: "approve", id, always }),
+    deny: (id, message) => send({ cmd: "deny", id, ...(message ? { message } : {}) }),
+    answer: (id, answers) => send({ cmd: "answer", id, answers }),
+    interrupt: () => send({ cmd: "interrupt" }),
+    review: () => send({ cmd: "review", target: "uncommitted" }),
+    setModel: (model) => send({ cmd: "set-model", model }),
+    setMode: (mode) => (set((p) => ({ ...p, mode })), send({ cmd: "set-mode", mode })),
+    // The person closed the chat: the launch record ends as closed, not paused. An unmount (the app quitting) sends a plain close.
+    close: () => send({ cmd: "close", reason: "user" }),
+    loadEarlier: async () => {
+      const at = s.earlier;
+      if (!spec || !("key" in spec) || !at) return;
+      const h = await deps.history(spec.key, at.from);
+      // Live events only ever append, so the history page goes in front of everything loaded.
+      set((p) => (p.earlier?.from === at.from ? { ...p, events: [...h.events, ...p.events], earlier: h.from > 0 ? { from: h.from, prompts: h.earlierPrompts } : null, stale: new Set([...p.stale, ...cardIds(h.events)]) } : p));
+    },
+    allEvents: async () => {
+      if (!spec || !("key" in spec) || !s.earlier) return s.events;
+      const h = await deps.history(spec.key, s.earlier.from, true);
+      return [...h.events, ...s.events];
+    },
+  };
+}

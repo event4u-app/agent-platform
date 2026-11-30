@@ -1,0 +1,1380 @@
+/**
+ * The v3 Sessions window, assembled (spec §4–§10): frame, the three zones,
+ * the workbench with page and session tabs, the right tool windows and the
+ * overlays. Data comes in as `V3Data`, the 2.11 screens that v3 keeps come in
+ * as `slots`, and every action leaves through one `act` callback, so the
+ * window owns layout state only — never a session, an account or a file.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { cn } from "../lib/utils.js";
+import { Activity, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
+import { Button, IconButton } from "../ui/Button.js";
+import { Kbd } from "../ui/Typography.js";
+import type { ActivityEvent, IdentityColor, ToolEntry } from "../vm/types.js";
+import { DecisionSheet, EndDialog, NewSessionDialog, thinkingFor, type MoveHow, type NewSessionFacts, type NewSessionPlan, type SheetMove, type SheetSession } from "./dialogs.js";
+import { Shell, useFrame, type PageId } from "./frame.js";
+import { LimitsPopover, LimitsStrip, RoomLeft, type LimitAccount } from "./limits.js";
+import { RunningOn, runningOn } from "./running-on.js";
+
+/** The model popover opened from the limits popover sits to its right (352 + 320 + 12 + 11). */
+const LIMITS_MODEL_X = 695;
+import { answeredThere, NeedsZone, type AwayDigest, type NeedItem } from "./needs.js";
+import { limitToOpen, markLimitOpened, openedLimits, wasOpened } from "./adapter/limit-auto.js";
+import { accountOfKey } from "../vm/switch-requests.js";
+import { HistorySheet } from "./history.js";
+import { RunsPage, runningCounts, type RunRow } from "./runs.js";
+import { LivePage } from "./live.js";
+import type { AsEvent } from "./timeline.js";
+import { InboxPopover, Palette, PeekCard, type DoneItem, type PaletteEntry } from "./overlays.js";
+import { AccountsPage, AllSessionsPage, LibraryPage, type AccountsView, type LibraryRow, type PageAccount, type TableSession, type StatusTab } from "./pages.js";
+import { ChildrenWindow, SummaryWindow, type ChangedFile, type SummaryFacts } from "./panels.js";
+import { ChangesWindow, type ChangesOp, type ChangesSource, type ShelfEntry, type StashEntry } from "./changes.js";
+import type { ReviewFocus } from "./review.js";
+import { DEFAULT_SORT, SessionsZone, statusGroup, sortLive, childNoun, childOpens, findChild, type RowSession } from "./sessions.js";
+import { Segmented } from "../ui/Segmented.js";
+import { SubagentView } from "./subagent-view.js";
+import { AgentsSettings, AppearanceSettings, OpenInSettings, RemoteSettings, SettingsPage, type AgentRowView, type AgentSuggestionView, type OpenTarget, type SettingsSection } from "./settings.js";
+import type { Appearance } from "./themes/resolve.js";
+import { allNeeds } from "./tools.js";
+import { useHeldUpdates } from "./update-later.js";
+import { AFTER_TURN_DOWN_WHY, BlockerStrip, HintStrip, ModelPopover, SessionBar, StatusBar, SubviewBar, SystemBanner, TabStrip, engineDownText, HOSTED_HINT, type BarChipId, type BarSession, type ModelChoices, type TabItem } from "./workbench.js";
+import { AccountMark, Act, CountBadge, inShell, type BatchActions } from "./kit.js";
+import { Anchored, Menu, OpenInButton, OpenInMenu, POPOVER_TRIGGER, monogram, type MenuItem, type OpenFacts, type OpenPick } from "./menus.js";
+import { startTabs, type LayoutStore } from "./layout.js";
+import { actionFor, DEFAULT_KEYS, label as keyLabel, type Action, type Binding } from "./keys.js";
+import { EMPTY_TABS, canReopen, canShift, closable, closeOthers, closeTab, closeToLeft, closeToRight, closeUnpinned, shiftTab, isPageTab, mainTab, moveTab, nextActive, openAnother, openInDefault, openTab, pinTab, reopenTab, seedTabs, sessionOf, unpinTab, type TabState } from "./tabs.js";
+import { NeedRow, needSession, nextFocus } from "./needs.js";
+import { canCopy, copyConversation } from "./copy-source.js";
+import { stopTurn } from "./turn-stop.js";
+import { Switcher } from "./overlays.js";
+import { DEFAULT_GROUP, GROUP_LABEL, SORT_LABEL, liveOrder, type GroupBy, type SortBy } from "./sessions.js";
+
+
+/** A session quiet up to this long still counts as Current in the Sessions window (owner, 2026-11-29). */
+const CURRENT_MS = 3_600_000;
+export interface V3Data {
+  nowMs: number;
+  health: { state: "ready" } | { state: "down"; sinceMs: number; hostedRunning: number; elsewhere?: true };
+  needs: NeedItem[];
+  away: AwayDigest | null;
+  history: DoneItem[];
+  /** The CLI's activity log, newest first: the History sheet (as v2). Absent = none read. */
+  activity?: ActivityEvent[];
+  sessions: RowSession[];
+  /** Sessions the app started that stopped without being closed (the app quit, a crash): each with `paused`. */
+  paused?: RowSession[];
+  /** Every arena, council and panel the listed sessions ran (`runRows`), for the run pages and their badges. */
+  runs: RunRow[];
+  limits: LimitAccount[];
+  accounts: PageAccount[];
+  table: TableSession[];
+  library: LibraryRow[];
+  vaultBytes: number;
+  autoKeep: boolean;
+  tools: ToolEntry[];
+  palette: PaletteEntry[];
+  appearance: Appearance;
+  prefersDark: boolean;
+  openIn: { targets: OpenTarget[]; defaultTarget: string | null; lastUsed: string | null; perRepo: Record<string, string>; focusTerminal: boolean; /** A session's links open in its account's browser (default off). */ linksAsAccount?: boolean; /** `terminal-sync`; null before the first read. */ terminalSync?: boolean | null; agentApps: { id: string; label: string; tool: string }[]; terminal?: string | null; terminals?: { id: string; name: string; installed: boolean }[] };
+  /** Settings › Agents (v3.2). */
+  agents: { rows: AgentRowView[]; suggestions: AgentSuggestionView[] };
+  /** Settings › Remote (v3.2): R1 accounts and the SSH stage. */
+  remote: { remoteControl: string[]; ssh: boolean };
+  newSession: { initial: NewSessionPlan; facts: NewSessionFacts };
+  /** The question shared with agent-config (road-to-the-agent-config-link):
+   *  open requests it raised, and accounts ("claude/work") whose limit was
+   *  already answered outside the app this cycle. */
+  link?: { asked: { id: string; account: string }[]; answered: string[] };
+  /** The near-limit decision, by account key ("claude/work") or by session key — a limit item's subject is either. */
+  decision: (subject: string) => { account: string; tool?: string; nearLimit?: boolean; targets?: { name: string; color: IdentityColor }[]; pctUsed: number; window: string; resetsIn: string; sessions: SheetSession[]; alsoOn?: { key: string; title: string }[]; suggestion: string; suggestionWhy?: string; askedByAgentConfig?: boolean } | null;
+  bar: (key: string) => BarSession | null;
+  /** The session's chat runs in this window, so its approvals may be answered "always" here. */
+  chatHere?: (key: string) => boolean;
+  /** What the model popover offers for a session; absent: the chips stay closed. */
+  models?: (key: string) => ModelChoices | null;
+  summary: (key: string) => SummaryFacts | null;
+  changes: (key: string) => ChangedFile[];
+  /** Changed files past the Changes list's cap (it names them as a count). */
+  changesMore?: (key: string) => number;
+  /** Commits pushed without a PR: a dot on the Changes button and Create PR in that window. */
+  withoutPr?: (key: string) => { ahead: number; branch: string } | null;
+  /** Where a session's changes come from: git (vs HEAD) or a folder without git (vs its last local snapshot); git when absent. */
+  changesSource?: (key: string) => ChangesSource;
+  /** The git stashes of the session's repository. */
+  stashes?: (key: string) => StashEntry[];
+  /** The Shelf of the session's folder: local copies Agent Switch keeps. */
+  shelves?: (key: string) => ShelfEntry[];
+  /** Rollback, Shelve, Stash… can run; when false the toolbar says they arrive later. */
+  changesOps?: boolean;
+  next:(key: string) => { text: string; action: string } | null;
+  /** The session-menu entries that do something for this session; all when absent. */
+  menu?: (key: string) => readonly SessionMenuItem[];
+  /** "Commit…" in the Changes window; disabled with its reason when false. */
+  commitAvailable?: boolean;
+  /** The first read has not settled yet: empty lists are "not read yet", so no empty state is shown. */
+  loading?: boolean;
+}
+
+export interface V3Slots {
+  /** The session body: the hosted terminal or the user's-own-terminal view. */
+  body: (key: string) => ReactNode;
+  usageHistory: ReactNode;
+  pools: ReactNode;
+  poolCount: number;
+  /** Accounts › MCP & plugins (v3.1). */
+  mcp?: ReactNode;
+  tools: ReactNode;
+  /** 7.7: one subagent's transcript, read-only, opened from its row. Absent: subagent rows do not open. */
+  subagent?: (parent: string, agentId: string) => ReactNode;
+  /** v3.1: the Review page of one session (spec §10.9), opened at `focus` when a file was picked. Absent: Review and Commit stay disabled. */
+  review?: (key: string, focus?: ReviewFocus) => ReactNode;
+  /** The board of one session: its arenas, councils and workflow runs, opened at `focus` ("arena:<run>", "council", "workflow:<runId>"). Absent: those rows do not open. */
+  /** A session's whole conversation as events (the Live sessions info sums it); absent: the info leaves those numbers out. */
+  conversation?: (key: string) => Promise<readonly AsEvent[]>;
+  /** Council, arena, panel: the global setting (Settings › Agents) and one chat's control (its status bar). */
+  deliberation?: { global: () => ReactNode; chip: (key: string) => ReactNode };
+  /** `onSession`: back to the session the board belongs to (its chat or terminal). */
+  board?: (key: string, focus?: string, onSession?: () => void) => ReactNode;
+  /** The 2.11 settings screens v3 keeps, by section. */
+  /** `nav.accountsPools` opens Accounts › pools from a settings section. */
+  settings: (section: SettingsSection, nav: { accountsPools: () => void }) => ReactNode;
+}
+
+export type V3Action =
+  | { type: "need"; item: NeedItem }
+  | { type: "reveal" }
+  | { type: "need-more" }
+  /** `version`: the version a tool-update item offers, held until a newer one. */
+  | { type: "need-later"; id: string; version?: string }
+  | { type: "need-answer"; item: NeedItem; decision: "allow" | "always" | "deny" }
+  | { type: "away" }
+  /** `updates`: the tool-update items in the queue, held by the app (the CLI does not know them). */
+  | { type: "needs-later-all"; updates?: { id: string; version: string }[] }
+  | { type: "start"; plan: NewSessionPlan }
+  /** The New-session dialog changed (null: it closed without starting). */
+  | { type: "start-draft"; plan: NewSessionPlan | null }
+  | { type: "move"; how: MoveHow; moves: SheetMove[] }
+  | { type: "keep-account"; account: string; tool?: string }
+  | { type: "session-menu"; key: string; item: SessionMenuItem }
+  /** Confirmed in the End dialog: the program stops, the transcript stays. */
+  | { type: "end"; key: string }
+  | { type: "batch"; op: keyof BatchActions; keys: string[] }
+  | { type: "clean-up" }
+  | { type: "view"; key: string; view: "terminal" | "chat" }
+  | { type: "open-in"; key: string; pick: Exclude<OpenPick, { kind: "configure" }> | { kind: "default" } }
+  | { type: "set-model"; key: string; model: string }
+  | { type: "set-thinking"; key: string; level: string }
+  | { type: "blocker"; key: string }
+  | { type: "create-pr" | "open-pr" | "review" | "commit"; key: string }
+  /** The Changes window's toolbar, Shelf and Stash (owner, 2026-11-27). */
+  | ({ type: "changes"; key: string } & ChangesOp)
+  | { type: "account"; op: "add" | "refresh" | "use" | "sign-in" | "terminal" | "more"; key?: string }
+  | { type: "library"; op: "auto-keep"; value: boolean }
+  | { type: "library"; op: "pin" | "archive"; key: string; value: boolean }
+  | { type: "launch"; op: "dismiss"; id: string }
+  /** `fromVault`: the transcript is gone; it is restored from the vault before the resume. */
+  | { type: "library"; op: "resume"; key: string; fromVault?: boolean }
+  | { type: "palette"; entry: PaletteEntry; newTab: boolean }
+  | { type: "appearance"; value: Appearance }
+  | { type: "open-default"; target: string; repo?: string }
+  | { type: "open-terminal"; id: string }
+  | { type: "focus-terminal-setting"; value: boolean }
+  | { type: "links-as-account-setting"; value: boolean }
+  /** "End now" on a lease: the borrowing profile goes back to its own account. */
+  | { type: "end-lease"; borrower: string }
+  | { type: "agent-enabled"; id: string; value: boolean }
+  | { type: "agent-install"; id: string }
+  | { type: "remote-rc"; account: string; value: boolean }
+  | { type: "remote-ssh"; value: boolean }
+  | { type: "terminal-sync"; value: boolean }
+  | { type: "restart-engine" };
+
+export const SESSION_MENU = ["Rename…", "Pin", "Move to another account…", "Take over here…", "Hand off…", "Compact", "Detach", "End…"] as const;
+export type SessionMenuItem = (typeof SESSION_MENU)[number];
+
+type Page = PageId | "sessions-table" | `review:${string}` | `board:${string}`;
+const PAGE_TAB: Record<PageId | "sessions-table", { label: string; icon: ReactNode }> = {
+  accounts: { label: "Accounts", icon: <Layers className="size-3.5" /> },
+  library: { label: "Library", icon: <Library className="size-3.5" /> },
+  tools: { label: "Tools", icon: <Wrench className="size-3.5" /> },
+  settings: { label: "Settings", icon: <Settings className="size-3.5" /> },
+  "sessions-table": { label: "All sessions", icon: <ListTree className="size-3.5" /> },
+  live: { label: "Live sessions", icon: <Activity className="size-3.5" /> },
+  arenas: { label: "Arenas", icon: <Swords className="size-3.5" /> },
+  councils: { label: "Councils", icon: <Users className="size-3.5" /> },
+  panels: { label: "Panels", icon: <Gavel className="size-3.5" /> },
+};
+const RUN_KIND = { arenas: "arena", councils: "council", panels: "panel" } as const;
+
+/** A page id the window can (re)open: a known page, or the review of a session that still exists. */
+function isKnownPage(p: string, sessions: ReadonlySet<string>): boolean {
+  return p in PAGE_TAB || (p.startsWith("review:") && sessions.has(p.slice(7))) || (p.startsWith("board:") && sessions.has(p.slice(6)));
+}
+
+/** A window point in the shell's coordinates, kept so a menu `width` wide stays inside. */
+function shellPoint(at: { x: number; y: number }, width = 260): { x: number; y: number } {
+  const el = typeof document !== "undefined" ? (document.querySelector("[data-v3-shell]") as HTMLElement | null) : null;
+  const r = el?.getBoundingClientRect();
+  // In the shell's own pixels: a zoomed view scales the screen point, not the layer (see inShell).
+  const k = el && r && el.offsetWidth ? r.width / el.offsetWidth || 1 : 1;
+  const x = (at.x - (r?.left ?? 0)) / k;
+  const y = (at.y - (r?.top ?? 0)) / k;
+  const w = el?.offsetWidth ?? 0;
+  return { x: w ? Math.max(4, Math.min(x, w - width - 4)) : x, y };
+}
+
+/** Where a menu opens under its trigger, in shell coordinates: its top and its distance from the right edge. */
+type Anchor = { top: number; right: number };
+/** Under `trigger`, right edges aligned, so the menu follows its button wherever the bar puts it. */
+function anchorUnder(trigger: Element): Anchor | undefined {
+  if (!trigger.closest("[data-v3-shell]")) return undefined;
+  const r = inShell(trigger);
+  return { top: Math.round(r.bottom + 4), right: Math.max(4, Math.round(r.width - r.right)) };
+}
+
+/** One icon per session action, the same in the ⋯ menu and the tab's menu. */
+const SESSION_ICON: Record<SessionMenuItem, ReactNode> = {
+  "Rename…": <Pencil />,
+  Pin: <Pin />,
+  "Move to another account…": <ArrowLeftRight />,
+  "Take over here…": <Hand />,
+  "Hand off…": <Send />,
+  Compact: <Minimize2 />,
+  Detach: <Unplug />,
+  "End…": <Power />,
+};
+/** Why "Move to another account" has nothing to show: the decision sheet is built from the account's usage. */
+export const NO_USAGE_WHY = "This account's usage has not been read yet — refresh it on the Accounts page first";
+export const NO_SESSION_WHY = "No session runs on this account";
+
+/** The palette's own commands: pages the window can open (spec §7.1). */
+export const PAGE_COMMANDS: PaletteEntry[] = [
+  { id: "page:sessions-table", group: "commands", title: "All sessions", meta: "every session, filter and batch" },
+  { id: "page:accounts", group: "commands", title: "Accounts" },
+  { id: "page:library", group: "commands", title: "Library" },
+  { id: "page:tools", group: "commands", title: "Tools" },
+  { id: "page:settings", group: "commands", title: "Settings", hint: "⌘," },
+];
+
+/** ⌘ on macOS, Ctrl elsewhere (spec §12). */
+export const PLATFORM: "mac" | "other" = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent) ? "mac" : "other";
+
+export function V3Window({
+  data,
+  slots,
+  act,
+  focus,
+  needFocus,
+  newSession,
+  inbox,
+  layout,
+  keys = DEFAULT_KEYS,
+  platform = PLATFORM,
+  autoOpenLimits = false,
+}: {
+  data: V3Data;
+  slots: V3Slots;
+  act: (a: V3Action) => void;
+  focus?: { key: string; n: number };
+  /** Focus one Needs-you item (a tray verb); `n` is the request, so the same item can be asked for again. */
+  needFocus?: { id: string; n: number };
+  /** Open the New-session dialog (the tray's Start session); `n` is the request, so each opens it once. */
+  newSession?: { n: number };
+  /** Open the Needs-you sheet (the tray's "N more" and Away); `n` is the request, so each opens it once. */
+  inbox?: { n: number };
+  layout?: LayoutStore;
+  keys?: Record<Action, Binding>;
+  platform?: "mac" | "other";
+  /** Open a limit's decision sheet by itself (the app passes the user's setting;
+   *  spec §11's "never automatic" stays the component default). */
+  autoOpenLimits?: boolean;
+}) {
+  const saved = useMemo(() => layout?.load() ?? null, [layout]);
+  // Tab order, pins and the recently closed tabs (tabs.ts); page tabs are `page:<id>`.
+  const [strip, setStrip] = useState<TabState>(EMPTY_TABS);
+  const sessionTabs = strip.order.filter((id) => !isPageTab(id));
+  const [active, setActive] = useState<string | null>(null);
+  const [overlay, setOverlay] = useState<null | "palette" | "inbox" | "history" | "new" | "sessions-menu" | { listView: number } | { switcher: number } | { limits: string } | { model: string; x: number; chip: "model" | "thinking"; at?: "limits" } | { decide: string } | { menu: string; at?: Anchor; moved?: BarChipId[] } | { end: string } | { openin: string; at?: Anchor } | { tabMenu: string; x: number; y: number } | { rowMenu: string; x: number; y: number } | { pageMenu: string; x: number; y: number }>(null);
+  const [accountsView, setAccountsView] = useState<AccountsView>("accounts");
+  // The start dialog opened from an account's New session (owner, 2026-11-26): that account and its tool picked.
+  const [startPreset, setStartPreset] = useState<NewSessionPlan | null>(null);
+  const [section, setSection] = useState<SettingsSection>("General");
+  const [selection, setSelection] = useState<Set<string> | null>(null);
+  const [openKids, setOpenKids] = useState<Set<string>>(new Set());
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  const [hintsDismissed, setHintsDismissed] = useState<Set<string>>(new Set());
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [reviewFocus, setReviewFocus] = useState<ReadonlyMap<string, ReviewFocus>>(new Map());
+  // Two-line rows are the default (5.2); a saved choice wins.
+  const [comfortable, setComfortable] = useState(saved?.comfortable ?? true);
+  const [sortBy, setSortBy] = useState<SortBy>(saved?.sort ?? DEFAULT_SORT);
+  // An older layout's "group by project" comes back as the project grouping.
+  // Status groups are the default (proposal B); a grouping picked in the menu wins.
+  const [groupBy, setGroupByState] = useState<GroupBy>(saved?.groupSet && saved.group ? saved.group : saved?.group && saved.group !== "none" ? saved.group : saved?.groupByProject ? "project" : DEFAULT_GROUP);
+  const [groupSet, setGroupSet] = useState(!!saved?.groupSet);
+  const setGroupBy = (g: GroupBy) => (setGroupByState(g), setGroupSet(true));
+  // All sessions keeps its own List or Projects once switched there (owner, 2026-11-24); until then it follows the sidebar.
+  const [tableGroup, setTableGroup] = useState<"none" | "project" | undefined>(saved?.tableGroup);
+  const [pinnedOnly, setPinnedOnly] = useState(saved?.pinnedOnly ?? false);
+  const [focusedNeed, setFocusedNeed] = useState<string | null>(null);
+  /** The Needs-you sheet filtered to one session, from its terminal's button; null: everything. */
+  // Opens on Running, as alternative B shows it (owner, 2026-11-25); ⌘J brings Needs you to the front.
+  const [paneTab, setPaneTab] = useState<"you" | "running" | "other">("running");
+  // Needs you splits into what a session asks and what the app asks (limits, sign-ins, updates) (owner, 2026-11-25).
+  // Opens on Sessions while a session waits on you, else on System; a pick stays.
+  const [needsKindPick, setNeedsKind] = useState<"sessions" | "system" | null>(null);
+
+  const lastActiveOf = (k: string) => data.table.find((t) => t.key === k)?.lastActiveMs ?? null;
+  const [focusChild, setFocusChild] = useState<string | null>(null);
+  // Hover peek (spec §5.2): after 400 ms on a row, one card at a time, never while a layer is open.
+  const [peek, setPeek] = useState<{ key: string; y: number } | null>(null);
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeRef = useRef<string | null>(null);
+  activeRef.current = active && sessionOf(active);
+  const onPeek = (key: string | null, y: number) => {
+    if (peekTimer.current) clearTimeout(peekTimer.current);
+    // The active row already shows its facts in the workbench.
+    if (!key || key === activeRef.current) return setPeek(null);
+    peekTimer.current = setTimeout(() => setPeek({ key, y }), 400);
+  };
+  useEffect(() => () => void (peekTimer.current && clearTimeout(peekTimer.current)), []);
+
+  // Pages open in the main tab too (owner, 2026-11-26): Arenas, Settings, a review…; a page already open goes
+  // to its tab. A tab of its own only when asked: ⌘/Ctrl-click, middle click, or the right-click menu.
+  const openPage = useCallback((p: Page, newTab = false) => {
+    const id = `page:${p}`;
+    setStrip((cur) => (newTab ? openTab(cur, id) : openInDefault(cur, id).state));
+    setActive(id);
+  }, []);
+  // Last 7 days and Older in the stripe open All sessions on that tab (owner, 2026-11-25).
+  const frame = useFrame((p, newTab) => (p === ("last-7-days" as PageId) || p === ("older" as PageId) ? (setTableTab((t) => ({ status: p === ("older" as PageId) ? "older" : "week", n: t.n + 1 })), openPage("sessions-table", newTab)) : openPage(p, newTab)));
+  /** The tab All sessions opens on, and a counter that remounts it when Last 7 days or Older asks again. */
+  const [tableTab, setTableTab] = useState<{ status: StatusTab; n: number }>({ status: "all", n: 0 });
+  /** The session's Review tab, at `file` when one was picked; every open is new, so the review goes back to Uncommitted. */
+  const openReview = (key: string, file?: string) => {
+    setReviewFocus((m) => new Map(m).set(key, { ...(file ? { file } : {}), seq: (m.get(key)?.seq ?? 0) + 1 }));
+    openPage(`review:${key}`);
+  };
+  /** The board of a session, at the row that opened it; the tab is the session's one board. */
+  const [boardFocus, setBoardFocus] = useState<ReadonlyMap<string, string>>(new Map());
+  const openBoard = slots.board
+    ? (id: string) => {
+        const m = /^board:([^|]+)\|(.+)$/.exec(id);
+        if (!m) return;
+        setBoardFocus((cur) => new Map(cur).set(m[1], m[2]));
+        openPage(`board:${m[1]}`);
+      }
+    : undefined;
+  // Everything opens in the default tab, the first unpinned session tab (owner, 2026-11-25);
+  // a session that already has a tab goes to it. A new tab is asked for: the right-click menus.
+  const openSession = (key: string) => {
+    const r = openInDefault(strip, key);
+    setStrip(r.state);
+    setActive(r.id);
+  };
+  /** The start dialog with this account picked, on its tool: model and thinking follow the tool as in the dialog itself. */
+  const startOnAccount = (key: string) => {
+    const a = data.accounts.find((x) => x.key === key);
+    if (!a) return;
+    const init = data.newSession.initial;
+    const tool = a.tool as NewSessionPlan["tool"];
+    const plan: NewSessionPlan = { ...init, tool, account: a.name, model: tool === init.tool ? init.model : "", thinking: thinkingFor(data.newSession.facts.thinkingLevels[tool] ?? [], init.thinking) };
+    setStartPreset(plan);
+    // The facts (the account box, the preview) follow the plan as the dialog shows it.
+    act({ type: "start-draft", plan });
+    setOverlay("new");
+  };
+  const openInNewTab = (key: string, after?: string) => {
+    const r = openAnother(strip, key, after);
+    setStrip(r.state);
+    setActive(r.id);
+  };
+  /** A new tab for the session, pinned right away (owner, 2026-11-26, as elvau's "open as pinned tab"). */
+  const openInPinnedTab = (key: string) => {
+    const r = openAnother(strip, key);
+    setStrip(pinTab(r.state, r.id));
+    setActive(r.id);
+  };
+  // 7.7: a subagent opens read-only in place of its parent's body, until Back or another session.
+  const [subView, setSubView] = useState<{ parent: string; agentId: string } | null>(null);
+  const openSubagent = slots.subagent
+    ? (parent: string, agentId: string) => {
+        openSession(parent);
+        // The session's children stay unfolded, so the open subagent's row shows as selected (owner, 2026-11-25).
+        setOpenKids(new Set([parent]));
+        setSubView({ parent, agentId });
+      }
+    : undefined;
+  // Another session, or the parent's tab closed: the subagent view ends.
+  useEffect(() => {
+    if (subView && subView.parent !== (active && sessionOf(active))) setSubView(null);
+  }, [active, subView]);
+  // The window opens where the user left off, else on the first live session;
+  // once, when the sessions are first known (they arrive after the first paint).
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || !data.sessions.length) return;
+    started.current = true;
+    if (active) return;
+    const s = startTabs(saved, data.sessions);
+    // Pinned tabs come back too, pages included; a pinned session that ended does not.
+    const known = new Set(data.sessions.map((x) => x.key));
+    const pins = (saved?.pinned ?? []).filter((id) => (isPageTab(id) ? isKnownPage(id.slice(5), known) : s.tabs.includes(id)));
+    setStrip((cur) => seedTabs(cur, [...pins.filter(isPageTab), ...s.tabs], pins));
+    // A pick made before this effect ran (its commit and a click can interleave) wins.
+    setActive((cur) => cur ?? s.active);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.sessions]);
+  useEffect(() => {
+    if (started.current) layout?.save({ tabs: sessionTabs, pinned: strip.pinned, active: active?.startsWith("page:") ? null : active, comfortable, pinnedOnly, sort: sortBy, group: groupBy, groupSet, ...(tableGroup ? { tableGroup } : {}) });
+    // sessionTabs is derived from strip.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layout, strip, active, comfortable, pinnedOnly, sortBy, groupBy, groupSet, tableGroup]);
+
+  /** Apply a change to the strip; when the active tab leaves, its neighbour takes over. */
+  const changeStrip = (f: (s: TabState) => TabState) => {
+    const next = f(strip);
+    if (next === strip) return;
+    setStrip(next);
+    // Only a close of the active tab hands over to its neighbour.
+    setActive(active && next.order.includes(active) ? active : nextActive(strip.order, next.order, active ?? "", active));
+  };
+  /** A closed tab that can open again: its page, or its session among every row (the palette opens any). */
+  const reopenable = (id: string): boolean => {
+    const known = new Set([...data.sessions.map((x) => x.key), ...data.table.map((x) => x.key)]);
+    return isPageTab(id) ? isKnownPage(id.slice(5), known) : known.has(sessionOf(id));
+  };
+  const reopenClosed = (): boolean => {
+    const r = reopenTab(strip, reopenable);
+    setStrip(r.state);
+    if (r.id) setActive(r.id);
+    return !!r.id;
+  };
+  /** Right click on a tab (owner request 2026-11-05): pin, the close family, reopen, and the session's own actions. */
+  const tabMenuItems = (id: string): MenuItem[] => {
+    const pinnedTab = strip.pinned.includes(id);
+    const isMain = id === mainTab(strip);
+    const before = strip.order.slice(0, strip.order.indexOf(id));
+    const after = strip.order.slice(strip.order.indexOf(id) + 1);
+    const run = (f: () => void) => () => (setOverlay(null), f());
+    // The main tab (owner, 2026-11-25/26): always first and open, never pinned, never moved.
+    const place: MenuItem[] = isMain
+      ? [{ label: "", note: "Main tab: always first and always open. Everything opens here." }]
+      : [
+          pinnedTab
+            ? { id: "unpin", label: "Unpin tab", icon: <PinOff />, onClick: run(() => setStrip((s) => unpinTab(s, id))) }
+            : { id: "pin", label: "Pin tab", icon: <Pin />, onClick: run(() => setStrip((s) => pinTab(s, id))) },
+          { id: "move-left", label: "Move left", icon: <ChevronLeft />, disabled: !canShift(strip, id, -1), onClick: run(() => setStrip((s) => shiftTab(s, id, -1))) },
+          { id: "move-right", label: "Move right", icon: <ChevronRight />, disabled: !canShift(strip, id, 1), onClick: run(() => setStrip((s) => shiftTab(s, id, 1))) },
+        ];
+    const items: MenuItem[] = [
+      ...place,
+      ...(isPageTab(id) ? [] : [{ id: "duplicate", label: "Duplicate tab", icon: <Copy />, onClick: run(() => openInNewTab(sessionOf(id), id)) }]),
+      { divider: true, label: "" },
+      // The main tab has no Close and nothing to its left (owner, 2026-11-26, as elvau).
+      ...(isMain ? [] : [{ id: "close", label: pinnedTab ? "Close pinned tab" : "Close tab", icon: <X />, onClick: run(() => changeStrip((s) => closeTab(s, id, true))) }]),
+      { id: "close-others", label: "Close other tabs", icon: <ListX />, disabled: !closable(strip, strip.order.filter((x) => x !== id)).length, onClick: run(() => changeStrip((s) => closeOthers(s, id))) },
+      ...(isMain ? [] : [{ id: "close-left", label: "Close tabs to the left", icon: <ArrowLeftToLine />, disabled: !closable(strip, before).length, onClick: run(() => changeStrip((s) => closeToLeft(s, id))) }]),
+      { id: "close-right", label: "Close tabs to the right", icon: <ArrowRightToLine />, disabled: !closable(strip, after).length, onClick: run(() => changeStrip((s) => closeToRight(s, id))) },
+      { id: "close-unpinned", label: "Close all unpinned tabs", icon: <SquareX />, disabled: !closable(strip, strip.order).length, onClick: run(() => changeStrip(closeUnpinned)) },
+      { divider: true, label: "" },
+      { id: "reopen", label: "Reopen closed tab", icon: <RotateCcw />, kbd: keyLabel(keys.reopenTab, platform), disabled: !canReopen(strip, reopenable), onClick: run(() => void reopenClosed()) },
+    ];
+    if (isPageTab(id)) return items;
+    return [...items, { divider: true, label: "" }, ...sessionMenuItems(sessionOf(id))];
+  };
+  /** The session's own actions, one list for the ⋯ menu and the tab's menu: Pin reads Unpin when pinned, End… comes last. */
+  const sessionMenuItems = (key: string): MenuItem[] => {
+    const offered = data.menu ? data.menu(key) : SESSION_MENU;
+    const pinned = !!data.library.find((l) => l.key === key)?.pinned;
+    const run = (f: () => void) => () => (setOverlay(null), f());
+    const row = (item: SessionMenuItem): MenuItem =>
+      item === "Pin"
+        ? { id: "session:Pin", label: pinned ? "Unpin session" : "Pin session", icon: pinned ? <PinOff /> : <Pin />, onClick: run(() => (pinned ? act({ type: "library", op: "pin", key, value: false }) : sessionItem(key, "Pin"))) }
+        : {
+            id: `session:${item}`,
+            label: item,
+            icon: SESSION_ICON[item],
+            danger: item === "End…",
+            ...(itemWhy(key, item) ? { disabled: true, why: itemWhy(key, item)! } : {}),
+            onClick: run(() => sessionItem(key, item)),
+          };
+    // Proposal C: what used to be a strip over the session — Focus terminal, Take over, Copy conversation — leads the menu.
+    const b = data.bar(key);
+    const elsewhere = !!b && !b.hosted;
+    const where = b?.where ?? "your terminal";
+    const lead: MenuItem[] = [
+      ...(elsewhere && openFacts(key).focusable ? [{ id: "session:focus", label: "Focus terminal", icon: <SquareTerminal />, hint: where, onClick: run(() => act({ type: "open-in", key, pick: { kind: "focus" } })) }] : []),
+      ...(elsewhere && offered.includes("Take over here…") ? [row("Take over here…"), { label: "", note: `The same conversation continues here on this account and stops running in ${where}.` }] : []),
+      ...(canCopy(key) ? [{ id: "session:copy", label: "Copy conversation", icon: <ClipboardCopy />, hint: "Markdown", onClick: run(() => void copyConversation(key).catch(() => undefined)) }] : []),
+    ];
+    return [
+      ...lead,
+      ...(lead.length ? [{ divider: true, label: "" }] : []),
+      ...offered.filter((item) => item !== "End…" && !(elsewhere && item === "Take over here…")).map(row),
+      { id: "copy-key", label: "Copy session key", icon: <Copy />, onClick: run(() => void navigator.clipboard?.writeText(key).catch(() => undefined)) },
+      ...(offered.includes("End…") ? [{ divider: true, label: "" }, row("End…")] : []),
+    ];
+  };
+
+  /** 8.6: the bar's chips that did not fit, at the top of ⋯ — the same actions, locked ones disabled with the chip's reason. */
+  const movedChipItems = (key: string, moved: readonly BarChipId[], at?: Anchor): MenuItem[] => {
+    const b = data.bar(key);
+    if (!b || !moved.length) return [];
+    const run = (f: () => void) => () => (setOverlay(null), f());
+    // The model popover opens where the menu was, under ⋯.
+    const shellW = document.querySelector("[data-v3-shell]")?.getBoundingClientRect().width ?? 0;
+    const x = Math.max(8, shellW - (at?.right ?? 0) - 320) + 11;
+    const locked = b.respawnWhy ?? (b.hosted ? null : "Locked: change it in your terminal");
+    const why = (w: string | null) => (w ? { disabled: true, why: w } : {});
+    const items: MenuItem[] = [];
+    if (moved.includes("account")) items.push({ id: "chip:account", label: "Account…", icon: <AccountMark color={b.account.color} />, hint: `${b.account.name}${b.account.fiveH != null ? ` · ${b.account.fiveH}%` : ""}`, ...why(moveWhy(key)), onClick: run(() => openMove(key)) });
+    if (moved.includes("model")) items.push({ id: "chip:model", label: "Model and thinking…", hint: [b.model, b.thinking && b.thinking[0].toUpperCase() + b.thinking.slice(1)].filter(Boolean).join(" · ") || undefined, ...why(locked && (b.hosted ? locked : "Locked: change it in your terminal (/model)")), onClick: () => setOverlay({ model: key, x, chip: "model" }) });
+    if (moved.includes("ctx") && b.contextPct != null) items.push({ label: "", note: `Context ${Math.round(b.contextPct)}% used` });
+    if (moved.includes("where")) items.push({ label: "", note: b.hosted ? `Hosted by Agent Switch: ${HOSTED_HINT}` : `${b.where ?? "Your terminal"} · read-only. Take over to type here.` });
+    return [...items, { divider: true, label: "" }];
+  };
+
+  // The app opens a tab itself: a new chat, a Needs-you item that lives in a chat.
+  useEffect(() => {
+    if (focus) openSession(focus.key);
+    // focus.n is the request; the key alone repeats.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.n]);
+
+  // Tool updates join the queue (spec §10.4); limit items open the decision sheet.
+  const heldUpdates = useHeldUpdates();
+  const needs = useMemo(() => allNeeds({ needs: data.needs, tools: data.tools, nowMs: data.nowMs, held: heldUpdates }), [data.needs, data.tools, data.nowMs, heldUpdates]);
+  const needsKind = needsKindPick ?? (needs.some((n) => !!needSession(n)) || data.sessions.some((x) => statusGroup(x) === "Needs you") ? "sessions" : "system");
+  // The tray's Start session opens the same New-session dialog as ⌘N, once per request.
+  const newSessionDone = useRef<number | null>(null);
+  useEffect(() => {
+    if (!newSession || newSessionDone.current === newSession.n) return;
+    newSessionDone.current = newSession.n;
+    setOverlay("new");
+  }, [newSession]);
+  // The sheet opens on its first item, so ↵ and L answer the row it shows focused (its head says so).
+  const inboxShown = overlay === "inbox";
+  const openInbox = () => (setFocusedNeed(needs[0]?.id ?? null), setOverlay("inbox"));
+  const inboxDone = useRef<number | null>(null);
+  useEffect(() => {
+    if (!inbox || inboxDone.current === inbox.n) return;
+    inboxDone.current = inbox.n;
+    openInbox();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inbox]);
+  // A tray verb points at one Needs-you item: the window shows it focused, with its keys (as ⌘J does).
+  // The window's own read may lag the tray's by a poll: the request waits until the item is here.
+  const needFocusDone = useRef<number | null>(null);
+  useEffect(() => {
+    if (!needFocus || needFocusDone.current === needFocus.n || !needs.some((n) => n.id === needFocus.id)) return;
+    needFocusDone.current = needFocus.n;
+    frame.setSessionsShown(true);
+    setFocusedNeed(needFocus.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needFocus?.n, needs]);
+  // 8.6: a focused item takes DOM focus, so ↵, ⌫, L and Y answer it and never reach a
+  // focused terminal; when no item is focused any more, focus goes back where it was.
+  // An item about a child focuses the child row instead (3.4); the window's keys answer the item there too.
+  const needOpener = useRef<HTMLElement | null>(null);
+  const zoneHolds = (el: Element) => !!el.closest('[aria-label="Needs you"], [data-child-row]');
+  /** Where focus goes back to: what had it before the first item took it. */
+  const holdNeedOpener = () => {
+    const now = document.activeElement as HTMLElement | null;
+    if (!needOpener.current && now && now !== document.body && !zoneHolds(now)) needOpener.current = now;
+  };
+  useEffect(() => {
+    const now = document.activeElement as HTMLElement | null;
+    if (focusedNeed) {
+      holdNeedOpener();
+      // ⌘J walks the Needs you items: that tab comes to the front first, then the item takes focus.
+      // An item about a child focuses the child's row in the tree instead: the tab that lists its session.
+      const root = focusChild ? findChild(data.sessions, focusChild)?.root : undefined;
+      const want = focusChild ? (root && !isCurrent(root) ? "other" : "running") : "you";
+      // In the sheet the item is shown there: the panes behind it stay as they are.
+      if (overlay === "inbox") return void [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-label="Needs you"] [data-need]')].find((el) => el.dataset.need === focusedNeed)?.focus();
+      if (paneTab !== want) return setPaneTab(want);
+      const item = needs.find((n) => n.id === focusedNeed);
+      const kind = item && needSession(item) ? "sessions" : "system";
+      if (!focusChild && item && needsKind !== kind) return setNeedsKind(kind);
+      if (!focusChild) [...document.querySelectorAll<HTMLElement>("[data-need]")].find((el) => el.dataset.need === focusedNeed)?.focus();
+      return;
+    }
+    const opener = needOpener.current;
+    needOpener.current = null;
+    const lost = !now || now === document.body || !now.isConnected || zoneHolds(now);
+    if (opener?.isConnected && lost) opener.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusedNeed, paneTab, needsKind, inboxShown]);
+  // A session at its limit opens its decision sheet by itself (once per item
+  // version) and brings the window forward — the user still confirms the move.
+  // agent-config's question opens it too (once per request), and a limit it
+  // already answered stays closed: one question, one answer for both tools.
+  const answered = data.link?.answered ?? [];
+  useEffect(() => {
+    if (!autoOpenLimits || overlay !== null) return;
+    const hasSessions = (subject: string) => (data.decision(subject)?.sessions.length ?? 0) > 0;
+    const opened = openedLimits();
+    const n = limitToOpen(needs, opened, (subject) => !answered.includes(accountOfKey(subject)) && hasSessions(subject));
+    const asked = n ? null : (data.link?.asked ?? []).find((r) => !wasOpened(opened, { id: "request", version: r.id }) && hasSessions(r.account));
+    if (!n && !asked) return;
+    markLimitOpened(n ?? { id: "request", version: asked!.id });
+    setOverlay({ decide: n ? n.subject : asked!.account });
+    act({ type: "reveal" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needs, overlay, autoOpenLimits, data.link]);
+  // Answered in agent-config while the sheet is open: the sheet has nothing left to ask.
+  useEffect(() => {
+    if (typeof overlay === "object" && overlay !== null && "decide" in overlay && answered.includes(accountOfKey(overlay.decide))) setOverlay(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.link, overlay]);
+
+  const down = data.health.state === "down";
+  /** Why a move of `key` cannot open its decision sheet now: there is no usage to decide on. A
+   *  stopped engine does not stop a move — a switch now, a take-over and a send are CLI calls;
+   *  only "After this turn" waits for the background service, and the sheet says so there. */
+  const moveWhy = (key: string): string | null => {
+    const d = data.decision(key);
+    if (!d) return NO_USAGE_WHY;
+    // An account with nothing running would open a sheet with nothing to move.
+    return d.sessions.length ? null : NO_SESSION_WHY;
+  };
+  /** Every entry point to the decision sheet (menu, chip, ⌘⇧M, hint, Limits) goes through here. */
+  const openMove = (key: string) => {
+    if (!moveWhy(key)) setOverlay({ decide: key });
+  };
+  /** Why a session-menu item is off: the account move needs usage. */
+  const itemWhy = (key: string, item: SessionMenuItem): string | null => (item === "Move to another account…" ? moveWhy(key) : null);
+  /** A session-menu pick: the moves open the decision sheet, End… its dialog, the rest are actions. */
+  const sessionItem = (key: string, item: SessionMenuItem) => {
+    if (itemWhy(key, item)) return;
+    if (item === "Move to another account…") return openMove(key);
+    if (item === "End…") return setOverlay({ end: key });
+    act({ type: "session-menu", key, item });
+  };
+  const onVerb = (n: NeedItem) => {
+    if (n.kind === "limit" || n.kind === "pace") setOverlay({ decide: n.subject });
+    else if (n.kind === "update") openPage("tools");
+    else if ((n.kind === "approval" || n.kind === "question") && data.bar(n.subject)?.hosted) openSession(n.subject);
+    else act({ type: "need", item: n });
+  };
+
+  const activeSession = active && !active.startsWith("page:") ? sessionOf(active) : null;
+  // The ⌃Tab switcher's order: the sessions shown most recently first (spec §7.2).
+  const [mru, setMru] = useState<string[]>([]);
+  useEffect(() => {
+    if (activeSession) setMru((m) => (m[0] === activeSession ? m : [activeSession, ...m.filter((k) => k !== activeSession)]));
+  }, [activeSession]);
+  /** A session's title and state: the sidebar's row, else any row the window knows. */
+  const rowOf = (key: string): { title: string; state: RowSession["state"] } | undefined => data.sessions.find((x) => x.key === key) ?? data.table.find((x) => x.key === key);
+  const runs = data.runs;
+  const bar = activeSession ? data.bar(activeSession) : null;
+  const next = activeSession && !dismissed.has(activeSession) ? data.next(activeSession) : null;
+  const withoutPr = activeSession ? (data.withoutPr?.(activeSession) ?? null) : null;
+  const tabs: TabItem[] = strip.order.map((id): TabItem => {
+    if (isPageTab(id)) {
+      const p = id.slice(5) as Page;
+      return {
+        kind: "page" as const,
+        id,
+        ...(p.startsWith("review:")
+          ? { label: `Review · ${data.sessions.find((x) => x.key === p.slice(7))?.title ?? p.slice(7)}`, icon: <FileCode className="size-3.5" />, bar: true }
+          : p.startsWith("board:")
+            ? { label: `Board · ${data.sessions.find((x) => x.key === p.slice(6))?.title ?? p.slice(6)}`, icon: <Swords className="size-3.5" /> }
+            : PAGE_TAB[p as PageId | "sessions-table"]),
+      };
+    }
+    // The sidebar lists today's roots; a tab opened from the palette can be any row.
+    const s = rowOf(sessionOf(id));
+    return { kind: "session" as const, id, title: s?.title ?? sessionOf(id), state: s?.state ?? "idle" };
+  });
+  const batch = (keys: string[]): BatchActions => ({
+    onClear: () => setSelection(null),
+    // Done with them: the selection ends, the list goes back to normal.
+    onPin: () => (act({ type: "batch", op: "onPin", keys }), setSelection(null)),
+    onArchive: () => (act({ type: "batch", op: "onArchive", keys }), setSelection(null)),
+    onClean: () => act({ type: "batch", op: "onClean", keys }),
+    onEnd: () => act({ type: "batch", op: "onEnd", keys }),
+  });
+
+  const page = (p: Page): ReactNode => {
+    if (p.startsWith("review:")) {
+      const key = p.slice(7);
+      if (!slots.review) return null;
+      // A sub-view of the session (owner, 2026-11-27): a bar says so and leads back, as the subagent view and the board do.
+      return (
+        <section aria-label="Review" className="flex min-h-0 flex-1 flex-col">
+          <SubviewBar parentTitle={data.sessions.find((x) => x.key === key)?.title ?? key} onBack={() => openSession(key)} icon={<FileCode className="size-3.5 shrink-0 text-ac-muted" aria-hidden />} label="Review changes" />
+          <div className="flex min-h-0 flex-1 flex-col">{slots.review(key, reviewFocus.get(key))}</div>
+        </section>
+      );
+    }
+    if (p.startsWith("board:")) return slots.board ? slots.board(p.slice(6), boardFocus.get(p.slice(6)), () => openSession(p.slice(6))) : null;
+    if (p === "accounts")
+      return (
+        <AccountsPage
+          accounts={data.accounts}
+          loading={data.loading}
+          nowMs={data.nowMs}
+          nextRefreshMs={null}
+          view={accountsView}
+          onView={setAccountsView}
+          history={slots.usageHistory}
+          pools={slots.pools}
+          poolCount={slots.poolCount}
+          mcp={slots.mcp}
+          on={{ add: () => act({ type: "account", op: "add" }), refresh: () => act({ type: "account", op: "refresh" }), start: (key) => startOnAccount(key), signIn: (key) => act({ type: "account", op: "sign-in", key }), terminal: (key) => act({ type: "account", op: "terminal", key }), more: (key) => act({ type: "account", op: "more", key }), endLease: (borrower) => act({ type: "end-lease", borrower }) }}
+        />
+      );
+    if (p === "library")
+      return (
+        <LibraryPage
+          rows={data.library}
+          vaultBytes={data.vaultBytes}
+          autoKeep={data.autoKeep}
+          nowMs={data.nowMs}
+          on={{ autoKeep: (value) => act({ type: "library", op: "auto-keep", value }), pin: (key, value) => act({ type: "library", op: "pin", key, value }), resume: (key, fromVault) => act({ type: "library", op: "resume", key, ...(fromVault ? { fromVault } : {}) }), archive: (key, value) => act({ type: "library", op: "archive", key, value }) }}
+        />
+      );
+    // 8.6: the table in the sidebar's order (its sort), ended sessions after it.
+    if (p === "sessions-table") return <AllSessionsPage key={tableTab.n} status={tableTab.status} sessions={data.table} order={sortLive(data.sessions, sortBy, lastActiveOf).map((row) => row.key)} group={tableGroup ?? (groupBy === "project" ? "project" : "none")} onGroup={setTableGroup} nowMs={data.nowMs} onOpen={openSession} batch={batch} />;
+    if (p === "tools") return slots.tools;
+    if (p === "live") return <LivePage sessions={data.sessions} bar={data.bar} runs={runs} nowMs={data.nowMs} onOpen={openSession} read={slots.conversation} />;
+    if (p === "arenas" || p === "councils" || p === "panels") return <RunsPage key={p} kind={RUN_KIND[p]} rows={runs} onOpen={(id, r) => (id.startsWith("board:") ? openBoard?.(id) : openSession(r.sessionKey))} />;
+    return (
+      <SettingsPage current={section} onSection={setSection}>
+        {section === "Appearance" ? (
+          <AppearanceSettings a={data.appearance} prefersDark={data.prefersDark} onChange={(value) => act({ type: "appearance", value })} />
+        ) : section === "Open in" ? (
+          <OpenInSettings {...data.openIn} on={{ setDefault: (target, repo) => act({ type: "open-default", target, repo }), setTerminal: (id) => act({ type: "open-terminal", id }), focusTerminal: (value) => act({ type: "focus-terminal-setting", value }), terminalSync: (value) => act({ type: "terminal-sync", value }), linksAsAccount: (value) => act({ type: "links-as-account-setting", value }) }} />
+        ) : section === "Agents" ? (
+          <>
+            <AgentsSettings agents={data.agents.rows} suggestions={data.agents.suggestions} on={{ toggle: (id, value) => act({ type: "agent-enabled", id, value }), install: (id) => act({ type: "agent-install", id }) }} />
+            {slots.deliberation?.global()}
+          </>
+        ) : section === "Remote" ? (
+          <RemoteSettings claudeAccounts={data.accounts.filter((a) => a.tool === "claude").map((a) => a.name)} remoteControl={data.remote.remoteControl} ssh={data.remote.ssh} on={{ rc: (account, value) => act({ type: "remote-rc", account, value }), ssh: (value) => act({ type: "remote-ssh", value }) }} />
+        ) : (
+          slots.settings(section, { accountsPools: () => (setAccountsView("pools"), openPage("accounts")) })
+        )}
+      </SettingsPage>
+    );
+  };
+
+  // What `open <key>` opens: the repository's own default where it is installed, else the global one (src/open-in.ts defaultTarget).
+  const installedTarget = (id: string | null | undefined) => (id ? (data.openIn.targets.find((t) => t.installed && t.target === id) ?? null) : null);
+  const defaultFor = (key: string): string | null => {
+    const repo = data.bar(key)?.repo;
+    return (repo && installedTarget(data.openIn.perRepo[repo])?.target) || data.openIn.defaultTarget;
+  };
+  const openFacts = (key: string): OpenFacts => {
+    const tool = key.split("/")[0];
+    const app = data.openIn.agentApps.find((a) => a.tool === tool);
+    const pr = data.summary(key)?.pr;
+    return {
+      targets: data.openIn.targets,
+      defaultTarget: defaultFor(key),
+      lastUsed: data.openIn.lastUsed,
+      agentApp: app ? { id: app.id, label: app.label, account: key.split("/")[1] ?? "" } : null,
+      pr: pr ? { number: pr.number, url: pr.url } : null,
+      // Where the adapter knows the terminal, only where Focus reaches it; a design board without that fact keeps "Claude, not hosted". The Focus terminal switch turns it off.
+      focusable: data.openIn.focusTerminal && (data.bar(key)?.focusable ?? (tool === "claude" && !data.bar(key)?.hosted)),
+      attachable: !!data.bar(key)?.attachable,
+    };
+  };
+  const openDefault = (key: string) => act({ type: "open-in", key, pick: { kind: "default" } });
+  const defTarget = activeSession ? installedTarget(defaultFor(activeSession)) : null;
+  // The v3 keyboard (spec §12): one listener; app keys never take a key the CLI
+  // needs while the terminal has focus (keys.ts).
+  const keyRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  keyRef.current = (e: KeyboardEvent) => {
+    const inTerminal = !!(document.activeElement as HTMLElement | null)?.closest?.("[data-terminal]");
+    const typing = !inTerminal && /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement as HTMLElement | null)?.tagName ?? "");
+    const focused = focusedNeed ? needs.find((n) => n.id === focusedNeed) : undefined;
+    if (focused && !typing && !inTerminal && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      // A focused Needs-you item answers to its own keys (spec §5.1).
+      if (e.key === "Enter" && !e.shiftKey) return void (e.preventDefault(), setFocusedNeed(null), onVerb(focused));
+      if (e.key.toLowerCase() === "l") return void (e.preventDefault(), setFocusedNeed(nextFocus(needs.filter((n) => n.id !== focused.id), focused.id)), act({ type: "need-later", id: focused.id, ...(focused.kind === "update" ? { version: focused.version } : {}) }));
+      // An answer goes through the chat's inbox (`needs allow`), not the engine: it works while the engine is stopped.
+      if (focused.kind === "approval" && !answeredThere(focused)) {
+        const always = e.key === "Enter" && e.shiftKey;
+        const decision = always ? "always" : e.key === "Backspace" || e.key === "Delete" ? "deny" : e.key.toLowerCase() === "y" && !e.shiftKey ? "allow" : null;
+        // "Always" widens a rule, so it is answered only where the chat runs, never from outside it.
+        if (always && !data.chatHere?.(focused.subject)) return;
+        if (decision) return void (e.preventDefault(), setFocusedNeed(nextFocus(needs.filter((n) => n.id !== focused.id), focused.id)), act({ type: "need-answer", item: focused, decision }));
+      }
+    }
+    const a = actionFor(e, keys, platform, inTerminal);
+    // A ⌘/Ctrl key is never typed text, so it works from a field too; a key the field took for itself stays there.
+    if (!a || (typing && a !== "close" && a !== "palette" && (e.defaultPrevented || !(keys[a].mod || keys[a].ctrl)))) return;
+    const recent = recentKeys;
+    const handled = ((): boolean => {
+      switch (a) {
+        case "palette":
+          return (setOverlay("palette"), true);
+        case "newSession":
+          return (setOverlay("new"), true);
+        case "nextNeed": {
+          const id = nextFocus(needs, focusedNeed);
+          if (!id) return false;
+          holdNeedOpener();
+          frame.setSessionsShown(true);
+          // 3.4: an item about a child opens its root's children and focuses the child row.
+          const hit = findChild(data.sessions, needs.find((n) => n.id === id)?.subject ?? "");
+          if (hit) setOpenKids(new Set([hit.root.key]));
+          setFocusChild(hit ? hit.child.id : null);
+          return (setFocusedNeed(id), true);
+        }
+        case "toggleSessions":
+          return (frame.selectLeft("sessions"), true);
+        case "toggleSummary":
+          return activeSession ? (frame.selectRight("summary"), true) : false;
+        case "openDefault":
+          return activeSession ? (openDefault(activeSession), true) : false;
+        case "moveSession":
+          return activeSession ? (openMove(activeSession), true) : false;
+        case "switcher":
+          return recent.length ? (setOverlay((o) => ({ switcher: o && typeof o === "object" && "switcher" in o ? (o.switcher + 1) % recent.length : recent[0] === activeSession ? Math.min(1, recent.length - 1) : 0 })), true) : false;
+        case "settings":
+          return (openPage("settings"), true);
+        case "close":
+          if (!overlay && !selection && !focusedNeed) return false;
+          return (setOverlay(null), setSelection(null), setFocusedNeed(null), true);
+        case "stopTurn":
+          return activeSession ? stopTurn(activeSession) : false;
+        case "reopenTab":
+          return reopenClosed();
+        default: {
+          const key = sessionTabs[Number(a.slice(3)) - 1];
+          return key ? (setActive(key), true) : false;
+        }
+      }
+    })();
+    if (handled) e.preventDefault();
+  };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => keyRef.current(e);
+    // Releasing ⌃ picks the session the switcher points at.
+    const up = (e: KeyboardEvent) => {
+      if (e.key === "Control") switcherUp.current();
+    };
+    window.addEventListener("keydown", on);
+    window.addEventListener("keyup", up);
+    return () => (window.removeEventListener("keydown", on), window.removeEventListener("keyup", up));
+  }, []);
+  const switcherUp = useRef<() => void>(() => undefined);
+  // One list for the rows, the pick and the release: sessions (a copy is its session), most recently used first.
+  const tabSessions = [...new Set(sessionTabs.map(sessionOf))];
+  const openOrder = tabSessions.length ? tabSessions : liveOrder(data.sessions).map((s) => s.key);
+  const recentKeys = [...mru.filter((k) => openOrder.includes(k)), ...openOrder.filter((k) => !mru.includes(k))].filter((k) => rowOf(k));
+  switcherUp.current = () => {
+    if (overlay && typeof overlay === "object" && "switcher" in overlay) {
+      const key = recentKeys[overlay.switcher];
+      setOverlay(null);
+      if (key) openSession(key);
+    }
+  };
+
+  const openMenuOf = overlay && typeof overlay === "object" && "openin" in overlay ? overlay.openin : null;
+  const openAt = overlay && typeof overlay === "object" && "openin" in overlay ? overlay.at : undefined;
+
+  // Under the session bar: it belongs to the body (gap §4e); its one action restarts the engine.
+  const engineBanner = data.health.state === "down" && (
+    <SystemBanner
+      action={
+        <Act kind="accent" onClick={() => act({ type: "restart-engine" })}>
+          {data.health.elsewhere ? "Move service here" : "Restart engine"}
+        </Act>
+      }
+    >
+      {engineDownText(data.health.sinceMs, data.nowMs, data.health.hostedRunning, data.health.elsewhere)}
+    </SystemBanner>
+  );
+
+  /** The session body, or the subagent of it that is open. */
+  const bodyOf = (key: string): ReactNode => {
+    const hit = subView && subView.parent === key && slots.subagent ? findChild(data.sessions, subView.agentId) : null;
+    if (!hit || !subView) return slots.body(key);
+    const parentTitle = data.sessions.find((x) => x.key === key)?.title ?? key;
+    return (
+      <SubagentView c={hit.child} parentTitle={parentTitle} nowMs={data.nowMs} onBack={() => setSubView(null)}>
+        {slots.subagent!(key, subView.agentId)}
+      </SubagentView>
+    );
+  };
+
+  const centre = (
+    <section className="flex min-w-0 flex-1 flex-col bg-ac-bg">
+      <TabStrip
+        tabs={tabs}
+        activeId={active ?? ""}
+        onSelect={setActive}
+        // A session tab only leaves the strip; the session keeps running in the sidebar (spec §6.1).
+        onClose={(id) => changeStrip((s) => closeTab(s, id))}
+        mainId={mainTab(strip)}
+        pinned={new Set(strip.pinned)}
+        onMenu={(id, at) => setOverlay({ tabMenu: id, ...shellPoint(at) })}
+        onMove={(id, target, side) => setStrip((s) => moveTab(s, id, target, side))}
+      />
+      {!(activeSession && bar) && engineBanner}
+      {active?.startsWith("page:") ? (
+        page(active.slice(5) as Page)
+      ) : activeSession && bar ? (
+        <>
+          <SessionBar
+            s={bar}
+            chipOpen={overlay && typeof overlay === "object" && "chip" in overlay ? overlay.chip : null}
+            menuOpen={!!overlay && typeof overlay === "object" && "menu" in overlay}
+            openIn={
+              data.openIn.targets.length ? (
+                <OpenInButton
+                  def={defTarget && { label: defTarget.label, mono: monogram(defTarget.target, defTarget.label) }}
+                  open={openMenuOf === activeSession}
+                  onDefault={() => openDefault(activeSession)}
+                  onMenu={(el) => setOverlay((o) => (o && typeof o === "object" && "openin" in o ? null : { openin: activeSession, at: anchorUnder(el) }))}
+                />
+              ) : null
+            }
+            accountWhy={moveWhy(activeSession)}
+            on={{ view: (view) => act({ type: "view", key: activeSession, view }), account: () => openMove(activeSession), model: (x) => setOverlay((o) => (o && typeof o === "object" && "chip" in o && o.chip === "model" ? null : { model: activeSession, x, chip: "model" })), thinking: (x) => setOverlay((o) => (o && typeof o === "object" && "chip" in o && o.chip === "thinking" ? null : { model: activeSession, x, chip: "thinking" })), menu: (el, moved) => setOverlay((o) => (o && typeof o === "object" && "menu" in o ? null : { menu: activeSession, at: anchorUnder(el), moved })) }}
+          />
+          {engineBanner}
+          <HintStrip
+            s={bar}
+            dismissed={hintsDismissed}
+            onDismiss={(k) => setHintsDismissed((d) => new Set([...d, k]))}
+            canCompact={(data.menu ? data.menu(activeSession) : SESSION_MENU).includes("Compact")}
+            actionWhy={(h) => (h.action?.kind === "switch" ? moveWhy(activeSession) : null)}
+            onAction={(h) => (h.action?.kind === "switch" ? openMove(activeSession) : act({ type: "session-menu", key: activeSession, item: "Compact" }))}
+          />
+          {next && <BlockerStrip text={next.text} action={next.action} summaryOpen={frame.right === "summary"} onAction={() => act({ type: "blocker", key: activeSession })} onDismiss={() => setDismissed((d) => new Set([...d, activeSession]))} />}
+          {down ? (
+            // The engine is stopped: what the pane shows is the last known state, not a live one.
+            <div data-stale="" className="relative flex min-h-0 flex-1 flex-col">
+              <p role="status" className="shrink-0 border-b border-ac-line bg-ac-raise px-4 py-1 text-[11.5px] text-ac-muted">
+                Engine stopped — showing the last known state
+              </p>
+              <div className="flex min-h-0 flex-1 flex-col opacity-60 saturate-50">{bodyOf(activeSession)}</div>
+            </div>
+          ) : (
+            bodyOf(activeSession)
+          )}
+        </>
+      ) : data.sessions.length === 0 && data.loading ? (
+        // First read still running: an empty list is not "no sessions" yet.
+        <div className="flex-1" aria-busy="true" />
+      ) : data.sessions.length === 0 ? (
+        <div className="flex flex-1 items-center justify-center">
+          <div className="w-[520px] max-w-full px-6 text-center">
+            <h2 className="text-[16px] font-semibold text-ac-text">No sessions yet</h2>
+            <p className="mt-1 text-[13px] text-ac-muted">
+              Start one here, or run <span className="font-ac-mono">claude</span> in your terminal — it shows up on its own.
+            </p>
+            <div className="mt-4 flex justify-center gap-2">
+              <Button variant="primary" size="sm" onClick={() => setOverlay("new")}>
+                <Plus className="size-3.5" /> Start session <Kbd className="border-transparent bg-transparent text-ac-on-color">⌘N</Kbd>
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => openPage("library")}>
+                Open Library
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-1 items-center justify-center text-[13px] text-ac-muted">Pick a session, or start one with ⌘N.</div>
+      )}
+    </section>
+  );
+
+  const rightWindow = (() => {
+    if (!activeSession) return null;
+    if (frame.right === "summary") {
+      const f = data.summary(activeSession);
+      return f && <SummaryWindow f={f} onNext={() => act({ type: "blocker", key: activeSession })} onCreatePr={() => act({ type: "create-pr", key: activeSession })} onOpenPr={() => act({ type: "open-pr", key: activeSession })} onHide={() => frame.setRight(null)} moreOpen={moreOpen} onToggleMore={() => setMoreOpen((v) => !v)} onReview={slots.review ? () => openReview(activeSession) : undefined} />;
+    }
+    if (frame.right === "changes") return <ChangesWindow files={data.changes(activeSession)} more={data.changesMore?.(activeSession) ?? 0} reviewAvailable={!!slots.review} commitAvailable={data.commitAvailable ?? true} onReview={(file) => (slots.review ? openReview(activeSession, file) : act({ type: "review", key: activeSession }))} onCommit={() => (slots.review ? openReview(activeSession) : act({ type: "commit", key: activeSession }))} onHide={() => frame.setRight(null)} source={data.changesSource?.(activeSession)} stashes={data.stashes?.(activeSession) ?? []} shelves={data.shelves?.(activeSession) ?? []} withoutPr={withoutPr} onCreatePr={() => act({ type: "create-pr", key: activeSession })} onRun={data.changesOps === false ? undefined : (op) => act({ type: "changes", key: activeSession, ...op })} />;
+    const s = data.sessions.find((x) => x.key === activeSession);
+    return s && <ChildrenWindow noun={childNoun(s)} children={s.children} onHide={() => frame.setRight(null)} subagents={!!openSubagent} onOpen={(c) => (childOpens(c) ? openSession(c.id) : openSubagent?.(activeSession, c.id))} />;
+  })();
+
+  const modelOf = overlay && typeof overlay === "object" && "model" in overlay ? overlay.model : null;
+  const modelChoices = modelOf ? (data.models?.(modelOf) ?? null) : null;
+  const limitsOpen = overlay && typeof overlay === "object" && "limits" in overlay ? overlay.limits : null;
+  const limitsAccount = limitsOpen ? data.limits.find((a) => a.key === limitsOpen) : undefined;
+  /** The peek's word for a PR: CI failing, else its lifecycle ("open", "draft"). */
+  const prWord = (pr: { ci: string; lifecycle?: string }) => (pr.ci === "FAILURE" ? "CI failing" : (pr.lifecycle ?? "open").toLowerCase());
+  const peekFacts = (key: string) => {
+    const s = data.sessions.find((x) => x.key === key);
+    const t = data.table.find((x) => x.key === key);
+    if (!s) return childPeek(key, t);
+    if (!t) return null;
+    return { title: s.title, state: s.state, lastActiveMs: t.lastActiveMs, tool: t.tool[0].toUpperCase() + t.tool.slice(1), account: t.account.name, color: t.account.color, model: t.model, thinking: t.thinking, branch: t.branch ?? (s.noBranch === "detached" ? "detached HEAD" : null), pr: s.pr ? { number: s.pr.number, state: prWord(s.pr) } : null, children: s.children.reduce((n, c) => n + (c.count ?? 1), 0), lastLine: null };
+  };
+  /** 2.3: a child's peek — its own session's facts where it is one, else what the tree knows (a subagent). */
+  const childPeek = (key: string, t: (typeof data.table)[number] | undefined) => {
+    const hit = findChild(data.sessions, key);
+    if (!hit) return null;
+    const c = hit.child;
+    const tool = t?.tool ?? c.tool ?? "claude";
+    const color = t?.account.color ?? c.account?.color;
+    if (!color) return null;
+    return { title: c.label, state: c.state, lastActiveMs: t?.lastActiveMs ?? null, tool: tool[0].toUpperCase() + tool.slice(1), account: t?.account.name ?? c.account?.name ?? "", color, model: t?.model ?? null, thinking: t?.thinking ?? null, branch: t?.branch ?? (c.worktree ? `worktree ${c.worktree}` : hit.root.branch), pr: t?.pr ? { number: t.pr.number, state: prWord(t.pr) } : null, children: (c.children ?? []).reduce((n, k) => n + (k.count ?? 1), 0), lastLine: null };
+  };
+  const pinned = new Set(data.library.filter((l) => l.pinned).map((l) => l.key));
+  // The pane's tabs and filter (owner, 2026-11-25, alternative B + A's search).
+  const liveSessions = (pinnedOnly ? data.sessions.filter((x) => pinned.has(x.key)) : data.sessions).filter((x) => !x.lastWeek && !x.older);
+  // No filter of its own: the search in the title bar finds sessions (owner, 2026-11-25).
+  const found = liveSessions;
+  const foundNeeds = needs;
+  // What waits on you from a session: its own needs-you state, or an item (approval, question, CI) about it.
+  const waitingKeys = new Set([...liveSessions.filter((x) => statusGroup(x) === "Needs you").map((x) => x.key), ...needs.map(needSession).filter((k): k is string => !!k)]);
+  const waiting = found.filter((x) => waitingKeys.has(x.key));
+  // Current: what works now or was active in the last hour; 24h: every session of the day. A waiting session is
+  // in both where it fits — Needs you is a filter over the list, not a place of its own (owner, 2026-11-29).
+  const isCurrent = (x: RowSession) => {
+    const t = x.lastActiveMs ?? lastActiveOf(x.key);
+    return x.state === "working" || (t != null && data.nowMs - t <= CURRENT_MS);
+  };
+  const current = found.filter(isCurrent);
+  // An item about a session this list does not hold (ended, filtered, another machine) still shows, as its own row.
+  const orphanNeeds = foundNeeds.filter((n) => { const k = needSession(n); return !!k && !waiting.some((x) => x.key === k); });
+  // One unit for all three counts, so Needs you reads Sessions + System: each item once, and a waiting session with no item of its own once.
+  const systemAsks = foundNeeds.filter((n) => !needSession(n)).length;
+  const sessionAsks = foundNeeds.length - systemAsks + waiting.filter((x) => !foundNeeds.some((n) => needSession(n) === x.key)).length;
+  const sessionsWindow = (
+    <aside aria-label="Sessions window" data-loaded={data.loading ? "false" : "true"} aria-busy={data.loading || undefined} className="flex w-[300px] shrink-0 flex-col gap-1.5 overflow-hidden bg-ac-frame">
+      {/* The list and the accounts' limits are two islands: the frame shows between them, thick and rounded,
+          as between the window's islands — not a hairline (owner, 2026-11-30: "nur die untere über den accounts"). */}
+      <div data-sessions-list-island="" className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-[10px] bg-ac-panel">
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-ac-line px-3">
+        <span className="text-[12px] font-semibold text-ac-text">Sessions</span>
+        <span className="ml-auto flex items-center">
+          <IconButton label="New session  ⌘N" className="size-7" onClick={() => setOverlay("new")}>
+            <Plus />
+          </IconButton>
+          <IconButton {...POPOVER_TRIGGER} label="Select · density · show pinned" aria-expanded={overlay === "sessions-menu"} className="size-7" onClick={() => setOverlay((o) => (o === "sessions-menu" ? null : "sessions-menu"))}>
+            <Ellipsis />
+          </IconButton>
+        </span>
+      </div>
+      {/* Alternative B (owner, 2026-11-25): three tabs instead of stacked zones — Needs you, Current, 24h —
+          one list at a time; Last 7 days and Older at the foot. The title bar's search finds sessions. */}
+      <div className="shrink-0 px-2.5 pt-2" data-pane-tabs="">
+        <Segmented
+          label="Show"
+          size="xs"
+          fill
+          dense
+          value={paneTab}
+          // Picking a tab by hand lets go of a focused item, or the focus effect would pull its tab straight back.
+          onChange={(t) => (t !== paneTab && setFocusedNeed(null), setPaneTab(t))}
+          options={[
+            { value: "you", label: <>Needs you <PaneCount n={sessionAsks + systemAsks} tone={sessionAsks + systemAsks ? "warn" : undefined} /></> },
+            { value: "running", label: <>Current <PaneCount n={current.length} /></> },
+            { value: "other", label: <>24h <PaneCount n={found.length} /></> },
+          ]}
+        />
+      </div>
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {paneTab === "you" && (
+          <div className="px-2.5 pt-2" data-needs-kind="">
+            <Segmented
+              label="Asked by"
+              size="xs"
+              fill
+              value={needsKind}
+              onChange={setNeedsKind}
+              options={[
+                { value: "sessions", label: <>Sessions <PaneCount n={sessionAsks} /></> },
+                { value: "system", label: <>System <PaneCount n={systemAsks} /></> },
+              ]}
+            />
+          </div>
+        )}
+        {paneTab === "you" && needsKind === "system" ? (
+          <NeedsZone full items={foundNeeds.filter((n) => !needSession(n))} away={data.away} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onMore={openInbox} onAway={() => act({ type: "away" })} />
+        ) : (
+        <SessionsZone
+          // Needs you › Sessions: the waiting sessions as normal tiles; Current; 24h (owner, 2026-11-29).
+          sessions={paneTab === "you" ? waiting : paneTab === "running" ? current : found}
+          activeKey={activeSession}
+          sort="activity"
+          // No groups, nothing to fold, no sort menu: newest activity on top, always (owner, 2026-11-25).
+          group="none"
+          head={false}
+          pinned={false}
+          card
+          comfortable={comfortable}
+          lastActiveOf={lastActiveOf}
+          nowMs={data.nowMs}
+          onSubagent={openSubagent}
+          onBoard={openBoard}
+          groupOf={(k) => {
+            const t = data.table.find((x) => x.key === k);
+            if (!t) return null;
+            return groupBy === "project" ? (t.project ?? null) : groupBy === "account" ? t.account.name : groupBy === "tool" ? t.tool[0].toUpperCase() + t.tool.slice(1) : null;
+          }}
+          worktreeOf={(k) => data.table.find((x) => x.key === k)?.worktree ?? null}
+          
+          
+          onStart={() => setOverlay("new")}
+          loading={data.loading}
+          onPeek={onPeek}
+          focusKey={focusChild}
+          divider={false}
+          // Running: the sessions the app started that stopped when it quit, so they are found where they ran.
+          {...(paneTab === "running" ? { pausedRows: pinnedOnly ? (data.paused ?? []).filter((x) => pinned.has(x.key)) : data.paused, onDismiss: (id: string) => act({ type: "launch", op: "dismiss", id }) } : {})}
+          selection={selection}
+          openKeys={openKids}
+          onSelect={openSession}
+          onRowMenu={(key, at) => setOverlay({ rowMenu: key, ...shellPoint(at) })}
+          currentChild={subView && subView.parent === activeSession ? subView.agentId : null}
+          under={paneTab === "you" ? (key) => needs.filter((n) => needSession(n) === key).map((n) => <NeedRow key={n.id} bare n={n} focused={n.id === focusedNeed} always={!!data.chatHere?.(n.subject)} onVerb={onVerb} />) : undefined}
+          // One session unfolded at a time (owner, 2026-11-24): opening one folds the other.
+          onToggleChildren={(k) => setOpenKids((c) => (c.has(k) ? new Set() : new Set([k])))}
+          onCheck={(k) => setSelection((c) => { const n = new Set(c ?? []); n.has(k) ? n.delete(k) : n.add(k); return n; })}
+          onDoneToday={(which) => (setTableTab((t) => ({ status: which ?? "all", n: t.n + 1 })), openPage("sessions-table"))}
+          batch={batch([...(selection ?? [])])}
+        />
+        )}
+        {paneTab === "you" && needsKind === "sessions" && orphanNeeds.length > 0 && (
+          <NeedsZone full items={orphanNeeds} away={null} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onMore={openInbox} onAway={() => act({ type: "away" })} />
+        )}
+      </div>
+      </div>
+      <LimitsStrip accounts={data.limits} loading={data.loading} nowMs={data.nowMs} openKey={limitsOpen} currentKey={bar && activeSession ? (data.limits.find((l) => l.tool === activeSession.split("/")[0] && l.name === bar.account.name)?.key ?? null) : null} onOpen={(key) => setOverlay((o) => (o && typeof o === "object" && "limits" in o && o.limits === key ? null : { limits: key }))} onSignIn={(key) => act({ type: "account", op: "sign-in", key })} />
+    </aside>
+  );
+
+  const decision = overlay && typeof overlay === "object" && "decide" in overlay ? data.decision(overlay.decide) : null;
+  const close = () => setOverlay(null);
+  // The sheet's focus was its own: closing it leaves no item focused behind it.
+  const closeInbox = () => (close(), setFocusedNeed(null));
+  /** The End dialog's facts: what stops with the session (its running children) and whether the vault keeps it. */
+  const endFacts = (key: string) => {
+    const s = data.sessions.find((x) => x.key === key);
+    const running = (s?.children ?? []).filter((c) => c.state === "working");
+    return {
+      title: s?.title ?? key,
+      stops: running.map((c) => `${c.kind} ${c.label}${c.worktree ? ` in .claude/worktrees/${c.worktree}` : ""}`),
+      kept: data.library.find((l) => l.key === key)?.vault.state === "saved",
+    };
+  };
+  const overlayNode =
+    overlay === "palette" ? (
+      <Palette
+        entries={[...data.palette, ...PAGE_COMMANDS.map((c) => (c.id === "page:settings" ? { ...c, hint: keyLabel(keys.settings, platform) } : c))]}
+        platform={platform}
+        onClose={close}
+        onOpen={(entry, newTab) => {
+          close();
+          // From the palette, All sessions opens on every status.
+          if (entry.id === "page:sessions-table") setTableTab((t) => ({ status: "all", n: t.n + 1 }));
+          const session = (key: string) => (newTab ? openInNewTab(key) : openSession(key));
+          if (entry.id.startsWith("page:")) openPage(entry.id.slice(5) as Page, newTab);
+          else if (entry.group === "sessions") session(entry.id);
+          else if (entry.group === "branches" && entry.id.startsWith("pr:")) session(entry.id.slice(3));
+          else act({ type: "palette", entry, newTab });
+        }}
+      />
+    ) : overlay === "history" ? (
+      <Anchored onClose={close} className="absolute bottom-0 right-0 top-11 z-10">
+        <HistorySheet events={data.activity ?? []} nowMs={data.nowMs} />
+      </Anchored>
+    ) : overlay === "inbox" ? (
+      // Full height under the title bar, on the right, like v2's notifications sheet (owner, 2026-11-24).
+      <Anchored onClose={closeInbox} className="absolute bottom-0 right-0 top-11 z-10">
+        <InboxPopover
+          sheet
+          items={needs}
+          history={data.history}
+          focusedId={focusedNeed} nowMs={data.nowMs} always={(n) => !!data.chatHere?.(n.subject)} onVerb={(n) => (closeInbox(), onVerb(n))} onAllLater={() => (closeInbox(), act({ type: "needs-later-all", updates: needs.filter((n) => n.kind === "update").map((n) => ({ id: n.id, version: n.version })) }))} />
+      </Anchored>
+    ) : overlay === "new" ? (
+      <NewSessionDialog key={`${data.newSession.initial.folder}|${startPreset?.account ?? ""}`} initial={startPreset ?? data.newSession.initial} facts={data.newSession.facts} onClose={() => (close(), setStartPreset(null), act({ type: "start-draft", plan: null }))} onChange={(plan) => act({ type: "start-draft", plan })} onStart={(plan) => (close(), setStartPreset(null), act({ type: "start", plan }))} />
+    ) : decision ? (
+      <DecisionSheet {...decision} afterTurnWhy={down ? AFTER_TURN_DOWN_WHY : null} room={<RoomLeft accounts={data.limits.filter((a) => a.tool === (decision.tool ?? data.limits.find((l) => l.name === decision.account)?.tool))} nowMs={data.nowMs} />} onClose={close} onKeep={() => (close(), act({ type: "keep-account", account: decision.account, ...(decision.tool ? { tool: decision.tool } : {}) }))} onDecide={(how, moves) => (close(), act({ type: "move", how, moves }))} />
+    ) : overlay && typeof overlay === "object" && "switcher" in overlay ? (
+      <Switcher
+        pick={overlay.switcher}
+        onClose={close}
+        recent={recentKeys.map((k) => {
+          const s = data.sessions.find((x) => x.key === k);
+          const t = data.table.find((x) => x.key === k);
+          const b = data.bar(k);
+          // Its ⌘N is its tab's place in the strip, as ⌘1–9 pick them.
+          const n = sessionTabs.findIndex((id) => sessionOf(id) === k) + 1;
+          const hint = n >= 1 && n <= 9 ? keyLabel(keys[`tab${n}` as Action], platform) : undefined;
+          return { key: k, title: rowOf(k)!.title, state: rowOf(k)!.state, account: s?.account.name ?? t?.account.name ?? "", color: b?.account.color ?? t?.account.color ?? "blue", branch: s ? s.branch : (t?.branch ?? null), needsYou: s?.needsYou ?? false, ...(hint ? { hint } : {}) };
+        })}
+      />
+    ) : modelOf && modelChoices ? (
+      <Anchored
+        onClose={close}
+        className={cn("absolute z-10", overlay && typeof overlay === "object" && "at" in overlay ? "bottom-[40px]" : "top-[124px]")}
+        style={{ left: overlay && typeof overlay === "object" && "x" in overlay ? overlay.x - 11 : 0 }}
+      >
+        <ModelPopover c={modelChoices} tool={modelOf.split("/")[0]} onModel={(model) => (close(), act({ type: "set-model", key: modelOf, model }))} onThinking={(level) => (close(), act({ type: "set-thinking", key: modelOf, level }))} />
+      </Anchored>
+    ) : limitsAccount ? (
+      // Anchored beside the Limits strip; it never switches anything by itself (spec §7.5).
+      <Anchored onClose={close} className="absolute bottom-[7px] left-[348px] z-10">
+        <LimitsPopover
+          a={limitsAccount}
+          nowMs={data.nowMs}
+          moveWhy={moveWhy(limitsAccount.key)}
+          onMove={() => openMove(limitsAccount.key)}
+          onAccounts={() => (close(), openPage("accounts"))}
+          onEndLease={(borrower) => (close(), act({ type: "end-lease", borrower }))}
+          running={
+            <RunningOn
+              name={limitsAccount.name}
+              sessions={runningOn(limitsAccount, data.sessions).map((row) => {
+                const b = data.bar(row.key);
+                return { row, model: b?.model ?? null, thinking: b?.thinking ?? null, hosted: !!b?.hosted };
+              })}
+              onOpen={(key) => (close(), openSession(key))}
+              onShowChild={(key) => (close(), openSession(key), frame.selectRight("children"))}
+              onModel={(key, chip) => setOverlay({ model: key, x: LIMITS_MODEL_X, chip, at: "limits" })}
+              onMove={openMove}
+              moveWhy={moveWhy}
+            />
+          }
+        />
+      </Anchored>
+    ) : overlay && typeof overlay === "object" && "listView" in overlay ? (
+      // Beside the list (where the limits card and the peek open), level with its control, so the rows it reorders stay in view.
+      <Anchored onClose={close} className="absolute left-[348px] z-10" style={{ top: overlay.listView }}>
+        <Menu
+          label="Sort and group"
+          width={232}
+          items={[
+            { section: "Sort by", label: "" },
+            ...(Object.keys(SORT_LABEL) as SortBy[]).map((k) => ({ id: `sort-${k}`, label: SORT_LABEL[k], checked: k === sortBy, hint: [k === DEFAULT_SORT && "default", k === "status" && "needs you first"].filter(Boolean).join(" · ") || undefined, onClick: () => (close(), setSortBy(k)) })),
+            { section: "Group by", label: "" },
+            ...(Object.keys(GROUP_LABEL) as GroupBy[]).map((k) => ({ id: `group-${k}`, label: GROUP_LABEL[k], checked: k === groupBy, hint: k === DEFAULT_GROUP ? "default" : undefined, onClick: () => (close(), setGroupBy(k)) })),
+          ]}
+        />
+      </Anchored>
+    ) : overlay === "sessions-menu" ? (
+      <Anchored onClose={close} className="absolute left-[260px] top-[84px] z-10">
+        <Menu
+          label="Sessions view"
+          width={240}
+          items={[
+            // The System list has no rows to tick: selecting there would start a selection nothing shows.
+            paneTab === "you" && needsKind === "system"
+              ? { id: "select", label: "Select", disabled: true, why: "Select works on a list of sessions" }
+              : { id: "select", label: "Select", onClick: () => (close(), setSelection(new Set())) },
+            { id: "density", label: "Density", hint: comfortable ? "Comfortable" : "Compact", onClick: () => (close(), setComfortable((v) => !v)) },
+            { id: "pinned", label: "Show pinned only", checked: pinnedOnly, onClick: () => (close(), setPinnedOnly((v) => !v)) },
+          ]}
+        />
+      </Anchored>
+    ) : openMenuOf ? (
+      // Outside the session bar, which clips at 40 px (spec §7.7); anchored under the caret.
+      <Anchored onClose={close} className={cn("absolute z-10", !openAt && "right-[81px] top-[122px]")} style={openAt && { top: openAt.top, right: openAt.right }}>
+        <OpenInMenu
+          f={openFacts(openMenuOf)}
+          onPick={(p) => {
+            close();
+            if (p.kind === "configure") return (setSection("Open in"), openPage("settings"));
+            act({ type: "open-in", key: openMenuOf, pick: p });
+          }}
+        />
+      </Anchored>
+    ) : overlay && typeof overlay === "object" && "rowMenu" in overlay ? (
+      // Right-click on a session in the list: open it here or in a tab of its own, then its own actions.
+      <Anchored onClose={close} className="absolute z-20" style={{ left: overlay.x, top: overlay.y }}>
+        <Menu
+          label="Session"
+          width={260}
+          items={[
+            { id: "open", label: "Open", onClick: () => (close(), openSession(overlay.rowMenu)) },
+            { id: "open-new", label: "Open in new tab", icon: <Plus />, onClick: () => (close(), openInNewTab(overlay.rowMenu)) },
+            { id: "open-pinned", label: "Open in pinned tab", icon: <Pin />, onClick: () => (close(), openInPinnedTab(overlay.rowMenu)) },
+            { divider: true, label: "" },
+            ...sessionMenuItems(overlay.rowMenu),
+          ]}
+        />
+      </Anchored>
+    ) : overlay && typeof overlay === "object" && "pageMenu" in overlay ? (
+      // Right-click on a stripe page button or Settings (owner, 2026-11-26): open it in the main tab, or a tab of its own.
+      <Anchored onClose={close} className="absolute z-20" style={{ left: overlay.x, top: overlay.y }}>
+        <Menu
+          label="Page"
+          width={240}
+          items={[
+            { id: "open", label: "Open", onClick: () => (close(), frame.selectLeft(overlay.pageMenu)) },
+            { id: "open-new", label: "Open in new tab", icon: <Plus />, onClick: () => (close(), frame.selectLeft(overlay.pageMenu, true)) },
+            {
+              id: "open-pinned",
+              label: "Open in pinned tab",
+              icon: <Pin />,
+              onClick: () => {
+                close();
+                frame.selectLeft(overlay.pageMenu, true);
+                const p = overlay.pageMenu === "last-7-days" || overlay.pageMenu === "older" ? "sessions-table" : overlay.pageMenu;
+                setStrip((s) => pinTab(s, `page:${p}`));
+              },
+            },
+          ]}
+        />
+      </Anchored>
+    ) : overlay && typeof overlay === "object" && "tabMenu" in overlay ? (
+      <Anchored onClose={close} className="absolute z-20" style={{ left: overlay.x, top: overlay.y }}>
+        <Menu label="Tab" width={260} items={tabMenuItems(overlay.tabMenu)} />
+      </Anchored>
+    ) : overlay && typeof overlay === "object" && "menu" in overlay ? (
+      <Anchored onClose={close} className={cn("absolute z-10", !overlay.at && "right-[54px] top-[122px]")} style={overlay.at && { top: overlay.at.top, right: overlay.at.right }}>
+        <Menu label="Session actions" width={240} items={[...movedChipItems(overlay.menu, overlay.moved ?? [], overlay.at), ...sessionMenuItems(overlay.menu)]} />
+      </Anchored>
+    ) : overlay && typeof overlay === "object" && "end" in overlay ? (
+      <EndDialog
+        {...endFacts(overlay.end)}
+        onClose={close}
+        onEnd={() => (close(), act({ type: "end", key: overlay.end }))}
+        // A session in the main tab offers no "Just close the tab": that tab stays.
+        onCloseTab={strip.order.some((id) => sessionOf(id) === overlay.end && id !== mainTab(strip)) ? () => {
+          const key = strip.order.find((id) => sessionOf(id) === overlay.end && id !== mainTab(strip))!;
+          close();
+          changeStrip((s) => closeTab(s, key, true));
+        } : undefined}
+      />
+    ) : null;
+
+  return (
+    <Shell
+      frame={frame}
+      health={data.health.state}
+      inbox={{ count: needs.length, ciFailing: needs.some((n) => n.kind === "ci") }}
+      inboxOpen={overlay === "inbox"}
+      historyOpen={overlay === "history"}
+      running={runningCounts(runs)}
+      working={liveOrder(data.sessions).filter((s) => statusGroup(s) === "Running").length}
+      activePage={active?.startsWith("page:") ? active.slice(5) : null}
+      onPageMenu={(id, at) => setOverlay({ pageMenu: id, ...shellPoint(at) })}
+      status={activeSession && bar?.place ? <StatusBar place={bar.place} extra={slots.deliberation && bar.tool === "claude" ? slots.deliberation.chip(activeSession) : undefined} /> : null}
+      needsYou={needs.length > 0}
+      blocker={!!next}
+      changesNote={withoutPr && `${withoutPr.ahead} commit${withoutPr.ahead === 1 ? "" : "s"} without a PR`}
+      rightWhy={activeSession ? null : "no session in this tab"}
+      sessionsWindow={sessionsWindow}
+      centre={centre}
+      rightWindow={rightWindow}
+      overlay={
+        overlayNode ??
+        (peek && peekFacts(peek.key) && (
+          <div className="pointer-events-none absolute left-[348px] z-10" style={{ top: peek.y }}>
+            <PeekCard f={peekFacts(peek.key)!} nowMs={data.nowMs} />
+          </div>
+        ))
+      }
+      actions={{ onSearch: () => setOverlay("palette"), onStart: () => setOverlay("new"), onSettings: (newTab) => openPage("settings", newTab), onInbox: () => (overlay === "inbox" ? setOverlay(null) : openInbox()), onHistory: () => setOverlay((o) => (o === "history" ? null : "history")), onRestart: () => act({ type: "restart-engine" }) }}
+    />
+  );
+}
+
+/** A tab's or button's count, the pill the stripe and groups use. */
+const PaneCount = CountBadge;

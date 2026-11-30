@@ -1,0 +1,165 @@
+/** The v3 tray card on real data. The tray window may only run its read-only
+ *  scopes (capabilities/tray.json), so it reads the queue and the hosted
+ *  sessions and nothing else; every action opens or drives the main window; a Needs-you verb goes to its item there. */
+
+import { useEffect, useState, type CSSProperties } from "react";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+
+import { LangKeyed } from "../../i18n/LangKeyed.js";
+import * as ipc from "../../ipc.js";
+import { forwardNeedToMain, forwardToMain, openAppFromTray, openMainWindow, webFromTray, type ForwardedOverlay } from "../../redesign/tray/bridge.js";
+import { appFor } from "../../redesign/screens/logic.js";
+import { useAgentConfigLatest } from "../../redesign/screens/tools.js";
+import type { LimitAccount } from "../limits.js";
+import { TrayBridge, TrayLifecycle, trayActions, useFitWindow } from "../../redesign/tray/TrayApp.js";
+import { AcRoot } from "../../ui/AcRoot.js";
+import { emptyViewModel, loadViewModel } from "../../vm/load.js";
+import { ASProvider, useAS } from "../../vm/store.js";
+import { DEFAULT_APPEARANCE } from "../themes/resolve.js";
+import { allNeeds } from "../tools.js";
+import { useHeldUpdates } from "../update-later.js";
+import { V3Tray, type TrayTool } from "../tray.js";
+import { WebSeatsContext, type WebSeats } from "../web-seat.js";
+import { toV3Data } from "./data.js";
+import { useV3Feeds, type FeedDeps } from "./useFeeds.js";
+import { useTheme } from "./V3App.js";
+
+const notInTray = () => Promise.reject(new Error("not read in the tray"));
+
+/** The reads the tray scope allows; the rest are never attempted. */
+export const TRAY_DEPS: FeedDeps = {
+  needs: ipc.listNeeds,
+  host: ipc.hostList,
+  engine: notInTray,
+  library: notInTray,
+  openTargets: notInTray,
+  agents: notInTray,
+  remote: notInTray,
+  terminalSync: notInTray,
+  // Codex sessions the app does not host (the user's own terminal, the Codex app), as the window reads them.
+  codexRows: () => ipc.listSessions(undefined, 20, "codex"),
+};
+
+/** What each tray control does: the main window comes up on what it names (a session, an account, its
+ *  sign-in, the Needs-you sheet); the rest only bring the window up. */
+export function trayHandlers(io: { forward: (o: ForwardedOverlay) => Promise<void>; need: (id: string) => Promise<void>; main: () => Promise<void> } = { forward: forwardToMain, need: forwardNeedToMain, main: openMainWindow }) {
+  const main = () => void io.main();
+  const inbox = () => void io.forward({ kind: "notifications" });
+  return {
+    verb: (n: { id: string }) => void io.need(n.id),
+    moreNeeds: inbox,
+    away: inbox,
+    session: (key: string) => void io.forward({ kind: "session", id: key }),
+    moreSessions: main,
+    account: (key: string) => void io.forward({ kind: "account", id: key }),
+    signIn: (key: string) => void io.forward({ kind: "reauth", accountId: key }),
+    start: () => void io.forward({ kind: "start" }),
+    open: main,
+  };
+}
+
+type Picks = Partial<Record<TrayTool, { name: string | null; why: string[] }>>;
+
+/** Where a plain start of each tool goes and why, read again whenever the tray opens. */
+export async function readPicks(resolve: (p: TrayTool) => Promise<ipc.DirResolution> = ipc.resolvePlainStart): Promise<Picks> {
+  const tools: TrayTool[] = ["claude", "codex"];
+  const out: Picks = {};
+  await Promise.all(
+    tools.map((t) =>
+      resolve(t).then(
+        (r) => void (out[t] = { name: r.profile ? r.profile.slice(r.profile.indexOf("/") + 1) : null, why: r.why ?? [] }),
+        () => undefined,
+      ),
+    ),
+  );
+  return out;
+}
+
+/** The tray may not read seats or open a browser: every web action goes to the main window, which checks it. */
+export const TRAY_WEB: WebSeats = { seatOf: () => undefined, act: (accountId, action) => void webFromTray(accountId, action) };
+
+function V3TrayFrame() {
+  const s = useAS();
+  // agent-config's latest comes from its releases, not the load: looked up here too, so the tray counts its update.
+  useAgentConfigLatest(s);
+  const ref = useFitWindow();
+  const { feeds, refresh: refreshFeeds } = useV3Feeds(TRAY_DEPS, "feeds.tray");
+  const [picks, setPicks] = useState<Picks>({});
+  const refresh = () => {
+    refreshFeeds();
+    void readPicks().then(setPicks);
+  };
+  useEffect(() => void readPicks().then(setPicks), []);
+  // Opening the tray reads the queue at once: an open question is on top when it shows.
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    let gone = false;
+    try {
+      getCurrentWebviewWindow()
+        .onFocusChanged(({ payload: focused }) => focused && refresh())
+        .then((u) => (gone ? u() : (unlisten = u)))
+        .catch(() => {});
+    } catch {
+      /* non-Tauri env */
+    }
+    return () => {
+      gone = true;
+      unlisten?.();
+    };
+    // `refresh` only kicks the poll; it is stable in effect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const d = toV3Data(s, feeds, {
+    now: s.now,
+    appearance: DEFAULT_APPEARANCE,
+    prefersDark: true,
+    focusTerminal: true,
+    engineDownSince: null,
+    plan: { folder: "~", gitState: null, worktree: false, tool: "claude", model: "", thinking: "", where: "terminal" },
+    terminalApp: "",
+    changes: new Map(),
+    wantChanges: () => {},
+  });
+  const held = useHeldUpdates();
+  // Same rule as the v2 tray: a detected desktop app, for a usable account.
+  const app = (a: LimitAccount) => {
+    const id = appFor(s, a.tool);
+    if (!id || a.signIn) return undefined;
+    return { name: s.surfaces.find((x) => x.id === id)?.name ?? "app", onOpen: () => void openAppFromTray(id, a.key) };
+  };
+  return (
+    <div ref={ref} className="w-[360px]">
+      <WebSeatsContext.Provider value={TRAY_WEB}>
+      <TrayBridge />
+      <TrayLifecycle />
+      <V3Tray
+        needs={allNeeds({ ...d, held })}
+        away={d.away}
+        sessions={d.sessions}
+        accounts={d.trayAccounts}
+        nowMs={d.nowMs}
+        loading={!s.loaded && !s.fromSnapshot}
+        ready={s.loaded ? s.readiness === "ready" : undefined}
+        lastActiveOf={(k) => d.table.find((t) => t.key === k)?.lastActiveMs ?? null}
+        appFor={app}
+        picks={picks}
+        on={trayHandlers()}
+      />
+      </WebSeatsContext.Provider>
+    </div>
+  );
+}
+
+/** Second entry (tray.html) when the v3 window is on. */
+export default function V3TrayApp() {
+  const { vars, mode } = useTheme();
+  return (
+    <AcRoot mode={mode} style={vars as CSSProperties}>
+      <ASProvider initial={emptyViewModel()} load={loadViewModel} snapshotKey="vm" actions={trayActions}>
+        <LangKeyed>
+          <V3TrayFrame />
+        </LangKeyed>
+      </ASProvider>
+    </AcRoot>
+  );
+}

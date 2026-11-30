@@ -1,0 +1,846 @@
+/**
+ * The workbench (spec §6): tab strip, session bar, blocker strip, the hosted
+ * terminal, the view of a session in the user's own terminal, and the system
+ * banner. Adapted from the reference boards; data and actions come in as props.
+ */
+
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { ArrowDown, ArrowLeft, ArrowDownRight, ArrowRight, ArrowUp, ArrowUpRight, Check, ChevronDown, CircleX, Ellipsis, Eye, Folder, FolderGit2, GitBranch, Lightbulb, Lock, MessageSquareText, Server, SquareTerminal, TriangleAlert, X } from "lucide-react";
+import { cn } from "../lib/utils.js";
+import { IconButton } from "../ui/Button.js";
+import { SessionStateIcon } from "../ui/SessionStateIcon.js";
+import type { IdentityColor, SessionState } from "../vm/types.js";
+import { Act, AccountMark, Chip, inShell, Strip } from "./kit.js";
+import { Segmented } from "../ui/Segmented.js";
+import { tone } from "./limits.js";
+import { XtermBox } from "../redesign/screens/terminal-sheet.js";
+import type { TermBackend } from "../terminal.js";
+import type { SessionCache } from "../transforms.js";
+import { sessionHints, type Hint } from "./hints.js";
+import { DropOverlay, shellPath, useFileDrop } from "./file-drop.js";
+import { ImageEditor } from "./image-editor/ImageEditor.js";
+import { readImagePath, saveEditedImage } from "./image-editor/image-source.js";
+import { TerminalImageStrip, addTerminalImages, type TerminalImage } from "./terminal-images.js";
+import { MenuSection, POPOVER_TRIGGER } from "./menus.js";
+
+// ---------- tab strip ----------
+
+/** Tab: rounded top corners; the active one is framed with a 2 px accent top edge and joins the content below (spec §3.2). */
+export const TAB = "relative flex h-[33px] min-w-0 items-center gap-2 rounded-t-md border-x border-t-2 px-3 text-xs";
+/** The open tab takes the colour of what sits right under it (owner, 2026-11-27): a session's bar, a page's body. */
+export const TAB_ON = "border-ac-line border-t-ac-brand bg-ac-bg text-ac-text";
+const TAB_ON_SESSION = "border-ac-line border-t-ac-brand bg-ac-panel text-ac-text";
+
+export type TabItem = { kind: "page"; id: string; label: string; icon: ReactNode; /** A bar in the session bar's colour sits under it (a review's way back): the open tab takes that colour. */ bar?: boolean } | { kind: "session"; id: string; title: string; state: SessionState };
+
+/** Two letters for a pinned session tab: the first letters of its first two words ("Signing arena: …" → "SA"). */
+export const monogram = (title: string): string => {
+  const w = title.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const [a = "?", b] = w;
+  return (b ? a.charAt(0) + b.charAt(0) : a.slice(0, 2)).toUpperCase();
+};
+
+/** Pointer travel before a press on a tab becomes a drag. */
+const DRAG_PX = 4;
+
+export function TabStrip({
+  tabs,
+  activeId,
+  onSelect,
+  onClose,
+  pinned,
+  onMenu,
+  onMove,
+  mainId,
+}: {
+  /** The main tab: always first, fixed at the left; everything opens there, so it has no close and does not move (owner, 2026-11-25/26). */
+  mainId?: string | null;
+  tabs: TabItem[];
+  activeId: string;
+  onSelect: (id: string) => void;
+  onClose: (id: string) => void;
+  /** Pinned tabs: right after the main tab, icon only, no close button (owner, 2026-11-26, after the elvau tabs). */
+  pinned?: ReadonlySet<string>;
+  /** Right click: the tab's menu at the pointer (window coordinates). */
+  onMenu?: (id: string, at: { x: number; y: number }) => void;
+  /** A tab dragged onto another one. */
+  onMove?: (id: string, target: string, side: "before" | "after") => void;
+}) {
+  const isPin = (id: string) => !!pinned?.has(id);
+  // The main tab, then pinned, then pages (spec §6.1), then sessions; the given order inside each.
+  const rank = (t: TabItem) => (t.id === mainId ? -1 : isPin(t.id) ? 0 : t.kind === "page" ? 1 : 2);
+  const ordered = [...tabs].sort((a, b) => rank(a) - rank(b));
+  const rankOf = (id: string) => rank(ordered.find((t) => t.id === id)!);
+  const [drag, setDrag] = useState<{ id: string; x0: number; moving: boolean; over: { id: string; side: "before" | "after" } | null } | null>(null);
+  const dragRef = useRef(drag);
+  dragRef.current = drag;
+  const moved = useRef(false);
+  const dragging = !!drag;
+  useEffect(() => {
+    if (!dragging) return;
+    const up = () => {
+      const d = dragRef.current;
+      if (d?.moving && d.over && d.over.id !== d.id && rankOf(d.over.id) === rankOf(d.id)) onMove?.(d.id, d.over.id, d.over.side);
+      moved.current = !!d?.moving;
+      setDrag(null);
+    };
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => (window.removeEventListener("pointerup", up), window.removeEventListener("pointercancel", up));
+    // Bound for the length of one drag; onMove is read when it ends.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dragging]);
+  // Roving tab stop (WAI-ARIA tabs): the strip is one stop; arrows move inside it.
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const refocus = useRef<string | null>(null);
+  const has = (id: string | null) => !!id && ordered.some((t) => t.id === id);
+  const stop = has(focusId) ? focusId : has(activeId) ? activeId : (ordered[0]?.id ?? null);
+  const focusTab = (strip: Element | null, id: string | undefined) => {
+    if (!id) return;
+    setFocusId(id);
+    Array.from(strip?.querySelectorAll<HTMLElement>("[data-tab-id]") ?? []).find((el) => el.dataset.tabId === id)?.focus();
+  };
+  const stripRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The open tab stays in view when the strip has scrolled.
+    const el = Array.from(stripRef.current?.querySelectorAll<HTMLElement>("[data-tab-id]") ?? []).find((x) => x.dataset.tabId === activeId);
+    el?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [activeId]);
+  // The open tab takes the colour of what sits right under it (owner, 2026-11-27/29): a session's bar, a review's
+  // way back, Settings' side list, a page's body — wherever the tab stands. Read from the window after layout;
+  // until then (and where nothing can be read, as in tests) the class colour holds.
+  const [under, setUnder] = useState<string | null>(null);
+  useEffect(() => {
+    let raf = 0;
+    const read = () => {
+      const el = Array.from(stripRef.current?.querySelectorAll<HTMLElement>("[data-tab-id]") ?? []).find((x) => x.dataset.tabId === activeId);
+      if (!el || typeof document.elementFromPoint !== "function") return setUnder(null);
+      const r = el.getBoundingClientRect();
+      let at = document.elementFromPoint(r.left + Math.min(24, r.width / 2), r.bottom + 2) as HTMLElement | null;
+      let bg = "";
+      while (at && at !== document.body && ((bg = getComputedStyle(at).backgroundColor) === "rgba(0, 0, 0, 0)" || bg === "transparent")) at = at.parentElement;
+      setUnder(at && at !== document.body ? bg : null);
+    };
+    const later = () => (cancelAnimationFrame(raf), (raf = requestAnimationFrame(() => requestAnimationFrame(read))));
+    later();
+    window.addEventListener("resize", later);
+    return () => (cancelAnimationFrame(raf), window.removeEventListener("resize", later));
+  }, [activeId, tabs]);
+  useEffect(() => {
+    // After a keyboard close the closed tab is gone; its neighbour keeps the focus.
+    const id = refocus.current;
+    if (!id || !has(id)) return;
+    refocus.current = null;
+    focusTab(stripRef.current, id);
+  });
+  // ⌘1…⌘9 follow the session tabs in the order shown.
+  const num = new Map<string, number>();
+  ordered.filter((t) => t.kind === "session").forEach((t, i) => num.set(t.id, i + 1));
+  const main = ordered.find((t) => t.id === mainId);
+  const pins = ordered.filter((t) => t.id !== mainId && isPin(t.id));
+  const rest = ordered.filter((t) => t.id !== mainId && !isPin(t.id));
+  const sep = (k: string) => <span key={k} aria-hidden data-tab-sep className="mx-1 mb-2 h-4 w-px shrink-0 bg-ac-line" />;
+  const tab = (t: TabItem) => {
+        const on = t.id === activeId;
+        const pin = isPin(t.id);
+        const isMain = t.id === mainId;
+        const idx = num.get(t.id) ?? 0;
+        const name = t.kind === "session" ? t.title : t.label;
+        const dropAt = drag?.moving && drag.over?.id === t.id && drag.id !== t.id && rankOf(drag.id) === rank(t) ? drag.over.side : null;
+        return (
+          <div
+            key={t.id}
+            role="tab"
+            aria-selected={on}
+            tabIndex={t.id === stop ? 0 : -1}
+            aria-label={pin ? name : undefined}
+            aria-keyshortcuts={pin || isMain ? undefined : "Delete"}
+            onFocus={() => setFocusId(t.id)}
+            onKeyDown={(e) => {
+              if (e.metaKey || e.ctrlKey || e.altKey) return;
+              const i = ordered.findIndex((x) => x.id === t.id);
+              const at = (k: number) => ordered[(k + ordered.length) % ordered.length]?.id;
+              const strip = stripRef.current;
+              const go =
+                e.key === "ArrowRight" ? at(i + 1) : e.key === "ArrowLeft" ? at(i - 1) : e.key === "Home" ? at(0) : e.key === "End" ? at(ordered.length - 1) : null;
+              if (go) focusTab(strip, go);
+              else if (e.key === "Enter" || e.key === " ") onSelect(t.id);
+              else if ((e.key === "Delete" || e.key === "Backspace") && !pin && !isMain) {
+                refocus.current = ordered.length > 1 ? (i + 1 < ordered.length ? at(i + 1) : at(i - 1)) ?? null : null;
+                onClose(t.id);
+              } else return;
+              // Handled here: the window-wide keys (a focused Needs-you item answers to ⌫) must not see it too.
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            data-tab-id={t.id}
+            style={on && under ? { backgroundColor: under } : undefined}
+            data-pinned={pin || undefined}
+            data-main={isMain || undefined}
+            onClick={() => {
+              // The click that ends a drag does not also select.
+              if (moved.current) return void (moved.current = false);
+              onSelect(t.id);
+            }}
+            onAuxClick={(e) => {
+              // Middle click closes, like a browser — never a pinned tab.
+              if (e.button === 1 && !pin && !isMain) (e.preventDefault(), onClose(t.id));
+            }}
+            onContextMenu={(e) => {
+              if (!onMenu) return;
+              e.preventDefault();
+              onMenu(t.id, { x: e.clientX, y: e.clientY });
+            }}
+            onPointerDown={(e) => {
+              // The main tab stays put: it does not drag.
+              if (e.button !== 0 || !onMove || isMain || (e.target as HTMLElement).closest("[data-tab-close]")) return;
+              moved.current = false;
+              setDrag({ id: t.id, x0: e.clientX, moving: false, over: null });
+            }}
+            onPointerMove={(e) => {
+              const d = dragRef.current;
+              if (!d) return;
+              const moving = d.moving || Math.abs(e.clientX - d.x0) >= DRAG_PX;
+              const r = e.currentTarget.getBoundingClientRect();
+              const side = e.clientX < r.left + r.width / 2 ? "before" : "after";
+              if (moving !== d.moving || d.over?.id !== t.id || d.over.side !== side) setDrag({ ...d, moving, over: { id: t.id, side } });
+            }}
+            title={`${name}${t.kind === "session" && idx && idx <= 9 ? ` · ⌘${idx}` : ""}${pin ? " · pinned" : ""}${isMain ? " · main tab: everything opens here" : ""}`}
+            className={cn(
+              TAB,
+              pin ? "shrink-0 justify-center gap-1.5 px-2.5" : isMain ? cn("group min-w-[120px] shrink-0", t.kind === "session" ? "max-w-[220px]" : "max-w-[300px]") : t.kind === "session" ? "group min-w-[120px] max-w-[220px] shrink" : "min-w-[120px] max-w-[300px] shrink",
+              on ? (t.kind === "session" || t.bar ? TAB_ON_SESSION : TAB_ON) : "border-transparent text-ac-muted hover:bg-ac-raise hover:text-ac-text",
+              drag?.moving && drag.id === t.id && "opacity-50",
+              // While a tab drags, the tabs of the other groups dim: it can only land among its own.
+              drag?.moving && drag.id !== t.id && rankOf(drag.id) !== rank(t) && "opacity-40",
+            )}
+          >
+            {/* Where the dragged tab lands. */}
+            {dropAt && <span aria-hidden data-drop={dropAt} className={cn("pointer-events-none absolute inset-y-1 w-0.5 rounded-full bg-ac-brand", dropAt === "before" ? "-left-px" : "-right-px")} />}
+            {t.kind === "session" ? <SessionStateIcon state={t.state} /> : t.icon}
+            {pin ? (
+              // Pinned: compact, no close. A page shows its icon only; a session its state and a two-letter mark, so two pinned sessions tell apart.
+              t.kind === "session" && <span aria-hidden className="font-ac-mono text-[10px] font-semibold">{monogram(name)}</span>
+            ) : (
+              <span className={cn("truncate", isMain && "font-medium")}>{name}</span>
+            )}
+            {pin ? null : t.kind === "session" ? (
+              // The shortcut sits in the slot; hover or keyboard focus swaps it for the × (spec §6.1: closing keeps the session).
+              // The × is pointer-only and hidden from the a11y tree: a tab may hold no control, and Delete closes it.
+              <span className="relative ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-end">
+                {idx <= 9 && <span className={cn("font-ac-mono text-[10px] text-ac-muted", !isMain && "group-hover:invisible group-focus-visible:invisible")}>⌘{idx}</span>}
+                {!isMain && <span aria-hidden data-tab-close onClick={(e) => (e.stopPropagation(), onClose(t.id))} className="absolute inset-y-0 right-0 inline-flex cursor-pointer items-center rounded opacity-0 hover:bg-ac-raise group-hover:opacity-100 group-focus-visible:opacity-100">
+                  <X className="size-3 text-ac-muted hover:text-ac-text" />
+                </span>}
+              </span>
+            ) : isMain ? null : (
+              <span aria-hidden data-tab-close onClick={(e) => (e.stopPropagation(), onClose(t.id))} className="inline-flex cursor-pointer">
+                <X className="size-3 text-ac-muted" />
+              </span>
+            )}
+          </div>
+        );
+  };
+  return (
+    <div
+      ref={stripRef}
+      role="tablist"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusId(null);
+      }}
+      // The main tab is fixed at the left; pinned tabs follow, then the rest (owner, 2026-11-26, as in elvau).
+      // Like browser tabs (owner, 2026-11-25): tabs shrink first, then the part after the main tab scrolls sideways;
+      // it never runs past the window or under the right stripe. The base line is an inset shadow, so
+      // the clipped strip still lets the open tab cover it.
+      // On the island itself, no band of its own (owner, 2026-11-26, islands).
+      className={cn("flex h-9 min-w-0 shrink-0 items-end px-1 shadow-[inset_0_-1px_0_var(--ac-line)]", drag?.moving && "cursor-grabbing select-none")}>
+      {main && tab(main)}
+      {main && (pins.length > 0 || rest.length > 0) && sep("main")}
+      <div className="flex h-full min-w-0 flex-1 items-end gap-px overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {pins.map(tab)}
+        {pins.length > 0 && rest.length > 0 && sep("pins")}
+        {rest.map(tab)}
+      </div>
+    </div>
+  );
+}
+
+// ---------- session bar ----------
+
+export interface BarSession {
+  key: string;
+  hosted: boolean;
+  /** A hosted tmux window the user's own terminal can join (`host attach`). */
+  attachable?: boolean;
+  /** Not hosted: the app the session runs in ("iTerm2", "Claude Desktop", "your terminal"). */
+  where?: string;
+  /** Not hosted: "Focus terminal" can bring its terminal tab forward (a live Claude session in Terminal.app or iTerm2). */
+  focusable?: boolean;
+  /** Chat exists from v3.1 on; until then the switch shows it, disabled. */
+  chatAvailable: boolean;
+  view: "terminal" | "chat";
+  account: { name: string; color: IdentityColor; fiveH: number | null; protect: number };
+  /** The model's display name ("Opus 4.7"); `modelId` is the raw id for the tooltip. */
+  model: string | null;
+  modelId?: string | null;
+  thinking: string | null;
+  contextPct: number | null;
+  /** For the usage hints (road-to-a-chat-that-reads-well Phase 6). */
+  tool?: string;
+  contextTokens?: number | null;
+  /** The model's whole context window, when known. */
+  windowTokens?: number | null;
+  /** When the session started (its transcript was created); the Live sessions info says how long it runs. */
+  startedMs?: number | null;
+  cache?: SessionCache | null;
+  /** Hosted, yet model and thinking cannot change here (Codex): the chips stay locked and say why. */
+  respawnWhy?: string;
+  /** No terminal to switch to (a session started in the chat): the Terminal segment is off and says why. */
+  terminalWhy?: string;
+  /** The main checkout of the session's repository: the key of its own Open-in default. */
+  repo?: string | null;
+  /** Where the agent works, for the status bar under the chat (owner, 2026-11-26). */
+  place?: SessionPlace | null;
+}
+
+export interface SessionPlace {
+  /** The folder the agent runs in. */
+  cwd: string | null;
+  /** The project: the repository (or folder) it belongs to, as the Projects grouping labels it. */
+  project: string | null;
+  /** That project's full path. */
+  projectRoot?: string | null;
+  branch: string | null;
+  /** The folder is a linked worktree, not the main checkout. */
+  worktree?: boolean;
+  /** Files changed, commits ahead of and behind its upstream; absent: not read. */
+  changed?: number | null;
+  ahead?: number;
+  behind?: number;
+}
+
+/**
+ * The bar over a sub-view of a session — its review, a subagent's transcript — that says where you are and
+ * leads back to the session (owner, 2026-11-27). Same height and colour as the session bar it stands in for.
+ */
+export function SubviewBar({ parentTitle, onBack, icon, label, children }: { parentTitle: string; onBack: () => void; icon?: ReactNode; label: string; children?: ReactNode }) {
+  return (
+    <div data-subview-bar="" className="flex h-10 shrink-0 items-center gap-2 overflow-hidden border-b border-ac-line bg-ac-panel px-2">
+      <button type="button" onClick={onBack} className="inline-flex h-7 min-w-0 shrink items-center gap-1.5 rounded-md px-2 text-[12px] text-ac-muted hover:bg-ac-raise hover:text-ac-text">
+        <ArrowLeft className="size-3.5 shrink-0" />
+        <span className="truncate">Back to {parentTitle}</span>
+      </button>
+      <span className="h-4 w-px shrink-0 bg-ac-line" />
+      {icon}
+      <span className="min-w-0 truncate text-[12.5px] font-medium text-ac-text" title={label}>
+        {label}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+/** A path with the home folder as `~`. Pure. */
+export const tildePath = (p: string, home?: string | null): string => {
+  const h = home ?? (/^(\/Users\/[^/]+|\/home\/[^/]+)(?=\/|$)/.exec(p)?.[1] ?? null);
+  return h && (p === h || p.startsWith(h + "/")) ? "~" + p.slice(h.length) : p;
+};
+
+/**
+ * The status bar under the chat (owner, 2026-11-26), like an editor's: which
+ * project, which folder the agent runs in, which branch — one line, always in
+ * the same place. The path copies on click.
+ */
+export function StatusBar({ place, home, extra }: { place: SessionPlace; /** The home folder, shown as ~; absent: read from the path. */ home?: string | null; /** Controls at its right end, such as the chat's council / arena / panel mode. */ extra?: ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const id = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(id);
+  }, [copied]);
+  const path = place.cwd ? tildePath(place.cwd, home) : null;
+  const sep = <span aria-hidden className="h-3 w-px shrink-0 bg-ac-line" />;
+  return (
+    <footer role="contentinfo" aria-label="Session status" data-status-bar="" className="flex h-7 shrink-0 items-center gap-2.5 bg-ac-frame px-14 text-[11px] text-ac-muted">
+      {place.project && (
+        <span className="inline-flex min-w-0 shrink-0 items-center gap-1.5" title={place.projectRoot ? `Project · ${place.projectRoot}` : "Project"}>
+          <FolderGit2 aria-hidden className="size-3.5 shrink-0" />
+          <span className="max-w-[200px] truncate font-medium text-ac-soft">{place.project}</span>
+        </span>
+      )}
+      {place.project && path && sep}
+      {path && (
+        <button
+          type="button"
+          title={copied ? "Copied" : `${place.cwd} · click to copy`}
+          aria-label={`Working folder ${place.cwd}, copy path`}
+          onClick={() => void navigator.clipboard?.writeText(place.cwd!).then(() => setCopied(true), () => {})}
+          className="inline-flex min-w-0 items-center gap-1.5 rounded px-1 hover:bg-ac-raise hover:text-ac-text"
+        >
+          {/* No icon that comes and goes beside it: the folder turns into a check once copied. */}
+          {copied ? <Check aria-hidden className="size-3.5 shrink-0 text-ac-ok-text" /> : <Folder aria-hidden className="size-3.5 shrink-0" />}
+          {/* The end of a long path says the most: it truncates at the start. */}
+          <span className="truncate font-ac-mono [direction:rtl]">
+            <bdi>{path}</bdi>
+          </span>
+        </button>
+      )}
+      {place.branch && sep}
+      {place.branch && (
+        <span className="inline-flex min-w-0 shrink-0 items-center gap-1.5" title={place.worktree ? `Branch ${place.branch} · in a worktree` : `Branch ${place.branch}`}>
+          <GitBranch aria-hidden className="size-3.5 shrink-0" />
+          <span className="max-w-[220px] truncate font-ac-mono">{place.branch}</span>
+          {place.worktree && <span className="inline-flex h-4 items-center rounded border border-ac-line2 px-1 pb-px text-[10px] leading-none text-ac-soft">worktree</span>}
+          {!!place.ahead && <span title={`${place.ahead} ahead of upstream`}>↑{place.ahead}</span>}
+          {!!place.behind && <span title={`${place.behind} behind upstream`}>↓{place.behind}</span>}
+        </span>
+      )}
+      <span className="ml-auto flex shrink-0 items-center gap-2.5">
+        {place.changed != null && place.changed > 0 && (
+          <span className="shrink-0" title={`${place.changed} changed file${place.changed === 1 ? "" : "s"}`}>
+            {place.changed} changed
+          </span>
+        )}
+        {extra}
+      </span>
+    </footer>
+  );
+}
+
+/** The bar's chips that give way when it is narrow, by what stays longest: the last leaves first, where it runs last of all (8.6). */
+/** Each tool's thinking levels, least first: what the popovers offer and the arrow counts along. */
+export const THINKING_LEVELS: Record<"claude" | "codex" | "antigravity", string[]> = {
+  claude: ["low", "medium", "high", "xhigh", "max"],
+  codex: ["minimal", "low", "medium", "high"],
+  antigravity: [],
+};
+
+/**
+ * Thinking as an arrow behind the model: down for the tool's least, up for its
+ * most, its levels spread evenly over the five directions between (owner,
+ * 2026-11-25: Claude's five levels get five arrows). A level the tool does not
+ * list keeps a fixed place on the same scale. Pure.
+ */
+const ARROWS = [ArrowDown, ArrowDownRight, ArrowRight, ArrowUpRight, ArrowUp] as const;
+const FIXED_STEP: Record<string, number> = { minimal: 0, low: 1, medium: 2, high: 3, xhigh: 4, max: 4 };
+export const thinkingStep = (level: string, tool?: string): number | null => {
+  const l = level.toLowerCase();
+  const levels = tool ? THINKING_LEVELS[tool as keyof typeof THINKING_LEVELS] : undefined;
+  const i = levels ? levels.indexOf(l) : -1;
+  if (levels && i >= 0 && levels.length > 1) return Math.round((i * (ARROWS.length - 1)) / (levels.length - 1));
+  return FIXED_STEP[l] ?? null;
+};
+export function ThinkingArrow({ level, tool }: { level: string; /** The session's tool: its own levels set the arrow. */ tool?: string }) {
+  const step = thinkingStep(level, tool);
+  const name = level[0].toUpperCase() + level.slice(1);
+  if (step == null) return <span className="text-ac-muted">{name}</span>;
+  const Icon = ARROWS[step];
+  const top = level.toLowerCase() === "max";
+  return (
+    <span data-thinking={level.toLowerCase()} data-step={step} aria-label={`Thinking ${name}`} title={`Thinking ${name}`} className={cn("inline-flex items-center", top ? "text-ac-text" : "text-ac-muted")}>
+      <Icon aria-hidden className="size-3.5" strokeWidth={top ? 2.5 : 2} />
+    </span>
+  );
+}
+
+export const BAR_CHIPS = ["where", "account", "model", "ctx"] as const;
+export type BarChipId = (typeof BAR_CHIPS)[number];
+
+/** A chip that left the bar: hidden (never a clipped chip, never an invisible Tab stop). */
+const away = (moved: boolean) => (moved ? { hidden: true, style: { display: "none" } } : {});
+
+/** Session-bar chip: opens a popover; a locked chip keeps its shape and says why. */
+function BarChip({ children, title, locked, open, chip, moved, onClick }: { children: ReactNode; title: string; locked?: boolean; open?: boolean; chip: BarChipId; moved: boolean; onClick: (e: MouseEvent<HTMLButtonElement>) => void }) {
+  return (
+    <button
+      type="button"
+      data-bar-chip={chip}
+      {...away(moved)}
+      title={title}
+      aria-disabled={locked || undefined}
+      aria-expanded={locked ? undefined : !!open}
+      data-popover-trigger=""
+      onClick={locked ? undefined : onClick}
+      className={cn(
+        "inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs",
+        open ? "bg-ac-raise text-ac-text shadow-[inset_0_0_0_1px_var(--ac-line2)]" : "text-ac-soft",
+        locked ? "cursor-not-allowed opacity-60" : !open && "hover:bg-ac-raise hover:text-ac-text",
+      )}
+    >
+      {children}
+      {locked ? <Lock className="size-3 text-ac-muted" /> : <ChevronDown className="size-3 text-ac-muted" />}
+    </button>
+  );
+}
+
+/** A chip's left edge inside the window shell, where its popover anchors. */
+const shellX = (e: MouseEvent<HTMLElement>): number => Math.round(inShell(e.currentTarget).left);
+
+export const HOSTED_HINT = "type here, or attach from your terminal";
+
+/**
+ * Which chips leave a bar too narrow for them, rightmost first, until the rest
+ * fits; measured with every chip shown. Hides them as it goes, so the caller's
+ * render only confirms what the DOM already shows.
+ */
+function fitChips(box: HTMLElement): BarChipId[] {
+  const chips = BAR_CHIPS.map((id) => [id, box.querySelector<HTMLElement>(`[data-bar-chip="${id}"]`)] as const).filter((c): c is readonly [BarChipId, HTMLElement] => !!c[1]);
+  const show = (el: HTMLElement, on: boolean) => ((el.hidden = !on), (el.style.display = on ? "" : "none"));
+  chips.forEach(([, el]) => show(el, true));
+  const moved: BarChipId[] = [];
+  for (let i = chips.length - 1; i >= 0 && box.scrollWidth > box.clientWidth + 1; i--) {
+    show(chips[i][1], false);
+    moved.unshift(chips[i][0]);
+  }
+  return moved;
+}
+
+export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { s: BarSession; openIn: ReactNode; chipOpen?: "model" | "thinking" | null; menuOpen?: boolean; /** Why the account chip cannot open the decision sheet now; absent: it can. */ accountWhy?: string | null; on: { view: (v: "terminal" | "chat") => void; account: () => void; model: (x: number) => void; /** Unused since model and thinking share one chip; kept so callers need not change. */ thinking?: (x: number) => void; /** `moved`: the chips that left the bar, so ⋯ offers them. */ menu: (trigger: HTMLElement, moved: BarChipId[]) => void; /** End… one click away (owner, 2026-11-25): a red ✕ beside ⋯; absent: none. */ end?: () => void } }) {
+  const t = tone(s.account.fiveH, s.account.protect);
+  // 8.6: a chip that does not fit leaves the bar and moves into ⋯, never clipped.
+  const clip = useRef<HTMLDivElement>(null);
+  const [moved, setMoved] = useState<BarChipId[]>([]);
+  useLayoutEffect(() => {
+    const box = clip.current;
+    if (!box) return;
+    const fit = () => {
+      const next = fitChips(box);
+      setMoved((cur) => (cur.join() === next.join() ? cur : next));
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(fit);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [s, accountWhy]);
+  const isMoved = (id: BarChipId) => moved.includes(id);
+  // A session in the user's own terminal shows both views read-only (the
+  // transcript as chat or in terminal style); only a hosted tool without a
+  // chat bridge keeps the view it started in.
+  const chatOff = s.hosted && !s.chatAvailable;
+  const chatWhy = "This tool keeps the view it started in";
+  return (
+    <div className="flex h-10 shrink-0 items-center gap-1 overflow-hidden border-b border-ac-line bg-ac-panel px-2">
+      {/* Everything but Open in and ⋯ gives way when the bar is narrow (a side panel open, a small
+          window): those two stay whole and clickable, so the session's menus are always reachable. */}
+      <div ref={clip} data-bar-clip="" className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+      <div role="radiogroup" aria-label="View" className="mr-1 inline-flex h-7 shrink-0 items-center rounded-md border border-ac-line bg-ac-bg p-0.5">
+        {(
+          [
+            ["terminal", "Terminal", <SquareTerminal key="t" className="size-3.5" />],
+            ["chat", "Chat", <MessageSquareText key="c" className="size-3.5" />],
+          ] as const
+        ).map(([id, label, icon]) => {
+          const why = id === "chat" ? (chatOff ? chatWhy : null) : (s.terminalWhy ?? null);
+          const off = why !== null;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={s.view === id}
+              aria-disabled={off || undefined}
+              title={why ?? (s.hosted ? `${label} · switches between turns` : `${label} · read-only here — you type in your terminal`)}
+              onClick={off ? undefined : () => on.view(id)}
+              className={cn("inline-flex h-full items-center gap-1.5 rounded-md px-2 text-xs", s.view === id ? "bg-ac-raise font-medium text-ac-text" : "text-ac-muted", off && "opacity-60")}
+            >
+              {icon}
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      <span className="mx-1 h-4 w-px shrink-0 bg-ac-line" />
+      <BarChip title={accountWhy ?? `${s.account.name} — moving opens the decision sheet, it never switches by itself`} locked={!!accountWhy} chip="account" moved={isMoved("account")} onClick={on.account}>
+        <AccountMark color={s.account.color} />
+        {s.account.name}
+        <span className="ml-1 inline-flex items-center gap-1">
+          <span className="relative h-1.5 w-8 rounded-full bg-ac-raise">
+            <span className={cn("absolute inset-y-0 left-0 rounded-full", t === "alert" ? "bg-ac-alert" : t === "warn" ? "bg-ac-warn" : "bg-ac-ok")} style={{ width: `${s.account.fiveH ?? 0}%` }} />
+          </span>
+          {s.account.fiveH != null && <span className={cn("font-ac-mono text-[10.5px]", t === "ok" || t === "none" ? "text-ac-muted" : t === "warn" ? "text-ac-warn-text" : "text-ac-alert-text")}>{s.account.fiveH}%</span>}
+        </span>
+      </BarChip>
+      {/* One chip for model and thinking (owner, 2026-11-24): both opened the same popover. The arrow says the thinking level. */}
+      <BarChip title={s.respawnWhy ?? (s.hosted ? "Model and thinking for the next turn" : "Locked: change it in your terminal (/model)")} locked={!s.hosted || !!s.respawnWhy} open={chipOpen === "model" || chipOpen === "thinking"} chip="model" moved={isMoved("model")} onClick={(e) => on.model(shellX(e))}>
+        {/* Unknown: the field's name, muted — never a dash (gap §5b). */}
+        {s.model ? <span title={s.modelId ?? undefined}>{s.model}</span> : <span className="text-ac-muted">Model</span>}
+        {s.thinking && <ThinkingArrow level={s.thinking} tool={s.tool ?? s.key.split("/")[0]} />}
+      </BarChip>
+      {s.contextPct != null && (
+        <span data-bar-chip="ctx" {...away(isMoved("ctx"))} className="ml-1 shrink-0 whitespace-nowrap font-ac-mono text-[11px] text-ac-muted" title="Context used">
+          ctx {Math.round(s.contextPct)}%
+        </span>
+      )}
+      {/* Where it runs, always visible; the hint gives way first when the bar is narrow. */}
+      {s.hosted ? (
+        <>
+          <span data-bar-chip="where" {...away(isMoved("where"))} className="ml-2 inline-flex shrink-0">
+            <Chip kind="status" tone="info" icon={<Server />} title={`Hosted by Agent Switch: ${HOSTED_HINT}`}>
+              Hosted
+            </Chip>
+          </span>
+          {/* The hint belongs to the chip: it leaves with it. */}
+          <span {...away(isMoved("where"))} className="ml-1.5 min-w-0 flex-1 truncate text-[11px] text-ac-muted">{HOSTED_HINT}</span>
+        </>
+      ) : (
+        <>
+          {/* Proposal C: where it runs is this chip; Focus terminal and Take over are in ⋯. */}
+          <span data-bar-chip="where" {...away(isMoved("where"))} className="ml-2 inline-flex shrink-0">
+            <Chip kind="meta" icon={<SquareTerminal />} title={`Runs in ${s.where ?? "your terminal"}; Agent Switch reads along. You type there — or take it over from ⋯ to type here.`}>
+              {s.where ?? "Your terminal"} · read-only
+            </Chip>
+          </span>
+          <span className="flex-1" />
+        </>
+      )}
+      </div>
+      {openIn}
+      <IconButton {...POPOVER_TRIGGER} label="Session actions" aria-haspopup="menu" aria-expanded={!!menuOpen} className="size-7" onClick={(e) => on.menu(e.currentTarget, moved)}>
+        <Ellipsis />
+      </IconButton>
+      {on.end && (
+        <IconButton label="End session…" className="size-7 text-ac-alert-text hover:bg-ac-alert-tint hover:text-ac-alert-text" onClick={on.end}>
+          <X />
+        </IconButton>
+      )}
+    </div>
+  );
+}
+
+// ---------- model popover ----------
+
+export interface ModelChoices {
+  models: { id: string; label: string; hint: string }[];
+  /** The model the session runs, as an id from `models`, when it is one of them. */
+  current: string | null;
+  thinking: string[];
+  currentThinking: string | null;
+  /** The thinking level cannot change here (a chat sets it when it starts). */
+  thinkingWhy?: string;
+}
+
+/** Under the model chip (spec §7.6): the models with only the chosen one checked, thinking as a segmented control. */
+export function ModelPopover({ c, tool, onModel, onThinking }: { c: ModelChoices; /** The session's tool (its key's first part); the closing line names it. */ tool?: string; onModel: (id: string) => void; onThinking: (level: string) => void }) {
+  return (
+    <div role="dialog" aria-label="Model and thinking" className="w-[320px] rounded-xl border border-ac-line2 bg-ac-panel p-3" style={{ boxShadow: "var(--ac-shadow)" }}>
+      <MenuSection title="Model · next turn" className="px-0 pt-0">
+      {c.models.map((m) => (
+        <button key={m.id} type="button" role="menuitemradio" aria-checked={m.id === c.current} onClick={() => onModel(m.id)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-ac-raise">
+          <span className="inline-flex size-4 items-center justify-center">{m.id === c.current && <Check className="size-3.5 text-ac-brand-text" />}</span>
+          <span className="text-[13px] text-ac-text">{m.label}</span>
+          <span className="ml-auto text-[11px] text-ac-muted">{m.hint}</span>
+        </button>
+      ))}
+      </MenuSection>
+      {c.thinking.length > 0 && (
+        <MenuSection title="Thinking" className="px-0 pt-3">
+          {c.thinkingWhy ? (
+            <p className="text-[11px] leading-snug text-ac-muted">{c.thinkingWhy}</p>
+          ) : (
+            <Segmented size="sm" fill label="Thinking" value={c.currentThinking ?? ""} onChange={onThinking} options={c.thinking.map((t) => ({ value: t, label: t[0].toUpperCase() + t.slice(1) }))} />
+          )}
+        </MenuSection>
+      )}
+      <p className="mt-2.5 text-[11px] leading-snug text-ac-muted">
+        Applies from the next turn. {tool === "codex" ? "The levels are Codex's own reasoning levels." : tool === "claude" ? "The levels come from Claude Code itself." : "The levels come from the tool itself."}
+      </p>
+    </div>
+  );
+}
+
+// ---------- blocker strip ----------
+
+/** Only while Summary is closed; with Summary open the same next step shows there, never twice (spec §6.3). */
+export function BlockerStrip({ text, action, blocked, summaryOpen, onAction, onDismiss }: { text: string; action: string; /** Why the action cannot run now (the engine is stopped); absent: it can. */ blocked?: string | null; summaryOpen: boolean; onAction: () => void; onDismiss: () => void }) {
+  if (summaryOpen) return null;
+  return (
+    <Strip
+      role="alert"
+      icon={<CircleX className="text-ac-alert" />}
+      end={
+        <>
+          <Act kind="accent" blocked={blocked} onClick={onAction}>
+            {action}
+          </Act>
+          <IconButton label="Dismiss" className="size-6" onClick={onDismiss}>
+            <X />
+          </IconButton>
+        </>
+      }
+    >
+      {text}
+    </Strip>
+  );
+}
+
+/**
+ * The most pressing usage hint for the session (Phase 6): clear or compact a
+ * full context, reply while the cache is warm, move before the limit. One at a
+ * time, re-read every few seconds (the cache hint counts down); a dismissed hint
+ * stays away until its situation changes.
+ */
+export function HintStrip({ s, dismissed, onDismiss, onAction, canCompact = true, actionWhy }: { s: BarSession; dismissed: ReadonlySet<string>; onDismiss: (stateKey: string) => void; onAction: (h: Hint) => void; /** Compact reaches only sessions Agent Switch hosts: elsewhere the hint keeps its words (/compact) and offers no button. */ canCompact?: boolean; /** Why a hint's action cannot run now; absent: it can. */ actionWhy?: (h: Hint) => string | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(id);
+  }, []);
+  const hints = sessionHints({ tool: s.tool ?? "", contextPct: s.contextPct, contextTokens: s.contextTokens ?? null, cache: s.cache ?? null, account: { name: s.account.name, fiveH: s.account.fiveH, protect: s.account.protect }, nowMs: now }).filter((h) => !dismissed.has(`${s.key}|${h.stateKey}`));
+  const h = hints[0];
+  if (!h) return null;
+  return (
+    <div role="status" data-hint={h.id} className={cn("flex shrink-0 items-center gap-3 border-b border-ac-line px-4 py-1.5", h.tone === "warn" ? "bg-ac-warn-tint" : "bg-ac-panel")}>
+      <Lightbulb className={cn("size-4 shrink-0", h.tone === "warn" ? "text-ac-warn-text" : "text-ac-info-text")} />
+      <span className="min-w-0 flex-1 text-xs leading-snug text-ac-soft">{h.text}</span>
+      {hints.length > 1 && <span className="shrink-0 text-[11px] text-ac-faint">+{hints.length - 1}</span>}
+      {h.action && (h.action.kind !== "compact" || canCompact) && (
+        <Act kind="accent" blocked={actionWhy?.(h)} onClick={() => onAction(h)}>
+          {h.action.label}
+        </Act>
+      )}
+      <IconButton label="Dismiss hint" className="size-6" onClick={() => onDismiss(`${s.key}|${h.stateKey}`)}>
+        <X />
+      </IconButton>
+    </div>
+  );
+}
+
+// ---------- a session in the user's own terminal ----------
+
+/**
+ * Spec §6.5 with D-mirror (owner, 2026-11-02): Agent Switch cannot read a
+ * terminal it does not host, so instead of a mirror the body shows the
+ * session's facts and its last transcript line; a full read-only view comes
+ * with the v3.1 timeline reader.
+ */
+/**
+ * Proposal C: no strip of its own. Where it runs is the session bar's chip;
+ * Focus terminal, Take over and Copy conversation are in the session's ⋯ menu.
+ */
+export function ExternalBody({ facts, lastLine, timeline }: { facts: ReactNode; lastLine: string | null; timeline?: ReactNode }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* v3.1: the read-only timeline replaces the facts once it can be read (D-mirror). */}
+      {timeline ?? (
+        <div className="min-h-0 flex-1 space-y-3 relative overflow-y-auto px-5 py-4 text-[12.5px] text-ac-soft">
+          {facts}
+          {lastLine && (
+            <div className="rounded-[10px] border border-ac-line px-3 py-2 font-ac-mono text-[12px]" style={{ background: "var(--as-term-bg)", color: "var(--as-term-fg)" }}>
+              {lastLine}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- system banner ----------
+
+export function SystemBanner({ children, action }: { children: ReactNode; action: ReactNode }) {
+  return (
+    <div role="alert" className="flex shrink-0 items-center gap-3 border-b border-ac-alert bg-ac-alert-tint px-4 py-2 text-xs text-ac-alert-text">
+      <TriangleAlert className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1">{children}</span>
+      {action}
+    </div>
+  );
+}
+
+
+/** Why "After this turn" waits: the background service is what switches when the turn
+ *  ends. A switch now, a take-over and a send go through the CLI and do not wait. */
+export const AFTER_TURN_DOWN_WHY = "The background service is stopped, and it is what switches when the turn ends — restart it, or switch now";
+
+/** "The engine stopped 2 min ago. Hosted sessions keep running in tmux; Agent Switch reconnects when it is back."
+ *  When the background service belongs to another install, waiting cannot help: the text says so. Pure. */
+export function engineDownText(sinceMs: number, nowMs: number, hostedRunning: number, elsewhere?: boolean): string {
+  const hosted = (sep: string) => (hostedRunning ? ` ${hostedRunning === 1 ? "The hosted session keeps" : "Hosted sessions keep"} running in tmux${sep}` : "");
+  if (elsewhere) return `The background service runs another Agent Switch install, which has no engine for this window.${hosted(".")} Move the service here to start it.`;
+  const mins = Math.max(1, Math.round((nowMs - sinceMs) / 60_000));
+  return `The engine stopped ${mins} min ago.${hosted(";")} Agent Switch reconnects when it is back.`;
+}
+
+// ---------- terminal look ----------
+
+/** The resolved theme's terminal tokens as an xterm theme (spec §2, §6.4). Pure. */
+export function xtermTheme(vars: Record<string, string>, followTheme: boolean): Record<string, string> {
+  const names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"];
+  const base = { background: vars["--as-term-bg"], foreground: vars["--as-term-fg"] };
+  // Off: the agent's own ANSI colours on the theme's background.
+  if (!followTheme) return base;
+  return { ...base, ...Object.fromEntries(names.map((n, i) => [n, vars[`--as-ansi-${i}`]]).filter(([, v]) => v)) };
+}
+
+/** The boards' terminal type: IBM Plex Mono 12.5 px on a 1.5 CSS line (spec §6.4). */
+export const TERMINAL_LOOK = { fontSize: 12.5, lineHeight: 1.5, fontFamily: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace' } as const;
+
+/**
+ * The hosted session's real PTY: `agent-switch host attach <key>` in xterm (the
+ * pty only runs agent-switch). Closing it ends this view only — tmux keeps the
+ * session (spec §6.4: never re-rendered or summarised).
+ */
+/** How a hosted terminal reads a dropped image and saves an edited one: the app's own commands by default. */
+export interface TerminalImageIo {
+  read: (path: string) => Promise<string>;
+  /** Saves an edited PNG (base64) and resolves to the path the agent is given. */
+  save: (png: string) => Promise<string>;
+}
+const APP_IMAGE_IO: TerminalImageIo = { read: readImagePath, save: saveEditedImage };
+
+export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit, promptStrip, onViewTop, title, imageIo = APP_IMAGE_IO }: { sessionKey: string; vars: Record<string, string>; followTheme: boolean; backend: TermBackend; onExit: (code: number | null) => void; /** The strip for the prompt Claude Code's sticky line names (null: no such line now); it replaces that line. */ promptStrip?: (line: string | null) => ReactNode; /** The buffer row at the top of the view (the canvas's long chat). */ onViewTop?: (row: number) => void; /** The session's title, for the image editor's "Back to …". */ title?: string; imageIo?: TerminalImageIo }) {
+  const [sticky, setSticky] = useState<string | null>(null);
+  // A file dropped anywhere on the terminal is typed as its path, as a terminal app does: the agent attaches it.
+  // An image among them also lands in the strip above, to be looked at again or marked up (owner, 2026-11-30).
+  const zone = useRef<HTMLDivElement>(null);
+  const paste = useRef<((text: string, submit?: boolean) => void) | null>(null);
+  const dropOver = useFileDrop(zone, (d) => {
+    if (!d.paths.length) return;
+    addTerminalImages(sessionKey, d.paths);
+    paste.current?.(`${d.paths.map(shellPath).join(" ")} `);
+  });
+  // The editor opens as a sub-view in place of the terminal, which stays attached underneath.
+  const [editing, setEditing] = useState<(TerminalImage & { src: string }) | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const hand = (png: string, message: string, submit: boolean) => {
+    setEditing(null);
+    imageIo.save(png).then(
+      (path) => {
+        setSaveError(null);
+        addTerminalImages(sessionKey, [path]);
+        paste.current?.(submit ? [shellPath(path), message].filter(Boolean).join(" ") : `${shellPath(path)} `, submit);
+      },
+      (e: unknown) => setSaveError(e instanceof Error ? e.message : String(e)),
+    );
+  };
+  return (
+    <>
+      {/* Its own slot: a strip keyed by the session would share the terminal's key in this fragment, and React
+          then keeps every old strip — one more per session switch (owner, 2026-11-29). */}
+      <Fragment key="prompt-strip">{!editing && promptStrip?.(sticky)}</Fragment>
+      {editing && (
+        <ImageEditor
+          key={`term:${sessionKey}#${editing.path}`}
+          src={editing.src}
+          name={editing.name}
+          parentTitle={title ?? "terminal"}
+          draftKey={`term:${sessionKey}#${editing.path}`}
+          onBack={() => setEditing(null)}
+          onApply={(png) => hand(png, "", false)}
+          onSend={(message, png) => hand(png, message, true)}
+        />
+      )}
+      {!editing && <TerminalImageStrip key="image-strip" session={sessionKey} read={imageIo.read} onOpen={(image, src) => (setSaveError(null), setEditing({ ...image, src }))} />}
+      {saveError && !editing && (
+        <p key="save-error" role="alert" className="shrink-0 border-b border-ac-line bg-ac-alert-tint px-4 py-1.5 text-xs text-ac-alert-text">
+          The edited image could not be saved for the terminal: {saveError}
+        </p>
+      )}
+      <div key="terminal-drop" ref={zone} data-terminal-drop="" aria-hidden={editing ? true : undefined} className={cn("relative min-h-0 w-full flex-1", editing ? "hidden" : "flex")}>
+        {dropOver && <DropOverlay label="Drop to add to the chat" />}
+        <XtermBox key={sessionKey} args={["host", "attach", sessionKey]} backend={backend} onExit={onExit} look={{ theme: xtermTheme(vars, followTheme), ...TERMINAL_LOOK }} onStickyPrompt={promptStrip ? setSticky : undefined} onViewTop={onViewTop} pasteRef={paste} />
+      </div>
+    </>
+  );
+}

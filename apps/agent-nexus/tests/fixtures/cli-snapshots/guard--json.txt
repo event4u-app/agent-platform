@@ -1,0 +1,6 @@
+{
+  "policy": "warn",
+  "loaded": []
+}
+--- stderr ---
+--- exit 0 ---

@@ -1,0 +1,151 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "agent-switch GUI: window control + running the agent-switch CLI",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-show",
+    "core:window:allow-hide",
+    "core:window:allow-set-focus",
+    "core:window:allow-start-dragging",
+    "autostart:allow-enable",
+    "autostart:allow-disable",
+    "autostart:allow-is-enabled",
+    "notification:default",
+    "shell:allow-open",
+    "notification:allow-remove-active",
+    "notification:allow-register-listener",
+    {
+      "identifier": "shell:allow-execute",
+      "allow": [
+        {
+          "name": "agent-switch",
+          "cmd": "agent-switch",
+          "args": true
+        },
+        {
+          "name": "agent-config-version",
+          "cmd": "agent-config",
+          "args": [
+            "--version"
+          ]
+        },
+        {
+          "name": "as-launches",
+          "cmd": "agent-switch",
+          "args": [
+            "launches",
+            {
+              "validator": "dismiss|undismiss"
+            },
+            {
+              "validator": "[A-Za-z0-9._-]{4,64}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "identifier": "shell:allow-spawn",
+      "allow": [
+        {
+          "name": "as-mail",
+          "cmd": "agent-switch",
+          "args": [
+            "mail",
+            "add",
+            "--spec-stdin",
+            "--json"
+          ]
+        },
+        {
+          "name": "as-bridge",
+          "cmd": "agent-switch",
+          "args": [
+            "bridge",
+            {
+              "validator": "(claude|codex)/[A-Za-z0-9._-]+/[A-Za-z0-9-]{4,64}"
+            },
+            "--mode",
+            {
+              "validator": "inherit|default|acceptEdits|plan|auto"
+            }
+          ]
+        },
+        {
+          "name": "as-bridge-model",
+          "cmd": "agent-switch",
+          "args": [
+            "bridge",
+            {
+              "validator": "(claude|codex)/[A-Za-z0-9._-]+/[A-Za-z0-9-]{4,64}"
+            },
+            "--mode",
+            {
+              "validator": "inherit|default|acceptEdits|plan|auto"
+            },
+            "--model",
+            {
+              "validator": "[A-Za-z0-9._-]{1,64}"
+            }
+          ]
+        },
+        {
+          "name": "as-bridge-new",
+          "cmd": "agent-switch",
+          "args": [
+            "bridge",
+            "--new",
+            {
+              "validator": "[A-Za-z0-9._-]{1,64}"
+            },
+            "--provider",
+            {
+              "validator": "claude|codex"
+            },
+            "--cwd",
+            {
+              "validator": "[^\\r\\n\\u0000]{1,1024}"
+            },
+            "--mode",
+            {
+              "validator": "inherit|default|acceptEdits|plan|auto"
+            }
+          ]
+        },
+        {
+          "name": "as-bridge-new-model",
+          "cmd": "agent-switch",
+          "args": [
+            "bridge",
+            "--new",
+            {
+              "validator": "[A-Za-z0-9._-]{1,64}"
+            },
+            "--provider",
+            {
+              "validator": "claude|codex"
+            },
+            "--cwd",
+            {
+              "validator": "[^\\r\\n\\u0000]{1,1024}"
+            },
+            "--mode",
+            {
+              "validator": "inherit|default|acceptEdits|plan|auto"
+            },
+            "--model",
+            {
+              "validator": "[A-Za-z0-9._-]{1,64}"
+            }
+          ]
+        }
+      ]
+    },
+    "shell:allow-stdin-write",
+    "shell:allow-kill"
+  ]
+}

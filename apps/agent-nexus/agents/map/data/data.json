@@ -1,0 +1,11 @@
+{
+ "data": {
+  "reader": "data lane (migrations, dumps, snapshots)",
+  "completeness": "unknown",
+  "empty": "no migration, schema file, committed dump or snapshot was found",
+  "findings": [],
+  "tables": [],
+  "foreignKeys": [],
+  "relations": []
+ }
+}

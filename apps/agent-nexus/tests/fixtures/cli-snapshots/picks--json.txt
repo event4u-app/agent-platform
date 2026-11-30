@@ -1,0 +1,6 @@
+{
+  "entries": [],
+  "capacity": 1000
+}
+--- stderr ---
+--- exit 0 ---

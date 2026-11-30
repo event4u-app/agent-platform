@@ -1,0 +1,648 @@
+---
+title: CLI reference
+description: Every agent-switch command, grouped by task — accounts, starting sessions, usage and limits, sessions, sharing, desktop apps, the service and maintenance.
+---
+
+import { Aside, Badge, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+Every command the `agent-switch` binary accepts, grouped by task. In the CLI an
+account is called a **profile**: wherever you see `<name>` or `<profile>`, it
+means the name you gave an account with `add` or `import`.
+
+For the ideas behind the commands, start with
+[How it works](/agent-switch/concepts/how-it-works/) and
+[Which account a session uses](/agent-switch/concepts/which-account/).
+
+## Global flags
+
+| Flag | What it does |
+| --- | --- |
+| `--provider claude\|codex\|antigravity` | Which tool the command is about. Default: `claude`. |
+| `--json` | Machine-readable output, where the command supports it. |
+
+```bash
+agent-switch use work                     # a Claude account
+agent-switch use work --provider codex    # a Codex account
+```
+
+A flag that takes a value always consumes the next word, so
+`agent-switch remove --provider codex old` removes the Codex account `old`.
+
+Running `agent-switch` with no command starts the desktop app (same as
+`agent-switch gui`).
+
+## Accounts
+
+| Command | What it does |
+| --- | --- |
+| `add <name> [--browser B] [--isolated]` | Create an account and sign it in with the tool's own sign-in. `--isolated`: the sign-in opens in this account's own browser profile (Chrome, Brave, Edge, Vivaldi or Chromium started with its own `--user-data-dir`; the same folder `web` uses), so every account keeps its own Google login. Without such a browser, Playwright's Chromium (Google may refuse its SSO). A second Codex sign-in while one runs uses a device code (Codex's sign-in holds port 1455). |
+| `import <name>` | Turn the login you already have into an account, without signing in again. See [below](#import-and-shared-logins). |
+| `login <name> [--browser B] [--isolated] [--mail-link]` | Sign an existing account in again (signed out, or login expired). Gives an imported account its own login. `--isolated` as for `add`. `--mail-link` (Claude): waits up to 3 minutes for the login mail in the mailbox set up with `mail setup`, opens its link in the account's browser seat, and moves that one mail to Deleted Items after the sign-in is saved (or 10 minutes later). Without a set-up mailbox, or when no mail arrives, the sign-in runs as always. See [below](#mail). |
+| `browsers` | Browsers `--browser` can open; `--json` marks the ones `--isolated` can use (`isolatable`). <Badge text="macOS" variant="caution" /> and Linux. |
+| `browser open <name> [url] [--usage] [--new-window] [--browser B]` | Open the account's web home (claude.ai, chatgpt.com, gemini.google.com) or `url` in the account's own browser seat, signed in as that account once you signed in there. `--usage`: the usage page (Claude, Codex). `--browser`: this run only; an own folder opens only in the browser that made it. Never falls back to the browser's default profile. <Badge text="macOS" variant="caution" /> and Linux. |
+| `browser list [--json]` | Every account's seat, and the profiles of each installed Chrome-family browser (read from its `Local State` only). Firefox and Safari: "opens, cannot choose a profile". |
+| `browser link <name> <browser> <profile-directory>` · `browser unlink <name>` | Use one of your own browser profiles as the account's seat (it is never written or deleted), or stop using it. One profile holds one account per tool. |
+| `browser new-folder <name> [--browser B] [--yes]` | Give the account a fresh own browser folder (asks before deleting the old one), e.g. to move it to another browser. |
+| `mark-shared <name> [--off]` | Mark an account as sharing the default install's login (for imports made by older versions). |
+| `agent-config-root <name> [own\|global\|status] [--json]` | Claude only. `own`: the account's sessions and the app's agent-config settings use `~/.agent-switch/claude/<name>/agent-config`; `global` (the default): the shared agent-config settings. Only new sessions follow a change; nothing is copied or deleted. See [agent-config settings per account](/agent-switch/guides/agent-config/#agent-config-settings-per-account). |
+| `list` / `ls` | All accounts, grouped by tool; the preferred account is marked `*`. |
+| `status [name]` | Who each account is signed in as, plus its usage. `--json` covers the preferred account only. |
+| `current` | The preferred account per tool. |
+| `whoami [name]` | Which account identity an account is signed in as. |
+| `auth-status [--json]` | Login state per account: `connected`, `expiring`, `sign-in-needed`, `unknown` or `lent` (another profile serves the account through a rebind; `rebind --restore` ends it). An ended login carries an `ending`: `lent`, `refresh-window-ended`, `cleared-by-provider`, `shares-default-login` or `never-signed-in`. Never prints a token. `--json` prints `{schema, profiles[]}`. |
+| `accounts check [--json]` | Which account each account folder is, against the account it is pinned to: `own`, `lent to X`, `serves X (lease)`, `foreign account, no lease`, `shares an account with X`, `stash ends <date>`, `unpinned` or `unknown`. E-mails only, never a token. See [below](#accounts-check-and-repair). |
+| `accounts repair [--yes]` | Print a plan from `accounts check`; `--yes` ends the recorded live switches in it. Everything else becomes a `login` line. |
+| `mail status [--json]` · `mail setup --client-id <id> --tenant <t> [--confirm-dedicated]` · `mail forget` | The login mailbox `login --mail-link` reads. Off until set up. `setup` signs in to Microsoft Graph with a device code and asks you to confirm the mailbox receives only login mail; `forget` deletes its sign-in. Never prints a token or a link. <Badge text="macOS" variant="caution" /> See [below](#mail). |
+| `rename <old> <new>` | Rename an account; its tag, colour and folder rules follow. |
+| `label <name> [Work\|Personal\|Other\|none]` | Tag an account. |
+| `color <name> [orange\|red\|yellow\|green\|teal\|blue\|purple\|pink\|none]` | Pick the account's colour in the app (`colour` works too). |
+| `disable <name>` / `enable <name>` | Keep an account but stop using it, or turn it back on. |
+| `remove <name> [--force] [--yes]` / `rm` | Delete an account and its login. Asks on a terminal; `--yes` skips the question. |
+
+### `add` and `login`
+
+`add` runs the tool's own sign-in in the new account's folder:
+`claude auth login` for Claude, `codex login` for Codex. Antigravity has no
+separate sign-in command; `agy` asks you to sign in when it starts.
+
+If the sign-in does not finish, the account is kept and `add` exits with `1`.
+Finish it with `agent-switch login <name>`.
+
+`login` on a Claude or Codex account that is already signed in to someone signs
+in in a separate folder first. Only a sign-in to the same account (same email,
+and for Claude the same organization) replaces the login. A different account
+saves nothing, keeps the old login and exits with `4`. Antigravity signs in in
+place, so `login` can only report a changed account afterwards (also exit `4`).
+
+A sign-in is judged against the account the account folder is pinned to
+(`account.json` beside its `config/`, no token in it), not against the account
+the tool last wrote into its own config. The first successful `login` pins it;
+an older account folder adopts its current account once its stored login
+confirms it. `login` refuses while the account is in a live switch
+(`rebind`); end it with `rebind --restore` first.
+
+`--browser <id>` opens the Claude sign-in in that browser (ids from
+`agent-switch browsers`). Without `--browser` or `--isolated`, an account with a
+browser seat (`browser.json` beside `account.json`) signs in through that seat,
+and a sign-in that is saved there records which account the seat is signed in
+as. Browser data separation is a convenience, not a security boundary. It is refused on Windows. Codex opens your default
+browser itself; the link it prints works in any browser.
+
+### `import` and shared logins
+
+`import` copies your current setup into a new account, so you do not sign in
+again. The catch: the new account and your default install now **share one
+login**. Whichever side refreshes the login first signs the other out.
+
+So agent-switch marks such an account, and then:
+
+- a balanced start never picks it,
+- the background service never refreshes its login,
+- `doctor` names it.
+
+`agent-switch login <name>` gives it its own login and clears the mark. For an
+import made before the mark existed, set it with `mark-shared <name>`.
+
+### `accounts check` and `repair`
+
+`accounts check` reads every account folder's pin, the account its tool names
+now, and the live-switch records, and gives each one verdict. It changes
+nothing. `stash ends <date>` is a live switch whose own login, put aside for
+the restore, stops refreshing within two days.
+
+`accounts repair` only ever plans the ordinary restore of a recorded live
+switch, with all of `rebind --restore`'s checks. Every other verdict that is
+not `own` becomes `sign in again: agent-switch login …`; repair never moves a
+login on a guess. Without `--yes` it changes nothing. Run again after `--yes`,
+it plans no restore.
+
+### `mail`
+
+`login` reads Claude's login mail ("Secure link to log in to Claude.ai") by
+fixed code — no model or agent reads it — from every login mailbox set up, all
+at once. It takes only a mail from `anthropic.com` or `mail.anthropic.com`,
+addressed to the account's pinned e-mail, received after the sign-in started,
+and only an `https` link to `claude.ai`, `www.claude.ai` or
+`console.anthropic.com`. The link is opened in Agent Switch's sign-in window
+or the account's browser seat (see [Sign-in window](#sign-in-window)) and never printed or
+logged; the activity log names the account and the outcome. When the sign-in
+ends, the used mail is moved to the trash. `--no-mail-link` skips it for one
+sign-in.
+
+Mailboxes, in Settings › Login mail or on the command line:
+
+- `mail add mail-app` — **Mail on this Mac**: the accounts in Apple Mail
+  (Exchange and Microsoft 365 included). Nothing to type; macOS asks once
+  whether Agent Switch may use Mail. Mail is started hidden when needed and
+  never quit; the used mail is deleted only where that account keeps deleted
+  mail in its trash.
+- `mail add imap --preset gmail|outlook|firemail|icloud|gmx|webde|yahoo --user <address> --password-stdin`
+  (or `--host <h> --port <n> [--no-tls]`) — any IMAP mailbox; the password is
+  read from stdin and kept in the macOS keychain only.
+- `mail add microsoft|google` — sign in on Microsoft's or Google's page, only
+  where this build or machine has Agent Switch's own app
+  (`login-mail-apps.json`).
+
+`mail status [--json]`, `mail test <id>` and `mail remove <id>` show, check and
+remove a mailbox. Nothing reads a mailbox in the background.
+
+### Sign-in window
+
+A sign-in started in the app opens in Agent Switch's own sign-in window: a
+private window that starts fresh every time, gets the login mail's link
+itself, and closes when the sign-in ends. The sign-in dialog's *Open sign-in
+in* field picks it (the default) or a browser and remembers the choice; on the
+command line `login --window browser` uses the account's browser instead, and
+`--browser` / `--isolated` always win. From a plain terminal a sign-in always
+uses the browser.
+
+### `remove`
+
+`remove` refuses without `--force` when the account:
+
+- is the preferred account,
+- has a running Claude session,
+- is in the middle of a live switch (`rebind`), or lends its login to another
+  account's live switch.
+
+With `--force`, a live switch is undone first. On macOS the account's keychain
+entry is deleted too. Folder rules that point at it are removed.
+
+### `disable`
+
+A disabled account keeps its login, history and settings. It is never the
+preferred account, `use` refuses it, folder rules and pools skip it, and the
+background service stops checking its usage.
+
+## Starting sessions & routing
+
+| Command | What it does |
+| --- | --- |
+| `use <name>` | Set the preferred account for a tool. A preference, not a pin — see below. |
+| `deactivate` | Clear the preferred account. |
+| `run [name] [--cwd DIR] [--model M] [--effort E] [--worktree] [--tmux] [--force] [--new-window] [-- args…]` | Start the tool on one named account, or without a name on the account a plain start picks for the folder; `--new-window` starts it in a new window of your terminal. |
+| `dir [--guard] [--json] [--plain] [--exclude a,b]` | Which account a start in this folder would use, and why. |
+| `exec [--exclude a,b] [--plain] -- <args…>` | Start the tool on the account `dir` picks, from a script or another tool. |
+| `strategy [balance\|fill\|default\|ask]` | How a start with no folder rule picks: `balance` (default) spreads starts, `fill` stays on the preferred account until it reaches its limit, `default` always takes the preferred account, `ask` asks at the terminal. See [below](#which-account-a-start-uses). |
+| `picks [--limit N]` | Which account each start from your terminal chose, and why (newest 500 kept). |
+| `map <name\|pool:<id>> [dir]` | Pin a folder (default: the current one) to an account or a pool. |
+| `map --pause\|--resume [dir]` | Pause a folder rule without deleting it, or turn it back on. |
+| `map <name\|pool:<id>> --remote <host/owner[/repo]>` | Bind every clone whose `origin` is under that owner or repo, wherever it is checked out. A remote URL works too. |
+| `unmap [dir]` | Remove a folder rule. |
+| `unmap --remote <host/owner[/repo]>` | Remove a remote binding. |
+| `mappings` | List folder rules and remote bindings. |
+| `pool …` | Groups of accounts a folder rule can point at. See [below](#pool). |
+| `guard [block\|warn\|off]` | One account, one running session: read or set the policy. See [below](#guard). |
+| `terminal-sync [on\|off\|status] [--json]` | Whether a `claude` or `codex` typed in your terminal runs in Agent Switch, so you can type into the same session there and in the app (default on). See [below](#terminal-starts-run-in-agent-switch). |
+| `shellenv [--shell S]` | Print the shell integration. |
+| `shellenv install [--shell S]` | Add the shell integration to your shell's startup file. |
+
+### Which account a start uses
+
+A plain `claude` (or `codex`, `agy`) in a terminal with the shell integration
+goes through these steps, in this order:
+
+1. **The wrapper.** The `claude` function from `shellenv` runs
+   `agent-switch dir --provider claude --guard` in the current folder. If
+   `agent-switch` is missing or fails with any exit code other than `86`, the
+   real `claude` starts on its own default login: agent-switch never stands
+   between you and the tool.
+2. **A folder rule** for this folder or the nearest parent folder: that account,
+   or the best account in that pool. A **remote binding** counts as a rule on
+   the repository's root folder: it matches the `origin` remote (the first
+   remote when there is no `origin`), `host/owner/repo` before `host/owner`.
+   Walking up from the start folder, the first rule found wins, and a folder
+   rule wins over a remote binding on the same folder. So a folder rule inside
+   the repo or on its root beats the remote binding, and the remote binding
+   beats a rule on a parent folder such as `~/code`. A rule that cannot be
+   served (its account is disabled or removed, or its pool has no usable
+   account) refuses the start with exit code `86`.
+3. **No rule: the start strategy** (`strategy`, per tool) decides among the
+   accounts that can take work (enabled, signed in, not sharing the default
+   login):
+
+   | Strategy | The start goes to |
+   | --- | --- |
+   | `balance` (default) | the account that would lose the most at its next reset; the preferred account on a tie or when no account has usage numbers from the last 10 minutes |
+   | `fill` | the preferred account until it reaches its limit, then the balanced pick |
+   | `default` | always the preferred account; the balanced pick only when it cannot take work |
+   | `ask` | the account you choose at a numbered prompt (Enter takes the preferred one). The prompt only appears when stdin and stderr are both a terminal and two or more accounts can take work; a script, a pipe, `exec` and the desktop app are never asked and take the preferred account. An answer that names no account starts nothing (exit `86`). |
+
+4. **Nothing to pick:** when no account can be weighed and no preferred account
+   is set, the wrapper prints nothing and `claude` starts on its own default
+   login (`~/.claude`).
+5. **One account, one running session** (`guard`): the note or the move to a
+   free account described [below](#guard).
+6. **Start admission:** the picked account's settings are synced, then its
+   sign-in is read again. If it changed since the pick (a sign-in or a rebind
+   landed in between), the start is refused with exit code `86` and both
+   sign-ins are named.
+7. **The start:** with `terminal-sync` on, an interactive start runs in Agent
+   Switch (see [below](#terminal-starts-run-in-agent-switch)). Otherwise the
+   wrapper sets `CLAUDE_CONFIG_DIR` to the account's folder and runs the real
+   `claude` with your arguments. The wrapper runs the tool
+   itself after `dir --guard` has exited, and that last step is not checked
+   again: from there on the pick is advisory.
+
+Every start through the wrapper is recorded in `picks`. `dir --json` prints
+`{profile, configDir, why[], blocked?, note?, ask?}` (`ask` lists the accounts
+to choose from under `strategy ask`) and starts nothing; `--plain` ignores
+folder and remote rules. `exec` runs the same pick, admission and start without a shell (it never asks).
+Details: [Which account a session uses](/agent-switch/concepts/which-account/).
+
+`--exclude a,b` leaves those accounts out of this one pick, for a caller that
+just saw one of them fail (a limit, an outage) and wants another.
+
+
+### Terminal starts run in Agent Switch
+
+With `terminal-sync` on (the default) and tmux installed, a `claude` or
+`codex` you type in your own terminal runs in Agent Switch's host, and your
+terminal shows it. It is one session with two windows: what you type in the
+terminal and what you type in the app reach the same program, and both see
+everything. The wrapper asks `dir --guard --launch` as before, then hands the
+start to `launch`, so account, folder rules, `ask` and the guard work as above.
+
+- **Your shell's environment comes along** (PATH, project variables). It passes
+  through a file only you can read, which the session removes before the
+  program starts; it never appears in a process list.
+- **Ending the program** (`/exit`, Ctrl-D) ends the session and your terminal
+  returns to its prompt with the program's exit status.
+- **Closing the terminal window** leaves the session running in Agent Switch.
+  Join it again with `agent-switch host attach <session>`, or end it in the app.
+- **A resume** (`claude --resume <id>`, `--session-id <id>`) keeps its id and
+  runs on the account that holds the session, whatever the folder routes to.
+  `claude -c` resumes the folder's newest session on the routed account.
+- **Typing from both sides at once:** when the app sends something into the
+  session, it waits until nobody has typed in an attached terminal for 3
+  seconds, at most a minute, and never sends Enter after a key someone typed
+  in between.
+- **Not hosted, exactly as before:** `-p`/`--print`, `--output-format`,
+  `--version`, `--help`, subcommands (`claude mcp`, `codex exec`, …), the
+  `--resume` picker, `--fork-session`, a pipe instead of a terminal, Windows,
+  no tmux, and a start inside an Agent Switch window. `agent-switch
+  terminal-sync off` turns it off; so does Settings › Open in.
+### `exec`
+
+The shell integration only works in a shell. A tool that starts `codex` or
+`claude` as a subprocess (a script, a review bot, a council of models) never
+runs it, so every start lands on the tool's own default login. `exec` does the
+shell integration's job without a shell:
+
+```bash
+agent-switch exec --provider codex -- exec --json -
+```
+
+It picks the account like a terminal start (and records it in `picks`), sets
+`CODEX_HOME` / `CLAUDE_CONFIG_DIR` for that account and runs the tool with
+everything after `--`. Input, output and the exit code pass straight through.
+With no usable account the tool runs on its own default login, with one line on
+stderr saying so. A folder rule that cannot be served exits `86`.
+
+### `run`
+
+`run` names one account explicitly. Everything after the account name is passed
+to the tool, so `agent-switch run work -- --resume` resumes the last Claude
+conversation on `work`. Without an account it starts on the one a plain start
+picks for the folder (folder rules, strategy, the `picks` record), and refuses
+where a plain start would.
+
+- `--cwd DIR` starts it in that folder.
+- `--tmux` starts it in a tmux session agent-switch manages (macOS and Linux).
+- `--force` starts it even if that account already has a running session.
+- `--model M` starts it on that model (Claude and Codex).
+- `--effort E` sets the thinking level: Claude's `--effort` (`low` to `max`),
+  Codex's `model_reasoning_effort` (`minimal` to `high`). Antigravity takes
+  neither and refuses them.
+- `--worktree` starts it in a new git worktree of the folder: branch
+  `agent-switch/<tool>-<time>` at the folder's `HEAD`, checked out in
+  `<repo>.worktrees/<tool>-<time>` beside the main repository — also when the
+  folder is itself a worktree, so worktrees never nest. A second start in the
+  same second gets `-2`, `-3`, …. The worktree is made only after the start is
+  allowed (a start the single-load guard refuses makes none, and a hosted start
+  that fails takes its worktree back). Agent Switch never removes a worktree a
+  session used; `sessions cleanup` removes those whose PR is merged, or remove
+  one with `git worktree remove` and its branch with `git branch -D`.
+- `--new-window` starts it in a new window of the terminal set with
+  `open-terminal` instead of this one, after the same routing and guard; the
+  account is named on the line that window runs. Warp cannot run a command, so
+  Terminal opens instead on macOS. This is what the app's
+  **Start in &lt;terminal&gt;** does.
+
+These only count as agent-switch flags before a bare `--`.
+
+### `guard`
+
+| Policy | What happens when the account already has a running session |
+| --- | --- |
+| `warn` (default on new installs) | A one-line note, then the session starts. |
+| `block` | A plain start moves to a free, signed-in account with the most room. If none is free, it shares the best busy one. `run <name>` is refused. |
+| `off` | No check. |
+
+The check covers Claude only: Codex and Antigravity leave no sign of a running
+session on disk. A session started from inside another one on the same account
+is never counted. To start a second session on one account once, use
+`run <name> --force` or set `AGENT_SWITCH_ALLOW_DUPLICATE=1`.
+
+### `pool`
+
+| Command | What it does |
+| --- | --- |
+| `pool [list]` | Pools, their members and the folder rules that use them. |
+| `pool create <name>` | Create a pool. Its id is the name in lower case with dashes. |
+| `pool rename <id> <name>` | Change the display name. |
+| `pool delete <id>` | Delete a pool. Refused while a folder rule uses it. |
+| `pool add\|remove <id> <provider/name>` | Change members, e.g. `pool add client-a claude/work`. |
+| `pool suggest [--confirm]` | Propose one pool per tag; nothing is created without `--confirm`. |
+| `pools …` | Same as `pool`. |
+
+### `shellenv`
+
+The integration defines `claude`, `codex` and `agy` wrappers plus `asw`
+(`asw` lists accounts, `asw work` sets the preferred Claude account,
+`asw codex work` the preferred Codex account).
+
+| Shell | Load it with | `shellenv install` writes to |
+| --- | --- | --- |
+| zsh | `eval "$(agent-switch shellenv)"` | `~/.zshrc` |
+| bash | `eval "$(agent-switch shellenv)"` | `~/.bash_profile` on macOS, `~/.bashrc` elsewhere |
+| fish | `agent-switch shellenv --shell fish \| source` | `~/.config/fish/config.fish` |
+| PowerShell | `agent-switch shellenv --shell powershell \| Out-String \| Invoke-Expression` | the `$PROFILE` PowerShell reports |
+
+`cmd.exe` has no integration; use `agent-switch run <name>` there.
+
+## Usage & limits
+
+| Command | What it does |
+| --- | --- |
+| `status [name]` | Usage per account: 5-hour and weekly meters (Claude, Codex). |
+| `limits [--json]` | Every account's limits from cache, with whether it can take work now, why not, and how fresh the numbers are. Reads no network. With `--json` each account also carries `snapshot`, the stored readout as it was read, which the app's tray shows. |
+| `switch list\|show\|request\|decide …` | Switch requests near a limit: list or show them, raise one for an account or session, or record your decision (`approve [--to A] [--how after-turn\|now\|handoff]`, `decline`, `snooze`). The first decision counts, in the app, here or in agent-config; the background service carries out an approval. Never moves anything by itself. |
+| `pace [on\|off\|status] [--json]` | Suggest moving a session when its account runs out well before its reset while another account of the same provider would let room expire (default on). Only asks — the suggestion is a switch request you answer like one near the limit. |
+| `link [on\|off\|status] [--json]` | Let agent-config connect to this Agent Switch (default on). Off, `mcp serve` offers no tools and agent-config removes its wiring. |
+| `link executor [app\|service] [--json]` | Who carries out a move you answer in the app's near-limit sheet: the app (default), or the background service. See [Working with agent-config](/agent-switch/guides/agent-config/#who-carries-out-an-answer-given-in-the-app). |
+| `mcp serve` | The local MCP server agent-config starts over stdio: limits, this session, and switch requests. No port, nothing listening. |
+| `usage history [--profile <name>]` | Usage samples the background service recorded. |
+| `protection` | Limit protection per account (default on at 98%). |
+| `protection set <provider/name> [--on\|--off] [--threshold N]` | Change one account's limit protection. |
+| `protection default [--on\|--off] [--threshold N]` | What new accounts get (default on at 98%). Accounts that already exist keep their own setting. |
+| `protection wait on\|off\|default <claude/name>` <Badge text="Claude only" variant="note" /> | At 100%: let Claude Code wait for the reset (`on`), stop (`off`), or follow Claude Code's own default (`default`, removes the setting). |
+| `protection wait on\|off\|default --all [--yes]` <Badge text="Claude only" variant="note" /> | The same for every Claude account. Without `--yes` it only lists each settings file it would write (a shared `settings.json` once, with every account it serves); with `--yes` it checks them again, writes each, and reports any it could not write (exit 1). |
+| `autoswitch on\|off\|status [--threshold N] [--tag T]` | Limit suggestions: a notification that names the account with the most room. Never switches. Default off. |
+| `reset <name> --provider codex [--yes]` | Use one banked Codex limit reset. Asks first on a terminal, then waits until the usage readout shows the cleared limit. |
+| `auto-reset [on\|off\|status]` | At 100 % the background service uses one banked Codex reset by itself, at most once per reset cycle (default off). |
+| `prompt-suggestions [on\|off\|status]` | A chat in the app asks claude for a predicted next prompt after each turn and shows it greyed in the input; Tab takes it. One small extra call per turn (default on). |
+| `keep-signed-in [on\|off\|status]` | Let the background service keep unused logins from running out (default on). Each provider's own tool does the refresh; Antigravity on macOS only. |
+
+<Aside>
+`autoswitch` only notifies and suggests. A running session changes account only
+when you confirm a [live switch](#rebind). See
+[Limits & protection](/agent-switch/concepts/limits-and-protection/).
+</Aside>
+
+### `protection`
+
+Limit protection does two things:
+
+- a balanced or pool start skips an account that has reached its threshold on
+  any limit;
+- the background service shows a warning when a checked account reaches it.
+
+It pauses nothing. `protection --json` also shows, per Claude account, what
+Claude Code itself does at 100% (`hostWaits`: `on`, `off`, `default` or
+`unknown`). `protection wait` writes Claude Code's `autoContinueAtUsageLimit`
+setting; `protection wait default` removes it. If several accounts share one `settings.json`, all of them change, and
+the command lists them.
+
+### `autoswitch`
+
+Works for Claude and Codex (they have usage numbers). `--threshold` is 1–100
+(default 95). `--tag all|work|personal|other` limits which accounts may be
+suggested. The background service must be running.
+
+## Sessions
+
+| Command | What it does |
+| --- | --- |
+| `sessions [profile] [--recent N]` | Recent and running sessions per account, with context %. Claude and Codex; Antigravity sessions are not readable yet. |
+| `sessions preview <session-id> [--from <profile>]` | The first turns of one session. Anything shaped like a token or key is shown as `[redacted]`. |
+| `sessions rm <session-id> --yes [--from <profile>] [--purge]` | Move a session to the trash; `--purge` deletes it for good. |
+| `sessions restore <trash-id\|session-id> [--from <profile>]` | Bring a removed session back. |
+| `sessions pin\|unpin\|archive\|unarchive <session>` | Keep a session in the library. A pinned session is copied into the vault, so Claude's own cleanup cannot take it; archived is not deleted. Claude and Codex, needs Node 22.13 or later. |
+| `sessions name <session> <name>` · `sessions tag\|untag <session> <tag>` | Name and tag a session for the library. |
+| `sessions search <words>` | Search sessions by name, tag, summary, folder, branch or `#PR`. |
+| `sessions vault <session> [restore]` | Copy a session into the vault now, or put a vaulted session back after Claude deleted it. |
+| `sessions keep auto on\|off` | Keep sessions with an open PR like pinned ones (on by default). |
+| `sessions library [--json]` | Every session in the library with its name, tags, pin and archive state, PR, and whether it is kept (in the vault, or how many days until Claude's cleanup removes it); plus the vault size and the auto-keep switch. Needs Node 22.13 or later. |
+| `sessions resume <session> [--how continue\|fork\|account\|brief] [--to <profile>] [--yes]` | Check what changed since (folder, branch, commit, uncommitted changes, account), suggest where to resume — a new worktree at the last commit when your checkout has changes — and show the exact commands; `--yes` runs them. Claude; a Codex session resumes as it is (`--how continue`, the default): `codex resume <id>` on its own account, in its folder. |
+| `open <session> [--with vscode\|cursor\|phpstorm\|idea\|finder\|terminal] [--file F] [--line N]` | Open a session's worktree (or one file in it) with that tool's own launcher; without `--with`, the default target. Paths outside the session's folder are refused. |
+| `open-targets [<session>] [--json]` | What the Open menu offers for a session: installed targets, the default and the last used one, its agent app, its PR. Without a session: the targets, the global default and the per-repository defaults, the terminal app `terminal` opens and every terminal this platform knows (`terminals`, each with `installed`). Each target says where it was found (`app` bundle, `launcher` on PATH). |
+| `open-default <target> [--repo DIR]` | Set the default Open target, for every repository or for one. |
+| `open-terminal <terminal>` | Which terminal app the `terminal` target opens and a takeover's new window uses: `terminal`, `iterm`, `ghostty`, `warp`, `wezterm`, `kitty`, `alacritty` (macOS) or `gnome-terminal`, `konsole`, `xfce4-terminal`, `kitty`, `alacritty`, `wezterm`, `ghostty`, `x-terminal-emulator` (Linux). Refused when it is not installed. Warp cannot run a command, so a takeover from Warp opens Terminal. |
+| `focus <session> [--where] [--json]` <Badge text="macOS" variant="caution" /> | Bring the Terminal.app or iTerm2 tab a Claude session runs in to the front. `--where` focuses nothing: it says which terminal the session runs in (Terminal.app, iTerm2, Ghostty, Warp, WezTerm, kitty, Alacritty, VS Code, Cursor, tmux …), whether it is running and whether it can be focused, and why not. Codex sessions name no program of their own, so neither is known for them. |
+| `sessions cleanup [<session>…] [--yes] [--json]` | Remove the worktrees of sessions whose PR is merged; a worktree with changes, or one a live session still works in, is skipped. With sessions named, only the merged worktrees those sessions work in. Without `--yes` it only lists them. It says what it removed and what it skipped, with the reason (`removed`, `skipped`, `wouldRemove` with `--json`). |
+| `takeover <session-id> --to <profile>` | Move a session to another account and resume it there. Claude and Codex. See [below](#takeover). |
+| `rebind [<account>]` <Badge text="macOS" variant="caution" /> <Badge text="Claude only" variant="note" /> | Switch the account of a running Claude session. See [below](#rebind). |
+| `handoff extract <session-id> --from <profile> --to <tool>` | Write a short brief to continue a session in another tool (lossy). |
+| `handoff seed --to <profile> --brief <path>` | Start the target tool on that brief. |
+| `compact <profile\|session> [--clear] [--dry-run] [--force]` | Type `/compact` (or `/clear`) into a session started with `run --tmux`, or into a hosted session named by its key from `host list` (refused while someone else is typing into it). Claude and Codex. |
+| `hooks install\|uninstall\|status [profile] [--provider codex]` | Add the hooks that tell the app when Claude or Codex needs you or finished. Codex runs them once you approved them in Codex; `status` says whether you have. |
+| `hooks relay <file>\|off` | Use the `as-hook` relay from the release page for those hooks (about 5 ms per event instead of 45), or stop using it. |
+| `statusline on\|off\|status [profile]` <Badge text="Claude only" variant="note" /> | Opt-in: let Claude Code report each account's 5-hour and weekly usage as it draws its status line, instead of Agent Switch asking the usage endpoint. Sets a `statusLine` that prints nothing; a profile with a status line of its own is left alone. See [Limits & protection](/agent-switch/concepts/limits-and-protection/#usage-from-claude-codes-status-line). |
+| `hooks chat on\|off\|status [profile]` <Badge text="Claude only" variant="note" /> | Opt-in prompt hook: when a switch request is open for the session (near the limit, or accounts at different paces), Claude gets one line of context so it can ask you in the chat. Silent when agent-config is wired to this Agent Switch — it shows the request itself. |
+| `needs [--json]` · `needs later <id>` · `needs seen` · `needs allow\|deny <session> <approval>` | Everything waiting for you, most urgent first: approvals, questions, accounts at their limit, failing CI, sign-ins, then pace suggestions (an account running out well before its reset while another would let room expire). After two hours away it adds one summary of what happened meanwhile, which stays on every read until `needs seen` clears it. `later` hides one until it changes. `allow`/`deny` answers an open approval of a chat the app runs through that chat itself: the first answer while it is open applies, later ones and requests older than two minutes are refused. Allow once only. |
+| `engine status\|restart [--json]` | Whether the background engine answers, and how many hosted sessions keep running either way. `restart` restarts the background service it runs in; when that service runs another Agent Switch install (an older version or a source checkout), `restart` moves it onto this one, because restarting it there cannot start this engine. |
+| `pr status [--json] [--refresh]` | For each session in a GitHub repository: its PR by head commit, with lifecycle, merge conflicts, review and CI kept apart. Uses the GitHub CLI (`gh`) you are signed in with; Agent Switch stores no token. |
+| `pr create <session> [--base B] [--title T] [--yes] [--json] [--expect-branch B --expect-head SHA --expect-remote R --expect-ref REF --expect-push-url URL --expect-repo OWNER/NAME]` | Push the session's HEAD commit and open its PR with `gh pr create --fill`. The push goes where `git push` would send it: the branch's push remote (`branch.<name>.pushRemote`, `remote.pushDefault`, else its upstream's remote) under the full destination ref the preview shows — its own name, or the ref it tracks when `push.default` is `upstream` — and sets the upstream when there is none. The base is the branch it tracks under another name, else the remote's main line, unless `--base` names one; the title is the first commit subject ahead of the base unless `--title` gives one. Without `--yes` it only says what it would do: commit, remote, destination ref, base, title, and how many uncommitted files stay out (`--json` adds the remote's branches a PR could go into). The preview also names the push URL (`git remote get-url --push`, so a `pushurl` and URL rewrites count) and the GitHub repository the PR opens in (`pushUrl`, `repo` with `--json`). With the preview's `--expect-*` values, `--yes` refuses when the branch, HEAD, remote, destination, push URL or PR repository changed since, then pushes to exactly that URL and opens the PR in exactly that repository. Refused before any push, with the fix: on the base branch itself, no commits ahead of the base, a base that is not a branch on the remote (one that exists only locally is refused, and the remote itself is asked with `git ls-remote`, so a branch deleted there is refused too), a remote that is not on GitHub, `gh` missing or not signed in, or a PR already open for the head (its URL is given instead). |
+| `worktrees [--json]` | The git worktrees of the repositories your sessions work in, and which session is in which. |
+| `changes <session> [--json]` | The files a session changed in its worktree against the last commit, with lines added and removed. Untracked files count as added. At most 500 files are listed, by path; the rest are counted (`more` with `--json`, a closing line without). Claude and Codex. |
+| `timeline <session> [--subagent ID] [--json] [--limit N] [--before N] [--from N]` | A session's history as Agent Switch events: prompts, answers, tool calls with their results, edits as diffs, subagents. Read-only and local. A page holds the newest `--limit` drawn rows (default 200) before index `--before`; `--from N` returns every event from index N on instead. Bookkeeping lines (attachments, API requests, thinking blocks) are left out and only counted, in `hidden`; `from`, `total` and `earlierPrompts` say what lies before the page. Claude from its transcript; a Claude Code version newer than the tested ones is marked. Codex through `codex app-server`. `--subagent` reads one Claude subagent's own transcript instead (its id from `sessions --json`, or a Workflow run's agent from `workflows --json`): only its newest 4 MB, and `truncated` in the JSON says when the start was left out. |
+| `timeline <session> --image MESSAGE_ID [--index N] --json` | One image of one of your messages in a Claude session, read from its transcript when the app shows that message's thumbnail: `{"mediaType", "data"}` (base64). Only an image stored in the transcript, at most 20 MB, and only PNG, JPEG, GIF or WebP by its bytes, not by what the line claims. The timeline itself only counts a message's images, so its pages stay small. |
+| `workflows <session> [--json] [--live] [--line RUN/LINE] [--council RUN --say TEXT\|--pause\|--resume\|--stop] [--arena RUN --name TEXT\|--decision TEXT]` | What a Claude session orchestrates, read-only, for the board: its Workflow runs (from `<session>/subagents/workflows/<runId>/journal.jsonl`, the run's script and, once it ended, its record — each call's label, phase, state, current tool and returned result, a resumed call counted once with its attempts), the agent-config brackets ("arena", `agents/runtime/bracket/<run>/` in the session's folder) whose folder the session's text names — lines, matches, verdicts, appeals, the log, with a judge's verdict the bracket has not recorded yet marked provisional — and the agent-config councils whose response file it names (`agents/runtime/council/responses/`, a debate round by round). `--live` says the session runs (otherwise: its transcript was written in the last 10 minutes). `--line RUN/LINE` prints one bracket line's full output. A council that writes a live table (agent-config `agents/runtime/council/live/<run>/live.jsonl`) carries it as `live`: every seat's state (waiting, thinking, answered, failed, skipped, absent), what the human said, and the table's last moves. `--council RUN` speaks at that table through its inbox, one message at a time: `--say TEXT` (every later seat hears it, at most 2000 characters), `--pause` (the table waits before the next seat), `--resume`, `--stop` (the remaining seats are skipped). Only a table still under way listens, and only through its own inbox. `--arena RUN --name TEXT` / `--decision TEXT` names an arena run or the decision it reached, as the user (empty text clears it); see `arena` below. `sessions --json` carries the compact form: `workflows`, `brackets` (with `name` and `decision` once one was set), `boards`, and `councilLive` while one of the session's council tables listens. |
+| `arena name\|decide <run> <text> [--cwd DIR] [--force]` | Name an arena run, or record the decision it reached in one line (what was chosen, not only who won), as the agent running it. Both live in `agents/runtime/bracket/<run>/name.json` beside the bracket's state; agent-config's engine never touches it, and the run id stays the run's key. A name or decision the user set stays unless `--force`; empty text clears. Names are one plain line, at most 120 characters (a decision 160). Without a name the board shows the task's title, then the run id; without a decision, the champion line's own heading, then `L004 wins`. |
+| `deliberation get\|set [off\|offer\|auto\|inherit] [--session <session>] [--json]` | Whether the agent offers a council, an arena or a panel when a question warrants one (`offer`, agent-config's default), runs the fitting one itself (`auto`), or leaves them out (`off`). agent-config owns the setting (`deliberation.mode`); this passes it through to `agent-config deliberation:get\|set`. Without `--session` it is the global setting; with it, that session's own choice (`inherit` goes back to the global one), using the account's own agent-config settings when it has them. `--json`: `{ mode, source }`, `source` being `session`, `global` or `default`. |
+| `bridge <session> [--mode inherit\|default\|acceptEdits\|plan\|auto] [--model M]` · `bridge --new [profile] --cwd DIR` · `bridge --new --agent <id> --cwd DIR` · `bridge acp/<agent>/<session>` | The chat view's connection to one session: JSON commands on stdin (`send` with images and files, `steer`, `approve`, `deny`, `answer`, `interrupt`, `set-model`, `set-mode`, `close`; `{"cmd":"close","reason":"user"}` when the person closed the chat, so it reads as done rather than paused), events on stdout. A new Claude chat gets its session id from Agent Switch, and every chat Agent Switch starts is recorded (see `launches`). Files from outside the session's folder are copied into a private staging folder (20 MB each, removed after 7 days). Open approvals also show in `needs`. It holds the session's input lease, so nothing else types into it meanwhile, and refuses a session running in a terminal. Without `--mode` (or with `inherit`) a Claude chat runs in the permission mode the session last ran in, so auto mode in the terminal is auto mode in the chat; a new chat takes the account's `permissions.defaultMode`. A mode that skips approvals (`bypassPermissions`, `dontAsk`) is never taken over: the chat asks before edits instead. Approvals are always asked; there is no bypass mode. Claude and Codex, and any ACP agent from `agents` (`--agent`): the same events, permissions the agent asks for become approvals, and the bridge offers the agent no file or terminal access of its own and never changes its mode. An ACP session started here resumes by its key through the agent's `session/load`. |
+| `launches dismiss\|undismiss <id>` · `launches list [--json]` | The sessions Agent Switch started (chats, and interactive Claude starts through `run`, also in the app's terminal), recorded before they start: account, folder, mode, whether a prompt was sent, the last sign of life, how it ended. `sessions --json` derives each row's `origin` (`as-chat`, `as-terminal`, `as-pty`, `as-hosted`, `external`), `status` (`live`, `unknown`, `paused`, `interrupted`, `failed`, `ended`) and `launch` from it on every read, and appends recorded sessions the recent scan does not reach. `dismiss` hides a paused, interrupted or failed one from the lists; nothing else is touched. No prompt or answer text is stored. Needs Node 22.13 or later. |
+| `agents [--json]` · `agents suggest` · `agents install <id>` · `agents add <id> [--name N] [--binary B] [-- <args>…]` · `agents remove\|on\|off <id>` · `agents local <id> <ollama\|lmstudio\|local>:<model>\|none` | The coding agents Agent Switch drives, each with its class: **deep** (Claude Code, Codex: accounts, limits, switching), **ACP** (any Agent Client Protocol agent: chat view, limits only if reported), **terminal only** (Antigravity). `suggest` lists Gemini CLI, OpenCode, Goose and Qwen Code with their install command; `install` runs that command in the foreground, where you see it (the app opens it in its terminal sheet), and adds the agent — nothing is installed silently. An agent is a binary and an argument list, never a shell string. `local` marks an agent that runs a model on this machine; OpenCode's own config and Codex's `--oss` are read for it too. Binaries are found on your login shell's PATH and in version-manager folders (nvm, volta, mise, asdf, nix). |
+| `remote [--json]` · `remote rc on\|off <account>` · `remote ssh on\|off` · `remote rpc` | Remote access in stages, all off until turned on. `rc`: new hosted Claude sessions of the account start with Claude Remote Control (Anthropic's channel). `ssh`: lets `ssh <host> agent-switch remote rpc` answer — JSON lines, three methods: `needs.list`, `approval.allow_once`, `approval.deny`. Nothing listens on a port, and no remote path changes a permission mode or a setting. See [Remote access](/agent-switch/guides/remote-access/). |
+| `files <session> [--query WORDS] [--json]` | Files of the session's repository whose path contains every word, names first — what `@` offers in the chat. |
+| `diff <session> [--scope uncommitted\|turn\|session\|worktree\|staged] [--json [--since FINGERPRINT]]` | What a session changed, file by file, each change marked as committed, staged, not staged, or recorded by the last turn. `uncommitted` is what is not committed yet against HEAD — the same files `changes` lists; `worktree` compares with the main line's merge base and includes changes made through Bash and new files; `session` starts where the session began, and when that commit cannot be found it says so and shows nothing rather than comparing with the main line. The answer names the base it compared with. A git run that fails or times out is an error, never an empty list. With `--json`, files past 20,000 lines of changes keep their counts and are marked `omitted`; `--since` with the last `fingerprint` answers `unchanged` without reading the diff again, and the fingerprint also covers the other live sessions in the same worktree, so a session that joins or leaves is never hidden. Lists the same files as `changes`, at most 500 by path, and counts the rest (`more`). File names keep spaces, tabs, quotes and non-ASCII characters as written. Also names other live sessions in the same worktree. |
+| `diff <session> stage\|unstage\|discard --file F [--hunk HASH \| --file-hash HASH]` · `diff <session> undo` · `diff <session> commit --message M` | Act on one change (`--hunk`) or on the whole file: refused while a turn runs, while git is busy, or when the change is no longer as shown. A whole file goes through git's own file commands (`git add`, `git restore --staged`, `git restore`), so a deletion stays a deletion, a new file unstaged is untracked again, and binary files, large new files and links can be acted on too (`--json` marks them with `preview`, as they have no lines to show). With the file's `hash` from `--json`, `--file-hash` refuses when the file changed since it was read ("the file changed since you looked — read it again"). A discard can be undone. The commit runs the repository's hooks. |
+| `view <session> chat\|terminal [--json]` | Switch a session hosted in Agent Switch between its terminal and the chat view, between turns only. To chat, the window waits with a notice while the chat writes; when the chat closes, the program comes back in the window and resumes the same conversation, in the permission mode the chat last ran in. A chat the app lost track of (a reloaded window) is closed by the switch: after its running turn, and an approval it still waits for, which nobody can see, is denied. Claude and Codex only. |
+| `mcp [--json]` · `mcp open <provider/account>` | The MCP servers (name, transport, where they apply) and plugins each Claude and Codex account has configured, read from the tool's own config; `open` reveals that file. Nothing is installed or changed, and no command line, environment or header of a server is shown. |
+| `store status\|import\|rebuild [--json]` | The local event store behind the v3 views: show it, bring in the hook events, or rebuild its views from the stored events. Needs Node 22.13 or later. |
+| `host start [profile] [--cwd DIR] [--model M] [--effort E] [--worktree] [--remote-control] [--title T]\|list\|attach <session> [--new-window]\|adopt <session> [--stop-source] [--force]\|respawn <session> [--model M] [--effort E]\|end <session> [--yes]` <Badge text="macOS & Linux" variant="caution" /> | Run a Claude, Codex or Antigravity session in Agent Switch's own tmux server, so it keeps running when the window closes. Without a profile it starts where a plain `claude` would. `--model`, `--effort` and `--worktree` start it as they do for `run`. `attach` opens it in this terminal; detaching leaves it running. `attach --new-window` opens it in a new window of the terminal set with `open-terminal` instead, in the session's folder (Warp cannot run a command, so Terminal opens instead on macOS); Agent Switch's window and that terminal then share one session, and typing on either side goes to the same agent. `adopt <provider/account/session>` takes over a Claude or Codex session that runs in your own terminal: the same conversation continues here, hosted, on the same account. It refuses while the session still runs in your terminal; for Claude, `--stop-source` ends it there between turns first. Codex sessions name no program of their own, so quit Codex in its terminal first (`/quit`); `--force` skips the check when the running program may be another session; it never starts a session whose own program still runs, and one take-over of a session runs at a time. `end` stops it, after asking. `respawn <session> [--model M] [--effort E]` restarts it in place on another model or thinking level, between turns. `--remote-control` starts a Claude session with Claude Remote Control under the title (also on for every session of an account with `remote rc on`); a respawn keeps it. Needs tmux. `host --help` prints this usage. |
+| `alerts on\|off\|status [--threshold 80,95]` | Log a notification when a session's context passes these marks (default off). |
+| `desktop` <Badge text="Claude only" variant="note" /> | Which accounts ran sessions in each Claude Desktop window. |
+
+### `sessions rm`
+
+`--yes` is required. A running session is never removed. When several accounts
+share one history folder, it also asks for `--ack <session-id>`, because the
+session disappears for all of them.
+
+### `takeover`
+
+Moves by default. Options:
+
+- `--from <profile>` names the source account;
+- `--keep-source` copies instead (the copy gets a new session id);
+- `--in-place` continues inside the tmux pane of a `run --tmux` session;
+- `--print-only` prints the resume command instead of running it;
+- `--stop-source` ends a Claude session that still runs in its terminal, between
+  turns, then moves it. A session that waits on your answer (a question, an
+  approval, the usage-limit prompt) counts as between turns: that open question
+  ends with it. Mid-turn it refuses;
+- `--force` skips the running-session check.
+
+### `rebind`
+
+Switches the account of a **running** Claude session on macOS. The session uses
+the new account from its next message.
+
+| Form | What it does |
+| --- | --- |
+| `rebind` | Pick the account in a list (the one with the most room is pre-selected). |
+| `rebind <account> [--profile <p>] [--session <id>]` | Switch now. `--session` names the session the lease is for. |
+| `rebind <account> --when-idle [--session <id>]` | Switch once the session's current turn ends. Expires after 30 minutes. |
+| `rebind --cancel [--profile <p>]` | Drop a waiting `--when-idle` switch. |
+| `rebind --restore [--profile <p>]` | Give the session its own account back. |
+| `rebind --reset` | Re-enable `rebind` after it turned itself off following 3 failed attempts. |
+| `continue <provider/account/session> [--text "…"]` | Type one message (default “Continue where you left off.”) into a session Agent Switch hosts. Only into an empty input: when you left a draft there, or the input line cannot be seen, nothing is sent and it says why. |
+
+`rebind` moves the target account's login into the running session, so the
+target's own account is signed out while it is lent. It therefore refuses a
+target that has a running session of its own: that session would lose its login.
+It switches the account, not one session: when two or more sessions run on the
+account, it names each of them (`Rebinding "work" moves every live session on it
+to side's account — 2 follow: …`) before it switches, and the app says the same
+in its confirmation.
+
+`rebind` moves the target account's login into the running session, so the
+target's own account is signed out while it is lent. It therefore refuses a
+target that has a running session of its own: that session would lose its login.
+
+See [Move a session](/agent-switch/guides/move-a-session/).
+
+## Sharing & config
+
+| Command | What it does |
+| --- | --- |
+| `share on\|sync\|off\|status [--source <profile\|default>]` <Badge text="Claude only" variant="note" /> | Use one set of settings, `CLAUDE.md`, skills, commands and agents in every Claude account. |
+| `share on --history` | Also share conversations and plans (macOS and Linux). |
+| `claude-settings [status\|sync]` <Badge text="Claude only" variant="note" /> | Apply `~/.claude/settings.json` to every Claude account. Runs on every change through agent-switch and before every start through it, including the shell wrapper. A globally set value wins, lists such as allowed commands get the entries they lack, and what only an account has stays. Removing a value undoes exactly what the sync did. Account-scoped settings (MCP servers, login, endpoint and credential settings) never leave the file. |
+| `sync [run\|status] [<profile>] [--force] [--quiet] [--json]` <Badge text="Claude only" variant="note" /> | Bring every Claude account, and every Claude Desktop profile, up to date with its source: `~/.claude` (or the profile `share on --source` named) and the regular Claude Desktop (or the profile `app-settings copy --from` named). Settings are merged as `claude-settings` does; skills, commands, agents and `CLAUDE.md` are linked where an account has none; rules are copied file by file; plugins are installed, updated and uninstalled with `claude plugin` under the account's config dir; Desktop config, MCP servers and extensions are applied while that profile's app is closed, otherwise they wait. What an account has of its own stays. Runs before every start through agent-switch, every ten minutes from the engine, and after agent-config's `install` and `upgrade`. Plugins are only replayed when the source's changed (`--force` replays them anyway). |
+| `sync confirm on\|off` / `sync approve [<profile>]` | Off (the default): new plugins and Desktop extensions reach every account automatically. On: they wait for `sync approve`; updates of what an account already has always go through. |
+| `sync follow <profile> [--from <profile\|default>]` / `sync unfollow <profile>` [`--app claude-desktop`] | Choose what an account follows, or stop it following. An account that stops keeps what it has. |
+| `claude-settings set <path> <json>` / `unset <path>` | Change one value in `~/.claude/settings.json` (`set env.DISABLE_AUTOUPDATER '"1"'`) and apply it everywhere. A path is dotted, or a JSON array for keys that contain a dot (`'["enabledPlugins","lsp@acme.tools"]'`). |
+| `claude-settings rule allow\|deny\|ask <rule>… on\|off` | Add or remove permission rules, such as `Bash(git *)`, for every account. |
+| `config export <profile>` <Badge text="Claude only" variant="note" /> | Write a settings-only bundle to stdout. Never contains logins. |
+| `config import <profile>` <Badge text="Claude only" variant="note" /> | Read such a bundle from stdin. |
+
+The prompt history (what ↑ and Ctrl+R search) is always shared once `share on`
+runs. See [Share settings](/agent-switch/guides/share-settings/).
+
+```bash
+agent-switch config export work | gpg -c > work-config.gpg
+gpg -d work-config.gpg | agent-switch config import personal
+```
+
+## Desktop apps (macOS)
+
+| Command | What it does |
+| --- | --- |
+| `apps` <Badge text="macOS" variant="caution" /> | Desktop apps agent-switch can start per account, and whether each is installed. |
+| `open <app> [profile]` <Badge text="macOS" variant="caution" /> | Start a desktop app on one account, separate from the others. Brings it to the front if it already runs. |
+| `launcher add\|remove <app> <profile>` <Badge text="macOS" variant="caution" /> | A Dock and Spotlight app per account in `~/Applications/Agent Switch`. |
+| `launcher list` · `launcher repair` <Badge text="macOS" variant="caution" /> | List launchers, or rebuild them after Node or agent-switch moved. |
+| `launchers …` <Badge text="macOS" variant="caution" /> | Same as `launcher`. |
+| `app-settings copy <app> --from <profile\|default> --to <profile>` <Badge text="macOS" variant="caution" /> | Copy desktop settings (MCP servers, preferences, extensions). Never logins. |
+| `web <name>` <Badge text="Claude only" variant="note" /> | Same as `browser open <name>`: claude.ai in the account's browser seat. Playwright's Chromium (optional `playwright` package) only when no Chrome-family browser is installed. |
+| `sign-in-browser --dir <dir> <url>` | Internal: the `$BROWSER` of an `--isolated` sign-in when no Chromium-family browser is installed. Opens the URL in Playwright's Chromium with that profile folder. |
+
+App ids: `claude-desktop`, `codex-ide` (VS Code), `codex-desktop`,
+`antigravity`. See
+[Desktop apps & launchers](/agent-switch/guides/desktop-apps-and-launchers/).
+
+## App & service
+
+| Command | What it does |
+| --- | --- |
+| `gui [--after-pid <pid>]` | Start the desktop app. Downloads it on first use; never runs an installer. |
+| `activate [--auto]` | Make this copy of the CLI the one terminals and the background service use. The desktop app runs it with `--auto` on every start; `--auto` does nothing when this copy is a source checkout (a build outside `node_modules`), so running a dev build leaves your installed version in charge. |
+| `service install\|uninstall` | Start the background service at login, or remove it. |
+| `service start\|stop\|status\|run` | Start it now, stop it, show its state, or run it in the foreground. On macOS with the LaunchAgent installed, start and stop go through launchd; a stopped service stays stopped until the next start or login. |
+| `notifications [clear]` | Recent notifications (limit suggestions, protection warnings, failed usage reads). A token-shaped string in a notice is stored and shown as `[redacted]`, and never reaches a desktop notification. |
+| `os-notify [on\|off\|status]` | Let the background service show desktop notifications itself on Linux and Windows (default off). |
+| `quiet-hours [off\|HH:MM-HH:MM\|status] [--json]` | A daily window (local time, may run over midnight) in which no desktop notification is shown by the app or the service; notices are still listed. Default off. |
+| `notify-mute [status\|none\|switch,fetch,threshold,error] [--json]` | Alert types kept off the desktop, by the app and the background service alike; muted notices are still listed. `none` mutes nothing. Default `fetch`. |
+| `providers status` | Which tools are on, installed or linked. |
+| `providers enable\|disable [--surface cli\|ui]` | Turn a tool on or off. Accounts are kept. Claude and Codex are on by default. |
+| `providers link --provider P --path <binary>` | Use a tool binary that is not on your PATH. |
+| `providers unlink --provider P` | Go back to finding it on your PATH. |
+
+`service install` uses launchd on macOS, a `systemd --user` unit on Linux and a
+Task Scheduler logon task on Windows. The service refreshes the usage numbers
+of your enabled Claude and Codex accounts about every 5 minutes.
+
+## Maintenance
+
+| Command | What it does |
+| --- | --- |
+| `doctor` | Self-check for this OS and each tool. Exits `1` on a hard error. |
+| `activity [--limit N] [--json]` | What agent-switch itself did, and why (newest 2000 kept). Anything shaped like a token is printed as `[redacted]`, also in entries an older version wrote. `--json` prints `{schema, entries[], capacity}`. |
+| `debug-log [--json]` · `debug-log status\|on\|off\|clear\|reveal` | The app's debug log: the newest 100 things done in the desktop app and what came of them (actions; every CLI call that failed, and those that succeeded right after something the person did; chat and view switches; errors), so polling never crowds them out, for bug reports. On by default; `off` stops every writer and deletes the file. Never prompts, messages or file contents: quoted text, paths and file names are cut out (a file shows only its kind), `password=…`-style values and anything token-shaped show as `[redacted]`, and a command is named by its verb and subcommand, never by the values it was given. The app adds its entries with `debug-log add <json>`. File: `~/.agent-switch/debug-log.jsonl`. |
+| `check-update` / `check-updates` | Compare your version with the latest GitHub release. |
+| `update [<version>]` / `upgrade` | Update through npm to the latest version, or to exactly `<version>` (a semver such as `2.12.1`; also how you go back to an older one), then restart the background service on the new version. |
+| `tooling` | Readout of related tools (`agent-config`, `rtk`, `claude`, `codex`, `agy`). No network. Whether the `rtk` found is Token Killer comes from agent-config (`agent-config rtk:detect --json`) when it is installed, else from the output of `rtk gain`. |
+| `tooling install\|upgrade <tool>` | Install or upgrade one of them. Refused for `agy`. |
+| `tooling notes [<tool>] [--latest]` | Release notes newer than your version (fetched from GitHub). |
+| `list --format cswap-v1` / `--list --json` | Claude accounts in the format CodexBar and ccdeck read. See [CodexBar & ccdeck](/agent-switch/guides/codexbar-ccdeck/). |
+| `uninstall [--force]` | Remove all agent-switch data, keychain entries and the service. Your tools' own installs are untouched. |
+| `version` / `--version` | Print the installed version. |
+| `help` / `--help` / `-h` | Print the command list. |
+
+### `doctor` checks
+
+- `agent-switch` is on your PATH;
+- the shell integration is loaded from a startup file;
+- the desktop app starts at login;
+- no API key in your environment overrides the account logins;
+- Antigravity support on this OS;
+- every account has a stored login, and no two accounts are signed in as the
+  same identity;
+- accounts that share the default install's login;
+- every `accounts check` verdict other than `own` (`unpinned` as info only);
+- shared settings links are intact;
+- where `statusline on` was run: whether the status line is still Agent
+  Switch's, was replaced by another one, or is gone;
+- the guard policy, and whether an account runs twice right now.
+
+`--json` prints `{schema, readiness, platform, checks[]}`. It names an API-key
+variable, never its value.
+
+`schema` in the JSON of `doctor`, `auth-status` and `activity` is the shape's
+version, today `1`. A new field keeps the number; it goes up when a field is
+removed or changes meaning.
+
+## Internal commands
+
+Used by the desktop app and by hooks; not for direct use.
+
+| Command | Used by |
+| --- | --- |
+| `app-visibility visible\|hidden` | The desktop app, when its window is shown or hidden; the background PR refresh pauses while it is hidden. |
+| `__hook-event` | Claude Code and Codex hooks installed by `hooks install`, and the `as-hook` relay when the app is not running. |
+| `__chat-hint` | The prompt hook installed by `hooks chat on`. Prints nothing and exits 0 on any error. |
+| `launch <claude\|codex> --config-dir DIR -- <args…>` | The shell wrapper, after `dir --guard --launch` answered `launch:<dir>`: runs an interactive start in Agent Switch with this terminal as its view. Exit `87` means "start it the old way"; otherwise the program's exit status. |
+| `__statusline` | The status line set by `statusline on`. Records `rate_limits` from its stdin for the account in `CLAUDE_CONFIG_DIR`; no network, prints nothing, exits 0. |
+| `notify --kind K --title T --message M` | The desktop app, to log a notification. |
+| `gui-settings` | The desktop app, for its start-at-login and pet-intro settings. |
+
+## Next steps
+
+<CardGrid>
+  <LinkCard title="Configuration & files" href="/agent-switch/reference/configuration/" description="Every file agent-switch writes." />
+  <LinkCard title="Environment variables" href="/agent-switch/reference/environment/" description="What it reads and what it sets." />
+  <LinkCard title="Troubleshooting" href="/agent-switch/reference/troubleshooting/" description="Fixes for the common problems." />
+</CardGrid>

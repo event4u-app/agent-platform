@@ -1,0 +1,250 @@
+/**
+ * CLI argument parsing — extracted so it is unit-testable without running the
+ * `index.ts` entry point.
+ *
+ * The bug this fixes (round-2 review F1): the old
+ * `positional = rest.filter(a => !a.startsWith("--"))` stripped a flag but NOT
+ * its value, so `--provider codex` left `"codex"` in the positionals — and
+ * `remove --provider codex opfer` then targeted `codex` instead of `opfer`
+ * (destructive, silent). Value-flags consume their value here.
+ */
+
+import { ProviderId, PROVIDER_IDS, isProviderId } from "./providers.js";
+
+/** Flags that take a value (the next token), as opposed to boolean switches.
+ *  Every flag read as a string in index.ts MUST be listed here, or its value
+ *  leaks into the positionals and the flag reads back as boolean `true`
+ *  (the bug behind `notify`/`providers --surface` silently losing their args). */
+const VALUE_FLAGS = new Set([
+  // `workflows --council RUN --say TEXT`: the live council table's run and the remark.
+  "council",
+  "say",
+  // `workflows --arena RUN --name TEXT|--decision TEXT`: name an arena run or its decision (the GUI, as the user).
+  "arena",
+  "decision",
+  "provider",
+  "exclude",
+  "prompt",
+  "text",
+  "hosted",
+  "browser",
+  "shell",
+  "source",
+  "threshold",
+  "to",
+  "from",
+  "recent",
+  "kind",
+  "title",
+  "message",
+  // `notify --category <switch|fetch|threshold|error>`: the alert-type switch that governs it.
+  "category",
+  "surface",
+  "path",
+  "tag",
+  "ack",
+  "brief",
+  "profile",
+  "by",
+  "reason",
+  "limit",
+  "after-pid",
+  "format",
+  "session",
+  "cwd",
+  "how",
+  "with",
+  "effort",
+  "model",
+  "file",
+  "line",
+  "repo",
+  "remote",
+  "mode",
+  "before",
+  "query",
+  "hunk",
+  "file-hash",
+  "scope",
+  "name",
+  "binary",
+  "agent",
+  "account",
+  "executed",
+  "base",
+  "expect-branch",
+  "expect-head",
+  "expect-remote",
+  "expect-ref",
+  "expect-push-url",
+  "expect-repo",
+  "subagent",
+  // `timeline <session> --image ID --index N`: one image of a user message.
+  "image",
+  "index",
+  "since",
+  // `mail add imap --preset P | --host H --port N --user U --address A`: an IMAP login mailbox's connection.
+  // `login --window browser`: the account's browser instead of Agent Switch's sign-in window.
+  "window",
+  "preset",
+  "host",
+  "port",
+  "user",
+  "address",
+  "dir",
+]);
+
+export interface ParsedArgs {
+  cmd?: string;
+  /** Resolved provider (default claude). Throws on an explicit invalid value. */
+  providerId: ProviderId;
+  /** Whether `--provider` was given (commands that list "all vs one" use this). */
+  providerExplicit: boolean;
+  positional: string[];
+  flags: Record<string, string | boolean>;
+}
+
+/** Resolve a `--provider` value to a ProviderId; throws (not exits) on invalid
+ *  so callers can test it. Undefined → claude. */
+export function resolveProviderValue(v: string | boolean | undefined): ProviderId {
+  if (v === undefined) return "claude";
+  if (typeof v !== "string" || !isProviderId(v)) {
+    throw new Error(`unknown provider "${String(v)}" (choose: ${PROVIDER_IDS.join(", ")})`);
+  }
+  return v;
+}
+
+export function parseArgs(argv: string[]): ParsedArgs {
+  const [cmd, ...rest] = argv;
+  const positional: string[] = [];
+  const flags: Record<string, string | boolean> = {};
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    if (a.startsWith("--")) {
+      const key = a.slice(2);
+      if (VALUE_FLAGS.has(key)) {
+        flags[key] = rest[i + 1]; // consume the value...
+        i++; // ...so it never leaks into positionals
+      } else {
+        flags[key] = true;
+      }
+    } else {
+      positional.push(a);
+    }
+  }
+  return {
+    cmd,
+    providerId: resolveProviderValue(flags.provider),
+    providerExplicit: "provider" in flags,
+    positional,
+    flags,
+  };
+}
+
+/**
+ * `run` is special: everything after the profile name is passed THROUGH to the
+ * provider binary (including its own `--flags`), so it can't go through the
+ * general parser. Strip only `--provider <val>` and `--cwd <dir>` (before any
+ * bare `--`), take the name, pass the rest.
+ */
+/** `agent-switch exec [--provider P] [--exclude a,b] [--plain] [--] <args…>` —
+ *  start the provider's binary on the account `dir` resolves, for callers that
+ *  are not a shell (a subprocess never sees the shellenv wrapper function). */
+export interface ExecArgs {
+  providerId: ProviderId;
+  /** Profile names this start must not land on (e.g. the one that just hit its limit). */
+  exclude: string[];
+  /** Skip folder rules, balance across all accounts (`dir --plain`). */
+  plain: boolean;
+  args: string[];
+}
+
+export function parseExec(rest: string[]): ExecArgs {
+  const end = rest.indexOf("--");
+  const own = end >= 0 ? rest.slice(0, end) : [];
+  const args = end >= 0 ? rest.slice(end + 1) : [...rest];
+  let providerId: ProviderId = "claude";
+  const exclude: string[] = [];
+  let plain = false;
+  // Without a separator our own flags may still lead: peel them off the front
+  // only, so a binary flag that happens to share a name is never eaten.
+  const src = end >= 0 ? own : args;
+  while (src.length > 0 && src[0].startsWith("--")) {
+    const flag = src.shift()!;
+    if (flag === "--provider") providerId = resolveProviderValue(src.shift());
+    else if (flag === "--exclude") {
+      const v = src.shift();
+      if (!v) throw new Error("--exclude needs a profile name (comma-separate several)");
+      exclude.push(...v.split(",").map((x) => x.trim()).filter(Boolean));
+    } else if (flag === "--plain") plain = true;
+    else if (end >= 0) throw new Error(`unknown exec option: ${flag}`);
+    else {
+      src.unshift(flag);
+      break;
+    }
+  }
+  return { providerId, exclude, plain, args };
+}
+
+export interface RunArgs {
+  providerId: ProviderId;
+  name?: string;
+  args: string[];
+  cwd?: string;
+  tmux?: true;
+  force?: true;
+  model?: string;
+  effort?: string;
+  /** Start in a new worktree of the folder (src/start-choice.ts). */
+  worktree?: true;
+  /** Start in a new window of the user's terminal instead of this one. */
+  newWindow?: true;
+}
+
+export function parseRun(rest: string[]): RunArgs {
+  const args = [...rest];
+  // Everything after a bare `--` belongs to the provider binary, so our own
+  // flags are only looked for before it.
+  const own = (flag: string) => {
+    const end = args.indexOf("--");
+    const i = args.indexOf(flag);
+    return i >= 0 && (end < 0 || i < end) ? i : -1;
+  };
+  let providerId: ProviderId = "claude";
+  const pi = own("--provider");
+  if (pi >= 0) {
+    providerId = resolveProviderValue(args[pi + 1]);
+    args.splice(pi, 2);
+  }
+  let cwd: string | undefined;
+  const ci = own("--cwd");
+  if (ci >= 0) {
+    cwd = args[ci + 1];
+    if (!cwd) throw new Error("--cwd needs a folder");
+    args.splice(ci, 2);
+  }
+  const choice: Pick<RunArgs, "model" | "effort"> = {};
+  for (const flag of ["--model", "--effort"] as const) {
+    const i = own(flag);
+    if (i < 0) continue;
+    const v = args[i + 1];
+    if (!v || v === "--") throw new Error(`${flag} needs a value`);
+    choice[flag === "--model" ? "model" : "effort"] = v;
+    args.splice(i, 2);
+  }
+  const switches: Pick<RunArgs, "tmux" | "force" | "worktree" | "newWindow"> = {};
+  for (const [flag, key] of [["--tmux", "tmux"], ["--force", "force"], ["--worktree", "worktree"], ["--new-window", "newWindow"]] as const) {
+    const i = own(flag);
+    if (i >= 0) {
+      switches[key] = true;
+      args.splice(i, 1);
+    }
+  }
+  // The separator is ours: the binary would read everything after its own `--`
+  // as prompt text, so `run work -- --resume` must reach it as `--resume`.
+  const end = args.indexOf("--");
+  if (end >= 0) args.splice(end, 1);
+  const name = args.shift();
+  const parsed: RunArgs = cwd === undefined ? { providerId, name, args } : { providerId, name, args, cwd };
+  return { ...parsed, ...choice, ...switches };
+}

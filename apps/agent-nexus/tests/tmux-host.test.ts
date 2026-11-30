@@ -1,0 +1,419 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+import { TmuxHost, HOST_SESSION, hostingMode } from "../src/host/tmux-host.js";
+import { HOOK_EVENTS } from "../src/hooks.js";
+import { programStatusFile } from "../src/program-status.js";
+
+const gate = { skip: TmuxHost.available() ? false : "tmux is not installed here" };
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "asw-host-"));
+
+/** A stand-in for `claude`: records argv, cwd and env, then waits for input. */
+function stubBin(dir: string): string {
+  const bin = path.join(dir, "fake-claude");
+  fs.writeFileSync(
+    bin,
+    `#!/bin/sh
+out="$AS_STUB_OUT/$$.json"
+node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({argv: process.argv.slice(2), cwd: process.cwd(), cfg: process.env.CLAUDE_CONFIG_DIR, pane: process.env.AGENT_SWITCH_HOST_PANE, parent: process.env.AGENT_SWITCH_PARENT_SESSION || null}))' "$out" "$@"
+while IFS= read -r line; do echo "got: $line"; done
+`,
+    { mode: 0o755 },
+  );
+  return bin;
+}
+
+const waitFor = (pred: () => boolean, ms = 3000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (pred()) return true;
+    spawnSync("sleep", ["0.05"]);
+  }
+  return pred();
+};
+
+test("programArgv: claude gets a chosen session id and the hook settings; a resume keeps its own id", () => {
+  const o = { provider: "claude", account: "work", configDir: "/c", cwd: "/w", bin: "claude" };
+  assert.deepEqual(TmuxHost.programArgv(o, "u-1", "/h.json"), ["claude", "--session-id", "u-1", "--settings", "/h.json"]);
+  assert.deepEqual(TmuxHost.programArgv({ ...o, args: ["--resume", "old"] }, "u-1", "/h.json"), ["claude", "--settings", "/h.json", "--resume", "old"]);
+  assert.deepEqual(TmuxHost.programArgv({ ...o, provider: "codex", bin: "codex" }, "u-1", null), ["codex"]);
+});
+
+test("programArgv: an env file is sourced and removed by sh, which then becomes the program", () => {
+  const o = { provider: "claude", account: "work", configDir: "/c", cwd: "/w", bin: "claude", args: ["hi"], envFile: "/as/host/env/x.sh" };
+  const argv = TmuxHost.programArgv(o, "u-1", "/h.json");
+  assert.deepEqual(argv.slice(0, 2), ["/bin/sh", "-c"]);
+  assert.deepEqual(argv.slice(3), ["sh", "/as/host/env/x.sh", "claude", "--session-id", "u-1", "--settings", "/h.json", "hi"]);
+  // The env file's path and the program's argv are arguments to the script, never part of its text.
+  assert.doesNotMatch(argv[2], /x\.sh|claude/);
+  assert.match(argv[2], /exec "\$@"$/);
+});
+
+test("start refuses names that could break out of argv or env", () => {
+  const host = new TmuxHost(tmp(), { socket: "never-used" });
+  const base = { provider: "claude", account: "work", configDir: "/c", cwd: "/w", bin: "claude" };
+  assert.throws(() => host.start({ ...base, account: "a/b" }));
+  assert.throws(() => host.start({ ...base, provider: "x;y" }));
+  assert.throws(() => host.start({ ...base, sessionId: "$(rm -rf ~)" }));
+  assert.throws(() => host.start({ ...base, env: { "A=B": "x" } }));
+});
+
+test("the host runs several sessions per account by argv, on its own server, and finds them again after a restart", gate, () => {
+  const root = tmp();
+  const out = path.join(root, "out");
+  fs.mkdirSync(out);
+  const bin = stubBin(root);
+  const socket = `as-test-${process.pid}`;
+  const host = new TmuxHost(root, { socket });
+  const before = spawnSync("tmux", ["ls"], { encoding: "utf8" }).stdout;
+  try {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "asw-cwd-"));
+    const env = { AS_STUB_OUT: out, AGENT_SWITCH_PARENT_SESSION: "claude/work/parent" };
+    const a = host.start({ provider: "claude", account: "work", configDir: "/cfg/work", cwd, bin, env }, "asw-test-hook");
+    const b = host.start({ provider: "claude", account: "work", configDir: "/cfg/work", cwd, bin, env: { AS_STUB_OUT: out } }, "asw-test-hook");
+    const c = host.start({ provider: "claude", account: "side", configDir: "/cfg/side", cwd, bin, env: { AS_STUB_OUT: out } }, "asw-test-hook");
+    assert.notEqual(a.sessionId, b.sessionId);
+    assert.ok(waitFor(() => fs.readdirSync(out).length === 3), "three programs started");
+
+    const seen = fs.readdirSync(out).map((f) => JSON.parse(fs.readFileSync(path.join(out, f), "utf8")));
+    const ofA = seen.find((s) => s.argv.includes(a.sessionId))!;
+    assert.deepEqual(ofA.argv, ["--session-id", a.sessionId, "--settings", host.settingsFile]);
+    assert.equal(fs.realpathSync(ofA.cwd), fs.realpathSync(cwd));
+    assert.equal(ofA.cfg, "/cfg/work");
+    assert.equal(ofA.pane, a.key, "the window knows its own session key");
+    assert.equal(ofA.parent, "claude/work/parent", "lineage env reaches the program");
+    assert.equal(seen.find((s) => s.argv.includes(c.sessionId))!.cfg, "/cfg/side");
+
+    const settings = JSON.parse(fs.readFileSync(host.settingsFile, "utf8"));
+    assert.deepEqual(Object.keys(settings.hooks).sort(), [...HOOK_EVENTS].sort());
+    assert.equal(settings.hooks.Stop[0].hooks[0].command, "asw-test-hook __hook-event");
+    if (process.platform !== "win32") assert.equal(fs.statSync(host.settingsFile).mode & 0o777, 0o600);
+
+    // "App restart": a fresh Host object on the same root sees all three, alive.
+    const again = new TmuxHost(root, { socket });
+    assert.deepEqual(again.list().map((s) => [s.account, s.alive]).sort(), [["side", true], ["work", true], ["work", true]]);
+    assert.equal(spawnSync("tmux", ["-L", socket, "list-windows", "-t", `=${HOST_SESSION}`], { encoding: "utf8" }).stdout.trim().split("\n").length, 3);
+
+    // Ending is explicit and touches only that session.
+    assert.equal(again.end(b.key), true);
+    assert.deepEqual(again.list().map((s) => s.key).sort(), [a.key, c.key].sort());
+    assert.equal(again.end(b.key), false);
+  } finally {
+    host.killServer();
+  }
+  assert.equal(spawnSync("tmux", ["ls"], { encoding: "utf8" }).stdout, before, "the user's default server is untouched");
+});
+
+test("respawn keeps the window and the session id, moves the key to the new account; a view never ends the session", gate, () => {
+  const root = tmp();
+  const out = path.join(root, "out");
+  fs.mkdirSync(out);
+  const bin = stubBin(root);
+  const socket = `as-test-r-${process.pid}`;
+  const host = new TmuxHost(root, { socket });
+  try {
+    const s = host.start({ provider: "claude", account: "work", configDir: "/cfg/work", cwd: root, bin, env: { AS_STUB_OUT: out } }, "h");
+    assert.ok(waitFor(() => fs.readdirSync(out).length === 1));
+    fs.rmSync(out, { recursive: true });
+    fs.mkdirSync(out);
+    const moved = host.respawn(s.key, { provider: "claude", account: "side", configDir: "/cfg/side", cwd: root, bin, args: ["--resume", s.sessionId, "--model", "sonnet"], env: { AS_STUB_OUT: out } }, "h");
+    assert.equal(moved.key, `claude/side/${s.sessionId}`);
+    assert.equal(moved.window, s.window, "same window");
+    assert.ok(waitFor(() => fs.readdirSync(out).length === 1), "the new program started");
+    const seen = JSON.parse(fs.readFileSync(path.join(out, fs.readdirSync(out)[0]), "utf8"));
+    assert.deepEqual(seen.argv, ["--settings", host.settingsFile, "--resume", s.sessionId, "--model", "sonnet"]);
+    assert.equal(seen.cfg, "/cfg/side");
+    assert.equal(seen.pane, moved.key);
+    assert.deepEqual(host.list().map((r) => r.key), [moved.key]);
+
+    const attach = host.view(moved.key, "app1");
+    assert.deepEqual(attach.slice(-9), ["attach-session", "-t", "=view-app1", ";", "set-option", "-t", "=view-app1:", "destroy-unattached", "on"]);
+    const viewWin = spawnSync("tmux", ["-L", socket, "display-message", "-p", "-t", "=view-app1:", "#{window_id}"], { encoding: "utf8" }).stdout.trim();
+    assert.equal(viewWin, moved.window, "the view shows that session's window");
+    // Read back from the real server: set-option takes a pane target, so a bare `=view-app1` is refused there.
+    const opts = spawnSync("tmux", ["-L", socket, "show-options", "-t", "=view-app1:"], { encoding: "utf8" }).stdout;
+    for (const line of ["status off", "prefix None", "prefix2 None"]) assert.match(opts, new RegExp(`^${line}$`, "m"), `the view has ${line}: ${opts}`);
+    // A view larger than the window shows blank space, not rows of dots, and a window sizes to the views that show it.
+    const win = spawnSync("tmux", ["-L", socket, "show-options", "-g", "-w"], { encoding: "utf8" }).stdout;
+    assert.match(win, /^fill-character " "$/m, win);
+    assert.match(win, /^aggressive-resize on$/m, win);
+    spawnSync("tmux", ["-L", socket, "kill-session", "-t", "=view-app1"]);
+    assert.equal(host.list()[0].alive, true, "closing the view leaves the session running");
+    assert.throws(() => host.view(moved.key, "../x"));
+  } finally {
+    host.killServer();
+  }
+});
+
+test("a finished program is reported as not alive and its last screen stays readable", gate, () => {
+  const root = tmp();
+  const bin = path.join(root, "quick");
+  fs.writeFileSync(bin, "#!/bin/sh\necho bye from the program\n", { mode: 0o755 });
+  const host = new TmuxHost(root, { socket: `as-test-q-${process.pid}` });
+  try {
+    const s = host.start({ provider: "codex", account: "work", configDir: "/cfg", cwd: root, bin });
+    assert.ok(waitFor(() => host.list()[0]?.alive === false), "pane is dead after exit");
+    assert.match(host.capture(s.key) ?? "", /bye from the program/);
+  } finally {
+    host.killServer();
+  }
+});
+
+test("a program that ends before tmux is told to keep its window still leaves its last screen", gate, () => {
+  const root = tmp();
+  const bin = path.join(root, "quick");
+  fs.writeFileSync(bin, "#!/bin/sh\necho bye from the program\n", { mode: 0o755 });
+  const real = spawnSync("sh", ["-c", "command -v tmux"], { encoding: "utf8" }).stdout.trim();
+  // A stand-in tmux that holds back a per-window "keep this window" until the
+  // program has ended — the order a busy CI runner can produce on its own.
+  const slowTmux = path.join(root, "tmux");
+  fs.writeFileSync(
+    slowTmux,
+    `#!/bin/sh
+case " $* " in
+  *" remain-on-exit "*" -t "*|*" -t "*" remain-on-exit "*)
+    for _ in $(seq 1 100); do
+      "${real}" "$1" "$2" "$3" "$4" list-windows -a -F '#{pane_dead}' 2>/dev/null | grep -q '^0$' || break
+      sleep 0.03
+    done ;;
+esac
+exec "${real}" "$@"
+`,
+    { mode: 0o755 },
+  );
+  const host = new TmuxHost(root, { socket: `as-test-q2-${process.pid}`, tmux: slowTmux });
+  try {
+    const s = host.start({ provider: "codex", account: "work", configDir: "/cfg", cwd: root, bin });
+    assert.ok(waitFor(() => host.list()[0]?.alive === false), "pane is dead after exit");
+    assert.match(host.capture(s.key) ?? "", /bye from the program/);
+  } finally {
+    host.killServer();
+  }
+});
+
+test("2.x per-profile tmux names are listed, read-only", () => {
+  const host = new TmuxHost(tmp(), { socket: "never-used" });
+  assert.deepEqual(host.legacy({ "asw-claude-work": { provider: "claude", profile: "work" } }), [{ name: "asw-claude-work", provider: "claude", profile: "work", legacy: true }]);
+});
+
+test("CLI: compact reaches a hosted session through the lease; host end asks first", gate, async () => {
+  const { execFileSync, spawnSync: run } = await import("node:child_process");
+  const CLI = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../dist/index.js");
+  if (!fs.existsSync(CLI)) return;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "h-"));
+  const cfg = path.join(home, "codex", "work", "config");
+  fs.mkdirSync(cfg, { recursive: true });
+  fs.writeFileSync(path.join(cfg, "auth.json"), "{}");
+  const bin = path.join(home, "echoer");
+  fs.writeFileSync(bin, '#!/bin/sh\nwhile printf "> "; IFS= read -r l; do echo "got: $l"; done\n', { mode: 0o755 });
+  const socket = `as-test-cli-${process.pid}`;
+  const host = new TmuxHost(home, { socket });
+  const s = host.start({ provider: "codex", account: "work", configDir: cfg, cwd: home, bin });
+  // compact types only into an empty input line: wait until the program draws it.
+  for (let i = 0; i < 40 && !(host.capture(s.key) ?? "").includes(">"); i++) run("sleep", ["0.05"]);
+  try {
+    const env = { ...process.env, AGENT_SWITCH_HOME: home, AGENT_SWITCH_HOST_SOCKET: socket };
+    execFileSync("node", [CLI, "compact", s.key], { env, encoding: "utf8" });
+    let screen = "";
+    for (let i = 0; i < 40 && !screen.includes("got: /compact"); i++) {
+      run("sleep", ["0.05"]);
+      screen = host.capture(s.key) ?? "";
+    }
+    assert.match(screen, /got: \/compact/);
+
+    const { InputLeases } = await import("../src/host/lease.js");
+    new InputLeases(home).acquire(s.key, { id: "app-x", pid: process.pid, kind: "app" });
+    const refused = run("node", [CLI, "compact", s.key], { env, encoding: "utf8" });
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /being typed into by app/);
+
+    const noYes = run("node", [CLI, "host", "end", s.key], { env, encoding: "utf8", input: "" });
+    assert.notEqual(noYes.status, 0, "no terminal, no --yes: not ended");
+    assert.equal(host.list().length, 1);
+    assert.equal(run("node", [CLI, "host", "end", s.key, "--yes"], { env, encoding: "utf8" }).status, 0);
+    assert.equal(host.list().length, 0);
+  } finally {
+    host.killServer();
+  }
+});
+
+test("hostingMode: persistent only with tmux and not on Windows; everything else is ephemeral", () => {
+  assert.equal(hostingMode("darwin", true), "persistent");
+  assert.equal(hostingMode("linux", true), "persistent");
+  assert.equal(hostingMode("linux", false), "ephemeral");
+  assert.equal(hostingMode("win32", true), "ephemeral");
+});
+
+test("an Antigravity account reaches its hosted window through HOME", () => {
+  const args = TmuxHost.envArgs({ provider: "antigravity", configDir: "/as/antigravity/work/config" }, "antigravity/work/x1234");
+  assert.deepEqual(args.slice(0, 2), ["-e", "HOME=/as/antigravity/work/config"]);
+});
+
+test("CLI host respawn: same window, same session, the next turn on another model; never typed as /model", gate, async () => {
+  const { execFileSync } = await import("node:child_process");
+  const CLI = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../dist/index.js");
+  if (!fs.existsSync(CLI)) return;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "h-"));
+  const out = path.join(home, "out");
+  fs.mkdirSync(out);
+  const bin = stubBin(home);
+  fs.writeFileSync(path.join(home, "state.json"), JSON.stringify({ binaryPaths: { claude: bin } }));
+  const cfg = path.join(home, "claude", "work", "config");
+  fs.mkdirSync(cfg, { recursive: true });
+  const socket = `as-test-rs-${process.pid}`;
+  const host = new TmuxHost(home, { socket });
+  try {
+    const s = host.start({ provider: "claude", account: "work", configDir: cfg, cwd: home, bin, env: { AS_STUB_OUT: out } });
+    assert.ok(waitFor(() => fs.readdirSync(out).length === 1));
+    const respawn = () => {
+      fs.rmSync(out, { recursive: true });
+      fs.mkdirSync(out);
+      execFileSync("node", [CLI, "host", "respawn", s.key, "--model", "sonnet", "--effort", "low"], { env: { ...process.env, AGENT_SWITCH_HOME: home, AGENT_SWITCH_HOST_SOCKET: socket, AS_STUB_OUT: out } });
+      assert.ok(waitFor(() => fs.readdirSync(out).length === 1), "restarted");
+      return JSON.parse(fs.readFileSync(path.join(out, fs.readdirSync(out)[0]), "utf8")).argv as string[];
+    };
+    // Before the first turn there is no transcript: resuming would end the program, so it starts again under its id.
+    const fresh = respawn();
+    assert.ok(fresh.includes("--session-id") && fresh[fresh.indexOf("--session-id") + 1] === s.sessionId && !fresh.includes("--resume"), fresh.join(" "));
+    assert.deepEqual(fresh.slice(-4), ["--model", "sonnet", "--effort", "low"]);
+    fs.mkdirSync(path.join(cfg, "projects", "-w"), { recursive: true });
+    fs.writeFileSync(path.join(cfg, "projects", "-w", `${s.sessionId}.jsonl`), "{}\n");
+    const seen = { argv: respawn() };
+    assert.deepEqual(seen.argv.slice(-6), ["--resume", s.sessionId, "--model", "sonnet", "--effort", "low"]);
+    assert.equal(host.list()[0].window, s.window);
+    const screen = host.capture(s.key) ?? "";
+    assert.doesNotMatch(screen, /\/model|\/effort/, "nothing was typed into the session");
+  } finally {
+    host.killServer();
+  }
+});
+
+/** A stand-in for tmux that records every argv and answers with a window id. */
+function recordingTmux(dir: string): { bin: string; calls: () => string[][]; at: (verb: string) => number | undefined } {
+  const log = path.join(dir, "tmux-calls.jsonl");
+  const bin = path.join(dir, "fake-tmux");
+  fs.writeFileSync(bin, `#!/bin/sh\nnode -e 'require("fs").appendFileSync(process.argv[1], JSON.stringify([Date.now(), ...process.argv.slice(2)]) + "\\n")' "${log}" "$@"\necho @7\n`, { mode: 0o755 });
+  return { bin, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).slice(1)) : []), at: (verb: string) => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((a) => a.includes(verb))?.[0] : undefined) };
+}
+
+test("a view of a hosted session shows only that session: no status line, and Ctrl-B stays the agent's (arena r3 01 F3)", { skip: process.platform === "win32" ? "the recording tmux stand-in is a shell script" : false }, () => {
+  const root = tmp();
+  const t = recordingTmux(root);
+  const host = new TmuxHost(root, { socket: "rec", tmux: t.bin });
+  const s = host.start({ provider: "claude", account: "work", configDir: "/cfg", cwd: root, bin: "claude" }, "agent-switch");
+  const before = t.calls().length;
+  const attach = host.view(s.key, "app1");
+  const calls = t.calls().slice(before);
+  // Agent Switch's own server never reads the user's ~/.tmux.conf; the options live on the view session.
+  for (const c of calls) assert.deepEqual(c.slice(0, 4), ["-L", "rec", "-f", "/dev/null"]);
+  assert.deepEqual(attach.slice(1, 5), ["-L", "rec", "-f", "/dev/null"]);
+  const set = calls.flatMap((c) => c.slice(4).join(" ").split(" ; ")).filter((x) => x.startsWith("set-option"));
+  for (const opt of ["status off", "prefix None", "prefix2 None"]) assert.ok(set.includes(`set-option -t =view-app1: ${opt}`), `the view sets ${opt}: ${JSON.stringify(set)}`);
+});
+
+test("a hosted Codex window gets a read-only pipe to the program-status reader; Claude does not", { skip: process.platform === "win32" ? "the recording tmux stand-in is a shell script" : false }, () => {
+  const root = tmp();
+  const t = recordingTmux(root);
+  const host = new TmuxHost(root, { socket: "rec", tmux: t.bin });
+  const s = host.start({ provider: "codex", account: "work", configDir: "/cfg", cwd: root, bin: "codex" }, "'/usr/bin/node' '/opt/as/index.js'");
+  const pipes = t.calls().filter((a) => a.includes("pipe-pane"));
+  assert.equal(pipes.length, 1, "one pipe per hosted Codex window");
+  assert.ok(Date.parse(s.startedAt) <= (t.at("pipe-pane") ?? 0), "the start is stamped before the pipe can deliver a report");
+  const args = pipes[0].slice(pipes[0].indexOf("pipe-pane"));
+  assert.deepEqual(args.slice(0, 4), ["pipe-pane", "-O", "-t", s.window]);
+  assert.ok(!args.includes("-I") && !args.includes("-o"), "output direction only, never input");
+  assert.equal(args[4], `'/usr/bin/node' '/opt/as/index.js' __program-status '${programStatusFile(root, s.sessionId)}'`);
+
+  host.respawn(s.key, { provider: "codex", account: "side", configDir: "/cfg2", cwd: root, bin: "codex", args: ["resume", s.sessionId] }, "'/usr/bin/node' '/opt/as/index.js'");
+  assert.equal(t.calls().filter((a) => a.includes("pipe-pane")).length, 2, "a respawned Codex window is piped again");
+
+  const t2 = recordingTmux(fs.mkdtempSync(path.join(os.tmpdir(), "asw-host-")));
+  new TmuxHost(root, { socket: "rec2", tmux: t2.bin }).start({ provider: "claude", account: "work", configDir: "/cfg", cwd: root, bin: "claude" }, "agent-switch");
+  assert.equal(t2.calls().filter((a) => a.includes("pipe-pane")).length, 0);
+});
+
+test("CLI: a hosted Codex window's own OSC 7501 report reaches sessions --json as runtime source program", gate, () => {
+  const root = fs.realpathSync(tmp());
+  const cli = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../src/index.js");
+  const cfg = path.join(root, "codex", "work", "config");
+  fs.mkdirSync(cfg, { recursive: true });
+  const bin = path.join(root, "fake-codex");
+  fs.writeFileSync(
+    bin,
+    `#!/bin/sh
+d="$CODEX_HOME/sessions/2026/11/23"; mkdir -p "$d"
+printf '{"type":"session_meta","payload":{"cwd":"%s","thread_source":"user"}}\\n' "$(pwd -P)" > "$d/rollout-2026-11-23T10-00-00-0199a1b2-c3d4-4e5f-8a9b-0c1d2e3f4a5b.jsonl"
+sleep 0.5
+printf '\\033]0;codex\\007\\033]7501;state=idle:app=codex\\007hello\\r\\n'
+printf '\\033]7501;state=working:app=codex\\033\\\\'
+sleep 30
+`,
+    { mode: 0o755 },
+  );
+  const socket = `as-test-p-${process.pid}`;
+  const host = new TmuxHost(root, { socket });
+  try {
+    const q = (s: string) => `'${s}'`;
+    const s = host.start({ provider: "codex", account: "work", configDir: cfg, cwd: root, bin }, `${q(process.execPath)} ${q(cli)}`);
+    const file = programStatusFile(root, s.sessionId);
+    assert.ok(waitFor(() => fs.existsSync(file) && fs.readFileSync(file, "utf8").includes("working"), 5000), "the reader wrote the state");
+    const r = spawnSync(process.execPath, [cli, "sessions", "--provider", "codex", "--json"], { env: { ...process.env, AGENT_SWITCH_HOME: root, AGENT_SWITCH_HOST_SOCKET: socket }, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    const rows = JSON.parse(r.stdout);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].live, true, "live by its host record");
+    assert.equal(rows[0].runtime?.state, "working");
+    assert.equal(rows[0].runtime?.source, "program");
+    assert.equal(rows[0].hostKey, s.key, "the matched rollout names the window it belongs to");
+
+    host.end(s.key);
+    assert.equal(fs.existsSync(file), false, "ending the window drops its state");
+  } finally {
+    host.killServer();
+  }
+});
+
+test("a terminal start in the real host: the env file reaches the program and is gone, the exit status is read, closing the view keeps the session", gate, () => {
+  const root = tmp();
+  const socket = `as-test-env-${process.pid}`;
+  const host = new TmuxHost(root, { socket });
+  const seen = path.join(root, "seen");
+  const bin = path.join(root, "fake-claude");
+  // Writes what it got, then ends with status 3 — a program typed in a terminal that the person exits.
+  fs.writeFileSync(bin, `#!/bin/sh\nprintf '%s|%s' "$FROM_SHELL" "$CLAUDE_CONFIG_DIR" > "${seen}"\nexit 3\n`, { mode: 0o755 });
+  const envFile = path.join(root, "env.sh");
+  fs.writeFileSync(envFile, "export FROM_SHELL='it'\\''s mine'\n", { mode: 0o600 });
+  try {
+    const s = host.start({ provider: "claude", account: "work", configDir: "/cfg/work", cwd: root, bin, envFile }, "h");
+    assert.ok(waitFor(() => host.paneState(s.key)?.dead === true), "the program ended");
+    assert.equal(fs.readFileSync(seen, "utf8"), "it's mine|/cfg/work", "the shell's variable and the host's own config dir");
+    assert.equal(fs.existsSync(envFile), false, "the window removed its env file");
+    assert.deepEqual(host.paneState(s.key), { dead: true, status: 3 });
+    host.view(s.key, "term1");
+    host.closeView("term1");
+    assert.equal(spawnSync("tmux", ["-L", socket, "has-session", "-t", "=view-term1"]).status === 0, false, "the view is closed");
+    assert.deepEqual(host.list().map((r) => r.key), [s.key], "closing a view never ends the session");
+    host.end(s.key);
+    assert.equal(host.paneState(s.key), null);
+  } finally {
+    host.killServer();
+  }
+});
+
+test("a view never shows tmux's dots and a window follows the views that show it; an old tmux without the option still attaches", { skip: process.platform === "win32" ? "the recording tmux stand-in is a shell script" : false }, () => {
+  const root = tmp();
+  const t = recordingTmux(root);
+  const host = new TmuxHost(root, { socket: "rec", tmux: t.bin });
+  const s = host.start({ provider: "claude", account: "work", configDir: "/cfg", cwd: root, bin: "claude" }, "agent-switch");
+  const before = t.calls().length;
+  const attach = host.view(s.key, "app1");
+  const calls = t.calls().slice(before).map((c) => c.slice(4));
+  const fill = calls.find((c) => c.includes("fill-character"));
+  assert.deepEqual(fill, ["set-option", "-g", "-w", "fill-character", " "], "set in a call of its own, so a tmux that refuses it changes nothing else");
+  assert.ok(calls.some((c) => c.join(" ") === "set-option -g -w aggressive-resize on"));
+  assert.ok(attach.includes("attach-session"));
+});

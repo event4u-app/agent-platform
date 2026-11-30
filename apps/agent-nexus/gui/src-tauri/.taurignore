@@ -1,0 +1,3 @@
+# Agent tooling writes its runtime state into the working directory of whatever runs it. A chat
+# session the dev app opens runs here, so without this every hook write rebuilds and restarts the app.
+agents/
