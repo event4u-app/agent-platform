@@ -22,7 +22,8 @@ import {
   type HistoryEntry,
 } from "../attention.js";
 import { eventFile, notificationAsks, readEvents, type HookEventRecord } from "../hooks.js";
-import { configDir, die, identity, listProfiles, ROOT } from "../profiles.js";
+import { configDir, die, identity, listProfiles, profileDir, ROOT } from "../profiles.js";
+import { readPinAt } from "../account-pin.js";
 import { readProtection } from "../protection.js";
 import { liveSessions } from "../api.js";
 import { codexSessionCounts } from "../login-keepalive.js";
@@ -125,6 +126,9 @@ export function gatherCandidates(): Candidate[] {
     // A session that no longer runs asks nothing: nobody is there to answer (owner, 2026-11-26).
     const live = new Set(liveSessions(cfg).map((x) => x.sessionId).filter((id): id is string => !!id));
     const events = readEvents(eventFile(ROOT, "claude", profile));
+    // A sign-in after a session's auth failure answers it: that failure no longer waits for anyone.
+    const pin = readPinAt(profileDir("claude", profile));
+    const signedInSince = pin?.pinnedBy === "sign-in" ? Date.parse(pin.pinnedAt) : NaN;
     const last = new Map<string, HookEventRecord>();
     // A subagent's start and stop say nothing about whether the session itself waits.
     for (const e of events) if (e.sessionId && e.event !== "SubagentStart" && e.event !== "SubagentStop") last.set(e.sessionId, e);
@@ -144,8 +148,9 @@ export function gatherCandidates(): Candidate[] {
       if (alive && e.event === "Notification" && notificationAsks(e.notificationType)) {
         const approval = e.notificationType === "permission_prompt";
         out.push({ kind: approval ? "approval" : "question", subject: key, who, what: approval ? "wants your approval" : "waits for you", since: e.at, version: e.at, verb: "Focus terminal" });
-      } else if (e.event === "StopFailure" && (e.error === "authentication_failed" || e.error === "oauth_org_not_allowed")) {
-        out.push({ kind: "signin", subject: `claude/${profile}`, who: profile, what: "is signed out", since: e.at, version: e.at });
+      } else if (e.event === "StopFailure" && (e.error === "authentication_failed" || e.error === "oauth_org_not_allowed") && !(Date.parse(e.at) < signedInSince)) {
+        // One per account: every session that hit the same signed-out login says the same thing.
+        if (!out.some((c) => c.kind === "signin" && c.subject === `claude/${profile}`)) out.push({ kind: "signin", subject: `claude/${profile}`, who: profile, what: "is signed out", since: e.at, version: e.at });
       } else if (alive && e.event === "StopFailure" && e.error === "rate_limit") {
         out.push({ kind: "limit", subject: key, who, what: `stopped at the usage limit of ${profile}`, since: e.at, version: e.at });
       }
