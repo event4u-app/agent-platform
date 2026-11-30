@@ -194,6 +194,21 @@ test("artefacts the platform keeps local never come back with a catch-up", () =>
   assert.equal(sync(f, "--check").status, 0);
 });
 
+test("a file kept local since the last catch-up and similar to a platform file is no conflict", () => {
+  const f = fixture();
+  commit(f.old, "plans", { "agents/map/code.json": body("map") });
+  assert.equal(sync(f).status, 0);
+  // The platform keeps maps local from now on and holds a near copy under another path.
+  git(f.platform, "rm", "-q", "--cached", "apps/agent-switch/agents/map/code.json");
+  commit(f.platform, "keep maps local", { ".gitignore": "agents/tmp/\n/apps/*/agents/map/\n", "docs/code.json": body("map") });
+
+  commit(f.old, "more work", { "src/more.ts": body("more") });
+  const r = sync(f);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(fs.existsSync(path.join(f.platform, "apps/agent-switch/src/more.ts")));
+  assert.ok(fs.existsSync(path.join(f.platform, "docs/code.json")));
+});
+
 test("a source that lags behind what was imported changes nothing", () => {
   const f = fixture();
   const old = git(f.old, "rev-parse", "main");

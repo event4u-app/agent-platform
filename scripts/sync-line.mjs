@@ -125,8 +125,10 @@ function join(line, moved, base) {
   }
 
   // The histories of the two lines overlap, so git must not pick the merge base
-  // itself: three synthetic commits pin it to the previous moved tree.
-  const root = commitTree(`${base}^{tree}`, [], "base\n");
+  // itself: three synthetic commits pin it to the previous old tip, moved by
+  // today's rules. An earlier move may hold files that no longer travel, which
+  // git would take for renames of similar platform files.
+  const root = commitTree(movedTree(trailerOf(base), line.dir), [], "base\n");
   const ours = commitTree(`${head}^{tree}`, [root], "ours\n");
   const theirs = commitTree(`${moved}^{tree}`, [root], "theirs\n");
   const result = spawnSync("git", ["merge-tree", "--write-tree", ours, theirs], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
