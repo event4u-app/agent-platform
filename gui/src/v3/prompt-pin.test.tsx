@@ -78,8 +78,28 @@ describe("the strip says which message it is (owner, 2026-11-29)", () => {
 describe("promptContext", () => {
   const rows = [user("u1", "the first ask"), said("a1"), user("u2", "two"), user("u3", "three"), said("a2"), user("u4", "four"), user("u5", "five"), user("u6", "six"), user("u7", "seven"), said("a3")];
   it("is the last five prompts up to the pinned one, and the chat's first prompt when it is not among them", () => {
-    expect(promptContext(rows, rows[8] as Extract<ChatRow, { k: "user" }>)).toEqual({ recent: ["three", "four", "five", "six", "seven"], first: "the first ask", latest: true });
-    expect(promptContext(rows, rows[3] as Extract<ChatRow, { k: "user" }>)).toEqual({ recent: ["the first ask", "two", "three"], first: null, latest: false });
+    expect(promptContext(rows, rows[8] as Extract<ChatRow, { k: "user" }>)).toEqual({ recent: ["three", "four", "five", "six", "seven"], first: "the first ask", latest: true, numbers: [3, 4, 5, 6, 7] });
+    expect(promptContext(rows, rows[3] as Extract<ChatRow, { k: "user" }>)).toEqual({ recent: ["the first ask", "two", "three"], first: null, latest: false, numbers: [1, 2, 3] });
+  });
+  it("numbers count the prompts not loaded yet (only the end was read)", () => {
+    expect(promptContext(rows, rows[8] as Extract<ChatRow, { k: "user" }>, 171).numbers).toEqual([174, 175, 176, 177, 178]);
+  });
+});
+
+describe("the messages' numbers (owner, 2026-11-30)", () => {
+  it("the strip says which number it names; the context lists each with its number, the first message as #1", () => {
+    render(<PromptStrip recent={["four", "five", "six"]} numbers={[176, 177, 178]} first="the first ask" />);
+    expect(screen.getByText("Your last message (#178)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show context" }));
+    const items = [...screen.getByRole("list", { name: "Context" }).querySelectorAll("li")];
+    expect(items.map((li) => li.querySelector("[data-prompt-no]")?.textContent)).toEqual(["#1", "#176", "#177", "#178"]);
+  });
+  it("an earlier message says its own number; without numbers there is none", () => {
+    const { unmount } = render(<PromptStrip recent={["four"]} numbers={[40]} latest={false} first={null} />);
+    expect(screen.getByText("Your earlier message (#40)")).toBeTruthy();
+    unmount();
+    render(<PromptStrip recent={["a line no prompt matches"]} first={null} />);
+    expect(screen.getByText("Your last message")).toBeTruthy();
   });
 });
 

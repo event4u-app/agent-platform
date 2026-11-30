@@ -481,10 +481,10 @@ function FixtureTerminal({ sessionKey: key, vars, events }: { sessionKey: string
     const id = promptAboveRow(s.prompts, top);
     const row = id && s.rows.find((r) => r.id === id);
     const next = row && row.k === "user" ? promptContext(s.rows, row) : null;
-    setStrip((cur) => (cur?.recent.at(-1) === next?.recent.at(-1) && cur?.latest === next?.latest ? cur : next));
+    setStrip((cur) => (cur?.numbers.at(-1) === next?.numbers.at(-1) ? cur : next));
   };
   return (
-    <HostedTerminal sessionKey={key} vars={vars} followTheme backend={backend} onExit={() => {}} onViewTop={events ? onViewTop : undefined} promptStrip={() => (strip ? <PromptStrip key={strip.recent.at(-1)} recent={strip.recent} first={strip.first} latest={strip.latest} /> : null)} />
+    <HostedTerminal sessionKey={key} vars={vars} followTheme backend={backend} onExit={() => {}} onViewTop={events ? onViewTop : undefined} promptStrip={() => (strip ? <PromptStrip key={strip.numbers.at(-1)} recent={strip.recent} first={strip.first} latest={strip.latest} numbers={strip.numbers} /> : null)} />
   );
 }
 
