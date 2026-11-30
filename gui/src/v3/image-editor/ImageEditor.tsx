@@ -5,12 +5,14 @@
  *  all of it. A message goes along with Send. The original is never changed: "Use in message" and "Send"
  *  hand over a new PNG. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { ArrowDown01, ArrowUp01, BringToFront, Circle, Copy, Crop, Droplets, Flashlight, Grid3x3, Hash, Highlighter, Image as ImageIcon, Minus, MousePointer2, MoveUpRight, Pencil, Redo2, Send, SendToBack, Square, Trash2, Type, Undo2, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowDown01, ArrowUp01, BringToFront, Check, Circle, ClipboardCopy, Copy, Crop, Download, Droplets, Flashlight, Grid3x3, Hash, Highlighter, Image as ImageIcon, Maximize, Minus, MousePointer2, MoveUpRight, Pencil, Redo2, Send, Square, SquareTerminal, Trash2, Type, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 
 import { cn } from "../../lib/utils.js";
 import { Button, IconButton } from "../../ui/Button.js";
 import { Kbd } from "../../ui/Typography.js";
 import { SubviewBar } from "../workbench.js";
+import { DockZones, Grip, Panel, Sep, dropTarget, isVertical, stopDown, turned, useBarsPlace, useInset, type BarsPlace, type Dock } from "./bars.js";
+import { copyEditedImage, exportEditedImage } from "./image-source.js";
 import {
   FONT_FAMILY,
   LINE_HEIGHT,
@@ -68,6 +70,7 @@ import {
   type Rect,
   type Tool,
   ARROW_STYLES,
+  pathOf,
   defaultBend,
   textBand,
 } from "./annotate.js";
@@ -99,6 +102,8 @@ export const TOOLS: { id: Tool; label: string; key: string; icon: ReactNode }[] 
   { id: "spotlight", label: "Spotlight", key: "s", icon: <Flashlight /> },
   { id: "crop", label: "Crop", key: "c", icon: <Crop /> },
 ];
+/** The tool bar's groups (design draft): select · shapes · text and steps · highlighter · hide · crop. */
+const TOOL_GROUPS: Tool[][] = [["select"], ["arrow", "rect", "ellipse", "line", "pen"], ["text", "counter"], ["highlight"], ["pixelate", "blur", "spotlight"], ["crop"]];
 const KIND_NAME: Record<Kind, string> = { arrow: "Arrow", rect: "Rectangle", ellipse: "Ellipse", line: "Line", pen: "Pen stroke", highlight: "Highlight", text: "Text", counter: "Numbered step", pixelate: "Pixelated area", blur: "Blurred area", spotlight: "Spotlight" };
 const ARROW_NAME: Record<ArrowStyle, string> = { straight: "Arrow", open: "Open arrow", double: "Double arrow", curved: "Curved arrow" };
 
@@ -149,7 +154,7 @@ function snapToText(m: Mark, img: CanvasImageSource): Mark {
 }
 
 /** The arrow's four looks, drawn as small icons so they read at a glance. */
-function ArrowStylePicker({ value, onPick }: { value: ArrowStyle; onPick: (a: ArrowStyle) => void }) {
+function ArrowStylePicker({ value, onPick, label = "Arrow style" }: { value: ArrowStyle; onPick: (a: ArrowStyle) => void; label?: string }) {
   const icon: Record<ArrowStyle, ReactNode> = {
     straight: <path d="M3 13 L13 3 M13 3 L7 4 L12 9 Z" fill="currentColor" />,
     open: <path d="M3 13 L13 3 M8 3 L13 3 L13 8" fill="none" />,
@@ -157,7 +162,7 @@ function ArrowStylePicker({ value, onPick }: { value: ArrowStyle; onPick: (a: Ar
     curved: <path d="M3 13 Q3 4 13 4 M13 4 L9 1.5 L9.5 6.5 Z" fill="none" />,
   };
   return (
-    <span role="radiogroup" aria-label="Arrow style" className="inline-flex items-center gap-0.5">
+    <span role="radiogroup" aria-label={label} className="inline-flex items-center gap-0.5">
       {ARROW_STYLES.map((a) => (
         <button key={a} type="button" role="radio" aria-checked={value === a} aria-label={ARROW_NAME[a]} title={ARROW_NAME[a]} onClick={() => onPick(a)} className={cn("inline-flex size-7 items-center justify-center rounded-md", value === a ? "bg-ac-brand-tint text-ac-brand-text" : "text-ac-soft hover:bg-ac-raise hover:text-ac-text")}>
           <svg viewBox="0 0 16 16" className="size-4" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -182,13 +187,19 @@ export interface ImageEditorProps {
   onBack: () => void;
   /** Put the edited image back where it came from (the composer's chip). PNG base64, no `data:` prefix. */
   onApply?: (png: string) => void;
-  /** Send the edited image with a message; absent where nothing can be sent. */
-  onSend?: (text: string, png: string) => void;
+  /** Send the edited image with a message; absent where nothing can be sent. `submit` is true for ⌘↵: in a
+   *  terminal that also presses Enter, in a chat it changes nothing. */
+  onSend?: (text: string, png: string, submit: boolean) => void;
+  /** Where Send goes (design draft, 2026-11-30): the chat ("Send to session", with Copy and Save to
+   *  Downloads) or a hosted terminal ("Type into terminal", "Paste path only"). */
+  target?: "session" | "terminal";
   /** Where the marks and the message are kept while the view is away (another tab, a remount): the same key
    *  brings them back. Back with "Discard marks", Send and Use in message clear it. */
   draftKey?: string;
   /** Marks to start with when there is no draft and the image is not one this editor made (the design canvas). */
   seed?: Doc;
+  /** The design canvas: a mark shown selected (with the select tool) and where the bars start, not stored. */
+  showcase?: { selected?: string; bars?: BarsPlace };
 }
 
 /** Unfinished edits by `draftKey`. Marks only — the image itself stays with whoever opened the editor. */
@@ -279,7 +290,7 @@ function useMeasure(): Measure {
 
 const isField = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.isContentEditable);
 
-export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, draftKey, seed }: ImageEditorProps) {
+export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, draftKey, seed, target = "session", showcase }: ImageEditorProps) {
   const measure = useMeasure();
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [failed, setFailed] = useState(false);
@@ -317,12 +328,12 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
   docRef.current = doc;
   const change = useCallback((fn: (d: Doc) => Doc) => setHist((h) => commit(h, fn(current(h)))), []);
 
-  const [tool, setTool] = useState<Tool>("arrow");
+  const [tool, setTool] = useState<Tool>(showcase?.selected ? "select" : "arrow");
   const [color, setColor] = useState<string>(COLORS[0]);
   const [size, setSize] = useState<Size>("m");
   const [hlColor, setHlColor] = useState<string>(HIGHLIGHT_DEFAULT);
   const [arrowStyle, setArrowStyle] = useState<ArrowStyle>("straight");
-  const [selId, setSelIdState] = useState<string | null>(null);
+  const [selId, setSelIdState] = useState<string | null>(showcase?.selected ?? null);
   /** How the selection came about: picked on purpose (click, Tab, ⌘-click) or just drawn. A mark only just
    *  drawn takes colour, size and Delete, but not the next drag — that starts the next mark, even on its tip. */
   const [selBy, setSelBy] = useState<"pick" | "drawn">("pick");
@@ -380,7 +391,11 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
   useEffect(() => {
     const el = stage.current;
     if (!el) return;
-    const measureRoom = () => setRoom({ w: el.clientWidth - 32, h: el.clientHeight - 32 });
+    const measureRoom = () => {
+      const cs = getComputedStyle(el.firstElementChild ?? el);
+      const px = (v: string) => parseFloat(v) || 0;
+      setRoom({ w: el.clientWidth - px(cs.paddingLeft) - px(cs.paddingRight), h: el.clientHeight - px(cs.paddingTop) - px(cs.paddingBottom) });
+    };
     measureRoom();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(measureRoom);
@@ -828,6 +843,7 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
     if (mod && k === "-") return handled(), zoomTo(zoomStep(view, -1));
     if (mod && k === "0") return handled(), setZoom("fit");
     if (mod && k === "d" && sel) return handled(), duplicateSel();
+    if (mod && e.key === "Enter" && onSend) return handled(), send(true);
     if (mod && e.key === "]" && sel) return handled(), reorderSel("front");
     if (mod && e.key === "[" && sel) return handled(), reorderSel("back");
     if (!onButton && e.key === "Tab" && !mod && !e.altKey && e.target instanceof Node && stage.current?.contains(e.target)) {
@@ -846,7 +862,7 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
       if (drag.current) return handled(), cancelDrag();
       if (leaving) return handled(), setLeaving(false);
       if (selId) return handled(), setSelId(null);
-      return;
+      return handled(), back();
     }
     if (!onButton && e.key === "Enter" && sel?.kind === "text") return handled(), startEdit(sel);
     if (!onButton && sel && e.key.startsWith("Arrow")) {
@@ -881,7 +897,32 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
       }
     }, 0);
   };
-  const send = () => onSend && finish((png) => onSend(message.trim(), png));
+  const send = (submit = false) => onSend && finish((png) => onSend(message.trim(), png, submit));
+  /** Copy and Save keep the editor open: the PNG is made without finishing the draft. */
+  const [note, setNote] = useState<string | null>(null);
+  const keep = async (what: "copy" | "save") => {
+    if (!img || busy) return;
+    commitText();
+    setError(null);
+    try {
+      const png = exportPng(img, docRef.current);
+      rememberOrigin(png, { src: drawnOn, doc: docRef.current });
+      if (what === "copy") {
+        await copyEditedImage(png);
+        setNote("Copied");
+      } else {
+        const path = await exportEditedImage(png, name);
+        setNote(`Saved to ${path.split(/[\\/]/).slice(-2).join("/")}`);
+      }
+    } catch (err) {
+      setError(what === "copy" ? "The image could not be copied." : `The image could not be saved: ${(err as Error)?.message ?? err}`);
+    }
+  };
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => setNote(null), 2500);
+    return () => clearTimeout(t);
+  }, [note]);
   const apply = () => onApply && finish((png) => onApply(png));
   const dirty = canUndo(hist);
   const back = () => {
@@ -906,9 +947,259 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
   const typingWidth = typing ? Math.ceil(Math.max(measure("Type", typing.size), ...typing.text.split("\n").map((l) => measure(l, typing.size))) * view + typing.size * view * 0.6 + 4) : 0;
   const handlesLive = !!sel && (tool === "select" || selBy === "pick");
 
+  // ---- Bars (design draft 2026-11-30: they move, dock top / left / right, turn vertical) ----
+  const area = useRef<HTMLDivElement>(null);
+  const toolsBox = useRef<HTMLDivElement>(null);
+  const optionsBox = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useBarsPlace(showcase?.bars);
+  const [dragging, setDragging] = useState<{ which: "tools" | "options"; at: Pt; target: Dock | null } | null>(null);
+  const vertical = isVertical(place.tools);
+  const dock = place.tools.dock;
+  const inset = useInset(toolsBox, dock, [vertical, place.options.attached, tool, sel?.kind, !!doc.crop]);
+  const [colorsOpen, setColorsOpen] = useState(false);
+  useEffect(() => setColorsOpen(false), [selId]);
+
+  const toolHint =
+    tool === "select"
+      ? "Click a mark or Tab to walk them · drag to move · ⌫ deletes"
+      : tool === "arrow"
+        ? arrowStyle === "curved"
+          ? "Curved: drag the middle handle"
+          : "⇧ keeps it to 45°"
+        : tool === "highlight"
+          ? "Snaps to the text line when you let go"
+          : tool === "pixelate" || tool === "blur" || tool === "spotlight"
+            ? "Drag over the part to hide or show"
+            : tool === "text" || tool === "counter"
+              ? "Click or drag on the image"
+              : tool === "crop"
+                ? "Drag to crop"
+                : "";
+  const withColour = tool !== "select" && tool !== "pixelate" && tool !== "blur" && tool !== "spotlight" && tool !== "crop";
+  const withSize = withColour && tool !== "highlight";
+  const optionsVertical = place.options.attached ? vertical : false;
+
+  const colourGroup = (
+    <div role="radiogroup" aria-label={forHighlight ? "Highlight colour" : "Colour"} className={cn("grid shrink-0 gap-1.5 p-1", optionsVertical ? "grid-cols-4" : "grid-flow-col")}>
+      {COLORS.map((c) => (
+        <button key={c} type="button" role="radio" aria-checked={shownColor === c} aria-label={COLOR_NAME[c]} title={COLOR_NAME[c]} onClick={() => pickColor(c)} className={cn("size-4 rounded-full border", shownColor === c ? "border-ac-text ring-2 ring-ac-brand-line" : "border-ac-line2")} style={{ background: c }} />
+      ))}
+    </div>
+  );
+  const sizeGroup = (
+    <div role="radiogroup" aria-label="Size" className="flex shrink-0 gap-0.5">
+      {SIZES.map((sz) => (
+        <button key={sz} type="button" role="radio" aria-checked={size === sz} aria-label={SIZE_NAME[sz]} title={SIZE_NAME[sz]} onClick={() => pickSize(sz)} className={cn("inline-flex h-6 w-7 items-center justify-center rounded-md", size === sz ? "bg-ac-panel" : "hover:bg-ac-panel")}>
+          <span className="rounded-full bg-ac-soft" style={{ width: 14, height: { s: 2, m: 4, l: 7 }[sz] }} />
+        </button>
+      ))}
+    </div>
+  );
+  const cropGroup = doc.crop ? (
+    <>
+      <span className="px-1 text-ac-soft">
+        Crop {Math.round(doc.crop.w)} × {Math.round(doc.crop.h)}
+      </span>
+      <Button size="sm" variant="ghost" onClick={() => change((d) => ({ ...d, crop: null }))}>
+        Remove crop
+      </Button>
+    </>
+  ) : null;
+  const optionsBody = (
+    <>
+      {place.options.attached ? null : (
+        <Grip
+          label="Move the options"
+          area={area}
+          bar={optionsBox}
+          onDrag={(at) => setDragging(at ? { which: "options", at, target: null } : null)}
+          onDrop={(at) => setPlace((p) => ({ ...p, options: { attached: false, x: at.x, y: at.y } }))}
+          onReset={() => setPlace((p) => ({ ...p, options: { attached: true } }))}
+        />
+      )}
+      {withColour && colourGroup}
+      {withSize && (
+        <>
+          <Sep vertical={optionsVertical} />
+          {sizeGroup}
+        </>
+      )}
+      {tool === "arrow" && (
+        <>
+          <Sep vertical={optionsVertical} />
+          <ArrowStylePicker value={arrowStyle} onPick={pickArrow} />
+        </>
+      )}
+      {tool === "crop" && cropGroup}
+      {toolHint && !(tool === "crop" && doc.crop) && <span className={cn("px-1.5 text-[11.5px] text-ac-muted", optionsVertical ? "w-[132px] whitespace-normal" : "whitespace-nowrap")}>{toolHint}</span>}
+      {place.options.attached && (
+        <button type="button" aria-label="Detach the options" title="Drag the options off on their own" onPointerDown={(e) => {
+          // A drag from here takes the options off the tool bar, to where it is dropped.
+          if (e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const a = area.current?.getBoundingClientRect();
+          const b = optionsBox.current?.getBoundingClientRect();
+          if (!a || !b) return;
+          const off = { x: e.clientX - b.left, y: e.clientY - b.top };
+          const at = (ev: PointerEvent) => ({ x: Math.max(0, Math.min(ev.clientX - a.left - off.x, a.width - b.width)), y: Math.max(0, Math.min(ev.clientY - a.top - off.y, a.height - b.height)) });
+          const move = (ev: PointerEvent) => setDragging({ which: "options", at: at(ev), target: null });
+          const upH = (ev: PointerEvent) => {
+            window.removeEventListener("pointermove", move);
+            window.removeEventListener("pointerup", upH);
+            setDragging(null);
+            const to = at(ev);
+            if (Math.hypot(to.x - (b.left - a.left), to.y - (b.top - a.top)) > 8) setPlace((p) => ({ ...p, options: { attached: false, x: to.x, y: to.y } }));
+          };
+          window.addEventListener("pointermove", move);
+          window.addEventListener("pointerup", upH);
+        }} className="inline-flex size-5 shrink-0 cursor-grab items-center justify-center rounded text-ac-faint hover:text-ac-soft">
+          <svg viewBox="0 0 10 10" width="9" height="9" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
+            <path d="M1 4h8M1 7h8" />
+          </svg>
+        </button>
+      )}
+    </>
+  );
+  const optionsShown = withColour || !!toolHint || (tool === "crop" && !!doc.crop);
+
+  const toolsBar = (
+    <Panel vertical={vertical} role="toolbar" aria-label="Tools" aria-orientation={vertical ? "vertical" : "horizontal"}>
+      <Grip
+        label="Move the tool bar"
+        vertical={vertical}
+        area={area}
+        bar={toolsBox}
+        onDrag={(at, ptr) => setDragging(at && ptr ? { which: "tools", at, target: dropTarget(ptr, area.current?.clientWidth ?? 0) } : null)}
+        onDrop={(at, ptr, w) => {
+          const to = dropTarget(ptr, w);
+          setPlace((p) => ({ ...p, tools: to ? { dock: to } : { dock: "free", x: at.x, y: at.y, vertical } }));
+        }}
+        onReset={() => setPlace((p) => ({ ...p, tools: { dock: "top" } }))}
+      />
+      {TOOL_GROUPS.map((g, gi) => (
+        <span key={gi} className={cn("flex items-center gap-0.5", vertical ? "flex-col" : "flex-row")}>
+          {gi > 0 && <Sep vertical={vertical} />}
+          {g.map((id) => {
+            const t = TOOLS.find((x) => x.id === id)!;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                aria-label={t.label}
+                aria-pressed={tool === t.id}
+                aria-keyshortcuts={t.key.toUpperCase()}
+                title={`${t.label}  ${t.key.toUpperCase()}`}
+                onClick={() => pickTool(t.id)}
+                className={cn("inline-flex h-[30px] w-8 shrink-0 items-center justify-center rounded-md [&_svg]:size-4", tool === t.id ? "bg-ac-brand-tint text-ac-brand-text ring-1 ring-inset ring-ac-brand-line" : "text-ac-soft hover:bg-ac-panel hover:text-ac-text")}
+              >
+                {t.icon}
+              </button>
+            );
+          })}
+        </span>
+      ))}
+      <Sep vertical={vertical} />
+      <button type="button" aria-label={vertical ? "Make the tool bar horizontal" : "Make the tool bar vertical"} title="Vertical / horizontal" onClick={() => setPlace((p) => ({ ...p, tools: turned(p.tools) }))} className="inline-flex h-[30px] w-[26px] shrink-0 items-center justify-center rounded-md text-ac-faint hover:bg-ac-panel hover:text-ac-soft">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
+          <rect x="3" y="9" width="12" height="6" rx="1.5" />
+          <path d="M18 4v10M15.5 11.5 18 14l2.5-2.5" />
+        </svg>
+      </button>
+    </Panel>
+  );
+  const optionsPanel = optionsShown && (
+    <Panel vertical={optionsVertical} className={cn("rounded-[10px] bg-ac-panel px-1.5 py-1", optionsVertical && "items-start")} aria-label="Options">
+      {optionsBody}
+    </Panel>
+  );
+  const freeAt = place.tools.dock === "free" ? { left: place.tools.x, top: place.tools.y } : null;
+  const groupStyle: React.CSSProperties =
+    dragging?.which === "tools"
+      ? { left: dragging.at.x, top: dragging.at.y }
+      : dock === "top"
+        ? { top: 10, left: "50%", transform: "translateX(-50%)" }
+        : dock === "left"
+          ? { left: 10, top: "50%", transform: "translateY(-50%)" }
+          : dock === "right"
+            ? { right: 10, top: "50%", transform: "translateY(-50%)" }
+            : { ...freeAt };
+  const groupFlex = !place.options.attached ? "" : vertical ? (dock === "right" ? "flex-row-reverse items-start" : "flex-row items-start") : "flex-col items-center";
+  const optionsFreeStyle: React.CSSProperties | null = place.options.attached ? null : dragging?.which === "options" ? { left: dragging.at.x, top: dragging.at.y } : { left: place.options.x, top: place.options.y };
+
+  // The selected mark's own bar, next to it (as in CleanShot): colour, style, order, duplicate, delete.
+  const selBounds = showSel && sel && !live ? boundsOf(sel, measure) : null;
+  const selBarAbove = selBounds ? selBounds.y * view > 52 : true;
+  const selColour = sel && "color" in sel ? (sel as { color: string }).color : null;
+  const selectionBar = selBounds && sel && (
+    <div
+      onPointerDown={stopDown}
+      className="absolute z-10 -translate-x-1/2"
+      style={{ left: (selBounds.x + selBounds.w / 2) * view, top: selBarAbove ? selBounds.y * view - 46 : (selBounds.y + selBounds.h) * view + 12 }}
+    >
+      <Panel aria-label={`${selName} options`} className="rounded-[10px] p-0.5">
+        {selColour && (
+          <>
+            <button type="button" aria-label="Colour of the selection" aria-expanded={colorsOpen} title="Colour" onClick={() => setColorsOpen((o) => !o)} className="mx-1 inline-flex size-6 items-center justify-center rounded-md hover:bg-ac-panel">
+              <span className="size-4 rounded-full border border-ac-text ring-2 ring-ac-brand-line" style={{ background: selColour }} />
+            </button>
+            {colorsOpen && (
+              <div role="radiogroup" aria-label="Selection colour" className="flex gap-1 px-1">
+                {COLORS.map((c) => (
+                  <button key={c} type="button" role="radio" aria-checked={selColour === c} aria-label={COLOR_NAME[c]} title={COLOR_NAME[c]} onClick={() => (restyleSel({ color: c }), setColorsOpen(false))} className="size-4 rounded-full border border-ac-line2" style={{ background: c }} />
+                ))}
+              </div>
+            )}
+            <Sep />
+          </>
+        )}
+        {sel.kind === "arrow" && (
+          <>
+            <ArrowStylePicker value={(sel as { style?: ArrowStyle }).style ?? "straight"} onPick={pickArrow} label="Style of the selected arrow" />
+            <Sep />
+          </>
+        )}
+        {sel.kind === "counter" && (
+          <>
+            <IconButton label="Earlier step" className="size-7" onClick={() => shiftSel(-1)}>
+              <ArrowUp01 />
+            </IconButton>
+            <IconButton label="Later step" className="size-7" onClick={() => shiftSel(1)}>
+              <ArrowDown01 />
+            </IconButton>
+            <Sep />
+          </>
+        )}
+        {sel.kind === "text" && (
+          <>
+            <IconButton label="Edit text  ↵" className="size-7" onClick={() => startEdit(sel)}>
+              <Type />
+            </IconButton>
+            <Sep />
+          </>
+        )}
+        <IconButton label="Duplicate  ⌘D" className="size-7" onClick={duplicateSel}>
+          <Copy />
+        </IconButton>
+        <IconButton label="Bring to front  ⌘]" className="size-7" onClick={() => reorderSel("front")}>
+          <BringToFront />
+        </IconButton>
+        <IconButton label="Delete  ⌫" className="size-7 text-ac-alert-text hover:text-ac-alert-text" onClick={deleteSel}>
+          <Trash2 />
+        </IconButton>
+      </Panel>
+    </div>
+  );
+
+  const toTerminal = target === "terminal";
   return (
     <section aria-label={`Edit image ${name}`} data-image-editor="" className="flex min-h-0 flex-1 flex-col" onKeyDown={onKey}>
       <SubviewBar parentTitle={parentTitle} onBack={back} icon={<ImageIcon className="size-3.5 shrink-0 text-ac-muted" aria-hidden />} label={name}>
+        {img && (
+          <span className="ml-2 shrink-0 font-ac-mono text-[11px] text-ac-faint">
+            {W} × {H} · {doc.marks.length} {doc.marks.length === 1 ? "mark" : "marks"}
+          </span>
+        )}
         <span className="ml-auto flex shrink-0 items-center gap-0.5">
           {leaving ? (
             <span role="alert" className="flex items-center gap-2 text-[12px] text-ac-soft">
@@ -929,203 +1220,168 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
                 <Redo2 />
               </IconButton>
               <span className="mx-1 h-4 w-px bg-ac-line" />
-              <IconButton label="Zoom out  ⌘−" disabled={!img} onClick={() => zoomTo(zoomStep(view, -1))}>
-                <ZoomOut />
-              </IconButton>
-              <button type="button" disabled={!img} aria-label={`Zoom ${pct}%, fit to the view`} title="Fit to the view  ⌘0" onClick={() => setZoom("fit")} className={cn("h-7 min-w-[52px] rounded-md px-1.5 font-ac-mono text-[11.5px] hover:bg-ac-raise", zoom === "fit" ? "text-ac-muted" : "text-ac-text")}>
-                {pct}%
-              </button>
-              <IconButton label="Zoom in  ⌘+" disabled={!img} onClick={() => zoomTo(zoomStep(view, 1))}>
-                <ZoomIn />
+              <span className="flex items-center rounded-md border border-ac-line">
+                <IconButton label="Zoom out  ⌘−" className="size-7" disabled={!img} onClick={() => zoomTo(zoomStep(view, -1))}>
+                  <ZoomOut />
+                </IconButton>
+                <button type="button" disabled={!img} aria-label={`Zoom ${pct}%, fit to the view`} title="Fit to the view  ⌘0" onClick={() => setZoom("fit")} className={cn("h-7 min-w-[48px] px-1 font-ac-mono text-[11.5px] hover:bg-ac-raise", zoom === "fit" ? "text-ac-muted" : "text-ac-text")}>
+                  {pct}%
+                </button>
+                <IconButton label="Zoom in  ⌘+" className="size-7" disabled={!img} onClick={() => zoomTo(zoomStep(view, 1))}>
+                  <ZoomIn />
+                </IconButton>
+              </span>
+              <IconButton label="Fit to the view  ⌘0" disabled={!img} onClick={() => setZoom("fit")}>
+                <Maximize />
               </IconButton>
             </>
           )}
         </span>
       </SubviewBar>
-      <div className="flex min-h-0 flex-1">
-        <div role="toolbar" aria-label="Tools" aria-orientation="vertical" className="flex w-12 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-ac-line bg-ac-panel py-2">
-          {TOOLS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              aria-label={t.label}
-              aria-pressed={tool === t.id}
-              aria-keyshortcuts={t.key.toUpperCase()}
-              title={`${t.label}  ${t.key.toUpperCase()}`}
-              onClick={() => pickTool(t.id)}
-              className={cn("inline-flex size-8 shrink-0 items-center justify-center rounded-md [&_svg]:size-4", tool === t.id ? "bg-ac-brand-tint text-ac-brand-text" : "text-ac-soft hover:bg-ac-raise hover:text-ac-text")}
-            >
-              {t.icon}
-            </button>
-          ))}
-          <div className="my-1.5 h-px w-6 shrink-0 bg-ac-line" />
-          <div role="radiogroup" aria-label={forHighlight ? "Highlight colour" : "Colour"} className="grid shrink-0 grid-cols-2 gap-1">
-            {COLORS.map((c) => (
-              <button key={c} type="button" role="radio" aria-checked={shownColor === c} aria-label={COLOR_NAME[c]} title={COLOR_NAME[c]} onClick={() => pickColor(c)} className={cn("size-4 rounded-full border", shownColor === c ? "border-ac-text ring-2 ring-ac-brand-line" : "border-ac-line2")} style={{ background: c }} />
-            ))}
-          </div>
-          <div className="my-1.5 h-px w-6 shrink-0 bg-ac-line" />
-          <div role="radiogroup" aria-label="Size" className="flex shrink-0 flex-col gap-0.5">
-            {SIZES.map((s) => (
-              <button key={s} type="button" role="radio" aria-checked={size === s} aria-label={SIZE_NAME[s]} title={SIZE_NAME[s]} onClick={() => pickSize(s)} className={cn("inline-flex size-8 items-center justify-center rounded-md", size === s ? "bg-ac-raise" : "hover:bg-ac-raise")}>
-                <span className="rounded-full bg-ac-soft" style={{ width: 14, height: { s: 2, m: 4, l: 7 }[s] }} />
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex h-8 shrink-0 items-center gap-1 border-b border-ac-line bg-ac-panel px-2 text-[12px]">
-            {sel ? (
-              <>
-                <span className="px-1 font-medium text-ac-text">{selName}</span>
-                {sel.kind === "arrow" && <ArrowStylePicker value={(sel as { style?: ArrowStyle }).style ?? "straight"} onPick={pickArrow} />}
-                {sel.kind === "counter" && (
-                  <>
-                    <IconButton label="Earlier step" className="size-7" onClick={() => shiftSel(-1)}>
-                      <ArrowUp01 />
-                    </IconButton>
-                    <IconButton label="Later step" className="size-7" onClick={() => shiftSel(1)}>
-                      <ArrowDown01 />
-                    </IconButton>
-                  </>
-                )}
-                {sel.kind === "text" && (
-                  <Button size="sm" variant="ghost" onClick={() => startEdit(sel)}>
-                    <Type /> Edit text <Kbd>↵</Kbd>
-                  </Button>
-                )}
-                <IconButton label="Duplicate  ⌘D" className="size-7" onClick={duplicateSel}>
-                  <Copy />
-                </IconButton>
-                <IconButton label="Bring to front  ⌘]" className="size-7" onClick={() => reorderSel("front")}>
-                  <BringToFront />
-                </IconButton>
-                <IconButton label="Send to back  ⌘[" className="size-7" onClick={() => reorderSel("back")}>
-                  <SendToBack />
-                </IconButton>
-                <IconButton label="Delete  ⌫" className="size-7" onClick={deleteSel}>
-                  <Trash2 />
-                </IconButton>
-              </>
-            ) : tool === "crop" && doc.crop ? (
-              <>
-                <span className="px-1 text-ac-soft">
-                  Crop {Math.round(doc.crop.w)} × {Math.round(doc.crop.h)} — drag inside to move it, its handles to resize
-                </span>
-                <Button size="sm" variant="ghost" onClick={() => change((d) => ({ ...d, crop: null }))}>
-                  Remove crop
-                </Button>
-              </>
-            ) : tool === "arrow" ? (
-              <>
-                <ArrowStylePicker value={arrowStyle} onPick={pickArrow} />
-                <span className="truncate px-1 text-ac-muted">{arrowStyle === "curved" ? "Drag on the image; to bend it more or less, select it (V) and pull its middle handle" : "Drag on the image; ⇧ keeps it to 45°"}</span>
-              </>
+      <div ref={area} className="relative flex min-h-0 flex-1 flex-col">
+        <div ref={stage} tabIndex={0} aria-label="Image canvas" className="relative min-h-0 flex-1 overflow-auto bg-ac-bg bg-[radial-gradient(var(--ac-line)_1px,transparent_1px)] [background-size:16px_16px] outline-none">
+          <div className="flex min-h-full w-max min-w-full items-center justify-center p-4" style={{ paddingTop: Math.max(16, inset.top + 12), paddingLeft: Math.max(16, inset.left + 12), paddingRight: Math.max(16, inset.right + 12) }}>
+            {failed ? (
+              <p role="alert" className="text-[13px] text-ac-alert-text">
+                This image could not be opened.
+              </p>
+            ) : !img ? (
+              <p className="text-[13px] text-ac-muted">Loading…</p>
             ) : (
-              <span className="truncate px-1 text-ac-muted">{tool === "select" ? "Click a mark or press Tab to select it, drag or arrow keys to move it, Delete removes it" : `${toolLabel}: drag on the image${tool === "text" || tool === "counter" ? " — or click" : ""}. Marks stay editable: ⌘-click or V to select, Tab to walk them, double-click a text to change it`}</span>
+              <div className="relative shrink-0" style={{ width: cssW, height: cssH, cursor, touchAction: "none" }} onPointerDown={down} onPointerMove={moveH} onPointerUp={up} onPointerCancel={cancelDrag} onDoubleClick={(e) => {
+                const t = hitTest(doc.marks, toImage(e), tol, measure);
+                if (t?.kind === "text") startEdit(t);
+              }}>
+                <canvas ref={canvas} data-editor-canvas="" role="img" aria-label={`${name} — ${toolLabel} tool`} className="block size-full rounded-md shadow-[0_12px_36px_rgba(0,0,0,0.45)]" />
+                {(showSel || cropHandles.length > 0) && (
+                  <svg data-selection="" aria-hidden className="pointer-events-none absolute inset-0 overflow-visible" width={cssW} height={cssH} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+                    {showSel && sel && (sel.kind === "arrow" || sel.kind === "line" ? <path d={pathOf(sel).map((q, i) => `${i ? "L" : "M"}${q.x} ${q.y}`).join(" ")} fill="none" vectorEffect="non-scaling-stroke" strokeWidth={1} strokeDasharray="4 3" style={{ stroke: "var(--ac-brand)" }} /> : <SelBox r={boundsOf(sel, measure)} pad={4 / view} />)}
+                    {showSel && sel && handlesLive && handlesOf(sel, measure).map(({ h, at }) => <HandleDot key={h} id={h} at={at} size={hs} round={reshapeOf(sel.kind) === "ends"} />)}
+                    {cropHandles.map(({ h, at }) => (
+                      <HandleDot key={`crop:${h}`} id={`crop:${h}`} at={at} size={hs} cursorOf={h} />
+                    ))}
+                  </svg>
+                )}
+                {selectionBar}
+                {typing && (
+                  <textarea
+                    ref={textBox}
+                    aria-label="Text on the image"
+                    value={typing.text}
+                    rows={typing.text.split("\n").length}
+                    spellCheck={false}
+                    placeholder="Type"
+                    onChange={(e) => typingRef.current && setTyping({ ...typingRef.current, text: e.target.value })}
+                    onBlur={onTextBlur}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.nativeEvent.isComposing) return;
+                      // Enter keeps the text (⇧↵ for a new line); Esc keeps it too — nothing typed is thrown away.
+                      if ((e.key === "Enter" && !e.shiftKey) || e.key === "Escape") {
+                        e.preventDefault();
+                        commitText(true);
+                      }
+                    }}
+                    className="absolute resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0 font-semibold outline-dashed outline-1 outline-offset-4 outline-ac-brand-line placeholder:text-ac-faint"
+                    style={{
+                      left: typing.at.x * view,
+                      top: typing.at.y * view,
+                      width: typingWidth,
+                      color: typing.color,
+                      caretColor: typing.color,
+                      fontSize: typing.size * view,
+                      fontFamily: FONT_FAMILY,
+                      lineHeight: LINE_HEIGHT,
+                      textShadow: `0 0 2px ${outlineFor(typing.color)}, 0 0 1px ${outlineFor(typing.color)}`,
+                    }}
+                  />
+                )}
+              </div>
             )}
-            {img && <span className="ml-auto shrink-0 font-ac-mono text-[11px] text-ac-faint">{W} × {H}</span>}
-          </div>
-          <div ref={stage} tabIndex={0} aria-label="Image canvas" className="relative min-h-0 flex-1 overflow-auto bg-ac-bg outline-none">
-            <div className="flex min-h-full w-max min-w-full items-center justify-center p-4">
-              {failed ? (
-                <p role="alert" className="text-[13px] text-ac-alert-text">
-                  This image could not be opened.
-                </p>
-              ) : !img ? (
-                <p className="text-[13px] text-ac-muted">Loading…</p>
-              ) : (
-                <div className="relative shrink-0" style={{ width: cssW, height: cssH, cursor, touchAction: "none" }} onPointerDown={down} onPointerMove={moveH} onPointerUp={up} onPointerCancel={cancelDrag} onDoubleClick={(e) => {
-                  const t = hitTest(doc.marks, toImage(e), tol, measure);
-                  if (t?.kind === "text") startEdit(t);
-                }}>
-                  <canvas ref={canvas} data-editor-canvas="" role="img" aria-label={`${name} — ${toolLabel} tool`} className="block size-full rounded-md" />
-                  {(showSel || cropHandles.length > 0) && (
-                    <svg data-selection="" aria-hidden className="pointer-events-none absolute inset-0 overflow-visible" width={cssW} height={cssH} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
-                      {showSel && sel && (sel.kind === "arrow" || sel.kind === "line" ? <line x1={sel.a.x} y1={sel.a.y} x2={sel.b.x} y2={sel.b.y} vectorEffect="non-scaling-stroke" strokeWidth={1} strokeDasharray="4 3" style={{ stroke: "var(--ac-brand)" }} /> : <SelBox r={boundsOf(sel, measure)} pad={4 / view} />)}
-                      {showSel && sel && handlesLive && handlesOf(sel, measure).map(({ h, at }) => <HandleDot key={h} id={h} at={at} size={hs} round={reshapeOf(sel.kind) === "ends"} />)}
-                      {cropHandles.map(({ h, at }) => (
-                        <HandleDot key={`crop:${h}`} id={`crop:${h}`} at={at} size={hs} cursorOf={h} />
-                      ))}
-                    </svg>
-                  )}
-                  {typing && (
-                    <textarea
-                      ref={textBox}
-                      aria-label="Text on the image"
-                      value={typing.text}
-                      rows={typing.text.split("\n").length}
-                      spellCheck={false}
-                      placeholder="Type"
-                      onChange={(e) => typingRef.current && setTyping({ ...typingRef.current, text: e.target.value })}
-                      onBlur={onTextBlur}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onKeyDown={(e) => {
-                        e.stopPropagation();
-                        if (e.nativeEvent.isComposing) return;
-                        // Enter keeps the text (⇧↵ for a new line); Esc keeps it too — nothing typed is thrown away.
-                        if ((e.key === "Enter" && !e.shiftKey) || e.key === "Escape") {
-                          e.preventDefault();
-                          commitText(true);
-                        }
-                      }}
-                      className="absolute resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0 font-semibold outline-dashed outline-1 outline-offset-4 outline-ac-brand-line placeholder:text-ac-faint"
-                      style={{
-                        left: typing.at.x * view,
-                        top: typing.at.y * view,
-                        width: typingWidth,
-                        color: typing.color,
-                        caretColor: typing.color,
-                        fontSize: typing.size * view,
-                        fontFamily: FONT_FAMILY,
-                        lineHeight: LINE_HEIGHT,
-                        textShadow: `0 0 2px ${outlineFor(typing.color)}, 0 0 1px ${outlineFor(typing.color)}`,
-                      }}
-                    />
-                  )}
-                </div>
-              )}
-            </div>
           </div>
         </div>
+        {dragging?.which === "tools" && <DockZones target={dragging.target} />}
+        <div ref={toolsBox} data-bars="" data-dock={dragging?.which === "tools" ? "drag" : dock} onPointerDown={stopDown} className={cn("pointer-events-none absolute z-30 flex gap-1.5", groupFlex)} style={groupStyle}>
+          {toolsBar}
+          {place.options.attached && <div ref={optionsBox}>{optionsPanel}</div>}
+        </div>
+        {!place.options.attached && optionsPanel && (
+          <div ref={optionsBox} onPointerDown={stopDown} className="absolute z-30" style={optionsFreeStyle ?? undefined}>
+            {optionsPanel}
+          </div>
+        )}
       </div>
       <p role="status" className="sr-only">
         {sel ? `${selName} (${doc.marks.findIndex((m) => m.id === sel.id) + 1} of ${doc.marks.length}) selected. Arrow keys move it, Option and arrow keys resize it, Delete removes it, Tab selects the next.` : ""}
       </p>
-      <div className="flex shrink-0 items-end gap-2 border-t border-ac-line bg-ac-rail px-3 py-2.5">
+      <div className="flex shrink-0 items-end gap-2.5 border-t border-ac-line bg-ac-panel px-3 py-2.5">
         {onSend ? (
           <textarea
-            aria-label="Message with the image"
+            aria-label={toTerminal ? "Text typed after the path" : "Message with the image"}
             value={message}
             rows={2}
-            placeholder="Say what to look at — sent with the image"
+            placeholder={toTerminal ? "Text typed after the path (optional) — ⇧↵ new line" : "Say what to look at — it goes with the image · ⇧↵ new line"}
             onChange={(e) => setMessage(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
-                send();
+                send(e.metaKey || e.ctrlKey);
               }
             }}
-            className="min-h-[44px] flex-1 resize-none rounded-md border border-ac-line2 bg-ac-bg px-2.5 py-1.5 text-[13px] text-ac-text outline-none placeholder:text-ac-faint focus:border-ac-brand-line"
+            className="min-h-[52px] flex-1 resize-none rounded-[10px] border border-ac-line2 bg-ac-bg px-2.5 py-1.5 text-[13px] text-ac-text outline-none placeholder:text-ac-faint focus:border-ac-brand-line"
           />
         ) : (
           <span className="flex-1 self-center text-[11.5px] text-ac-muted">{dirty ? "The original stays as it was." : "Draw on the image, then use it."}</span>
         )}
-        {error && (
-          <p role="alert" className="self-center text-[12px] text-ac-alert-text">
-            {error}
-          </p>
-        )}
-        {onApply && (
-          <Button variant="secondary" disabled={!img || busy} onClick={apply}>
-            Use in message
-          </Button>
-        )}
-        {onSend && (
-          <Button variant="primary" aria-label="Send image and message" disabled={!img || busy} onClick={send}>
-            <Send /> {busy ? "Preparing…" : "Send"} <Kbd>↵</Kbd>
-          </Button>
-        )}
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          {error ? (
+            <p role="alert" className="text-[11.5px] text-ac-alert-text">
+              {error}
+            </p>
+          ) : note ? (
+            <p role="status" className="flex items-center gap-1 text-[11.5px] text-ac-ok-text">
+              <Check className="size-3.5" aria-hidden /> {note}
+            </p>
+          ) : (
+            <p className="text-[11.5px] text-ac-faint">{toTerminal ? "The terminal keeps running behind this view" : "Marks stay editable until you send"}</p>
+          )}
+          <div className="flex gap-1.5">
+            {toTerminal ? (
+              <>
+                {onApply && (
+                  <Button variant="secondary" disabled={!img || busy} onClick={apply}>
+                    Paste path only
+                  </Button>
+                )}
+                {onSend && (
+                  <Button variant="primary" aria-label="Type into terminal" title="Types the path and your text; ⌘↵ also presses Enter" disabled={!img || busy} onClick={() => send(false)}>
+                    <SquareTerminal /> {busy ? "Preparing…" : "Type into terminal"} <Kbd>⌘↵</Kbd>
+                  </Button>
+                )}
+              </>
+            ) : (
+              <>
+                <Button variant="secondary" disabled={!img || busy} onClick={() => void keep("copy")}>
+                  <ClipboardCopy /> Copy
+                </Button>
+                <Button variant="secondary" disabled={!img || busy} onClick={() => void keep("save")}>
+                  <Download /> Save to Downloads
+                </Button>
+                {onApply && (
+                  <Button variant="secondary" disabled={!img || busy} onClick={apply}>
+                    Use in message
+                  </Button>
+                )}
+                {onSend && (
+                  <Button variant="primary" aria-label="Send image and message" disabled={!img || busy} onClick={() => send(false)}>
+                    <Send /> {busy ? "Preparing…" : "Send to session"} <Kbd>⌘↵</Kbd>
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
       </div>
     </section>
   );
