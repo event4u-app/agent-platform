@@ -1043,7 +1043,10 @@ export function V3Window({
   const systemAsks = foundNeeds.filter((n) => !needSession(n)).length;
   const sessionAsks = foundNeeds.length - systemAsks + waiting.filter((x) => !foundNeeds.some((n) => needSession(n) === x.key)).length;
   const sessionsWindow = (
-    <aside aria-label="Sessions window" data-loaded={data.loading ? "false" : "true"} aria-busy={data.loading || undefined} className="flex w-[300px] shrink-0 flex-col overflow-hidden bg-ac-panel">
+    <aside aria-label="Sessions window" data-loaded={data.loading ? "false" : "true"} aria-busy={data.loading || undefined} className="flex w-[300px] shrink-0 flex-col gap-1.5 overflow-hidden bg-ac-frame">
+      {/* The list and the accounts' limits are two islands: the frame shows between them, thick and rounded,
+          as between the window's islands — not a hairline (owner, 2026-11-30: "nur die untere über den accounts"). */}
+      <div data-sessions-list-island="" className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-[10px] bg-ac-panel">
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-ac-line px-3">
         <span className="text-[12px] font-semibold text-ac-text">Sessions</span>
         <span className="ml-auto flex items-center">
@@ -1138,6 +1141,7 @@ export function V3Window({
         {paneTab === "you" && needsKind === "sessions" && orphanNeeds.length > 0 && (
           <NeedsZone full items={orphanNeeds} away={null} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onMore={openInbox} onAway={() => act({ type: "away" })} />
         )}
+      </div>
       </div>
       <LimitsStrip accounts={data.limits} loading={data.loading} nowMs={data.nowMs} openKey={limitsOpen} currentKey={bar && activeSession ? (data.limits.find((l) => l.tool === activeSession.split("/")[0] && l.name === bar.account.name)?.key ?? null) : null} onOpen={(key) => setOverlay((o) => (o && typeof o === "object" && "limits" in o && o.limits === key ? null : { limits: key }))} onSignIn={(key) => act({ type: "account", op: "sign-in", key })} />
     </aside>
