@@ -4,7 +4,7 @@
  * banner. Adapted from the reference boards; data and actions come in as props.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowLeft, ArrowDownRight, ArrowRight, ArrowUp, ArrowUpRight, Check, ChevronDown, CircleX, Ellipsis, Eye, Folder, FolderGit2, GitBranch, Lightbulb, Lock, MessageSquareText, Server, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { cn } from "../lib/utils.js";
 import { IconButton } from "../ui/Button.js";
@@ -103,6 +103,26 @@ export function TabStrip({
     const el = Array.from(stripRef.current?.querySelectorAll<HTMLElement>("[data-tab-id]") ?? []).find((x) => x.dataset.tabId === activeId);
     el?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [activeId]);
+  // The open tab takes the colour of what sits right under it (owner, 2026-11-27/29): a session's bar, a review's
+  // way back, Settings' side list, a page's body — wherever the tab stands. Read from the window after layout;
+  // until then (and where nothing can be read, as in tests) the class colour holds.
+  const [under, setUnder] = useState<string | null>(null);
+  useEffect(() => {
+    let raf = 0;
+    const read = () => {
+      const el = Array.from(stripRef.current?.querySelectorAll<HTMLElement>("[data-tab-id]") ?? []).find((x) => x.dataset.tabId === activeId);
+      if (!el || typeof document.elementFromPoint !== "function") return setUnder(null);
+      const r = el.getBoundingClientRect();
+      let at = document.elementFromPoint(r.left + Math.min(24, r.width / 2), r.bottom + 2) as HTMLElement | null;
+      let bg = "";
+      while (at && at !== document.body && ((bg = getComputedStyle(at).backgroundColor) === "rgba(0, 0, 0, 0)" || bg === "transparent")) at = at.parentElement;
+      setUnder(at && at !== document.body ? bg : null);
+    };
+    const later = () => (cancelAnimationFrame(raf), (raf = requestAnimationFrame(() => requestAnimationFrame(read))));
+    later();
+    window.addEventListener("resize", later);
+    return () => (cancelAnimationFrame(raf), window.removeEventListener("resize", later));
+  }, [activeId, tabs]);
   useEffect(() => {
     // After a keyboard close the closed tab is gone; its neighbour keeps the focus.
     const id = refocus.current;
@@ -151,6 +171,7 @@ export function TabStrip({
               e.stopPropagation();
             }}
             data-tab-id={t.id}
+            style={on && under ? { backgroundColor: under } : undefined}
             data-pinned={pin || undefined}
             data-main={isMain || undefined}
             onClick={() => {
@@ -753,7 +774,7 @@ export const TERMINAL_LOOK = { fontSize: 12.5, lineHeight: 1.5, fontFamily: '"IB
  * pty only runs agent-switch). Closing it ends this view only — tmux keeps the
  * session (spec §6.4: never re-rendered or summarised).
  */
-export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit, promptStrip }: { sessionKey: string; vars: Record<string, string>; followTheme: boolean; backend: TermBackend; onExit: (code: number | null) => void; /** The strip for the prompt Claude Code's sticky line names (null: no such line now); it replaces that line. */ promptStrip?: (line: string | null) => ReactNode }) {
+export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit, promptStrip, onViewTop }: { sessionKey: string; vars: Record<string, string>; followTheme: boolean; backend: TermBackend; onExit: (code: number | null) => void; /** The strip for the prompt Claude Code's sticky line names (null: no such line now); it replaces that line. */ promptStrip?: (line: string | null) => ReactNode; /** The buffer row at the top of the view (the canvas's long chat). */ onViewTop?: (row: number) => void }) {
   const [sticky, setSticky] = useState<string | null>(null);
   // A file dropped anywhere on the terminal is typed as its path, as a terminal app does: the agent attaches it.
   const zone = useRef<HTMLDivElement>(null);
@@ -761,10 +782,12 @@ export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit,
   const dropOver = useFileDrop(zone, (d) => d.paths.length && paste.current?.(`${d.paths.map(shellPath).join(" ")} `));
   return (
     <>
-      {promptStrip?.(sticky)}
-      <div ref={zone} data-terminal-drop="" className="relative flex min-h-0 w-full flex-1">
+      {/* Its own slot: a strip keyed by the session would share the terminal's key in this fragment, and React
+          then keeps every old strip — one more per session switch (owner, 2026-11-29). */}
+      <Fragment key="prompt-strip">{promptStrip?.(sticky)}</Fragment>
+      <div key="terminal-drop" ref={zone} data-terminal-drop="" className="relative flex min-h-0 w-full flex-1">
         {dropOver && <DropOverlay label="Drop to add to the chat" />}
-        <XtermBox key={sessionKey} args={["host", "attach", sessionKey]} backend={backend} onExit={onExit} look={{ theme: xtermTheme(vars, followTheme), ...TERMINAL_LOOK }} onStickyPrompt={promptStrip ? setSticky : undefined} pasteRef={paste} />
+        <XtermBox key={sessionKey} args={["host", "attach", sessionKey]} backend={backend} onExit={onExit} look={{ theme: xtermTheme(vars, followTheme), ...TERMINAL_LOOK }} onStickyPrompt={promptStrip ? setSticky : undefined} onViewTop={onViewTop} pasteRef={paste} />
       </div>
     </>
   );

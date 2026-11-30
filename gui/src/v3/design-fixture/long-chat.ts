@@ -52,6 +52,19 @@ const LAST = `Here is where things stand after this session.
 | ingest (Windows) | flaky | stable in 50 runs |
 | migration twice | — | passes |
 
+## Files
+
+- \`src/store/ingest.ts\` — dedupe by event id
+- \`src/store/ingest.test.ts\` — two events with one timestamp; waits for the write on Windows
+- \`src/projection/rebuild.ts\` — writes in batches of 1,000 rows
+- \`bench/rebuild.mjs\` — the 120k-event fixture
+- \`src/store/store.ts\` — \`append\`, with \`put\` as a deprecated alias
+- \`src/store/errors.ts\` — \`path:line\` in front of every message
+- \`src/store/index.ts\` — seeks to the nearest index entry
+- \`src/cli/events-tail.ts\` — the \`--since\` flag
+- \`docs/store.md\` — \`append\` and the retry policy
+- \`CHANGELOG.md\` — under *Unreleased*
+
 ## Not done
 
 - The retry policy for the README is drafted in the PR description; you may want to shorten it.
@@ -73,25 +86,165 @@ const TOOLS: [string, string, Record<string, unknown>][] = [
   ["Bash", "node bench/rebuild.mjs", { command: "node bench/rebuild.mjs" }],
 ];
 
-/** `turns` turns, the last one ending in the long reply. */
-export function longChat(turns = 40): AsEvent[] {
+/** One chat's material: what you ask, what the agent runs, how it answers. */
+interface Topic {
+  prompts: string[];
+  short: string[];
+  medium: string[];
+  last: string;
+  lastPrompt: string;
+  tools: [string, string, Record<string, unknown>][];
+  diff: string[];
+  passed: string;
+  /** One reply per prompt, so each answer fits its question; without it, short and medium replies take turns. */
+  replies?: string[];
+  /** Per prompt, which of `tools` it runs (a question to measure runs no Edit); without it, they take turns. */
+  toolsFor?: number[][];
+  /** The prompt whose test run fails, as its reply says (the flaky test, the contrast check); the others pass. */
+  fails?: number;
+}
+
+const STORE: Topic = {
+  prompts: PROMPTS,
+  short: SHORT,
+  medium: MEDIUM,
+  last: LAST,
+  lastPrompt: "Sum up what we did and what is left.",
+  tools: TOOLS,
+  diff: [" const seen = new Set<string>();", "-  const k = key(e.source, e.at);", "+  const k = e.id;", " if (seen.has(k)) continue;"],
+  passed: "214 passed",
+  toolsFor: [[0, 1], [3, 2], [2], [4, 5], [3, 5], [0, 2], [1, 3], [0], [3, 2], [1], [3, 2], [5]],
+  fails: 5,
+  // One answer per question, in PROMPTS' order.
+  replies: [
+    MEDIUM[0],
+    "Fixed: the dedupe key is the event id now. The new test `ingest keeps two events with the same timestamp` fails on the old code and passes on the new.",
+    "All 214 tests pass.",
+    MEDIUM[1],
+    "Batched: one transaction per 1,000 rows. The rebuild takes 1.6 s on the big fixture (was 8.1 s); `Store`'s API is unchanged.",
+    MEDIUM[2],
+    "Renamed in 14 files; the docs now say `append`. `put` stays as a deprecated alias for one release.",
+    "Failed writes are retried three times, 200 ms apart, then the batch is kept on disk and retried at the next start. Nothing is dropped silently.",
+    MEDIUM[3],
+    SHORT[3],
+    "Added: `events tail --since <ISO time>` seeks to the nearest index entry before that time and reads from there.",
+    "Ran it twice on a copy of the big log: the second run finds nothing to do and changes no row.",
+  ],
+};
+
+/** The Theme system session's chat (the board's open session), so its chat reads as its own work. */
+const THEMES: Topic = {
+  prompts: [
+    "Make Darcula the default theme for new installs, but keep what people picked.",
+    "Why does the light theme's warn colour fail contrast on the panel?",
+    "Fix it without changing the hue too much.",
+    "Run the theme tests.",
+    "Add JetBrains Light and Dark from the IntelliJ palettes.",
+    "The terminal ignores the theme until a restart. Can you see why?",
+    "Make the accent follow the theme unless someone chose Agent Switch's.",
+    "Check every theme against the contrast floor and list the ones that fail.",
+    "Rename `tone` to `palette` in the theme registry.",
+    "Does the scrollbar follow the theme?",
+    "Write the changelog entry for the theme picker.",
+    "Show me the picker in Solarized Light.",
+  ],
+  short: ["Done.", "All 96 theme tests pass.", "Renamed in 9 files.", "Yes: the thumb uses `--ac-muted` at 40 %, so it follows every theme."],
+  medium: [
+    "The warn colour is `#c77d1a` on `#f7f8fa`: **3.1 : 1**, under the 4.5 floor for text. `ensureContrast` only ran on the text tokens, not on the tint pairs.\n\nI now run it on `warn-text` against `panel` and `bg`, which darkens it to `#9a5f10` (4.7 : 1).",
+    "The terminal reads its colours once, when it is made. A theme change updates the CSS variables but not xterm's `theme` option.\n\nThe sheet now listens for the theme and sets `term.options.theme` again — no restart.",
+    "Contrast check over 18 themes:\n\n- 15 pass everywhere\n- **Solarized Light**: `muted` on `panel` 3.9 : 1\n- **Nord**: `faint` on `bg` 2.8 : 1 (faint is allowed below 4.5, but not below 3)\n- **GitHub Light HC**: fine, the check had read the wrong file",
+    "The picker shows each theme as a small window: title bar, a session row, a bit of terminal. Solarized Light reads well; its accent is the yellow, which I kept off the text.",
+  ],
+  last: `Here is where the theme work stands.
+
+## Done
+
+1. **Darcula is the default** for new installs; a theme someone picked stays picked.
+2. **Contrast**: every token pair the app uses is checked against 4.5 : 1 (3 : 1 for faint). Three themes needed fixes.
+3. **JetBrains Light and Dark** come from the IntelliJ palettes.
+4. **The terminal follows the theme** at once, no restart.
+5. **Accent**: follows the theme unless you chose Agent Switch's orange.
+
+## Themes changed
+
+| Theme | Token | Before | After |
+| --- | --- | --- | --- |
+| Agent Switch Light | warn-text | 3.1 : 1 | 4.7 : 1 |
+| Solarized Light | muted | 3.9 : 1 | 4.6 : 1 |
+| Nord | faint | 2.8 : 1 | 3.2 : 1 |
+
+## Files
+
+- \`gui/src/v3/themes/registry.ts\` — Darcula first, JetBrains Light and Dark added
+- \`gui/src/v3/themes/resolve.ts\` — \`ensureContrast\` on the tint pairs; \`tone\` is \`palette\`
+- \`gui/src/v3/themes/contrast.test.ts\` — every theme against the floor
+- \`gui/src/redesign/screens/terminal-sheet.tsx\` — the terminal follows the theme
+- \`gui/src/v3/appearance.tsx\` — the accent follows the theme unless you chose orange
+- \`scripts/contrast.mjs\` — the check over all 18 themes
+- \`CHANGELOG.md\` — the theme picker, under *Unreleased*
+
+## Left
+
+- The picker has no search; with 18 themes it is fine, with 40 it would not be.
+- High-contrast themes do not yet raise the focus ring's width.
+
+\`\`\`bash
+npx vitest run src/v3/themes   # 96 passed
+\`\`\`
+
+The branch is \`feat/themes\`, PR #145, CI green. Nothing is merged — that is your call.`,
+  lastPrompt: "Sum up the theme work and what is left.",
+  tools: [
+    ["Read", "src/v3/themes/registry.ts", { file_path: "src/v3/themes/registry.ts" }],
+    ["Grep", "ensureContrast", { pattern: "ensureContrast", path: "src/v3/themes" }],
+    ["Bash", "npx vitest run src/v3/themes", { command: "npx vitest run src/v3/themes" }],
+    ["Edit", "src/v3/themes/resolve.ts", { file_path: "src/v3/themes/resolve.ts", old_string: "warn: p.warn", new_string: "warn: ensureContrast(p.warn, p.panel, 4.5)" }],
+    ["Read", "src/redesign/screens/terminal-sheet.tsx", { file_path: "src/redesign/screens/terminal-sheet.tsx" }],
+    ["Bash", "node scripts/contrast.mjs", { command: "node scripts/contrast.mjs" }],
+  ],
+  diff: [" const tones = {", "-  warn: p.warn,", "+  warn: ensureContrast(p.warn, p.panel, 4.5),", "   ok: p.ok,"],
+  passed: "96 passed",
+  toolsFor: [[0, 3], [1, 5], [3, 2], [2], [0, 3], [4, 3], [0, 3], [5], [1, 3], [0], [0], [0]],
+  fails: 1,
+  replies: [
+    "Done: a fresh install starts in Darcula; a theme already in `~/.agent-switch/gui.json` is kept.",
+    "The warn colour is `#c77d1a` on `#f7f8fa`: **3.1 : 1**, under the 4.5 floor for text. `ensureContrast` only ran on the text tokens, not on the tint pairs.",
+    "I run `ensureContrast` on `warn-text` against `panel` and `bg` now. It darkens the colour to `#9a5f10` (4.7 : 1) and keeps the hue.",
+    "All 96 theme tests pass.",
+    "Added both, from the IntelliJ palettes: JetBrains Light and JetBrains Dark. They show in the picker after Darcula.",
+    "The terminal reads its colours once, when it is made. A theme change updates the CSS variables but not xterm's `theme` option.\n\nThe sheet now listens for the theme and sets `term.options.theme` again — no restart.",
+    "Done: the accent follows the theme; once you choose Agent Switch's orange in Appearance, it stays.",
+    "Contrast check over 18 themes:\n\n- 15 pass everywhere\n- **Solarized Light**: `muted` on `panel` 3.9 : 1\n- **Nord**: `faint` on `bg` 2.8 : 1 (faint may sit under 4.5, not under 3)\n- **Agent Switch Light**: the warn colour, fixed above",
+    "Renamed in 9 files; the registry, the resolver and their tests say `palette` now.",
+    "Yes: the thumb uses `--ac-muted` at 40 %, so it follows every theme.",
+    "Drafted under *Unreleased*: “Themes — 18 to pick from, Darcula by default; the terminal follows the theme at once.”",
+    "The picker shows each theme as a small window: title bar, a session row, a bit of terminal. Solarized Light reads well; its accent is the yellow, which I kept off the text.",
+  ],
+};
+
+const TOPICS = { store: STORE, themes: THEMES };
+
+/** `turns` turns, the last one ending in the long reply. `topic`: whose chat — the event store's, or the theme system's. */
+export function longChat(turns = 40, topic: keyof typeof TOPICS = "store"): AsEvent[] {
+  const T = TOPICS[topic];
   const out: AsEvent[] = [];
   const t0 = Date.parse("2026-11-29T06:00:00Z");
   for (let i = 0; i < turns; i++) {
     const id = `long-${i}`;
     const last = i === turns - 1;
     out.push({ t: "turn", id, at: new Date(t0 + i * 90_000).toISOString() });
-    out.push({ t: "message", id, role: "user", text: last ? "Sum up what we did and what is left." : PROMPTS[i % PROMPTS.length], images: 0 });
+    out.push({ t: "message", id, role: "user", text: last ? T.lastPrompt : T.prompts[i % T.prompts.length], images: 0 });
     out.push({ t: "thinking", id: `${id}-think` });
-    const n = last ? 0 : 1 + (i % 3);
-    for (let k = 0; k < n; k++) {
-      const [name, summary, input] = TOOLS[(i + k) % TOOLS.length];
+    const picks = last ? [] : (T.toolsFor?.[i % T.toolsFor.length] ?? Array.from({ length: 1 + (i % 3) }, (_, k) => (i + k) % T.tools.length));
+    for (const [k, at] of picks.entries()) {
+      const [name, summary, input] = T.tools[at];
       const tid = `${id}-tool-${k}`;
       out.push({ t: "tool.started", id: tid, name, summary, input, parentToolId: null });
-      if (name === "Edit") out.push({ t: "diff", toolId: tid, path: summary, added: 1, removed: 1, hunks: [{ oldStart: 41, newStart: 41, lines: [" const seen = new Set<string>();", "-  const k = key(e.source, e.at);", "+  const k = e.id;", " if (seen.has(k)) continue;"] }] });
-      out.push({ t: "tool.finished", id: tid, ok: !(name === "Bash" && i % 7 === 3), summary: name === "Bash" ? (i % 7 === 3 ? "1 failed, 213 passed" : "214 passed") : name === "Edit" ? "+1 −1" : "ok" });
+      if (name === "Edit") out.push({ t: "diff", toolId: tid, path: summary, added: 1, removed: 1, hunks: [{ oldStart: 41, newStart: 41, lines: T.diff }] });
+      const failed = name === "Bash" && (T.fails == null ? i % 7 === 3 : i % T.prompts.length === T.fails);
+      out.push({ t: "tool.finished", id: tid, ok: !failed, summary: name === "Bash" ? (failed ? `1 failed, ${T.passed}` : T.passed) : name === "Edit" ? "+1 −1" : "ok" });
     }
-    const text = last ? LAST : i % 3 === 1 ? MEDIUM[i % MEDIUM.length] : SHORT[i % SHORT.length];
+    const text = last ? T.last : T.replies ? T.replies[i % T.replies.length] : i % 3 === 1 ? T.medium[i % T.medium.length] : T.short[i % T.short.length];
     out.push({ t: "message", id: `${id}-reply`, role: "assistant", text, images: 0 });
     out.push({ t: "turn.end", ok: true, durationMs: 20_000 + (i % 5) * 7_000, costUsd: 0.02 + (i % 4) * 0.01 });
   }

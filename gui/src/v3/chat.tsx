@@ -2,7 +2,7 @@
  *  the timeline of one session drawn from AS events. Read-only unless the
  *  caller passes the approval and question handlers (a bridged session). */
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, ChevronUp, ClipboardCopy, FolderGit2, Hand, ListChecks, MessageCircleQuestion, MessageSquare, TriangleAlert } from "lucide-react";
 
 import { cn } from "../lib/utils.js";
@@ -381,12 +381,16 @@ export interface Earlier {
 }
 
 /** The prompts that give the pinned one its context: the last five up to it, and the chat's
- *  first when it is not among them. Pure. */
-export function promptContext(rows: readonly ChatRow[], pinned: Extract<ChatRow, { k: "user" }>): { recent: string[]; first: string | null } {
+ *  first when it is not among them; `latest`: the pinned one is the last message you sent.
+ *  `numbers`: each recent prompt's place in the whole chat (#1 is the first message), counting the
+ *  `before` prompts not loaded (owner, 2026-11-30: "#1, #2, #3 … dann sieht man, wenn man #178 abgeschickt hat"). Pure. */
+export function promptContext(rows: readonly ChatRow[], pinned: Extract<ChatRow, { k: "user" }>, before = 0): { recent: string[]; first: string | null; latest: boolean; numbers: number[] } {
   const prompts = rows.filter((r): r is Extract<ChatRow, { k: "user" }> => r.k === "user");
-  const upTo = prompts.slice(0, prompts.findIndex((r) => r.id === pinned.id) + 1);
+  const at = prompts.findIndex((r) => r.id === pinned.id);
+  const upTo = prompts.slice(0, at + 1);
   const recent = upTo.slice(-5);
-  return { recent: recent.map((r) => r.text), first: upTo.length > recent.length ? upTo[0].text : null };
+  const from = before + upTo.length - recent.length + 1;
+  return { recent: recent.map((r) => r.text), first: upTo.length > recent.length ? upTo[0].text : null, latest: at === prompts.length - 1, numbers: recent.map((_, i) => from + i) };
 }
 
 /** The latest prompt above the row at the top of the view; none while it is still in view. Pure. */
@@ -417,24 +421,32 @@ const PIN_CUT = 180;
 /** The prompt the view is answering, in the compact hint's strip look (owner, 2026-11-27): shown only while
  *  that prompt is out of view (owner, 2026-11-29). Two lines; Show context unfolds the chat's first message
  *  and the last five. `loadFirst` reads the first message when only the end was read. */
-export function PromptStrip({ recent, first, loadFirst }: { recent: readonly string[]; first: string | null; loadFirst?: () => Promise<string | null> }) {
+export function PromptStrip({ recent, first, loadFirst, latest = true, numbers }: { recent: readonly string[]; first: string | null; loadFirst?: () => Promise<string | null>; /** It is the last message you sent (else one further up, as the view is scrolled). */ latest?: boolean; /** Each recent message's number in the chat (#1 the first), when known. */ numbers?: readonly number[] }) {
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState<string | null>(null);
   const text = recent[recent.length - 1] ?? "";
   if (!text) return null;
   const head = first ?? loaded;
+  const no = numbers?.length === recent.length ? numbers : null;
   const more = recent.length > 1 || first != null || !!loadFirst || text.length > PIN_CUT || text.split("\n").length > 2;
   const toggle = () => {
     if (!open && loadFirst && first == null && loaded == null) void loadFirst().then((t) => setLoaded(t && !recent.includes(t) ? t : null), () => undefined);
     setOpen((o) => !o);
   };
   return (
-    <div role="status" aria-label="Your last message" className="shrink-0 border-b border-ac-line bg-ac-panel">
+    <div role="status" aria-label={latest ? "Your last message" : "Your earlier message"} className="shrink-0 border-b border-ac-line bg-ac-panel">
       <div className="flex items-center gap-3 px-4 py-1.5">
-        <MessageSquare className="size-4 shrink-0 text-ac-info-text" aria-hidden />
-        <p data-prompt-text="" className="line-clamp-2 min-w-0 flex-1 whitespace-pre-wrap text-xs leading-snug text-ac-soft">
-          {text}
-        </p>
+        <MessageSquare className={cn("size-4 shrink-0", latest ? "text-ac-info-text" : "text-ac-muted")} aria-hidden />
+        <div className="min-w-0 flex-1">
+          {/* Says which message it is (owner, 2026-11-29): the last one you sent, or one further up as the view is scrolled. */}
+          <span data-prompt-label="" className="block text-[10px] leading-3 text-ac-faint">
+            {latest ? "Your last message" : "Your earlier message"}
+            {no && ` (#${no[no.length - 1]})`}
+          </span>
+          <p data-prompt-text="" className="line-clamp-2 whitespace-pre-wrap text-xs leading-snug text-ac-soft">
+            {text}
+          </p>
+        </div>
         {more && (
           <Act kind="accent" expanded={open} onClick={toggle}>
             {open ? "Hide" : "Show context"}
@@ -442,15 +454,35 @@ export function PromptStrip({ recent, first, loadFirst }: { recent: readonly str
         )}
       </div>
       {open && (
-        <ol aria-label="Context" className="max-h-[50vh] overflow-y-auto border-t border-ac-line px-4 py-1.5 pl-11">
-          {[...(head ? [{ k: "first", t: head }] : []), ...recent.map((t, i) => ({ k: `r${i}`, t }))].map((m, i) => (
-            <li key={m.k} className={cn("py-1.5 text-xs leading-snug", i > 0 && "border-t border-ac-line")}>
-              {m.k === "first" && <span className="ac-caps mb-0.5 block text-ac-faint">First message</span>}
-              <span data-prompt-body="" className="block whitespace-pre-wrap text-ac-soft">
-                {m.t}
+        <ol aria-label="Context" className="max-h-[50vh] overflow-y-auto border-t border-ac-line px-4 py-1.5">
+          {[...(head ? [{ k: "first", t: head, n: no ? 1 : null }] : []), ...recent.map((t, i) => ({ k: `r${i}`, t, n: no ? no[i] : null }))].map((m, i) => {
+            // Between the first message and the last five: the messages left out (owner, 2026-11-30: "ein … in der Mitte").
+            const skipped = i === 1 && head ? (no ? no[0] - 2 : null) : 0;
+            return (
+              <Fragment key={m.k}>
+                {skipped !== 0 && (
+                  <li role="separator" aria-label={skipped ? `${skipped} ${skipped === 1 ? "message" : "messages"} left out` : "Messages left out"} className="flex items-center gap-2 py-0.5 text-[10px] leading-3 text-ac-faint">
+                    <span className="h-px flex-1 bg-ac-line" />
+                    <span aria-hidden>{skipped ? `⋯ ${skipped} more` : "⋯"}</span>
+                    <span className="h-px flex-1 bg-ac-line" />
+                  </li>
+                )}
+            <li className={cn("flex py-1.5 text-xs leading-snug", i > 0 && skipped === 0 && "border-t border-ac-line")}>
+              {/* Its number in the chat, in the icon's column so the texts stay aligned with the strip's (owner, 2026-11-30). */}
+              <span data-prompt-no="" aria-hidden={!m.n} className={cn("w-7 shrink-0 whitespace-nowrap pr-1.5 text-right text-[10px] tabular-nums leading-[16.5px] text-ac-faint", m.k === "first" && "pt-3.5")}>
+                {m.n ? `#${m.n}` : ""}
+              </span>
+              <span className="min-w-0 flex-1">
+                {/* The same small, faint label as the strip's "Your last message" (owner, 2026-11-29). */}
+                {m.k === "first" && <span data-prompt-label="" className="mb-0.5 block text-[10px] leading-3 text-ac-faint">First message</span>}
+                <span data-prompt-body="" className="block whitespace-pre-wrap text-ac-soft">
+                  {m.t}
+                </span>
               </span>
             </li>
-          ))}
+              </Fragment>
+            );
+          })}
         </ol>
       )}
     </div>
@@ -464,7 +496,7 @@ export function ChatTimeline({ events, on = {}, notice, copyBar = true, agent, e
   const f = useMemo(() => fold(events), [events]);
   const [top, setTop] = useState(0);
   const pinned = promptAbove(f.rows, top);
-  const context = useMemo(() => (pinned ? promptContext(f.rows, pinned) : null), [f.rows, pinned]);
+  const context = useMemo(() => (pinned ? promptContext(f.rows, pinned, earlier?.prompts ?? 0) : null), [f.rows, pinned, earlier?.prompts]);
   // Read from the end, the chat's first prompt is not among the rows: the strip reads it when it unfolds.
   const loadFirst = earlier ? () => earlier.all().then((all) => fold(all).rows.find((r) => r.k === "user")?.text ?? null) : undefined;
   return (
@@ -477,7 +509,7 @@ export function ChatTimeline({ events, on = {}, notice, copyBar = true, agent, e
       )}
       {/* The prompt the view is answering, only while it is scrolled out of view (owner, 2026-11-29); "starts
           earlier" sits under it (owner, 2026-11-30). */}
-      {f.rows.length > 0 && pinned && context && <PromptStrip key={pinned.id} recent={context.recent} first={context.first} loadFirst={context.first == null ? loadFirst : undefined} />}
+      {f.rows.length > 0 && pinned && context && <PromptStrip key={pinned.id} recent={context.recent} first={context.first} latest={context.latest} numbers={context.numbers} loadFirst={context.first == null ? loadFirst : undefined} />}
       {earlier && <EarlierTurns prompts={earlier.prompts} load={earlier.load} />}
       {f.rows.length === 0 ? (
         <p className="m-auto text-[13px] text-ac-muted">Nothing in this session yet.</p>

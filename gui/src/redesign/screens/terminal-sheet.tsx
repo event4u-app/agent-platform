@@ -82,6 +82,7 @@ export function XtermBox({
   tools,
   onStickyPrompt,
   pasteRef,
+  onViewTop,
 }: {
   /** Set to a function that types text into the terminal as a paste (a drop's paths); cleared on unmount. */
   pasteRef?: MutableRefObject<((text: string) => void) | null>;
@@ -96,11 +97,15 @@ export function XtermBox({
   /** The prompt Claude Code's sticky top line names, or null when it shows none. With it set, that line is
    *  cut off the view: the caller shows the prompt in its own strip instead (owner, 2026-11-29). */
   onStickyPrompt?: (prompt: string | null) => void;
+  /** The buffer row at the top of the view, after each render (the canvas maps it to its own transcript). */
+  onViewTop?: (row: number) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
   const stickyRef = useRef(onStickyPrompt);
   stickyRef.current = onStickyPrompt;
+  const viewTopRef = useRef(onViewTop);
+  viewTopRef.current = onViewTop;
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
@@ -194,6 +199,7 @@ export function XtermBox({
       stickyRef.current(next);
     };
     const stickyWatch = onStickyPrompt ? term.onRender(readSticky) : null;
+    const topWatch = onViewTop ? term.onRender(() => viewTopRef.current?.(term.buffer.active.viewportY)) : null;
     term.focus();
     const ctrl = attachTerminal(term, backend, args, onExit, onError);
     refit = () => {
@@ -210,6 +216,7 @@ export function XtermBox({
       disposed = true;
       if (pasteRef) pasteRef.current = null;
       stickyWatch?.dispose();
+      topWatch?.dispose();
       ro.disconnect();
       void ctrl.dispose();
       termRef.current = null;
