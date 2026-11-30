@@ -297,11 +297,21 @@ risk register is done.
       at a time (R10), and a replace carries hooks and MCP registration over.
       verify: the R10 contract tests pass against a Nexus install; a test proves
       one writer on the state root.
+      State 2026-11-30: the contract tests run for the built Nexus module in CI
+      and `tests/contract/one-writer.test.mjs` proves one writer. Open: one
+      owner for service label, command and autostart as a record, and carrying
+      hooks and MCP registration over in a replace (5.3).
 - [ ] **5.2 Exclusion guard**: each install detects the other (global npm
       package, app bundle, service label) and refuses, or offers the replace of
       5.3. Never two daemons on one state root.
       verify: installing the second product with the first present ends in a
       refusal or a replace, on macOS, Linux and Windows.
+      State 2026-11-30: first slice per R19. Setup commands and the app's start
+      refuse when the other product is found (`src/other-product.ts` in both,
+      tested with fake systems). Open: the package install and the native
+      installers themselves are not stopped; the app's native side starts
+      before the check; MSI installs are not found; nothing ran on a real
+      Windows or Linux machine. Released Switch knows no check (R19).
 - [ ] **5.3 Replace Switch with Nexus, and back**: Nexus takes over the state
       root, service unit, autostart and shell wrapper, and retires Switch's
       bundle and updater; going back keeps the account data, also when Nexus
@@ -309,6 +319,9 @@ risk register is done.
       re-requested and documented.
       verify: an end-to-end test on all three platforms; profiles, usage
       history and routing survive both directions.
+      State 2026-11-30: the precondition is built, saving a shared file keeps
+      what the product does not know (`tests/shared-state.test.ts` in both).
+      The replace itself is not built.
 
 ## Phase 6 — Shared code
 
