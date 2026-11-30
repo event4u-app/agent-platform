@@ -23,6 +23,7 @@ jobs:
           node-version: 22
       - run: node --test tests/*.test.mjs
       - run: node scripts/check-identity.mjs
+      - run: node scripts/check-boundaries.mjs
 
   switch:
     uses: ./.github/workflows/module-ci.yml

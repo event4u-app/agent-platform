@@ -252,7 +252,7 @@ old repository is archived last.
 - [x] **4.2 Port the gaps into Nexus**, test first.
       verify: Nexus' CLI snapshot covers every Switch command; each ported row
       names its test.
-- [ ] **4.3 Switch stays independent**: a CI gate builds and tests Switch on
+- [x] **4.3 Switch stays independent**: a CI gate builds and tests Switch on
       every push and fails on any import from `apps/agent-nexus/`.
       verify: the gate is red on a planted import and green without it; on a
       Switch-only install an approved switch request reaches `done` (R9).
