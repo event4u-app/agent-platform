@@ -22,7 +22,7 @@ export interface OwnerRecord {
   v: 1;
   /** npm name of the owning product. */
   product: string;
-  /** Raised on every hand-over, so a writer can tell it lost the folder. */
+  /** Raised on every hand-over; a replace's commit step uses it to tell whether it already ran. */
   generation: number;
   /** The CLI the command resolves to, as `activate` recorded it. */
   command: string | null;
@@ -92,11 +92,16 @@ export function fenceRefusal(root: string): string | null {
   // Past its commit a replace only cleans up after the product it replaced; the new owner may run.
   const committedToSelf = intent?.to === SELF.npm && Array.isArray(intent.done) && intent.done.includes("commit");
   if (intent && !committedToSelf) {
-    return `A replace of ${nameOf(intent.from)} with ${nameOf(intent.to)} is in progress (${path.join(root, INTENT_FILE)}). Retry after it finishes, or finish it with \`agent-switch replace --recover\` (or undo it with \`agent-switch replace --abort\`). Nothing was changed.`;
+    // The `agent-switch` command may be the product being replaced, or gone between the npm steps.
+    const known = intent.to === SELF.npm || intent.to === OTHER.npm;
+    const npx = `npx ${known ? intent.to : SELF.npm} replace`;
+    return known
+      ? `A replace of ${nameOf(intent.from)} with ${nameOf(intent.to)} is in progress (${path.join(root, INTENT_FILE)}). Retry after it finishes, or finish it with \`${npx} --recover\` (or undo it with \`${npx} --abort\`). Nothing was changed.`
+      : `A replace is in progress, but its record cannot be read (${path.join(root, INTENT_FILE)}). If none is running, remove only that record with \`${npx} --abort --force\`. Nothing was changed.`;
   }
   const owner = readOwner(root);
   if (owner === "unreadable") {
-    return `Cannot verify ownership of ${path.join(root, OWNER_FILE)}. Nothing was changed. Resolve the conflict and retry.`;
+    return `Cannot verify ownership of ${path.join(root, OWNER_FILE)}. Nothing was changed. If no replace is running, delete that file and run \`agent-switch activate\` to record this product as the owner again.`;
   }
   if (owner && owner.product !== SELF.npm) {
     return [
@@ -117,19 +122,31 @@ function writeRecord(root: string, value: unknown): void {
 
 const stamp = () => new Date().toISOString();
 
+/** Creates `file` with `text` only if it does not exist; false when it does.
+ *  Written to a side file and linked into place: a killed process or a full
+ *  disk never leaves a half record, which would lock the product out. */
+export function createWhole(file: string, text: string): boolean {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.new`;
+  try {
+    fs.writeFileSync(tmp, text, { mode: 0o600 });
+    fs.linkSync(tmp, file);
+    return true;
+  } catch (e: any) {
+    if (e?.code === "EEXIST") return false;
+    throw e;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
 /** Records this product as the owner, or confirms it. Throws when the other one owns the folder. */
 export function claimOwner(root: string, command: string | null, now: () => string = stamp): void {
   let current = readOwner(root);
   if (current === null) {
     // The first claim is exclusive: two products claiming an empty folder at once get one owner.
-    fs.mkdirSync(root, { recursive: true });
-    try {
-      fs.writeFileSync(path.join(root, OWNER_FILE), JSON.stringify(ownerRecord(SELF, 1, command, now()), null, 2) + "\n", { flag: "wx", mode: 0o600 });
-      return;
-    } catch (e: any) {
-      if (e?.code !== "EEXIST") throw e;
-      current = readOwner(root);
-    }
+    if (createWhole(path.join(root, OWNER_FILE), JSON.stringify(ownerRecord(SELF, 1, command, now()), null, 2) + "\n")) return;
+    current = readOwner(root);
   }
   if (current === "unreadable" || current === null) throw new Error(`cannot verify ownership of ${path.join(root, OWNER_FILE)}`);
   if (current.product !== SELF.npm) throw new Error(`the state folder belongs to ${nameOf(current.product)}`);

@@ -14,6 +14,7 @@
 
 import { ROOT, die, migrateLegacyLayout } from "./profiles.js";
 import { fenceRefusal } from "./ownership.js";
+import { GUARD_REFUSED_EXIT } from "./single-load.js";
 import { parseArgs, parseExec, parseRun } from "./args.js";
 import { runDoctor } from "./doctor.js";
 import { TOOL_IDS } from "./tooling.js";
@@ -81,7 +82,7 @@ import { cmdHandoff, cmdTakeover } from "./commands/takeover.js";
 import { cmdLimits, cmdLink, cmdMcpServe, cmdPace, cmdSwitch } from "./commands/link.js";
 import { cmdAuthStatus, cmdAutoswitch, cmdProtection, cmdReset, cmdStatus, cmdUsageHistory } from "./commands/usage.js";
 
-/** Commands that only read, or that carry their own owner check (`activate`, `service`). */
+/** Commands that only read, or that carry their own owner check (`activate`, each `service` subcommand). */
 const UNFENCED = new Set([
   "help", "--help", "-h", "version", "--version", "list", "ls", "--list", "status", "current", "whoami",
   "mappings", "doctor", "check-update", "check-updates", "shellenv", "auth-status", "limits", "usage",
@@ -106,14 +107,19 @@ async function main(): Promise<void> {
   if (cmd === "replace") return cmdReplace(flags);
   // While the other product owns the folder or a replace runs, only reading
   // commands run here; `uninstall --force` alone would delete every account.
-  if (cmd !== undefined && !UNFENCED.has(cmd)) {
-    const fenced = fenceRefusal(ROOT);
-    if (fenced) die(fenced);
+  const fenced = fenceRefusal(ROOT);
+  if (fenced && cmd === "dir") {
+    // The shell wrapper stops only on this exit code. Any other failure makes
+    // it start claude or codex on the default login, outside every profile.
+    console.error(`error: not starting a session here. ${fenced}`);
+    process.exit(GUARD_REFUSED_EXIT);
   }
+  if (fenced && cmd !== undefined && !UNFENCED.has(cmd)) die(fenced);
 
   // A bare `agent-switch` (no command) launches the GUI, which reads profiles —
-  // so it runs the migration too. Only pure help / shellenv skip it.
-  if (cmd === undefined || !["help", "--help", "-h", "shellenv"].includes(cmd)) {
+  // so it runs the migration too. Only pure help / shellenv skip it, and every
+  // command while fenced: a replace may still refuse to take these profiles over.
+  if (!fenced && (cmd === undefined || !["help", "--help", "-h", "shellenv"].includes(cmd))) {
     const moved = migrateLegacyLayout();
     if (moved.length > 0) {
       // stderr, not stdout: `dir` is machine-consumed by the shell wrapper

@@ -39,7 +39,8 @@ export function verdict({ self, env, platform, home, read }) {
   if (intent !== null) {
     const ours = intent && env.AGENT_PLATFORM_REPLACE && intent.id === env.AGENT_PLATFORM_REPLACE;
     if (ours) return null;
-    return `A replace of ${PRODUCTS[intent?.from] ?? "a product"} with ${PRODUCTS[intent?.to] ?? "a product"} is in progress (${p.join(root, "replace.json")}). Finish it with \`agent-switch replace --recover\`, then install again.`;
+    const to = PRODUCTS[intent?.to] ? intent.to : self;
+    return `A replace of ${PRODUCTS[intent?.from] ?? "a product"} with ${PRODUCTS[intent?.to] ?? "a product"} is in progress (${p.join(root, "replace.json")}). Finish it with \`npx ${to} replace --recover\`, then install again.`;
   }
   const owner = json(read, p.join(root, "owner.json"));
   const prefix = env.npm_config_prefix;

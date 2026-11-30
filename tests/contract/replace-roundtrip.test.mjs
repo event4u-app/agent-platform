@@ -47,6 +47,9 @@ function cli(w, script, args) {
 function installSwitch(w) {
   fs.mkdirSync(path.join(w.npmRoot, "@event4u"), { recursive: true });
   fs.symlinkSync(SWITCH.app, path.join(w.npmRoot, "@event4u", "agent-switch"), "junction");
+  const command = win ? path.join(w.prefix, "agent-switch.cmd") : path.join(w.prefix, "bin", "agent-switch");
+  fs.mkdirSync(path.dirname(command), { recursive: true });
+  fs.writeFileSync(command, "# @event4u/agent-switch\n");
   const index = w.installed(SWITCH);
   const args = [index, "service", "run"];
   const osState = { loaded: [], tasks: {}, calls: [] };
@@ -108,6 +111,8 @@ function assertOwnedBy(w, to, from, generation) {
   assert.equal(fs.readFileSync(path.join(w.state, "active-cli"), "utf8").trim(), w.installed(to));
   assert.equal(fs.existsSync(path.join(w.npmRoot, ...from.npm.split("/"))), false, `${from.npm} was uninstalled`);
   assert.ok(fs.existsSync(w.installed(to)), `${to.npm} was installed`);
+  const command = win ? path.join(w.prefix, "agent-switch.cmd") : path.join(w.prefix, "bin", "agent-switch");
+  assert.equal(fs.readFileSync(command, "utf8"), `# ${to.npm}\n`, "the agent-switch command is the new product's");
   assert.equal(registered(w, to), true, "the service runs the new product");
   assert.equal(registered(w, from), false, "the old service is gone");
   assert.equal(JSON.parse(fs.readFileSync(path.join(w.state, "service-manifest.json"), "utf8")).label, to.label);

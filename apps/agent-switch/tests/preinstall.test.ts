@@ -50,7 +50,9 @@ test("the install a replace makes goes through; any other install waits for the 
   const env = { npm_config_global: "true", npm_config_prefix: "/usr/local" };
   assert.equal(S.verdict({ self: O.SELF.npm, env: { ...env, AGENT_PLATFORM_REPLACE: "r-7" }, platform: "linux", home: HOME, read }), null);
   assert.match(S.verdict({ self: O.SELF.npm, env: { ...env, AGENT_PLATFORM_REPLACE: "other" }, platform: "linux", home: HOME, read }), /in progress/);
-  assert.match(S.verdict({ self: O.SELF.npm, env, platform: "linux", home: HOME, read }), /in progress/);
+  const waiting = S.verdict({ self: O.SELF.npm, env, platform: "linux", home: HOME, read });
+  assert.match(waiting, /in progress/);
+  assert.ok(waiting.includes(`npx ${O.SELF.npm} replace --recover`), "M4: names the command that works mid-replace");
   // An undo of a replace reinstalls the product being replaced.
   assert.equal(S.verdict({ self: O.OTHER.npm, env: { ...env, AGENT_PLATFORM_REPLACE: "r-7" }, platform: "linux", home: HOME, read }), null);
 });

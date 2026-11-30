@@ -25,7 +25,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 import { hookCommand } from "./hooks.js";
-import { INTENT_FILE, OWNER_FILE, ownerRecord, parseIntent, parseOwner } from "./ownership.js";
+import { INTENT_FILE, OWNER_FILE, createWhole, ownerRecord, parseIntent, parseOwner } from "./ownership.js";
 import { OTHER, SELF, SWITCH, findProduct, machineProbeEnv, probeRoot, type Finding, type ProbeEnv, type Product } from "./other-product.js";
 import { die } from "./profiles.js";
 import { launchdPlist, schtasksCreateArgs, systemdUnit } from "./service.js";
@@ -72,7 +72,7 @@ export interface Facts {
   source: { dir: string | null; version: string | null; index: string | null };
   service: { files: string[]; task: boolean; launchdLoaded: boolean; manifest: boolean };
   daemon: { pid: number | null };
-  autostart: { file: string | null; reg: string | null; guiPref: string | null };
+  autostart: { files: string[]; reg: string | null; guiPref: string | null };
   hooks: string[];
   apps: string[];
   caches: string[];
@@ -205,31 +205,32 @@ function plistArgs(text: string): string[] {
   return m ? [...m[1].matchAll(/<string>([^<]*)<\/string>/g)].map((x) => x[1]) : [];
 }
 
-/** The desktop app's login item, when it is proven to start the other app. */
-function loginItem(m: Machine): { file: string | null; reg: string | null } {
+/** The desktop app's login items, when proven to start the other app. */
+function loginItem(m: Machine): { files: string[]; reg: string | null } {
   const p = P(m);
   const app = OTHER.app;
   if (m.platform === "darwin") {
     const file = p.join(m.home, "Library", "LaunchAgents", `${app}.plist`);
     const t = m.read(file);
-    return { file: t !== null && plistArgs(t)[0]?.endsWith(`/${app}.app/Contents/MacOS/${app}`) ? file : null, reg: null };
+    return { files: t !== null && plistArgs(t)[0]?.endsWith(`/${app}.app/Contents/MacOS/${app}`) ? [file] : [], reg: null };
   }
   if (m.platform === "linux") {
-    for (const config of [m.env.XDG_CONFIG_HOME, p.join(m.home, ".config")]) {
-      if (!config) continue;
-      const file = p.join(config, "autostart", `${app}.desktop`);
-      const exec = /^Exec=("?)([^\s"]+)\1/m.exec(m.read(file) ?? "")?.[2];
-      if (exec && [app, `${app}.AppImage`].includes(p.basename(exec))) return { file, reg: null };
-    }
-    return { file: null, reg: null };
+    // Both folders can hold one: the app writes where XDG_CONFIG_HOME pointed when it ran.
+    const files = [...new Set([m.env.XDG_CONFIG_HOME, p.join(m.home, ".config")].filter((c): c is string => !!c))]
+      .map((config) => p.join(config, "autostart", `${app}.desktop`))
+      .filter((file) => {
+        const exec = /^Exec=("?)([^\s"]+)\1/m.exec(m.read(file) ?? "")?.[2];
+        return !!exec && [app, `${app}.AppImage`].includes(p.basename(exec));
+      });
+    return { files, reg: null };
   }
   if (m.platform === "win32") {
     const q = m.run("reg", ["query", RUN_KEY, "/v", app]);
     const data = q?.status === 0 ? new RegExp(`${app}\\s+REG_SZ\\s+(.+)`).exec(q.stdout)?.[1].trim() : undefined;
     const exe = data?.replace(/^"([^"]*)".*$/, "$1");
-    return { file: null, reg: exe && path.win32.basename(exe).toLowerCase() === `${app}.exe` ? data! : null };
+    return { files: [], reg: exe && path.win32.basename(exe).toLowerCase() === `${app}.exe` ? data! : null };
   }
-  return { file: null, reg: null };
+  return { files: [], reg: null };
 }
 
 /** Claude profile settings with a managed hook that does not run this product's command yet. */
@@ -259,13 +260,22 @@ function npmRootOf(m: Machine): string | null {
   return r && r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
 }
 
+/** The intent's target, whose `npx` command works at every step: the `agent-switch`
+ *  command may be the product being replaced, or missing between the two npm steps. */
+function fixWith(intent: { to?: unknown }): string {
+  return `npx ${typeof intent.to === "string" && /^@event4u\/agent-(switch|nexus)$/.test(intent.to) ? intent.to : SELF.npm} replace`;
+}
+
+function inProgress(m: Machine, intent: Record<string, unknown>): string {
+  return `Another replace is in progress (${P(m).join(m.stateRoot, INTENT_FILE)}). Run \`${fixWith(intent)} --recover\` to finish it, or \`${fixWith(intent)} --abort\` to undo it.`;
+}
+
 /** Reads the machine and says whether a replace can run, and what it would do. Changes nothing. */
 export function planReplace(m: Machine): Plan {
   const p = P(m);
   const refusals: string[] = [];
-  if (readIntent(m)) {
-    return { refusals: [`Another replace is in progress (${p.join(m.stateRoot, INTENT_FILE)}). Run \`agent-switch replace --recover\` to finish it, or \`agent-switch replace --abort\` to undo it.`], facts: null, actions: [] };
-  }
+  const pending = readIntent(m);
+  if (pending) return { refusals: [inProgress(m, pending)], facts: null, actions: [] };
   const owner = readOwner(m);
   if (owner === "unreadable") return { refusals: [`Cannot verify ownership of ${p.join(m.stateRoot, OWNER_FILE)}. No changes were made. Resolve the conflict and retry.`], facts: null, actions: [] };
 
@@ -283,8 +293,10 @@ export function planReplace(m: Machine): Plan {
   if (!npmRoot) refusals.push(`npm did not answer (\`npm root -g\`). The replace installs ${SELF.npm} with npm; make npm available and retry.`);
 
   const isNpm = (f: Finding) => f.what.startsWith("npm package");
-  const sourceDir = live.find((f) => isNpm(f) && npmRoot && p.resolve(f.where) === p.join(npmRoot, ...OTHER.npm.split("/")))?.where ?? null;
-  for (const f of live.filter((f) => isNpm(f) && f.where !== sourceDir)) {
+  // Windows paths differ in case between PATH, .npmrc and `npm root -g`.
+  const same = (a: string, b: string) => (m.platform === "win32" ? p.resolve(a).toLowerCase() === p.resolve(b).toLowerCase() : p.resolve(a) === p.resolve(b));
+  const sourceDir = live.find((f) => isNpm(f) && npmRoot && same(f.where, p.join(npmRoot, ...OTHER.npm.split("/"))))?.where ?? null;
+  for (const f of live.filter((f) => isNpm(f) && !(sourceDir && same(f.where, sourceDir)))) {
     refusals.push(`This installation is managed outside npm's global folder: ${f.what} at ${f.where}. Remove it with the package manager that installed it (${f.remove}), then retry.`);
   }
   const apps = live.filter((f) => f.what.startsWith("desktop app") && !f.cache);
@@ -297,7 +309,9 @@ export function planReplace(m: Machine): Plan {
   refusals.push(...compatProblems(m));
 
   const manifest = readJson(m, p.join(m.stateRoot, "service-manifest.json"));
-  const services = found.filter((f) => f.what.startsWith("background service") && f.state !== "unreadable");
+  // A stale registration is proven by label and argument shape only, not by the
+  // package name; it runs nothing, so it is left to the leftover note.
+  const services = found.filter((f) => f.what.startsWith("background service") && f.state === "installed");
   const ownManifest = manifest && manifest.label === SELF.label;
   const sourceVersion = sourceDir ? (readJson(m, p.join(sourceDir, "package.json"))?.version ?? null) : null;
   const sourceIndex = sourceDir ? p.join(sourceDir, "dist", "index.js") : null;
@@ -305,8 +319,10 @@ export function planReplace(m: Machine): Plan {
   const pid = pidText ? Number(pidText.trim()) || null : null;
   const item = loginItem(m);
   const gui = readJson(m, p.join(m.stateRoot, "gui-settings.json"));
-  const targetDir = npmRoot ? p.join(npmRoot, ...SELF.npm.split("/")) : "";
-  const targetPkg = npmRoot ? readJson(m, p.join(targetDir, "package.json")) : null;
+  // This product installed by another package manager is used as it is, not installed a second time.
+  const elsewhere = findProduct(m, SELF).find((f) => isNpm(f) && f.state === "installed" && !(npmRoot && same(f.where, p.join(npmRoot, ...SELF.npm.split("/")))));
+  const targetDir = elsewhere ? elsewhere.where : npmRoot ? p.join(npmRoot, ...SELF.npm.split("/")) : "";
+  const targetPkg = targetDir ? readJson(m, p.join(targetDir, "package.json")) : null;
   let active: string | null = null;
   try {
     active = m.read(p.join(m.stateRoot, "active-cli"))?.trim() || null;
@@ -336,7 +352,7 @@ export function planReplace(m: Machine): Plan {
   const actions = [
     ...(hadService ? [`stop and remove the ${OTHER.name} background service; register ${SELF.name}'s (${SELF.label})`] : []),
     ...(pid ? [`stop the running daemon (pid ${pid})`] : []),
-    ...(item.file || item.reg ? [`remove the ${OTHER.name} app's login item (${item.file ?? `${RUN_KEY}\\${OTHER.app}`}); ${SELF.name}'s app adds its own on first start`] : []),
+    ...(item.files.length || item.reg ? [`remove the ${OTHER.name} app's login item (${item.files.length ? item.files.join(", ") : `${RUN_KEY}\\${OTHER.app}`}); ${SELF.name}'s app adds its own on first start`] : []),
     ...(facts.hooks.length ? [`point the managed hooks of ${facts.hooks.length} Claude profile(s) at ${SELF.name}`] : []),
     ...(sourceDir ? [`npm uninstall -g ${OTHER.npm}`] : []),
     ...(facts.target.installed ? [] : [`npm install -g ${SELF.npm}@${m.self.version}`]),
@@ -365,15 +381,18 @@ function save(c: Ctx): void {
 /** Only a digest of what was written is kept: the file may hold a secret. */
 const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
 
-/** Keeps the file's text before the first change; a second call keeps the first copy. */
+/** Keeps the file's text before the first change; a second call keeps the first copy.
+ *  A file this replace wrote itself is never "the earlier version". */
 function keep(c: Ctx, file: string, text: string | null = c.m.read(file)): void {
-  if (file in c.intent.copies || text === null) return;
+  if (file in c.intent.copies || file in c.intent.wrote || text === null) return;
   const copy = P(c.m).join(copiesDir(c), `${Object.keys(c.intent.copies).length}-${P(c.m).basename(file)}`);
   c.m.write(copy, text);
   c.intent.copies[file] = copy;
   save(c);
 }
 
+/** The digest is recorded first: an undo must know a file may be this replace's
+ *  even when the process died before the write ended. */
 function writeOwned(c: Ctx, file: string, text: string): void {
   c.intent.wrote[file] = digest(text);
   save(c);
@@ -390,40 +409,56 @@ function untouched(c: Ctx, file: string): boolean {
 function restore(c: Ctx, file: string): void {
   const copy = c.intent.copies[file];
   if (!copy) return;
+  const text = c.m.read(copy);
+  // Stopped between recording and writing: the file still holds the earlier version.
+  if (text !== null && c.m.read(file) === text) return;
   if (!untouched(c, file)) {
     c.notes.push(`kept ${file}: it was changed after the replace wrote it; the earlier version is in ${copy}`);
     return;
   }
-  const text = c.m.read(copy);
   if (text !== null) c.m.write(file, text);
+}
+
+/** Removes a file only when this replace wrote it and nobody changed it since. */
+function removeOwned(c: Ctx, file: string): void {
+  if (!(file in c.intent.wrote)) return;
+  if (untouched(c, file)) c.m.remove(file);
+  else c.notes.push(`kept ${file}: it was changed after the replace wrote it`);
 }
 
 /** The daemon in `daemon.pid`, if that process is still one: a pid can be reused. */
 function liveDaemon(c: Ctx, pid: number | null): number | null {
   if (!pid || !c.m.pidAlive(pid)) return null;
-  if (c.m.platform === "win32") {
-    const r = tool(c, "tasklist", ["/fi", `PID eq ${pid}`, "/fo", "csv", "/nh"]);
-    if (!r || r.status !== 0) throw new Error(`cannot verify that pid ${pid} is the daemon; stop it, then run \`agent-switch replace --recover\``);
-    return /"node(\.exe)?"/i.test(r.stdout) ? pid : null;
-  }
-  const r = tool(c, "ps", ["-o", "args=", "-p", String(pid)]);
-  if (!r) throw new Error(`cannot verify that pid ${pid} is the daemon; stop it, then run \`agent-switch replace --recover\``);
-  return r.status === 0 && /index\.js\s+service\s+run\b/.test(r.stdout) ? pid : null;
+  const unverified = () => new Error(`cannot verify that pid ${pid} is the daemon; stop it, then run \`${fixWith(c.intent)} --recover\``);
+  // The command line, not the image name: any node.exe could have the pid now.
+  const r =
+    c.m.platform === "win32"
+      ? tool(c, "powershell", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`])
+      : tool(c, "ps", ["-o", "args=", "-p", String(pid)]);
+  if (!r || (c.m.platform === "win32" && r.status !== 0)) throw unverified();
+  return r.status === 0 && /index\.js"?\s+"?service"?\s+"?run\b/.test(r.stdout) ? pid : null;
+}
+
+/** The pid in `daemon.pid` now; the daemon can have restarted since the plan. */
+function pidNow(m: Machine): number | null {
+  const text = m.read(P(m).join(m.stateRoot, "daemon.pid"));
+  return text ? Number(text.trim()) || null : null;
 }
 
 /** Starts `p`'s registered service again, or its daemon when it ran without one. */
 function startService(c: Ctx, p: Product, files: string[], task: boolean, index: string | null, daemonRan: boolean): void {
   const { m } = c;
+  const failed = (r: { status: number } | null) => !r || r.status !== 0;
+  let bad = false;
   if (m.platform === "darwin" && files.length) {
     for (const f of files) {
       tool(c, "launchctl", ["unload", f]);
-      tool(c, "launchctl", ["load", f]);
+      bad = failed(tool(c, "launchctl", ["load", f])) || bad;
     }
-  } else if (m.platform === "linux" && files.length) tool(c, "systemctl", ["--user", "restart", p.unit]);
-  else if (m.platform === "win32" && task) tool(c, "schtasks", ["/run", "/tn", p.label]);
-  else if (daemonRan && index && m.exists(index)) {
-    if (tool(c, m.node, [index, "service", "start"])?.status !== 0) c.notes.push("start the background daemon with `agent-switch service start`");
-  }
+  } else if (m.platform === "linux" && files.length) bad = failed(tool(c, "systemctl", ["--user", "restart", p.unit]));
+  else if (m.platform === "win32" && task) bad = failed(tool(c, "schtasks", ["/run", "/tn", p.label]));
+  else if (daemonRan && index && m.exists(index)) bad = failed(tool(c, m.node, [index, "service", "start"]));
+  if (bad) c.notes.push(`${p.name}'s background service did not start; start it with \`agent-switch service start\``);
 }
 
 function tool(c: Ctx, cmd: string, args: string[], vars?: Record<string, string>): { status: number; stdout: string } | null {
@@ -433,6 +468,13 @@ function tool(c: Ctx, cmd: string, args: string[], vars?: Record<string, string>
 function must(c: Ctx, what: string, r: { status: number; stdout: string } | null): void {
   if (!r || r.status !== 0) throw new Error(`${what} failed${r ? ` (exit ${r.status})` : " (no answer)"}`);
 }
+
+/** Stands for this product's Windows task in `copies` and `wrote`. */
+const taskKey = (c: Ctx): string => P(c.m).join(copiesDir(c), "task-target.xml");
+
+/** Where npm links the `agent-switch` command for a global folder. */
+const commandOf = (m: Machine, npmRoot: string): string =>
+  m.platform === "win32" ? P(m).join(P(m).dirname(npmRoot), "agent-switch.cmd") : P(m).join(P(m).dirname(P(m).dirname(npmRoot)), "bin", "agent-switch");
 
 const serviceFileFor = (m: Machine): string =>
   m.platform === "darwin" ? P(m).join(m.home, "Library", "LaunchAgents", `${SELF.label}.plist`) : P(m).join(m.home, ".config", "systemd", "user", SELF.unit);
@@ -482,12 +524,17 @@ const ACTIONS: Record<Step, Action> = {
       }
       const manifest = P(m).join(m.stateRoot, "service-manifest.json");
       if (f.service.manifest && !m.exists(manifest)) restore(c, manifest);
+      if (f.service.launchdLoaded) c.notes.push(`${OTHER.name}'s service was loaded in launchd without a file and was removed; register it again with \`agent-switch service install\``);
     },
   },
   "source-daemon": {
     do(c) {
-      const pid = liveDaemon(c, c.intent.facts.daemon.pid);
+      const pid = liveDaemon(c, pidNow(c.m) ?? c.intent.facts.daemon.pid);
       if (!pid) return;
+      if (c.intent.facts.daemon.pid !== pid) {
+        c.intent.facts.daemon.pid = pid;
+        save(c);
+      }
       c.m.kill(pid);
       for (let i = 0; i < 50 && c.m.pidAlive(pid); i++) c.m.wait(200);
       if (c.m.pidAlive(pid)) throw new Error(`the daemon (pid ${pid}) did not stop`);
@@ -498,9 +545,9 @@ const ACTIONS: Record<Step, Action> = {
     do(c) {
       const { m } = c;
       const a = c.intent.facts.autostart;
-      if (a.file) {
-        keep(c, a.file);
-        m.remove(a.file);
+      for (const file of a.files) {
+        keep(c, file);
+        m.remove(file);
       }
       if (a.reg) {
         c.intent.reg = a.reg;
@@ -520,7 +567,7 @@ const ACTIONS: Record<Step, Action> = {
     },
     undo(c) {
       const a = c.intent.facts.autostart;
-      if (a.file && !c.m.exists(a.file)) restore(c, a.file);
+      for (const file of a.files) if (!c.m.exists(file)) restore(c, file);
       if (c.intent.reg) tool(c, "reg", ["add", RUN_KEY, "/v", OTHER.app, "/t", "REG_SZ", "/d", c.intent.reg, "/f"]);
       restore(c, P(c.m).join(c.m.stateRoot, "gui-settings.json"));
     },
@@ -552,13 +599,15 @@ const ACTIONS: Record<Step, Action> = {
     },
     undo(c) {
       for (const [file, edits] of Object.entries(c.intent.hookEdits ?? {})) {
+        const text = c.m.read(file);
+        if (text === null) continue;
+        const d = JSON.parse(text);
+        // Stopped before the write: the hooks still run the old command.
+        if (edits.every((e) => d.hooks?.[e.event]?.[e.group]?.hooks?.[e.hook]?.command === e.from)) continue;
         if (!untouched(c, file)) {
           c.notes.push(`kept ${file}: it was changed after the replace wrote it; its managed hooks still run ${SELF.name}`);
           continue;
         }
-        const text = c.m.read(file);
-        if (text === null) continue;
-        const d = JSON.parse(text);
         for (const e of edits) {
           const h = d.hooks?.[e.event]?.[e.group]?.hooks?.[e.hook];
           if (h?.asw_managed === true) h.command = e.from;
@@ -580,12 +629,21 @@ const ACTIONS: Record<Step, Action> = {
       must(c, `npm install -g ${OTHER.npm}`, tool(c, "npm", ["install", "-g", `${OTHER.npm}@${version ?? "latest"}`], { AGENT_PLATFORM_REPLACE: c.intent.id }));
     },
   },
+  // Also when this product was installed already: npm can take the shared
+  // `agent-switch` command with the other package, and the replace must never
+  // end without one.
   "target-package": {
     do(c) {
       const t = c.intent.facts.target;
-      if (t.installed || c.m.exists(t.index)) return;
-      must(c, `npm install -g ${SELF.npm}`, tool(c, "npm", ["install", "-g", `${SELF.npm}@${c.m.self.version}`], { AGENT_PLATFORM_REPLACE: c.intent.id }));
-      if (readJson(c.m, P(c.m).join(P(c.m).dirname(P(c.m).dirname(t.index)), "package.json"))?.name !== SELF.npm) throw new Error(`${SELF.npm} is not in ${c.intent.facts.npmRoot} after npm install`);
+      const { m } = c;
+      const pkgDir = P(m).dirname(P(m).dirname(t.index));
+      const bin = commandOf(m, c.intent.facts.npmRoot);
+      const viaNpm = !!c.intent.facts.npmRoot && pkgDir.startsWith(c.intent.facts.npmRoot);
+      if (m.exists(t.index) && (!viaNpm || m.exists(bin))) return;
+      const version = readJson(m, P(m).join(pkgDir, "package.json"))?.version ?? m.self.version;
+      must(c, `npm install -g ${SELF.npm}`, tool(c, "npm", ["install", "-g", `${SELF.npm}@${version}`], { AGENT_PLATFORM_REPLACE: c.intent.id }));
+      if (readJson(m, P(m).join(pkgDir, "package.json"))?.name !== SELF.npm) throw new Error(`${SELF.npm} is not in ${c.intent.facts.npmRoot} after npm install`);
+      if (!m.exists(bin)) throw new Error(`the \`agent-switch\` command (${bin}) is missing after npm install`);
     },
     undo(c) {
       const t = c.intent.facts.target;
@@ -601,10 +659,14 @@ const ACTIONS: Record<Step, Action> = {
       const log = P(m).join(m.stateRoot, "daemon.log");
       let files: string[];
       // A registration of this product that exists already is kept as a copy, so an abort puts it back.
+      const task = taskKey(c);
       if (m.platform === "win32") {
-        const q = tool(c, "schtasks", ["/query", "/tn", SELF.label, "/xml"]);
-        if (q?.status === 0) keep(c, P(m).join(copiesDir(c), "task-target.xml"), q.stdout);
+        if (!(task in c.intent.wrote)) {
+          const q = tool(c, "schtasks", ["/query", "/tn", SELF.label, "/xml"]);
+          if (q?.status === 0) keep(c, task, q.stdout);
+        }
       } else keep(c, serviceFileFor(m));
+      keep(c, P(m).join(m.stateRoot, "service-manifest.json"));
       if (m.platform === "darwin") {
         const plist = serviceFileFor(m);
         writeOwned(c, plist, launchdPlist(m.node, args, log, SELF.label));
@@ -618,6 +680,8 @@ const ACTIONS: Record<Step, Action> = {
         must(c, `systemctl --user enable --now ${SELF.unit}`, tool(c, "systemctl", ["--user", "enable", "--now", SELF.unit]));
         files = [unit];
       } else {
+        c.intent.wrote[task] = "created";
+        save(c);
         must(c, "schtasks /create", tool(c, "schtasks", schtasksCreateArgs(m.node, args, SELF.label)));
         files = [`schtasks:${SELF.label}`];
       }
@@ -626,22 +690,22 @@ const ACTIONS: Record<Step, Action> = {
     undo(c) {
       const { m } = c;
       if (!(c.intent.facts.service.files.length || c.intent.facts.service.task || c.intent.facts.service.launchdLoaded)) return;
+      // Only what this replace wrote is removed; a registration that was there before comes back.
       const file = serviceFileFor(m);
-      if (m.platform === "darwin") {
-        tool(c, "launchctl", ["unload", file]);
-        if (c.intent.copies[file]) restore(c, file);
-        else if (untouched(c, file)) m.remove(file);
-      } else if (m.platform === "linux") {
-        tool(c, "systemctl", ["--user", "disable", "--now", SELF.unit]);
-        if (c.intent.copies[file]) restore(c, file);
-        else if (untouched(c, file)) m.remove(file);
-      } else {
-        tool(c, "schtasks", ["/delete", "/tn", SELF.label, "/f"]);
-        const xml = c.intent.copies[P(m).join(copiesDir(c), "task-target.xml")];
+      if (m.platform === "win32") {
+        const task = taskKey(c);
+        if (task in c.intent.wrote) tool(c, "schtasks", ["/delete", "/tn", SELF.label, "/f"]);
+        const xml = c.intent.copies[task];
         if (xml) must(c, `schtasks /create /tn ${SELF.label}`, tool(c, "schtasks", ["/create", "/tn", SELF.label, "/xml", xml, "/f"]));
+      } else if (file in c.intent.wrote) {
+        if (m.platform === "darwin") tool(c, "launchctl", ["unload", file]);
+        else tool(c, "systemctl", ["--user", "disable", "--now", SELF.unit]);
+        if (c.intent.copies[file]) restore(c, file);
+        else removeOwned(c, file);
       }
       const manifest = P(m).join(m.stateRoot, "service-manifest.json");
-      if (readJson(m, manifest)?.label === SELF.label) m.remove(manifest);
+      if (c.intent.copies[manifest]) restore(c, manifest);
+      else removeOwned(c, manifest);
     },
   },
   "active-cli": {
@@ -695,6 +759,8 @@ export interface Outcome {
   committed: boolean;
   notes: string[];
   error?: string;
+  /** Only an unreadable intent record was removed. */
+  forgotten?: true;
 }
 
 /** Where a test stops the run, like a killed process: after a step was recorded,
@@ -738,11 +804,19 @@ function resume(c: Ctx, crash?: Crash): Outcome {
 function locked<T>(m: Machine, fn: () => T): T {
   const lock = P(m).join(m.stateRoot, "replace.lock");
   if (!m.create(lock, `${process.pid}\n`)) {
-    const holder = Number(m.read(lock)?.trim());
+    const text = m.read(lock)?.trim() ?? "";
+    const holder = Number(text);
     if (holder && m.pidAlive(holder)) throw new Error(`another replace command is running (pid ${holder}); wait for it to finish`);
-    // Left by a process that is gone: taken over once.
-    m.remove(lock);
-    if (!m.create(lock, `${process.pid}\n`)) throw new Error("another replace command started at the same time");
+    // Left by a process that is gone. Only the one process that creates the
+    // marker for this holder takes the lock over; a second one is turned away.
+    const marker = `${lock}.stale-${text || "empty"}`;
+    if (!m.create(marker, `${process.pid}\n`)) throw new Error("another replace command started at the same time");
+    try {
+      m.remove(lock);
+      if (!m.create(lock, `${process.pid}\n`)) throw new Error("another replace command started at the same time");
+    } finally {
+      m.remove(marker);
+    }
   }
   try {
     return fn();
@@ -751,23 +825,45 @@ function locked<T>(m: Machine, fn: () => T): T {
   }
 }
 
-/** Runs a plan. `crash` stops it like a killed process would, for the recovery tests. */
+/** Runs a plan. The plan is made again under the lock: between showing it and
+ *  the answer to the question, a sign-in, a session or the app can have started.
+ *  `crash` stops the run like a killed process would, for the recovery tests. */
 export function runReplace(m: Machine, plan: Plan, crash?: Crash): Outcome {
   if (!plan.facts || plan.refusals.length) throw new Error("the plan refuses");
-  const facts = plan.facts;
   return locked(m, () => {
+    const now = planReplace(m);
+    if (now.refusals.length || !now.facts) throw new Error(`things changed since the plan; nothing was changed:\n${(now.refusals.length ? now.refusals : [now.nothing ?? "nothing to replace"]).map((r) => `  - ${r}`).join("\n")}`);
+    const facts = now.facts;
     const intent: Intent = { v: 1, id: `${Date.parse(m.now()) || 0}-${process.pid}`, from: OTHER.npm, to: SELF.npm, startedAt: m.now(), done: [], facts, copies: {}, wrote: {} };
     if (!m.create(intentFile(m), JSON.stringify(intent, null, 2) + "\n")) throw new Error("another replace started at the same time");
     return resume({ m, intent, notes: [] }, crash);
   });
 }
 
+const readable = (raw: Intent): boolean => raw.v === 1 && Array.isArray(raw.done) && !!raw.facts;
+
 function loadIntent(m: Machine): Intent {
   const raw = readIntent(m) as Intent | null;
   if (!raw) throw new Error("no replace is in progress");
-  if (raw.v !== 1 || !Array.isArray(raw.done) || !raw.facts) throw new Error(`cannot read ${intentFile(m)}; nothing was changed`);
-  if (raw.to !== SELF.npm) throw new Error(`the replace in progress is to ${raw.to === OTHER.npm ? OTHER.name : raw.to}; finish it with that product's \`replace --recover\``);
+  if (!readable(raw)) {
+    throw new Error(
+      `cannot read ${intentFile(m)}; nothing was changed. If no replace is running, remove only that record with \`npx ${SELF.npm} replace --abort --force\` ` +
+        `(it undoes nothing: check the background service and \`agent-switch\` afterwards)`,
+    );
+  }
+  if (raw.to !== SELF.npm) throw new Error(`the replace in progress is to ${raw.to === OTHER.npm ? OTHER.name : raw.to}; finish it with \`${fixWith(raw)} --recover\``);
   return raw;
+}
+
+/** Removes an intent record no product can read; never one that can be undone properly. */
+export function forgetUnreadableIntent(m: Machine): Outcome {
+  return locked(m, () => {
+    const raw = readIntent(m) as Intent | null;
+    if (!raw) throw new Error("no replace is in progress");
+    if (readable(raw)) throw new Error(`${intentFile(m)} can be read; use \`${fixWith(raw)} --recover\` or \`--abort\` (without --force)`);
+    m.remove(intentFile(m));
+    return { ok: true, committed: false, forgotten: true, notes: [`removed ${intentFile(m)}; nothing else was changed`] };
+  });
 }
 
 export function recoverReplace(m: Machine, crash?: Crash): Outcome {
@@ -787,7 +883,7 @@ export function abortReplace(m: Machine): Outcome {
   return locked(m, () => {
     const intent = loadIntent(m);
     const c: Ctx = { m, intent, notes: [] };
-    if (committed(m, intent)) throw new Error(`${SELF.name} already owns the state folder; finish with \`agent-switch replace --recover\`, or replace it back with \`npx ${OTHER.npm} replace\``);
+    if (committed(m, intent)) throw new Error(`${SELF.name} already owns the state folder; finish with \`${fixWith(intent)} --recover\`, or replace it back with \`npx ${OTHER.npm} replace\``);
     for (const step of [...(intent.current ? [intent.current] : []), ...[...intent.done].reverse()]) {
       try {
         ACTIONS[step].undo?.(c);
@@ -834,21 +930,7 @@ export function realMachine(): Machine {
       fs.writeFileSync(tmp, text, { mode: 0o600 });
       fs.renameSync(tmp, file);
     },
-    // Written whole to a side file, then linked into place: a crash never leaves a half record.
-    create(file, text) {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = `${file}.${process.pid}.new`;
-      fs.writeFileSync(tmp, text, { mode: 0o600 });
-      try {
-        fs.linkSync(tmp, file);
-        return true;
-      } catch (e: any) {
-        if (e?.code === "EEXIST") return false;
-        throw e;
-      } finally {
-        fs.rmSync(tmp, { force: true });
-      }
-    },
+    create: createWhole,
     remove: (p) => fs.rmSync(p, { recursive: true, force: true }),
     trash(p) {
       const bin = path.join(os.homedir(), ".Trash");
@@ -896,11 +978,12 @@ function report(o: Outcome, json: boolean, m: Machine): void {
     die(
       `the replace stopped: ${o.error}\n` +
         (o.committed
-          ? `${SELF.name} already owns the state folder. Fix the cause, then run \`agent-switch replace --recover\` to finish.`
-          : `Run \`agent-switch replace --recover\` to finish it, or \`agent-switch replace --abort\` to undo it.`),
+          ? `${SELF.name} already owns the state folder. Fix the cause, then run \`npx ${SELF.npm} replace --recover\` to finish.`
+          : `Run \`npx ${SELF.npm} replace --recover\` to finish it, or \`npx ${SELF.npm} replace --abort\` to undo it.`),
     );
   }
-  if (!o.committed) return void console.log(`Undone. ${OTHER.name} is as it was.`);
+  if (o.forgotten) return void console.log(o.notes.join("\n"));
+  if (!o.committed) return void console.log(o.notes.length ? `Undone, except as noted above.` : `Undone. ${OTHER.name} is as it was.`);
   console.log(`${SELF.name} replaced ${OTHER.name}. Your accounts, usage history and routing are unchanged.`);
   console.log("Open a new terminal (or run `exec $SHELL`) so the shell uses the new command.");
   if (m.platform === "darwin") console.log(PRIVACY_NOTE);
@@ -909,6 +992,7 @@ function report(o: Outcome, json: boolean, m: Machine): void {
 export async function cmdReplace(flags: Record<string, string | boolean>, m: Machine = realMachine()): Promise<void> {
   const json = !!flags.json;
   if (flags.recover) return report(recoverReplace(m), json, m);
+  if (flags.abort && flags.force) return report(forgetUnreadableIntent(m), json, m);
   if (flags.abort) return report(abortReplace(m), json, m);
   const plan = planReplace(m);
   if (plan.nothing) return void (json ? console.log(JSON.stringify({ ok: true, nothing: plan.nothing })) : console.log(plan.nothing));

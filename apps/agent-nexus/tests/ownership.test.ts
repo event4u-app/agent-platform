@@ -37,7 +37,7 @@ test("a replace in progress fences both products and names recovery", () => {
   put(r, W.INTENT_FILE, { v: 1, id: "a1", from: O.OTHER.npm, to: O.SELF.npm, steps: [] });
   const msg = W.fenceRefusal(r)!;
   assert.match(msg, /replace of .* is in progress/);
-  assert.match(msg, /replace --recover/);
+  assert.ok(msg.includes(`npx ${O.SELF.npm} replace --recover`), "M4: the npx command of the target, which works at every step");
 });
 
 test("an owner record that cannot be read refuses instead of guessing", () => {
@@ -81,6 +81,34 @@ test("a replace committed to this product no longer fences it, and still fences 
   assert.equal(W.fenceRefusal(r), null);
   put(r, W.INTENT_FILE, { v: 1, id: "a1", from: O.OTHER.npm, to: O.SELF.npm, done: ["source-service"] });
   assert.match(W.fenceRefusal(r)!, /in progress/, "before the commit it fences");
+});
+
+test("gap: an intent record that cannot be read fences, and names how to remove it", () => {
+  const r = root();
+  put(r, W.INTENT_FILE, "{torn");
+  assert.match(W.fenceRefusal(r)!, /cannot be read[\s\S]*replace --abort --force/);
+});
+
+test("H2: the first claim never leaves a half record: a failed write leaves no owner.json", () => {
+  const r = root();
+  // The side file cannot be written: as with a full disk, the write fails.
+  fs.mkdirSync(path.join(r, `${W.OWNER_FILE}.${process.pid}.new`));
+  assert.throws(() => W.claimOwner(r, "/mine"));
+  assert.equal(fs.existsSync(path.join(r, W.OWNER_FILE)), false);
+});
+
+test("H2: an unreadable owner record names the way out", () => {
+  const r = root();
+  put(r, W.OWNER_FILE, "");
+  assert.match(W.fenceRefusal(r)!, /delete that file and run `agent-switch activate`/);
+});
+
+test("gap: creating a record is exclusive: an existing one is never overwritten", () => {
+  const r = root();
+  const file = path.join(r, "x.json");
+  assert.equal(W.createWhole(file, "first"), true);
+  assert.equal(W.createWhole(file, "second"), false);
+  assert.equal(fs.readFileSync(file, "utf8"), "first");
 });
 
 test("two first claims at once: the second sees the first's record and does not overwrite it", () => {

@@ -81,6 +81,8 @@ import { projectedAtReset } from "./link/pace.js";
 import { raiseAsks } from "./link/raise.js";
 import { FRESH_USAGE_MS } from "./dir-resolve.js";
 import { fenceRefusal } from "./ownership.js";
+
+const FENCE_CHECK_MS = 2_000;
 import { builtAt, checkoutOf } from "./build-freshness.js";
 
 export interface NotifyDeps {
@@ -1153,6 +1155,15 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
   };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
+  // The folder can change hands while this runs: a replace started by the other
+  // product, which may have missed this daemon. It then leaves within seconds.
+  setInterval(() => {
+    const reason = fenced();
+    if (reason) {
+      log(`not the owner of this state folder any more — exiting. ${reason}`);
+      stop();
+    }
+  }, FENCE_CHECK_MS).unref();
 
   const state: DaemonState = readDaemonState() ?? {
     lastPoll: null,

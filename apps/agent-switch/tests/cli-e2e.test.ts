@@ -1788,7 +1788,7 @@ for (const [what, record, file, message] of [
       assert.equal(fs.existsSync(path.join(home, ".zshrc")), false);
       assert.equal(spawnSync("node", [CLI, "list", "--json"], { env, encoding: "utf8" }).status, 0, "a read-only command keeps working");
       // Any command that writes is fenced too; `uninstall --force` would delete the shared folder.
-      for (const args of [["map", "work", path.join(home, "code")], ["uninstall", "--force"], ["mcp", "serve"]]) {
+      for (const args of [["map", "work", path.join(home, "code")], ["uninstall", "--force"], ["mcp", "serve"], ["service", "stop"], ["service", "uninstall"]]) {
         const r = spawnSync("node", [CLI, ...args], { env, encoding: "utf8", input: "" });
         assert.notEqual(r.status, 0, `${args.join(" ")} must refuse`);
         assert.match(r.stderr, message, args.join(" "));
@@ -1798,7 +1798,35 @@ for (const [what, record, file, message] of [
       fs.rmSync(home, { recursive: true, force: true });
     }
   });
+
+  test(`H1: when ${what}, a wrapped claude or codex start refuses (exit 86) instead of falling back to the default login`, gate, () => {
+    const { home, env } = homeOwnedBy(record, file);
+    try {
+      // The shell wrapper stops only on 86; on any other failure it starts the tool outside every profile.
+      for (const provider of ["claude", "codex"]) {
+        const dir = spawnSync("node", [CLI, "dir", "--provider", provider, "--guard"], { env, encoding: "utf8" });
+        assert.equal(dir.status, 86, `${provider}: ${dir.stderr}`);
+        assert.equal(dir.stdout, "", "no config dir to fall back on");
+        assert.match(dir.stderr, /not starting a session here/);
+        assert.match(dir.stderr, message);
+      }
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
 }
+
+test("L8: while fenced, a read command moves no profile either", gate, () => {
+  const { home, state, env } = homeOwnedBy({ v: 1, id: "r1", from: NEXUS.npm, to: "@event4u/agent-switch", done: [] }, "replace.json");
+  try {
+    fs.mkdirSync(path.join(state, "work", "config"), { recursive: true });
+    fs.writeFileSync(path.join(state, "work", "config", ".credentials.json"), "{}");
+    assert.equal(spawnSync("node", [CLI, "list", "--json"], { env, encoding: "utf8" }).status, 0);
+    assert.ok(fs.existsSync(path.join(state, "work", "config", ".credentials.json")), "the v1 profile was not moved");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
 
 test("replace runs no layout migration: a refused plan moves no profile", gate, () => {
   const { home, state, env } = homeOwnedBy({ v: 1, id: "r1", from: NEXUS.npm, to: "@event4u/agent-switch", done: [] }, "replace.json");

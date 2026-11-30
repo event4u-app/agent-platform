@@ -22,6 +22,8 @@ const done = (status, out = "") => {
 const cfg = JSON.parse(fs.readFileSync(path.join(base, "machine.json"), "utf8"));
 const npmRoot = cfg.npmRoot;
 const pkgDir = (name) => path.join(npmRoot, ...name.split("/"));
+// npm links a global package's command into <prefix>/bin (the prefix itself on Windows).
+const command = process.platform === "win32" ? path.join(cfg.prefix, "agent-switch.cmd") : path.join(cfg.prefix, "bin", "agent-switch");
 
 switch (tool) {
   case "launchctl": {
@@ -72,6 +74,7 @@ switch (tool) {
       const st = fs.lstatSync(pkgDir(name), { throwIfNoEntry: false });
       if (st?.isSymbolicLink()) fs.unlinkSync(pkgDir(name));
       else if (st) done(1, "not a link");
+      fs.rmSync(command, { force: true });
       done(0);
     }
     if (args[0] === "install") {
@@ -87,6 +90,8 @@ switch (tool) {
       }
       fs.mkdirSync(path.dirname(pkgDir(name)), { recursive: true });
       fs.symlinkSync(app, pkgDir(name), "junction");
+      fs.mkdirSync(path.dirname(command), { recursive: true });
+      fs.writeFileSync(command, `# ${name}\n`);
       done(0);
     }
     done(1);

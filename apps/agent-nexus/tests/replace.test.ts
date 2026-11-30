@@ -25,8 +25,20 @@ interface World {
   /** pid → its command line (ps) or image name (tasklist); unset: a product daemon. */
   programs: Map<number, string>;
   running: Set<string>; // desktop app processes
+  /** pids that ignore SIGTERM. */
+  stubborn: Set<number>;
+  /** tmux sessions by name, and hosted tmux window ids. */
+  tmux: Set<string>;
+  windows: Set<string>;
+  /** launchd jobs loaded without a file: label → program arguments. */
+  loadedArgs: Map<string, string[]>;
+  /** Tool calls (by prefix) that fail. */
+  failing: Set<string>;
+  /** Tool calls and `write <file>`, in order. */
   calls: string[];
 }
+
+const newWorld = (): World => ({ files: new Map(), loaded: new Set(), tasks: new Map(), run: new Map(), pids: new Set([4242]), programs: new Map(), running: new Set(), stubborn: new Set(), tmux: new Set(), windows: new Set(), loadedArgs: new Map(), failing: new Set(), calls: [] });
 
 const LAYOUT = {
   darwin: { home: "/Users/u", npmRoot: "/opt/homebrew/lib/node_modules", node: "/opt/homebrew/bin/node", bin: "/opt/homebrew/bin" },
@@ -44,7 +56,11 @@ function machine(platform: Platform, world: World, version = "9.9.9"): import(".
   const L = LAYOUT[platform];
   const P = platform === "win32" ? path.win32 : path.posix;
   const f = world.files;
-  const isDir = (p: string) => [...f.keys()].some((k) => k.startsWith(p + P.sep));
+  // Windows paths are case-insensitive.
+  const same = (a: string, b: string) => (platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const get = (p: string) => f.get(p) ?? (platform === "win32" ? [...f].find(([k]) => same(k, p))?.[1] : undefined);
+  const isDir = (p: string) => [...f.keys()].some((k) => same(k.slice(0, p.length + 1), p + P.sep));
+  const shimPath = platform === "win32" ? P.join(L.bin, "agent-switch.cmd") : P.join(L.bin, "agent-switch");
   const installPkg = (name: string, v: string) => {
     const dir = P.join(L.npmRoot, ...name.split("/"));
     f.set(P.join(dir, "package.json"), JSON.stringify({ name, version: v }));
@@ -61,6 +77,8 @@ function machine(platform: Platform, world: World, version = "9.9.9"): import(".
       const name = a[2].replace(/@[^@/]*$/, "");
       if (a[0] === "uninstall") {
         removeTree(P.join(L.npmRoot, ...name.split("/")));
+        // npm removes the command it linked for the package, also when another package shares the name.
+        f.delete(shimPath);
         return { status: 0, stdout: "" };
       }
       if (a[0] === "install") {
@@ -82,7 +100,11 @@ function machine(platform: Platform, world: World, version = "9.9.9"): import(".
       }
       if (a[0] === "unload") return { status: world.loaded.delete(label(a[1]) ?? "") ? 0 : 1, stdout: "" };
       if (a[0] === "remove") return { status: world.loaded.delete(a[1]) ? 0 : 1, stdout: "" };
-      if (a[0] === "list") return { status: world.loaded.has(a[1]) && ![...f.keys()].some((k) => k.endsWith(`${a[1]}.plist`)) ? 0 : 1, stdout: "" };
+      if (a[0] === "list") {
+        const args = world.loadedArgs.get(a[1]);
+        if (!world.loaded.has(a[1]) || [...f.keys()].some((k) => k.endsWith(`${a[1]}.plist`))) return { status: 1, stdout: "" };
+        return { status: 0, stdout: `{\n\t"Label" = "${a[1]}";\n\t"ProgramArguments" = (\n${(args ?? []).map((x) => `\t\t"${x}";`).join("\n")}\n\t);\n};\n` };
+      }
       return { status: 1, stdout: "" };
     },
     systemctl: (a) => {
@@ -123,11 +145,16 @@ function machine(platform: Platform, world: World, version = "9.9.9"): import(".
       const pid = Number(a[a.indexOf("-p") + 1]);
       return world.pids.has(pid) ? { status: 0, stdout: `${world.programs.get(pid) ?? `${L.node} /x/dist/index.js service run`}\n` } : { status: 1, stdout: "" };
     },
+    powershell: (a) => {
+      const pid = Number(/ProcessId=(\d+)/.exec(a[a.length - 1])?.[1]);
+      return { status: 0, stdout: world.pids.has(pid) ? `${world.programs.get(pid) ?? `"${L.node}" "C:\\x\\dist\\index.js" service run`}\r\n` : "" };
+    },
+    tmux: (a) => {
+      if (a[0] === "has-session") return { status: world.tmux.has(a[2].replace(/^=/, "")) ? 0 : 1, stdout: "" };
+      if (a.includes("list-windows")) return { status: 0, stdout: [...world.windows].join("\n") };
+      return { status: 1, stdout: "" };
+    },
     tasklist: (a) => {
-      if (a[1].startsWith("PID eq ")) {
-        const pid = Number(a[1].slice(7));
-        return { status: 0, stdout: world.pids.has(pid) ? `"${world.programs.get(pid) ?? "node.exe"}","${pid}"` : "INFO: No tasks are running" };
-      }
       const exe = a[1].replace("IMAGENAME eq ", "");
       return { status: 0, stdout: world.running.has(exe.replace(/\.exe$/, "")) ? `"${exe}","1234"` : "INFO: No tasks are running" };
     },
@@ -144,20 +171,25 @@ function machine(platform: Platform, world: World, version = "9.9.9"): import(".
     platform,
     home: L.home,
     stateRoot: P.join(L.home, ".agent-switch"),
-    env: { PATH: L.bin, AGENT_SWITCH_HOST_SOCKET: "as-test" },
+    env: { PATH: L.bin, AGENT_SWITCH_HOST_SOCKET: "as-test", ...(platform === "linux" ? { XDG_CONFIG_HOME: "/home/u/xdg" } : {}) },
     sys: (p) => (platform === "win32" ? p : p),
     read: (file) => {
-      const v = f.get(file);
+      const v = get(file);
       if (v === "\0unreadable") throw Object.assign(new Error("EACCES"), { code: "EACCES" });
       return v ?? null;
     },
-    exists: (p) => f.has(p) || isDir(p),
-    list: (dir) => [...new Set([...f.keys()].filter((k) => k.startsWith(dir + P.sep)).map((k) => k.slice(dir.length + 1).split(P.sep)[0]))],
+    exists: (p) => get(p) !== undefined || isDir(p),
+    list: (dir) => [...new Set([...f.keys()].filter((k) => same(k.slice(0, dir.length + 1), dir + P.sep)).map((k) => k.slice(dir.length + 1).split(P.sep)[0]))],
     run: (cmd, args, vars) => {
-      world.calls.push([cmd, ...args, ...(vars?.AGENT_PLATFORM_REPLACE ? ["(replace)"] : [])].join(" "));
+      const call = [cmd, ...args].join(" ");
+      world.calls.push(`${call}${vars?.AGENT_PLATFORM_REPLACE ? " (replace)" : ""}`);
+      if ([...world.failing].some((prefix) => call.startsWith(prefix))) return { status: 1, stdout: "failed" };
       return tools[cmd] ? tools[cmd](args) : null;
     },
-    write: (file, text) => void f.set(file, text),
+    write: (file, text) => {
+      world.calls.push(`write ${file}`);
+      f.set(file, text);
+    },
     create: (file, text) => (f.has(file) ? false : (f.set(file, text), true)),
     remove: removeTree,
     trash: (p) => {
@@ -167,7 +199,7 @@ function machine(platform: Platform, world: World, version = "9.9.9"): import(".
       }
     },
     pidAlive: (pid) => world.pids.has(pid),
-    kill: (pid) => void world.pids.delete(pid),
+    kill: (pid) => void (world.stubborn.has(pid) || world.pids.delete(pid)),
     wait: () => {},
     node: L.node,
     self: { index: "/tmp/_npx/node_modules/x/dist/index.js", version },
@@ -180,7 +212,7 @@ function installedOther(platform: Platform): World {
   const L = LAYOUT[platform];
   const P = platform === "win32" ? path.win32 : path.posix;
   const root = P.join(L.home, ".agent-switch");
-  const world: World = { files: new Map(), loaded: new Set(), tasks: new Map(), run: new Map(), pids: new Set([4242]), programs: new Map(), running: new Set(), calls: [] };
+  const world = newWorld();
   const f = world.files;
   const dir = P.join(L.npmRoot, ...OTHER.npm.split("/"));
   const index = P.join(dir, "dist", "index.js");
@@ -230,7 +262,7 @@ function installedOther(platform: Platform): World {
   return world;
 }
 
-const clone = (w: World): World => ({ files: new Map(w.files), loaded: new Set(w.loaded), tasks: new Map(w.tasks), run: new Map(w.run), pids: new Set(w.pids), programs: new Map(w.programs), running: new Set(w.running), calls: [] });
+const clone = (w: World): World => ({ files: new Map(w.files), loaded: new Set(w.loaded), tasks: new Map(w.tasks), run: new Map(w.run), pids: new Set(w.pids), programs: new Map(w.programs), running: new Set(w.running), stubborn: new Set(w.stubborn), tmux: new Set(w.tmux), windows: new Set(w.windows), loadedArgs: new Map(w.loadedArgs), failing: new Set(w.failing), calls: [] });
 
 /** Account data: profiles with credentials, usage history and routing. */
 function accountData(w: World): Record<string, string> {
@@ -479,7 +511,7 @@ test("two replaces at once: the second cannot create its intent record", () => {
   const m = machine("darwin", w);
   const plan = R.planReplace(m);
   w.files.set("/Users/u/.agent-switch/replace.json", JSON.stringify({ v: 1, id: "x", from: OTHER.npm, to: SELF.npm, done: [], facts: plan.facts }));
-  assert.throws(() => R.runReplace(m, plan), /another replace started at the same time/);
+  assert.throws(() => R.runReplace(m, plan), /in progress|another replace started at the same time/);
 });
 
 test("a recovery and an abort cannot run at once; a lock left by a process that is gone is taken over", () => {
@@ -564,7 +596,288 @@ test("the new owner's service is started after the commit, when the fence no lon
   const w = installedOther("linux");
   const m = machine("linux", w);
   R.runReplace(m, R.planReplace(m));
-  const commitAt = w.calls.findIndex((c) => c === `systemctl --user enable --now ${SELF.unit}`);
+  const commitAt = w.calls.findIndex((c) => c === "write /home/u/.agent-switch/owner.json");
   const restartAt = w.calls.lastIndexOf(`systemctl --user restart ${SELF.unit}`);
   assert.ok(commitAt >= 0 && restartAt > commitAt, w.calls.join("\n"));
+});
+
+// ---------- second review ----------
+
+const ROOTS = { darwin: "/Users/u/.agent-switch", linux: "/home/u/.agent-switch", win32: "C:\\Users\\u\\.agent-switch" } as const;
+
+test("H3: a daemon that restarted after the plan, under a new pid, is the one stopped", () => {
+  const w = installedOther("linux");
+  w.files.delete("/home/u/.config/systemd/user/" + OTHER.unit); // no service: nothing restarts it for us
+  w.loaded.clear();
+  w.files.set(`${ROOTS.linux}/service-manifest.json`, "{}");
+  const m = machine("linux", w);
+  const plan = R.planReplace(m);
+  w.pids.delete(4242);
+  w.pids.add(5151);
+  w.files.set(`${ROOTS.linux}/daemon.pid`, "5151\n");
+  assert.equal(R.runReplace(m, plan).ok, true);
+  assert.equal(w.pids.has(5151), false, "the daemon running now was stopped");
+});
+
+test("H3: a daemon that ignores SIGTERM stops the step with an error", () => {
+  const w = installedOther("darwin");
+  w.stubborn.add(4242);
+  const m = machine("darwin", w);
+  const out = R.runReplace(m, R.planReplace(m));
+  assert.equal(out.ok, false);
+  assert.match(out.error!, /source-daemon: the daemon \(pid 4242\) did not stop/);
+});
+
+test("M1: what changed between the plan and the answer refuses, and nothing is written", () => {
+  const w = installedOther("darwin");
+  const m = machine("darwin", w);
+  const plan = R.planReplace(m);
+  w.running.add(OTHER.app);
+  w.tmux.add("asw-claude-work");
+  w.files.set(`${ROOTS.darwin}/tmux-sessions.json`, JSON.stringify({ "asw-claude-work": { provider: "claude", profile: "work" } }));
+  const before = new Map(w.files);
+  assert.throws(() => R.runReplace(m, plan), /things changed since the plan[\s\S]*desktop app is running[\s\S]*tmux/);
+  assert.deepEqual(w.files, before);
+});
+
+test("M2: on Windows a pid reused by another node program is not terminated; an unknown command line stops the step", () => {
+  const w = installedOther("win32");
+  w.programs.set(4242, `"C:\\Program Files\\nodejs\\node.exe" C:\\tools\\build.js --watch`);
+  const m = machine("win32", w);
+  assert.equal(R.runReplace(m, R.planReplace(m)).ok, true);
+  assert.ok(w.pids.has(4242), "the other node program keeps running");
+  const blind = installedOther("win32");
+  blind.failing.add("powershell");
+  const bm = machine("win32", blind);
+  const out = R.runReplace(bm, R.planReplace(bm));
+  assert.match(out.error ?? "", /cannot verify that pid 4242 is the daemon/);
+  assert.ok(blind.pids.has(4242));
+});
+
+test("M3: after fail, --recover and --abort, no service file of this product is left", () => {
+  const w = installedOther("darwin");
+  w.failing.add("launchctl load /Users/u/Library/LaunchAgents/" + SELF.label);
+  const m = machine("darwin", w);
+  assert.equal(R.runReplace(m, R.planReplace(m)).ok, false);
+  assert.equal(R.recoverReplace(m).ok, false);
+  assert.equal(R.abortReplace(m).ok, true);
+  assert.equal(w.files.has(`/Users/u/Library/LaunchAgents/${SELF.label}.plist`), false);
+  // Windows: the task is created, the run dies before the step is recorded, and
+  // the recovery dies at the same point: it must not take its own task for an earlier one.
+  const win = installedOther("win32");
+  const wm = machine("win32", win);
+  assert.throws(() => R.runReplace(wm, R.planReplace(wm), { step: "target-service", recorded: false }));
+  assert.throws(() => R.recoverReplace(wm, { step: "target-service", recorded: false }));
+  assert.equal(R.abortReplace(wm).ok, true);
+  assert.equal(win.tasks.has(SELF.label), false, "the task the replace made is gone, not restored");
+});
+
+test("M5: an abort keeps this product's registration and manifest that were there before", () => {
+  const w = installedOther("darwin");
+  const own = `/Users/u/Library/LaunchAgents/${SELF.label}.plist`;
+  w.files.set(own, "<plist>someone's own</plist>");
+  const m = machine("darwin", w);
+  assert.throws(() => R.runReplace(m, R.planReplace(m), { step: "target-service", recorded: false, started: true }));
+  assert.equal(R.abortReplace(m).ok, true);
+  assert.equal(w.files.get(own), "<plist>someone's own</plist>", "killed before it wrote anything: the file stays");
+
+  const lin = installedOther("linux");
+  const manifest = `${ROOTS.linux}/service-manifest.json`;
+  const mine = JSON.stringify({ label: SELF.label, files: [], invocation: null, note: "mine" });
+  lin.files.set(manifest, mine);
+  const lm = machine("linux", lin);
+  assert.throws(() => R.runReplace(lm, R.planReplace(lm), { step: "target-service", recorded: true }));
+  assert.equal(R.abortReplace(lm).ok, true);
+  assert.equal(lin.files.get(manifest), mine);
+});
+
+test("M4: every recovery message names the npx command of the product being installed", () => {
+  const w = installedOther("darwin");
+  const m = machine("darwin", w);
+  assert.throws(() => R.runReplace(m, R.planReplace(m), { step: "hooks", recorded: true }));
+  assert.match(R.planReplace(m).refusals.join(""), new RegExp(`npx ${SELF.npm} replace --recover[\\s\\S]*npx ${SELF.npm} replace --abort`));
+  const other = installedOther("darwin");
+  other.files.set(`${ROOTS.darwin}/replace.json`, JSON.stringify({ v: 1, id: "x", from: SELF.npm, to: OTHER.npm, done: [], facts: {} }));
+  assert.throws(() => R.recoverReplace(machine("darwin", other)), new RegExp(`npx ${OTHER.npm} replace --recover`));
+  assert.throws(() => R.abortReplace(machine("darwin", other)), new RegExp(`npx ${OTHER.npm} replace --recover`), "an intent of the other direction is not touched");
+});
+
+test("L1: with both packages installed, the command is still there after the replace", () => {
+  const w = installedOther("linux");
+  w.files.set(`/usr/local/lib/node_modules/${SELF.npm}/package.json`, JSON.stringify({ name: SELF.npm, version: "3.0.0" }));
+  w.files.set(`/usr/local/lib/node_modules/${SELF.npm}/dist/index.js`, "// cli");
+  const m = machine("linux", w);
+  assert.equal(R.runReplace(m, R.planReplace(m)).ok, true);
+  assert.ok(w.files.has("/usr/local/bin/agent-switch"), "the agent-switch command exists");
+  assert.ok(w.calls.some((c) => c === `npm install -g ${SELF.npm}@3.0.0 (replace)`), "reinstalled at the version that was there");
+});
+
+test("L2: a login item in both Linux config folders is removed from both", () => {
+  const w = installedOther("linux");
+  const image = [...w.files.keys()].find((k) => k.endsWith(".AppImage"))!;
+  w.files.set(`/home/u/xdg/autostart/${OTHER.app}.desktop`, `[Desktop Entry]\nExec=${image}\n`);
+  const m = machine("linux", w);
+  assert.equal(R.runReplace(m, R.planReplace(m)).ok, true);
+  assert.equal(w.files.has(`/home/u/xdg/autostart/${OTHER.app}.desktop`), false);
+  assert.equal(w.files.has(`/home/u/.config/autostart/${OTHER.app}.desktop`), false);
+});
+
+test("L3: an intent record nobody can read is removed by --abort --force, and only then", () => {
+  const w = installedOther("darwin");
+  w.files.set(`${ROOTS.darwin}/replace.json`, "{torn");
+  const m = machine("darwin", w);
+  assert.throws(() => R.abortReplace(m), new RegExp(`npx ${SELF.npm} replace --abort --force`));
+  const out = R.forgetUnreadableIntent(m);
+  assert.equal(out.ok, true);
+  assert.equal(w.files.has(`${ROOTS.darwin}/replace.json`), false);
+  assert.throws(() => R.runReplace(m, R.planReplace(m), { step: "hooks", recorded: true }));
+  assert.throws(() => R.forgetUnreadableIntent(m), /can be read/);
+});
+
+test("L4: a launchd job loaded without a file is removed, and an abort says it is not back", () => {
+  const w = installedOther("darwin");
+  const plist = `/Users/u/Library/LaunchAgents/${OTHER.label}.plist`;
+  w.files.delete(plist);
+  w.loadedArgs.set(OTHER.label, ["/opt/homebrew/bin/node", `/opt/homebrew/lib/node_modules/${OTHER.npm}/dist/index.js`, "service", "run"]);
+  const m = machine("darwin", w);
+  assert.throws(() => R.runReplace(m, R.planReplace(m), { step: "source-service", recorded: true }));
+  assert.ok(w.calls.includes(`launchctl remove ${OTHER.label}`));
+  assert.equal(w.loaded.has(OTHER.label), false);
+  const out = R.abortReplace(m);
+  assert.ok(out.notes.some((n) => /loaded in launchd without a file/.test(n)), out.notes.join("\n"));
+});
+
+test("L5: a stale registration is left to the leftover note, not removed", () => {
+  const w = installedOther("darwin");
+  const stale = `/Users/u/Library/LaunchAgents/${OTHER.label}.plist`;
+  w.files.set(stale, w.files.get(stale)!.replace(`/opt/homebrew/lib/node_modules/${OTHER.npm}/dist/index.js`, "/gone/dist/index.js"));
+  const m = machine("darwin", w);
+  assert.equal(R.runReplace(m, R.planReplace(m)).ok, true);
+  assert.ok(w.files.has(stale), "the stale plist is left");
+});
+
+test("L6: two takers of a stale lock: only the first gets it", () => {
+  const w = installedOther("darwin");
+  const m = machine("darwin", w);
+  assert.throws(() => R.runReplace(m, R.planReplace(m), { step: "hooks", recorded: true }));
+  w.files.set(`${ROOTS.darwin}/replace.lock`, "7171\n");
+  w.files.set(`${ROOTS.darwin}/replace.lock.stale-7171`, "8181\n"); // the other taker is half way
+  assert.throws(() => R.recoverReplace(m), /started at the same time/);
+  assert.equal(w.files.get(`${ROOTS.darwin}/replace.lock`), "7171\n", "the lock was not taken twice");
+});
+
+test("L9: an abort after a write that did not happen gives no false 'changed' note", () => {
+  const w = installedOther("darwin");
+  const m = machine("darwin", w);
+  const write = m.write;
+  m.write = (file, text) => {
+    if (file.endsWith("gui-settings.json")) throw new Error("ENOSPC");
+    write(file, text);
+  };
+  assert.equal(R.runReplace(m, R.planReplace(m)).ok, false);
+  m.write = write;
+  const out = R.abortReplace(m);
+  assert.deepEqual(out.notes.filter((n) => /changed after/.test(n)), []);
+});
+
+test("L11: a service that does not start is named in the outcome", () => {
+  const w = installedOther("linux");
+  w.failing.add(`systemctl --user restart ${SELF.unit}`);
+  const m = machine("linux", w);
+  const out = R.runReplace(m, R.planReplace(m));
+  assert.equal(out.ok, true);
+  assert.ok(out.notes.some((n) => /did not start/.test(n)), out.notes.join("\n"));
+});
+
+test("L12: on Windows the npm folder found through PATH in other letter case is the same folder", () => {
+  const w = installedOther("win32");
+  const m = machine("win32", w);
+  m.env = { ...m.env, PATH: "c:\\users\\u\\appdata\\roaming\\npm" };
+  const plan = R.planReplace(m);
+  assert.deepEqual(plan.refusals, []);
+  assert.ok(plan.facts!.source.dir);
+});
+
+test("L10: this product installed by another package manager is used, not installed again with npm", () => {
+  const w = installedOther("linux");
+  w.files.set(`/home/u/.bun/install/global/node_modules/${SELF.npm}/package.json`, JSON.stringify({ name: SELF.npm, version: "3.1.0" }));
+  w.files.set(`/home/u/.bun/install/global/node_modules/${SELF.npm}/dist/index.js`, "// cli");
+  const m = machine("linux", w);
+  assert.equal(R.runReplace(m, R.planReplace(m)).ok, true);
+  assert.equal(w.calls.some((c) => c.startsWith(`npm install -g ${SELF.npm}`)), false);
+  assert.equal(w.files.get(`${ROOTS.linux}/active-cli`), `/home/u/.bun/install/global/node_modules/${SELF.npm}/dist/index.js\n`);
+});
+
+// ---------- tests that stayed green when the behaviour was removed ----------
+
+test("gap: a hosted session and a tmux session block, a dead one does not", () => {
+  const hosted = installedOther("darwin");
+  hosted.files.set(`${ROOTS.darwin}/host/sessions.json`, JSON.stringify({ a: { key: "claude/work/s1", window: "@7" } }));
+  hosted.windows.add("@7");
+  refuses(hosted, "darwin", /hosted session is running \(claude\/work\/s1\)/);
+  const tmux = installedOther("darwin");
+  tmux.files.set(`${ROOTS.darwin}/tmux-sessions.json`, JSON.stringify({ "asw-claude-work": { provider: "claude", profile: "work" } }));
+  tmux.tmux.add("asw-claude-work");
+  refuses(tmux, "darwin", /session is running in tmux \(asw-claude-work\)/);
+  const dead = installedOther("darwin");
+  dead.files.set(`${ROOTS.darwin}/host/sessions.json`, JSON.stringify({ a: { key: "k", window: "@9" } }));
+  dead.files.set(`${ROOTS.darwin}/tmux-sessions.json`, JSON.stringify({ "asw-x": {} }));
+  assert.deepEqual(R.planReplace(machine("darwin", dead)).refusals, []);
+});
+
+test("gap: an abort keeps any file changed since the replace wrote it, not only settings", () => {
+  const w = installedOther("darwin");
+  const m = machine("darwin", w);
+  assert.throws(() => R.runReplace(m, R.planReplace(m), { step: "autostart", recorded: true }));
+  const gui = `${ROOTS.darwin}/gui-settings.json`;
+  w.files.set(gui, JSON.stringify({ autostart: { state: "disabled", by: "user" } }));
+  const out = R.abortReplace(m);
+  assert.equal(w.files.get(gui), JSON.stringify({ autostart: { state: "disabled", by: "user" } }));
+  assert.ok(out.notes.some((n) => n.includes(gui)));
+});
+
+test("gap: the other product's npm package in a second global folder refuses", () => {
+  const w = installedOther("darwin");
+  w.files.set("/Users/u/.npmrc", "prefix=/Users/u/.npm-global\n");
+  w.files.set(`/Users/u/.npm-global/lib/node_modules/${OTHER.npm}/package.json`, JSON.stringify({ name: OTHER.npm }));
+  refuses(w, "darwin", /managed outside npm's global folder: .*\.npm-global/);
+});
+
+test("gap: finish fails, and keeps the intent record, while something of the other product is left", () => {
+  const w = installedOther("darwin");
+  const m = machine("darwin", w);
+  m.trash = () => {}; // the bundle cannot be moved
+  const out = R.runReplace(m, R.planReplace(m));
+  assert.equal(out.ok, false);
+  assert.match(out.error!, /finish: still found: desktop app/);
+  assert.ok(w.files.has(`${ROOTS.darwin}/replace.json`));
+});
+
+test("gap: an owner record of this product from before does not count as this replace's commit", () => {
+  const w = installedOther("darwin");
+  const m = machine("darwin", w);
+  assert.throws(() => R.runReplace(m, R.planReplace(m), { step: "commit", recorded: false, started: true }));
+  w.files.set(`${ROOTS.darwin}/owner.json`, JSON.stringify({ v: 1, product: SELF.npm, generation: 99, command: null, service: "x", autostart: "x", since: "x" }));
+  assert.equal(R.abortReplace(m).ok, true, "generation 99 is not the one this replace writes");
+});
+
+test("gap: the replace id rides on the uninstall and on the undo's install", () => {
+  const w = installedOther("darwin");
+  const m = machine("darwin", w);
+  assert.throws(() => R.runReplace(m, R.planReplace(m), { step: "source-package", recorded: true }));
+  assert.ok(w.calls.includes(`npm uninstall -g ${OTHER.npm} (replace)`));
+  R.abortReplace(m);
+  assert.ok(w.calls.includes(`npm install -g ${OTHER.npm}@2.14.3 (replace)`));
+});
+
+test("gap: the owner record names the other product, nothing of it is installed: the replace takes the folder", () => {
+  const w = newWorld();
+  w.pids.clear();
+  w.files.set("/opt/homebrew/bin/node", "");
+  w.files.set(`${ROOTS.darwin}/owner.json`, JSON.stringify({ v: 1, product: OTHER.npm, generation: 4, command: null, service: OTHER.label, autostart: OTHER.bundleId, since: "x" }));
+  const m = machine("darwin", w);
+  const plan = R.planReplace(m);
+  assert.deepEqual(plan.refusals, []);
+  assert.equal(R.runReplace(m, plan).ok, true);
+  assert.equal(JSON.parse(w.files.get(`${ROOTS.darwin}/owner.json`)!).product, SELF.npm);
 });

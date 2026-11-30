@@ -21,6 +21,7 @@ import { ROOT, die } from "./profiles.js";
 import { PIDFILE, readDaemonState, readPid, processAlive } from "./daemon.js";
 import { runDaemon } from "./daemon.js";
 import { OTHER, SELF, guardInstall } from "./other-product.js";
+import { fenceRefusal } from "./ownership.js";
 
 /** The launchd label and the Windows logon task of Agent Nexus (never Switch's). */
 export const SERVICE_LABEL = "com.event4u.agent-nexus";
@@ -338,14 +339,20 @@ export function serviceStatus(): void {
   }
 }
 
+/** A pending replace registers and stops services itself; this CLI must not undo that meanwhile. */
+function fenced(): void {
+  const refusal = fenceRefusal(ROOT);
+  if (refusal) die(refusal);
+}
+
 export function cmdService(sub?: string): void {
   switch (sub) {
     case "run": return serviceRun();
     case "start": guardInstall(); return serviceStart();
-    case "stop": return serviceStop();
+    case "stop": fenced(); return serviceStop();
     case "status": return serviceStatus();
     case "install": guardInstall(); return serviceInstall();
-    case "uninstall": return serviceUninstall();
+    case "uninstall": fenced(); return serviceUninstall();
     default: die("usage: agent-switch service run|start|stop|status|install|uninstall");
   }
 }
