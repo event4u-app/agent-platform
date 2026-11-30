@@ -18,6 +18,14 @@ import { ChatTimeline, PromptStrip } from "../chat.js";
 import { Composer } from "../composer.js";
 import { ImageEditor } from "../image-editor/ImageEditor.js";
 import { SAMPLE_IMAGE, SAMPLE_MARKS } from "./image-sample.js";
+import { addTerminalImages, forgetTerminalImages } from "../terminal-images.js";
+import type { TerminalImageIo } from "../workbench.js";
+
+/** The canvas's terminals read every image as the sample and "save" an edit under a made-up path (no Tauri). */
+const FIXTURE_IMAGE_IO: TerminalImageIo = {
+  read: async () => SAMPLE_IMAGE,
+  save: async (png) => `/Users/you/Library/Caches/agent-switch/edited-images/edited-${png.length.toString(16)}.png`,
+};
 import { LoginMailView } from "../login-mail.js";
 
 /** Settings › Login mail on made-up mailboxes (no IPC): Mail on this Mac, an IMAP box, one that lost its sign-in. */
@@ -431,6 +439,8 @@ export interface SceneOptions {
   long?: boolean;
   /** The chat's image editor is open, a sub-view in place of the chat, on a marked screenshot (owner, 2026-11-30). */
   image?: boolean;
+  /** The hosted terminals hold a dropped screenshot in their image strip; a click opens the editor (owner, 2026-11-30). */
+  terminalImages?: boolean;
 }
 
 const THEMES_KEY = "claude/personal/s-themes";
@@ -516,14 +526,20 @@ function FixtureTerminal({ sessionKey: key, vars, events }: { sessionKey: string
     setStrip((cur) => (cur?.numbers.at(-1) === next?.numbers.at(-1) ? cur : next));
   };
   return (
-    <HostedTerminal sessionKey={key} vars={vars} followTheme backend={backend} onExit={() => {}} onViewTop={events ? onViewTop : undefined} promptStrip={() => (strip ? <PromptStrip key={strip.numbers.at(-1)} recent={strip.recent} first={strip.first} latest={strip.latest} numbers={strip.numbers} /> : null)} />
+    <HostedTerminal sessionKey={key} vars={vars} followTheme backend={backend} onExit={() => {}} imageIo={FIXTURE_IMAGE_IO} title={SESSIONS.find((x) => x.key === key)?.title} onViewTop={events ? onViewTop : undefined} promptStrip={() => (strip ? <PromptStrip key={strip.numbers.at(-1)} recent={strip.recent} first={strip.first} latest={strip.latest} numbers={strip.numbers} /> : null)} />
   );
 }
 
 /** One board: the real v3 window, or one of the screens that live outside it, on fixture data. */
-export function Scene({ view = "main", theme = "darcula", accent = "theme", health, away, chat, platform, layout, board, long, image }: SceneOptions) {
+export function Scene({ view = "main", theme = "darcula", accent = "theme", health, away, chat, platform, layout, board, long, image, terminalImages }: SceneOptions) {
   // Back leaves the editor for the chat, as in the app.
   const [imageOpen, setImageOpen] = useState(!!image);
+  // Every board starts with empty strips; this one with a screenshot dropped on each hosted terminal.
+  useState(() => {
+    forgetTerminalImages();
+    if (terminalImages) for (const x of SESSIONS) addTerminalImages(x.key, ["/Users/you/Desktop/limits.png"]);
+    return null;
+  });
   // The Terminal / Chat switch is live: the window asks for a view, the fixture keeps it per session.
   const [views, setViews] = useState<Record<string, "terminal" | "chat">>({});
   const inChat = (key: string) => (views[key] ?? (chat ? "chat" : "terminal")) === "chat";

@@ -1,0 +1,98 @@
+/** The images of a hosted terminal session (owner, 2026-11-30): what was dropped on the terminal, and what the
+ *  image editor saved from it, as thumbnails above the terminal. A terminal shows no image itself; this strip is
+ *  where one is looked at again and opened in the editor. Kept per session while the app runs. */
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Image as ImageIcon, X } from "lucide-react";
+
+export interface TerminalImage {
+  /** The file's absolute path: what the terminal was given. */
+  path: string;
+  name: string;
+}
+
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i;
+/** Whether a dropped path is one of the images the agents read. Pure. */
+export const isImagePath = (p: string) => IMAGE_EXT.test(p);
+const nameOf = (p: string) => p.split(/[\\/]/).pop() || p;
+
+const KEPT = 12;
+const bySession = new Map<string, TerminalImage[]>();
+const listeners = new Set<() => void>();
+const changed = () => listeners.forEach((l) => l());
+
+/** Adds images to a session's strip, newest last, each path once; only images are taken. */
+export function addTerminalImages(session: string, paths: readonly string[]) {
+  // Each path once, where it last came: a drop that names one twice still adds it once.
+  const add = paths.filter((p, i) => isImagePath(p) && paths.lastIndexOf(p) === i);
+  if (!add.length) return;
+  const cur = (bySession.get(session) ?? []).filter((i) => !add.includes(i.path));
+  bySession.set(session, [...cur, ...add.map((path) => ({ path, name: nameOf(path) }))].slice(-KEPT));
+  changed();
+}
+
+export function removeTerminalImage(session: string, path: string) {
+  const cur = bySession.get(session);
+  if (!cur) return;
+  bySession.set(session, cur.filter((i) => i.path !== path));
+  changed();
+}
+
+/** For tests and the design canvas. */
+export const forgetTerminalImages = () => (bySession.clear(), changed());
+
+const NONE: TerminalImage[] = [];
+export function useTerminalImages(session: string): TerminalImage[] {
+  return useSyncExternalStore(
+    (l) => (listeners.add(l), () => void listeners.delete(l)),
+    () => bySession.get(session) ?? NONE,
+  );
+}
+
+/** One thumbnail: read once from its path (a data URL), a plain icon until then or when it cannot be read. */
+function Thumb({ image, read, onOpen, onRemove }: { image: TerminalImage; read: (path: string) => Promise<string>; onOpen: (src: string) => void; onRemove: () => void }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    read(image.path).then(
+      (s) => alive && setSrc(s),
+      () => alive && setFailed(true),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [image.path, read]);
+  return (
+    <span className="group/thumb relative inline-flex shrink-0">
+      <button
+        type="button"
+        disabled={!src}
+        aria-label={`Open ${image.name} to look at or mark up`}
+        title={failed ? `${image.name} — could not be read` : `${image.name} — open to look at or mark up`}
+        onClick={() => src && onOpen(src)}
+        className="inline-flex h-10 max-w-[160px] items-center gap-2 rounded-md border border-ac-line2 bg-ac-raise pl-1 pr-2 text-[11.5px] text-ac-soft hover:border-ac-brand-line hover:text-ac-text disabled:opacity-60"
+      >
+        {src ? <img src={src} alt="" className="h-8 w-10 rounded object-cover" /> : <ImageIcon className="mx-2 size-4 text-ac-faint" />}
+        <span className="truncate">{image.name}</span>
+      </button>
+      <button type="button" aria-label={`Remove ${image.name} from the strip`} onClick={onRemove} className="absolute -right-1.5 -top-1.5 hidden size-4 items-center justify-center rounded-full border border-ac-line2 bg-ac-panel text-ac-faint hover:text-ac-text group-hover/thumb:inline-flex focus-visible:inline-flex [&_svg]:size-2.5">
+        <X />
+      </button>
+    </span>
+  );
+}
+
+/** The strip above the terminal: nothing while the session has no image. */
+export function TerminalImageStrip({ session, read, onOpen }: { session: string; read: (path: string) => Promise<string>; onOpen: (image: TerminalImage, src: string) => void }) {
+  const images = useTerminalImages(session);
+  if (!images.length) return null;
+  return (
+    <div role="list" aria-label="Images in this session" className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-ac-line bg-ac-panel px-3 py-1.5">
+      {images.map((i) => (
+        <span role="listitem" key={i.path}>
+          <Thumb image={i} read={read} onOpen={(src) => onOpen(i, src)} onRemove={() => removeTerminalImage(session, i.path)} />
+        </span>
+      ))}
+    </div>
+  );
+}

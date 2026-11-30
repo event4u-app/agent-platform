@@ -84,8 +84,9 @@ export function XtermBox({
   pasteRef,
   onViewTop,
 }: {
-  /** Set to a function that types text into the terminal as a paste (a drop's paths); cleared on unmount. */
-  pasteRef?: MutableRefObject<((text: string) => void) | null>;
+  /** Set to a function that types text into the terminal as a paste (a drop's paths), and with `submit` presses
+   *  Return after it (an edited image sent with a message); cleared on unmount. */
+  pasteRef?: MutableRefObject<((text: string, submit?: boolean) => void) | null>;
   args: string[];
   backend: TermBackend;
   onExit: (code: number | null) => void;
@@ -124,8 +125,9 @@ export function XtermBox({
     });
     termRef.current = term;
     if (pasteRef)
-      pasteRef.current = (text) => {
+      pasteRef.current = (text, submit) => {
         term.paste(text);
+        if (submit) term.input("\r", true);
         term.focus();
       };
     const fit = new FitAddon();

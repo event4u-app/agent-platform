@@ -24,3 +24,16 @@ export async function readImagePath(path: string): Promise<string> {
   const buf = new Uint8Array(await invoke<ArrayBuffer>("image_read", { path }));
   return dataUrl(mediaTypeOf(buf), base64Of(buf));
 }
+
+/** Bytes of a base64 string. Pure. */
+export function bytesOf(base64: string): Uint8Array {
+  const bin = atob(base64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** Saves an edited PNG (base64) where an agent in a terminal can read it; resolves to its absolute path. */
+export async function saveEditedImage(png: string): Promise<string> {
+  return invoke<string>("image_save", bytesOf(png));
+}

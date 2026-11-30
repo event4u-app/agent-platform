@@ -97,6 +97,10 @@ export const BOARDS: Record<string, Board> = {
   "chat-long": { scene: { chat: true, long: true } },
   /** An attached screenshot open in the image editor, a sub-view of the tab: marks stay objects to select and move (owner, 2026-11-30). */
   "image-editor": { scene: { chat: true, image: true } },
+  /** A screenshot dropped on a hosted terminal sits in the strip above it; a click opens the same editor in place
+   *  of the terminal, and Send types the edited copy's path with the message (owner, 2026-11-30). */
+  "image-terminal": { scene: { terminalImages: true } },
+  "image-terminal-open": { scene: { terminalImages: true }, steps: [{ click: "Open limits.png" }, { wait: 300 }] },
   review: { steps: [{ click: "v3 engine" }, { click: "Changes" }, { click: "Review src/engine/ingest.ts" }] },
   markdown: { scene: { view: "markdown" } },
   hints: { scene: { view: "hints" } },

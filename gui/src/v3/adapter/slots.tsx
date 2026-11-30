@@ -85,7 +85,7 @@ function legacyScreen(section: SettingsSection, nav: SettingsNav): ReactNode {
 /** The session body: Agent Switch's own terminal for a hosted session, the
  *  facts and a focus button for one in the user's terminal (D-mirror). */
 export function SessionBody({ sessionKey, row, hosted, ownView = "chat", vars, followTheme, where, onFocus, onExit }: { sessionKey: string; row: SessionRow | undefined; hosted: boolean; ownView?: "terminal" | "chat"; vars: Record<string, string>; followTheme: boolean; where: string; /** Focus reaches its terminal: the read-only view says so where it cannot answer. Focus and Take over themselves are in ⋯ (proposal C). */ onFocus: (() => void) | null; onExit: () => void }) {
-  if (hosted) return <HostedTerminal sessionKey={sessionKey} vars={vars} followTheme={followTheme} backend={tauriBackend} onExit={onExit} promptStrip={(line) => <TerminalPromptStrip sessionKey={sessionKey} line={line} />} />;
+  if (hosted) return <HostedTerminal sessionKey={sessionKey} vars={vars} followTheme={followTheme} backend={tauriBackend} onExit={onExit} title={row?.summary ?? undefined} promptStrip={(line) => <TerminalPromptStrip sessionKey={sessionKey} line={line} />} />;
   const facts = row ? (
     <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1">
       <dt className="text-ac-faint">Folder</dt>

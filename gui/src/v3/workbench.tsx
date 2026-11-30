@@ -18,6 +18,9 @@ import type { TermBackend } from "../terminal.js";
 import type { SessionCache } from "../transforms.js";
 import { sessionHints, type Hint } from "./hints.js";
 import { DropOverlay, shellPath, useFileDrop } from "./file-drop.js";
+import { ImageEditor } from "./image-editor/ImageEditor.js";
+import { readImagePath, saveEditedImage } from "./image-editor/image-source.js";
+import { TerminalImageStrip, addTerminalImages, type TerminalImage } from "./terminal-images.js";
 import { MenuSection, POPOVER_TRIGGER } from "./menus.js";
 
 // ---------- tab strip ----------
@@ -778,18 +781,63 @@ export const TERMINAL_LOOK = { fontSize: 12.5, lineHeight: 1.5, fontFamily: '"IB
  * pty only runs agent-switch). Closing it ends this view only — tmux keeps the
  * session (spec §6.4: never re-rendered or summarised).
  */
-export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit, promptStrip, onViewTop }: { sessionKey: string; vars: Record<string, string>; followTheme: boolean; backend: TermBackend; onExit: (code: number | null) => void; /** The strip for the prompt Claude Code's sticky line names (null: no such line now); it replaces that line. */ promptStrip?: (line: string | null) => ReactNode; /** The buffer row at the top of the view (the canvas's long chat). */ onViewTop?: (row: number) => void }) {
+/** How a hosted terminal reads a dropped image and saves an edited one: the app's own commands by default. */
+export interface TerminalImageIo {
+  read: (path: string) => Promise<string>;
+  /** Saves an edited PNG (base64) and resolves to the path the agent is given. */
+  save: (png: string) => Promise<string>;
+}
+const APP_IMAGE_IO: TerminalImageIo = { read: readImagePath, save: saveEditedImage };
+
+export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit, promptStrip, onViewTop, title, imageIo = APP_IMAGE_IO }: { sessionKey: string; vars: Record<string, string>; followTheme: boolean; backend: TermBackend; onExit: (code: number | null) => void; /** The strip for the prompt Claude Code's sticky line names (null: no such line now); it replaces that line. */ promptStrip?: (line: string | null) => ReactNode; /** The buffer row at the top of the view (the canvas's long chat). */ onViewTop?: (row: number) => void; /** The session's title, for the image editor's "Back to …". */ title?: string; imageIo?: TerminalImageIo }) {
   const [sticky, setSticky] = useState<string | null>(null);
   // A file dropped anywhere on the terminal is typed as its path, as a terminal app does: the agent attaches it.
+  // An image among them also lands in the strip above, to be looked at again or marked up (owner, 2026-11-30).
   const zone = useRef<HTMLDivElement>(null);
-  const paste = useRef<((text: string) => void) | null>(null);
-  const dropOver = useFileDrop(zone, (d) => d.paths.length && paste.current?.(`${d.paths.map(shellPath).join(" ")} `));
+  const paste = useRef<((text: string, submit?: boolean) => void) | null>(null);
+  const dropOver = useFileDrop(zone, (d) => {
+    if (!d.paths.length) return;
+    addTerminalImages(sessionKey, d.paths);
+    paste.current?.(`${d.paths.map(shellPath).join(" ")} `);
+  });
+  // The editor opens as a sub-view in place of the terminal, which stays attached underneath.
+  const [editing, setEditing] = useState<(TerminalImage & { src: string }) | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const hand = (png: string, message: string, submit: boolean) => {
+    setEditing(null);
+    imageIo.save(png).then(
+      (path) => {
+        setSaveError(null);
+        addTerminalImages(sessionKey, [path]);
+        paste.current?.(submit ? [shellPath(path), message].filter(Boolean).join(" ") : `${shellPath(path)} `, submit);
+      },
+      (e: unknown) => setSaveError(e instanceof Error ? e.message : String(e)),
+    );
+  };
   return (
     <>
       {/* Its own slot: a strip keyed by the session would share the terminal's key in this fragment, and React
           then keeps every old strip — one more per session switch (owner, 2026-11-29). */}
-      <Fragment key="prompt-strip">{promptStrip?.(sticky)}</Fragment>
-      <div key="terminal-drop" ref={zone} data-terminal-drop="" className="relative flex min-h-0 w-full flex-1">
+      <Fragment key="prompt-strip">{!editing && promptStrip?.(sticky)}</Fragment>
+      {editing && (
+        <ImageEditor
+          key={`term:${sessionKey}#${editing.path}`}
+          src={editing.src}
+          name={editing.name}
+          parentTitle={title ?? "terminal"}
+          draftKey={`term:${sessionKey}#${editing.path}`}
+          onBack={() => setEditing(null)}
+          onApply={(png) => hand(png, "", false)}
+          onSend={(message, png) => hand(png, message, true)}
+        />
+      )}
+      {!editing && <TerminalImageStrip key="image-strip" session={sessionKey} read={imageIo.read} onOpen={(image, src) => (setSaveError(null), setEditing({ ...image, src }))} />}
+      {saveError && !editing && (
+        <p key="save-error" role="alert" className="shrink-0 border-b border-ac-line bg-ac-alert-tint px-4 py-1.5 text-xs text-ac-alert-text">
+          The edited image could not be saved for the terminal: {saveError}
+        </p>
+      )}
+      <div key="terminal-drop" ref={zone} data-terminal-drop="" aria-hidden={editing ? true : undefined} className={cn("relative min-h-0 w-full flex-1", editing ? "hidden" : "flex")}>
         {dropOver && <DropOverlay label="Drop to add to the chat" />}
         <XtermBox key={sessionKey} args={["host", "attach", sessionKey]} backend={backend} onExit={onExit} look={{ theme: xtermTheme(vars, followTheme), ...TERMINAL_LOOK }} onStickyPrompt={promptStrip ? setSticky : undefined} onViewTop={onViewTop} pasteRef={paste} />
       </div>
