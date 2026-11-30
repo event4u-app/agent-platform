@@ -27,7 +27,7 @@ function seed(home: string, provider: string, name: string): void {
   fs.writeFileSync(path.join(dir, provider === "claude" ? ".claude.json" : "auth.json"), "{}");
 }
 
-/** A Claude credential on `plan` — only Pro and Max accounts are balanced. */
+/** A Claude credential on `plan`; every plan takes part in balancing. */
 function onPlan(home: string, name: string, plan = "max"): void {
   fs.writeFileSync(path.join(home, "claude", name, "config", ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "t", subscriptionType: plan } }));
 }
@@ -2819,12 +2819,12 @@ test("dir: a folder bound to a disabled account is refused with exit 86, never s
   }
 });
 
-test("dir --json: a team account is not balanced, and the reason is in the why-lines", gate, () => {
+test("dir --json: every active account is balanced, whatever its plan — a team seat with the most room is picked", gate, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-plan-dir-"));
   const cwd = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-plan-cwd-")));
   try {
     const now = Date.now();
-    for (const [name, util, plan] of [["mine", 60, "pro"], ["seat", 0, "team"], ["bare", 0, null]] as const) {
+    for (const [name, util, plan] of [["mine", 60, "pro"], ["seat", 0, "team"], ["bare", 30, null]] as const) {
       const cfg = path.join(home, "claude", name, "config");
       fs.mkdirSync(cfg, { recursive: true });
       fs.writeFileSync(path.join(cfg, ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: `${name}@example.com` } }));
@@ -2836,9 +2836,31 @@ test("dir --json: a team account is not balanced, and the reason is in the why-l
       );
     }
     const j = JSON.parse(spawnSync("node", [CLI, "dir", "--json"], { cwd, env: { ...process.env, AGENT_SWITCH_HOME: home }, encoding: "utf8" }).stdout);
-    assert.equal(j.profile, "claude/mine", j.why.join("\n"));
-    assert.ok(j.why.includes("Skipped claude/seat: a team plan — only personal Pro and Max accounts are balanced"), j.why.join("\n"));
-    assert.ok(j.why.includes("Skipped claude/bare: no plan in its credential — only personal Pro and Max accounts are balanced"), j.why.join("\n"));
+    assert.equal(j.profile, "claude/seat", j.why.join("\n"));
+    assert.ok(!j.why.some((w: string) => /plan/i.test(w)), j.why.join("\n"));
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("dir --exclude: excluding an account also excludes every profile signed into that same account", gate, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-excl-dir-"));
+  const cwd = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-excl-cwd-")));
+  try {
+    const now = Date.now();
+    for (const [name, util, email] of [["a", 10, "one"], ["twin", 0, "one"], ["b", 40, "two"]] as const) {
+      const cfg = path.join(home, "claude", name, "config");
+      fs.mkdirSync(cfg, { recursive: true });
+      fs.writeFileSync(path.join(cfg, ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: `${email}@example.com`, organizationUuid: `org-${email}` } }));
+      onPlan(home, name);
+      fs.writeFileSync(
+        path.join(home, "claude", name, "usage-latest.json"),
+        JSON.stringify({ windows: [{ key: "seven_day", label: "7d", utilization: util, resetsAt: new Date(now + 5 * 3600e3).toISOString() }], routines: null, capturedAt: new Date(now - 60e3).toISOString() }),
+      );
+    }
+    const j = JSON.parse(spawnSync("node", [CLI, "dir", "--json", "--exclude", "a"], { cwd, env: { ...process.env, AGENT_SWITCH_HOME: home }, encoding: "utf8" }).stdout);
+    assert.equal(j.profile, "claude/b", j.why.join("\n"));
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(cwd, { recursive: true, force: true });

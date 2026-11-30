@@ -251,7 +251,9 @@ folder and remote rules. `exec` runs the same pick, admission and start without 
 Details: [Which account a session uses](/agent-platform/agent-nexus/concepts/which-account/).
 
 `--exclude a,b` leaves those accounts out of this one pick, for a caller that
-just saw one of them fail (a limit, an outage) and wants another.
+just saw one of them fail (a limit, an outage) and wants another. A profile
+signed into the same account as an excluded one is left out too: it shares
+that account's limits.
 
 
 ### Terminal starts run in Agent Nexus
