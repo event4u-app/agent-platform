@@ -132,6 +132,8 @@ export class ClaudeBridge {
       stdio: ["pipe", "pipe", "pipe"],
     });
     this.child = child;
+    // An agent that ended before reading makes the write fail; its exit reports the end.
+    child.stdin?.on("error", () => {});
     this.o.onSpawn?.(child.pid);
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (d: string) => this.onData(d));
