@@ -66,7 +66,7 @@ moves to `packages/` only where both products run it (R5).
 | T16 | `agent-config` depends on Switch: the command `agent-switch`, the old repository name, a written link contract and an MCP server named `agent-switch`. | `agent-config` `origin/main` at `c582f252d3`: `src/scripts/_lib/mcp_bridge.ts:301`; `src/install/agentSwitchDetection.ts:31`; `src/ui/wizard/state.ts:339`; `README.md:227`; `docs/contracts/agent-switch-link.md` |
 | T17 | 43 local tags in bare `x.y.z` form; `release.yml` and `publish-npm.yml` fire on exactly that form. | `git tag \| wc -l`; `origin/main:.github/workflows/release.yml:9-16` |
 | T18 | `main` has no engine, host, bridge, store or timeline code, only the link modules: Switch needs no cut. | `git ls-tree -r origin/main -- src` |
-| T19 | Every CLI command of `main` exists in `dev/v3` (83 against 119 dispatch cases, none only on `main`). 48 `main` commits have no equivalent patch there, and the GUI card `settings/follow.tsx` exists only on `main`; no counterpart was found. | `src/index.ts` of both; `git cherry origin/dev/v3 origin/main`; `git diff --name-status` |
+| T19 | Every CLI command of `main` exists in `dev/v3` (83 against 119 dispatch cases, none only on `main`). 48 `main` commits have no equivalent patch there. The audit of 4.1 found every one of those behaviours in `dev/v3`; the follow card of `main`'s `settings/follow.tsx` sits in `settings/claude.tsx` there. | `src/index.ts` of both; `git cherry origin/dev/v3 origin/main`; `git diff --name-status` |
 | T20 | `dev/v3` still carries Switch's identity: npm name, product name and bundle id are the same. | `origin/dev/v3:package.json:2`; `gui/src-tauri/tauri.conf.json:3,5` |
 | T21 | `AGENT_SWITCH_HOME` moves the state root, but not everything: the GUI cache and the signing root use the real home, the app terminal starts in `~/.agent-switch`, `.claude.json` is resolved from the home folder, and the service label, systemd unit and task name are fixed. The tmux socket has its own override. | `origin/dev/v3`: `src/gui-launch.ts:33`; `src/mac-signing.ts:24`; `gui/src-tauri/src/pty.rs:68-73`; `src/commands/shared.ts:69`; `src/service.ts:24,151`; `src/host/tmux-host.ts:103` |
 
@@ -237,11 +237,11 @@ old repository is archived last.
 
 ## Phase 4 — Nexus is the superset, each product stands alone
 
-- [ ] **4.1 Parity audit** (T19): each `main` change Nexus lacks as a patch, and
+- [x] **4.1 Parity audit** (T19): each `main` change Nexus lacks as a patch, and
       the follow card, is marked present, to port, or not wanted (owner). Changes
       to Switch made after the import join the list.
       verify: the table in `agents/evidence/` has no open row.
-- [ ] **4.2 Port the gaps into Nexus**, test first.
+- [x] **4.2 Port the gaps into Nexus**, test first.
       verify: Nexus' CLI snapshot covers every Switch command; each ported row
       names its test.
 - [ ] **4.3 Switch stays independent**: a CI gate builds and tests Switch on
