@@ -84,8 +84,9 @@ describe("ImageEditor — a sub-view of the tab", () => {
     expect(screen.getByRole("region", { name: "Edit image shot.png" })).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.querySelector("[data-subview-bar]")).toBeTruthy();
-    // The keyboard lands on the image, so shortcuts work without a click first.
-    expect(document.activeElement).toBe(screen.getByLabelText("Image canvas"));
+    // The keyboard lands on the image, so shortcuts work without a click first — once it has loaded, which a slow
+    // runner reaches a moment after the canvas appears.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Image canvas")));
     fireEvent.click(btn("Back to Fix the chart"));
     expect(p.onBack).toHaveBeenCalledTimes(1);
   });
@@ -328,7 +329,7 @@ describe("text", () => {
     key("t");
     click(30, 40);
     const input = screen.getByLabelText("Text on the image") as HTMLTextAreaElement;
-    expect(document.activeElement).toBe(input);
+    await waitFor(() => expect(document.activeElement).toBe(input));
     fireEvent.change(input, { target: { value: "here" } });
     // Visible while typing: the input shows the words in the mark's colour, at the click.
     expect(input.value).toBe("here");
