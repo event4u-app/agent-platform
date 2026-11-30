@@ -14,7 +14,8 @@ import { withSwitchEffects } from "../engines/switch-effects.js";
 import { forwardedOverlay, forwardToMain, goInMain, openAppFromTray, openMainWindow } from "./bridge.js";
 import { Tray } from "./Tray.js";
 
-export const TRAY_MAX_HEIGHT = 720;
+export { TRAY_MAX_HEIGHT } from "./tray-height.js";
+import { trayMaxHeight } from "./tray-height.js";
 
 /** Overlays opened in the popover go to the main window. */
 export function TrayBridge() {
@@ -86,7 +87,7 @@ export function useFitWindow() {
     if (!el || typeof ResizeObserver === "undefined") return;
     const fit = () => {
       const r = el.getBoundingClientRect();
-      const height = Math.min(Math.ceil(r.height), TRAY_MAX_HEIGHT);
+      const height = Math.min(Math.ceil(r.height), trayMaxHeight());
       // The width too: the v2 card is 340 px, the v3 card 360 px.
       if (height > 0) void invoke("tray_resize", { width: Math.ceil(r.width), height }).catch(() => {});
     };
