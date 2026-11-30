@@ -1,7 +1,7 @@
 /**
  * Folder paths typed into the window (binding form, start folder). The CLI
  * gets an absolute path: a leading `~` is expanded here, because no shell sits
- * between the GUI and `agent-switch`. A path starting with `-` is refused — the
+ * between the GUI and `agent-nexus`. A path starting with `-` is refused — the
  * CLI would parse it as a flag.
  */
 

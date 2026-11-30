@@ -216,7 +216,7 @@ test("a binary is matched through symlinks", { skip: process.platform === "win32
   const dir = tmp();
   const real = path.join(dir, "index.js");
   fs.writeFileSync(real, "");
-  const link = path.join(dir, "agent-switch");
+  const link = path.join(dir, "agent-nexus");
   fs.symlinkSync(real, link);
   assert.equal(isOurStatusline({ command: `${link} __statusline` }, { commands: [], binaries: [real] }), true);
 });
@@ -272,9 +272,9 @@ test("strict settings read: missing → {}, unparseable or non-object → refuse
 
 // ---------- binary resolution ----------
 
-test("resolveStatuslineBinary: an absolute agent-switch on PATH, else the running script; nothing → null", () => {
+test("resolveStatuslineBinary: an absolute agent-nexus on PATH, else the running script; nothing → null", () => {
   const dir = tmp();
-  const bin = path.join(dir, "agent-switch");
+  const bin = path.join(dir, "agent-nexus");
   fs.writeFileSync(bin, "#!/bin/sh\n", { mode: 0o755 });
   const script = path.join(dir, "index.js");
   fs.writeFileSync(script, "", { mode: 0o755 });

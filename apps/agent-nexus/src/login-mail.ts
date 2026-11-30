@@ -263,7 +263,7 @@ export class GraphMailSource implements LoginMailSource {
   }
 }
 
-// ---------- settings (agent-switch's own; absent = off) ----------
+// ---------- settings (agent-nexus's own; absent = off) ----------
 
 /** The app registration a Graph grant belongs to. */
 export interface MailSettings {

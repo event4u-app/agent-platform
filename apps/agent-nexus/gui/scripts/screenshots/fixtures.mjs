@@ -99,7 +99,7 @@ export const DOCTOR = {
   readiness: "ready",
   platform: "darwin",
   checks: [
-    { id: "cli-on-path", status: "ok", title: "agent-switch is on PATH", detail: "/usr/local/bin/agent-switch" },
+    { id: "cli-on-path", status: "ok", title: "agent-nexus is on PATH", detail: "/usr/local/bin/agent-switch" },
     { id: "shell-integration", status: "ok", title: "Shell integration is set up", detail: "Found in ~/.zshrc — `claude` and `codex` follow the active profile and folder rules." },
     { id: "autostart", status: "ok", title: "Starts at login", detail: "Turned on by the desktop app at its first launch." },
     { id: "api-key-overrides", status: "ok", title: "No API-key overrides", detail: "No provider key or token is set in the environment, so each profile uses its own login." },
@@ -111,7 +111,7 @@ export const DOCTOR = {
       status: "info",
       title: "codex/personal needs a new sign-in",
       detail: "The stored login has expired and can no longer be refreshed.",
-      fix: "agent-switch run personal --provider codex, then sign in again",
+      fix: "agent-nexus run personal --provider codex, then sign in again",
     },
     { id: "sign-in-isolation", status: "ok", title: "Each profile has its own account", detail: "No two profiles of one provider are signed into the same account." },
     { id: "guard", status: "ok", title: "Single-load guard: warn", detail: "" },

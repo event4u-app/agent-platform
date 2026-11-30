@@ -1,5 +1,5 @@
 /**
- * `agent-switch pr status [--json] [--refresh]` and `agent-switch worktrees
+ * `agent-nexus pr status [--json] [--refresh]` and `agent-nexus worktrees
  * [--json]` — the PR and worktree side of the sessions (road-to-agent-switch-v3-
  * central Phase 3). `pr status` refreshes what is due (all of it with
  * `--refresh`) through `gh`, one GraphQL call per repository; `sessions --json`
@@ -56,7 +56,7 @@ export function refreshForSessions(rows: readonly SessionGitRow[], force: boolea
 }
 
 export function cmdPr(sub: string | undefined, flags: Record<string, string | boolean>): void {
-  if ((sub ?? "status") !== "status") die("usage: agent-switch pr status [--json] [--refresh] · pr create <session> [--base B] [--title T] [--yes] [--json] [--expect-branch B --expect-head SHA --expect-remote R --expect-ref REF]");
+  if ((sub ?? "status") !== "status") die("usage: agent-nexus pr status [--json] [--refresh] · pr create <session> [--base B] [--title T] [--yes] [--json] [--expect-branch B --expect-head SHA --expect-remote R --expect-ref REF]");
   const rows = sessionsWithGit();
   const { cache, problem, errors, calls, repos } = refreshForSessions(rows, !!flags.refresh);
   const withPr = rows

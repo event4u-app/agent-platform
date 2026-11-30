@@ -79,8 +79,8 @@ test("a Codex turn end says Codex, not Claude", () => {
 });
 
 test("hooks.json: ours added beside the user's, moved with the relay, removed alone", () => {
-  const cli = hookCommand("agent-switch");
-  const viaRelay = hookCommand("agent-switch", "/r/bin/as-hook");
+  const cli = hookCommand("agent-nexus");
+  const viaRelay = hookCommand("agent-nexus", "/r/bin/as-hook");
   const mine = { matcher: "startup", hooks: [{ type: "command", command: "my-notify.sh" }] };
   const file = { description: "user's", hooks: { SessionStart: [mine], PreToolUse: [{ hooks: [{ type: "command", command: "guard" }] }] } };
 
@@ -115,7 +115,7 @@ test("trust hash: the one Codex 0.166.0 wrote for a real approval", () => {
 });
 
 test("trust is read, never written: awaiting → approved → changed → disabled", () => {
-  const cli = hookCommand("agent-switch");
+  const cli = hookCommand("agent-nexus");
   const file = withCodexHooksInstalled({ hooks: { Stop: [{ hooks: [{ type: "command", command: "mine" }] }] } }, cli);
   const p = "/h/hooks.json";
   assert.equal(codexHooksTrust(file, "", [p]), "awaiting");
@@ -130,7 +130,7 @@ test("trust is read, never written: awaiting → approved → changed → disabl
   const toml = approve(file);
   assert.equal(codexHooksTrust(file, toml, [p]), "approved");
   assert.equal(codexHooksTrust(file, toml, ["/other/hooks.json"]), "awaiting", "keyed on the file's path");
-  assert.equal(codexHooksTrust(withCodexHooksInstalled(file, hookCommand("agent-switch", "/r/as-hook")), toml, [p]), "changed");
+  assert.equal(codexHooksTrust(withCodexHooksInstalled(file, hookCommand("agent-nexus", "/r/as-hook")), toml, [p]), "changed");
   assert.equal(codexHooksTrust(file, approve(file, "enabled = false\n"), [p]), "disabled");
   assert.deepEqual([...hookStates('[a]\ntrusted_hash = "no"\n[hooks.state."q\\"x"]\nenabled = true\n')], [['q"x', { enabled: true }]]);
 });
@@ -147,7 +147,7 @@ test("hooks install --provider codex writes the account's hooks.json and says it
   assert.equal(codexHomeTrust(home(r)), "awaiting");
   const file = JSON.parse(fs.readFileSync(path.join(home(r), "hooks.json"), "utf8"));
   assert.equal(file.hooks.Stop[0].hooks[0].command, "mine");
-  assert.equal(file.hooks.Stop[1].hooks[0].command, "agent-switch __hook-event");
+  assert.equal(file.hooks.Stop[1].hooks[0].command, "agent-nexus __hook-event");
   assert.match(run("hooks", "status", "--provider", "codex").stdout, /codex\/work: installed, not approved yet/);
   assert.equal(run("hooks", "uninstall", "work", "--provider", "codex").status, 0);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home(r), "hooks.json"), "utf8")), { hooks: { Stop: [{ hooks: [{ type: "command", command: "mine" }] }] } });

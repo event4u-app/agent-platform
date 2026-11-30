@@ -1,4 +1,4 @@
-# Taskfile for agent-switch — https://taskfile.dev
+# Taskfile for agent-nexus — https://taskfile.dev
 # Run `task` (or `task --list`) to see everything.
 version: "3"
 
@@ -124,18 +124,18 @@ tasks:
       - "{{.NODE}} dist/index.js {{.CLI_ARGS}}"
 
   dev:
-    desc: Build + link this dev build as `agent-switch` on PATH (backs up any installed version; `task unlink` restores it)
+    desc: Build + link this dev build as `agent-nexus` on PATH (backs up any installed version; `task unlink` restores it)
     deps: [deps]
     cmds:
       - npm run build
-      # Backs up a globally-installed agent-switch before linking (npm link
+      # Backs up a globally-installed agent-nexus before linking (npm link
       # would otherwise fail EEXIST); `task unlink` restores it.
       - bash scripts/dev-link.sh link
-      - 'echo "Linked the dev build. Run `task unlink` to restore your installed agent-switch."'
+      - 'echo "Linked the dev build. Run `task unlink` to restore your installed agent-nexus."'
       - 'echo "Tip: export AGENT_SWITCH_HOME=$(mktemp -d) to avoid touching your real profiles."'
 
   unlink:
-    desc: Restore the installed agent-switch (undo `task dev`)
+    desc: Restore the installed agent-nexus (undo `task dev`)
     cmds:
       - bash scripts/dev-link.sh unlink
 
@@ -153,9 +153,9 @@ tasks:
 
   # ---------- GUI (Tauri: needs Rust + a desktop session) ----------
   gui:dev:
-    # The GUI spawns the `agent-switch` CLI, so it must drive THIS repo's dev
+    # The GUI spawns the `agent-nexus` CLI, so it must drive THIS repo's dev
     # build, not a stale global one. run-shim puts the dev build FIRST on PATH
-    # for the GUI process only — the globally installed agent-switch is NEVER
+    # for the GUI process only — the globally installed agent-nexus is NEVER
     # touched (no npm link, no backup/restore, nothing to lose on Ctrl-C or a
     # crash). See scripts/dev-link.sh.
     desc: Run the tray GUI in dev — dev CLI shadows the installed one via a PATH shim (global install untouched)

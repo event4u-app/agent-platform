@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * README screenshot pipeline for the agent-switch GUI.
+ * README screenshot pipeline for the agent-nexus GUI.
  *
  *   npm --prefix gui run screenshots      (or: task gui:screenshots)
  *
@@ -162,7 +162,7 @@ function makeBridge(seed) {
         return sub === "status" ? ok(fx.PROVIDERS_STATUS) : ok("");
     }
     if (REAL.has(cmd)) return runReal(args, options);
-    unknown.add(`agent-switch ${args.join(" ")}`);
+    unknown.add(`agent-nexus ${args.join(" ")}`);
     return ok(""); // rebind, web, open, update, run, takeover, … — stubbed success
   }
 
@@ -183,7 +183,7 @@ function makeBridge(seed) {
     async dispatch({ program, args, options }) {
       if (process.env.SHOTS_DEBUG) log(`exec ${program} ${(args ?? []).join(" ")}`);
       // The tray window runs read-only commands under its own scope names (as-read-*).
-      if (program === "agent-switch" || program.startsWith("as-read-")) return agentSwitch(args ?? [], options);
+      if (program === "agent-nexus" || program.startsWith("as-read-")) return agentSwitch(args ?? [], options);
       if (program === "agent-config-version") return ok("18.2.0\n");
       unknown.add(`${program} ${(args ?? []).join(" ")}`);
       return fail(`${program}: not available in the screenshot harness`);

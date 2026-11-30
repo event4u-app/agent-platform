@@ -304,7 +304,7 @@ test("a view of a hosted session shows only that session: no status line, and Ct
   const root = tmp();
   const t = recordingTmux(root);
   const host = new TmuxHost(root, { socket: "rec", tmux: t.bin });
-  const s = host.start({ provider: "claude", account: "work", configDir: "/cfg", cwd: root, bin: "claude" }, "agent-switch");
+  const s = host.start({ provider: "claude", account: "work", configDir: "/cfg", cwd: root, bin: "claude" }, "agent-nexus");
   const before = t.calls().length;
   const attach = host.view(s.key, "app1");
   const calls = t.calls().slice(before);
@@ -332,7 +332,7 @@ test("a hosted Codex window gets a read-only pipe to the program-status reader; 
   assert.equal(t.calls().filter((a) => a.includes("pipe-pane")).length, 2, "a respawned Codex window is piped again");
 
   const t2 = recordingTmux(fs.mkdtempSync(path.join(os.tmpdir(), "asw-host-")));
-  new TmuxHost(root, { socket: "rec2", tmux: t2.bin }).start({ provider: "claude", account: "work", configDir: "/cfg", cwd: root, bin: "claude" }, "agent-switch");
+  new TmuxHost(root, { socket: "rec2", tmux: t2.bin }).start({ provider: "claude", account: "work", configDir: "/cfg", cwd: root, bin: "claude" }, "agent-nexus");
   assert.equal(t2.calls().filter((a) => a.includes("pipe-pane")).length, 0);
 });
 
@@ -408,7 +408,7 @@ test("a view never shows tmux's dots and a window follows the views that show it
   const root = tmp();
   const t = recordingTmux(root);
   const host = new TmuxHost(root, { socket: "rec", tmux: t.bin });
-  const s = host.start({ provider: "claude", account: "work", configDir: "/cfg", cwd: root, bin: "claude" }, "agent-switch");
+  const s = host.start({ provider: "claude", account: "work", configDir: "/cfg", cwd: root, bin: "claude" }, "agent-nexus");
   const before = t.calls().length;
   const attach = host.view(s.key, "app1");
   const calls = t.calls().slice(before).map((c) => c.slice(4));

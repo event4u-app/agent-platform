@@ -357,7 +357,7 @@ export function StartStrategyRows() {
   );
 }
 
-/** "Let agent-config connect" — `agent-switch link` (default on). Off is the
+/** "Let agent-config connect" — `agent-nexus link` (default on). Off is the
  *  safety switch: `mcp serve` offers no tools and agent-config unwires itself. */
 function AgentConfigLinkGroup() {
   const run = useRun();
@@ -385,7 +385,7 @@ function AgentConfigLinkGroup() {
   );
 }
 
-/** "Let the background service carry out moves" — `agent-switch link executor`.
+/** "Let the background service carry out moves" — `agent-nexus link executor`.
  *  Off (the app carries out what it hosts) by default; the detail names what
  *  the service cannot do for a session that runs in the app. */
 function LinkExecutorRow() {
@@ -411,7 +411,7 @@ function LinkExecutorRow() {
   );
 }
 
-/** "Suggest a switch when accounts run at different paces" — `agent-switch pace`
+/** "Suggest a switch when accounts run at different paces" — `agent-nexus pace`
  *  (default on). It only asks; the limit ask at 90 % stays either way. */
 function PaceSuggestGroup() {
   const run = useRun();

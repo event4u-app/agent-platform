@@ -1,4 +1,4 @@
-// `agent-switch mail …` run in-process against a temp home: what status, remove and the login's mail link
+// `agent-nexus mail …` run in-process against a temp home: what status, remove and the login's mail link
 // say and do with mailboxes set up but not signed in, and what `mail add` refuses. No network and no
 // keychain entry is written; an absent entry reads as "not signed in" on every platform.
 import { test } from "node:test";
@@ -95,12 +95,12 @@ test("mail remove takes the mailbox out and leaves the others; an unknown id is 
   assert.equal(text, `Removed ${ids.imap} and its keychain entry. Its mail is untouched.`);
   assert.deepEqual(readMailConfig().mailboxes.map((m) => m.id), [ids.google]);
   assert.match(await refused(() => cmdMail("remove", [ids.imap], {})), new RegExp(`No login mailbox ${ids.imap}`));
-  assert.match(await refused(() => cmdMail("remove", ["../x"], {})), /usage: agent-switch mail status/);
+  assert.match(await refused(() => cmdMail("remove", ["../x"], {})), /usage: agent-nexus mail status/);
 });
 
 test("mail add and an unknown subcommand are refused with what to do, never half-saved", async () => {
   writeMailConfig({ v: 3, mailboxes: [] });
-  assert.match(await refused(() => cmdMail("frobnicate", [], {})), /usage: agent-switch mail status/);
+  assert.match(await refused(() => cmdMail("frobnicate", [], {})), /usage: agent-nexus mail status/);
   const preset = await refused(() => cmdMail("add", ["imap"], { json: true, preset: "nope", user: "a@example.com" }));
   const said = JSON.parse(preset) as { event: string; message: string };
   assert.equal(said.event, "error");
@@ -110,7 +110,7 @@ test("mail add and an unknown subcommand are refused with what to do, never half
     assert.match(await refused(() => cmdMail("add", ["imap"], { host: "imap.example.com", port: "993" })), /IMAP needs --user/);
     assert.match(await refused(() => cmdMail("add", ["imap"], { host: "imap.example.com", port: "993", user: "a@example.com" })), /needs the password .* --password-stdin/);
     assert.match(await refused(() => cmdMail("add", ["imap"], { user: "a@example.com" })), /IMAP needs --host and --port/);
-    assert.match(await refused(() => cmdMail("add", ["pop3"], {})), /usage: agent-switch mail status/);
+    assert.match(await refused(() => cmdMail("add", ["pop3"], {})), /usage: agent-nexus mail status/);
   }
   assert.deepEqual(readMailConfig().mailboxes, [], "nothing was saved");
 });

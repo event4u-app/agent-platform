@@ -1,5 +1,5 @@
 /**
- * `agent-switch host start|list|end` — sessions that keep running when the
+ * `agent-nexus host start|list|end` — sessions that keep running when the
  * window closes (src/host/tmux-host.ts). A `claude` or `codex` typed in the user's
  * own terminal is hosted too while `terminal-sync` is on (src/commands/launch.ts).
  */
@@ -27,24 +27,24 @@ import { choiceArgs, newWorktree, removeWorktree, type MadeWorktree } from "../s
 import { selfCommand, syncClaudeProfile } from "./shared.js";
 import { hasClaudeTranscript, resumeArgs } from "./view.js";
 
-const HOST_USAGE = "agent-switch host start [profile] [--provider P] [--cwd DIR] [--model M] [--effort E] [--worktree] [--remote-control] [--title T] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
+const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR] [--model M] [--effort E] [--worktree] [--remote-control] [--title T] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
 
 const HOST_HELP = `usage: ${HOST_USAGE}
 
 Sessions hosted in Agent Nexus's own tmux server keep running when the window closes. Needs tmux.
 
-  agent-switch host start [profile] [--provider P] [--cwd DIR]   start one; without a profile, on the account a plain start picks for the folder
+  agent-nexus host start [profile] [--provider P] [--cwd DIR]   start one; without a profile, on the account a plain start picks for the folder
       --model M --effort E    the model and thinking level, as for run
       --worktree              in a new git worktree of the folder (removed again when the start fails)
       --remote-control        Claude Remote Control for this session; --title T names it
-  agent-switch host list [--json]              the hosted sessions
-  agent-switch host attach <session>           join it in this terminal; detaching leaves it running
-  agent-switch host attach <session> --new-window   join it in a new window of the terminal set with open-terminal (Warp cannot run a command, so Terminal opens instead)
-  agent-switch host adopt <session> [--stop-source] [--force]   take over a Claude or Codex session from your own terminal, on the same account; one take-over per session at a time
+  agent-nexus host list [--json]              the hosted sessions
+  agent-nexus host attach <session>           join it in this terminal; detaching leaves it running
+  agent-nexus host attach <session> --new-window   join it in a new window of the terminal set with open-terminal (Warp cannot run a command, so Terminal opens instead)
+  agent-nexus host adopt <session> [--stop-source] [--force]   take over a Claude or Codex session from your own terminal, on the same account; one take-over per session at a time
       --stop-source           end a Claude source between turns first
       --force                 go past a running program that may be another session; never one that names this session
-  agent-switch host respawn <session> [--model M] [--effort E]   restart it in place on another model or thinking level, between turns (Claude)
-  agent-switch host end <session> [--yes]      stop it, after asking; its transcript stays`;
+  agent-nexus host respawn <session> [--model M] [--effort E]   restart it in place on another model or thinking level, between turns (Claude)
+  agent-nexus host end <session> [--yes]      stop it, after asking; its transcript stays`;
 
 export async function cmdHost(providerId: ProviderId, sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
   if (flags.help === true || sub === "-h" || sub === "help") {
@@ -103,11 +103,11 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
         throw e;
       }
       if (flags.json) console.log(JSON.stringify(s));
-      else console.log(`Started ${s.key} in ${cwd}. It keeps running when you close the window; end it with: agent-switch host end ${s.key}`);
+      else console.log(`Started ${s.key} in ${cwd}. It keeps running when you close the window; end it with: agent-nexus host end ${s.key}`);
       return;
     }
     if (action === "attach") {
-      if (!arg) die("usage: agent-switch host attach <session> [--new-window]");
+      if (!arg) die("usage: agent-nexus host attach <session> [--new-window]");
       if (flags["new-window"]) {
         // From the app: the user's own terminal joins the same tmux session, so
         // typing there and in Agent Nexus reaches the same agent.
@@ -128,7 +128,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
     if (action === "adopt") {
       // "Take over here": the session from the user's own terminal continues in
       // a hosted window on the same account (src/host/adopt.ts).
-      if (!arg) die("usage: agent-switch host adopt <provider/account/session> [--stop-source] [--force] [--json]");
+      if (!arg) die("usage: agent-nexus host adopt <provider/account/session> [--stop-source] [--force] [--json]");
       let s: HostedSession;
       try {
         s = withAdoptLock(path.join(ROOT, "host", "adopt"), arg, () => adopt(adoptDeps(host), arg, { stopSource: flags["stop-source"] === true, force: flags.force === true }));
@@ -137,7 +137,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
         throw e;
       }
       if (flags.json) console.log(JSON.stringify(s));
-      else console.log(`${s.key} runs in Agent Nexus now, in ${s.cwd}. Join it from a terminal with: agent-switch host attach ${s.key}`);
+      else console.log(`${s.key} runs in Agent Nexus now, in ${s.cwd}. Join it from a terminal with: agent-nexus host attach ${s.key}`);
       return;
     }
     if (action === "respawn") {
@@ -145,7 +145,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       // session between turns. Typing /model or /effort would change the
       // account's defaults for every new session, so that is never done.
       const cur = arg ? host.list().find((x) => x.key === arg) : undefined;
-      if (!cur) die("usage: agent-switch host respawn <session> [--model M] [--effort E]");
+      if (!cur) die("usage: agent-nexus host respawn <session> [--model M] [--effort E]");
       if (cur.provider !== "claude") die("model and thinking changes are for hosted Claude sessions");
       const cfg = configDir("claude", cur.account);
       const rows = listSessions(cfg, 50);
@@ -160,7 +160,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       return;
     }
     if (action === "end") {
-      if (!arg) die("usage: agent-switch host end <session> [--yes]");
+      if (!arg) die("usage: agent-nexus host end <session> [--yes]");
       if (!host.list().some((s) => s.key === arg)) die(`no hosted session ${arg}`);
       if (!flags.yes && !(await confirm(`End ${arg}? The program in it stops; its transcript stays. [y/N] `))) {
         console.log("Not ended.");

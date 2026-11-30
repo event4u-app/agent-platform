@@ -1,5 +1,5 @@
 /**
- * `agent-switch doctor [--json]` — a per-OS, per-provider self-check.
+ * `agent-nexus doctor [--json]` — a per-OS, per-provider self-check.
  *
  * Every finding is a {@link DoctorCheck} (`id, status, title, detail, fix?`);
  * the text output and `--json` render the same list. The exit code is 1 only
@@ -70,23 +70,23 @@ export function apiKeyOverrideCheck(env: NodeJS.ProcessEnv = process.env): Docto
     id: "api-key-overrides",
     status: "warn",
     title: "API key overrides profile logins",
-    detail: `${which} is set in the environment agent-switch runs in. The provider uses it instead of the profile's login — the same credential in every profile, usually billed per use.`,
+    detail: `${which} is set in the environment agent-nexus runs in. The provider uses it instead of the profile's login — the same credential in every profile, usually billed per use.`,
     fix: `Unset it in your shell profile (e.g. \`unset ${set[0]}\`) unless you mean to use a key.`,
   };
 }
 
-/** Is `agent-switch` reachable on PATH (the shell wrapper and the GUI call it by name)? */
+/** Is `agent-nexus` reachable on PATH (the shell wrapper and the GUI call it by name)? */
 export function cliOnPathCheck(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, exists: (p: string) => boolean = fs.existsSync): DoctorCheck {
   const dirs = (env.PATH ?? env.Path ?? "").split(platform === "win32" ? ";" : ":").filter(Boolean);
-  const names = platform === "win32" ? ["agent-switch.cmd", "agent-switch.exe", "agent-switch"] : ["agent-switch"];
+  const names = platform === "win32" ? ["agent-nexus.cmd", "agent-nexus.exe", "agent-nexus"] : ["agent-nexus"];
   const hit = dirs.flatMap((d) => names.map((n) => path.join(d, n))).find(exists);
   return hit
-    ? { id: "cli-on-path", status: "ok", title: "agent-switch is on PATH", detail: hit }
+    ? { id: "cli-on-path", status: "ok", title: "agent-nexus is on PATH", detail: hit }
     : {
         id: "cli-on-path",
         status: "warn",
-        title: "agent-switch is not on PATH",
-        detail: "The shell wrapper and the desktop app call `agent-switch` by name.",
+        title: "agent-nexus is not on PATH",
+        detail: "The shell wrapper and the desktop app call `agent-nexus` by name.",
         fix: "npm install -g @event4u/agent-nexus",
       };
 }
@@ -104,7 +104,18 @@ function rcCandidates(home: string): string[] {
 }
 
 export function shellIntegrationCheck(home: string = os.homedir(), read: (p: string) => string | null = readOrNull): DoctorCheck {
-  const found = rcCandidates(home).find((f) => /agent-switch\s+shellenv/.test(read(f) ?? ""));
+  const found = rcCandidates(home).find((f) => /agent-nexus\s+shellenv/.test(read(f) ?? ""));
+  // A line Agent Switch wrote loads Nexus only while Switch is installed and passes it on.
+  const viaSwitch = found ? undefined : rcCandidates(home).find((f) => /agent-switch\s+shellenv/.test(read(f) ?? ""));
+  if (viaSwitch) {
+    return {
+      id: "shell-integration",
+      status: "info",
+      title: "Shell integration loads through Agent Switch",
+      detail: `${viaSwitch} runs \`agent-switch shellenv\`, which reaches Agent Nexus only while Agent Switch is installed beside it.`,
+      fix: "Run `agent-nexus shellenv install` to add Agent Nexus's own line.",
+    };
+  }
   return found
     ? { id: "shell-integration", status: "ok", title: "Shell integration installed", detail: `Loaded from ${found}.` }
     : {
@@ -112,7 +123,7 @@ export function shellIntegrationCheck(home: string = os.homedir(), read: (p: str
         status: "warn",
         title: "Shell integration not found",
         detail: "Without it, `claude`/`codex`/`agy` in a terminal ignore the active profile and folder rules. (Checked the usual zsh, bash, fish and PowerShell profile files.)",
-        fix: 'Run `agent-switch shellenv install` — it adds `eval "$(agent-switch shellenv)"` (or your shell\'s equivalent) to your shell profile.',
+        fix: 'Run `agent-nexus shellenv install` — it adds `eval "$(agent-nexus shellenv)"` (or your shell\'s equivalent) to your shell profile.',
       };
 }
 
@@ -120,9 +131,9 @@ export function shellIntegrationCheck(home: string = os.homedir(), read: (p: str
  *  both tools are optional and either setting is a valid choice. */
 export function agentConfigLinkCheck(enabled: boolean, agentConfigPresent: boolean): DoctorCheck {
   const id = "agent-config-link";
-  if (!enabled) return { id, status: "info", title: "agent-config link off", detail: "agent-config does not connect; `mcp serve` offers no tools.", fix: "agent-switch link on" };
+  if (!enabled) return { id, status: "info", title: "agent-config link off", detail: "agent-config does not connect; `mcp serve` offers no tools.", fix: "agent-nexus link on" };
   if (!agentConfigPresent) return { id, status: "info", title: "agent-config link on, agent-config not installed", detail: "Nothing connects until agent-config is installed." };
-  return { id, status: "ok", title: "agent-config link on", detail: "agent-config can read limits and ask to switch through `agent-switch mcp serve`; you decide every move." };
+  return { id, status: "ok", title: "agent-config link on", detail: "agent-config can read limits and ask to switch through `agent-nexus mcp serve`; you decide every move." };
 }
 
 export function autostartCheck(s: GuiSettings): DoctorCheck {
@@ -152,7 +163,7 @@ export function antigravityOsCheck(platform: NodeJS.Platform = process.platform)
         id: "antigravity-os",
         status: "warn",
         title: "Antigravity is only partly supported here",
-        detail: `On ${platform} agent-switch isolates agy's HOME per profile but cannot read which account is signed in or seed a per-profile keychain — both are macOS-only today.`,
+        detail: `On ${platform} agent-nexus isolates agy's HOME per profile but cannot read which account is signed in or seed a per-profile keychain — both are macOS-only today.`,
       };
 }
 
@@ -167,7 +178,7 @@ export function agyKeychainPasswordCheck(rows: { name: string; state: AgyKeychai
     status: "warn",
     title: "Antigravity keychain without a password",
     detail: `${empty.join(", ")}: the profile keychain still has an empty password, so anyone who can read the profile folder can open agy's login token.`,
-    fix: `Run \`agent-switch run ${empty[0]} --provider antigravity\` once — it moves the keychain to a random password kept in your login keychain.`,
+    fix: `Run \`agent-nexus run ${empty[0]} --provider antigravity\` once — it moves the keychain to a random password kept in your login keychain.`,
   };
 }
 
@@ -204,7 +215,7 @@ export function accountChecks(rows: AccountRow[]): DoctorCheck[] {
         status: r.verdict === "unpinned" ? "info" : "warn",
         title: `${r.provider}/${r.name}: ${r.label}`,
         detail: r.pinned && r.stamped && r.pinned.toLowerCase() !== r.stamped.toLowerCase() ? `Pinned to ${r.pinned}; the store names ${r.stamped}.` : "",
-        fix: bound ? "agent-switch accounts repair" : loginCommand(r.provider, r.name),
+        fix: bound ? "agent-nexus accounts repair" : loginCommand(r.provider, r.name),
       };
     });
 }
@@ -231,7 +242,7 @@ export function browserSeatChecks(rows: SeatRow[], dirOf: (p: ProviderId, name: 
     const problems = seatProblems(r.seat, dirOf(r.provider, r.name), deps);
     if (problems.length === 0) continue;
     const flag = r.provider === "claude" ? "" : ` --provider ${r.provider}`;
-    const fix = problems.some((x) => x.code === "linked-profile-missing") ? `agent-switch browser unlink ${r.name}${flag}` : `agent-switch browser new-folder ${r.name}${flag}`;
+    const fix = problems.some((x) => x.code === "linked-profile-missing") ? `agent-nexus browser unlink ${r.name}${flag}` : `agent-nexus browser new-folder ${r.name}${flag}`;
     checks.push({ id: `browser-seat-${r.provider}-${r.name}`, status: "warn", title: `${r.provider}/${r.name}: browser seat cannot open`, detail: problems.map((x) => SEAT_PROBLEM[x.code](x)).join("; "), fix });
   }
   for (const g of sharedNativeProfiles(rows)) {
@@ -240,7 +251,7 @@ export function browserSeatChecks(rows: SeatRow[], dirOf: (p: ProviderId, name: 
       status: "warn",
       title: `Two ${g.provider} accounts on one ${g.browser} profile`,
       detail: `${g.names.join(", ")} are linked to "${g.profileDirectory}"; one browser profile holds one sign-in.`,
-      fix: `agent-switch browser unlink ${g.names[1]}${g.provider === "claude" ? "" : ` --provider ${g.provider}`}`,
+      fix: `agent-nexus browser unlink ${g.names[1]}${g.provider === "claude" ? "" : ` --provider ${g.provider}`}`,
     });
   }
   return checks;
@@ -277,12 +288,12 @@ async function providerChecks(checks: DoctorCheck[]): Promise<void> {
   for (const p of allProviders()) {
     const names = listProfiles(p.id);
     const onPath = binaryOnPath(p.binary);
-    const addHint = `agent-switch add <name>${p.id === "claude" ? "" : ` --provider ${p.id}`}`;
+    const addHint = `agent-nexus add <name>${p.id === "claude" ? "" : ` --provider ${p.id}`}`;
 
     if (onPath === "no") {
       checks.push(
         names.length > 0
-          ? { id: `binary-${p.id}`, status: "error", title: `\`${p.binary}\` not on PATH`, detail: `${names.length} ${p.id} profile(s) exist but the CLI is missing.`, fix: `Install ${p.id}, or link it: agent-switch providers link --provider ${p.id} --path <path>` }
+          ? { id: `binary-${p.id}`, status: "error", title: `\`${p.binary}\` not on PATH`, detail: `${names.length} ${p.id} profile(s) exist but the CLI is missing.`, fix: `Install ${p.id}, or link it: agent-nexus providers link --provider ${p.id} --path <path>` }
           : { id: `binary-${p.id}`, status: "info", title: `\`${p.binary}\` not on PATH`, detail: `No ${p.id} profiles yet — fine unless you use ${p.id}.` },
       );
       continue;
@@ -301,7 +312,7 @@ async function providerChecks(checks: DoctorCheck[]): Promise<void> {
 
     const active = activeFor(p.id);
     if (active && !profileExists(p.id, active)) {
-      checks.push({ id: `active-${p.id}`, status: "warn", title: `Active ${p.id} profile "${active}" no longer exists`, detail: "", fix: `agent-switch use <name>${p.id === "claude" ? "" : ` --provider ${p.id}`}` });
+      checks.push({ id: `active-${p.id}`, status: "warn", title: `Active ${p.id} profile "${active}" no longer exists`, detail: "", fix: `agent-nexus use <name>${p.id === "claude" ? "" : ` --provider ${p.id}`}` });
     }
     // Login validity (Claude only): probe readable credentials in parallel.
     // Read-only; offline / transient degrades to a neutral note, never a WARN.
@@ -313,7 +324,7 @@ async function providerChecks(checks: DoctorCheck[]): Promise<void> {
     }
     for (const n of names) {
       const id = `login-${p.id}-${n}`;
-      const run = `agent-switch run ${n}${p.id === "claude" ? "" : ` --provider ${p.id}`}`;
+      const run = `agent-nexus run ${n}${p.id === "claude" ? "" : ` --provider ${p.id}`}`;
       if (!credentialReadable(p, n)) {
         checks.push({ id, status: "warn", title: `${p.id}/${n}: no readable login`, detail: "", fix: `${run} and sign in` });
         continue;
@@ -326,7 +337,7 @@ async function providerChecks(checks: DoctorCheck[]): Promise<void> {
   }
 }
 
-/** Profiles that share their login with the default install: agent-switch
+/** Profiles that share their login with the default install: agent-nexus
  *  never refreshes or balances onto them; a separate sign-in ends that. */
 /** The account the provider's own default install is signed into, where it can
  *  be read without touching a credential (Antigravity's needs the keychain). */
@@ -346,7 +357,7 @@ export function sharedLoginCheck(
   const parts: string[] = [];
   if (rows.length) {
     parts.push(
-      `${rows.map(key).join(", ")} — imported with the default install's credential. agent-switch never refreshes ${rows.length === 1 ? "it" : "them"} (that would sign the other side out) and never starts ${rows.length === 1 ? "it" : "them"} by balancing.`,
+      `${rows.map(key).join(", ")} — imported with the default install's credential. agent-nexus never refreshes ${rows.length === 1 ? "it" : "them"} (that would sign the other side out) and never starts ${rows.length === 1 ? "it" : "them"} by balancing.`,
     );
   }
   // Imports from before the marker existed: same account as the default install.
@@ -361,7 +372,7 @@ export function sharedLoginCheck(
     status: "warn",
     title: rows.length ? `${n === 1 ? "A profile shares" : `${n} profiles share`} the default install's login` : "A profile may share the default install's login",
     detail: parts.join(" "),
-    fix: rows.length ? `agent-switch login ${rows[0].name}${flag(rows[0].provider)}` : `agent-switch mark-shared ${likely[0].name}${flag(likely[0].provider)}`,
+    fix: rows.length ? `agent-nexus login ${rows[0].name}${flag(rows[0].provider)}` : `agent-nexus mark-shared ${likely[0].name}${flag(likely[0].provider)}`,
   };
 }
 
@@ -370,10 +381,10 @@ export function statuslineCheck(name: string, health: StatuslineHealth, version:
   const id = `statusline-${name}`;
   if (health === "off") return null;
   if (health === "displaced") {
-    return { id, status: "warn", title: `claude/${name}: statusline displaced`, detail: "another statusLine replaced Agent Nexus's after it was turned on; it is kept, and this account's usage is polled again.", fix: `agent-switch statusline off ${name}` };
+    return { id, status: "warn", title: `claude/${name}: statusline displaced`, detail: "another statusLine replaced Agent Nexus's after it was turned on; it is kept, and this account's usage is polled again.", fix: `agent-nexus statusline off ${name}` };
   }
   if (health === "missing") {
-    return { id, status: "warn", title: `claude/${name}: statusline missing`, detail: "the statusLine entry Agent Nexus added is gone; this account's usage is polled again.", fix: `agent-switch statusline on ${name}` };
+    return { id, status: "warn", title: `claude/${name}: statusline missing`, detail: "the statusLine entry Agent Nexus added is gone; this account's usage is polled again.", fix: `agent-nexus statusline on ${name}` };
   }
   if (version && versionNewer(version, NEWEST_KNOWN_VERSION)) {
     return { id, status: "info", title: `claude/${name}: statusline present`, detail: `Claude Code ${version} is newer than ${NEWEST_KNOWN_VERSION}, the newest version whose statusLine payload was checked; the poll still covers any gap.` };
@@ -419,7 +430,7 @@ export async function collectDoctorReport(): Promise<DoctorReport> {
       checks.push({ id: `share-${n}`, status: "ok", title: `claude/${n}: ${health.length} shared link(s) intact`, detail: "" });
     } else {
       const parts = [forked.length ? `forked: ${forked.join(", ")}` : "", missing.length ? `missing: ${missing.join(", ")}` : ""].filter(Boolean);
-      checks.push({ id: `share-${n}`, status: "warn", title: `claude/${n}: shared links drifted`, detail: parts.join("; "), fix: "agent-switch share sync" });
+      checks.push({ id: `share-${n}`, status: "warn", title: `claude/${n}: shared links drifted`, detail: parts.join("; "), fix: "agent-nexus share sync" });
     }
   }
 
@@ -470,7 +481,7 @@ export async function runDoctor(json = false): Promise<number> {
     console.log(JSON.stringify(report, null, 2));
     return report.readiness === "blocked" ? 1 : 0;
   }
-  console.log(`agent-switch doctor — platform ${process.platform}, node ${process.version}`);
+  console.log(`agent-nexus doctor — platform ${process.platform}, node ${process.version}`);
   console.log(
     process.platform === "darwin"
       ? "  claude credential store: macOS Keychain (hashed per config dir), file fallback"

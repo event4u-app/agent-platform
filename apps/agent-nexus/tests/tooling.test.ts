@@ -546,7 +546,7 @@ test("`tooling install` with an unknown or missing id is a usage error (exit 1)"
     for (const args of [["tooling", "install", "notatool"], ["tooling", "upgrade"], ["tooling", "bogus-sub"]]) {
       assert.throws(
         () => runCli(home, args),
-        (err: any) => err.status === 1 && /usage: agent-switch tooling/.test(String(err.stderr)),
+        (err: any) => err.status === 1 && /usage: agent-nexus tooling/.test(String(err.stderr)),
         `${args.join(" ")} should fail with usage`,
       );
     }
@@ -600,7 +600,7 @@ test("toolReleaseRepo knows only the verified sources", () => {
 test("toolNotesRefusal names WHY there are no notes and where the version is", () => {
   const npmish = toolNotesRefusal("codex");
   assert.match(npmish, /no verified GitHub release source/);
-  assert.match(npmish, /agent-switch tooling upgrade codex/);
+  assert.match(npmish, /agent-nexus tooling upgrade codex/);
   assert.match(toolNotesRefusal("agy"), /ships with the Antigravity app/);
 });
 

@@ -1,4 +1,4 @@
-/** `agent-switch statusline on|off|status [profile]` and the managed `__statusline` render command (ADR-011). */
+/** `agent-nexus statusline on|off|status [profile]` and the managed `__statusline` render command (ADR-011). */
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -66,7 +66,7 @@ export function sampleLine(name: string, now: number = Date.now()): string {
 
 export function cmdStatuslineCli(sub: string | undefined, name?: string): void {
   const action = sub ?? "status";
-  if (!["on", "off", "status"].includes(action)) die("usage: agent-switch statusline on|off|status [profile]");
+  if (!["on", "off", "status"].includes(action)) die("usage: agent-nexus statusline on|off|status [profile]");
   const profiles = name ? [requireProfile("claude", name, "statusline")] : listProfiles("claude");
   if (profiles.length === 0) die("no claude profiles");
 
@@ -77,10 +77,10 @@ export function cmdStatuslineCli(sub: string | undefined, name?: string): void {
       const text: Record<typeof health, string> = {
         present: `on · ${sampleLine(p)}`,
         displaced: "displaced — another statusLine took the slot after Agent Nexus's; it is kept, and usage is polled",
-        missing: "removed — the statusLine entry is gone; usage is polled (run `agent-switch statusline on` to restore)",
+        missing: "removed — the statusLine entry is gone; usage is polled (run `agent-nexus statusline on` to restore)",
         off: "off — usage is polled",
       };
-      const moved = bin && !fs.existsSync(bin) ? ` · points at a missing binary (${bin}) — run \`agent-switch statusline on\`` : "";
+      const moved = bin && !fs.existsSync(bin) ? ` · points at a missing binary (${bin}) — run \`agent-nexus statusline on\`` : "";
       console.log(`claude/${p}: ${text[health]}${moved}`);
     }
     return;
@@ -90,7 +90,7 @@ export function cmdStatuslineCli(sub: string | undefined, name?: string): void {
   if (action === "on") {
     const bin = resolveStatuslineBinary();
     if (!bin) {
-      console.error("error: cannot find an absolute path to agent-switch (not on PATH, and this run has no script path). Nothing was changed; usage keeps polling.");
+      console.error("error: cannot find an absolute path to agent-nexus (not on PATH, and this run has no script path). Nothing was changed; usage keeps polling.");
       process.exitCode = 1;
       return;
     }
@@ -138,6 +138,6 @@ export function cmdStatuslineCli(sub: string | undefined, name?: string): void {
   }
   if (changed) {
     if (action === "on") console.log("\nSessions started from now on report usage as they render; the poll answers for everything else.");
-    console.log("settings.json changed. If you use `share on`, run `agent-switch share sync` so the edit propagates and the link is restored.");
+    console.log("settings.json changed. If you use `share on`, run `agent-nexus share sync` so the edit propagates and the link is restored.");
   }
 }

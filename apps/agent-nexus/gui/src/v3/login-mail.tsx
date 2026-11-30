@@ -1,5 +1,5 @@
 /**
- * Settings › Login mail (owner, 2026-11-29): where `agent-switch login` waits
+ * Settings › Login mail (owner, 2026-11-29): where `agent-nexus login` waits
  * for Claude's login mail. Mail on this Mac (Apple Mail's own accounts, nothing
  * to type) is the easy way; any IMAP mailbox with a password works too, and
  * Microsoft / Google sign-in appear once Agent Nexus ships its own app.

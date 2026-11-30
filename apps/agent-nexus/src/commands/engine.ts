@@ -1,5 +1,5 @@
 /**
- * `agent-switch engine status|restart [--json]` — is the v3 engine answering?
+ * `agent-nexus engine status|restart [--json]` — is the v3 engine answering?
  * The app reads this for "Engine stopped" in the title bar and the restart
  * banner (spec §4.1, §6.6). Hosted sessions do not depend on the engine: they
  * run in tmux and are counted here so the banner can say they keep running.
@@ -61,12 +61,12 @@ export async function cmdEngine(sub: string | undefined, flags: Record<string, s
     if (flags.json) console.log(JSON.stringify({ ...s, moved }));
     else {
       if (moved) console.log("The background service now runs this Agent Nexus.");
-      console.log(s.running ? `Engine is back (pid ${s.pid}).` : `Engine did not come back: ${s.reason}. See agent-switch service status.`);
+      console.log(s.running ? `Engine is back (pid ${s.pid}).` : `Engine did not come back: ${s.reason}. See agent-nexus service status.`);
     }
     if (!s.running) process.exitCode = 1;
     return;
   }
-  if (action !== "status") die("usage: agent-switch engine status|restart [--json]");
+  if (action !== "status") die("usage: agent-nexus engine status|restart [--json]");
   const s = await engineStatus();
   if (flags.json) {
     console.log(JSON.stringify(s));
@@ -74,7 +74,7 @@ export async function cmdEngine(sub: string | undefined, flags: Record<string, s
   }
   console.log(s.running
     ? `Engine running (pid ${s.pid}, protocol ${s.protocol}, ${s.driver}).`
-    : `Engine stopped: ${s.reason}.${s.hostedRunning ? ` ${s.hostedRunning} hosted session(s) keep running in tmux.` : ""} ${s.service === "other-cli" ? "Move the service here with" : "Start it with"}: agent-switch engine restart`);
+    : `Engine stopped: ${s.reason}.${s.hostedRunning ? ` ${s.hostedRunning} hosted session(s) keep running in tmux.` : ""} ${s.service === "other-cli" ? "Move the service here with" : "Start it with"}: agent-nexus engine restart`);
 }
 
 /** Polls with single asks: the loop is its own retry, and a long second ask

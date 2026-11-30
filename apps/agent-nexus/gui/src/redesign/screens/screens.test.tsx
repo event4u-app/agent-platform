@@ -302,7 +302,7 @@ describe("Start session", () => {
     expect(screen.queryByRole("radio", { name: "Gemini" })).toBeNull();
     expect(screen.getByRole("radio", { name: "Antigravity" }).getAttribute("aria-disabled")).toBe("true");
     expect(screen.getByRole("radio", { name: "Claude app" }).getAttribute("title")).toBe("No Claude app found on this computer");
-    const preview = document.querySelector('[title^="agent-switch run work --provider claude --cwd "]');
+    const preview = document.querySelector('[title^="agent-nexus run work --provider claude --cwd "]');
     expect(preview?.textContent).toMatch(/ \$ claude$/);
     expect(screen.queryByText(/Not available here: starting in/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Start Claude/ }));
@@ -333,9 +333,9 @@ describe("Start session", () => {
     const vm = fixture();
     vm.accounts = [...vm.accounts, acc("cw", { id: "codex:cw", tool: "codex", isDefault: true })];
     mount(vm, { overlay: { kind: "start", cwd: "/r", tool: "claude", choice: { model: "opus", effort: "max", worktree: true } } });
-    expect(document.querySelector('[title="agent-switch run work --provider claude --cwd /r --model opus --effort max --worktree"]')).toBeTruthy();
+    expect(document.querySelector('[title="agent-nexus run work --provider claude --cwd /r --model opus --effort max --worktree"]')).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
-    expect(document.querySelector('[title="agent-switch run cw --provider codex --cwd /r"]')).toBeTruthy();
+    expect(document.querySelector('[title="agent-nexus run cw --provider codex --cwd /r"]')).toBeTruthy();
   });
 
   it("won't start on a disabled account, and says how to get it back", () => {
@@ -353,7 +353,7 @@ describe("Start session", () => {
     expect(startProblem(work, "claude", "desktop-app", "-x")).toBeNull();
     expect(startPreview("codex", "terminal", "/tmp/app", null, "work")).toEqual({ prompt: "/tmp/app", command: "codex" });
     expect(startPreview("claude", "terminal", "  ", null, "work").prompt).toBe("~/.agent-switch");
-    expect(startPreview("claude", "desktop-app", "/tmp/app", "claude-desktop", "work").command).toBe("agent-switch open claude-desktop work");
+    expect(startPreview("claude", "desktop-app", "/tmp/app", "claude-desktop", "work").command).toBe("agent-nexus open claude-desktop work");
   });
 
   it("Automatic runs with the account the CLI resolves for the folder, and shows its why", async () => {
@@ -365,7 +365,7 @@ describe("Start session", () => {
     expect(await screen.findByText("Automatic → side")).toBeTruthy();
     expect(explainFolder).toHaveBeenCalledWith("/Users/x/dev/app/sub", "claude");
     expect(screen.getByText("· Mapped /Users/x/dev → side")).toBeTruthy();
-    expect(document.querySelector('[title^="agent-switch run side --provider claude --cwd /Users/x/dev/app/sub"]')).toBeTruthy();
+    expect(document.querySelector('[title^="agent-nexus run side --provider claude --cwd /Users/x/dev/app/sub"]')).toBeTruthy();
   });
 
   it("under strategy ask, Automatic picks nothing: Start waits until an account is chosen", async () => {
@@ -381,7 +381,7 @@ describe("Start session", () => {
     fireEvent.click(screen.getByRole("combobox", { name: "Account" }));
     fireEvent.click(screen.getByRole("option", { name: /^side/ }));
     expect(start().disabled).toBe(false);
-    expect(document.querySelector('[title^="agent-switch run side --provider claude --cwd /Users/x/dev/app"]')).toBeTruthy();
+    expect(document.querySelector('[title^="agent-nexus run side --provider claude --cwd /Users/x/dev/app"]')).toBeTruthy();
   });
 
   it("falls back to the local match when the CLI doesn't answer", async () => {
@@ -401,7 +401,7 @@ describe("Start session", () => {
       act: { explainFolder },
     });
     expect(await screen.findByText("Automatic → side")).toBeTruthy();
-    expect(screen.getByText(/agent-switch didn't answer \(offline\)/)).toBeTruthy();
+    expect(screen.getByText(/agent-nexus didn't answer \(offline\)/)).toBeTruthy();
   });
 
   it("a typed folder starting with - is refused; Escape in the field does not close the dialog", () => {
@@ -533,7 +533,7 @@ describe("Near-limit sheet", () => {
 });
 
 describe("terminal overlay", () => {
-  it("maps tool installs and runs to agent-switch args", () => {
+  it("maps tool installs and runs to agent-nexus args", () => {
     expect(terminalRun({ kind: "terminal", toolId: "rtk", action: "update" }).args).toEqual(["tooling", "upgrade", "rtk"]);
     expect(terminalRun({ kind: "terminal", run: { args: ["run", "work"], title: "t" } }).args).toEqual(["run", "work"]);
   });

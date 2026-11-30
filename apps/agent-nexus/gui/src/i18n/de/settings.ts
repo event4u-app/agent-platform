@@ -351,7 +351,7 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.claude.oneFile": "Eine Einstellungsdatei für alle Claude-Konten. Was hier steht, gilt; Listen wie erlaubte Befehle werden mit den eigenen eines Kontos zusammengeführt.",
   "settings.claude.missing": "noch nicht angelegt",
   "settings.claude.invalid": "Die Datei ist kein gültiges JSON. Korrigiere sie im Editor; bis dahin wird nichts übernommen.",
-  "settings.claude.unavailable": "Die Claude-Einstellungen konnten nicht gelesen werden. Aktualisiere agent-switch und versuche es erneut.",
+  "settings.claude.unavailable": "Die Claude-Einstellungen konnten nicht gelesen werden. Aktualisiere agent-nexus und versuche es erneut.",
   "settings.claude.loading": "Claude-Einstellungen werden gelesen…",
   "settings.claude.allInSync_one": "{count} Konto aktuell",
   "settings.claude.allInSync_other": "{count} Konten aktuell",

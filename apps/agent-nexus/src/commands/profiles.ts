@@ -82,7 +82,7 @@ import { effectiveAccount, runRefusal } from "../lease.js";
 import { appWindowWrapperScript, signInEscape, useAppWindow } from "../sign-in-window.js";
 
 export function cmdAdd(providerId: ProviderId, name: string | undefined, browserId?: string, isolated = false, window?: string): void {
-  if (!name) die(`usage: agent-switch add [--provider ${providerId}] <profile> [--browser B] [--isolated]`);
+  if (!name) die(`usage: agent-nexus add [--provider ${providerId}] <profile> [--browser B] [--isolated]`);
   if (profileExists(providerId, name)) die(`profile "${name}" already exists for ${providerId}`);
   const p = provider(providerId);
   if (window !== undefined && window !== "app" && window !== "browser") die("--window takes app or browser.");
@@ -105,16 +105,16 @@ export function cmdAdd(providerId: ProviderId, name: string | undefined, browser
   const id = identity(providerId, name);
   const after = authStatusFor(providerId, name);
   const ok = !!id || after.state === "connected" || after.state === "expiring";
-  logActivity("login", `${providerId}/${name}`, ok ? "signed in (new profile)" : "created, sign-in not confirmed", "user ran `agent-switch add`", ok);
+  logActivity("login", `${providerId}/${name}`, ok ? "signed in (new profile)" : "created, sign-in not confirmed", "user ran `agent-nexus add`", ok);
   const flag = providerId === "claude" ? "" : ` --provider ${providerId}`;
   if (!ok && loginArgs.length) {
     console.error(
-      `Profile "${name}" was created but is not signed in yet${code !== 0 ? ` (${p.binary} exited with ${code})` : ""}. Finish it with: agent-switch login ${name}${flag}`,
+      `Profile "${name}" was created but is not signed in yet${code !== 0 ? ` (${p.binary} exited with ${code})` : ""}. Finish it with: agent-nexus login ${name}${flag}`,
     );
     process.exit(1);
   }
   console.log(id ? `Profile "${name}" is signed in as ${id}.` : ok ? `Profile "${name}" is signed in.` : `Profile "${name}" created.`);
-  console.log(`Activate it with: agent-switch use ${name}${flag}`);
+  console.log(`Activate it with: agent-nexus use ${name}${flag}`);
 }
 
 /** Mark Claude Code's first-run setup as done in a new profile (theme taken
@@ -133,7 +133,7 @@ function seedClaudeOnboarding(dir: string): void {
  * to follow it; codex on macOS opens the system default regardless, so it is
  * told rather than silently ignored. With `isolateFor` (the profile name) a
  * Chromium-family browser gets that profile's own browser folder — the one
- * `agent-switch web` uses — so each account keeps its own Google login.
+ * `agent-nexus web` uses — so each account keeps its own Google login.
  */
 function browserEnv(browserId: string, providerId: ProviderId, isolateFor?: string): NodeJS.ProcessEnv {
   if (process.platform === "win32") die("--browser is not supported on Windows yet.");
@@ -226,7 +226,7 @@ function signInBrowser(providerId: ProviderId, name: string, browserId: string |
   const plan = planSignIn(seat, dir, defaultBrowserDeps(HOME));
   if (!plan) return { env: {}, viaSeat: false };
   const flag = providerId === "claude" ? "" : ` --provider ${providerId}`;
-  if (!plan.ok) die(`${refusalMessage(plan.refusal, `${providerId}/${name}`, `${name}${flag}`)} Or sign in with another browser for this run: agent-switch login ${name}${flag} --browser <id>`);
+  if (!plan.ok) die(`${refusalMessage(plan.refusal, `${providerId}/${name}`, `${name}${flag}`)} Or sign in with another browser for this run: agent-nexus login ${name}${flag} --browser <id>`);
   if (plan.createFolder) fs.mkdirSync(plan.createFolder, { recursive: true, mode: 0o700 });
   if (plan.settle) settleBrand(dir, seat?.kind === "own-folder" ? seat : null, plan.settle);
   const script = plan.plan.command === PLAYWRIGHT_BRAND ? playwrightWrapperScript(process.execPath, process.argv[1]!, plan.plan.args[0]!) : wrapperScript(plan.plan);
@@ -292,12 +292,12 @@ export async function cmdLogin(providerId: ProviderId, name: string | undefined,
   const gate = await loginGate(profileDir(providerId, n), loginGateDeps(providerId, n));
   if (gate.kind === "bound") {
     const how = gate.lentTo ? `its account is lent to ${providerId}/${gate.lentTo}` : `it serves ${providerId}/${gate.borrowing}'s account`;
-    console.error(`${providerId}/${n}: ${how} through a rebind, so a sign-in now would be judged against the wrong account. Nothing was changed. End the rebind first: agent-switch rebind --restore --profile ${gate.restore}`);
+    console.error(`${providerId}/${n}: ${how} through a rebind, so a sign-in now would be judged against the wrong account. Nothing was changed. End the rebind first: agent-nexus rebind --restore --profile ${gate.restore}`);
     process.exit(1);
   }
   if (gate.kind === "stamp-disputed") {
     console.error(
-      `${providerId}/${n}: its stored login belongs to another account than ${gate.stamp.email}, the account it names, and it has no pinned account to settle that. Nothing was changed. See \`agent-switch accounts check\`.`,
+      `${providerId}/${n}: its stored login belongs to another account than ${gate.stamp.email}, the account it names, and it has no pinned account to settle that. Nothing was changed. See \`agent-nexus accounts check\`.`,
     );
     process.exit(1);
   }
@@ -345,11 +345,11 @@ export async function cmdLogin(providerId: ProviderId, name: string | undefined,
   const who = (a: Account) => `${a.email ?? "an unknown account"}${a.org && providerId === "claude" ? ` (organization ${a.org})` : ""}`;
   const ok = verdict === "commit";
   const action = { commit: "signed in again", "wrong-account": "sign-in to a different account refused", unreadable: "sign-in account unreadable, not saved", unfinished: "sign-in not confirmed" }[verdict];
-  logActivity("login", `${providerId}/${n}`, action, "user ran `agent-switch login`", ok);
+  logActivity("login", `${providerId}/${n}`, action, "user ran `agent-nexus login`", ok);
   if (verdict === "wrong-account") {
     console.error(
       `${providerId}/${n}: that sign-in belongs to a different account — ${who(staged)}, not ${who(expected)}. Nothing was saved; ` +
-        `${providerId}/${n} keeps its login. Sign in with ${expected.email}, or add the other account as its own profile: agent-switch add <name>${providerId === "claude" ? "" : ` --provider ${providerId}`}`,
+        `${providerId}/${n} keeps its login. Sign in with ${expected.email}, or add the other account as its own profile: agent-nexus add <name>${providerId === "claude" ? "" : ` --provider ${providerId}`}`,
     );
     process.exit(WRONG_ACCOUNT_EXIT);
   }
@@ -397,7 +397,7 @@ function loginInPlace(p: Provider, n: string, args: string[], env: NodeJS.Proces
   const code = launch(p, n, args, env);
   const after = authStatusFor(p.id, n);
   const ok = after.state === "connected" || after.state === "expiring";
-  logActivity("login", `${p.id}/${n}`, ok ? "signed in again" : "sign-in not confirmed", "user ran `agent-switch login`", ok);
+  logActivity("login", `${p.id}/${n}`, ok ? "signed in again" : "sign-in not confirmed", "user ran `agent-nexus login`", ok);
   if (!ok) {
     console.error(`${p.id}/${n} is still not signed in (${after.detail})${code !== 0 ? ` — ${p.binary} exited with ${code}` : ""}.`);
     process.exit(1);
@@ -449,8 +449,8 @@ async function importClaude(name: string): Promise<void> {
       ? "Credentials were seeded — no re-login needed. Claude Code migrates the seed into\n" +
           "this profile's own keychain entry on first use.\n" +
           "IMPORTANT: the default install and this profile now share one OAuth lineage — the\n" +
-          "first side to refresh invalidates the other, so go through agent-switch from now on."
-      : "No live credential found to seed (keychain locked/empty). Run `agent-switch run " +
+          "first side to refresh invalidates the other, so go through agent-nexus from now on."
+      : "No live credential found to seed (keychain locked/empty). Run `agent-nexus run " +
           `${name}\` once and log in inside.`,
   );
 }
@@ -477,14 +477,14 @@ function importFileProvider(p: Provider, name: string): void {
   console.log(
     seeded
       ? `Credential seeded — no re-login needed.\nIMPORTANT: this profile shares one OAuth ` +
-          `lineage with the default ${p.binary} login; go through agent-switch from now on.`
-      : `No credential file found to seed. Run \`agent-switch run ${name} --provider ${p.id}\` ` +
+          `lineage with the default ${p.binary} login; go through agent-nexus from now on.`
+      : `No credential file found to seed. Run \`agent-nexus run ${name} --provider ${p.id}\` ` +
           "and log in once.",
   );
 }
 
 export async function cmdImport(providerId: ProviderId, name?: string): Promise<void> {
-  if (!name) die(`usage: agent-switch import [--provider ${providerId}] <profile>`);
+  if (!name) die(`usage: agent-nexus import [--provider ${providerId}] <profile>`);
   if (profileExists(providerId, name)) die(`profile "${name}" already exists for ${providerId}`);
   if (providerId === "claude") return importClaude(name);
   return importFileProvider(provider(providerId), name);
@@ -492,9 +492,9 @@ export async function cmdImport(providerId: ProviderId, name?: string): Promise<
 
 export function cmdUse(providerId: ProviderId, name?: string): void {
   const n = requireProfile(providerId, name, "use");
-  if (isDisabled(providerId, n)) die(`${n} is disabled — turn it back on first: agent-switch enable ${n}${providerId === "claude" ? "" : ` --provider ${providerId}`}`);
+  if (isDisabled(providerId, n)) die(`${n} is disabled — turn it back on first: agent-nexus enable ${n}${providerId === "claude" ? "" : ` --provider ${providerId}`}`);
   setActive(providerId, n);
-  logActivity("switch", `${providerId}/${n}`, "set as active profile", "user ran `agent-switch use`");
+  logActivity("switch", `${providerId}/${n}`, "set as active profile", "user ran `agent-nexus use`");
   const id = identity(providerId, n);
   console.log(`Active ${providerId} profile: ${n}${id ? ` (${id})` : ""}`);
   console.log(`New \`${provider(providerId).binary}\` sessions use this profile. Running sessions are unaffected.`);
@@ -516,7 +516,7 @@ export function cmdDeactivate(providerId: ProviderId): void {
     return;
   }
   setActive(providerId, null);
-  logActivity("switch", `${providerId}/${active}`, "deactivated", "user ran `agent-switch deactivate`");
+  logActivity("switch", `${providerId}/${active}`, "deactivated", "user ran `agent-nexus deactivate`");
   console.log(`Deactivated ${providerId} profile "${active}". No ${providerId} profile is active.`);
   console.log(`New \`${provider(providerId).binary}\` sessions fall back to the default install until you \`use\` one.`);
 }
@@ -547,7 +547,7 @@ export function cmdRun(
   const wantTmux = !!own.tmux;
   const forced = !!own.force;
 
-  // agent-switch spawns the binary itself here, so this is the strongest
+  // agent-nexus spawns the binary itself here, so this is the strongest
   // enforcement point: refuse before anything is launched or made.
   const guard = checkSingleLoad(providerId, n, { forced, offerForceFlag: true });
   if (guard.message) console.error(guard.verdict === "refuse" ? `error: ${guard.message}` : guard.message);
@@ -668,7 +668,7 @@ export function cmdList(providerId?: ProviderId, json = false): void {
       printProfileLine(pid, n, true);
     }
   }
-  if (!any) console.log("No profiles yet. Create one with: agent-switch add <name> [--provider codex|antigravity]");
+  if (!any) console.log("No profiles yet. Create one with: agent-nexus add <name> [--provider codex|antigravity]");
 }
 
 export function cmdCurrent(providerId?: ProviderId): void {
@@ -708,7 +708,7 @@ export async function cmdRemove(providerId: ProviderId, name?: string, force = f
   if (binding && !force) {
     die(
       `profile "${n}" is rebound to "${binding.boundToProfile}"'s account. Restore it first: ` +
-        `agent-switch rebind --restore --profile ${n} — or use --force to drop the rebind (its stashed credentials are deleted).`,
+        `agent-nexus rebind --restore --profile ${n} — or use --force to drop the rebind (its stashed credentials are deleted).`,
     );
   }
 
@@ -718,7 +718,7 @@ export async function cmdRemove(providerId: ProviderId, name?: string, force = f
   if (borrower && !force) {
     die(
       `profile "${n}"'s account is currently borrowed by "${borrower}" (rebind). Restore it first: ` +
-        `agent-switch rebind --restore --profile ${borrower} — or use --force to restore "${borrower}" and then remove "${n}".`,
+        `agent-nexus rebind --restore --profile ${borrower} — or use --force to restore "${borrower}" and then remove "${n}".`,
     );
   }
 
@@ -738,7 +738,7 @@ export async function cmdRemove(providerId: ProviderId, name?: string, force = f
     } catch (e) {
       die(`could not restore "${borrower}" first, so "${n}" was not removed: ${(e as Error).message}`);
     }
-    if (restoredBorrower) logActivity("rebind", `claude/${restoredBorrower}`, `restored own account (was on ${n})`, "user ran `agent-switch remove --force`");
+    if (restoredBorrower) logActivity("rebind", `claude/${restoredBorrower}`, `restored own account (was on ${n})`, "user ran `agent-nexus remove --force`");
   }
   const droppedRebind = binding ? discardBinding(n) : false;
   const removedEntry = providerId === "claude" ? credentials.removeEntry(configDir(providerId, n)) : false;
@@ -749,7 +749,7 @@ export async function cmdRemove(providerId: ProviderId, name?: string, force = f
   const pruned = pruneMappings(providerId, n);
   forgetProtection(providerId, n);
   renamePoolMember(`${providerId}/${n}`, null);
-  logActivity("remove", `${providerId}/${n}`, "profile removed", yes ? "user ran `agent-switch remove --yes`" : "user ran `agent-switch remove`");
+  logActivity("remove", `${providerId}/${n}`, "profile removed", yes ? "user ran `agent-nexus remove --yes`" : "user ran `agent-nexus remove`");
 
   console.log(`Removed ${providerId} profile "${n}".`);
   if (restoredBorrower) console.log(`Restored "${restoredBorrower}" to its own account first (it was borrowing "${n}").`);
@@ -764,7 +764,7 @@ export function cmdLabel(providerId: ProviderId, name?: string, label?: string):
   // provider/name, and the GUI sets the tag up front while `add` runs the login
   // in a terminal. Requiring the profile here made that set fail (and the GUI
   // swallowed the error), so a new profile's tag was silently lost.
-  if (!name) die(`usage: agent-switch label <profile> [${PROFILE_LABELS.join("|")}|none] [--provider P]`);
+  if (!name) die(`usage: agent-nexus label <profile> [${PROFILE_LABELS.join("|")}|none] [--provider P]`);
   if (label === undefined || label === "none" || label === "clear") {
     setLabel(providerId, name, null);
     console.log(`Cleared label for ${providerId}/${name}.`);
@@ -787,7 +787,7 @@ export function cmdMarkShared(providerId: ProviderId, name: string | undefined, 
   console.log(
     off
       ? `${providerId}/${n} no longer counts as sharing the default install's login.`
-      : `${providerId}/${n} now counts as sharing the default install's login: agent-switch never refreshes it and never starts it by balancing. \`agent-switch login ${n}\` gives it its own login.`,
+      : `${providerId}/${n} now counts as sharing the default install's login: agent-nexus never refreshes it and never starts it by balancing. \`agent-nexus login ${n}\` gives it its own login.`,
   );
 }
 
@@ -796,7 +796,7 @@ export function cmdMarkShared(providerId: ProviderId, name: string | undefined, 
  *  marker changes; config and keys are never copied or deleted. */
 export function cmdAgentConfigRoot(providerId: ProviderId, name: string | undefined, mode: string | undefined, json: boolean): void {
   if (providerId !== "claude") die("agent-config-root applies to Claude profiles only");
-  if (mode !== undefined && mode !== "own" && mode !== "global" && mode !== "status") die("usage: agent-switch agent-config-root <name> [own|global|status] [--json]");
+  if (mode !== undefined && mode !== "own" && mode !== "global" && mode !== "status") die("usage: agent-nexus agent-config-root <name> [own|global|status] [--json]");
   const n = requireProfile(providerId, name, "agent-config-root");
   if (mode === "own" || mode === "global") setOwnAgentConfigRoot(n, mode === "own");
   const own = agentConfigRootFor(n);
@@ -813,7 +813,7 @@ export function cmdDisable(providerId: ProviderId, name: string | undefined, dis
   const wasActive = activeFor(providerId) === n;
   setDisabled(providerId, n, disabled);
   if (!disabled) return void console.log(`Turned ${providerId}/${n} back on.`);
-  console.log(`Disabled ${providerId}/${n}. Nothing was deleted; \`agent-switch enable ${n}\` turns it back on.`);
+  console.log(`Disabled ${providerId}/${n}. Nothing was deleted; \`agent-nexus enable ${n}\` turns it back on.`);
   if (wasActive) console.log(`It was the active ${providerId} profile — new sessions now use the default login until you pick another.`);
 }
 
@@ -845,7 +845,7 @@ export function cmdActivate(json: boolean, auto = false): void {
     }
     if (json) return void console.log(JSON.stringify({ cli, service: "skipped", skipped: "source-checkout", active }));
     console.log(`Left terminals and the service alone: ${cli} is a source checkout.`);
-    console.log("Run `agent-switch activate` from it to switch on purpose.");
+    console.log("Run `agent-nexus activate` from it to switch on purpose.");
     return;
   }
   // A source checkout's start-up claim above claims nothing, so it is not refused.
@@ -858,13 +858,13 @@ export function cmdActivate(json: boolean, auto = false): void {
   if (json) return void console.log(JSON.stringify({ cli, service }));
   console.log(`Terminals now use ${cli}.`);
   if (service === "repointed") console.log("The background service was moved onto it.");
-  if (service === "not-installed") console.log("The background service isn't installed (agent-switch service install).");
+  if (service === "not-installed") console.log("The background service isn't installed (agent-nexus service install).");
 }
 
 export function cmdColor(providerId: ProviderId, name?: string, color?: string): void {
   // Like a label, independent state keyed by provider/name: the GUI picks the
   // colour before `add` has created the profile.
-  if (!name) die(`usage: agent-switch color <profile> [${PROFILE_COLORS.join("|")}|none] [--provider P]`);
+  if (!name) die(`usage: agent-nexus color <profile> [${PROFILE_COLORS.join("|")}|none] [--provider P]`);
   if (color === undefined || color === "none" || color === "clear") {
     setColor(providerId, name, null);
     console.log(`Cleared the colour of ${providerId}/${name}.`);
@@ -880,7 +880,7 @@ export function cmdColor(providerId: ProviderId, name?: string, color?: string):
 /** Rename a profile (move its config dir + carry active/label/mappings). */
 export function cmdRename(providerId: ProviderId, from?: string, to?: string): void {
   const n = requireProfile(providerId, from, "rename");
-  if (!to) die("usage: agent-switch rename <old> <new> [--provider P]");
+  if (!to) die("usage: agent-nexus rename <old> <new> [--provider P]");
   if (!/^[A-Za-z0-9._-]+$/.test(to)) {
     die("new name may contain only letters, numbers, dots, dashes and underscores.");
   }

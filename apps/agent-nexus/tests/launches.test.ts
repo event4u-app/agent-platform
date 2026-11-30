@@ -169,7 +169,7 @@ test("gatherLiveness (chat): the lease — fresh and held is live; a dead holder
   assert.equal(gatherLiveness(rec(), T0, deps({ lease: () => ({ pid: 111, renewedAt: iso(now - 2_000) }), signal: (p) => (p === 111 ? "alive" : "dead") })), "live");
   assert.equal(gatherLiveness(rec(), T0, deps({ lease: () => ({ pid: 999, renewedAt: iso(now - 2_000) }) })), "dead");
   // A live bridge pid whose lease expired: a wedged bridge or a reused pid.
-  assert.equal(gatherLiveness(rec(), T0, deps({ lease: () => ({ pid: 111, renewedAt: iso(now - 60_000) }), signal: (p) => (p === 111 ? "alive" : "dead"), command: () => "node agent-switch bridge claude/work/x" })), "unknown");
+  assert.equal(gatherLiveness(rec(), T0, deps({ lease: () => ({ pid: 111, renewedAt: iso(now - 60_000) }), signal: (p) => (p === 111 ? "alive" : "dead"), command: () => "node agent-nexus bridge claude/work/x" })), "unknown");
   assert.equal(gatherLiveness(rec(), T0, deps({ signal: (p) => (p === 111 ? "alive" : "dead"), command: () => "zsh" })), "dead", "the bridge pid now runs something else");
 });
 
@@ -589,7 +589,7 @@ test("the GUI may run `launches dismiss <id>` and no other launches call", () =>
   );
   const e = launches[0]!;
   const ok = (args: string[]) => e.args.length === args.length && e.args.every((a, i) => (typeof a === "string" ? a === args[i] : new RegExp(`^(?:${list.classes[a.v]})$`).test(args[i]!)));
-  assert.equal(e.cmd ?? "agent-switch", "agent-switch");
+  assert.equal(e.cmd ?? "agent-nexus", "agent-nexus");
   assert.deepEqual(e.windows, ["main"]);
   assert.ok(ok(["launches", "dismiss", UUID]) && ok(["launches", "dismiss", "l_0b1c2d3e"]));
   for (const bad of [["launches", "undismiss", UUID], ["launches", "list", UUID], ["launches", "dismiss", "../x"], ["launches", "dismiss", "a b"], ["bridge", "dismiss", UUID], ["launches", "dismiss"], ["launches", "dismiss", "x".repeat(65)]]) assert.ok(!ok(bad), JSON.stringify(bad));

@@ -1,5 +1,5 @@
 /**
- * `agent-switch continue <session-key> [--text "…"]` — type one message into a
+ * `agent-nexus continue <session-key> [--text "…"]` — type one message into a
  * session Agent Nexus hosts, so it carries on by itself after its account was
  * switched at a limit (rebind keeps the conversation; Claude adopts the new
  * login with its next message). Through the input lease, so it is refused while
@@ -31,7 +31,7 @@ export function typeIntoHosted(host: TmuxHost, leases: InputLeases, key: string,
 }
 
 export function cmdContinue(key: string | undefined, text: string | undefined): void {
-  if (!key || !/^(claude|codex|antigravity)\/[^/]+\/[^/]+$/.test(key)) die("usage: agent-switch continue <provider/account/session-id> [--text \"…\"]");
+  if (!key || !/^(claude|codex|antigravity)\/[^/]+\/[^/]+$/.test(key)) die("usage: agent-nexus continue <provider/account/session-id> [--text \"…\"]");
   if (!TmuxHost.available()) die("tmux is not available here — Agent Nexus hosts no sessions to type into");
   const body = text?.trim() ? text : CONTINUE_TEXT;
   try {

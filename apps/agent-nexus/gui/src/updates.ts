@@ -2,7 +2,7 @@
  * Update checking: notify by default, install only where the user opted in.
  *
  * The app asks the GitHub Releases API whether a newer version exists. By
- * default it only announces it; installing in place (`agent-switch update`,
+ * default it only announces it; installing in place (`agent-nexus update`,
  * npm) happens per release kind the user switched on in Settings › Updates, or
  * on their click there. A withdrawn version (`npm deprecate`, or a `Withdrawn:`
  * line in its release notes) is never installed — {@link withdrawnReason} says why.
@@ -169,7 +169,7 @@ export async function fetchReleases(repo: string = UPDATE_REPO, perPage = 20): P
   return parseReleases(await res.json(), repo);
 }
 
-/** The npm package `agent-switch update` installs. */
+/** The npm package `agent-nexus update` installs. */
 export const NPM_PACKAGE = "@event4u/agent-nexus";
 
 /** A maintainer withdraws a release by adding a `Withdrawn: <reason>` line to

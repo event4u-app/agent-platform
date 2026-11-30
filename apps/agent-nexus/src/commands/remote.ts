@@ -1,9 +1,9 @@
 /**
- * `agent-switch remote [--json]` — which remote stage is on.
+ * `agent-nexus remote [--json]` — which remote stage is on.
  * `remote rc on|off <account>` — R1: new hosted Claude sessions of that account
  *   start with Claude Remote Control.
  * `remote ssh on|off` — R2: let `remote rpc` answer.
- * `remote rpc` — JSON lines on stdin/stdout for `ssh <host> agent-switch remote rpc`.
+ * `remote rpc` — JSON lines on stdin/stdout for `ssh <host> agent-nexus remote rpc`.
  * `needs allow|deny <session> <approval>` — answer an open approval of a chat
  *   the app runs, through that chat's bridge (one decision, spec §13.5).
  */
@@ -38,16 +38,16 @@ export async function cmdRemote(sub: string | undefined, a: string | undefined, 
         const s = readRemote();
         if (flags.json) return void console.log(JSON.stringify(s));
         console.log(`R1 Claude Remote Control: ${s.remoteControlAccounts.length ? `on for ${s.remoteControlAccounts.join(", ")}` : "off"} — Anthropic's channel decides devices and revocation`);
-        console.log(`R2 SSH (agent-switch remote rpc): ${s.ssh ? "on" : "off"} — an SSH login is the owner`);
+        console.log(`R2 SSH (agent-nexus remote rpc): ${s.ssh ? "on" : "off"} — an SSH login is the owner`);
         console.log("R3 end-to-end relay: not available");
         return;
       }
       case "rc":
-        if ((a !== "on" && a !== "off") || !b) die("usage: agent-switch remote rc on|off <account>");
+        if ((a !== "on" && a !== "off") || !b) die("usage: agent-nexus remote rc on|off <account>");
         setRemoteControl(b, a === "on");
         return void console.log(`Remote Control ${a} for new hosted Claude sessions of ${b}`);
       case "ssh":
-        if (a !== "on" && a !== "off") die("usage: agent-switch remote ssh on|off");
+        if (a !== "on" && a !== "off") die("usage: agent-nexus remote ssh on|off");
         setSsh(a === "on");
         return void console.log(`remote rpc over SSH ${a}`);
       case "rpc": {
@@ -60,7 +60,7 @@ export async function cmdRemote(sub: string | undefined, a: string | undefined, 
         return;
       }
       default:
-        die("usage: agent-switch remote [status] [--json] | remote rc on|off <account> | remote ssh on|off | remote rpc");
+        die("usage: agent-nexus remote [status] [--json] | remote rc on|off <account> | remote ssh on|off | remote rpc");
     }
   } catch (e) {
     die(e instanceof Error ? e.message : String(e));
@@ -68,7 +68,7 @@ export async function cmdRemote(sub: string | undefined, a: string | undefined, 
 }
 
 export async function cmdNeedsAnswer(decision: "allow" | "deny", key: string | undefined, approvalId: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
-  if (!key || !approvalId) die(`usage: agent-switch needs ${decision} <session> <approval>`);
+  if (!key || !approvalId) die(`usage: agent-nexus needs ${decision} <session> <approval>`);
   let r;
   try {
     r = await answerApproval(key, approvalId, decision, "cli");

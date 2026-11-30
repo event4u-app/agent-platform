@@ -13,7 +13,7 @@ export function requestStore(): RequestStore {
   return new RequestStore(REQUESTS_DIR);
 }
 
-/** Run this same agent-switch build as a child, so each move keeps every guard
+/** Run this same agent-nexus build as a child, so each move keeps every guard
  *  of its ordinary command. No TTY: interactive launches print their resume
  *  command instead, which the executor records. */
 export const selfRunner: Runner = (argv) => {

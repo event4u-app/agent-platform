@@ -104,12 +104,12 @@ export function preflight(i: PreflightInput, git: GitProbe = realGit): Preflight
   } else if (!folder) {
     suggestion = "The folder is gone: resume as a new session with a brief, or restore the folder first.";
   }
-  const run = (account: string, args: string[]) => ["agent-switch", "run", account, ...(base ? ["--cwd", base] : []), "--", ...args];
+  const run = (account: string, args: string[]) => ["agent-nexus", "run", account, ...(base ? ["--cwd", base] : []), "--", ...args];
   if (i.how === "continue") commands.push(run(i.account, ["--resume", i.sessionId]));
   if (i.how === "fork") commands.push(run(i.account, ["--resume", i.sessionId, "--fork-session"]));
-  if (i.how === "account") commands.push(["agent-switch", "takeover", i.sessionId, "--to", acct]);
+  if (i.how === "account") commands.push(["agent-nexus", "takeover", i.sessionId, "--to", acct]);
   if (i.how === "brief") {
-    commands.push(["agent-switch", "handoff", "extract", i.sessionId, "--from", i.account, "--to", "claude"], ["agent-switch", "handoff", "seed", "--to", acct, "--brief", i.briefPath]);
+    commands.push(["agent-nexus", "handoff", "extract", i.sessionId, "--from", i.account, "--to", "claude"], ["agent-nexus", "handoff", "seed", "--to", acct, "--brief", i.briefPath]);
   }
   return { checks, target, suggestion, cwd: base, commands };
 }
@@ -118,7 +118,7 @@ export function preflight(i: PreflightInput, git: GitProbe = realGit): Preflight
  *  folder it ran in. There is no fork, account move or brief here — a move to
  *  another account is `takeover --provider codex`. Pure. */
 export function codexResumeCommand(account: string, sessionId: string, cwd: string | null): string[] {
-  return ["agent-switch", "run", "--provider", "codex", account, ...(cwd ? ["--cwd", cwd] : []), "--", "resume", sessionId];
+  return ["agent-nexus", "run", "--provider", "codex", account, ...(cwd ? ["--cwd", cwd] : []), "--", "resume", sessionId];
 }
 
 /** A command as one copyable line, quoting what needs it. Pure. */

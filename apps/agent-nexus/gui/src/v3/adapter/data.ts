@@ -937,8 +937,8 @@ export function startCommand(p: NewSessionPlan, account: string | null | "ask"):
   const q = (s: string) => (/^[\w./:@-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`);
   const choice = choiceFlags(startChoice(p)).map(q);
   const who = account === "ask" ? ["<account>"] : account ? [q(account)] : [];
-  if (p.where === "hosted") return ["agent-switch", "host", "start", ...who, "--provider", p.tool, "--cwd", q(p.folder), ...choice].join(" ");
-  return ["agent-switch", "run", ...who, "--provider", p.tool, "--cwd", q(p.folder), ...choice, "--new-window"].join(" ");
+  if (p.where === "hosted") return ["agent-nexus", "host", "start", ...who, "--provider", p.tool, "--cwd", q(p.folder), ...choice].join(" ");
+  return ["agent-nexus", "run", ...who, "--provider", p.tool, "--cwd", q(p.folder), ...choice, "--new-window"].join(" ");
 }
 
 /** The terminal `run --new-window` opens: the one set in Settings (the CLI's

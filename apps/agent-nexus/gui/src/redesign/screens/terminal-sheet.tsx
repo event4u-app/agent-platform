@@ -14,7 +14,7 @@ import { forceToolsOnNextLoad } from "../../vm/slow-cache.js";
 import { useAS, type Overlay, type TerminalRun } from "../../vm/store.js";
 
 /** The command a `terminal` overlay runs: a tool install/update (Tools) or any
- *  `agent-switch` run the screens hand over. */
+ *  `agent-nexus` run the screens hand over. */
 export function terminalRun(o: Extract<Overlay, { kind: "terminal" }>): TerminalRun {
   if ("run" in o) return o.run;
   const install = o.action === "install";
@@ -350,7 +350,7 @@ export function TerminalSheet({ run, more = [], backend = tauriBackend }: { run:
             ))}
           </div>
         )}
-        <p className="font-ac-mono text-[11px] text-ac-faint">$ agent-switch {shown.args.join(" ")}</p>
+        <p className="font-ac-mono text-[11px] text-ac-faint">$ agent-nexus {shown.args.join(" ")}</p>
         {/* Every command runs from the start; only the chosen one is shown. */}
         {runs.map((r, i) => (
           <div key={r.args.join(" ")} className={i === active ? "flex min-h-0 flex-1 overflow-hidden rounded-lg border border-ac-line bg-ac-bg p-3" : "hidden"}>

@@ -1,7 +1,7 @@
 /**
  * One settings.json for every Claude profile. `~/.claude/settings.json` is the
  * source; each profile's own settings.json receives it on every change and
- * before every start that goes through agent-switch (launch, host start, and
+ * before every start that goes through agent-nexus (launch, host start, and
  * the shell wrapper's `dir`). A link cannot do this: Claude Code writes its
  * settings by temp file + rename, which replaces a symlinked file with a copy
  * (see share.ts), and a profile that already had its own file was never linked.
@@ -278,7 +278,7 @@ export function withLock<T>(file: string, fn: () => T): T {
       } catch {
         /* released meanwhile */
       }
-      if (waited >= 5_000) throw new Error(`${file} is being changed by another agent-switch process — try again`);
+      if (waited >= 5_000) throw new Error(`${file} is being changed by another agent-nexus process — try again`);
       sleep(25);
     }
   }
@@ -334,7 +334,7 @@ export function syncProfileSettings(globalFile: string, configDir: string): Sync
       writeJson(snap, merged.snapshot);
       return changed ? "updated" : "in-sync";
     }
-    throw new Error(`${file} kept changing while agent-switch applied the settings — try again`);
+    throw new Error(`${file} kept changing while agent-nexus applied the settings — try again`);
   });
 }
 

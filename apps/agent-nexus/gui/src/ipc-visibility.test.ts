@@ -19,10 +19,10 @@ describe("reportVisibility", () => {
   it("reports the main window's visibility to the CLI", async () => {
     label.value = "main";
     await reportVisibility(false);
-    expect(create).toHaveBeenCalledWith("agent-switch", ["app-visibility", "hidden"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["app-visibility", "hidden"]);
   });
 
-  it.each(["tray", "pet"])("stays silent in the %s window, whose capability has no agent-switch entry", async (w) => {
+  it.each(["tray", "pet"])("stays silent in the %s window, whose capability has no agent-nexus entry", async (w) => {
     label.value = w;
     await reportVisibility(true);
     expect(create).not.toHaveBeenCalled();

@@ -67,7 +67,7 @@ test("bad input fails with one sentence and a non-zero exit", gate, () => {
   const r2 = fail(h, ["switch", "request", "--session", "claude/work"]);
   assert.match(r2.stderr, /not a session key/);
   const r3 = fail(h, ["switch", "decide", "nope", "maybe"]);
-  assert.match(r3.stderr, /usage: agent-switch switch/);
+  assert.match(r3.stderr, /usage: agent-nexus switch/);
 });
 
 test("pace on|off|status --json: default on, persists off", gate, () => {

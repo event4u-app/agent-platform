@@ -1,5 +1,5 @@
 /**
- * `agent-switch mcp serve` — the local MCP server agent-config connects to
+ * `agent-nexus mcp serve` — the local MCP server agent-config connects to
  * (road-to-the-agent-config-link). Pure Node, no SDK: JSON-RPC 2.0, one message
  * per line on stdin/stdout, logs on stderr only.
  *
@@ -59,7 +59,7 @@ function tools(d: McpDeps): Tool[] {
     {
       name: "link_status",
       title: "Link status",
-      description: "Whether this agent-switch lets agent-config connect, its version and the link contract version.",
+      description: "Whether this agent-nexus lets agent-config connect, its version and the link contract version.",
       inputSchema: obj(),
       annotations: READ,
       call: () => d.status(),
@@ -68,7 +68,7 @@ function tools(d: McpDeps): Tool[] {
       name: "limits_get",
       title: "Account limits",
       description:
-        "Every account's 5-hour and weekly limits from agent-switch's cache: fill per window, reset time, burn per hour and hours until full (etaFull), whether the account can take work now (usable) and why not, and whether the numbers are stale. Observations, not reservations. No network.",
+        "Every account's 5-hour and weekly limits from agent-nexus's cache: fill per window, reset time, burn per hour and hours until full (etaFull), whether the account can take work now (usable) and why not, and whether the numbers are stale. Observations, not reservations. No network.",
       inputSchema: obj({ provider: str("Only this provider: claude, codex or antigravity.", { enum: ["claude", "codex", "antigravity"] }) }),
       annotations: READ,
       call: (a) => d.limits(opt(a, "provider")),
@@ -201,7 +201,7 @@ export function createMcpHandler(d: McpDeps): (msg: Rpc) => Json | null {
         const name = typeof p.name === "string" ? p.name : "";
         const tool = list.find((t) => t.name === name);
         if (!tool) return fail(msg.id, -32602, `unknown tool: ${name}`);
-        if (!d.enabled()) return reply(msg.id, { content: [{ type: "text", text: "The agent-config link is off in Agent Nexus (`agent-switch link on` turns it back on)." }], isError: true });
+        if (!d.enabled()) return reply(msg.id, { content: [{ type: "text", text: "The agent-config link is off in Agent Nexus (`agent-nexus link on` turns it back on)." }], isError: true });
         try {
           const result = tool.call((p.arguments as Json) ?? {}, client);
           return reply(msg.id, { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: Array.isArray(result) ? { items: result } : result, isError: false });

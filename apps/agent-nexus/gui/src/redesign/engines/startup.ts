@@ -10,7 +10,7 @@
  *   accounts changes, which is how a new sign-in inherits the shared tree.
  *
  * - make this window's CLI the one terminals and the background service use
- *   (`agent-switch activate --auto`), so each installed app brings its own; a
+ *   (`agent-nexus activate --auto`), so each installed app brings its own; a
  *   dev build's source-checkout CLI claims nothing.
  *
  * Theme and launch-at-login are applied before first paint in main.tsx.

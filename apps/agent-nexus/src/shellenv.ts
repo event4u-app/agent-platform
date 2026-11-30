@@ -3,11 +3,11 @@
  * (`claude`, `codex`, `agy`) plus `asw`.
  *
  * Each binary wrapper injects that provider's isolation env var from the
- * resolved profile (`agent-switch dir --provider <id>`: mapping >
+ * resolved profile (`agent-nexus dir --provider <id>`: mapping >
  * active-for-provider > default). The wrapper must call the REAL binary, not
  * recurse — each shell has its own escape (`command` on POSIX/fish,
  * `Get-Command -CommandType Application` on PowerShell). cmd.exe has no clean
- * function-wrapper story, so there is no cmd snippet — `agent-switch run <name>
+ * function-wrapper story, so there is no cmd snippet — `agent-nexus run <name>
  * [--provider p]` is the cmd.exe path.
  *
  * `asw` convenience: bare `asw` lists all providers' profiles; `asw <name>`
@@ -22,16 +22,16 @@
  *
  * The wrapper blocks on EXACTLY ONE exit code (86, GUARD_REFUSED_EXIT) and on
  * nothing else. That asymmetry is deliberate and load-bearing: a missing,
- * older, or broken `agent-switch` exits 127 / 1 / 2 and the wrapper carries on
+ * older, or broken `agent-nexus` exits 127 / 1 / 2 and the wrapper carries on
  * to the real binary. This tool must never become the reason a user cannot
  * reach their assistant.
  *
- * Each wrapper first checks that `agent-switch` exists at all and otherwise
+ * Each wrapper first checks that `agent-nexus` exists at all and otherwise
  * calls the real binary straight away. That check replaces the old
  * `2>/dev/null`: the guard has to be able to SPEAK on stderr, so the blanket
  * redirect had to go, and without the existence check an uninstalled
- * `agent-switch` would print "command not found" on every single invocation.
- * A side effect worth having: a genuinely broken agent-switch now surfaces its
+ * `agent-nexus` would print "command not found" on every single invocation.
+ * A side effect worth having: a genuinely broken agent-nexus now surfaces its
  * error instead of silently degrading the shell onto the default config dir.
  */
 
@@ -67,20 +67,20 @@ export function detectShell(
   return "zsh"; // sensible POSIX default when $SHELL is unset
 }
 
-// The CLI the running app activated (`agent-switch activate` writes its path to
+// The CLI the running app activated (`agent-nexus activate` writes its path to
 // <home>/active-cli), so a dev build and an installed app each bring their own;
-// a missing or vanished path falls back to agent-switch on PATH.
+// a missing or vanished path falls back to agent-nexus on PATH.
 const POSIX_BIN = `__agent_switch_bin() {
   local p
   p="$(cat "\${AGENT_SWITCH_HOME:-$HOME/.agent-switch}/active-cli" 2>/dev/null)"
   if [ -n "$p" ] && [ -x "$p" ]; then printf '%s\\n' "$p"
-  elif command -v agent-switch >/dev/null 2>&1; then printf 'agent-switch\\n'
+  elif command -v agent-nexus >/dev/null 2>&1; then printf 'agent-nexus\\n'
   fi
 }
 __agent_switch() {
   local as
   as="$(__agent_switch_bin)"
-  command "\${as:-agent-switch}" "$@"
+  command "\${as:-agent-nexus}" "$@"
 }`;
 
 const FISH_BIN = `function __agent_switch_bin
@@ -93,11 +93,11 @@ const FISH_BIN = `function __agent_switch_bin
             return
         end
     end
-    type -q agent-switch; and echo agent-switch
+    type -q agent-nexus; and echo agent-nexus
 end
 function __agent_switch
     set -l as (__agent_switch_bin)
-    test -n "$as"; or set as agent-switch
+    test -n "$as"; or set as agent-nexus
     command $as $argv
 end`;
 
@@ -105,19 +105,19 @@ const POWERSHELL_BIN = `function __agent_switch_bin {
     $home_ = if ($env:AGENT_SWITCH_HOME) { $env:AGENT_SWITCH_HOME } else { Join-Path $HOME '.agent-switch' }
     $p = Get-Content -Path (Join-Path $home_ 'active-cli') -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($p -and (Test-Path $p)) { return $p }
-    if (Get-Command agent-switch -ErrorAction SilentlyContinue) { return 'agent-switch' }
+    if (Get-Command agent-nexus -ErrorAction SilentlyContinue) { return 'agent-nexus' }
     return $null
 }
 function __agent_switch {
     $as = __agent_switch_bin
-    if (-not $as) { $as = 'agent-switch' }
+    if (-not $as) { $as = 'agent-nexus' }
     if ($as -like '*.js') { & node $as @args } else { & $as @args }
 }`;
 
 /** Providers whose terminal starts can run in Agent Nexus's host (src/commands/launch.ts). */
 const LAUNCHED = new Set(["claude", "codex"]);
 
-// `dir --launch` answers `launch:<dir>` when this agent-switch has `launch`; an older one ignores
+// `dir --launch` answers `launch:<dir>` when this agent-nexus has `launch`; an older one ignores
 // the flag and prints the bare dir, so launch is only ever asked of a CLI that has it.
 function posixLaunch(id: string): string {
   return `
@@ -203,7 +203,7 @@ export function shellenvScript(shell: Shell): string {
   const providers = allProviders();
 
   if (shell === "fish") {
-    const header = `# agent-switch shell integration — add to ~/.config/fish/config.fish:  agent-switch shellenv --shell fish | source`;
+    const header = `# agent-nexus shell integration — add to ~/.config/fish/config.fish:  agent-nexus shellenv --shell fish | source`;
     const asw = `# Convenience: "asw" lists all; "asw work" switches claude; "asw codex work" switches a provider
 function asw
     if test (count $argv) -eq 0
@@ -218,7 +218,7 @@ end`;
   }
 
   if (shell === "powershell") {
-    const header = `# agent-switch shell integration — add to $PROFILE:  agent-switch shellenv --shell powershell | Out-String | Invoke-Expression`;
+    const header = `# agent-nexus shell integration — add to $PROFILE:  agent-nexus shellenv --shell powershell | Out-String | Invoke-Expression`;
     const asw = `# Convenience: "asw" lists all; "asw work" switches claude; "asw codex work" switches a provider
 function asw {
     if ($args.Count -eq 0) { __agent_switch list; return }
@@ -229,7 +229,7 @@ function asw {
   }
 
   // zsh + bash share the POSIX snippet.
-  const header = `# agent-switch shell integration — add to your rc file:  eval "$(agent-switch shellenv)"`;
+  const header = `# agent-nexus shell integration — add to your rc file:  eval "$(agent-nexus shellenv)"`;
   const asw = `# Convenience: "asw" lists all; "asw work" switches claude; "asw codex work" switches a provider
 asw() {
   if [ $# -eq 0 ]; then __agent_switch list; return; fi
@@ -243,10 +243,10 @@ asw() {
 
 /** The line that loads the integration, per shell (same as the docs table). */
 export const SHELLENV_LINE: Record<Shell, string> = {
-  zsh: 'eval "$(agent-switch shellenv)"',
-  bash: 'eval "$(agent-switch shellenv)"',
-  fish: "agent-switch shellenv --shell fish | source",
-  powershell: "agent-switch shellenv --shell powershell | Out-String | Invoke-Expression",
+  zsh: 'eval "$(agent-nexus shellenv)"',
+  bash: 'eval "$(agent-nexus shellenv)"',
+  fish: "agent-nexus shellenv --shell fish | source",
+  powershell: "agent-nexus shellenv --shell powershell | Out-String | Invoke-Expression",
 };
 
 /** The startup file `shellenv install` writes to. macOS opens login shells,
@@ -299,6 +299,6 @@ export function installShellIntegration(shell: Shell, home: string, present: boo
   const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
   const sep = before === "" || before.endsWith("\n") ? "" : "\n";
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${before}${sep}\n# agent-switch shell integration\n${SHELLENV_LINE[shell]}\n`);
+  fs.writeFileSync(file, `${before}${sep}\n# agent-nexus shell integration\n${SHELLENV_LINE[shell]}\n`);
   return { shell, file, alreadyInstalled: false };
 }

@@ -25,7 +25,7 @@ vi.mock("@xterm/addon-fit", () => ({ FitAddon: class {} }));
 const NOW = 1_800_000_000_000;
 
 function tool(id: string, over: Partial<ToolEntry> = {}): ToolEntry {
-  return { id, name: id, role: `${id} role`, present: true, version: "1.0.0", latest: "1.0.0", healthy: true, command: `agent-switch tooling upgrade ${id}`, ...over };
+  return { id, name: id, role: `${id} role`, present: true, version: "1.0.0", latest: "1.0.0", healthy: true, command: `agent-nexus tooling upgrade ${id}`, ...over };
 }
 
 describe("tools logic", () => {
@@ -41,7 +41,7 @@ describe("tools logic", () => {
   });
 
   it("copies the verified tooling command, else the hint's command, else nothing", () => {
-    expect(copyCommand(tool("rtk"))).toBe("agent-switch tooling upgrade rtk");
+    expect(copyCommand(tool("rtk"))).toBe("agent-nexus tooling upgrade rtk");
     expect(copyCommand(tool("agy", { hint: "Install it from Google: `npm i -g x` then `agy --version`" }))).toBe("agy --version");
     expect(copyCommand(tool("agy", { hint: "No verified install command." }))).toBeNull();
   });
@@ -133,7 +133,7 @@ describe("health logic", () => {
   });
 
   it("finds the command a fix names", () => {
-    expect(commandInFix('Add `eval "$(agent-switch shellenv)"` to your shell profile (see `agent-switch shellenv --help`).')).toBe('eval "$(agent-switch shellenv)"');
+    expect(commandInFix('Add `eval "$(agent-nexus shellenv)"` to your shell profile (see `agent-nexus shellenv --help`).')).toBe('eval "$(agent-nexus shellenv)"');
     expect(commandInFix("npm install -g @event4u/agent-switch")).toBe("npm install -g @event4u/agent-switch");
     expect(commandInFix("Sign one of them into a different account.")).toBeNull();
     expect(commandInFix(undefined)).toBeNull();

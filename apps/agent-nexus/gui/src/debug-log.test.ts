@@ -145,7 +145,7 @@ describe("createDebugLog", () => {
 });
 
 describe("installDebugLog", () => {
-  it("follows the CLI's switch: off there (`agent-switch debug-log off`) is off here", async () => {
+  it("follows the CLI's switch: off there (`agent-nexus debug-log off`) is off here", async () => {
     const f = fakeDeps(null);
     const log = installDebugLog({ ...f.deps, readEnabled: async () => false }, { addEventListener: () => {} } as unknown as Pick<Window, "addEventListener">);
     await Promise.resolve();

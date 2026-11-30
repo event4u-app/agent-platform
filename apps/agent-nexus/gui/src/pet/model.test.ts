@@ -31,7 +31,7 @@ describe("pet model", () => {
   });
 
   it("detects the daemon's switch-suggestion message", () => {
-    expect(isSwitchSuggestion("claude/work hit ≥80% — suggested profile: claude/private. Run `agent-switch rebind`.")).toBe(true);
+    expect(isSwitchSuggestion("claude/work hit ≥80% — suggested profile: claude/private. Run `agent-nexus rebind`.")).toBe(true);
     expect(isSwitchSuggestion("Could not fetch usage limits for claude/work.")).toBe(false);
   });
 
@@ -85,7 +85,7 @@ describe("pet model", () => {
 
     it("routes the app's own release events to Settings › Updates", () => {
       expect(bubbleAction("Update available — v1.8.0", "Open Settings › Updates to install it.")).toBe("updates");
-      expect(bubbleAction("Updated to v1.8.0", "Restart agent-switch to apply.")).toBe("updates");
+      expect(bubbleAction("Updated to v1.8.0", "Restart agent-nexus to apply.")).toBe("updates");
       expect(bubbleAction("Update to v1.8.0 failed", "Open Settings › Updates to retry.")).toBe("updates");
       expect(bubbleAction("Update v1.8.0 withdrawn", "This release was withdrawn and is not installed: x")).toBe("updates");
     });

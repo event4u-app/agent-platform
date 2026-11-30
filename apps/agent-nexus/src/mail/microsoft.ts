@@ -16,9 +16,9 @@ export const COMMON_TENANT = "common";
 const HINT = "Settings › Login mail";
 const SCOPES = `${MAIL_SCOPES} openid email`;
 
-const page = (line: string) => `<!doctype html><html><head><meta charset="utf-8"><title>agent-switch</title></head><body><p>${line}</p></body></html>`;
-const PAGE_DONE = page("You can close this window and return to agent-switch.");
-const PAGE_FAILED = page("This sign-in did not go through. You can close this window and return to agent-switch.");
+const page = (line: string) => `<!doctype html><html><head><meta charset="utf-8"><title>agent-nexus</title></head><body><p>${line}</p></body></html>`;
+const PAGE_DONE = page("You can close this window and return to agent-nexus.");
+const PAGE_FAILED = page("This sign-in did not go through. You can close this window and return to agent-nexus.");
 const PAGE_NOT_FOUND = page("Not found.");
 
 const b64url = (b: Buffer) => b.toString("base64url");

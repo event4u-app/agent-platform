@@ -1,5 +1,5 @@
 {
-  "$comment": "The embedded terminal's operations (src/pty.rs TermOp) and the agent-switch arguments each builds. src/term-op.test.ts checks the GUI's terminal requests map onto these; the invalid ones must be refused before a pty is opened.",
+  "$comment": "The embedded terminal's operations (src/pty.rs TermOp) and the agent-nexus arguments each builds. src/term-op.test.ts checks the GUI's terminal requests map onto these; the invalid ones must be refused before a pty is opened.",
   "valid": [
     { "op": { "kind": "add", "profile": "work", "provider": "claude" }, "argv": ["add", "work", "--provider", "claude"] },
     { "op": { "kind": "add", "profile": "work", "provider": "codex", "signIn": { "kind": "defaultBrowser" } }, "argv": ["add", "work", "--provider", "codex", "--window", "browser"] },

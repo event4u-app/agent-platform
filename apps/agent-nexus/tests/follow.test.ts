@@ -190,7 +190,7 @@ test("plugins are replayed only when the source's change: an AC update reaches e
   assert.deepEqual(calls.slice(before).filter((c) => c[1] === "update").map((c) => c[0]), ["A", "B"]);
 });
 
-test("a plugin the source drops is uninstalled only where agent-switch installed it", () => {
+test("a plugin the source drops is uninstalled only where agent-nexus installed it", () => {
   const { env, calls } = makeEnv(["A", "B"], { "x@m": "1.0.0" });
   installed(env.claudeHome, { "x@m": { version: "1.0.0" } });
   markets(env.claudeHome, { m: "org/m" });
@@ -363,13 +363,13 @@ test("with confirmation on, a new Desktop extension waits for approval", () => {
   assert.equal(fs.existsSync(path.join(env.desktopDir("A"), "Claude Extensions", "ext1")), true);
 });
 
-test("a second sync while one runs does not run, and a registry from a newer agent-switch is never overwritten", () => {
+test("a second sync while one runs does not run, and a registry from a newer agent-nexus is never overwritten", () => {
   const { env } = makeEnv(["A"]);
   fs.mkdirSync(path.join(env.root, "follow.json.lock"), { recursive: true });
   assert.equal(F.syncAll(env).ran, false);
   fs.rmSync(path.join(env.root, "follow.json.lock"), { recursive: true });
 
   write(path.join(env.root, "follow.json"), { schema: 2 });
-  assert.throws(() => F.syncAll(env), /newer agent-switch/);
+  assert.throws(() => F.syncAll(env), /newer agent-nexus/);
   assert.deepEqual(json(path.join(env.root, "follow.json")), { schema: 2 });
 });

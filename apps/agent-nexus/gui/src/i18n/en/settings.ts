@@ -339,7 +339,7 @@ export const settings = {
   "settings.claude.oneFile": "One settings file for every Claude account. A value set here wins; lists such as allowed commands are combined with each account's own.",
   "settings.claude.missing": "not created yet",
   "settings.claude.invalid": "The file is not valid JSON. Fix it in an editor; nothing is applied until then.",
-  "settings.claude.unavailable": "The Claude settings could not be read. Update agent-switch and try again.",
+  "settings.claude.unavailable": "The Claude settings could not be read. Update agent-nexus and try again.",
   "settings.claude.loading": "Reading the Claude settings…",
   "settings.claude.allInSync_one": "{count} account up to date",
   "settings.claude.allInSync_other": "{count} accounts up to date",

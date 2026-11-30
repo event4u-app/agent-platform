@@ -1,5 +1,5 @@
 /**
- * `agent-switch claude-settings` — manage ~/.claude/settings.json once and
+ * `agent-nexus claude-settings` — manage ~/.claude/settings.json once and
  * apply it to every Claude profile (src/claude-settings.ts has the merge).
  */
 
@@ -11,7 +11,7 @@ import { CLAUDE_HOME } from "./shared.js";
 
 export const GLOBAL_SETTINGS = path.join(CLAUDE_HOME, "settings.json");
 const LISTS = new Set(["allow", "deny", "ask"]);
-const USAGE = "usage: agent-switch claude-settings [status|sync|set <path> <json>|unset <path>|rule allow|deny|ask <rule>… on|off] [--json]";
+const USAGE = "usage: agent-nexus claude-settings [status|sync|set <path> <json>|unset <path>|rule allow|deny|ask <rule>… on|off] [--json]";
 
 /** Apply the global settings to every Claude profile; returns name → result. Never throws. */
 export function syncAllClaudeSettings(globalFile = GLOBAL_SETTINGS): { name: string; result: SyncResult | "error"; error?: string }[] {
@@ -46,7 +46,7 @@ function status(globalFile: string) {
 }
 
 function parseValue(raw: string | undefined): SettingsJson {
-  if (raw === undefined) die("usage: agent-switch claude-settings set <path> <json-value>");
+  if (raw === undefined) die("usage: agent-nexus claude-settings set <path> <json-value>");
   try {
     return JSON.parse(raw);
   } catch {
@@ -86,17 +86,17 @@ export function cmdClaudeSettings(sub: string | undefined, args: string[], flags
 
   let change: (current: SettingsObj) => SettingsObj;
   if (sub === "set") {
-    const at = pathArg(args[0], "usage: agent-switch claude-settings set <path> <json-value>");
+    const at = pathArg(args[0], "usage: agent-nexus claude-settings set <path> <json-value>");
     const value = parseValue(args[1]);
     change = (c) => setPath(c, at, value);
   } else if (sub === "unset") {
-    const at = pathArg(args[0], "usage: agent-switch claude-settings unset <path>");
+    const at = pathArg(args[0], "usage: agent-nexus claude-settings unset <path>");
     change = (c) => setPath(c, at, undefined);
   } else if (sub === "rule") {
     const list = args[0];
     const onOff = args[args.length - 1];
     const rules = args.slice(1, -1);
-    if (!list || !LISTS.has(list) || rules.length === 0 || (onOff !== "on" && onOff !== "off")) die("usage: agent-switch claude-settings rule allow|deny|ask <rule>… on|off");
+    if (!list || !LISTS.has(list) || rules.length === 0 || (onOff !== "on" && onOff !== "off")) die("usage: agent-nexus claude-settings rule allow|deny|ask <rule>… on|off");
     change = (c) => toggleListEntries(c, ["permissions", list], rules, onOff === "on");
   } else die(USAGE);
 

@@ -37,7 +37,7 @@ export const TERMINAL_HOME = "~/.agent-switch";
 type OpenIn = "terminal" | "desktop-app";
 
 /** What the Start button runs; null when it can't start. A terminal start runs
- *  in `folder` (`agent-switch run … --cwd`); the desktop apps take no folder. */
+ *  in `folder` (`agent-nexus run … --cwd`); the desktop apps take no folder. */
 export function startPlan(account: Account | null, tool: Tool, openIn: OpenIn, appId: string | null, folder = "", choice?: StartChoice) {
   if (!canStartOn(account) || !account || tool === "gemini") return null;
   if (openIn === "desktop-app") return appId ? { kind: "app" as const, appId, accountId: account.id } : null;
@@ -69,7 +69,7 @@ export function startProblem(account: Account | null, tool: Tool, openIn: OpenIn
 /** The preview line: `<folder> $ claude` for a terminal start (the built-in
  *  terminal's home when no folder is chosen), the open command for an app. */
 export function startPreview(tool: Tool, openIn: OpenIn, folder: string, appId: string | null, accountName: string | null) {
-  if (openIn === "desktop-app") return { prompt: "~", command: `agent-switch open ${appId ?? "?"} ${accountName ?? "?"}` };
+  if (openIn === "desktop-app") return { prompt: "~", command: `agent-nexus open ${appId ?? "?"} ${accountName ?? "?"}` };
   return { prompt: folder.trim() ? shortPath(folder.trim()) : TERMINAL_HOME, command: tool };
 }
 
@@ -282,7 +282,7 @@ export function StartSessionDialog({ cwd, tool: initialTool, accountId, choice }
           />
         </div>
         <div className="flex flex-col gap-2 rounded-lg border border-ac-line bg-ac-bg p-3">
-          <span className="font-ac-mono text-xs text-ac-text" title={plan?.kind === "terminal" ? `agent-switch ${plan.args.join(" ")}` : undefined}>
+          <span className="font-ac-mono text-xs text-ac-text" title={plan?.kind === "terminal" ? `agent-nexus ${plan.args.join(" ")}` : undefined}>
             <span className="text-ac-faint">{preview.prompt} $ </span>
             {preview.command}
           </span>

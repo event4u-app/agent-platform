@@ -86,19 +86,19 @@ export const vm = {
   "vm.attention.sessionsUntouched": "Running sessions are not touched.",
   "vm.attention.seeUpdates": "See updates",
 
-  "vm.load.cliNoAnswer": "agent-switch didn't answer: {error}",
+  "vm.load.cliNoAnswer": "agent-nexus didn't answer: {error}",
   "vm.actions.geminiNoBackend": "Gemini has no backend yet.",
   "vm.store.terminalBusy": "A command is running in the terminal — close it first",
 
   "vm.profileLabel.work": "Work",
   "vm.profileLabel.personal": "Personal",
   "vm.profileLabel.other": "Other",
-  "vm.tray.context": "agent-switch — {pct}% context",
+  "vm.tray.context": "agent-nexus — {pct}% context",
   "vm.cache.warm": "warm",
   "vm.cache.warmTill": "warm till {time}",
   "vm.cache.cold": "cold",
   "vm.cache.coldResend": "cold · next turn re-sends ~{tokens}",
   "vm.cache.compacted": "compacted · next turn re-sends only the summary",
-  "vm.tray.noActive": "agent-switch — no active profile",
-  "vm.tray.used": "agent-switch — {profile} · {pct}% used",
+  "vm.tray.noActive": "agent-nexus — no active profile",
+  "vm.tray.used": "agent-nexus — {profile} · {pct}% used",
 } as const;

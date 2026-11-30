@@ -8,7 +8,7 @@
  * 2.1.295):
  *
  *   - `claude-code-sessions` (the Code tab): in the DEFAULT `~/.claude/projects/`
- *     — even when the Desktop instance belongs to an agent-switch profile.
+ *     — even when the Desktop instance belongs to an agent-nexus profile.
  *   - `local-agent-mode-sessions`: in the session's own `local_<id>/.claude/`.
  *
  * The transcript itself names no account, so a session is attributed through
@@ -110,7 +110,7 @@ export function scanDesktop(opts: {
   instances: DesktopInstance[];
   /** The default Claude Code config dir (`~/.claude`). */
   claudeHome: string;
-  /** The agent-switch profile signed in as this account uuid, or null. */
+  /** The agent-nexus profile signed in as this account uuid, or null. */
   profileOf: (accountUuid: string) => string | null;
   now: number;
   /** Session ids a running Claude Code process names in the registry of a

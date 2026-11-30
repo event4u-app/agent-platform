@@ -777,8 +777,8 @@ export function xtermTheme(vars: Record<string, string>, followTheme: boolean): 
 export const TERMINAL_LOOK = { fontSize: 12.5, lineHeight: 1.5, fontFamily: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace' } as const;
 
 /**
- * The hosted session's real PTY: `agent-switch host attach <key>` in xterm (the
- * pty only runs agent-switch). Closing it ends this view only — tmux keeps the
+ * The hosted session's real PTY: `agent-nexus host attach <key>` in xterm (the
+ * pty only runs agent-nexus). Closing it ends this view only — tmux keeps the
  * session (spec §6.4: never re-rendered or summarised).
  */
 /** How a hosted terminal reads a dropped image and saves an edited one: the app's own commands by default. */

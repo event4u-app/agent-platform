@@ -1,5 +1,5 @@
 /**
- * `agent-switch debug-log` — the app's debug log (see ../debug-log.ts): read it,
+ * `agent-nexus debug-log` — the app's debug log (see ../debug-log.ts): read it,
  * switch it on or off, add the app's entries, show the file.
  */
 
@@ -11,7 +11,7 @@ import { appendDebug, DEBUG_LOG_FILE, DEBUG_LOG_KEEP, debugLogEnabled, formatDeb
 import { plan, realEnv } from "../open-in.js";
 import { die } from "../profiles.js";
 
-const USAGE = "usage: agent-switch debug-log [--json] · debug-log status [--json] · debug-log on|off|clear · debug-log reveal · debug-log add <json>";
+const USAGE = "usage: agent-nexus debug-log [--json] · debug-log status [--json] · debug-log on|off|clear · debug-log reveal · debug-log add <json>";
 
 export function cmdDebugLog(sub: string | undefined, args: string[], flags: Record<string, string | boolean>): void {
   const status = () => ({ enabled: debugLogEnabled(), file: DEBUG_LOG_FILE, keep: DEBUG_LOG_KEEP, entries: readDebug().length });

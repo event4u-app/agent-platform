@@ -82,5 +82,5 @@ test("doctor: present / displaced / missing; nothing when never turned on; newer
   assert.equal(statuslineCheck("w", "present", "2.2.0")?.status, "info");
   assert.equal(statuslineCheck("w", "displaced", null)?.status, "warn");
   assert.match(statuslineCheck("w", "displaced", null)!.title, /displaced/);
-  assert.equal(statuslineCheck("w", "missing", null)?.fix, "agent-switch statusline on w");
+  assert.equal(statuslineCheck("w", "missing", null)?.fix, "agent-nexus statusline on w");
 });

@@ -67,7 +67,7 @@ export function buildFreshness(root: string, engineBuild: number | null): { dist
 
 export function buildFreshnessCheck(f: { distStale: boolean; engineStale: boolean }): DoctorCheck {
   if (!f.distStale && !f.engineStale) return { id: "checkout-build", status: "ok", title: "This checkout runs its own code", detail: "" };
-  const steps = [f.distStale ? "npm run build" : null, f.engineStale || f.distStale ? "agent-switch service restart" : null].filter(Boolean);
+  const steps = [f.distStale ? "npm run build" : null, f.engineStale || f.distStale ? "agent-nexus service restart" : null].filter(Boolean);
   return {
     id: "checkout-build",
     status: "warn",

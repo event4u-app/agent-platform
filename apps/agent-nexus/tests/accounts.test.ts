@@ -146,10 +146,10 @@ test("doctor: every non-own account row is a finding; unpinned is info only", ()
   assert.deepEqual(
     checks.map((c) => [c.id, c.status, c.fix]),
     [
-      ["account-claude-odd", "warn", "agent-switch login odd"],
-      ["account-codex-new", "info", "agent-switch login --provider codex new"],
-      ["account-claude-work", "warn", "agent-switch accounts repair"],
-      ["account-claude-busy", "warn", "agent-switch accounts repair"],
+      ["account-claude-odd", "warn", "agent-nexus login odd"],
+      ["account-codex-new", "info", "agent-nexus login --provider codex new"],
+      ["account-claude-work", "warn", "agent-nexus accounts repair"],
+      ["account-claude-busy", "warn", "agent-nexus accounts repair"],
     ],
   );
 });

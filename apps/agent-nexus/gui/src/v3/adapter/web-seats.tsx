@@ -19,7 +19,7 @@ export interface WebSeatIpc {
   browserNewFolder(provider: ProviderId, name: string, browser: string | null, replace: boolean): Promise<void>;
 }
 
-const failed = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^agent-switch:\s*/, "").trim();
+const failed = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^agent-nexus:\s*/, "").trim();
 
 /** The context value the web buttons read, and the list the sheet shows. */
 export function useWebSeats(deps: { open: (o: Overlay) => void; toast: (t: Omit<Toast, "id">) => void; ipc?: WebSeatIpc }): { seats: WebSeats; list: BrowserListJson | null; reload: () => void } {

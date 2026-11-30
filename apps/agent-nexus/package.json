@@ -8,8 +8,7 @@
   },
   "type": "module",
   "bin": {
-    "agent-nexus": "dist/index.js",
-    "agent-switch": "dist/index.js"
+    "agent-nexus": "dist/index.js"
   },
   "files": [
     "dist"

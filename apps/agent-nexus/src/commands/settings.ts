@@ -13,7 +13,7 @@ import { logActivity } from "./shared.js";
 
 const NOTIFICATION_KINDS: NotificationKind[] = ["success", "error", "warning", "info"];
 
-/** `agent-switch notify --kind <k> --title <t> --message <m> [--category <c>] [--json]` — record
+/** `agent-nexus notify --kind <k> --title <t> --message <m> [--category <c>] [--json]` — record
  *  an event in the shared notification log. The GUI uses this for its own
  *  limit-fetch failures; the daemon appends directly via the module. `--json`
  *  echoes the created notification (or `null` when it was deduplicated). */
@@ -22,23 +22,23 @@ export function cmdNotify(flags: Record<string, string | boolean>): void {
   const title = typeof flags.title === "string" ? flags.title : "";
   const message = typeof flags.message === "string" ? flags.message : "";
   if (!NOTIFICATION_KINDS.includes(kind as NotificationKind)) {
-    die(`usage: agent-switch notify --kind <${NOTIFICATION_KINDS.join("|")}> --title <t> --message <m> [--json]`);
+    die(`usage: agent-nexus notify --kind <${NOTIFICATION_KINDS.join("|")}> --title <t> --message <m> [--json]`);
   }
-  if (!title && !message) die("agent-switch notify needs at least --title or --message");
+  if (!title && !message) die("agent-nexus notify needs at least --title or --message");
   const category = flags.category;
-  if (category !== undefined && !isNoticeCategory(category)) die(`usage: agent-switch notify … --category <${NOTICE_CATEGORIES.join("|")}>`);
+  if (category !== undefined && !isNoticeCategory(category)) die(`usage: agent-nexus notify … --category <${NOTICE_CATEGORIES.join("|")}>`);
   // --repeat: each occurrence is its own moment (a session waiting again), so
   // an identical notice is not collapsed into the last one.
   const created = appendNotification({ kind: kind as NotificationKind, title, message, ...(category ? { category } : {}) }, undefined, undefined, !flags.repeat);
   if (flags.json) console.log(JSON.stringify(created));
 }
 
-/** `agent-switch os-notify [on|off|status] [--json]` — toggle whether the
+/** `agent-nexus os-notify [on|off|status] [--json]` — toggle whether the
  *  background daemon fires OS desktop notifications itself (for timeliness when
  *  the GUI is closed). Default off. */
 export function cmdOsNotify(sub: string | undefined, json = false): void {
   if (sub === "on" || sub === "off") setOsNotifications(sub === "on");
-  else if (sub && sub !== "status") die("usage: agent-switch os-notify [on|off|status] [--json]");
+  else if (sub && sub !== "status") die("usage: agent-nexus os-notify [on|off|status] [--json]");
   const enabled = readOsNotifications();
   if (json) console.log(JSON.stringify({ enabled }));
   else {
@@ -47,11 +47,11 @@ export function cmdOsNotify(sub: string | undefined, json = false): void {
   }
 }
 
-/** `agent-switch notify-mute [status|none|<type>[,<type>…]] [--json]` — the
+/** `agent-nexus notify-mute [status|none|<type>[,<type>…]] [--json]` — the
  *  alert types (switch, fetch, threshold, error) whose notices stay in the list
  *  but are not shown on the desktop, by the daemon or the app. */
 export function cmdNotifyMute(sub: string | undefined, json = false): void {
-  const usage = `usage: agent-switch notify-mute [status|none|<type>[,<type>…]] [--json] — types: ${NOTICE_CATEGORIES.join(", ")}`;
+  const usage = `usage: agent-nexus notify-mute [status|none|<type>[,<type>…]] [--json] — types: ${NOTICE_CATEGORIES.join(", ")}`;
   if (sub === "none") writeMutedNotices([]);
   else if (sub && sub !== "status") {
     const list = sub.split(",").map((x) => x.trim()).filter(Boolean);
@@ -63,7 +63,7 @@ export function cmdNotifyMute(sub: string | undefined, json = false): void {
   else console.log(muted.length ? `Muted alert types: ${muted.join(", ")} (listed, not shown on the desktop).` : "No alert type muted.");
 }
 
-/** `agent-switch quiet-hours [off|HH:MM-HH:MM|status] [--json]` — a daily
+/** `agent-nexus quiet-hours [off|HH:MM-HH:MM|status] [--json]` — a daily
  *  local-time window in which no notice is handed to the OS (the daemon's and
  *  the app's); the notifications list still records them. A window may run
  *  over midnight. */
@@ -71,7 +71,7 @@ export function cmdQuietHours(sub: string | undefined, json = false): void {
   if (sub === "off") setQuietHours(null);
   else if (sub && sub !== "status") {
     const q = parseQuietHours(sub);
-    if (!q) die("usage: agent-switch quiet-hours [off|HH:MM-HH:MM|status] [--json] — e.g. 22:00-07:00 (start and end differ)");
+    if (!q) die("usage: agent-nexus quiet-hours [off|HH:MM-HH:MM|status] [--json] — e.g. 22:00-07:00 (start and end differ)");
     setQuietHours(formatQuietHours(q));
   }
   const window = readQuietHours();
@@ -79,7 +79,7 @@ export function cmdQuietHours(sub: string | undefined, json = false): void {
   else console.log(window ? `Quiet hours ${window}: notices are listed but not shown on the desktop.` : "Quiet hours OFF.");
 }
 
-/** `agent-switch keep-signed-in [on|off|status] [--json]` — whether the
+/** `agent-nexus keep-signed-in [on|off|status] [--json]` — whether the
  *  service has the provider's own CLI refresh a lapsed login (token-freshen.ts,
  *  login-keepalive.ts). Default on; Antigravity on macOS only. */
 export function cmdKeepSignedIn(sub: string | undefined, json = false): void {
@@ -89,13 +89,13 @@ export function cmdKeepSignedIn(sub: string | undefined, json = false): void {
       setKeepSignedIn(on);
       logActivity("settings", null, `keep accounts signed in ${on ? "on" : "off"}`, "user changed it");
     }
-  } else if (sub && sub !== "status") die("usage: agent-switch keep-signed-in [on|off|status] [--json]");
+  } else if (sub && sub !== "status") die("usage: agent-nexus keep-signed-in [on|off|status] [--json]");
   const enabled = readKeepSignedIn();
   if (json) console.log(JSON.stringify({ enabled }));
   else console.log(`Keep accounts signed in ${enabled ? "ON" : "OFF"} (Claude, Codex and Antigravity accounts; needs the background service).`);
 }
 
-/** `agent-switch terminal-sync [on|off|status] [--json]` — whether a `claude` or
+/** `agent-nexus terminal-sync [on|off|status] [--json]` — whether a `claude` or
  *  `codex` typed in the user's own terminal runs in Agent Nexus's host, so the
  *  app can type into the same session (road-to-terminal-sessions-in-sync). Default on. */
 export function cmdTerminalSync(sub: string | undefined, json = false): void {
@@ -105,13 +105,13 @@ export function cmdTerminalSync(sub: string | undefined, json = false): void {
       setTerminalSync(on);
       logActivity("settings", null, `terminal starts run in Agent Nexus ${on ? "on" : "off"}`, "user changed it");
     }
-  } else if (sub && sub !== "status") die("usage: agent-switch terminal-sync [on|off|status] [--json]");
+  } else if (sub && sub !== "status") die("usage: agent-nexus terminal-sync [on|off|status] [--json]");
   const enabled = readTerminalSync();
   if (json) console.log(JSON.stringify({ enabled }));
   else console.log(`Terminal starts run in Agent Nexus ${enabled ? "ON" : "OFF"}${enabled ? " — a claude or codex typed in your terminal can be typed into from the app too (needs tmux and the shell integration)" : ""}.`);
 }
 
-/** `agent-switch auto-reset [on|off|status] [--json]` — whether the service
+/** `agent-nexus auto-reset [on|off|status] [--json]` — whether the service
  *  redeems a banked Codex reset credit by itself when a Codex account reaches
  *  its limit (once per reset cycle). Default off: a credit cannot be returned. */
 export function cmdAutoReset(sub: string | undefined, json = false): void {
@@ -121,7 +121,7 @@ export function cmdAutoReset(sub: string | undefined, json = false): void {
       setCodexAutoReset(on);
       logActivity("settings", null, `redeem Codex resets automatically ${on ? "on" : "off"}`, "user changed it");
     }
-  } else if (sub && sub !== "status") die("usage: agent-switch auto-reset [on|off|status] [--json]");
+  } else if (sub && sub !== "status") die("usage: agent-nexus auto-reset [on|off|status] [--json]");
   const enabled = readCodexAutoReset();
   if (json) console.log(JSON.stringify({ enabled }));
   else
@@ -130,7 +130,7 @@ export function cmdAutoReset(sub: string | undefined, json = false): void {
     );
 }
 
-/** `agent-switch notifications [clear] [--json]` — list the recent
+/** `agent-nexus notifications [clear] [--json]` — list the recent
  *  notifications (newest first) or clear the log. */
 export function cmdNotifications(sub: string | undefined, json = false): void {
   if (sub === "clear") {
@@ -158,7 +158,7 @@ export function cmdNotifications(sub: string | undefined, json = false): void {
  *  `gui-settings set autostart-degraded --reason <text>|none`. The GUI's
  *  file-backed preferences (see gui-settings.ts); prints the result as JSON. */
 export function cmdGuiSettings(sub: string | undefined, args: string[], flags: Record<string, string | boolean>): void {
-  const usageLine = "usage: agent-switch gui-settings [--json] | gui-settings set pet-welcomed | set autostart enabled|disabled --by first-run|user | set autostart-degraded --reason <text>|none";
+  const usageLine = "usage: agent-nexus gui-settings [--json] | gui-settings set pet-welcomed | set autostart enabled|disabled --by first-run|user | set autostart-degraded --reason <text>|none";
   if (sub === undefined || sub === "get" || sub === "status") {
     console.log(JSON.stringify(readGuiSettings(), null, 2));
     return;
@@ -208,7 +208,7 @@ export function cmdActivity(flags: Record<string, string | boolean>): void {
   }
 }
 
-/** `agent-switch prompt-suggestions [on|off|status] [--json]` — whether a chat asks claude for
+/** `agent-nexus prompt-suggestions [on|off|status] [--json]` — whether a chat asks claude for
  *  a predicted next prompt after each turn (one small extra call on the session's account). */
 export function cmdPromptSuggestions(sub: string | undefined, json = false): void {
   if (sub === "on" || sub === "off") {
@@ -217,7 +217,7 @@ export function cmdPromptSuggestions(sub: string | undefined, json = false): voi
       setPromptSuggestions(on);
       logActivity("settings", null, `suggest the next prompt in chats ${on ? "on" : "off"}`, "user changed it");
     }
-  } else if (sub && sub !== "status") die("usage: agent-switch prompt-suggestions [on|off|status] [--json]");
+  } else if (sub && sub !== "status") die("usage: agent-nexus prompt-suggestions [on|off|status] [--json]");
   const enabled = readPromptSuggestions();
   if (json) console.log(JSON.stringify({ enabled }));
   else console.log(`Suggest the next prompt in chats ${enabled ? "ON" : "OFF"}${enabled ? " — new chats ask claude for one after each turn" : ""}.`);

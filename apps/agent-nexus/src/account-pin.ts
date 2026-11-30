@@ -10,7 +10,7 @@
  * file names an account and never holds token material.
  *
  * This module takes the profile dir as an argument and imports nothing of
- * agent-switch, so `profiles.ts` can read the pin without an import cycle.
+ * agent-nexus, so `profiles.ts` can read the pin without an import cycle.
  */
 
 import * as fs from "node:fs";

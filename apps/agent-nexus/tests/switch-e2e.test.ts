@@ -128,7 +128,7 @@ function runFail(home: string, args: string[]): string {
     assert.notEqual(e.status, 0, "expected a non-zero exit");
     return String(e.stderr ?? "");
   }
-  assert.fail(`expected \`agent-switch ${args.join(" ")}\` to fail, but it exited 0`);
+  assert.fail(`expected \`agent-nexus ${args.join(" ")}\` to fail, but it exited 0`);
 }
 
 function tokenIn(raw: string | null): string | null {

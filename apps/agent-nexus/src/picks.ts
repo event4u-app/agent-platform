@@ -1,10 +1,10 @@
 /**
  * Pick ledger — every account a wrapped start chose by itself, with the reasons
  * the resolver gave. Append-only JSONL, size-capped to the newest
- * {@link PICKS_MAX_LINES}, read by `agent-switch picks [--json]`.
+ * {@link PICKS_MAX_LINES}, read by `agent-nexus picks [--json]`.
  *
  * Separate from the activity log on purpose: a start happens far more often
- * than anything else agent-switch does, and would push every other entry out.
+ * than anything else agent-nexus does, and would push every other entry out.
  * It is the evidence base for tuning the balance rule — no constant there
  * changes without a replay against these records. No prompt text, no session
  * content; every string passes {@link redactSecrets}.

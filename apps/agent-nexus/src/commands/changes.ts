@@ -1,5 +1,5 @@
 /**
- * `agent-switch changes <session> [--json]` — the files a session changed in
+ * `agent-nexus changes <session> [--json]` — the files a session changed in
  * its worktree against HEAD, for the Changes window (spec §9.3). Reads git in
  * the session's own repository only; nothing outside it is listed.
  */
@@ -109,7 +109,7 @@ export function changesIn(toplevel: string): ChangedFile[] | null {
 const OPS = ["rollback", "shelve", "unshelve", "shelf-drop", "snapshot", "stash", "stash-apply", "stash-pop", "stash-drop"] as const;
 type Op = (typeof OPS)[number];
 const USAGE =
-  "usage: agent-switch changes <session> [--json] · changes <session> rollback|shelve|stash [--text MSG] <file>… · changes <session> snapshot [--text MSG] · changes <session> unshelve|shelf-drop <id> · changes <session> stash-apply|stash-pop|stash-drop <stash@{n}>";
+  "usage: agent-nexus changes <session> [--json] · changes <session> rollback|shelve|stash [--text MSG] <file>… · changes <session> snapshot [--text MSG] · changes <session> unshelve|shelf-drop <id> · changes <session> stash-apply|stash-pop|stash-drop <stash@{n}>";
 
 /** The session's folder: its git toplevel, or — without git — the folder it runs in. */
 function folderOf(session: string): { key: string; root: string; git: boolean } {
@@ -156,7 +156,7 @@ export function cmdChanges(args: readonly string[], flags: Record<string, string
   const files = (all ?? []).slice(0, MAX_CHANGED_FILES);
   const more = (all?.length ?? 0) - files.length;
   if (flags.json) return void console.log(JSON.stringify({ key: f.key, worktree: f.root, source: { kind: "local", snapshot: base ? base.created : null }, files, more, shelves, stashes: [] }, null, 2));
-  if (!base) return void console.log(`${f.root} is not a git repository and has no snapshot yet: agent-switch changes ${f.key} snapshot`);
+  if (!base) return void console.log(`${f.root} is not a git repository and has no snapshot yet: agent-nexus changes ${f.key} snapshot`);
   if (files.length === 0) console.log(`No changes in ${f.root} since the snapshot.`);
   for (const x of files) console.log(`${x.status} ${x.path}  +${x.added} -${x.removed}`);
 }

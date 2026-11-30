@@ -1,5 +1,5 @@
 /**
- * `agent-switch browser open|list|link|unlink|new-folder` — an account's
+ * `agent-nexus browser open|list|link|unlink|new-folder` — an account's
  * browser seat (road-to-a-browser-that-opens-as-the-account). Opening starts
  * the user's own browser as the account; nothing here reads a cookie or
  * drives the browser (contract: docs/contracts/browser-seat.md).
@@ -60,7 +60,7 @@ export async function cmdBrowser(providerId: ProviderId, sub: string | undefined
     case "new-folder":
       return cmdBrowserNewFolder(providerId, positional[0], flags);
     default:
-      die("usage: agent-switch browser open <account> [url] [--usage] [--new-window] [--browser B] [--provider P] | list [--json] | link <account> <browser> <profile-directory> | unlink <account> | new-folder <account> [--browser B] [--yes]");
+      die("usage: agent-nexus browser open <account> [url] [--usage] [--new-window] [--browser B] [--provider P] | list [--json] | link <account> <browser> <profile-directory> | unlink <account> | new-folder <account> [--browser B] [--yes]");
   }
 }
 
@@ -168,13 +168,13 @@ export function cmdBrowserList(json: boolean): void {
 }
 
 export function cmdBrowserLink(providerId: ProviderId, name: string | undefined, browser: string | undefined, profileDirectory: string | undefined): void {
-  if (!browser || !profileDirectory) die(`usage: agent-switch browser link <account> <browser> <profile-directory>${flagFor(providerId)}  (see agent-switch browser list)`);
+  if (!browser || !profileDirectory) die(`usage: agent-nexus browser link <account> <browser> <profile-directory>${flagFor(providerId)}  (see agent-nexus browser list)`);
   const n = requireProfile(providerId, name, "browser link");
   const r = planLink(allSeatRows(), providerId, n, browser, profileDirectory, { ...defaultBrowserDeps(HOME), read: readOrNull });
   if (!r.ok) die(r.error);
   writeSeatAt(profileDir(providerId, n), r.seat);
-  logActivity("settings", `${providerId}/${n}`, `linked to ${browser} profile ${profileDirectory}`, "user ran `agent-switch browser link`");
-  console.log(`${providerId}/${n} now opens in ${browser} profile "${r.seat.profileName}"${r.seat.profileEmail ? ` <${r.seat.profileEmail}>` : ""}. That profile stays yours: agent-switch never writes or deletes it.`);
+  logActivity("settings", `${providerId}/${n}`, `linked to ${browser} profile ${profileDirectory}`, "user ran `agent-nexus browser link`");
+  console.log(`${providerId}/${n} now opens in ${browser} profile "${r.seat.profileName}"${r.seat.profileEmail ? ` <${r.seat.profileEmail}>` : ""}. That profile stays yours: agent-nexus never writes or deletes it.`);
 }
 
 export function cmdBrowserUnlink(providerId: ProviderId, name: string | undefined): void {
@@ -183,7 +183,7 @@ export function cmdBrowserUnlink(providerId: ProviderId, name: string | undefine
   const seat = readSeatAt(dir);
   if (seat?.kind !== "linked") return void console.log(`${providerId}/${n} is not linked to a browser profile; nothing changed.`);
   fs.rmSync(seatFileIn(dir), { force: true });
-  logActivity("settings", `${providerId}/${n}`, `unlinked from ${seat.browser} profile ${seat.profileDirectory}`, "user ran `agent-switch browser unlink`");
+  logActivity("settings", `${providerId}/${n}`, `unlinked from ${seat.browser} profile ${seat.profileDirectory}`, "user ran `agent-nexus browser unlink`");
   const after = readSeatAt(dir);
   console.log(`${providerId}/${n} is no longer linked to ${seat.browser} profile "${seat.profileName ?? seat.profileDirectory}" (left as it was). ${after ? "It opens in its own folder again." : "Its next open makes its own folder."}`);
 }
@@ -205,7 +205,7 @@ export async function cmdBrowserNewFolder(providerId: ProviderId, name: string |
     fs.rmSync(folder, { recursive: true, force: true });
   }
   writeSeatAt(dir, fresh);
-  logActivity("settings", `${providerId}/${n}`, `new own folder${brand ? ` for ${brand}` : ""}`, "user ran `agent-switch browser new-folder`");
+  logActivity("settings", `${providerId}/${n}`, `new own folder${brand ? ` for ${brand}` : ""}`, "user ran `agent-nexus browser new-folder`");
   const was = seat?.kind === "linked" ? ` Its linked ${seat.browser} profile is left as it was.` : "";
   console.log(`${providerId}/${n} has a new own browser folder; the next open settles its browser${brand ? ` (${brand})` : ""}. Sign in there once.${was}`);
 }

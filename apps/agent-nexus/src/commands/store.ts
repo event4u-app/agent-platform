@@ -1,5 +1,5 @@
 /**
- * `agent-switch store status|import|rebuild [--json]` — the v3 event store
+ * `agent-nexus store status|import|rebuild [--json]` — the v3 event store
  * (src/store/store.ts). `import` brings the hook event rings in; the rings stay
  * in place, because 2.x readers keep using them for one release. `rebuild`
  * replays the stored events into the projections.
@@ -12,7 +12,7 @@ import { vaultBytes } from "../library.js";
 
 export async function cmdStore(sub: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
   const action = sub ?? "status";
-  if (!["status", "import", "rebuild"].includes(action)) die("usage: agent-switch store status|import|rebuild [--json]");
+  if (!["status", "import", "rebuild"].includes(action)) die("usage: agent-nexus store status|import|rebuild [--json]");
   const file = storeFile(ROOT);
   let store: Store;
   try {

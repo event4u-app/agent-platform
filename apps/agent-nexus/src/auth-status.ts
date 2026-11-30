@@ -1,5 +1,5 @@
 /**
- * `agent-switch auth-status [--json]` — how each profile's login stands, read
+ * `agent-nexus auth-status [--json]` — how each profile's login stands, read
  * from the provider's own credential store METADATA. Token values are parsed
  * only to read expiry fields and are never copied into the result.
  *
@@ -58,7 +58,7 @@ const SERVICE_REFRESHER: Record<ProviderId, string> = {
 /** Who keeps a login fresh: the background service has the provider's own CLI
  *  refresh every enabled profile while "Keep accounts signed in" is on
  *  (token-freshen.ts, login-keepalive.ts) — except one sharing the default
- *  install's login, which agent-switch never refreshes. Antigravity's login sits
+ *  install's login, which agent-nexus never refreshes. Antigravity's login sits
  *  in a macOS keychain, so it is covered on macOS only. */
 export function keptFreshByFor(
   provider: ProviderId,
@@ -69,7 +69,7 @@ export function keptFreshByFor(
   if (o.shared) return "only you, by using it — it shares its login with the default install";
   if (provider === "antigravity" && (o.platform ?? process.platform) !== "darwin") return base;
   if (!o.keepSignedIn) return "only you, by using it — Keep accounts signed in is off";
-  if (o.serviceInstalled) return `the agent-switch service (${SERVICE_REFRESHER[provider]})`;
+  if (o.serviceInstalled) return `the agent-nexus service (${SERVICE_REFRESHER[provider]})`;
   return base;
 }
 
@@ -180,7 +180,7 @@ export function codexAuthStatus(name: string, raw: string | null, now: number): 
   };
 }
 
-/** Antigravity keeps its login in a per-profile keychain agent-switch does not read here. */
+/** Antigravity keeps its login in a per-profile keychain agent-nexus does not read here. */
 export function antigravityAuthStatus(name: string, keychainExists: boolean): AuthStatus {
   return {
     provider: "antigravity",

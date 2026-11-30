@@ -122,7 +122,7 @@ export function resolveDir(
  * it) and notes go to STDERR. Only a folder rule that cannot be served exits
  * {@link GUARD_REFUSED_EXIT}; a busy account never does — the resolver moves to
  * a free one or shares the best. The distinct exit code lets the wrapper block
- * on that refusal without ever blocking on a missing or older `agent-switch`.
+ * on that refusal without ever blocking on a missing or older `agent-nexus`.
  */
 export async function cmdDir(providerId: ProviderId, guarded = false, json = false, plain = false, exclude: readonly string[] = [], launchable = false): Promise<void> {
   const resolved = resolveDir(providerId, plain, process.cwd(), exclude);
@@ -145,12 +145,12 @@ export async function cmdDir(providerId: ProviderId, guarded = false, json = fal
     if (r.blocked) process.exit(GUARD_REFUSED_EXIT);
     return;
   }
-  // A wrapped start is a real pick — record it for `agent-switch picks`.
+  // A wrapped start is a real pick — record it for `agent-nexus picks`.
   if (guarded) appendPick({ provider: providerId, chosen: r.name ? `${providerId}/${r.name}` : null, why: r.why, blocked: r.blocked, note: r.note });
   // A folder rule that cannot be served refuses — starting on an account
   // outside the rule is the one outcome the rule exists to prevent.
   if (r.blocked) {
-    console.error(`agent-switch: not starting here — ${r.blocked}.`);
+    console.error(`agent-nexus: not starting here — ${r.blocked}.`);
     process.exit(GUARD_REFUSED_EXIT);
   }
   const name = r.name;
@@ -160,7 +160,7 @@ export async function cmdDir(providerId: ProviderId, guarded = false, json = fal
     if (providerId === "claude") syncClaudeProfile(configDir(providerId, name));
     const refused = admissionRefusal(`${providerId}/${name}`, r.identity ?? null, identity(providerId, name));
     if (refused) {
-      console.error(`agent-switch: not starting here — ${refused}.`);
+      console.error(`agent-nexus: not starting here — ${refused}.`);
       process.exit(GUARD_REFUSED_EXIT);
     }
   }
@@ -171,13 +171,13 @@ export async function cmdDir(providerId: ProviderId, guarded = false, json = fal
   // a wrapped start that lands on a busy account has no better option: it is
   // shared, never refused. One line says so.
   if (r.note) {
-    console.error(`agent-switch: ${r.note}.`);
+    console.error(`agent-nexus: ${r.note}.`);
     return;
   }
   const guard = checkSingleLoad(providerId, name);
   if (guard.verdict === "allow") return;
   const n = guard.inspection.sessions.length;
-  console.error(`agent-switch: ${providerId}/${name} already has ${n} live session${n === 1 ? "" : "s"} — starting another one on it.`);
+  console.error(`agent-nexus: ${providerId}/${name} already has ${n} live session${n === 1 ? "" : "s"} — starting another one on it.`);
 }
 
 /** Strategy `ask` at a terminal: the person picks; no answer starts nothing. */
@@ -203,16 +203,16 @@ export function cmdMap(providerId: ProviderId, name?: string, dir?: string, flag
     const on = !!flags.pause;
     if (!setPaused(target, providerId, on)) die(`no mapping for ${target} (${providerId})`);
     console.log(on
-      ? `Paused the ${providerId} rule for ${normalizePath(target)} — it stays listed but no longer picks the account. Resume: agent-switch map --resume ${target}`
+      ? `Paused the ${providerId} rule for ${normalizePath(target)} — it stays listed but no longer picks the account. Resume: agent-nexus map --resume ${target}`
       : `Resumed the ${providerId} rule for ${normalizePath(target)}.`);
     return;
   }
   if (name && isPoolRef(name)) {
     const pool = findPool(poolIdOf(name));
-    if (!pool) die(`no pool "${poolIdOf(name)}" — create it with: agent-switch pool create <name>`);
+    if (!pool) die(`no pool "${poolIdOf(name)}" — create it with: agent-nexus pool create <name>`);
     const key = setMapping(dir ?? process.cwd(), providerId, `${POOL_PREFIX}${pool.id}`);
     console.log(`Mapped ${key} -> pool ${pool.id} (${providerId})`);
-    console.log(`\`${provider(providerId).binary}\` here starts on the ${providerId} member of "${pool.name}" with the most fresh headroom. See why: agent-switch dir --json`);
+    console.log(`\`${provider(providerId).binary}\` here starts on the ${providerId} member of "${pool.name}" with the most fresh headroom. See why: agent-nexus dir --json`);
     return;
   }
   const n = requireProfile(providerId, name, `map [--provider ${providerId}] <profile|pool:<id>> [dir]`);
@@ -225,20 +225,20 @@ export function cmdMap(providerId: ProviderId, name?: string, dir?: string, flag
  *  clone of a remote, wherever it is checked out. */
 function mapRemote(providerId: ProviderId, name: string | undefined, flags: Record<string, string | boolean>): void {
   const usage = `map [--provider ${providerId}] <profile|pool:<id>> --remote <host/owner[/repo]>`;
-  if (flags.pause || flags.resume) die("a remote binding cannot be paused — remove it with: agent-switch unmap --remote <host/owner[/repo]>");
+  if (flags.pause || flags.resume) die("a remote binding cannot be paused — remove it with: agent-nexus unmap --remote <host/owner[/repo]>");
   const key = typeof flags.remote === "string" ? normalizeRemoteKey(flags.remote) : null;
-  if (!key) die(`usage: agent-switch ${usage} (e.g. github.com/acme or github.com/acme/widgets)`);
+  if (!key) die(`usage: agent-nexus ${usage} (e.g. github.com/acme or github.com/acme/widgets)`);
   let target: string;
   if (name && isPoolRef(name)) {
     const pool = findPool(poolIdOf(name));
-    if (!pool) die(`no pool "${poolIdOf(name)}" — create it with: agent-switch pool create <name>`);
+    if (!pool) die(`no pool "${poolIdOf(name)}" — create it with: agent-nexus pool create <name>`);
     target = `${POOL_PREFIX}${pool.id}`;
   } else {
     target = requireProfile(providerId, name, usage);
   }
   setRemoteMapping(key, providerId, target);
   console.log(`Mapped remote ${key} -> ${isPoolRef(target) ? `pool ${poolIdOf(target)}` : `${providerId}/${target}`} (${providerId})`);
-  console.log(`\`${provider(providerId).binary}\` in any clone whose origin is under ${key} uses it, unless a folder rule at or below the repo root says otherwise. See why: agent-switch dir --json`);
+  console.log(`\`${provider(providerId).binary}\` in any clone whose origin is under ${key} uses it, unless a folder rule at or below the repo root says otherwise. See why: agent-nexus dir --json`);
 }
 
 export function cmdUnmap(providerId: ProviderId | undefined, dir?: string, remote?: string): void {
@@ -263,7 +263,7 @@ export function cmdMappings(json = false): void {
     return;
   }
   if (rows.length === 0 && remotes.length === 0) {
-    console.log("No directory mappings. Create one with: agent-switch map <profile> [dir]");
+    console.log("No directory mappings. Create one with: agent-nexus map <profile> [dir]");
     return;
   }
   const show = (where: string, provider: ProviderId, name: string) => (isPoolRef(name) ? `${where} -> ${name} (${provider})` : `${where} -> ${provider}/${name}`);
@@ -275,7 +275,7 @@ export function cmdMappings(json = false): void {
 }
 
 /**
- * `agent-switch guard [block|warn|off]` — read or set the single-load policy.
+ * `agent-nexus guard [block|warn|off]` — read or set the single-load policy.
  * The bare form also reports what is loaded RIGHT NOW, because "what is my
  * policy" and "is anything currently doubled" are the same question in practice.
  */
@@ -285,7 +285,7 @@ export function cmdGuard(value?: string, json = false): void {
       die(`unknown guard policy "${value}" (choose: ${GUARD_POLICIES.join(", ")})`);
     }
     setGuard(value);
-    logActivity("guard", null, `set ${value}`, "user ran `agent-switch guard`");
+    logActivity("guard", null, `set ${value}`, "user ran `agent-nexus guard`");
   }
   const policy = readGuard();
 
@@ -327,11 +327,11 @@ export function cmdGuard(value?: string, json = false): void {
   if (inert.length > 0) {
     console.log("");
     console.log(`Not covered: ${inert.join(", ")} — these CLIs do not register a running session on disk,`);
-    console.log("so agent-switch has no way to tell a second load from a first.");
+    console.log("so agent-nexus has no way to tell a second load from a first.");
   }
   if (policy !== "off") {
     console.log("");
-    console.log(`Override once: ${OVERRIDE_ENV}=1 <binary>    ·    Change: agent-switch guard <${GUARD_POLICIES.join("|")}>`);
+    console.log(`Override once: ${OVERRIDE_ENV}=1 <binary>    ·    Change: agent-nexus guard <${GUARD_POLICIES.join("|")}>`);
   }
 }
 
@@ -357,7 +357,7 @@ function poolMappings(id: string): string[] {
 
 export function cmdPool(sub: string | undefined, args: string[], flags: Record<string, string | boolean>): void {
   const usageLine =
-    "usage: agent-switch pool [list] [--json] | pool create <name> | pool rename <id> <name> | pool delete <id> | pool add <id> <provider/name> | pool remove <id> <provider/name> | pool suggest [--confirm] [--json]";
+    "usage: agent-nexus pool [list] [--json] | pool create <name> | pool rename <id> <name> | pool delete <id> | pool add <id> <provider/name> | pool remove <id> <provider/name> | pool suggest [--confirm] [--json]";
   const json = !!flags.json;
   const out = (v: unknown, text: string) => console.log(json ? JSON.stringify(v, null, 2) : text);
   try {
@@ -366,7 +366,7 @@ export function cmdPool(sub: string | undefined, args: string[], flags: Record<s
       case "list": {
         const pools = readPools().map((p) => ({ ...p, rules: poolMappings(p.id) }));
         if (json) return void console.log(JSON.stringify(pools, null, 2));
-        if (pools.length === 0) return void console.log("No pools. Pools are optional — create one with: agent-switch pool create <name>");
+        if (pools.length === 0) return void console.log("No pools. Pools are optional — create one with: agent-nexus pool create <name>");
         for (const p of pools) {
           console.log(`${p.id}  "${p.name}"  ${p.members.length ? p.members.join(", ") : "(no members)"}${p.rules.length ? `  · folders: ${p.rules.join(", ")}` : ""}`);
         }
@@ -375,21 +375,21 @@ export function cmdPool(sub: string | undefined, args: string[], flags: Record<s
       case "create": {
         if (!args[0]) die(usageLine);
         const p = createPool(args.join(" "));
-        logActivity("pool", p.id, "created", "user ran `agent-switch pool create`");
-        return out(p, `Created pool ${p.id} ("${p.name}"). Add members: agent-switch pool add ${p.id} <provider/name>`);
+        logActivity("pool", p.id, "created", "user ran `agent-nexus pool create`");
+        return out(p, `Created pool ${p.id} ("${p.name}"). Add members: agent-nexus pool add ${p.id} <provider/name>`);
       }
       case "rename": {
         if (!args[0] || !args[1]) die(usageLine);
         const p = renamePool(args[0], args.slice(1).join(" "));
-        logActivity("pool", p.id, `renamed to "${p.name}"`, "user ran `agent-switch pool rename`");
+        logActivity("pool", p.id, `renamed to "${p.name}"`, "user ran `agent-nexus pool rename`");
         return out(p, `Pool ${p.id} is now called "${p.name}" (its id and folder rules are unchanged).`);
       }
       case "delete": {
         if (!args[0]) die(usageLine);
         const rules = poolMappings(args[0]);
-        if (rules.length > 0) die(`pool "${args[0]}" is used by folder rules: ${rules.join(", ")}. Remove them first (agent-switch unmap <dir>).`);
+        if (rules.length > 0) die(`pool "${args[0]}" is used by folder rules: ${rules.join(", ")}. Remove them first (agent-nexus unmap <dir>).`);
         deletePool(args[0]);
-        logActivity("pool", args[0], "deleted", "user ran `agent-switch pool delete`");
+        logActivity("pool", args[0], "deleted", "user ran `agent-nexus pool delete`");
         return out({ deleted: args[0] }, `Deleted pool ${args[0]}. Its profiles are untouched.`);
       }
       case "add":
@@ -399,7 +399,7 @@ export function cmdPool(sub: string | undefined, args: string[], flags: Record<s
         if (sub === "add") requireProfile(m.provider, m.name, "pool add");
         const key = `${m.provider}/${m.name}`;
         const p = sub === "add" ? addPoolMember(args[0], key) : removePoolMember(args[0], key);
-        logActivity("pool", p.id, `${sub === "add" ? "added" : "removed"} ${key}`, `user ran \`agent-switch pool ${sub}\``);
+        logActivity("pool", p.id, `${sub === "add" ? "added" : "removed"} ${key}`, `user ran \`agent-nexus pool ${sub}\``);
         return out(p, `${sub === "add" ? "Added" : "Removed"} ${key} ${sub === "add" ? "to" : "from"} pool ${p.id}.`);
       }
       case "suggest": {
@@ -407,7 +407,7 @@ export function cmdPool(sub: string | undefined, args: string[], flags: Record<s
         if (!flags.confirm) {
           if (json) return void console.log(JSON.stringify({ preview: true, proposals }, null, 2));
           if (proposals.length === 0) return void console.log("No labelled profiles — nothing to suggest.");
-          console.log("Preview — nothing is created until you run `agent-switch pool suggest --confirm`:");
+          console.log("Preview — nothing is created until you run `agent-nexus pool suggest --confirm`:");
           for (const p of proposals) console.log(`  ${p.id}  ${p.members.join(", ")}${p.exists ? "  (exists — skipped)" : ""}`);
           return;
         }
@@ -417,7 +417,7 @@ export function cmdPool(sub: string | undefined, args: string[], flags: Record<s
           const pool = createPool(prop.name);
           for (const m of prop.members) addPoolMember(pool.id, m);
           created.push(pool.id);
-          logActivity("pool", pool.id, `created from label ${prop.name}`, "user confirmed `agent-switch pool suggest`");
+          logActivity("pool", pool.id, `created from label ${prop.name}`, "user confirmed `agent-nexus pool suggest`");
         }
         return out({ created }, created.length ? `Created pools: ${created.join(", ")}.` : "Nothing to create.");
       }
@@ -430,10 +430,10 @@ export function cmdPool(sub: string | undefined, args: string[], flags: Record<s
 }
 
 /**
- * `agent-switch exec [--provider P] [--exclude a,b] [--plain] -- <args…>` — the
+ * `agent-nexus exec [--provider P] [--exclude a,b] [--plain] -- <args…>` — the
  * shellenv wrapper for callers that are not a shell. A tool that spawns
  * `codex exec …` as a subprocess never runs the wrapper function, so it always
- * lands on the default login; `agent-switch exec --provider codex -- exec …`
+ * lands on the default login; `agent-nexus exec --provider codex -- exec …`
  * resolves the account exactly like a wrapped start (folder rule > balanced
  * pick > active), records the pick, and runs the binary with the provider's
  * env var set. Exit code, stdin/stdout/stderr pass straight through.
@@ -446,16 +446,16 @@ export function cmdExec(a: { providerId: ProviderId; exclude: string[]; plain: b
   const r = resolveDir(a.providerId, a.plain, process.cwd(), a.exclude);
   appendPick({ provider: a.providerId, chosen: r.name ? `${a.providerId}/${r.name}` : null, why: r.why, blocked: r.blocked, note: r.note });
   if (r.blocked) {
-    console.error(`agent-switch: not starting here — ${r.blocked}.`);
+    console.error(`agent-nexus: not starting here — ${r.blocked}.`);
     process.exit(GUARD_REFUSED_EXIT);
   }
   const p = provider(a.providerId);
   if (!r.name) {
-    console.error(`agent-switch: no usable ${a.providerId} account${a.exclude.length ? ` besides ${a.exclude.join(", ")}` : ""} — starting on ${p.binary}'s own default login.`);
+    console.error(`agent-nexus: no usable ${a.providerId} account${a.exclude.length ? ` besides ${a.exclude.join(", ")}` : ""} — starting on ${p.binary}'s own default login.`);
     const res = spawnSync(resolveBinary(p.binary, readBinaryPath(a.providerId)), a.args, { stdio: "inherit" });
     process.exit(res.status ?? 1);
   }
-  if (r.note) console.error(`agent-switch: ${r.note}.`);
+  if (r.note) console.error(`agent-nexus: ${r.note}.`);
   process.exit(admittedLaunch(a.providerId, { name: r.name, identity: r.identity ?? null }, a.args));
 }
 
@@ -464,13 +464,13 @@ export function admittedLaunch(providerId: ProviderId, pick: { name: string; ide
   return launch(provider(providerId), pick.name, args, {}, () => admissionRefusal(`${providerId}/${pick.name}`, pick.identity, identity(providerId, pick.name)));
 }
 
-/** `agent-switch strategy [balance|fill] [--provider P] [--json]` — how a start
+/** `agent-nexus strategy [balance|fill] [--provider P] [--json]` — how a start
  *  with no folder rule picks its account. `balance` (default) spreads starts by
  *  what each account would lose at its reset; `fill` stays on the preferred
  *  account until it reaches its limit. */
 export function cmdStrategy(providerId: ProviderId, sub: string | undefined, json = false): void {
   if (sub !== undefined && sub !== "status") {
-    if (!(START_STRATEGIES as readonly string[]).includes(sub)) die("usage: agent-switch strategy [balance|fill|default|ask|status] [--provider P] [--json]");
+    if (!(START_STRATEGIES as readonly string[]).includes(sub)) die("usage: agent-nexus strategy [balance|fill|default|ask|status] [--provider P] [--json]");
     const next = sub as StartStrategy;
     if (readStrategy(providerId) !== next) {
       setStrategy(providerId, next);
@@ -499,6 +499,6 @@ export function routedStart(providerId: ProviderId, cwd: string): string {
   appendPick({ provider: providerId, chosen: r.name ? `${providerId}/${r.name}` : null, why: r.why, blocked: r.blocked, note: r.note });
   if (r.blocked) die(`not starting here — ${r.blocked}`);
   if (!r.name) die(`no ${providerId} account to start on`);
-  if (r.note) console.error(`agent-switch: ${r.note}.`);
+  if (r.note) console.error(`agent-nexus: ${r.note}.`);
   return r.name;
 }

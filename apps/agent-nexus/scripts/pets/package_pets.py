@@ -78,7 +78,7 @@ def main():
         tw = dr.textlength(spec["displayName"])
         dr.text(((i % cols) * cw + (cw - tw) / 2, cy + f.height + 8),
                 spec["displayName"], fill=(214, 220, 234))
-    dr.text((28, 22), "event4u pet pack  —  agent-switch · agent-config · event4u", fill=(140, 200, 220))
+    dr.text((28, 22), "event4u pet pack  —  agent-nexus · agent-config · event4u", fill=(140, 200, 220))
     banner.save(os.path.join(OUT, "banner.png"))
     print("banner ok")
 

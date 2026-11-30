@@ -1,9 +1,9 @@
 /**
  * Keep a Claude profile's OAuth access token usable for the read-only usage /
- * profile endpoints — WITHOUT agent-switch ever touching the credential store.
+ * profile endpoints — WITHOUT agent-nexus ever touching the credential store.
  *
  * The problem: a stored access token lives ~8h, the refresh token ~3 weeks.
- * agent-switch reads the credential and calls the OAuth endpoints with whatever
+ * agent-nexus reads the credential and calls the OAuth endpoints with whatever
  * access token is in the store. Once that token expires the endpoints 401 and
  * usage silently freezes on the last cached numbers — for exactly the profiles
  * the operator is NOT actively using, which is the whole point of the readout.
@@ -19,7 +19,7 @@
  * Why not the refresh grant ourselves: that rotation is precisely the hazard the
  * Phase-4 lock recorded — an out-of-band grant invalidates the refresh token a
  * live session still holds. Delegating honours that lock instead of reopening
- * it: agent-switch stays read-only outside `rebind` (ADR-003), and the one
+ * it: agent-nexus stays read-only outside `rebind` (ADR-003), and the one
  * process allowed to rotate the token family is the one that owns it. Full
  * rationale, evidence, and the rejected alternatives: ADR-004.
  */
@@ -93,7 +93,7 @@ export interface FreshenDeps {
 }
 
 /** The attempt-stamp file for a config dir. Keyed by hash so the path stays
- *  flat and filesystem-safe, and lives in agent-switch's own root — never
+ *  flat and filesystem-safe, and lives in agent-nexus's own root — never
  *  inside Claude Code's config dir. */
 function attemptStampFile(configDir: string): string {
   const digest = crypto.createHash("sha256").update(configDir.normalize("NFC"), "utf8").digest("hex").slice(0, 12);
@@ -101,7 +101,7 @@ function attemptStampFile(configDir: string): string {
 }
 
 /** Cooldown state is a FILE, not a module variable: the GUI reads usage by
- *  spawning a fresh `agent-switch status --json` per profile, so an in-process
+ *  spawning a fresh `agent-nexus status --json` per profile, so an in-process
  *  map would reset on every read and defeat the floor entirely. */
 export function readLastAttemptFile(configDir: string): number {
   try {
@@ -232,7 +232,7 @@ export function freshAccessToken(
 }
 
 /**
- * May agent-switch have Claude Code refresh this profile's login? Pure — the
+ * May agent-nexus have Claude Code refresh this profile's login? Pure — the
  * testable core of "Keep accounts signed in". Never with the setting off; never
  * for a login shared with the default install (whichever side refreshes first
  * signs the other out); never while a session runs on the profile — that

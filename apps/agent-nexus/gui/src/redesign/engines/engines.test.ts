@@ -325,7 +325,7 @@ describe("usage auto-refresh tick", () => {
 
 const release = (tag: string, notes = ""): ReleaseInfo => ({ tag, name: tag, url: `https://x/${tag}`, notes, publishedAt: "2026-10-01T00:00:00Z" });
 
-describe("agent-switch auto-update loop", () => {
+describe("agent-nexus auto-update loop", () => {
   function deps(check: UpdateCheck, ok = true, kinds: AutoUpdateDeps["kinds"] = () => ["patch", "minor"], over: Partial<AutoUpdateDeps> = {}) {
     const calls = { install: 0, installedTags: [] as string[], notified: "" as string, notes: [] as string[], bodies: [] as string[], installed: [] as string[] };
     const d: AutoUpdateDeps = {
@@ -439,7 +439,7 @@ describe("agent-switch auto-update loop", () => {
     const { d, calls } = deps({ kind: "available", current: "1.0.0", release: release("v1.0.1") });
     await runAutoUpdateCheck(d);
     expect(calls.installed).toEqual(["v1.0.1"]);
-    expect(calls.bodies[0]).toBe("Restart agent-switch to apply.");
+    expect(calls.bodies[0]).toBe("Restart agent-nexus to apply.");
   });
 
   it("when the hosted sessions cannot be read it counts them as running", async () => {
@@ -537,7 +537,7 @@ describe("near-limit threshold test fire", () => {
   ];
   it("fires the daemon's message when the active account already sits past the new threshold", () => {
     expect(nearLimitMessage(accounts, "claude", 90)).toBe(
-      "claude/work hit ≥90% — suggested profile: claude/side. Run `agent-switch rebind` to switch (no automatic switch).",
+      "claude/work hit ≥90% — suggested profile: claude/side. Run `agent-nexus rebind` to switch (no automatic switch).",
     );
   });
   it("stays silent above current usage, without a target, or for a tag no one carries", () => {

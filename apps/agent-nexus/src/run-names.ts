@@ -6,7 +6,7 @@
  * says what was chosen, not only who won. agent-config's engine never reads or rewrites it, so it survives
  * every step and a resume.
  *
- * Two writers share the file, the agent (`agent-switch arena name|decide`) and the user (the GUI). Each field
+ * Two writers share the file, the agent (`agent-nexus arena name|decide`) and the user (the GUI). Each field
  * records who set it; an agent never replaces what the user set unless forced.
  */
 

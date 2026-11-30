@@ -1,5 +1,5 @@
 /**
- * The Claude side of `agent-switch bridge` (ADR-009): one `claude -p` stream-json
+ * The Claude side of `agent-nexus bridge` (ADR-009): one `claude -p` stream-json
  * process per chat session. It maps the agent's output onto AS events, answers
  * approval requests only when the user does, and queues messages typed during a
  * turn until the turn ends (spec §13.4).

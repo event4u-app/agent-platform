@@ -1,6 +1,6 @@
 /**
  * The embedded terminal's operations (src-tauri/src/pty.rs `TermOp`). The GUI
- * describes a terminal run as `agent-switch` arguments; `termOp` reads them as
+ * describes a terminal run as `agent-nexus` arguments; `termOp` reads them as
  * one of these operations, and Rust builds the arguments again from it. A run
  * that is no operation is refused here, before anything reaches Rust.
  */
@@ -135,11 +135,11 @@ function parse(a: readonly string[]): TermOp {
   throw new Error();
 }
 
-/** The operation `agent-switch <args>` is, or an error naming the run. */
+/** The operation `agent-nexus <args>` is, or an error naming the run. */
 export function termOp(args: readonly string[]): TermOp {
   try {
     return parse(args);
   } catch {
-    throw new Error(`The app's terminal does not run "agent-switch ${args.join(" ")}".`);
+    throw new Error(`The app's terminal does not run "agent-nexus ${args.join(" ")}".`);
   }
 }

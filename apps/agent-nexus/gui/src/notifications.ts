@@ -1,6 +1,6 @@
 /**
  * GUI notification layer. The event log itself is owned by the CLI
- * (`agent-switch notifications`) and shared with the daemon; this module only
+ * (`agent-nexus notifications`) and shared with the daemon; this module only
  * mirrors the record shape and wraps the Tauri desktop-notification plugin.
  *
  * Desktop notifications are best-effort: when the OS denies permission (or the

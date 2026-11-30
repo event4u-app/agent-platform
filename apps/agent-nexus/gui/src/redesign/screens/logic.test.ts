@@ -167,16 +167,16 @@ describe("start resolution", () => {
     expect(toolUnavailableReason("claude", [], "windows")).toBe("No Claude account can take work");
   });
   it("keeps commands in a reason on one line", () => {
-    expect(reasonParts("keep one running (agent-switch service install)")).toEqual([
+    expect(reasonParts("keep one running (agent-nexus service install)")).toEqual([
       { text: "keep one running (", code: false },
-      { text: "agent-switch service install", code: true },
+      { text: "agent-nexus service install", code: true },
       { text: ")", code: false },
     ]);
     expect(reasonParts("plain text")).toEqual([{ text: "plain text", code: false }]);
     // Prose that merely starts with the name is not a command.
-    expect(reasonParts("agent-switch didn't answer (offline)")).toEqual([{ text: "agent-switch didn't answer (offline)", code: false }]);
+    expect(reasonParts("agent-nexus didn't answer (offline)")).toEqual([{ text: "agent-nexus didn't answer (offline)", code: false }]);
   });
-  it("offers only tools agent-switch can start", () => {
+  it("offers only tools agent-nexus can start", () => {
     expect(START_TOOLS).toEqual(["claude", "codex", "antigravity"]);
   });
   it("takes the CLI's answer for Automatic", () => {

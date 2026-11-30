@@ -329,7 +329,7 @@ export function toolFromEntry(e: ToolingEntry, latest: string | null = null): To
     healthy: e.healthy,
     hint: e.hint || undefined,
     path: e.path,
-    command: `agent-switch tooling ${e.present ? "upgrade" : "install"} ${e.id}`,
+    command: `agent-nexus tooling ${e.present ? "upgrade" : "install"} ${e.id}`,
   };
 }
 

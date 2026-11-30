@@ -1,5 +1,5 @@
 /**
- * `agent-switch agents [--json]` — every agent with its class, binary, version
+ * `agent-nexus agents [--json]` — every agent with its class, binary, version
  * and local marker (v3.2 M15/M16).
  * `agents suggest [--json]` — ACP agents from the ACP registry, with the install
  *   command the user runs themselves (AS installs nothing).
@@ -68,13 +68,13 @@ export function cmdAgents(positional: string[], flags: Record<string, string | b
         return;
       }
       case "add": {
-        if (!id) die("usage: agent-switch agents add <id> [--name N] [--binary B] [-- <args>…]");
+        if (!id) die("usage: agent-nexus agents add <id> [--name N] [--binary B] [-- <args>…]");
         const a = addAgent({ id, name: typeof flags.name === "string" ? flags.name : undefined, binary: typeof flags.binary === "string" ? flags.binary : undefined, args: passThrough });
         return void (json ? console.log(JSON.stringify({ agent: a })) : console.log(`added ${a.name} (${[a.binary, ...a.args].join(" ")}) as an ACP agent`));
       }
       case "install": {
         const sug = SUGGESTIONS.find((x) => x.id === id);
-        if (!sug) die(`no suggestion ${id ?? ""} (agent-switch agents suggest)`);
+        if (!sug) die(`no suggestion ${id ?? ""} (agent-nexus agents suggest)`);
         console.log(`$ ${sug.install.join(" ")}`);
         const r = spawnSync(sug.install[0], sug.install.slice(1), { stdio: "inherit", env: { ...process.env, PATH: agentSearchPath() } });
         if (r.status !== 0) die(`install failed (${r.error?.message ?? `exit ${r.status}`})`);
@@ -82,16 +82,16 @@ export function cmdAgents(positional: string[], flags: Record<string, string | b
         return void console.log(`${sug.name} installed and added`);
       }
       case "remove":
-        if (!id) die("usage: agent-switch agents remove <id>");
+        if (!id) die("usage: agent-nexus agents remove <id>");
         removeAgent(id);
         return void console.log(`removed ${id}`);
       case "on":
       case "off":
-        if (!id) die(`usage: agent-switch agents ${sub} <id>`);
+        if (!id) die(`usage: agent-nexus agents ${sub} <id>`);
         setEnabled(id, sub === "on");
         return void console.log(`${id} ${sub}`);
       case "local":
-        if (!id || !value) die("usage: agent-switch agents local <id> <ollama|lmstudio|local>:<model> | none");
+        if (!id || !value) die("usage: agent-nexus agents local <id> <ollama|lmstudio|local>:<model> | none");
         setLocal(id, value === "none" ? null : parseLocal(value));
         return void console.log(value === "none" ? `${id}: no local model` : `${id}: ${localText(parseLocal(value))}`);
       default:

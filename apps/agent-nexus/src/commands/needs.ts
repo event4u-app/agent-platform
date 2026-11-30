@@ -1,5 +1,5 @@
 /**
- * `agent-switch needs [--json]` and `agent-switch needs later <id>` — the
+ * `agent-nexus needs [--json]` and `agent-nexus needs later <id>` — the
  * attention queue (src/attention.ts) from local state: hook events and
  * transcripts for approvals and questions, cached usage for limits, sign-in
  * state per account. Failing CI joins with the git/PR facts (Phase 3), tool
@@ -100,7 +100,7 @@ export function authCandidates(rows: readonly AuthStatus[]): Candidate[] {
     if (r.provider !== "claude" && r.provider !== "codex") continue;
     const subject = `${r.provider}/${r.name}`;
     const base = { kind: "signin" as const, subject, who: r.name };
-    const login = `agent-switch login${r.provider === "claude" ? "" : ` --provider ${r.provider}`} ${r.name}`;
+    const login = `agent-nexus login${r.provider === "claude" ? "" : ` --provider ${r.provider}`} ${r.name}`;
     if (r.ending === "lent" && r.lentTo) {
       out.push({ ...base, ending: "lent", what: `is lent to ${r.lentTo}`, detail: restoreCommand(r.lentTo), since: new Date(0).toISOString(), version: `lent:${r.lentTo}`, verb: "End lease" });
     } else if (r.ending === "shares-default-login") {
@@ -283,7 +283,7 @@ export function cmdNeeds(sub: string | undefined, arg: string | undefined, flags
   const candidates = gatherCandidates();
   if (sub === "later") {
     const c = candidates.find((x) => itemId(x.kind, x.subject) === arg);
-    if (!c) die(`nothing waits under ${arg ?? "(no id)"}; see agent-switch needs`);
+    if (!c) die(`nothing waits under ${arg ?? "(no id)"}; see agent-nexus needs`);
     writeAttention(file, snooze(state, { id: arg!, version: c.version }));
     console.log(`Later: ${c.who} ${c.what}. It comes back when it changes.`);
     return;
@@ -295,7 +295,7 @@ export function cmdNeeds(sub: string | undefined, arg: string | undefined, flags
     else console.log("The away summary is cleared.");
     return;
   }
-  if (sub !== undefined) die("usage: agent-switch needs [--json] | needs later <id> | needs fix <id> | needs seen | needs allow|deny <session> <approval>");
+  if (sub !== undefined) die("usage: agent-nexus needs [--json] | needs later <id> | needs fix <id> | needs seen | needs allow|deny <session> <approval>");
   const now = new Date().toISOString();
   const items = buildQueue(candidates, state);
   const away = digest(state, now, listProfiles("claude").flatMap((p) => readEvents(eventFile(ROOT, "claude", p))), Object.values(readPrCache(prCacheFile(ROOT))).flatMap((r) => r.prs));
@@ -312,7 +312,7 @@ export function cmdNeeds(sub: string | undefined, arg: string | undefined, flags
     return;
   }
   for (const i of items) console.log(`${i.id}  ${i.who} ${i.what}  → ${i.verb}${i.detail ? `\n    ${i.detail}` : ""}`);
-  console.log("\nHide one until it changes: agent-switch needs later <id>");
+  console.log("\nHide one until it changes: agent-nexus needs later <id>");
 }
 
 /**
@@ -323,7 +323,7 @@ export function cmdNeeds(sub: string | undefined, arg: string | undefined, flags
  */
 function fixCi(id: string | undefined, candidates: Candidate[]): void {
   const c = candidates.find((x) => x.kind === "ci" && itemId(x.kind, x.subject) === id);
-  if (!c) die(`no CI item ${id ?? "(no id)"}; see agent-switch needs`);
+  if (!c) die(`no CI item ${id ?? "(no id)"}; see agent-nexus needs`);
   if (c.verb === "Focus terminal") die(`${c.who} runs in your own terminal; Agent Nexus only types into sessions it hosts. Ask there: ${c.what}${c.detail ? ` (${c.detail})` : ""}.`);
   const [repo, num] = c.subject.split("#");
   // The item names its session (ciCandidates); a fix goes there and nowhere else.

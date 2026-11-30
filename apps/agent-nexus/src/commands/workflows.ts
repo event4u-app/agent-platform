@@ -1,5 +1,5 @@
 /**
- * `agent-switch workflows <session> [--json] [--live] [--line RUN/LID]`:
+ * `agent-nexus workflows <session> [--json] [--live] [--line RUN/LID]`:
  * what a session orchestrates — its Workflow runs, the agent-config bracket
  * runs ("arena") it drives, and the council runs it started — read-only, for
  * the board view. `sessions --json` carries only the compact `workflows` and
@@ -191,7 +191,7 @@ export function councilMessage(flags: Record<string, string | boolean>): InboxMe
 }
 
 export function cmdWorkflows(arg: string | undefined, flags: Record<string, string | boolean>): void {
-  if (!arg) die("usage: agent-switch workflows <session> [--json] [--live] [--line RUN/LINE] [--council RUN --say TEXT|--pause|--resume|--stop] [--arena RUN --name TEXT|--decision TEXT]");
+  if (!arg) die("usage: agent-nexus workflows <session> [--json] [--live] [--line RUN/LINE] [--council RUN --say TEXT|--pause|--resume|--stop] [--arena RUN --name TEXT|--decision TEXT]");
   const t = target(arg);
   if (t.provider !== "claude" || !t.transcript) die("workflows reads Claude sessions only");
   if (typeof flags.council === "string") {
@@ -262,14 +262,14 @@ export function cmdWorkflows(arg: string | undefined, flags: Record<string, stri
 }
 
 /**
- * `agent-switch arena name|decide <run> <text> [--cwd DIR] [--force] [--json]`: the agent names the arena it
+ * `agent-nexus arena name|decide <run> <text> [--cwd DIR] [--force] [--json]`: the agent names the arena it
  * runs, at its start, and the decision, once the engine reports done. An empty text clears; a name the user
  * set stays unless --force.
  */
 export function cmdArena(positional: string[], flags: Record<string, string | boolean>): void {
   const [verb, run, ...words] = positional;
   const field = verb === "name" ? "name" : verb === "decide" ? "decision" : null;
-  if (!field || !run) die("usage: agent-switch arena name|decide <run> <text> [--cwd DIR] [--force] [--json]");
+  if (!field || !run) die("usage: agent-nexus arena name|decide <run> <text> [--cwd DIR] [--force] [--json]");
   const cwd = typeof flags.cwd === "string" ? flags.cwd : process.cwd();
   const text = words.join(" ");
   const r = setRunName(cwd, run, field, text, "agent", flags.force === true);

@@ -27,7 +27,7 @@ export function commandInFix(fix: string | undefined): string | null {
   if (!fix) return null;
   const span = /`([^`]+)`/.exec(fix);
   if (span) return span[1];
-  return /^(npm|npx|brew|agent-switch|agent-config)\s/.test(fix.trim()) ? fix.trim() : null;
+  return /^(npm|npx|brew|agent-nexus|agent-config)\s/.test(fix.trim()) ? fix.trim() : null;
 }
 
 /** Translation keys, not text: call `t()` at render time. */

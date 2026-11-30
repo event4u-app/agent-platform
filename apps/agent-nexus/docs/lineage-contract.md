@@ -48,7 +48,7 @@ is no link.
 
 ## Where it shows
 
-`agent-switch sessions --json` lists, per session, `children` (each with `kind`,
+`agent-nexus sessions --json` lists, per session, `children` (each with `kind`,
 `state` and `source`), `childCount`, `childSource`, and for a child its `parent`.
 A hook subagent also carries `startedAt` / `endedAt` (its hook times),
 `description` (the first line of its Task call's description, from Claude Code's
@@ -61,11 +61,11 @@ the same fields from its meta file: `type`, `description`, its worktree as
 file says `finished` — otherwise `running` while its session is live and `done`
 when it is not. Its `startedAt` / `endedAt` are its transcript file's creation
 and last-write times. Prompts and answers are never read into this output.
-`agent-switch timeline <session> --subagent <id>` shows that subagent's own
+`agent-nexus timeline <session> --subagent <id>` shows that subagent's own
 transcript, read-only. Every subagent read stays inside the session's own
 folder once links are followed, and reads regular files only.
 A session in a temp folder that no one claims carries `"relation": "unknown"`.
-`agent-switch sessions --tree --json` nests children under their parent; counts
+`agent-nexus sessions --tree --json` nests children under their parent; counts
 of sessions count roots only.
 
 ## For agent-config

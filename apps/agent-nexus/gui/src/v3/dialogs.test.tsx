@@ -112,7 +112,7 @@ describe("New session (spec §8.1)", () => {
     const { rerender } = render(<NewSessionDialog initial={plan} facts={facts()} onChange={onChange} onStart={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ tool: "codex" }));
-    rerender(<NewSessionDialog initial={plan} facts={facts({ command: "agent-switch run --provider codex --cwd ~/code/agent-switch --new-window" })} onChange={onChange} onStart={vi.fn()} onClose={vi.fn()} />);
+    rerender(<NewSessionDialog initial={plan} facts={facts({ command: "agent-nexus run --provider codex --cwd ~/code/agent-switch --new-window" })} onChange={onChange} onStart={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Command preview" }));
     expect(screen.getByText(/--provider codex/)).toBeTruthy();
   });

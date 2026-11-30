@@ -77,15 +77,15 @@ describe("serviceOutcomes (road-to-service-executed-moves 3.2)", () => {
 });
 
 describe("resumeArgs", () => {
-  it("turns the service's resume command into agent-switch args, quotes included", () => {
-    expect(resumeArgs("agent-switch run b -- --resume sid-1")).toEqual(["run", "b", "--", "--resume", "sid-1"]);
-    expect(resumeArgs("agent-switch run two --provider codex -- resume sid-2 'Continue where you left off.'")).toEqual(["run", "two", "--provider", "codex", "--", "resume", "sid-2", "Continue where you left off."]);
-    expect(resumeArgs("agent-switch run b -- 'it'\\''s'")).toEqual(["run", "b", "--", "it's"]);
+  it("turns the service's resume command into agent-nexus args, quotes included", () => {
+    expect(resumeArgs("agent-nexus run b -- --resume sid-1")).toEqual(["run", "b", "--", "--resume", "sid-1"]);
+    expect(resumeArgs("agent-nexus run two --provider codex -- resume sid-2 'Continue where you left off.'")).toEqual(["run", "two", "--provider", "codex", "--", "resume", "sid-2", "Continue where you left off."]);
+    expect(resumeArgs("agent-nexus run b -- 'it'\\''s'")).toEqual(["run", "b", "--", "it's"]);
   });
-  it("refuses anything that is not an agent-switch command", () => {
+  it("refuses anything that is not an agent-nexus command", () => {
     expect(resumeArgs("rm -rf ~")).toBeNull();
-    expect(resumeArgs("agent-switch run 'unclosed")).toBeNull();
-    expect(resumeArgs("agent-switch")).toBeNull();
+    expect(resumeArgs("agent-nexus run 'unclosed")).toBeNull();
+    expect(resumeArgs("agent-nexus")).toBeNull();
   });
 });
 

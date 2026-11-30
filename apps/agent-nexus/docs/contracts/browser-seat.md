@@ -10,7 +10,7 @@ turned into a web cookie; the user signs in on the web once, in the seat.
 
 ## The record: `browser.json`
 
-One file beside `account.json`, in the profile's own agent-switch folder
+One file beside `account.json`, in the profile's own agent-nexus folder
 (`~/.agent-switch/<provider>/<name>/browser.json`, mode `0600`). It names a
 browser and a place; it never holds a cookie, a token or other browser data.
 
@@ -24,7 +24,7 @@ type Seat =
   | { kind: "none"; browser: null; witness: null };
 ```
 
-- `browser`: an id as `agent-switch browsers` lists it (`chrome`, `brave`, …),
+- `browser`: an id as `agent-nexus browsers` lists it (`chrome`, `brave`, …),
   or `playwright-chromium` for Playwright's Chromium, the last resort.
 - `own-folder.path`: relative to the profile folder (default `browser`), so a
   rename moves it along; an absolute path is accepted.
@@ -97,18 +97,18 @@ through this interface and nothing else:
 1. **Discovery** — one command, `agent-browser --json capabilities`, on PATH.
    It prints `{ "contract": 1, "version": string, "profiles": true, "open": true }`.
    A missing binary, a non-zero exit, unparsable output or `contract !== 1`
-   means "not installed"; agent-switch lists no Agent Browser row then.
+   means "not installed"; agent-nexus lists no Agent Browser row then.
 2. **`profiles`** — `agent-browser --json profiles` prints
    `[{ "id": string, "name": string, "email": string | null }]`: the profiles
-   the user made in Agent Browser. agent-switch shows them; it never creates,
+   the user made in Agent Browser. agent-nexus shows them; it never creates,
    writes or deletes one.
 3. **`open(profile, url)`** — `agent-browser open --profile <id> <url>` opens
    `url` in that profile's window and exits 0 once it is handed over. It
-   starts no automation agent-switch can reach (constraint 2 holds for this
+   starts no automation agent-nexus can reach (constraint 2 holds for this
    kind too).
 4. **Seat** — `{ kind: "agent-browser", browser: "agent-browser", profile: <id>, witness }`.
    Linking is refused for an `id` that `profiles` does not list. The witness
    rule is unchanged: written only by a sign-in the CLI completed through it.
 
 A change to any of these shapes is a new contract version (`contract: 2`);
-agent-switch keeps reading v1.
+agent-nexus keeps reading v1.

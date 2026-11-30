@@ -1,6 +1,6 @@
 /**
- * Ecosystem tooling detection — the single source behind `agent-switch tooling`
- * and the agent-config/rtk rows in `agent-switch doctor` (one implementation,
+ * Ecosystem tooling detection — the single source behind `agent-nexus tooling`
+ * and the agent-config/rtk rows in `agent-nexus doctor` (one implementation,
  * two renderers; the GUI consumes `tooling --json` and never shells out).
  *
  * Covers agent-config, rtk, and the provider CLIs (claude, codex, agy).
@@ -205,7 +205,7 @@ function installHint(id: ToolId, platform: NodeJS.Platform): string {
       if (platform === "win32") return "not installed — install: `winget install rtk-ai.rtk`";
       return "not installed — install: `curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/master/install.sh | sh`";
     default:
-      return `not installed — install the ${id} CLI, or link it: \`agent-switch providers link --provider ${BINARY_PROVIDER[id]} --path <path-to-binary>\``;
+      return `not installed — install the ${id} CLI, or link it: \`agent-nexus providers link --provider ${BINARY_PROVIDER[id]} --path <path-to-binary>\``;
   }
 }
 
@@ -357,7 +357,7 @@ export function planToolAction(
         refusal:
           "`agy` has no standalone installer — the Antigravity CLI ships with the Antigravity app.\n" +
           "Install the app, then (if `agy` is not on PATH) link the binary:\n" +
-          "  agent-switch providers link --provider antigravity --path <path-to-agy>",
+          "  agent-nexus providers link --provider antigravity --path <path-to-agy>",
       };
   }
 }
@@ -392,7 +392,7 @@ function resolveClaudeForUpdate(): string | null {
 }
 
 /**
- * `agent-switch tooling install|upgrade <id>` — plan the per-platform command,
+ * `agent-nexus tooling install|upgrade <id>` — plan the per-platform command,
  * print it (transparency: the user sees exactly what runs), run it with
  * inherited stdio, and return the child's exit code. A refusal (agy) prints
  * the explanation and returns 1 without running anything.
@@ -424,7 +424,7 @@ export function runToolAction(
   log(`→ ${plan.command.display}`);
   const status = (opts.run ?? defaultInstallRunner)(plan.command.cmd, plan.command.args);
   if (status === 0) {
-    log(`✅ ${id} ${action === "upgrade" ? "upgraded" : "installed"} — verify with \`agent-switch tooling\`.`);
+    log(`✅ ${id} ${action === "upgrade" ? "upgraded" : "installed"} — verify with \`agent-nexus tooling\`.`);
   } else {
     error(`❌ \`${plan.command.display}\` exited with ${status} (its output is above).`);
   }
@@ -438,7 +438,7 @@ export function statusGlyph(t: ToolStatus): "✅" | "⚠️" | "❌" {
   return t.present ? "⚠️" : "❌";
 }
 
-/** Aligned human rows for `agent-switch tooling` (glyph, id, version, detail). */
+/** Aligned human rows for `agent-nexus tooling` (glyph, id, version, detail). */
 export function formatToolingLines(tools: ToolStatus[]): string[] {
   const idW = Math.max(...tools.map((t) => t.id.length));
   const verW = Math.max(...tools.map((t) => (t.version ?? "—").length));
@@ -484,12 +484,12 @@ export function toolNotesRefusal(id: ToolId): string {
     return (
       `\`${id}\` is distributed on npm and this repo has no verified GitHub release source for it, ` +
       `so there are no notes to show rather than a guessed one.\n` +
-      `  Its installed version is in \`agent-switch tooling\`; upgrade with \`agent-switch tooling upgrade ${id}\`.`
+      `  Its installed version is in \`agent-nexus tooling\`; upgrade with \`agent-nexus tooling upgrade ${id}\`.`
     );
   }
   return (
     `\`${id}\` has no known release source — the Antigravity CLI ships with the Antigravity app and publishes no releases here.\n` +
-    `  Its installed version is in \`agent-switch tooling\`.`
+    `  Its installed version is in \`agent-nexus tooling\`.`
   );
 }
 

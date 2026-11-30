@@ -1,5 +1,5 @@
 /**
- * The board's data: `agent-switch workflows <session> --json`, as the CLI's
+ * The board's data: `agent-nexus workflows <session> --json`, as the CLI's
  * src/workflows.ts, src/bracket.ts and src/council-runs.ts write it.
  * Structural copies — the GUI never imports CLI code.
  */

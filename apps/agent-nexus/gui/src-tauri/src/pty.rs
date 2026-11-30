@@ -1,9 +1,9 @@
-//! Embedded PTY terminal — runs `agent-switch <args>` inside the app so
+//! Embedded PTY terminal — runs `agent-nexus <args>` inside the app so
 //! interactive flows (login, `run`) never open an external Terminal window.
 //!
 //! A real pty is required because `claude` is a TTY TUI (piped stdio would
 //! break its raw-mode UI). Output streams to the frontend over a Tauri channel;
-//! keystrokes and resizes come back via commands. Only the `agent-switch`
+//! keystrokes and resizes come back via commands. Only the `agent-nexus`
 //! binary can be launched here, with one of the operations in `TermOp`: the
 //! argument list is built here from checked fields, never taken from the
 //! caller. A session answers only to the window that opened it.
@@ -21,7 +21,7 @@ use tauri::{State, Window};
 use crate::cli::{owned_by, take_owned, Owned};
 
 /// The only binary the embedded terminal may run.
-const BIN: &str = "agent-switch";
+const BIN: &str = "agent-nexus";
 
 /// The message a moved session is resumed with (the CLI's `CONTINUE_TEXT`).
 const CONTINUE_TEXT: &str = "Continue where you left off.";
@@ -203,7 +203,7 @@ fn sign_in_args(s: &Option<SignIn>) -> Result<Vec<String>, String> {
 }
 
 impl TermOp {
-    /// The checked `agent-switch` arguments for this operation.
+    /// The checked `agent-nexus` arguments for this operation.
     pub fn argv(&self) -> Result<Vec<String>, String> {
         let s = |v: &str| v.to_string();
         Ok(match self {
@@ -333,7 +333,7 @@ fn size(rows: u16, cols: u16) -> PtySize {
     PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }
 }
 
-/// Open a pty running `agent-switch` with `op`, streaming output to `on_event`.
+/// Open a pty running `agent-nexus` with `op`, streaming output to `on_event`.
 /// Returns a session id for `term_write` / `term_resize` / `term_close`.
 #[tauri::command]
 pub fn term_open(
@@ -351,7 +351,7 @@ pub fn term_open(
 
     let mut cmd = CommandBuilder::new(BIN);
     cmd.args(&args);
-    // Inherit the recovered PATH (see recover_user_path) so `agent-switch` and
+    // Inherit the recovered PATH (see recover_user_path) so `agent-nexus` and
     // the provider CLIs resolve.
     if let Ok(path) = std::env::var("PATH") {
         cmd.env("PATH", path);

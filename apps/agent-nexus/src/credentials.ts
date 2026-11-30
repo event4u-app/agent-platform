@@ -2,7 +2,7 @@
  * Per-OS credential access — a read-only abstraction over where Claude Code
  * keeps a profile's OAuth credential.
  *
- * By design this store has NO `write()`: agent-switch never writes Claude Code's
+ * By design this store has NO `write()`: agent-nexus never writes Claude Code's
  * credential storage **outside the `rebind` path** (ADR-003 — the single
  * sanctioned exception, which writes the macOS Keychain entry directly under
  * Claude Code's lock via `keychain.addPassword`). The only other way to place a

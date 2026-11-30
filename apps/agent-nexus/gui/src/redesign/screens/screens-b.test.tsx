@@ -70,7 +70,7 @@ function acc(name: string, over: Partial<Account> = {}): Account {
 }
 
 function tool(id: string, over: Partial<ToolEntry> = {}): ToolEntry {
-  return { id, name: id, role: `${id} role`, present: true, version: "1.0.0", latest: "1.0.0", healthy: true, command: `agent-switch tooling upgrade ${id}`, ...over };
+  return { id, name: id, role: `${id} role`, present: true, version: "1.0.0", latest: "1.0.0", healthy: true, command: `agent-nexus tooling upgrade ${id}`, ...over };
 }
 
 function fixture(over: Partial<ViewModel> = {}): ViewModel {
@@ -125,7 +125,7 @@ describe("Tools", () => {
     expect(screen.queryByRole("button", { name: /^Install$/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Update to 18.2.0/ }));
     expect(screen.getByTestId("where").textContent).toBe("tools/terminal:agent-config:update");
-    expect(screen.getByText("$ agent-switch tooling upgrade agent-config")).toBeTruthy();
+    expect(screen.getByText("$ agent-nexus tooling upgrade agent-config")).toBeTruthy();
   });
 
   it("shows no status badge while agent-config is simply not started", () => {
@@ -195,9 +195,9 @@ describe("Apps", () => {
 
 describe("Health + Fix", () => {
   const checks = [
-    { id: "shell-integration", title: "Shell integration not found", detail: "Without it …", state: "warn" as const, fix: 'Add `eval "$(agent-switch shellenv)"` to your shell profile.' },
+    { id: "shell-integration", title: "Shell integration not found", detail: "Without it …", state: "warn" as const, fix: 'Add `eval "$(agent-nexus shellenv)"` to your shell profile.' },
     { id: "autostart", title: "Start at login could not be confirmed", detail: "Not confirmed.", state: "warn" as const, fix: "Open the desktop app → Settings → turn on start at login." },
-    { id: "cli-on-path", title: "agent-switch is on PATH", detail: "/usr/bin/agent-switch", state: "ok" as const },
+    { id: "cli-on-path", title: "agent-nexus is on PATH", detail: "/usr/bin/agent-switch", state: "ok" as const },
   ];
 
   it("shows readiness, autostart and checks", async () => {
@@ -230,7 +230,7 @@ describe("Health + Fix", () => {
 });
 
 describe("Shell integration", () => {
-  const missing = [{ id: "shell-integration", title: "Shell integration not found", detail: "Without it …", state: "warn" as const, fix: "Run `agent-switch shellenv install`." }];
+  const missing = [{ id: "shell-integration", title: "Shell integration not found", detail: "Without it …", state: "warn" as const, fix: "Run `agent-nexus shellenv install`." }];
 
   function mountBanner(vm: ViewModel, act?: Actions) {
     return render(

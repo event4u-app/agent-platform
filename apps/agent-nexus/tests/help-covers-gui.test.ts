@@ -22,7 +22,7 @@ function guiCommands(): string[] {
   const found = new Set<string>();
   for (const f of sources(path.join(repo, "gui", "src"))) {
     const s = fs.readFileSync(f, "utf8");
-    for (const m of s.matchAll(/(?:runCli|cliCall|\bcli|Command\.create\("agent-switch",|\bargs:)\s*\(?\s*\[\s*"([a-z][a-z-]*)"/g)) found.add(m[1]);
+    for (const m of s.matchAll(/(?:runCli|cliCall|\bcli|Command\.create\("agent-nexus",|\bargs:)\s*\(?\s*\[\s*"([a-z][a-z-]*)"/g)) found.add(m[1]);
   }
   return [...found].sort();
 }
@@ -34,7 +34,7 @@ const help = () => spawnSync(process.execPath, [cli, "--help"], { encoding: "utf
 
 test("--help lists every command the GUI runs", () => {
   const text = help();
-  const listed = new Set([...text.matchAll(/agent-switch (?:\[[^\]]*\] )?([a-z][a-z-]*)/g)].map((m) => m[1]));
+  const listed = new Set([...text.matchAll(/agent-nexus (?:\[[^\]]*\] )?([a-z][a-z-]*)/g)].map((m) => m[1]));
   const cmds = guiCommands();
   assert.ok(cmds.includes("host") && cmds.includes("needs"), "the scan finds the GUI's calls");
   assert.deepEqual(cmds.filter((c) => !listed.has(c)), []);
@@ -44,7 +44,7 @@ test("host --help prints the host usage, not the hosted session list", () => {
   for (const flag of ["--help", "-h"]) {
     const r = spawnSync(process.execPath, [cli, "host", flag], { encoding: "utf8", env });
     assert.equal(r.status, 0, flag);
-    assert.match(r.stdout, /agent-switch host start/, flag);
+    assert.match(r.stdout, /agent-nexus host start/, flag);
     assert.doesNotMatch(r.stdout, /No hosted sessions|hosting needs tmux/, flag);
   }
 });

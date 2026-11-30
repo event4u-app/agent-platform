@@ -1,7 +1,7 @@
 /**
  * GUI/desktop app launch layer (foundation).
  *
- * Extends agent-switch's per-profile isolation beyond the CLIs to GUI clients
+ * Extends agent-nexus's per-profile isolation beyond the CLIs to GUI clients
  * (Claude Desktop, Codex UI, …). Two isolation strategies:
  *
  *   - "env"            — export the provider's config-dir env var (the same
@@ -32,7 +32,7 @@ export interface AppDescriptor {
   readonly displayName: string;
   /** macOS bundle identifier, used to launch + detect the app. */
   readonly bundleId: string;
-  /** Which agent-switch provider's profiles this app belongs to. */
+  /** Which agent-nexus provider's profiles this app belongs to. */
   readonly provider: ProviderId;
   readonly strategy: LaunchStrategy;
   /** For the "env" strategy: the env var to export (e.g. "CODEX_HOME"). */

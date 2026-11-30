@@ -2,8 +2,8 @@
  * Two update watchers from the classic window, both best-effort and silent on
  * failure (the Updates page / Tools card show live status):
  *
- * - agent-switch itself: once on open and every 24 h while the toggle is on. An
- *   bump kind the user opted into installs in place (`agent-switch update`);
+ * - agent-nexus itself: once on open and every 24 h while the toggle is on. An
+ *   bump kind the user opted into installs in place (`agent-nexus update`);
  *   any other kind — every kind by default — only notifies. A withdrawn
  *   version is never installed; the notice says why instead. After an install
  *   the window never restarts by itself: the notice (and Settings › Updates)

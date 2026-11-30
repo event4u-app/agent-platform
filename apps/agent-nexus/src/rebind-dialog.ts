@@ -1,6 +1,6 @@
 /**
  * The limit-dialog model (Phase 4) — the PURE, testable core behind the CLI's
- * interactive `agent-switch rebind` picker. It computes the switch-target rows
+ * interactive `agent-nexus rebind` picker. It computes the switch-target rows
  * and the pre-selected best-headroom suggestion; it performs NO switch and does
  * NO I/O. The switch itself is always a user interaction (§ Out of scope,
  * road-to-live-rebind.md): this module only shapes what the user is shown and

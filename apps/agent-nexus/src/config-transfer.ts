@@ -50,7 +50,7 @@ export interface ConfigBundle {
 
 export const FULL_REFUSAL =
   "--full (bundling live OAuth tokens) is intentionally not implemented — it is an account-takeover vector; export is config-only by design. " +
-  "To move an account to another machine: `agent-switch config export` (config-only) → `config import` on the target → `agent-switch <profile>` and re-run `claude` to log in there — a fresh login is machine-specific by design.";
+  "To move an account to another machine: `agent-nexus config export` (config-only) → `config import` on the target → `agent-nexus <profile>` and re-run `claude` to log in there — a fresh login is machine-specific by design.";
 
 /** Refuse the `--full` (credential-bundling) variant. Throws so callers can
  *  surface it via `die`; kept here because it is a config-transfer policy.

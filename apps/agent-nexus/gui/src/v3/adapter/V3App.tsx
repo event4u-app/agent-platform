@@ -646,7 +646,7 @@ function TakeoverHost({ t, set, title, where, running, done, toast }: { t: Takeo
         done(t.key);
       })
       .catch((e: unknown) => {
-        const text = (e instanceof Error ? e.message : String(e)).replace(/^agent-switch:\s*/, "").trim();
+        const text = (e instanceof Error ? e.message : String(e)).replace(/^agent-nexus:\s*/, "").trim();
         // The CLI names --force only where the running program may be another session.
         set({ ...t, busy: false, error: { text, forceable: /--force/.test(text) } });
       });

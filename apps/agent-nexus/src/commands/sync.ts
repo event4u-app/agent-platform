@@ -1,7 +1,7 @@
 /**
- * `agent-switch sync` — bring every profile up to date with its source
+ * `agent-nexus sync` — bring every profile up to date with its source
  * (src/follow.ts). agent-config runs it after `install` and `upgrade`; the
- * engine runs it every few minutes; a start through agent-switch runs it for
+ * engine runs it every few minutes; a start through agent-nexus runs it for
  * the one profile it starts.
  */
 
@@ -9,7 +9,7 @@ import { approve, liveEnv, readFollow, report, setConfirmNew, setRelation, syncA
 import { die, requireProfile } from "../profiles.js";
 
 const USAGE =
-  "usage: agent-switch sync [run|status|confirm on|off|approve [<profile>]|follow <profile> [--from <profile|default>]|unfollow <profile>] [--app claude-desktop] [--force] [--quiet] [--json]";
+  "usage: agent-nexus sync [run|status|confirm on|off|approve [<profile>]|follow <profile> [--from <profile|default>]|unfollow <profile>] [--app claude-desktop] [--force] [--quiet] [--json]";
 
 const STATE_LABEL: Record<string, string> = {
   applied: "in step",
@@ -33,10 +33,10 @@ function print(r: SyncReport, flags: Record<string, string | boolean>): void {
   if (!r.ran) console.log("Another sync is running — showing the last result.");
   if (flags.quiet) {
     const off = r.targets.filter((t) => t.state === "failed" || t.state === "pending-approval");
-    for (const t of off) console.log(`agent-switch sync: ${t.key} ${STATE_LABEL[t.state]} — ${t.detail}`);
+    for (const t of off) console.log(`agent-nexus sync: ${t.key} ${STATE_LABEL[t.state]} — ${t.detail}`);
     return;
   }
-  console.log(`New plugins and extensions: ${r.confirmNew ? "wait for `agent-switch sync approve`" : "applied automatically"}`);
+  console.log(`New plugins and extensions: ${r.confirmNew ? "wait for `agent-nexus sync approve`" : "applied automatically"}`);
   for (const t of r.targets) console.log(`  ${t.key.padEnd(28)} ← ${t.source.padEnd(10)} ${STATE_LABEL[t.state] ?? t.state}${t.detail ? ` — ${t.detail}` : ""}`);
 }
 
@@ -57,7 +57,7 @@ export function cmdSync(sub: string | undefined, args: string[], flags: Record<s
       const on = args[0] === "on" ? true : args[0] === "off" ? false : die(USAGE);
       setConfirmNew(on);
       if (flags.json) return void console.log(JSON.stringify({ confirmNew: on }));
-      console.log(on ? "New plugins and Desktop extensions now wait for `agent-switch sync approve`." : "New plugins and Desktop extensions are applied automatically.");
+      console.log(on ? "New plugins and Desktop extensions now wait for `agent-nexus sync approve`." : "New plugins and Desktop extensions are applied automatically.");
       return;
     }
     case "approve": {

@@ -77,18 +77,18 @@ function ageOf(mtimeMs: number): string {
 }
 
 /**
- * `agent-switch hooks install|uninstall|status [profile] [--provider codex]` —
+ * `agent-nexus hooks install|uninstall|status [profile] [--provider codex]` —
  * manage the lifecycle push hooks. Claude: our entries in each profile's
  * settings.json — additive, marker-keyed, idempotent, share-aware
  * (settings.json may be a shared, fork-prone link — after an edit the user
  * should run `share sync`). Codex: our groups in each account's
  * `$CODEX_HOME/hooks.json`, which run once the user approved them in Codex.
  */
-/** `agent-switch hooks chat on|off|status [profile]` — the opt-in prompt hook
+/** `agent-nexus hooks chat on|off|status [profile]` — the opt-in prompt hook
  *  that tells the conversation about an open switch request (chat-hint.ts). */
 function cmdChatHook(action: string | undefined, name?: string): void {
   const a = action ?? "status";
-  if (!["on", "off", "status"].includes(a)) die("usage: agent-switch hooks chat on|off|status [profile]");
+  if (!["on", "off", "status"].includes(a)) die("usage: agent-nexus hooks chat on|off|status [profile]");
   const profiles = name ? [requireProfile("claude", name, "hooks")] : listProfiles("claude");
   if (profiles.length === 0) die("no claude profiles");
   let changed = false;
@@ -102,7 +102,7 @@ function cmdChatHook(action: string | undefined, name?: string): void {
     console.log(`claude/${p}: chat hint ${a} ${res.changed ? "done" : "(no change)"}`);
     changed ||= res.changed;
   }
-  if (changed) console.log("\nsettings.json changed. If you use `share on`, run `agent-switch share sync` so the edit propagates and the link is restored.");
+  if (changed) console.log("\nsettings.json changed. If you use `share on`, run `agent-nexus share sync` so the edit propagates and the link is restored.");
 }
 
 /** Claude Code's `UserPromptSubmit` hook: one line of context when an open
@@ -133,7 +133,7 @@ export function cmdHooks(sub?: string, name?: string, providerId: ProviderId = "
   const action = sub ?? "status";
   if (action === "relay") return cmdHooksRelay(name);
   if (!["install", "uninstall", "status"].includes(action)) {
-    die("usage: agent-switch hooks install|uninstall|status [profile] [--provider claude|codex] · hooks relay <as-hook binary>|off · hooks chat on|off|status [profile]");
+    die("usage: agent-nexus hooks install|uninstall|status [profile] [--provider claude|codex] · hooks relay <as-hook binary>|off · hooks chat on|off|status [profile]");
   }
   if (providerId === "codex") return cmdCodexHooks(action, name);
   if (providerId !== "claude") die(`hooks supports claude and codex (not ${providerId})`);
@@ -148,9 +148,9 @@ export function cmdHooks(sub?: string, name?: string, providerId: ProviderId = "
       const settings = readSettings(cfg);
       // An install from ≤ 2.11 held every turn until the hook exited; bring it
       // to the non-blocking shape on sight. Only our own entries change.
-      if (hooksNeedMigration(settings, hookCommand("agent-switch", relay))) {
+      if (hooksNeedMigration(settings, hookCommand("agent-nexus", relay))) {
         try {
-          installHooks(cfg, "agent-switch", relay);
+          installHooks(cfg, "agent-nexus", relay);
         } catch (e) {
           console.log(`claude/${p}: not migrated — ${(e as Error).message}`);
           process.exitCode = 1;
@@ -165,7 +165,7 @@ export function cmdHooks(sub?: string, name?: string, providerId: ProviderId = "
     }
     let res: { changed: boolean };
     try {
-      res = action === "install" ? installHooks(cfg, "agent-switch", relay) : uninstallHooks(cfg);
+      res = action === "install" ? installHooks(cfg, "agent-nexus", relay) : uninstallHooks(cfg);
     } catch (e) {
       console.log(`claude/${p}: ${action} refused — ${(e as Error).message}`);
       process.exitCode = 1;
@@ -176,7 +176,7 @@ export function cmdHooks(sub?: string, name?: string, providerId: ProviderId = "
   }
   if (sharedWarn) {
     console.log(
-      "\nsettings.json changed. If you use `share on`, run `agent-switch share sync` so the edit propagates and the link is restored.",
+      "\nsettings.json changed. If you use `share on`, run `agent-nexus share sync` so the edit propagates and the link is restored.",
     );
   }
 }
@@ -192,18 +192,18 @@ function cmdCodexHooks(action: string, name?: string): void {
   const profiles = name ? [requireProfile("codex", name, "hooks")] : listProfiles("codex");
   if (profiles.length === 0) die("no codex profiles");
   const relay = relayPath(ROOT);
-  const command = hookCommand("agent-switch", relay);
+  const command = hookCommand("agent-nexus", relay);
   let ask = false;
   for (const p of profiles) {
     const home = configDir("codex", p);
     if (action === "status") {
       // A relay that came or went since the install: follow it, as for Claude.
-      if (codexHooksNeedMigration(readCodexHooks(home), command)) installCodexHooks(home, "agent-switch", relay);
+      if (codexHooksNeedMigration(readCodexHooks(home), command)) installCodexHooks(home, "agent-nexus", relay);
       const trust = codexHomeTrust(home);
       console.log(`codex/${p}: ${trust ? CODEX_TRUST_TEXT[trust] : "not installed"}`);
       continue;
     }
-    const res = action === "install" ? installCodexHooks(home, "agent-switch", relay) : uninstallCodexHooks(home);
+    const res = action === "install" ? installCodexHooks(home, "agent-nexus", relay) : uninstallCodexHooks(home);
     const trust = action === "install" ? codexHomeTrust(home) : null;
     console.log(`codex/${p}: ${action} ${res.changed ? "done" : "(no change)"}${trust ? ` · ${CODEX_TRUST_TEXT[trust]}` : ""}`);
     if (trust && trust !== "approved") ask = true;
@@ -309,7 +309,7 @@ const TEMP_ROOTS = [...new Set([os.tmpdir(), "/tmp", "/private/tmp", "/var/folde
 const IDLE_GUARD_MS: Record<string, number> = { claude: 15_000, codex: 5_000 };
 
 /**
- * `agent-switch compact <profile> [--clear] [--dry-run] [--force] [--provider P]`
+ * `agent-nexus compact <profile> [--clear] [--dry-run] [--force] [--provider P]`
  * — type `/compact` (or `/clear`, gated) into the profile's agent-switch-MANAGED
  * tmux pane. MANAGED panes only (registry check); never a user's own terminal.
  * Refuses while a turn is in flight (idle guard) unless --force. Own-session.
@@ -329,7 +329,7 @@ export function cmdCompact(providerId: ProviderId, name?: string, flags: Record<
   if (!registry[sess]) {
     die(
       `no agent-switch-managed tmux pane for ${providerId}/${profile}.\n` +
-        `We only ever type into panes we own. Start one with:  agent-switch run ${profile} --tmux\n` +
+        `We only ever type into panes we own. Start one with:  agent-nexus run ${profile} --tmux\n` +
         `Or run this yourself in the session's terminal:  ${literal}`,
     );
   }
@@ -378,7 +378,7 @@ function compactHosted(key: string, flags: Record<string, string | boolean>): vo
   const literal = clear ? "/clear" : "/compact";
   if (!TmuxHost.available()) die("hosted sessions need tmux");
   const host = new TmuxHost(ROOT);
-  if (!host.windowOf(key)) die(`no hosted session ${key}. List them with: agent-switch host list`);
+  if (!host.windowOf(key)) die(`no hosted session ${key}. List them with: agent-nexus host list`);
   if (clear && !force) die("/clear discards the whole conversation. Re-run with --force if you really mean it (or use /compact to summarize instead).");
   const cfg = configDir(providerId, account);
   const rows = providerId === "codex" ? listCodexSessions(cfg, 50) : listSessions(cfg, 50);
@@ -414,7 +414,7 @@ function compactHosted(key: string, flags: Record<string, string | boolean>): vo
 }
 
 /**
- * `agent-switch alerts on|off|status [--threshold a,b]` — toggle whether the
+ * `agent-nexus alerts on|off|status [--threshold a,b]` — toggle whether the
  * daemon records context/usage crossings into the shared notification log
  * (off by default) and set the per-session context thresholds. Own-session
  * only. (Named `alerts` to avoid the `notify` command, which records a raw
@@ -433,12 +433,12 @@ export function cmdAlerts(sub?: string, flags: Record<string, string | boolean> 
     cfg.notify = action === "on";
     writeTelemetryConfig(ROOT, cfg, [["notify"]]);
   } else if (action !== "status") {
-    die("usage: agent-switch alerts on|off|status [--threshold 80,95]");
+    die("usage: agent-nexus alerts on|off|status [--threshold 80,95]");
   }
   if (flags.json) { console.log(JSON.stringify({ notify: cfg.notify, contextThresholds: cfg.contextThresholds }, null, 2)); return; }
   console.log(`notifications: ${cfg.notify ? "on" : "off"}  ·  context thresholds: ${cfg.contextThresholds.join(", ")}%`);
   if (!cfg.notify && action === "status") {
-    console.log("(enable with `agent-switch alerts on`; the daemon records one coalesced notification per cycle when a live session crosses a threshold)");
+    console.log("(enable with `agent-nexus alerts on`; the daemon records one coalesced notification per cycle when a live session crosses a threshold)");
   }
 }
 
@@ -457,13 +457,13 @@ export function cmdHookEvent(): void {
 }
 
 /**
- * `agent-switch hooks relay <file>|off` — put the `as-hook` relay at
+ * `agent-nexus hooks relay <file>|off` — put the `as-hook` relay at
  * `<root>/bin/as-hook` (or take it away) and move every profile that has our
  * hooks to it (or back to the CLI). The relay is built from `relay/` and
  * attached to each release; Agent Nexus never downloads it itself.
  */
 function cmdHooksRelay(file?: string): void {
-  if (!file) die("usage: agent-switch hooks relay <as-hook binary>|off");
+  if (!file) die("usage: agent-nexus hooks relay <as-hook binary>|off");
   const dest = path.join(ROOT, "bin", process.platform === "win32" ? "as-hook.exe" : "as-hook");
   if (file === "off") fs.rmSync(dest, { force: true });
   else {
@@ -476,12 +476,12 @@ function cmdHooksRelay(file?: string): void {
     fs.renameSync(`${dest}.tmp`, dest);
   }
   const relay = relayPath(ROOT);
-  const command = hookCommand("agent-switch", relay);
+  const command = hookCommand("agent-nexus", relay);
   for (const p of listProfiles("claude")) {
     const cfg = configDir("claude", p);
     if (!hooksNeedMigration(readSettings(cfg), command)) continue;
     try {
-      installHooks(cfg, "agent-switch", relay);
+      installHooks(cfg, "agent-nexus", relay);
     } catch (e) {
       console.log(`claude/${p}: hooks not moved — ${(e as Error).message}`);
       continue;
@@ -491,7 +491,7 @@ function cmdHooksRelay(file?: string): void {
   for (const p of listProfiles("codex")) {
     const home = configDir("codex", p);
     if (!codexHooksNeedMigration(readCodexHooks(home), command)) continue;
-    installCodexHooks(home, "agent-switch", relay);
+    installCodexHooks(home, "agent-nexus", relay);
     console.log(`codex/${p}: hooks now run ${relay ? "through the relay" : "the CLI directly"} — Codex asks you to approve the changed hooks at its next start`);
   }
   console.log(relay ? `Relay installed at ${relay}.` : "Relay removed; hooks run the CLI directly.");
@@ -553,7 +553,7 @@ export async function cmdSessions(
   if (providerExplicit && providerId === "antigravity") {
     // Not readable: Antigravity keeps no transcript Agent Nexus can parse yet (an ACP source is v3.2).
     if (flags.json) console.log("[]");
-    else console.log("Antigravity sessions are not readable yet. Start one hosted with: agent-switch host start <profile> --provider antigravity");
+    else console.log("Antigravity sessions are not readable yet. Start one hosted with: agent-nexus host start <profile> --provider antigravity");
     return;
   }
   if (providerExplicit && providerId !== "claude" && providerId !== "codex") {
@@ -703,12 +703,12 @@ export async function cmdSessions(
   if (!any) {
     console.log(`No sessions found. Sessions appear after a \`${provider(providerId).binary}\` run on a profile.`);
   } else {
-    console.log(`\nTake one over with: agent-switch takeover <session-id> --to <profile>${providerFlag}`);
+    console.log(`\nTake one over with: agent-nexus takeover <session-id> --to <profile>${providerFlag}`);
   }
 }
 
 /**
- * `agent-switch sessions preview <id> [--provider claude|codex] [--from <profile>]`
+ * `agent-nexus sessions preview <id> [--provider claude|codex] [--from <profile>]`
  * — the first few conversation turns of ONE session, for the GUI's collapsible
  * preview. Uses the sanctioned bounded reader (src/session-preview.ts, ADR-002):
  * a capped head read, fenced, degraded to an EMPTY preview on any failure or
@@ -725,7 +725,7 @@ export function cmdSessionsPreview(
     die(`sessions preview supports claude and codex (not ${providerId})`);
   }
   if (!sessionId) {
-    die("usage: agent-switch sessions preview <session-id> [--provider claude|codex] [--from <profile>]");
+    die("usage: agent-nexus sessions preview <session-id> [--provider claude|codex] [--from <profile>]");
   }
   try {
     assertValidSessionId(sessionId);
@@ -757,7 +757,7 @@ export function cmdSessionsPreview(
 }
 
 /**
- * `agent-switch sessions rm <id> [--provider claude|codex] [--from <profile>]
+ * `agent-nexus sessions rm <id> [--provider claude|codex] [--from <profile>]
  * [--purge] [--yes] [--ack <id>] [--json]` — delete ONE session. Claude: a
  * recoverable trash-move (undo via `sessions restore`), `--purge` for true
  * deletion. Codex: the native `codex archive` (trash) / `codex delete` (purge),
@@ -776,7 +776,7 @@ export function cmdSessionsRm(
     die(`sessions rm supports claude and codex (not ${providerId})`);
   }
   if (!sessionId) {
-    die("usage: agent-switch sessions rm <session-id> [--provider claude|codex] [--from <profile>] [--purge] [--yes] [--json]");
+    die("usage: agent-nexus sessions rm <session-id> [--provider claude|codex] [--from <profile>] [--purge] [--yes] [--json]");
   }
   try {
     assertValidSessionId(sessionId);
@@ -795,7 +795,7 @@ export function cmdSessionsRm(
   const hits = candidates
     .map((p) => ({ profile: p, loc: locateSession(configDir("claude", p), sessionId) }))
     .filter((h) => h.loc !== null);
-  if (hits.length === 0) die(`session ${sessionId} not found in any claude profile (see: agent-switch sessions)`);
+  if (hits.length === 0) die(`session ${sessionId} not found in any claude profile (see: agent-nexus sessions)`);
   if (hits.length > 1) {
     die(`session ${sessionId} exists in MULTIPLE profiles (${hits.map((h) => h.profile).join(", ")}) — pick one with --from`);
   }
@@ -823,7 +823,7 @@ export function cmdSessionsRm(
     return;
   }
   if (res.mode === "trash") {
-    console.log(`Trashed claude session ${sessionId} from "${profile}". Restore: agent-switch sessions restore ${res.trashId} --from ${profile}`);
+    console.log(`Trashed claude session ${sessionId} from "${profile}". Restore: agent-nexus sessions restore ${res.trashId} --from ${profile}`);
   } else {
     console.log(`Purged claude session ${sessionId} from "${profile}" (irreversible).`);
     if (res.residue.length) console.log(`  could not remove: ${res.residue.join(", ")}`);
@@ -866,12 +866,12 @@ function sessionsRmCodex(sessionId: string, flags: Record<string, string | boole
   console.log(
     purge
       ? `Deleted codex session ${sessionId} from "${profile}" via \`codex delete\` (irreversible).`
-      : `Archived codex session ${sessionId} from "${profile}" via \`codex archive\`. Restore: agent-switch sessions restore ${sessionId} --provider codex --from ${profile}`,
+      : `Archived codex session ${sessionId} from "${profile}" via \`codex archive\`. Restore: agent-nexus sessions restore ${sessionId} --provider codex --from ${profile}`,
   );
 }
 
 /**
- * `agent-switch sessions restore <handle> [--provider codex] [--from <profile>]`
+ * `agent-nexus sessions restore <handle> [--provider codex] [--from <profile>]`
  * — undo a delete. Claude: `<handle>` is the trash-id; the owning profile is
  * scanned (or `--from`). Codex: `<handle>` is the session id; runs native
  * `codex unarchive` and needs `--from` for the CODEX_HOME.
@@ -885,7 +885,7 @@ export function cmdSessionsRestore(
   if (providerExplicit && providerId !== "claude" && providerId !== "codex") {
     die(`sessions restore supports claude and codex (not ${providerId})`);
   }
-  if (!handle) die("usage: agent-switch sessions restore <trash-id|session-id> [--provider codex] [--from <profile>]");
+  if (!handle) die("usage: agent-nexus sessions restore <trash-id|session-id> [--provider codex] [--from <profile>]");
 
   if (providerId === "codex") {
     try {

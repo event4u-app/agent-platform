@@ -1,10 +1,10 @@
 /**
- * `agent-switch bridge <session> [--mode M] [--model M]` and
- * `agent-switch bridge --new [profile] [--provider P] --cwd DIR` — the chat
+ * `agent-nexus bridge <session> [--mode M] [--model M]` and
+ * `agent-nexus bridge --new [profile] [--provider P] --cwd DIR` — the chat
  * view's connection to one session (ADR-009). JSON lines both ways: commands on
  * stdin, `{event}` / `{bridge}` lines on stdout.
  *
- * `agent-switch timeline <session> [--json] [--limit N] [--before N] [--from N]` — the
+ * `agent-nexus timeline <session> [--json] [--limit N] [--before N] [--from N]` — the
  * same session's history, read-only (ADR-010). A page counts drawn rows, not events.
  * `timeline <session> --image ID [--index N] --json`: one image of a user message, on demand.
  */
@@ -198,10 +198,10 @@ export function readTranscriptImage(file: string, messageId: string, index: numb
 }
 
 export async function cmdTimeline(arg: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
-  if (!arg) die("usage: agent-switch timeline <session> [--subagent ID] [--json] [--limit N] [--before N] [--from N] | --image MESSAGE_ID [--index N] --json");
+  if (!arg) die("usage: agent-nexus timeline <session> [--subagent ID] [--json] [--limit N] [--before N] [--from N] | --image MESSAGE_ID [--index N] --json");
   const t = target(arg);
   if (flags.image !== undefined) {
-    if (typeof flags.image !== "string") die("usage: agent-switch timeline <session> --image MESSAGE_ID [--index N] --json");
+    if (typeof flags.image !== "string") die("usage: agent-nexus timeline <session> --image MESSAGE_ID [--index N] --json");
     if (t.provider !== "claude" || !t.transcript) die("--image reads images of Claude transcripts only");
     if (typeof flags.subagent === "string" || flags.subagent === true) die("--image reads the session's own transcript, not a subagent's");
     const index = flags.index === undefined ? 0 : typeof flags.index === "string" && /^\d+$/.test(flags.index) ? Number(flags.index) : -1;
@@ -218,7 +218,7 @@ export async function cmdTimeline(arg: string | undefined, flags: Record<string,
   let truncated = false;
   if (typeof flags.subagent === "string" || flags.subagent === true) {
     if (t.provider !== "claude" || !t.transcript) die("--subagent reads Claude subagent transcripts only");
-    if (typeof flags.subagent !== "string") die("usage: agent-switch timeline <session> --subagent ID");
+    if (typeof flags.subagent !== "string") die("usage: agent-nexus timeline <session> --subagent ID");
     try {
       ({ events, version, newerThanFixtures, truncated } = readSubagentTimeline(t.transcript, flags.subagent));
     } catch (err) {
@@ -251,7 +251,7 @@ export function matchFiles(all: readonly string[], query: string, max = 50): str
 }
 
 export function cmdFiles(arg: string | undefined, flags: Record<string, string | boolean>): void {
-  if (!arg) die("usage: agent-switch files <session> [--query WORDS] [--json]");
+  if (!arg) die("usage: agent-nexus files <session> [--query WORDS] [--json]");
   const t = target(arg);
   const r = spawnSync("git", ["-C", t.cwd, "ls-files", "--cached", "--others", "--exclude-standard"], { encoding: "utf8", timeout: 3000, maxBuffer: 32 * 1024 * 1024 });
   const all = r.status === 0 ? r.stdout.split("\n").filter(Boolean) : [];
@@ -293,9 +293,9 @@ export function acpTarget(arg: string | undefined, flags: Record<string, string 
   if (flags.new) {
     const id = String(flags.agent);
     const agent = findAgent(id);
-    if (!agent) die(`no agent ${id} — agent-switch agents add ${id}`);
+    if (!agent) die(`no agent ${id} — agent-nexus agents add ${id}`);
     if (agent.cls !== "acp") die(`${agent.name} is ${CLASS_LABEL[agent.cls]}, not an ACP agent`);
-    if (!agent.enabled) die(`${agent.name} is switched off (agent-switch agents on ${agent.id})`);
+    if (!agent.enabled) die(`${agent.name} is switched off (agent-nexus agents on ${agent.id})`);
     return { agent, sessionId: null, cwd: path.resolve(typeof flags.cwd === "string" ? flags.cwd : cwdNow), key: `acp/${agent.id}/` };
   }
   const parts = parseAcpKey(arg ?? "");
@@ -393,7 +393,7 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
     const minted = providerId === "claude" ? crypto.randomUUID() : null;
     t = { key: `${providerId}/${routed}/${minted ?? "new"}`, provider: providerId, account: routed, sessionId: minted, cwd, transcript: null };
   } else {
-    if (!arg) die("usage: agent-switch bridge <session> [--mode inherit|default|acceptEdits|plan|auto] [--model M] · bridge --new [profile] --cwd DIR");
+    if (!arg) die("usage: agent-nexus bridge <session> [--mode inherit|default|acceptEdits|plan|auto] [--model M] · bridge --new [profile] --cwd DIR");
     const hosted = TmuxHost.available() ? new TmuxHost(ROOT).list() : [];
     const found = resolveSession(arg) ? target(arg) : hostedTarget(arg, hosted);
     if (!found) return refuse(arg, `no Claude or Codex session ${arg}`);

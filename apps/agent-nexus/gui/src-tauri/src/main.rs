@@ -1,5 +1,5 @@
-// agent-switch tray/menubar shell. The window hosts the React UI, which drives
-// the `agent-switch` CLI through the allowlisted calls in cli.rs; this Rust side only owns the
+// agent-nexus tray/menubar shell. The window hosts the React UI, which drives
+// the `agent-nexus` CLI through the allowlisted calls in cli.rs; this Rust side only owns the
 // tray icon, the window, the Dock presence, and launch-at-login. No profile
 // logic lives here.
 #![cfg_attr(
@@ -77,7 +77,7 @@ fn quit(app: tauri::AppHandle) {
     app.exit(0);
 }
 
-// Restart: hand over to `agent-switch gui --after-pid`, which waits for this
+// Restart: hand over to `agent-nexus gui --after-pid`, which waits for this
 // process to exit and launches the version the CLI is on — after an update the
 // new one. Restarting this binary in place would bring back the old version.
 #[tauri::command]
@@ -87,13 +87,13 @@ fn restart_app(app: tauri::AppHandle) -> Result<(), String> {
     let mut cmd = {
         use std::os::windows::process::CommandExt;
         let mut c = std::process::Command::new("cmd");
-        c.args(["/C", "agent-switch", "gui", "--after-pid", &pid])
+        c.args(["/C", "agent-nexus", "gui", "--after-pid", &pid])
             .creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         c
     };
     #[cfg(not(windows))]
     let mut cmd = {
-        let mut c = std::process::Command::new("agent-switch");
+        let mut c = std::process::Command::new("agent-nexus");
         c.args(["gui", "--after-pid", &pid]);
         c
     };
@@ -101,7 +101,7 @@ fn restart_app(app: tauri::AppHandle) -> Result<(), String> {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map_err(|e| format!("couldn't start `agent-switch gui`: {e}"))?;
+        .map_err(|e| format!("couldn't start `agent-nexus gui`: {e}"))?;
     app.exit(0);
     Ok(())
 }
@@ -135,7 +135,7 @@ fn set_tray_tooltip(app: tauri::AppHandle, text: String) {
 
 // A GUI launched from Finder / the menu bar inherits a minimal PATH
 // (`/usr/bin:/bin:/usr/sbin:/sbin`) — not the user's shell PATH — so the
-// `agent-switch` binary (npm-linked or Homebrew-installed) is unreachable and
+// `agent-nexus` binary (npm-linked or Homebrew-installed) is unreachable and
 // every CLI call fails. Recover the real PATH once at startup, before any tray
 // command runs. No-op on Windows, where GUI apps already inherit the full PATH.
 //
@@ -145,11 +145,11 @@ fn set_tray_tooltip(app: tauri::AppHandle, text: String) {
 // skips prompt rendering, so stdout stays clean. A curated fallback is appended
 // unconditionally in case the shell recovery yields nothing usable.
 //
-// The INHERITED PATH stays in front: `task gui:dev` shadows `agent-switch`
+// The INHERITED PATH stays in front: `task gui:dev` shadows `agent-nexus`
 // with the repo's dev build via a PATH shim (scripts/dev-link.sh run-shim),
 // and replacing PATH outright would silently discard that shim and drive a
 // stale global install instead. From Finder the inherited PATH is the minimal
-// system set, which holds no agent-switch — keeping it in front is harmless.
+// system set, which holds no agent-nexus — keeping it in front is harmless.
 #[cfg(unix)]
 fn recover_user_path() {
     let inherited = std::env::var("PATH").unwrap_or_default();
@@ -335,7 +335,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while running agent-switch GUI");
+        .expect("error while running agent-nexus GUI");
 
     app.run(|_app_handle, _event| {
         match _event {

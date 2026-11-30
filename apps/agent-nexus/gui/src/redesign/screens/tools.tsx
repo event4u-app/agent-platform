@@ -232,7 +232,7 @@ const AC_BENEFITS: { icon: typeof Layers; titleKey: TKey; textKey: TKey }[] = [
 ];
 
 /** Shown as a command line, never translated. */
-const AC_INSTALL_CMD = "$ agent-switch tooling install agent-config";
+const AC_INSTALL_CMD = "$ agent-nexus tooling install agent-config";
 
 /** Design `k0` card variant (artboard 20 NoAC-Tools). */
 export function NoAgentConfigCard() {

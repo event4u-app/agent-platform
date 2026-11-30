@@ -1,5 +1,5 @@
 /**
- * `agent-switch mcp [--json]` · `mcp open <provider/account>` — the MCP servers
+ * `agent-nexus mcp [--json]` · `mcp open <provider/account>` — the MCP servers
  * and plugins each account has configured, read-only (road-to-agent-switch-v3-client
  * Phase 5). Agent Nexus installs nothing: it lists what the tool's own config
  * says and reveals that file. Only names and transports leave this module —
@@ -96,7 +96,7 @@ export function cmdMcp(sub: string | undefined, arg: string | undefined, flags: 
   const all = readAll();
   if (sub === "open") {
     const a = all.find((x) => x.key === arg);
-    if (!a) die("usage: agent-switch mcp open <provider/account>");
+    if (!a) die("usage: agent-nexus mcp open <provider/account>");
     const file = fs.existsSync(a.configFile) ? a.configFile : undefined;
     const p = plan("finder", path.dirname(a.configFile), realEnv, file);
     if (!p) die("no file manager to reveal the config in");
@@ -104,7 +104,7 @@ export function cmdMcp(sub: string | undefined, arg: string | undefined, flags: 
     if (!flags.json) console.log(`Revealed ${a.configFile}.`);
     return;
   }
-  if (sub) die("usage: agent-switch mcp [--json] · mcp open <provider/account> · mcp serve");
+  if (sub) die("usage: agent-nexus mcp [--json] · mcp open <provider/account> · mcp serve");
   if (flags.json) return void console.log(JSON.stringify(all));
   for (const a of all) {
     console.log(`${a.key}  ${a.configFile}`);

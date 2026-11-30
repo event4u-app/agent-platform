@@ -2,11 +2,11 @@
  * Quota from Claude Code's statusLine (ADR-011). Claude Code runs the command set
  * as `statusLine` in a profile's settings.json on every render and passes it a
  * JSON payload on stdin; since 2.1.316 that payload carries `rate_limits`
- * (tests/fixtures/statusline-stdin.json). The managed command, `agent-switch
+ * (tests/fixtures/statusline-stdin.json). The managed command, `agent-nexus
  * __statusline`, records those windows per profile with no network call and no
  * token read, and prints nothing.
  *
- * Opt-in only (`agent-switch statusline on|off|status`). A profile that already
+ * Opt-in only (`agent-nexus statusline on|off|status`). A profile that already
  * has a statusLine of its own is never touched; wrapping one is out of scope
  * until its lifecycle is proven (ADR-011 rule 2).
  *
@@ -235,14 +235,14 @@ export function withStatuslineRemoved(settings: Settings, own: Ownership): { set
 }
 
 /**
- * The absolute path the managed command runs: `agent-switch` as found on PATH
+ * The absolute path the managed command runs: `agent-nexus` as found on PATH
  * (survives upgrades and node switches), else the script running now. Null when
  * neither resolves — then nothing is installed and the poll stays.
  */
 export function resolveStatuslineBinary(opts: { pathEnv?: string; argv1?: string; platform?: NodeJS.Platform } = {}): string | null {
   const platform = opts.platform ?? process.platform;
   const pathEnv = opts.pathEnv ?? process.env.PATH ?? "";
-  const names = platform === "win32" ? ["agent-switch.cmd", "agent-switch.exe", "agent-switch"] : ["agent-switch"];
+  const names = platform === "win32" ? ["agent-nexus.cmd", "agent-nexus.exe", "agent-nexus"] : ["agent-nexus"];
   const isFile = (p: string) => {
     try {
       return fs.statSync(p).isFile();

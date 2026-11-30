@@ -9,7 +9,7 @@
 export const engines = {
   "engines.notice.limitNearTitle": "Usage limit near",
   "engines.notice.limitNearRebind":
-    "{tool}/{account} hit ≥{threshold}% — suggested profile: {tool}/{target}. Run `agent-switch rebind` to switch (no automatic switch).",
+    "{tool}/{account} hit ≥{threshold}% — suggested profile: {tool}/{target}. Run `agent-nexus rebind` to switch (no automatic switch).",
   "engines.notice.limitNearManual": "{tool}/{account} hit ≥{threshold}% — suggested profile: {tool}/{target}. Switch manually (no automatic switch).",
   "engines.notice.switchedTitle": "Account switched",
   "engines.notice.switchedBody": "{tool} is now using {name}.",
@@ -17,8 +17,8 @@ export const engines = {
   "engines.notice.deactivatedBodyNamed": "Deactivated the active {tool} account ({name}).",
   "engines.notice.deactivatedBody": "Deactivated the active {tool} account.",
   "engines.notice.updatedTitle": "Updated to {tag}",
-  "engines.notice.updatedBody": "Restart agent-switch to apply.",
-  "engines.notice.updatedBodyBusy": "Restart agent-switch once the sessions it hosts are done — it does not restart while one runs.",
+  "engines.notice.updatedBody": "Restart agent-nexus to apply.",
+  "engines.notice.updatedBodyBusy": "Restart agent-nexus once the sessions it hosts are done — it does not restart while one runs.",
   "engines.notice.updateFailedTitle": "Update to {tag} failed",
   "engines.notice.updateFailedBody": "Open Settings › Updates to retry.",
   "engines.notice.updateAvailableTitle": "Update available — {tag}",

@@ -1,7 +1,7 @@
 /**
  * "Mail on this Mac" (owner, 2026-11-29): the login mail read from Apple Mail
  * over Apple Events, so a mailbox needs no password, app registration or grant
- * in agent-switch — the accounts are the ones already set up in Mail. macOS asks
+ * in agent-nexus — the accounts are the ones already set up in Mail. macOS asks
  * once whether the calling app may control Mail.
  *
  * The script is a constant; only a validated address, a time, the allow-listed

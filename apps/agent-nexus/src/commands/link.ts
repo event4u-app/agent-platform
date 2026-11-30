@@ -25,7 +25,7 @@ export function cmdLimits(provider: ProviderId | undefined, flags: Record<string
     return;
   }
   if (!r.accounts.length) {
-    console.log("No accounts yet — add one with `agent-switch add <name>`.");
+    console.log("No accounts yet — add one with `agent-nexus add <name>`.");
     return;
   }
   for (const a of r.accounts) {
@@ -35,11 +35,11 @@ export function cmdLimits(provider: ProviderId | undefined, flags: Record<string
 }
 
 const USAGE =
-  "usage: agent-switch switch list [--all] [--session provider/account/id] [--json]\n" +
-  "       agent-switch switch show <id> [--json]\n" +
-  "       agent-switch switch request (--account provider/name | --session provider/account/id) [--by ac] [--json]\n" +
-  "       agent-switch switch decide <id> approve [--to provider/name] [--how after-turn|now|handoff] [--by <who>] [--executed <what>] [--json]\n" +
-  "       agent-switch switch decide <id> decline|snooze [--by <who>] [--json]";
+  "usage: agent-nexus switch list [--all] [--session provider/account/id] [--json]\n" +
+  "       agent-nexus switch show <id> [--json]\n" +
+  "       agent-nexus switch request (--account provider/name | --session provider/account/id) [--by ac] [--json]\n" +
+  "       agent-nexus switch decide <id> approve [--to provider/name] [--how after-turn|now|handoff] [--by <who>] [--executed <what>] [--json]\n" +
+  "       agent-nexus switch decide <id> decline|snooze [--by <who>] [--json]";
 
 const HOWS: readonly MoveHow[] = ["after-turn", "now", "handoff"];
 const ACTIVE = new Set(["open", "approved", "executing"]);
@@ -96,13 +96,13 @@ export function cmdSwitch(sub: string | undefined, positional: string[], flags: 
 export const LINK_CONTRACT = 1;
 
 export function linkStatus(): { enabled: boolean; executor: LinkExecutor; version: string; contract: number; mcp: { command: string; args: string[] } } {
-  return { enabled: readLinkAutoConnect(), executor: readLinkExecutor(), version: currentVersion(), contract: LINK_CONTRACT, mcp: { command: "agent-switch", args: ["mcp", "serve"] } };
+  return { enabled: readLinkAutoConnect(), executor: readLinkExecutor(), version: currentVersion(), contract: LINK_CONTRACT, mcp: { command: "agent-nexus", args: ["mcp", "serve"] } };
 }
 
-const LINK_USAGE = "usage: agent-switch link [on|off|status] [--json]\n       agent-switch link executor [app|service] [--json]";
+const LINK_USAGE = "usage: agent-nexus link [on|off|status] [--json]\n       agent-nexus link executor [app|service] [--json]";
 
-/** `agent-switch link [on|off|status] [--json]` — whether agent-config may connect
- *  to this agent-switch (MCP server + its own wiring). Default on.
+/** `agent-nexus link [on|off|status] [--json]` — whether agent-config may connect
+ *  to this agent-nexus (MCP server + its own wiring). Default on.
  *  `link executor app|service` — who carries out a move answered in the app. */
 export function cmdLink(sub: string | undefined, json = false, arg?: string): void {
   if (sub === "executor") {
@@ -127,10 +127,10 @@ export function cmdLink(sub: string | undefined, json = false, arg?: string): vo
   } else if (sub && sub !== "status") die(LINK_USAGE);
   const s = linkStatus();
   if (json) console.log(JSON.stringify(s));
-  else console.log(`agent-config link ${s.enabled ? "ON" : "OFF"} — ${s.enabled ? "agent-config connects to `agent-switch mcp serve` and may raise and decide switch requests" : "agent-config does not connect; `mcp serve` offers no tools"}.`);
+  else console.log(`agent-config link ${s.enabled ? "ON" : "OFF"} — ${s.enabled ? "agent-config connects to `agent-nexus mcp serve` and may raise and decide switch requests" : "agent-config does not connect; `mcp serve` offers no tools"}.`);
 }
 
-/** `agent-switch pace [on|off|status] [--json]` — whether the service suggests a
+/** `agent-nexus pace [on|off|status] [--json]` — whether the service suggests a
  *  switch when accounts run at different paces. Default on; only ever asks. */
 export function cmdPace(sub: string | undefined, json = false): void {
   if (sub === "on" || sub === "off") {
@@ -139,14 +139,14 @@ export function cmdPace(sub: string | undefined, json = false): void {
       setPaceSuggest(on);
       logActivity("settings", null, `pace suggestions ${on ? "on" : "off"}`, "user changed it");
     }
-  } else if (sub && sub !== "status") die("usage: agent-switch pace [on|off|status] [--json]");
+  } else if (sub && sub !== "status") die("usage: agent-nexus pace [on|off|status] [--json]");
   const enabled = readPaceSuggest();
   if (json) console.log(JSON.stringify({ enabled }));
   else console.log(`Pace suggestions ${enabled ? "ON — the service asks to move a session when its account runs out well before its reset while another account would let room expire" : "OFF — only the limit ask (at 90 %) remains"}.`);
 }
 
 /** Which account and session started this process: the provider's own config
- *  env (set by the agent-switch wrapper), and for Claude the host's registry
+ *  env (set by the agent-nexus wrapper), and for Claude the host's registry
  *  entry of the parent process — an MCP server is the agent's direct child. */
 export function whoami(env: NodeJS.ProcessEnv = process.env, parentPid: number = process.ppid): { account: string | null; session: string | null; source: string } {
   const hosted = env.AGENT_SWITCH_HOST_PANE;
@@ -163,7 +163,7 @@ export function whoami(env: NodeJS.ProcessEnv = process.env, parentPid: number =
   return { account: null, session: null, source: "none" };
 }
 
-/** `agent-switch mcp serve` — the stdio MCP server agent-config connects to. */
+/** `agent-nexus mcp serve` — the stdio MCP server agent-config connects to. */
 export async function cmdMcpServe(): Promise<void> {
   await serveStdio(
     createMcpHandler({

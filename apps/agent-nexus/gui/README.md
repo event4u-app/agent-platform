@@ -1,15 +1,15 @@
-# agent-switch GUI (tray/menubar)
+# agent-nexus GUI (tray/menubar)
 
-A Tauri (Rust tray/window + React UI) client for `agent-switch`. It is a **client
+A Tauri (Rust tray/window + React UI) client for `agent-nexus`. It is a **client
 of the CLI** — it never re-implements profile or credential logic. It calls the
-`agent-switch <cmd> --json` contract and reads `daemon-state.json`.
+`agent-nexus <cmd> --json` contract and reads `daemon-state.json`.
 
 ## Contract (the only coupling to the core)
 
-- `agent-switch list --json` — profiles grouped by provider (identity/active/live).
-- `agent-switch status --json` — the **active** profile's own usage snapshot.
-- `agent-switch service status` — daemon health.
-- Actions call `agent-switch use|run|web`.
+- `agent-nexus list --json` — profiles grouped by provider (identity/active/live).
+- `agent-nexus status --json` — the **active** profile's own usage snapshot.
+- `agent-nexus service status` — daemon health.
+- Actions call `agent-nexus use|run|web`.
 
 No cross-account usage ranking or switch-on-limit exists here (the anti-rotation
 lock — see `agents/roadmaps/archive/road-to-agent-switch-autoswitch-rejected.md`).
@@ -30,7 +30,7 @@ npm run tauri build # package (.app/.dmg on macOS, .msi/.exe on Windows)
 - A tray icon at `src-tauri/icons/icon.png` (generate with `npm run tauri icon <src>`).
 - Platform webview: macOS/Windows ship one; Linux needs `webkit2gtk`.
 
-The `agent-switch` binary must be installed on your shell `PATH` — `npm link`
+The `agent-nexus` binary must be installed on your shell `PATH` — `npm link`
 in the repo root, or `npm install -g @event4u/agent-nexus`. A menu-bar
 app launched from Finder only inherits a minimal `PATH`, so on macOS/Linux the
 GUI recovers your real login-shell `PATH` at startup to find the binary.

@@ -95,7 +95,7 @@ const REAL = !!process.env.V3_REAL;
 function realBridge() {
   return async ({ program, args = [], options }) => {
     if (process.env.V3_CALLS) console.log("[real]", program, args.join(" "));
-    if (program !== "agent-switch") return { code: 1, signal: null, stdout: "", stderr: "not in the harness" };
+    if (program !== "agent-nexus") return { code: 1, signal: null, stdout: "", stderr: "not in the harness" };
     if (!READ_ONLY.some((ok) => ok(args))) { if (process.env.V3_CALLS) console.log("[blocked]", program, args.join(" ")); return { code: 0, signal: null, stdout: "", stderr: "" }; }
     // Async, so calls run side by side as they do in the app; a sync spawn queues them all.
     return new Promise((resolve) =>
@@ -112,7 +112,7 @@ function realBridge() {
  */
 function treeRows(home) {
   const now = Date.now();
-  const cwd = path.join(home, "dev", "agent-switch");
+  const cwd = path.join(home, "dev", "agent-nexus");
   const rt = (state, over = {}) => ({ state, source: "host", observedAt: now - 5_000, ...over });
   const r = (profile, id, over) => ({ provider: "claude", profile, sessionId: id, projectDir: "-dev-agent-switch", cwd, mtimeMs: now - 20_000, live: true, summary: null, ...over });
   const seat = (profile, id, label, runtime, kind = "council") => ({ kind, sessionKey: `claude/${profile}/${id}`, label, state: "running", source: "lineage", runtime });
@@ -147,7 +147,7 @@ function bridge(seed, kind) {
   const ok = (stdout) => ({ code: 0, signal: null, stdout: typeof stdout === "string" ? stdout : JSON.stringify(stdout), stderr: "" });
   return async ({ program, args = [], options }) => {
     if (program === "agent-config-version") return ok("18.2.0\n");
-    if (program !== "agent-switch" && !program.startsWith("as-read-")) return { code: 1, signal: null, stdout: "", stderr: "not in the harness" };
+    if (program !== "agent-nexus" && !program.startsWith("as-read-")) return { code: 1, signal: null, stdout: "", stderr: "not in the harness" };
     const [cmd, sub] = args;
     if (process.env.V3_CALLS) console.log("[call]", args.join(" "));
     const key = cmd === "host" && sub !== "list" ? `host-${sub}` : cmd === "engine" && sub === "restart" ? "engine-restart" : cmd;
@@ -200,7 +200,7 @@ function shape(seed, kind) {
     }
   }
   // Worktrees (D8): the two live sessions' folders become one repository, agent-config the
-  // main checkout and agent-switch a linked worktree of it, so "Group by project" shows sub-headers.
+  // main checkout and agent-nexus a linked worktree of it, so "Group by project" shows sub-headers.
   if (kind === "worktrees") {
     const dev = path.join(seed.home, "dev");
     const g = (cwd, ...args) => execFileSync("git", ["-C", cwd, "-c", "user.name=demo", "-c", "user.email=demo@example.com", ...args], { stdio: "ignore" });
@@ -209,7 +209,7 @@ function shape(seed, kind) {
     fs.writeFileSync(path.join(repo, "README.md"), "demo\n");
     g(repo, "add", ".");
     g(repo, "commit", "-qm", "init");
-    g(repo, "worktree", "add", "-q", "-b", "readme-shots", path.join(dev, "agent-switch"));
+    g(repo, "worktree", "add", "-q", "-b", "readme-shots", path.join(dev, "agent-nexus"));
   }
 }
 

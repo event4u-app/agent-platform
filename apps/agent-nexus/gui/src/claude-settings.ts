@@ -1,4 +1,4 @@
-/** Settings › Claude Code: what `agent-switch claude-settings status --json`
+/** Settings › Claude Code: what `agent-nexus claude-settings status --json`
  *  returns, and how the page groups it. One file (~/.claude/settings.json)
  *  applies to every Claude account; the CLI does the merge. Pure. */
 

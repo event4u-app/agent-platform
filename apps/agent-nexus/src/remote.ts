@@ -6,7 +6,7 @@
  *  - R1 Claude Remote Control: AS only adds `--remote-control <name>` when a
  *    hosted Claude session starts. Anthropic's channel decides which devices
  *    connect and how they are revoked; AS opens nothing and cannot limit it.
- *  - R2 own tunnel over SSH: `ssh <host> agent-switch remote rpc`. SSH is the
+ *  - R2 own tunnel over SSH: `ssh <host> agent-nexus remote rpc`. SSH is the
  *    authentication, and an SSH login is the owner — it could run any command.
  *    `remote rpc` is a narrow convenience surface, not a sandbox.
  *  - R3 relay, and the phone web client inside the tailnet: not built.
@@ -66,7 +66,7 @@ export function setSsh(on: boolean, file: string = REMOTE_FILE): RemoteSettings 
 /** A Remote Control name from a title: letters, digits, space, `._-`, 1–60. Pure. */
 export function remoteControlName(title: string): string {
   const n = title.replace(/[^A-Za-z0-9 ._-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60).trim();
-  return n || "agent-switch";
+  return n || "agent-nexus";
 }
 
 /**
@@ -113,7 +113,7 @@ export async function rpc(line: string, deps: RpcDeps, settings: RemoteSettings)
   }
   const id = typeof req?.id === "string" || typeof req?.id === "number" ? req.id : null;
   if (id === null || typeof req.method !== "string") return { id, ok: false, error: { code: "bad_request", message: "id and method are required" } };
-  if (!settings.ssh) return { id, ok: false, error: { code: "off", message: "remote over SSH is off (agent-switch remote ssh on)" } };
+  if (!settings.ssh) return { id, ok: false, error: { code: "off", message: "remote over SSH is off (agent-nexus remote ssh on)" } };
   if (!Object.hasOwn(RPC_METHODS, req.method)) return { id, ok: false, error: { code: "not_implemented", message: `no remote method ${req.method.slice(0, 60)}` } };
   const m = req.method as RpcMethod;
   if (m === "needs.list") return { id, ok: true, result: deps.needs() };

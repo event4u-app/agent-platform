@@ -1,7 +1,8 @@
 // Agent Nexus's own identity. Every identifier that
 // would let it be mistaken for Agent Switch, or replace it, is pinned here.
-// What stays Switch's on purpose: the `agent-switch` command, the state root
-// ~/.agent-switch, the link contract (another tool depends on all three).
+// What stays shared with Switch on purpose: the state root ~/.agent-switch and
+// the link contract. The command is `agent-nexus` alone, so both products can be
+// installed side by side; beside Nexus, Switch passes its commands on to it.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -25,10 +26,13 @@ test("npm name is @event4u/agent-nexus in the manifest, the lockfile and the cod
   assert.match(read("gui", "src", "updates.ts"), /export const NPM_PACKAGE = "@event4u\/agent-nexus";/);
 });
 
-test("both commands point at the same file; the GUI keeps calling agent-switch", () => {
-  assert.deepEqual(json("package.json").bin, { "agent-switch": "dist/index.js", "agent-nexus": "dist/index.js" });
-  const shell = read("gui", "src-tauri", "src", "pty.rs");
-  assert.match(shell, /const BIN: &str = "agent-switch";/);
+test("the one command is agent-nexus, and the app calls nothing else", () => {
+  assert.deepEqual(json("package.json").bin, { "agent-nexus": "dist/index.js" });
+  const lock = json("..", "..", "package-lock.json");
+  assert.deepEqual(lock.packages["apps/agent-nexus"].bin, { "agent-nexus": "dist/index.js" });
+  assert.match(read("gui", "src-tauri", "src", "pty.rs"), /const BIN: &str = "agent-nexus";/);
+  assert.match(read("gui", "src-tauri", "src", "cli.rs"), /const DEFAULT_PROGRAM: &str = "agent-nexus";/);
+  assert.match(read("gui", "src", "cli-command.ts"), /export type CliProgram = "agent-nexus" \| "agent-config";/);
 });
 
 test("the desktop shell: bundle id, product name, Cargo and npm names, window and tray titles", () => {

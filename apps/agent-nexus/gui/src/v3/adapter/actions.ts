@@ -85,7 +85,7 @@ export interface DispatchDeps {
   needs: () => readonly NeedItem[];
   /** The switch requests shared with agent-config; a move answers them. */
   requests?: () => readonly SwitchRequestRow[];
-  /** Who carries out a move answered here (`agent-switch link executor`); read
+  /** Who carries out a move answered here (`agent-nexus link executor`); read
    *  when the user answers. Absent or unreadable → the app. */
   executor?: () => Promise<"app" | "service">;
   /** The background service (the engine) is stopped: nothing is handed to it. */

@@ -1,5 +1,5 @@
 /**
- * `agent-switch launch <claude|codex> --config-dir DIR -- <args>`: what the shell
+ * `agent-nexus launch <claude|codex> --config-dir DIR -- <args>`: what the shell
  * wrapper runs after `dir --guard` picked the account. An interactive start runs
  * in Agent Nexus's host and this terminal becomes one view of it, so the app can
  * type into the same session (road-to-terminal-sessions-in-sync). Anything else
@@ -102,7 +102,7 @@ export async function launch(provider: SyncProvider, dir: string, argv: readonly
     });
   } catch (e) {
     fs.rmSync(envFile, { force: true });
-    d.log(`agent-switch: could not start it in Agent Nexus (${(e as Error).message}); starting it in this terminal only.`);
+    d.log(`agent-nexus: could not start it in Agent Nexus (${(e as Error).message}); starting it in this terminal only.`);
     return LAUNCH_PLAIN_EXIT;
   }
   const viewer = `term${crypto.randomBytes(4).toString("hex")}`;
@@ -119,7 +119,7 @@ export async function launch(provider: SyncProvider, dir: string, argv: readonly
     d.host.end(s.key);
     return state?.status ?? 0;
   }
-  d.log(`agent-switch: ${s.key} keeps running in Agent Nexus. Back to it here: agent-switch host attach ${s.key}`);
+  d.log(`agent-nexus: ${s.key} keeps running in Agent Nexus. Back to it here: agent-nexus host attach ${s.key}`);
   return 0;
 }
 
@@ -182,7 +182,7 @@ export function realLaunchDeps(): LaunchDeps {
   };
 }
 
-/** `agent-switch launch <provider> --config-dir DIR -- <args…>` (the shell wrapper's call). */
+/** `agent-nexus launch <provider> --config-dir DIR -- <args…>` (the shell wrapper's call). */
 export async function cmdLaunch(rest: readonly string[]): Promise<void> {
   const sep = rest.indexOf("--");
   const own = sep >= 0 ? rest.slice(0, sep) : [...rest];
@@ -191,14 +191,14 @@ export async function cmdLaunch(rest: readonly string[]): Promise<void> {
   const at = own.indexOf("--config-dir");
   const dir = at >= 0 ? own[at + 1] : undefined;
   if ((provider !== "claude" && provider !== "codex") || !dir) {
-    console.error("usage: agent-switch launch <claude|codex> --config-dir DIR -- <args…>");
+    console.error("usage: agent-nexus launch <claude|codex> --config-dir DIR -- <args…>");
     process.exit(LAUNCH_PLAIN_EXIT);
   }
   let code: number;
   try {
     code = await launch(provider, dir, argv, realLaunchDeps());
   } catch (e) {
-    if (!(e instanceof HostUnavailable)) console.error(`agent-switch: ${(e as Error).message}; starting it in this terminal only.`);
+    if (!(e instanceof HostUnavailable)) console.error(`agent-nexus: ${(e as Error).message}; starting it in this terminal only.`);
     code = LAUNCH_PLAIN_EXIT;
   }
   process.exit(code);

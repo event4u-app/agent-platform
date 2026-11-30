@@ -7,26 +7,26 @@
  * plugins, rules, skills, commands, Desktop extensions and MCP config — becomes
  * the target's desired state at once and is applied as soon as that is safe:
  *
- *   - before every start through agent-switch, for that profile;
- *   - on `agent-switch sync`, which agent-config runs after `install` / `upgrade`;
+ *   - before every start through agent-nexus, for that profile;
+ *   - on `agent-nexus sync`, which agent-config runs after `install` / `upgrade`;
  *   - every few minutes from the engine, which also delivers what had to wait.
  *
  * Ownership, so a target's own things survive:
  *   - settings.json: the global-wins merge of claude-settings.ts, unchanged;
  *   - skills/, commands/, agents/, CLAUDE.md, keybindings.json: linked to the
  *     source when the target has none of its own (share.ts);
- *   - rules/: managed links, file by file. A file agent-switch linked follows
+ *   - rules/: managed links, file by file. A file agent-nexus linked follows
  *     the source, including its removal; a file the target has on its own stays;
  *   - plugins: replayed with `claude plugin` under the target's config dir, never
- *     copied. Plugins only the target has stay; agent-switch uninstalls only a
+ *     copied. Plugins only the target has stay; agent-nexus uninstalls only a
  *     plugin it installed itself. A version `claude plugin update` cannot match
  *     is reported as `differs`, never claimed as in step;
  *   - Desktop: the config merge of desktop-settings.ts, and the extension
  *     folders entry by entry. Only while that profile's app is closed: when it
- *     is open, or when agent-switch cannot tell, the update waits.
+ *     is open, or when agent-nexus cannot tell, the update waits.
  *
  * `confirmNew` (default off: everything is applied automatically) holds new
- * plugins and new Desktop extensions until `agent-switch sync approve`; updates
+ * plugins and new Desktop extensions until `agent-nexus sync approve`; updates
  * of what a target already has always go through.
  * Logins and account-bound settings never travel (claude-settings.ts,
  * desktop-settings.ts).
@@ -76,11 +76,11 @@ export interface TargetRecord {
   applied?: string;
   /** Fingerprint of the source plugin inventory as last replayed. */
   pluginsApplied?: string;
-  /** Plugins agent-switch installed in this target (uninstalled with the source's). */
+  /** Plugins agent-nexus installed in this target (uninstalled with the source's). */
   ownedPlugins?: string[];
-  /** Followed tree files → the source hash when agent-switch placed them. */
+  /** Followed tree files → the source hash when agent-nexus placed them. */
   ownedFiles?: Record<string, string>;
-  /** Desktop folder entries agent-switch put there, per folder. */
+  /** Desktop folder entries agent-nexus put there, per folder. */
   ownedEntries?: Record<string, string[]>;
   /** New items held by confirmNew: `plugin:<id>` / `extension:<folder>/<name>`. */
   awaiting?: string[];
@@ -106,7 +106,7 @@ function followPath(root: string): string {
 export function readFollow(root = ROOT): FollowFile {
   try {
     const raw = JSON.parse(fs.readFileSync(followPath(root), "utf8"));
-    if (typeof raw?.schema === "number" && raw.schema > 1) throw new Error(`${FOLLOW_FILE} was written by a newer agent-switch (schema ${raw.schema}) — update agent-switch.`);
+    if (typeof raw?.schema === "number" && raw.schema > 1) throw new Error(`${FOLLOW_FILE} was written by a newer agent-nexus (schema ${raw.schema}) — update agent-nexus.`);
     return followOf(raw);
   } catch (err: any) {
     if (err?.code === "ENOENT" || err instanceof SyntaxError) return emptyFile();
@@ -327,7 +327,7 @@ function linkFile(from: string, to: string): boolean {
  * once. Where links are not allowed (Windows without Developer Mode) the file
  * is copied instead.
  *
- * A file agent-switch placed before (in `owned`) follows the source — one the
+ * A file agent-nexus placed before (in `owned`) follows the source — one the
  * target replaced with its own content is kept once as `<file>.pre-follow`,
  * then linked again; one the source removed is removed. A file the target has
  * on its own stays. A `dst` that is a link is shared already and left alone.
@@ -443,7 +443,7 @@ export interface PluginOutcome {
 /**
  * Make the target's plugins match the source's: add missing marketplaces,
  * install missing plugins (held back by `confirmNew` unless approved), update
- * ones whose version differs, uninstall the ones agent-switch installed and the
+ * ones whose version differs, uninstall the ones agent-nexus installed and the
  * source no longer has. Plugins only the target has stay.
  */
 export function reconcilePlugins(
@@ -465,7 +465,7 @@ export function reconcilePlugins(
     if (marketsReady.has(m)) return true;
     const spec = src.markets[m];
     if (!spec) {
-      out.failed.push(`marketplace ${m}: the source names no location agent-switch can add`);
+      out.failed.push(`marketplace ${m}: the source names no location agent-nexus can add`);
       return false;
     }
     if (!run(["marketplace", "add", spec])) return false;
@@ -555,7 +555,7 @@ export interface DesktopOutcome {
 /**
  * Apply a Desktop source to a closed target: the config files merged
  * (desktop-settings.ts), the extension folders entry by entry. An entry only
- * the target has stays; one agent-switch put there and the source dropped goes.
+ * the target has stays; one agent-nexus put there and the source dropped goes.
  * The first time a config file changes, the target's version is kept as
  * `<file>.pre-follow`.
  */
@@ -694,7 +694,7 @@ export function syncDesktopTarget(f: FollowFile, env: FollowEnv, profile: string
   if (!opts.force && prev?.applied === fp && !approvalWaiting && prev.state !== "pending-app-running") return prev;
   const running = env.runState(dst);
   if (running !== "closed") {
-    return record(env, prev, { state: "pending-app-running", detail: running === "running" ? "Claude Desktop is open on this profile — applied once it is closed" : "cannot tell whether Claude Desktop is open — applied before the next start through agent-switch" });
+    return record(env, prev, { state: "pending-app-running", detail: running === "running" ? "Claude Desktop is open on this profile — applied once it is closed" : "cannot tell whether Claude Desktop is open — applied before the next start through agent-nexus" });
   }
   try {
     const r = applyDesktop(appId, src, dst, prev?.ownedEntries ?? {}, { confirmNew: f.confirmNew, approved });
@@ -737,7 +737,7 @@ export function syncAll(env: FollowEnv = liveEnv(), opts: SyncOptions & { profil
   return out ?? report(readFollow(env.root), env, false);
 }
 
-/** Before a Desktop start through agent-switch: apply what waits for this profile. */
+/** Before a Desktop start through agent-nexus: apply what waits for this profile. */
 export function syncDesktopBeforeLaunch(profile: string, env: FollowEnv = liveEnv()): TargetRecord | null {
   return withLock(env.root, () => {
     const f = readFollow(env.root);

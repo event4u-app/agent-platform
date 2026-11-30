@@ -1,6 +1,6 @@
 /**
  * Which profile a new session in a folder gets, and why — the logic behind
- * `agent-switch dir` (the shell wrapper's hot path) and `dir --json`.
+ * `agent-nexus dir` (the shell wrapper's hot path) and `dir --json`.
  *
  * Order: folder rule (to a profile, or to a pool) > balanced plain start > active
  * profile > none. A disabled or missing rule profile, like a pool that cannot
@@ -15,7 +15,7 @@
  * and when the pool is gone or has no usable member the start is refused
  * (`blocked`) rather than run on an account outside it. No
  * network call happens here — only the cache the daemon / `status` already wrote.
- * The background service (`agent-switch service`) is what keeps that cache
+ * The background service (`agent-nexus service`) is what keeps that cache
  * fresh for pool members: it polls every member of a pool a folder rule targets.
  *
  * Live sessions: under guard `block` a member that already holds a live
@@ -153,12 +153,12 @@ export function resolveForDir(i: ResolveInputs): Resolution {
     const id = poolIdOf(i.mapping.name);
     why.push(`Rule: ${rule(i.mapping)} → pool ${id}`);
     const pool = i.pool(id);
-    if (!pool) return refuse(why, `pool ${id} no longer exists — bind the folder anew or remove the rule (agent-switch unmap)`);
+    if (!pool) return refuse(why, `pool ${id} no longer exists — bind the folder anew or remove the rule (agent-nexus unmap)`);
     const considered = pool.members.map(parseMember).filter((m) => m && m.provider === i.providerId) as {
       provider: ProviderId;
       name: string;
     }[];
-    if (considered.length === 0) return refuse(why, `pool ${id} has no ${i.providerId} profile — add one with agent-switch pool add`);
+    if (considered.length === 0) return refuse(why, `pool ${id} has no ${i.providerId} profile — add one with agent-nexus pool add`);
     const members = considered.map((m) => m.name);
     const best = pickBalanced(i, members, why, null);
     if (best) return { name: best, why };
@@ -172,7 +172,7 @@ export function resolveForDir(i: ResolveInputs): Resolution {
       return { name: shared, why, note: shareNote(i, shared, why) };
     }
     why.push(`No member of pool ${id} has fresh usage`);
-    why.push("Usage comes from the background service or the open desktop app — keep one running (agent-switch service install)");
+    why.push("Usage comes from the background service or the open desktop app — keep one running (agent-nexus service install)");
     if (i.active && anyone.includes(i.active)) {
       why.push(`Using the plain-start account ${i.providerId}/${i.active}, a member of pool ${id}`);
       return { name: i.active, why };
@@ -187,8 +187,8 @@ export function resolveForDir(i: ResolveInputs): Resolution {
     const key = `${i.providerId}/${i.mapping.name}`;
     const flag = i.providerId === "claude" ? "" : ` --provider ${i.providerId}`;
     why.push(`Rule: ${rule(i.mapping)} → ${key}`);
-    if (!i.exists(i.mapping.name)) return refuse(why, `${key} no longer exists — bind the folder anew (agent-switch map) or remove the rule (agent-switch unmap)`);
-    if (i.disabled?.(i.mapping.name)) return refuse(why, `${key} is disabled — turn it back on (agent-switch enable ${i.mapping.name}${flag}) or change the rule`);
+    if (!i.exists(i.mapping.name)) return refuse(why, `${key} no longer exists — bind the folder anew (agent-nexus map) or remove the rule (agent-nexus unmap)`);
+    if (i.disabled?.(i.mapping.name)) return refuse(why, `${key} is disabled — turn it back on (agent-nexus enable ${i.mapping.name}${flag}) or change the rule`);
     return giveWayIfBusy(i, i.mapping.name, why) ?? { name: i.mapping.name, why };
   }
   return balancePlain(i, why);
@@ -235,7 +235,7 @@ function balanceAll(i: ResolveInputs, names: string[], why: string[]): Resolutio
 function preferredStart(i: ResolveInputs, why: string[], label: "default" | "ask"): Resolution | null {
   const a = i.active;
   if (!a || !i.exists(a)) {
-    why.push(`Strategy ${label} — no preferred account (agent-switch use <name>), balancing instead`);
+    why.push(`Strategy ${label} — no preferred account (agent-nexus use <name>), balancing instead`);
     return null;
   }
   const key = `${i.providerId}/${a}`;
@@ -260,7 +260,7 @@ function preferredStart(i: ResolveInputs, why: string[], label: "default" | "ask
 function fillPreferred(i: ResolveInputs, why: string[]): Resolution | null {
   const a = i.active;
   if (!a || !i.exists(a)) {
-    why.push("Strategy fill needs a preferred account (agent-switch use <name>) — balancing instead");
+    why.push("Strategy fill needs a preferred account (agent-nexus use <name>) — balancing instead");
     return null;
   }
   const key = `${i.providerId}/${a}`;

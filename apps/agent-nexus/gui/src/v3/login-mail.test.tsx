@@ -64,7 +64,7 @@ describe("addMailbox — the app may actually start the sign-in", () => {
     expect(JSON.parse(written[0]!)).toMatchObject({ kind: "imap", preset: "gmail", user: "me@gmail.com", password: "pw" });
     // The bug of 2026-11-29: a call allowed to execute but not to spawn refused every add.
     const entry = (JSON.parse(allowlistRaw) as { commands: { id: string; spawn?: boolean; windows: string[]; args: unknown[] }[] }).commands.find((c) => c.id === "mail-add")!;
-    expect(scope).toBe("agent-switch");
+    expect(scope).toBe("agent-nexus");
     expect(entry.spawn && entry.windows.includes("main")).toBe(true);
     expect(entry.args).toEqual(argv);
     expect(argv.join(" ")).not.toContain("pw");

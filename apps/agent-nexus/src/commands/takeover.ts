@@ -95,12 +95,12 @@ function resumeInPlace(providerId: ProviderId, target: string, resumeArgs: strin
 }
 
 /**
- * `agent-switch handoff extract <id> --from <profile> --to <targetProvider> [--print-only] [--json]`
+ * `agent-nexus handoff extract <id> --from <profile> --to <targetProvider> [--print-only] [--json]`
  * — compose a metadata-only brief from the SOURCE session (`--provider`/`--from`)
  * for handing off to `--to` (target provider). Writes a 0600 brief file unless
  * `--print-only`. Reads no transcript body.
  *
- * `agent-switch handoff seed --to <profile> [--provider P] --brief <path>` —
+ * `agent-nexus handoff seed --to <profile> [--provider P] --brief <path>` —
  * open the TARGET agent INTERACTIVELY (pty) with a prompt that references the
  * brief BY PATH (content never enters argv). The source session is untouched.
  */
@@ -113,7 +113,7 @@ export function cmdHandoff(
   if (sub === "extract") {
     const sessionId = positional[0];
     if (!sessionId || typeof flags.to !== "string") {
-      die("usage: agent-switch handoff extract <session-id> --from <profile> --to <target-provider> [--provider claude|codex] [--print-only] [--json]");
+      die("usage: agent-nexus handoff extract <session-id> --from <profile> --to <target-provider> [--provider claude|codex] [--print-only] [--json]");
     }
     try {
       assertValidSessionId(sessionId);
@@ -132,20 +132,20 @@ export function cmdHandoff(
     }
     const briefPath = writeBrief(cfg, sessionId, brief);
     if (flags.json) console.log(JSON.stringify({ provider: providerId, profile: srcProfile, sessionId, targetProvider, briefPath }, null, 2));
-    else console.log(`Wrote handoff brief: ${briefPath}\nSeed the target with: agent-switch handoff seed --to <profile> --provider ${targetProvider} --brief ${briefPath}`);
+    else console.log(`Wrote handoff brief: ${briefPath}\nSeed the target with: agent-nexus handoff seed --to <profile> --provider ${targetProvider} --brief ${briefPath}`);
     return;
   }
 
   if (sub === "seed") {
     if (typeof flags.to !== "string" || typeof flags.brief !== "string") {
-      die("usage: agent-switch handoff seed --to <profile> [--provider claude|codex] --brief <path>");
+      die("usage: agent-nexus handoff seed --to <profile> [--provider claude|codex] --brief <path>");
     }
     const target = requireProfile(providerId, flags.to, "handoff seed --to");
     const briefPath = path.resolve(flags.brief);
     if (!fs.existsSync(briefPath)) die(`brief not found: ${briefPath}`);
     const prompt = seedPrompt(briefPath);
     if (flags["print-only"]) {
-      console.log(`agent-switch run ${target} --provider ${providerId} -- ${JSON.stringify(prompt)}`);
+      console.log(`agent-nexus run ${target} --provider ${providerId} -- ${JSON.stringify(prompt)}`);
       return;
     }
     // Interactive launch (auth is interactive — spike h1). Source untouched.
@@ -153,11 +153,11 @@ export function cmdHandoff(
     return;
   }
 
-  die("usage: agent-switch handoff extract|seed ...");
+  die("usage: agent-nexus handoff extract|seed ...");
 }
 
 /**
- * `agent-switch takeover <session-id> --to <profile>` — move a session between
+ * `agent-nexus takeover <session-id> --to <profile>` — move a session between
  * two Claude profiles and resume it there. Move by default; `--keep-source`
  * copies and forces `--fork-session` on the target (fresh id there) so two
  * profiles never both own a file under one session id. See the roadmap's
@@ -174,9 +174,9 @@ export function cmdTakeover(
   }
   if (!sessionId || typeof flags.to !== "string") {
     die(
-      "usage: agent-switch takeover <session-id> --to <profile> [--provider claude|codex] [--from <profile>] " +
+      "usage: agent-nexus takeover <session-id> --to <profile> [--provider claude|codex] [--from <profile>] " +
         "[--keep-source] [--stop-source] [--print-only] [--force] [--json]\n" +
-        "       (list candidates with: agent-switch sessions)",
+        "       (list candidates with: agent-nexus sessions)",
     );
   }
   const target = requireProfile(providerId, flags.to, "takeover --to");
@@ -209,7 +209,7 @@ export function cmdTakeover(
   if (hits.length === 0) {
     const desktop = desktopScan().locations.filter((l) => l.sessionId === sessionId && candidates.includes(l.profile));
     if (desktop.length > 0) return takeoverDesktop(sessionId, target, desktop, { keepSource, inPlace, json, force: !!flags.force });
-    die(`session ${sessionId} not found in any claude profile (see: agent-switch sessions)`);
+    die(`session ${sessionId} not found in any claude profile (see: agent-nexus sessions)`);
   }
   if (hits.length > 1) {
     die(
@@ -255,7 +255,7 @@ export function cmdTakeover(
   }
 
   const resumeArgs = ["--resume", sessionId, ...(keepSource ? ["--fork-session"] : []), ...(prompt ? [prompt] : [])];
-  const resumeCommand = `agent-switch run ${target} -- ${resumeArgs.map(shellQuote).join(" ")}`;
+  const resumeCommand = `agent-nexus run ${target} -- ${resumeArgs.map(shellQuote).join(" ")}`;
   // The resumed session reports where it came from (docs/lineage-contract.md).
   const continued = { AGENT_SWITCH_PARENT_SESSION: `claude/${source}/${sessionId}`, AGENT_SWITCH_PARENT_KIND: "continued_from" };
 
@@ -387,7 +387,7 @@ function takeoverDesktop(
   } catch (err) {
     die(String((err as Error)?.message ?? err));
   }
-  const resumeCommand = `agent-switch open claude-desktop ${target}`;
+  const resumeCommand = `agent-nexus open claude-desktop ${target}`;
   if (opts.json) {
     console.log(JSON.stringify({ sessionId, from: loc.profile, to: target, surface: "desktop-app", transferred: moved.actions, shared: false, resumeCommand }, null, 2));
     return;
@@ -495,7 +495,7 @@ function takeoverCodex(
     .map((p) => ({ profile: p, loc: locateCodexSession(configDir("codex", p), sessionId) }))
     .filter((h) => h.loc !== null);
   if (hits.length === 0) {
-    die(`session ${sessionId} not found in any codex profile (see: agent-switch sessions --provider codex)`);
+    die(`session ${sessionId} not found in any codex profile (see: agent-nexus sessions --provider codex)`);
   }
   if (hits.length > 1) {
     die(
@@ -517,7 +517,7 @@ function takeoverCodex(
   }
 
   const resumeArgs = ["resume", sessionId, ...(opts.prompt ? [opts.prompt] : [])];
-  const resumeCommand = `agent-switch run ${target} --provider codex -- ${resumeArgs.map(shellQuote).join(" ")}`;
+  const resumeCommand = `agent-nexus run ${target} --provider codex -- ${resumeArgs.map(shellQuote).join(" ")}`;
 
   carryCodexTrust(configDir("codex", source), configDir("codex", target), [codexSessionMeta(loc.rollout)?.cwd ?? null, process.cwd()]);
 

@@ -204,7 +204,7 @@ export function AppearanceSettings({ a, prefersDark, onChange }: { a: Appearance
 
 // ---------- Open in ----------
 
-/** One row of `agent-switch open-targets <session> --json`. */
+/** One row of `agent-nexus open-targets <session> --json`. */
 export interface OpenTarget {
   target: string;
   label: string;
@@ -431,7 +431,7 @@ export function RemoteSettings({ claudeAccounts, remoteControl, ssh, on }: { cla
               <span className="text-[11px] text-ac-muted">Codex: use the ChatGPT app's remote connections</span>
             </div>
           </Stage>
-          <Stage icon={Wifi} state={ssh ? "on" : "off"} title="Own tunnel (SSH / Tailscale)" detail="ssh <this machine> agent-switch remote rpc — open approvals, allow once or deny. An SSH login is you; the phone web client inside your tailnet comes later." onToggle={on.ssh}>
+          <Stage icon={Wifi} state={ssh ? "on" : "off"} title="Own tunnel (SSH / Tailscale)" detail="ssh <this machine> agent-nexus remote rpc — open approvals, allow once or deny. An SSH login is you; the phone web client inside your tailnet comes later." onToggle={on.ssh}>
             <div className="mt-3 grid grid-cols-3 gap-2 text-[11px] text-ac-muted">
               <span className="inline-flex items-center gap-1.5">
                 <Lock className="size-3.5" /> SSH is the sign-in

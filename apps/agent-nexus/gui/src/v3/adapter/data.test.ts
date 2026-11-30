@@ -610,15 +610,15 @@ describe("pieces", () => {
 
   it("startCommand shows the model, thinking and worktree the start will use; your terminal is a new window of it", () => {
     const p = { folder: "/r", gitState: null, worktree: true, tool: "claude" as const, model: "opus", thinking: "high", where: "hosted" as const };
-    expect(startCommand(p, "work")).toBe("agent-switch host start work --provider claude --cwd /r --model opus --effort high --worktree");
-    expect(startCommand({ ...p, where: "terminal", worktree: false }, "work")).toBe("agent-switch run work --provider claude --cwd /r --model opus --effort high --new-window");
+    expect(startCommand(p, "work")).toBe("agent-nexus host start work --provider claude --cwd /r --model opus --effort high --worktree");
+    expect(startCommand({ ...p, where: "terminal", worktree: false }, "work")).toBe("agent-nexus run work --provider claude --cwd /r --model opus --effort high --new-window");
   });
 
   it("startCommand quotes what needs it; without an account the CLI routes; under ask the account is still to be chosen", () => {
     const p = { folder: "/r/my app", gitState: null, worktree: false, tool: "claude" as const, model: "", thinking: "", where: "hosted" as const };
-    expect(startCommand(p, "work")).toBe("agent-switch host start work --provider claude --cwd '/r/my app'");
-    expect(startCommand({ ...p, where: "terminal", tool: "codex", folder: "/r" }, null)).toBe("agent-switch run --provider codex --cwd /r --new-window");
-    expect(startCommand({ ...p, where: "terminal", folder: "/r" }, "ask")).toBe("agent-switch run <account> --provider claude --cwd /r --new-window");
+    expect(startCommand(p, "work")).toBe("agent-nexus host start work --provider claude --cwd '/r/my app'");
+    expect(startCommand({ ...p, where: "terminal", tool: "codex", folder: "/r" }, null)).toBe("agent-nexus run --provider codex --cwd /r --new-window");
+    expect(startCommand({ ...p, where: "terminal", folder: "/r" }, "ask")).toBe("agent-nexus run <account> --provider claude --cwd /r --new-window");
   });
 
   it("startKey: a folder in a worktree or a subfolder is remembered under its main repository", () => {
@@ -692,7 +692,7 @@ describe("start dialog routing", () => {
     const facts = toV3Data(vm, emptyFeeds(), env({ plan, draft, route: { profile: "codex/cy", why: ["folder rule ~/r → cy"], for: { tool: "codex", folder: "/r/app" } } })).newSession.facts;
     expect(facts.account.name).toBe("cy");
     expect(facts.account.limits.tool).toBe("codex");
-    expect(facts.command).toBe("agent-switch run --provider codex --cwd /r/app --effort medium --new-window");
+    expect(facts.command).toBe("agent-nexus run --provider codex --cwd /r/app --effort medium --new-window");
     // A route read for another tool or folder is not this plan's: the tool's default stands in.
     const stale = toV3Data(vm, emptyFeeds(), env({ plan, draft, route: { profile: "claude/work", why: ["x"], for: { tool: "claude", folder: "/r/app" } } })).newSession.facts;
     expect([stale.account.name, stale.account.why]).toEqual(["cx", []]);
@@ -703,7 +703,7 @@ describe("start dialog routing", () => {
     const draft = { ...env().plan, account: "side" };
     const facts = toV3Data(vm, emptyFeeds(), env({ draft, route: { profile: "claude/work", why: ["work has room"], for: { tool: "claude", folder: "/r/app" } } })).newSession.facts;
     expect([facts.account.name, facts.account.color, facts.account.chosen, facts.account.why]).toEqual(["side", "pink", true, []]);
-    expect(facts.command).toMatch(/^agent-switch host start side /);
+    expect(facts.command).toMatch(/^agent-nexus host start side /);
     expect(facts.accounts.claude.map((a) => a.name)).toEqual(["work", "side"]);
   });
 

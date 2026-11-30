@@ -1,4 +1,4 @@
-//! Agent Nexus's own sign-in window (owner, 2026-11-29): `agent-switch login`
+//! Agent Nexus's own sign-in window (owner, 2026-11-29): `agent-nexus login`
 //! running in the app's terminal hands the provider's sign-in page here instead
 //! of to a browser, and later the login mail's link, so the whole sign-in —
 //! page, magic link, consent — happens in one window the app owns.

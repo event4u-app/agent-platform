@@ -1,5 +1,5 @@
 /** Hints that help the user get more out of an account (roadmap
- *  road-to-a-chat-that-reads-well Phase 6), from agent-switch's own numbers:
+ *  road-to-a-chat-that-reads-well Phase 6), from agent-nexus's own numbers:
  *  the session's context, its prompt cache and its account's 5-hour window.
  *  Claude Code's own tip ("new task? /clear to save …") is drawn in its
  *  terminal only and never reaches a transcript, so the chat derives its

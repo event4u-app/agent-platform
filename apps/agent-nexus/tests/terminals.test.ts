@@ -93,5 +93,5 @@ test("commandPlan: the chosen terminal runs the line; one that cannot (Warp) han
 
 test("attachLine: this very CLI joins the hosted session; the key cannot break out of its quotes", () => {
   assert.equal(attachLine("'/n/node' '/x/index.js'", "claude/work/abc"), "'/n/node' '/x/index.js' host attach 'claude/work/abc'");
-  assert.equal(attachLine("agent-switch", "a'b"), `agent-switch host attach 'a'\\''b'`);
+  assert.equal(attachLine("agent-nexus", "a'b"), `agent-nexus host attach 'a'\\''b'`);
 });

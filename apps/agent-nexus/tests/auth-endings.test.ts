@@ -25,7 +25,7 @@ test("3.5: a lent profile reads lent with the restore command, not \"No stored l
   assert.equal(s.state, "lent");
   assert.equal(s.ending, "lent");
   assert.equal(s.lentTo, "p");
-  assert.equal(s.detail, "Lent to p — `agent-switch rebind --restore --profile p` ends it");
+  assert.equal(s.detail, "Lent to p — `agent-nexus rebind --restore --profile p` ends it");
   assert.doesNotMatch(s.detail, /No stored login/);
 });
 

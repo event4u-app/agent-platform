@@ -152,10 +152,10 @@ test("renderGuardMessage: a refusal names the holder and every way forward", () 
   assert.match(msg, /pid 4242/);
   assert.match(msg, /started 5m ago/);
   assert.match(msg, /\/repo\/foo/);
-  assert.match(msg, /agent-switch use <other-profile>/);
+  assert.match(msg, /agent-nexus use <other-profile>/);
   assert.match(msg, /--force/);
-  assert.match(msg, /agent-switch guard warn/);
-  assert.match(msg, /agent-switch guard off/);
+  assert.match(msg, /agent-nexus guard warn/);
+  assert.match(msg, /agent-nexus guard off/);
 });
 
 test("renderGuardMessage: exactly ONE override is offered, matching the caller", () => {
@@ -171,15 +171,15 @@ test("renderGuardMessage: exactly ONE override is offered, matching the caller",
 
 test("renderGuardMessage: free profiles are named, not left for the user to look up", () => {
   const one = renderGuardMessage({ profile: "work", binary: "claude", verdict: "refuse", inspection: LOADED, alternatives: ["privat"] });
-  assert.match(one, /agent-switch use privat/);
+  assert.match(one, /agent-nexus use privat/);
   assert.doesNotMatch(one, /also free/);
 
   const many = renderGuardMessage({ profile: "work", binary: "claude", verdict: "refuse", inspection: LOADED, alternatives: ["privat", "event4u"] });
-  assert.match(many, /agent-switch use privat/);
+  assert.match(many, /agent-nexus use privat/);
   assert.match(many, /also free: event4u/);
 
   const none = renderGuardMessage({ profile: "work", binary: "claude", verdict: "refuse", inspection: LOADED, alternatives: [] });
-  assert.match(none, /agent-switch use <other-profile>/);
+  assert.match(none, /agent-nexus use <other-profile>/);
 });
 
 test("renderGuardMessage: the `use` context describes what happens NEXT, not what just did", () => {
@@ -207,7 +207,7 @@ test("renderGuardMessage: the action column is wide enough for its widest action
     // the longest action can never run into its own text.
     assert.match(line, /^ {2}\S.*\S {2,}\S/, `columns collide: ${JSON.stringify(line)}`);
   }
-  assert.match(msg, /agent-switch use a-rather-long-profile-name {2,}switch to the account that is free/);
+  assert.match(msg, /agent-nexus use a-rather-long-profile-name {2,}switch to the account that is free/);
 });
 
 test("renderGuardMessage: a warning says it is continuing and offers no escape list", () => {

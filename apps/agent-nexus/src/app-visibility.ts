@@ -1,5 +1,5 @@
 /**
- * Whether the app window is shown, as the app last said (`agent-switch
+ * Whether the app window is shown, as the app last said (`agent-nexus
  * app-visibility visible|hidden`). Background work the user only sees in the
  * app — the PR refresh — pauses while it is hidden. No app, or a report older
  * than the window below, counts as visible, so the CLI and the tray keep working.

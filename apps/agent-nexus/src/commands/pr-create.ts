@@ -1,5 +1,5 @@
 /**
- * `agent-switch pr create <session> [--base B] [--title T] [--yes] [--json]
+ * `agent-nexus pr create <session> [--base B] [--title T] [--yes] [--json]
  * [--expect-branch B --expect-head SHA --expect-remote R --expect-ref REF
  * --expect-push-url URL --expect-repo OWNER/NAME]` —
  * push a session's branch and open its pull request with the GitHub CLI.
@@ -213,7 +213,7 @@ export function prPreview(p: PrPlan): string[] {
 }
 
 export function cmdPrCreate(arg: string | undefined, flags: Record<string, string | boolean>): void {
-  if (!arg) die("usage: agent-switch pr create <session> [--base B] [--title T] [--yes] [--json] [--expect-branch B --expect-head SHA --expect-remote R --expect-ref REF --expect-push-url URL --expect-repo OWNER/NAME]");
+  if (!arg) die("usage: agent-nexus pr create <session> [--base B] [--title T] [--yes] [--json] [--expect-branch B --expect-head SHA --expect-remote R --expect-ref REF --expect-push-url URL --expect-repo OWNER/NAME]");
   const cwd = target(arg).cwd;
   const str = (k: string) => (typeof flags[k] === "string" ? (flags[k] as string) : undefined);
   const expect: Partial<PrConfirmed> = { branch: str("expect-branch"), head: str("expect-head"), remote: str("expect-remote"), ref: str("expect-ref"), pushUrl: str("expect-push-url"), repo: str("expect-repo") };

@@ -278,7 +278,7 @@ function ccConfigFile(cfgDir: string): string {
 
 /**
  * The `oauthAccount` block Claude Code stamps into a config dir's `.claude.json`
- * whenever it fetches the account profile. This is the field `agent-switch list`
+ * whenever it fetches the account profile. This is the field `agent-nexus list`
  * reports as the profile's owner (providers.ts `readIdentity`).
  */
 function readStampedIdentity(cfgDir: string, d: RebindDeps): unknown | null {
@@ -671,7 +671,7 @@ export async function rebind(
   if (ks.disabled) {
     throw new RebindError(
       `rebind is disabled — the circuit-breaker tripped after ${ks.consecutiveFailures} consecutive failure(s). ` +
-        `Re-enable with \`agent-switch rebind --reset\` once the underlying issue is resolved. ` +
+        `Re-enable with \`agent-nexus rebind --reset\` once the underlying issue is resolved. ` +
         `(\`rebind --restore\` still works — it is the recovery path.)`,
     );
   }
@@ -691,7 +691,7 @@ export async function rebind(
       const base = e instanceof Error ? e.message : String(e);
       throw new RebindError(
         `${base}\n\nCircuit-breaker tripped: ${consecutiveFailures} consecutive rebind failures — rebind is now DISABLED. ` +
-          `Re-enable with \`agent-switch rebind --reset\`.`,
+          `Re-enable with \`agent-nexus rebind --reset\`.`,
       );
     }
     throw e;
@@ -713,7 +713,7 @@ async function performRebind(opts: { account: string; profile: string; sessionId
   for (const name of [profile, account]) {
     if (d.sharesDefaultLogin?.(name)) {
       throw new RebindRefused(
-        `"${name}" shares its login with the default install — rebinding would refresh or move it and sign the default install out. Give it its own login first: agent-switch login ${name}`,
+        `"${name}" shares its login with the default install — rebinding would refresh or move it and sign the default install out. Give it its own login first: agent-nexus login ${name}`,
       );
     }
   }
@@ -789,7 +789,7 @@ async function bindAccount(
       const mins = Math.max(0, Math.round((exp - d.now()) / 60000));
       throw new RebindRefused(
         `target "${account}"'s token still expires in ${mins} min after a refresh attempt — the login may be expired. ` +
-          `Run \`agent-switch run ${account}\` to re-authenticate, then retry.`,
+          `Run \`agent-nexus run ${account}\` to re-authenticate, then retry.`,
       );
     }
   }
@@ -812,7 +812,7 @@ async function bindAccount(
         throw new RebindRefused(
           `account "${account}" is already bound into running profile "${existing.runningProfile}" ` +
             `(one account → one profile). Restore it first: ` +
-            `\`agent-switch rebind --restore --profile ${existing.runningProfile}\`.`,
+            `\`agent-nexus rebind --restore --profile ${existing.runningProfile}\`.`,
         );
       }
 
@@ -908,7 +908,7 @@ async function bindAccount(
       `Rebound "${profile}" → "${account}". A running Claude session adopts it on its next message ` +
       `(fresh process: instant; long-lived session: within ~30s, the Keychain read-cache). ` +
       (releasedFrom ? `"${releasedFrom}" is back on its own account. ` : "") +
-      `Restore with: agent-switch rebind --restore --profile ${profile}`,
+      `Restore with: agent-nexus rebind --restore --profile ${profile}`,
   };
 }
 

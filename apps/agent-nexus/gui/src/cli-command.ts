@@ -7,7 +7,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 
-export type CliProgram = "agent-switch" | "agent-config";
+export type CliProgram = "agent-nexus" | "agent-config";
 
 export interface CliOutput {
   code: number | null;

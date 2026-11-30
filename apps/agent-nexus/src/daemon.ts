@@ -18,7 +18,7 @@
  * reset cycle). It redeems one only when the user opted in (`auto-reset on`,
  * default off): then a Codex account that reached 100 % gets one credit, at
  * most once per reset cycle. Otherwise redeeming stays an explicit user action
- * (`agent-switch reset`, or the GUI's confirmed button). It also fires the
+ * (`agent-nexus reset`, or the GUI's confirmed button). It also fires the
  * per-profile protection notice (see `protection.ts`): a warning only, nothing
  * is paused or switched.
  *
@@ -414,7 +414,7 @@ export function decideThresholdAction(
  * The "a banked Codex reset is available" notice (D3). Pure: returns the notice
  * when the active profile is at/over the threshold, holds a reset credit, and
  * this reset cycle was not announced yet — else null. Redeeming stays an
- * explicit user action (`agent-switch reset`, the GUI's confirmed button).
+ * explicit user action (`agent-nexus reset`, the GUI's confirmed button).
  */
 export function codexResetNotice(
   active: string,
@@ -432,7 +432,7 @@ export function codexResetNotice(
     title: "Codex reset available",
     message:
       `codex/${active} hit ≥${threshold}% and has ${snap.resetCredits} banked reset(s). ` +
-      `Nothing was redeemed — to use one: agent-switch reset ${active} --provider codex`,
+      `Nothing was redeemed — to use one: agent-nexus reset ${active} --provider codex`,
   };
 }
 
@@ -613,7 +613,7 @@ export function runRequestsOnce(d: RequestRunDeps): SwitchRequest[] {
  *  Desktop update that waited for its app to close is delivered here. */
 export const FOLLOW_SYNC_MS = 10 * 60_000;
 
-/** Run `agent-switch sync --quiet` as a child, one at a time: a plugin install
+/** Run `agent-nexus sync --quiet` as a child, one at a time: a plugin install
  *  can take minutes and must not hold up the engine's own loop. */
 export function startFollowSync(log: (l: string) => void, everyMs = FOLLOW_SYNC_MS, firstMs = 60_000): () => void {
   let child: ChildProcess | null = null;
@@ -680,6 +680,9 @@ interface RunOptions {
   engine?: boolean;
   /** Test seam: false = no PR refresh. */
   prs?: boolean;
+  /** While the lock is held by a daemon that will step down for this one (an
+   *  Agent Switch beside Nexus does within 15 s), wait for it instead of exiting. */
+  awaitLock?: { heldByStepper: () => boolean; everyMs?: number; maxMs?: number };
 }
 
 /** One poll cycle: refresh the state cache for the selected profiles. Returns
@@ -707,7 +710,7 @@ async function snapshotFor(provider: ProviderId, name: string, log: (l: string) 
         refreshOutcomes.set(`claude/${name}`, outcome);
         if (outcome === "unavailable") log(`freshen: claude/${name} — could not start \`claude doctor\` (${reason}; if Claude Code is installed elsewhere, link it in the app)`);
         else if (outcome === "still-expired") log(`freshen: claude/${name} — Claude Code could not refresh the login (sign in again)`);
-        else if (outcome === "identity-changed") log(`freshen: claude/${name} — after the refresh the login is not the pinned account (${reason}); see \`agent-switch accounts check\``);
+        else if (outcome === "identity-changed") log(`freshen: claude/${name} — after the refresh the login is not the pinned account (${reason}); see \`agent-nexus accounts check\``);
       });
       if (!token) return null;
       const raw = await fetchUsage(token);
@@ -993,7 +996,7 @@ async function pollProvider(
     // Name the command that opens the limit dialog (claude only — rebind is
     // claude-scoped). Wording only; the notify/suggest DECISION above is unchanged.
     const how = provider === "claude"
-      ? "Run `agent-switch rebind` to switch (no automatic switch)."
+      ? "Run `agent-nexus rebind` to switch (no automatic switch)."
       : "Switch manually (no automatic switch).";
     notify({
       kind: "warning",
@@ -1119,12 +1122,29 @@ async function libraryRoundLogged(log: (l: string) => void): Promise<void> {
   }
 }
 
+/** The single-instance lock, waiting while its holder is one that steps down.
+ *  Still held after `maxMs`: exit with a failure, so a service manager that
+ *  restarts only failed services (systemd `Restart=on-failure`) tries again. */
+async function acquireOrAwait(wait: RunOptions["awaitLock"], log: (l: string) => void): Promise<boolean> {
+  if (acquireSingleInstance(process.pid)) return true;
+  if (!wait?.heldByStepper()) return false;
+  log("Agent Switch's daemon still runs; waiting for it to step down.");
+  const until = Date.now() + (wait.maxMs ?? 60_000);
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, wait.everyMs ?? 2_000));
+    if (acquireSingleInstance(process.pid)) return true;
+  }
+  log("Agent Switch's daemon did not step down; exiting so the service manager starts this one again.");
+  process.exitCode = 1;
+  return false;
+}
+
 /** Run the daemon loop. Single-instance; SIGTERM-clean. */
 export async function runDaemon(opts: RunOptions = {}): Promise<void> {
   const log = opts.log ?? ((l: string) => console.log(`[daemon] ${new Date().toISOString()} ${l}`));
   const baseInterval = Math.max(opts.intervalMs ?? MIN_INTERVAL_MS, MIN_INTERVAL_MS);
 
-  if (!acquireSingleInstance(process.pid)) {
+  if (!(await acquireOrAwait(opts.awaitLock, log))) {
     log("another daemon is already running — exiting.");
     return;
   }

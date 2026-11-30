@@ -66,7 +66,7 @@ test("a failed step records failed with the error, never retries", () => {
   const a = setup("claude/work", "claude/work/sid-1", claudeB);
   approve(a.s, a.id, "claude/b", "now");
   let n = 0;
-  const run: Runner = () => (n++, { status: 1, stdout: "", stderr: "agent-switch: rebind refused: busy\n" });
+  const run: Runner = () => (n++, { status: 1, stdout: "", stderr: "agent-nexus: rebind refused: busy\n" });
   const [r] = executeApproved(a.s, run);
   assert.equal(r.state, "failed");
   assert.match(r.outcome?.detail ?? "", /refused: busy/);
@@ -78,12 +78,12 @@ test("a handoff records the seed command to resume with; a takeover its resume c
   const a = setup("claude/work", "claude/work/sid-3", codexX);
   approve(a.s, a.id, "codex/x", "handoff");
   const [h] = executeApproved(a.s, () => ({ status: 0, stdout: JSON.stringify({ briefPath: "/tmp/brief.md" }), stderr: "" }));
-  assert.equal(h.outcome?.resume, "agent-switch handoff seed --to x --provider codex --brief /tmp/brief.md");
+  assert.equal(h.outcome?.resume, "agent-nexus handoff seed --to x --provider codex --brief /tmp/brief.md");
 
   const b = setup("codex/one", "codex/one/sid-2", { ...codexX, target: "codex/two" });
   approve(b.s, b.id, "codex/two", "now");
-  const [t] = executeApproved(b.s, () => ({ status: 0, stdout: JSON.stringify({ resumeCommand: "agent-switch run two --provider codex -- resume sid-2" }), stderr: "" }));
-  assert.equal(t.outcome?.resume, "agent-switch run two --provider codex -- resume sid-2");
+  const [t] = executeApproved(b.s, () => ({ status: 0, stdout: JSON.stringify({ resumeCommand: "agent-nexus run two --provider codex -- resume sid-2" }), stderr: "" }));
+  assert.equal(t.outcome?.resume, "agent-nexus run two --provider codex -- resume sid-2");
   assert.equal(t.outcome?.newSession, "codex/two/sid-2");
 });
 
@@ -119,9 +119,9 @@ test("2.1: a Claude move onto an account that runs a session of its own is a tak
 test("2.1: the busy takeover records its resume command and the session's new key", () => {
   const a = setup("claude/work", "claude/work/sid-1", claudeB);
   approve(a.s, a.id, "claude/b", "now");
-  const [t] = executeApproved(a.s, () => ({ status: 0, stdout: JSON.stringify({ resumeCommand: "agent-switch run b -- --resume sid-1" }), stderr: "" }), ctx({ busy: (x) => x === "claude/b" }));
+  const [t] = executeApproved(a.s, () => ({ status: 0, stdout: JSON.stringify({ resumeCommand: "agent-nexus run b -- --resume sid-1" }), stderr: "" }), ctx({ busy: (x) => x === "claude/b" }));
   assert.equal(t.state, "done");
-  assert.equal(t.outcome?.resume, "agent-switch run b -- --resume sid-1");
+  assert.equal(t.outcome?.resume, "agent-nexus run b -- --resume sid-1");
   assert.equal(t.outcome?.newSession, "claude/b/sid-1");
 });
 

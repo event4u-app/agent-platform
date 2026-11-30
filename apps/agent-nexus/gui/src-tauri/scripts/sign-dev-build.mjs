@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const bin = process.argv[2];
 const mod = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "dist", "mac-signing.js");
 if (!bin || !existsSync(mod)) {
-  console.error("agent-switch: dev build left unsigned (run `npm run build` in the repo root first) — macOS may ask again for folder access.");
+  console.error("agent-nexus: dev build left unsigned (run `npm run build` in the repo root first) — macOS may ask again for folder access.");
   process.exit(0);
 }
 const { defaultSignEnv, stabilizeSignature } = await import(pathToFileURL(mod).href);

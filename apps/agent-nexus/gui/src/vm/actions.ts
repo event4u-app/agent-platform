@@ -234,7 +234,7 @@ export function createActions(getVm: () => ViewModel, reload: () => Promise<void
 // account extras. Interface merging keeps the declaration above untouched.
 
 export interface Actions extends Partial<import("./actions-foundations.js").FoundationActions> {
-  /** claude.ai in the account's own browser profile (`agent-switch web`); its
+  /** claude.ai in the account's own browser profile (`agent-nexus web`); its
    *  Settings › Usage page shows a free reset when Claude offers one. */
   openUsagePage?(accountId: string): Promise<void>;
 }

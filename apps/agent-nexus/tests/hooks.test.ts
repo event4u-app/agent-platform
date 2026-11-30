@@ -80,10 +80,10 @@ test("hooksInstalled detects full vs partial install", () => {
   assert.equal(hooksInstalled(partial), false);
 });
 
-// The shape agent-switch ≤ 2.11 wrote: `async` on the matcher group, where
+// The shape agent-nexus ≤ 2.11 wrote: `async` on the matcher group, where
 // Claude Code ignores it, so the turn waits for the hook
 // (agents/evidence/hook-blocking-probe-2026-11.md).
-function legacyEntry(bin = "agent-switch") {
+function legacyEntry(bin = "agent-nexus") {
   return { [HOOK_MARKER]: true, async: true, hooks: [{ type: "command", command: `${bin} __hook-event`, [HOOK_MARKER]: true }] };
 }
 function legacyInstall(user: Record<string, unknown> = {}) {
@@ -251,7 +251,7 @@ test("appendEvent loses no line under 20 concurrent writers × 50 events", async
 
 // ---------- config-dir → profile mapping ----------
 
-test("profileFromConfigDir maps the agent-switch layout, rejects foreign dirs", () => {
+test("profileFromConfigDir maps the agent-nexus layout, rejects foreign dirs", () => {
   const root = "/root";
   assert.deepEqual(profileFromConfigDir("/root/claude/work/config", root), { provider: "claude", profile: "work" });
   assert.deepEqual(profileFromConfigDir("/root/codex/priv/config", root), { provider: "codex", profile: "priv" });
@@ -266,10 +266,10 @@ const at = "2026-10-31T10:00:00.000Z";
 
 test("StopFailure is installed, so an existing install upgrades in place", () => {
   assert.ok((HOOK_EVENTS as readonly string[]).includes("StopFailure"));
-  const old = withHooksInstalled({}, "agent-switch");
+  const old = withHooksInstalled({}, "agent-nexus");
   delete (old.hooks as Record<string, unknown>).StopFailure;
   assert.equal(hooksInstalled(old), false);
-  assert.equal(hooksInstalled(withHooksInstalled(old, "agent-switch")), true);
+  assert.equal(hooksInstalled(withHooksInstalled(old, "agent-nexus")), true);
 });
 
 test("hookNotice names the reason a session stopped, per StopFailure error", () => {

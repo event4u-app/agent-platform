@@ -186,7 +186,7 @@ test("D3: codexResetNotice fires once per cycle, only over the threshold with a 
   const n = D.codexResetNotice("work", snap(97, 2), 95, undefined);
   assert.ok(n);
   assert.match(n!.message, /Nothing was redeemed/);
-  assert.match(n!.message, /agent-switch reset work --provider codex/);
+  assert.match(n!.message, /agent-nexus reset work --provider codex/);
   assert.equal(D.codexResetNotice("work", snap(97, 2), 95, n!.cycle), null, "same cycle → silent");
   assert.ok(D.codexResetNotice("work", snap(97, 2, "2026-11-02T00:00:00Z"), 95, n!.cycle), "new cycle → notify again");
   assert.equal(D.codexResetNotice("work", snap(90, 2), 95, undefined), null, "under threshold");

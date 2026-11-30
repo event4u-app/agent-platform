@@ -121,7 +121,7 @@ const FIXTURE_CASES: Array<[string, string[]]> = [
 ];
 
 for (const [name, args] of HELP_CASES) {
-  test(`snapshot: agent-switch ${args.join(" ")}`, gate, () => {
+  test(`snapshot: agent-nexus ${args.join(" ")}`, gate, () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-snap-"));
     try {
       check(name, render(home, args));
@@ -139,7 +139,7 @@ test("snapshot: read-only commands against a fixture home", fixtureGate, async (
   const home = seedHome();
   try {
     for (const [name, args] of FIXTURE_CASES) {
-      await t.test(`agent-switch ${args.join(" ")}`, () => check(name, render(home, args)));
+      await t.test(`agent-nexus ${args.join(" ")}`, () => check(name, render(home, args)));
     }
   } finally {
     fs.rmSync(home, { recursive: true, force: true });

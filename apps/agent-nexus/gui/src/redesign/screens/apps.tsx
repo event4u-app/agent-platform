@@ -97,7 +97,7 @@ function AppAccountRow({ app, account: a, accounts }: { app: Surface; account: A
   );
 }
 
-/** Bundle `iP`: the desktop apps agent-switch can open on an account. */
+/** Bundle `iP`: the desktop apps agent-nexus can open on an account. */
 export function Apps() {
   const s = useAS();
   const mac = s.platform === "mac";

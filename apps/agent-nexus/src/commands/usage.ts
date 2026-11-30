@@ -101,7 +101,7 @@ export async function cmdStatus(providerId?: ProviderId, name?: string, json = f
       const auth = authStatusFor("claude", n);
       console.log(
         auth.state === "sign-in-needed"
-          ? `  (signed out — sign in again: agent-switch login ${n})`
+          ? `  (signed out — sign in again: agent-nexus login ${n})`
           : "  (credential not readable — profile may not have run yet)",
       );
       continue;
@@ -116,7 +116,7 @@ export async function cmdStatus(providerId?: ProviderId, name?: string, json = f
     if (lines.length > 0) lines.forEach((l) => console.log(l));
     else if (profileInfo) {
       // The profile read worked, so the usage read was most likely rate-limited.
-      const hint = statuslineHealth(configDir("claude", n), profileDir("claude", n)) === "off" ? ` — if this keeps happening: agent-switch statusline on ${n}` : "";
+      const hint = statuslineHealth(configDir("claude", n), profileDir("claude", n)) === "off" ? ` — if this keeps happening: agent-nexus statusline on ${n}` : "";
       console.log(`  (usage unavailable — the usage endpoint did not answer${hint})`);
     }
     else {
@@ -125,7 +125,7 @@ export async function cmdStatus(providerId?: ProviderId, name?: string, json = f
       const auth = await checkAuth(configDir("claude", n));
       console.log(
         auth === "expired"
-          ? `  (login expired — run \`agent-switch run ${n}\` and /login again)`
+          ? `  (login expired — run \`agent-nexus run ${n}\` and /login again)`
           : "  (usage unavailable — offline, or the login expired)",
       );
     }
@@ -144,7 +144,7 @@ export async function cmdReset(providerId: ProviderId, name?: string, yes = fals
   const dir = configDir("codex", n);
   const before = await readCodexUsage(dir);
   const r = await redeemResetCredit(dir);
-  logActivity("redeem", `codex/${n}`, r.ok ? "redeemed one banked reset" : `redeem failed: ${r.reason ?? "unknown"}`, "user ran `agent-switch reset`", r.ok);
+  logActivity("redeem", `codex/${n}`, r.ok ? "redeemed one banked reset" : `redeem failed: ${r.reason ?? "unknown"}`, "user ran `agent-nexus reset`", r.ok);
   if (r.ok) {
     console.log(`Redeemed a reset for codex/${n} (windows_reset=${r.windowsReset ?? "?"}).`);
     // Cache the cleared numbers now, not at the next poll: the GUI reloads right
@@ -199,8 +199,8 @@ export function cmdAutoswitch(
       console.log(
         `Once the active ${providerId} profile hits the threshold, the daemon NOTIFIES you and SUGGESTS the\n` +
           "account with the most headroom — it never switches automatically; switching stays a manual action.\n" +
-          "On Codex it also tells you when a banked reset is available — redeeming one stays your call (`agent-switch reset`).\n" +
-          "Run `agent-switch service start` so the daemon is watching.",
+          "On Codex it also tells you when a banked reset is available — redeeming one stays your call (`agent-nexus reset`).\n" +
+          "Run `agent-nexus service start` so the daemon is watching.",
       );
     }
     return;
@@ -218,17 +218,17 @@ export function cmdAutoswitch(
     }
     return;
   }
-  die("usage: agent-switch autoswitch on|off|status [--provider P] [--threshold <1-100>] [--tag all|work|personal|other] [--json]");
+  die("usage: agent-nexus autoswitch on|off|status [--provider P] [--threshold <1-100>] [--tag all|work|personal|other] [--json]");
 }
 
 /**
- * `agent-switch usage history [--provider claude] [--profile <name>] [--json]`
+ * `agent-nexus usage history [--provider claude] [--profile <name>] [--json]`
  * — the daemon-recorded usage-history ring per profile (same file the daemon
  * appends: `<profileDir>/usage-history.json`). `--json` is the GUI contract:
  * `[{ profile, samples: [{ at, windows }] }]`. Own-profile data only.
  */
 export function cmdUsageHistory(providerId: ProviderId, sub?: string, flags: Record<string, string | boolean> = {}): void {
-  if (sub !== "history") die("usage: agent-switch usage history [--provider P] [--profile <name>] [--json]");
+  if (sub !== "history") die("usage: agent-nexus usage history [--provider P] [--profile <name>] [--json]");
   const profiles = typeof flags.profile === "string"
     ? [requireProfile(providerId, flags.profile, "usage history --profile")]
     : listProfiles(providerId);
@@ -245,7 +245,7 @@ export function cmdUsageHistory(providerId: ProviderId, sub?: string, flags: Rec
   }
   for (const r of rows) {
     if (r.samples.length === 0) {
-      console.log(`${providerId}/${r.profile}: no usage history yet (the daemon records samples — agent-switch service start)`);
+      console.log(`${providerId}/${r.profile}: no usage history yet (the daemon records samples — agent-nexus service start)`);
       continue;
     }
     const first = r.samples[0].at;
@@ -283,11 +283,11 @@ function waitAll(state: "on" | "off" | "default", named: string | undefined, fla
     if (flags.json) return void console.log(JSON.stringify({ state, written: false, targets: targets.map((t) => ({ file: t.file, profiles: label(t), before: t.before })) }, null, 2));
     console.log(`protection wait ${state} --all would write ${targets.length} settings file${targets.length === 1 ? "" : "s"}:`);
     for (const t of targets) console.log(`  ${t.file}  (now: ${t.before})  ${label(t).join(", ")}${t.profiles.length > 1 ? " (shared)" : ""}`);
-    console.log(`Nothing written. Run again with --yes to write: agent-switch protection wait ${state} --all --yes`);
+    console.log(`Nothing written. Run again with --yes to write: agent-nexus protection wait ${state} --all --yes`);
     return;
   }
   const results = applyWait(targets, state);
-  for (const r of results) if (r.ok) logActivity("protection", label(r).join(","), `auto-continue ${state}`, "user ran `agent-switch protection wait --all`");
+  for (const r of results) if (r.ok) logActivity("protection", label(r).join(","), `auto-continue ${state}`, "user ran `agent-nexus protection wait --all`");
   const failed = results.filter((r) => !r.ok).length;
   if (flags.json) console.log(JSON.stringify({ state, written: true, targets: results.map((r) => ({ file: r.file, profiles: label(r), before: r.before, ok: r.ok, ...(r.error ? { error: r.error } : {}) })) }, null, 2));
   else {
@@ -299,7 +299,7 @@ function waitAll(state: "on" | "off" | "default", named: string | undefined, fla
 
 export function cmdProtection(sub: string | undefined, args: string[], flags: Record<string, string | boolean>): void {
   const usageLine =
-    "usage: agent-switch protection [--json] | protection set <provider/name> [--on|--off] [--threshold <1-100>] | protection default [--on|--off] [--threshold <1-100>] [--json] | protection wait <on|off|default> <claude/name> | protection wait <on|off|default> --all [--yes]";
+    "usage: agent-nexus protection [--json] | protection set <provider/name> [--on|--off] [--threshold <1-100>] | protection default [--on|--off] [--threshold <1-100>] [--json] | protection wait <on|off|default> <claude/name> | protection wait <on|off|default> --all [--yes]";
   if (sub === undefined || sub === "status" || sub === "list") {
     const rows = listAllProfiles().map((p) => ({
       profile: `${p.provider}/${p.name}`,
@@ -314,8 +314,8 @@ export function cmdProtection(sub: string | undefined, args: string[], flags: Re
       const wait = r.hostWaits ? `  ·  ${waitText[r.hostWaits]}` : "";
       console.log(`${r.profile.padEnd(24)} ${r.enabled ? "on " : "off"}  at ${r.thresholdPct}%${wait}`);
     }
-    console.log("\nA warning when a profile reaches its threshold — agent-switch pauses and switches nothing.");
-    console.log("At 100 % Claude Code's own auto-continue decides: wait for the reset, or stop. Change it with `agent-switch protection wait on|off <claude/name>`, or return to Claude's default with `protection wait default <claude/name>`.");
+    console.log("\nA warning when a profile reaches its threshold — agent-nexus pauses and switches nothing.");
+    console.log("At 100 % Claude Code's own auto-continue decides: wait for the reset, or stop. Change it with `agent-nexus protection wait on|off <claude/name>`, or return to Claude's default with `protection wait default <claude/name>`.");
     return;
   }
   if (sub === "wait") {
@@ -332,7 +332,7 @@ export function cmdProtection(sub: string | undefined, args: string[], flags: Re
     } catch (e) {
       die((e as Error).message);
     }
-    logActivity("protection", `${m.provider}/${m.name}`, `auto-continue ${state}`, "user ran `agent-switch protection wait`");
+    logActivity("protection", `${m.provider}/${m.name}`, `auto-continue ${state}`, "user ran `agent-nexus protection wait`");
     // A shared settings.json is one file for every profile linked to it.
     let shared: string[] = [];
     try {
@@ -373,10 +373,10 @@ export function cmdProtection(sub: string | undefined, args: string[], flags: Re
           listAllProfiles().map((p) => ({ provider: p.provider, name: p.name })),
         )
       : readProtectionDefault();
-    if (change) logActivity("protection", "new accounts", `${policy.enabled ? "on" : "off"} at ${policy.thresholdPct}%`, "user ran `agent-switch protection default`");
+    if (change) logActivity("protection", "new accounts", `${policy.enabled ? "on" : "off"} at ${policy.thresholdPct}%`, "user ran `agent-nexus protection default`");
     if (flags.json) return void console.log(JSON.stringify(policy, null, 2));
     console.log(`New accounts: ${policy.enabled ? "on" : "off"} at ${policy.thresholdPct}%.`);
-    if (change) console.log("Existing accounts keep their own setting; change one with `agent-switch protection set <provider/name>`.");
+    if (change) console.log("Existing accounts keep their own setting; change one with `agent-nexus protection set <provider/name>`.");
     return;
   }
   if (sub !== "set") die(usageLine);
@@ -391,7 +391,7 @@ export function cmdProtection(sub: string | undefined, args: string[], flags: Re
     ...(flags.off ? { enabled: false } : {}),
     ...(threshold !== undefined ? { thresholdPct: threshold } : {}),
   });
-  logActivity("protection", `${m.provider}/${m.name}`, `${next.enabled ? "on" : "off"} at ${next.thresholdPct}%`, "user ran `agent-switch protection set`");
+  logActivity("protection", `${m.provider}/${m.name}`, `${next.enabled ? "on" : "off"} at ${next.thresholdPct}%`, "user ran `agent-nexus protection set`");
   if (flags.json) return void console.log(JSON.stringify({ profile: `${m.provider}/${m.name}`, ...next }, null, 2));
   console.log(`Session protection for ${m.provider}/${m.name}: ${next.enabled ? "on" : "off"} at ${next.thresholdPct}%.`);
 }

@@ -147,7 +147,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
  * general parser. Strip only `--provider <val>` and `--cwd <dir>` (before any
  * bare `--`), take the name, pass the rest.
  */
-/** `agent-switch exec [--provider P] [--exclude a,b] [--plain] [--] <args…>` —
+/** `agent-nexus exec [--provider P] [--exclude a,b] [--plain] [--] <args…>` —
  *  start the provider's binary on the account `dir` resolves, for callers that
  *  are not a shell (a subprocess never sees the shellenv wrapper function). */
 export interface ExecArgs {

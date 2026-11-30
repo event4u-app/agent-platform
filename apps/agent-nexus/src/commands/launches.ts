@@ -1,5 +1,5 @@
 /**
- * `agent-switch launches dismiss|undismiss <id>` and `launches list [--json]` —
+ * `agent-nexus launches dismiss|undismiss <id>` and `launches list [--json]` —
  * the user's side of the launch records (src/launches.ts), plus the wiring the
  * bridge, `run` and the engine share: when a start is recorded, and the
  * bounded housekeeping run.
@@ -30,7 +30,7 @@ import { PROVIDER_IDS, type ProviderId } from "../providers.js";
 import { listCodexSessions, listSessions, locateSession } from "../sessions.js";
 import { sessionKey, storeFile } from "../store/store.js";
 
-const USAGE = "usage: agent-switch launches dismiss|undismiss <id> | list [--json]";
+const USAGE = "usage: agent-nexus launches dismiss|undismiss <id> | list [--json]";
 /** Housekeeping from a chat or run start at most this often; the engine runs it at its own start. */
 const PRUNE_EVERY_MS = 60 * 60_000;
 

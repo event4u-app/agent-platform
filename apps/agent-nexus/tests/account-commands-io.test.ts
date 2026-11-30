@@ -51,13 +51,13 @@ test("accounts check: one line per profile with its verdict; --json carries the 
 
 test("accounts repair: a foreign account is a sign-in, never a write; nothing to restore ends there", async () => {
   const text = await output(() => cmdAccounts("repair", {}));
-  assert.match(text, /^sign in again: agent-switch login odd$/m);
+  assert.match(text, /^sign in again: agent-nexus login odd$/m);
   assert.doesNotMatch(text, /restore|Restored/);
 });
 
 test("printPlan: restores first, then the sign-ins, each a command to run", async () => {
   const text = await output(() => printPlan({ restores: ["busy"], signInAgain: [{ provider: "codex", name: "new" }] }));
-  assert.equal(text, "restore: agent-switch rebind --restore --profile busy\nsign in again: agent-switch login --provider codex new");
+  assert.equal(text, "restore: agent-nexus rebind --restore --profile busy\nsign in again: agent-nexus login --provider codex new");
 });
 
 test("browser list: every account's seat, no browser data read outside the temp home", async () => {

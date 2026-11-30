@@ -335,7 +335,7 @@ describe("protection and auth on an account", () => {
   });
 
   it("a lent account (its login serves another profile through a lease) never demotes to signed-out, and keeps the restore line", () => {
-    const h = authFromStatus(authRow({ state: "lent", ending: "lent", lentTo: "p", detail: "Lent to p — `agent-switch rebind --restore --profile p` ends it" }), NOW);
+    const h = authFromStatus(authRow({ state: "lent", ending: "lent", lentTo: "p", detail: "Lent to p — `agent-nexus rebind --restore --profile p` ends it" }), NOW);
     expect(h.state).toBe("unknown");
     expect(h.reason).toMatch(/rebind --restore --profile p/);
     expect(accountFromProfile(row(), usage([20]), { auth: h }).state).toBe("ready");

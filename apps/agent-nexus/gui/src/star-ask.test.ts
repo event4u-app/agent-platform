@@ -106,6 +106,6 @@ describe("shell open scope", () => {
     const conf = JSON.parse(tauriConf) as { plugins: { shell: { open: string } } };
     const scope = new RegExp(`^${conf.plugins.shell.open}$`);
     for (const ok of ["https://example.com/a_b?x=1#y", "http://localhost:3000/", "https://github.com/event4u-app/agent-switch/pull/153"]) expect(scope.test(ok), ok).toBe(true);
-    for (const bad of ["javascript:alert(1)", "file:///etc/passwd", "mailto:a@b.c", "data:text/html,<script>", "agent-switch://open", "ftp://x.y/", "https://a.b/x y", "https://a.b/\nx", " https://a.b", "HTTPS://A.B"]) expect(scope.test(bad), bad).toBe(false);
+    for (const bad of ["javascript:alert(1)", "file:///etc/passwd", "mailto:a@b.c", "data:text/html,<script>", "agent-nexus://open", "ftp://x.y/", "https://a.b/x y", "https://a.b/\nx", " https://a.b", "HTTPS://A.B"]) expect(scope.test(bad), bad).toBe(false);
   });
 });

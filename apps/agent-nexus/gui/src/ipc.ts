@@ -1,5 +1,5 @@
 /**
- * IPC layer: the GUI drives the `agent-switch` binary through its `--json`
+ * IPC layer: the GUI drives the `agent-nexus` binary through its `--json`
  * contract and never re-implements profile logic. Thin wrappers only — the
  * testable reshaping lives in transforms.ts.
  */
@@ -57,11 +57,11 @@ function currentLabel(): string {
   }
 }
 
-/** `agent-switch <args>`. Rust runs it only when src-tauri/cli-allowlist.json
+/** `agent-nexus <args>`. Rust runs it only when src-tauri/cli-allowlist.json
  *  lists it for the calling window (the tray holds a read-only list); anything
  *  else fails closed. */
 function cli(args: string[]) {
-  const cmd = Command.create("agent-switch", args);
+  const cmd = Command.create("agent-nexus", args);
   // Debug log: every failure, and every success that changed something (a read that polls is left out).
   // A proxy, so the command itself is never changed; its other methods run on it as before.
   const execute = async () => {
@@ -105,7 +105,7 @@ function lastLine(s: string | undefined): string {
   return (s ?? "").trim().split("\n").pop() ?? "";
 }
 
-/** The attention queue (`agent-switch needs --json`), with the resolved items
+/** The attention queue (`agent-nexus needs --json`), with the resolved items
  *  newest first. */
 export async function listNeeds(): Promise<{ items: import("./v3/needs.js").NeedItem[]; away: import("./v3/needs.js").AwayDigest | null; history: HistoryRow[] }> {
   const o = JSON.parse(await runCli(["needs", "--json"]));
@@ -210,7 +210,7 @@ export async function syncClaudeSettings(): Promise<void> {
   await runCli(["claude-settings", "sync"]);
 }
 
-/** One profile as `agent-switch sync status --json` reports it (src/follow.ts). */
+/** One profile as `agent-nexus sync status --json` reports it (src/follow.ts). */
 export interface FollowTarget {
   key: string;
   source: string;
@@ -375,10 +375,10 @@ export interface BridgeProcess {
   kill(): Promise<void>;
 }
 
-/** Start `agent-switch bridge`: every stdout line is handed to `onLine`. `onClose` gets the exit code and
+/** Start `agent-nexus bridge`: every stdout line is handed to `onLine`. `onClose` gets the exit code and
  *  the last of stderr, where a bridge that ended before it could say anything on stdout says why. */
 export async function openBridge(spec: BridgeSpec, onLine: (line: string) => void, onClose: (code: number | null, stderr?: string) => void): Promise<BridgeProcess> {
-  const cmd = Command.create("agent-switch", bridgeArgs(spec));
+  const cmd = Command.create("agent-nexus", bridgeArgs(spec));
   let buf = "";
   cmd.stdout.on("data", (d: string) => {
     buf += d.endsWith("\n") ? d : `${d}\n`;
@@ -443,7 +443,7 @@ export async function sessionReview(key: string, scope: ReviewScope, since?: str
     /* not JSON: the exit code decides */
   }
   // A refused review (git failed or timed out) carries its reason; never read as "no changes".
-  if (out.code !== 0 || o.ok === false) throw new Error((typeof o.error === "string" && o.error) || out.stderr || "agent-switch diff failed");
+  if (out.code !== 0 || o.ok === false) throw new Error((typeof o.error === "string" && o.error) || out.stderr || "agent-nexus diff failed");
   if (o.unchanged === true && typeof o.fingerprint === "string") return { unchanged: true, fingerprint: o.fingerprint };
   const str = (v: unknown) => (typeof v === "string" ? v : null);
   return {
@@ -467,7 +467,7 @@ async function cliCall(args: string[]): Promise<string> {
   } catch {
     /* not JSON: fall through to the exit code */
   }
-  if (out.code !== 0 || o.ok === false) throw new Error(o.error || out.stderr || `agent-switch ${args.join(" ")} failed`);
+  if (out.code !== 0 || o.ok === false) throw new Error(o.error || out.stderr || `agent-nexus ${args.join(" ")} failed`);
   return o.done ?? o.commit ?? "";
 }
 
@@ -643,7 +643,7 @@ export async function prCreate(key: string, c: PrConfirmJson): Promise<string> {
   } catch {
     /* not JSON: fall through to the exit code */
   }
-  if (out.code !== 0 || o.ok === false || !o.url) throw new Error(o.error || out.stderr || "agent-switch pr create failed");
+  if (out.code !== 0 || o.ok === false || !o.url) throw new Error(o.error || out.stderr || "agent-nexus pr create failed");
   return o.url;
 }
 
@@ -663,7 +663,7 @@ export async function needsAnswer(key: string, approvalId: string, decision: "al
   } catch {
     /* no JSON: the error is in stderr */
   }
-  if (r.status !== "applied") throw new Error(r.reason || out.stderr || `agent-switch needs ${decision} failed`);
+  if (r.status !== "applied") throw new Error(r.reason || out.stderr || `agent-nexus needs ${decision} failed`);
 }
 
 /** `needs seen`: the "while you were away" summary was looked at; it stays until then. */
@@ -675,7 +675,7 @@ export async function needsSeen(): Promise<void> {
  *  work only the window displays (the PR refresh). Best-effort. */
 export async function reportVisibility(visible: boolean): Promise<void> {
   // Only the main window's visibility pauses the refresh; the tray and pet
-  // capabilities hold no plain `agent-switch` entry, so a call there is refused.
+  // capabilities hold no plain `agent-nexus` entry, so a call there is refused.
   if (currentLabel() !== "main") return;
   try {
     await cli(["app-visibility", visible ? "visible" : "hidden"]).execute();
@@ -686,7 +686,7 @@ export async function reportVisibility(visible: boolean): Promise<void> {
 
 async function runCli(args: string[]): Promise<string> {
   const out = await cli(args).execute();
-  if (out.code !== 0) throw new Error(out.stderr || `agent-switch ${args.join(" ")} failed`);
+  if (out.code !== 0) throw new Error(out.stderr || `agent-nexus ${args.join(" ")} failed`);
   return out.stdout;
 }
 
@@ -821,7 +821,7 @@ export async function shareSync(source = "default"): Promise<void> {
   await runCli(["share", "sync", "--source", source]);
 }
 
-// ---- tooling readout (`agent-switch tooling --json`): the Tooling section's
+// ---- tooling readout (`agent-nexus tooling --json`): the Tooling section's
 // ONLY data channel. Detection lives in the CLI (src/tooling.ts) — the GUI
 // renders the readout and never shells out to probe binaries on its own. ----
 
@@ -848,7 +848,7 @@ export async function toolingStatus(): Promise<ToolingEntry[]> {
   return JSON.parse(await runCli(["tooling", "--json"]));
 }
 
-/** Run `agent-switch tooling install|upgrade <id>` in the background (no
+/** Run `agent-nexus tooling install|upgrade <id>` in the background (no
  *  terminal). Rejects with the CLI's stderr on a non-zero exit. The CLI runner
  *  augments PATH itself (npmSearchPath), so npm resolves even from the
  *  stripped GUI environment. */
@@ -865,7 +865,7 @@ export async function activeStatus(provider: ProviderId = "claude"): Promise<Sta
   // empty state, not an error. Only a spawn failure (binary not found) rejects,
   // which `execute()` surfaces by throwing. Never let a missing active profile
   // blank the whole panel.
-  const out = await Command.create("agent-switch", ["status", "--provider", provider, "--json"]).execute();
+  const out = await Command.create("agent-nexus", ["status", "--provider", provider, "--json"]).execute();
   if (out.code !== 0) return null;
   return JSON.parse(out.stdout);
 }
@@ -916,7 +916,7 @@ export async function deactivateProfile(provider: ProviderId): Promise<void> {
   await runCli(["deactivate", "--provider", provider]);
 }
 
-/** Session monitoring: install / remove the agent-switch lifecycle hooks in EVERY
+/** Session monitoring: install / remove the agent-nexus lifecycle hooks in EVERY
  *  Claude profile's settings.json (additive, idempotent, reversible). No profile
  *  arg → the CLI applies it to all claude profiles. */
 export async function installSessionHooks(): Promise<void> {
@@ -1010,7 +1010,7 @@ export function sessionArgs(provider: ProviderId, name: string, cwd?: string, ch
 /** claude.ai in the persistent per-profile browser — a browser window, not a
  *  terminal, so it stays a fire-and-forget spawn. */
 export async function openWeb(name: string): Promise<void> {
-  Command.create("agent-switch", ["web", name]).spawn();
+  Command.create("agent-nexus", ["web", name]).spawn();
 }
 
 /** A single profile's own usage snapshot (Claude only; null for others or when
@@ -1215,13 +1215,13 @@ export async function setProvider(provider: ProviderId, surface: ProviderSurface
   await runCli(["providers", enabled ? "enable" : "disable", "--provider", provider, "--surface", surface]);
 }
 
-/** Remove all agent-switch data + the daemon (`uninstall --force`). Destructive
+/** Remove all agent-nexus data + the daemon (`uninstall --force`). Destructive
  *  — the UI gates this behind an explicit confirm, then quits. */
 export async function uninstall(): Promise<void> {
   await runCli(["uninstall", "--force"]);
 }
 
-/** File-backed GUI preferences (`agent-switch gui-settings`, see the CLI's
+/** File-backed GUI preferences (`agent-nexus gui-settings`, see the CLI's
  *  gui-settings.ts) — the parts that must outlive the webview's localStorage. */
 interface GuiSettingsJson {
   petWelcomed: boolean;
@@ -1493,7 +1493,7 @@ export async function quitApp(): Promise<void> {
 }
 
 /** Quit and start again on the version the CLI is on (the `restart_app` Tauri
- *  command → `agent-switch gui --after-pid`), so an update takes effect. */
+ *  command → `agent-nexus gui --after-pid`), so an update takes effect. */
 export async function restartApp(): Promise<void> {
   await invoke("restart_app");
 }
@@ -1521,7 +1521,7 @@ const SEMVER = /^v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z
 
 /** Update the installed CLI in place to exactly `version` (the release the GUI
  *  checked, never whatever npm calls latest by then) by running
- *  `agent-switch update <version>`. The GUI itself is fetched per-version from
+ *  `agent-nexus update <version>`. The GUI itself is fetched per-version from
  *  the release, so applying the update needs a restart; the caller surfaces
  *  that. Returns ok=false with the captured output on failure (e.g. no write
  *  access to the global npm prefix) rather than throwing; a version that is not
@@ -1529,7 +1529,7 @@ const SEMVER = /^v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z
 export async function selfUpdate(version: string): Promise<SelfUpdateResult> {
   const v = SEMVER.exec(version)?.[1];
   if (!v) return { ok: false, output: `not a version: "${version}"` };
-  const out = await Command.create("agent-switch", ["update", v]).execute();
+  const out = await Command.create("agent-nexus", ["update", v]).execute();
   return { ok: out.code === 0, output: `${out.stdout}\n${out.stderr}`.trim() };
 }
 
@@ -1662,7 +1662,7 @@ export type MailAddEvent =
 /** `mail add … --json`: each event as it comes; resolves with the last (done or error). */
 export async function addMailbox(spec: MailboxSpec, onEvent: (e: MailAddEvent) => void): Promise<MailAddEvent> {
   // Spawned: a sign-in streams events and reads its input from stdin, which `execute` cannot.
-  const cmd = Command.create("agent-switch", [...MAIL_ADD_ARGS]);
+  const cmd = Command.create("agent-nexus", [...MAIL_ADD_ARGS]);
   let buf = "";
   let last: MailAddEvent = { event: "error", message: "The sign-in ended without an answer." };
   cmd.stdout.on("data", (d: string) => {
@@ -1752,7 +1752,7 @@ export async function decideSwitchRequest(
   }
 }
 
-/** "Let agent-config connect" — `agent-switch link` (default on). */
+/** "Let agent-config connect" — `agent-nexus link` (default on). */
 export async function getLinkAutoConnect(): Promise<boolean> {
   const { enabled } = JSON.parse(await runCli(["link", "status", "--json"]));
   return !!enabled;
@@ -1762,7 +1762,7 @@ export async function setLinkAutoConnect(on: boolean): Promise<void> {
   await runCli(["link", on ? "on" : "off"]);
 }
 
-/** Who carries out a move answered in the app — `agent-switch link executor` (default `app`). */
+/** Who carries out a move answered in the app — `agent-nexus link executor` (default `app`). */
 export type LinkExecutor = "app" | "service";
 
 export async function getLinkExecutor(): Promise<LinkExecutor> {
@@ -1774,7 +1774,7 @@ export async function setLinkExecutor(executor: LinkExecutor): Promise<void> {
   await runCli(["link", "executor", executor]);
 }
 
-/** "Suggest a switch when accounts run at different paces" — `agent-switch pace` (default on). */
+/** "Suggest a switch when accounts run at different paces" — `agent-nexus pace` (default on). */
 export async function getPaceSuggest(): Promise<boolean> {
   const { enabled } = JSON.parse(await runCli(["pace", "status", "--json"]));
   return !!enabled;
@@ -2083,7 +2083,7 @@ export interface MappingRow {
 
 const MAPPING_PROVIDERS: readonly string[] = ["claude", "codex", "antigravity"];
 
-/** Parse the TEXT form of `agent-switch mappings` — only for a CLI older than
+/** Parse the TEXT form of `agent-nexus mappings` — only for a CLI older than
  *  `mappings --json`, which ignores the flag and prints text: one
  *  `<path> -> <provider>/<target>` line per rule. Split on the LAST arrow so a
  *  path containing " -> " survives; unparseable lines are skipped. */
@@ -2174,9 +2174,9 @@ export async function resolvePlainStart(provider: ProviderId): Promise<DirResolu
 }
 
 export async function resolveDir(provider: ProviderId, cwd: string): Promise<DirResolution> {
-  const out = await Command.create("agent-switch", ["dir", "--provider", provider, "--json"], { cwd }).execute();
+  const out = await Command.create("agent-nexus", ["dir", "--provider", provider, "--json"], { cwd }).execute();
   // 86 = a folder rule refused the start; the JSON still says why.
-  if (out.code !== 0 && out.code !== 86) throw new Error(out.stderr || "agent-switch dir failed");
+  if (out.code !== 0 && out.code !== 86) throw new Error(out.stderr || "agent-nexus dir failed");
   return JSON.parse(out.stdout);
 }
 
@@ -2228,7 +2228,7 @@ export async function doctor(): Promise<DoctorReport> {
   } catch {
     /* fall through */
   }
-  throw new Error(out.stderr || "agent-switch doctor failed");
+  throw new Error(out.stderr || "agent-nexus doctor failed");
 }
 
 export type ActivityEntryKind =

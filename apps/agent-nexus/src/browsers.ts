@@ -9,7 +9,7 @@
  * Isolated sign-in (road-to-a-chat-that-reads-well Phase 5): a Chromium-family
  * browser started normally — no automation flags, so Google SSO treats it as
  * the user's own browser — with one `--user-data-dir` per account. Each
- * account then keeps its own Google login, and `agent-switch web` uses the
+ * account then keeps its own Google login, and `agent-nexus web` uses the
  * same folder, so web and CLI are one identity. Never an embedded webview:
  * Google refuses OAuth there (`disallowed_useragent`).
  */
@@ -195,7 +195,7 @@ export function parseLocalState(text: string): NativeProfile[] {
 
 /**
  * The native profiles of one browser. The `Local State` file is the only
- * browser data agent-switch reads (constraint 3); null when there is none.
+ * browser data agent-nexus reads (constraint 3); null when there is none.
  */
 export function nativeProfiles(id: string, deps: { platform: NodeJS.Platform; home: string; read: (p: string) => string | null }): NativeProfile[] | null {
   const dir = nativeDataDir(id, deps.platform, deps.home);
@@ -208,7 +208,7 @@ export function firstIsolatable(deps: BrowserDeps): string | null {
   return listBrowsers(deps).find((b) => b.isolatable)?.id ?? null;
 }
 
-/** `$BROWSER` wrapper that hands the URL to `agent-switch sign-in-browser` in the
+/** `$BROWSER` wrapper that hands the URL to `agent-nexus sign-in-browser` in the
  *  background (the caller must not wait on a browser window). Pure. */
 export function playwrightWrapperScript(node: string, cli: string, userDataDir: string): string {
   const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;

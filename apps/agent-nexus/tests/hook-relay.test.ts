@@ -86,19 +86,19 @@ test("an engine without a root refuses hook events instead of guessing where the
 });
 
 test("hook command: the relay runs first when installed, and an install moves to it and back", () => {
-  assert.equal(hookCommand("agent-switch"), "agent-switch __hook-event");
-  assert.equal(hookCommand("agent-switch", "/r/bin/as-hook"), "'/r/bin/as-hook' agent-switch __hook-event");
+  assert.equal(hookCommand("agent-nexus"), "agent-nexus __hook-event");
+  assert.equal(hookCommand("agent-nexus", "/r/bin/as-hook"), "'/r/bin/as-hook' agent-nexus __hook-event");
   assert.equal(hookCommand("x", "/o'brien/as-hook"), "'/o'\\''brien/as-hook' x __hook-event");
 
   const plain = withHooksInstalled({ hooks: { Stop: [{ hooks: [{ type: "command", command: "mine" }] }] } });
-  const viaRelay = hookCommand("agent-switch", "/r/bin/as-hook");
-  assert.ok(hooksInstalled(plain) && hooksInstalled(plain, "agent-switch __hook-event"));
+  const viaRelay = hookCommand("agent-nexus", "/r/bin/as-hook");
+  assert.ok(hooksInstalled(plain) && hooksInstalled(plain, "agent-nexus __hook-event"));
   assert.ok(!hooksInstalled(plain, viaRelay) && hooksNeedMigration(plain, viaRelay), "a relay that appeared later is picked up");
-  const moved = withHooksInstalled(plain, "agent-switch", "/r/bin/as-hook");
+  const moved = withHooksInstalled(plain, "agent-nexus", "/r/bin/as-hook");
   assert.ok(hooksInstalled(moved, viaRelay));
   assert.equal(moved.hooks.Stop[0].hooks[0].command, "mine", "the user's own entry stays first and unchanged");
   assert.equal(moved.hooks.Stop.length, 2);
-  assert.ok(hooksNeedMigration(moved, "agent-switch __hook-event"), "and a removed relay moves the install back");
+  assert.ok(hooksNeedMigration(moved, "agent-nexus __hook-event"), "and a removed relay moves the install back");
   assert.deepEqual(buildHookEntry("b", null), buildHookEntry("b"));
 
   const r = root();
@@ -193,18 +193,18 @@ test("hooks relay <file> moves installed profiles to the relay, and off moves th
   const run = (...a: string[]) => spawnSync(process.execPath, [cli, ...a], { env: { ...process.env, AGENT_SWITCH_HOME: r }, encoding: "utf8", timeout: 20_000 });
   const settings = () => JSON.parse(fs.readFileSync(path.join(cfgOf(r), "settings.json"), "utf8"));
   assert.equal(run("hooks", "install", "work").status, 0);
-  assert.equal(settings().hooks.Stop[0].hooks[0].command, "agent-switch __hook-event");
+  assert.equal(settings().hooks.Stop[0].hooks[0].command, "agent-nexus __hook-event");
 
   const on = run("hooks", "relay", relayBin!);
   assert.equal(on.status, 0, on.stderr);
   const dest = relayPath(r);
   assert.ok(dest);
-  assert.equal(settings().hooks.Stop[0].hooks[0].command, hookCommand("agent-switch", dest));
+  assert.equal(settings().hooks.Stop[0].hooks[0].command, hookCommand("agent-nexus", dest));
 
   const off = run("hooks", "relay", "off");
   assert.equal(off.status, 0, off.stderr);
   assert.equal(relayPath(r), null);
-  assert.equal(settings().hooks.Stop[0].hooks[0].command, "agent-switch __hook-event");
+  assert.equal(settings().hooks.Stop[0].hooks[0].command, "agent-nexus __hook-event");
 
   assert.notEqual(run("hooks", "relay", path.join(r, "missing")).status, 0);
 });

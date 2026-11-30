@@ -1,5 +1,5 @@
 /**
- * The terminal app agent-switch opens (road-to-a-chat-that-reads-well Phase 4).
+ * The terminal app agent-nexus opens (road-to-a-chat-that-reads-well Phase 4).
  * Detection follows `browsers.ts`: macOS app bundles, PATH binaries elsewhere.
  * Every plan is a program with an argv — never a shell line and never a URL
  * scheme. Verified live on macOS 26 for Terminal and iTerm2 (AppleScript);
@@ -102,7 +102,7 @@ export function openDirPlan(id: TerminalId, dir: string, env: Env): TermPlan | n
 }
 
 /**
- * Run `command` (one shell line agent-switch built) in a new window of `id`,
+ * Run `command` (one shell line agent-nexus built) in a new window of `id`,
  * starting in `dir`. Null when `id` cannot be asked to run a command (Warp has
  * no such CLI) or is not installed — the caller then uses another terminal or
  * prints the line. Pure given `env`.
@@ -132,7 +132,7 @@ export function runPlan(id: TerminalId, dir: string, command: string, env: Env):
 }
 
 /**
- * Where a line agent-switch built runs: the chosen terminal (or the first
+ * Where a line agent-nexus built runs: the chosen terminal (or the first
  * installed) when it can be asked to run a command, else Terminal.app on
  * macOS. Null when nothing can run it — the caller then prints the line.
  * Pure given `env`.

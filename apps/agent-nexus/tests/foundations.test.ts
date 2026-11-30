@@ -296,7 +296,7 @@ test("dir: a disabled pool member is skipped, and a rule naming a disabled or mi
   // A rule to one account is a boundary: disabled or gone refuses, never another account.
   const direct = R.resolveForDir(inputs({ mapping: { path: "/home/u/x", name: "b" }, disabled: (n) => n === "b" }));
   assert.equal(direct.name, null);
-  assert.match(direct.blocked ?? "", /claude\/b is disabled — turn it back on \(agent-switch enable b\)/);
+  assert.match(direct.blocked ?? "", /claude\/b is disabled — turn it back on \(agent-nexus enable b\)/);
   const gone = R.resolveForDir(inputs({ mapping: { path: "/home/u/x", name: "gone" }, exists: (n) => n !== "gone" }));
   assert.equal(gone.name, null);
   assert.match(gone.blocked ?? "", /claude\/gone no longer exists/);
@@ -372,7 +372,7 @@ test("dir: with guard block, a busy folder-rule account also gives way to a free
 
 test("dir: the no-fresh-usage fallback names the background service", () => {
   const r = R.resolveForDir(inputs({ pool: () => ({ id: "work", name: "Work", members: ["claude/stale"], createdAt: "" }) }));
-  assert.ok(r.why.some((l: string) => /agent-switch service/.test(l)), r.why.join("\n"));
+  assert.ok(r.why.some((l: string) => /agent-nexus service/.test(l)), r.why.join("\n"));
 });
 
 test("dir: a deleted pool and a plain profile rule", () => {
@@ -466,10 +466,15 @@ test("doctor: API-key overrides are reported by NAME only (D5)", () => {
 });
 
 test("doctor: shell integration, CLI on PATH, autostart, antigravity OS, isolation", () => {
-  const rc: Record<string, string> = { [path.join("/h", ".zshrc")]: 'eval "$(agent-switch shellenv)"' };
+  const rc: Record<string, string> = { [path.join("/h", ".zshrc")]: 'eval "$(agent-nexus shellenv)"' };
   assert.equal(DR.shellIntegrationCheck("/h", (p) => rc[p] ?? null).status, "ok");
+  // A line Agent Switch wrote loads Nexus only while Switch is installed: noted, with the fix.
+  const switchRc: Record<string, string> = { [path.join("/h", ".zshrc")]: 'eval "$(agent-switch shellenv)"' };
+  const viaSwitch = DR.shellIntegrationCheck("/h", (p) => switchRc[p] ?? null);
+  assert.equal(viaSwitch.status, "info");
+  assert.equal(viaSwitch.fix, "Run `agent-nexus shellenv install` to add Agent Nexus's own line.");
   assert.equal(DR.shellIntegrationCheck("/h", () => null).status, "warn");
-  assert.equal(DR.cliOnPathCheck({ PATH: "/a:/b" }, "darwin", (p) => p === path.join("/b", "agent-switch")).status, "ok");
+  assert.equal(DR.cliOnPathCheck({ PATH: "/a:/b" }, "darwin", (p) => p === path.join("/b", "agent-nexus")).status, "ok");
   assert.equal(DR.cliOnPathCheck({ PATH: "/a" }, "darwin", () => false).status, "warn");
   assert.equal(DR.autostartCheck({ petWelcomed: false, autostart: { state: "unset" }, autostartDegraded: { at: "", reason: "os said no" } }).status, "warn");
   assert.equal(DR.autostartCheck({ petWelcomed: false, autostart: { state: "disabled", by: "user", at: "" }, autostartDegraded: null }).status, "info");
@@ -489,7 +494,7 @@ test("agentConfigLinkCheck: informational whichever way the user chose, never a 
   assert.equal(DR.agentConfigLinkCheck(true, false).status, "info");
   const off = DR.agentConfigLinkCheck(false, true);
   assert.equal(off.status, "info");
-  assert.equal(off.fix, "agent-switch link on");
+  assert.equal(off.fix, "agent-nexus link on");
 });
 
 // ---- plain starts: balance across accounts until their resets ----
@@ -576,20 +581,20 @@ test("doctor: profiles sharing the default install's login are named with the wa
   const c = DR.sharedLoginCheck([{ provider: "claude", name: "imp" }]);
   assert.equal(c.status, "warn");
   assert.match(c.detail, /claude\/imp/);
-  assert.equal(c.fix, "agent-switch login imp");
+  assert.equal(c.fix, "agent-nexus login imp");
 });
 
 test("auth-status: who keeps a login fresh", () => {
   const base = "claude (refreshes the login when it runs)";
   const on = { shared: false, serviceInstalled: true, keepSignedIn: true };
   assert.equal(AU.keptFreshByFor("claude", { ...on, shared: true }, base), "only you, by using it — it shares its login with the default install");
-  assert.equal(AU.keptFreshByFor("claude", on, base), "the agent-switch service (Claude Code's own refresh)");
+  assert.equal(AU.keptFreshByFor("claude", on, base), "the agent-nexus service (Claude Code's own refresh)");
   assert.equal(AU.keptFreshByFor("claude", { ...on, keepSignedIn: false }, base), "only you, by using it — Keep accounts signed in is off");
   assert.equal(AU.keptFreshByFor("claude", { ...on, serviceInstalled: false }, base), base);
-  assert.equal(AU.keptFreshByFor("codex", on, "codex (x)"), "the agent-switch service (Codex's own refresh)");
+  assert.equal(AU.keptFreshByFor("codex", on, "codex (x)"), "the agent-nexus service (Codex's own refresh)");
   assert.equal(AU.keptFreshByFor("codex", { ...on, keepSignedIn: false }, "codex (x)"), "only you, by using it — Keep accounts signed in is off");
   assert.equal(AU.keptFreshByFor("codex", on, "not needed (API key)"), "not needed (API key)");
-  assert.equal(AU.keptFreshByFor("antigravity", { ...on, platform: "darwin" }, "agy (x)"), "the agent-switch service (agy's own refresh)");
+  assert.equal(AU.keptFreshByFor("antigravity", { ...on, platform: "darwin" }, "agy (x)"), "the agent-nexus service (agy's own refresh)");
   assert.equal(AU.keptFreshByFor("antigravity", { ...on, platform: "linux" }, "agy (x)"), "agy (x)");
 });
 
@@ -606,7 +611,7 @@ test("doctor: an unmarked profile with the default install's account may be an o
   const c = DR.sharedLoginCheck([], [{ provider: "claude", name: "old" }]);
   assert.equal(c.status, "warn");
   assert.match(c.detail, /claude\/old may share its login with the default install/);
-  assert.equal(c.fix, "agent-switch mark-shared old");
+  assert.equal(c.fix, "agent-nexus mark-shared old");
   // Marked profiles still lead the check.
   const both = DR.sharedLoginCheck([{ provider: "claude", name: "imp" }], [{ provider: "codex", name: "old" }]);
   assert.match(both.detail, /claude\/imp/);

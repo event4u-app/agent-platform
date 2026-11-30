@@ -10,7 +10,7 @@
  * Verified behaviour (the load-bearing fact this module relies on): the keychain
  * default + search list that `/usr/bin/security` reads are resolved from
  * `$HOME/Library/Preferences/com.apple.security.plist` — they are HOME-SCOPED.
- * So by pointing HOME at the profile's config dir (which agent-switch already
+ * So by pointing HOME at the profile's config dir (which agent-nexus already
  * does for antigravity) AND seeding a keychain + default/search-list under that
  * HOME's `Library/`, each profile gets its OWN keychain with agy's fixed-key
  * entry — fully isolated, concurrent across profiles, and WITHOUT touching the

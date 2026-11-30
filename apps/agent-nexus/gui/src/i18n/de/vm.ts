@@ -87,19 +87,19 @@ export const vm: { readonly [K in keyof typeof en]: string } = {
   "vm.attention.sessionsUntouched": "Laufende Sitzungen bleiben unberührt.",
   "vm.attention.seeUpdates": "Updates ansehen",
 
-  "vm.load.cliNoAnswer": "agent-switch antwortet nicht: {error}",
+  "vm.load.cliNoAnswer": "agent-nexus antwortet nicht: {error}",
   "vm.actions.geminiNoBackend": "Für Gemini gibt es noch kein Backend.",
   "vm.store.terminalBusy": "Im Terminal läuft ein Befehl – schließ es zuerst",
 
   "vm.profileLabel.work": "Arbeit",
   "vm.profileLabel.personal": "Privat",
   "vm.profileLabel.other": "Sonstiges",
-  "vm.tray.context": "agent-switch – {pct}\u00a0% Kontext",
+  "vm.tray.context": "agent-nexus – {pct}\u00a0% Kontext",
   "vm.cache.warm": "warm",
   "vm.cache.warmTill": "warm bis {time}",
   "vm.cache.cold": "kalt",
   "vm.cache.coldResend": "kalt · nächster Turn sendet ~{tokens} neu",
   "vm.cache.compacted": "kompaktiert · nächster Turn sendet nur die Zusammenfassung",
-  "vm.tray.noActive": "agent-switch – kein aktives Profil",
-  "vm.tray.used": "agent-switch – {profile} · {pct}\u00a0% genutzt",
+  "vm.tray.noActive": "agent-nexus – kein aktives Profil",
+  "vm.tray.used": "agent-nexus – {profile} · {pct}\u00a0% genutzt",
 };

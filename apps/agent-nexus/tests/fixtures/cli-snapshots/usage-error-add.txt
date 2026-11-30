@@ -1,3 +1,3 @@
 --- stderr ---
-error: usage: agent-switch add [--provider claude] <profile> [--browser B] [--isolated]
+error: usage: agent-nexus add [--provider claude] <profile> [--browser B] [--isolated]
 --- exit 1 ---
