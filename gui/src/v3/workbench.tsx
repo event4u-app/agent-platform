@@ -14,7 +14,6 @@ import { Act, AccountMark, Chip, inShell, Strip } from "./kit.js";
 import { Segmented } from "../ui/Segmented.js";
 import { tone } from "./limits.js";
 import { XtermBox } from "../redesign/screens/terminal-sheet.js";
-import { SessionNewsButton } from "./session-news.js";
 import type { TermBackend } from "../terminal.js";
 import type { SessionCache } from "../transforms.js";
 import { sessionHints, type Hint } from "./hints.js";
@@ -758,7 +757,7 @@ export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit,
   return (
     <>
       {promptStrip?.(sticky)}
-      <XtermBox key={sessionKey} args={["host", "attach", sessionKey]} backend={backend} onExit={onExit} look={{ theme: xtermTheme(vars, followTheme), ...TERMINAL_LOOK }} tools={<SessionNewsButton sessionKey={sessionKey} />} onStickyPrompt={promptStrip ? setSticky : undefined} />
+      <XtermBox key={sessionKey} args={["host", "attach", sessionKey]} backend={backend} onExit={onExit} look={{ theme: xtermTheme(vars, followTheme), ...TERMINAL_LOOK }} onStickyPrompt={promptStrip ? setSticky : undefined} />
     </>
   );
 }

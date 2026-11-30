@@ -275,7 +275,7 @@ export interface DoneItem {
 }
 
 /** `always`: whether ⇧↵ (allow always) answers that item — only a chat this window runs; absent means none. */
-export function InboxPopover({ items, history, focusedId, nowMs, onVerb, onAllLater, always = () => false, sheet, only }: { items: NeedItem[]; history: DoneItem[]; focusedId: string | null; nowMs: number; onVerb: (n: NeedItem) => void; onAllLater: () => void; always?: (n: NeedItem) => boolean; /** The whole height of the window under the title bar, as v2's notifications sheet (owner, 2026-11-24). */ sheet?: boolean; /** Filtered to one session (its terminal's button, owner 2026-11-29): the caller passes only its items; Show all lifts it. */ only?: { title: string; onShowAll: () => void } }) {
+export function InboxPopover({ items, history, focusedId, nowMs, onVerb, onAllLater, always = () => false, sheet }: { items: NeedItem[]; history: DoneItem[]; focusedId: string | null; nowMs: number; onVerb: (n: NeedItem) => void; onAllLater: () => void; always?: (n: NeedItem) => boolean; /** The whole height of the window under the title bar, as v2's notifications sheet (owner, 2026-11-24). */ sheet?: boolean; }) {
   const focus = focusedId ?? items[0]?.id ?? null;
   return (
     <div role="dialog" aria-label="Needs you" className={cn("w-[420px] bg-ac-panel p-2", sheet ? "h-full overflow-y-auto border-l border-ac-line2" : "rounded-xl border border-ac-line2")} style={{ boxShadow: "var(--ac-shadow)" }}>
@@ -284,25 +284,13 @@ export function InboxPopover({ items, history, focusedId, nowMs, onVerb, onAllLa
         {items.length > 0 && (
           <>
             <span className="text-[11px] text-ac-muted">⌘J next · ↵ do it · L later</span>
-            {!only && (
-              <button type="button" onClick={onAllLater} className="ml-auto text-[11px] text-ac-muted hover:text-ac-text">
-                All later
-              </button>
-            )}
+            <button type="button" onClick={onAllLater} className="ml-auto text-[11px] text-ac-muted hover:text-ac-text">
+              All later
+            </button>
           </>
         )}
       </div>
-      {only && (
-        <div className="flex h-7 items-center gap-2 px-2 text-[12px]">
-          <span className="min-w-0 flex-1 truncate text-ac-muted">
-            Only <span className="text-ac-text">{only.title}</span>
-          </span>
-          <button type="button" onClick={only.onShowAll} className="shrink-0 text-[11px] text-ac-muted hover:text-ac-text">
-            Show all
-          </button>
-        </div>
-      )}
-      {items.length === 0 && <p className="px-2 py-2 text-[12px] text-ac-muted">{only ? "Nothing needs you in this session." : "Nothing needs you right now."}</p>}
+      {items.length === 0 && <p className="px-2 py-2 text-[12px] text-ac-muted">Nothing needs you right now.</p>}
       {items.map((n) => (
         <NeedRow key={n.id} n={n} focused={n.id === focus} always={always(n)} onVerb={onVerb} />
       ))}

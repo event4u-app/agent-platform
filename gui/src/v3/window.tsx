@@ -43,7 +43,6 @@ import { startTabs, type LayoutStore } from "./layout.js";
 import { actionFor, DEFAULT_KEYS, label as keyLabel, type Action, type Binding } from "./keys.js";
 import { EMPTY_TABS, canReopen, canShift, closable, closeOthers, closeTab, closeToLeft, closeToRight, closeUnpinned, shiftTab, isPageTab, mainTab, moveTab, nextActive, openAnother, openInDefault, openTab, pinTab, reopenTab, seedTabs, sessionOf, unpinTab, type TabState } from "./tabs.js";
 import { NeedRow, needSession, nextFocus } from "./needs.js";
-import { SessionNews } from "./session-news.js";
 import { canCopy, copyConversation } from "./copy-source.js";
 import { stopTurn } from "./turn-stop.js";
 import { Switcher } from "./overlays.js";
@@ -315,7 +314,6 @@ export function V3Window({
   const [pinnedOnly, setPinnedOnly] = useState(saved?.pinnedOnly ?? false);
   const [focusedNeed, setFocusedNeed] = useState<string | null>(null);
   /** The Needs-you sheet filtered to one session, from its terminal's button; null: everything. */
-  const [newsFor, setNewsFor] = useState<string | null>(null);
   // Opens on Running, as alternative B shows it (owner, 2026-11-25); ⌘J brings Needs you to the front.
   const [paneTab, setPaneTab] = useState<"you" | "running" | "other">("running");
   // Needs you splits into what a session asks and what the app asks (limits, sign-ins, updates) (owner, 2026-11-25).
@@ -553,8 +551,7 @@ export function V3Window({
   }, [newSession]);
   // The sheet opens on its first item, so ↵ and L answer the row it shows focused (its head says so).
   const inboxShown = overlay === "inbox";
-  const openInbox = () => (setNewsFor(null), setFocusedNeed(needs[0]?.id ?? null), setOverlay("inbox"));
-  const openSessionNews = (key: string) => (setNewsFor(key), setFocusedNeed(needs.find((n) => needSession(n) === key)?.id ?? null), setOverlay("inbox"));
+  const openInbox = () => (setFocusedNeed(needs[0]?.id ?? null), setOverlay("inbox"));
   const inboxDone = useRef<number | null>(null);
   useEffect(() => {
     if (!inbox || inboxDone.current === inbox.n) return;
@@ -1142,7 +1139,7 @@ export function V3Window({
   const decision = overlay && typeof overlay === "object" && "decide" in overlay ? data.decision(overlay.decide) : null;
   const close = () => setOverlay(null);
   // The sheet's focus was its own: closing it leaves no item focused behind it.
-  const closeInbox = () => (close(), setFocusedNeed(null), setNewsFor(null));
+  const closeInbox = () => (close(), setFocusedNeed(null));
   /** The End dialog's facts: what stops with the session (its running children) and whether the vault keeps it. */
   const endFacts = (key: string) => {
     const s = data.sessions.find((x) => x.key === key);
@@ -1179,9 +1176,8 @@ export function V3Window({
       <Anchored onClose={closeInbox} className="absolute bottom-0 right-0 top-11 z-10">
         <InboxPopover
           sheet
-          items={newsFor ? needs.filter((n) => needSession(n) === newsFor) : needs}
-          history={newsFor ? data.history.filter((h) => h.session === newsFor) : data.history}
-          only={newsFor ? { title: rowOf(newsFor)?.title ?? newsFor, onShowAll: () => setNewsFor(null) } : undefined}
+          items={needs}
+          history={data.history}
           focusedId={focusedNeed} nowMs={data.nowMs} always={(n) => !!data.chatHere?.(n.subject)} onVerb={(n) => (closeInbox(), onVerb(n))} onAllLater={() => (closeInbox(), act({ type: "needs-later-all", updates: needs.filter((n) => n.kind === "update").map((n) => ({ id: n.id, version: n.version })) }))} />
       </Anchored>
     ) : overlay === "new" ? (
@@ -1338,7 +1334,6 @@ export function V3Window({
     ) : null;
 
   return (
-    <SessionNews.Provider value={openSessionNews}>
     <Shell
       frame={frame}
       health={data.health.state}
@@ -1366,7 +1361,6 @@ export function V3Window({
       }
       actions={{ onSearch: () => setOverlay("palette"), onStart: () => setOverlay("new"), onSettings: (newTab) => openPage("settings", newTab), onInbox: () => (overlay === "inbox" ? setOverlay(null) : openInbox()), onHistory: () => setOverlay((o) => (o === "history" ? null : "history")), onRestart: () => act({ type: "restart-engine" }) }}
     />
-    </SessionNews.Provider>
   );
 }
 
