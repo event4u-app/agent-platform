@@ -23,12 +23,11 @@ on:
 permissions:
   contents: read
 
-defaults:
-  run:
-    working-directory: apps/${{ inputs.module }}
-
 jobs:
   test:
+    defaults:
+      run:
+        working-directory: apps/${{ inputs.module }}
     name: ${{ matrix.os }} · node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -48,12 +47,19 @@ jobs:
       # Contract tests (AGENT_SWITCH_CONTRACT_TESTS) stay opt-in / local — they need
       # a real Claude Code login and live network, so CI runs the unit suite only.
       - run: npm test
+      # One test starts both products on one state folder, so both must be built.
+      - name: Build both products
+        run: npm run build
+        working-directory: .
       - name: Contract with agent-config
         run: node --test ../../tests/contract/agent-config-link.test.mjs ../../tests/contract/approved-move.test.mjs ../../tests/contract/one-writer.test.mjs
         env:
           CONTRACT_MODULE: ${{ inputs.module }}
 
   relay:
+    defaults:
+      run:
+        working-directory: apps/${{ inputs.module }}
     # The as-hook relay: its unit tests, the relay tests against the real binary,
     # and the latency / lost-event probe on each platform. The probe fails the job
     # on a lost or doubled event; its latency table goes to the job summary.
@@ -83,6 +89,9 @@ jobs:
         shell: bash
 
   pack:
+    defaults:
+      run:
+        working-directory: apps/${{ inputs.module }}
     name: tarball smoke (ubuntu · node 22)
     runs-on: ubuntu-latest
     steps:
@@ -104,6 +113,9 @@ jobs:
           AGENT_SWITCH_HOME="$(mktemp -d)" "$prefix/bin/agent-switch" doctor || true
 
   gui:
+    defaults:
+      run:
+        working-directory: apps/${{ inputs.module }}
     name: gui ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -131,6 +143,9 @@ jobs:
       - run: cargo check --manifest-path gui/src-tauri/Cargo.toml
 
   coverage:
+    defaults:
+      run:
+        working-directory: apps/${{ inputs.module }}
     # Floors live in package.json (module root) and gui/vite.config.ts (GUI).
     # Raise them when coverage rises; never lower them. Measured on macOS.
     name: coverage floor (macos · node 22)
@@ -150,6 +165,9 @@ jobs:
         working-directory: apps/${{ inputs.module }}/gui
 
   audit:
+    defaults:
+      run:
+        working-directory: apps/${{ inputs.module }}
     name: dependency audit
     runs-on: ubuntu-latest
     steps:
@@ -168,6 +186,9 @@ jobs:
         working-directory: apps/${{ inputs.module }}/gui/src-tauri
 
   pets:
+    defaults:
+      run:
+        working-directory: apps/${{ inputs.module }}
     name: pet sprite geometry
     runs-on: ubuntu-latest
     steps:
@@ -179,6 +200,9 @@ jobs:
       - run: python scripts/pets/validate.py gui/public/pets/
 
   docs:
+    defaults:
+      run:
+        working-directory: apps/${{ inputs.module }}
     name: docs build + link check
     runs-on: ubuntu-latest
     steps:

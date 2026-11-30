@@ -93,6 +93,7 @@ moves to `packages/` only where both products run it (R5).
 | R15 | Do cutover dates keep 1.3 open? | **Council 2026-11-30, 2 of 2:** no. The script and its checks close 1.3; each date moved verbatim to the step where it happens (1.8, 3.2). |
 | R16 | Does the missing CI keep 1.6 open? | **Council 2026-11-30, 2 of 2:** no, once a local macOS build shows the last release's names; the dry run on all three platforms moved to 1.8. |
 | R17 | When does Phase 6 run? | **Council 2026-11-30, 2 of 2:** after both cutovers. While both old lines are still developed, moving or unifying files turns every catch-up into merge work, and unifying diverged modules changes the released product at the same time as the migration. 6.2 and 6.3 therefore depend on 1.8 and 3.2. |
+| R18 | What of `agents/` is committed? | **Pull request #2, merged 2026-11-30:** only ADRs, decisions, overrides, settings, knowledge, memory and active roadmaps. Evidence, maps, archived and parked roadmaps and the dashboard stay on the machine; history keeps the earlier copies, and a catch-up (1.3) leaves them out. A verify line below that names `agents/evidence/` is checked on the working machine, and its result is noted at the step. |
 | O3 | Does a standalone Agent Browser belong in this platform at all, given T2? | **Open, owner.** Until answered: not in this repo. |
 | O4 | Gate for merging `dev/v3` into `main`. | **Answered, owner 2026-11-30:** "in den main von agent switch? gar nicht." See R12. |
 | O5 | A further product, a software factory. The owner asked, if a product of its own makes sense: "plane dieses vollständig als weiteres Produkt innerhalb des Agent-Platform-Monorepos". | **Open, owner:** whether and when. It would live in `apps/<name>/` with its own roadmap; nothing in this one waits for it. |
@@ -178,6 +179,11 @@ Moves and identity only, no behaviour change.
       `gh release list` on the new repository is empty after the push;
       `gh repo view event4u-app/agent-platform` resolves; CI green on all three
       platforms; no file under `agents/tmp.old/` in the remote tree.
+      State 2026-11-30: repository created and pushed, no releases. Release dry
+      run of Switch (run 46384235855, commit `930eb63`): Linux, macOS and
+      Windows built, six asset names equal to release 2.14.3; the two the
+      publishing steps add (`.app.tar.gz`, portable exe) are not built by a dry
+      run. Open: the cutover date, from the owner.
 
 ## Phase 2 — The new repository can release and document
 

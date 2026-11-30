@@ -48,12 +48,26 @@ function buildTree(fn) {
   }
 }
 
+/** Of these NUL-separated paths, those the platform's ignore rules keep local.
+ *  Only planning folders are asked: an old line may track code that a module's
+ *  own rules happen to match. A personal ignore file is left out, so every
+ *  machine moves the same files. */
+function localOnly(paths) {
+  if (!paths) return "";
+  const r = spawnSync("git", ["-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index", "-z", "--stdin"], { encoding: "utf8", input: paths, maxBuffer: 256 * 1024 * 1024 });
+  // 1 means "none of them is ignored".
+  if (r.status !== 0 && r.status !== 1) throw new Error(`git check-ignore failed: ${r.stderr}`);
+  return r.stdout;
+}
+
 function movedTree(oldTip, dir) {
   return buildTree((env) => {
     git(["read-tree", "--empty"], { env });
     git(["read-tree", `--prefix=${dir}/`, oldTip], { env });
     const rootOnly = git(["ls-files", "-z", "--", ...REPO_WIDE.map((p) => `${dir}/${p}`)], { env });
     if (rootOnly) git(["update-index", "--force-remove", "-z", "--stdin"], { env, input: rootOnly });
+    const local = localOnly(git(["ls-files", "-z", "--", `${dir}/agents`], { env }));
+    if (local) git(["update-index", "--force-remove", "-z", "--stdin"], { env, input: local });
   });
 }
 

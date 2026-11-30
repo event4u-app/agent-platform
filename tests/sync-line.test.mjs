@@ -178,6 +178,22 @@ test("a lockfile change of an old line never comes back into a module", () => {
   assert.equal(files(f.platform, "HEAD", "apps/agent-switch/package-lock.json").length, 0);
 });
 
+test("artefacts the platform keeps local never come back with a catch-up", () => {
+  const f = fixture();
+  commit(f.old, "plans and a map", { "agents/map/code.json": "map 1\n", "agents/roadmaps/plan.md": "plan 1\n" });
+  assert.equal(sync(f).status, 0);
+  // The platform decides later that maps stay on the machine.
+  git(f.platform, "rm", "-q", "--cached", "apps/agent-switch/agents/map/code.json");
+  commit(f.platform, "keep maps local", { ".gitignore": "agents/tmp/\n/apps/*/agents/*\n!/apps/*/agents/roadmaps/\n" });
+
+  commit(f.old, "map and plan change", { "agents/map/code.json": "map 2\n", "agents/roadmaps/plan.md": "plan 2\n" });
+  const r = sync(f);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(files(f.platform, "HEAD", "apps/agent-switch/agents"), ["apps/agent-switch/agents/roadmaps/plan.md"]);
+  assert.equal(fs.readFileSync(path.join(f.platform, "apps/agent-switch/agents/roadmaps/plan.md"), "utf8"), "plan 2\n");
+  assert.equal(sync(f, "--check").status, 0);
+});
+
 test("a conflict stops with an ordinary unfinished merge", () => {
   const f = fixture();
   assert.equal(sync(f).status, 0);
