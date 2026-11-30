@@ -1,0 +1,26 @@
+/** Where an image the user attached comes from, as a data URL the preview and the editor can show:
+ *  bytes the webview already has (pasted, picked), or a dropped path the app reads (`image_read`). */
+import { invoke } from "@tauri-apps/api/core";
+
+/** Bytes → base64, in chunks so a large screenshot does not overflow the call stack. Pure. */
+export function base64Of(buf: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** The type the first bytes name; PNG when unsure (the editor only re-encodes PNG). Pure. */
+export function mediaTypeOf(b: Uint8Array): string {
+  if (b[0] === 0xff && b[1] === 0xd8) return "image/jpeg";
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return "image/gif";
+  if (b[0] === 0x52 && b[1] === 0x49 && b[8] === 0x57 && b[9] === 0x45) return "image/webp";
+  return "image/png";
+}
+
+export const dataUrl = (mediaType: string, base64: string) => `data:${mediaType};base64,${base64}`;
+
+/** A dropped image's data URL; rejects when it is not an image the app may read. */
+export async function readImagePath(path: string): Promise<string> {
+  const buf = new Uint8Array(await invoke<ArrayBuffer>("image_read", { path }));
+  return dataUrl(mediaTypeOf(buf), base64Of(buf));
+}

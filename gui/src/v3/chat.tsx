@@ -15,11 +15,22 @@ import { Markdown } from "./markdown/Markdown.js";
 import { fold, type AsEvent, type ChatRow, type DiffHunk } from "./timeline.js";
 import { VirtualList } from "./virtual.js";
 
-export function Bubble({ children, images = 0 }: { children: ReactNode; images?: number }) {
+/** `shots`: the images' data URLs where this window still has them (sent from here); a click opens one. */
+export function Bubble({ children, images = 0, shots, onOpen }: { children: ReactNode; images?: number; shots?: readonly (string | null)[]; onOpen?: (src: string, n: number) => void }) {
+  const seen = (shots ?? []).filter((x): x is string => !!x);
   return (
     <div className="ml-auto w-fit max-w-[78%] whitespace-pre-wrap rounded-[10px] bg-ac-raise px-3.5 py-2 text-[13px] text-ac-text">
+      {seen.length > 0 && (
+        <div className={cn("flex flex-wrap gap-1.5", children ? "mb-1.5" : "")}>
+          {seen.map((src, i) => (
+            <button key={i} type="button" aria-label={`Image ${i + 1}: open to look at or mark up`} title="Open to look at or mark up" onClick={() => onOpen?.(src, i + 1)} className="overflow-hidden rounded-md border border-ac-line2 hover:border-ac-brand-line">
+              <img src={src} alt="" className="block max-h-[140px] max-w-[220px] object-contain" />
+            </button>
+          ))}
+        </div>
+      )}
       {children}
-      {images > 0 && <span className="mt-1 block text-[11px] text-ac-muted">{images === 1 ? "1 image" : `${images} images`}</span>}
+      {images > seen.length && <span className="mt-1 block text-[11px] text-ac-muted">{images === 1 ? "1 image" : `${images} images`}</span>}
     </div>
   );
 }
@@ -235,7 +246,7 @@ export function QuestionCard({ row, unanswerable = IN_TERMINAL, onAnswer, onSkip
 function ChatRowView({ row, on, agent }: { row: ChatRow; on: ChatHandlers; agent?: string }) {
   switch (row.k) {
     case "user":
-      return <Bubble images={row.images}>{row.text}</Bubble>;
+      return <Bubble images={row.images} shots={row.images ? on.imagesOf?.(row) : undefined} onOpen={on.openImage}>{row.text}</Bubble>;
     case "assistant":
       // Prose keeps a readable measure; a table may use the whole width of the chat.
       return <Markdown source={row.text} live={row.live} className={cn("[&>*]:max-w-[86%] [&>[data-md-table]]:max-w-full", row.live && "[&>*:last-child]:after:ml-0.5 [&>*:last-child]:after:animate-pulse [&>*:last-child]:after:content-['▍']")} />;
@@ -288,6 +299,10 @@ export interface ChatHandlers {
   worktreeOf?: (agentId: string) => string | null;
   /** Cards asked before this chat opened: the agent no longer waits for them, so they say so instead of offering buttons. */
   stale?: ReadonlySet<string>;
+  /** The data URLs of a message's images, where this window sent it and still has them. */
+  imagesOf?: (row: { id: string; text: string; images: number }) => readonly (string | null)[] | undefined;
+  /** Open an image of a message large (the image editor). */
+  openImage?: (src: string, n: number) => void;
 }
 
 /** What a card from before the chat opened says: the new connection cannot answer it, a message can. */

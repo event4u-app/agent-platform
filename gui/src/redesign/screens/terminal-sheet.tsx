@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { Check, ClipboardCopy } from "lucide-react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -81,7 +81,10 @@ export function XtermBox({
   look,
   tools,
   onStickyPrompt,
+  pasteRef,
 }: {
+  /** Set to a function that types text into the terminal as a paste (a drop's paths); cleared on unmount. */
+  pasteRef?: MutableRefObject<((text: string) => void) | null>;
   args: string[];
   backend: TermBackend;
   onExit: (code: number | null) => void;
@@ -115,6 +118,11 @@ export function XtermBox({
       theme: look?.theme ?? { background: cssVar("--ac-bg", "#0b0b10"), foreground: cssVar("--ac-soft", "#e5e5ea"), overviewRulerBorder: "transparent" },
     });
     termRef.current = term;
+    if (pasteRef)
+      pasteRef.current = (text) => {
+        term.paste(text);
+        term.focus();
+      };
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host);
@@ -200,6 +208,7 @@ export function XtermBox({
     ro.observe(host);
     return () => {
       disposed = true;
+      if (pasteRef) pasteRef.current = null;
       stickyWatch?.dispose();
       ro.disconnect();
       void ctrl.dispose();

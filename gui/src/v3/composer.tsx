@@ -3,13 +3,15 @@
  *  "Stop ⌘." and "Send ↵" ("Queue ↵" while a turn runs). `@` completes repository files, `/` the agent's
  *  slash commands; pasted or dropped files become attachments. */
 
-import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from "react";
 import { ChevronDown, FileCode, Image, Paperclip, Send, Square, X } from "lucide-react";
 
 import { cn } from "../lib/utils.js";
 import { Button } from "../ui/Button.js";
 import { Act } from "./kit.js";
 import type { Attachment } from "./adapter/useBridge.js";
+import { useFileDrop, type Dropped } from "./file-drop.js";
+import { dataUrl, readImagePath } from "./image-editor/image-source.js";
 
 export type Mode = "default" | "acceptEdits" | "plan" | "auto";
 export const MODE_LABEL: Record<Mode, string> = { default: "Ask before edits", acceptEdits: "Edit without asking", plan: "Plan only", auto: "Auto mode" };
@@ -20,6 +22,19 @@ export interface Chip {
   kind: "image" | "file";
   size: number | null;
   attachment: Attachment;
+  /** An image's data URL: its thumbnail, and what the editor opens. A dropped path gets it once read. */
+  preview?: string;
+}
+
+/** An attached image, asked to open in the editor sub-view: what it shows, and what its edited copy does. */
+export interface ImageOpen {
+  /** A data URL. */
+  src: string;
+  name: string;
+  /** Swaps the edited PNG (base64) in for the chip. */
+  onApply: (png: string) => void;
+  /** Sends the edited PNG with a message, and takes the chip off. */
+  onSend: (text: string, png: string) => void;
 }
 
 const kb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -39,7 +54,15 @@ export async function chipOf(f: File): Promise<Chip> {
   for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
   const data = btoa(bin);
   const image = f.type.startsWith("image/");
-  return { id: `${f.name}-${f.size}-${f.lastModified}`, label: f.name || "pasted image", kind: image ? "image" : "file", size: f.size, attachment: image ? { image: { mediaType: f.type, data } } : { file: { name: f.name, data } } };
+  return { id: `${f.name}-${f.size}-${f.lastModified}`, label: f.name || "pasted image", kind: image ? "image" : "file", size: f.size, attachment: image ? { image: { mediaType: f.type, data } } : { file: { name: f.name, data } }, ...(image ? { preview: dataUrl(f.type, data) } : {}) };
+}
+
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i;
+
+/** A dropped path → a chip; the bridge reads the file and decides what it is. Pure. */
+export function chipOfPath(p: string): Chip {
+  const name = p.split(/[\\/]/).pop() || p;
+  return { id: `path:${p}`, label: name, kind: IMAGE_EXT.test(name) ? "image" : "file", size: null, attachment: { path: p } };
 }
 
 /** The `@word` or `/word` being typed at the caret, if any. Pure. */
@@ -65,14 +88,21 @@ export function Composer({
   findFiles,
   disabled,
   nextPrompt,
+  attachRef,
+  onOpenImage,
 }: {
+  /** An image chip's thumbnail was clicked: open it in the editor (a sub-view of the tab). Without it the thumbnail is only shown. */
+  onOpenImage?: (open: ImageOpen) => void;
+  /** Set to the function that takes files dropped anywhere in the chat; the chat's own zone then replaces the input's. */
+  attachRef?: MutableRefObject<((d: Dropped) => void) | null>;
   /** The agent's guess at the next prompt: greyed in the empty input, Tab or → takes it (as in the terminal). */
   nextPrompt?: string | null;
   running: boolean;
   queued: number;
   mode: Mode;
   onMode: (m: Mode) => void;
-  onSend: (text: string, attachments: Attachment[]) => void;
+  /** `previews`: the data URLs of the images among the attachments, in order (null where none was read). */
+  onSend: (text: string, attachments: Attachment[], previews: (string | null)[]) => void;
   /** ⌥↵ while a turn runs: add to it now (Codex steering) instead of queueing. */
   onSteer?: (text: string) => void;
   /** The Stop button's click. The key (keys.stopTurn) belongs to the window, so a rebind holds here too. */
@@ -91,7 +121,6 @@ export function Composer({
   const [sel, setSel] = useState(0);
   useEffect(() => setSel(0), [suggest]);
   const [modeOpen, setModeOpen] = useState(false);
-  const [drag, setDrag] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const tok = tokenAt(text, caret);
@@ -116,6 +145,47 @@ export function Composer({
     const next = await Promise.all([...files].map(chipOf));
     setChips((c) => [...c, ...next.filter((n) => !c.some((x) => x.id === n.id))]);
   };
+  const addDropped = (d: Dropped) => {
+    if (d.files.length) void add(d.files);
+    const byPath = d.paths.map(chipOfPath);
+    if (byPath.length) setChips((c) => [...c, ...byPath.filter((n) => !c.some((x) => x.id === n.id))]);
+  };
+  useEffect(() => {
+    if (!attachRef) return;
+    attachRef.current = addDropped;
+    return () => void (attachRef.current = null);
+  });
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useFileDrop(box, attachRef ? null : addDropped);
+  // A dropped image is only a path: read it once for its thumbnail and the editor.
+  const reading = useRef(new Set<string>());
+  useEffect(() => {
+    for (const c of chips) {
+      if (c.kind !== "image" || c.preview || !("path" in c.attachment) || reading.current.has(c.id)) continue;
+      reading.current.add(c.id);
+      void readImagePath(c.attachment.path).then(
+        (url) => setChips((all) => all.map((x) => (x.id === c.id ? { ...x, preview: url } : x))),
+        () => undefined,
+      );
+    }
+  }, [chips]);
+  // The editor calls back later: send through the latest props, not those of the render that opened it.
+  const sendRef = useRef(onSend);
+  sendRef.current = onSend;
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
+  const edited = (c: Chip, png: string): Chip => ({ id: `${c.id}#${Date.now()}`, label: c.label.replace(/(\.[a-z0-9]+)?$/i, " (marked).png"), kind: "image", size: Math.round((png.length * 3) / 4), attachment: { image: { mediaType: "image/png", data: png } }, preview: dataUrl("image/png", png) });
+  const openOf = (c: Chip): ImageOpen => ({
+    src: c.preview ?? "",
+    name: c.label,
+    onApply: (png) => setChips((all) => all.map((x) => (x.id === c.id ? edited(c, png) : x))),
+    onSend: (msg, png) => {
+      if (disabledRef.current) return;
+      const e = edited(c, png);
+      sendRef.current(msg, [e.attachment], [e.preview ?? null]);
+      setChips((all) => all.filter((x) => x.id !== c.id));
+    },
+  });
   const pick = (s: string) => {
     if (!tok) return;
     if (tok.kind === "@") {
@@ -128,7 +198,7 @@ export function Composer({
   const submit = () => {
     const t = text.trim();
     if ((!t && !chips.length) || disabled) return;
-    onSend(t, chips.map((c) => c.attachment));
+    onSend(t, chips.map((c) => c.attachment), chips.filter((c) => c.kind === "image").map((c) => c.preview ?? null));
     setText("");
     setChips([]);
   };
@@ -168,11 +238,6 @@ export function Composer({
       void add(files);
     }
   };
-  const onDrop = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setDrag(false);
-    if (e.dataTransfer.files.length) void add(e.dataTransfer.files);
-  };
 
   return (
     <div className="shrink-0 border-t border-ac-line bg-ac-panel px-4 pb-3 pt-2.5">
@@ -180,7 +245,21 @@ export function Composer({
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
           {chips.map((c) => (
             <span key={c.id} className={cn("inline-flex h-6 items-center gap-1.5 rounded-md border border-ac-line2 bg-ac-raise px-2 text-[11.5px] text-ac-soft", c.label.startsWith("@") && "font-ac-mono")}>
-              {c.kind === "image" ? <Image className="size-3.5" /> : <FileCode className="size-3.5" />} {c.label}
+              {c.kind === "image" && c.preview && onOpenImage ? (
+                <button type="button" aria-label={`Open ${c.label} to look at or mark up`} title="Open to look at or mark up" onClick={() => onOpenImage(openOf(c))} className="-ml-1 inline-flex items-center gap-1.5 hover:text-ac-text">
+                  <img src={c.preview} alt="" className="size-[18px] rounded object-cover" />
+                  {c.label}
+                </button>
+              ) : c.kind === "image" && c.preview ? (
+                <>
+                  <img src={c.preview} alt="" className="-ml-1 size-[18px] rounded object-cover" />
+                  {c.label}
+                </>
+              ) : (
+                <>
+                  {c.kind === "image" ? <Image className="size-3.5" /> : <FileCode className="size-3.5" />} {c.label}
+                </>
+              )}
               {c.size !== null && <span className="text-ac-faint">{kb(c.size)}</span>}
               <button type="button" aria-label={`Remove ${c.label}`} onClick={() => setChips((x) => x.filter((y) => y.id !== c.id))} className="text-ac-faint hover:text-ac-text">
                 <X className="size-3" />
@@ -189,12 +268,7 @@ export function Composer({
           ))}
         </div>
       )}
-      <div
-        className={cn("relative rounded-[10px] border bg-ac-bg focus-within:border-ac-brand-line", drag ? "border-ac-brand-line" : "border-ac-line2")}
-        onDragOver={(e) => (e.preventDefault(), setDrag(true))}
-        onDragLeave={() => setDrag(false)}
-        onDrop={onDrop}
-      >
+      <div ref={box} className={cn("relative rounded-[10px] border bg-ac-bg focus-within:border-ac-brand-line", drag ? "border-ac-brand-line" : "border-ac-line2")}>
         {suggest.length > 0 && (
           <div role="listbox" aria-label={tok?.kind === "/" ? "Commands" : "Files"} className="absolute bottom-full left-2 mb-1 w-[360px] rounded-xl border border-ac-line2 bg-ac-panel p-1" style={{ boxShadow: "var(--ac-shadow)" }}>
             {suggest.map((s, i) => (

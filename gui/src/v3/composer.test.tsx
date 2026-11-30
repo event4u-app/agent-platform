@@ -30,7 +30,7 @@ describe("Composer", () => {
     fireEvent.keyDown(c.box, { key: "Enter", shiftKey: true });
     expect(c.onSend).not.toHaveBeenCalled();
     fireEvent.keyDown(c.box, { key: "Enter" });
-    expect(c.onSend).toHaveBeenCalledWith("hello", []);
+    expect(c.onSend).toHaveBeenCalledWith("hello", [], []);
     expect(c.box.value).toBe("");
     // The window owns ⌘. (keys.stopTurn), so a rebind holds in the composer too; the composer leaves the key alone.
     expect(fireEvent.keyDown(c.box, { key: ".", metaKey: true })).toBe(true);
@@ -53,7 +53,7 @@ describe("Composer", () => {
     expect(screen.getByText("@src/sto.ts")).toBeTruthy();
     expect(c.box.value).toBe("fix ");
     fireEvent.keyDown(c.box, { key: "Enter" });
-    expect(c.onSend).toHaveBeenCalledWith("fix", [{ path: "src/sto.ts" }]);
+    expect(c.onSend).toHaveBeenCalledWith("fix", [{ path: "src/sto.ts" }], []);
   });
 
   it("/ at the start suggests the agent's commands; Tab picks the first", async () => {
@@ -75,7 +75,7 @@ describe("Composer", () => {
     });
     await waitFor(() => expect(screen.getByText("shot.png")).toBeTruthy());
     fireEvent.click(screen.getByText("Send"));
-    expect(c.onSend).toHaveBeenCalledWith("", [{ image: { mediaType: "image/png", data: "iVBORw==" } }]);
+    expect(c.onSend).toHaveBeenCalledWith("", [{ image: { mediaType: "image/png", data: "iVBORw==" } }], ["data:image/png;base64,iVBORw=="]);
   });
 
   it("the mode menu offers the CLI's modes including auto, never a bypass", () => {

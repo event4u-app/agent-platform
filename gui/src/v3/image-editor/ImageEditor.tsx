@@ -1,0 +1,1024 @@
+/** An attached image, opened as a sub-view of its session tab (owner, 2026-11-29: "like Arena — not a modal,
+ *  a sub-view of the tab") to look at again and mark up: arrows, boxes, lines, pen, highlights, text,
+ *  numbered steps, pixelate/blur to hide a part, spotlight, crop. Everything drawn stays an object: click to
+ *  select, drag to move, handles to reshape, Delete to remove, double-click a text to edit it; undo covers
+ *  all of it. A message goes along with Send. The original is never changed: "Use in message" and "Send"
+ *  hand over a new PNG. */
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { ArrowDown01, ArrowUp01, BringToFront, Circle, Copy, Crop, Droplets, Flashlight, Grid3x3, Hash, Highlighter, Image as ImageIcon, Minus, MousePointer2, MoveUpRight, Pencil, Redo2, Send, SendToBack, Square, Trash2, Type, Undo2, ZoomIn, ZoomOut } from "lucide-react";
+
+import { cn } from "../../lib/utils.js";
+import { Button, IconButton } from "../../ui/Button.js";
+import { Kbd } from "../../ui/Typography.js";
+import { SubviewBar } from "../workbench.js";
+import {
+  FONT_FAMILY,
+  LINE_HEIGHT,
+  addMark,
+  backingScale,
+  boundsOf,
+  canRedo,
+  canUndo,
+  clampPt,
+  counterNumbers,
+  commit,
+  contains,
+  current,
+  estimateWidth,
+  exportPng,
+  findMark,
+  handlePoint,
+  handlesOf,
+  hasColor,
+  historyOf,
+  hitTest,
+  hits,
+  moveRectWithin,
+  newId,
+  nextOrder,
+  outlineFor,
+  paint,
+  rectOf,
+  redo,
+  removeMark,
+  reorder,
+  replaceMark,
+  reshapeOf,
+  resizeBox,
+  resizeMark,
+  restyle,
+  shiftStep,
+  snap45,
+  squareFrom,
+  textFont,
+  translate,
+  undo,
+  unitOf,
+  worthKeeping,
+  zoomStep,
+  BOX_HANDLES,
+  type Doc,
+  type Handle,
+  type History,
+  type Kind,
+  type Mark,
+  type Measure,
+  type Pt,
+  type Rect,
+  type Tool,
+} from "./annotate.js";
+
+export const COLORS = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#3b82f6", "#a855f7", "#ffffff", "#111111"] as const;
+const COLOR_NAME: Record<string, string> = { "#ef4444": "Red", "#f97316": "Orange", "#facc15": "Yellow", "#22c55e": "Green", "#3b82f6": "Blue", "#a855f7": "Purple", "#ffffff": "White", "#111111": "Black" };
+type Size = "s" | "m" | "l";
+const SIZES: readonly Size[] = ["s", "m", "l"];
+const SIZE_NAME: Record<Size, string> = { s: "Thin", m: "Medium", l: "Thick" };
+/** In stroke units (`unitOf`), so a preset looks the same on any image. */
+const STROKE: Record<Size, number> = { s: 1, m: 2, l: 3.5 };
+const TEXT: Record<Size, number> = { s: 6, m: 9, l: 13 };
+const COUNTER: Record<Size, number> = { s: 12, m: 18, l: 27 };
+/** The highlighter's own default; its colour is kept apart from the other tools'. */
+const HIGHLIGHT_DEFAULT = "#facc15";
+
+export const TOOLS: { id: Tool; label: string; key: string; icon: ReactNode }[] = [
+  { id: "select", label: "Select", key: "v", icon: <MousePointer2 /> },
+  { id: "arrow", label: "Arrow", key: "a", icon: <MoveUpRight /> },
+  { id: "rect", label: "Rectangle", key: "r", icon: <Square /> },
+  { id: "ellipse", label: "Ellipse", key: "o", icon: <Circle /> },
+  { id: "line", label: "Line", key: "l", icon: <Minus /> },
+  { id: "pen", label: "Pen", key: "p", icon: <Pencil /> },
+  { id: "highlight", label: "Highlighter", key: "h", icon: <Highlighter /> },
+  { id: "text", label: "Text", key: "t", icon: <Type /> },
+  { id: "counter", label: "Numbered step", key: "n", icon: <Hash /> },
+  { id: "pixelate", label: "Pixelate", key: "x", icon: <Grid3x3 /> },
+  { id: "blur", label: "Blur", key: "b", icon: <Droplets /> },
+  { id: "spotlight", label: "Spotlight", key: "s", icon: <Flashlight /> },
+  { id: "crop", label: "Crop", key: "c", icon: <Crop /> },
+];
+const KIND_NAME: Record<Kind, string> = { arrow: "Arrow", rect: "Rectangle", ellipse: "Ellipse", line: "Line", pen: "Pen stroke", highlight: "Highlight", text: "Text", counter: "Numbered step", pixelate: "Pixelated area", blur: "Blurred area", spotlight: "Spotlight" };
+const CURSOR: Record<Handle, string> = { a: "move", b: "move", nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize", n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize" };
+const HANDLE_NAME: Record<Handle, string> = { a: "start", b: "end", nw: "top left", n: "top", ne: "top right", e: "right", se: "bottom right", s: "bottom", sw: "bottom left", w: "left" };
+
+export interface ImageEditorProps {
+  /** A data URL. */
+  src: string;
+  name: string;
+  /** The session the sub-view belongs to, for "Back to …". */
+  parentTitle: string;
+  /** Back to the chat; with marks drawn, asks first. */
+  onBack: () => void;
+  /** Put the edited image back where it came from (the composer's chip). PNG base64, no `data:` prefix. */
+  onApply?: (png: string) => void;
+  /** Send the edited image with a message; absent where nothing can be sent. */
+  onSend?: (text: string, png: string) => void;
+  /** Where the marks and the message are kept while the view is away (another tab, a remount): the same key
+   *  brings them back. Back with "Discard marks", Send and Use in message clear it. */
+  draftKey?: string;
+}
+
+/** Unfinished edits by `draftKey`. Marks only — the image itself stays with whoever opened the editor. */
+interface Draft {
+  hist: History;
+  message: string;
+}
+const drafts = new Map<string, Draft>();
+const DRAFTS_KEPT = 12;
+function keepDraft(key: string, d: Draft) {
+  drafts.delete(key);
+  drafts.set(key, d);
+  // The oldest go first; a dozen half-marked screenshots is more than anyone comes back to.
+  while (drafts.size > DRAFTS_KEPT) drafts.delete(drafts.keys().next().value as string);
+}
+/** For tests and for callers that know a draft is finished. */
+export const dropDraft = (key: string) => void drafts.delete(key);
+export const hasDraft = (key: string) => drafts.has(key);
+
+type Drag =
+  | { kind: "draw"; id: string; tool: Tool; start: Pt }
+  | { kind: "move"; orig: Mark; start: Pt; moved: boolean; editOnClick: boolean }
+  | { kind: "resize"; orig: Mark; handle: Handle }
+  | { kind: "crop-new"; start: Pt }
+  | { kind: "crop-move"; orig: Rect; start: Pt }
+  | { kind: "crop-resize"; orig: Rect; handle: Handle }
+  | { kind: "text-new"; at: Pt };
+
+/** Text being typed: a new one (not yet a mark) or an existing mark, hidden from the canvas meanwhile. */
+interface Typing {
+  id: string;
+  isNew: boolean;
+  at: Pt;
+  color: string;
+  size: number;
+  text: string;
+}
+
+/** The preset closest to a mark's own width or size. Pure. */
+function sizeOfMark(m: Mark, u: number): Size | null {
+  const val = m.kind === "text" ? m.size : m.kind === "counter" ? m.size : "width" in m ? m.width : null;
+  if (val === null) return null;
+  const table = m.kind === "text" ? TEXT : m.kind === "counter" ? COUNTER : STROKE;
+  return SIZES.reduce((best, s) => (Math.abs(table[s] * u - val) < Math.abs(table[best] * u - val) ? s : best), "m" as Size);
+}
+
+/** A canvas-backed text measure; jsdom and old webviews fall back to an estimate. */
+function useMeasure(): Measure {
+  return useMemo(() => {
+    let ctx: CanvasRenderingContext2D | null = null;
+    try {
+      ctx = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
+    } catch {
+      ctx = null;
+    }
+    return (line, size) => {
+      if (ctx && typeof ctx.measureText === "function") {
+        ctx.font = textFont(size);
+        const w = ctx.measureText(line)?.width;
+        if (typeof w === "number" && Number.isFinite(w) && w > 0) return w;
+      }
+      return estimateWidth(line, size);
+    };
+  }, []);
+}
+
+const isField = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.isContentEditable);
+
+export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, draftKey }: ImageEditorProps) {
+  const measure = useMeasure();
+  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setImg(null);
+    setFailed(false);
+    const i = new Image();
+    i.decoding = "async";
+    i.onload = () => alive && setImg(i);
+    i.onerror = () => alive && setFailed(true);
+    i.src = src;
+    return () => {
+      alive = false;
+    };
+  }, [src]);
+  const W = img?.naturalWidth ?? 1;
+  const H = img?.naturalHeight ?? 1;
+  const u = unitOf(W, H);
+
+  // The document: committed history, plus the live doc of a drag in progress (committed on release).
+  const [hist, setHist] = useState<History>(() => (draftKey && drafts.get(draftKey)?.hist) || historyOf({ marks: [], crop: null }));
+  const [live, setLiveState] = useState<Doc | null>(null);
+  const liveRef = useRef<Doc | null>(null);
+  const setLive = (d: Doc | null) => {
+    liveRef.current = d;
+    setLiveState(d);
+  };
+  const base = current(hist);
+  const doc = live ?? base;
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  const change = useCallback((fn: (d: Doc) => Doc) => setHist((h) => commit(h, fn(current(h)))), []);
+
+  const [tool, setTool] = useState<Tool>("arrow");
+  const [color, setColor] = useState<string>(COLORS[0]);
+  const [size, setSize] = useState<Size>("m");
+  const [hlColor, setHlColor] = useState<string>(HIGHLIGHT_DEFAULT);
+  const [selId, setSelIdState] = useState<string | null>(null);
+  /** How the selection came about: picked on purpose (click, Tab, ⌘-click) or just drawn. A mark only just
+   *  drawn takes colour, size and Delete, but not the next drag — that starts the next mark, even on its tip. */
+  const [selBy, setSelBy] = useState<"pick" | "drawn">("pick");
+  const setSelId = (id: string | null, by: "pick" | "drawn" = "pick") => {
+    setSelIdState(id);
+    setSelBy(by);
+  };
+  const sel = findMark(doc, selId);
+  const [typing, setTypingState] = useState<Typing | null>(null);
+  const typingRef = useRef<Typing | null>(null);
+  const setTyping = (t: Typing | null) => {
+    typingRef.current = t;
+    setTypingState(t);
+  };
+  const [message, setMessage] = useState(() => (draftKey && drafts.get(draftKey)?.message) || "");
+  const finished = useRef(false);
+  useEffect(() => {
+    if (!draftKey || finished.current) return;
+    if (canUndo(hist) || message) keepDraft(draftKey, { hist, message });
+    else drafts.delete(draftKey);
+  }, [draftKey, hist, message]);
+  const done = () => {
+    finished.current = true;
+    if (draftKey) drafts.delete(draftKey);
+  };
+  // Leaving without Back (another tab, the chat closing) keeps a text still being typed, too.
+  const histRef = useRef(hist);
+  histRef.current = hist;
+  const messageRef = useRef(message);
+  messageRef.current = message;
+  useEffect(
+    () => () => {
+      if (!draftKey || finished.current) return;
+      let h = histRef.current;
+      const t = typingRef.current;
+      const text = t?.text.replace(/\s+$/, "") ?? "";
+      if (t && text.trim()) {
+        const d = current(h);
+        const mark: Mark = { id: t.id, kind: "text", color: t.color, size: t.size, at: t.at, text };
+        h = commit(h, findMark(d, t.id) ? replaceMark(d, mark) : addMark(d, mark));
+      }
+      if (canUndo(h) || messageRef.current) keepDraft(draftKey, { hist: h, message: messageRef.current });
+    },
+    [draftKey],
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const [cursor, setCursor] = useState("crosshair");
+  const drag = useRef<Drag | null>(null);
+
+  // View: fitted into the stage, or a zoom the user picked; the stage scrolls when the image is larger.
+  const stage = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const measureRoom = () => setRoom({ w: el.clientWidth - 32, h: el.clientHeight - 32 });
+    measureRoom();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measureRoom);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const [zoom, setZoom] = useState<"fit" | number>("fit");
+  const fit = img && room.w > 0 && room.h > 0 ? Math.min(1, room.w / W, room.h / H) : 1;
+  const view = zoom === "fit" ? fit : zoom;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const cssW = Math.max(1, Math.round(W * view));
+  const cssH = Math.max(1, Math.round(H * view));
+  const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+  const bscale = backingScale(view, dpr, W, H);
+  const tol = 6 / view;
+
+  const canvas = useRef<HTMLCanvasElement>(null);
+  /** The image point under a pointer. */
+  const toImage = (e: { clientX: number; clientY: number }): Pt => {
+    const r = canvas.current?.getBoundingClientRect();
+    if (!r) return { x: 0, y: 0 };
+    return { x: ((e.clientX - r.left) * W) / (r.width || 1), y: ((e.clientY - r.top) * H) / (r.height || 1) };
+  };
+
+  // Zooming keeps the point under the pointer (or the stage's centre) where it was.
+  const anchor = useRef<{ client: Pt; at: Pt } | null>(null);
+  const zoomTo = useCallback((z: number, client?: Pt) => {
+    const el = stage.current;
+    const c = canvas.current;
+    const next = Math.min(4, Math.max(0.05, z));
+    if (el && c) {
+      const sr = el.getBoundingClientRect();
+      const at = client ?? { x: sr.left + sr.width / 2, y: sr.top + sr.height / 2 };
+      const r = c.getBoundingClientRect();
+      const v = viewRef.current;
+      anchor.current = { client: at, at: { x: (at.x - r.left) / v, y: (at.y - r.top) / v } };
+    }
+    setZoom(next);
+  }, []);
+  useLayoutEffect(() => {
+    const a = anchor.current;
+    anchor.current = null;
+    const el = stage.current;
+    const c = canvas.current;
+    if (!a || !el || !c) return;
+    const r = c.getBoundingClientRect();
+    el.scrollLeft += r.left + a.at.x * view - a.client.x;
+    el.scrollTop += r.top + a.at.y * view - a.client.y;
+  }, [view]);
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    // ⌘/Ctrl + wheel, and the trackpad's pinch (which arrives as Ctrl + wheel), zoom.
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      zoomTo(viewRef.current * Math.exp(-e.deltaY * 0.01), { x: e.clientX, y: e.clientY });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [zoomTo]);
+
+  // Paint at the shown size (sharp on Retina, capped for huge images); while dragging, once per frame.
+  const frame = useRef(0);
+  const hidden = typing && !typing.isNew ? typing.id : null;
+  useLayoutEffect(() => {
+    const c = canvas.current;
+    if (!c || !img) return;
+    const bw = Math.max(1, Math.round(W * bscale));
+    const bh = Math.max(1, Math.round(H * bscale));
+    if (c.width !== bw) c.width = bw;
+    if (c.height !== bh) c.height = bh;
+    const draw = () => {
+      frame.current = 0;
+      const ctx = c.getContext("2d");
+      if (!ctx) return;
+      paint(ctx, img, doc.marks, { width: W, height: H, scale: bscale, hide: hidden });
+      const crop = doc.crop;
+      if (crop) {
+        ctx.save();
+        ctx.setTransform(bscale, 0, 0, bscale, 0, 0);
+        ctx.fillStyle = "rgba(0,0,0,0.6)";
+        ctx.beginPath();
+        ctx.rect(0, 0, W, H);
+        ctx.rect(crop.x, crop.y, crop.w, crop.h);
+        ctx.fill("evenodd");
+        ctx.setLineDash([3 / view, 3 / view]);
+        ctx.lineWidth = 1.5 / view;
+        ctx.strokeStyle = "#ffffff";
+        ctx.strokeRect(crop.x, crop.y, crop.w, crop.h);
+        ctx.restore();
+      }
+    };
+    if (live && typeof requestAnimationFrame === "function") frame.current = requestAnimationFrame(draw);
+    else draw();
+    return () => {
+      if (frame.current && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame.current);
+      frame.current = 0;
+    };
+  }, [img, doc, live, hidden, bscale, W, H, view]);
+
+  const focusStage = () => stage.current?.focus({ preventScroll: true });
+  // The thumbnail that opened the view is hidden now: put the keyboard on the image, so shortcuts work at once.
+  useEffect(() => {
+    if (img) stage.current?.focus({ preventScroll: true });
+  }, [img]);
+
+  const selectMark = (m: Mark | null) => {
+    setSelId(m?.id ?? null);
+    if (!m) return;
+    // A highlight has its own default colour, so picking one does not turn the next arrow yellow.
+    if (m.kind === "highlight") setHlColor(m.color);
+    else if (hasColor(m.kind) && "color" in m) setColor(m.color);
+    const s = sizeOfMark(m, u);
+    if (s) setSize(s);
+  };
+  /** The colour the panel shows and sets: the highlighter's own while a highlight is selected or about to be drawn. */
+  const forHighlight = sel ? sel.kind === "highlight" : tool === "highlight";
+  const shownColor = forHighlight ? hlColor : color;
+
+  // ---- Text ----
+  const textBox = useRef<HTMLTextAreaElement>(null);
+  const openedAt = useRef(0);
+  const commitText = (refocus = false) => {
+    const t = typingRef.current;
+    if (!t) return;
+    setTyping(null);
+    const text = t.text.replace(/\s+$/, "");
+    if (!text.trim()) {
+      // Emptied: an existing text goes away (one undo step brings it back); a new one was never there.
+      if (!t.isNew) {
+        change((d) => removeMark(d, t.id));
+        setSelId(null);
+      }
+    } else {
+      const mark: Mark = { id: t.id, kind: "text", color: t.color, size: t.size, at: t.at, text };
+      change((d) => {
+        const old = findMark(d, t.id);
+        if (!old) return addMark(d, mark);
+        if (old.kind === "text" && old.text === text && old.color === t.color && old.size === t.size) return d;
+        return replaceMark(d, mark);
+      });
+      setSelId(t.id, "drawn");
+    }
+    if (refocus) focusStage();
+  };
+  const startEdit = (m: Mark) => {
+    if (m.kind !== "text") return;
+    selectMark(m);
+    setTyping({ id: m.id, isNew: false, at: m.at, color: m.color, size: m.size, text: m.text });
+  };
+  const startNewText = (p: Pt) => {
+    const sz = TEXT[size] * u;
+    // The click lands in the middle of the first line, where the caret shows.
+    const at = clampPt({ x: p.x, y: p.y - (sz * LINE_HEIGHT) / 2 }, W, H);
+    setSelId(null);
+    setTyping({ id: newId(), isNew: true, at, color, size: sz, text: "" });
+  };
+  useEffect(() => {
+    if (!typing) return;
+    const el = textBox.current;
+    if (!el) return;
+    openedAt.current = typeof performance !== "undefined" ? performance.now() : Date.now();
+    el.focus({ preventScroll: true });
+    const n = el.value.length;
+    el.setSelectionRange?.(n, n);
+    // Only when a new text opens or another is picked: typing changes `typing` on every key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typing?.id]);
+  const onTextBlur = () => {
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    // A webview that moves focus right after the click that opened the text must not throw the text away.
+    if (now - openedAt.current < 250) {
+      setTimeout(() => textBox.current?.focus({ preventScroll: true }), 0);
+      return;
+    }
+    commitText(false);
+  };
+
+  // ---- Drawing ----
+  function markFor(t: Tool, a: Pt, b: Pt, id: string, shift = false): Mark {
+    const width = STROKE[size] * u;
+    if (t === "pen") return { id, kind: "pen", color, width, points: [a] };
+    if (t === "arrow" || t === "line") return { id, kind: t, color, width, a, b: shift ? snap45(a, b) : b };
+    const bb = shift ? squareFrom(a, b) : b;
+    if (t === "highlight") return { id, kind: "highlight", color: hlColor, a, b: bb };
+    if (t === "pixelate" || t === "blur" || t === "spotlight") return { id, kind: t, a, b: bb };
+    return { id, kind: t === "ellipse" ? "ellipse" : "rect", color, width, a, b: bb };
+  }
+
+  const capture = (e: ReactPointerEvent<HTMLElement>) => {
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      /* not an active pointer (synthetic events) */
+    }
+  };
+  const release = (e: ReactPointerEvent<HTMLElement>) => {
+    try {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      /* already released */
+    }
+  };
+
+  const down = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!img || e.button !== 0) return;
+    // No default: the click must not take focus away from a text that is about to open.
+    e.preventDefault();
+    if (typingRef.current) return commitText(true);
+    const p = clampPt(toImage(e), W, H);
+    const handle = (e.target as Element | null)?.closest?.("[data-handle]")?.getAttribute("data-handle") ?? null;
+    capture(e);
+    focusStage();
+    if (handle?.startsWith("crop:") && doc.crop) return void (drag.current = { kind: "crop-resize", orig: doc.crop, handle: handle.slice(5) as Handle });
+    // ⌘ (Ctrl) held picks and moves marks with any tool, as the Select tool does.
+    const picking = tool === "select" || e.metaKey || e.ctrlKey;
+    const grabbed = !!sel && (picking || selBy === "pick");
+    if (handle && sel && grabbed) return void (drag.current = { kind: "resize", orig: sel, handle: handle as Handle });
+    if (tool === "crop") {
+      drag.current = doc.crop && contains(doc.crop, p) ? { kind: "crop-move", orig: doc.crop, start: p } : { kind: "crop-new", start: p };
+      return;
+    }
+    let target: Mark | null = null;
+    if (picking) target = hitTest(doc.marks, p, tol, measure);
+    else if (tool === "text") {
+      const t = hitTest(doc.marks, p, tol, measure);
+      if (t?.kind === "text") target = t;
+    }
+    // With a drawing tool, a mark picked on purpose can still be dragged by its own stroke; one only just
+    // drawn cannot, so a second arrow can start on the first one's tip.
+    if (!target && sel && selBy === "pick" && hits(sel, p, tol, true, measure)) target = sel;
+    if (target) {
+      selectMark(target);
+      drag.current = { kind: "move", orig: target, start: p, moved: false, editOnClick: tool === "text" && target.kind === "text" };
+      return;
+    }
+    if (picking) {
+      setSelId(null);
+      drag.current = null;
+      return;
+    }
+    if (tool === "text") return void (drag.current = { kind: "text-new", at: p });
+    if (tool === "counter") {
+      const id = newId();
+      change((d) => addMark(d, { id, kind: "counter", color, size: COUNTER[size] * u, at: p, order: nextOrder(d.marks) }));
+      setSelId(id, "drawn");
+      drag.current = null;
+      return;
+    }
+    const m = markFor(tool, p, p, newId());
+    drag.current = { kind: "draw", id: m.id, tool, start: p };
+    setSelId(null);
+    setLive(addMark(base, m));
+  };
+
+  const cursorAt = (p: Pt, mod: boolean): string => {
+    if (tool === "crop") return doc.crop && contains(doc.crop, p) ? "move" : "crosshair";
+    if (tool === "select" || mod) return hitTest(doc.marks, p, tol, measure) ? "move" : "default";
+    if (tool === "text") return hitTest(doc.marks, p, tol, measure)?.kind === "text" ? "move" : "text";
+    return sel && selBy === "pick" && hits(sel, p, tol, true, measure) ? "move" : "crosshair";
+  };
+
+  const moveH = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!img) return;
+    const d = drag.current;
+    const p = clampPt(toImage(e), W, H);
+    if (!d) {
+      const c = cursorAt(p, e.metaKey || e.ctrlKey);
+      if (c !== cursor) setCursor(c);
+      return;
+    }
+    const from = liveRef.current ?? base;
+    switch (d.kind) {
+      case "draw": {
+        const cur = findMark(from, d.id);
+        if (!cur) return;
+        if (cur.kind === "pen") {
+          const last = cur.points[cur.points.length - 1];
+          if (Math.hypot(p.x - last.x, p.y - last.y) * view < 1) return;
+          return setLive(replaceMark(from, { ...cur, points: [...cur.points, p] }));
+        }
+        return setLive(replaceMark(from, markFor(d.tool, d.start, p, d.id, e.shiftKey)));
+      }
+      case "move": {
+        const dx = p.x - d.start.x;
+        const dy = p.y - d.start.y;
+        if (!d.moved && Math.hypot(dx, dy) * view < 3) return;
+        d.moved = true;
+        return setLive(replaceMark(base, translate(d.orig, dx, dy)));
+      }
+      case "resize":
+        return setLive(replaceMark(base, resizeMark(d.orig, d.handle, p, e.shiftKey, measure)));
+      case "crop-new":
+        return setLive({ ...base, crop: rectOf(d.start, p) });
+      case "crop-move":
+        return setLive({ ...base, crop: moveRectWithin(d.orig, p.x - d.start.x, p.y - d.start.y, W, H) });
+      case "crop-resize":
+        return setLive({ ...base, crop: resizeBox(d.orig, d.handle, p) });
+      case "text-new":
+        return;
+    }
+  };
+
+  const up = (e: ReactPointerEvent<HTMLDivElement>) => {
+    release(e);
+    const d = drag.current;
+    drag.current = null;
+    const l = liveRef.current;
+    setLive(null);
+    if (!d) return;
+    const keep = (next: Doc | null) => next && setHist((h) => commit(h, next));
+    switch (d.kind) {
+      case "text-new":
+        return startNewText(d.at);
+      case "move":
+        if (!d.moved) return void (d.editOnClick && startEdit(d.orig));
+        return void keep(l);
+      case "draw": {
+        const m = l && findMark(l, d.id);
+        if (l && m && worthKeeping(m)) {
+          keep(l);
+          setSelId(d.id, "drawn");
+        }
+        return;
+      }
+      case "resize":
+        return void keep(l);
+      case "crop-new":
+      case "crop-move":
+      case "crop-resize":
+        if (l?.crop && l.crop.w >= 8 && l.crop.h >= 8) keep(l);
+        return;
+    }
+  };
+  const cancelDrag = () => {
+    drag.current = null;
+    setLive(null);
+  };
+
+  // ---- Commands ----
+  const pickTool = (t: Tool) => {
+    commitText();
+    cancelDrag();
+    setTool(t);
+  };
+  const deleteSel = () => {
+    if (!sel) return;
+    change((d) => removeMark(d, sel.id));
+    setSelId(null);
+  };
+  const duplicateSel = () => {
+    if (!sel) return;
+    const id = newId();
+    // A copied step is a new step: it takes the next number, and the original keeps its own.
+    change((d) => {
+      const moved = translate(sel, 6 * u, 6 * u);
+      return addMark(d, moved.kind === "counter" ? { ...moved, id, order: nextOrder(d.marks) } : { ...moved, id });
+    });
+    setSelId(id);
+  };
+  const shiftSel = (dir: -1 | 1) => sel?.kind === "counter" && change((d) => shiftStep(d, sel.id, dir));
+  /** ⌥ + arrow keys: the mark's end (an arrow's tip, a box's bottom-right corner) moves, so it grows or shrinks. */
+  const resizeByKey = (dx: number, dy: number) => {
+    if (!sel) return;
+    const h: Handle = reshapeOf(sel.kind) === "ends" ? "b" : "se";
+    const at = reshapeOf(sel.kind) === "ends" && "b" in sel ? sel.b : handlePoint(boundsOf(sel, measure), "se");
+    change((d) => {
+      const m = findMark(d, sel.id);
+      return m ? replaceMark(d, resizeMark(m, h, clampPt({ x: at.x + dx, y: at.y + dy }, W, H), false, measure)) : d;
+    });
+  };
+  /** Tab / ⇧Tab walk the marks from the bottom of the stack to the top; past the last, the keyboard moves on. */
+  const cycle = (dir: 1 | -1): boolean => {
+    const ms = doc.marks;
+    if (!ms.length) return false;
+    const i = sel ? ms.findIndex((m) => m.id === sel.id) : dir > 0 ? -1 : ms.length;
+    const j = i + dir;
+    if (j < 0 || j >= ms.length) {
+      setSelId(null);
+      return false;
+    }
+    selectMark(ms[j]);
+    return true;
+  };
+  const reorderSel = (to: "front" | "back") => sel && change((d) => reorder(d, sel.id, to));
+  const nudge = (dx: number, dy: number) => sel && change((d) => replaceMark(d, translate(sel, dx, dy)));
+  const restyleSel = (s: { color?: string; width?: number; size?: number }) => {
+    if (!sel) return;
+    const id = sel.id;
+    change((d) => {
+      const m = findMark(d, id);
+      if (!m) return d;
+      const next = restyle(m, s);
+      return next === m ? d : replaceMark(d, next);
+    });
+  };
+  const pickColor = (c: string) => {
+    if (forHighlight) setHlColor(c);
+    else setColor(c);
+    const t = typingRef.current;
+    if (t) return setTyping({ ...t, color: c });
+    if (sel && hasColor(sel.kind)) restyleSel({ color: c });
+  };
+  const pickSize = (s: Size) => {
+    setSize(s);
+    const t = typingRef.current;
+    if (t) return setTyping({ ...t, size: TEXT[s] * u });
+    if (!sel) return;
+    if (sel.kind === "text") restyleSel({ size: TEXT[s] * u });
+    else if (sel.kind === "counter") restyleSel({ size: COUNTER[s] * u });
+    else restyleSel({ width: STROKE[s] * u });
+  };
+  const doUndo = () => {
+    commitText();
+    cancelDrag();
+    setHist(undo);
+  };
+  const doRedo = () => {
+    commitText();
+    cancelDrag();
+    setHist(redo);
+  };
+
+  const onKey = (e: ReactKeyboardEvent<HTMLElement>) => {
+    if (isField(e.target)) return;
+    const onButton = e.target instanceof HTMLElement && e.target.tagName === "BUTTON";
+    const mod = e.metaKey || e.ctrlKey;
+    const k = e.key.toLowerCase();
+    const handled = () => (e.preventDefault(), e.stopPropagation());
+    if (mod && k === "z") return handled(), e.shiftKey ? doRedo() : doUndo();
+    if (mod && k === "y") return handled(), doRedo();
+    if (mod && (k === "=" || k === "+")) return handled(), zoomTo(zoomStep(view, 1));
+    if (mod && k === "-") return handled(), zoomTo(zoomStep(view, -1));
+    if (mod && k === "0") return handled(), setZoom("fit");
+    if (mod && k === "d" && sel) return handled(), duplicateSel();
+    if (mod && e.key === "]" && sel) return handled(), reorderSel("front");
+    if (mod && e.key === "[" && sel) return handled(), reorderSel("back");
+    if (!onButton && e.key === "Tab" && !mod && !e.altKey && e.target instanceof Node && stage.current?.contains(e.target)) {
+      if (cycle(e.shiftKey ? -1 : 1)) handled();
+      return;
+    }
+    if (!onButton && sel && e.altKey && !mod && e.key.startsWith("Arrow")) {
+      const step = Math.max(1, Math.round((e.shiftKey ? 10 : 1) / view));
+      const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+      const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+      return handled(), resizeByKey(dx, dy);
+    }
+    if (mod || e.altKey) return;
+    if ((e.key === "Delete" || e.key === "Backspace") && sel) return handled(), deleteSel();
+    if (e.key === "Escape") {
+      if (drag.current) return handled(), cancelDrag();
+      if (leaving) return handled(), setLeaving(false);
+      if (selId) return handled(), setSelId(null);
+      return;
+    }
+    if (!onButton && e.key === "Enter" && sel?.kind === "text") return handled(), startEdit(sel);
+    if (!onButton && sel && e.key.startsWith("Arrow")) {
+      const step = Math.max(1, Math.round((e.shiftKey ? 10 : 1) / view));
+      const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+      const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+      return handled(), nudge(dx, dy);
+    }
+    if (e.key.length === 1) {
+      const hit = TOOLS.find((x) => x.key === k);
+      if (hit) return handled(), pickTool(hit.id);
+    }
+  };
+
+  // ---- Out ----
+  const finish = (then: (png: string) => void) => {
+    if (!img || busy) return;
+    commitText();
+    setBusy(true);
+    setError(null);
+    // A frame first, so "Preparing…" shows before a large image is encoded.
+    setTimeout(() => {
+      try {
+        const png = exportPng(img, docRef.current);
+        done();
+        then(png);
+      } catch {
+        setError("The edited image could not be made. Try again, or go back and send the original.");
+      } finally {
+        setBusy(false);
+      }
+    }, 0);
+  };
+  const send = () => onSend && finish((png) => onSend(message.trim(), png));
+  const apply = () => onApply && finish((png) => onApply(png));
+  const dirty = canUndo(hist);
+  const back = () => {
+    commitText();
+    if (dirty && !leaving) return setLeaving(true);
+    done();
+    onBack();
+  };
+  const discard = () => {
+    done();
+    onBack();
+  };
+
+  const toolLabel = TOOLS.find((t) => t.id === tool)?.label ?? "";
+  const pct = Math.round(view * 100);
+  const hs = 9 / view;
+  const showSel = sel && !(typing && typing.id === sel.id);
+  const stepNo = sel?.kind === "counter" ? counterNumbers(doc.marks).get(sel.id) : undefined;
+  const selName = sel ? (stepNo ? `Step ${stepNo}` : KIND_NAME[sel.kind]) : "";
+  const cropHandles = tool === "crop" && doc.crop ? BOX_HANDLES.map((h) => ({ h, at: handlePoint(doc.crop!, h) })) : [];
+  // Measured with the canvas font the mark is painted in, so capitals, wide glyphs and CJK are never cut off.
+  const typingWidth = typing ? Math.ceil(Math.max(measure("Type", typing.size), ...typing.text.split("\n").map((l) => measure(l, typing.size))) * view + typing.size * view * 0.6 + 4) : 0;
+  const handlesLive = !!sel && (tool === "select" || selBy === "pick");
+
+  return (
+    <section aria-label={`Edit image ${name}`} data-image-editor="" className="flex min-h-0 flex-1 flex-col" onKeyDown={onKey}>
+      <SubviewBar parentTitle={parentTitle} onBack={back} icon={<ImageIcon className="size-3.5 shrink-0 text-ac-muted" aria-hidden />} label={name}>
+        <span className="ml-auto flex shrink-0 items-center gap-0.5">
+          {leaving ? (
+            <span role="alert" className="flex items-center gap-2 text-[12px] text-ac-soft">
+              Leave without your marks?
+              <Button size="sm" variant="danger" onClick={discard}>
+                Discard marks
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => setLeaving(false)} autoFocus>
+                Keep editing
+              </Button>
+            </span>
+          ) : (
+            <>
+              <IconButton label="Undo  ⌘Z" disabled={!canUndo(hist)} onClick={doUndo}>
+                <Undo2 />
+              </IconButton>
+              <IconButton label="Redo  ⇧⌘Z" disabled={!canRedo(hist)} onClick={doRedo}>
+                <Redo2 />
+              </IconButton>
+              <span className="mx-1 h-4 w-px bg-ac-line" />
+              <IconButton label="Zoom out  ⌘−" disabled={!img} onClick={() => zoomTo(zoomStep(view, -1))}>
+                <ZoomOut />
+              </IconButton>
+              <button type="button" disabled={!img} aria-label={`Zoom ${pct}%, fit to the view`} title="Fit to the view  ⌘0" onClick={() => setZoom("fit")} className={cn("h-7 min-w-[52px] rounded-md px-1.5 font-ac-mono text-[11.5px] hover:bg-ac-raise", zoom === "fit" ? "text-ac-muted" : "text-ac-text")}>
+                {pct}%
+              </button>
+              <IconButton label="Zoom in  ⌘+" disabled={!img} onClick={() => zoomTo(zoomStep(view, 1))}>
+                <ZoomIn />
+              </IconButton>
+            </>
+          )}
+        </span>
+      </SubviewBar>
+      <div className="flex min-h-0 flex-1">
+        <div role="toolbar" aria-label="Tools" aria-orientation="vertical" className="flex w-12 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-ac-line bg-ac-panel py-2">
+          {TOOLS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              aria-label={t.label}
+              aria-pressed={tool === t.id}
+              aria-keyshortcuts={t.key.toUpperCase()}
+              title={`${t.label}  ${t.key.toUpperCase()}`}
+              onClick={() => pickTool(t.id)}
+              className={cn("inline-flex size-8 shrink-0 items-center justify-center rounded-md [&_svg]:size-4", tool === t.id ? "bg-ac-brand-tint text-ac-brand-text" : "text-ac-soft hover:bg-ac-raise hover:text-ac-text")}
+            >
+              {t.icon}
+            </button>
+          ))}
+          <div className="my-1.5 h-px w-6 shrink-0 bg-ac-line" />
+          <div role="radiogroup" aria-label={forHighlight ? "Highlight colour" : "Colour"} className="grid shrink-0 grid-cols-2 gap-1">
+            {COLORS.map((c) => (
+              <button key={c} type="button" role="radio" aria-checked={shownColor === c} aria-label={COLOR_NAME[c]} title={COLOR_NAME[c]} onClick={() => pickColor(c)} className={cn("size-4 rounded-full border", shownColor === c ? "border-ac-text ring-2 ring-ac-brand-line" : "border-ac-line2")} style={{ background: c }} />
+            ))}
+          </div>
+          <div className="my-1.5 h-px w-6 shrink-0 bg-ac-line" />
+          <div role="radiogroup" aria-label="Size" className="flex shrink-0 flex-col gap-0.5">
+            {SIZES.map((s) => (
+              <button key={s} type="button" role="radio" aria-checked={size === s} aria-label={SIZE_NAME[s]} title={SIZE_NAME[s]} onClick={() => pickSize(s)} className={cn("inline-flex size-8 items-center justify-center rounded-md", size === s ? "bg-ac-raise" : "hover:bg-ac-raise")}>
+                <span className="rounded-full bg-ac-soft" style={{ width: 14, height: { s: 2, m: 4, l: 7 }[s] }} />
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex h-8 shrink-0 items-center gap-1 border-b border-ac-line bg-ac-panel px-2 text-[12px]">
+            {sel ? (
+              <>
+                <span className="px-1 font-medium text-ac-text">{selName}</span>
+                {sel.kind === "counter" && (
+                  <>
+                    <IconButton label="Earlier step" className="size-7" onClick={() => shiftSel(-1)}>
+                      <ArrowUp01 />
+                    </IconButton>
+                    <IconButton label="Later step" className="size-7" onClick={() => shiftSel(1)}>
+                      <ArrowDown01 />
+                    </IconButton>
+                  </>
+                )}
+                {sel.kind === "text" && (
+                  <Button size="sm" variant="ghost" onClick={() => startEdit(sel)}>
+                    <Type /> Edit text <Kbd>↵</Kbd>
+                  </Button>
+                )}
+                <IconButton label="Duplicate  ⌘D" className="size-7" onClick={duplicateSel}>
+                  <Copy />
+                </IconButton>
+                <IconButton label="Bring to front  ⌘]" className="size-7" onClick={() => reorderSel("front")}>
+                  <BringToFront />
+                </IconButton>
+                <IconButton label="Send to back  ⌘[" className="size-7" onClick={() => reorderSel("back")}>
+                  <SendToBack />
+                </IconButton>
+                <IconButton label="Delete  ⌫" className="size-7" onClick={deleteSel}>
+                  <Trash2 />
+                </IconButton>
+              </>
+            ) : tool === "crop" && doc.crop ? (
+              <>
+                <span className="px-1 text-ac-soft">
+                  Crop {Math.round(doc.crop.w)} × {Math.round(doc.crop.h)} — drag inside to move it, its handles to resize
+                </span>
+                <Button size="sm" variant="ghost" onClick={() => change((d) => ({ ...d, crop: null }))}>
+                  Remove crop
+                </Button>
+              </>
+            ) : (
+              <span className="truncate px-1 text-ac-muted">{tool === "select" ? "Click a mark or press Tab to select it, drag or arrow keys to move it, Delete removes it" : `${toolLabel}: drag on the image${tool === "text" || tool === "counter" ? " — or click" : ""}. Marks stay editable: ⌘-click or V to select, Tab to walk them, double-click a text to change it`}</span>
+            )}
+            {img && <span className="ml-auto shrink-0 font-ac-mono text-[11px] text-ac-faint">{W} × {H}</span>}
+          </div>
+          <div ref={stage} tabIndex={0} aria-label="Image canvas" className="relative min-h-0 flex-1 overflow-auto bg-ac-bg outline-none">
+            <div className="flex min-h-full w-max min-w-full items-center justify-center p-4">
+              {failed ? (
+                <p role="alert" className="text-[13px] text-ac-alert-text">
+                  This image could not be opened.
+                </p>
+              ) : !img ? (
+                <p className="text-[13px] text-ac-muted">Loading…</p>
+              ) : (
+                <div className="relative shrink-0" style={{ width: cssW, height: cssH, cursor, touchAction: "none" }} onPointerDown={down} onPointerMove={moveH} onPointerUp={up} onPointerCancel={cancelDrag} onDoubleClick={(e) => {
+                  const t = hitTest(doc.marks, toImage(e), tol, measure);
+                  if (t?.kind === "text") startEdit(t);
+                }}>
+                  <canvas ref={canvas} data-editor-canvas="" role="img" aria-label={`${name} — ${toolLabel} tool`} className="block size-full rounded-md" />
+                  {(showSel || cropHandles.length > 0) && (
+                    <svg data-selection="" aria-hidden className="pointer-events-none absolute inset-0 overflow-visible" width={cssW} height={cssH} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+                      {showSel && sel && (sel.kind === "arrow" || sel.kind === "line" ? <line x1={sel.a.x} y1={sel.a.y} x2={sel.b.x} y2={sel.b.y} vectorEffect="non-scaling-stroke" strokeWidth={1} strokeDasharray="4 3" style={{ stroke: "var(--ac-brand)" }} /> : <SelBox r={boundsOf(sel, measure)} pad={4 / view} />)}
+                      {showSel && sel && handlesLive && handlesOf(sel, measure).map(({ h, at }) => <HandleDot key={h} id={h} at={at} size={hs} round={reshapeOf(sel.kind) === "ends"} />)}
+                      {cropHandles.map(({ h, at }) => (
+                        <HandleDot key={`crop:${h}`} id={`crop:${h}`} at={at} size={hs} cursorOf={h} />
+                      ))}
+                    </svg>
+                  )}
+                  {typing && (
+                    <textarea
+                      ref={textBox}
+                      aria-label="Text on the image"
+                      value={typing.text}
+                      rows={typing.text.split("\n").length}
+                      spellCheck={false}
+                      placeholder="Type"
+                      onChange={(e) => typingRef.current && setTyping({ ...typingRef.current, text: e.target.value })}
+                      onBlur={onTextBlur}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.nativeEvent.isComposing) return;
+                        // Enter keeps the text (⇧↵ for a new line); Esc keeps it too — nothing typed is thrown away.
+                        if ((e.key === "Enter" && !e.shiftKey) || e.key === "Escape") {
+                          e.preventDefault();
+                          commitText(true);
+                        }
+                      }}
+                      className="absolute resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0 font-semibold outline-dashed outline-1 outline-offset-4 outline-ac-brand-line placeholder:text-ac-faint"
+                      style={{
+                        left: typing.at.x * view,
+                        top: typing.at.y * view,
+                        width: typingWidth,
+                        color: typing.color,
+                        caretColor: typing.color,
+                        fontSize: typing.size * view,
+                        fontFamily: FONT_FAMILY,
+                        lineHeight: LINE_HEIGHT,
+                        textShadow: `0 0 2px ${outlineFor(typing.color)}, 0 0 1px ${outlineFor(typing.color)}`,
+                      }}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+      <p role="status" className="sr-only">
+        {sel ? `${selName} (${doc.marks.findIndex((m) => m.id === sel.id) + 1} of ${doc.marks.length}) selected. Arrow keys move it, Option and arrow keys resize it, Delete removes it, Tab selects the next.` : ""}
+      </p>
+      <div className="flex shrink-0 items-end gap-2 border-t border-ac-line bg-ac-rail px-3 py-2.5">
+        {onSend ? (
+          <textarea
+            aria-label="Message with the image"
+            value={message}
+            rows={2}
+            placeholder="Say what to look at — sent with the image"
+            onChange={(e) => setMessage(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                send();
+              }
+            }}
+            className="min-h-[44px] flex-1 resize-none rounded-md border border-ac-line2 bg-ac-bg px-2.5 py-1.5 text-[13px] text-ac-text outline-none placeholder:text-ac-faint focus:border-ac-brand-line"
+          />
+        ) : (
+          <span className="flex-1 self-center text-[11.5px] text-ac-muted">{dirty ? "The original stays as it was." : "Draw on the image, then use it."}</span>
+        )}
+        {error && (
+          <p role="alert" className="self-center text-[12px] text-ac-alert-text">
+            {error}
+          </p>
+        )}
+        {onApply && (
+          <Button variant="secondary" disabled={!img || busy} onClick={apply}>
+            Use in message
+          </Button>
+        )}
+        {onSend && (
+          <Button variant="primary" aria-label="Send image and message" disabled={!img || busy} onClick={send}>
+            <Send /> {busy ? "Preparing…" : "Send"} <Kbd>↵</Kbd>
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SelBox({ r, pad }: { r: Rect; pad: number }) {
+  return <rect x={r.x - pad} y={r.y - pad} width={r.w + 2 * pad} height={r.h + 2 * pad} fill="none" vectorEffect="non-scaling-stroke" strokeWidth={1} strokeDasharray="4 3" style={{ stroke: "var(--ac-brand)" }} />;
+}
+
+function HandleDot({ id, at, size, round, cursorOf }: { id: string; at: Pt; size: number; round?: boolean; cursorOf?: Handle }) {
+  const h = (cursorOf ?? id) as Handle;
+  const common = { "data-handle": id, "aria-label": `Resize ${HANDLE_NAME[h] ?? ""}`, className: "pointer-events-auto", vectorEffect: "non-scaling-stroke" as const, strokeWidth: 1.5, fill: "#ffffff", style: { stroke: "var(--ac-brand)", cursor: CURSOR[h] ?? "move" } };
+  return round ? <circle cx={at.x} cy={at.y} r={size / 2} {...common} /> : <rect x={at.x - size / 2} y={at.y - size / 2} width={size} height={size} rx={size / 5} {...common} />;
+}

@@ -17,6 +17,7 @@ import { XtermBox } from "../redesign/screens/terminal-sheet.js";
 import type { TermBackend } from "../terminal.js";
 import type { SessionCache } from "../transforms.js";
 import { sessionHints, type Hint } from "./hints.js";
+import { DropOverlay, shellPath, useFileDrop } from "./file-drop.js";
 import { MenuSection, POPOVER_TRIGGER } from "./menus.js";
 
 // ---------- tab strip ----------
@@ -754,10 +755,17 @@ export const TERMINAL_LOOK = { fontSize: 12.5, lineHeight: 1.5, fontFamily: '"IB
  */
 export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit, promptStrip }: { sessionKey: string; vars: Record<string, string>; followTheme: boolean; backend: TermBackend; onExit: (code: number | null) => void; /** The strip for the prompt Claude Code's sticky line names (null: no such line now); it replaces that line. */ promptStrip?: (line: string | null) => ReactNode }) {
   const [sticky, setSticky] = useState<string | null>(null);
+  // A file dropped anywhere on the terminal is typed as its path, as a terminal app does: the agent attaches it.
+  const zone = useRef<HTMLDivElement>(null);
+  const paste = useRef<((text: string) => void) | null>(null);
+  const dropOver = useFileDrop(zone, (d) => d.paths.length && paste.current?.(`${d.paths.map(shellPath).join(" ")} `));
   return (
     <>
       {promptStrip?.(sticky)}
-      <XtermBox key={sessionKey} args={["host", "attach", sessionKey]} backend={backend} onExit={onExit} look={{ theme: xtermTheme(vars, followTheme), ...TERMINAL_LOOK }} onStickyPrompt={promptStrip ? setSticky : undefined} />
+      <div ref={zone} data-terminal-drop="" className="relative flex min-h-0 w-full flex-1">
+        {dropOver && <DropOverlay label="Drop to add to the chat" />}
+        <XtermBox key={sessionKey} args={["host", "attach", sessionKey]} backend={backend} onExit={onExit} look={{ theme: xtermTheme(vars, followTheme), ...TERMINAL_LOOK }} onStickyPrompt={promptStrip ? setSticky : undefined} pasteRef={paste} />
+      </div>
     </>
   );
 }
