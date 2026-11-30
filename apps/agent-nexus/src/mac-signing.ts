@@ -15,13 +15,13 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 
 import { clean, logDebug, type DebugEntry } from "./debug-log.js";
 import { withFileLockSync } from "./locks.js";
+import { ROOT } from "./profiles.js";
 
-export const SIGNING_ROOT = path.join(os.homedir(), ".agent-switch", "signing");
+export const SIGNING_ROOT = path.join(ROOT, "signing");
 export const IDENTITY_CN = "Agent Switch Local Signing";
 const SECURITY = "/usr/bin/security";
 const OPENSSL = "/usr/bin/openssl";

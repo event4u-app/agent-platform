@@ -1,0 +1,54 @@
+// The test runner of roadmap step 1.4: nothing a test does may reach the
+// owner's installation.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import * as os from "node:os";
+import * as path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts", "test-isolated.mjs");
+
+const run = (code, extraEnv = {}) =>
+  spawnSync(process.execPath, [SCRIPT, "--", process.execPath, "-e", code], {
+    encoding: "utf8",
+    env: { ...process.env, ...extraEnv },
+  });
+
+test("home and state root are temporary", () => {
+  const r = run(
+    "const os=require('node:os');console.log(JSON.stringify({home:os.homedir(),state:process.env.AGENT_SWITCH_HOME,socket:process.env.AGENT_SWITCH_HOST_SOCKET}))",
+  );
+  assert.equal(r.status, 0, r.stderr);
+  const seen = JSON.parse(r.stdout.trim().split("\n")[0]);
+  assert.notEqual(seen.home, os.userInfo().homedir);
+  assert.ok(!seen.home.startsWith(os.userInfo().homedir + path.sep));
+  assert.ok(seen.state.startsWith(seen.home + path.sep));
+  assert.match(seen.socket, /^as-test-/);
+});
+
+test("variables that point at real profiles are removed", () => {
+  const r = run("console.log(Object.keys(process.env).filter(k=>/^(CLAUDE|CODEX|ANTIGRAVITY|EVENT4U|AGENT_SWITCH)_?/.test(k)).sort().join(','))", {
+    CLAUDE_CONFIG_DIR: "/real/profile",
+    CODEX_HOME: "/real/codex",
+    AGENT_SWITCH_ORIGIN: "pty",
+    EVENT4U_CONFIG_HOME: "/real/ac",
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim().split("\n")[0], "AGENT_SWITCH_HOME,AGENT_SWITCH_HOST_SOCKET");
+});
+
+test("service and keychain tools are blocked and reported", () => {
+  const r = run(
+    "const {spawnSync}=require('node:child_process');for(const t of ['launchctl','systemctl','schtasks','security','osascript','open'])console.log(t,spawnSync(t,['x']).status)",
+  );
+  assert.equal(r.status, 0, r.stderr);
+  for (const tool of ["launchctl", "systemctl", "schtasks", "security", "osascript", "open"]) {
+    assert.match(r.stdout, new RegExp(`${tool} 97`));
+  }
+  assert.match(r.stdout, /blocked tool calls: .*launchctl 1/);
+});
+
+test("the command's exit code is passed on", () => {
+  assert.equal(run("process.exit(3)").status, 3);
+});

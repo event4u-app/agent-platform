@@ -1,0 +1,87 @@
+#!/usr/bin/env node
+// Runs a command so that it cannot touch the installed products (roadmap 1.4):
+// temporary home and state root, own tmux socket, no variables that point at
+// real profiles, and service, keychain and GUI tools replaced by failing stubs.
+//
+//   node scripts/test-isolated.mjs [--cwd DIR] -- <command> [args…]
+//
+// This covers automated tests. Starting a service or the desktop app by hand
+// still needs a separate OS user or a virtual machine.
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+const BLOCKED = ["launchctl", "systemctl", "schtasks", "security", "osascript", "open"];
+const REAL_PROFILE_VARS = /^(CLAUDE|CODEX|ANTIGRAVITY|EVENT4U|AGENT_SWITCH)/;
+const realHome = os.userInfo().homedir;
+const SERVICE_ENTRIES = [
+  path.join(realHome, "Library", "LaunchAgents", "com.event4u.agent-switch.plist"),
+  path.join(realHome, ".config", "systemd", "user", "agent-switch.service"),
+];
+
+const fingerprint = (file) => {
+  try {
+    return createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+  } catch {
+    return "absent";
+  }
+};
+
+const argv = process.argv.slice(2);
+const split = argv.indexOf("--");
+if (split < 0 || split === argv.length - 1) {
+  console.error("usage: test-isolated.mjs [--cwd DIR] -- <command> [args…]");
+  process.exit(2);
+}
+const options = argv.slice(0, split);
+const [command, ...args] = argv.slice(split + 1);
+const cwd = options[0] === "--cwd" ? options[1] : process.cwd();
+
+// A short base: tmux and the engine create unix sockets below it.
+const base = fs.mkdtempSync(path.join(process.platform === "win32" ? os.tmpdir() : "/tmp", "asi-"));
+const home = path.join(base, "h");
+const stubs = path.join(base, "bin");
+const calls = path.join(base, "blocked.log");
+fs.mkdirSync(home, { recursive: true });
+fs.mkdirSync(stubs, { recursive: true });
+for (const tool of BLOCKED) {
+  fs.writeFileSync(path.join(stubs, tool), `#!/bin/sh\necho ${tool} >> '${calls}'\necho 'test-isolated: ${tool} is blocked' >&2\nexit 97\n`, { mode: 0o755 });
+}
+const gitconfig = path.join(base, "gitconfig");
+fs.writeFileSync(gitconfig, "[user]\n\tname = test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n");
+
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !REAL_PROFILE_VARS.test(k)));
+const socket = `as-test-${process.pid}`;
+Object.assign(env, {
+  HOME: home,
+  USERPROFILE: home,
+  XDG_CONFIG_HOME: path.join(home, ".config"),
+  XDG_DATA_HOME: path.join(home, ".local", "share"),
+  AGENT_SWITCH_HOME: path.join(home, ".agent-switch"),
+  AGENT_SWITCH_HOST_SOCKET: socket,
+  GIT_CONFIG_GLOBAL: gitconfig,
+  PATH: `${stubs}${path.delimiter}${env.PATH ?? ""}`,
+  // Download caches only; they hold nothing of an installed product.
+  npm_config_cache: env.npm_config_cache ?? path.join(realHome, ".npm"),
+  CARGO_HOME: env.CARGO_HOME ?? path.join(realHome, ".cargo"),
+  RUSTUP_HOME: env.RUSTUP_HOME ?? path.join(realHome, ".rustup"),
+});
+
+const before = SERVICE_ENTRIES.map(fingerprint);
+const result = spawnSync(command, args, { cwd, env, stdio: "inherit", shell: process.platform === "win32" });
+spawnSync("tmux", ["-L", socket, "kill-server"], { stdio: "ignore" });
+
+if (fs.existsSync(calls)) {
+  const counts = {};
+  for (const line of fs.readFileSync(calls, "utf8").split("\n").filter(Boolean)) counts[line] = (counts[line] ?? 0) + 1;
+  console.log(`blocked tool calls: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(", ")}`);
+}
+const changed = SERVICE_ENTRIES.filter((file, i) => fingerprint(file) !== before[i]);
+fs.rmSync(base, { recursive: true, force: true });
+if (changed.length) {
+  console.error(`test-isolated: the real service entry changed: ${changed.join(", ")}`);
+  process.exit(1);
+}
+process.exit(result.status ?? 1);

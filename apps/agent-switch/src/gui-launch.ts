@@ -22,13 +22,14 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { ROOT } from "./profiles.js";
+
 /** The repo whose GitHub Releases carry the GUI artifacts. */
 const UPDATE_REPO = "event4u-app/agent-switch";
-const CACHE_ROOT = path.join(os.homedir(), ".agent-switch", "gui");
+export const CACHE_ROOT = path.join(ROOT, "gui");
 
 /** The running CLI's version, from the package's own package.json. */
 function currentVersion(): string {

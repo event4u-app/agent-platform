@@ -134,7 +134,7 @@ Moves and identity only, no behaviour change.
       verify: after a catch-up `git rev-list origin/<line> --not HEAD` is empty,
       only that module changed, and the identifier test of 1.5 (once it exists)
       is green; both cutover dates are written here when reached.
-- [ ] **1.4 A test setup that cannot touch the owner's installation** (T21).
+- [x] **1.4 A test setup that cannot touch the owner's installation** (T21).
       Automated tests run with a temporary `HOME` and `AGENT_SWITCH_HOME` and a
       separate tmux socket. Anything that installs the service, starts the
       desktop app, writes a keychain item, a shell file or `.claude.json` runs

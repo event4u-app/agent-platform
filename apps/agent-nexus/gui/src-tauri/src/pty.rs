@@ -68,7 +68,10 @@ pub fn term_open(
     // terminal then touches one dedicated folder instead of every subfolder
     // under the user's home, keeping the macOS folder-access surface small.
     if let Ok(home) = std::env::var("HOME") {
-        let dir = std::path::Path::new(&home).join(".agent-switch");
+        let dir = match std::env::var("AGENT_SWITCH_HOME") {
+            Ok(root) if !root.is_empty() => std::path::PathBuf::from(root),
+            _ => std::path::Path::new(&home).join(".agent-switch"),
+        };
         let _ = std::fs::create_dir_all(&dir);
         cmd.cwd(if dir.is_dir() { dir } else { std::path::PathBuf::from(home) });
     }
