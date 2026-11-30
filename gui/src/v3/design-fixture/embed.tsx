@@ -76,6 +76,8 @@ export const BOARDS: Record<string, Board> = {
   tools: { steps: [{ click: "Tools" }] },
   // The bottom of the left stripe: what runs across sessions, by kind.
   arenas: { steps: [{ click: "Arenas" }] },
+  // Live sessions (owner, 2026-11-30): the board of what runs now, from the stripe above Councils.
+  live: { steps: [{ click: "Live sessions" }] },
   councils: { steps: [{ click: "Councils" }] },
   panels: { steps: [{ click: "Panels" }] },
   tray: { scene: { view: "tray" } },
