@@ -41,7 +41,7 @@ export interface Plan {
 export interface MoveContext {
   /** The account (`provider/name`) runs a session of its own. */
   busy(account: string): boolean;
-  /** Agent Switch hosts this session (`provider/account/id`) in a window. */
+  /** Agent Nexus hosts this session (`provider/account/id`) in a window. */
   hosted(key: string): boolean;
 }
 

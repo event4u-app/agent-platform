@@ -1,5 +1,5 @@
 /**
- * The place in the app where Agent Switch's sign-in window shows (owner,
+ * The place in the app where Agent Nexus's sign-in window shows (owner,
  * 2026-11-29: inside the dialog, not as a window of its own). claude.ai cannot
  * be framed, so the window stays a real webview; it is frameless and kept
  * exactly over the slot a dialog marks with `data-signin-slot`.

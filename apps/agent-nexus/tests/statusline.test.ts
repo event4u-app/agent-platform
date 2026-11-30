@@ -201,7 +201,7 @@ const CMD = statuslineCommand("/opt/bin/agent-switch");
 
 const OWN: Ownership = { commands: [], binaries: ["/opt/bin/agent-switch"] };
 
-test("statuslineCommand quotes a path with spaces; ours = the recorded command or an Agent Switch binary", () => {
+test("statuslineCommand quotes a path with spaces; ours = the recorded command or an Agent Nexus binary", () => {
   assert.equal(CMD, "/opt/bin/agent-switch __statusline");
   assert.equal(statuslineCommand("/Users/a b/bin/agent-switch"), "'/Users/a b/bin/agent-switch' __statusline");
   assert.equal(isOurStatusline({ type: "command", command: CMD, padding: 0 }, OWN), true);

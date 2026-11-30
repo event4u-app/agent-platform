@@ -1,5 +1,5 @@
 /**
- * The Agent Switch event model v1: one shape for a session's timeline, whatever
+ * The Agent Nexus event model v1: one shape for a session's timeline, whatever
  * agent produced it (road-to-agent-switch-v3-client Phase 1). Claude transcripts,
  * Claude stream-json and Codex app-server items all map onto it; the chat view
  * renders only these events.

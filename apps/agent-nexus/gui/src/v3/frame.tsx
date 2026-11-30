@@ -57,7 +57,7 @@ export function TitleBar({
   return (
     <header data-tauri-drag-region className="relative flex h-11 shrink-0 items-center gap-2 bg-ac-frame pl-[84px] pr-3">
       <AppLogo className="pointer-events-none size-6" />
-      <span className="pointer-events-none mr-2 text-[13px] font-semibold text-ac-text">Agent Switch</span>
+      <span className="pointer-events-none mr-2 text-[13px] font-semibold text-ac-text">Agent Nexus</span>
       <div data-tauri-drag-region className="flex flex-1 justify-center self-stretch items-center">
         <button type="button" onClick={onSearch} className="inline-flex h-7 w-[420px] items-center gap-2 rounded-md border border-ac-line2 bg-ac-bg px-2.5 text-xs text-ac-muted">
           <Search className="size-3.5" />

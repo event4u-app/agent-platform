@@ -38,7 +38,7 @@ const MAX_SOURCE_BYTES = 4 * 1024 * 1024;
 const ADDRESS = /^[^\s@"'<>()\\,;]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const MESSAGE_ID = /^[\x21-\x7e]{1,998}$/;
 
-export const AUTOMATION_FIX = "macOS does not let Agent Switch use Mail. Allow it in System Settings › Privacy & Security › Automation › Mail, then try again";
+export const AUTOMATION_FIX = "macOS does not let Agent Nexus use Mail. Allow it in System Settings › Privacy & Security › Automation › Mail, then try again";
 
 const SCRIPT = String.raw`
 function run(argv) {

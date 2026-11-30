@@ -20,7 +20,7 @@ const UPDATE_KINDS: [UpdateKind, TKey][] = [
 
 type Phase = "idle" | "checking" | "updating" | "done";
 
-/** Quits and starts Agent Switch again on the version just installed. */
+/** Quits and starts Agent Nexus again on the version just installed. */
 export function RestartButton({ restart }: { restart: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);

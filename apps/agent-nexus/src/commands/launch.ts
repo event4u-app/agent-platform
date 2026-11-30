@@ -1,7 +1,7 @@
 /**
  * `agent-switch launch <claude|codex> --config-dir DIR -- <args>`: what the shell
  * wrapper runs after `dir --guard` picked the account. An interactive start runs
- * in Agent Switch's host and this terminal becomes one view of it, so the app can
+ * in Agent Nexus's host and this terminal becomes one view of it, so the app can
  * type into the same session (road-to-terminal-sessions-in-sync). Anything else
  * exits {@link LAUNCH_PLAIN_EXIT} and the wrapper starts the program as before.
  */
@@ -38,7 +38,7 @@ export interface LaunchDeps {
   ctx: StartContext;
   cwd: string;
   env: NodeJS.ProcessEnv;
-  /** The account whose config dir `dir --guard` printed; null for one Agent Switch does not manage. */
+  /** The account whose config dir `dir --guard` printed; null for one Agent Nexus does not manage. */
   accountOfDir(provider: SyncProvider, dir: string): string | null;
   /** The account whose config holds this session's transcript. */
   accountHolding(provider: SyncProvider, sessionId: string): string | null;
@@ -102,7 +102,7 @@ export async function launch(provider: SyncProvider, dir: string, argv: readonly
     });
   } catch (e) {
     fs.rmSync(envFile, { force: true });
-    d.log(`agent-switch: could not start it in Agent Switch (${(e as Error).message}); starting it in this terminal only.`);
+    d.log(`agent-switch: could not start it in Agent Nexus (${(e as Error).message}); starting it in this terminal only.`);
     return LAUNCH_PLAIN_EXIT;
   }
   const viewer = `term${crypto.randomBytes(4).toString("hex")}`;
@@ -119,7 +119,7 @@ export async function launch(provider: SyncProvider, dir: string, argv: readonly
     d.host.end(s.key);
     return state?.status ?? 0;
   }
-  d.log(`agent-switch: ${s.key} keeps running in Agent Switch. Back to it here: agent-switch host attach ${s.key}`);
+  d.log(`agent-switch: ${s.key} keeps running in Agent Nexus. Back to it here: agent-switch host attach ${s.key}`);
   return 0;
 }
 

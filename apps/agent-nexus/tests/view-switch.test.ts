@@ -91,7 +91,7 @@ test("hasClaudeTranscript: a transcript in any project folder; no projects folde
 test("refusals: not hosted, a provider without a shared conversation, a running turn, a second writer", () => {
   const { host } = fakeHost([row(), row({ key: "antigravity/me/a1", provider: "antigravity", account: "me", sessionId: "a1" })]);
   const refused = (f: () => unknown, re: RegExp) => assert.throws(f, (e: unknown) => e instanceof ViewRefused && re.test(e.message));
-  refused(() => toChat(deps(host), "claude/work/elsewhere"), /^Chat needs a session hosted in Agent Switch$/);
+  refused(() => toChat(deps(host), "claude/work/elsewhere"), /^Chat needs a session hosted in Agent Nexus$/);
   refused(() => toChat(deps(host), "antigravity/me/a1"), /keep the view they started in/);
   refused(() => toChat(deps(host, { turnRunning: () => true }), "claude/work/s1"), /switch after this turn/);
   refused(() => toChat(deps(host, { writer: () => "app bridge:42" }), "claude/work/s1"), /already has a writer \(app bridge:42\)/);

@@ -1,5 +1,5 @@
 /**
- * Where a sign-in shows its page (owner, 2026-11-29): Agent Switch's own sign-in
+ * Where a sign-in shows its page (owner, 2026-11-29): Agent Nexus's own sign-in
  * window (default) or the account's browser seat (`login --window browser`, or
  * a chosen `--browser`). The window exists only when `login` runs in the app's
  * terminal (`AGENT_SWITCH_ORIGIN=pty`); from a plain terminal the sign-in uses

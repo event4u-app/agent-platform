@@ -190,7 +190,7 @@ export function ChildrenWindow({ noun, children, onHide, onOpen, subagents = tru
         <ChildGroups kids={children} render={(c) => <ChildLine c={c} onOpen={onOpen} subagents={subagents} />} />
       </div>
       <p className="px-3.5 pb-3 text-[11px] leading-relaxed text-ac-muted">
-        Each child says where it came from: its hooks, the lineage it named, Agent Switch starting it, or a count of files. A relation Agent Switch cannot prove is shown as relation unknown — it is never guessed.
+        Each child says where it came from: its hooks, the lineage it named, Agent Nexus starting it, or a count of files. A relation Agent Nexus cannot prove is shown as relation unknown — it is never guessed.
       </p>
     </Window>
   );

@@ -543,7 +543,7 @@ describe("Quit confirmation", () => {
   it("quits only after the user confirms", () => {
     const quit = vi.fn(() => Promise.resolve());
     mount(fixture(), { overlay: { kind: "quit" }, act: { quit } });
-    expect(screen.getByRole("dialog", { name: "Quit Agent Switch?" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Quit Agent Nexus?" })).toBeTruthy();
     expect(quit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Quit" }));
     expect(quit).toHaveBeenCalledTimes(1);

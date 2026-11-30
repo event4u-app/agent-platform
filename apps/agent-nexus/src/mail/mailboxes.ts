@@ -1,7 +1,7 @@
 /**
  * The login mailboxes (owner, 2026-11-29): Mail on this Mac (Apple Mail's own
  * accounts, nothing stored here), any IMAP server (password or app password),
- * and Microsoft 365 / Outlook or Gmail through Agent Switch's own sign-in app
+ * and Microsoft 365 / Outlook or Gmail through Agent Nexus's own sign-in app
  * once one ships. `login` waits in all of them at once for the mail to the
  * account's address, so there is nothing to route: a mailbox that never gets
  * that mail simply never finds it.

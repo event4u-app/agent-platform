@@ -332,7 +332,7 @@ export function worktreeOf(r: SessionRow | undefined): (agentId: string) => stri
 
 /** Menu entries that do something for this session. Detach has no meaning
  *  outside the attached terminal view, which closing its tab already does;
- *  End and Compact reach only sessions Agent Switch hosts; Take over only a
+ *  End and Compact reach only sessions Agent Nexus hosts; Take over only a
  *  session in the user's own terminal, and only with tmux (`host adopt`). Pure. */
 export function menuFor(row: SessionRow | undefined, hosted: boolean, hosting: "persistent" | "ephemeral"): SessionMenuItem[] {
   return SESSION_MENU.filter((item) => {
@@ -363,7 +363,7 @@ export interface SessionTerminal {
  *  it is never asked about. Asks for a Claude session's terminal once. */
 function externalWhere(r: SessionRow, key: string, here: boolean, env: AdapterEnv): { where: string; focusable: boolean } {
   if (r.surface === "desktop-app") return { where: "Claude Desktop", focusable: false };
-  if (here) return { where: "Agent Switch", focusable: false };
+  if (here) return { where: "Agent Nexus", focusable: false };
   if (r.provider !== "claude") return { where: "your terminal", focusable: false };
   const t = env.terminals?.get(key);
   if (!t) env.wantTerminal?.(key);
@@ -858,7 +858,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
         limit: nearLimit(a) ? `${a!.name} is at ${fiveH(a) ?? "?"}% of its 5-hour window` : null,
         more: {
           id: r.sessionId,
-          host: hosted.has(key) ? "Hosted by Agent Switch" : r.surface === "desktop-app" ? "Claude Desktop" : "Your terminal",
+          host: hosted.has(key) ? "Hosted by Agent Nexus" : r.surface === "desktop-app" ? "Claude Desktop" : "Your terminal",
           library: keptText(r),
           // The Children window's count and words, so the two never disagree.
           children: childSummary(sessions.find((x) => x.key === key)?.children ?? childrenOf(r, (k) => byKey.get(k), childCtx)),
@@ -913,7 +913,7 @@ export function chatStart(route: Route, accounts: readonly Account[]): { profile
 }
 
 /** What the New-session dialog opens with: the project's last start, or — on
- *  the first start there — hosted by Agent Switch (owner, 2026-11-26), your terminal where
+ *  the first start there — hosted by Agent Nexus (owner, 2026-11-26), your terminal where
  *  there is no tmux to host in. Pure. */
 export function initialPlan(folder: string, last: RememberedStart | null, hosting: "persistent" | "ephemeral" = "persistent"): NewSessionPlan {
   const base = { folder, gitState: null, worktree: false };

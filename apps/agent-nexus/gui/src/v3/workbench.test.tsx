@@ -179,7 +179,7 @@ describe("workbench (spec §6)", () => {
   it("session bar: where the session runs is a visible chip — hosted, or the user's terminal app being watched", () => {
     const { rerender } = render(<SessionBar s={bar()} openIn={null} on={handlers()} />);
     const hosted = screen.getByText("Hosted");
-    expect(hosted.closest("[title]")?.getAttribute("title")).toBe("Hosted by Agent Switch: type here, or attach from your terminal");
+    expect(hosted.closest("[title]")?.getAttribute("title")).toBe("Hosted by Agent Nexus: type here, or attach from your terminal");
     expect(screen.getByText("type here, or attach from your terminal")).toBeTruthy();
     rerender(<SessionBar s={bar({ hosted: false, where: "Terminal.app" })} openIn={null} on={handlers()} />);
     expect(screen.queryByText("Hosted")).toBeNull();
@@ -214,10 +214,10 @@ describe("workbench (spec §6)", () => {
   });
 
   it("the engine banner says hosted sessions keep running", () => {
-    expect(engineDownText(0, 2 * 60_000, 2)).toBe("The engine stopped 2 min ago. Hosted sessions keep running in tmux; Agent Switch reconnects when it is back.");
-    expect(engineDownText(0, 10_000, 0)).toBe("The engine stopped 1 min ago. Agent Switch reconnects when it is back.");
-    expect(engineDownText(0, 10_000, 2, true)).toBe("The background service runs another Agent Switch install, which has no engine for this window. Hosted sessions keep running in tmux. Move the service here to start it.");
-    expect(engineDownText(0, 10_000, 0, true)).toBe("The background service runs another Agent Switch install, which has no engine for this window. Move the service here to start it.");
+    expect(engineDownText(0, 2 * 60_000, 2)).toBe("The engine stopped 2 min ago. Hosted sessions keep running in tmux; Agent Nexus reconnects when it is back.");
+    expect(engineDownText(0, 10_000, 0)).toBe("The engine stopped 1 min ago. Agent Nexus reconnects when it is back.");
+    expect(engineDownText(0, 10_000, 2, true)).toBe("The background service runs another Agent Nexus or Agent Switch install, which has no engine for this window. Hosted sessions keep running in tmux. Move the service here to start it.");
+    expect(engineDownText(0, 10_000, 0, true)).toBe("The background service runs another Agent Nexus or Agent Switch install, which has no engine for this window. Move the service here to start it.");
   });
 
   it("the terminal uses the theme's colours, or the agent's own on the theme background", () => {

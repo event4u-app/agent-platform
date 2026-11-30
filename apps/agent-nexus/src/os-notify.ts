@@ -3,7 +3,7 @@
  * auto-switch is visible even when the GUI is closed. Per-platform native
  * command, no external dependency:
  *   - macOS   → nothing: an `osascript` notification is attributed to Script
- *               Editor. The Agent Switch app shows the notice itself when it
+ *               Editor. The Agent Nexus app shows the notice itself when it
  *               runs (records not marked OS-notified), otherwise no one does.
  *   - Linux   → `notify-send <title> <body>`
  *   - Windows → PowerShell balloon tip via System.Windows.Forms.NotifyIcon

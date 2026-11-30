@@ -6,7 +6,7 @@
  * Lifecycle, mergeability, review and CI are separate axes, each with an
  * honest UNKNOWN. One `gh api graphql` call per repository and refresh fetches
  * every PR the repo's sessions could match; results are cached on disk with the
- * rate limit GitHub reported, so the cadence can back off. Agent Switch never
+ * rate limit GitHub reported, so the cadence can back off. Agent Nexus never
  * stores a GitHub token: `gh` holds the login.
  */
 

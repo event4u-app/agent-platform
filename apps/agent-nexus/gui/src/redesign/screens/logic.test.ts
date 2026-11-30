@@ -222,7 +222,7 @@ describe("near-limit options", () => {
     const opts = limitOptions(side, ses("a", { accountId: side.id }), limitTargets(side, [side, work], NOW), "mac");
     const byId = Object.fromEntries(opts.map((o) => [o.id, o]));
     expect(byId.pause.disabled).toBe(true);
-    expect(byId.pause.detail).toBe("Not available here: Pausing needs the protection engine — Agent Switch warns at the threshold today.");
+    expect(byId.pause.detail).toBe("Not available here: Pausing needs the protection engine — Agent Nexus warns at the threshold today.");
     expect(byId.keep.disabled).toBe(true);
     expect(byId.switch.disabled).toBe(false);
     expect(byId["continue-elsewhere"].disabled).toBe(false);

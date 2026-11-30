@@ -324,7 +324,7 @@ export function cmdNeeds(sub: string | undefined, arg: string | undefined, flags
 function fixCi(id: string | undefined, candidates: Candidate[]): void {
   const c = candidates.find((x) => x.kind === "ci" && itemId(x.kind, x.subject) === id);
   if (!c) die(`no CI item ${id ?? "(no id)"}; see agent-switch needs`);
-  if (c.verb === "Focus terminal") die(`${c.who} runs in your own terminal; Agent Switch only types into sessions it hosts. Ask there: ${c.what}${c.detail ? ` (${c.detail})` : ""}.`);
+  if (c.verb === "Focus terminal") die(`${c.who} runs in your own terminal; Agent Nexus only types into sessions it hosts. Ask there: ${c.what}${c.detail ? ` (${c.detail})` : ""}.`);
   const [repo, num] = c.subject.split("#");
   // The item names its session (ciCandidates); a fix goes there and nowhere else.
   if (!c.session || !c.ci) die("the session for this PR is gone");

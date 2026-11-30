@@ -31,7 +31,7 @@ const HOST_USAGE = "agent-switch host start [profile] [--provider P] [--cwd DIR]
 
 const HOST_HELP = `usage: ${HOST_USAGE}
 
-Sessions hosted in Agent Switch's own tmux server keep running when the window closes. Needs tmux.
+Sessions hosted in Agent Nexus's own tmux server keep running when the window closes. Needs tmux.
 
   agent-switch host start [profile] [--provider P] [--cwd DIR]   start one; without a profile, on the account a plain start picks for the folder
       --model M --effort E    the model and thinking level, as for run
@@ -54,7 +54,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
   const action = sub ?? "list";
   if (action === "parked") {
     // The program of a hosted window while its conversation is open in the chat view.
-    console.log(`\n  This session is open in the chat view of Agent Switch.\n  It comes back here when the chat closes, or switch with [Terminal] in the session bar.\n`);
+    console.log(`\n  This session is open in the chat view of Agent Nexus.\n  It comes back here when the chat closes, or switch with [Terminal] in the session bar.\n`);
     setInterval(() => {}, 1 << 30);
     return;
   }
@@ -110,7 +110,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       if (!arg) die("usage: agent-switch host attach <session> [--new-window]");
       if (flags["new-window"]) {
         // From the app: the user's own terminal joins the same tmux session, so
-        // typing there and in Agent Switch reaches the same agent.
+        // typing there and in Agent Nexus reaches the same agent.
         const cur = host.list().find((x) => x.key === arg);
         if (!cur) die(`no hosted session ${arg}`);
         const line = attachLine(selfCommand(), arg);
@@ -137,7 +137,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
         throw e;
       }
       if (flags.json) console.log(JSON.stringify(s));
-      else console.log(`${s.key} runs in Agent Switch now, in ${s.cwd}. Join it from a terminal with: agent-switch host attach ${s.key}`);
+      else console.log(`${s.key} runs in Agent Nexus now, in ${s.cwd}. Join it from a terminal with: agent-switch host attach ${s.key}`);
       return;
     }
     if (action === "respawn") {

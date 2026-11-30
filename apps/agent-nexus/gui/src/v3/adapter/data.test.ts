@@ -338,7 +338,7 @@ describe("toV3Data", () => {
     expect(s.next).toEqual({ text: "CI failing: lint", action: "Send to agent" });
     expect(s.pr?.failingChecks).toEqual(["lint"]);
     expect(s.limit).toContain("40%");
-    expect(s.more.host).toBe("Hosted by Agent Switch");
+    expect(s.more.host).toBe("Hosted by Agent Nexus");
   });
 
   it("a hosted session without a transcript yet still gets a row, once", () => {
@@ -977,7 +977,7 @@ describe("the New-session dialog shows the folder's git state (spec §8.1)", () 
 });
 
 describe("the New session prefill", () => {
-  it("first start in a project: hosted by Agent Switch (owner, 2026-11-26), nothing claimed as remembered", () => {
+  it("first start in a project: hosted by Agent Nexus (owner, 2026-11-26), nothing claimed as remembered", () => {
     const p = initialPlan("/r", null);
     expect(p.where).toBe("hosted");
     expect(p.remembered).toBeFalsy();
@@ -1091,7 +1091,7 @@ describe("Earlier today lists each item once (audit 78)", () => {
   });
 });
 
-describe("sessions Agent Switch started come back after a restart (road-to-sessions-that-come-back, step 1)", () => {
+describe("sessions Agent Nexus started come back after a restart (road-to-sessions-that-come-back, step 1)", () => {
   const launch = (id: string, over: Record<string, unknown> = {}) => ({ id, lastAliveAt: new Date(NOW - 5 * 60_000).toISOString(), ...over });
   it("a paused launch is in `paused` with what it says, not in the active list", () => {
     const rows = [row("live"), row("p", { live: false, mtimeMs: NOW - 20 * 3600_000, status: "paused", origin: "as-chat", launch: launch("p") })];

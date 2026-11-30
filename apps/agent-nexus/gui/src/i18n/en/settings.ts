@@ -16,7 +16,7 @@ export const settings = {
 
   // General
   "settings.general.startAtLogin": "Start at login",
-  "settings.general.startAtLoginDetail": "Launch Agent Switch automatically when you sign in. It waits in the menu bar.",
+  "settings.general.startAtLoginDetail": "Launch Agent Nexus automatically when you sign in. It waits in the menu bar.",
   "settings.general.startAtLoginFailed": "Couldn't register with the system — try again or check the system's login items.",
   "settings.general.startAtLoginUnavailable": "Start at login is not available.",
   "settings.general.checked": "Checked",
@@ -25,7 +25,7 @@ export const settings = {
     "Off (default): the popover from the menu bar icon lists only enabled accounts. The Accounts screen always shows all of them.",
   "settings.general.minimizeToDock": "Minimize into Dock",
   "settings.general.minimizeToDockDetail":
-    "On (default): the yellow button minimizes the window into the Dock (macOS standard). Off: minimizing or closing removes Agent Switch from the Dock — it stays in the menu bar and reopens from there.",
+    "On (default): the yellow button minimizes the window into the Dock (macOS standard). Off: minimizing or closing removes Agent Nexus from the Dock — it stays in the menu bar and reopens from there.",
   "settings.general.appearance": "Appearance",
   "settings.general.appearanceDetail": "System follows your OS light/dark setting.",
   "settings.general.themeLight": "Light",
@@ -55,7 +55,7 @@ export const settings = {
   "settings.general.debugLogDetail":
     "Keeps the last 100 things you did in the app and what came of them — failed calls, chat and view switches, errors — so a bug can be traced. Never prompts, messages or file contents. Stored in ~/.agent-switch/debug-log.jsonl.",
   "settings.general.debugLogShow": "Show file",
-  "settings.general.support": "Support Agent Switch",
+  "settings.general.support": "Support Agent Nexus",
   "settings.general.supportDetail": "Free & open source — stars, votes and shares help other developers find it.",
   "settings.general.starOnGitHub": "Star on GitHub",
   "settings.general.starDetail": "Also stops the occasional star reminder on Overview.",
@@ -65,7 +65,7 @@ export const settings = {
   "settings.general.openRedditPost": "Open the Reddit post",
   "settings.general.share": "Share",
   "settings.general.shareDetail": "TikTok and Instagram have no share link — copy the text and paste it into your post.",
-  "settings.general.quitTitle": "Quit Agent Switch",
+  "settings.general.quitTitle": "Quit Agent Nexus",
   "settings.general.quitDetail": "Running sessions keep running; protection and reminders stop until you open it again.",
   "settings.general.quit": "Quit",
 
@@ -75,13 +75,13 @@ export const settings = {
     "Unused accounts are refreshed by their own tool — Claude Code, Codex or agy — before they lapse. Never with a model request, never while a session of that account runs. Needs the background service.",
   "settings.signIns.keepCoverage": "Antigravity only on macOS, where its sign-in sits in the keychain.",
   "settings.signIns.steps": "Sign-in steps",
-  "settings.signIns.stepsDetail": "What Agent Switch's sign-in window does by itself on Claude's pages: fill in the account's address, press Continue with email (the login mail's link then opens by itself) and press Authorize. Never a Google or other provider button; a captcha stays yours. Each sign-in can skip this once.",
+  "settings.signIns.stepsDetail": "What Agent Nexus's sign-in window does by itself on Claude's pages: fill in the account's address, press Continue with email (the login mail's link then opens by itself) and press Authorize. Never a Google or other provider button; a captcha stays yours. Each sign-in can skip this once.",
   "settings.signIns.stepsAll": "Fill in, continue and authorize",
   "settings.signIns.stepsEmail": "Fill in and continue",
   "settings.signIns.stepsOff": "Fill in only",
-  "settings.signIns.cantPrevent": "What Agent Switch can't prevent",
+  "settings.signIns.cantPrevent": "What Agent Nexus can't prevent",
   "settings.signIns.cantPreventDetail":
-    "A password change, signing out on another device, an admin's session limit or a revoked access end a sign-in for good. Then you get one notice and a single button that opens the provider's sign-in for exactly that account. Agent Switch never stores passwords or tokens.",
+    "A password change, signing out on another device, an admin's session limit or a revoked access end a sign-in for good. Then you get one notice and a single button that opens the provider's sign-in for exactly that account. Agent Nexus never stores passwords or tokens.",
 
   // Protection
   "settings.protection.unknownUsageUnavailable":
@@ -118,12 +118,12 @@ export const settings = {
   "settings.protection.atTheLimit": "At the limit",
   "settings.protection.agentConfig": "agent-config",
   "settings.protection.agentConfigLink": "Let agent-config connect",
-  "settings.protection.agentConfigLinkDetail": "agent-config can read every account's limits and ask, in your session, whether to move work before a limit. You decide every move, here or there; Agent Switch makes it. Off: agent-config does not connect.",
+  "settings.protection.agentConfigLinkDetail": "agent-config can read every account's limits and ask, in your session, whether to move work before a limit. You decide every move, here or there; Agent Nexus makes it. Off: agent-config does not connect.",
   "settings.protection.linkExecutor": "Let the background service carry out moves",
-  "settings.protection.linkExecutorDetail": "Off: a move you answer in the app is made by the app, which can carry on a session that runs in its own terminal or chat. On: the background service makes every move, wherever it was answered. Then a session that Agent Switch does not host can stop — a Codex move, or a move onto an account that runs a session of its own, ends it where it runs; the service offers the command to resume with. A chat in the app waits for one typed message after the switch.",
+  "settings.protection.linkExecutorDetail": "Off: a move you answer in the app is made by the app, which can carry on a session that runs in its own terminal or chat. On: the background service makes every move, wherever it was answered. Then a session that Agent Nexus does not host can stop — a Codex move, or a move onto an account that runs a session of its own, ends it where it runs; the service offers the command to resume with. A chat in the app waits for one typed message after the switch.",
   "settings.protection.pace": "Spreading the limits",
   "settings.protection.paceSuggest": "Suggest a switch when accounts run at different paces",
-  "settings.protection.paceSuggestDetail": "When a session's account would run out well before its reset while another account would let room expire, Agent Switch asks — in the list here, and in the chat through agent-config. It only asks; nothing moves unless you choose it.",
+  "settings.protection.paceSuggestDetail": "When a session's account would run out well before its reset while another account would let room expire, Agent Nexus asks — in the list here, and in the chat through agent-config. It only asks; nothing moves unless you choose it.",
   "settings.protection.limitAutoOpen": "Ask me when a session reaches its limit",
   "settings.protection.limitAutoOpenDetail": "Brings the window forward with the choice to continue on another account. Nothing moves until you confirm.",
   "settings.protection.newSessions": "New sessions",
@@ -174,7 +174,7 @@ export const settings = {
   "settings.notifications.sessionEventsUnavailable":
     "Follows Monitor Claude sessions above — there is no separate switch for this event.",
   "settings.notifications.notOnPlatform": "Not available on this platform.",
-  "settings.notifications.blockedByOs": "Blocked by the OS — allow notifications for Agent Switch in System Settings.",
+  "settings.notifications.blockedByOs": "Blocked by the OS — allow notifications for Agent Nexus in System Settings.",
   "settings.notifications.desktop": "Desktop notifications",
   "settings.notifications.desktopDetail":
     "Show OS notifications for alerts, including when the app is closed. When off or blocked, alerts still appear in the bell and as in-window toasts.",
@@ -301,8 +301,8 @@ export const settings = {
   "settings.updates.checking": "Checking …",
   "settings.updates.checkNow": "Check now",
   "settings.updates.available": "{tag} available",
-  "settings.updates.installedPending": "{tag} is installed — restart Agent Switch to use it. Wait until the sessions it hosts are done if you have any running.",
-  "settings.updates.updated": "Updated to {tag} — restart Agent Switch to apply. Your settings stay as they are.",
+  "settings.updates.installedPending": "{tag} is installed — restart Agent Nexus to use it. Wait until the sessions it hosts are done if you have any running.",
+  "settings.updates.updated": "Updated to {tag} — restart Agent Nexus to apply. Your settings stay as they are.",
   "settings.updates.updating": "Updating …",
   "settings.updates.updateTo": "Update to {tag}",
   "settings.updates.releaseNotes": "Release notes",
@@ -328,9 +328,9 @@ export const settings = {
   "settings.advanced.warn": "Warn",
   "settings.advanced.block": "Block",
   "settings.advanced.dangerZone": "Danger zone",
-  "settings.advanced.uninstall": "Uninstall Agent Switch",
+  "settings.advanced.uninstall": "Uninstall Agent Nexus",
   "settings.advanced.uninstallDetail":
-    "Removes {all} Agent Switch profiles, credentials, directory mappings, and the background daemon under {path}. This cannot be undone.",
+    "Removes {all} Agent Nexus profiles, credentials, directory mappings, and the background daemon under {path}. This cannot be undone.",
   "settings.advanced.uninstallAll": "all",
   "settings.advanced.typeToConfirm": "Type {word} to confirm",
 

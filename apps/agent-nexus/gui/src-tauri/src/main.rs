@@ -288,8 +288,8 @@ fn main() {
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
 
-            // Menu-bar icon: a monochrome template image (opaque body, arrows
-            // cut out). `icon_as_template(true)` lets macOS tint it black/white
+            // Menu-bar icon: a monochrome template image (opaque strokes on
+            // transparent). `icon_as_template(true)` lets macOS tint it black/white
             // to match the other menu-bar icons. The colored bundle icon stays
             // for the Dock / installer.
             let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;

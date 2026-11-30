@@ -76,7 +76,7 @@ export function cmdStatuslineCli(sub: string | undefined, name?: string): void {
       const bin = installedBinary(configDir("claude", p), profileDir("claude", p));
       const text: Record<typeof health, string> = {
         present: `on · ${sampleLine(p)}`,
-        displaced: "displaced — another statusLine took the slot after Agent Switch's; it is kept, and usage is polled",
+        displaced: "displaced — another statusLine took the slot after Agent Nexus's; it is kept, and usage is polled",
         missing: "removed — the statusLine entry is gone; usage is polled (run `agent-switch statusline on` to restore)",
         off: "off — usage is polled",
       };
@@ -116,7 +116,7 @@ export function cmdStatuslineCli(sub: string | undefined, name?: string): void {
         }
         changed ||= r.changed;
         const msg =
-          r.reason === "has-own" ? "left alone — it has a statusLine of its own (Agent Switch never wraps one); usage keeps polling"
+          r.reason === "has-own" ? "left alone — it has a statusLine of its own (Agent Nexus never wraps one); usage keeps polling"
           : r.reason === "repointed" ? `on (re-pointed at ${command})`
           : r.changed ? "on"
           : "already on";
@@ -131,7 +131,7 @@ export function cmdStatuslineCli(sub: string | undefined, name?: string): void {
           continue;
         }
         changed ||= r.changed;
-        const msg = r.reason === "not-ours" ? "left alone — the statusLine there is not Agent Switch's" : r.changed ? "off" : "already off";
+        const msg = r.reason === "not-ours" ? "left alone — the statusLine there is not Agent Nexus's" : r.changed ? "off" : "already off";
         console.log(`claude/${g}: ${msg}`);
       }
     }

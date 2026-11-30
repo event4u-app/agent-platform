@@ -4,7 +4,7 @@
  * named as `@relative/path`; any other file is copied into a per-session
  * staging folder first and named by that copy.
  *
- * The staging folder belongs to Agent Switch: files are written exclusively
+ * The staging folder belongs to Agent Nexus: files are written exclusively
  * (never through an existing name or link), named by their SHA-256, size-capped
  * and removed after STAGING_TTL_MS.
  */

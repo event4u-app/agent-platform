@@ -1,5 +1,5 @@
 /**
- * The agent registry (v3.2 M15): which coding agents Agent Switch drives, and
+ * The agent registry (v3.2 M15): which coding agents Agent Nexus drives, and
  * how deeply.
  *
  * Three classes, shown honestly (spec §10.5):

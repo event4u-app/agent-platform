@@ -11,7 +11,7 @@ import type { Check } from "../../vm/types.js";
 
 export type Repair = "autostart" | "share-sync" | "shell-integration";
 
-/** The checks Agent Switch can repair itself — only where a real backend call
+/** The checks Agent Nexus can repair itself — only where a real backend call
  *  exists. Everything else is explained, never faked. */
 export function repairFor(check: Pick<Check, "id">, act: Pick<Actions, "setAutostart" | "shareSync" | "installShellIntegration">): Repair | null {
   if (check.id === "autostart" && act.setAutostart) return "autostart";

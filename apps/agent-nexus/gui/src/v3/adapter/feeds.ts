@@ -8,7 +8,7 @@ export interface EngineHealth {
   running: boolean;
   reason: string | null;
   hostedRunning: number;
-  /** The background service runs another Agent Switch install, so a restart there cannot start this engine. */
+  /** The background service runs another Agent Nexus or Agent Switch install, so a restart there cannot start this engine. */
   elsewhere?: true;
 }
 

@@ -32,7 +32,7 @@ const USAGE = [
   "usage: agent-switch mail status [--json]",
   "       agent-switch mail add mail-app [--json]   (the accounts in Apple Mail; macOS asks once)",
   "       agent-switch mail add imap (--preset gmail|outlook|firemail|icloud|gmx|webde|yahoo | --host <h> --port <n> [--no-tls]) --user <u> [--address <a>] --password-stdin [--json]",
-  "       agent-switch mail add microsoft|google [--json]   (Agent Switch's own sign-in app, in the browser; only where this build has one)",
+  "       agent-switch mail add microsoft|google [--json]   (Agent Nexus's own sign-in app, in the browser; only where this build has one)",
   "       agent-switch mail test <id> [--json]",
   "       agent-switch mail remove <id>",
 ].join("\n");
@@ -144,7 +144,7 @@ async function mailAdd(kind: string | undefined, flags: Flags, secretIn?: string
   const now = new Date().toISOString();
 
   if (kind === "mail-app") {
-    say({ event: "info", text: "Asking Mail for its accounts…" }, "Asking Mail for its accounts (macOS may ask whether Agent Switch may use Mail)…");
+    say({ event: "info", text: "Asking Mail for its accounts…" }, "Asking Mail for its accounts (macOS may ask whether Agent Nexus may use Mail)…");
     let accounts: string[];
     try {
       const mail = new MailApp();
@@ -172,7 +172,7 @@ async function mailAdd(kind: string | undefined, flags: Flags, secretIn?: string
     // The app opens it itself; in a terminal the default browser does.
     if (!json) spawn("open", [url], { stdio: "ignore", detached: true }).on("error", () => {}).unref();
   };
-  const noApp = (who: string) => fail(json, `Sign in with ${who} needs Agent Switch's own app, which this build does not have yet. Use Mail on this Mac or IMAP.`);
+  const noApp = (who: string) => fail(json, `Sign in with ${who} needs Agent Nexus's own app, which this build does not have yet. Use Mail on this Mac or IMAP.`);
 
   if (kind === "microsoft") {
     const app = microsoftApp();
@@ -324,7 +324,7 @@ export function sourceFor(m: Mailbox, fetchFn: FetchLike = realFetch): LoginMail
  * runs exactly as without it. `quiet`: the automatic use — no word when no
  * mailbox is set up, which is the usual case.
  */
-/** `openIn`: "app" = the login mail's link goes to Agent Switch's sign-in window (the one that asked for it), "seat" = the account's browser. */
+/** `openIn`: "app" = the login mail's link goes to Agent Nexus's sign-in window (the one that asked for it), "seat" = the account's browser. */
 export async function prepareMailLink(providerId: ProviderId, name: string, address: string | null, quiet = false, openIn: "app" | "seat" = "seat"): Promise<{ start(): MailLinkRun } | null> {
   const manual = "The sign-in runs as always: open the link from the login mail yourself.";
   const { mailboxes } = readMailConfig();
@@ -352,7 +352,7 @@ export async function prepareMailLink(providerId: ProviderId, name: string, addr
   return {
     start() {
       const since = new Date(Date.now() - 60_000); // the mail server's clock may run a little behind ours
-      const where = openIn === "app" ? "Agent Switch's sign-in window" : "this account's browser";
+      const where = openIn === "app" ? "Agent Nexus's sign-in window" : "this account's browser";
       console.log(`Watching ${sources.map((s) => s.name).join(", ")} for the login mail to ${address} (up to 3 minutes); its link opens in ${where}. Opening the mail's link yourself works too.`);
       return startMailLink(address, since, {
         sources,

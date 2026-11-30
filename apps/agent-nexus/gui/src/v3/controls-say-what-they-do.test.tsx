@@ -105,7 +105,7 @@ describe("End… opens the End dialog", () => {
 
 describe("engine stopped: moves and sends go through the CLI, so their entry points still act (8.5)", () => {
   const sendNext = () => ({ text: "CI failing: lint", action: "Send to agent" });
-  const summaryFacts = () => ({ next: sendNext(), pr: null, git: null, limit: null, more: { id: "s1", host: "Hosted by Agent Switch", library: "Kept in the vault", children: "0 child sessions" } });
+  const summaryFacts = () => ({ next: sendNext(), pr: null, git: null, limit: null, more: { id: "s1", host: "Hosted by Agent Nexus", library: "Kept in the vault", children: "0 child sessions" } });
   const accountChip = () => screen.getAllByRole("button").find((b) => b.tagName === "BUTTON" && b.textContent?.startsWith("work"))!;
 
   it("the account chip opens the decision sheet", () => {
@@ -237,7 +237,7 @@ describe("a tray verb goes to its item in the main window (7.6)", () => {
 describe("the Compact hint is offered only where Compact works (7.6)", () => {
   const full = (hosted: boolean) => () => ({ key: "s1", hosted, chatAvailable: true, view: "terminal" as const, account: { name: "work", color: "teal" as const, fiveH: 10, protect: 98 }, model: "Opus", thinking: "high", contextPct: 70, contextTokens: 120_000, tool: "claude" });
 
-  it("a session Agent Switch does not host keeps the words (/compact) and gets no button", () => {
+  it("a session Agent Nexus does not host keeps the words (/compact) and gets no button", () => {
     mount({ health: READY, bar: full(false), menu: () => ["Rename…", "Pin"] });
     expect(screen.getByText(/\/compact keeps the gist/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Compact" })).toBeNull();

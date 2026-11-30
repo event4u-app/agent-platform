@@ -151,7 +151,7 @@ export async function setRemoteControl(account: string, on: boolean): Promise<vo
   await runCli(["remote", "rc", on ? "on" : "off", account]);
 }
 
-/** `terminal-sync --json`: a terminal start runs in Agent Switch's host. */
+/** `terminal-sync --json`: a terminal start runs in Agent Nexus's host. */
 export async function getTerminalSync(): Promise<boolean> {
   const { enabled } = JSON.parse(await runCli(["terminal-sync", "status", "--json"]));
   return enabled !== false;
@@ -961,7 +961,7 @@ export function assertValidName(name: string): void {
  */
 const BROWSER_ID_RE = /^[a-z0-9-]+$/;
 
-/** Where the sign-in page opens: Agent Switch's own sign-in window (`app`), the default browser, or a chosen one. */
+/** Where the sign-in page opens: Agent Nexus's own sign-in window (`app`), the default browser, or a chosen one. */
 export const APP_WINDOW = "agent-switch";
 export const DEFAULT_BROWSER_ID = "default";
 
@@ -1124,7 +1124,7 @@ export async function setAutoSwitch(
  *  (mirrors the CLI's `CONTINUE_TEXT`). */
 export const CONTINUE_TEXT = "Continue where you left off.";
 
-/** Type the continuation, or `text`, into a session Agent Switch hosts (`continue [--text]`). */
+/** Type the continuation, or `text`, into a session Agent Nexus hosts (`continue [--text]`). */
 export async function continueSession(key: string, text?: string): Promise<void> {
   await runCli(["continue", key, ...(text ? ["--text", text] : [])]);
 }
@@ -1610,7 +1610,7 @@ export interface MailboxRow {
   user?: string;
 }
 
-/** Agent Switch's own OAuth apps in this build: the one-click ways. */
+/** Agent Nexus's own OAuth apps in this build: the one-click ways. */
 export interface BuiltInApps {
   microsoft: boolean;
   google: boolean;

@@ -2,7 +2,7 @@
  * What a new session starts with beyond the account: the model, the thinking
  * level and whether it gets a worktree of its own. Shared by `run` and
  * `host start`, so a session started in the user's terminal and one hosted in
- * Agent Switch start the same way.
+ * Agent Nexus start the same way.
  */
 
 import { spawnSync } from "node:child_process";

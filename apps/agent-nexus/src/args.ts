@@ -84,7 +84,7 @@ const VALUE_FLAGS = new Set([
   "index",
   "since",
   // `mail add imap --preset P | --host H --port N --user U --address A`: an IMAP login mailbox's connection.
-  // `login --window browser`: the account's browser instead of Agent Switch's sign-in window.
+  // `login --window browser`: the account's browser instead of Agent Nexus's sign-in window.
   "window",
   "preset",
   "host",

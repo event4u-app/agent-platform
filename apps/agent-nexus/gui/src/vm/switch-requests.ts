@@ -1,6 +1,6 @@
 /**
  * Switch requests in the app (road-to-the-agent-config-link): the question
- * agent-config and Agent Switch share when a session nears its limit. The app
+ * agent-config and Agent Nexus share when a session nears its limit. The app
  * shows who asked, records the user's answer, and keeps quiet about a request
  * already answered in agent-config.
  */

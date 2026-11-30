@@ -284,7 +284,7 @@ export class ClaudeBridge {
                 // "Always allow" adds the very rule the terminal prompt would have offered.
                 ...(c.always && Array.isArray(r.permission_suggestions) ? { updatedPermissions: r.permission_suggestions } : {}),
               }
-            : { behavior: "deny", message: c.message || "Denied in Agent Switch" };
+            : { behavior: "deny", message: c.message || "Denied in Agent Nexus" };
         this.write({ type: "control_response", response: { subtype: "success", request_id: c.id, response } });
         // Denying a question skips it: the agent goes on without an answer.
         if (r.tool_name === "AskUserQuestion") this.o.out({ event: { t: "question.resolved", id: c.id, answers: null } });

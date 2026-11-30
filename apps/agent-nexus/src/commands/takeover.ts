@@ -512,7 +512,7 @@ function takeoverCodex(
   if (!inPlace && !opts.force && !printOnly && !json && codexProfilesWithSession([source]).has(source)) {
     die(
       `codex/${source} still has codex running — end that session first (quit codex in its terminal), then move it. ` +
-        "A session Agent Switch hosts moves in place with --in-place. --force skips this check.",
+        "A session Agent Nexus hosts moves in place with --in-place. --force skips this check.",
     );
   }
 

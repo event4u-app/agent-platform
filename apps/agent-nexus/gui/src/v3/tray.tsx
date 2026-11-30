@@ -4,7 +4,7 @@
  * switch; below it a segmented switch per tool — Claude first and the default,
  * the others when they have a live session or an account — and one box with
  * that tool's sessions (5 rows, same order) and its accounts (two lines each,
- * as in v2). "Open Agent Switch" on the left, "Start session" on the right.
+ * as in v2). "Open Agent Nexus" on the left, "Start session" on the right.
  */
 
 import { useState } from "react";
@@ -117,12 +117,12 @@ export function V3Tray({
       <button
         type="button"
         onClick={on.open}
-        title="Open Agent Switch"
+        title="Open Agent Nexus"
         className="group flex w-full items-center gap-2 border-b border-ac-line px-3 py-2.5 text-left hover:bg-ac-raise"
       >
         <AppLogo className="size-5" />
         <span className="text-[13px] font-semibold text-ac-text">
-          Agent Switch
+          Agent Nexus
         </span>
         <ArrowUpRight
           aria-hidden
@@ -243,7 +243,7 @@ export function V3Tray({
       </div>
       <div className="flex items-center gap-2 border-t border-ac-line px-3 py-2">
         <Button variant="ghost" size="sm" onClick={on.open}>
-          Open Agent Switch
+          Open Agent Nexus
         </Button>
         <Button
           variant="primary"

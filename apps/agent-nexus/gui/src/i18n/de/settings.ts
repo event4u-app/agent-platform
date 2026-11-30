@@ -17,7 +17,7 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
 
   // General
   "settings.general.startAtLogin": "Mit dem System starten",
-  "settings.general.startAtLoginDetail": "Startet Agent Switch automatisch bei der Anmeldung am System. Es wartet in der Menüleiste.",
+  "settings.general.startAtLoginDetail": "Startet Agent Nexus automatisch bei der Anmeldung am System. Es wartet in der Menüleiste.",
   "settings.general.startAtLoginFailed":
     "Konnte nicht beim System registriert werden – versuch es erneut oder prüf die Anmeldeobjekte des Systems.",
   "settings.general.startAtLoginUnavailable": "Start bei der Anmeldung am System ist nicht verfügbar.",
@@ -27,7 +27,7 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
     "Aus (Standard): Das Popover am Menüleisten-Symbol listet nur aktivierte Konten. Die Kontenansicht zeigt immer alle.",
   "settings.general.minimizeToDock": "Ins Dock minimieren",
   "settings.general.minimizeToDockDetail":
-    "An (Standard): Der gelbe Knopf minimiert das Fenster ins Dock (macOS-Standard). Aus: Minimieren oder Schließen entfernt Agent Switch aus dem Dock – es bleibt in der Menüleiste und öffnet sich von dort wieder.",
+    "An (Standard): Der gelbe Knopf minimiert das Fenster ins Dock (macOS-Standard). Aus: Minimieren oder Schließen entfernt Agent Nexus aus dem Dock – es bleibt in der Menüleiste und öffnet sich von dort wieder.",
   "settings.general.appearance": "Erscheinungsbild",
   "settings.general.appearanceDetail": "System folgt der Hell/Dunkel-Einstellung deines Betriebssystems.",
   "settings.general.themeLight": "Hell",
@@ -59,7 +59,7 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.general.debugLogDetail":
     "Speichert die letzten 100 Aktionen in der App und was daraus wurde – fehlgeschlagene Aufrufe, Chat- und Ansichtswechsel, Fehler –, damit sich ein Fehler nachvollziehen lässt. Nie Prompts, Nachrichten oder Dateiinhalte. Gespeichert in ~/.agent-switch/debug-log.jsonl.",
   "settings.general.debugLogShow": "Datei zeigen",
-  "settings.general.support": "Agent Switch unterstützen",
+  "settings.general.support": "Agent Nexus unterstützen",
   "settings.general.supportDetail": "Kostenlos & Open Source – Sterne, Votes und Shares helfen anderen Entwicklern, es zu finden.",
   "settings.general.starOnGitHub": "Auf GitHub mit Stern markieren",
   "settings.general.starDetail": "Beendet außerdem die gelegentliche Stern-Erinnerung in der Übersicht.",
@@ -69,7 +69,7 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.general.openRedditPost": "Reddit-Post öffnen",
   "settings.general.share": "Teilen",
   "settings.general.shareDetail": "TikTok und Instagram haben keinen Teilen-Link – kopier den Text und füg ihn in deinen Post ein.",
-  "settings.general.quitTitle": "Agent Switch beenden",
+  "settings.general.quitTitle": "Agent Nexus beenden",
   "settings.general.quitDetail": "Laufende Sitzungen laufen weiter; Schutz und Erinnerungen stoppen, bis du es wieder öffnest.",
   "settings.general.quit": "Beenden",
 
@@ -79,13 +79,13 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
     "Unbenutzte Konten werden von ihrem eigenen Werkzeug – Claude Code, Codex oder agy – erneuert, bevor sie ablaufen. Nie mit einer Modellanfrage, nie während eine Sitzung dieses Kontos läuft. Braucht den Hintergrunddienst.",
   "settings.signIns.keepCoverage": "Antigravity nur auf macOS, wo seine Anmeldung im Schlüsselbund liegt.",
   "settings.signIns.steps": "Anmeldeschritte",
-  "settings.signIns.stepsDetail": "Was das Anmeldefenster von Agent Switch auf Claudes Seiten selbst macht: die Adresse des Kontos eintragen, „Continue with email“ drücken (der Link aus der Login-Mail öffnet sich dann von selbst) und „Authorize“ drücken. Nie einen Google- oder anderen Anbieter-Knopf; ein Captcha bleibt bei dir. Jede Anmeldung kann das einmal überspringen.",
+  "settings.signIns.stepsDetail": "Was das Anmeldefenster von Agent Nexus auf Claudes Seiten selbst macht: die Adresse des Kontos eintragen, „Continue with email“ drücken (der Link aus der Login-Mail öffnet sich dann von selbst) und „Authorize“ drücken. Nie einen Google- oder anderen Anbieter-Knopf; ein Captcha bleibt bei dir. Jede Anmeldung kann das einmal überspringen.",
   "settings.signIns.stepsAll": "Ausfüllen, weiter und freigeben",
   "settings.signIns.stepsEmail": "Ausfüllen und weiter",
   "settings.signIns.stepsOff": "Nur ausfüllen",
-  "settings.signIns.cantPrevent": "Was Agent Switch nicht verhindern kann",
+  "settings.signIns.cantPrevent": "Was Agent Nexus nicht verhindern kann",
   "settings.signIns.cantPreventDetail":
-    "Eine Passwortänderung, eine Abmeldung auf einem anderen Gerät, ein Sitzungslimit vom Admin oder ein entzogener Zugriff beenden eine Anmeldung endgültig. Dann bekommst du einen Hinweis und einen einzigen Knopf, der die Anmeldung des Anbieters für genau dieses Konto öffnet. Agent Switch speichert nie Passwörter oder Tokens.",
+    "Eine Passwortänderung, eine Abmeldung auf einem anderen Gerät, ein Sitzungslimit vom Admin oder ein entzogener Zugriff beenden eine Anmeldung endgültig. Dann bekommst du einen Hinweis und einen einzigen Knopf, der die Anmeldung des Anbieters für genau dieses Konto öffnet. Agent Nexus speichert nie Passwörter oder Tokens.",
 
   // Protection
   "settings.protection.unknownUsageUnavailable":
@@ -122,12 +122,12 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.protection.atTheLimit": "Am Limit",
   "settings.protection.agentConfig": "agent-config",
   "settings.protection.agentConfigLink": "agent-config verbinden lassen",
-  "settings.protection.agentConfigLinkDetail": "agent-config kann die Limits aller Accounts lesen und Dich in der Session fragen, ob Arbeit vor einem Limit umziehen soll. Du entscheidest jeden Wechsel, hier oder dort; Agent Switch führt ihn aus. Aus: agent-config verbindet sich nicht.",
+  "settings.protection.agentConfigLinkDetail": "agent-config kann die Limits aller Accounts lesen und Dich in der Session fragen, ob Arbeit vor einem Limit umziehen soll. Du entscheidest jeden Wechsel, hier oder dort; Agent Nexus führt ihn aus. Aus: agent-config verbindet sich nicht.",
   "settings.protection.linkExecutor": "Wechsel vom Hintergrunddienst ausführen lassen",
-  "settings.protection.linkExecutorDetail": "Aus: Einen Wechsel, den Du in der App beantwortest, führt die App aus; sie kann eine Session in ihrem eigenen Terminal oder Chat weiterführen. An: Der Hintergrunddienst führt jeden Wechsel aus, egal wo er beantwortet wurde. Dann kann eine Session stoppen, die Agent Switch nicht hostet — ein Codex-Wechsel oder ein Wechsel auf einen Account mit eigener Session beendet sie dort, wo sie läuft; der Dienst bietet den Befehl zum Fortsetzen an. Ein Chat in der App wartet nach dem Wechsel auf eine getippte Nachricht.",
+  "settings.protection.linkExecutorDetail": "Aus: Einen Wechsel, den Du in der App beantwortest, führt die App aus; sie kann eine Session in ihrem eigenen Terminal oder Chat weiterführen. An: Der Hintergrunddienst führt jeden Wechsel aus, egal wo er beantwortet wurde. Dann kann eine Session stoppen, die Agent Nexus nicht hostet — ein Codex-Wechsel oder ein Wechsel auf einen Account mit eigener Session beendet sie dort, wo sie läuft; der Dienst bietet den Befehl zum Fortsetzen an. Ein Chat in der App wartet nach dem Wechsel auf eine getippte Nachricht.",
   "settings.protection.pace": "Limits verteilen",
   "settings.protection.paceSuggest": "Wechsel vorschlagen, wenn Accounts unterschiedlich schnell verbraucht werden",
-  "settings.protection.paceSuggestDetail": "Wenn der Account einer Session lange vor dem Reset leer wäre und ein anderer Account Kontingent verfallen ließe, fragt Agent Switch – hier in der Liste und über agent-config im Chat. Es fragt nur; gewechselt wird erst, wenn du es auswählst.",
+  "settings.protection.paceSuggestDetail": "Wenn der Account einer Session lange vor dem Reset leer wäre und ein anderer Account Kontingent verfallen ließe, fragt Agent Nexus – hier in der Liste und über agent-config im Chat. Es fragt nur; gewechselt wird erst, wenn du es auswählst.",
   "settings.protection.limitAutoOpen": "Fragen, wenn eine Sitzung ihr Limit erreicht",
   "settings.protection.limitAutoOpenDetail": "Holt das Fenster nach vorn, mit der Wahl, auf einem anderen Konto weiterzumachen. Nichts wechselt, bevor du bestätigst.",
   "settings.protection.newSessions": "Neue Sitzungen",
@@ -179,7 +179,7 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
     "Folgt „Claude-Sitzungen überwachen“ oben – für dieses Ereignis gibt es keinen eigenen Schalter.",
   "settings.notifications.notOnPlatform": "Auf dieser Plattform nicht verfügbar.",
   "settings.notifications.blockedByOs":
-    "Vom Betriebssystem blockiert – erlaube Benachrichtigungen für Agent Switch in den Systemeinstellungen.",
+    "Vom Betriebssystem blockiert – erlaube Benachrichtigungen für Agent Nexus in den Systemeinstellungen.",
   "settings.notifications.desktop": "Desktop-Benachrichtigungen",
   "settings.notifications.desktopDetail":
     "Zeigt Systembenachrichtigungen für Hinweise, auch wenn die App geschlossen ist. Wenn aus oder blockiert, erscheinen Hinweise weiterhin in der Glocke und als Toasts im Fenster.",
@@ -310,9 +310,9 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.updates.checking": "Prüft …",
   "settings.updates.checkNow": "Jetzt prüfen",
   "settings.updates.available": "{tag} verfügbar",
-  "settings.updates.installedPending": "{tag} ist installiert – starte Agent Switch neu, um es zu nutzen. Warte damit, bis die Sitzungen darin fertig sind, falls welche laufen.",
+  "settings.updates.installedPending": "{tag} ist installiert – starte Agent Nexus neu, um es zu nutzen. Warte damit, bis die Sitzungen darin fertig sind, falls welche laufen.",
   "settings.updates.updated":
-    "Auf {tag} aktualisiert – starte Agent Switch neu, um es zu übernehmen. Deine Einstellungen bleiben, wie sie sind.",
+    "Auf {tag} aktualisiert – starte Agent Nexus neu, um es zu übernehmen. Deine Einstellungen bleiben, wie sie sind.",
   "settings.updates.updating": "Aktualisiert …",
   "settings.updates.updateTo": "Update auf {tag}",
   "settings.updates.releaseNotes": "Release Notes",
@@ -340,9 +340,9 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.advanced.warn": "Warnen",
   "settings.advanced.block": "Blockieren",
   "settings.advanced.dangerZone": "Gefahrenbereich",
-  "settings.advanced.uninstall": "Agent Switch deinstallieren",
+  "settings.advanced.uninstall": "Agent Nexus deinstallieren",
   "settings.advanced.uninstallDetail":
-    "Entfernt {all} Agent-Switch-Profile, Zugangsdaten, Ordnerzuordnungen und den Hintergrunddienst unter {path}. Das lässt sich nicht rückgängig machen.",
+    "Entfernt {all} Agent-Nexus-Profile, Zugangsdaten, Ordnerzuordnungen und den Hintergrunddienst unter {path}. Das lässt sich nicht rückgängig machen.",
   "settings.advanced.uninstallAll": "alle",
   "settings.advanced.typeToConfirm": "Tippe {word} zur Bestätigung",
 

@@ -279,7 +279,7 @@ export function makeData(o: { theme: string; accent: Accent; health?: string; aw
     { id: "a3", at: NOW - 28 * MIN, kind: "limit" as const, text: "side: near its 5h limit", detail: "94% used, resets in 1h 18m" },
     { id: "a4", at: NOW - H, kind: "refresh" as const, text: "work: sign-in refreshed" },
     { id: "a5", at: NOW - 2 * H, kind: "login" as const, text: "Codex · personal: sign-in failed", detail: "stored login expired", ok: false },
-    { id: "a6", at: NOW - 5 * H, kind: "update" as const, text: "Agent Switch updated to 3.0.0-beta.4" },
+    { id: "a6", at: NOW - 5 * H, kind: "update" as const, text: "Agent Nexus updated to 3.0.0-beta.4" },
     { id: "a7", at: NOW - 26 * H, kind: "guard" as const, text: "Guard policy loaded", detail: "2 rules" },
   ],
   sessions: SESSIONS,

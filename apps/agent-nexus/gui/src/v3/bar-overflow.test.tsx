@@ -79,7 +79,7 @@ describe("session-bar chips that do not fit move into ⋯ (8.6)", () => {
     expect(screen.getByText("Hosted").closest("[hidden]")).not.toBeNull();
     expect(screen.getByText(/^type here, or attach/).closest("[hidden]"), "its hint leaves with it").not.toBeNull();
     openMenu();
-    expect(screen.getByRole("menu", { name: "Session actions" }).textContent).toMatch(/Hosted by Agent Switch/);
+    expect(screen.getByRole("menu", { name: "Session actions" }).textContent).toMatch(/Hosted by Agent Nexus/);
   });
 
   it("a hidden chip is never a Tab stop", () => {

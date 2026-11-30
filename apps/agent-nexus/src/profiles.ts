@@ -123,7 +123,7 @@ export interface State {
    *  login (token-freshen.ts). Default true — also for a state file written
    *  before the key existed, because that is what the service already did. */
   keepSignedIn: boolean;
-  /** "Terminal starts run in Agent Switch": a `claude` or `codex` typed in the
+  /** "Terminal starts run in Agent Nexus": a `claude` or `codex` typed in the
    *  user's own terminal runs hosted, the terminal one view of it, so the app can
    *  type into it too (road-to-terminal-sessions-in-sync). Default true — also for
    *  a state file written before the key existed. */

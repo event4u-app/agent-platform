@@ -370,10 +370,10 @@ export function statuslineCheck(name: string, health: StatuslineHealth, version:
   const id = `statusline-${name}`;
   if (health === "off") return null;
   if (health === "displaced") {
-    return { id, status: "warn", title: `claude/${name}: statusline displaced`, detail: "another statusLine replaced Agent Switch's after it was turned on; it is kept, and this account's usage is polled again.", fix: `agent-switch statusline off ${name}` };
+    return { id, status: "warn", title: `claude/${name}: statusline displaced`, detail: "another statusLine replaced Agent Nexus's after it was turned on; it is kept, and this account's usage is polled again.", fix: `agent-switch statusline off ${name}` };
   }
   if (health === "missing") {
-    return { id, status: "warn", title: `claude/${name}: statusline missing`, detail: "the statusLine entry Agent Switch added is gone; this account's usage is polled again.", fix: `agent-switch statusline on ${name}` };
+    return { id, status: "warn", title: `claude/${name}: statusline missing`, detail: "the statusLine entry Agent Nexus added is gone; this account's usage is polled again.", fix: `agent-switch statusline on ${name}` };
   }
   if (version && versionNewer(version, NEWEST_KNOWN_VERSION)) {
     return { id, status: "info", title: `claude/${name}: statusline present`, detail: `Claude Code ${version} is newer than ${NEWEST_KNOWN_VERSION}, the newest version whose statusLine payload was checked; the poll still covers any gap.` };

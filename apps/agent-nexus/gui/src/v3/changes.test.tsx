@@ -73,7 +73,7 @@ describe("the Changes window", () => {
   it("without git: Stash is off and says why; the first snapshot is the base", () => {
     const onRun = mount({ files: [], source: { kind: "local", snapshot: null }, shelves: [] });
     expect(screen.getByRole("radio", { name: /^Stash/ }).getAttribute("aria-disabled") ?? (screen.getByRole("radio", { name: /^Stash/ }) as HTMLButtonElement).disabled.toString()).toMatch(/true/);
-    expect(screen.getByText(/^Not a git repository. Agent Switch can keep local snapshots/)).toBeTruthy();
+    expect(screen.getByText(/^Not a git repository. Agent Nexus can keep local snapshots/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Take snapshot" }));
     fireEvent.click(screen.getAllByRole("button", { name: "Take snapshot" }).at(-1)!);
     expect(onRun).toHaveBeenLastCalledWith({ op: "snapshot", message: "" });

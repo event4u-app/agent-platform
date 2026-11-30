@@ -114,7 +114,7 @@ function __agent_switch {
     if ($as -like '*.js') { & node $as @args } else { & $as @args }
 }`;
 
-/** Providers whose terminal starts can run in Agent Switch's host (src/commands/launch.ts). */
+/** Providers whose terminal starts can run in Agent Nexus's host (src/commands/launch.ts). */
 const LAUNCHED = new Set(["claude", "codex"]);
 
 // `dir --launch` answers `launch:<dir>` when this agent-switch has `launch`; an older one ignores

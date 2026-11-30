@@ -149,7 +149,7 @@ export function invokeStatic(now) {
     "plugin:notification|is_permission_granted": true,
     "plugin:notification|request_permission": "granted",
     "plugin:app|version": "2.1.0",
-    "plugin:app|name": "Agent Switch",
+    "plugin:app|name": "Agent Nexus",
     "plugin:app|tauri_version": "2.11.1",
     "plugin:app|identifier": "dev.agent-switch.app",
     "plugin:shell|spawn": 4243,

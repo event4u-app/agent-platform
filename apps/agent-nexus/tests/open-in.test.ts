@@ -102,7 +102,7 @@ test("terminal of a session: the app is read from the process tree, not guessed"
   assert.equal(terminalOf(40, () => ""), null);
 });
 
-test("terminal facts: a live Claude session on macOS can be focused in Terminal.app, iTerm2, or an app Agent Switch can bring forward", async () => {
+test("terminal facts: a live Claude session on macOS can be focused in Terminal.app, iTerm2, or an app Agent Nexus can bring forward", async () => {
   const { terminalFacts } = await import("../src/commands/open-in.js");
   const iterm = () => ({ name: "iTerm2", app: "iTerm2" as const });
   assert.deepEqual(terminalFacts("claude", 40, "darwin", iterm), { running: true, terminal: "iTerm2", focusable: true });

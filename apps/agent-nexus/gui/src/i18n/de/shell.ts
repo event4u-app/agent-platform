@@ -2,7 +2,7 @@ import type { shell as en } from "../en/shell.js";
 
 /** German copy – `shell` namespace. Informal "Du"; every English key, no extras. */
 export const shell: { readonly [K in keyof typeof en]: string } = {
-  "shell.brand.home": "Agent Switch – Übersicht",
+  "shell.brand.home": "Agent Nexus – Übersicht",
   "shell.brand.tagline": "SITZUNGSSTEUERUNG",
   "shell.places.label": "Bereiche",
   "shell.places.home": "Übersicht",
@@ -25,7 +25,7 @@ export const shell: { readonly [K in keyof typeof en]: string } = {
   "shell.notifications": "Benachrichtigungen",
   "shell.settings": "Einstellungen",
   "shell.error.openHealth": "Zustand öffnen",
-  "shell.integration.title": "Shell-Integration fehlt – Agent Switch kann im Terminal kein Konto wählen",
+  "shell.integration.title": "Shell-Integration fehlt – Agent Nexus kann im Terminal kein Konto wählen",
   "shell.integration.body": "Ein einfaches `claude`, `codex` oder `agy` ignoriert deine Konten, Ordnerregeln und Pools, bis sie eingerichtet ist.",
   "shell.integration.done": "Shell-Integration eingerichtet. Öffne ein neues Terminal, um sie zu nutzen.",
   "shell.integration.failed": "Einrichten fehlgeschlagen: {error}",
@@ -34,7 +34,7 @@ export const shell: { readonly [K in keyof typeof en]: string } = {
   "shell.app.thisAccount": "dieses Konto",
   "shell.app.openFailed": "Die App konnte nicht als {name} geöffnet werden: {error}",
   "shell.confirm.kicker": "Bitte bestätigen",
-  "shell.quit.title": "Agent Switch beenden?",
+  "shell.quit.title": "Agent Nexus beenden?",
   "shell.quit.body": "Laufende Sitzungen laufen weiter; Schutz und Erinnerungen stoppen, bis du es wieder öffnest.",
   "shell.quit.confirm": "Beenden",
   "shell.search.button": "Suchen (⌘K)",

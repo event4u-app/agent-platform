@@ -1,6 +1,6 @@
 /**
  * "Sign in with Microsoft" for a login mailbox: OAuth 2.0 authorization code
- * with PKCE and a loopback redirect, through Agent Switch's own app
+ * with PKCE and a loopback redirect, through Agent Nexus's own app
  * ({@link BUILTIN_MICROSOFT_CLIENT_ID}) on the `common` endpoint, so work,
  * school and personal Outlook accounts all sign in on Microsoft's own page with
  * nothing to type. Offered only where this build or machine has that app.

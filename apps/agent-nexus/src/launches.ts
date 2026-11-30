@@ -1,5 +1,5 @@
 /**
- * What Agent Switch meant to start, and what became of it.
+ * What Agent Nexus meant to start, and what became of it.
  *
  * A launch record is intent, never proof: it is written before the spawn, filled
  * in best-effort while the session runs, and its status is derived on every

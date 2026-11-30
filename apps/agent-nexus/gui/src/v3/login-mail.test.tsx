@@ -101,7 +101,7 @@ describe("LoginMailView", () => {
     expect(screen.getByText(/Mail on this Mac is set up/)).toBeTruthy();
   });
 
-  it("Microsoft and Google sign-in appear only where this build has Agent Switch's own app", () => {
+  it("Microsoft and Google sign-in appear only where this build has Agent Nexus's own app", () => {
     render(<LoginMailView rows={[]} on={actions()} />);
     expect(screen.queryByText("Sign in with Microsoft")).toBeNull();
     expect(screen.queryByText("Sign in with Google")).toBeNull();

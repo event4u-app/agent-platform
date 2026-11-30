@@ -308,7 +308,7 @@ test("a view of a hosted session shows only that session: no status line, and Ct
   const before = t.calls().length;
   const attach = host.view(s.key, "app1");
   const calls = t.calls().slice(before);
-  // Agent Switch's own server never reads the user's ~/.tmux.conf; the options live on the view session.
+  // Agent Nexus's own server never reads the user's ~/.tmux.conf; the options live on the view session.
   for (const c of calls) assert.deepEqual(c.slice(0, 4), ["-L", "rec", "-f", "/dev/null"]);
   assert.deepEqual(attach.slice(1, 5), ["-L", "rec", "-f", "/dev/null"]);
   const set = calls.flatMap((c) => c.slice(4).join(" ").split(" ; ")).filter((x) => x.startsWith("set-option"));

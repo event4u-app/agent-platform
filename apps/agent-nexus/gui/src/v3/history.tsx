@@ -1,5 +1,5 @@
 /**
- * History (owner, 2026-11-24, as v2's Activity): what Agent Switch did — starts,
+ * History (owner, 2026-11-24, as v2's Activity): what Agent Nexus did — starts,
  * switches, sign-ins, refreshes, updates — newest first, from the CLI's own
  * activity log. A full-height sheet on the right like Needs you, filtered by
  * the same four kinds as v2. A failed action says so in red.

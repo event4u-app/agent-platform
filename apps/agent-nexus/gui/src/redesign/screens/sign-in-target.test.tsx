@@ -1,4 +1,4 @@
-/** Where a sign-in from the app opens (owner, 2026-11-29): Agent Switch's own sign-in window by default. */
+/** Where a sign-in from the app opens (owner, 2026-11-29): Agent Nexus's own sign-in window by default. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
@@ -37,10 +37,10 @@ function Field() {
 }
 
 describe("the sign-in dialog's picker", () => {
-  it("opens on Agent Switch's window; a browser picked is remembered", async () => {
+  it("opens on Agent Nexus's window; a browser picked is remembered", async () => {
     render(<Field />);
     expect(screen.getByTestId("target").textContent).toBe(APP_WINDOW);
-    expect(await screen.findByText("Agent Switch (sign-in window)")).toBeTruthy();
+    expect(await screen.findByText("Agent Nexus (sign-in window)")).toBeTruthy();
     cleanup();
     localStorage.setItem("agent-switch-login-target", "safari");
     render(<Field />);

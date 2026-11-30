@@ -119,7 +119,7 @@ export function chatHint(i: HintInput): string | null {
   const to = r.candidates[0];
   const approve = to ? `\`agent-switch switch decide ${r.id} approve --to ${to.target}\`` : null;
   return [
-    `[Agent Switch] ${requestSummary(r, i.now)}`,
-    `Tell the user and ask whether to move this session. Only after they answer, record it: ${approve ? `${approve}, or ` : ""}\`agent-switch switch decide ${r.id} decline\` (or \`snooze\`). Agent Switch carries out a move; never decide for the user.`,
+    `[Agent Nexus] ${requestSummary(r, i.now)}`,
+    `Tell the user and ask whether to move this session. Only after they answer, record it: ${approve ? `${approve}, or ` : ""}\`agent-switch switch decide ${r.id} decline\` (or \`snooze\`). Agent Nexus carries out a move; never decide for the user.`,
   ].join(" ");
 }

@@ -520,7 +520,7 @@ export function monitorContext(provider: ProviderId, name: string, state: Daemon
  *  reads only; a tick with no arm file returns at once. */
 export const ARM_WATCH_MS = 2_000;
 
-/** Type the continuation into a session Agent Switch hosts, through the input
+/** Type the continuation into a session Agent Nexus hosts, through the input
  *  lease: true, or why it could not (it is then left for the user to type). */
 export function continueHosted(key: string): true | string {
   if (!TmuxHost.available()) return "no hosted sessions here";
@@ -834,11 +834,11 @@ function raiseSwitchRequests(provider: ProviderId, name: string, snapshot: Usage
       if (r.reason.kind === "pace") {
         const spare = r.candidates[0];
         log(`switch request ${r.id}: ${r.account} runs out in ~${r.reason.etaFull} h (${r.reason.window}); ${spare?.target} would lose ${spare?.spareAtReset}% at its reset`);
-        notify({ kind: "info", title: "Accounts at different paces", message: `${r.account} runs out in about ${Math.round(r.reason.etaFull ?? 0)} h, before its ${r.reason.window} reset; ${spare?.target} would let ${spare?.spareAtReset}% expire. Open Agent Switch to move the session.`, key: `switch-pace:${r.account}` });
+        notify({ kind: "info", title: "Accounts at different paces", message: `${r.account} runs out in about ${Math.round(r.reason.etaFull ?? 0)} h, before its ${r.reason.window} reset; ${spare?.target} would let ${spare?.spareAtReset}% expire. Open Agent Nexus to move the session.`, key: `switch-pace:${r.account}` });
         continue;
       }
       log(`switch request ${r.id}: ${r.account} at ${r.reason.fill}% of ${r.reason.window}`);
-      notify({ kind: "info", title: "Limit near — move?", message: `${r.account} is at ${r.reason.fill}% of its ${r.reason.window} window. Open Agent Switch to choose where to continue.`, key: `switch-ask:${r.account}` });
+      notify({ kind: "info", title: "Limit near — move?", message: `${r.account} is at ${r.reason.fill}% of its ${r.reason.window} window. Open Agent Nexus to choose where to continue.`, key: `switch-ask:${r.account}` });
     }
   } catch (err: any) {
     log(`switch request error: ${String(err?.message ?? err)}`);

@@ -82,12 +82,12 @@ test("mcp: the account's servers by name and transport, never their arguments", 
   assert.notEqual(run("mcp", "open", "claude/nobody").status, 0);
 });
 
-test("view: a session in no Agent Switch window cannot switch to chat", gate, () => {
+test("view: a session in no Agent Nexus window cannot switch to chat", gate, () => {
   const { run } = setup();
   const r = run("view", ID, "chat", "--json");
   const said = `${r.stdout}${r.stderr}`;
   assert.notEqual(r.status, 0);
-  assert.match(said, /Chat needs a session hosted in Agent Switch/);
+  assert.match(said, /Chat needs a session hosted in Agent Nexus/);
   assert.notEqual(run("view", ID, "sideways").status, 0);
 });
 

@@ -1,6 +1,6 @@
 /**
  * What sits in a hosted agent's input, read from its window with the
- * terminal's styling (`capture-pane -e`). Agent Switch types a message and
+ * terminal's styling (`capture-pane -e`). Agent Nexus types a message and
  * presses Enter only into an empty input: Enter submits everything there, so a
  * draft the user left would be sent along with it.
  *

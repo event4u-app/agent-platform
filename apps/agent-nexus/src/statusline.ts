@@ -182,8 +182,8 @@ export function statuslineCommand(bin: string): string {
   return `${shellQuote(bin)} ${STATUSLINE_ARG}`;
 }
 
-/** What counts as Agent Switch's own statusLine: the command recorded when it
- *  was installed, or one whose program is an Agent Switch binary. A command of
+/** What counts as Agent Nexus's own statusLine: the command recorded when it
+ *  was installed, or one whose program is an Agent Nexus binary. A command of
  *  another tool that happens to end in `__statusline` is not ours. */
 export interface Ownership {
   commands: string[];
@@ -276,7 +276,7 @@ export function isMarkedInstalled(profileDir: string): boolean {
   return fs.existsSync(markerFile(profileDir));
 }
 
-/** This profile's ownership: its recorded command plus the binaries Agent Switch runs from here. */
+/** This profile's ownership: its recorded command plus the binaries Agent Nexus runs from here. */
 export function ownershipFor(profileDir: string): Ownership {
   let recorded: string[] = [];
   try {

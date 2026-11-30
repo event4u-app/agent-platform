@@ -576,7 +576,7 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
       {s.hosted ? (
         <>
           <span data-bar-chip="where" {...away(isMoved("where"))} className="ml-2 inline-flex shrink-0">
-            <Chip kind="status" tone="info" icon={<Server />} title={`Hosted by Agent Switch: ${HOSTED_HINT}`}>
+            <Chip kind="status" tone="info" icon={<Server />} title={`Hosted by Agent Nexus: ${HOSTED_HINT}`}>
               Hosted
             </Chip>
           </span>
@@ -587,7 +587,7 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
         <>
           {/* Proposal C: where it runs is this chip; Focus terminal and Take over are in ⋯. */}
           <span data-bar-chip="where" {...away(isMoved("where"))} className="ml-2 inline-flex shrink-0">
-            <Chip kind="meta" icon={<SquareTerminal />} title={`Runs in ${s.where ?? "your terminal"}; Agent Switch reads along. You type there — or take it over from ⋯ to type here.`}>
+            <Chip kind="meta" icon={<SquareTerminal />} title={`Runs in ${s.where ?? "your terminal"}; Agent Nexus reads along. You type there — or take it over from ⋯ to type here.`}>
               {s.where ?? "Your terminal"} · read-only
             </Chip>
           </span>
@@ -680,7 +680,7 @@ export function BlockerStrip({ text, action, blocked, summaryOpen, onAction, onD
  * time, re-read every few seconds (the cache hint counts down); a dismissed hint
  * stays away until its situation changes.
  */
-export function HintStrip({ s, dismissed, onDismiss, onAction, canCompact = true, actionWhy }: { s: BarSession; dismissed: ReadonlySet<string>; onDismiss: (stateKey: string) => void; onAction: (h: Hint) => void; /** Compact reaches only sessions Agent Switch hosts: elsewhere the hint keeps its words (/compact) and offers no button. */ canCompact?: boolean; /** Why a hint's action cannot run now; absent: it can. */ actionWhy?: (h: Hint) => string | null }) {
+export function HintStrip({ s, dismissed, onDismiss, onAction, canCompact = true, actionWhy }: { s: BarSession; dismissed: ReadonlySet<string>; onDismiss: (stateKey: string) => void; onAction: (h: Hint) => void; /** Compact reaches only sessions Agent Nexus hosts: elsewhere the hint keeps its words (/compact) and offers no button. */ canCompact?: boolean; /** Why a hint's action cannot run now; absent: it can. */ actionWhy?: (h: Hint) => string | null }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 5_000);
@@ -709,7 +709,7 @@ export function HintStrip({ s, dismissed, onDismiss, onAction, canCompact = true
 // ---------- a session in the user's own terminal ----------
 
 /**
- * Spec §6.5 with D-mirror (owner, 2026-11-02): Agent Switch cannot read a
+ * Spec §6.5 with D-mirror (owner, 2026-11-02): Agent Nexus cannot read a
  * terminal it does not host, so instead of a mirror the body shows the
  * session's facts and its last transcript line; a full read-only view comes
  * with the v3.1 timeline reader.
@@ -753,13 +753,13 @@ export function SystemBanner({ children, action }: { children: ReactNode; action
  *  ends. A switch now, a take-over and a send go through the CLI and do not wait. */
 export const AFTER_TURN_DOWN_WHY = "The background service is stopped, and it is what switches when the turn ends — restart it, or switch now";
 
-/** "The engine stopped 2 min ago. Hosted sessions keep running in tmux; Agent Switch reconnects when it is back."
+/** "The engine stopped 2 min ago. Hosted sessions keep running in tmux; Agent Nexus reconnects when it is back."
  *  When the background service belongs to another install, waiting cannot help: the text says so. Pure. */
 export function engineDownText(sinceMs: number, nowMs: number, hostedRunning: number, elsewhere?: boolean): string {
   const hosted = (sep: string) => (hostedRunning ? ` ${hostedRunning === 1 ? "The hosted session keeps" : "Hosted sessions keep"} running in tmux${sep}` : "");
-  if (elsewhere) return `The background service runs another Agent Switch install, which has no engine for this window.${hosted(".")} Move the service here to start it.`;
+  if (elsewhere) return `The background service runs another Agent Nexus or Agent Switch install, which has no engine for this window.${hosted(".")} Move the service here to start it.`;
   const mins = Math.max(1, Math.round((nowMs - sinceMs) / 60_000));
-  return `The engine stopped ${mins} min ago.${hosted(";")} Agent Switch reconnects when it is back.`;
+  return `The engine stopped ${mins} min ago.${hosted(";")} Agent Nexus reconnects when it is back.`;
 }
 
 // ---------- terminal look ----------

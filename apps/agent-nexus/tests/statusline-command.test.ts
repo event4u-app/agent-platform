@@ -65,7 +65,7 @@ test("statusline on → status → off for one fresh profile", () => {
 test("statusline on leaves a profile with its own statusLine alone; off keeps it too", () => {
   profile("own", { statusLine: { type: "command", command: "my-bar" } });
   assert.match(capture(() => cmdStatuslineCli("on", "own")).out, /claude\/own: left alone — it has a statusLine of its own/);
-  assert.match(capture(() => cmdStatuslineCli("off", "own")).out, /claude\/own: left alone — the statusLine there is not Agent Switch's/);
+  assert.match(capture(() => cmdStatuslineCli("off", "own")).out, /claude\/own: left alone — the statusLine there is not Agent Nexus's/);
   assert.equal(settingsOf("own").statusLine.command, "my-bar");
 });
 

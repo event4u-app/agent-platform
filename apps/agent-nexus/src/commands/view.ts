@@ -5,7 +5,7 @@
  * (its program replaced by a waiting notice) so the chat's bridge can resume
  * the conversation; to the terminal, the program comes back with `--resume`
  * once the bridge is gone. Only between turns, only for sessions hosted in
- * Agent Switch, only for Claude and Codex.
+ * Agent Nexus, only for Claude and Codex.
  */
 
 import { spawnSync } from "node:child_process";
@@ -72,7 +72,7 @@ export interface ViewDeps {
 
 function hosted(d: ViewDeps, key: string): HostedSession {
   const s = d.host.list().find((x) => x.key === key);
-  if (!s) throw new ViewRefused("Chat needs a session hosted in Agent Switch");
+  if (!s) throw new ViewRefused("Chat needs a session hosted in Agent Nexus");
   if (!SHARED_CONVERSATION.has(s.provider)) throw new ViewRefused(`${s.provider} sessions keep the view they started in`);
   return s;
 }
@@ -201,7 +201,7 @@ export function restoreAfterChat(key: string, deps?: ViewDeps, asHolder?: string
 
 export function cmdView(arg: string | undefined, to: string | undefined, flags: Record<string, string | boolean>): void {
   if (!arg || (to !== "chat" && to !== "terminal")) die("usage: agent-switch view <session> chat|terminal [--json]");
-  if (!TmuxHost.available()) die("Chat needs a session hosted in Agent Switch (hosting needs tmux)");
+  if (!TmuxHost.available()) die("Chat needs a session hosted in Agent Nexus (hosting needs tmux)");
   const t0 = Date.now();
   try {
     const s = to === "chat" ? toChat(realViewDeps(), arg) : toTerminal(realViewDeps(), arg, { takeOver: true });

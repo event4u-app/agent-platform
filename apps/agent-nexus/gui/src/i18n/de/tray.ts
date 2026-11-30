@@ -12,5 +12,5 @@ export const tray: { readonly [K in keyof typeof en]: string } = {
   "tray.updates_one": "{count} Update",
   "tray.updates_other": "{count} Updates",
   "tray.startSession": "Sitzung starten",
-  "tray.quit": "Agent Switch beenden",
+  "tray.quit": "Agent Nexus beenden",
 };

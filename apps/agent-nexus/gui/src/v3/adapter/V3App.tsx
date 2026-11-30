@@ -642,7 +642,7 @@ function TakeoverHost({ t, set, title, where, running, done, toast }: { t: Takeo
       .hostAdopt(t.key, o)
       .then(() => {
         set(null);
-        toast({ tone: "ok", text: `“${title}” runs in Agent Switch now` });
+        toast({ tone: "ok", text: `“${title}” runs in Agent Nexus now` });
         done(t.key);
       })
       .catch((e: unknown) => {

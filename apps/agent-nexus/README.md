@@ -115,12 +115,6 @@ before its reset while another would let room expire — so the limits last the
 whole run. See
 [Working with agent-config](https://event4u-app.github.io/agent-platform/agent-nexus/guides/agent-config/).
 
-## How it fits together
-
-<p align="center">
-  <img alt="How Agent Nexus fits together: Claude, Codex and Antigravity accounts feed one orchestrator with usage monitor, limit guard, session keep-alive and live rebind; it routes each task from the CLI, IDE or desktop app to the account with free capacity, runs it, monitors it and suggests a switch" src="https://raw.githubusercontent.com/event4u-app/agent-platform/main/apps/agent-nexus/.github/assets/info-image.png" width="900">
-</p>
-
 ## Your logins stay yours
 
 agent-switch is not a proxy and has no server, no account and no telemetry.

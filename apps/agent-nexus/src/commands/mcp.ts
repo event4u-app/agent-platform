@@ -1,7 +1,7 @@
 /**
  * `agent-switch mcp [--json]` · `mcp open <provider/account>` — the MCP servers
  * and plugins each account has configured, read-only (road-to-agent-switch-v3-client
- * Phase 5). Agent Switch installs nothing: it lists what the tool's own config
+ * Phase 5). Agent Nexus installs nothing: it lists what the tool's own config
  * says and reveals that file. Only names and transports leave this module —
  * never a server's command line, environment or headers, which can carry tokens.
  */

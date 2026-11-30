@@ -151,12 +151,12 @@ export interface TerminalFacts {
 }
 
 export function terminalFacts(provider: string, pid: number | null, platform: NodeJS.Platform, detect: (pid: number) => TerminalApp | null): TerminalFacts {
-  if (provider !== "claude") return { running: null, terminal: null, focusable: false, why: `${provider === "codex" ? "Codex" : provider} names no program per session, so Agent Switch cannot tell which terminal holds it` };
+  if (provider !== "claude") return { running: null, terminal: null, focusable: false, why: `${provider === "codex" ? "Codex" : provider} names no program per session, so Agent Nexus cannot tell which terminal holds it` };
   if (pid === null) return { running: false, terminal: null, focusable: false, why: "it is not running" };
   const t = detect(pid);
   if (platform !== "darwin") return { running: true, terminal: t?.name ?? null, focusable: false, why: "focusing a terminal works on macOS only" };
   if (!t) return { running: true, terminal: null, focusable: false, why: "the terminal it runs in is not known" };
-  if (!t.app && !t.bundle) return { running: true, terminal: t.name, focusable: false, why: `${t.name} cannot be focused from Agent Switch (Terminal.app and iTerm2 can)` };
+  if (!t.app && !t.bundle) return { running: true, terminal: t.name, focusable: false, why: `${t.name} cannot be focused from Agent Nexus (Terminal.app and iTerm2 can)` };
   return { running: true, terminal: t.name, focusable: true };
 }
 
@@ -169,7 +169,7 @@ function cmdFocusWhere(arg: string | undefined, json: boolean): void {
   const pid = provider === "claude" ? (liveSessions(configDir("claude", account)).find((l) => l.sessionId === sessionId)?.pid ?? null) : null;
   const f = terminalFacts(provider, pid, process.platform, (p) => terminalOf(p));
   if (json) return void console.log(JSON.stringify({ session: s.key, ...f }));
-  const runs = f.running === false ? "Not running" : f.terminal ? `Runs in ${f.terminal}` : "Runs in a terminal Agent Switch cannot name";
+  const runs = f.running === false ? "Not running" : f.terminal ? `Runs in ${f.terminal}` : "Runs in a terminal Agent Nexus cannot name";
   console.log(f.focusable ? `${runs}; \`agent-switch focus ${s.key}\` brings it to the front.` : `${runs}${f.why ? ` (${f.why})` : ""}.`);
 }
 

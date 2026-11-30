@@ -58,7 +58,7 @@ export interface LoginBrowser {
   browsers: BrowserInfo[];
   /** Only Claude's sign-in follows a chosen browser. */
   choosable: boolean;
-  /** APP_WINDOW (Agent Switch's sign-in window), DEFAULT_BROWSER_ID or a browser id; a remembered browser that is gone falls back to the window. */
+  /** APP_WINDOW (Agent Nexus's sign-in window), DEFAULT_BROWSER_ID or a browser id; a remembered browser that is gone falls back to the window. */
   browser: string;
   pick(id: string): void;
   /** The chosen browser can keep one profile per account. */
@@ -142,13 +142,13 @@ export function LoginBrowserField({ tool, login }: { tool: Tool; login: LoginBro
   );
 }
 
-/** Whether a sign-in from the app shows in Agent Switch's own window (Antigravity signs in its own way). */
+/** Whether a sign-in from the app shows in Agent Nexus's own window (Antigravity signs in its own way). */
 export function signsInInApp(tool: Tool, browser: string): boolean {
   if (tool === "antigravity") return false;
   return tool !== "claude" || browser === APP_WINDOW;
 }
 
-/** Where Agent Switch's sign-in window sits inside the dialog (owner, 2026-11-29): claude.ai cannot be
+/** Where Agent Nexus's sign-in window sits inside the dialog (owner, 2026-11-29): claude.ai cannot be
  *  framed, so the real window is kept frameless over this box. Closing the dialog closes it. */
 export function SignInPane({ skipSteps = false }: { skipSteps?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);

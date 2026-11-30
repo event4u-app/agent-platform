@@ -12,7 +12,7 @@
  *
  * Trust: Codex runs a hook only after the user approved it ("Review hooks" /
  * "Trust all and continue" when `codex` starts), and stores the approval as a
- * hash in `config.toml`. Agent Switch never writes that approval. It recomputes
+ * hash in `config.toml`. Agent Nexus never writes that approval. It recomputes
  * the hash only to tell the user whether the hooks it installed run yet.
  *
  * Our entries carry no marker field — `hooks.json` is Codex's own schema — so

@@ -43,7 +43,7 @@ export interface LimitAccount {
   /** Signed-in identity (email) and plan, as the CLI reports them; null = not read. */
   identity?: string | null;
   plan?: string | null;
-  /** Turned off in Agent Switch: in the menu bar only when Settings › Show disabled accounts is on. */
+  /** Turned off in Agent Nexus: in the menu bar only when Settings › Show disabled accounts is on. */
   disabled?: boolean;
   /** A rebind lease (road-to-a-profile-that-stays-its-own-account 3.6): this account's login serves
    *  `lentTo`, or this profile runs on `borrowedFrom`'s login. */

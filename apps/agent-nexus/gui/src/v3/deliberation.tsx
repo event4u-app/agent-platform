@@ -1,6 +1,6 @@
 /**
  * Council, arena, panel (owner, 2026-11-26): whether the agent offers one of them when a question warrants it,
- * runs the fitting one itself, or leaves them out. agent-config owns the setting; Agent Switch sets it for
+ * runs the fitting one itself, or leaves them out. agent-config owns the setting; Agent Nexus sets it for
  * everyone (Settings › Agents) and for one chat (the status bar), like the model.
  */
 

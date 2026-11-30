@@ -208,7 +208,7 @@ function cmdCodexHooks(action: string, name?: string): void {
     console.log(`codex/${p}: ${action} ${res.changed ? "done" : "(no change)"}${trust ? ` · ${CODEX_TRUST_TEXT[trust]}` : ""}`);
     if (trust && trust !== "approved") ask = true;
   }
-  if (ask) console.log("\nCodex runs a hook only after you approved it. Agent Switch never approves hooks for you.");
+  if (ask) console.log("\nCodex runs a hook only after you approved it. Agent Nexus never approves hooks for you.");
 }
 
 /**
@@ -460,7 +460,7 @@ export function cmdHookEvent(): void {
  * `agent-switch hooks relay <file>|off` — put the `as-hook` relay at
  * `<root>/bin/as-hook` (or take it away) and move every profile that has our
  * hooks to it (or back to the CLI). The relay is built from `relay/` and
- * attached to each release; Agent Switch never downloads it itself.
+ * attached to each release; Agent Nexus never downloads it itself.
  */
 function cmdHooksRelay(file?: string): void {
   if (!file) die("usage: agent-switch hooks relay <as-hook binary>|off");
@@ -551,7 +551,7 @@ export async function cmdSessions(
   flags: Record<string, string | boolean> = {},
 ): Promise<void> {
   if (providerExplicit && providerId === "antigravity") {
-    // Not readable: Antigravity keeps no transcript Agent Switch can parse yet (an ACP source is v3.2).
+    // Not readable: Antigravity keeps no transcript Agent Nexus can parse yet (an ACP source is v3.2).
     if (flags.json) console.log("[]");
     else console.log("Antigravity sessions are not readable yet. Start one hosted with: agent-switch host start <profile> --provider antigravity");
     return;

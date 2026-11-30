@@ -303,7 +303,7 @@ export function acpTarget(arg: string | undefined, flags: Record<string, string 
   const agent = findAgent(parts.agent);
   if (!agent || agent.cls !== "acp") die(`no ACP agent ${parts.agent}`);
   const s = findAcpSession(arg!);
-  if (!s) die(`${arg} was not started by Agent Switch; its folder is unknown`);
+  if (!s) die(`${arg} was not started by Agent Nexus; its folder is unknown`);
   return { agent, sessionId: parts.sessionId, cwd: s.cwd, key: s.key };
 }
 
@@ -398,10 +398,10 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
     const found = resolveSession(arg) ? target(arg) : hostedTarget(arg, hosted);
     if (!found) return refuse(arg, `no Claude or Codex session ${arg}`);
     t = found;
-    // Its window in Agent Switch runs the program (any provider): the chat starts only once the window is parked for it.
-    if (terminalHolds(t.key, hosted)) return refuse(t.key, `${t.key} is open in its terminal in Agent Switch; switch it to the chat there`);
+    // Its window in Agent Nexus runs the program (any provider): the chat starts only once the window is parked for it.
+    if (terminalHolds(t.key, hosted)) return refuse(t.key, `${t.key} is open in its terminal in Agent Nexus; switch it to the chat there`);
     if (runsElsewhere(t)) return refuse(t.key, `${t.key} is running in a terminal; open it there, or take it over first`);
-    if (stillRuns(t)) return refuse(t.key, `${t.key} is still running from an earlier start in Agent Switch; wait for it to end, then resume it`);
+    if (stillRuns(t)) return refuse(t.key, `${t.key} is still running from an earlier start in Agent Nexus; wait for it to end, then resume it`);
   }
 
   const mode: PermissionMode =
@@ -462,7 +462,7 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
     logDebug({ kind: "bridge", what: handedOver ? "handover asked" : "close asked", key: t.key, detail: { busy: busy(), wired, approvals: openNow().length } });
     // An approval this chat still waits for is one nobody can see any more (the app lost the chat):
     // the person chose the other view, so it is denied, and the turn can end.
-    const message = handedOver ? "Closed in Agent Switch: the chat was opened again" : "Closed for the terminal in Agent Switch";
+    const message = handedOver ? "Closed in Agent Nexus: the chat was opened again" : "Closed for the terminal in Agent Nexus";
     const tick = () => {
       if (!wired) return void setTimeout(tick, 250).unref();
       for (const id of openNow()) {

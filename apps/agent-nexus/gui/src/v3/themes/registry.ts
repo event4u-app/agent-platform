@@ -57,7 +57,7 @@ export interface ThemeDef {
   diff: { add: string; del: string };
   /** Palette roles the source has no value for, set by hand (named in the picker). */
   assumed?: (keyof Palette)[];
-  /** Exact tokens that bypass derivation (the shipped Agent Switch palettes). */
+  /** Exact tokens that bypass derivation (the shipped Agent Nexus palettes). */
   exact?: Record<string, string>;
 }
 
@@ -169,7 +169,7 @@ export const THEMES: ThemeDef[] = [
   },
   {
     id: "agent-switch-dark",
-    name: "Agent Switch Dark",
+    name: "Agent Nexus Dark",
     mode: "dark",
     group: "agent-switch",
     note: "Today's palette (2.11), unchanged",
@@ -190,7 +190,7 @@ export const THEMES: ThemeDef[] = [
   },
   {
     id: "agent-switch-light",
-    name: "Agent Switch Light",
+    name: "Agent Nexus Light",
     mode: "light",
     group: "agent-switch",
     note: "Today's light palette (2.11), unchanged",

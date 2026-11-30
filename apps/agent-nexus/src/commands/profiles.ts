@@ -205,14 +205,14 @@ function settleOwnFolder(providerId: ProviderId, name: string, brand: string): v
  * `viaSeat`: the sign-in opens the seat, so a committed one may witness it.
  */
 function signInBrowser(providerId: ProviderId, name: string, browserId: string | undefined, isolated: boolean, window?: string): { env: NodeJS.ProcessEnv; viaSeat: boolean; appWindow?: boolean } {
-  // Agent Switch's own sign-in window (owner, 2026-11-29): the default when the app's terminal runs this;
+  // Agent Nexus's own sign-in window (owner, 2026-11-29): the default when the app's terminal runs this;
   // an explicit --browser / --isolated / --window browser still wins.
   if (!isolated && !browserId && providerId !== "antigravity" && useAppWindow(window)) {
     const wrapper = path.join(ROOT, "browsers", "sign-in-window");
     fs.mkdirSync(path.dirname(wrapper), { recursive: true, mode: 0o700 });
     fs.writeFileSync(wrapper, appWindowWrapperScript(), { mode: 0o700 });
     fs.chmodSync(wrapper, 0o700);
-    console.log("Signing in in Agent Switch's sign-in window.");
+    console.log("Signing in in Agent Nexus's sign-in window.");
     return { env: { BROWSER: wrapper }, viaSeat: false, appWindow: true };
   }
   if (isolated) {

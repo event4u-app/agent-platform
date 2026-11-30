@@ -38,7 +38,7 @@ export interface Actions {
   /** Arm a live switch for when the session's turn ends (D3). */
   armRebind?(sessionId: string, targetAccountId: string): Promise<void>;
   /** Tell a session to continue after its account was switched. True when the
-   *  message was typed (a session Agent Switch hosts); false when it runs in
+   *  message was typed (a session Agent Nexus hosts); false when it runs in
    *  the user's own terminal and needs one message from them. */
   continueSession?(sessionId: string): Promise<boolean>;
   /** The `takeover` arguments that move a session to `targetAccountId` and

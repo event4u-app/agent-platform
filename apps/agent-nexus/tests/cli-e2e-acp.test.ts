@@ -81,7 +81,7 @@ test("bridge --agent: a turn with an approval answered, then a resume by key", g
 
   const resumed = await bridge(env, ["acp/fake/fake-1"], (o, write) => o.bridge === "ready" && write({ cmd: "close" }));
   assert.deepEqual(resumed.flatMap((o) => (o.event ? [o.event.t] : [])), ["turn", "message"]);
-  assert.match(run("bridge", "acp/fake/unknown-9").stderr, /not started by Agent Switch/);
+  assert.match(run("bridge", "acp/fake/unknown-9").stderr, /not started by Agent Nexus/);
   assert.match(run("bridge", "acp/fake/..%2f").stderr, /not an ACP session key/);
 });
 

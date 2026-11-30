@@ -395,11 +395,11 @@ export function setLoginIsolated(on: boolean): void {
   }
 }
 
-/** A new key (owner, 2026-11-29): Agent Switch's own sign-in window became the default, so a browser
+/** A new key (owner, 2026-11-29): Agent Nexus's own sign-in window became the default, so a browser
  *  remembered under the old key does not carry over. */
 const LOGIN_BROWSER_KEY = "agent-switch-login-target";
 
-/** Where the last sign-in opened: "agent-switch" (Agent Switch's sign-in window, the default),
+/** Where the last sign-in opened: "agent-switch" (Agent Nexus's sign-in window, the default),
  *  "default" (the system browser) or a browser id (`agent-switch browsers`). */
 export function getLoginBrowser(): string {
   try {
@@ -413,13 +413,13 @@ export function setLoginBrowser(id: string): void {
   try {
     localStorage.setItem(LOGIN_BROWSER_KEY, id);
   } catch {
-    /* no/blocked localStorage → Agent Switch's window next time */
+    /* no/blocked localStorage → Agent Nexus's window next time */
   }
 }
 
 const SIGN_IN_AUTO_KEY = "agent-switch-sign-in-auto";
 
-/** How much of a Claude sign-in Agent Switch's window does by itself (owner, 2026-11-29):
+/** How much of a Claude sign-in Agent Nexus's window does by itself (owner, 2026-11-29):
  *  "off" fills in the address only, "email" also presses "Continue with email",
  *  "all" (the default) also presses "Authorize" on the consent page. */
 export type SignInAuto = "off" | "email" | "all";

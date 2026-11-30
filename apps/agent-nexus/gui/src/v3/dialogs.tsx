@@ -333,12 +333,12 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
       <div className="mt-4">
         <Label>Where it runs</Label>
         <div role="radiogroup" aria-label="Where it runs" className="flex gap-2">
-          <Choice on={p.where === "terminal"} onPick={() => set({ where: "terminal" })} title="Your terminal" detail={`A new ${facts.terminalApp} window. Agent Switch shows it; you type there.`} />
+          <Choice on={p.where === "terminal"} onPick={() => set({ where: "terminal" })} title="Your terminal" detail={`A new ${facts.terminalApp} window. Agent Nexus shows it; you type there.`} />
           <Choice
             on={p.where === "hosted"}
             disabled={!hostable}
             onPick={() => set({ where: "hosted" })}
-            title="Host in Agent Switch"
+            title="Host in Agent Nexus"
             detail={hostable ? "Keeps running when the window closes; type into it here. Chat view possible." : "Hosting needs tmux, which this computer does not have (macOS: brew install tmux)."}
           />
         </div>
@@ -567,10 +567,10 @@ export function DecisionSheet({
       <Label>How</Label>
       <div role="radiogroup" aria-label="How" className="flex flex-col gap-2">
         {tool === "codex" ? (
-          <Choice on={how !== "brief"} onPick={() => setHow("now")} title={`Move and continue on ${where}`} detail={`Moves ${spread ? "each conversation to its account" : `the conversation to ${target}`} and resumes it there with “continue”. End codex in your own terminal first; a session Agent Switch hosts moves in its window.`} />
+          <Choice on={how !== "brief"} onPick={() => setHow("now")} title={`Move and continue on ${where}`} detail={`Moves ${spread ? "each conversation to its account" : `the conversation to ${target}`} and resumes it there with “continue”. End codex in your own terminal first; a session Agent Nexus hosts moves in its window.`} />
         ) : (
           <>
-            <Choice on={how === "after-turn"} disabled={!!afterTurnWhy} onPick={() => setHow("after-turn")} title={`After this turn, continue on ${where}`} detail={afterTurnWhy ?? `Switches when the turn ends, then carries on by itself where Agent Switch hosts the session.`} />
+            <Choice on={how === "after-turn"} disabled={!!afterTurnWhy} onPick={() => setHow("after-turn")} title={`After this turn, continue on ${where}`} detail={afterTurnWhy ?? `Switches when the turn ends, then carries on by itself where Agent Nexus hosts the session.`} />
             <Choice on={how === "now"} onPick={() => setHow("now")} title="Switch now and continue" detail={spread ? `Checked for this Claude version. Each session adopts its account and is told to continue; a session whose switch fails stays on ${account}.` : `Checked for this Claude version. The session adopts ${target} and is told to continue; if the switch fails, it stays on ${account}.`} />
           </>
         )}
@@ -578,7 +578,7 @@ export function DecisionSheet({
       </div>
       {moving.length > 0 && (
         <p role="status" className="mt-2 text-xs text-ac-muted">
-          {moving.join(", ")} {moving.length === 1 ? "runs a session of its" : "run sessions of their"} own, so this conversation moves to {moving.join(", ")} and resumes there — its own session keeps running. A session in your own terminal is ended there between turns; one Agent Switch hosts moves in its window.
+          {moving.join(", ")} {moving.length === 1 ? "runs a session of its" : "run sessions of their"} own, so this conversation moves to {moving.join(", ")} and resumes there — its own session keeps running. A session in your own terminal is ended there between turns; one Agent Nexus hosts moves in its window.
         </p>
       )}
       {followers.length > 0 && (
@@ -609,7 +609,7 @@ export interface TakeoverFacts {
 /**
  * "Take over here": the session in the user's own terminal continues as a
  * hosted session on the same account. The source program has to end first,
- * so the dialog says how: Claude can be ended between turns by Agent Switch or
+ * so the dialog says how: Claude can be ended between turns by Agent Nexus or
  * by the user; Codex names no program per session, so only the user can.
  */
 export function TakeoverDialog({ facts, busy, error, onTakeOver, onClose }: { facts: TakeoverFacts; busy: boolean; error: { text: string; forceable: boolean } | null; onTakeOver: (o: { stopSource: boolean; force: boolean }) => void; onClose: () => void }) {
@@ -620,7 +620,7 @@ export function TakeoverDialog({ facts, busy, error, onTakeOver, onClose }: { fa
     <Modal
       title={`Take over “${facts.title}”?`}
       kicker="Take over here"
-      sub={`The same conversation continues here, hosted by Agent Switch on ${facts.account}: you type in this window, and it keeps running when the window closes.`}
+      sub={`The same conversation continues here, hosted by Agent Nexus on ${facts.account}: you type in this window, and it keeps running when the window closes.`}
       width={520}
       onClose={onClose}
       footer={
@@ -643,13 +643,13 @@ export function TakeoverDialog({ facts, busy, error, onTakeOver, onClose }: { fa
         <>
           <Label>It still runs in {facts.where}</Label>
           <div role="radiogroup" aria-label="How it ends there" className="flex flex-col gap-2">
-            <Choice on={stopSource} onPick={() => setStopSource(true)} title={`End it in ${facts.where} for me`} detail={`Agent Switch ends the program there when its current turn is over, then resumes the conversation here. Mid-turn it waits for you to try again.`} />
+            <Choice on={stopSource} onPick={() => setStopSource(true)} title={`End it in ${facts.where} for me`} detail={`Agent Nexus ends the program there when its current turn is over, then resumes the conversation here. Mid-turn it waits for you to try again.`} />
             <Choice on={!stopSource} onPick={() => setStopSource(false)} title="I end it myself" detail={`In ${facts.where}, type /exit (or press Ctrl+C twice), then take over.`} />
           </div>
         </>
       ) : facts.tool === "codex" ? (
         <p className="text-[12.5px] text-ac-soft">
-          Quit Codex in {facts.where} first: type /quit, or press Ctrl+C twice. Agent Switch cannot tell which Codex program holds this conversation, so it cannot end it for you; two programs writing one conversation would corrupt it.
+          Quit Codex in {facts.where} first: type /quit, or press Ctrl+C twice. Agent Nexus cannot tell which Codex program holds this conversation, so it cannot end it for you; two programs writing one conversation would corrupt it.
         </p>
       ) : (
         <p className="text-[12.5px] text-ac-soft">It no longer runs in {facts.where}, so nothing has to end there first.</p>

@@ -160,7 +160,7 @@ test("claude bridge: deny, unknown approvals, modes and images", async () => {
   f.stdout.write(JSON.stringify({ type: "control_request", request_id: "r1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "rm -rf x" } } }) + "\n");
   await tick();
   b.command({ cmd: "deny", id: "r1" });
-  assert.deepEqual((f.written.at(-1) as { response: { response: unknown } }).response.response, { behavior: "deny", message: "Denied in Agent Switch" });
+  assert.deepEqual((f.written.at(-1) as { response: { response: unknown } }).response.response, { behavior: "deny", message: "Denied in Agent Nexus" });
   b.command({ cmd: "approve", id: "r1" });
   assert.deepEqual(out.at(-1), { bridge: "error", message: "no open approval r1" });
   b.command({ cmd: "set-mode", mode: "bypassPermissions" as never });

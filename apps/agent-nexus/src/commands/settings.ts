@@ -43,7 +43,7 @@ export function cmdOsNotify(sub: string | undefined, json = false): void {
   if (json) console.log(JSON.stringify({ enabled }));
   else {
     console.log(`Daemon OS notifications ${enabled ? "ON" : "OFF"}.`);
-    if (enabled && process.platform === "darwin") console.log("On macOS the daemon shows none itself — the Agent Switch app shows them while it runs.");
+    if (enabled && process.platform === "darwin") console.log("On macOS the daemon shows none itself — the Agent Nexus app shows them while it runs.");
   }
 }
 
@@ -96,19 +96,19 @@ export function cmdKeepSignedIn(sub: string | undefined, json = false): void {
 }
 
 /** `agent-switch terminal-sync [on|off|status] [--json]` — whether a `claude` or
- *  `codex` typed in the user's own terminal runs in Agent Switch's host, so the
+ *  `codex` typed in the user's own terminal runs in Agent Nexus's host, so the
  *  app can type into the same session (road-to-terminal-sessions-in-sync). Default on. */
 export function cmdTerminalSync(sub: string | undefined, json = false): void {
   if (sub === "on" || sub === "off") {
     const on = sub === "on";
     if (readTerminalSync() !== on) {
       setTerminalSync(on);
-      logActivity("settings", null, `terminal starts run in Agent Switch ${on ? "on" : "off"}`, "user changed it");
+      logActivity("settings", null, `terminal starts run in Agent Nexus ${on ? "on" : "off"}`, "user changed it");
     }
   } else if (sub && sub !== "status") die("usage: agent-switch terminal-sync [on|off|status] [--json]");
   const enabled = readTerminalSync();
   if (json) console.log(JSON.stringify({ enabled }));
-  else console.log(`Terminal starts run in Agent Switch ${enabled ? "ON" : "OFF"}${enabled ? " — a claude or codex typed in your terminal can be typed into from the app too (needs tmux and the shell integration)" : ""}.`);
+  else console.log(`Terminal starts run in Agent Nexus ${enabled ? "ON" : "OFF"}${enabled ? " — a claude or codex typed in your terminal can be typed into from the app too (needs tmux and the shell integration)" : ""}.`);
 }
 
 /** `agent-switch auto-reset [on|off|status] [--json]` — whether the service

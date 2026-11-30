@@ -103,9 +103,9 @@ export interface SessionRow {
   runtime?: SessionRuntime;
   /** Codex: the hosted window this rollout belongs to, when the engine matched one. */
   hostKey?: string;
-  /** Who started it: a chat, terminal or pty Agent Switch started, a hosted window, or found on disk. Absent from an older CLI. */
+  /** Who started it: a chat, terminal or pty Agent Nexus started, a hosted window, or found on disk. Absent from an older CLI. */
   origin?: "as-chat" | "as-terminal" | "as-pty" | "as-hosted" | "external";
-  /** Derived from the launch record and live evidence; present only for a session Agent Switch started. */
+  /** Derived from the launch record and live evidence; present only for a session Agent Nexus started. */
   status?: "live" | "unknown" | "paused" | "interrupted" | "failed" | "ended";
   /** The launch record (`launches` table): what the app knows about a session it started. */
   launch?: { id: string; lastAliveAt?: string; failReason?: string; resumeError?: string; resumeErrorAt?: string; closedReason?: string; uncertain?: boolean; dismissedAt?: string };

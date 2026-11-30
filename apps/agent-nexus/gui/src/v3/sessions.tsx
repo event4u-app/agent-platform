@@ -76,7 +76,7 @@ export interface RowSession {
   stateSource?: StateSource | null;
   /** D3: "no update in 34m" — working by the host's word, nothing changed since. */
   quiet?: string | null;
-  /** A session Agent Switch started that stopped without being closed (the app quit, a crash): the Paused group. */
+  /** A session Agent Nexus started that stopped without being closed (the app quit, a crash): the Paused group. */
   paused?: { status: "paused" | "interrupted" | "failed" | "unknown"; note: string; launchId: string; error?: string };
 }
 

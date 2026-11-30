@@ -11,5 +11,5 @@ export const tray = {
   "tray.updates_one": "{count} update",
   "tray.updates_other": "{count} updates",
   "tray.startSession": "Start session",
-  "tray.quit": "Quit Agent Switch",
+  "tray.quit": "Quit Agent Nexus",
 } as const;

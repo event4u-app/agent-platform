@@ -1815,7 +1815,7 @@ test("run without an account starts on the one a plain start picks for the folde
     const r = runLogin(home, bin, ["run", "--cwd", repo, "--model", "opus"]);
     assert.equal(r.status, 0, r.stderr);
     const [args, , config] = fs.readFileSync(log, "utf8").trim().split("|");
-    // A fresh interactive start gets its session id from Agent Switch (src/launches.ts).
+    // A fresh interactive start gets its session id from Agent Nexus (src/launches.ts).
     assert.match(args!, /^--session-id [0-9a-f-]{36} --model opus$/);
     assert.match(config!, /claude[/\\]work[/\\]config$/);
   } finally {

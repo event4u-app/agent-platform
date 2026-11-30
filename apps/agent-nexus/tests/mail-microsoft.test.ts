@@ -1,4 +1,4 @@
-/** "Sign in with Microsoft" through Agent Switch's own app: PKCE + loopback, nothing typed (owner, 2026-11-29). */
+/** "Sign in with Microsoft" through Agent Nexus's own app: PKCE + loopback, nothing typed (owner, 2026-11-29). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as crypto from "node:crypto";

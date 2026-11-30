@@ -95,5 +95,5 @@ test("`__chat-hint` never blocks: garbage, no profile, or an open request all ex
   fs.writeFileSync(path.join(dir, `${r.id}.json`), JSON.stringify(r));
   const out = run(JSON.stringify({ session_id: "s1", cwd: home }));
   assert.equal(out.status, 0);
-  assert.match(out.stdout, /\[Agent Switch\] claude\/work runs out/);
+  assert.match(out.stdout, /\[Agent Nexus\] claude\/work runs out/);
 });

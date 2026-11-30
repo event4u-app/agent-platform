@@ -63,7 +63,7 @@ describe("Decision sheet (spec §8.2)", () => {
     sheet();
     const how = screen.getByRole("radiogroup", { name: "How" });
     expect(within(how).getAllByRole("radio").map((r) => r.textContent)).toEqual([
-      "After this turn, continue on workSwitches when the turn ends, then carries on by itself where Agent Switch hosts the session.",
+      "After this turn, continue on workSwitches when the turn ends, then carries on by itself where Agent Nexus hosts the session.",
       "Switch now and continueChecked for this Claude version. The session adopts work and is told to continue; if the switch fails, it stays on side.",
       "New session with a briefStarts fresh on work with a summary of this one.",
     ]);
@@ -74,7 +74,7 @@ describe("Decision sheet (spec §8.2)", () => {
     sheet(onDecide, "codex");
     const how = screen.getByRole("radiogroup", { name: "How" });
     expect(within(how).getAllByRole("radio").map((r) => r.textContent)).toEqual([
-      "Move and continue on workMoves the conversation to work and resumes it there with “continue”. End codex in your own terminal first; a session Agent Switch hosts moves in its window.",
+      "Move and continue on workMoves the conversation to work and resumes it there with “continue”. End codex in your own terminal first; a session Agent Nexus hosts moves in its window.",
       "New session with a briefStarts fresh on work with a summary of this one.",
     ]);
     fireEvent.click(screen.getByRole("button", { name: "Continue on work" }));

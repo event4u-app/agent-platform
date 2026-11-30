@@ -1,7 +1,7 @@
 /** English copy — `shell` namespace. Keys are "shell.<name>"; `{param}` interpolates;
  *  plural sets use the suffixes _one / _other (Intl.PluralRules categories). */
 export const shell = {
-  "shell.brand.home": "Agent Switch — Home",
+  "shell.brand.home": "Agent Nexus — Home",
   "shell.brand.tagline": "SESSION CONTROL",
   "shell.places.label": "Places",
   "shell.places.home": "Overview",
@@ -24,7 +24,7 @@ export const shell = {
   "shell.notifications": "Notifications",
   "shell.settings": "Settings",
   "shell.error.openHealth": "Open Health",
-  "shell.integration.title": "Shell integration missing — Agent Switch can't pick the account in a terminal",
+  "shell.integration.title": "Shell integration missing — Agent Nexus can't pick the account in a terminal",
   "shell.integration.body": "A plain `claude`, `codex` or `agy` ignores your accounts, folder rules and pools until it is set up.",
   "shell.integration.done": "Shell integration set up. Open a new terminal to use it.",
   "shell.integration.failed": "Couldn't set it up: {error}",
@@ -33,7 +33,7 @@ export const shell = {
   "shell.app.thisAccount": "this account",
   "shell.app.openFailed": "Couldn't open the app as {name}: {error}",
   "shell.confirm.kicker": "Please confirm",
-  "shell.quit.title": "Quit Agent Switch?",
+  "shell.quit.title": "Quit Agent Nexus?",
   "shell.quit.body": "Running sessions keep running; protection and reminders stop until you open it again.",
   "shell.quit.confirm": "Quit",
   "shell.search.button": "Search (⌘K)",

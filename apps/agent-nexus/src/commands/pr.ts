@@ -4,7 +4,7 @@
  * central Phase 3). `pr status` refreshes what is due (all of it with
  * `--refresh`) through `gh`, one GraphQL call per repository; `sessions --json`
  * and the queue read the cache it leaves. Without gh, or signed out, it says so
- * in one line with the fix — Agent Switch never asks for or stores a token.
+ * in one line with the fix — Agent Nexus never asks for or stores a token.
  */
 
 import { spawnSync } from "node:child_process";

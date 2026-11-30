@@ -1,6 +1,6 @@
 //! An image edited for a hosted terminal session, saved so the agent there can read it by path (the terminal
 //! takes a path, not bytes). Narrow on purpose: only PNG bytes (what the editor exports), at most MAX_BYTES,
-//! written into Agent Switch's own cache folder under a name made from the content, never a name the webview
+//! written into Agent Nexus's own cache folder under a name made from the content, never a name the webview
 //! chooses. Files older than KEEP_SECS are removed on the next save.
 
 use std::fs;

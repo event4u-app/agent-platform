@@ -41,7 +41,7 @@ const VISIBLE_PROPS = new Set([
 
 /** Non-language tokens: brand/product names, CLI names, units of keyboard UI. */
 const ALLOWED_TOKENS = [
-  "agent-switch", "agent-config", "Agent Switch", "Claude Code", "Claude Desktop", "Claude", "Codex", "Antigravity",
+  "agent-switch", "agent-config", "Agent Nexus", "Agent Switch", "Claude Code", "Claude Desktop", "Claude", "Codex", "Antigravity",
   "Gemini", "GitHub", "Reddit", "Anthropic", "OpenAI", "ChatGPT", "Google", "macOS", "Windows", "Linux", "Homebrew",
   "brew", "winget", "npm", "npx", "Tauri", "MCP", "CLI", "API", "JSON", "OAuth", "agy", "VS Code", "Cursor",
   "Superset", "iTerm", "Terminal", "Warp", "Ghostty", "WezTerm", "kitty", "tmux", "zsh", "bash", "PATH", "Keychain",

@@ -117,7 +117,7 @@ function tools(d: McpDeps): Tool[] {
       name: "switch_request",
       title: "Ask to switch",
       description:
-        "Ask the user to move work off an account that is near its limit: opens (or returns) a switch request that also shows in the Agent Switch app. Moves nothing. Give the session key, or the account for whatever runs on it; omit both for this session.",
+        "Ask the user to move work off an account that is near its limit: opens (or returns) a switch request that also shows in the Agent Nexus app. Moves nothing. Give the session key, or the account for whatever runs on it; omit both for this session.",
       inputSchema: obj({ session: str("provider/account/sessionId"), account: str("provider/name") }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       call: (a) => {
@@ -136,7 +136,7 @@ function tools(d: McpDeps): Tool[] {
       name: "switch_decide",
       title: "Record the user's decision",
       description:
-        "Record the USER's answer to a switch request — call only after the user chose. approve moves the work to `target` (default: the first candidate) by `how` (default: the candidate's first move); decline or snooze keep it here. The first decision, here or in the Agent Switch app, counts; a later one returns the existing decision unchanged. Agent Switch carries out an approval.",
+        "Record the USER's answer to a switch request — call only after the user chose. approve moves the work to `target` (default: the first candidate) by `how` (default: the candidate's first move); decline or snooze keep it here. The first decision, here or in the Agent Nexus app, counts; a later one returns the existing decision unchanged. Agent Nexus carries out an approval.",
       inputSchema: obj(
         {
           id: str("The request id."),
@@ -188,7 +188,7 @@ export function createMcpHandler(d: McpDeps): (msg: Rpc) => Json | null {
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "agent-switch", version: d.version },
           instructions:
-            "Agent Switch holds the user's AI accounts and their limits. Read limits with limits_get. When a session nears its limit, open a switch request (switch_request), tell the user the candidates, and record their answer with switch_decide — never decide for them. Agent Switch also opens requests itself, near the limit (kind limit) or when accounts run at different paces (kind pace): switch_list with this session shows them with a summary to tell the user. Agent Switch moves the work; nothing here moves it.",
+            "Agent Nexus holds the user's AI accounts and their limits. Read limits with limits_get. When a session nears its limit, open a switch request (switch_request), tell the user the candidates, and record their answer with switch_decide — never decide for them. Agent Nexus also opens requests itself, near the limit (kind limit) or when accounts run at different paces (kind pace): switch_list with this session shows them with a summary to tell the user. Agent Nexus moves the work; nothing here moves it.",
         });
       }
       case "ping":
@@ -201,7 +201,7 @@ export function createMcpHandler(d: McpDeps): (msg: Rpc) => Json | null {
         const name = typeof p.name === "string" ? p.name : "";
         const tool = list.find((t) => t.name === name);
         if (!tool) return fail(msg.id, -32602, `unknown tool: ${name}`);
-        if (!d.enabled()) return reply(msg.id, { content: [{ type: "text", text: "The agent-config link is off in Agent Switch (`agent-switch link on` turns it back on)." }], isError: true });
+        if (!d.enabled()) return reply(msg.id, { content: [{ type: "text", text: "The agent-config link is off in Agent Nexus (`agent-switch link on` turns it back on)." }], isError: true });
         try {
           const result = tool.call((p.arguments as Json) ?? {}, client);
           return reply(msg.id, { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: Array.isArray(result) ? { items: result } : result, isError: false });

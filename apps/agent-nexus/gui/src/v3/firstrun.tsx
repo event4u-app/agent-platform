@@ -38,13 +38,13 @@ export function FirstRun({ tools, shell, on }: { tools: DetectedTool[]; shell: S
     <div className="flex h-full flex-col bg-ac-bg">
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-ac-line bg-ac-rail pl-[84px] pr-3">
         <AppLogo className="size-6" />
-        <span className="text-[13px] font-semibold text-ac-text">Agent Switch</span>
+        <span className="text-[13px] font-semibold text-ac-text">Agent Nexus</span>
       </header>
       <div className="flex flex-1 items-center justify-center">
         {step === "accounts" ? (
           <div className="w-[560px]">
             <h1 className="text-[22px] font-semibold text-ac-text">Let's find your accounts</h1>
-            <p className="mt-1 text-[13px] text-ac-muted">Agent Switch looked on this computer. Sign-ins stay where they are; nothing is copied off the machine.</p>
+            <p className="mt-1 text-[13px] text-ac-muted">Agent Nexus looked on this computer. Sign-ins stay where they are; nothing is copied off the machine.</p>
             <div className="mt-5 overflow-hidden rounded-[10px] border border-ac-line bg-ac-panel">
               {tools.map((t) => (
                 <div key={t.id} className="flex items-center gap-3 border-b border-ac-line px-4 py-3 last:border-b-0">
