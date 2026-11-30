@@ -809,7 +809,8 @@ export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit,
       (path) => {
         setSaveError(null);
         addTerminalImages(sessionKey, [path]);
-        paste.current?.(submit ? [shellPath(path), message].filter(Boolean).join(" ") : `${shellPath(path)} `, submit);
+        // The path and the text typed; Return only on ⌘↵. With no text, a space after the path to write on.
+        paste.current?.(message ? `${shellPath(path)} ${message}` : `${shellPath(path)} `, submit);
       },
       (e: unknown) => setSaveError(e instanceof Error ? e.message : String(e)),
     );
@@ -819,6 +820,7 @@ export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit,
       {/* Its own slot: a strip keyed by the session would share the terminal's key in this fragment, and React
           then keeps every old strip — one more per session switch (owner, 2026-11-29). */}
       <Fragment key="prompt-strip">{!editing && promptStrip?.(sticky)}</Fragment>
+      <TerminalImageStrip key="image-strip" session={sessionKey} read={imageIo.read} openPath={editing?.path} onOpen={(image, src) => (setSaveError(null), setEditing({ ...image, src }))} />
       {editing && (
         <ImageEditor
           key={`term:${sessionKey}#${editing.path}`}
@@ -827,11 +829,11 @@ export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit,
           parentTitle={title ?? "terminal"}
           draftKey={`term:${sessionKey}#${editing.path}`}
           onBack={() => setEditing(null)}
+          target="terminal"
           onApply={(png) => hand(png, "", false)}
-          onSend={(message, png) => hand(png, message, true)}
+          onSend={(message, png, submit) => hand(png, message, submit)}
         />
       )}
-      {!editing && <TerminalImageStrip key="image-strip" session={sessionKey} read={imageIo.read} onOpen={(image, src) => (setSaveError(null), setEditing({ ...image, src }))} />}
       {saveError && !editing && (
         <p key="save-error" role="alert" className="shrink-0 border-b border-ac-line bg-ac-alert-tint px-4 py-1.5 text-xs text-ac-alert-text">
           The edited image could not be saved for the terminal: {saveError}

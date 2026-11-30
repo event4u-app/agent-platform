@@ -92,37 +92,50 @@ describe("the terminal's images", () => {
     expect(items).toEqual(["two.png", "one.png"]);
   });
 
-  it("opens in place of the terminal, which stays attached; Back shows the terminal again", async () => {
+  it("opens in place of the terminal, which stays attached; the strip stays above with the open one marked; Back shows the terminal again", async () => {
     const { container } = term(io());
-    act(() => addTerminalImages(KEY, ["/tmp/shot.png"]));
+    act(() => addTerminalImages(KEY, ["/tmp/shot.png", "/tmp/other.png"]));
     await open("shot.png");
     const zone = container.querySelector("[data-terminal-drop]")!;
     expect(zone.className).toMatch(/\bhidden\b/);
     expect(container.querySelector("[data-terminal]")).toBeTruthy();
-    expect(screen.queryByRole("list", { name: "Images in this session" })).toBeNull();
+    expect(screen.getByRole("list", { name: "Images in this session" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open shot.png to look at or mark up" }).getAttribute("aria-current")).toBe("true");
+    expect(screen.getByRole("button", { name: "Open other.png to look at or mark up" }).hasAttribute("aria-current")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Back to Fix the chart" }));
     expect(zone.className).not.toMatch(/\bhidden\b/);
     expect(backend.close).not.toHaveBeenCalled();
   });
 
-  it("Send saves the edited PNG, types its path and the message, and presses Return; the copy joins the strip", async () => {
+  it("Type into terminal saves the edited PNG and types its path and the text, without Return; the copy joins the strip", async () => {
     const save = vi.fn(async () => "/Users/me/Library/Caches/agent switch/edited-1.png");
     term(io(save));
     act(() => addTerminalImages(KEY, ["/tmp/shot.png"]));
     await open("shot.png");
-    fireEvent.change(screen.getByLabelText("Message with the image"), { target: { value: "the 54% is wrong" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send image and message" }));
+    fireEvent.change(screen.getByLabelText("Text typed after the path"), { target: { value: "the 54% is wrong" } });
+    fireEvent.click(screen.getByRole("button", { name: "Type into terminal" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith("EDITED"));
     await waitFor(() => expect(typed.pasted).toEqual(["/Users/me/Library/Caches/agent\\ switch/edited-1.png the 54% is wrong"]));
-    expect(typed.input).toEqual(["\r"]);
+    expect(typed.input).toEqual([]);
     expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["shot.png", "edited-1.png"]);
   });
 
-  it("Use in message types the path only, without Return, so the message is written in the terminal", async () => {
+  it("⌘↵ in the text also presses Return", async () => {
     term(io());
     act(() => addTerminalImages(KEY, ["/tmp/shot.png"]));
     await open("shot.png");
-    fireEvent.click(screen.getByRole("button", { name: "Use in message" }));
+    const box = screen.getByLabelText("Text typed after the path");
+    fireEvent.change(box, { target: { value: "look" } });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    await waitFor(() => expect(typed.pasted).toEqual(["/Users/me/Library/Caches/agent-switch/edited-images/edited-1.png look"]));
+    expect(typed.input).toEqual(["\r"]);
+  });
+
+  it("Paste path only types the path, without Return, so the message is written in the terminal", async () => {
+    term(io());
+    act(() => addTerminalImages(KEY, ["/tmp/shot.png"]));
+    await open("shot.png");
+    fireEvent.click(screen.getByRole("button", { name: "Paste path only" }));
     await waitFor(() => expect(typed.pasted).toEqual(["/Users/me/Library/Caches/agent-switch/edited-images/edited-1.png "]));
     expect(typed.input).toEqual([]);
   });
@@ -131,7 +144,7 @@ describe("the terminal's images", () => {
     term(io(vi.fn(async () => Promise.reject(new Error("not a PNG image")))));
     act(() => addTerminalImages(KEY, ["/tmp/shot.png"]));
     await open("shot.png");
-    fireEvent.click(screen.getByRole("button", { name: "Send image and message" }));
+    fireEvent.click(screen.getByRole("button", { name: "Type into terminal" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/could not be saved for the terminal: not a PNG image/);
     expect(typed.pasted).toEqual([]);
   });

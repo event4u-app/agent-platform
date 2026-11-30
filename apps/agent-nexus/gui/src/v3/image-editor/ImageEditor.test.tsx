@@ -1,7 +1,7 @@
 /** The image editor (owner, 2026-11-29): an attached image opened as a sub-view of the tab, marked up with
  *  marks that stay editable objects, and sent with a message. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ImageEditor } from "./ImageEditor.js";
 import { ChatView, forgetOpenEditors } from "../chatview.js";
 import { Bubble } from "../chat.js";
@@ -252,8 +252,9 @@ describe("marks stay editable objects", () => {
     drag([50, 50], [150, 120]);
     fireEvent.click(btn(/^Duplicate/));
     expect(at("nw")).toEqual([62, 62]); // offset by 6 stroke units (2 px each here)
+    // The selection's own bar (design draft): duplicate, to front, delete; to back is ⌘[.
     expect(btn(/^Bring to front/)).toBeTruthy();
-    expect(btn(/^Send to back/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Send to back/ })).toBeNull();
     key("d", { metaKey: true });
     expect(at("nw")).toEqual([74, 74]);
   });
@@ -272,9 +273,13 @@ describe("arrow styles", () => {
     expect(handle("c")).toBeNull();
     key("v");
     expect(handle("c")).toBeTruthy();
-    fireEvent.click(screen.getByRole("radio", { name: "Double arrow" }));
+    // With the select tool the options row has no style; the selected arrow's own bar has.
+    expect(screen.queryByRole("radiogroup", { name: "Arrow style" })).toBeNull();
+    const selStyle = () => screen.getByRole("radiogroup", { name: "Style of the selected arrow" }).querySelector('[aria-checked="true"]')?.getAttribute("aria-label");
+    expect(selStyle()).toBe("Curved arrow");
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Style of the selected arrow" })).getByRole("radio", { name: "Double arrow" }));
     expect(handle("c")).toBeNull();
-    expect(style()).toBe("Double arrow");
+    expect(selStyle()).toBe("Double arrow");
     fireEvent.click(btn(/^Undo/));
     expect(handle("c")).toBeTruthy();
   });
@@ -312,7 +317,7 @@ describe("numbered steps and the highlighter", () => {
     click(50, 50);
     click(120, 50);
     fireEvent.click(btn("Send image and message"));
-    await waitFor(() => expect(onSend).toHaveBeenCalledWith("", "EDITED"));
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("", "EDITED", false));
     cleanup();
     // The sent PNG, opened again from its thumbnail: the steps are still objects, not pixels.
     await open({ src: "data:image/png;base64,EDITED" });
@@ -333,14 +338,17 @@ describe("numbered steps and the highlighter", () => {
     drag([20, 20], [200, 60]);
     key("v");
     click(100, 40);
-    expect(checked("Highlight colour")).toBe("Yellow");
+    // The selected highlight's own bar shows its colour.
+    fireEvent.click(btn("Colour of the selection"));
+    expect(checked("Selection colour")).toBe("Yellow");
     key("Escape");
     key("a");
     expect(checked("Colour")).toBe("Red");
     drag([20, 200], [200, 200]);
     key("v");
     click(100, 201);
-    expect(checked("Colour")).toBe("Red");
+    fireEvent.click(btn("Colour of the selection"));
+    expect(checked("Selection colour")).toBe("Red");
   });
 });
 
@@ -442,7 +450,7 @@ describe("crop, zoom and sending", () => {
     drag([10, 10], [120, 90]);
     fireEvent.change(screen.getByLabelText("Message with the image"), { target: { value: "  the 54% is wrong  " } });
     fireEvent.click(btn("Send image and message"));
-    await waitFor(() => expect(onSend).toHaveBeenCalledWith("the 54% is wrong", "EDITED"));
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("the 54% is wrong", "EDITED", false));
     fireEvent.keyDown(screen.getByLabelText("Message with the image"), { key: "Enter" });
     await waitFor(() => expect(onSend).toHaveBeenCalledTimes(2));
     fireEvent.click(btn("Use in message"));
@@ -456,7 +464,7 @@ describe("crop, zoom and sending", () => {
     click(30, 40);
     fireEvent.change(screen.getByLabelText("Text on the image"), { target: { value: "look" } });
     fireEvent.click(btn("Send image and message"));
-    await waitFor(() => expect(onSend).toHaveBeenCalledWith("", "EDITED"));
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("", "EDITED", false));
     expect(btn(/^Undo/).disabled).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 /** The images of a hosted terminal session (owner, 2026-11-30): what was dropped on the terminal, and what the
  *  image editor saved from it, as thumbnails above the terminal. A terminal shows no image itself; this strip is
  *  where one is looked at again and opened in the editor. Kept per session while the app runs. */
+import { cn } from "../lib/utils.js";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Image as ImageIcon, X } from "lucide-react";
 
@@ -49,7 +50,7 @@ export function useTerminalImages(session: string): TerminalImage[] {
 }
 
 /** One thumbnail: read once from its path (a data URL), a plain icon until then or when it cannot be read. */
-function Thumb({ image, read, onOpen, onRemove }: { image: TerminalImage; read: (path: string) => Promise<string>; onOpen: (src: string) => void; onRemove: () => void }) {
+function Thumb({ image, read, onOpen, onRemove, open }: { image: TerminalImage; read: (path: string) => Promise<string>; onOpen: (src: string) => void; onRemove: () => void; open?: boolean }) {
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -68,9 +69,10 @@ function Thumb({ image, read, onOpen, onRemove }: { image: TerminalImage; read: 
         type="button"
         disabled={!src}
         aria-label={`Open ${image.name} to look at or mark up`}
+        aria-current={open || undefined}
         title={failed ? `${image.name} — could not be read` : `${image.name} — open to look at or mark up`}
         onClick={() => src && onOpen(src)}
-        className="inline-flex h-10 max-w-[160px] items-center gap-2 rounded-md border border-ac-line2 bg-ac-raise pl-1 pr-2 text-[11.5px] text-ac-soft hover:border-ac-brand-line hover:text-ac-text disabled:opacity-60"
+        className={cn("inline-flex h-10 max-w-[180px] items-center gap-2 rounded-md border pl-1 pr-2 text-[11.5px] hover:border-ac-brand-line hover:text-ac-text disabled:opacity-60", open ? "border-ac-brand-line bg-ac-brand-tint text-ac-text" : "border-ac-line2 bg-ac-raise text-ac-soft")}
       >
         {src ? <img src={src} alt="" className="h-8 w-10 rounded object-cover" /> : <ImageIcon className="mx-2 size-4 text-ac-faint" />}
         <span className="truncate">{image.name}</span>
@@ -83,16 +85,24 @@ function Thumb({ image, read, onOpen, onRemove }: { image: TerminalImage; read: 
 }
 
 /** The strip above the terminal: nothing while the session has no image. */
-export function TerminalImageStrip({ session, read, onOpen }: { session: string; read: (path: string) => Promise<string>; onOpen: (image: TerminalImage, src: string) => void }) {
+/** The strip above a hosted terminal (design draft, 2026-11-30): it stays while an image is open in the editor,
+ *  so the next one is one click away, and marks the open one. */
+export function TerminalImageStrip({ session, read, onOpen, openPath }: { session: string; read: (path: string) => Promise<string>; onOpen: (image: TerminalImage, src: string) => void; openPath?: string }) {
   const images = useTerminalImages(session);
   if (!images.length) return null;
   return (
-    <div role="list" aria-label="Images in this session" className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-ac-line bg-ac-panel px-3 py-1.5">
-      {images.map((i) => (
-        <span role="listitem" key={i.path}>
-          <Thumb image={i} read={read} onOpen={(src) => onOpen(i, src)} onRemove={() => removeTerminalImage(session, i.path)} />
-        </span>
-      ))}
+    <div className="flex shrink-0 items-center gap-2 border-b border-ac-line bg-ac-panel px-3 py-1.5">
+      <span className="flex shrink-0 items-center gap-1.5 text-[11.5px] text-ac-muted">
+        <ImageIcon className="size-3.5" aria-hidden /> {images.length} {images.length === 1 ? "image" : "images"}
+      </span>
+      <div role="list" aria-label="Images in this session" className="flex min-w-0 items-center gap-2 overflow-x-auto py-1">
+        {images.map((i) => (
+          <span role="listitem" key={i.path}>
+            <Thumb image={i} read={read} open={i.path === openPath} onOpen={(src) => onOpen(i, src)} onRemove={() => removeTerminalImage(session, i.path)} />
+          </span>
+        ))}
+      </div>
+      <span className="ml-auto hidden shrink-0 text-[11.5px] text-ac-faint lg:inline">Click one to look at or mark it up · drop more anywhere</span>
     </div>
   );
 }
