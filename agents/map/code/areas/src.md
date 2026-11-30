@@ -2,7 +2,7 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-212 files · cohesion 48.5 % · tests 52.4 % · outside hub folder 0 %
+217 files · cohesion 47.9 % · tests 53 % · outside hub folder 0 %
 
 ## Files, most used first
 
@@ -23,6 +23,7 @@
 | `src/protection.ts` | code | 16 | 5 |
 | `src/rebind.ts` | code | 16 | 7 |
 | `src/balance.ts` | code | 15 | 1 |
+| `src/login-mail.ts` | code | 15 | 1 |
 | `src/index.ts` | code | 13 | 50 |
 | `src/open-in.ts` | code | 13 | 1 |
 | `src/activity.ts` | code | 12 | 1 |
@@ -35,6 +36,7 @@
 | `src/tmux.ts` | code | 11 | 3 |
 | `src/apps.ts` | code | 10 | 3 |
 | `src/login-keepalive.ts` | code | 10 | 5 |
+| `src/account-pin.ts` | code | 9 | 0 |
 | `src/browsers.ts` | code | 9 | 0 |
 | `src/hook-intake.ts` | code | 9 | 2 |
 | `src/mappings.ts` | code | 9 | 4 |
@@ -42,7 +44,6 @@
 | `src/shellenv.ts` | code | 9 | 4 |
 | `src/statusline.ts` | code | 9 | 3 |
 | `src/updates.ts` | code | 9 | 1 |
-| `src/account-pin.ts` | code | 8 | 0 |
 | `src/agent-config-root.ts` | code | 8 | 2 |
 | `src/git-facts.ts` | code | 8 | 1 |
 | `src/gui-launch.ts` | code | 8 | 2 |
@@ -67,12 +68,11 @@
 | `src/codex-usage.ts` | code | 6 | 1 |
 | `src/debug-log.ts` | code | 6 | 3 |
 | `src/desktop-sessions.ts` | code | 6 | 3 |
-| `src/follow.ts` | code | 6 | 8 |
-| … 152 more | | | |
+| … 157 more | | | |
 
 ## What this area depends on outside itself
 
-- `src/profiles.ts` (infra) — 236 link(s)
+- `src/profiles.ts` (infra) — 234 link(s)
 - `src/commands/profiles.ts` (src-commands) — 39 link(s)
 - `src/store/store.ts` (src-store) — 27 link(s)
 - `src/commands/settings.ts` (src-commands) — 22 link(s)

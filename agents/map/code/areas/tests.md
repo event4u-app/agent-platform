@@ -2,7 +2,7 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-14 files · cohesion 0 % · tests 100 % · outside hub folder 0 %
+15 files · cohesion 0 % · tests 100 % · outside hub folder 0 %
 
 ## Files, most used first
 
@@ -21,6 +21,7 @@
 | `tests/fixtures/acp/fake-agent.mjs` | test | 0 | 0 |
 | `tests/help-covers-gui.test.ts` | test | 0 | 0 |
 | `tests/link-cli.test.ts` | test | 0 | 0 |
+| `tests/needs-signed-out.test.ts` | test | 0 | 0 |
 | `tests/needs-waiting.test.ts` | test | 0 | 0 |
 
 ## What this area depends on outside itself

@@ -2,24 +2,24 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-23 files · cohesion 12.2 % · tests 8.7 % · outside hub folder 0 %
+23 files · cohesion 12 % · tests 8.7 % · outside hub folder 0 %
 
 ## Files, most used first
 
 | File | Role | Used by | Uses |
 |---|---|---|---|
-| `gui/src/ui/Button.tsx` | code | 50 | 2 |
+| `gui/src/ui/Button.tsx` | code | 52 | 2 |
 | `gui/src/ui/Segmented.tsx` | code | 26 | 3 |
-| `gui/src/ui/Typography.tsx` | code | 24 | 2 |
+| `gui/src/ui/Typography.tsx` | code | 25 | 2 |
 | `gui/src/ui/AcRoot.tsx` | code | 22 | 1 |
 | `gui/src/ui/Card.tsx` | code | 21 | 2 |
 | `gui/src/ui/AccountDot.tsx` | code | 18 | 1 |
 | `gui/src/ui/Switch.tsx` | code | 18 | 1 |
 | `gui/src/ui/Badge.tsx` | code | 17 | 3 |
+| `gui/src/ui/Select.tsx` | code | 17 | 3 |
 | `gui/src/ui/SessionStateIcon.tsx` | code | 17 | 3 |
 | `gui/src/ui/format.ts` | code | 17 | 1 |
-| `gui/src/ui/Select.tsx` | code | 15 | 3 |
-| `gui/src/ui/TextInput.tsx` | code | 14 | 2 |
+| `gui/src/ui/TextInput.tsx` | code | 15 | 2 |
 | `gui/src/ui/Overlay.tsx` | code | 12 | 5 |
 | `gui/src/ui/Setting.tsx` | code | 11 | 4 |
 | `gui/src/ui/CopyButton.tsx` | code | 9 | 3 |

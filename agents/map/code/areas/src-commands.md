@@ -2,7 +2,7 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-55 files · cohesion 11.6 % · tests 25.5 % · outside hub folder 0 %
+55 files · cohesion 11.4 % · tests 25.5 % · outside hub folder 0 %
 
 ## Files, most used first
 
@@ -10,8 +10,8 @@
 |---|---|---|---|
 | `src/commands/shared.ts` | code | 27 | 25 |
 | `src/commands/bridge.ts` | code | 12 | 30 |
-| `src/commands/needs.ts` | code | 12 | 23 |
-| `src/commands/profiles.ts` | code | 11 | 27 |
+| `src/commands/needs.ts` | code | 12 | 24 |
+| `src/commands/profiles.ts` | code | 11 | 28 |
 | `src/commands/library.ts` | code | 9 | 13 |
 | `src/commands/changes.ts` | code | 7 | 3 |
 | `src/commands/continue.ts` | code | 7 | 3 |
@@ -20,8 +20,8 @@
 | `src/commands/sessions.ts` | code | 7 | 28 |
 | `src/commands/usage.ts` | code | 7 | 11 |
 | `src/commands/browser.ts` | code | 6 | 5 |
+| `src/commands/mail.ts` | code | 6 | 12 |
 | `src/commands/launches.ts` | code | 5 | 5 |
-| `src/commands/mail.ts` | code | 5 | 5 |
 | `src/commands/takeover.ts` | code | 5 | 19 |
 | `src/commands/view.ts` | code | 5 | 10 |
 | `src/commands/mcp.ts` | code | 4 | 2 |
@@ -54,7 +54,7 @@
 | `src/commands/sync.ts` | code | 1 | 2 |
 | `tests/changes.test.ts` | test | 1 | 1 |
 | `tests/pr-create.test.ts` | test | 1 | 1 |
-| `tests/account-commands-io.test.ts` | test | 0 | 5 |
+| `tests/account-commands-io.test.ts` | test | 0 | 6 |
 | `tests/activate.test.ts` | test | 0 | 1 |
 | `tests/cleanup-selection.test.ts` | test | 0 | 1 |
 | `tests/deliberation.test.ts` | test | 0 | 1 |
@@ -66,7 +66,7 @@
 
 ## What this area depends on outside itself
 
-- `src/profiles.ts` (infra) — 646 link(s)
+- `src/profiles.ts` (infra) — 649 link(s)
 - `src/sessions.ts` (src) — 130 link(s)
 - `src/hooks.ts` (src) — 84 link(s)
 - `src/providers.ts` (src) — 81 link(s)
@@ -76,8 +76,8 @@
 - `src/open-in.ts` (src) — 49 link(s)
 - `src/host/tmux-host.ts` (src-host) — 42 link(s)
 - `src/api.ts` (src) — 38 link(s)
+- `src/mail/mailboxes.ts` (src-mail) — 38 link(s)
 - `src/library.ts` (src) — 35 link(s)
 - `src/browsers.ts` (src) — 34 link(s)
-- `src/login-mail.ts` (src) — 34 link(s)
 - `src/lineage.ts` (src) — 33 link(s)
 - `src/mappings.ts` (src) — 33 link(s)

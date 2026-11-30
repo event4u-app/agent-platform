@@ -6,10 +6,10 @@ dist-test/
 .idea/
 
 # agent-layer scratch (local-only)
-agents/runtime/
+**/agents/runtime/
 agents/tmp/
 agents/tmp.old/
-agents/state/
+**/agents/state/
 gui/node_modules/
 gui/dist/
 gui/dist-v3embed/

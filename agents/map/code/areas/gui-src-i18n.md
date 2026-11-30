@@ -2,7 +2,7 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-34 files · cohesion 20.9 % · tests 5.9 % · outside hub folder 87.5 %
+33 files · cohesion 20.8 % · tests 3 % · outside hub folder 87.5 %
 
 ## Files, most used first
 
@@ -41,20 +41,13 @@
 | `gui/src/i18n/de/tray.ts` | code | 1 | 1 |
 | `gui/src/i18n/de/ui.ts` | code | 1 | 1 |
 | `gui/src/i18n/i18n.test.ts` | test | 0 | 4 |
-| `gui/src/redesign/screens/settings/claude.test.tsx` | test | 0 | 8 |
 
 ## What this area depends on outside itself
 
 - `gui/src/settings-store.ts` (gui-src) — 9 link(s)
-- `gui/package-lock.json` (infra) — 6 link(s)
-- `gui/src/claude-settings.ts` (gui-src) — 2 link(s)
-- `gui/src/ipc.ts` (infra) — 2 link(s)
+- `gui/package-lock.json` (infra) — 4 link(s)
 - `gui/src/pet/model.ts` (gui-src-pet) — 2 link(s)
 - `gui/src/redesign/screens/near-limit.tsx` (gui-src-redesign-screens) — 2 link(s)
 - `gui/src/redesign/screens/screens.test.tsx` (gui-src-redesign-screens) — 2 link(s)
 - `gui/src/redesign/screens/settings/protection.tsx` (gui-src-redesign-screens) — 2 link(s)
 - `gui/src/redesign/screens/settings/settings.test.tsx` (gui-src-redesign-screens) — 2 link(s)
-- `gui/src/ui/AcRoot.tsx` (gui-src-ui) — 2 link(s)
-- `gui/src/vm/load.ts` (gui-src-vm) — 2 link(s)
-- `gui/src/vm/store.tsx` (infra) — 2 link(s)
-- `gui/src/redesign/screens/settings/claude.tsx` (gui-src-redesign-screens) — 1 link(s)
