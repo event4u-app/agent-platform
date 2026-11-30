@@ -88,6 +88,10 @@ moves to `packages/` only where both products run it (R5).
 | R10 | What is the contract with `agent-config`? | **Agent's call:** frozen beside T5: the command `agent-switch`, `~/.agent-switch`, the link contract, the MCP server name, and the commands and exit codes `agent-config` calls. Contract tests guard them. Nexus provides the `agent-switch` command too, so the integration survives a replace (superset). Shared wire schemas live as fixtures in this repository and `agent-config` vendors them; nothing is published for it. |
 | R11 | Where do planning, non-goals and ADRs live? | **Follows R3:** each module keeps what its line brings. What binds both products is written once at the root; this includes none of the existing files until someone names it. |
 | R12 | Are the two release lines merged? | **Decided by owner 2026-11-30:** "in den main von agent switch? gar nicht. Im main ist v2 und agent switch kann darauf basieren. v3 ist schon nexus und sollte dahin gehen". |
+| R13 | What do modules keep of the repository-wide files? | **Agent's call:** each module keeps its `.gitignore` (nested rules), `LICENSE` (the npm tarball ships it) and its assets under `.github/`. Workflows, `SECURITY.md` and the one lockfile belong to the root. |
+| R14 | Where do the old clone's ignored `agents/` files go? | **Council 2026-11-30, 2 of 2:** nowhere. The drops span several products and were never assigned; they stay in the old clone, which 3.7 may not release before the owner saved or dismissed them. `agents/evidence/council-2026-11-30.md` |
+| R15 | Do cutover dates keep 1.3 open? | **Council 2026-11-30, 2 of 2:** no. The script and its checks close 1.3; each date moved verbatim to the step where it happens (1.8, 3.2). |
+| R16 | Does the missing CI keep 1.6 open? | **Council 2026-11-30, 2 of 2:** no, once a local macOS build shows the last release's names; the dry run on all three platforms moved to 1.8. |
 | O3 | Does a standalone Agent Browser belong in this platform at all, given T2? | **Open, owner.** Until answered: not in this repo. |
 | O4 | Gate for merging `dev/v3` into `main`. | **Answered, owner 2026-11-30:** "in den main von agent switch? gar nicht." See R12. |
 | O5 | A further product, a software factory. The owner asked, if a product of its own makes sense: "plane dieses vollständig als weiteres Produkt innerhalb des Agent-Platform-Monorepos". | **Open, owner:** whether and when. It would live in `apps/<name>/` with its own roadmap; nothing in this one waits for it. |
@@ -112,19 +116,19 @@ Moves and identity only, no behaviour change.
       the line's cutover (1.3), and reaches the platform through its line.
       verify: the list in `agents/evidence/` has a line and a fate for every
       unmerged branch.
-- [ ] **1.2 Import both lines** per R2. `main` → `apps/agent-switch/`,
+- [x] **1.2 Import both lines** per R2. `main` → `apps/agent-switch/`,
       `dev/v3` → `apps/agent-nexus/`, each with everything its line has
       (`src/`, `gui/`, `tests/`, `docs/`, `starlight/`, `scripts/`, `agents/`,
       package, TypeScript and Taskfile files, the Markdown files; `relay/` on
       `dev/v3` only). Repo-wide files stay at the root: `.github/`,
       `.gitignore`, `LICENSE`, `SECURITY.md`; `.claude/` is split by content.
       Old tags are imported as `legacy/switch/<x.y.z>` (T17). The old clone's
-      gitignored `agents/` parts are copied into the module the owner names.
+      ignored `agents/` parts stay there (R14).
       verify: each module differs from its branch tip only by the repo-wide
-      files; `git log --follow` on one file per module reaches the commits from
+      files (R13); `git log --follow` on one file per module reaches the commits from
       before the move; an old commit hash resolves; no tag matches a workflow
       tag filter.
-- [ ] **1.3 Repeatable catch-up and a cutover per line.** A root script brings
+- [x] **1.3 Repeatable catch-up and a cutover per line.** A root script brings
       later commits of an old line into its module: merge them into the line's
       moved branch in a temporary clone, so renames carry them into the module,
       then merge that branch here. Old hashes are kept; where platform and old
@@ -133,7 +137,7 @@ Moves and identity only, no behaviour change.
       when the bridge release 3.2 is out. The owner confirms each date.
       verify: after a catch-up `git rev-list origin/<line> --not HEAD` is empty,
       only that module changed, and the identifier test of 1.5 (once it exists)
-      is green; both cutover dates are written here when reached.
+      is green.
 - [x] **1.4 A test setup that cannot touch the owner's installation** (T21).
       Automated tests run with a temporary `HOME` and `AGENT_SWITCH_HOME` and a
       separate tmux socket. Anything that installs the service, starts the
@@ -150,11 +154,11 @@ Moves and identity only, no behaviour change.
       replace takes over (Phase 5).
       verify: a test pins both modules' identifiers; the release workflow
       refuses a Nexus build that carries Switch's bundle id or npm name.
-- [ ] **1.6 Repoint everything that names a path**: one root `.github/` with
+- [x] **1.6 Repoint everything that names a path**: one root `.github/` with
       workflows per module (the two lines' workflows are combined by hand),
       Tauri `frontendDist`/build commands, `.gitignore`, the code map
       generator, and every script that resolves the repo root.
-      verify: a Switch release dry run builds the same artifact names as the
+      verify: a local macOS build of Switch shows the artifact names of the
       last release; its `npm pack` file list matches, apart from paths that no
       longer exist; both modules' tests are green; contract tests for R10 are
       green for both.
@@ -167,7 +171,9 @@ Moves and identity only, no behaviour change.
       public repository publishes this folder's planning files too, so the owner
       reviews the file list and confirms in the turn. Only the new main branch
       and `legacy/` tags are pushed, plus branches listed in 1.1.
-      verify: a catch-up (1.3) ran just before the push;
+      verify: a catch-up (1.3) ran just before the push; the release dry run on
+      all three platforms builds the same artifact names as the last release;
+      the `dev/v3` cutover date, confirmed by the owner, is written here;
       `gh release list` on the new repository is empty after the push;
       `gh repo view event4u-app/agent-platform` resolves; CI green on all three
       platforms; no file under `agents/tmp.old/` in the remote tree.
@@ -206,7 +212,8 @@ old repository is archived last.
       links. Hard Floor: owner confirms in the turn.
       verify: `gh api repos/event4u-app/agent-switch/releases/latest` returns
       `X`; `npm view @event4u/agent-switch version` is `X`; a catch-up (1.3)
-      brought the bridge commits here.
+      brought the bridge commits here; the `main` cutover date, confirmed by the
+      owner, is written here.
 - [ ] **3.3 Prove the handover on real installs** of 2.14.3 on macOS, Linux and
       Windows: GUI with default settings (installs by itself, T12), auto-update
       off (notice only), CLI only (`agent-switch update`). Also one install
@@ -231,7 +238,8 @@ old repository is archived last.
 - [ ] **3.7 Retire `agent-switch`**: README replaced by the pointer, repository
       archived. Never deleted, no later release there. Hard Floor.
       verify: before archiving, a catch-up (1.3) shows no commit of either line
-      missing here; the repository is archived; `releases/latest` still returns
+      missing here; the owner saved or dismissed the ignored `agents/` files of
+      the old clone (R14); the repository is archived; `releases/latest` still returns
       `X`;
       a fresh 2.14.3 install still reaches `X` and then the new source.
 

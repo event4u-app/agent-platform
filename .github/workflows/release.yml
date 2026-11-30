@@ -16,6 +16,11 @@ on:
         description: "Existing tag to build (e.g. switch-v1.2.3)."
         required: true
         type: string
+      dry_run:
+        description: "Build the current ref and list the file names; publish nothing."
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   resolve:
@@ -31,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run && inputs.tag || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -71,7 +76,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.resolve.outputs.tag }}
+          ref: ${{ inputs.dry_run && github.ref || needs.resolve.outputs.tag }}
 
       - name: Install Linux bundling dependencies
         if: matrix.os == 'ubuntu-22.04'
@@ -106,7 +111,16 @@ jobs:
         run: npm ci
         working-directory: apps/${{ needs.resolve.outputs.module }}/gui
 
+      - name: Dry run — build and list the artifact names
+        if: inputs.dry_run
+        shell: bash
+        working-directory: apps/${{ needs.resolve.outputs.module }}/gui
+        run: |
+          npx tauri build ${{ matrix.args }}
+          find src-tauri/target -path '*release/bundle/*' -maxdepth 6 \( -name '*.dmg' -o -name '*.app' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.msi' -o -name '*-setup.exe' \) -exec basename {} \; | sort | tee -a "$GITHUB_STEP_SUMMARY"
+
       - uses: tauri-apps/tauri-action@v0
+        if: ${{ !inputs.dry_run }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -126,7 +140,7 @@ jobs:
       # Tauri's raw exe embeds the frontend; WebView2 ships with Windows 10/11.
       # tauri-action has created the release by now.
       - name: Upload the portable Windows exe
-        if: matrix.os == 'windows-latest'
+        if: matrix.os == 'windows-latest' && !inputs.dry_run
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -142,7 +156,7 @@ jobs:
       # The as-hook relay (Agent Nexus only), one binary per platform next to the
       # installers. Users put it in place with `agent-switch hooks relay <file>`.
       - name: Build and upload the as-hook relay
-        if: needs.resolve.outputs.module == 'agent-nexus'
+        if: needs.resolve.outputs.module == 'agent-nexus' && !inputs.dry_run
         shell: bash
         working-directory: apps/agent-nexus
         env:
