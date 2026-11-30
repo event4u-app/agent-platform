@@ -13,4 +13,4 @@ if (!bin || !existsSync(mod)) {
 }
 const { defaultSignEnv, stabilizeSignature } = await import(pathToFileURL(mod).href);
 const processList = () => spawnSync("ps", ["ax", "-o", "command="], { encoding: "utf8" }).stdout ?? "";
-stabilizeSignature(bin, defaultSignEnv(processList), "com.event4u.agent-switch.dev");
+stabilizeSignature(bin, defaultSignEnv(processList), "com.event4u.agent-nexus.dev");

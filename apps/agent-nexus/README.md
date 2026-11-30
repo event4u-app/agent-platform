@@ -1,21 +1,21 @@
 <p align="center">
-  <a href="https://event4u-app.github.io/agent-switch/">
-    <img alt="Agent Switch — one tool for all your AI accounts: Claude, Codex and Antigravity signed in side by side, every session on the account with the most left" src="https://raw.githubusercontent.com/event4u-app/agent-switch/main/.github/assets/info-banner.png">
+  <a href="https://event4u-app.github.io/agent-platform/agent-nexus/">
+    <img alt="Agent Nexus — one tool for all your AI accounts: Claude, Codex and Antigravity signed in side by side, every session on the account with the most left" src="https://raw.githubusercontent.com/event4u-app/agent-platform/main/apps/agent-nexus/.github/assets/info-banner.png">
   </a>
 </p>
 
-<h1 align="center">Agent Switch</h1>
+<h1 align="center">Agent Nexus</h1>
 
 <p align="center">
   <b>All your AI coding accounts, signed in side by side —<br>and every session on the one with the most left.</b>
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/@event4u/agent-switch"><img alt="npm" src="https://img.shields.io/npm/v/@event4u/agent-switch?style=flat-square&color=orange"></a>
-  <a href="https://www.npmjs.com/package/@event4u/agent-switch"><img alt="downloads" src="https://img.shields.io/npm/dm/@event4u/agent-switch?style=flat-square&label=downloads%2Fmonth&color=orange"></a>
-  <a href="https://github.com/event4u-app/agent-switch/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/event4u-app/agent-switch/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://event4u-app.github.io/agent-switch/"><img alt="Documentation" src="https://img.shields.io/badge/docs-read%20online-orange?style=flat-square"></a>
-  <a href="https://github.com/event4u-app/agent-switch/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-orange?style=flat-square"></a>
+  <a href="https://www.npmjs.com/package/@event4u/agent-nexus"><img alt="npm" src="https://img.shields.io/npm/v/@event4u/agent-nexus?style=flat-square&color=orange"></a>
+  <a href="https://www.npmjs.com/package/@event4u/agent-nexus"><img alt="downloads" src="https://img.shields.io/npm/dm/@event4u/agent-nexus?style=flat-square&label=downloads%2Fmonth&color=orange"></a>
+  <a href="https://github.com/event4u-app/agent-platform/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/event4u-app/agent-platform/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://event4u-app.github.io/agent-platform/agent-nexus/"><img alt="Documentation" src="https://img.shields.io/badge/docs-read%20online-orange?style=flat-square"></a>
+  <a href="https://github.com/event4u-app/agent-platform/blob/main/apps/agent-nexus/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-orange?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -39,8 +39,11 @@
 **1. Install** (Node 20 or newer):
 
 ```bash
-npm install -g @event4u/agent-switch
+npm install -g @event4u/agent-nexus
 ```
+
+The package installs two commands for the same program: `agent-nexus` and
+`agent-switch`. The examples below use `agent-switch`, the name other tools call.
 
 **2. Add each account once.** Each one opens the provider's normal sign-in in
 your browser:
@@ -63,7 +66,7 @@ the most to give. Want to see it? Run `agent-switch`: the desktop app opens,
 with no installer needed.
 
 <p align="center">
-  <img alt="Terminal demo: two signed-in accounts; a new session goes to the account whose quota would expire first, and a client folder is pinned to the work account" src="https://raw.githubusercontent.com/event4u-app/agent-switch/main/.github/assets/demo.gif" width="900">
+  <img alt="Terminal demo: two signed-in accounts; a new session goes to the account whose quota would expire first, and a client folder is pinned to the work account" src="https://raw.githubusercontent.com/event4u-app/agent-platform/main/apps/agent-nexus/.github/assets/demo.gif" width="900">
 </p>
 
 > Codex: add `--provider codex` to `add`. Already signed in to Claude Code? See
@@ -91,7 +94,7 @@ would pick and why.
 ### See everything, move anything
 
 <p align="center">
-  <img alt="Agent Switch desktop app: what needs you, what is running, and what every account has left" src="https://raw.githubusercontent.com/event4u-app/agent-switch/main/.github/assets/screenshots/overview.png" width="900">
+  <img alt="Agent Nexus desktop app: what needs you, what is running, and what every account has left" src="https://raw.githubusercontent.com/event4u-app/agent-platform/main/apps/agent-nexus/.github/assets/screenshots/overview.png" width="900">
 </p>
 
 The desktop app and its menu-bar popover show every account's limits, every
@@ -102,7 +105,7 @@ now or when its current turn ends.
 
 With [agent-config](https://github.com/event4u-app/agent-config) installed, your
 agent asks you in the session before a limit, and the app asks the same
-question. Answer once, in either place; Agent Switch moves the work. It also
+question. Answer once, in either place; Agent Nexus moves the work. It also
 asks earlier when your accounts run at different paces — one would run out well
 before its reset while another would let room expire — so the limits last the
 whole run. See
@@ -111,7 +114,7 @@ whole run. See
 ## How it fits together
 
 <p align="center">
-  <img alt="How Agent Switch fits together: Claude, Codex and Antigravity accounts feed one orchestrator with usage monitor, limit guard, session keep-alive and live rebind; it routes each task from the CLI, IDE or desktop app to the account with free capacity, runs it, monitors it and suggests a switch" src="https://raw.githubusercontent.com/event4u-app/agent-switch/main/.github/assets/info-image.png" width="900">
+  <img alt="How Agent Nexus fits together: Claude, Codex and Antigravity accounts feed one orchestrator with usage monitor, limit guard, session keep-alive and live rebind; it routes each task from the CLI, IDE or desktop app to the account with free capacity, runs it, monitors it and suggests a switch" src="https://raw.githubusercontent.com/event4u-app/agent-platform/main/apps/agent-nexus/.github/assets/info-image.png" width="900">
 </p>
 
 ## Your logins stay yours
@@ -179,7 +182,7 @@ lists every command.
 
 `agent-switch update` installs the latest version through npm. The desktop app
 updates itself. What changed in each version is in the
-[release notes](https://github.com/event4u-app/agent-switch/releases). `agent-switch uninstall` removes its profiles, their stored
+[release notes](https://github.com/event4u-app/agent-platform/releases). `agent-switch uninstall` removes its profiles, their stored
 logins, the background service and the app launchers. Your default Claude Code,
 Codex and Antigravity installs are untouched. Remove the `shellenv` line from
 your shell's startup file yourself.

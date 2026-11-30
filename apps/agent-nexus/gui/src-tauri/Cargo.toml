@@ -1,7 +1,7 @@
 [package]
-name = "agent-switch-gui"
+name = "agent-nexus-gui"
 version = "2.12.0"
-description = "agent-switch tray/menubar GUI"
+description = "Agent Nexus tray/menubar GUI"
 edition = "2021"
 rust-version = "1.77"
 

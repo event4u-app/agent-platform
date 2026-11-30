@@ -14,7 +14,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 
 /** The public repo whose GitHub Releases are the update source of truth. */
-export const UPDATE_REPO = "event4u-app/agent-switch";
+export const UPDATE_REPO = "event4u-app/agent-platform";
 
 /** Parse a version tag (`v1.2.3`, `1.2.3`, `1.2`) into numeric components.
  *  A leading `v`/`V` and any pre-release/build suffix (`-beta.1`, `+meta`) are
@@ -75,6 +75,19 @@ export interface ReleaseInfo {
   publishedAt: string;
 }
 
+/** Release tags of this product in the platform repository, which also holds the
+ *  other product's releases. */
+export const TAG_PREFIX = "nexus-v";
+const PLAIN_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+/** What a release tag means for `repo`: in the platform repository only own
+ *  tags count, as their plain version; any other repository keeps its tag. */
+function tagFor(tag: string, repo: string): string {
+  if (repo !== UPDATE_REPO) return tag;
+  const version = tag.startsWith(TAG_PREFIX) ? tag.slice(TAG_PREFIX.length) : "";
+  return PLAIN_VERSION.test(version) ? version : "";
+}
+
 /** Reshape a raw GitHub `releases/latest` payload into {@link ReleaseInfo}.
  *  Returns null when the payload is a draft/prerelease or lacks a tag — the UI
  *  treats that as "no usable release". Pure — no network. `repo` only supplies
@@ -84,7 +97,7 @@ export function parseRelease(raw: unknown, repo: string = UPDATE_REPO): ReleaseI
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   if (r.draft === true || r.prerelease === true) return null;
-  const tag = typeof r.tag_name === "string" ? r.tag_name : "";
+  const tag = typeof r.tag_name === "string" ? tagFor(r.tag_name, repo) : "";
   if (!tag) return null;
   return {
     tag,
@@ -132,6 +145,8 @@ export async function currentVersion(): Promise<string> {
  *  the unauthenticated endpoint is rate-limited (60/h per IP), ample for a
  *  24h/manual check. */
 export async function fetchLatestRelease(repo: string = UPDATE_REPO): Promise<ReleaseInfo | null> {
+  // "latest" is repository-wide, so the platform repository is listed and filtered.
+  if (repo === UPDATE_REPO) return (await fetchReleases(repo, 100))[0] ?? null;
   const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
     headers: { Accept: "application/vnd.github+json" },
   });
@@ -155,7 +170,7 @@ export async function fetchReleases(repo: string = UPDATE_REPO, perPage = 20): P
 }
 
 /** The npm package `agent-switch update` installs. */
-export const NPM_PACKAGE = "@event4u/agent-switch";
+export const NPM_PACKAGE = "@event4u/agent-nexus";
 
 /** A maintainer withdraws a release by adding a `Withdrawn: <reason>` line to
  *  its GitHub release notes (bold markers allowed). Returns the reason, or null

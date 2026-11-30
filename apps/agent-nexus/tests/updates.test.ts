@@ -37,16 +37,16 @@ test("isNewer is strict-greater", () => {
 });
 
 test("parseRelease keeps a real release, rejects draft/prerelease/tagless", () => {
-  const ok = parseRelease({ tag_name: "1.2.0", name: "1.2.0", html_url: "u", body: "notes", published_at: "t" });
+  const ok = parseRelease({ tag_name: "nexus-v1.2.0", name: "1.2.0", html_url: "u", body: "notes", published_at: "t" });
   assert.equal(ok?.tag, "1.2.0");
-  assert.equal(parseRelease({ tag_name: "1.2.0", draft: true }), null);
-  assert.equal(parseRelease({ tag_name: "1.2.0", prerelease: true }), null);
+  assert.equal(parseRelease({ tag_name: "nexus-v1.2.0", draft: true }), null);
+  assert.equal(parseRelease({ tag_name: "nexus-v1.2.0", prerelease: true }), null);
   assert.equal(parseRelease({ name: "no tag" }), null);
   assert.equal(parseRelease(null), null);
 });
 
 test("parseRelease falls back name→tag and url→releases page", () => {
-  const r = parseRelease({ tag_name: "1.2.0" });
+  const r = parseRelease({ tag_name: "nexus-v1.2.0" });
   assert.equal(r?.name, "1.2.0");
   assert.match(r?.url ?? "", /\/releases$/);
 });
@@ -74,12 +74,12 @@ test("parseRelease uses the given repo for the url fallback, not the app's own",
 
 test("parseReleases drops drafts/prereleases/tagless and orders newest version first", () => {
   const list = parseReleases([
-    { tag_name: "1.0.0", html_url: "a" },
-    { tag_name: "1.2.0", html_url: "c" },
-    { tag_name: "1.3.0", html_url: "d", draft: true },
-    { tag_name: "1.4.0", html_url: "e", prerelease: true },
+    { tag_name: "nexus-v1.0.0", html_url: "a" },
+    { tag_name: "nexus-v1.2.0", html_url: "c" },
+    { tag_name: "nexus-v1.3.0", html_url: "d", draft: true },
+    { tag_name: "nexus-v1.4.0", html_url: "e", prerelease: true },
     { name: "no tag" },
-    { tag_name: "1.1.0", html_url: "b" },
+    { tag_name: "nexus-v1.1.0", html_url: "b" },
   ]);
   assert.deepEqual(
     list.map((r) => r.tag),
@@ -91,8 +91,8 @@ test("parseReleases sorts by version math, not by the order GitHub returned", ()
   // GitHub orders by creation date; a back-ported patch released later must not
   // outrank a higher version.
   const list = parseReleases([
-    { tag_name: "1.9.1", html_url: "late-backport" },
-    { tag_name: "1.10.0", html_url: "newer" },
+    { tag_name: "nexus-v1.9.1", html_url: "late-backport" },
+    { tag_name: "nexus-v1.10.0", html_url: "newer" },
   ]);
   assert.deepEqual(
     list.map((r) => r.tag),
@@ -107,9 +107,9 @@ test("parseReleases tolerates a non-array payload (404 body, error object)", () 
 
 test("releasesNewerThan keeps only strictly newer releases, newest first", () => {
   const list = parseReleases([
-    { tag_name: "14.0.0", html_url: "a" },
-    { tag_name: "14.1.0", html_url: "b" },
-    { tag_name: "14.2.0", html_url: "c" },
+    { tag_name: "nexus-v14.0.0", html_url: "a" },
+    { tag_name: "nexus-v14.1.0", html_url: "b" },
+    { tag_name: "nexus-v14.2.0", html_url: "c" },
   ]);
   assert.deepEqual(
     releasesNewerThan(list, "14.0.0").map((r) => r.tag),
@@ -129,6 +129,6 @@ test("parseUpdateVersion: a semver (an optional leading v dropped), anything els
 });
 
 test("selfUpdateArgs: @latest without a version, exactly that version with one", () => {
-  assert.deepEqual(selfUpdateArgs(), ["install", "-g", "@event4u/agent-switch@latest"]);
-  assert.deepEqual(selfUpdateArgs("2.11.0"), ["install", "-g", "@event4u/agent-switch@2.11.0"]);
+  assert.deepEqual(selfUpdateArgs(), ["install", "-g", "@event4u/agent-nexus@latest"]);
+  assert.deepEqual(selfUpdateArgs("2.11.0"), ["install", "-g", "@event4u/agent-nexus@2.11.0"]);
 });

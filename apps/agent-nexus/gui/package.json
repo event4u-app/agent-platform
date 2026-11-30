@@ -1,7 +1,7 @@
 {
-  "name": "agent-switch-gui",
+  "name": "agent-nexus-gui",
   "version": "2.12.0",
-  "description": "Tray/menubar GUI for agent-switch — a client of the CLI's --json contract",
+  "description": "Tray/menubar GUI for Agent Nexus — a client of the CLI's --json contract",
   "private": true,
   "type": "module",
   "scripts": {

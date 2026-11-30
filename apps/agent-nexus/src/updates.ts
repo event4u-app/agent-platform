@@ -17,8 +17,8 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The published npm package + the repo whose GitHub Releases are the update source. */
-export const PACKAGE_NAME = "@event4u/agent-switch";
-export const UPDATE_REPO = "event4u-app/agent-switch";
+export const PACKAGE_NAME = "@event4u/agent-nexus";
+export const UPDATE_REPO = "event4u-app/agent-platform";
 
 /** Parse a version tag (`v1.2.3`, `1.2.3`, `1.2`) into numeric components. A
  *  leading `v`/`V` and any pre-release/build suffix are stripped; non-numeric
@@ -58,6 +58,19 @@ export interface ReleaseInfo {
   publishedAt: string;
 }
 
+/** Release tags of this product in the platform repository, which also holds the
+ *  other product's releases. */
+export const TAG_PREFIX = "nexus-v";
+const PLAIN_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+/** What a release tag means for `repo`: in the platform repository only own
+ *  tags count, as their plain version; any other repository keeps its tag. */
+function tagFor(tag: string, repo: string): string {
+  if (repo !== UPDATE_REPO) return tag;
+  const version = tag.startsWith(TAG_PREFIX) ? tag.slice(TAG_PREFIX.length) : "";
+  return PLAIN_VERSION.test(version) ? version : "";
+}
+
 /** Reshape a raw GitHub `releases/latest` payload into {@link ReleaseInfo}, or
  *  null for a draft/prerelease or a payload without a tag. Pure — no network.
  *  `repo` only supplies the fallback URL for a payload missing `html_url`; it
@@ -66,7 +79,7 @@ export function parseRelease(raw: unknown, repo: string = UPDATE_REPO): ReleaseI
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   if (r.draft === true || r.prerelease === true) return null;
-  const tag = typeof r.tag_name === "string" ? r.tag_name : "";
+  const tag = typeof r.tag_name === "string" ? tagFor(r.tag_name, repo) : "";
   if (!tag) return null;
   return {
     tag,
@@ -123,12 +136,14 @@ export function currentVersion(): string {
 /** Latest published release, or null when the repo has none yet (404). Throws
  *  on other network/HTTP failures so the caller can surface them. */
 export async function fetchLatestRelease(repo: string = UPDATE_REPO): Promise<ReleaseInfo | null> {
+  // "latest" is repository-wide, so the platform repository is listed and filtered.
+  if (repo === UPDATE_REPO) return (await fetchReleases(repo, 100))[0] ?? null;
   const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
     headers: { Accept: "application/vnd.github+json", "User-Agent": `${PACKAGE_NAME} cli-updater` },
   });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`GitHub API returned ${res.status}`);
-  return parseRelease(await res.json());
+  return parseRelease(await res.json(), repo);
 }
 
 export type UpdateCheck =

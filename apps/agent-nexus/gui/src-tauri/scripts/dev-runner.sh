@@ -4,6 +4,6 @@
 # Signing never stops the launch.
 here=$(cd "$(dirname "$0")" && pwd)
 case "$(basename "$1")" in
-  agent-switch-gui) node "$here/sign-dev-build.mjs" "$1" || true ;;
+  agent-nexus-gui) node "$here/sign-dev-build.mjs" "$1" || true ;;
 esac
 exec "$@"

@@ -17,7 +17,7 @@
 # with no way back — this moves it aside instead.
 #
 # IMPORTANT (the lost-install bug): `npm link` does not only claim the bin —
-# it REPLACES the global package payload at lib/node_modules/@event4u/agent-switch,
+# it REPLACES the global package payload at lib/node_modules/@event4u/agent-nexus,
 # and `npm unlink -g` DELETES it. Backing up only the bin symlink therefore
 # restored a symlink pointing into a deleted directory (a dangling bin = "no
 # installed version"). link/unlink now back up and restore the payload dir too.
@@ -26,7 +26,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NPM_PREFIX="$(npm prefix -g)"
 GLOBAL_BIN="${AGENT_SWITCH_DEV_BIN:-$NPM_PREFIX/bin/agent-switch}"
-GLOBAL_PKG="${AGENT_SWITCH_DEV_PKG:-$NPM_PREFIX/lib/node_modules/@event4u/agent-switch}"
+GLOBAL_PKG="${AGENT_SWITCH_DEV_PKG:-$NPM_PREFIX/lib/node_modules/@event4u/agent-nexus}"
 BIN_BACKUP="${GLOBAL_BIN}.pre-dev-backup"
 PKG_BACKUP="${GLOBAL_PKG}.pre-dev-backup"
 LINKED_BY_US=0
@@ -77,7 +77,7 @@ restore_after_run() {
 }
 
 restore_backup() {
-  npm unlink -g @event4u/agent-switch >/dev/null 2>&1 || true
+  npm unlink -g @event4u/agent-nexus >/dev/null 2>&1 || true
   if exists "$GLOBAL_BIN" && is_dev_link; then rm -f "$GLOBAL_BIN"; fi
   # Payload first, then the bin that points into it.
   if exists "$PKG_BACKUP"; then
@@ -95,7 +95,7 @@ restore_backup() {
       echo "dev-link: restored the installed agent-switch"
     else
       echo "dev-link: WARNING — the restored bin is dangling (payload missing)." >&2
-      echo "dev-link: reinstall with: npm install -g @event4u/agent-switch" >&2
+      echo "dev-link: reinstall with: npm install -g @event4u/agent-nexus" >&2
     fi
   fi
 }

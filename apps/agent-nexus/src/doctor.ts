@@ -87,7 +87,7 @@ export function cliOnPathCheck(env: NodeJS.ProcessEnv = process.env, platform: N
         status: "warn",
         title: "agent-switch is not on PATH",
         detail: "The shell wrapper and the desktop app call `agent-switch` by name.",
-        fix: "npm install -g @event4u/agent-switch",
+        fix: "npm install -g @event4u/agent-nexus",
       };
 }
 

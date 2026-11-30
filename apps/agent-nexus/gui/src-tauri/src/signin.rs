@@ -187,7 +187,7 @@ pub fn signin_window(app: AppHandle, op: String, url: Option<String>, email: Opt
     let main = app.get_webview_window("main");
     let (w, h) = (520.0, 720.0);
     let mut builder = WebviewWindowBuilder::new(&app, SIGNIN_WINDOW_LABEL, WebviewUrl::External(url))
-        .title("Sign in — Agent Switch")
+        .title("Sign in — Agent Nexus")
         .inner_size(w, h)
         .incognito(true);
     builder = if slot.is_some() {

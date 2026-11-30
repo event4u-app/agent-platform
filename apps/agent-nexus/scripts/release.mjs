@@ -166,7 +166,7 @@ function bumpAllFiles() {
   bumpFile("gui/package.json", /^(  "version":\s*")[^"]+/m, "gui/package.json");
   bumpFile("gui/src-tauri/tauri.conf.json", /^(  "version":\s*")[^"]+/m, "tauri.conf.json");
   bumpFile("gui/src-tauri/Cargo.toml", /^(version = ")[^"]+/m, "Cargo.toml");
-  bumpFile("gui/src-tauri/Cargo.lock", /(name = "agent-switch-gui"\nversion = ")[^"]+/, "Cargo.lock");
+  bumpFile("gui/src-tauri/Cargo.lock", /(name = "agent-nexus-gui"\nversion = ")[^"]+/, "Cargo.lock");
 }
 
 /** y/n prompt (agent-config style). --yes / --dry-run skip it; a non-TTY (piped)

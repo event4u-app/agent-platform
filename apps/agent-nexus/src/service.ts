@@ -21,7 +21,10 @@ import { ROOT, die } from "./profiles.js";
 import { PIDFILE, readDaemonState, readPid, processAlive } from "./daemon.js";
 import { runDaemon } from "./daemon.js";
 
-const LABEL = "com.event4u.agent-switch";
+/** The launchd label and the Windows logon task of Agent Nexus (never Switch's). */
+export const SERVICE_LABEL = "com.event4u.agent-nexus";
+export const SYSTEMD_UNIT = "agent-nexus.service";
+const LABEL = SERVICE_LABEL;
 const LOG = path.join(ROOT, "daemon.log");
 const MANIFEST = path.join(ROOT, "service-manifest.json");
 const LOG_CAP_BYTES = 1_000_000; // 1 MB, single-generation rotation
@@ -56,7 +59,7 @@ ${argv}
 
 export function systemdUnit(exec: string, args: string[]): string {
   return `[Unit]
-Description=agent-switch usage daemon
+Description=agent-nexus usage daemon
 After=network-online.target
 
 [Service]
@@ -148,11 +151,11 @@ export function serviceInstall(log: (line: string) => void = console.log): void 
     writeManifest([plist]);
     log(`Installed LaunchAgent ${plist} (loaded).`);
   } else if (process.platform === "linux") {
-    const unit = path.join(os.homedir(), ".config", "systemd", "user", "agent-switch.service");
+    const unit = path.join(os.homedir(), ".config", "systemd", "user", SYSTEMD_UNIT);
     fs.mkdirSync(path.dirname(unit), { recursive: true });
     fs.writeFileSync(unit, systemdUnit(exec, args));
     spawnSync("systemctl", ["--user", "daemon-reload"], { stdio: "ignore" });
-    const r = spawnSync("systemctl", ["--user", "enable", "--now", "agent-switch.service"], { encoding: "utf8" });
+    const r = spawnSync("systemctl", ["--user", "enable", "--now", SYSTEMD_UNIT], { encoding: "utf8" });
     if (r.status !== 0) log(`(note: \`systemctl --user enable --now\` returned nonzero — unit written to ${unit}; enable manually if needed)`);
     writeManifest([unit]);
     log(`Installed systemd user unit ${unit}.`);
@@ -174,7 +177,7 @@ export function serviceUninstall(): void {
       fs.rmSync(f, { force: true });
     }
   } else if (process.platform === "linux") {
-    spawnSync("systemctl", ["--user", "disable", "--now", "agent-switch.service"], { stdio: "ignore" });
+    spawnSync("systemctl", ["--user", "disable", "--now", SYSTEMD_UNIT], { stdio: "ignore" });
     for (const f of files) fs.rmSync(f, { force: true });
     spawnSync("systemctl", ["--user", "daemon-reload"], { stdio: "ignore" });
   } else if (process.platform === "win32") {

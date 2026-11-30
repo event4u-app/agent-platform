@@ -150,7 +150,7 @@ export function cmdUninstall(flags: Record<string, string | boolean> = {}): void
   if (removedLaunchers > 0) console.log(`Removed ${removedLaunchers} app launcher(s) from ~/Applications/Agent Switch.`);
   if (removedEntries > 0) console.log(`Removed ${removedEntries} Claude keychain entr(y/ies).`);
   console.log("Follow-ups (manual, if you set them up):");
-  console.log("  - `npm uninstall -g @event4u/agent-switch`  (or `npm unlink -g @event4u/agent-switch` for a source checkout)");
+  console.log("  - `npm uninstall -g @event4u/agent-nexus`  (or `npm unlink -g @event4u/agent-nexus` for a source checkout)");
   console.log("  - remove the `agent-switch shellenv` line from your shell rc");
 }
 

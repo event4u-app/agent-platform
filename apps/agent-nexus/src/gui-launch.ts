@@ -3,7 +3,7 @@
  *
  * The GUI is a native (Tauri) binary. Rather than ship it through npm, this
  * downloads the prebuilt artifact from the matching GitHub Release on first
- * use, caches it under ~/.agent-switch/gui/<version>/, and launches it. A
+ * use, caches it under ~/.agent-switch/gui-nexus/<version>/, and launches it. A
  * release-downloaded, cached binary avoids the browser-download Gatekeeper
  * quarantine, and reuses the artifacts the release already publishes.
  *
@@ -26,12 +26,13 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ROOT } from "./profiles.js";
+import { TAG_PREFIX } from "./updates.js";
 
 import { defaultSignEnv, stabilizeSignature } from "./mac-signing.js";
 
 /** The repo whose GitHub Releases carry the GUI artifacts. */
-const UPDATE_REPO = "event4u-app/agent-switch";
-export const CACHE_ROOT = path.join(ROOT, "gui");
+export const UPDATE_REPO = "event4u-app/agent-platform";
+export const CACHE_ROOT = path.join(ROOT, "gui-nexus");
 
 /** The running CLI's version, from the package's own package.json. */
 function currentVersion(): string {
@@ -96,9 +97,9 @@ export function guiLaunchArgv(kind: GuiKind, target: string): { program: string;
  *  process-list snapshot. Specific enough not to match the Node CLI itself
  *  (whose command line is `node …/dist/index.js`). Pure. */
 export function guiProcessSignature(kind: GuiKind): string {
-  if (kind === "app") return "agent-switch.app/Contents/MacOS/agent-switch"; // the running .app binary
-  if (kind === "appimage") return "agent-switch.AppImage";
-  return "agent-switch.exe"; // win: the portable exe, cached under this name
+  if (kind === "app") return "agent-nexus.app/Contents/MacOS/agent-nexus"; // the running .app binary
+  if (kind === "appimage") return "agent-nexus.AppImage";
+  return "agent-nexus.exe"; // win: the portable exe, cached under this name
 }
 
 /** Whether `signature` appears in a process-list snapshot. Pure. */
@@ -143,6 +144,7 @@ interface Asset {
 interface Release {
   tag_name?: string;
   draft?: boolean;
+  prerelease?: boolean;
   assets?: { name: string; browser_download_url: string }[];
 }
 
@@ -166,8 +168,8 @@ export function guiSkewNotice(cliVersion: string, guiVersion: string, why: "no-b
   const gui = guiCacheVersion(guiVersion);
   if (cli === gui) return null;
   return why === "no-build"
-    ? `The GUI for agent-switch ${cli} is not built yet — launching the GUI ${gui}, which may not match this CLI.`
-    : `No GUI build for agent-switch ${cli} could be downloaded — launching the cached GUI ${gui}, which may not match this CLI.`;
+    ? `The GUI for agent-nexus ${cli} is not built yet — launching the GUI ${gui}, which may not match this CLI.`
+    : `No GUI build for agent-nexus ${cli} could be downloaded — launching the cached GUI ${gui}, which may not match this CLI.`;
 }
 
 /** The highest `x.y.z` among cache folder names, or null. Pure. */
@@ -182,10 +184,17 @@ export function newestCachedVersion(names: readonly string[]): string | null {
   return best?.v ?? null;
 }
 
+/** This product's releases from the platform repository, each tag reduced to
+ *  its version. */
+export function ownReleases(releases: readonly Release[]): Release[] {
+  return releases.flatMap((r) => (r.tag_name?.startsWith(TAG_PREFIX) ? [{ ...r, tag_name: r.tag_name.slice(TAG_PREFIX.length) }] : []))
+    .filter((r) => r.prerelease !== true && /^\d+\.\d+\.\d+/.test(r.tag_name ?? ""));
+}
+
 /** The GUI asset from this version's release, else from the newest release
  *  that has one. Null when GitHub cannot be reached or none has one. */
 async function findAsset(version: string, match: RegExp): Promise<(Asset & { tag: string }) | null> {
-  const headers = { Accept: "application/vnd.github+json", "User-Agent": "@event4u/agent-switch gui-launch" };
+  const headers = { Accept: "application/vnd.github+json", "User-Agent": "@event4u/agent-nexus gui-launch" };
   const get = async (ref: string): Promise<unknown> => {
     try {
       const res = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/${ref}`, { headers });
@@ -194,16 +203,16 @@ async function findAsset(version: string, match: RegExp): Promise<(Asset & { tag
       return null;
     }
   };
-  const own = (await get(`releases/tags/${version}`)) as Release | null;
-  const hit = own ? pickReleaseAsset([own], match) : null;
+  const own = (await get(`releases/tags/${TAG_PREFIX}${version}`)) as Release | null;
+  const hit = own ? pickReleaseAsset(ownReleases([{ ...own, prerelease: false }]), match) : null;
   if (hit) return hit;
-  const list = await get("releases?per_page=30");
-  return Array.isArray(list) ? pickReleaseAsset(list as Release[], match) : null;
+  const list = await get("releases?per_page=100");
+  return Array.isArray(list) ? pickReleaseAsset(ownReleases(list as Release[]), match) : null;
 }
 
 /** Download `url` to `dest` (follows redirects via global fetch). */
 async function download(url: string, dest: string): Promise<void> {
-  const res = await fetch(url, { headers: { "User-Agent": "@event4u/agent-switch gui-launch" } });
+  const res = await fetch(url, { headers: { "User-Agent": "@event4u/agent-nexus gui-launch" } });
   if (!res.ok) throw new Error(`download failed: ${res.status} ${url}`);
   const buf = Buffer.from(await res.arrayBuffer());
   fs.writeFileSync(dest, buf);
@@ -213,7 +222,7 @@ async function download(url: string, dest: string): Promise<void> {
  *  version cache, and return the path to launch. */
 async function ensureGuiArtifact(spec: { match: RegExp; kind: GuiKind }): Promise<string> {
   const version = currentVersion();
-  const launchName = spec.kind === "app" ? "agent-switch.app" : spec.kind === "appimage" ? "agent-switch.AppImage" : "agent-switch.exe";
+  const launchName = spec.kind === "app" ? "agent-nexus.app" : spec.kind === "appimage" ? "agent-nexus.AppImage" : "agent-nexus.exe";
   const cached = (v: string): string | null => {
     const p = path.join(CACHE_ROOT, v, launchName);
     if (!fs.existsSync(p)) return null;

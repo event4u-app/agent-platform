@@ -1,5 +1,5 @@
 // Every path of the product's state follows AGENT_SWITCH_HOME, so a test or a
-// development build cannot reach the installed product's data (platform 1.4).
+// development build cannot reach the installed product's data.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -18,9 +18,9 @@ function sources(dir: string, suffix: string): string[] {
   });
 }
 
-test("the GUI cache lies below the state root", async () => {
+test("the GUI cache lies below the state root, apart from Switch's own", async () => {
   const { CACHE_ROOT } = await import("../src/gui-launch.js");
-  assert.equal(CACHE_ROOT, path.join(state, "gui"));
+  assert.equal(CACHE_ROOT, path.join(state, "gui-nexus"));
 });
 
 test("the signing identity lies below the state root", async () => {

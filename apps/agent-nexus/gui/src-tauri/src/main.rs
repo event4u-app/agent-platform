@@ -275,7 +275,7 @@ fn main() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-            let show = MenuItem::with_id(app, "show", "Show agent-switch", true, None::<&str>)?;
+            let show = MenuItem::with_id(app, "show", "Show Agent Nexus", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
 
@@ -288,7 +288,7 @@ fn main() {
             TrayIconBuilder::with_id("main-tray")
                 .icon(tray_icon)
                 .icon_as_template(true)
-                .tooltip("agent-switch")
+                .tooltip("Agent Nexus")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {

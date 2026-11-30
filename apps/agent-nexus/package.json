@@ -1,13 +1,14 @@
 {
-  "name": "@event4u/agent-switch",
+  "name": "@event4u/agent-nexus",
   "version": "2.12.0",
   "description": "Claude Code, Codex and Antigravity accounts signed in side by side; each session starts on the one with the most left.",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/event4u-app/agent-switch.git"
+    "url": "git+https://github.com/event4u-app/agent-platform.git"
   },
   "type": "module",
   "bin": {
+    "agent-nexus": "dist/index.js",
     "agent-switch": "dist/index.js"
   },
   "files": [
@@ -48,8 +49,8 @@
     "cli",
     "developer-tools"
   ],
-  "homepage": "https://event4u-app.github.io/agent-switch/",
+  "homepage": "https://event4u-app.github.io/agent-platform/agent-nexus/",
   "bugs": {
-    "url": "https://github.com/event4u-app/agent-switch/issues"
+    "url": "https://github.com/event4u-app/agent-platform/issues"
   }
 }

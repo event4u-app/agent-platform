@@ -86,7 +86,7 @@ fn ensure_window(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
         return Ok(win);
     }
     WebviewWindowBuilder::new(app, TRAY_WINDOW_LABEL, WebviewUrl::App("tray.html".into()))
-        .title("agent-switch")
+        .title("Agent Nexus")
         .inner_size(TRAY_W, TRAY_H)
         .transparent(true)
         .decorations(false)
