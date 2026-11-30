@@ -3,7 +3,7 @@
 > Built by `agent-config code-graph map`; the commit it describes and its freshness are in `manifest.json` — compare that commit with HEAD yourself.
 > Deterministic, no model call. Rebuild with `agent-config code-graph map`; never edit by hand.
 
-**965 files · 34 areas · 15142 trusted links · guess share 7 %**
+**965 files · 34 areas · 15144 trusted links · guess share 7 %**
 
 Thresholds: seed 42 · infrastructure above in-degree 68 · areas under 3 files fold into "small parts" · an area above 25 % is split once · lists capped at 15.
 
@@ -25,7 +25,7 @@ Top findings:
 - 11 file cycles
 - no layers.yaml, so no layer breaches checked
 - 3 dead files (exports unchecked: the extractor records no exportedness, so an exported but unimported file counts as dead; entry files and files reached by a guessed link are never counted)
-- hotspot `gui/src/ipc.ts`: 108 commits × 2326 lines
+- hotspot `gui/src/ipc.ts`: 109 commits × 2326 lines
 - hotspot `gui/package-lock.json`: 33 commits × 7029 lines
 
 ## Knowledge areas
@@ -71,7 +71,7 @@ test joins the area of the file it links to most, so an area changes only when i
 | [gui-src-redesign-tray](code/areas/gui-src-redesign-tray.md) | gui/src/redesign/tray | 7 | 35.3 % | 42.9 % | 0 % | `bridge.ts`, `TrayApp.tsx`, `Tray.tsx` |
 | [gui-src-v3-board](code/areas/gui-src-v3-board.md) | gui/src/v3/board | 7 | 77.1 % | 14.3 % | 0 % | `types.ts`, `BoardPage.tsx`, `ArenaBoard.tsx` |
 | [gui-src-v3-themes](code/areas/gui-src-v3-themes.md) | gui/src/v3/themes | 6 | 42 % | 50 % | 0 % | `resolve.ts`, `registry.ts`, `settings.test.tsx` |
-| [src-timeline](code/areas/src-timeline.md) | src/timeline | 6 | 45.8 % | 50 % | 0 % | `events.ts`, `claude.ts`, `timeline-claude.test.ts` |
+| [src-timeline](code/areas/src-timeline.md) | src/timeline | 6 | 45.5 % | 50 % | 0 % | `events.ts`, `claude.ts`, `timeline-claude.test.ts` |
 | [gui-src-redesign](code/areas/gui-src-redesign.md) | gui/src/redesign | 5 | 5.7 % | 0 % | 0 % | `Hosts.tsx`, `Shell.tsx`, `shortcuts.ts` |
 
 9 smaller areas are listed in `code/map.json` and in `index.html`.
