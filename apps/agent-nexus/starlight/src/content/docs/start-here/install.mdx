@@ -56,6 +56,42 @@ left in the folder, only gets a note. Released versions of Agent Switch (2.14.3 
 do not check this, so their installer or self-update can put Agent Switch back
 next to Agent Nexus; remove it again in that case.
 
+**Moving to Agent Nexus from Agent Switch** (or back): run the replace from the
+product you want, because the other one loses its command half-way:
+
+```bash
+npx @event4u/agent-nexus replace --plan   # what it would do; changes nothing
+npx @event4u/agent-nexus replace          # asks, then does it (--yes: no question)
+```
+
+It stops Agent Switch's background service and daemon, removes its app's login
+item, points the managed Claude hooks at Agent Nexus, swaps the npm packages
+(and with them the `agent-switch` command), registers Agent Nexus's service if
+there was one, and records Agent Nexus as the owner in `~/.agent-switch/owner.json`.
+The Agent Switch app goes to the Trash (macOS) or its cached copy is deleted.
+Profiles, credentials, usage history and routing stay where they are. Open a
+new terminal afterwards. Going back works the same way with
+`npx @event4u/agent-switch replace`; it refuses while Agent Nexus rules are in
+use that Agent Switch would not follow (remote routing rules, protection
+defaults, account pins) and lists them.
+
+It also refuses, changes nothing and lists why when: the Agent Switch app is
+running; a sign-in, an account move or a session is running; Agent Switch was
+installed with a native package or installer (remove that first); or a file has
+a newer format than this version reads. If a replace is interrupted, both
+products wait until you run `npx @event4u/agent-nexus replace --recover` to finish
+it or `--abort` to undo it (possible until the owner record has changed). It
+keeps copies of the files it changes, never of credentials, and deletes them
+when it is done.
+
+**macOS permissions after a move.** macOS keeps privacy permissions per app, so
+the ones you gave the old app do not carry over: notifications, and for Agent
+Nexus also Automation of Mail (login mail). The new app asks again the first
+time it needs one. If it does not ask, or you declined, allow it in System
+Settings → Notifications and System Settings → Privacy & Security → Automation;
+you can remove the old app from those lists. Keychain entries of your accounts
+are not affected.
+
 ## Start the desktop app
 
 ```bash

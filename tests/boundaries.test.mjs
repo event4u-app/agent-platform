@@ -68,6 +68,9 @@ test("the install check may name Nexus's package as data, and nothing else may",
   assert.match(importing.stderr, /agent-nexus\/src\/engine\.js/);
   const exact = run("--root", tree({ "apps/agent-switch/src/other-product.ts": 'const n = await import("@event4u/agent-nexus");\n' }));
   assert.equal(exact.status, 1, "an import of the bare name still fails there");
+  assert.equal(run("--root", tree({ "apps/agent-switch/scripts/preinstall.mjs": named })).status, 0, "the npm preinstall check names it as data too");
+  assert.equal(run("--root", tree({ "apps/agent-switch/scripts/release.mjs": named })).status, 1, "no other script");
+  assert.equal(run("--root", tree({ "apps/agent-switch/scripts/preinstall.mjs": 'const n = await import("@event4u/agent-nexus");\n' })).status, 1);
 });
 
 test("a missing Switch module fails instead of passing", () => {

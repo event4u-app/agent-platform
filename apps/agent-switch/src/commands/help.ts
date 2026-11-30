@@ -86,6 +86,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-switch keep-signed-in [on|off|status] [--json]   let the service keep unused logins from lapsing (default on)
   agent-switch auto-reset [on|off|status] [--json]   at 100 % the service redeems one banked Codex reset by itself, once per cycle (default off)
   agent-switch uninstall [--force]             remove all agent-switch data + daemon
+  agent-switch replace [--plan] [--yes] [--recover|--abort] [--json]   take over from Agent Nexus, keeping every account (run it as \`npx @event4u/agent-switch replace\`)
   agent-switch usage history [--provider P] [--profile <name>] [--json]   daemon-recorded usage samples per profile
   agent-switch tooling [--json]                ecosystem tool readout (agent-config, rtk, provider CLIs)
   agent-switch tooling install|upgrade <tool>  install/upgrade an ecosystem tool (agent-config, rtk, claude, codex)

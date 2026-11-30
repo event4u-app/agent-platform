@@ -58,6 +58,30 @@ for (const [first, second] of [
   });
 }
 
+for (const [ownerModule, otherModule] of [
+  ["agent-nexus", "agent-switch"],
+  ["agent-switch", "agent-nexus"],
+]) {
+  test(`with the state folder owned by ${ownerModule}, ${otherModule}'s service never writes, also when it starts first`, { timeout: 60_000 }, async (t) => {
+    const { state, env } = emptyState();
+    fs.writeFileSync(path.join(state, "owner.json"), JSON.stringify({ v: 1, product: `@event4u/${ownerModule}`, generation: 1, command: null, service: "x", autostart: "x", since: "x" }));
+    const loser = start(t, otherModule, env);
+    assert.ok(await until(() => loser.exited), `${otherModule} kept running:\n${loser.output}`);
+    assert.match(loser.output, /not the owner of this state folder/);
+    assert.equal(fs.existsSync(path.join(state, "daemon.pid")), false, "it took no lock");
+    const winner = start(t, ownerModule, env);
+    assert.ok(await until(() => fs.existsSync(path.join(state, "daemon.pid")) && owner(state) === winner.child.pid), winner.output);
+  });
+}
+
+test("while a replace is pending, neither service writes", { timeout: 60_000 }, async (t) => {
+  const { state, env } = emptyState();
+  fs.writeFileSync(path.join(state, "replace.json"), JSON.stringify({ v: 1, id: "r", from: "@event4u/agent-switch", to: "@event4u/agent-nexus", done: [] }));
+  const both = [start(t, "agent-switch", env), start(t, "agent-nexus", env)];
+  assert.ok(await until(() => both.every((r) => r.exited)), both.map((r) => r.output).join("\n"));
+  assert.equal(fs.existsSync(path.join(state, "daemon.pid")), false);
+});
+
 test("started at the same moment, exactly one service stays", { timeout: 180_000 }, async (t) => {
   for (let round = 0; round < 15; round++) {
     const { state, env } = emptyState();

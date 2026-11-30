@@ -1716,6 +1716,10 @@ test("activate --auto: an installed build (under node_modules) takes terminals o
     assert.equal(r.cli, cli);
     assert.equal(r.service, "not-installed");
     assert.equal(fs.readFileSync(path.join(home, "active-cli"), "utf8").trim(), cli);
+    const owner = JSON.parse(fs.readFileSync(path.join(home, "owner.json"), "utf8"));
+    assert.equal(owner.product, "@event4u/agent-switch", "the claim is recorded");
+    assert.equal(owner.command, cli);
+    assert.equal(owner.service, "com.event4u.agent-switch");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(prefix, { recursive: true, force: true });
@@ -1749,6 +1753,62 @@ test("with Agent Nexus installed, activate, service install/start and shellenv i
     assert.equal(fs.existsSync(path.join(home, ".zshrc")), false, "the shell integration was not installed");
     const list = spawnSync("node", [CLI, "list", "--json"], { env, encoding: "utf8" });
     assert.equal(list.status, 0, "a read-only command keeps working");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+/** A home whose state folder names `product` in its owner record, with no install of it anywhere. */
+function homeOwnedBy(record: object | string, file = "owner.json"): { home: string; state: string; env: NodeJS.ProcessEnv } {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-owned-"));
+  const state = path.join(home, ".agent-switch");
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, file), typeof record === "string" ? record : JSON.stringify(record));
+  return { home, state, env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, ".config"), AGENT_SWITCH_HOME: state } };
+}
+
+for (const [what, record, file, message] of [
+  ["the owner record names Agent Nexus", { v: 1, product: NEXUS.npm, generation: 2, command: null, service: NEXUS.label, autostart: NEXUS.bundleId, since: "x" }, "owner.json", /Agent Nexus is installed for this user[\s\S]*npx @event4u\/agent-switch replace/],
+  ["a replace is pending", { v: 1, id: "r1", from: NEXUS.npm, to: "@event4u/agent-switch", steps: [] }, "replace.json", /replace of Agent Nexus with Agent Switch is in progress[\s\S]*replace --recover/],
+] as const) {
+  test(`when ${what}, activate, service install/start, shellenv install and the daemon refuse and change nothing`, gate, () => {
+    const { home, state, env } = homeOwnedBy(record, file);
+    try {
+      for (const args of [["activate", "--json"], ["service", "install"], ["service", "start"], ["shellenv", "install", "--shell", "zsh"]]) {
+        const r = spawnSync("node", [CLI, ...args], { env, encoding: "utf8" });
+        assert.notEqual(r.status, 0, `${args.join(" ")} must refuse`);
+        assert.match(r.stderr, message, args.join(" "));
+      }
+      const daemon = spawnSync("node", [CLI, "service", "run"], { env, encoding: "utf8", timeout: 20_000 });
+      assert.equal(daemon.status, 0, daemon.stderr);
+      assert.match(daemon.stdout + daemon.stderr, /not the owner of this state folder/);
+      assert.equal(fs.existsSync(path.join(state, "daemon.pid")), false, "the daemon took no lock");
+      assert.equal(fs.existsSync(path.join(state, "active-cli")), false, "activate wrote nothing");
+      assert.equal(fs.existsSync(path.join(state, "service-manifest.json")), false, "no service was registered");
+      assert.equal(fs.existsSync(path.join(home, ".zshrc")), false);
+      assert.equal(spawnSync("node", [CLI, "list", "--json"], { env, encoding: "utf8" }).status, 0, "a read-only command keeps working");
+      // Any command that writes is fenced too; `uninstall --force` would delete the shared folder.
+      for (const args of [["map", "work", path.join(home, "code")], ["uninstall", "--force"], ["mcp", "serve"]]) {
+        const r = spawnSync("node", [CLI, ...args], { env, encoding: "utf8", input: "" });
+        assert.notEqual(r.status, 0, `${args.join(" ")} must refuse`);
+        assert.match(r.stderr, message, args.join(" "));
+      }
+      assert.ok(fs.existsSync(path.join(state, file)), "the state folder is still there");
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+}
+
+test("replace runs no layout migration: a refused plan moves no profile", gate, () => {
+  const { home, state, env } = homeOwnedBy({ v: 1, id: "r1", from: NEXUS.npm, to: "@event4u/agent-switch", done: [] }, "replace.json");
+  try {
+    fs.mkdirSync(path.join(state, "work", "config"), { recursive: true });
+    fs.writeFileSync(path.join(state, "work", "config", ".credentials.json"), "{}");
+    const r = spawnSync("node", [CLI, "replace", "--plan"], { env, encoding: "utf8" });
+    assert.notEqual(r.status, 0);
+    assert.ok(fs.existsSync(path.join(state, "work", "config", ".credentials.json")), "the v1 profile was not moved");
+    assert.equal(fs.existsSync(path.join(state, "claude")), false);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

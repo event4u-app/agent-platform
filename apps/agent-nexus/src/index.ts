@@ -13,12 +13,14 @@
  */
 
 import { die, migrateLegacyLayout, ROOT } from "./profiles.js";
+import { fenceRefusal } from "./ownership.js";
 import { parseArgs, parseExec, parseRun } from "./args.js";
 import { runDoctor } from "./doctor.js";
 import { TOOL_IDS } from "./tooling.js";
 import { currentVersion } from "./updates.js";
 import { printCswapList } from "./cswap-list.js";
 import { cmdService } from "./service.js";
+import { cmdReplace } from "./replace.js";
 import { cmdAppSettings, cmdApps, cmdDesktop, cmdLauncher, cmdOpen, cmdSignInBrowser, cmdWeb } from "./commands/desktop.js";
 import { cmdBrowser } from "./commands/browser.js";
 import { usage } from "./commands/help.js";
@@ -113,6 +115,13 @@ import { cmdLimits, cmdLink, cmdMcpServe, cmdPace, cmdSwitch } from "./commands/
 import { cmdAuthStatus, cmdAutoswitch, cmdProtection, cmdReset, cmdStatus, cmdUsageHistory } from "./commands/usage.js";
 import { runProgramStatus } from "./program-status.js";
 
+/** Commands that only read, or that carry their own owner check (`activate`, `service`). */
+const UNFENCED = new Set([
+  "help", "--help", "-h", "version", "--version", "list", "ls", "--list", "status", "current", "whoami",
+  "mappings", "doctor", "check-update", "check-updates", "shellenv", "auth-status", "limits", "usage",
+  "gui", "activate", "service",
+]);
+
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const { cmd, providerId, providerExplicit, positional, flags } = parseArgs(argv);
@@ -130,6 +139,14 @@ async function main(): Promise<void> {
   if (cmd === "__statusline") return cmdStatusline(); // internal: Claude's statusLine, prints nothing
   if (cmd === "launch") return cmdLaunch(rest); // the shell wrapper's call; claude's own flags follow --, never parsed here
   if (cmd === "__program-status") return runProgramStatus(positional[0] ?? die("usage: agent-switch __program-status <state file>")); // internal: a hosted window's pipe-pane reader
+  // Before the migration: a replace must not move profiles it may still refuse to take over.
+  if (cmd === "replace") return cmdReplace(flags);
+  // While the other product owns the folder or a replace runs, only reading
+  // commands run here; `uninstall --force` alone would delete every account.
+  if (cmd !== undefined && !UNFENCED.has(cmd)) {
+    const fenced = fenceRefusal(ROOT);
+    if (fenced) die(fenced);
+  }
 
   // A bare `agent-switch` (no command) launches the GUI, which reads profiles —
   // so it runs the migration too. Only pure help / shellenv skip it.
@@ -187,6 +204,7 @@ async function main(): Promise<void> {
     case "auto-reset": return cmdAutoReset(positional[0], !!flags.json);
     case "prompt-suggestions": return cmdPromptSuggestions(positional[0], !!flags.json);
     case "uninstall": return cmdUninstall(flags);
+    case "replace": return cmdReplace(flags); // dispatched above; kept for the CLI reference
     case "run": {
       let r: ReturnType<typeof parseRun>;
       try { r = parseRun(rest); } catch (e) { die((e as Error).message); }

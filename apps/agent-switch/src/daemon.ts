@@ -67,6 +67,7 @@ import { candidatesFor } from "./link/candidates.js";
 import { projectedAtReset } from "./link/pace.js";
 import { raiseAsks } from "./link/raise.js";
 import { FRESH_USAGE_MS } from "./dir-resolve.js";
+import { fenceRefusal } from "./ownership.js";
 
 /** Append an event to the shared log and, when the operator opted into
  *  daemon-side OS notifications, fire a desktop notification too — marking the
@@ -921,8 +922,19 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
   const log = opts.log ?? ((l: string) => console.log(`[daemon] ${new Date().toISOString()} ${l}`));
   const baseInterval = Math.max(opts.intervalMs ?? MIN_INTERVAL_MS, MIN_INTERVAL_MS);
 
+  // Asked again once the lock is held: a replace can commit between the two.
+  const fenced = () => fenceRefusal(ROOT);
+  if (fenced()) {
+    log(`not the owner of this state folder — exiting. ${fenced()}`);
+    return;
+  }
   if (!acquireSingleInstance(process.pid)) {
     log("another daemon is already running — exiting.");
+    return;
+  }
+  if (fenced()) {
+    releaseSingleInstance(process.pid);
+    log("not the owner of this state folder — exiting.");
     return;
   }
   let running = true;

@@ -82,4 +82,9 @@ describe("startup", () => {
     expect(otherProductRefusal(new Error("error: Agent Nexus is installed for this user. X"))).toMatch(/^Agent Nexus is installed/);
     expect(otherProductRefusal(new Error("error: something else broke"))).toBeNull();
   });
+
+  it("a replace in progress and an owner record that cannot be read block too", () => {
+    expect(otherProductRefusal(new Error("error: A replace of Agent Nexus with Agent Switch is in progress (x). Retry"))).toMatch(/^A replace of Agent Nexus/);
+    expect(otherProductRefusal(new Error("error: Cannot verify ownership of /h/.agent-switch/owner.json. Nothing"))).toMatch(/^Cannot verify ownership/);
+  });
 });

@@ -11,13 +11,15 @@
     "agent-switch": "dist/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "scripts/preinstall.mjs"
   ],
   "publishConfig": {
     "access": "public",
     "provenance": true
   },
   "scripts": {
+    "preinstall": "node scripts/preinstall.mjs",
     "build": "tsc && chmod +x dist/index.js",
     "prepare": "npm run build",
     "prepack": "node scripts/prepack-check.mjs",

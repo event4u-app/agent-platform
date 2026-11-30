@@ -50,7 +50,7 @@ export async function reconcileShare(d: ShareDeps = shareDeps): Promise<"linked"
 /** The CLI's refusal when the other product is installed for this user, else null. */
 export function otherProductRefusal(e: unknown): string | null {
   const msg = e instanceof Error ? e.message : String(e);
-  const at = msg.search(/Agent (Switch|Nexus) is installed for this user/);
+  const at = msg.search(/Agent (Switch|Nexus) is installed for this user|A replace of Agent (Switch|Nexus) with Agent (Switch|Nexus) is in progress|Cannot verify ownership of /);
   return at < 0 ? null : msg.slice(at);
 }
 
