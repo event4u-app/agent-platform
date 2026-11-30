@@ -111,6 +111,21 @@ describe("PromptStrip — the compact hint's strip, for the last message (owner,
 });
 
 describe("the chat's strip", () => {
+  it("sits above the earlier-turns strip (owner, 2026-11-30)", async () => {
+    const events = fx.transcript as AsEvent[];
+    render(<ChatTimeline events={events} earlier={{ prompts: 3, load: async () => {}, all: async () => events }} />);
+    const log = screen.getByLabelText("Conversation");
+    Object.defineProperty(log, "scrollHeight", { configurable: true, value: 5000 });
+    Object.defineProperty(log, "clientHeight", { configurable: true, value: 400 });
+    fireEvent.scroll(log, { target: { scrollTop: 64 * 12 } });
+    // The list reads the scroll position on the next frame.
+    const strip = await screen.findByRole("status", { name: "Your last message" });
+    const earlier = screen.getByText("The conversation starts earlier.");
+    const follows = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(strip, earlier)).toBe(true);
+    expect(follows(earlier, log)).toBe(true);
+  });
+
   it("is not shown while the view starts at the top, where the first prompt is in view", () => {
     render(<ChatTimeline events={fx.transcript as AsEvent[]} />);
     expect(screen.getByLabelText("Conversation")).toBeTruthy();

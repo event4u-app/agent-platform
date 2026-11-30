@@ -1,15 +1,14 @@
-/** The chat view of one session (spec §10.8): its timeline over the bridge, the
- *  composer, and a one-line header with model, mode and what the last turn cost. */
+/** The chat view of one session (spec §10.8): its timeline over the bridge and the composer. No header line of
+ *  its own: model and mode are shown elsewhere in the view, and cost is wrong on a subscription (owner, 2026-11-30). */
 
 import { useMemo, useRef, useState } from "react";
 
 import { ChatTimeline, copyRows } from "./chat.js";
 import { useCopySource } from "./copy-source.js";
 import { useTurnStop } from "./turn-stop.js";
-import { Composer, MODE_LABEL, type ImageOpen } from "./composer.js";
+import { Composer, type ImageOpen } from "./composer.js";
 import { fold } from "./timeline.js";
 import type { BridgeActions, BridgeState } from "./adapter/useBridge.js";
-import { modelLabel } from "./model-label.js";
 import { DropOverlay, useFileDrop, type Dropped } from "./file-drop.js";
 import { ImageEditor } from "./image-editor/ImageEditor.js";
 import { dataUrl } from "./image-editor/image-source.js";
@@ -27,7 +26,6 @@ export function matchSent(sent: readonly Sent[], taken: ReadonlySet<number>, row
   return sent.findIndex((s, i) => !taken.has(i) && s.text.trim() === row.text.trim() && s.shots.length === row.images);
 }
 
-const secs = (ms: number | null) => (ms === null ? null : ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`);
 
 /** The image open in the editor sub-view of a session. */
 interface Editing {
@@ -59,7 +57,6 @@ export const SKIPPED = "The user skipped this question in Agent Switch; go on wi
 export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title }: { /** The session's title, for the editor sub-view's "Back to …". */ title?: string; /** The stop key's label (keys.stopTurn). */ stopKbd?: string; b: BridgeState & BridgeActions; /** The chat's key before the agent names its own; says which agent asks. */ sessionKey?: string; findFiles?: (query: string) => Promise<string[]>; worktreeOf?: (agentId: string) => string | null }) {
   const agent = (b.session?.key ?? sessionKey ?? "").startsWith("codex/") ? "Codex" : "Claude";
   const f = useMemo(() => fold(b.events), [b.events]);
-  const cost = useMemo(() => b.events.reduce((n, e) => (e.t === "turn.end" && e.costUsd ? n + e.costUsd : n), 0), [b.events]);
   const running = b.status === "ready" && b.turnOpen;
   // Copy conversation sits in the session's ⋯ menu (proposal C).
   // ⌘. (the window's stopTurn) stops this chat's turn from anywhere in the window, under the tab's key.
@@ -121,6 +118,10 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title 
       <p role="status" className="shrink-0 border-b border-ac-line bg-ac-raise px-4 py-1.5 text-xs text-ac-muted">
         The chat ended. The session stays; open it again to continue.
       </p>
+    ) : b.status === "starting" ? (
+      <p role="status" className="shrink-0 border-b border-ac-line bg-ac-raise px-4 py-1.5 text-xs text-ac-muted">
+        Connecting…
+      </p>
     ) : null;
   return (
     <div ref={zone} data-chat-drop="" className="relative flex min-h-0 flex-1 flex-col">
@@ -152,26 +153,6 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title 
         />
       )}
       <div data-chat-body="" aria-hidden={editing ? true : undefined} className={cn("min-h-0 flex-1 flex-col", editing ? "hidden" : "flex")}>
-      <div className="flex h-7 shrink-0 items-center gap-2 border-b border-ac-line px-4 text-[11px] text-ac-muted">
-        <span className="font-ac-mono" title={b.session?.model ?? undefined}>{modelLabel(b.session?.model) ?? "…"}</span>
-        <span>·</span>
-        <span>{MODE_LABEL[b.mode]}</span>
-        {f.lastTurn && (
-          <>
-            <span>·</span>
-            <span>last turn {secs(f.lastTurn.durationMs) ?? "—"}</span>
-          </>
-        )}
-        {cost > 0 && (
-          <>
-            <span>·</span>
-            <span title="What the turns in this window cost, as Claude reports it">${cost.toFixed(cost < 1 ? 3 : 2)}</span>
-          </>
-        )}
-        <span className="ml-auto flex items-center gap-2">
-          {b.status === "starting" && <span>Connecting…</span>}
-        </span>
-      </div>
       <ChatTimeline
         copyBar={false}
         events={b.events}

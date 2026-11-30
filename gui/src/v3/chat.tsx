@@ -475,13 +475,14 @@ export function ChatTimeline({ events, on = {}, notice, copyBar = true, agent, e
           <CopyConversation rows={f.rows} full={earlier ? () => earlier.all().then((all) => fold(all).rows) : undefined} />
         </div>
       )}
+      {/* The prompt the view is answering, only while it is scrolled out of view (owner, 2026-11-29); "starts
+          earlier" sits under it (owner, 2026-11-30). */}
+      {f.rows.length > 0 && pinned && context && <PromptStrip key={pinned.id} recent={context.recent} first={context.first} loadFirst={context.first == null ? loadFirst : undefined} />}
       {earlier && <EarlierTurns prompts={earlier.prompts} load={earlier.load} />}
       {f.rows.length === 0 ? (
         <p className="m-auto text-[13px] text-ac-muted">Nothing in this session yet.</p>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
-          {/* The prompt the view is answering, only while it is scrolled out of view (owner, 2026-11-29). */}
-          {pinned && context && <PromptStrip key={pinned.id} recent={context.recent} first={context.first} loadFirst={context.first == null ? loadFirst : undefined} />}
           <VirtualList label="Conversation" className="relative min-h-0 flex-1 overflow-y-auto px-6 py-4" items={f.rows} keyOf={(r) => `${r.k}:${r.id}`} render={(r) => <ChatRowView row={r} on={on} agent={agent} />} onTop={setTop} />
         </div>
       )}
