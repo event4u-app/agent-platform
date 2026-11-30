@@ -154,7 +154,8 @@ test("stepping down removes the shared manifest only while it is Switch's", () =
 });
 
 test("the own registration is named by label and path, never read from the shared manifest", () => {
-  assert.equal(ownRegistration("darwin", "/Users/u"), "/Users/u/Library/LaunchAgents/com.event4u.agent-switch.plist");
-  assert.equal(ownRegistration("linux", "/home/u"), "/home/u/.config/systemd/user/agent-switch.service");
+  // Joined with this host's separator: the platform argument only picks the layout.
+  assert.equal(ownRegistration("darwin", "/Users/u"), path.join("/Users/u", "Library", "LaunchAgents", "com.event4u.agent-switch.plist"));
+  assert.equal(ownRegistration("linux", "/home/u"), path.join("/home/u", ".config", "systemd", "user", "agent-switch.service"));
   assert.equal(ownRegistration("win32", "C:\\Users\\u"), "schtasks:com.event4u.agent-switch");
 });

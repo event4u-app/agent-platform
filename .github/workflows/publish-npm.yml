@@ -91,7 +91,7 @@ jobs:
           tgz="$(npm pack --silent | tail -1)"
           prefix="$(mktemp -d)"
           npm install -g --prefix "$prefix" "./$tgz"
-          "$prefix/bin/agent-switch" --help
+          "$prefix/bin/${{ steps.v.outputs.module }}" --help
 
       - name: Publish via OIDC Trusted Publishing
         if: steps.check.outputs.already_published != 'true'
