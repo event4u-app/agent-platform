@@ -143,7 +143,7 @@ Moves and identity only, no behaviour change.
       service and command names.
       verify: a test fails when a path resolves under the real home while the
       override is set; the real service entry is unchanged after the suite.
-- [ ] **1.5 Give Nexus its identity** (R4, T20) before anything builds it: npm
+- [x] **1.5 Give Nexus its identity** (R4, T20) before anything builds it: npm
       `@event4u/agent-nexus`, bundle id `com.event4u.agent-nexus`, product and
       binary names, update source and tag prefix. Nexus also provides the
       `agent-switch` command (R10); `~/.agent-switch` stays the state root a
@@ -287,7 +287,7 @@ risk register is done.
 
 Can follow the first releases. Each step removes one duplicate.
 
-- [ ] **6.1 Inventory the divergence** of the account layer between the two
+- [x] **6.1 Inventory the divergence** of the account layer between the two
       modules and order the modules to unify.
       verify: the list in `agents/evidence/` names, per module, which behaviour
       wins.

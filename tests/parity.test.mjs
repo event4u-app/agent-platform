@@ -1,4 +1,4 @@
-// Agent Nexus is a superset of Agent Switch (roadmap O1, 4.2): every command
+// Agent Nexus is a superset of Agent Switch: every command
 // Switch dispatches or documents exists in Nexus too.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";

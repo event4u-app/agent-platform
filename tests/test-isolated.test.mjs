@@ -1,4 +1,4 @@
-// The test runner of roadmap step 1.4: nothing a test does may reach the
+// The isolated test runner: nothing a test does may reach the
 // owner's installation.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

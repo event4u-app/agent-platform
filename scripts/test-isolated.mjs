@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs a command so that it cannot touch the installed products (roadmap 1.4):
+// Runs a command so that it cannot touch the installed products:
 // temporary home and state root, own tmux socket, no variables that point at
 // real profiles, and service, keychain and GUI tools replaced by failing stubs.
 //

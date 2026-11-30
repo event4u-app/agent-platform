@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Brings the two release lines of the old repository into their modules, the
-// first time and for every later commit (roadmap R2, steps 1.2 and 1.3).
+// first time and for every later commit, without rewriting history.
 //
 //   node scripts/sync-line.mjs [--source <url|path>] [--check]
 //

@@ -1,4 +1,4 @@
-// Import and catch-up of the two old release lines (roadmap steps 1.2, 1.3),
+// Import and catch-up of the two old release lines,
 // proven on a throw-away old repository.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
