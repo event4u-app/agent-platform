@@ -8,16 +8,17 @@ import { useLimitAutoOpen } from "./limit-open.js";
 import { useNotificationEngine } from "./notifications.js";
 import { usePetAndTray } from "./pet.js";
 import { useSessionsPoll } from "./sessions-poll.js";
-import { useStartupEngines } from "./startup.js";
 import { useUpdateWatchers } from "./updates.js";
 import { useUsageAutoRefresh } from "./usage-refresh.js";
 
+export { useStartupEngines } from "./startup.js";
+
+/** Everything but the start-up claim, which runs first and can stop these. */
 export function useEngines(): void {
   useNotificationEngine();
   useUsageAutoRefresh();
   useSessionsPoll();
   useUpdateWatchers();
   usePetAndTray();
-  useStartupEngines();
   useLimitAutoOpen();
 }

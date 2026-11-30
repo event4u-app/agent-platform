@@ -8,6 +8,7 @@
 import { helloEngine } from "../engine/client.js";
 import { engineAddress } from "../protocol/messages.js";
 import { die, ROOT } from "../profiles.js";
+import { guardInstall } from "../other-product.js";
 import { serviceCli, serviceInstall, serviceRestart, serviceTarget } from "../service.js";
 import { TmuxHost } from "../host/tmux-host.js";
 
@@ -49,6 +50,7 @@ export async function engineStatus(timeoutMs = 800, retryMs = 3000): Promise<Eng
 export async function cmdEngine(sub: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
   const action = sub ?? "status";
   if (action === "restart") {
+    guardInstall();
     // The engine runs inside the background service; restarting that restarts it.
     // A service of another install has no engine for this CLI: asked to restart,
     // it is moved onto this one (a deliberate act, like `activate`).

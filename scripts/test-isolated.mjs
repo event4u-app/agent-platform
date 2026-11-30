@@ -61,6 +61,9 @@ Object.assign(env, {
   XDG_DATA_HOME: path.join(home, ".local", "share"),
   AGENT_SWITCH_HOME: path.join(home, ".agent-switch"),
   AGENT_SWITCH_HOST_SOCKET: socket,
+  // The other-product check reads machine-wide paths (/Applications, Program
+  // Files) and asks launchctl, systemctl, schtasks and reg; here it sees none.
+  AGENT_PLATFORM_PROBE_ROOT: path.join(base, "system"),
   GIT_CONFIG_GLOBAL: gitconfig,
   PATH: `${stubs}${path.delimiter}${env.PATH ?? ""}`,
   // Download caches only; they hold nothing of an installed product.

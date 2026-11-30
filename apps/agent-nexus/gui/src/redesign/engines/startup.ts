@@ -16,8 +16,8 @@
  * Theme and launch-at-login are applied before first paint in main.tsx.
  */
 
-import { useEffect } from "react";
-import { activateCli, setMinimizeToDock, shareOff, shareOn, shareStatus, type ShareStatus } from "../../ipc.js";
+import { useEffect, useState } from "react";
+import { activateCli, applyAutostartDefault, setMinimizeToDock, shareOff, shareOn, shareStatus, type ShareStatus } from "../../ipc.js";
 import { getMinimizeToDock, getShareGlobal, getShareSource } from "../../settings-store.js";
 import { useAS } from "../../vm/store.js";
 
@@ -47,19 +47,41 @@ export async function reconcileShare(d: ShareDeps = shareDeps): Promise<"linked"
   return "none";
 }
 
-export function useStartupEngines(): void {
+/** The CLI's refusal when the other product is installed for this user, else null. */
+export function otherProductRefusal(e: unknown): string | null {
+  const msg = e instanceof Error ? e.message : String(e);
+  const at = msg.search(/Agent (Switch|Nexus) is installed for this user/);
+  return at < 0 ? null : msg.slice(at);
+}
+
+/** The refusal that keeps this app from running beside the other product; null
+ *  once the claim went through, undefined while it is still running. */
+export function useStartupEngines(): string | null | undefined {
   const s = useAS();
+  const [activated, setActivated] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => {
     void setMinimizeToDock(getMinimizeToDock()).catch(() => {});
     // An installed app claims terminals and the background service for its own
     // CLI; under `task gui:dev` the CLI declines (`skipped`), so the everyday
     // setup stays on the installed version.
-    void activateCli({ auto: true }).catch(() => {});
+    // Launch-at-login waits for the claim: beside the other product it must not be turned on.
+    activateCli({ auto: true })
+      .then(
+        () => void applyAutostartDefault().catch(() => {}),
+        (e: unknown) => {
+          const refusal = otherProductRefusal(e);
+          setRefused(refusal);
+          if (!refusal) void applyAutostartDefault().catch(() => {});
+        },
+      )
+      .finally(() => setActivated(true));
   }, []);
 
-  const claudeKey = s.readiness === "starting" ? null : s.accounts.filter((a) => a.tool === "claude").map((a) => a.name).sort().join("\n");
+  const claudeKey = !activated || refused !== null || s.readiness === "starting" ? null : s.accounts.filter((a) => a.tool === "claude").map((a) => a.name).sort().join("\n");
   useEffect(() => {
     if (claudeKey === null) return;
     void reconcileShare().catch(() => {});
   }, [claudeKey]);
+  return activated ? refused : undefined;
 }

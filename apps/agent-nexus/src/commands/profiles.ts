@@ -52,6 +52,7 @@ import { mappingRows, pruneMappings, remoteRows, setMapping, setRemoteMapping } 
 import { liveSessionPids } from "../api.js";
 import { liveSessionsHere } from "../sessions.js";
 import { codexSessionCounts } from "../login-keepalive.js";
+import { guardInstall } from "../other-product.js";
 import { serviceInstall, serviceTarget } from "../service.js";
 import { fileURLToPath } from "node:url";
 import { removeLaunchersFor, renameLaunchersFor } from "../launchers.js";
@@ -833,6 +834,7 @@ export function isSourceCheckoutCli(cli: string): boolean {
  * with its worktree. Without `auto` it is a deliberate switch and always runs.
  */
 export function cmdActivate(json: boolean, auto = false): void {
+  guardInstall();
   // The CLI entry point (dist/index.js), not this module in dist/commands/.
   const cli = fs.realpathSync(fileURLToPath(new URL("../index.js", import.meta.url)));
   if (auto && isSourceCheckoutCli(cli)) {

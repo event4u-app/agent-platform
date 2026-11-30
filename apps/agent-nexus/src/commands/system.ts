@@ -20,6 +20,7 @@ import {
 import { ProviderId, PROVIDER_IDS, provider, isProviderInstalled } from "../providers.js";
 import { detectShell, installShellIntegration, rcFileFor, shellenvScript } from "../shellenv.js";
 import { shellIntegrationCheck } from "../doctor.js";
+import { guardInstall } from "../other-product.js";
 import {
   TOOL_IDS,
   ToolAction,
@@ -202,6 +203,7 @@ export async function cmdCheckUpdate(json = false): Promise<void> {
  *  published version, or to exactly `version` (what the GUI checked, or an
  *  older one to go back to). */
 export async function cmdUpdate(versionArg?: string): Promise<void> {
+  guardInstall();
   if (versionArg !== undefined) {
     const version = parseUpdateVersion(versionArg);
     if (!version) die(`usage: agent-switch update [<version>] — a version like 2.12.1, not "${versionArg}"`);
@@ -245,6 +247,7 @@ async function serviceAfterSelfUpdate(): Promise<void> {
 
 export function cmdShellenv(shellArg?: string, sub?: string, json = false): void {
   if (sub !== "install") return void console.log(shellenvScript(detectShell(shellArg)));
+  guardInstall();
   const shell = detectShell(shellArg);
   // An explicit --shell asks for THAT shell, so only its own startup file
   // counts; without one, any shell already set up is enough.

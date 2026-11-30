@@ -8,6 +8,7 @@ import { emptyViewModel, loadViewModel } from "../vm/load.js";
 import { ASProvider, useAS } from "../vm/store.js";
 import type { ViewModel } from "../vm/types.js";
 import { useEngines } from "./engines/index.js";
+import { Refused } from "./engines/refused.js";
 import { withSwitchEffects } from "./engines/switch-effects.js";
 import { OverlayHost, ScreenHost } from "./Hosts.js";
 import { Shell } from "./Shell.js";
@@ -39,7 +40,8 @@ function Frame() {
       s.toast({ tone: "alert", text: t("shell.app.openFailed", { name, error: e instanceof Error ? e.message : String(e) }) }),
     );
   });
-  useEngines();
+  const refused = useEngines();
+  if (refused) return <Refused message={refused} />;
   return (
     <>
       <Shell isMac={s.platform === "mac"}>

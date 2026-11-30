@@ -6,7 +6,6 @@ import { getUiWindow } from "./settings-store.js";
 import { applyAppearance, loadAppearance } from "./v3/adapter/appearance.js";
 import "./index.css";
 import { applyTheme, getTheme } from "./theme.js";
-import { applyAutostartDefault } from "./ipc.js";
 import { installDebugLog } from "./debug-log.js";
 
 // The debug log: the last 100 actions and errors of this window, for bug reports (Settings › General).
@@ -15,8 +14,7 @@ installDebugLog();
 // Apply the saved theme before first paint so there is no flash.
 applyTheme(getTheme());
 if (getUiWindow() === "v3") applyAppearance(loadAppearance(), typeof matchMedia !== "undefined" && matchMedia("(prefers-color-scheme: dark)").matches);
-// Default launch-at-login to ON on the first run (one-shot; respects later opt-out).
-void applyAutostartDefault();
+// The launch-at-login default follows the start-up claim (redesign/engines/startup.ts).
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import { ROOT, die } from "./profiles.js";
 import { PIDFILE, readDaemonState, readPid, processAlive } from "./daemon.js";
 import { runDaemon } from "./daemon.js";
+import { guardInstall } from "./other-product.js";
 
 const LABEL = "com.event4u.agent-switch";
 const LOG = path.join(ROOT, "daemon.log");
@@ -256,10 +257,10 @@ export function serviceStatus(): void {
 export function cmdService(sub?: string): void {
   switch (sub) {
     case "run": return serviceRun();
-    case "start": return serviceStart();
+    case "start": guardInstall(); return serviceStart();
     case "stop": return serviceStop();
     case "status": return serviceStatus();
-    case "install": return serviceInstall();
+    case "install": guardInstall(); return serviceInstall();
     case "uninstall": return serviceUninstall();
     default: die("usage: agent-switch service run|start|stop|status|install|uninstall");
   }
