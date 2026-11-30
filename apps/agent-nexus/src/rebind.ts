@@ -32,6 +32,7 @@ import * as nodePath from "node:path";
 
 import { fetchProfile, liveSessionPids } from "./api.js";
 import { verifyCCBinary, type ContractVerdict } from "./cc-contract.js";
+import { keepUnknown } from "./keep-unknown.js";
 import * as keychain from "./keychain.js";
 import { withProperLock } from "./locks.js";
 import { configDir, ROOT, readRebindKillSwitch, sharesDefaultLogin, writeRebindKillSwitch, type RebindKillSwitch } from "./profiles.js";
@@ -337,28 +338,34 @@ function registryLockTarget(): string {
 
 /** Read the global binding registry (corrupt / absent → empty). */
 function readRegistry(d: RebindDeps): BindingRegistry {
+  return registryOf(storedRegistry(d));
+}
+
+function storedRegistry(d: RebindDeps): unknown {
   const raw = d.readFile(registryFile());
-  if (!raw) return {};
+  if (!raw) return undefined;
   try {
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object") {
-      const out: BindingRegistry = {};
-      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-        const e = v as Partial<RegistryEntry> | null;
-        if (e && typeof e.runningProfile === "string" && typeof e.boundAt === "string") {
-          out[k] = { runningProfile: e.runningProfile, boundAt: e.boundAt };
-        }
-      }
-      return out;
-    }
+    return JSON.parse(raw);
   } catch {
-    /* corrupt registry → treat as empty */
+    return undefined;
   }
-  return {};
+}
+
+function registryOf(parsed: unknown): BindingRegistry {
+  const out: BindingRegistry = {};
+  if (!parsed || typeof parsed !== "object") return out;
+  for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+    const e = v as Partial<RegistryEntry> | null;
+    if (e && typeof e.runningProfile === "string" && typeof e.boundAt === "string") {
+      out[k] = { runningProfile: e.runningProfile, boundAt: e.boundAt };
+    }
+  }
+  return out;
 }
 
 function writeRegistry(reg: BindingRegistry, d: RebindDeps): void {
-  d.writeFile(registryFile(), JSON.stringify(reg, null, 2) + "\n");
+  const stored = storedRegistry(d);
+  d.writeFile(registryFile(), JSON.stringify(keepUnknown(stored, registryOf(stored), reg), null, 2) + "\n");
 }
 
 /** Read the whole registry (test/observability helper). */

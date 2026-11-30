@@ -34,6 +34,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { keepUnknown, readStored } from "./keep-unknown.js";
+
 type ItemKind = "file" | "dir" | "log";
 
 interface ShareItem {
@@ -83,9 +85,11 @@ function readManifest(dir: string): string[] {
 }
 
 function writeManifest(dir: string, links: string[]): void {
+  const stored = readStored(path.join(dir, MANIFEST)) as any;
+  const seen = { links: readManifest(dir), tool: stored?.tool };
   fs.writeFileSync(
     path.join(dir, MANIFEST),
-    JSON.stringify({ links, tool: "agent-switch" }, null, 2) + "\n",
+    JSON.stringify(keepUnknown(stored, seen, { links, tool: "agent-switch" }), null, 2) + "\n",
     { mode: 0o600 },
   );
 }

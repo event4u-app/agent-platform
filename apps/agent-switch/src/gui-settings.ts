@@ -13,6 +13,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { keepUnknown, readStored } from "./keep-unknown.js";
 import { ROOT, ensureRoot } from "./profiles.js";
 
 export const GUI_SETTINGS_FILE = path.join(ROOT, "gui-settings.json");
@@ -50,6 +51,10 @@ export function readGuiSettings(file: string = GUI_SETTINGS_FILE): GuiSettings {
   } catch {
     /* absent / unparsable → nothing decided */
   }
+  return settingsOf(raw);
+}
+
+function settingsOf(raw: Record<string, unknown>): GuiSettings {
   const d = raw.autostartDegraded as Record<string, unknown> | null | undefined;
   return {
     petWelcomed: raw.petWelcomed === true,
@@ -63,8 +68,10 @@ export function readGuiSettings(file: string = GUI_SETTINGS_FILE): GuiSettings {
 
 export function writeGuiSettings(next: GuiSettings, file: string = GUI_SETTINGS_FILE): void {
   if (file === GUI_SETTINGS_FILE) ensureRoot();
+  const stored = readStored(file) as Record<string, unknown> | undefined;
+  const seen = stored && typeof stored === "object" ? settingsOf(stored) : undefined;
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify(keepUnknown(stored, seen, next), null, 2) + "\n", { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 

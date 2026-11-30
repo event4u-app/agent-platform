@@ -11,6 +11,7 @@ import { withFileLockSync } from "./locks.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { keepUnknown, readStored } from "./keep-unknown.js";
 import { ROOT, ensureRoot, labelFor, listAllProfiles, PROFILE_LABELS } from "./profiles.js";
 import { ProviderId, isProviderId } from "./providers.js";
 
@@ -49,27 +50,54 @@ export function slugify(name: string): string {
     .slice(0, 40);
 }
 
+const isPool = (p: any): boolean => !!p && typeof p.id === "string" && typeof p.name === "string";
+const isMember = (m: unknown): m is string => typeof m === "string" && !!parseMember(m);
+
+function poolOf(p: any): Pool {
+  return {
+    id: p.id,
+    name: p.name,
+    members: Array.isArray(p.members) ? p.members.filter(isMember) : [],
+    createdAt: typeof p.createdAt === "string" ? p.createdAt : "",
+  };
+}
+
 export function readPools(file: string = POOLS_FILE): Pool[] {
   try {
     const raw = JSON.parse(fs.readFileSync(file, "utf8"));
     if (!Array.isArray(raw?.pools)) return [];
-    return raw.pools
-      .filter((p: any) => p && typeof p.id === "string" && typeof p.name === "string")
-      .map((p: any) => ({
-        id: p.id,
-        name: p.name,
-        members: Array.isArray(p.members) ? p.members.filter((m: unknown) => typeof m === "string" && parseMember(m)) : [],
-        createdAt: typeof p.createdAt === "string" ? p.createdAt : "",
-      }));
+    return raw.pools.filter(isPool).map(poolOf);
   } catch {
     return [];
   }
 }
 
+/** A stored pool keeps what Switch does not read; members of a provider it does
+ *  not know stay after the ones it does. */
+function overStored(stored: any, pool: Pool): unknown {
+  const out = keepUnknown(stored, poolOf(stored), pool) as any;
+  const foreign = Array.isArray(stored.members) ? stored.members.filter((m: unknown) => !isMember(m)) : [];
+  if (foreign.length > 0 && out.members !== stored.members) out.members = [...pool.members, ...foreign];
+  return out;
+}
+
 function save(pools: Pool[], file: string): void {
   if (file === POOLS_FILE) ensureRoot();
+  const stored = readStored(file) as any;
+  const storedPools: any[] = Array.isArray(stored?.pools) ? stored.pools : [];
+  const byId = new Map(pools.map((p) => [p.id, p]));
+  const written: unknown[] = [];
+  for (const s of storedPools) {
+    if (!isPool(s)) written.push(s);
+    else if (byId.has(s.id)) {
+      written.push(overStored(s, byId.get(s.id)!));
+      byId.delete(s.id);
+    }
+  }
+  written.push(...byId.values());
+  const seen = { schema: stored?.schema, pools: storedPools.filter(isPool).map(poolOf) };
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ schema: 1, pools }, null, 2) + "\n", { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify(keepUnknown(stored, seen, { schema: 1, pools: written }), null, 2) + "\n", { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 

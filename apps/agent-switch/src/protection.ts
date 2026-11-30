@@ -16,6 +16,7 @@ import { withFileLockSync } from "./locks.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { keepUnknown, readStored } from "./keep-unknown.js";
 import { ROOT, ensureRoot } from "./profiles.js";
 import { ProviderId } from "./providers.js";
 import { UsageSnapshot, sameResetCycle } from "./usage.js";
@@ -49,8 +50,11 @@ function load(file: string): Stored {
 
 function save(profiles: Stored, file: string): void {
   if (file === PROTECTION_FILE) ensureRoot();
+  const stored = readStored(file) as any;
+  const seen = { schema: stored?.schema, profiles: Object.fromEntries(Object.entries(load(file)).map(([k, v]) => [k, normalize(v)])) };
+  const next = { schema: 1, profiles };
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ schema: 1, profiles }, null, 2) + "\n", { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify(keepUnknown(stored, seen, next), null, 2) + "\n", { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 

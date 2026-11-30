@@ -7,6 +7,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { keepUnknown, readStored } from "./keep-unknown.js";
 import { UsageSnapshot } from "./usage.js";
 
 export const MAX_SAMPLES = 720; // 30 days at one sample/hour
@@ -58,7 +59,9 @@ export function appendSample(file: string, snapshot: UsageSnapshot): HistorySamp
   });
   const trimmed = samples.slice(-MAX_SAMPLES);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ schema: 1, samples: trimmed }, null, 2) + "\n", { mode: 0o600 });
+  const stored = readStored(file) as any;
+  const body = keepUnknown(stored, { schema: stored?.schema, samples: readHistory(file) }, { schema: 1, samples: trimmed });
+  fs.writeFileSync(file, JSON.stringify(body, null, 2) + "\n", { mode: 0o600 });
   return trimmed;
 }
 
