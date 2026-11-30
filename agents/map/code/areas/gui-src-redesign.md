@@ -23,7 +23,7 @@
 - `gui/src/vm/actions.ts` (gui-src-vm) — 5 link(s)
 - `gui/package-lock.json` (infra) — 4 link(s)
 - `gui/src/redesign/screens/health.tsx` (gui-src-redesign-screens) — 3 link(s)
-- `gui/src/lib/utils.ts` (gui-src-lib) — 2 link(s)
+- `gui/src/lib/utils.ts` (infra) — 2 link(s)
 - `gui/src/redesign/engines/index.ts` (gui-src-redesign-engines) — 2 link(s)
 - `gui/src/redesign/engines/switch-effects.ts` (gui-src-redesign-engines) — 2 link(s)
 - `gui/src/redesign/screens/terminal-sheet.tsx` (gui-src-redesign-screens) — 2 link(s)

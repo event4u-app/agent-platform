@@ -23,5 +23,5 @@
 - `gui/package-lock.json` (infra) — 8 link(s)
 - `gui/src/settings-store.ts` (gui-src) — 2 link(s)
 - `gui/src/v3/timeline.ts` (gui-src-v3) — 2 link(s)
-- `gui/src/lib/utils.ts` (gui-src-lib) — 1 link(s)
+- `gui/src/lib/utils.ts` (infra) — 1 link(s)
 - `gui/src/v3/chat.tsx` (gui-src-v3) — 1 link(s)

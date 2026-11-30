@@ -2,7 +2,7 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-55 files · cohesion 11.3 % · tests 25.5 % · outside hub folder 0 %
+56 files · cohesion 11.4 % · tests 26.8 % · outside hub folder 0 %
 
 ## Files, most used first
 
@@ -15,12 +15,12 @@
 | `src/commands/library.ts` | code | 9 | 13 |
 | `src/commands/changes.ts` | code | 7 | 3 |
 | `src/commands/continue.ts` | code | 7 | 3 |
+| `src/commands/mail.ts` | code | 7 | 12 |
 | `src/commands/pr.ts` | code | 7 | 7 |
 | `src/commands/routing.ts` | code | 7 | 15 |
 | `src/commands/sessions.ts` | code | 7 | 28 |
 | `src/commands/usage.ts` | code | 7 | 11 |
 | `src/commands/browser.ts` | code | 6 | 5 |
-| `src/commands/mail.ts` | code | 6 | 12 |
 | `src/commands/launches.ts` | code | 5 | 5 |
 | `src/commands/takeover.ts` | code | 5 | 19 |
 | `src/commands/view.ts` | code | 5 | 10 |
@@ -59,6 +59,7 @@
 | `tests/cleanup-selection.test.ts` | test | 0 | 1 |
 | `tests/deliberation.test.ts` | test | 0 | 1 |
 | `tests/launch.test.ts` | test | 0 | 2 |
+| `tests/mail-command.test.ts` | test | 0 | 2 |
 | `tests/mcp-read.test.ts` | test | 0 | 1 |
 | `tests/needs-history.test.ts` | test | 0 | 1 |
 | `tests/needs-limit.test.ts` | test | 0 | 2 |
@@ -75,8 +76,8 @@
 - `src/browser-seat.ts` (src) — 50 link(s)
 - `src/open-in.ts` (src) — 49 link(s)
 - `src/host/tmux-host.ts` (src-host) — 42 link(s)
+- `src/mail/mailboxes.ts` (src-mail) — 40 link(s)
 - `src/api.ts` (src) — 38 link(s)
-- `src/mail/mailboxes.ts` (src-mail) — 38 link(s)
 - `src/library.ts` (src) — 35 link(s)
 - `src/browsers.ts` (src) — 34 link(s)
 - `src/lineage.ts` (src) — 33 link(s)

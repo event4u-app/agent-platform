@@ -2,14 +2,14 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-47 files · cohesion 40.7 % · tests 48.9 % · outside hub folder 0 %
+47 files · cohesion 40.5 % · tests 48.9 % · outside hub folder 0 %
 
 ## Files, most used first
 
 | File | Role | Used by | Uses |
 |---|---|---|---|
 | `gui/src/settings-store.ts` | code | 47 | 4 |
-| `gui/src/transforms.ts` | code | 45 | 1 |
+| `gui/src/transforms.ts` | code | 46 | 1 |
 | `gui/src/notifications.ts` | code | 17 | 3 |
 | `gui/src/updates.ts` | code | 13 | 2 |
 | `gui/src/terminal.ts` | code | 12 | 2 |

@@ -32,4 +32,4 @@
 - `gui/src/vm/build.ts` (gui-src-vm) — 2 link(s)
 - `gui/src/vm/slow-cache.ts` (gui-src-vm) — 2 link(s)
 - `gui/src/i18n/LangKeyed.tsx` (gui-src-i18n) — 1 link(s)
-- `gui/src/lib/utils.ts` (gui-src-lib) — 1 link(s)
+- `gui/src/lib/utils.ts` (infra) — 1 link(s)

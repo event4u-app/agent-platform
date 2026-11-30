@@ -20,7 +20,7 @@
 
 - `gui/package-lock.json` (infra) — 9 link(s)
 - `gui/src/v3/adapter/data.ts` (gui-src-v3-adapter) — 6 link(s)
-- `gui/src/lib/utils.ts` (gui-src-lib) — 4 link(s)
+- `gui/src/lib/utils.ts` (infra) — 4 link(s)
 - `gui/src/v3/kit.tsx` (gui-src-v3) — 3 link(s)
 - `gui/src/v3/markdown/Markdown.tsx` (gui-src-v3-markdown) — 2 link(s)
 - `gui/src/v3/sessions.tsx` (gui-src-v3) — 2 link(s)

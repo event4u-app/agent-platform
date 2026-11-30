@@ -3,7 +3,7 @@
 > Built by `agent-config code-graph map`; the commit it describes and its freshness are in `manifest.json` — compare that commit with HEAD yourself.
 > Deterministic, no model call. Rebuild with `agent-config code-graph map`; never edit by hand.
 
-**958 files · 34 areas · 14988 trusted links · guess share 7 %**
+**961 files · 34 areas · 15044 trusted links · guess share 7 %**
 
 Thresholds: seed 42 · infrastructure above in-degree 68 · areas under 3 files fold into "small parts" · an area above 25 % is split once · lists capped at 15.
 
@@ -49,14 +49,14 @@ test joins the area of the file it links to most, so an area changes only when i
 | Area | Named after (hub) | Files | Cohesion | Tests | Outside hub folder | Most used |
 |---|---|---|---|---|---|---|
 | [src](code/areas/src.md) | src | 217 | 47.9 % | 53 % | 0 % | `providers.ts`, `usage.ts`, `api.ts` |
-| [gui-src-v3](code/areas/gui-src-v3.md) | gui/src/v3 | 113 | 55.6 % | 56.6 % | 0 % | `kit.tsx`, `timeline.ts`, `window.tsx` |
-| [src-commands](code/areas/src-commands.md) | src/commands | 55 | 11.3 % | 25.5 % | 0 % | `shared.ts`, `bridge.ts`, `needs.ts` |
-| [gui-src](code/areas/gui-src.md) | gui/src | 47 | 40.7 % | 48.9 % | 0 % | `settings-store.ts`, `transforms.ts`, `notifications.ts` |
+| [gui-src-v3](code/areas/gui-src-v3.md) | gui/src/v3 | 115 | 56.2 % | 56.5 % | 0 % | `kit.tsx`, `timeline.ts`, `window.tsx` |
+| [src-commands](code/areas/src-commands.md) | src/commands | 56 | 11.4 % | 26.8 % | 0 % | `shared.ts`, `bridge.ts`, `needs.ts` |
+| [gui-src](code/areas/gui-src.md) | gui/src | 47 | 40.5 % | 48.9 % | 0 % | `settings-store.ts`, `transforms.ts`, `notifications.ts` |
 | [gui-src-redesign-screens](code/areas/gui-src-redesign-screens.md) | gui/src/redesign/screens | 47 | 25.5 % | 19.1 % | 34.2 % | `logic.ts`, `terminal-sheet.tsx`, `prefs.ts` |
 | [gui-src-v3-adapter](code/areas/gui-src-v3-adapter.md) | gui/src/v3/adapter | 36 | 36 % | 50 % | 0 % | `data.ts`, `actions.ts`, `feeds.ts` |
 | [gui-src-i18n](code/areas/gui-src-i18n.md) | gui/src/i18n | 33 | 20.8 % | 3 % | 87.5 % | `index.ts`, `react.tsx`, `index.ts` |
 | [gui-src-vm](code/areas/gui-src-vm.md) | gui/src/vm | 31 | 32.4 % | 61.3 % | 0 % | `store.tsx`, `rules.ts`, `load.ts` |
-| [gui-src-ui](code/areas/gui-src-ui.md) | gui/src/ui | 23 | 12 % | 8.7 % | 0 % | `Button.tsx`, `Segmented.tsx`, `Typography.tsx` |
+| [gui-src-ui](code/areas/gui-src-ui.md) | gui/src/ui | 23 | 11.9 % | 8.7 % | 0 % | `Button.tsx`, `Segmented.tsx`, `Typography.tsx` |
 | [gui-src-redesign-engines](code/areas/gui-src-redesign-engines.md) | gui/src/redesign/engines | 19 | 24.9 % | 31.6 % | 0 % | `bus.ts`, `test-storage.ts`, `notice-text.ts` |
 | [src-link](code/areas/src-link.md) | src/link | 18 | 54.2 % | 44.4 % | 0 % | `requests.ts`, `limits.ts`, `execute.ts` |
 | [tests](code/areas/tests.md) | tests | 15 | 0 % | 100 % | 0 % | `cli-snapshot.test.ts`, `agent-config-root-e2e.test.ts`, `cli-e2e-acp.test.ts` |
@@ -66,7 +66,7 @@ test joins the area of the file it links to most, so an area changes only when i
 | [gui-scripts](code/areas/gui-scripts.md) | gui/scripts | 9 | 53.6 % | 0 % | 0 % | `fixtures.mjs`, `seed.mjs`, `tauri-shim.mjs` |
 | [gui-src-v3-markdown](code/areas/gui-src-v3-markdown.md) | gui/src/v3/markdown | 9 | 73.2 % | 33.3 % | 0 % | `Markdown.tsx`, `fixtures.ts`, `parse.ts` |
 | [src-host](code/areas/src-host.md) | src/host | 9 | 36.8 % | 55.6 % | 0 % | `tmux-host.ts`, `lease.ts`, `tmux-host.test.ts` |
-| [src-mail](code/areas/src-mail.md) | src/mail | 9 | 9.8 % | 22.2 % | 0 % | `builtin-apps.ts`, `gmail.ts`, `mailapp.ts` |
+| [src-mail](code/areas/src-mail.md) | src/mail | 9 | 9.7 % | 22.2 % | 0 % | `builtin-apps.ts`, `gmail.ts`, `mailapp.ts` |
 | [scripts](code/areas/scripts.md) | scripts | 8 | 25 % | 0 % | 62.5 % | `validate.py`, `release.mjs`, `design-tokens.mjs` |
 | [gui-src-redesign-tray](code/areas/gui-src-redesign-tray.md) | gui/src/redesign/tray | 7 | 35.3 % | 42.9 % | 0 % | `bridge.ts`, `TrayApp.tsx`, `Tray.tsx` |
 | [gui-src-v3-board](code/areas/gui-src-v3-board.md) | gui/src/v3/board | 7 | 77.1 % | 14.3 % | 0 % | `types.ts`, `BoardPage.tsx`, `ArenaBoard.tsx` |
@@ -80,9 +80,10 @@ test joins the area of the file it links to most, so an area changes only when i
 
 Files used by more than 68 other files. They are drawn apart and do not decide areas.
 
-- `gui/package-lock.json` — used by 323 files
+- `gui/package-lock.json` — used by 325 files
 - `gui/src/ipc.ts` — used by 104 files
-- `gui/src/vm/types.ts` — used by 83 files
+- `gui/src/lib/utils.ts` — used by 69 files
+- `gui/src/vm/types.ts` — used by 84 files
 - `src/profiles.ts` — used by 99 files
 
 ## Surprising links
@@ -91,7 +92,6 @@ Links between two areas that are otherwise barely connected, rarest first.
 
 - `gui/pet.html` → `gui/src/pet-main.ts`
 - `gui/src/redesign/screens/settings/advanced.tsx` → `gui/src/v3/markdown/Markdown.tsx`
-- `gui/src/redesign/tray/Tray.tsx` → `gui/src/lib/utils.ts`
 - `gui/src/tray-main.tsx` → `gui/src/redesign/tray/TrayApp.tsx`
 - `gui/src/updates.ts` → `src/gui-launch.ts`
 - `gui/src/v3/adapter/useBridge.ts` → `src/bridge/claude-bridge.ts`
@@ -99,11 +99,12 @@ Links between two areas that are otherwise barely connected, rarest first.
 - `gui/src/v3/design-fixture/scene.tsx` → `gui/src/redesign/screens/settings/claude.tsx`
 - `gui/src/v3/design-fixture/scene.tsx` → `gui/src/terminal.ts`
 - `gui/src/v3/design-fixture/scene.tsx` → `gui/src/ui/AcRoot.tsx`
-- `gui/src/v3/image-editor/ImageEditor.tsx` → `gui/src/lib/utils.ts`
-- `gui/src/v3/markdown/Markdown.tsx` → `gui/src/lib/utils.ts`
 - `gui/src/vm/usage-loader.ts` → `src/commands/mail.ts`
 - `tests/bridge-pending.test.ts` → `src/engine/server.ts`
 - `tests/bridge-pending.test.ts` → `src/store/store.ts`
+- `gui/src/i18n/i18n.test.ts` → `gui/src/pet/model.ts`
+- `gui/src/redesign/screens/settings/protection.tsx` → `gui/src/redesign/engines/near-limit.ts`
+- `gui/src/redesign/tray/TrayApp.tsx` → `gui/src/redesign/engines/switch-effects.ts`
 
 ## Entry points
 
@@ -117,14 +118,10 @@ a string path or a framework convention the engine does not read is isolated too
 | Role | Files |
 |---|---|
 | code | 449 |
-| test | 342 |
+| test | 344 |
 | config | 7 |
 | doc | 142 |
-| infra | 4 |
+| infra | 5 |
 | isolated | 14 |
 
-## Guessed links
-
-1306 links were resolved by name only (no import, no type) and are not drawn by default; they are 7 % of all file-to-file links.
-
-> Budget of 2000 tokens reached — cut: Cycles, External dependencies. Read one with `agent-config code-graph map --section <name>`; never open `code/map.json` for it.
+> Budget of 2000 tokens reached — cut: Cycles, External dependencies, Guesses. Read one with `agent-config code-graph map --section <name>`; never open `code/map.json` for it.

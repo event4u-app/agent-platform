@@ -2,22 +2,22 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-23 files · cohesion 12 % · tests 8.7 % · outside hub folder 0 %
+23 files · cohesion 11.9 % · tests 8.7 % · outside hub folder 0 %
 
 ## Files, most used first
 
 | File | Role | Used by | Uses |
 |---|---|---|---|
 | `gui/src/ui/Button.tsx` | code | 52 | 2 |
-| `gui/src/ui/Segmented.tsx` | code | 26 | 3 |
+| `gui/src/ui/Segmented.tsx` | code | 27 | 3 |
 | `gui/src/ui/Typography.tsx` | code | 25 | 2 |
 | `gui/src/ui/AcRoot.tsx` | code | 22 | 1 |
 | `gui/src/ui/Card.tsx` | code | 21 | 2 |
 | `gui/src/ui/AccountDot.tsx` | code | 18 | 1 |
+| `gui/src/ui/SessionStateIcon.tsx` | code | 18 | 3 |
 | `gui/src/ui/Switch.tsx` | code | 18 | 1 |
 | `gui/src/ui/Badge.tsx` | code | 17 | 3 |
 | `gui/src/ui/Select.tsx` | code | 17 | 3 |
-| `gui/src/ui/SessionStateIcon.tsx` | code | 17 | 3 |
 | `gui/src/ui/format.ts` | code | 17 | 1 |
 | `gui/src/ui/TextInput.tsx` | code | 15 | 2 |
 | `gui/src/ui/Overlay.tsx` | code | 12 | 5 |
@@ -35,7 +35,7 @@
 ## What this area depends on outside itself
 
 - `gui/package-lock.json` (infra) — 23 link(s)
-- `gui/src/lib/utils.ts` (gui-src-lib) — 17 link(s)
+- `gui/src/lib/utils.ts` (infra) — 17 link(s)
 - `gui/src/i18n/index.ts` (gui-src-i18n) — 14 link(s)
 - `gui/src/vm/rules.ts` (gui-src-vm) — 6 link(s)
 - `gui/src/vm/types.ts` (infra) — 5 link(s)
