@@ -118,6 +118,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-switch prompt-suggestions [on|off|status] [--json]   a chat in the app asks claude for a predicted next prompt after each turn, greyed in the input (default on)
   agent-switch launches [list|dismiss|undismiss] [id] [--json]   sessions the app started; a dismissed one leaves the Paused group, its transcript stays
   agent-switch uninstall [--force]             remove all agent-switch data + daemon
+  agent-switch replace [--plan] [--yes] [--recover|--abort] [--json]   take over from Agent Switch, keeping every account (run it as `npx @event4u/agent-nexus replace`)
   agent-switch usage history [--provider P] [--profile <name>] [--json]   daemon-recorded usage samples per profile
   agent-switch tooling [--json]                ecosystem tool readout (agent-config, rtk, provider CLIs)
   agent-switch tooling install|upgrade <tool>  install/upgrade an ecosystem tool (agent-config, rtk, claude, codex)

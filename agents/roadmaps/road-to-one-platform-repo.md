@@ -208,6 +208,9 @@ Moves and identity only, no behaviour change.
       new repository.
       verify: the Agent Switch section is reachable at the new URL; a list of
       every old page URL with its new target exists in `agents/evidence/`.
+      State 2026-11-30: the site builds with both sections and the redirect list
+      exists. Open: GitHub Pages is not switched on for the new repository, and
+      publishing is the owner's confirmation (`Build docs`, run by hand).
 
 ## Phase 3 — Hand over the Switch users, retire the old repository
 
@@ -226,6 +229,11 @@ old repository is archived last.
       `X`; `npm view @event4u/agent-switch version` is `X`; a catch-up (1.3)
       brought the bridge commits here; the `main` cutover date, confirmed by the
       owner, is written here.
+      State 2026-11-30: the change is prepared and tested as a patch against the
+      old `main` at `527de08`, kept on the owner's machine under
+      `agents/runtime/bridge/` with the release steps. Not applied, no version
+      chosen, nothing released. A `switch-v*` release of the new repository
+      (3.1) has to exist before any client asks.
 - [ ] **3.3 Prove the handover on real installs** of 2.14.3 on macOS, Linux and
       Windows: GUI with default settings (installs by itself, T12), auto-update
       off (notice only), CLI only (`agent-switch update`). Also one install
@@ -242,6 +250,10 @@ old repository is archived last.
       time with a redirect page per URL from 2.3.
       verify: a sample of old URLs, including README links on npm for older
       versions, lands on the matching new page.
+      State 2026-11-30: `scripts/build-docs-redirects.mjs` builds one redirect
+      page per old address and a `404.html`; `tests/docs-redirects.test.mjs`
+      holds the page list of release 2.14.3 against it, and all 27 targets were
+      found in a local build of the new site. Not deployed.
 - [ ] **3.6 Point `agent-config` at the new repository** (T16): its own
       repository, its own change and release.
       verify: `git grep -n 'event4u-app/agent-switch' -- src README.md docs`
@@ -294,26 +306,27 @@ old repository is archived last.
 No public Nexus release before this phase is green and the name search of the
 risk register is done.
 
-- [ ] **5.1 Ownership of shared resources**: `~/.agent-switch`, the service
+- [x] **5.1 Ownership of shared resources**: `~/.agent-switch`, the service
       label, the `agent-switch` command and autostart each have exactly one owner
       at a time (R10), and a replace carries hooks and MCP registration over.
       verify: the R10 contract tests pass against a Nexus install; a test proves
       one writer on the state root.
-      State 2026-11-30: the contract tests run for the built Nexus module in CI
-      and `tests/contract/one-writer.test.mjs` proves one writer. Open: one
-      owner for service label, command and autostart as a record, and carrying
-      hooks and MCP registration over in a replace (5.3).
+      Done 2026-11-30: `owner.json` in the state folder names one owner of folder,
+      command, service label and login item; every writing command and the
+      service obey it (`src/ownership.ts`, `tests/ownership.test.ts`, and
+      `tests/contract/one-writer.test.mjs`). A replace carries the managed hooks;
+      the MCP registration is the bare command and follows it. Open: entries that
+      name a command line by full path are neither carried over nor reported.
 - [ ] **5.2 Exclusion guard**: each install detects the other (global npm
       package, app bundle, service label) and refuses, or offers the replace of
       5.3. Never two daemons on one state root.
       verify: installing the second product with the first present ends in a
       refusal or a replace, on macOS, Linux and Windows.
-      State 2026-11-30: first slice per R19. Setup commands and the app's start
-      refuse when the other product is found (`src/other-product.ts` in both,
-      tested with fake systems). Open: the package install and the native
-      installers themselves are not stopped; the app's native side starts
-      before the check; MSI installs are not found; nothing ran on a real
-      Windows or Linux machine. Released Switch knows no check (R19).
+      State 2026-11-30: a global npm install is refused by a preinstall check, a
+      second product refuses at setup and at app start and names
+      `npx … replace`, and a Windows MSI install is found. Open: native
+      installers and `npm --ignore-scripts` run no check, and nothing ran on a
+      real Windows or Linux install. Released Switch knows no check (R19).
 - [ ] **5.3 Replace Switch with Nexus, and back**: Nexus takes over the state
       root, service unit, autostart and shell wrapper, and retires Switch's
       bundle and updater; going back keeps the account data, also when Nexus
@@ -321,14 +334,21 @@ risk register is done.
       re-requested and documented.
       verify: an end-to-end test on all three platforms; profiles, usage
       history and routing survive both directions.
-      State 2026-11-30: the precondition is built, saving a shared file keeps
-      what the product does not know (`tests/shared-state.test.ts` in both).
-      The replace itself is not built.
+      State 2026-11-30: `replace` is built in both directions, recoverable and
+      abortable, and refuses while sessions run or Nexus-only rules are in use
+      (`src/replace.ts`, `tests/replace.test.ts`, and the round trip of both
+      built command lines in `tests/contract/replace-roundtrip.test.mjs`, which
+      CI runs on all three platforms with stand-ins for the system tools). Open:
+      a run on real installs of each platform, including npm's handling of the
+      shared command and the macOS permission prompts.
 
 ## Phase 6 — Shared code
 
 Starts after both cutovers (R17). Each step removes one duplicate. 6.1 is done;
 rerun `scripts/divergence.mjs` before 6.2.
+2026-11-30: asked whether to start earlier now that the old repository's work is
+here; one council seat answered (only the shared types and byte-identical files
+now), the other did not, so R17 stands.
 
 - [x] **6.1 Inventory the divergence** of the account layer between the two
       modules and order the modules to unify.

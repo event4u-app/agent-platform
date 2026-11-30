@@ -48,6 +48,7 @@ import { mappingRows, pruneMappings, setMapping } from "../mappings.js";
 import { liveSessionPids } from "../api.js";
 import { codexSessionCounts } from "../login-keepalive.js";
 import { guardInstall } from "../other-product.js";
+import { claimOwner } from "../ownership.js";
 import { serviceInstall, serviceTarget } from "../service.js";
 import { fileURLToPath } from "node:url";
 import { removeLaunchersFor, renameLaunchersFor } from "../launchers.js";
@@ -541,6 +542,7 @@ export function cmdActivate(json: boolean, auto = false): void {
   // A source checkout's start-up claim above claims nothing, so it is not refused.
   guardInstall();
   ensureRoot();
+  claimOwner(ROOT, cli);
   fs.writeFileSync(path.join(ROOT, "active-cli"), `${cli}\n`, { mode: 0o600 });
   const before = serviceTarget();
   if (before === "other-cli") serviceInstall(() => {});

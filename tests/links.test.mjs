@@ -23,6 +23,25 @@ const HISTORY = [
 /** Test data that quotes pull requests and releases that exist only there. */
 const HISTORIC_LINE = /\/(pull|releases\/tag)\/v?\d/;
 
+/** The docs site holds one section per product; a link into it names the section. */
+const BARE = /event4u-app\.github\.io\/agent-platform\/(?!agent-switch(?![\w-])|agent-nexus(?![\w-]))[\w#?]/;
+
+test("every link into the docs site names a product's section", () => {
+  const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
+  const hits = [];
+  for (const file of files) {
+    if (HISTORY.some((p) => p.test(file)) || !/\.(md|mdx|ts|tsx|json|mjs|js|rs|ya?ml|html)$/.test(file)) continue;
+    const full = path.join(ROOT, file);
+    if (!fs.existsSync(full)) continue;
+    fs.readFileSync(full, "utf8")
+      .split("\n")
+      .forEach((line, i) => {
+        if (BARE.test(line)) hits.push(`${file}:${i + 1}: ${line.trim().slice(0, 140)}`);
+      });
+  }
+  assert.deepEqual(hits, []);
+});
+
 test("no code or document points at the old repository", () => {
   const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
   assert.ok(files.length > 500, "the tracked tree was not read");

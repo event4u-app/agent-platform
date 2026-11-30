@@ -13,12 +13,15 @@
  */
 
 import { die, migrateLegacyLayout, ROOT } from "./profiles.js";
+import { fenceRefusal } from "./ownership.js";
+import { GUARD_REFUSED_EXIT } from "./single-load.js";
 import { parseArgs, parseExec, parseRun } from "./args.js";
 import { runDoctor } from "./doctor.js";
 import { TOOL_IDS } from "./tooling.js";
 import { currentVersion } from "./updates.js";
 import { printCswapList } from "./cswap-list.js";
 import { cmdService } from "./service.js";
+import { cmdReplace } from "./replace.js";
 import { cmdAppSettings, cmdApps, cmdDesktop, cmdLauncher, cmdOpen, cmdSignInBrowser, cmdWeb } from "./commands/desktop.js";
 import { cmdBrowser } from "./commands/browser.js";
 import { usage } from "./commands/help.js";
@@ -113,6 +116,13 @@ import { cmdLimits, cmdLink, cmdMcpServe, cmdPace, cmdSwitch } from "./commands/
 import { cmdAuthStatus, cmdAutoswitch, cmdProtection, cmdReset, cmdStatus, cmdUsageHistory } from "./commands/usage.js";
 import { runProgramStatus } from "./program-status.js";
 
+/** Commands that only read, or that carry their own owner check (`activate`, each `service` subcommand). */
+const UNFENCED = new Set([
+  "help", "--help", "-h", "version", "--version", "list", "ls", "--list", "status", "current", "whoami",
+  "mappings", "doctor", "check-update", "check-updates", "shellenv", "auth-status", "limits", "usage",
+  "gui", "activate", "service",
+]);
+
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const { cmd, providerId, providerExplicit, positional, flags } = parseArgs(argv);
@@ -128,12 +138,25 @@ async function main(): Promise<void> {
   if (cmd === "__hook-event") return cmdHookEvent(); // internal, silent, no migration
   if (cmd === "__chat-hint") return cmdChatHint(); // internal: Claude's prompt hook, never blocks
   if (cmd === "__statusline") return cmdStatusline(); // internal: Claude's statusLine, prints nothing
+  // While the other product owns the folder or a replace runs, only reading
+  // commands run here; `uninstall --force` alone would delete every account.
+  const fenced = cmd === "__program-status" ? null : fenceRefusal(ROOT);
+  if (fenced && (cmd === "dir" || cmd === "launch")) {
+    // The shell wrapper stops only on this exit code. Any other failure makes
+    // it start claude or codex on the default login, outside every profile.
+    console.error(`error: not starting a session here. ${fenced}`);
+    process.exit(GUARD_REFUSED_EXIT);
+  }
   if (cmd === "launch") return cmdLaunch(rest); // the shell wrapper's call; claude's own flags follow --, never parsed here
   if (cmd === "__program-status") return runProgramStatus(positional[0] ?? die("usage: agent-switch __program-status <state file>")); // internal: a hosted window's pipe-pane reader
+  // Before the migration: a replace must not move profiles it may still refuse to take over.
+  if (cmd === "replace") return cmdReplace(flags);
+  if (fenced && cmd !== undefined && !UNFENCED.has(cmd)) die(fenced);
 
   // A bare `agent-switch` (no command) launches the GUI, which reads profiles —
-  // so it runs the migration too. Only pure help / shellenv skip it.
-  if (cmd === undefined || !["help", "--help", "-h", "shellenv"].includes(cmd)) {
+  // so it runs the migration too. Only pure help / shellenv skip it, and every
+  // command while fenced: a replace may still refuse to take these profiles over.
+  if (!fenced && (cmd === undefined || !["help", "--help", "-h", "shellenv"].includes(cmd))) {
     const moved = migrateLegacyLayout();
     if (moved.length > 0) {
       // stderr, not stdout: `dir` is machine-consumed by the shell wrapper
@@ -187,6 +210,7 @@ async function main(): Promise<void> {
     case "auto-reset": return cmdAutoReset(positional[0], !!flags.json);
     case "prompt-suggestions": return cmdPromptSuggestions(positional[0], !!flags.json);
     case "uninstall": return cmdUninstall(flags);
+    case "replace": return cmdReplace(flags); // dispatched above; kept for the CLI reference
     case "run": {
       let r: ReturnType<typeof parseRun>;
       try { r = parseRun(rest); } catch (e) { die((e as Error).message); }
