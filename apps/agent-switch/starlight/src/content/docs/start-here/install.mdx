@@ -11,8 +11,9 @@ on first use, so there is nothing else to install.
 <Aside title="One of two products">
 Agent Switch is the small product: accounts, limits and routing.
 [Agent Nexus](https://event4u-app.github.io/agent-platform/agent-nexus/) contains
-all of it plus the window program. Install one of the two, never both: they use
-the same `~/.agent-switch` folder and the same `agent-switch` command.
+all of it plus the window program, under the `agent-nexus` command. You can
+install both: then Agent Nexus does the switching and Agent Switch passes its
+commands on to it. Both keep their accounts in the same `~/.agent-switch` folder.
 </Aside>
 
 ## Requirements
@@ -42,19 +43,30 @@ npx @event4u/agent-switch doctor
 For daily use, install it globally, so that the shell wrapper and `asw` always
 find it.
 
-**Agent Switch or Agent Nexus, never both.** The two products share the
-`agent-switch` command and the `~/.agent-switch` folder, so only one of them can
-be installed for a user. While Agent Nexus is installed (its npm package, its
-background service or its desktop app), `activate`, `update`, `service install`,
-`service start`, `shellenv install` and the desktop app refuse to start, name
-what they found and say how to remove it; read-only commands keep working, and
-`service stop` and `service uninstall` leave a service of Agent Nexus alone.
-Remove only what the message lists: `agent-switch uninstall` (see below) deletes
-the shared folder and with it every account of both products. A leftover
-service whose program is gone, or a cached copy of the Agent Nexus app left in
-the folder, only gets a note. This check exists only in versions that have it: Agent Switch
-2.14.3 and older do not check, and their installer or self-update can put Agent
-Switch back next to Agent Nexus.
+### With Agent Nexus installed as well
+
+Agent Switch becomes a bridge to Agent Nexus. Both keep their accounts in the
+`~/.agent-switch` folder, so nothing is moved and nothing has to be signed in
+again.
+
+- **Every `agent-switch` command goes to `agent-nexus`**, unchanged, with its
+  exit code. Scripts, shell lines and tools that call `agent-switch` keep
+  working. Only `agent-switch version`, `update`, `check-update`, `nexus-bridge` and
+  `uninstall` stay here.
+- **Agent Nexus runs the background service.** The service of Agent Switch
+  removes its own registration when it sees Agent Nexus (within 15 seconds when
+  it was already running).
+- **The desktop app points to Agent Nexus** instead of opening its own window,
+  and no longer starts at login.
+- **`agent-switch uninstall` refuses**, because it would delete the folder
+  Agent Nexus keeps its accounts in. Remove Agent Switch with
+  `npm uninstall -g @event4u/agent-switch` instead.
+
+`agent-switch nexus-bridge` shows whether Agent Nexus takes the commands. To keep one
+command in Agent Switch, set `AGENT_SWITCH_BRIDGE=off`; with Agent Nexus
+installed, commands that would set up a second background service then refuse.
+Agent Switch 2.14.3 and older have no bridge; Agent Nexus refuses to set up
+beside them until Agent Switch is updated.
 
 ## Start the desktop app
 

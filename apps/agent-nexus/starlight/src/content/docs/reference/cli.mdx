@@ -1,11 +1,11 @@
 ---
 title: CLI reference
-description: Every agent-switch command, grouped by task — accounts, starting sessions, usage and limits, sessions, sharing, desktop apps, the service and maintenance.
+description: Every agent-nexus command, grouped by task — accounts, starting sessions, usage and limits, sessions, sharing, desktop apps, the service and maintenance.
 ---
 
 import { Aside, Badge, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-Every command the `agent-switch` binary accepts, grouped by task. In the CLI an
+Every command the `agent-nexus` binary accepts, grouped by task. In the CLI an
 account is called a **profile**: wherever you see `<name>` or `<profile>`, it
 means the name you gave an account with `add` or `import`.
 
@@ -21,15 +21,15 @@ For the ideas behind the commands, start with
 | `--json` | Machine-readable output, where the command supports it. |
 
 ```bash
-agent-switch use work                     # a Claude account
-agent-switch use work --provider codex    # a Codex account
+agent-nexus use work                     # a Claude account
+agent-nexus use work --provider codex    # a Codex account
 ```
 
 A flag that takes a value always consumes the next word, so
-`agent-switch remove --provider codex old` removes the Codex account `old`.
+`agent-nexus remove --provider codex old` removes the Codex account `old`.
 
-Running `agent-switch` with no command starts the desktop app (same as
-`agent-switch gui`).
+Running `agent-nexus` with no command starts the desktop app (same as
+`agent-nexus gui`).
 
 ## Accounts
 
@@ -66,7 +66,7 @@ Running `agent-switch` with no command starts the desktop app (same as
 separate sign-in command; `agy` asks you to sign in when it starts.
 
 If the sign-in does not finish, the account is kept and `add` exits with `1`.
-Finish it with `agent-switch login <name>`.
+Finish it with `agent-nexus login <name>`.
 
 `login` on a Claude or Codex account that is already signed in to someone signs
 in in a separate folder first. Only a sign-in to the same account (same email,
@@ -82,7 +82,7 @@ confirms it. `login` refuses while the account is in a live switch
 (`rebind`); end it with `rebind --restore` first.
 
 `--browser <id>` opens the Claude sign-in in that browser (ids from
-`agent-switch browsers`). Without `--browser` or `--isolated`, an account with a
+`agent-nexus browsers`). Without `--browser` or `--isolated`, an account with a
 browser seat (`browser.json` beside `account.json`) signs in through that seat,
 and a sign-in that is saved there records which account the seat is signed in
 as. Browser data separation is a convenience, not a security boundary. It is refused on Windows. Codex opens your default
@@ -94,13 +94,13 @@ browser itself; the link it prints works in any browser.
 again. The catch: the new account and your default install now **share one
 login**. Whichever side refreshes the login first signs the other out.
 
-So agent-switch marks such an account, and then:
+So agent-nexus marks such an account, and then:
 
 - a balanced start never picks it,
 - the background service never refreshes its login,
 - `doctor` names it.
 
-`agent-switch login <name>` gives it its own login and clears the mark. For an
+`agent-nexus login <name>` gives it its own login and clears the mark. For an
 import made before the mark existed, set it with `mark-shared <name>`.
 
 ### `accounts check` and `repair`
@@ -112,7 +112,7 @@ the restore, stops refreshing within two days.
 
 `accounts repair` only ever plans the ordinary restore of a recorded live
 switch, with all of `rebind --restore`'s checks. Every other verdict that is
-not `own` becomes `sign in again: agent-switch login …`; repair never moves a
+not `own` becomes `sign in again: agent-nexus login …`; repair never moves a
 login on a guess. Without `--yes` it changes nothing. Run again after `--yes`,
 it plans no restore.
 
@@ -203,9 +203,9 @@ A plain `claude` (or `codex`, `agy`) in a terminal with the shell integration
 goes through these steps, in this order:
 
 1. **The wrapper.** The `claude` function from `shellenv` runs
-   `agent-switch dir --provider claude --guard` in the current folder. If
-   `agent-switch` is missing or fails with any exit code other than `86`, the
-   real `claude` starts on its own default login: agent-switch never stands
+   `agent-nexus dir --provider claude --guard` in the current folder. If
+   `agent-nexus` is missing or fails with any exit code other than `86`, the
+   real `claude` starts on its own default login: agent-nexus never stands
    between you and the tool.
 2. **A folder rule** for this folder or the nearest parent folder: that account,
    or the best account in that pool. A **remote binding** counts as a rule on
@@ -271,7 +271,7 @@ start to `launch`, so account, folder rules, `ask` and the guard work as above.
 - **Ending the program** (`/exit`, Ctrl-D) ends the session and your terminal
   returns to its prompt with the program's exit status.
 - **Closing the terminal window** leaves the session running in Agent Nexus.
-  Join it again with `agent-switch host attach <session>`, or end it in the app.
+  Join it again with `agent-nexus host attach <session>`, or end it in the app.
 - **A resume** (`claude --resume <id>`, `--session-id <id>`) keeps its id and
   runs on the account that holds the session, whatever the folder routes to.
   `claude -c` resumes the folder's newest session on the routed account.
@@ -282,7 +282,7 @@ start to `launch`, so account, folder rules, `ask` and the guard work as above.
 - **Not hosted, exactly as before:** `-p`/`--print`, `--output-format`,
   `--version`, `--help`, subcommands (`claude mcp`, `codex exec`, …), the
   `--resume` picker, `--fork-session`, a pipe instead of a terminal, Windows,
-  no tmux, and a start inside an Agent Nexus window. `agent-switch
+  no tmux, and a start inside an Agent Nexus window. `agent-nexus
   terminal-sync off` turns it off; so does Settings › Open in.
 ### `exec`
 
@@ -292,7 +292,7 @@ runs it, so every start lands on the tool's own default login. `exec` does the
 shell integration's job without a shell:
 
 ```bash
-agent-switch exec --provider codex -- exec --json -
+agent-nexus exec --provider codex -- exec --json -
 ```
 
 It picks the account like a terminal start (and records it in `picks`), sets
@@ -304,13 +304,13 @@ stderr saying so. A folder rule that cannot be served exits `86`.
 ### `run`
 
 `run` names one account explicitly. Everything after the account name is passed
-to the tool, so `agent-switch run work -- --resume` resumes the last Claude
+to the tool, so `agent-nexus run work -- --resume` resumes the last Claude
 conversation on `work`. Without an account it starts on the one a plain start
 picks for the folder (folder rules, strategy, the `picks` record), and refuses
 where a plain start would.
 
 - `--cwd DIR` starts it in that folder.
-- `--tmux` starts it in a tmux session agent-switch manages (macOS and Linux).
+- `--tmux` starts it in a tmux session agent-nexus manages (macOS and Linux).
 - `--force` starts it even if that account already has a running session.
 - `--model M` starts it on that model (Claude and Codex).
 - `--effort E` sets the thinking level: Claude's `--effort` (`low` to `max`),
@@ -331,7 +331,7 @@ where a plain start would.
   Terminal opens instead on macOS. This is what the app's
   **Start in &lt;terminal&gt;** does.
 
-These only count as agent-switch flags before a bare `--`.
+These only count as agent-nexus flags before a bare `--`.
 
 ### `guard`
 
@@ -366,12 +366,12 @@ The integration defines `claude`, `codex` and `agy` wrappers plus `asw`
 
 | Shell | Load it with | `shellenv install` writes to |
 | --- | --- | --- |
-| zsh | `eval "$(agent-switch shellenv)"` | `~/.zshrc` |
-| bash | `eval "$(agent-switch shellenv)"` | `~/.bash_profile` on macOS, `~/.bashrc` elsewhere |
-| fish | `agent-switch shellenv --shell fish \| source` | `~/.config/fish/config.fish` |
-| PowerShell | `agent-switch shellenv --shell powershell \| Out-String \| Invoke-Expression` | the `$PROFILE` PowerShell reports |
+| zsh | `eval "$(agent-nexus shellenv)"` | `~/.zshrc` |
+| bash | `eval "$(agent-nexus shellenv)"` | `~/.bash_profile` on macOS, `~/.bashrc` elsewhere |
+| fish | `agent-nexus shellenv --shell fish \| source` | `~/.config/fish/config.fish` |
+| PowerShell | `agent-nexus shellenv --shell powershell \| Out-String \| Invoke-Expression` | the `$PROFILE` PowerShell reports |
 
-`cmd.exe` has no integration; use `agent-switch run <name>` there.
+`cmd.exe` has no integration; use `agent-nexus run <name>` there.
 
 ## Usage & limits
 
@@ -466,7 +466,7 @@ suggested. The background service must be running.
 | `bridge <session> [--mode inherit\|default\|acceptEdits\|plan\|auto] [--model M]` · `bridge --new [profile] --cwd DIR` · `bridge --new --agent <id> --cwd DIR` · `bridge acp/<agent>/<session>` | The chat view's connection to one session: JSON commands on stdin (`send` with images and files, `steer`, `approve`, `deny`, `answer`, `interrupt`, `set-model`, `set-mode`, `close`; `{"cmd":"close","reason":"user"}` when the person closed the chat, so it reads as done rather than paused), events on stdout. A new Claude chat gets its session id from Agent Nexus, and every chat Agent Nexus starts is recorded (see `launches`). Files from outside the session's folder are copied into a private staging folder (20 MB each, removed after 7 days). Open approvals also show in `needs`. It holds the session's input lease, so nothing else types into it meanwhile, and refuses a session running in a terminal. Without `--mode` (or with `inherit`) a Claude chat runs in the permission mode the session last ran in, so auto mode in the terminal is auto mode in the chat; a new chat takes the account's `permissions.defaultMode`. A mode that skips approvals (`bypassPermissions`, `dontAsk`) is never taken over: the chat asks before edits instead. Approvals are always asked; there is no bypass mode. Claude and Codex, and any ACP agent from `agents` (`--agent`): the same events, permissions the agent asks for become approvals, and the bridge offers the agent no file or terminal access of its own and never changes its mode. An ACP session started here resumes by its key through the agent's `session/load`. |
 | `launches dismiss\|undismiss <id>` · `launches list [--json]` | The sessions Agent Nexus started (chats, and interactive Claude starts through `run`, also in the app's terminal), recorded before they start: account, folder, mode, whether a prompt was sent, the last sign of life, how it ended. `sessions --json` derives each row's `origin` (`as-chat`, `as-terminal`, `as-pty`, `as-hosted`, `external`), `status` (`live`, `unknown`, `paused`, `interrupted`, `failed`, `ended`) and `launch` from it on every read, and appends recorded sessions the recent scan does not reach. `dismiss` hides a paused, interrupted or failed one from the lists; nothing else is touched. No prompt or answer text is stored. Needs Node 22.13 or later. |
 | `agents [--json]` · `agents suggest` · `agents install <id>` · `agents add <id> [--name N] [--binary B] [-- <args>…]` · `agents remove\|on\|off <id>` · `agents local <id> <ollama\|lmstudio\|local>:<model>\|none` | The coding agents Agent Nexus drives, each with its class: **deep** (Claude Code, Codex: accounts, limits, switching), **ACP** (any Agent Client Protocol agent: chat view, limits only if reported), **terminal only** (Antigravity). `suggest` lists Gemini CLI, OpenCode, Goose and Qwen Code with their install command; `install` runs that command in the foreground, where you see it (the app opens it in its terminal sheet), and adds the agent — nothing is installed silently. An agent is a binary and an argument list, never a shell string. `local` marks an agent that runs a model on this machine; OpenCode's own config and Codex's `--oss` are read for it too. Binaries are found on your login shell's PATH and in version-manager folders (nvm, volta, mise, asdf, nix). |
-| `remote [--json]` · `remote rc on\|off <account>` · `remote ssh on\|off` · `remote rpc` | Remote access in stages, all off until turned on. `rc`: new hosted Claude sessions of the account start with Claude Remote Control (Anthropic's channel). `ssh`: lets `ssh <host> agent-switch remote rpc` answer — JSON lines, three methods: `needs.list`, `approval.allow_once`, `approval.deny`. Nothing listens on a port, and no remote path changes a permission mode or a setting. See [Remote access](/agent-platform/agent-nexus/guides/remote-access/). |
+| `remote [--json]` · `remote rc on\|off <account>` · `remote ssh on\|off` · `remote rpc` | Remote access in stages, all off until turned on. `rc`: new hosted Claude sessions of the account start with Claude Remote Control (Anthropic's channel). `ssh`: lets `ssh <host> agent-nexus remote rpc` answer — JSON lines, three methods: `needs.list`, `approval.allow_once`, `approval.deny`. Nothing listens on a port, and no remote path changes a permission mode or a setting. See [Remote access](/agent-platform/agent-nexus/guides/remote-access/). |
 | `files <session> [--query WORDS] [--json]` | Files of the session's repository whose path contains every word, names first — what `@` offers in the chat. |
 | `diff <session> [--scope uncommitted\|turn\|session\|worktree\|staged] [--json [--since FINGERPRINT]]` | What a session changed, file by file, each change marked as committed, staged, not staged, or recorded by the last turn. `uncommitted` is what is not committed yet against HEAD — the same files `changes` lists; `worktree` compares with the main line's merge base and includes changes made through Bash and new files; `session` starts where the session began, and when that commit cannot be found it says so and shows nothing rather than comparing with the main line. The answer names the base it compared with. A git run that fails or times out is an error, never an empty list. With `--json`, files past 20,000 lines of changes keep their counts and are marked `omitted`; `--since` with the last `fingerprint` answers `unchanged` without reading the diff again, and the fingerprint also covers the other live sessions in the same worktree, so a session that joins or leaves is never hidden. Lists the same files as `changes`, at most 500 by path, and counts the rest (`more`). File names keep spaces, tabs, quotes and non-ASCII characters as written. Also names other live sessions in the same worktree. |
 | `diff <session> stage\|unstage\|discard --file F [--hunk HASH \| --file-hash HASH]` · `diff <session> undo` · `diff <session> commit --message M` | Act on one change (`--hunk`) or on the whole file: refused while a turn runs, while git is busy, or when the change is no longer as shown. A whole file goes through git's own file commands (`git add`, `git restore --staged`, `git restore`), so a deletion stays a deletion, a new file unstaged is untracked again, and binary files, large new files and links can be acted on too (`--json` marks them with `preview`, as they have no lines to show). With the file's `hash` from `--json`, `--file-hash` refuses when the file changed since it was read ("the file changed since you looked — read it again"). A discard can be undone. The commit runs the repository's hooks. |
@@ -532,8 +532,8 @@ See [Move a session](/agent-platform/agent-nexus/guides/move-a-session/).
 | --- | --- |
 | `share on\|sync\|off\|status [--source <profile\|default>]` <Badge text="Claude only" variant="note" /> | Use one set of settings, `CLAUDE.md`, skills, commands and agents in every Claude account. |
 | `share on --history` | Also share conversations and plans (macOS and Linux). |
-| `claude-settings [status\|sync]` <Badge text="Claude only" variant="note" /> | Apply `~/.claude/settings.json` to every Claude account. Runs on every change through agent-switch and before every start through it, including the shell wrapper. A globally set value wins, lists such as allowed commands get the entries they lack, and what only an account has stays. Removing a value undoes exactly what the sync did. Account-scoped settings (MCP servers, login, endpoint and credential settings) never leave the file. |
-| `sync [run\|status] [<profile>] [--force] [--quiet] [--json]` <Badge text="Claude only" variant="note" /> | Bring every Claude account, and every Claude Desktop profile, up to date with its source: `~/.claude` (or the profile `share on --source` named) and the regular Claude Desktop (or the profile `app-settings copy --from` named). Settings are merged as `claude-settings` does; skills, commands, agents and `CLAUDE.md` are linked where an account has none; rules are copied file by file; plugins are installed, updated and uninstalled with `claude plugin` under the account's config dir; Desktop config, MCP servers and extensions are applied while that profile's app is closed, otherwise they wait. What an account has of its own stays. Runs before every start through agent-switch, every ten minutes from the engine, and after agent-config's `install` and `upgrade`. Plugins are only replayed when the source's changed (`--force` replays them anyway). |
+| `claude-settings [status\|sync]` <Badge text="Claude only" variant="note" /> | Apply `~/.claude/settings.json` to every Claude account. Runs on every change through agent-nexus and before every start through it, including the shell wrapper. A globally set value wins, lists such as allowed commands get the entries they lack, and what only an account has stays. Removing a value undoes exactly what the sync did. Account-scoped settings (MCP servers, login, endpoint and credential settings) never leave the file. |
+| `sync [run\|status] [<profile>] [--force] [--quiet] [--json]` <Badge text="Claude only" variant="note" /> | Bring every Claude account, and every Claude Desktop profile, up to date with its source: `~/.claude` (or the profile `share on --source` named) and the regular Claude Desktop (or the profile `app-settings copy --from` named). Settings are merged as `claude-settings` does; skills, commands, agents and `CLAUDE.md` are linked where an account has none; rules are copied file by file; plugins are installed, updated and uninstalled with `claude plugin` under the account's config dir; Desktop config, MCP servers and extensions are applied while that profile's app is closed, otherwise they wait. What an account has of its own stays. Runs before every start through agent-nexus, every ten minutes from the engine, and after agent-config's `install` and `upgrade`. Plugins are only replayed when the source's changed (`--force` replays them anyway). |
 | `sync confirm on\|off` / `sync approve [<profile>]` | Off (the default): new plugins and Desktop extensions reach every account automatically. On: they wait for `sync approve`; updates of what an account already has always go through. |
 | `sync follow <profile> [--from <profile\|default>]` / `sync unfollow <profile>` [`--app claude-desktop`] | Choose what an account follows, or stop it following. An account that stops keeps what it has. |
 | `claude-settings set <path> <json>` / `unset <path>` | Change one value in `~/.claude/settings.json` (`set env.DISABLE_AUTOUPDATER '"1"'`) and apply it everywhere. A path is dotted, or a JSON array for keys that contain a dot (`'["enabledPlugins","lsp@acme.tools"]'`). |
@@ -545,18 +545,18 @@ The prompt history (what ↑ and Ctrl+R search) is always shared once `share on`
 runs. See [Share settings](/agent-platform/agent-nexus/guides/share-settings/).
 
 ```bash
-agent-switch config export work | gpg -c > work-config.gpg
-gpg -d work-config.gpg | agent-switch config import personal
+agent-nexus config export work | gpg -c > work-config.gpg
+gpg -d work-config.gpg | agent-nexus config import personal
 ```
 
 ## Desktop apps (macOS)
 
 | Command | What it does |
 | --- | --- |
-| `apps` <Badge text="macOS" variant="caution" /> | Desktop apps agent-switch can start per account, and whether each is installed. |
+| `apps` <Badge text="macOS" variant="caution" /> | Desktop apps agent-nexus can start per account, and whether each is installed. |
 | `open <app> [profile]` <Badge text="macOS" variant="caution" /> | Start a desktop app on one account, separate from the others. Brings it to the front if it already runs. |
 | `launcher add\|remove <app> <profile>` <Badge text="macOS" variant="caution" /> | A Dock and Spotlight app per account in `~/Applications/Agent Switch`. |
-| `launcher list` · `launcher repair` <Badge text="macOS" variant="caution" /> | List launchers, or rebuild them after Node or agent-switch moved. |
+| `launcher list` · `launcher repair` <Badge text="macOS" variant="caution" /> | List launchers, or rebuild them after Node or agent-nexus moved. |
 | `launchers …` <Badge text="macOS" variant="caution" /> | Same as `launcher`. |
 | `app-settings copy <app> --from <profile\|default> --to <profile>` <Badge text="macOS" variant="caution" /> | Copy desktop settings (MCP servers, preferences, extensions). Never logins. |
 | `web <name>` <Badge text="Claude only" variant="note" /> | Same as `browser open <name>`: claude.ai in the account's browser seat. Playwright's Chromium (optional `playwright` package) only when no Chrome-family browser is installed. |
@@ -592,7 +592,7 @@ of your enabled Claude and Codex accounts about every 5 minutes.
 | Command | What it does |
 | --- | --- |
 | `doctor` | Self-check for this OS and each tool. Exits `1` on a hard error. |
-| `activity [--limit N] [--json]` | What agent-switch itself did, and why (newest 2000 kept). Anything shaped like a token is printed as `[redacted]`, also in entries an older version wrote. `--json` prints `{schema, entries[], capacity}`. |
+| `activity [--limit N] [--json]` | What agent-nexus itself did, and why (newest 2000 kept). Anything shaped like a token is printed as `[redacted]`, also in entries an older version wrote. `--json` prints `{schema, entries[], capacity}`. |
 | `debug-log [--json]` · `debug-log status\|on\|off\|clear\|reveal` | The app's debug log: the newest 100 things done in the desktop app and what came of them (actions; every CLI call that failed, and those that succeeded right after something the person did; chat and view switches; errors), so polling never crowds them out, for bug reports. On by default; `off` stops every writer and deletes the file. Never prompts, messages or file contents: quoted text, paths and file names are cut out (a file shows only its kind), `password=…`-style values and anything token-shaped show as `[redacted]`, and a command is named by its verb and subcommand, never by the values it was given. The app adds its entries with `debug-log add <json>`. File: `~/.agent-switch/debug-log.jsonl`. |
 | `check-update` / `check-updates` | Compare your version with the latest GitHub release. |
 | `update [<version>]` / `upgrade` | Update through npm to the latest version, or to exactly `<version>` (a semver such as `2.12.1`; also how you go back to an older one), then restart the background service on the new version. |
@@ -600,13 +600,13 @@ of your enabled Claude and Codex accounts about every 5 minutes.
 | `tooling install\|upgrade <tool>` | Install or upgrade one of them. Refused for `agy`. |
 | `tooling notes [<tool>] [--latest]` | Release notes newer than your version (fetched from GitHub). |
 | `list --format cswap-v1` / `--list --json` | Claude accounts in the format CodexBar and ccdeck read. See [CodexBar & ccdeck](/agent-platform/agent-nexus/guides/codexbar-ccdeck/). |
-| `uninstall [--force]` | Remove all agent-switch data, keychain entries and the service. Your tools' own installs are untouched. |
+| `uninstall [--force]` | Remove all agent-nexus data, keychain entries and the service. Your tools' own installs are untouched. |
 | `version` / `--version` | Print the installed version. |
 | `help` / `--help` / `-h` | Print the command list. |
 
 ### `doctor` checks
 
-- `agent-switch` is on your PATH;
+- `agent-nexus` is on your PATH;
 - the shell integration is loaded from a startup file;
 - the desktop app starts at login;
 - no API key in your environment overrides the account logins;
@@ -644,7 +644,7 @@ Used by the desktop app and by hooks; not for direct use.
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Configuration & files" href="/agent-platform/agent-nexus/reference/configuration/" description="Every file agent-switch writes." />
+  <LinkCard title="Configuration & files" href="/agent-platform/agent-nexus/reference/configuration/" description="Every file agent-nexus writes." />
   <LinkCard title="Environment variables" href="/agent-platform/agent-nexus/reference/environment/" description="What it reads and what it sets." />
   <LinkCard title="Troubleshooting" href="/agent-platform/agent-nexus/reference/troubleshooting/" description="Fixes for the common problems." />
 </CardGrid>

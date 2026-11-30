@@ -11,8 +11,9 @@ on first use, so there is nothing else to install.
 <Aside title="One of two products">
 Agent Nexus contains everything
 [Agent Switch](https://event4u-app.github.io/agent-platform/agent-switch/) does,
-plus the window program. Install one of the two, never both: they use the same
-`~/.agent-switch` folder and the same `agent-switch` command.
+plus the window program, under the `agent-nexus` command. You can install both:
+then Agent Nexus does the switching, and every `agent-switch` command is passed
+on to it. Both keep their accounts in the same `~/.agent-switch` folder.
 </Aside>
 
 ## Requirements
@@ -29,8 +30,9 @@ plus the window program. Install one of the two, never both: they use the same
 npm install -g @event4u/agent-nexus
 ```
 
-This puts `agent-switch` and `agent-nexus` on your PATH; both run Agent Nexus. The package name is
-`@event4u/agent-nexus`; the bare name `agent-switch` on npm belongs to an
+This puts `agent-nexus` on your PATH. It has every Agent Switch command under
+that name, plus the ones only Agent Nexus has. The package name is
+`@event4u/agent-nexus`; the bare name `agent-nexus` on npm belongs to an
 unrelated project.
 
 To try it without installing anything:
@@ -42,28 +44,39 @@ npx @event4u/agent-nexus doctor
 For daily use, install it globally, so that the shell wrapper and `asw` always
 find it.
 
-**Agent Nexus or Agent Switch, never both.** The two products share the
-`agent-switch` command and the `~/.agent-switch` folder, so only one of them can
-be installed for a user. While Agent Switch is installed (its npm package, its
-background service or its desktop app), `activate`, `update`, `service install`,
-`service start`, `engine restart`, `shellenv install` and the desktop app refuse
-to start, name what they found and say how to remove it; read-only commands keep
-working, and `service stop` and `service uninstall` leave a service of Agent
-Switch alone. Remove only what the message lists: `agent-switch uninstall` (see
-below) deletes the shared folder and with it every account of both products. A
-leftover service whose program is gone, or a cached copy of the Agent Switch app
-left in the folder, only gets a note. Released versions of Agent Switch (2.14.3 and older)
-do not check this, so their installer or self-update can put Agent Switch back
-next to Agent Nexus; remove it again in that case.
+### With Agent Switch installed as well
+
+Both products keep their accounts in the `~/.agent-switch` folder, so nothing
+is moved and nothing has to be signed in again. With both installed:
+
+- **Agent Nexus does the switching.** Its background service is the one that
+  runs; the service of Agent Switch removes itself when it sees Agent Nexus.
+- **`agent-switch` commands reach Agent Nexus.** Agent Switch passes every
+  command on to `agent-nexus` unchanged, so scripts, shell lines and tools that
+  call `agent-switch` keep working. Only `agent-switch version`, `update`,
+  `check-update`, `nexus-bridge` and `uninstall` stay with Agent Switch, and
+  `agent-switch uninstall` refuses, because it would delete the shared folder.
+  `agent-switch nexus-bridge` shows the state.
+- **The Agent Switch app points to Agent Nexus** instead of opening its own
+  window, and no longer starts at login.
+
+This needs an Agent Switch with the bridge. An older one (2.14.3 and earlier)
+would run its own background service on the same folder: while it is installed,
+`activate`, `update`, `service install`, `service start`, `engine restart`,
+`shellenv install` and the desktop app refuse to start, name what they found
+and say how to update or remove it; read-only commands keep working. Update it
+with `npm install -g @event4u/agent-switch@latest`, or remove only what the
+message lists: `agent-nexus uninstall` (see below) deletes the shared folder
+and with it every account of both products.
 
 ## Start the desktop app
 
 ```bash
-agent-switch
+agent-nexus
 ```
 
 With no command, Agent Nexus starts the desktop app (same as
-`agent-switch gui`). On first use it downloads the app that matches your
+`agent-nexus gui`). On first use it downloads the app that matches your
 installed version from the project's GitHub release, keeps it under
 `~/.agent-switch/gui/<version>/`, and runs it. It never runs an installer.
 
@@ -88,7 +101,7 @@ needs one extra click:
 <Tabs syncKey="os">
   <TabItem label="macOS">
     Open **System Settings › Privacy & Security**, find the message about
-    `agent-switch`, and click **Open Anyway**. On macOS 14 and earlier you can
+    `agent-nexus`, and click **Open Anyway**. On macOS 14 and earlier you can
     also right-click the app in Finder and choose **Open**. Or remove the
     quarantine flag in a terminal:
     ```bash
@@ -107,13 +120,13 @@ needs one extra click:
   </TabItem>
 </Tabs>
 
-The app that `agent-switch` downloads for you does not need this step on macOS.
+The app that `agent-nexus` downloads for you does not need this step on macOS.
 It is not fetched through a browser, so macOS does not quarantine it.
 
 ## Run it in the background
 
 ```bash
-agent-switch service install
+agent-nexus service install
 ```
 
 The background service checks every enabled account's usage every few minutes.
@@ -122,9 +135,9 @@ app is closed. It starts at login through launchd (macOS), `systemd --user`
 (Linux) or Task Scheduler (Windows).
 
 ```bash
-agent-switch service status    # is it running, and when did it last check?
-agent-switch service stop      # stop it for now
-agent-switch service uninstall # remove it
+agent-nexus service status    # is it running, and when did it last check?
+agent-nexus service stop      # stop it for now
+agent-nexus service uninstall # remove it
 ```
 
 The desktop app starts at login by default after its first run. You can turn
@@ -133,12 +146,12 @@ that off in **Settings › General**.
 ## Update
 
 ```bash
-agent-switch update
+agent-nexus update
 ```
 
 This installs the latest version through npm and restarts the background
-service on it; `agent-switch update <version>` installs exactly that version,
-also an older one. `agent-switch check-update` only checks. The desktop app
+service on it; `agent-nexus update <version>` installs exactly that version,
+also an older one. `agent-nexus check-update` only checks. The desktop app
 checks for updates on its own, tells you, and offers **Restart now** once a new
 version is installed. See
 [Updates, releases and rollback](/agent-platform/agent-nexus/guides/updates-and-releases/).
@@ -150,8 +163,8 @@ version is installed. See
 1. **Remove Agent Nexus's data and service.**
 
    ```bash
-   agent-switch uninstall           # lists what will be removed
-   agent-switch uninstall --force   # removes it
+   agent-nexus uninstall           # lists what will be removed
+   agent-nexus uninstall --force   # removes it
    ```
 
    It removes:
@@ -162,7 +175,7 @@ version is installed. See
 
    Your default Claude Code, Codex and Antigravity installs are not touched.
 
-2. **Remove the shell line.** Delete the `agent-switch shellenv` line from your
+2. **Remove the shell line.** Delete the `agent-nexus shellenv` line from your
    shell's startup file (`~/.zshrc`, `~/.bashrc` or `~/.bash_profile`,
    `~/.config/fish/config.fish`, or `$PROFILE`).
 
@@ -187,7 +200,7 @@ version is installed. See
 
 ```bash
 git clone https://github.com/event4u-app/agent-platform.git
-cd agent-switch
+cd agent-nexus
 npm ci && npm run build && npm link
 ```
 

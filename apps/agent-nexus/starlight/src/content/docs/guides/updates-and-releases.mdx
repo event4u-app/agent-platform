@@ -6,7 +6,7 @@ description: How a new Agent Nexus version reaches you, how a release is cut and
 import { Aside, Steps } from '@astrojs/starlight/components';
 
 Agent Nexus updates through npm. There is no separate updater: the desktop app
-runs the same `agent-switch update` you can run yourself, and it downloads the
+runs the same `agent-nexus update` you can run yourself, and it downloads the
 GUI build that belongs to the installed CLI version.
 
 ## How updates arrive
@@ -14,10 +14,10 @@ GUI build that belongs to the installed CLI version.
 **In a terminal.** Nothing happens on its own. Check, then update:
 
 ```bash
-agent-switch check-update          # compares your version with the latest release
-agent-switch check-update --json
-agent-switch update                # installs the latest version through npm
-agent-switch update 2.12.1         # installs exactly this version
+agent-nexus check-update          # compares your version with the latest release
+agent-nexus check-update --json
+agent-nexus update                # installs the latest version through npm
+agent-nexus update 2.12.1         # installs exactly this version
 ```
 
 `update` restarts the background service on the version it installed.
@@ -30,7 +30,7 @@ your click.
 Under **Settings › Updates › Install automatically for** you can switch on the
 release types the app may install without asking: **Major**, **Minor** and
 **Bugfix**. All three are off on a new install. When one of them is on, the app
-installs exactly the version it checked (`agent-switch update <version>`), never
+installs exactly the version it checked (`agent-nexus update <version>`), never
 whatever npm calls the latest version by then.
 
 After an install the app does not restart by itself. It says a restart is
@@ -60,7 +60,7 @@ answer), it does not install on its own; it tells you about the version and
 leaves the decision to you.
 
 <Aside type="caution" title="The terminal does not check for withdrawn versions">
-`agent-switch update` without a version installs npm's latest version. If the
+`agent-nexus update` without a version installs npm's latest version. If the
 withdrawn version is still tagged `latest` on npm, that is the one it installs.
 The maintainer steps below move `latest` back for exactly that reason.
 </Aside>
@@ -72,12 +72,12 @@ Install the version you want, by number:
 ```bash
 npm view @event4u/agent-nexus versions          # every published version
 npm install -g @event4u/agent-nexus@2.11.0      # always works
-agent-switch update 2.11.0                       # the same, when `agent-switch --help` lists `update [<version>]`
+agent-nexus update 2.11.0                       # the same, when `agent-nexus --help` lists `update [<version>]`
 ```
 
-`agent-switch update <version>` also restarts the background service on that
+`agent-nexus update <version>` also restarts the background service on that
 version; an older CLI ignores the version and installs the latest, so use npm
-there. After a plain `npm install -g`, run `agent-switch service install` if you
+there. After a plain `npm install -g`, run `agent-nexus service install` if you
 use the background service. The desktop app picks the matching GUI build
 on its next start; quit and open it again.
 
@@ -127,7 +127,7 @@ version is withdrawn later, the app stops offering it.
    ```
 
 3. **Point `latest` at a good version** until a fixed release is out, so
-   `agent-switch update` and `npm install -g @event4u/agent-nexus` do not
+   `agent-nexus update` and `npm install -g @event4u/agent-nexus` do not
    install the bad one.
 
    ```bash

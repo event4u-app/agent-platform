@@ -17,7 +17,7 @@ starts them with a separate data folder or settings folder per account.
 ## Supported apps
 
 ```bash
-agent-switch apps
+agent-nexus apps
 ```
 
 | App id | App | Account type | How the account is kept apart |
@@ -32,9 +32,9 @@ A filled dot in the `apps` list means the app is installed.
 ## Open an app as an account
 
 ```bash
-agent-switch open claude-desktop work
-agent-switch open codex-desktop personal
-agent-switch open claude-desktop          # your preferred Claude account
+agent-nexus open claude-desktop work
+agent-nexus open codex-desktop personal
+agent-nexus open claude-desktop          # your preferred Claude account
 ```
 
 - If that account's window is already open, it is brought to the front
@@ -56,7 +56,7 @@ account, and **Tools › Apps** manages it per account.
 ## Launchers in the Dock and Spotlight
 
 A launcher is a small app in `~/Applications/Agent Switch/`, for example
-`Claude Desktop – work.app`. Starting it runs `agent-switch open` for that
+`Claude Desktop – work.app`. Starting it runs `agent-nexus open` for that
 account. Drag it into the Dock, or find it with Spotlight.
 
 <Steps>
@@ -64,7 +64,7 @@ account. Drag it into the Dock, or find it with Spotlight.
 1. **Create a launcher.**
 
    ```bash
-   agent-switch launcher add claude-desktop work
+   agent-nexus launcher add claude-desktop work
    ```
 
 2. **Start it** from Spotlight, or drag it from `~/Applications/Agent Switch/`
@@ -73,8 +73,8 @@ account. Drag it into the Dock, or find it with Spotlight.
 3. **List or remove launchers.**
 
    ```bash
-   agent-switch launcher list
-   agent-switch launcher remove claude-desktop work
+   agent-nexus launcher list
+   agent-nexus launcher remove claude-desktop work
    ```
 
 </Steps>
@@ -83,11 +83,11 @@ Launchers are built on your Mac and signed locally, so macOS does not ask
 before opening them. They carry the app's icon.
 
 - Renaming an account rebuilds its launchers; removing an account removes
-  them; `agent-switch uninstall` removes them all.
+  them; `agent-nexus uninstall` removes them all.
 - If Node or Agent Nexus moved (for example after a reinstall), rebuild them:
 
   ```bash
-  agent-switch launcher repair
+  agent-nexus launcher repair
   ```
 
 ## Copy Claude Desktop settings to an account
@@ -97,8 +97,8 @@ preferences and installed extensions from your normal Claude Desktop, or from
 another account:
 
 ```bash
-agent-switch app-settings copy claude-desktop --from default --to work
-agent-switch app-settings copy claude-desktop --from work --to personal
+agent-nexus app-settings copy claude-desktop --from default --to work
+agent-nexus app-settings copy claude-desktop --from work --to personal
 ```
 
 - Quit Claude Desktop on the target account first; it would overwrite the copy
@@ -114,8 +114,8 @@ This works for Claude Desktop only.
 ## Which account ran what in Claude Desktop
 
 ```bash
-agent-switch desktop
-agent-switch desktop --json
+agent-nexus desktop
+agent-nexus desktop --json
 ```
 
 This lists, per Claude Desktop instance, which accounts ran sessions in it. An
@@ -128,7 +128,7 @@ account's own instance that was used with another account's login is marked
 each account stays signed in to the website too:
 
 ```bash
-agent-switch web work
+agent-nexus web work
 ```
 
 The browser profile lives in `~/.agent-switch/claude/<account>/browser`. Sign

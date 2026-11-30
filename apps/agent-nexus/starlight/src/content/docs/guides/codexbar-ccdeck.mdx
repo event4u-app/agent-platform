@@ -14,10 +14,10 @@ same format, so either tool shows your Claude accounts and their usage.
 
 <Steps>
 
-1. **Find the path of `agent-switch`.**
+1. **Find the path of `agent-nexus`.**
 
    ```bash
-   which agent-switch
+   which agent-nexus
    ```
 
 2. **Enter that path** wherever the tool asks for the claude-swap (`cswap`)
@@ -28,16 +28,16 @@ same format, so either tool shows your Claude accounts and their usage.
 The tool then runs:
 
 ```bash
-agent-switch --list --json
+agent-nexus --list --json
 ```
 
 The same output, spelled the Agent Nexus way:
 
 ```bash
-agent-switch list --json --format cswap-v1
+agent-nexus list --json --format cswap-v1
 ```
 
-`agent-switch --version` prints the installed version, for tools that check
+`agent-nexus --version` prints the installed version, for tools that check
 it.
 
 ## What the list contains
@@ -74,8 +74,8 @@ format.
 | `number` | A stable number per account, stored in `~/.agent-switch/cswap-numbers.json`. A number is never handed out again: an account that is removed and added again, or renamed, gets a new one. Accounts are listed in number order. |
 | `alias` | The account name. |
 | `email` | The email from the account's own Claude Code data, or `null` before its first sign-in. |
-| `active` / `activeAccountNumber` | Your preferred Claude account (set with `asw` or `agent-switch use`), or `null` when none is set. |
-| `disabled` | The account was turned off with `agent-switch disable`. |
+| `active` / `activeAccountNumber` | Your preferred Claude account (set with `asw` or `agent-nexus use`), or `null` when none is set. |
+| `disabled` | The account was turned off with `agent-nexus disable`. |
 | `usageStatus` | `ok`: the stored usage is recent enough to trust (the background service's slowest refresh interval, 5 minutes or longer, plus one minute). `stale`: older than that, still shown. `unavailable`: nothing stored; `usage` is then `null`. |
 | `usage.fiveHour` / `usage.sevenDay` | `pct` (0–100) and `resetsAt` for the 5-hour and the weekly limit. A limit with no stored reading is `null`. |
 | `usageFetchedAt` / `usageAgeSeconds` | When the stored usage was read, and how long ago. |
@@ -101,7 +101,7 @@ An error is printed in the same format, with a non-zero exit code:
   percentages, nothing that signs in.
 
 <Aside type="tip">
-Keep the background service running (`agent-switch service install`) or the
+Keep the background service running (`agent-nexus service install`) or the
 desktop app open, so the numbers stay fresh. Without either, usage turns
 `stale` and stays at the last reading.
 </Aside>

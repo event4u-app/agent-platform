@@ -216,6 +216,7 @@ The integration defines `claude`, `codex` and `agy` wrappers plus `asw`
 | `switch list\|show\|request\|decide …` | Switch requests near a limit: list or show them, raise one for an account or session, or record your decision (`approve [--to A] [--how after-turn\|now\|handoff]`, `decline`, `snooze`). The first decision counts, in the app, here or in agent-config; the background service carries out an approval. Never moves anything by itself. |
 | `pace [on\|off\|status] [--json]` | Suggest moving a session when its account runs out well before its reset while another account of the same provider would let room expire (default on). Only asks — the suggestion is a switch request you answer like one near the limit. |
 | `link [on\|off\|status] [--json]` | Let agent-config connect to this Agent Switch (default on). Off, `mcp serve` offers no tools and agent-config removes its wiring. |
+| `nexus-bridge [status] [--json]` | Whether Agent Nexus is installed and takes the commands: then every other command except `version`, `update`, `check-update` and `uninstall` is passed on to `agent-nexus`. |
 | `mcp serve` | The local MCP server agent-config starts over stdio: limits, this session, and switch requests. No port, nothing listening. |
 | `usage history [--profile <name>]` | Usage samples the background service recorded. |
 | `protection` | Limit protection per account (default on at 98%). |

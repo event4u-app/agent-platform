@@ -1,11 +1,11 @@
 ---
 title: Configuration & files
-description: Where agent-switch keeps its data, what each file is for, the fields in state.json, and which files you may edit by hand.
+description: Where agent-nexus keeps its data, what each file is for, the fields in state.json, and which files you may edit by hand.
 ---
 
 import { Aside, CardGrid, FileTree, LinkCard } from '@astrojs/starlight/components';
 
-agent-switch keeps everything in one folder: `~/.agent-switch`, or the folder in
+agent-nexus keeps everything in one folder: `~/.agent-switch`, or the folder in
 `$AGENT_SWITCH_HOME` when that is set. Each account (a **profile** in the CLI)
 is a subfolder there. Nothing is stored anywhere else, except the few files
 listed under [Outside the data folder](#outside-the-data-folder).
@@ -15,7 +15,7 @@ listed under [Outside the data folder](#outside-the-data-folder).
 **Don't.** Every setting has a command or a switch in the desktop app; use
 those. The files are read and written under locks by the CLI, the background
 service and the app at the same time, and several hold state that must match
-other files. Delete the whole folder only through `agent-switch uninstall`.
+other files. Delete the whole folder only through `agent-nexus uninstall`.
 
 ## The data folder
 
@@ -26,7 +26,7 @@ other files. Delete the whole folder only through `agent-switch uninstall`.
   - pools.json pools
   - protection.json limit protection per account
   - notifications.json the latest 25 notifications
-  - activity.jsonl what agent-switch did, and why (newest 2000)
+  - activity.jsonl what agent-nexus did, and why (newest 2000)
   - picks.jsonl which account each start chose, and why (newest 500)
   - telemetry-config.json context alerts: on/off and thresholds
   - gui-settings.json desktop app: start at login, pet intro shown
@@ -84,7 +84,7 @@ shell integration and `run` set the tool's own variable to it:
 `CLAUDE_CONFIG_DIR` for Claude, `CODEX_HOME` for Codex, `HOME` for Antigravity.
 The tool writes its login, settings and history there itself.
 
-agent-switch adds only these, and only when you use the feature:
+agent-nexus adds only these, and only when you use the feature:
 
 | Path inside `config/` | Written by | What it is |
 | --- | --- | --- |

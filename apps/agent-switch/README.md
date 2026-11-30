@@ -23,8 +23,9 @@
 </p>
 
 > **One of two products.** [Agent Nexus](https://github.com/event4u-app/agent-platform/tree/main/apps/agent-nexus#readme)
-> contains all of it plus the window program. Install one of the two, never both: they use the same `~/.agent-switch`
-> folder and the same `agent-switch` command.
+> contains all of it plus the window program, under the `agent-nexus` command. Both can be installed: then Agent
+> Nexus does the switching, and Agent Switch passes every `agent-switch` command on to it (`agent-switch nexus-bridge`
+> shows this; `AGENT_SWITCH_BRIDGE=off` keeps a command here). They keep their accounts in the same `~/.agent-switch` folder.
 
 ## Sound familiar?
 

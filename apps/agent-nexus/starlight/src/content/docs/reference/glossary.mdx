@@ -1,6 +1,6 @@
 ---
 title: Glossary
-description: Short definitions of the words the agent-switch docs, CLI and desktop app use — accounts, folder rules, pools, limits, protection, live switch and more.
+description: Short definitions of the words the agent-nexus docs, CLI and desktop app use — accounts, folder rules, pools, limits, protection, live switch and more.
 ---
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
@@ -8,7 +8,7 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 ### Account (profile)
 
 One signed-in Claude Code, Codex or Antigravity login, with its own folder. The
-CLI calls it a *profile* (`agent-switch add work`). All your accounts stay
+CLI calls it a *profile* (`agent-nexus add work`). All your accounts stay
 signed in at the same time.
 
 ### Preferred account (the star)
@@ -20,7 +20,7 @@ pin. The CLI calls it the *active* profile.
 ### Folder rule
 
 Pins a folder, and everything below it, to one account or one pool. A folder
-rule always wins over balancing. Set it with `agent-switch map`.
+rule always wins over balancing. Set it with `agent-nexus map`.
 
 ### Pool
 
@@ -59,19 +59,19 @@ does not check.
 
 ### Take over
 
-`agent-switch takeover`: move a session to another account and resume it there.
+`agent-nexus takeover`: move a session to another account and resume it there.
 Refused while the source account has a running session, unless you add
 `--force`.
 
 ### Live switch (rebind)
 
-`agent-switch rebind`: switch the account of a **running** Claude session, on
+`agent-nexus rebind`: switch the account of a **running** Claude session, on
 macOS. The session uses the new account from its next message. It happens only
 when you confirm, right away or when the current turn ends.
 
 ### Hand off
 
-`agent-switch handoff`: continue a session in another tool, for example from
+`agent-nexus handoff`: continue a session in another tool, for example from
 Claude Code to Codex, with a short written brief. Lossy by design: the brief is
 a summary, not the conversation.
 
@@ -86,18 +86,18 @@ data, and it keeps unused Claude logins from running out.
 An account made with `import` shares one login with your default install.
 Whichever side refreshes first signs the other out, so a balanced start never
 picks it and the service never refreshes it, until
-`agent-switch login <name>` gives it its own.
+`agent-nexus login <name>` gives it its own.
 
 ### Context %
 
 How full a session's context window is, read from the session's files on your
-machine. Shown per session in the app and in `agent-switch sessions`.
+machine. Shown per session in the app and in `agent-nexus sessions`.
 
 ### Prompt cache
 
 The provider's short-lived cache of a session's conversation. While it is warm,
 the next message costs fewer uncached tokens. Before a move or a live switch,
-agent-switch says whether the cache comes along (same organization) or whether
+agent-nexus says whether the cache comes along (same organization) or whether
 the first message on the new account re-sends the conversation.
 
 ## Next steps

@@ -41,14 +41,14 @@ when you switch.
 
 ```mermaid
 flowchart LR
-  A["You run claude"] --> B["Shell wrapper asks:<br/>agent-switch dir"]
+  A["You run claude"] --> B["Shell wrapper asks:<br/>agent-nexus dir"]
   B --> C{"Which account?"}
   C --> D["Sets CLAUDE_CONFIG_DIR<br/>to that account's folder"]
   D --> E["Starts the real claude"]
 ```
 
-1. The shell wrapper (added by `agent-switch shellenv`) runs before the real
-   binary and asks `agent-switch dir` which account to use for the current
+1. The shell wrapper (added by `agent-nexus shellenv`) runs before the real
+   binary and asks `agent-nexus dir` which account to use for the current
    folder.
 2. `dir` answers from a folder rule, a balanced pick or your preferred account.
    [Which account a session uses](/agent-platform/agent-nexus/concepts/which-account/)

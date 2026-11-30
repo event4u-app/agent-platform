@@ -26,8 +26,8 @@ affected.
 2. **Link it into every account.**
 
    ```bash
-   agent-switch share on                  # source: ~/.claude
-   agent-switch share on --source work    # source: the "work" account
+   agent-nexus share on                  # source: ~/.claude
+   agent-nexus share on --source work    # source: the "work" account
    ```
 
    The output lists, per account, what was linked or why something was
@@ -36,8 +36,8 @@ affected.
 3. **Check it.**
 
    ```bash
-   agent-switch share status
-   agent-switch share status --json
+   agent-nexus share status
+   agent-nexus share status --json
    ```
 
 </Steps>
@@ -48,9 +48,9 @@ it alone and says so. Remove that copy if you want the shared one instead.
 ## One settings.json for every account
 
 `~/.claude/settings.json` reaches every Claude account, whether sharing is on or
-not, and whether an account has its own `settings.json` or not. agent-switch
-applies it when you change it through agent-switch, and before every start that
-goes through agent-switch: `run`, a hosted session, and the shell wrapper behind
+not, and whether an account has its own `settings.json` or not. agent-nexus
+applies it when you change it through agent-nexus, and before every start that
+goes through agent-nexus: `run`, a hosted session, and the shell wrapper behind
 a plain `claude`. An edit made in an editor reaches the other accounts at their
 next start, or at once with `claude-settings sync`.
 
@@ -73,11 +73,11 @@ next start, or at once with `claude-settings sync`.
 - A missing or unreadable `~/.claude/settings.json` changes nothing.
 
 ```bash
-agent-switch claude-settings status          # each account: up to date, applied at next start, own values
-agent-switch claude-settings sync            # apply now
-agent-switch claude-settings set env.CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY '"1"'
-agent-switch claude-settings rule allow "Bash(git *)" "Bash(ls *)" on
-agent-switch claude-settings set '["enabledPlugins","lsp@acme.tools"]' true   # a key with a dot
+agent-nexus claude-settings status          # each account: up to date, applied at next start, own values
+agent-nexus claude-settings sync            # apply now
+agent-nexus claude-settings set env.CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY '"1"'
+agent-nexus claude-settings rule allow "Bash(git *)" "Bash(ls *)" on
+agent-nexus claude-settings set '["enabledPlugins","lsp@acme.tools"]' true   # a key with a dot
 ```
 
 The desktop app has the same in **Settings › Claude Code**: switches for the
@@ -117,7 +117,7 @@ its settings:
 To push a forked file back into the source and link it again:
 
 ```bash
-agent-switch share sync
+agent-nexus share sync
 ```
 
 If several accounts forked the same file, the last one synced wins. Run
@@ -137,21 +137,21 @@ With `--history`, conversations (`projects/`) and plan files (`plans/`) are
 shared as well, so `claude --resume` sees the sessions of every account:
 
 ```bash
-agent-switch share on --history
+agent-nexus share on --history
 ```
 
 This needs real symbolic links and is refused on Windows.
 
 <Aside type="caution">
 With shared history, deleting a session deletes it for every account that
-shares it. `agent-switch sessions rm` asks for `--ack <session-id>` in that
+shares it. `agent-nexus sessions rm` asks for `--ack <session-id>` in that
 case.
 </Aside>
 
 ## Turn sharing off
 
 ```bash
-agent-switch share off
+agent-nexus share off
 ```
 
 This removes only the links Agent Nexus created. Files an account owns, and
@@ -179,7 +179,7 @@ token.
 1. **On the old computer**, export and encrypt it:
 
    ```bash
-   agent-switch config export work | gpg -c > work-config.gpg
+   agent-nexus config export work | gpg -c > work-config.gpg
    ```
 
 2. **Copy the file** to the new computer.
@@ -187,14 +187,14 @@ token.
 3. **On the new computer**, after adding the account, import it:
 
    ```bash
-   gpg -d work-config.gpg | agent-switch config import work
+   gpg -d work-config.gpg | agent-nexus config import work
    ```
 
 </Steps>
 
 The import accepts only those six names, and rejects paths that try to leave
 the account's folder. There is no option to include credentials; sign in on
-the new computer with `agent-switch add` or `agent-switch login`.
+the new computer with `agent-nexus add` or `agent-nexus login`.
 
 ## Next steps
 

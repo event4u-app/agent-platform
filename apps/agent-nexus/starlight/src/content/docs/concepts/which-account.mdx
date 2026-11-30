@@ -25,22 +25,22 @@ flowchart TD
    of accounts; then the member with the most headroom is used.
    See [Projects & pools](/agent-platform/agent-nexus/guides/projects-and-pools/).
    A rule can also name a git remote instead of a folder
-   (`agent-switch map work --remote github.com/acme`); it then applies in every
+   (`agent-nexus map work --remote github.com/acme`); it then applies in every
    clone of that owner or repo, as if it were a rule on the clone's root folder.
 2. **Balanced pick.** Without a rule, the start is balanced across all enabled
    accounts of that tool. It goes to the account that would lose the most of
    what is left at its next reset.
 3. **Your preferred account.** When the accounts are level, or no usage numbers
    are fresh, the start uses your preferred account: the one you set with
-   `asw <name>` (or `agent-switch use <name>`), marked with `*` in `asw`.
-   If you would rather not have starts balanced, `agent-switch strategy default`
-   always takes the preferred account, and `agent-switch strategy ask` asks at
+   `asw <name>` (or `agent-nexus use <name>`), marked with `*` in `asw`.
+   If you would rather not have starts balanced, `agent-nexus strategy default`
+   always takes the preferred account, and `agent-nexus strategy ask` asks at
    the terminal which account to use (Settings › Protection in the app).
 
 <Aside type="note" title="`use` is a preference, not a lock">
-  `agent-switch use work` does not force every session onto `work`. It marks
+  `agent-nexus use work` does not force every session onto `work`. It marks
   `work` as the account to fall back on. To force one session onto an account,
-  use `agent-switch run work`. To force a folder, use a folder rule.
+  use `agent-nexus run work`. To force a folder, use a folder rule.
 </Aside>
 
 ## How the balanced pick weighs accounts
@@ -86,7 +86,7 @@ the desktop app counts too. Without either, there are no fresh numbers, and
 every start uses your preferred account. Install the service once:
 
 ```bash
-agent-switch service install
+agent-nexus service install
 ```
 
 ## See the pick, and why
@@ -96,7 +96,7 @@ agent-switch service install
 1. **Before a start** — ask for the current folder:
 
    ```bash
-   agent-switch dir --json
+   agent-nexus dir --json
    ```
 
    ```json
@@ -112,7 +112,7 @@ agent-switch service install
 2. **After starts** — list what each wrapped start chose and why:
 
    ```bash
-   agent-switch picks
+   agent-nexus picks
    ```
 
 </Steps>
@@ -120,7 +120,7 @@ agent-switch service install
 ## When the account is already busy
 
 By default an account can run several sessions at once. They share its limits.
-With `agent-switch guard block`, a new start avoids an account that already has
+With `agent-nexus guard block`, a new start avoids an account that already has
 a running session and takes the best free account instead, and says so. When
 every account is busy, it shares the best one rather than refusing.
 `guard warn` (the default for new installs) only tells you; `guard off` says

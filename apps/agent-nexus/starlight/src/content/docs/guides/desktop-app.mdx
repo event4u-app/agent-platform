@@ -10,17 +10,17 @@ which account, and what every account has left. It lives in the menu bar, so
 the numbers are one click away while you work.
 
 It is a window onto the same CLI: everything it does, it does through
-`agent-switch` commands, so the terminal and the app always agree.
+`agent-nexus` commands, so the terminal and the app always agree.
 
 ![The Overview: three items that need you, two running sessions, and each account's remaining usage grouped by tool](/agent-platform/agent-nexus/media/screenshots/overview.png)
 
 ## Start it
 
 ```bash
-agent-switch
+agent-nexus
 ```
 
-With no command (or with `agent-switch gui`), Agent Nexus starts the desktop
+With no command (or with `agent-nexus gui`), Agent Nexus starts the desktop
 app. There is no installer: on first use it downloads the app that matches
 your platform from the project's GitHub release, keeps it under
 `~/.agent-switch/gui/<version>/`, and runs it.
@@ -32,7 +32,7 @@ your platform from the project's GitHub release, keeps it under
 | Windows x64 | a portable `.exe` (`*_x64-portable.exe`) |
 
 - If the newest release is still being built, it takes the newest release that
-  already has the app, so `agent-switch` keeps working right after a release.
+  already has the app, so `agent-nexus` keeps working right after a release.
 - With no network, it starts the newest copy it already downloaded.
 - If the app is already running, a second one is not started.
 - On macOS, each downloaded app is signed again on your Mac with a local
@@ -55,7 +55,7 @@ needs one extra step:
 <Tabs syncKey="os">
   <TabItem label="macOS">
     Open **System Settings › Privacy & Security**, find the message about
-    `agent-switch`, and click **Open Anyway**. On macOS 14 and earlier you can
+    `agent-nexus`, and click **Open Anyway**. On macOS 14 and earlier you can
     also right-click the app in Finder and choose **Open**. Or remove the
     quarantine flag in a terminal:
     ```bash
@@ -72,7 +72,7 @@ needs one extra step:
   </TabItem>
 </Tabs>
 
-The app that `agent-switch` downloads itself needs none of this.
+The app that `agent-nexus` downloads itself needs none of this.
 
 ## The window
 
@@ -156,7 +156,7 @@ update button. The **Apps** tab manages desktop apps per account on macOS.
   of checks (PATH, shell integration, sign-ins), with a **Fix** button where
   Agent Nexus can repair it itself.
 - **Activity**: what Agent Nexus did and why: switches, sign-ins, resets,
-  pools, updates. The CLI equivalent is `agent-switch activity`.
+  pools, updates. The CLI equivalent is `agent-nexus activity`.
 - **Notifications**: the bell lists recent notices. See
   [Notifications and the desktop pet](/agent-platform/agent-nexus/guides/notifications-and-pet/).
 
@@ -184,11 +184,11 @@ every account's meters, and **Start session**. Above the meters, **Next start**
 names the account a plain start of that tool would take and why (hover for
 every step); that account carries the **→ next** mark. On macOS, each signed-in
 account whose tool has a desktop app gets a button that opens that app as this
-account. A right click shows the classic menu with **Show agent-switch** and **Quit**.
+account. A right click shows the classic menu with **Show agent-nexus** and **Quit**.
 
 Quitting always asks first, from the popover's power button, the menu's
 **Quit** and **Settings › General › Quit** alike: the main window opens with a
-confirmation, and agent-switch only quits when you confirm. Restarting after an
+confirmation, and agent-nexus only quits when you confirm. Restarting after an
 update does not ask.
 
 ![The menu-bar popover: three items that need you, each account's meters, and Start session](/agent-platform/agent-nexus/media/screenshots/tray.png)
@@ -236,7 +236,7 @@ The app checks for a new Agent Nexus release when it opens and every 24
 hours, and by default only tells you about it. For the release types you switch
 on under **Settings › Updates** (major, minor, bugfix; all off on a new
 install), it installs exactly that version itself with
-`agent-switch update <version>` and asks you to restart. A withdrawn release is
+`agent-nexus update <version>` and asks you to restart. A withdrawn release is
 never installed. **Check now** checks right away. See
 [Updates, releases and rollback](/agent-platform/agent-nexus/guides/updates-and-releases/).
 

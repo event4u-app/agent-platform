@@ -21,11 +21,11 @@ while never touching an account outside the group.
 
    ```bash
    cd ~/code/client-a
-   agent-switch map client-a
+   agent-nexus map client-a
    ```
 
    Without a folder argument, `map` pins the current folder. You can also
-   name it: `agent-switch map client-a ~/code/client-a`.
+   name it: `agent-nexus map client-a ~/code/client-a`.
 
 2. **Start a session as usual.**
 
@@ -38,7 +38,7 @@ while never touching an account outside the group.
 3. **Check it.**
 
    ```bash
-   agent-switch mappings
+   agent-nexus mappings
    ```
 
 </Steps>
@@ -47,7 +47,7 @@ Pins are per tool. Add `--provider codex` to pin the Codex account for the same
 folder:
 
 ```bash
-agent-switch map client-a --provider codex
+agent-nexus map client-a --provider codex
 ```
 
 ## The nearest folder wins
@@ -69,9 +69,9 @@ A folder pin has to be repeated for every checkout. A **remote pin** matches a
 repository by its `origin` URL instead, wherever it is cloned:
 
 ```bash
-agent-switch map client-a --remote github.com/client-a          # every repo of that owner
-agent-switch map side --remote github.com/client-a/website      # one repo
-agent-switch unmap --remote github.com/client-a
+agent-nexus map client-a --remote github.com/client-a          # every repo of that owner
+agent-nexus map side --remote github.com/client-a/website      # one repo
+agent-nexus unmap --remote github.com/client-a
 ```
 
 A remote URL works too (`--remote git@github.com:client-a/website.git`). The
@@ -84,11 +84,11 @@ paused; remove it instead.
 ## Pause, remove, list
 
 ```bash
-agent-switch map --pause            # keep the pin, but skip it for now
-agent-switch map --resume           # turn it back on
-agent-switch unmap                  # remove the pin for this folder
-agent-switch mappings               # list every pin; paused ones are marked
-agent-switch mappings --json
+agent-nexus map --pause            # keep the pin, but skip it for now
+agent-nexus map --resume           # turn it back on
+agent-nexus unmap                  # remove the pin for this folder
+agent-nexus mappings               # list every pin; paused ones are marked
+agent-nexus mappings --json
 ```
 
 A paused pin stays listed but no longer decides anything. The next pinned
@@ -120,9 +120,9 @@ there starts on whichever member is the best choice right then.
    `<tool>/<account>`.
 
    ```bash
-   agent-switch pool create Work
-   agent-switch pool add work claude/work
-   agent-switch pool add work claude/side
+   agent-nexus pool create Work
+   agent-nexus pool add work claude/work
+   agent-nexus pool add work claude/side
    ```
 
    `create` prints the pool's id (here `work`). You use the id in every other
@@ -132,13 +132,13 @@ there starts on whichever member is the best choice right then.
 
    ```bash
    cd ~/code/client-a
-   agent-switch map pool:work
+   agent-nexus map pool:work
    ```
 
 3. **See which member it would pick, and why.**
 
    ```bash
-   agent-switch dir --json
+   agent-nexus dir --json
    ```
 
 </Steps>
@@ -164,29 +164,29 @@ only its Codex members. Pools never add up limits; each account keeps its own.
 <Aside type="tip">
 Fresh usage comes from the background service or the open desktop app. The
 service checks pool members that a folder pin points at every 5 minutes, so
-keep one of them running: `agent-switch service install`.
+keep one of them running: `agent-nexus service install`.
 </Aside>
 
 ### Manage pools
 
 ```bash
-agent-switch pool list                       # pools, members, pinned folders
-agent-switch pool rename work "Client work"  # new name, same id and pins
-agent-switch pool remove work claude/side
-agent-switch pool delete work                # refused while a folder is pinned to it
+agent-nexus pool list                       # pools, members, pinned folders
+agent-nexus pool rename work "Client work"  # new name, same id and pins
+agent-nexus pool remove work claude/side
+agent-nexus pool delete work                # refused while a folder is pinned to it
 ```
 
 `pool delete` never touches the accounts themselves. Unpin the folders first
-with `agent-switch unmap <folder>`.
+with `agent-nexus unmap <folder>`.
 
 ### Start pools from your tags
 
-If you tagged your accounts (`agent-switch label <name> Work`), Agent Nexus
+If you tagged your accounts (`agent-nexus label <name> Work`), Agent Nexus
 can propose one pool per tag:
 
 ```bash
-agent-switch pool suggest              # preview only
-agent-switch pool suggest --confirm    # create the proposed pools
+agent-nexus pool suggest              # preview only
+agent-nexus pool suggest --confirm    # create the proposed pools
 ```
 
 Nothing is created until you pass `--confirm`. Pools that already exist are
@@ -218,7 +218,7 @@ starting anything:
 | `note` | Present when the start moved off a busy account or shares one. |
 | `ask` | Present under `strategy ask` when no pin decides: the accounts to choose from, the fallback first. |
 
-Add `--provider codex` for Codex. `agent-switch picks` shows the same reasons
+Add `--provider codex` for Codex. `agent-nexus picks` shows the same reasons
 for starts that already happened. In the app, **Accounts › Projects & pools**
 shows the last reason under each active folder pin, and every step on hover.
 

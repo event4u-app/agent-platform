@@ -5,9 +5,9 @@ description: What works on macOS, Linux and Windows, and what works for Claude C
 
 import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-agent-switch runs on macOS, Linux and Windows with Node.js 20 or newer. Most of
+agent-nexus runs on macOS, Linux and Windows with Node.js 20 or newer. Most of
 it works everywhere; the tables below list where it does not. For a live check
-of your own machine, run `agent-switch doctor`.
+of your own machine, run `agent-nexus doctor`.
 
 ## By operating system
 
@@ -15,10 +15,10 @@ of your own machine, run `agent-switch doctor`.
 | --- | --- | --- | --- |
 | Accounts side by side, folder rules, pools, balanced starts | Yes | Yes | Yes |
 | Usage meters, limit protection, limit suggestions | Yes | Yes | Yes |
-| Shell integration | zsh, bash, fish, PowerShell | zsh, bash, fish, PowerShell | PowerShell (cmd.exe: use `agent-switch run`) |
+| Shell integration | zsh, bash, fish, PowerShell | zsh, bash, fish, PowerShell | PowerShell (cmd.exe: use `agent-nexus run`) |
 | Background service starts at login via | launchd | `systemd --user` | Task Scheduler |
 | Where Claude Code keeps an account's login | Keychain, one entry per account folder (file as fallback) | `.credentials.json` in the account folder | `.credentials.json` in the account folder |
-| Desktop app (`agent-switch gui`) | Universal `.app` (Apple silicon and Intel) | x64 AppImage | x64 portable `.exe` |
+| Desktop app (`agent-nexus gui`) | Universal `.app` (Apple silicon and Intel) | x64 AppImage | x64 portable `.exe` |
 | Desktop notifications | Shown by the desktop app | From the service with `os-notify on` (`notify-send`) | From the service with `os-notify on` |
 | Switch a running session's account (`rebind`) | Yes | No | No |
 | Desktop apps per account (`open`, `launcher`, `app-settings`) | Yes | No | No |
@@ -29,11 +29,11 @@ of your own machine, run `agent-switch doctor`.
 | Antigravity: which account is signed in, own keychain per account | Yes | No | No |
 
 On Linux and Windows on other processor types (for example ARM), the CLI works
-but `agent-switch gui` has no build to download.
+but `agent-nexus gui` has no build to download.
 
 ### The desktop app download
 
-`agent-switch` (or `agent-switch gui`) downloads the app itself, never an
+`agent-nexus` (or `agent-nexus gui`) downloads the app itself, never an
 installer, and keeps it in `~/.agent-switch/gui/<version>/`. Because the CLI
 downloads it rather than your browser, macOS does not put a download
 quarantine on it. The installers attached to each GitHub release (`.dmg`,
@@ -63,7 +63,7 @@ quarantine on it. The installers attached to each GitHub release (`.dmg`,
 ## Known gotchas
 
 - **Never run `claude auth logout` to switch accounts.** It signs the login out
-  on the server, not just on your machine. With agent-switch you never need to
+  on the server, not just on your machine. With agent-nexus you never need to
   log out: every account stays signed in.
 - **The Claude Code extension for VS Code ignores `CLAUDE_CONFIG_DIR`.** It uses
   the default login, whatever account a folder is pinned to. The folder rules
@@ -71,14 +71,14 @@ quarantine on it. The installers attached to each GitHub release (`.dmg`,
 - **On Linux, Claude Code's state folder is shared.** `CLAUDE_CONFIG_DIR` moves
   Claude Code's config folder, but `~/.local/state/claude/` stays one folder
   for all accounts.
-- **cmd.exe has no shell integration.** Use `agent-switch run <name>`, or use
+- **cmd.exe has no shell integration.** Use `agent-nexus run <name>`, or use
   PowerShell.
 - **An API key in your environment beats every account.** See
   [Environment variables](/agent-platform/agent-nexus/reference/environment/#api-keys-that-override-every-account).
 
 <Aside>
 Antigravity on Linux and Windows: each account still gets its own `HOME`, but
-agent-switch cannot read which account is signed in there and has no per-account
+agent-nexus cannot read which account is signed in there and has no per-account
 keychain to set up. `doctor` says so.
 </Aside>
 

@@ -10,8 +10,17 @@ Antigravity) on macOS, Linux and Windows. Two products ship from this repository
 | Docs | [Agent Switch docs](https://event4u-app.github.io/agent-platform/agent-switch/) | [Agent Nexus docs](https://event4u-app.github.io/agent-platform/agent-nexus/) |
 | Releases | tags `switch-v*` | tags `nexus-v*` |
 
-**Install one of the two, never both.** Agent Nexus is a superset of Agent Switch.
-They use the same `~/.agent-switch` folder and the same `agent-switch` command.
+**Install one, or both.** Agent Nexus is a superset of Agent Switch, and both keep
+their accounts in the same `~/.agent-switch` folder.
+
+- **Agent Switch alone:** the `agent-switch` command.
+- **Agent Nexus alone:** the `agent-nexus` command, with every Agent Switch command
+  under that name plus the ones only Nexus has.
+- **Both:** Agent Nexus does the switching and runs the background service. Agent
+  Switch becomes a bridge: every `agent-switch` command is passed on to
+  `agent-nexus`, so scripts and tools that call `agent-switch` keep working. This
+  needs an Agent Switch that has the bridge (`agent-switch nexus-bridge` answers);
+  Agent Nexus refuses to set up beside an older one.
 
 ## Working in this repository
 

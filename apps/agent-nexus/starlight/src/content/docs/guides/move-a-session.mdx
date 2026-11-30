@@ -20,10 +20,10 @@ There are three ways, and each one only happens when you run it:
 ## Find the session
 
 ```bash
-agent-switch sessions                       # recent sessions of every Claude account
-agent-switch sessions work --recent 20      # one account, more rows
-agent-switch sessions --provider codex
-agent-switch sessions --json
+agent-nexus sessions                       # recent sessions of every Claude account
+agent-nexus sessions work --recent 20      # one account, more rows
+agent-nexus sessions --provider codex
+agent-nexus sessions --json
 ```
 
 Each row shows the session id, folder, age, which account it belongs to and,
@@ -33,13 +33,13 @@ appear next to terminal sessions. `--json` also lists each Claude session's
 subagents under `children` (id, type, task, `running` or `done`, working
 folder): from [hooks](/agent-platform/agent-nexus/concepts/sessions-and-context/) when they
 are installed, else from Claude Code's own subagent files next to the session.
-A session with no children leaves the field out. `agent-switch timeline
+A session with no children leaves the field out. `agent-nexus timeline
 <session> --subagent <id>` shows one subagent's own conversation.
 
 To read the first turns of a Claude session before you act on it:
 
 ```bash
-agent-switch sessions preview 5b1f7c2e --from work
+agent-nexus sessions preview 5b1f7c2e --from work
 ```
 
 ## Move a session with `takeover`
@@ -47,7 +47,7 @@ agent-switch sessions preview 5b1f7c2e --from work
 `takeover` moves a session's files to another account and resumes it there.
 
 ```bash
-agent-switch takeover 5b1f7c2e --to personal
+agent-nexus takeover 5b1f7c2e --to personal
 ```
 
 <Steps>
@@ -69,7 +69,7 @@ agent-switch takeover 5b1f7c2e --to personal
 
 4. **It resumes.** In a terminal, the session opens on the target account.
    Otherwise it prints the resume command, for example
-   `agent-switch run personal -- --resume 5b1f7c2e`.
+   `agent-nexus run personal -- --resume 5b1f7c2e`.
 
 </Steps>
 
@@ -79,7 +79,7 @@ agent-switch takeover 5b1f7c2e --to personal
 | --- | --- |
 | `--from <account>` | Look only in this account |
 | `--keep-source` | Fork instead of move: the source keeps its session, and the target continues as a new session with its own id. Claude only, needs an interactive terminal. |
-| `--in-place` | Resume inside the tmux pane of a session started with `agent-switch run <account> --tmux`. Without such a pane, it opens a new Terminal window on macOS, or prints the command elsewhere. |
+| `--in-place` | Resume inside the tmux pane of a session started with `agent-nexus run <account> --tmux`. Without such a pane, it opens a new Terminal window on macOS, or prints the command elsewhere. |
 | `--prompt "…"` | The first message of the resumed session, e.g. `--prompt "Continue where you left off."` after a limit |
 | `--hosted <key>` | With `--in-place`: the Agent Nexus window to resume in (`provider/account/session-id`); the app passes it |
 | `--print-only` | Move the session, but print the resume command instead of starting it |
@@ -114,13 +114,13 @@ A session from Claude Desktop's Code tab moves into the target account's own
 Claude Desktop window, where you continue it:
 
 ```bash
-agent-switch takeover 5b1f7c2e --to personal
-agent-switch open claude-desktop personal
+agent-nexus takeover 5b1f7c2e --to personal
+agent-nexus open claude-desktop personal
 ```
 
 Quit the Claude Desktop window that holds the session first, or it may write
 the session back. A session that is still running, or was active in the last 2
-minutes, is refused until it is idle. `agent-switch sessions` and the app call a
+minutes, is refused until it is idle. `agent-nexus sessions` and the app call a
 Desktop session "live" only when a running Claude Code process names it; one
 that was only written in the last 2 minutes shows as "recently active". The target account must be signed in. There is no
 `--keep-source` or `--in-place` for Desktop sessions.
@@ -132,9 +132,9 @@ account's login. The session picks up the new account with its next message,
 without a restart.
 
 ```bash
-agent-switch rebind personal            # switch the running account to personal's login
-agent-switch rebind                     # pick from a list
-agent-switch rebind --restore           # give the account its own login back
+agent-nexus rebind personal            # switch the running account to personal's login
+agent-nexus rebind                     # pick from a list
+agent-nexus rebind --restore           # give the account its own login back
 ```
 
 Which running account is switched: the one named with `--profile <account>`;
@@ -157,9 +157,9 @@ confirmation.
 You can arm a switch to happen once the session has finished its current turn:
 
 ```bash
-agent-switch rebind personal --when-idle
-agent-switch rebind personal --when-idle --profile work --session 5b1f7c2e
-agent-switch rebind --cancel                  # drop the armed switch
+agent-nexus rebind personal --when-idle
+agent-nexus rebind personal --when-idle --profile work --session 5b1f7c2e
+agent-nexus rebind --cancel                  # drop the armed switch
 ```
 
 <Steps>
@@ -174,7 +174,7 @@ agent-switch rebind --cancel                  # drop the armed switch
 
 </Steps>
 
-The background service must be running (`agent-switch service start`, or the
+The background service must be running (`agent-nexus service start`, or the
 desktop app). A session whose state Claude Code does not report cannot be
 armed.
 
@@ -186,7 +186,7 @@ armed.
 - It refuses when your Claude Code version is outside the range it was
   verified against.
 - After 3 failed switches in a row it turns itself off. Re-enable it with
-  `agent-switch rebind --reset` once the cause is fixed. `--restore` always
+  `agent-nexus rebind --reset` once the cause is fixed. `--restore` always
   works.
 
 - It refuses a target account that runs a session of its own: the switch moves
@@ -214,8 +214,8 @@ until you confirm.
 To send the message yourself to a hosted session:
 
 ```bash
-agent-switch continue claude/work/5b1f7c2e
-agent-switch continue codex/work/019a… --text "Go on with the tests."
+agent-nexus continue claude/work/5b1f7c2e
+agent-nexus continue codex/work/019a… --text "Go on with the tests."
 ```
 
 ## Carry work to another tool with `handoff`
@@ -231,7 +231,7 @@ come along.
    tool, `--to` the target tool.
 
    ```bash
-   agent-switch handoff extract 5b1f7c2e --from work --to codex
+   agent-nexus handoff extract 5b1f7c2e --from work --to codex
    ```
 
    The brief holds the session's folder and summary, its model and context
@@ -244,7 +244,7 @@ come along.
    target tool here.
 
    ```bash
-   agent-switch handoff seed --to personal --provider codex --brief <path-from-step-1>
+   agent-nexus handoff seed --to personal --provider codex --brief <path-from-step-1>
    ```
 
    The target tool opens interactively with a prompt that points at the brief
@@ -257,8 +257,8 @@ Briefs older than a day are cleaned up the next time you run `extract`.
 ## Delete and restore sessions
 
 ```bash
-agent-switch sessions rm 5b1f7c2e --yes
-agent-switch sessions restore <trash-id>
+agent-nexus sessions rm 5b1f7c2e --yes
+agent-nexus sessions restore <trash-id>
 ```
 
 - `--yes` is required; without it nothing is deleted.
@@ -266,7 +266,7 @@ agent-switch sessions restore <trash-id>
   restore it. Add `--purge` to delete it for good.
 - A Codex session is archived with Codex's own `codex archive`, or deleted with
   `codex delete` when you pass `--purge`. Restore it with
-  `agent-switch sessions restore <session-id> --provider codex --from <account>`.
+  `agent-nexus sessions restore <session-id> --provider codex --from <account>`.
 - A Claude account with a live session refuses the delete; `--force` does not
   change that.
 - If other accounts share this history (`share on --history`), the delete

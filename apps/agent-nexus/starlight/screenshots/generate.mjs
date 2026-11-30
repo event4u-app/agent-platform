@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Dependency-free SVG screenshot generator for the agent-switch docs.
+// Dependency-free SVG screenshot generator for the agent-nexus docs.
 //
 // Produces terminal + GUI-mock SVGs into ../public/screenshots/. Everything is
 // FAKE and anonymized: emails use the reserved `.example` TLD, profile names are
@@ -88,7 +88,7 @@ const prompt = (cmd) => [{ t: '$ ', c: C.green }, { t: cmd, c: C.white }];
 const results = [];
 
 // 1. asw — the everyday profile list
-results.push(terminal('asw-list', 'zsh — agent-switch', [
+results.push(terminal('asw-list', 'zsh — agent-nexus', [
 	prompt('asw'),
 	[{ t: '* ', c: C.accent }, { t: 'work        ', c: C.white }, { t: 'you@company.example', c: C.dim }],
 	[{ t: '  privat      ', c: C.fg }, { t: 'you@personal.example', c: C.dim }],
@@ -99,8 +99,8 @@ results.push(terminal('asw-list', 'zsh — agent-switch', [
 ]));
 
 // 2. list --provider grouped: the multi-provider model
-results.push(terminal('list-multiprovider', 'agent-switch list', [
-	prompt('agent-switch list'),
+results.push(terminal('list-multiprovider', 'agent-nexus list', [
+	prompt('agent-nexus list'),
 	[{ t: 'claude', c: C.accent, b: true }],
 	[{ t: '  * work        ', c: C.white }, { t: 'you@company.example', c: C.dim }, { t: '   2 live', c: C.green }],
 	[{ t: '    privat      ', c: C.fg }, { t: 'you@personal.example', c: C.dim }],
@@ -111,8 +111,8 @@ results.push(terminal('list-multiprovider', 'agent-switch list', [
 ]));
 
 // 3. status — identity + usage + context
-results.push(terminal('status', 'agent-switch status', [
-	prompt('agent-switch status'),
+results.push(terminal('status', 'agent-nexus status', [
+	prompt('agent-nexus status'),
 	[{ t: 'profile   ', c: C.dim }, { t: 'work', c: C.white }, { t: '  (you@company.example)', c: C.dim }],
 	[{ t: 'plan      ', c: C.dim }, { t: 'Max 20x', c: C.fg }],
 	[{ t: 'usage     ', c: C.dim }, ...bar(46, C.green)],
@@ -121,8 +121,8 @@ results.push(terminal('status', 'agent-switch status', [
 ]));
 
 // 4. sessions — recent + live with context %
-results.push(terminal('sessions', 'agent-switch sessions', [
-	prompt('agent-switch sessions work'),
+results.push(terminal('sessions', 'agent-nexus sessions', [
+	prompt('agent-nexus sessions work'),
 	[{ t: 'ID        SESSION                      CONTEXT', c: C.dim }],
 	[{ t: 'a1b2c3    ', c: C.blue }, { t: 'refactor auth module        ', c: C.fg }, ...bar(80, C.accent, 8)],
 	[{ t: 'd4e5f6    ', c: C.blue }, { t: 'docs: starlight site        ', c: C.fg }, ...bar(34, C.green, 8)],
@@ -131,8 +131,8 @@ results.push(terminal('sessions', 'agent-switch sessions', [
 ]));
 
 // 5. doctor — self-check
-results.push(terminal('doctor', 'agent-switch doctor', [
-	prompt('agent-switch doctor'),
+results.push(terminal('doctor', 'agent-nexus doctor', [
+	prompt('agent-nexus doctor'),
 	[{ t: '✓ ', c: C.green }, { t: 'shell integration active (zsh)', c: C.fg }],
 	[{ t: '✓ ', c: C.green }, { t: 'claude  — binary found, 2 profiles', c: C.fg }],
 	[{ t: '✓ ', c: C.green }, { t: 'codex   — binary found, 1 profile', c: C.fg }],

@@ -13,7 +13,7 @@ numbers are, and uses them to keep you from running into a wall.
 ## What you see
 
 ```bash
-agent-switch status
+agent-nexus status
 ```
 
 shows every account with who it is signed in as and both windows, for Claude
@@ -30,15 +30,15 @@ time until each reset. Unknown usage is shown as unknown, never as free.
 | **Context alerts** (`alerts`) | off | A notice when a running session's context window passes 80 % or 95 %. See [Sessions & context](/agent-platform/agent-nexus/concepts/sessions-and-context/). |
 
 The warnings come from the background service
-(`agent-switch service install`), which checks every enabled account at least
+(`agent-nexus service install`), which checks every enabled account at least
 every 5 minutes.
 
 ### Limit protection
 
 ```bash
-agent-switch protection                                   # every account's policy
-agent-switch protection set claude/work --threshold 95    # warn earlier for one account
-agent-switch protection set claude/work --off             # no warnings for one account
+agent-nexus protection                                   # every account's policy
+agent-nexus protection set claude/work --threshold 95    # warn earlier for one account
+agent-nexus protection set claude/work --off             # no warnings for one account
 ```
 
 `--off` only silences the warning. A new session still skips an account once it
@@ -52,11 +52,11 @@ reset and continues by itself, or stops. Agent Nexus shows which one applies
 and lets you change it per account <Badge text="Claude only" variant="note" />:
 
 ```bash
-agent-switch protection wait on claude/work    # wait for the reset and continue
-agent-switch protection wait off claude/work   # stop at the limit
-agent-switch protection wait default claude/work   # remove the setting, Claude Code's own default applies
-agent-switch protection wait on --all          # every Claude account: shows each settings file first
-agent-switch protection wait on --all --yes    # …and writes them
+agent-nexus protection wait on claude/work    # wait for the reset and continue
+agent-nexus protection wait off claude/work   # stop at the limit
+agent-nexus protection wait default claude/work   # remove the setting, Claude Code's own default applies
+agent-nexus protection wait on --all          # every Claude account: shows each settings file first
+agent-nexus protection wait on --all --yes    # …and writes them
 ```
 
 `off` pins a value; `default` removes it, so the account follows whatever
@@ -65,9 +65,9 @@ Claude Code ships as its default (today that is to wait).
 ### Limit suggestions
 
 ```bash
-agent-switch autoswitch on --threshold 90
-agent-switch autoswitch status
-agent-switch autoswitch off
+agent-nexus autoswitch on --threshold 90
+agent-nexus autoswitch status
+agent-nexus autoswitch off
 ```
 
 When the account you prefer gets close to its limit, you get a notification
@@ -88,15 +88,15 @@ account's own login. With many accounts that endpoint answers "too many
 requests" (429), and the numbers stop moving.
 
 ```bash
-agent-switch statusline on        # every Claude profile
-agent-switch statusline on work   # one profile
-agent-switch statusline status
-agent-switch statusline off
+agent-nexus statusline on        # every Claude profile
+agent-nexus statusline on work   # one profile
+agent-nexus statusline status
+agent-nexus statusline off
 ```
 
 Claude Code 2.1.316 and later pass the 5-hour and weekly usage to the command
 set as `statusLine` in a profile's `settings.json`. `statusline on` sets that
-command to `agent-switch __statusline`, which records the numbers for that
+command to `agent-nexus __statusline`, which records the numbers for that
 account and prints nothing, so your terminal looks the same. No network call,
 no login read.
 
@@ -112,22 +112,22 @@ no login read.
   away; the per-account backoff stays the main guard against 429s.
 - **Shared settings.** When profiles share one `settings.json` (`share on`),
   `on` and `off` name every profile it serves before writing; run
-  `agent-switch share sync` afterwards.
+  `agent-nexus share sync` afterwards.
 
-`agent-switch doctor` reports a status line that another tool replaced (for
+`agent-nexus doctor` reports a status line that another tool replaced (for
 example by re-running its installer). `statusline status` notes when the
 samples come from a Claude Code newer than the newest version checked.
 
 ## Codex: banked resets <Badge text="Codex" variant="note" />
 
 Codex plans can bank a limited number of rate-limit resets. With limit
-suggestions turned on for Codex (`agent-switch autoswitch on --provider codex`),
+suggestions turned on for Codex (`agent-nexus autoswitch on --provider codex`),
 the service tells you when your preferred Codex account is near its limit and
 has a reset banked, once per reset cycle. The desktop app shows the banked
 resets per account. Redeeming one is always your action:
 
 ```bash
-agent-switch reset work --provider codex
+agent-nexus reset work --provider codex
 ```
 
 ## Antigravity
