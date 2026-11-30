@@ -238,11 +238,13 @@ test("e2e: `--list --json` and `list --json --format cswap-v1` agree, under 300 
     cli(home, ["--list", "--json"]); // warm the OS file cache once
     // The budget is for agent-switch's own work, so a bare `node` start on the
     // same machine is subtracted: on a slow Windows runner the process start
-    // alone takes most of 300 ms, on every attempt. Fastest of three each.
+    // alone takes most of 300 ms, on every attempt. Fastest of five each: the
+    // other test files run beside this one, and on a shared runner one CPU spike
+    // swung the same build between 146 and 323 ms (windows · node 20, 2026-11).
     let r!: ReturnType<typeof cli>;
     let total = Infinity;
     let bare = Infinity;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 5; i++) {
       let t0 = performance.now();
       spawnSync("node", ["-e", ""]);
       bare = Math.min(bare, performance.now() - t0);
