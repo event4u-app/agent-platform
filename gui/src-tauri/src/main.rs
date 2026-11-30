@@ -8,6 +8,7 @@
 )]
 
 mod ac;
+mod image_file;
 mod pet;
 mod pty;
 mod tray;
@@ -217,7 +218,8 @@ fn main() {
             ac::ac_api,
             ac::ac_release,
             ac::ac_open_settings_window,
-            ac::ac_open_in_browser
+            ac::ac_open_in_browser,
+            image_file::image_read
         ])
         .on_window_event(|window, event| {
             // The tray popover closes as soon as it loses focus.
