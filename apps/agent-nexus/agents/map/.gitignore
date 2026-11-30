@@ -1,3 +1,0 @@
-# Written by agent-config: the viewer page and the build folder are local; index.html is rendered from the committed map data.
-/index.html
-/.build/
