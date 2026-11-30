@@ -6,6 +6,7 @@
  */
 
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { signInSlot, signInStepsNow } from "./sign-in-slot.js";
 
 export type TermEvent = { kind: "data"; data: string } | { kind: "exit"; code: number | null };
 
@@ -15,6 +16,36 @@ export interface TerminalLike {
   onData(cb: (data: string) => void): void;
   readonly rows: number;
   readonly cols: number;
+  /** xterm's parser: present on a real terminal, where the sign-in escape is taken out of the stream. */
+  readonly parser?: { registerOscHandler(ident: number, cb: (data: string) => boolean | Promise<boolean>): { dispose(): void } };
+}
+
+/** The escape `agent-switch login` writes for Agent Switch's sign-in window (src/sign-in-window.ts). */
+export const SIGN_IN_OSC = 7771;
+
+export type SignInRequest = { op: "open" | "nav"; url: string; email?: string } | { op: "close" } | { op: "hint"; email: string };
+
+/** `open;<base64 url>` / `nav;<base64 url>` / `hint;<base64 e-mail>` / `close;` → the request, or null for anything else. Pure. */
+export function parseSignInEscape(data: string): SignInRequest | null {
+  const m = /^(open|nav|hint|close);([A-Za-z0-9+/=]*)$/.exec(data);
+  if (!m) return null;
+  if (m[1] === "close") return { op: "close" };
+  let text: string;
+  try {
+    text = new TextDecoder().decode(Uint8Array.from(atob(m[2]!), (c) => c.charCodeAt(0)));
+  } catch {
+    return null;
+  }
+  if (!text) return null;
+  return m[1] === "hint" ? { op: "hint", email: text } : { op: m[1] as "open" | "nav", url: text };
+}
+
+/** Hands a sign-in request to the app's sign-in window (gui/src-tauri/src/signin.rs checks the URL again). */
+export function showSignIn(r: SignInRequest): Promise<void> {
+  if (r.op === "hint") return Promise.resolve();
+  if (r.op === "close") return invoke("signin_window", { op: "close", url: null, email: null, slot: null, auto: null });
+  // Inside the dialog when it shows a slot for it; else a window of its own over the app.
+  return invoke("signin_window", { op: r.op, url: r.url, email: r.email ?? null, slot: signInSlot(), auto: signInStepsNow() });
 }
 
 /** The pty backend the controller drives. */
@@ -23,6 +54,8 @@ export interface TermBackend {
   write(id: number, data: string): Promise<void>;
   resize(id: number, rows: number, cols: number): Promise<void>;
   close(id: number): Promise<void>;
+  /** Show a sign-in request; the real backend uses the app's sign-in window. */
+  signIn?(r: SignInRequest): Promise<void>;
 }
 
 export interface TerminalController {
@@ -71,6 +104,22 @@ export function attachTerminal(
   term.onData((data) => {
     if (id !== null) void backend.write(id, data);
   });
+  // The sign-in escape is consumed here and never drawn; a request the window refuses is said in the terminal.
+  // The account's address arrives before the page, so the window can fill it in.
+  let email: string | undefined;
+  const signIn = term.parser?.registerOscHandler(SIGN_IN_OSC, (data) => {
+    let r = parseSignInEscape(data);
+    if (r?.op === "hint") {
+      email = r.email;
+      return true;
+    }
+    if (r?.op === "open" && email) r = { ...r, email };
+    if (r)
+      void (backend.signIn ?? showSignIn)(r).catch((e: unknown) =>
+        term.write(`\r\n[Agent Switch] The sign-in window could not open this page (${e instanceof Error ? e.message : String(e)}). Open the link above yourself.\r\n`),
+      );
+    return true;
+  });
 
   return {
     resize(rows, cols) {
@@ -79,6 +128,7 @@ export function attachTerminal(
     },
     async dispose() {
       closed = true;
+      signIn?.dispose();
       await opened;
       if (id !== null) await backend.close(id).catch(() => undefined);
     },

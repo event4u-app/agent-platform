@@ -78,6 +78,11 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.signIns.keepDetail":
     "Unbenutzte Konten werden von ihrem eigenen Werkzeug – Claude Code, Codex oder agy – erneuert, bevor sie ablaufen. Nie mit einer Modellanfrage, nie während eine Sitzung dieses Kontos läuft. Braucht den Hintergrunddienst.",
   "settings.signIns.keepCoverage": "Antigravity nur auf macOS, wo seine Anmeldung im Schlüsselbund liegt.",
+  "settings.signIns.steps": "Anmeldeschritte",
+  "settings.signIns.stepsDetail": "Was das Anmeldefenster von Agent Switch auf Claudes Seiten selbst macht: die Adresse des Kontos eintragen, „Continue with email“ drücken (der Link aus der Login-Mail öffnet sich dann von selbst) und „Authorize“ drücken. Nie einen Google- oder anderen Anbieter-Knopf; ein Captcha bleibt bei dir. Jede Anmeldung kann das einmal überspringen.",
+  "settings.signIns.stepsAll": "Ausfüllen, weiter und freigeben",
+  "settings.signIns.stepsEmail": "Ausfüllen und weiter",
+  "settings.signIns.stepsOff": "Nur ausfüllen",
   "settings.signIns.cantPrevent": "Was Agent Switch nicht verhindern kann",
   "settings.signIns.cantPreventDetail":
     "Eine Passwortänderung, eine Abmeldung auf einem anderen Gerät, ein Sitzungslimit vom Admin oder ein entzogener Zugriff beenden eine Anmeldung endgültig. Dann bekommst du einen Hinweis und einen einzigen Knopf, der die Anmeldung des Anbieters für genau dieses Konto öffnet. Agent Switch speichert nie Passwörter oder Tokens.",

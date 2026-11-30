@@ -37,7 +37,10 @@ describe("bridge spawn scope", () => {
     expect(allowed("as-bridge-model", ["bridge", "claude/w/abcd1234", "--mode", "default", "--model", "x; rm -rf /"])).toBe(false);
   });
 
-  it("only the bridge can be spawned; everything else stays execute-only", () => {
-    expect(spawn.allow.every((e) => e.cmd === "agent-switch" && e.args[0] === "bridge")).toBe(true);
+  it("only the bridge and the login-mail add can be spawned; everything else stays execute-only", () => {
+    const others = spawn.allow.filter((e) => !(e.cmd === "agent-switch" && Array.isArray(e.args) && e.args[0] === "bridge"));
+    // The login-mail add (owner, 2026-11-29) takes all its input on stdin, so its scope is one fixed command line.
+    expect(others).toEqual([{ name: "as-mail", cmd: "agent-switch", args: ["mail", "add", "--spec-stdin", "--json"] }]);
+    expect(spawn.allow.every((e) => Array.isArray(e.args)), "no spawn scope takes free arguments").toBe(true);
   });
 });

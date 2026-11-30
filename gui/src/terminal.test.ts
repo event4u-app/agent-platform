@@ -170,3 +170,50 @@ describe("the pty always ends up at the terminal's size (the shifted input line)
     expect(calls.resize).toEqual([]);
   });
 });
+
+describe("the sign-in escape (Agent Switch's own sign-in window)", () => {
+  const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+
+  it("parses open, nav and close; anything else is no request", async () => {
+    const { parseSignInEscape } = await import("./terminal.js");
+    expect(parseSignInEscape(`open;${b64("https://claude.ai/oauth/authorize?x=1")}`)).toEqual({ op: "open", url: "https://claude.ai/oauth/authorize?x=1" });
+    expect(parseSignInEscape(`nav;${b64("https://claude.ai/magic-link#ä")}`)).toEqual({ op: "nav", url: "https://claude.ai/magic-link#ä" });
+    expect(parseSignInEscape("close;")).toEqual({ op: "close" });
+    expect(parseSignInEscape(`hint;${b64("mathias.b@galawork.de")}`)).toEqual({ op: "hint", email: "mathias.b@galawork.de" });
+    expect(parseSignInEscape("open;")).toBeNull();
+    expect(parseSignInEscape("run;abcd")).toBeNull();
+    expect(parseSignInEscape("open;not base64!")).toBeNull();
+  });
+
+  it("the terminal takes the escape out of the stream and hands it to the sign-in window", async () => {
+    const { term } = fakeTerm();
+    let handler: ((d: string) => boolean | Promise<boolean>) | null = null;
+    let disposed = false;
+    const withParser: TerminalLike = { ...term, parser: { registerOscHandler: (ident, cb) => (expect(ident).toBe(7771), (handler = cb), { dispose: () => void (disposed = true) }) } };
+    const { backend } = fakeBackend();
+    const seen: unknown[] = [];
+    backend.signIn = async (r) => void seen.push(r);
+    const ctrl = attachTerminal(withParser, backend, ["login", "work"], () => {});
+    expect(handler!(`hint;${b64("me@example.com")}`)).toBe(true);
+    expect(handler!(`open;${b64("https://claude.ai/oauth/authorize")}`)).toBe(true);
+    expect(handler!("garbage")).toBe(true);
+    await flush();
+    expect(seen, "the address is not a window request; it rides along with the page").toEqual([{ op: "open", url: "https://claude.ai/oauth/authorize", email: "me@example.com" }]);
+    await ctrl.dispose();
+    expect(disposed).toBe(true);
+  });
+
+  it("a page the window refuses is said in the terminal, not swallowed", async () => {
+    const { term, writes } = fakeTerm();
+    let handler: ((d: string) => boolean | Promise<boolean>) | null = null;
+    const withParser: TerminalLike = { ...term, parser: { registerOscHandler: (_i, cb) => ((handler = cb), { dispose: () => {} }) } };
+    const { backend } = fakeBackend();
+    backend.signIn = async () => {
+      throw "not a sign-in page";
+    };
+    attachTerminal(withParser, backend, ["login", "work"], () => {});
+    handler!(`open;${b64("https://example.com/")}`);
+    await flush();
+    expect(writes.join("")).toContain("could not open this page (not a sign-in page)");
+  });
+});

@@ -52,6 +52,16 @@
       "identifier": "shell:allow-spawn",
       "allow": [
         {
+          "name": "as-mail",
+          "cmd": "agent-switch",
+          "args": [
+            "mail",
+            "add",
+            "--spec-stdin",
+            "--json"
+          ]
+        },
+        {
           "name": "as-bridge",
           "cmd": "agent-switch",
           "args": [

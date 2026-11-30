@@ -11,6 +11,7 @@ mod ac;
 mod image_file;
 mod pet;
 mod pty;
+mod signin;
 mod tray;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -219,6 +220,8 @@ fn main() {
             ac::ac_release,
             ac::ac_open_settings_window,
             ac::ac_open_in_browser,
+            signin::signin_window,
+            signin::signin_window_place,
             image_file::image_read
         ])
         .on_window_event(|window, event| {

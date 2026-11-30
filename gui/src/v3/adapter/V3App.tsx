@@ -236,6 +236,15 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     void sRef.current.reload();
   }, [refreshFeeds]);
 
+  // A sign-in (or sign-out) changes what waits on you: Needs you reads again now, not on its next poll.
+  const loginState = s.accounts.map((a) => `${a.id}:${a.identity ?? ""}:${a.auth?.state ?? ""}`).join("|");
+  const lastLoginState = useRef(loginState);
+  useEffect(() => {
+    if (lastLoginState.current === loginState) return;
+    lastLoginState.current = loginState;
+    refreshFeeds();
+  }, [loginState, refreshFeeds]);
+
   // A model or thinking change shows until the session's next turn reports it in the transcript.
   const [nextTurn, setNextTurn] = useState<ReadonlyMap<string, NextTurn>>(() => new Map());
 

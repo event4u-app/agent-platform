@@ -74,6 +74,11 @@ export const settings = {
   "settings.signIns.keepDetail":
     "Unused accounts are refreshed by their own tool — Claude Code, Codex or agy — before they lapse. Never with a model request, never while a session of that account runs. Needs the background service.",
   "settings.signIns.keepCoverage": "Antigravity only on macOS, where its sign-in sits in the keychain.",
+  "settings.signIns.steps": "Sign-in steps",
+  "settings.signIns.stepsDetail": "What Agent Switch's sign-in window does by itself on Claude's pages: fill in the account's address, press Continue with email (the login mail's link then opens by itself) and press Authorize. Never a Google or other provider button; a captcha stays yours. Each sign-in can skip this once.",
+  "settings.signIns.stepsAll": "Fill in, continue and authorize",
+  "settings.signIns.stepsEmail": "Fill in and continue",
+  "settings.signIns.stepsOff": "Fill in only",
   "settings.signIns.cantPrevent": "What Agent Switch can't prevent",
   "settings.signIns.cantPreventDetail":
     "A password change, signing out on another device, an admin's session limit or a revoked access end a sign-in for good. Then you get one notice and a single button that opens the provider's sign-in for exactly that account. Agent Switch never stores passwords or tokens.",

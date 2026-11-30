@@ -992,19 +992,25 @@ export function assertValidName(name: string): void {
  */
 const BROWSER_ID_RE = /^[a-z0-9-]+$/;
 
-/** `isolated`: the sign-in opens in this account's own browser profile (only with a chosen browser). */
+/** Where the sign-in page opens: Agent Switch's own sign-in window (`app`), the default browser, or a chosen one. */
+export const APP_WINDOW = "agent-switch";
+export const DEFAULT_BROWSER_ID = "default";
+
+/** `browser`: APP_WINDOW (the CLI's default from the app), DEFAULT_BROWSER_ID, or a browser id. `isolated`: the account's own browser profile (only with a chosen browser). */
+function signInTarget(browser: string | undefined, isolated: boolean): string[] {
+  if (!browser || browser === APP_WINDOW) return [];
+  if (browser === DEFAULT_BROWSER_ID || !BROWSER_ID_RE.test(browser)) return ["--window", "browser"];
+  return ["--browser", browser, ...(isolated ? ["--isolated"] : [])];
+}
+
 export function loginArgs(provider: ProviderId, name: string, browser?: string, isolated = false): string[] {
   assertValidName(name);
-  const args = ["add", name, "--provider", provider];
-  if (!browser || !BROWSER_ID_RE.test(browser)) return args;
-  return [...args, "--browser", browser, ...(isolated ? ["--isolated"] : [])];
+  return ["add", name, "--provider", provider, ...signInTarget(browser, isolated)];
 }
 
 export function reloginArgs(provider: ProviderId, name: string, browser?: string, isolated = false): string[] {
   assertValidName(name);
-  const args = ["login", name, "--provider", provider];
-  if (!browser || !BROWSER_ID_RE.test(browser)) return args;
-  return [...args, "--browser", browser, ...(isolated ? ["--isolated"] : [])];
+  return ["login", name, "--provider", provider, ...signInTarget(browser, isolated)];
 }
 
 export interface BrowserInfo {
@@ -1618,6 +1624,116 @@ export async function getKeepSignedIn(): Promise<boolean> {
 
 export async function setKeepSignedIn(on: boolean): Promise<void> {
   await runCli(["keep-signed-in", on ? "on" : "off"]);
+}
+
+// ---- login mailboxes (Settings › Login mail) ----
+
+export type MailboxKind = "mail-app" | "microsoft" | "google" | "imap";
+/** One mailbox as `mail status --json` reports it: no secret, only whether one is stored. */
+export interface MailboxRow {
+  id: string;
+  kind: MailboxKind;
+  address: string | null;
+  signedIn: boolean;
+  addedAt: string;
+  host?: string;
+  port?: number;
+  user?: string;
+}
+
+/** Agent Switch's own OAuth apps in this build: the one-click ways. */
+export interface BuiltInApps {
+  microsoft: boolean;
+  google: boolean;
+}
+
+/** Apple Mail as `mail status` sees it, when Mail on this Mac is set up. */
+export interface MailAppState {
+  running: boolean;
+  accounts: string[] | null;
+  error: string | null;
+}
+
+export interface MailboxList {
+  mailboxes: MailboxRow[];
+  builtIn: BuiltInApps;
+  mailApp: MailAppState | null;
+}
+
+export async function listMailboxes(): Promise<MailboxList> {
+  const o = JSON.parse(await runCli(["mail", "status", "--json"])) as { mailboxes?: unknown; builtIn?: Partial<BuiltInApps>; mailApp?: MailAppState | null };
+  return {
+    mailboxes: Array.isArray(o.mailboxes) ? (o.mailboxes as MailboxRow[]) : [],
+    builtIn: { microsoft: !!o.builtIn?.microsoft, google: !!o.builtIn?.google },
+    mailApp: o.mailApp ?? null,
+  };
+}
+
+export type MailboxSpec =
+  | { kind: "mail-app" }
+  | { kind: "microsoft" }
+  | { kind: "google" }
+  | { kind: "imap"; preset: string | null; host: string; port: number; tls: boolean; user: string; password: string };
+
+/** The one command line the app starts for an add (its spawn scope allows exactly this). */
+export const MAIL_ADD_ARGS = ["mail", "add", "--spec-stdin", "--json"] as const;
+
+/** The add as the one JSON line the CLI reads from stdin: kind, connection and secret — never on argv. */
+export function mailAddLine(spec: MailboxSpec): string {
+  if (spec.kind !== "imap") return JSON.stringify({ kind: spec.kind });
+  return JSON.stringify({ kind: "imap", preset: spec.preset, host: spec.host.trim(), port: spec.port, tls: spec.tls, user: spec.user.trim(), password: spec.password });
+}
+
+export type MailAddEvent =
+  | { event: "open-url"; url: string }
+  | { event: "info"; text: string }
+  | { event: "done"; mailbox: MailboxRow }
+  | { event: "error"; message: string };
+
+/** `mail add … --json`: each event as it comes; resolves with the last (done or error). */
+export async function addMailbox(spec: MailboxSpec, onEvent: (e: MailAddEvent) => void): Promise<MailAddEvent> {
+  // Its own spawn scope: a sign-in streams events and reads its input from stdin, which `execute` cannot.
+  const cmd = Command.create("as-mail", [...MAIL_ADD_ARGS]);
+  let buf = "";
+  let last: MailAddEvent = { event: "error", message: "The sign-in ended without an answer." };
+  cmd.stdout.on("data", (d: string) => {
+    buf += d;
+    let i: number;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (!line) continue;
+      try {
+        const e = JSON.parse(line) as MailAddEvent;
+        if (e.event === "done" || e.event === "error") last = e;
+        onEvent(e);
+      } catch {
+        /* not an event line */
+      }
+    }
+  });
+  const closed = new Promise<void>((res) => cmd.on("close", () => res()));
+  const child = await cmd.spawn();
+  // One line: the CLI reads up to the first line break (the pipe cannot be closed from here).
+  await child.write(`${mailAddLine(spec)}\n`);
+  await closed;
+  return last;
+}
+
+export async function testMailbox(id: string): Promise<{ ok: true; detail?: string } | { ok: false; message: string }> {
+  const out = await cli(["mail", "test", id, "--json"]).execute();
+  const lines = out.stdout.trim().split("\n").filter(Boolean);
+  try {
+    const e = JSON.parse(lines[lines.length - 1] ?? "{}") as { event?: string; message?: string; detail?: string };
+    if (e.event === "done") return { ok: true, detail: e.detail };
+    return { ok: false, message: e.message ?? "The sign-in did not work." };
+  } catch {
+    return { ok: false, message: out.stderr.trim() || "The sign-in did not work." };
+  }
+}
+
+export async function removeMailbox(id: string): Promise<void> {
+  await runCli(["mail", "remove", id]);
 }
 
 /** A switch request as `switch list --json` reports it (road-to-the-agent-config-link). */

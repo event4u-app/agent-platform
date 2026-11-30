@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ExternalLink, LoaderCircle, ShieldAlert } from "lucide-react";
 import { t, tp, type TKey } from "../../i18n/index.js";
-import { listBrowsers, listProfiles, type BrowserInfo } from "../../ipc.js";
-import { getLoginBrowser, getLoginIsolated, setLoginBrowser, setLoginIsolated } from "../../settings-store.js";
+import { APP_WINDOW, DEFAULT_BROWSER_ID, listBrowsers, listProfiles, type BrowserInfo } from "../../ipc.js";
+import { getLoginBrowser, getLoginIsolated, getSignInAuto, setLoginBrowser, setLoginIsolated } from "../../settings-store.js";
 import { signInQueue } from "../../sign-in-queue.js";
+import { closeSignIn, followSlot, skipSignInSteps } from "../../sign-in-slot.js";
 import { tauriBackend } from "../../terminal.js";
 import type { ProviderId } from "../../transforms.js";
 import { AccountDot } from "../../ui/AccountDot.js";
@@ -36,7 +37,6 @@ export async function readIdentity(provider: ProviderId, name: string): Promise<
 
 type Step = "start" | "pending" | "verified" | "mismatch";
 
-const DEFAULT_BROWSER = "default";
 
 /** The installed browsers, once read; empty until then and where none apply. */
 function useBrowsers(): BrowserInfo[] {
@@ -58,7 +58,7 @@ export interface LoginBrowser {
   browsers: BrowserInfo[];
   /** Only Claude's sign-in follows a chosen browser. */
   choosable: boolean;
-  /** "" = the default browser; a remembered one that is gone falls back to it. */
+  /** APP_WINDOW (Agent Switch's sign-in window), DEFAULT_BROWSER_ID or a browser id; a remembered browser that is gone falls back to the window. */
   browser: string;
   pick(id: string): void;
   /** The chosen browser can keep one profile per account. */
@@ -66,6 +66,9 @@ export interface LoginBrowser {
   /** The sign-in opens in the account's own browser profile. */
   isolated: boolean;
   setIsolated(on: boolean): void;
+  /** This one sign-in skips the global sign-in steps (the window only fills in); never remembered. */
+  skipSteps: boolean;
+  setSkipSteps(on: boolean): void;
 }
 
 /** The browser a sign-in opens in, remembered across sign-ins. */
@@ -73,9 +76,11 @@ export function useLoginBrowser(tool: Tool): LoginBrowser {
   const browsers = useBrowsers();
   const [picked, setPicked] = useState(getLoginBrowser);
   const [isolatedPref, setIsolatedPref] = useState(getLoginIsolated);
-  const choosable = tool === "claude" && browsers.length > 0;
-  const browser = choosable && browsers.some((b) => b.id === picked) ? picked : "";
-  const canIsolate = !!browser && browsers.some((b) => b.id === browser && b.isolatable);
+  const [skipSteps, setSkipSteps] = useState(false);
+  const choosable = tool === "claude";
+  const known = picked === APP_WINDOW || picked === DEFAULT_BROWSER_ID || browsers.some((b) => b.id === picked);
+  const browser = choosable && known ? picked : APP_WINDOW;
+  const canIsolate = browsers.some((b) => b.id === browser && b.isolatable);
   return {
     browsers,
     choosable,
@@ -90,6 +95,8 @@ export function useLoginBrowser(tool: Tool): LoginBrowser {
       setIsolatedPref(on);
       setLoginIsolated(on);
     },
+    skipSteps,
+    setSkipSteps,
   };
 }
 
@@ -99,10 +106,23 @@ export function LoginBrowserField({ tool, login }: { tool: Tool; login: LoginBro
       {login.choosable && (
         <Select
           label={t("accounts.reauth.openIn")}
-          value={login.browser || DEFAULT_BROWSER}
-          onChange={(v) => login.pick(v === DEFAULT_BROWSER ? "" : v)}
-          options={[{ value: DEFAULT_BROWSER, label: t("accounts.reauth.defaultBrowser") }, ...login.browsers.map((b) => ({ value: b.id, label: b.name }))]}
+          value={login.browser}
+          onChange={(v) => login.pick(v)}
+          options={[
+            { value: APP_WINDOW, label: t("accounts.reauth.appWindow") },
+            { value: DEFAULT_BROWSER_ID, label: t("accounts.reauth.defaultBrowser") },
+            ...login.browsers.map((b) => ({ value: b.id, label: b.name })),
+          ]}
         />
+      )}
+      {login.choosable && login.browser === APP_WINDOW && getSignInAuto() !== "off" && (
+        <label className="flex items-start justify-between gap-3 text-xs">
+          <span>
+            <span className="block text-ac-text">{t("accounts.reauth.skipSteps")}</span>
+            <span className="block text-ac-muted">{t(getSignInAuto() === "all" ? "accounts.reauth.skipStepsAll" : "accounts.reauth.skipStepsEmail")}</span>
+          </span>
+          <Switch checked={login.skipSteps} onChange={login.setSkipSteps} label={t("accounts.reauth.skipSteps")} />
+        </label>
       )}
       {login.choosable && login.canIsolate && (
         <label className="flex items-start justify-between gap-3 text-xs">
@@ -119,6 +139,36 @@ export function LoginBrowserField({ tool, login }: { tool: Tool; login: LoginBro
         </p>
       )}
     </>
+  );
+}
+
+/** Whether a sign-in from the app shows in Agent Switch's own window (Antigravity signs in its own way). */
+export function signsInInApp(tool: Tool, browser: string): boolean {
+  if (tool === "antigravity") return false;
+  return tool !== "claude" || browser === APP_WINDOW;
+}
+
+/** Where Agent Switch's sign-in window sits inside the dialog (owner, 2026-11-29): claude.ai cannot be
+ *  framed, so the real window is kept frameless over this box. Closing the dialog closes it. */
+export function SignInPane({ skipSteps = false }: { skipSteps?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    skipSignInSteps(skipSteps);
+    return () => skipSignInSteps(false);
+  }, [skipSteps]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const stop = followSlot(el);
+    return () => {
+      stop();
+      void closeSignIn();
+    };
+  }, []);
+  return (
+    <div ref={ref} data-signin-slot className="flex h-[min(560px,58vh)] items-center justify-center rounded-lg border border-ac-line bg-ac-bg text-xs text-ac-muted">
+      <LoaderCircle className="mr-2 size-3.5 animate-spin" /> {t("accounts.reauth.loadingSignIn")}
+    </div>
   );
 }
 
@@ -142,6 +192,7 @@ export function ReauthDialog({ accountId }: { accountId: string }) {
   if (!a) return null;
   const shown = seen ?? a.identity;
   const browser = login.browser;
+  const inApp = signsInInApp(a.tool, browser);
   const provider = providerOf(a.tool);
   const waiting = s.sessions.filter((x) => x.accountId === a.id && x.state === "auth-paused");
   const first = !a.identity;
@@ -179,7 +230,7 @@ export function ReauthDialog({ accountId }: { accountId: string }) {
           <AccountDot color={a.color} size={12} /> {TOOL_LABEL[a.tool]} · {a.name}
         </span>
       }
-      width={540}
+      width={step === "pending" && inApp ? 640 : 540}
       footer={
         <>
           <Button size="sm" variant="ghost" onClick={close}>
@@ -247,8 +298,8 @@ export function ReauthDialog({ accountId }: { accountId: string }) {
         )}
         {step === "pending" && provider && (
           <>
-            <p className="text-[13px] text-ac-soft">{t("accounts.reauth.finishInBrowser")}</p>
-            <div className="flex h-[280px] overflow-hidden rounded-lg border border-ac-line bg-ac-bg p-3">
+            {inApp ? <SignInPane skipSteps={login.skipSteps} /> : <p className="text-[13px] text-ac-soft">{t("accounts.reauth.finishInBrowser")}</p>}
+            <div className={`flex ${inApp ? "h-[110px]" : "h-[280px]"} overflow-hidden rounded-lg border border-ac-line bg-ac-bg p-3`}>
               <XtermBox key={run} args={signInArgs(provider, a.name, true, browser || undefined, login.isolated)} backend={tauriBackend} onExit={(code) => void finished(code)} />
             </div>
           </>

@@ -395,24 +395,49 @@ export function setLoginIsolated(on: boolean): void {
   }
 }
 
-const LOGIN_BROWSER_KEY = "agent-switch-login-browser";
+/** A new key (owner, 2026-11-29): Agent Switch's own sign-in window became the default, so a browser
+ *  remembered under the old key does not carry over. */
+const LOGIN_BROWSER_KEY = "agent-switch-login-target";
 
-/** The browser id (`agent-switch browsers`) the last sign-in opened in; "" =
- *  the system default. */
+/** Where the last sign-in opened: "agent-switch" (Agent Switch's sign-in window, the default),
+ *  "default" (the system browser) or a browser id (`agent-switch browsers`). */
 export function getLoginBrowser(): string {
   try {
-    return localStorage.getItem(LOGIN_BROWSER_KEY) ?? "";
+    return localStorage.getItem(LOGIN_BROWSER_KEY) ?? "agent-switch";
   } catch {
-    return "";
+    return "agent-switch";
   }
 }
 
 export function setLoginBrowser(id: string): void {
   try {
-    if (id) localStorage.setItem(LOGIN_BROWSER_KEY, id);
-    else localStorage.removeItem(LOGIN_BROWSER_KEY);
+    localStorage.setItem(LOGIN_BROWSER_KEY, id);
   } catch {
-    /* no/blocked localStorage → the default browser next time */
+    /* no/blocked localStorage → Agent Switch's window next time */
+  }
+}
+
+const SIGN_IN_AUTO_KEY = "agent-switch-sign-in-auto";
+
+/** How much of a Claude sign-in Agent Switch's window does by itself (owner, 2026-11-29):
+ *  "off" fills in the address only, "email" also presses "Continue with email",
+ *  "all" (the default) also presses "Authorize" on the consent page. */
+export type SignInAuto = "off" | "email" | "all";
+
+export function getSignInAuto(): SignInAuto {
+  try {
+    const v = localStorage.getItem(SIGN_IN_AUTO_KEY);
+    return v === "off" || v === "email" ? v : "all";
+  } catch {
+    return "all";
+  }
+}
+
+export function setSignInAuto(v: SignInAuto): void {
+  try {
+    localStorage.setItem(SIGN_IN_AUTO_KEY, v);
+  } catch {
+    /* no/blocked localStorage → the default next time */
   }
 }
 

@@ -16,6 +16,7 @@ import { PetSettings } from "../../redesign/screens/settings/pet.js";
 import { ProtectionSettings } from "../../redesign/screens/settings/protection.js";
 import { ProvidersSettings } from "../../redesign/screens/settings/providers.js";
 import { SignInSettings } from "../../redesign/screens/settings/sign-ins.js";
+import { LoginMailSettings } from "../login-mail.js";
 import { UpdatesSettings } from "../../redesign/screens/settings/updates.js";
 import type { SettingsSection } from "../settings.js";
 import { ChatTimeline, EarlierTurns, PromptStrip, copyRows, promptContext, promptNamed } from "../chat.js";
@@ -55,6 +56,8 @@ function legacyScreen(section: SettingsSection, nav: SettingsNav): ReactNode {
       return <GeneralSettings appearance={false} />;
     case "Sign-ins":
       return <SignInSettings />;
+    case "Login mail":
+      return <LoginMailSettings />;
     case "Protection":
       return <ProtectionSettings />;
     case "Distribution":

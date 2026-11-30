@@ -22,6 +22,7 @@ import { ACCOUNT_NAME_RE, ACCOUNT_TOOLS, addBlocked, nameHint, nameProblem, prov
 import { ColourPicker, PoolsPicker, TagPicker } from "./account-sheet.js";
 import { LoginBrowserField, readIdentity, useLoginBrowser } from "./reauth.js";
 import { XtermBox } from "./terminal-sheet.js";
+import { SignInPane, signsInInApp } from "./reauth.js";
 
 const STEPS: readonly TKey[] = ["accounts.add.stepProvider", "accounts.add.stepName", "accounts.add.stepSignIn", "accounts.add.stepUseIn"];
 const TITLES: readonly TKey[] = ["accounts.add.titleProvider", "accounts.add.titleName", "accounts.add.titleSignIn", "accounts.add.titleUseIn"];
@@ -105,7 +106,7 @@ export function AddAccountDialog({ tool: initialTool }: { tool?: string }) {
       onOpenChange={(o) => !o && close()}
       kicker={t("accounts.add.kicker", { step: step + 1, total: STEPS.length })}
       title={t(TITLES[step])}
-      width={480}
+      width={signIn.state === "pending" && signsInInApp(tool, login.browser) ? 640 : 480}
       footer={
         <>
           {step > 0 && (
@@ -245,8 +246,9 @@ export function AddAccountDialog({ tool: initialTool }: { tool?: string }) {
               </Badge>
             )}
           </Card>
+          {signIn.state === "pending" && signsInInApp(tool, login.browser) && <SignInPane skipSteps={login.skipSteps} />}
           {signIn.state === "pending" && (
-            <div className="flex h-[240px] overflow-hidden rounded-lg border border-ac-line bg-ac-bg p-3">
+            <div className={`flex ${signsInInApp(tool, login.browser) ? "h-[110px]" : "h-[240px]"} overflow-hidden rounded-lg border border-ac-line bg-ac-bg p-3`}>
               <XtermBox key={signIn.run} args={signInArgs(provider, name, created, login.browser || undefined, login.isolated)} backend={tauriBackend} onExit={() => void finished()} />
             </div>
           )}
