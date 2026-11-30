@@ -276,10 +276,12 @@ old repository is archived last.
       CLI command outside its list.
       Done 2026-11-30, by tests: `apps/agent-switch/gui/src/capabilities-baseline.test.ts`;
       in `apps/agent-nexus/gui` the Rust tests of `src-tauri/src/cli.rs` and the
-      `capabilities`, `cli-allowlist`, `csp` and `term-op` tests. The packaged
-      Nexus app was not started: before the first Nexus release every window,
-      terminal operation and CLI-backed screen is tried on macOS, Windows and
-      Linux. Open for the owner: the permission-rule field of the settings
+      `capabilities`, `cli-allowlist`, `csp` and `term-op` tests. The macOS release
+      build started the same day against an empty state: 46 command line calls,
+      none refused; the four that failed lacked profiles. The packaged Nexus app
+      has not been used by hand: before the first Nexus release every
+      window, terminal operation and CLI-backed screen is tried on macOS, Windows
+      and Linux. Open for the owner: the permission-rule field of the settings
       screen still accepts a rule as broad as `Bash(*)`.
 - [x] **4.5 Each product is findable on its own** (R7): README, npm page, docs
       section and release titles for both; the root README opens with both and
