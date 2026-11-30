@@ -208,6 +208,9 @@ Moves and identity only, no behaviour change.
       new repository.
       verify: the Agent Switch section is reachable at the new URL; a list of
       every old page URL with its new target exists in `agents/evidence/`.
+      State 2026-11-30: the site builds with both sections and the redirect list
+      exists. Open: GitHub Pages is not switched on for the new repository, and
+      publishing is the owner's confirmation (`Build docs`, run by hand).
 
 ## Phase 3 — Hand over the Switch users, retire the old repository
 
@@ -226,6 +229,11 @@ old repository is archived last.
       `X`; `npm view @event4u/agent-switch version` is `X`; a catch-up (1.3)
       brought the bridge commits here; the `main` cutover date, confirmed by the
       owner, is written here.
+      State 2026-11-30: the change is prepared and tested as a patch against the
+      old `main` at `527de08`, kept on the owner's machine under
+      `agents/runtime/bridge/` with the release steps. Not applied, no version
+      chosen, nothing released. A `switch-v*` release of the new repository
+      (3.1) has to exist before any client asks.
 - [ ] **3.3 Prove the handover on real installs** of 2.14.3 on macOS, Linux and
       Windows: GUI with default settings (installs by itself, T12), auto-update
       off (notice only), CLI only (`agent-switch update`). Also one install
@@ -242,6 +250,10 @@ old repository is archived last.
       time with a redirect page per URL from 2.3.
       verify: a sample of old URLs, including README links on npm for older
       versions, lands on the matching new page.
+      State 2026-11-30: `scripts/build-docs-redirects.mjs` builds one redirect
+      page per old address and a `404.html`; `tests/docs-redirects.test.mjs`
+      holds the page list of release 2.14.3 against it, and all 27 targets were
+      found in a local build of the new site. Not deployed.
 - [ ] **3.6 Point `agent-config` at the new repository** (T16): its own
       repository, its own change and release.
       verify: `git grep -n 'event4u-app/agent-switch' -- src README.md docs`
