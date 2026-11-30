@@ -95,6 +95,9 @@ function contention(p, home, offset) {
     for (let i = 0; i < n; i++) {
       const t0 = performance.now();
       const c = spawn(p.argv[0], p.argv.slice(1), { env: env(home), stdio: ["pipe", "ignore", "ignore"] });
+      // A child may exit before its input is written (`node -e 0` never reads it);
+      // a payload that was lost shows in the stored counts.
+      c.stdin.on("error", () => {});
       c.stdin.end(payload(offset + i));
       c.on("exit", () => {
         wall.push(performance.now() - t0);
