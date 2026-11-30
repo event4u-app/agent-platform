@@ -12,7 +12,7 @@ const { create, execute, spawn, invoke, asEnable, asDisable, asIsEnabled } = vi.
   const asIsEnabled = vi.fn();
   return { create, execute, spawn, invoke, asEnable, asDisable, asIsEnabled };
 });
-vi.mock("@tauri-apps/plugin-shell", () => ({ Command: { create } }));
+vi.mock("./cli-command.js", () => ({ Command: { create } }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/plugin-autostart", () => ({ enable: asEnable, disable: asDisable, isEnabled: asIsEnabled }));
 
@@ -448,10 +448,10 @@ describe("agent-config local server (ac_* Tauri commands)", () => {
 });
 
 describe("agent-config companion CLI", () => {
-  it("agentConfigVersion runs the scoped `agent-config --version` and parses the version", async () => {
+  it("agentConfigVersion runs `agent-config --version` and parses the version", async () => {
     execute.mockResolvedValue({ code: 0, stdout: "agent-config 9.2.0\n", stderr: "" });
     expect(await agentConfigVersion()).toBe("9.2.0");
-    expect(create).toHaveBeenCalledWith("agent-config-version", ["--version"]);
+    expect(create).toHaveBeenCalledWith("agent-config", ["--version"]);
   });
 
   it("agentConfigVersion returns null when not installed (non-zero exit or spawn throws)", async () => {

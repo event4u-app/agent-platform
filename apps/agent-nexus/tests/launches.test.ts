@@ -579,13 +579,18 @@ test("launches dismiss|undismiss|list --json: round trip; an unknown id is a cle
   assert.notEqual(cmd(["dismiss", "../x"]).status, 0);
 });
 
-test("the GUI may run `launches dismiss|undismiss <id>` and nothing else under as-launches", () => {
-  const cap = JSON.parse(fs.readFileSync(path.resolve(HERE, "../../gui/src-tauri/capabilities/default.json"), "utf8"));
-  type Arg = string | { validator: string };
-  const exec = cap.permissions.find((p: { identifier?: string }) => typeof p === "object" && p.identifier === "shell:allow-execute");
-  const e = exec.allow.find((x: { name: string }) => x.name === "as-launches") as { cmd: string; args: Arg[] };
-  const ok = (args: string[]) => e.args.length === args.length && e.args.every((a, i) => (typeof a === "string" ? a === args[i] : new RegExp(`^(?:${a.validator})$`).test(args[i])));
-  assert.equal(e.cmd, "agent-switch");
-  assert.ok(ok(["launches", "dismiss", UUID]) && ok(["launches", "undismiss", "l_0b1c2d3e"]));
-  for (const bad of [["launches", "list", UUID], ["launches", "dismiss", "../x"], ["launches", "dismiss", "a b"], ["bridge", "dismiss", UUID], ["launches", "dismiss"], ["launches", "dismiss", "x".repeat(65)]]) assert.ok(!ok(bad), JSON.stringify(bad));
+test("the GUI may run `launches dismiss <id>` and no other launches call", () => {
+  const list = JSON.parse(fs.readFileSync(path.resolve(HERE, "../../gui/src-tauri/cli-allowlist.json"), "utf8"));
+  type Arg = string | { v: string };
+  const launches = list.commands.filter((c: { args: Arg[] }) => c.args[0] === "launches") as { id: string; cmd?: string; windows: string[]; args: Arg[] }[];
+  assert.deepEqual(
+    launches.map((c) => c.id),
+    ["launches-dismiss"],
+  );
+  const e = launches[0]!;
+  const ok = (args: string[]) => e.args.length === args.length && e.args.every((a, i) => (typeof a === "string" ? a === args[i] : new RegExp(`^(?:${list.classes[a.v]})$`).test(args[i]!)));
+  assert.equal(e.cmd ?? "agent-switch", "agent-switch");
+  assert.deepEqual(e.windows, ["main"]);
+  assert.ok(ok(["launches", "dismiss", UUID]) && ok(["launches", "dismiss", "l_0b1c2d3e"]));
+  for (const bad of [["launches", "undismiss", UUID], ["launches", "list", UUID], ["launches", "dismiss", "../x"], ["launches", "dismiss", "a b"], ["bridge", "dismiss", UUID], ["launches", "dismiss"], ["launches", "dismiss", "x".repeat(65)]]) assert.ok(!ok(bad), JSON.stringify(bad));
 });

@@ -10,7 +10,7 @@
  * written once, then as a count.
  */
 
-import { Command } from "@tauri-apps/plugin-shell";
+import { Command } from "./cli-command.js";
 
 import { redactSecrets } from "./redact.js";
 
@@ -185,8 +185,8 @@ export function createDebugLog(deps: DebugLogDeps): DebugLog {
   return log;
 }
 
-const realDeps: DebugLogDeps = {
-  // Straight to the shell: a call through `ipc` would be logged itself.
+export const realDeps: DebugLogDeps = {
+  // Straight to the CLI command: a call through `ipc` would be logged itself.
   write: async (batch) => {
     const out = await Command.create("agent-switch", ["debug-log", "add", JSON.stringify(batch)]).execute();
     if (out.code !== 0) throw new Error(out.stderr || "debug-log add failed");

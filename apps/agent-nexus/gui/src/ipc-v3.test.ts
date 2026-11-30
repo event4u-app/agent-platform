@@ -5,7 +5,7 @@ const { create, execute } = vi.hoisted(() => {
   const create = vi.fn(() => ({ execute }));
   return { create, execute };
 });
-vi.mock("@tauri-apps/plugin-shell", () => ({ Command: { create } }));
+vi.mock("./cli-command.js", () => ({ Command: { create } }));
 
 import * as ipc from "./ipc.js";
 

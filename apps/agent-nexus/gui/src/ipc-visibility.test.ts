@@ -5,7 +5,7 @@ const { create, execute, label } = vi.hoisted(() => {
   const create = vi.fn(() => ({ execute }));
   return { create, execute, label: { value: "main" } };
 });
-vi.mock("@tauri-apps/plugin-shell", () => ({ Command: { create } }));
+vi.mock("./cli-command.js", () => ({ Command: { create } }));
 vi.mock("@tauri-apps/api/webviewWindow", () => ({ getCurrentWebviewWindow: () => ({ label: label.value }) }));
 
 import { reportVisibility } from "./ipc.js";

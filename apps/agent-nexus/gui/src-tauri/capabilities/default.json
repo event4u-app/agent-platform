@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "agent-switch GUI: window control + running the agent-switch CLI",
+  "description": "Main window: window control, links, notifications, launch at login, and the app commands it uses. CLI calls go through cli_execute / cli_spawn, which run only the calls cli-allowlist.json lists for this window. The main window is trusted with interactive terminal input: term_write types into the agent terminals it opened, so the allowlist bounds which programs start, not what is typed into them.",
   "windows": [
     "main"
   ],
@@ -18,134 +18,33 @@
     "shell:allow-open",
     "notification:allow-remove-active",
     "notification:allow-register-listener",
-    {
-      "identifier": "shell:allow-execute",
-      "allow": [
-        {
-          "name": "agent-switch",
-          "cmd": "agent-switch",
-          "args": true
-        },
-        {
-          "name": "agent-config-version",
-          "cmd": "agent-config",
-          "args": [
-            "--version"
-          ]
-        },
-        {
-          "name": "as-launches",
-          "cmd": "agent-switch",
-          "args": [
-            "launches",
-            {
-              "validator": "dismiss|undismiss"
-            },
-            {
-              "validator": "[A-Za-z0-9._-]{4,64}"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "identifier": "shell:allow-spawn",
-      "allow": [
-        {
-          "name": "as-mail",
-          "cmd": "agent-switch",
-          "args": [
-            "mail",
-            "add",
-            "--spec-stdin",
-            "--json"
-          ]
-        },
-        {
-          "name": "as-bridge",
-          "cmd": "agent-switch",
-          "args": [
-            "bridge",
-            {
-              "validator": "(claude|codex)/[A-Za-z0-9._-]+/[A-Za-z0-9-]{4,64}"
-            },
-            "--mode",
-            {
-              "validator": "inherit|default|acceptEdits|plan|auto"
-            }
-          ]
-        },
-        {
-          "name": "as-bridge-model",
-          "cmd": "agent-switch",
-          "args": [
-            "bridge",
-            {
-              "validator": "(claude|codex)/[A-Za-z0-9._-]+/[A-Za-z0-9-]{4,64}"
-            },
-            "--mode",
-            {
-              "validator": "inherit|default|acceptEdits|plan|auto"
-            },
-            "--model",
-            {
-              "validator": "[A-Za-z0-9._-]{1,64}"
-            }
-          ]
-        },
-        {
-          "name": "as-bridge-new",
-          "cmd": "agent-switch",
-          "args": [
-            "bridge",
-            "--new",
-            {
-              "validator": "[A-Za-z0-9._-]{1,64}"
-            },
-            "--provider",
-            {
-              "validator": "claude|codex"
-            },
-            "--cwd",
-            {
-              "validator": "[^\\r\\n\\u0000]{1,1024}"
-            },
-            "--mode",
-            {
-              "validator": "inherit|default|acceptEdits|plan|auto"
-            }
-          ]
-        },
-        {
-          "name": "as-bridge-new-model",
-          "cmd": "agent-switch",
-          "args": [
-            "bridge",
-            "--new",
-            {
-              "validator": "[A-Za-z0-9._-]{1,64}"
-            },
-            "--provider",
-            {
-              "validator": "claude|codex"
-            },
-            "--cwd",
-            {
-              "validator": "[^\\r\\n\\u0000]{1,1024}"
-            },
-            "--mode",
-            {
-              "validator": "inherit|default|acceptEdits|plan|auto"
-            },
-            "--model",
-            {
-              "validator": "[A-Za-z0-9._-]{1,64}"
-            }
-          ]
-        }
-      ]
-    },
-    "shell:allow-stdin-write",
-    "shell:allow-kill"
+    "allow-quit",
+    "allow-restart-app",
+    "allow-show-window",
+    "allow-set-minimize-to-dock",
+    "allow-set-tray-tooltip",
+    "allow-pet-show",
+    "allow-pet-hide",
+    "allow-pet-reset-position",
+    "allow-set-tray-popover",
+    "allow-term-open",
+    "allow-term-write",
+    "allow-term-resize",
+    "allow-term-close",
+    "allow-ac-discover",
+    "allow-ac-ensure",
+    "allow-ac-force-restart",
+    "allow-ac-api",
+    "allow-ac-release",
+    "allow-ac-open-settings-window",
+    "allow-ac-open-in-browser",
+    "allow-signin-window",
+    "allow-signin-window-place",
+    "allow-image-read",
+    "allow-image-save",
+    "allow-cli-execute",
+    "allow-cli-spawn",
+    "allow-cli-write",
+    "allow-cli-kill"
   ]
 }

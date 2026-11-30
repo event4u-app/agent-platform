@@ -12,6 +12,7 @@
  * in the main window — the pet itself never switches or installs anything.
  */
 
+import "./pet.css";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
