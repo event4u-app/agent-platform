@@ -52,6 +52,7 @@ function fixture() {
     ".gitignore": "dist/\n",
     "SECURITY.md": "report\n",
     ".github/workflows/ci.yml": "ci\n",
+    ".github/assets/icon.png": "icon\n",
   });
   git(old, "tag", "1.0.0");
   git(old, "branch", "dev/v3");
@@ -77,6 +78,7 @@ test("import puts each line in its module and keeps old history", () => {
   assert.equal(r.status, 0, r.stderr);
 
   assert.deepEqual(files(f.platform, "HEAD", "apps/agent-switch"), [
+    "apps/agent-switch/.github/assets/icon.png",
     "apps/agent-switch/.gitignore",
     "apps/agent-switch/LICENSE",
     "apps/agent-switch/package.json",
@@ -84,6 +86,7 @@ test("import puts each line in its module and keeps old history", () => {
     "apps/agent-switch/src/main-only.ts",
   ]);
   assert.deepEqual(files(f.platform, "HEAD", "apps/agent-nexus"), [
+    "apps/agent-nexus/.github/assets/icon.png",
     "apps/agent-nexus/.gitignore",
     "apps/agent-nexus/LICENSE",
     "apps/agent-nexus/package.json",

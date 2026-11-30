@@ -16,8 +16,9 @@ const LINES = [
   { id: "switch", branch: "main", dir: "apps/agent-switch" },
   { id: "nexus", branch: "dev/v3", dir: "apps/agent-nexus" },
 ];
-/** Owned by the repository root; never copied into a module. */
-const REPO_WIDE = [".github", "SECURITY.md"];
+/** Workflows and the security policy belong to the repository root. Assets under
+ *  `.github/` are module content and move with their line. */
+const REPO_WIDE = [".github/workflows", "SECURITY.md"];
 const TRAILER = "Old-Tip";
 
 function git(args, { input, env } = {}) {
