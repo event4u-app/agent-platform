@@ -57,6 +57,7 @@ const MAIN = [
   "cli_kill",
   "cli_spawn",
   "cli_write",
+  "image_export",
   "image_read",
   "image_save",
   "pet_hide",

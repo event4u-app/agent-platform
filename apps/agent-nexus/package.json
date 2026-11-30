@@ -22,8 +22,8 @@
     "build": "tsc && chmod +x dist/index.js",
     "prepare": "npm run build",
     "prepack": "node scripts/prepack-check.mjs",
-    "test": "tsc -p tsconfig.test.json && cd dist-test && node --test",
-    "coverage": "tsc -p tsconfig.test.json && cd dist-test && node --test --experimental-test-coverage --test-coverage-exclude=\"tests/**\" --test-coverage-lines=69 --test-coverage-branches=72 --test-coverage-functions=68"
+    "test": "tsc -p tsconfig.test.json && cd dist-test && node --import ./tests/isolate-state.js --test",
+    "coverage": "tsc -p tsconfig.test.json && cd dist-test && node --import ./tests/isolate-state.js --test --experimental-test-coverage --test-coverage-exclude=\"tests/**\" --test-coverage-lines=69 --test-coverage-branches=72 --test-coverage-functions=68"
   },
   "engines": {
     "node": ">=20"

@@ -194,6 +194,57 @@ test("artefacts the platform keeps local never come back with a catch-up", () =>
   assert.equal(sync(f, "--check").status, 0);
 });
 
+test("a file kept local since the last catch-up and similar to a platform file is no conflict", () => {
+  const f = fixture();
+  commit(f.old, "plans", { "agents/map/code.json": body("map") });
+  assert.equal(sync(f).status, 0);
+  // The platform keeps maps local from now on and holds a near copy under another path.
+  git(f.platform, "rm", "-q", "--cached", "apps/agent-switch/agents/map/code.json");
+  commit(f.platform, "keep maps local", { ".gitignore": "agents/tmp/\n/apps/*/agents/map/\n", "docs/code.json": body("map") });
+
+  commit(f.old, "more work", { "src/more.ts": body("more") });
+  const r = sync(f);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(fs.existsSync(path.join(f.platform, "apps/agent-switch/src/more.ts")));
+  assert.ok(fs.existsSync(path.join(f.platform, "docs/code.json")));
+});
+
+test("a source that lags behind what was imported changes nothing", () => {
+  const f = fixture();
+  const old = git(f.old, "rev-parse", "main");
+  commit(f.old, "newer main work", { "src/newer.ts": body("newer") });
+  assert.equal(sync(f).status, 0);
+  const head = git(f.platform, "rev-parse", "HEAD");
+  const line = git(f.platform, "rev-parse", "line/switch");
+
+  git(f.old, "reset", "-q", "--hard", old);
+  const r = sync(f);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /switch: nothing newer, main there is behind the imported/);
+  assert.equal(git(f.platform, "rev-parse", "HEAD"), head);
+  assert.equal(git(f.platform, "rev-parse", "line/switch"), line);
+  assert.ok(fs.existsSync(path.join(f.platform, "apps/agent-switch/src/newer.ts")));
+});
+
+test("a source that left the imported history is refused, and the other line still comes", () => {
+  const f = fixture();
+  commit(f.old, "published", { "src/published.ts": body("published") });
+  assert.equal(sync(f).status, 0);
+  git(f.old, "reset", "-q", "--hard", "HEAD^");
+  commit(f.old, "something else", { "src/else.ts": body("else") });
+  git(f.old, "checkout", "-q", "dev/v3");
+  commit(f.old, "later v3 work", { "src/later.ts": body("later") });
+  const line = git(f.platform, "rev-parse", "line/switch");
+
+  const r = sync(f);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /switch: main there does not contain the imported/);
+  assert.equal(git(f.platform, "rev-parse", "line/switch"), line);
+  assert.ok(!fs.existsSync(path.join(f.platform, "apps/agent-switch/src/else.ts")));
+  assert.ok(fs.existsSync(path.join(f.platform, "apps/agent-switch/src/published.ts")));
+  assert.ok(fs.existsSync(path.join(f.platform, "apps/agent-nexus/src/later.ts")), r.stdout + r.stderr);
+});
+
 test("a conflict stops with an ordinary unfinished merge", () => {
   const f = fixture();
   assert.equal(sync(f).status, 0);

@@ -7,6 +7,9 @@
 // For each line it keeps a branch `line/<id>` whose commits are the old tip
 // moved into the module. Each moved commit has the old tip as a parent, so old
 // hashes stay reachable and `git log --follow` crosses the move.
+//
+// A branch that carries a catch-up is merged with a merge commit: a squash drops
+// the join, and the next run no longer knows what it already brought.
 import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -125,8 +128,10 @@ function join(line, moved, base) {
   }
 
   // The histories of the two lines overlap, so git must not pick the merge base
-  // itself: three synthetic commits pin it to the previous moved tree.
-  const root = commitTree(`${base}^{tree}`, [], "base\n");
+  // itself: three synthetic commits pin it to the previous old tip, moved by
+  // today's rules. An earlier move may hold files that no longer travel, which
+  // git would take for renames of similar platform files.
+  const root = commitTree(movedTree(trailerOf(base), line.dir), [], "base\n");
   const ours = commitTree(`${head}^{tree}`, [root], "ours\n");
   const theirs = commitTree(`${moved}^{tree}`, [root], "theirs\n");
   const result = spawnSync("git", ["merge-tree", "--write-tree", ours, theirs], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
@@ -174,8 +179,21 @@ function main(argv) {
     return missing ? 1 : 0;
   }
 
+  let refused = 0;
   for (const line of LINES) {
     const oldTip = git(["rev-parse", `refs/remotes/old/${line.branch}`]);
+    // A catch-up only moves forward: from any other tip it would take imported work back.
+    const previous = lastMoved(line, `refs/heads/line/${line.id}`);
+    const imported = previous && trailerOf(previous);
+    if (imported && !isAncestor(imported, oldTip)) {
+      if (isAncestor(oldTip, imported)) {
+        console.log(`${line.id}: nothing newer, ${line.branch} there is behind the imported ${imported.slice(0, 9)}`);
+        continue;
+      }
+      console.error(`${line.id}: ${line.branch} there does not contain the imported ${imported.slice(0, 9)}; bring the old repository's ${line.branch} up to date first`);
+      refused = 1;
+      continue;
+    }
     const moved = movedCommit(line, oldTip);
     const base = joinedBase(moved);
     if (base === moved) {
@@ -196,7 +214,7 @@ function main(argv) {
     }
     console.log(`${line.id}: ${base ? "caught up to" : "imported"} ${line.branch} at ${oldTip.slice(0, 9)}`);
   }
-  return 0;
+  return refused;
 }
 
 try {

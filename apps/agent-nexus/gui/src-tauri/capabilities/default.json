@@ -42,6 +42,7 @@
     "allow-signin-window-place",
     "allow-image-read",
     "allow-image-save",
+    "allow-image-export",
     "allow-cli-execute",
     "allow-cli-spawn",
     "allow-cli-write",

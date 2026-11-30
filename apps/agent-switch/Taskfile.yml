@@ -21,9 +21,12 @@ tasks:
 
   deps:
     desc: Install CLI deps only if package.json / lockfile changed (or node_modules is missing)
+    # One install and one lockfile at the repository root serve both modules.
+    dir: ../..
     method: timestamp
     sources:
       - package.json
+      - apps/*/package.json
       - package-lock.json
     generates:
       - node_modules/.package-lock.json

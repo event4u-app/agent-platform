@@ -97,6 +97,8 @@ export const BOARDS: Record<string, Board> = {
   "chat-long": { scene: { chat: true, long: true } },
   /** An attached screenshot open in the image editor, a sub-view of the tab: marks stay objects to select and move (owner, 2026-11-30). */
   "image-editor": { scene: { chat: true, image: true } },
+  "image-editor-selected": { scene: { chat: true, image: "selected" } },
+  "image-editor-docked": { scene: { chat: true, image: "docked" } },
   /** A screenshot dropped on a hosted terminal sits in the strip above it; a click opens the same editor in place
    *  of the terminal, and Send types the edited copy's path with the message (owner, 2026-11-30). */
   "image-terminal": { scene: { terminalImages: true } },
