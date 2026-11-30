@@ -1,11 +1,11 @@
 ---
 title: Which account a session uses
-description: How Agent Switch picks the Claude Code or Codex account for each new session — folder rules first, then a balanced pick, then your preferred account.
+description: How Agent Nexus picks the Claude Code or Codex account for each new session — folder rules first, then a balanced pick, then your preferred account.
 ---
 
 import { Aside, Steps, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-Every time you start `claude` or `codex`, Agent Switch picks an account in a
+Every time you start `claude` or `codex`, Agent Nexus picks an account in a
 fixed order. You can always see the pick and the reason before you start.
 
 ## The order
@@ -23,7 +23,7 @@ flowchart TD
 1. **Folder rule.** If the folder, or the nearest parent folder, is pinned to
    an account, that account is used. A rule can also point at a pool, a group
    of accounts; then the member with the most headroom is used.
-   See [Projects & pools](/agent-switch/guides/projects-and-pools/).
+   See [Projects & pools](/agent-platform/agent-nexus/guides/projects-and-pools/).
    A rule can also name a git remote instead of a folder
    (`agent-switch map work --remote github.com/acme`); it then applies in every
    clone of that owner or repo, as if it were a rule on the clone's root folder.
@@ -46,7 +46,7 @@ flowchart TD
 ## How the balanced pick weighs accounts
 
 Each account has a weekly limit that resets at a known time. For every account
-Agent Switch asks: *how fast would I have to use what is left to use all of it
+Agent Nexus asks: *how fast would I have to use what is left to use all of it
 before it resets?* The account with the highest pace wins, because its quota is
 the most at risk of being wasted.
 
@@ -69,10 +69,10 @@ of them). The same email in two organizations is two accounts, weighed apart.
 
 An account is never picked when:
 
-- it is at or over its [limit protection](/agent-switch/concepts/limits-and-protection/)
+- it is at or over its [limit protection](/agent-platform/agent-nexus/concepts/limits-and-protection/)
   threshold in any window;
 - it is disabled, signed out, or shares its login with your default install
-  (see [Keep the login you already have](/agent-switch/start-here/quick-start/#keep-the-login-you-already-have));
+  (see [Keep the login you already have](/agent-platform/agent-nexus/start-here/quick-start/#keep-the-login-you-already-have));
 - its usage is unknown. Unknown is never treated as free.
 - it is a Claude account that is not on a personal **Pro** or **Max** plan
   (the `subscriptionType` in its stored login). A Team or Enterprise seat, any
@@ -126,11 +126,11 @@ With `agent-switch guard block`, a new start avoids an account that already has
 a running session and takes the best free account instead, and says so. When
 every account is busy, it shares the best one rather than refusing.
 `guard warn` (the default for new installs) only tells you; `guard off` says
-nothing. See [Sessions & context](/agent-switch/concepts/sessions-and-context/#one-account-one-session).
+nothing. See [Sessions & context](/agent-platform/agent-nexus/concepts/sessions-and-context/#one-account-one-session).
 
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Projects & pools" href="/agent-switch/guides/projects-and-pools/" description="Pin folders to accounts or to a group of accounts." />
-  <LinkCard title="Limits & protection" href="/agent-switch/concepts/limits-and-protection/" description="When an account is too full to be picked." />
+  <LinkCard title="Projects & pools" href="/agent-platform/agent-nexus/guides/projects-and-pools/" description="Pin folders to accounts or to a group of accounts." />
+  <LinkCard title="Limits & protection" href="/agent-platform/agent-nexus/concepts/limits-and-protection/" description="When an account is too full to be picked." />
 </CardGrid>

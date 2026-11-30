@@ -31,7 +31,7 @@ for Claude, how full its context window is. Live Claude sessions are marked,
 and so are sessions waiting for an answer from you. Claude Desktop sessions
 appear next to terminal sessions. `--json` also lists each Claude session's
 subagents under `children` (id, type, task, `running` or `done`, working
-folder): from [hooks](/agent-switch/concepts/sessions-and-context/) when they
+folder): from [hooks](/agent-platform/agent-nexus/concepts/sessions-and-context/) when they
 are installed, else from Claude Code's own subagent files next to the session.
 A session with no children leaves the field out. `agent-switch timeline
 <session> --subagent <id>` shows one subagent's own conversation.
@@ -81,7 +81,7 @@ agent-switch takeover 5b1f7c2e --to personal
 | `--keep-source` | Fork instead of move: the source keeps its session, and the target continues as a new session with its own id. Claude only, needs an interactive terminal. |
 | `--in-place` | Resume inside the tmux pane of a session started with `agent-switch run <account> --tmux`. Without such a pane, it opens a new Terminal window on macOS, or prints the command elsewhere. |
 | `--prompt "…"` | The first message of the resumed session, e.g. `--prompt "Continue where you left off."` after a limit |
-| `--hosted <key>` | With `--in-place`: the Agent Switch window to resume in (`provider/account/session-id`); the app passes it |
+| `--hosted <key>` | With `--in-place`: the Agent Nexus window to resume in (`provider/account/session-id`); the app passes it |
 | `--print-only` | Move the session, but print the resume command instead of starting it |
 | `--force` | Move even though the source account has a live session |
 | `--json` | Machine-readable result, including the cache reading |
@@ -105,7 +105,7 @@ it. To look before you move, use `sessions preview`.
   session on the target.
 - **Codex.** A Codex move is move-only (no `--keep-source`). While `codex` is
   still running on the source account, the move is refused: end it in its
-  terminal first. A session Agent Switch hosts moves in its own window with
+  terminal first. A session Agent Nexus hosts moves in its own window with
   `--in-place`. `--force` skips the check.
 
 ### Claude Desktop sessions <Badge text="macOS" variant="caution" />
@@ -203,12 +203,12 @@ stops at its usage limit, with the best free account preselected. Nothing moves
 until you confirm.
 
 - **Claude:** the session is switched with `rebind` and told to continue
-  (“Continue where you left off.”) where Agent Switch can type: a window or chat
+  (“Continue where you left off.”) where Agent Nexus can type: a window or chat
   it hosts. A session in your own terminal needs one message from you. A switch
   armed for the end of the turn continues the same way.
 - **Codex:** Codex cannot switch a running login, so the session is moved with
   `takeover` and resumed on the other account with that message — in its window
-  when Agent Switch hosts it, else in the app's terminal (end codex in your own
+  when Agent Nexus hosts it, else in the app's terminal (end codex in your own
   terminal first).
 
 To send the message yourself to a hosted session:
@@ -277,7 +277,7 @@ agent-switch sessions restore <trash-id>
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Sessions and context" href="/agent-switch/concepts/sessions-and-context/" description="What the context and cache readings mean." />
-  <LinkCard title="Notifications and the desktop pet" href="/agent-switch/guides/notifications-and-pet/" description="Get told when an account nears its limit." />
-  <LinkCard title="The desktop app" href="/agent-switch/guides/desktop-app/" description="Move sessions from the session sheet instead of the terminal." />
+  <LinkCard title="Sessions and context" href="/agent-platform/agent-nexus/concepts/sessions-and-context/" description="What the context and cache readings mean." />
+  <LinkCard title="Notifications and the desktop pet" href="/agent-platform/agent-nexus/guides/notifications-and-pet/" description="Get told when an account nears its limit." />
+  <LinkCard title="The desktop app" href="/agent-platform/agent-nexus/guides/desktop-app/" description="Move sessions from the session sheet instead of the terminal." />
 </CardGrid>

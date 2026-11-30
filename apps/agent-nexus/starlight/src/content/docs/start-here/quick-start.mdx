@@ -10,10 +10,10 @@ Node.js 20 or newer. It works on macOS, Linux and Windows.
 
 <Steps>
 
-1. **Install Agent Switch.**
+1. **Install Agent Nexus.**
 
    ```bash
-   npm install -g @event4u/agent-switch
+   npm install -g @event4u/agent-nexus
    ```
 
 2. **Add each account once.** Each command opens the provider's own sign-in in
@@ -39,7 +39,7 @@ Node.js 20 or newer. It works on macOS, Linux and Windows.
 
 3. **Turn it on.** The shell wrapper makes `claude` and `codex` start on the
    right account. The background service keeps every account's usage fresh,
-   which is what lets Agent Switch balance your sessions.
+   which is what lets Agent Nexus balance your sessions.
 
    ```bash
    agent-switch shellenv install
@@ -58,7 +58,7 @@ agent-switch dir --json
 ```
 
 Prefer a window? Run `agent-switch`. The desktop app downloads on first use,
-with no installer, and starts. See [The desktop app](/agent-switch/guides/desktop-app/).
+with no installer, and starts. See [The desktop app](/agent-platform/agent-nexus/guides/desktop-app/).
 
 ## Check that it worked
 
@@ -80,7 +80,7 @@ agent-switch import personal
 ```
 
 That account still shares its login with your default install. If both used it,
-whichever refreshed first would sign the other one out, so Agent Switch never
+whichever refreshed first would sign the other one out, so Agent Nexus never
 picks a shared account for a balanced start and never refreshes it. Give it its
 own login once, and it takes part like every other account:
 
@@ -90,7 +90,7 @@ agent-switch login personal
 
 <Aside type="caution">
   Never use `claude auth logout` to switch accounts. It revokes the login on the
-  provider's side. Switching with Agent Switch never touches the other accounts.
+  provider's side. Switching with Agent Nexus never touches the other accounts.
 </Aside>
 
 ## Your shell, by hand
@@ -132,13 +132,13 @@ add it yourself:
 </Tabs>
 
 The line defines `claude`, `codex` and `agy` wrappers and the `asw` shortcut.
-If Agent Switch is ever missing or broken, the wrappers fall straight through to
+If Agent Nexus is ever missing or broken, the wrappers fall straight through to
 the real binary, so your tools keep working.
 
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Which account a session uses" href="/agent-switch/concepts/which-account/" description="Balanced starts, folder rules and your preferred account." />
-  <LinkCard title="Everyday workflow" href="/agent-switch/guides/everyday-workflow/" description="The handful of commands you use daily." />
-  <LinkCard title="Pin a project to an account" href="/agent-switch/guides/projects-and-pools/" description="Client work always on the work account." />
+  <LinkCard title="Which account a session uses" href="/agent-platform/agent-nexus/concepts/which-account/" description="Balanced starts, folder rules and your preferred account." />
+  <LinkCard title="Everyday workflow" href="/agent-platform/agent-nexus/guides/everyday-workflow/" description="The handful of commands you use daily." />
+  <LinkCard title="Pin a project to an account" href="/agent-platform/agent-nexus/guides/projects-and-pools/" description="Client work always on the work account." />
 </CardGrid>

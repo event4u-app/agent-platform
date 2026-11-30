@@ -1,16 +1,16 @@
 ---
 title: Notifications and the desktop pet
-description: Get notified before a Claude Code or Codex account hits its usage limit, with a suggested account to switch to — Agent Switch never switches on its own.
+description: Get notified before a Claude Code or Codex account hits its usage limit, with a suggested account to switch to — Agent Nexus never switches on its own.
 ---
 
 import { Steps, Tabs, TabItem, Aside, Badge, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-You should hear about a limit before you hit it, not after. Agent Switch
+You should hear about a limit before you hit it, not after. Agent Nexus
 watches your accounts in the background and tells you when one gets close,
 when a sign-in expired, or when a session's context fills up, in the terminal,
 in the app, or as a small animated pet on your desktop.
 
-Every notice is a suggestion. Agent Switch never switches an account on its
+Every notice is a suggestion. Agent Nexus never switches an account on its
 own; a running session moves only when you choose to move it.
 
 <Aside type="note">
@@ -88,7 +88,7 @@ Codex, which report usage. With it on, the service checks every account of
 that tool, not only the preferred one.
 
 On Codex, if the account over the threshold holds a banked reset, the notice
-says so. Redeeming it stays your call; see [Codex](/agent-switch/guides/codex/).
+says so. Redeeming it stays your call; see [Codex](/agent-platform/agent-nexus/guides/codex/).
 
 ## Context alerts
 
@@ -125,7 +125,7 @@ sync` afterwards so the change reaches every account.
 <Tabs syncKey="os">
   <TabItem label="macOS">
     The desktop app shows the notices as macOS notifications while it runs.
-    Allow notifications for Agent Switch in System Settings, and turn on
+    Allow notifications for Agent Nexus in System Settings, and turn on
     **Settings › Notifications › Desktop notifications**. The background
     service shows none itself on macOS.
   </TabItem>
@@ -160,7 +160,7 @@ shown afterwards. `agent-switch quiet-hours off` ends it, and
 
 ## The desktop pet
 
-![The pet in its seven states: idle, review, running, waiting, waving, jumping and failed](/agent-switch/media/pet-states.png)
+![The pet in its seven states: idle, review, running, waiting, waving, jumping and failed](/agent-platform/agent-nexus/media/pet-states.png)
 
 The pet is an optional pixel-art companion that floats above your windows and
 turns notices into something you notice from the corner of your eye. It
@@ -190,7 +190,7 @@ Everything is under **Settings › Desktop pet** and applies right away:
 | Setting | Options |
 | --- | --- |
 | Desktop pet | On (default) or off |
-| Pet | Eight characters: Agent Switch, Iron Law Warden, Recon Scout, Dev Bot, Folk Metal Bard, Festival Raver, Stage Crew, The CEO |
+| Pet | Eight characters: Agent Nexus, Iron Law Warden, Recon Scout, Dev Bot, Folk Metal Bard, Festival Raver, Stage Crew, The CEO |
 | Presence | Only for messages (default), or always visible |
 | Notification routing | Pet + system (default); pet only, which replaces desktop notifications and in-app messages for the kinds it covers; or decoration only |
 | Pet reacts to | Per kind, independent of your desktop notification settings |
@@ -205,7 +205,7 @@ The bell in the app always keeps the full log, whatever the routing.
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Limits and protection" href="/agent-switch/concepts/limits-and-protection/" description="The 5-hour and weekly limits, and when an account counts as full." />
-  <LinkCard title="Move a session" href="/agent-switch/guides/move-a-session/" description="Act on a suggestion: move or switch a session." />
-  <LinkCard title="The desktop app" href="/agent-switch/guides/desktop-app/" description="Where the bell, the near-limit sheet and the pet settings live." />
+  <LinkCard title="Limits and protection" href="/agent-platform/agent-nexus/concepts/limits-and-protection/" description="The 5-hour and weekly limits, and when an account counts as full." />
+  <LinkCard title="Move a session" href="/agent-platform/agent-nexus/guides/move-a-session/" description="Act on a suggestion: move or switch a session." />
+  <LinkCard title="The desktop app" href="/agent-platform/agent-nexus/guides/desktop-app/" description="Where the bell, the near-limit sheet and the pet settings live." />
 </CardGrid>

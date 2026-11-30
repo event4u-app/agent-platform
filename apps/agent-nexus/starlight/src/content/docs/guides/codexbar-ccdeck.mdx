@@ -1,16 +1,16 @@
 ---
 title: Show your accounts in CodexBar or ccdeck
-description: Point CodexBar or ccdeck at Agent Switch to see your Claude Code accounts and their usage, read-only, through the claude-swap list format.
+description: Point CodexBar or ccdeck at Agent Nexus to see your Claude Code accounts and their usage, read-only, through the claude-swap list format.
 ---
 
 import { Steps, Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 If you already use CodexBar or ccdeck, you can keep them and let them show
-your Agent Switch accounts. Both tools can read the account list of
-claude-swap (`cswap --list --json`, "list schema v1"). Agent Switch prints the
+your Agent Nexus accounts. Both tools can read the account list of
+claude-swap (`cswap --list --json`, "list schema v1"). Agent Nexus prints the
 same format, so either tool shows your Claude accounts and their usage.
 
-## Point the tool at Agent Switch
+## Point the tool at Agent Nexus
 
 <Steps>
 
@@ -31,7 +31,7 @@ The tool then runs:
 agent-switch --list --json
 ```
 
-The same output, spelled the Agent Switch way:
+The same output, spelled the Agent Nexus way:
 
 ```bash
 agent-switch list --json --format cswap-v1
@@ -92,9 +92,9 @@ An error is printed in the same format, with a non-zero exit code:
 ## Read-only by design
 
 - **No switching.** `supportsAccountSwitching` is always `false`, so the tool
-  never offers to switch accounts. Choose accounts with Agent Switch itself:
+  never offers to switch accounts. Choose accounts with Agent Nexus itself:
   `asw`, folder pins, or the desktop app.
-- **Stored numbers only.** The list is built from what Agent Switch already
+- **Stored numbers only.** The list is built from what Agent Nexus already
   saved: the background service's last readings and each account's most recent
   usage. It makes no network request and reads no login.
 - **No token in the output.** The list carries account names, emails and usage
@@ -109,7 +109,7 @@ desktop app open, so the numbers stay fresh. Without either, usage turns
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="The desktop app" href="/agent-switch/guides/desktop-app/" description="Agent Switch's own menu-bar view of every account." />
-  <LinkCard title="Everyday workflow" href="/agent-switch/guides/everyday-workflow/" description="Preferred accounts, status and why a start went where it did." />
-  <LinkCard title="Security and privacy" href="/agent-switch/trust/security-and-privacy/" description="What Agent Switch reads and what it never sends." />
+  <LinkCard title="The desktop app" href="/agent-platform/agent-nexus/guides/desktop-app/" description="Agent Nexus's own menu-bar view of every account." />
+  <LinkCard title="Everyday workflow" href="/agent-platform/agent-nexus/guides/everyday-workflow/" description="Preferred accounts, status and why a start went where it did." />
+  <LinkCard title="Security and privacy" href="/agent-platform/agent-nexus/trust/security-and-privacy/" description="What Agent Nexus reads and what it never sends." />
 </CardGrid>

@@ -1,0 +1,55 @@
+name: Build docs
+
+# Builds the one docs site (a section per product) and deploys it to GitHub Pages
+# (https://event4u-app.github.io/agent-platform/).
+#
+# Triggered on the release tag pushes — the same tags release.yml and
+# publish-npm.yml use. We do NOT use `release: [published]`: events emitted by
+# GITHUB_TOKEN never trigger further workflow runs.
+on:
+  push:
+    tags:
+      - "switch-v*"
+      - "nexus-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One live deploy at a time; never cancel an in-flight publish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # lastUpdated reads each page's git history
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install docs dependencies
+        run: |
+          npm ci --prefix apps/agent-switch/starlight
+          npm ci --prefix apps/agent-nexus/starlight
+      - name: Build both sections
+        run: node scripts/build-docs-site.mjs
+      - uses: actions/configure-pages@v4
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

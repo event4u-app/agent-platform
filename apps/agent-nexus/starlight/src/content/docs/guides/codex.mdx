@@ -5,11 +5,11 @@ description: Run several ChatGPT Codex accounts side by side — each signed in,
 
 import { Steps, Aside, Badge, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-If you have more than one ChatGPT plan, Agent Switch keeps every Codex account
+If you have more than one ChatGPT plan, Agent Nexus keeps every Codex account
 signed in next to the others and starts each `codex` session on the one with
 the most left. Codex is on by default, next to Claude Code.
 
-Most of Agent Switch works the same for both tools. This page covers what is
+Most of Agent Nexus works the same for both tools. This page covers what is
 specific to Codex, and what does not work for it yet.
 
 ## How the accounts stay apart
@@ -55,7 +55,7 @@ agent-switch import work --provider codex
 ```
 
 The imported account still shares its login with your normal Codex install,
-so Agent Switch never balances onto it. Give it a login of its own when you
+so Agent Nexus never balances onto it. Give it a login of its own when you
 are ready:
 
 ```bash
@@ -66,7 +66,7 @@ agent-switch login work --provider codex
 
 ## Usage
 
-For each Codex account, Agent Switch reads the live limits from ChatGPT's own
+For each Codex account, Agent Nexus reads the live limits from ChatGPT's own
 usage endpoint (`chatgpt.com/backend-api/wham/usage`), using that account's own
 token. It shows the windows your plan reports, typically the 5-hour and the
 weekly limit, plus the number of banked resets.
@@ -120,7 +120,7 @@ agent-switch reset work --provider codex
 `reset` waits until the usage readout shows the cleared limit, so the app and
 the next start see the new numbers right away.
 
-Agent Switch redeems one for you only if you turn it on
+Agent Nexus redeems one for you only if you turn it on
 (`agent-switch auto-reset on`, or Settings › Protection › Redeem Codex resets
 automatically). It is off by default. When it is on, an account that reaches
 100 % gets one of its own banked resets, at most once per reset cycle.
@@ -143,7 +143,7 @@ agent-switch takeover <session-id> --to personal --provider codex
   `codex delete` with `--purge`.
 - `handoff` can carry the gist of a Claude session over to Codex, and back.
 
-See [Move a session](/agent-switch/guides/move-a-session/) for the details.
+See [Move a session](/agent-platform/agent-nexus/guides/move-a-session/) for the details.
 
 ## What does not work for Codex
 
@@ -158,7 +158,7 @@ See [Move a session](/agent-switch/guides/move-a-session/) for the details.
 
 ## Codex desktop and VS Code <Badge text="macOS" variant="caution" />
 
-On macOS, Agent Switch can open the Codex desktop app or VS Code with the
+On macOS, Agent Nexus can open the Codex desktop app or VS Code with the
 Codex extension as a specific account:
 
 ```bash
@@ -170,12 +170,12 @@ agent-switch launcher add codex-desktop work
 The Codex app gets the account's `CODEX_HOME` and its own browser data folder,
 so two accounts can run side by side. VS Code gets the account's
 `CODEX_HOME`. See
-[Desktop apps and launchers](/agent-switch/guides/desktop-apps-and-launchers/).
+[Desktop apps and launchers](/agent-platform/agent-nexus/guides/desktop-apps-and-launchers/).
 
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Projects and pools" href="/agent-switch/guides/projects-and-pools/" description="Pin a folder to a Codex account, or a pool." />
-  <LinkCard title="Notifications" href="/agent-switch/guides/notifications-and-pet/" description="Get a suggestion before a Codex account runs out." />
-  <LinkCard title="Platform matrix" href="/agent-switch/reference/platform-matrix/" description="What works for which tool on which OS." />
+  <LinkCard title="Projects and pools" href="/agent-platform/agent-nexus/guides/projects-and-pools/" description="Pin a folder to a Codex account, or a pool." />
+  <LinkCard title="Notifications" href="/agent-platform/agent-nexus/guides/notifications-and-pet/" description="Get a suggestion before a Codex account runs out." />
+  <LinkCard title="Platform matrix" href="/agent-platform/agent-nexus/reference/platform-matrix/" description="What works for which tool on which OS." />
 </CardGrid>

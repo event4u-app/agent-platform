@@ -12,7 +12,7 @@ Every stage is **off** until you turn it on, in **Settings › Remote** or with
 
 | Stage | What it does | Who enforces devices and revocation |
 |---|---|---|
-| **R1 Claude Remote Control** | A hosted Claude session starts with Claude Remote Control under its title, so you can follow and answer it from claude.ai/code or the Claude app. | Anthropic. Claude opens the channel outbound; Agent Switch opens nothing and cannot limit which of your devices connect. |
+| **R1 Claude Remote Control** | A hosted Claude session starts with Claude Remote Control under its title, so you can follow and answer it from claude.ai/code or the Claude app. | Anthropic. Claude opens the channel outbound; Agent Nexus opens nothing and cannot limit which of your devices connect. |
 | **R2 your own SSH login** | `ssh <host> agent-switch remote rpc` lists what needs you and answers open approvals: allow once or deny. | Your SSH setup. An SSH login is you — it could run any command — so `remote rpc` is a convenience, not a sandbox. |
 | **R3 end-to-end relay** | Not available. It will only exist with end-to-end encryption and a relay you can host yourself. | — |
 
@@ -25,7 +25,7 @@ agent-switch remote ssh on               # R2
 
 ### Engine on the server, you on the laptop
 
-Run Agent Switch where your sessions run (a server, a desktop at home) and reach
+Run Agent Nexus where your sessions run (a server, a desktop at home) and reach
 it with your normal SSH login. Nothing listens on a port:
 
 ```sh
@@ -78,7 +78,7 @@ agent; `agents add` takes any other ACP agent as a binary and its arguments.
 A chat with one starts with `agent-switch bridge --new --agent <id> --cwd DIR`
 or from the app.
 
-Agent Switch runs no model itself. A local model comes through an agent that
+Agent Nexus runs no model itself. A local model comes through an agent that
 supports one — OpenCode with an Ollama or LM Studio provider in its
 `opencode.json`, or Codex with `--oss --local-provider ollama` — and the agent
 row then reads `local · Ollama · <model>`. `agents local <id> ollama:<model>`
@@ -86,5 +86,5 @@ marks one by hand.
 
 <Aside type="caution" title="Gemini sign-in">
 Google no longer serves Gemini CLI to personal Google logins. Use a Gemini API
-key or Vertex AI login for Gemini in Agent Switch.
+key or Vertex AI login for Gemini in Agent Nexus.
 </Aside>

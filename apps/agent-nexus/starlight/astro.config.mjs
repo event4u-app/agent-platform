@@ -6,7 +6,7 @@ import starlightLinksValidator from 'starlight-links-validator';
 import mermaid from 'astro-mermaid';
 
 const SITE = 'https://event4u-app.github.io';
-const BASE = '/agent-switch';
+const BASE = '/agent-platform/agent-nexus';
 const OG_IMAGE = `${SITE}${BASE}/media/og-image.png`;
 const DESCRIPTION =
 	'All your Claude Code, Codex and Antigravity accounts signed in side by side — and every session on the one with the most left.';
@@ -32,12 +32,12 @@ export default defineConfig({
 	redirects,
 	integrations: [
 		starlight({
-			title: 'Agent Switch',
+			title: 'Agent Nexus',
 			description: DESCRIPTION,
 			favicon: '/favicon.png',
 			logo: {
 				src: './src/assets/icon.png',
-				alt: 'Agent Switch',
+				alt: 'Agent Nexus',
 			},
 			lastUpdated: true,
 			head: [
@@ -51,7 +51,7 @@ export default defineConfig({
 				{
 					icon: 'github',
 					label: 'GitHub',
-					href: 'https://github.com/event4u-app/agent-switch',
+					href: 'https://github.com/event4u-app/agent-platform',
 				},
 				{
 					icon: 'heart',
@@ -60,7 +60,7 @@ export default defineConfig({
 				},
 			],
 			editLink: {
-				baseUrl: 'https://github.com/event4u-app/agent-switch/edit/main/starlight/',
+				baseUrl: 'https://github.com/event4u-app/agent-platform/edit/main/apps/agent-nexus/starlight/',
 			},
 			customCss: ['./src/styles/custom.css'],
 			plugins: [starlightThemeRapide(), starlightLinksValidator()],
@@ -124,7 +124,7 @@ export default defineConfig({
 						{ slug: 'reference/glossary' },
 						{
 							label: 'Release notes',
-							link: 'https://github.com/event4u-app/agent-switch/releases',
+							link: 'https://github.com/event4u-app/agent-platform/releases',
 							attrs: { target: '_blank' },
 						},
 					],

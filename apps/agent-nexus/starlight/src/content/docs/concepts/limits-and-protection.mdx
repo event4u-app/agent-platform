@@ -1,13 +1,13 @@
 ---
 title: Limits & protection
-description: How Agent Switch tracks Claude Code and Codex usage limits, warns before an account runs out, and suggests another account — without ever switching on its own.
+description: How Agent Nexus tracks Claude Code and Codex usage limits, warns before an account runs out, and suggests another account — without ever switching on its own.
 ---
 
 import { Aside, Badge, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 Claude and ChatGPT plans meter your usage in two windows: a **5-hour limit**
 and a **weekly limit**. Each window fills up as you work and resets at a fixed
-time. Agent Switch reads both windows for every account, shows how old the
+time. Agent Nexus reads both windows for every account, shows how old the
 numbers are, and uses them to keep you from running into a wall.
 
 ## What you see
@@ -27,7 +27,7 @@ time until each reset. Unknown usage is shown as unknown, never as free.
 | **Limit protection** | on, at 98 % | An account at its threshold in any window is never picked for a new session, and you get one warning per window. |
 | **Usage notices** | on, at 75 % and 90 % | A notice when the account you prefer crosses a threshold. |
 | **Limit suggestions** (`autoswitch`) | off | Near a limit (95 % by default), a notification suggests the account with the most headroom. It never switches by itself. |
-| **Context alerts** (`alerts`) | off | A notice when a running session's context window passes 80 % or 95 %. See [Sessions & context](/agent-switch/concepts/sessions-and-context/). |
+| **Context alerts** (`alerts`) | off | A notice when a running session's context window passes 80 % or 95 %. See [Sessions & context](/agent-platform/agent-nexus/concepts/sessions-and-context/). |
 
 The warnings come from the background service
 (`agent-switch service install`), which checks every enabled account at least
@@ -48,7 +48,7 @@ be used closer to 100 %.
 Protection warns; it does not pause a session that is already running. What
 happens when a running Claude Code session reaches 100 % is Claude Code's own
 choice, set by its `autoContinueAtUsageLimit` setting: it either waits for the
-reset and continues by itself, or stops. Agent Switch shows which one applies
+reset and continues by itself, or stops. Agent Nexus shows which one applies
 and lets you change it per account <Badge text="Claude only" variant="note" />:
 
 ```bash
@@ -73,7 +73,7 @@ agent-switch autoswitch off
 When the account you prefer gets close to its limit, you get a notification
 that names a better account. Taking the suggestion is your move. Start the next
 session there, or switch a running session with
-[`rebind`](/agent-switch/guides/move-a-session/).
+[`rebind`](/agent-platform/agent-nexus/guides/move-a-session/).
 
 <Aside type="note" title="Why it never switches on its own">
   Switching a running session's account changes whose limits and whose
@@ -83,7 +83,7 @@ session there, or switch a running session with
 
 ## Usage from Claude Code's status line <Badge text="Claude" variant="note" />
 
-Agent Switch reads Claude usage from the provider's usage endpoint, with each
+Agent Nexus reads Claude usage from the provider's usage endpoint, with each
 account's own login. With many accounts that endpoint answers "too many
 requests" (429), and the numbers stop moving.
 
@@ -102,7 +102,7 @@ no login read.
 
 - **Opt-in.** Nothing turns it on by itself.
 - **Your status line stays yours.** A profile that already has a `statusLine`
-  is left alone and keeps being polled. `off` removes only Agent Switch's entry.
+  is left alone and keeps being polled. `off` removes only Agent Nexus's entry.
 - **The poll stays as the fallback.** A sample older than five minutes, or an
   account with no running session, is polled as before. Per-model weekly
   limits are not in the status line; they still come from the poll, at most
@@ -138,6 +138,6 @@ suggestions. Its accounts can still be pinned to folders.
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Which account a session uses" href="/agent-switch/concepts/which-account/" description="How limits feed the balanced pick." />
-  <LinkCard title="Notifications & desktop pet" href="/agent-switch/guides/notifications-and-pet/" description="Where the warnings show up." />
+  <LinkCard title="Which account a session uses" href="/agent-platform/agent-nexus/concepts/which-account/" description="How limits feed the balanced pick." />
+  <LinkCard title="Notifications & desktop pet" href="/agent-platform/agent-nexus/guides/notifications-and-pet/" description="Where the warnings show up." />
 </CardGrid>

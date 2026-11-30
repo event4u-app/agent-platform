@@ -6,7 +6,7 @@ description: Switch Claude Code and Codex accounts without logging out — start
 import { Steps, Tabs, TabItem, Aside, Badge, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 Once your accounts are added, you mostly just type `claude` or `codex` as
-before. Agent Switch picks the account each new session starts on, and every
+before. Agent Nexus picks the account each new session starts on, and every
 other account stays signed in for the next one.
 
 This page walks through a normal day: starting sessions, steering which account
@@ -22,22 +22,22 @@ cd ~/code/client-a
 claude          # or: codex, agy
 ```
 
-Before the real binary starts, the wrapper asks Agent Switch which account fits
+Before the real binary starts, the wrapper asks Agent Nexus which account fits
 this folder and points the tool at that account's own folder. The order is:
 
 1. **A pinned folder.** If this folder or one of its parents is pinned to an
    account or a pool, that rule decides. See
-   [Projects and pools](/agent-switch/guides/projects-and-pools/).
+   [Projects and pools](/agent-platform/agent-nexus/guides/projects-and-pools/).
 2. **A balanced start.** With no pin, the session goes to the account that
    would lose the most of its remaining quota at its next reset. This needs
    usage numbers that are at most 10 minutes old.
 3. **Your preferred account.** On a tie, or when no account has fresh usage,
    the start uses the account you chose with `asw` (below).
 4. **The tool's own login.** With no preferred account set, the tool starts
-   with its default login, exactly as without Agent Switch.
+   with its default login, exactly as without Agent Nexus.
 
 Running sessions are never moved by any of this. The choice happens only when
-a session starts. See [Which account a session uses](/agent-switch/concepts/which-account/)
+a session starts. See [Which account a session uses](/agent-platform/agent-nexus/concepts/which-account/)
 for the full rules.
 
 <Aside type="tip">
@@ -87,7 +87,7 @@ balancing. Options:
 | --- | --- |
 | `--provider codex\|antigravity` | Run another tool (default: Claude) |
 | `--cwd <dir>` | Start in that folder |
-| `--tmux` | Run inside a tmux session that Agent Switch manages (macOS and Linux) |
+| `--tmux` | Run inside a tmux session that Agent Nexus manages (macOS and Linux) |
 | `--force` | Start even if the account already has a live session and the guard is set to `block` |
 | `--` | Pass everything after it to the tool unchanged |
 
@@ -160,7 +160,7 @@ account never makes a start fail. To allow one duplicate start under `block`,
 prefix it with `AGENT_SWITCH_ALLOW_DUPLICATE=1`.
 
 This works for Claude only. Codex and Antigravity do not register a running
-session on disk, so Agent Switch cannot tell whether an account is busy.
+session on disk, so Agent Nexus cannot tell whether an account is busy.
 
 ## Keep your account list tidy
 
@@ -211,7 +211,7 @@ or has a live Claude session, unless you pass `--force`.
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Projects and pools" href="/agent-switch/guides/projects-and-pools/" description="Pin a folder to an account, or let it choose within a group." />
-  <LinkCard title="Move a session" href="/agent-switch/guides/move-a-session/" description="Continue a session on another account when one runs low." />
-  <LinkCard title="The desktop app" href="/agent-switch/guides/desktop-app/" description="The same day, in one window and the menu bar." />
+  <LinkCard title="Projects and pools" href="/agent-platform/agent-nexus/guides/projects-and-pools/" description="Pin a folder to an account, or let it choose within a group." />
+  <LinkCard title="Move a session" href="/agent-platform/agent-nexus/guides/move-a-session/" description="Continue a session on another account when one runs low." />
+  <LinkCard title="The desktop app" href="/agent-platform/agent-nexus/guides/desktop-app/" description="The same day, in one window and the menu bar." />
 </CardGrid>

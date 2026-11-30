@@ -23,7 +23,7 @@ flowchart TD
 1. **Folder rule.** If the folder, or the nearest parent folder, is pinned to
    an account, that account is used. A rule can also point at a pool, a group
    of accounts; then the member with the most headroom is used.
-   See [Projects & pools](/agent-switch/guides/projects-and-pools/).
+   See [Projects & pools](/agent-platform/agent-switch/guides/projects-and-pools/).
 2. **Balanced pick.** Without a rule, the start is balanced across all enabled
    accounts of that tool. It goes to the account that would lose the most of
    what is left at its next reset.
@@ -54,10 +54,10 @@ Here `personal` wins. Using it now spends quota that would otherwise be gone in
 
 An account is never picked when:
 
-- it is at or over its [limit protection](/agent-switch/concepts/limits-and-protection/)
+- it is at or over its [limit protection](/agent-platform/agent-switch/concepts/limits-and-protection/)
   threshold in any window;
 - it is disabled, signed out, or shares its login with your default install
-  (see [Keep the login you already have](/agent-switch/start-here/quick-start/#keep-the-login-you-already-have));
+  (see [Keep the login you already have](/agent-platform/agent-switch/start-here/quick-start/#keep-the-login-you-already-have));
 - its usage is unknown. Unknown is never treated as free.
 
 ## Fresh numbers matter
@@ -106,11 +106,11 @@ With `agent-switch guard block`, a new start avoids an account that already has
 a running session and takes the best free account instead, and says so. When
 every account is busy, it shares the best one rather than refusing.
 `guard warn` (the default for new installs) only tells you; `guard off` says
-nothing. See [Sessions & context](/agent-switch/concepts/sessions-and-context/#one-account-one-session).
+nothing. See [Sessions & context](/agent-platform/agent-switch/concepts/sessions-and-context/#one-account-one-session).
 
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Projects & pools" href="/agent-switch/guides/projects-and-pools/" description="Pin folders to accounts or to a group of accounts." />
-  <LinkCard title="Limits & protection" href="/agent-switch/concepts/limits-and-protection/" description="When an account is too full to be picked." />
+  <LinkCard title="Projects & pools" href="/agent-platform/agent-switch/guides/projects-and-pools/" description="Pin folders to accounts or to a group of accounts." />
+  <LinkCard title="Limits & protection" href="/agent-platform/agent-switch/concepts/limits-and-protection/" description="When an account is too full to be picked." />
 </CardGrid>

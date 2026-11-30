@@ -8,10 +8,10 @@ import { Steps, Aside, Badge, CardGrid, LinkCard } from '@astrojs/starlight/comp
 <Badge text="macOS" variant="caution" />
 
 Desktop apps such as Claude Desktop sign in to one account at a time. Agent
-Switch can open each app as a specific account, keep several of them open side
+Nexus can open each app as a specific account, keep several of them open side
 by side, and give you a Dock or Spotlight icon per account.
 
-The apps themselves are never copied, patched or re-signed. Agent Switch only
+The apps themselves are never copied, patched or re-signed. Agent Nexus only
 starts them with a separate data folder or settings folder per account.
 
 ## Supported apps
@@ -84,7 +84,7 @@ before opening them. They carry the app's icon.
 
 - Renaming an account rebuilds its launchers; removing an account removes
   them; `agent-switch uninstall` removes them all.
-- If Node or Agent Switch moved (for example after a reinstall), rebuild them:
+- If Node or Agent Nexus moved (for example after a reinstall), rebuild them:
 
   ```bash
   agent-switch launcher repair
@@ -133,7 +133,7 @@ agent-switch web work
 
 The browser profile lives in `~/.agent-switch/claude/<account>/browser`. Sign
 in once; the next `web` reuses it. This needs Playwright, which is not
-installed with Agent Switch:
+installed with Agent Nexus:
 
 ```bash
 npm install playwright
@@ -145,7 +145,7 @@ machine without a display there is no window to open.
 
 ## Caveats
 
-- **Start the app through Agent Switch.** Opening Claude Desktop from Finder or
+- **Start the app through Agent Nexus.** Opening Claude Desktop from Finder or
   its own Dock icon starts it on its normal data, not on an account. Use
   `open`, a launcher, or the menu-bar popover.
 - **macOS only.** `apps`, `open`, `launcher` and `app-settings` need macOS.
@@ -156,7 +156,7 @@ machine without a display there is no window to open.
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="The desktop app" href="/agent-switch/guides/desktop-app/" description="The menu-bar popover opens apps per account with one click." />
-  <LinkCard title="Codex accounts" href="/agent-switch/guides/codex/" description="Codex app and VS Code per account." />
-  <LinkCard title="Platform matrix" href="/agent-switch/reference/platform-matrix/" description="What works on which OS." />
+  <LinkCard title="The desktop app" href="/agent-platform/agent-nexus/guides/desktop-app/" description="The menu-bar popover opens apps per account with one click." />
+  <LinkCard title="Codex accounts" href="/agent-platform/agent-nexus/guides/codex/" description="Codex app and VS Code per account." />
+  <LinkCard title="Platform matrix" href="/agent-platform/agent-nexus/reference/platform-matrix/" description="What works on which OS." />
 </CardGrid>

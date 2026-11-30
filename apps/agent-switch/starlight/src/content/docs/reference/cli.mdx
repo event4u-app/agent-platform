@@ -10,8 +10,8 @@ account is called a **profile**: wherever you see `<name>` or `<profile>`, it
 means the name you gave an account with `add` or `import`.
 
 For the ideas behind the commands, start with
-[How it works](/agent-switch/concepts/how-it-works/) and
-[Which account a session uses](/agent-switch/concepts/which-account/).
+[How it works](/agent-platform/agent-switch/concepts/how-it-works/) and
+[Which account a session uses](/agent-platform/agent-switch/concepts/which-account/).
 
 ## Global flags
 
@@ -133,7 +133,7 @@ asks `agent-switch dir` first. The order is:
 ignores folder rules. A folder rule that cannot be served (its account is
 disabled or removed, or its pool has no usable account) refuses the start with
 exit code `86`. Details:
-[Which account a session uses](/agent-switch/concepts/which-account/).
+[Which account a session uses](/agent-platform/agent-switch/concepts/which-account/).
 
 `--exclude a,b` leaves those accounts out of this one pick, for a caller that
 just saw one of them fail (a limit, an outage) and wants another.
@@ -229,7 +229,7 @@ The integration defines `claude`, `codex` and `agy` wrappers plus `asw`
 <Aside>
 `autoswitch` only notifies and suggests. A running session changes account only
 when you confirm a [live switch](#rebind). See
-[Limits & protection](/agent-switch/concepts/limits-and-protection/).
+[Limits & protection](/agent-platform/agent-switch/concepts/limits-and-protection/).
 </Aside>
 
 ### `protection`
@@ -304,7 +304,7 @@ the new account from its next message.
 target's own account is signed out while it is lent. It therefore refuses a
 target that has a running session of its own: that session would lose its login.
 
-See [Move a session](/agent-switch/guides/move-a-session/).
+See [Move a session](/agent-platform/agent-switch/guides/move-a-session/).
 
 ## Sharing & config
 
@@ -318,7 +318,7 @@ See [Move a session](/agent-switch/guides/move-a-session/).
 | `config import <profile>` <Badge text="Claude only" variant="note" /> | Read such a bundle from stdin. |
 
 The prompt history (what ↑ and Ctrl+R search) is always shared once `share on`
-runs. See [Share settings](/agent-switch/guides/share-settings/).
+runs. See [Share settings](/agent-platform/agent-switch/guides/share-settings/).
 
 ```bash
 agent-switch config export work | gpg -c > work-config.gpg
@@ -339,7 +339,7 @@ gpg -d work-config.gpg | agent-switch config import personal
 
 App ids: `claude-desktop`, `codex-ide` (VS Code), `codex-desktop`,
 `antigravity`. See
-[Desktop apps & launchers](/agent-switch/guides/desktop-apps-and-launchers/).
+[Desktop apps & launchers](/agent-platform/agent-switch/guides/desktop-apps-and-launchers/).
 
 ## App & service
 
@@ -371,7 +371,7 @@ of your enabled Claude and Codex accounts about every 5 minutes.
 | `tooling` | Readout of related tools (`agent-config`, `rtk`, `claude`, `codex`, `agy`). No network. |
 | `tooling install\|upgrade <tool>` | Install or upgrade one of them. Refused for `agy`. |
 | `tooling notes [<tool>] [--latest]` | Release notes newer than your version (fetched from GitHub). |
-| `list --format cswap-v1` / `--list --json` | Claude accounts in the format CodexBar and ccdeck read. See [CodexBar & ccdeck](/agent-switch/guides/codexbar-ccdeck/). |
+| `list --format cswap-v1` / `--list --json` | Claude accounts in the format CodexBar and ccdeck read. See [CodexBar & ccdeck](/agent-platform/agent-switch/guides/codexbar-ccdeck/). |
 | `uninstall [--force]` | Remove all agent-switch data, keychain entries and the service. Your tools' own installs are untouched. |
 | `version` / `--version` | Print the installed version. |
 | `help` / `--help` / `-h` | Print the command list. |
@@ -405,7 +405,7 @@ Used by the desktop app and by hooks; not for direct use.
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Configuration & files" href="/agent-switch/reference/configuration/" description="Every file agent-switch writes." />
-  <LinkCard title="Environment variables" href="/agent-switch/reference/environment/" description="What it reads and what it sets." />
-  <LinkCard title="Troubleshooting" href="/agent-switch/reference/troubleshooting/" description="Fixes for the common problems." />
+  <LinkCard title="Configuration & files" href="/agent-platform/agent-switch/reference/configuration/" description="Every file agent-switch writes." />
+  <LinkCard title="Environment variables" href="/agent-platform/agent-switch/reference/environment/" description="What it reads and what it sets." />
+  <LinkCard title="Troubleshooting" href="/agent-platform/agent-switch/reference/troubleshooting/" description="Fixes for the common problems." />
 </CardGrid>

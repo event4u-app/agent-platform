@@ -5,12 +5,12 @@ description: Keep several Google Antigravity (agy) accounts signed in side by si
 
 import { Steps, Aside, Badge, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-Agent Switch keeps several Antigravity accounts signed in at once, so `agy`
+Agent Nexus keeps several Antigravity accounts signed in at once, so `agy`
 starts on the right account for each project without signing out and in
 again.
 
 Antigravity support is narrower than for Claude Code and Codex. Antigravity
-reports no usage numbers that Agent Switch can read, so everything built on
+reports no usage numbers that Agent Nexus can read, so everything built on
 usage (balanced starts, limit protection, suggestions) does not apply. Folder
 pins and a preferred account work fully.
 
@@ -25,7 +25,7 @@ agent-switch providers status
 ```
 
 The CLI commands accept `--provider antigravity` either way. If `agy` is not
-on your PATH, point Agent Switch at it:
+on your PATH, point Agent Nexus at it:
 
 ```bash
 agent-switch providers link --provider antigravity --path ~/.local/bin/agy
@@ -38,7 +38,7 @@ gets its own home: `~/.agent-switch/antigravity/<name>/config`. The `agy`
 shell wrapper sets `HOME` to that folder before it starts the real `agy`.
 
 On macOS, `agy` also stores its login in the keychain, always under the same
-name. Agent Switch therefore gives each account its own keychain file inside
+name. Agent Nexus therefore gives each account its own keychain file inside
 its folder. The password of that keychain is kept in your login keychain under
 an anonymous name. Your own `agy` login is not touched. `agent-switch doctor`
 checks these keychains.
@@ -52,7 +52,7 @@ that folder as their home too, not your real one.
 
 <Steps>
 
-1. **Add the account.** `agy` has no separate login command, so Agent Switch
+1. **Add the account.** `agy` has no separate login command, so Agent Nexus
    starts `agy` itself in the new account's folder. Sign in there when it asks.
 
    ```bash
@@ -104,7 +104,7 @@ to compare.
 
 ## Account identity <Badge text="macOS" variant="caution" />
 
-Agent Switch reads which Google account an Antigravity account is signed in
+Agent Nexus reads which Google account an Antigravity account is signed in
 to from its keychain, so the email shows up in `list`, `status` and the app.
 This works on macOS only. On Linux and Windows, Antigravity accounts work but
 show no email.
@@ -122,7 +122,7 @@ show no email.
 
 ## The Antigravity app <Badge text="macOS" variant="caution" />
 
-On macOS, Agent Switch can open the Antigravity desktop app as a specific
+On macOS, Agent Nexus can open the Antigravity desktop app as a specific
 account, each with its own browser data, so two accounts can run side by side:
 
 ```bash
@@ -130,12 +130,12 @@ agent-switch open antigravity work
 agent-switch launcher add antigravity work
 ```
 
-See [Desktop apps and launchers](/agent-switch/guides/desktop-apps-and-launchers/).
+See [Desktop apps and launchers](/agent-platform/agent-nexus/guides/desktop-apps-and-launchers/).
 
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Projects and pools" href="/agent-switch/guides/projects-and-pools/" description="Pin folders to accounts." />
-  <LinkCard title="Platform matrix" href="/agent-switch/reference/platform-matrix/" description="What works for which tool on which OS." />
-  <LinkCard title="How it works" href="/agent-switch/concepts/how-it-works/" description="Why each account has its own folder." />
+  <LinkCard title="Projects and pools" href="/agent-platform/agent-nexus/guides/projects-and-pools/" description="Pin folders to accounts." />
+  <LinkCard title="Platform matrix" href="/agent-platform/agent-nexus/reference/platform-matrix/" description="What works for which tool on which OS." />
+  <LinkCard title="How it works" href="/agent-platform/agent-nexus/concepts/how-it-works/" description="Why each account has its own folder." />
 </CardGrid>

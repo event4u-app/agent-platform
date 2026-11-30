@@ -1,25 +1,25 @@
 ---
 title: Security & privacy
-description: Where Agent Switch keeps your Claude Code, Codex and Antigravity logins, what it reads, what it stores and every connection it makes.
+description: Where Agent Nexus keeps your Claude Code, Codex and Antigravity logins, what it reads, what it stores and every connection it makes.
 ---
 
 import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-You are trusting Agent Switch with access to several paid accounts. This page
+You are trusting Agent Nexus with access to several paid accounts. This page
 says exactly what it does with that access, so you can check it rather than
 take it on faith. Everything here describes the code; the source is on
-[GitHub](https://github.com/event4u-app/agent-switch).
+[GitHub](https://github.com/event4u-app/agent-platform).
 
 ## The short version
 
-- Agent Switch is a local tool. There is **no server, no account, no
+- Agent Nexus is a local tool. There is **no server, no account, no
   telemetry**, and it never listens on a port.
 - Remote access is off until you turn it on, stage by stage
-  ([Remote access](/agent-switch/guides/remote-access/)). Claude Remote
+  ([Remote access](/agent-platform/agent-nexus/guides/remote-access/)). Claude Remote
   Control runs over Anthropic's own channel; an SSH login to your machine is
-  you. Neither opens a port in Agent Switch, and no remote path can change a
+  you. Neither opens a port in Agent Nexus, and no remote path can change a
   permission mode or a setting.
-- Each login stays where the provider's own tool put it. Agent Switch does not
+- Each login stays where the provider's own tool put it. Agent Nexus does not
   hold, forward or share logins.
 - It does not sit in your traffic. Claude Code, Codex and Antigravity talk to
   their providers directly.
@@ -38,12 +38,12 @@ account's own folder under `~/.agent-switch`:
 
 <Aside type="caution" title="Plaintext logins on Linux and Windows">
   On Linux and Windows, Claude Code and Codex store logins as files. Agent
-  Switch writes the files it creates with owner-only permissions (`0600`) where
+  Nexus writes the files it creates with owner-only permissions (`0600`) where
   the OS supports them. Protect your home folder accordingly, and never sync
   `~/.agent-switch` to a shared or cloud folder.
 </Aside>
 
-## What Agent Switch reads and writes
+## What Agent Nexus reads and writes
 
 **It reads** each account's login only to ask the provider how much of that
 account's usage is left, and who the account belongs to. It reads your local
@@ -88,30 +88,30 @@ token outside the provider's own place for it.
 
 That is the complete list. `agent-switch web` opens claude.ai in a browser
 window, which then talks to claude.ai like any browser. Your prompts, code and conversations never pass
-through Agent Switch.
+through Agent Nexus.
 
 ## What it refuses to do
 
 No proxy and no TLS interception. No pretending to be another client. No pooling
 of free tiers. No forwarding or brokering of logins. No hosted dashboard. Each
-refusal is explained in [What it will never do](/agent-switch/trust/non-goals/).
+refusal is explained in [What it will never do](/agent-platform/agent-nexus/trust/non-goals/).
 
 ## Is this allowed by the providers?
 
 Each account signs in through the provider's own login and uses the provider's
-own client, unmodified, for the person who owns the account. Agent Switch only
+own client, unmodified, for the person who owns the account. Agent Nexus only
 chooses which of your own accounts a new session starts on. Check your plan's
 terms for your situation; this page describes the code, it is not legal advice.
 
 ## Reporting a vulnerability
 
 Please report security issues privately through
-[GitHub's private vulnerability reporting](https://github.com/event4u-app/agent-switch/security/advisories/new)
+[GitHub's private vulnerability reporting](https://github.com/event4u-app/agent-platform/security/advisories/new)
 rather than in a public issue.
 
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="What it will never do" href="/agent-switch/trust/non-goals/" description="The refusals, and what to use instead." />
-  <LinkCard title="How it works" href="/agent-switch/concepts/how-it-works/" description="One folder per account." />
+  <LinkCard title="What it will never do" href="/agent-platform/agent-nexus/trust/non-goals/" description="The refusals, and what to use instead." />
+  <LinkCard title="How it works" href="/agent-platform/agent-nexus/concepts/how-it-works/" description="One folder per account." />
 </CardGrid>

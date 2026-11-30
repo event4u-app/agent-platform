@@ -1,12 +1,12 @@
 ---
 title: Chat view and review
-description: Work with Claude Code or Codex in Agent Switch's own chat view — approvals, questions, images, review and commit — and what it deliberately does not do.
+description: Work with Claude Code or Codex in Agent Nexus's own chat view — approvals, questions, images, review and commit — and what it deliberately does not do.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
 Every session can run in a terminal, as it always has. Sessions hosted in Agent
-Switch can also open in a **chat view**: the same conversation, drawn as
+Nexus can also open in a **chat view**: the same conversation, drawn as
 messages, tool cards and diffs, with approvals and questions as cards you answer
 in place.
 
@@ -62,7 +62,7 @@ default; the chat view is something you choose per session.
 
 **Accounts › MCP & plugins** lists, per account, the MCP servers and plugins
 configured in that tool's own settings — names, transport and where they apply.
-*Reveal config* shows the file. Agent Switch reads and shows; it installs and
+*Reveal config* shows the file. Agent Nexus reads and shows; it installs and
 changes nothing. Use `claude mcp add` / `codex mcp add` or edit the file.
 
 ## What this client does not do
@@ -85,4 +85,4 @@ here does not offer — on purpose, or not yet:
 - **A file dropped from the Finder is a copy.** The app cannot see where it came
   from; to point the agent at a repository file, type `@` and pick it.
 - **Sessions in your own terminal cannot switch.** Only sessions hosted in Agent
-  Switch have a chat view; Antigravity keeps the view it started in.
+  Nexus have a chat view; Antigravity keeps the view it started in.

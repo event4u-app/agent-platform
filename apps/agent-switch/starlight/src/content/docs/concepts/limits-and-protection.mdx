@@ -27,7 +27,7 @@ time until each reset. Unknown usage is shown as unknown, never as free.
 | **Limit protection** | on, at 98 % | An account at its threshold in any window is never picked for a new session, and you get one warning per window. |
 | **Usage notices** | on, at 75 % and 90 % | A notice when the account you prefer crosses a threshold. |
 | **Limit suggestions** (`autoswitch`) | off | Near a limit (95 % by default), a notification suggests the account with the most headroom. It never switches by itself. |
-| **Context alerts** (`alerts`) | off | A notice when a running session's context window passes 80 % or 95 %. See [Sessions & context](/agent-switch/concepts/sessions-and-context/). |
+| **Context alerts** (`alerts`) | off | A notice when a running session's context window passes 80 % or 95 %. See [Sessions & context](/agent-platform/agent-switch/concepts/sessions-and-context/). |
 
 The warnings come from the background service
 (`agent-switch service install`), which checks every enabled account at least
@@ -71,7 +71,7 @@ agent-switch autoswitch off
 When the account you prefer gets close to its limit, you get a notification
 that names a better account. Taking the suggestion is your move. Start the next
 session there, or switch a running session with
-[`rebind`](/agent-switch/guides/move-a-session/).
+[`rebind`](/agent-platform/agent-switch/guides/move-a-session/).
 
 <Aside type="note" title="Why it never switches on its own">
   Switching a running session's account changes whose limits and whose
@@ -99,6 +99,6 @@ suggestions. Its accounts can still be pinned to folders.
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Which account a session uses" href="/agent-switch/concepts/which-account/" description="How limits feed the balanced pick." />
-  <LinkCard title="Notifications & desktop pet" href="/agent-switch/guides/notifications-and-pet/" description="Where the warnings show up." />
+  <LinkCard title="Which account a session uses" href="/agent-platform/agent-switch/concepts/which-account/" description="How limits feed the balanced pick." />
+  <LinkCard title="Notifications & desktop pet" href="/agent-platform/agent-switch/guides/notifications-and-pet/" description="Where the warnings show up." />
 </CardGrid>

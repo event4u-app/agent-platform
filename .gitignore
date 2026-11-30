@@ -10,3 +10,6 @@ agents/runtime/
 
 # Build output
 node_modules/
+
+# Built documentation site
+_site/

@@ -1,6 +1,6 @@
 ---
 title: Working with agent-config
-description: agent-config reads every account's limits from Agent Switch and asks you, in your session, whether to move work before a limit. You decide; Agent Switch moves it.
+description: agent-config reads every account's limits from Agent Nexus and asks you, in your session, whether to move work before a limit. You decide; Agent Nexus moves it.
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
@@ -9,12 +9,12 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 that gives coding agents rules, skills and a review council. When both are
 installed, they share two things:
 
-- **Every account's limits.** agent-config reads them from Agent Switch, so it
+- **Every account's limits.** agent-config reads them from Agent Nexus, so it
   can tell you a limit is coming and keep its own council seats off accounts
   that are full.
 - **One question near a limit.** "Move this work to another account?" is asked
-  in your session and in the Agent Switch app at the same time. Whichever you
-  answer first counts for both. Agent Switch makes the move.
+  in your session and in the Agent Nexus app at the same time. Whichever you
+  answer first counts for both. Agent Nexus makes the move.
 
 Nothing moves without your answer, in either tool.
 
@@ -59,7 +59,7 @@ With its own settings on, both places use
   `EVENT4U_CONFIG_HOME` set to it, so agent-config's hooks in the session read
   what you saved in the app.
 
-With it off, Agent Switch sets nothing: no `--config-root`, and an
+With it off, Agent Nexus sets nothing: no `--config-root`, and an
 `EVENT4U_CONFIG_HOME` you set yourself is left as it is. A folder
 `<name>/agent-config` that already exists does not turn it on.
 
@@ -92,7 +92,7 @@ A settings server you started yourself is never stopped.
    or decline. The first answer is kept; an answer given later in the other
    tool is not applied, and it shows you the first one.
 
-4. **Agent Switch moves the work.** An answer given in agent-config is carried
+4. **Agent Nexus moves the work.** An answer given in agent-config is carried
    out by the background service. An answer given in the app is carried out by
    the app, unless you hand those to the service too (below). A move that needs
    a terminal (a Codex move, a handoff) leaves the command to continue with.
@@ -101,7 +101,7 @@ A settings server you started yourself is never stopped.
 
 The service moves a session the way the app does. A Claude session bound for an
 account that runs a session of its own moves to it as a conversation instead of
-borrowing its login, which would sign that account out. A session Agent Switch
+borrowing its login, which would sign that account out. A session Agent Nexus
 hosts moves in its own window and is told to carry on.
 
 ## Who carries out an answer given in the app
@@ -177,7 +177,7 @@ agent-switch hooks chat off
 
 When a request is open for the session, Claude gets one line of context with
 the summary and the `agent-switch switch decide …` commands, and asks you. It
-stays silent while agent-config is wired to this Agent Switch, so you never hear
+stays silent while agent-config is wired to this Agent Nexus, so you never hear
 the same question twice, and it never holds up a prompt.
 
 <Aside type="note" title="Across tools">

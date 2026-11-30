@@ -1,6 +1,6 @@
 <p align="center">
-  <a href="https://event4u-app.github.io/agent-switch/">
-    <img alt="Agent Switch — one tool for all your AI accounts: Claude, Codex and Antigravity signed in side by side, every session on the account with the most left" src="https://raw.githubusercontent.com/event4u-app/agent-switch/main/.github/assets/info-banner.png">
+  <a href="https://event4u-app.github.io/agent-platform/agent-switch/">
+    <img alt="Agent Switch — one tool for all your AI accounts: Claude, Codex and Antigravity signed in side by side, every session on the account with the most left" src="https://raw.githubusercontent.com/event4u-app/agent-platform/main/apps/agent-switch/.github/assets/info-banner.png">
   </a>
 </p>
 
@@ -13,14 +13,18 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@event4u/agent-switch"><img alt="npm" src="https://img.shields.io/npm/v/@event4u/agent-switch?style=flat-square&color=orange"></a>
   <a href="https://www.npmjs.com/package/@event4u/agent-switch"><img alt="downloads" src="https://img.shields.io/npm/dm/@event4u/agent-switch?style=flat-square&label=downloads%2Fmonth&color=orange"></a>
-  <a href="https://github.com/event4u-app/agent-switch/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/event4u-app/agent-switch/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://event4u-app.github.io/agent-switch/"><img alt="Documentation" src="https://img.shields.io/badge/docs-read%20online-orange?style=flat-square"></a>
-  <a href="https://github.com/event4u-app/agent-switch/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-orange?style=flat-square"></a>
+  <a href="https://github.com/event4u-app/agent-platform/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/event4u-app/agent-platform/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://event4u-app.github.io/agent-platform/agent-switch/"><img alt="Documentation" src="https://img.shields.io/badge/docs-read%20online-orange?style=flat-square"></a>
+  <a href="https://github.com/event4u-app/agent-platform/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-orange?style=flat-square"></a>
 </p>
 
 <p align="center">
   Claude Code · Codex · Antigravity — macOS, Linux and Windows
 </p>
+
+> **One of two products.** [Agent Nexus](https://github.com/event4u-app/agent-platform/tree/main/apps/agent-nexus#readme)
+> contains all of it plus the window program. Install one of the two, never both: they use the same `~/.agent-switch`
+> folder and the same `agent-switch` command.
 
 ## Sound familiar?
 
@@ -63,11 +67,11 @@ the most to give. Want to see it? Run `agent-switch`: the desktop app opens,
 with no installer needed.
 
 <p align="center">
-  <img alt="Terminal demo: two signed-in accounts; a new session goes to the account whose quota would expire first, and a client folder is pinned to the work account" src="https://raw.githubusercontent.com/event4u-app/agent-switch/main/.github/assets/demo.gif" width="900">
+  <img alt="Terminal demo: two signed-in accounts; a new session goes to the account whose quota would expire first, and a client folder is pinned to the work account" src="https://raw.githubusercontent.com/event4u-app/agent-platform/main/apps/agent-switch/.github/assets/demo.gif" width="900">
 </p>
 
 > Codex: add `--provider codex` to `add`. Already signed in to Claude Code? See
-> [keeping your current login](https://event4u-app.github.io/agent-switch/start-here/quick-start/#keep-the-login-you-already-have).
+> [keeping your current login](https://event4u-app.github.io/agent-platform/agent-switch/start-here/quick-start/#keep-the-login-you-already-have).
 
 ## What you get
 
@@ -91,7 +95,7 @@ would pick and why.
 ### See everything, move anything
 
 <p align="center">
-  <img alt="Agent Switch desktop app: what needs you, what is running, and what every account has left" src="https://raw.githubusercontent.com/event4u-app/agent-switch/main/.github/assets/screenshots/overview.png" width="900">
+  <img alt="Agent Switch desktop app: what needs you, what is running, and what every account has left" src="https://raw.githubusercontent.com/event4u-app/agent-platform/main/apps/agent-switch/.github/assets/screenshots/overview.png" width="900">
 </p>
 
 The desktop app and its menu-bar popover show every account's limits, every
@@ -106,12 +110,12 @@ question. Answer once, in either place; Agent Switch moves the work. It also
 asks earlier when your accounts run at different paces — one would run out well
 before its reset while another would let room expire — so the limits last the
 whole run. See
-[Working with agent-config](https://event4u-app.github.io/agent-switch/guides/agent-config/).
+[Working with agent-config](https://event4u-app.github.io/agent-platform/agent-switch/guides/agent-config/).
 
 ## How it fits together
 
 <p align="center">
-  <img alt="How Agent Switch fits together: Claude, Codex and Antigravity accounts feed one orchestrator with usage monitor, limit guard, session keep-alive and live rebind; it routes each task from the CLI, IDE or desktop app to the account with free capacity, runs it, monitors it and suggests a switch" src="https://raw.githubusercontent.com/event4u-app/agent-switch/main/.github/assets/info-image.png" width="900">
+  <img alt="How Agent Switch fits together: Claude, Codex and Antigravity accounts feed one orchestrator with usage monitor, limit guard, session keep-alive and live rebind; it routes each task from the CLI, IDE or desktop app to the account with free capacity, runs it, monitors it and suggests a switch" src="https://raw.githubusercontent.com/event4u-app/agent-platform/main/apps/agent-switch/.github/assets/info-image.png" width="900">
 </p>
 
 ## Your logins stay yours
@@ -125,7 +129,7 @@ Logins stay where the provider put them. Over the internet it only talks to:
   `claude` and `codex` CLIs).
 
 It switches a running session only when you confirm.
-[What agent-switch reads, stores and sends →](https://event4u-app.github.io/agent-switch/trust/security-and-privacy/)
+[What agent-switch reads, stores and sends →](https://event4u-app.github.io/agent-platform/agent-switch/trust/security-and-privacy/)
 
 ## What works where
 
@@ -142,7 +146,7 @@ Antigravity accounts work with `--provider antigravity`. The desktop app shows
 Claude Code and Codex by default; show Antigravity there with
 `agent-switch providers enable --provider antigravity`. The core works on
 macOS, Linux and Windows, in zsh, bash, fish and PowerShell. The
-[platform matrix](https://event4u-app.github.io/agent-switch/reference/platform-matrix/)
+[platform matrix](https://event4u-app.github.io/agent-platform/agent-switch/reference/platform-matrix/)
 lists every exception.
 
 ## Everyday commands
@@ -156,20 +160,20 @@ agent-switch status        # every account's limits
 agent-switch doctor        # check the setup
 ```
 
-The [CLI reference](https://event4u-app.github.io/agent-switch/reference/cli/)
+The [CLI reference](https://event4u-app.github.io/agent-platform/agent-switch/reference/cli/)
 lists every command.
 
 ## Documentation
 
-- **[Quick start](https://event4u-app.github.io/agent-switch/start-here/quick-start/)**:
+- **[Quick start](https://event4u-app.github.io/agent-platform/agent-switch/start-here/quick-start/)**:
   the three steps above, per shell and OS.
-- **[Which account a session uses](https://event4u-app.github.io/agent-switch/concepts/which-account/)**:
+- **[Which account a session uses](https://event4u-app.github.io/agent-platform/agent-switch/concepts/which-account/)**:
   folder rules, balanced starts and your preferred account.
-- **[The desktop app](https://event4u-app.github.io/agent-switch/guides/desktop-app/)**:
+- **[The desktop app](https://event4u-app.github.io/agent-platform/agent-switch/guides/desktop-app/)**:
   overview, sessions, notifications and the desktop pet.
-- **[Move a session](https://event4u-app.github.io/agent-switch/guides/move-a-session/)**:
+- **[Move a session](https://event4u-app.github.io/agent-platform/agent-switch/guides/move-a-session/)**:
   take over, live switch and hand off.
-- **[Troubleshooting & FAQ](https://event4u-app.github.io/agent-switch/reference/troubleshooting/)**
+- **[Troubleshooting & FAQ](https://event4u-app.github.io/agent-platform/agent-switch/reference/troubleshooting/)**
 - **[What agent-switch will never do](NON-GOALS.md)**: no proxy, no
   fingerprinting, no pooling of free tiers.
 
@@ -177,11 +181,11 @@ lists every command.
 
 `agent-switch update` installs the latest version through npm. The desktop app
 updates itself. What changed in each version is in the
-[release notes](https://github.com/event4u-app/agent-switch/releases). `agent-switch uninstall` removes its profiles, their stored
+[release notes](https://github.com/event4u-app/agent-platform/releases). `agent-switch uninstall` removes its profiles, their stored
 logins, the background service and the app launchers. Your default Claude Code,
 Codex and Antigravity installs are untouched. Remove the `shellenv` line from
 your shell's startup file yourself.
-[Details →](https://event4u-app.github.io/agent-switch/start-here/install/#uninstall)
+[Details →](https://event4u-app.github.io/agent-platform/agent-switch/start-here/install/#uninstall)
 
 ## Contributing
 

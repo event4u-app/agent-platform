@@ -22,6 +22,10 @@
   Claude Code · Codex · Antigravity — macOS, Linux and Windows
 </p>
 
+> **One of two products.** [Agent Switch](https://github.com/event4u-app/agent-platform/tree/main/apps/agent-switch#readme)
+> is the small product with accounts, limits and routing only; everything it does is here too. Install one of the two, never both: they use the same `~/.agent-switch`
+> folder and the same `agent-switch` command.
+
 ## Sound familiar?
 
 - **"I keep logging out and back in to switch accounts."**
@@ -70,7 +74,7 @@ with no installer needed.
 </p>
 
 > Codex: add `--provider codex` to `add`. Already signed in to Claude Code? See
-> [keeping your current login](https://event4u-app.github.io/agent-switch/start-here/quick-start/#keep-the-login-you-already-have).
+> [keeping your current login](https://event4u-app.github.io/agent-platform/agent-nexus/start-here/quick-start/#keep-the-login-you-already-have).
 
 ## What you get
 
@@ -109,7 +113,7 @@ question. Answer once, in either place; Agent Nexus moves the work. It also
 asks earlier when your accounts run at different paces — one would run out well
 before its reset while another would let room expire — so the limits last the
 whole run. See
-[Working with agent-config](https://event4u-app.github.io/agent-switch/guides/agent-config/).
+[Working with agent-config](https://event4u-app.github.io/agent-platform/agent-nexus/guides/agent-config/).
 
 ## How it fits together
 
@@ -130,7 +134,7 @@ Logins stay where the provider put them. Over the internet it only talks to:
   `claude` and `codex` CLIs).
 
 It switches a running session only when you confirm.
-[What agent-switch reads, stores and sends →](https://event4u-app.github.io/agent-switch/trust/security-and-privacy/)
+[What agent-switch reads, stores and sends →](https://event4u-app.github.io/agent-platform/agent-nexus/trust/security-and-privacy/)
 
 ## What works where
 
@@ -147,7 +151,7 @@ Antigravity accounts work with `--provider antigravity`. The desktop app shows
 Claude Code and Codex by default; show Antigravity there with
 `agent-switch providers enable --provider antigravity`. The core works on
 macOS, Linux and Windows, in zsh, bash, fish and PowerShell. The
-[platform matrix](https://event4u-app.github.io/agent-switch/reference/platform-matrix/)
+[platform matrix](https://event4u-app.github.io/agent-platform/agent-nexus/reference/platform-matrix/)
 lists every exception.
 
 ## Everyday commands
@@ -161,20 +165,20 @@ agent-switch status        # every account's limits
 agent-switch doctor        # check the setup
 ```
 
-The [CLI reference](https://event4u-app.github.io/agent-switch/reference/cli/)
+The [CLI reference](https://event4u-app.github.io/agent-platform/agent-nexus/reference/cli/)
 lists every command.
 
 ## Documentation
 
-- **[Quick start](https://event4u-app.github.io/agent-switch/start-here/quick-start/)**:
+- **[Quick start](https://event4u-app.github.io/agent-platform/agent-nexus/start-here/quick-start/)**:
   the three steps above, per shell and OS.
-- **[Which account a session uses](https://event4u-app.github.io/agent-switch/concepts/which-account/)**:
+- **[Which account a session uses](https://event4u-app.github.io/agent-platform/agent-nexus/concepts/which-account/)**:
   folder rules, balanced starts and your preferred account.
-- **[The desktop app](https://event4u-app.github.io/agent-switch/guides/desktop-app/)**:
+- **[The desktop app](https://event4u-app.github.io/agent-platform/agent-nexus/guides/desktop-app/)**:
   overview, sessions, notifications and the desktop pet.
-- **[Move a session](https://event4u-app.github.io/agent-switch/guides/move-a-session/)**:
+- **[Move a session](https://event4u-app.github.io/agent-platform/agent-nexus/guides/move-a-session/)**:
   take over, live switch and hand off.
-- **[Troubleshooting & FAQ](https://event4u-app.github.io/agent-switch/reference/troubleshooting/)**
+- **[Troubleshooting & FAQ](https://event4u-app.github.io/agent-platform/agent-nexus/reference/troubleshooting/)**
 - **[What agent-switch will never do](NON-GOALS.md)**: no proxy, no
   fingerprinting, no pooling of free tiers.
 
@@ -186,7 +190,7 @@ updates itself. What changed in each version is in the
 logins, the background service and the app launchers. Your default Claude Code,
 Codex and Antigravity installs are untouched. Remove the `shellenv` line from
 your shell's startup file yourself.
-[Details →](https://event4u-app.github.io/agent-switch/start-here/install/#uninstall)
+[Details →](https://event4u-app.github.io/agent-platform/agent-nexus/start-here/install/#uninstall)
 
 ## Contributing
 

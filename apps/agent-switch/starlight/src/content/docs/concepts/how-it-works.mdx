@@ -51,7 +51,7 @@ flowchart LR
    binary and asks `agent-switch dir` which account to use for the current
    folder.
 2. `dir` answers from a folder rule, a balanced pick or your preferred account.
-   [Which account a session uses](/agent-switch/concepts/which-account/)
+   [Which account a session uses](/agent-platform/agent-switch/concepts/which-account/)
    explains the order.
 3. The wrapper exports that account's folder and starts the real tool. From
    then on, the tool talks to its provider directly, exactly as without Agent
@@ -67,7 +67,7 @@ A tool reads its folder when it starts. Changing your preferred account, adding
 a folder rule or balancing only affects **new** sessions. The two exceptions are
 explicit and need your confirmation: moving a session with `takeover`, and
 switching a running Claude session with `rebind`. See
-[Move a session](/agent-switch/guides/move-a-session/).
+[Move a session](/agent-platform/agent-switch/guides/move-a-session/).
 
 ## Where the usage numbers come from
 
@@ -81,13 +81,13 @@ not, so it shows no limits.
   Only two commands ever write a login: `import` (copies the login you already
   have into a new account) and `rebind` (switches a running session's account).
   Both run only when you call them. Everything else reads.
-  [Security & privacy](/agent-switch/trust/security-and-privacy/) has the full
+  [Security & privacy](/agent-platform/agent-switch/trust/security-and-privacy/) has the full
   picture.
 </Aside>
 
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Which account a session uses" href="/agent-switch/concepts/which-account/" description="Folder rules, balanced starts and your preferred account." />
-  <LinkCard title="Security & privacy" href="/agent-switch/trust/security-and-privacy/" description="What is read, stored and sent." />
+  <LinkCard title="Which account a session uses" href="/agent-platform/agent-switch/concepts/which-account/" description="Folder rules, balanced starts and your preferred account." />
+  <LinkCard title="Security & privacy" href="/agent-platform/agent-switch/trust/security-and-privacy/" description="What is read, stored and sent." />
 </CardGrid>

@@ -173,7 +173,7 @@ export const THEMES: ThemeDef[] = [
     mode: "dark",
     group: "agent-switch",
     note: "Today's palette (2.11), unchanged",
-    source: { label: "gui/src/index.css · .as-ac", url: "https://github.com/event4u-app/agent-switch/blob/main/gui/src/index.css" },
+    source: { label: "gui/src/index.css · .as-ac", url: "https://github.com/event4u-app/agent-platform/blob/main/apps/agent-nexus/gui/src/index.css" },
     ui: {
       bg: "#070b12", panel: "#0d131d", rail: "#0a1018", raise: "#131c2a", line: "#1c2738", line2: "#2a3445",
       text: "#e8eef7", soft: "#c3cedd", muted: "#93a1b5", faint: "#6f7d92",
@@ -194,7 +194,7 @@ export const THEMES: ThemeDef[] = [
     mode: "light",
     group: "agent-switch",
     note: "Today's light palette (2.11), unchanged",
-    source: { label: "gui/src/index.css · .as-ac[data-mode=light]", url: "https://github.com/event4u-app/agent-switch/blob/main/gui/src/index.css" },
+    source: { label: "gui/src/index.css · .as-ac[data-mode=light]", url: "https://github.com/event4u-app/agent-platform/blob/main/apps/agent-nexus/gui/src/index.css" },
     ui: {
       bg: "#f3f5f9", panel: "#ffffff", rail: "#fafbfd", raise: "#eef2f7", line: "#dde3ec", line2: "#c3ccd9",
       text: "#0d1522", soft: "#334155", muted: "#536074", faint: "#8592a5",

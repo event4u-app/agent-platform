@@ -12,7 +12,7 @@ the numbers are one click away while you work.
 It is a window onto the same CLI: everything it does, it does through
 `agent-switch` commands, so the terminal and the app always agree.
 
-![The Overview: three items that need you, two running sessions, and each account's remaining usage grouped by tool](/agent-switch/media/screenshots/overview.png)
+![The Overview: three items that need you, two running sessions, and each account's remaining usage grouped by tool](/agent-platform/agent-switch/media/screenshots/overview.png)
 
 ## Start it
 
@@ -41,7 +41,7 @@ there as usual.
 
 ### Prefer an installer?
 
-Every [GitHub release](https://github.com/event4u-app/agent-switch/releases)
+Every [GitHub release](https://github.com/event4u-app/agent-platform/releases)
 also carries installers: `.dmg` (macOS), `.msi` and `-setup.exe` (Windows),
 `.deb` and `.rpm` (Linux). They are not code-signed yet, so the first launch
 needs one extra step:
@@ -96,13 +96,13 @@ Every session with its account. Click one to open the session sheet: its
 folder, context fill, a preview of the first turns, why it got this account,
 and **Move to another account**.
 
-![The session sheet: session details, a preview of the first turns, and the Move to another account choices Switch live, Take over and Hand off](/agent-switch/media/screenshots/session-sheet.png)
+![The session sheet: session details, a preview of the first turns, and the Move to another account choices Switch live, Take over and Hand off](/agent-platform/agent-switch/media/screenshots/session-sheet.png)
 
 The three ways to move match the CLI: **Switch live** is `rebind`, **Take
 over** is `takeover`, **Hand off** is `handoff`. Nothing moves until you
-choose. See [Move a session](/agent-switch/guides/move-a-session/).
+choose. See [Move a session](/agent-platform/agent-switch/guides/move-a-session/).
 
-![The Sessions list: each session's project, summary and the account it runs on, filterable by state and tool](/agent-switch/media/screenshots/sessions.png)
+![The Sessions list: each session's project, summary and the account it runs on, filterable by state and tool](/agent-platform/agent-switch/media/screenshots/sessions.png)
 
 ### Accounts
 
@@ -110,11 +110,11 @@ Each account with its sign-in, where it is used, its 5-hour and weekly meters,
 and the limit protection threshold. The **Plain claude starts on** line says
 which account a start without a folder pin would use right now.
 
-![The Accounts view: Claude and Codex accounts with sign-in state, usage meters, reset times and protection thresholds](/agent-switch/media/screenshots/accounts.png)
+![The Accounts view: Claude and Codex accounts with sign-in state, usage meters, reset times and protection thresholds](/agent-platform/agent-switch/media/screenshots/accounts.png)
 
 Two more tabs: **Usage history** shows each account's usage over time, and **Projects
 & pools** manages folder pins and pools, the same as `map` and `pool` in the
-CLI. See [Projects and pools](/agent-switch/guides/projects-and-pools/).
+CLI. See [Projects and pools](/agent-platform/agent-switch/guides/projects-and-pools/).
 
 ### Tools
 
@@ -122,7 +122,7 @@ The agent CLIs (Claude Code, Codex, Antigravity) and the companion tools
 agent-config and rtk: installed version, newest version, and an install or
 update button. The **Apps** tab manages desktop apps per account on macOS.
 
-![The Tools view: each tool's installed and latest version, with an update button where a newer one exists](/agent-switch/media/screenshots/tools.png)
+![The Tools view: each tool's installed and latest version, with an update button where a newer one exists](/agent-platform/agent-switch/media/screenshots/tools.png)
 
 ### Health, Activity, Notifications
 
@@ -132,9 +132,9 @@ update button. The **Apps** tab manages desktop apps per account on macOS.
 - **Activity**: what Agent Switch did and why: switches, sign-ins, resets,
   pools, updates. The CLI equivalent is `agent-switch activity`.
 - **Notifications**: the bell lists recent notices. See
-  [Notifications and the desktop pet](/agent-switch/guides/notifications-and-pet/).
+  [Notifications and the desktop pet](/agent-platform/agent-switch/guides/notifications-and-pet/).
 
-![The Health view: ready state, start at login, and twelve passing checks](/agent-switch/media/screenshots/health.png)
+![The Health view: ready state, start at login, and twelve passing checks](/agent-platform/agent-switch/media/screenshots/health.png)
 
 ## Start a session from the app
 
@@ -142,14 +142,14 @@ update button. The **Apps** tab manages desktop apps per account on macOS.
 decision before anything starts. **Automatic** uses the same rules as `claude`
 in a terminal, and the box below lists the reasons.
 
-![The Start session dialog: folder, tool and account, with the reasons the automatic choice picked this account](/agent-switch/media/screenshots/start-session.png)
+![The Start session dialog: folder, tool and account, with the reasons the automatic choice picked this account](/agent-platform/agent-switch/media/screenshots/start-session.png)
 
 ## When an account nears its limit
 
 A near-limit item opens a sheet that asks how you want to go on. It suggests
 the account with the most left. Nothing happens until you click.
 
-![The near-limit sheet: the session at 94% of its 5-hour window, the choices to switch it or continue on another account, and the suggested account](/agent-switch/media/screenshots/near-limit.png)
+![The near-limit sheet: the session at 94% of its 5-hour window, the choices to switch it or continue on another account, and the suggested account](/agent-platform/agent-switch/media/screenshots/near-limit.png)
 
 ## The menu-bar popover
 
@@ -163,7 +163,7 @@ Quitting always asks first, from the popover's power button, the menu's
 confirmation, and agent-switch only quits when you confirm. Restarting after an
 update does not ask.
 
-![The menu-bar popover: three items that need you, each account's meters, and Start session](/agent-switch/media/screenshots/tray.png)
+![The menu-bar popover: three items that need you, each account's meters, and Start session](/agent-platform/agent-switch/media/screenshots/tray.png)
 
 Disabled accounts are hidden from the popover. To show them, turn on
 **Settings › General › Show disabled accounts in the menu bar**.
@@ -183,12 +183,12 @@ window opens.
 | Protection | Limit protection per account, and limit suggestions (off by default) |
 | Distribution | Projects and pools, and creating pools from your tags |
 | Notifications | Desktop notifications, Claude session monitoring, context alerts |
-| Desktop pet | The optional companion; see [the pet](/agent-switch/guides/notifications-and-pet/) |
+| Desktop pet | The optional companion; see [the pet](/agent-platform/agent-switch/guides/notifications-and-pet/) |
 | Providers | Turn Claude, Codex or Antigravity on or off, or link a binary that is not on your PATH |
 | Updates | Check now, automatic updates |
 | Advanced | One account in two places (warn or block), uninstall |
 
-![Settings › Protection: per-account limit warning thresholds, and the near-limit suggestion switch](/agent-switch/media/screenshots/settings-protection.png)
+![Settings › Protection: per-account limit warning thresholds, and the near-limit suggestion switch](/agent-platform/agent-switch/media/screenshots/settings-protection.png)
 
 ### Start at login
 
@@ -213,7 +213,7 @@ tells you. **Check now** checks right away.
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Notifications and the desktop pet" href="/agent-switch/guides/notifications-and-pet/" description="Choose what tells you an account is near its limit." />
-  <LinkCard title="Desktop apps and launchers" href="/agent-switch/guides/desktop-apps-and-launchers/" description="Open Claude Desktop or Codex as a specific account on macOS." />
-  <LinkCard title="Troubleshooting" href="/agent-switch/reference/troubleshooting/" description="When the app does not start or shows no usage." />
+  <LinkCard title="Notifications and the desktop pet" href="/agent-platform/agent-switch/guides/notifications-and-pet/" description="Choose what tells you an account is near its limit." />
+  <LinkCard title="Desktop apps and launchers" href="/agent-platform/agent-switch/guides/desktop-apps-and-launchers/" description="Open Claude Desktop or Codex as a specific account on macOS." />
+  <LinkCard title="Troubleshooting" href="/agent-platform/agent-switch/reference/troubleshooting/" description="When the app does not start or shows no usage." />
 </CardGrid>

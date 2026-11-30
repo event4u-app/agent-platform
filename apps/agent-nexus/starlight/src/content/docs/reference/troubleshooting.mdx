@@ -43,7 +43,7 @@ Then check, in this order:
 
 To always use one account, start it by name: `agent-switch run work`, or pin
 the folder: `agent-switch map work`. See
-[Which account a session uses](/agent-switch/concepts/which-account/).
+[Which account a session uses](/agent-platform/agent-nexus/concepts/which-account/).
 
 ### "Sign-in needed"
 
@@ -93,12 +93,12 @@ agent-switch shellenv install
 Then **open a new terminal** (the current one has not read the change).
 `agent-switch doctor` confirms it with *"Shell integration installed"*. If
 `doctor` says *"agent-switch is not on PATH"*, install the CLI globally:
-`npm install -g @event4u/agent-switch`.
+`npm install -g @event4u/agent-nexus`.
 
 ### My terminal session keeps running after I closed the window
 
 With `terminal-sync` on, a `claude` or `codex` typed in your terminal runs in
-Agent Switch, and the terminal is only one window onto it. Closing that window
+Agent Nexus, and the terminal is only one window onto it. Closing that window
 leaves the session running, like any session started in the app. Join it again
 with `agent-switch host attach <session>` (`agent-switch host list` shows it),
 end it in the app, or end the program with `/exit`. To keep terminal starts in
@@ -119,7 +119,7 @@ The Claude Code extension for VS Code ignores `CLAUDE_CONFIG_DIR`, so folder
 rules and accounts do not reach it. Use `claude` in VS Code's terminal instead.
 For Codex in VS Code on macOS, start VS Code on an account with
 `agent-switch open codex-ide work`; see
-[Desktop apps & launchers](/agent-switch/guides/desktop-apps-and-launchers/).
+[Desktop apps & launchers](/agent-platform/agent-nexus/guides/desktop-apps-and-launchers/).
 
 ### Windows: nothing happens in cmd.exe
 
@@ -143,20 +143,20 @@ xattr -dr com.apple.quarantine /Applications/agent-switch.app
 ```
 
 On Windows, the installers trigger SmartScreen: click **More info › Run
-anyway**. See [Install](/agent-switch/start-here/install/).
+anyway**. See [Install](/agent-platform/agent-nexus/start-here/install/).
 
 ### Two terminals ended up on the same account
 
 That account now has two sessions sharing one limit. `agent-switch guard` shows
 the policy and what is running. With `guard block`, a second plain start moves
-to a free account instead. See [Sessions & context](/agent-switch/concepts/sessions-and-context/).
+to a free account instead. See [Sessions & context](/agent-platform/agent-nexus/concepts/sessions-and-context/).
 
 ### Is this allowed by the provider's terms?
 
 agent-switch signs every account in through the provider's own login and starts
 the provider's own tool. It does not proxy requests, pool free accounts, or hold
 logins for anyone else. What it does and does not do is listed in
-[Non-goals](/agent-switch/trust/non-goals/). Whether your own use fits your
+[Non-goals](/agent-platform/agent-nexus/trust/non-goals/). Whether your own use fits your
 plan's terms is for you to check.
 
 <Aside type="caution">
@@ -166,7 +166,7 @@ This describes what the code does. It is not legal advice.
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="CLI reference" href="/agent-switch/reference/cli/" description="Every command and flag." />
-  <LinkCard title="Platform matrix" href="/agent-switch/reference/platform-matrix/" description="What works on your OS and tool." />
-  <LinkCard title="Glossary" href="/agent-switch/reference/glossary/" description="The words used in these docs." />
+  <LinkCard title="CLI reference" href="/agent-platform/agent-nexus/reference/cli/" description="Every command and flag." />
+  <LinkCard title="Platform matrix" href="/agent-platform/agent-nexus/reference/platform-matrix/" description="What works on your OS and tool." />
+  <LinkCard title="Glossary" href="/agent-platform/agent-nexus/reference/glossary/" description="The words used in these docs." />
 </CardGrid>

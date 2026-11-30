@@ -1,11 +1,11 @@
 ---
 title: Updates, releases and rollback
-description: How a new Agent Switch version reaches you, how a release is cut and withdrawn, and how to go back to an earlier version.
+description: How a new Agent Nexus version reaches you, how a release is cut and withdrawn, and how to go back to an earlier version.
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-Agent Switch updates through npm. There is no separate updater: the desktop app
+Agent Nexus updates through npm. There is no separate updater: the desktop app
 runs the same `agent-switch update` you can run yourself, and it downloads the
 GUI build that belongs to the installed CLI version.
 
@@ -70,8 +70,8 @@ The maintainer steps below move `latest` back for exactly that reason.
 Install the version you want, by number:
 
 ```bash
-npm view @event4u/agent-switch versions          # every published version
-npm install -g @event4u/agent-switch@2.11.0      # always works
+npm view @event4u/agent-nexus versions          # every published version
+npm install -g @event4u/agent-nexus@2.11.0      # always works
 agent-switch update 2.11.0                       # the same, when `agent-switch --help` lists `update [<version>]`
 ```
 
@@ -123,15 +123,15 @@ version is withdrawn later, the app stops offering it.
    reads the message as the reason.
 
    ```bash
-   npm deprecate @event4u/agent-switch@2.12.1 "sign-in to a second Claude account fails; use 2.12.2"
+   npm deprecate @event4u/agent-nexus@2.12.1 "sign-in to a second Claude account fails; use 2.12.2"
    ```
 
 3. **Point `latest` at a good version** until a fixed release is out, so
-   `agent-switch update` and `npm install -g @event4u/agent-switch` do not
+   `agent-switch update` and `npm install -g @event4u/agent-nexus` do not
    install the bad one.
 
    ```bash
-   npm dist-tag add @event4u/agent-switch@2.12.0 latest
+   npm dist-tag add @event4u/agent-nexus@2.12.0 latest
    ```
 
 4. **Publish the fix** with `task release`. A new release becomes `latest` again
@@ -140,4 +140,4 @@ version is withdrawn later, the app stops offering it.
 </Steps>
 
 To lift a withdrawal, remove the `Withdrawn:` line and clear the npm message
-with `npm deprecate @event4u/agent-switch@2.12.1 ""`.
+with `npm deprecate @event4u/agent-nexus@2.12.1 ""`.

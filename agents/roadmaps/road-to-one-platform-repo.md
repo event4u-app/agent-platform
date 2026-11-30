@@ -180,18 +180,21 @@ Moves and identity only, no behaviour change.
 
 ## Phase 2 — The new repository can release and document
 
-- [ ] **2.1 Two channels, `switch-v*` and `nexus-v*`**: release and npm
+- [x] **2.1 Two channels, `switch-v*` and `nexus-v*`**: release and npm
       workflows trigger by prefix; every update lookup (T11) lists releases and
       keeps only its own prefix instead of `/releases/latest`. Test first.
       verify: with a mixed list, each product resolves only its own;
       `switch-v2.15.0` compares as 2.15.0; a release dry run of one product
       never appears as an update to the other.
-- [ ] **2.2 Point code and docs at the new repository**: update repository,
+- [x] **2.2 Point code and docs at the new repository**: update repository,
       `package.json` `repository` and `bugs`, README and in-app links to
       `github.com` and `github.io`. Identifiers in T5 stay with Switch, pinned
       by the test of 1.5.
       verify: `git grep -nE 'event4u-app(\.github\.io)?/agent-switch'` in
-      the new repository lists only history documents named here; the
+      the new repository lists only history documents named here (any `agents/`
+      tree, `apps/agent-nexus/docs/design/`, links to old pull requests and
+      release tags in test data, the importer's source address; the whole list
+      is enforced by `tests/links.test.mjs`); the
       identifier test is green.
 - [ ] **2.3 Docs site with one section per product** (R7), published from the
       new repository.
@@ -209,7 +212,8 @@ old repository is archived last.
       bridge build.
 - [ ] **3.2 Ship bridge release `X` from the old repository** (R8): npm and
       GitHub release, changing only the update source, the tag reading and the
-      links. Hard Floor: owner confirms in the turn.
+      links, including the app's allowed link list (`tauri.conf.json`
+      `plugins.shell.open`), without which update links stay blocked. Hard Floor: owner confirms in the turn.
       verify: `gh api repos/event4u-app/agent-switch/releases/latest` returns
       `X`; `npm view @event4u/agent-switch version` is `X`; a catch-up (1.3)
       brought the bridge commits here; the `main` cutover date, confirmed by the
@@ -262,7 +266,7 @@ old repository is archived last.
       `"csp": null`.
       verify: a capability test per product; the Nexus window cannot run a
       CLI command outside its list.
-- [ ] **4.5 Each product is findable on its own** (R7): README, npm page, docs
+- [x] **4.5 Each product is findable on its own** (R7): README, npm page, docs
       section and release titles for both; the root README opens with both and
       the either/or choice.
       verify: both npm pages link to their own docs section; a reader of either

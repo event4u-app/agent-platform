@@ -3,7 +3,7 @@
  *  stopped for good by the user's own word. Nothing is fetched — whether the
  *  user starred is what they told us, never a GitHub lookup. */
 
-export const REPO_URL = "https://github.com/event4u-app/agent-switch";
+export const REPO_URL = "https://github.com/event4u-app/agent-platform";
 export const REDDIT_POST_URL = "https://www.reddit.com/r/ClaudeCode/comments/1xjt9k7";
 export const SHARE_TEXT = "Agent Switch — keep several Claude Code, Codex and Antigravity accounts side by side, free & open source.";
 

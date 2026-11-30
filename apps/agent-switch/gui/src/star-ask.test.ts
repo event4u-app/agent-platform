@@ -101,6 +101,6 @@ describe("shell open scope", () => {
       expect(scope.test(url), url).toBe(true);
     }
     expect(scope.test("https://evil.example/x.com/intent/")).toBe(false);
-    expect(scope.test("https://github.com/event4u-app/agent-switch-fake")).toBe(false);
+    expect(scope.test("https://github.com/event4u-app/agent-platform-fake")).toBe(false);
   });
 });

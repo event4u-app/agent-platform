@@ -8,6 +8,13 @@ import { Steps, Tabs, TabItem, Aside, Badge, CardGrid, LinkCard } from '@astrojs
 Agent Switch is one npm package. The desktop app comes with it: it downloads
 on first use, so there is nothing else to install.
 
+<Aside title="One of two products">
+Agent Switch is the small product: accounts, limits and routing.
+[Agent Nexus](https://event4u-app.github.io/agent-platform/agent-nexus/) contains
+all of it plus the window program. Install one of the two, never both: they use
+the same `~/.agent-switch` folder and the same `agent-switch` command.
+</Aside>
+
 ## Requirements
 
 - **Node.js 20 or newer.**
@@ -59,7 +66,7 @@ started.
 
 ### Prefer an installer?
 
-Every [GitHub release](https://github.com/event4u-app/agent-switch/releases)
+Every [GitHub release](https://github.com/event4u-app/agent-platform/releases)
 also carries installers: `.dmg` (macOS), `.msi` and `-setup.exe` (Windows),
 `.deb` and `.rpm` (Linux). They are not code-signed yet, so the first launch
 needs one extra click:
@@ -162,7 +169,7 @@ for updates on its own and offers **Restart now** when a new version is ready.
 ## Build from source
 
 ```bash
-git clone https://github.com/event4u-app/agent-switch.git
+git clone https://github.com/event4u-app/agent-platform.git
 cd agent-switch
 npm ci && npm run build && npm link
 ```
@@ -170,7 +177,7 @@ npm ci && npm run build && npm link
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Quick start" href="/agent-switch/start-here/quick-start/" description="Add your accounts and turn it on." />
-  <LinkCard title="The desktop app" href="/agent-switch/guides/desktop-app/" description="What every view shows." />
-  <LinkCard title="Platform matrix" href="/agent-switch/reference/platform-matrix/" description="What works on which OS and with which tool." />
+  <LinkCard title="Quick start" href="/agent-platform/agent-switch/start-here/quick-start/" description="Add your accounts and turn it on." />
+  <LinkCard title="The desktop app" href="/agent-platform/agent-switch/guides/desktop-app/" description="What every view shows." />
+  <LinkCard title="Platform matrix" href="/agent-platform/agent-switch/reference/platform-matrix/" description="What works on which OS and with which tool." />
 </CardGrid>

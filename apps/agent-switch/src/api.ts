@@ -50,7 +50,7 @@ async function oauthGet(pathname: string, token: string): Promise<any | null> {
           "anthropic-beta": BETA_HEADER,
           // Send an honest tool User-Agent. Some clients report the endpoint
           // rate-limits (429) without one; a real UA is good practice regardless.
-          "User-Agent": "agent-switch/1.0 (+https://github.com/event4u-app/agent-switch)",
+          "User-Agent": "agent-switch/1.0 (+https://github.com/event4u-app/agent-platform)",
         },
         signal: AbortSignal.timeout(10_000),
       });
@@ -106,7 +106,7 @@ export async function checkAuth(configDir: string): Promise<AuthState> {
       headers: {
         Authorization: `Bearer ${token}`,
         "anthropic-beta": BETA_HEADER,
-        "User-Agent": "agent-switch/1.0 (+https://github.com/event4u-app/agent-switch)",
+        "User-Agent": "agent-switch/1.0 (+https://github.com/event4u-app/agent-platform)",
       },
       signal: AbortSignal.timeout(10_000),
     });

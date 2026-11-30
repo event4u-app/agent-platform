@@ -26,7 +26,7 @@ const node = (over: Record<string, unknown> = {}) => ({
 const body = (nodes: unknown[], rate = { remaining: 4900, limit: 5000 }) => ({ data: { rateLimit: rate, repository: { pullRequests: { nodes } } } });
 
 test("githubRepo reads https, ssh and scp-style remotes; anything else is not GitHub", () => {
-  assert.equal(githubRepo("https://github.com/event4u-app/agent-switch.git"), "event4u-app/agent-switch");
+  assert.equal(githubRepo("https://github.com/event4u-app/agent-platform.git"), "event4u-app/agent-platform");
   assert.equal(githubRepo("git@github.com:o/r.git"), "o/r");
   assert.equal(githubRepo("ssh://git@github.com/o/r"), "o/r");
   assert.equal(githubRepo("https://gitlab.com/o/r.git"), null);
