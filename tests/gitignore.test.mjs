@@ -40,9 +40,18 @@ test("every local-only agents path is ignored at the root and in each app", () =
 
 test("planning that is meant to be shared stays visible", () => {
   for (const base of ["", ...APPS.map((a) => `apps/${a}/`)]) {
-    for (const file of ["agents/roadmaps/probe.md", "agents/evidence/probe.md", "agents/reference/ghostwriter/README.md"]) {
+    for (const file of ["agents/roadmaps/probe.md", "agents/adrs/probe.md", "agents/decisions/probe.md", "agents/settings/probe.yml"]) {
       const r = spawnSync("git", ["check-ignore", "--no-index", "-q", base + file], { cwd: ROOT });
       assert.equal(r.status, 1, `${base + file} is ignored`);
+    }
+  }
+});
+
+test("agent artefacts outside the shared folders stay local-only", () => {
+  for (const base of ["", ...APPS.map((a) => `apps/${a}/`)]) {
+    for (const file of ["agents/evidence/probe.md", "agents/map/code/map.json", "agents/roadmaps/archive/probe.md", "agents/roadmaps-progress.md"]) {
+      const r = spawnSync("git", ["check-ignore", "--no-index", "-q", base + file], { cwd: ROOT });
+      assert.equal(r.status, 0, `${base + file} is not ignored`);
     }
   }
 });

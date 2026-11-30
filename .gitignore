@@ -218,4 +218,34 @@ _site/
 # why an entry here is never a tracked -> untracked transition.
 /agents/reports/neighbour-overlap.json
 /agents/reports/neighbour-scan.json
+
+# Agent artefacts — local-only (agent-config hygiene).
+# Shared: ADRs/decisions, config (overrides, settings, knowledge, curated
+# memory) and active roadmaps in agents/roadmaps/. Everything else agents
+# write under agents/ — evidence, council/arena runs, reviews, analysis,
+# maps, drafts, plans, archived/parked roadmaps, the roadmap dashboard —
+# stays on the machine and is never committed.
+/agents/*
+!/agents/.gitkeep
+!/agents/adrs/
+!/agents/decisions/
+!/agents/overrides/
+!/agents/settings/
+!/agents/knowledge/
+!/agents/memory/
+!/agents/roadmaps/
+/agents/roadmaps/*/
+/agents/settings/.agent-user.yml
+/apps/*/agents/*
+!/apps/*/agents/.gitkeep
+!/apps/*/agents/adrs/
+!/apps/*/agents/decisions/
+!/apps/*/agents/overrides/
+!/apps/*/agents/settings/
+!/apps/*/agents/knowledge/
+!/apps/*/agents/memory/
+!/apps/*/agents/roadmaps/
+/apps/*/agents/roadmaps/*/
+/apps/*/agents/settings/.agent-user.yml
+
 # event4u/agent-config — END
