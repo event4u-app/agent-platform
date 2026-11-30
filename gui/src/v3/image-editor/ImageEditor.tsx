@@ -114,6 +114,8 @@ export interface ImageEditorProps {
   /** Where the marks and the message are kept while the view is away (another tab, a remount): the same key
    *  brings them back. Back with "Discard marks", Send and Use in message clear it. */
   draftKey?: string;
+  /** Marks to start with when there is no draft and the image is not one this editor made (the design canvas). */
+  seed?: Doc;
 }
 
 /** Unfinished edits by `draftKey`. Marks only — the image itself stays with whoever opened the editor. */
@@ -204,7 +206,7 @@ function useMeasure(): Measure {
 
 const isField = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.isContentEditable);
 
-export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, draftKey }: ImageEditorProps) {
+export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, draftKey, seed }: ImageEditorProps) {
   const measure = useMeasure();
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [failed, setFailed] = useState(false);
@@ -229,7 +231,7 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
   const u = unitOf(W, H);
 
   // The document: committed history, plus the live doc of a drag in progress (committed on release).
-  const [hist, setHist] = useState<History>(() => (draftKey && drafts.get(draftKey)?.hist) || historyOf(origin?.doc ?? { marks: [], crop: null }));
+  const [hist, setHist] = useState<History>(() => (draftKey && drafts.get(draftKey)?.hist) || historyOf(origin?.doc ?? seed ?? { marks: [], crop: null }));
   const [live, setLiveState] = useState<Doc | null>(null);
   const liveRef = useRef<Doc | null>(null);
   const setLive = (d: Doc | null) => {

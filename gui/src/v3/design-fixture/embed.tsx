@@ -88,6 +88,8 @@ export const BOARDS: Record<string, Board> = {
   chat: { scene: { chat: true } },
   /** A long chat (40 turns, a long last reply) that opens at its end; send a message and the reply streams in (owner, 2026-11-29). */
   "chat-long": { scene: { chat: true, long: true } },
+  /** An attached screenshot open in the image editor, a sub-view of the tab: marks stay objects to select and move (owner, 2026-11-30). */
+  "image-editor": { scene: { chat: true, image: true } },
   review: { steps: [{ click: "v3 engine" }, { click: "Changes" }, { click: "Review src/engine/ingest.ts" }] },
   markdown: { scene: { view: "markdown" } },
   hints: { scene: { view: "hints" } },

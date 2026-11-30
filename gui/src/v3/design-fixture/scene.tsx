@@ -16,6 +16,8 @@ import { V3Tray } from "../tray.js";
 import { FirstRun } from "../firstrun.js";
 import { ChatTimeline, PromptStrip } from "../chat.js";
 import { Composer } from "../composer.js";
+import { ImageEditor } from "../image-editor/ImageEditor.js";
+import { SAMPLE_IMAGE, SAMPLE_MARKS } from "./image-sample.js";
 import { EarlierNotShown } from "../subagent-view.js";
 import { BoardPage } from "../board/BoardPage.js";
 import { BOARD_FIXTURE, BOARD_WON } from "./board-fixture.js";
@@ -420,6 +422,8 @@ export interface SceneOptions {
   board?: "live" | "won";
   /** The chat is a long one (40 turns, a long last reply); a message sent gets a streamed reply (owner, 2026-11-29). */
   long?: boolean;
+  /** The chat's image editor is open, a sub-view in place of the chat, on a marked screenshot (owner, 2026-11-30). */
+  image?: boolean;
 }
 
 /** The long chat's events and its live message box: what you send is answered in pieces, so following the end
@@ -447,7 +451,9 @@ function useLongChat() {
 }
 
 /** One board: the real v3 window, or one of the screens that live outside it, on fixture data. */
-export function Scene({ view = "main", theme = "darcula", accent = "theme", health, away, chat, platform, layout, board, long }: SceneOptions) {
+export function Scene({ view = "main", theme = "darcula", accent = "theme", health, away, chat, platform, layout, board, long, image }: SceneOptions) {
+  // Back leaves the editor for the chat, as in the app.
+  const [imageOpen, setImageOpen] = useState(!!image);
   // The Terminal / Chat switch is live: the window asks for a view, the fixture keeps it per session.
   const [views, setViews] = useState<Record<string, "terminal" | "chat">>({});
   const inChat = (key: string) => (views[key] ?? (chat ? "chat" : "terminal")) === "chat";
@@ -483,6 +489,8 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
         ) : (
           <ExternalBody facts={<p>as-hook p95 benchmark · ~/code/agent-switch · perf/as-hook</p>} lastLine="as-hook is 6.7× faster at p95 (6.2 ms vs 41.8 ms)." />
         )
+      ) : inChat(key) && imageOpen ? (
+        <ImageEditor src={SAMPLE_IMAGE} name="limits.png" parentTitle={SESSIONS.find((x) => x.key === key)?.title ?? key} seed={SAMPLE_MARKS} onBack={() => setImageOpen(false)} onApply={() => setImageOpen(false)} onSend={() => setImageOpen(false)} />
       ) : inChat(key) ? (
         // As the app's ChatView: the timeline, then the message box (copy is in ⋯, proposal C).
         <div className="flex h-full min-h-0 flex-col bg-ac-bg">
