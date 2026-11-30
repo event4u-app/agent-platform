@@ -1775,7 +1775,7 @@ test("with Agent Nexus installed, `activate --auto` of a source checkout skips a
   }
 });
 
-test("with Agent Nexus installed, `update` refuses before it asks npm for anything", gate, () => {
+test("with Agent Nexus installed, `update` refuses before it asks npm to install anything", gate, () => {
   const { home, env } = homeWithNexus();
   const stub = path.join(home, "stub-bin");
   const calls = path.join(home, "npm-calls.log");
@@ -1785,14 +1785,20 @@ test("with Agent Nexus installed, `update` refuses before it asks npm for anythi
   try {
     // Should the guard be gone, the stand-in records the install; if the real npm is
     // reached first, these make it a dry run into a throwaway prefix without network.
-    const r = spawnSync("node", [CLI, "update"], {
-      env: { ...env, PATH: `${stub}${path.delimiter}${env.PATH ?? ""}`, npm_config_dry_run: "true", npm_config_offline: "true", npm_config_prefix: path.join(home, "throwaway-prefix") },
+    // Windows spells it `Path`; a second variable beside it would hide the real one.
+    const vars: Record<string, string | undefined> = { ...env, npm_config_dry_run: "true", npm_config_offline: "true", npm_config_prefix: path.join(home, "throwaway-prefix") };
+    const pathKey = Object.keys(vars).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+    vars[pathKey] = `${stub}${path.delimiter}${vars[pathKey] ?? ""}`;
+    const r = spawnSync(process.execPath, [CLI, "update"], {
+      env: vars,
       encoding: "utf8",
     });
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /Agent Nexus is installed for this user/);
     assert.doesNotMatch(r.stdout, /via npm|npm install/);
-    assert.equal(fs.existsSync(calls), false, "npm was never asked");
+    // Looking for the other product may ask npm where global packages live, nothing else.
+    const asked = fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").split("\n").map((l) => l.trim()).filter(Boolean) : [];
+    assert.deepEqual(asked.filter((a) => a.replaceAll('"', "") !== "root -g"), [], "npm was asked for more than its global folder");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
