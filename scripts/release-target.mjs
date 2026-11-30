@@ -1,0 +1,19 @@
+#!/usr/bin/env node
+// Prints which product a release tag builds, as GitHub Actions output lines.
+//
+//   node scripts/release-target.mjs switch-v1.2.3
+//
+// The tag reaches shell steps through these outputs, so only the exact
+// `<prefix><semver>` form is accepted.
+import { PRODUCTS } from "./products.mjs";
+
+const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
+
+const tag = process.argv[2] ?? "";
+const hit = Object.entries(PRODUCTS).find(([, p]) => tag.startsWith(p.tagPrefix) && SEMVER.test(tag.slice(p.tagPrefix.length)));
+if (!hit) {
+  console.error(`not a release tag: ${JSON.stringify(tag)} (expected switch-vX.Y.Z or nexus-vX.Y.Z)`);
+  process.exit(1);
+}
+const [module, product] = hit;
+console.log(`tag=${tag}\nmodule=${module}\nproduct=${product.name}\nversion=${tag.slice(product.tagPrefix.length)}`);

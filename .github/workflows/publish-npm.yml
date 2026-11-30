@@ -1,0 +1,116 @@
+name: Publish to npm
+
+# Publishes ONE product's package to the npm registry via OIDC Trusted
+# Publishing when its release tag is pushed (`switch-v1.2.3`, `nexus-v1.2.3` — the
+# same tag release.yml uses to build the desktop installers).
+#
+# One-time setup on npmjs.com, per package: configure Trusted Publishing for
+# @event4u/agent-switch and @event4u/agent-nexus pointing at repo
+# event4u-app/agent-platform and workflow publish-npm.yml. No NPM_TOKEN secret is
+# needed once that is in place.
+on:
+  push:
+    tags:
+      - "switch-v*"
+      - "nexus-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish (e.g. switch-v1.2.3)."
+        required: true
+        type: string
+
+concurrency:
+  group: publish-npm-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish-npm:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # required for npm OIDC Trusted Publishing + provenance
+    steps:
+      - name: Check out released tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Upgrade npm (Trusted Publishing requires >= 11.5.1)
+        run: npm install -g npm@11
+
+      - name: Resolve the tag
+        id: v
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: node scripts/release-target.mjs "$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Verify identity and version
+        run: node scripts/check-identity.mjs ${{ steps.v.outputs.module }} --version ${{ steps.v.outputs.version }}
+
+      - name: Skip if already published (idempotent re-runs)
+        id: check
+        env:
+          SPEC: "@event4u/${{ steps.v.outputs.module }}@${{ steps.v.outputs.version }}"
+        run: |
+          if npm view "$SPEC" version >/dev/null 2>&1; then
+            echo "already_published=true" >> "$GITHUB_OUTPUT"
+            echo "$SPEC is already on the registry — skipping."
+          else
+            echo "already_published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        if: steps.check.outputs.already_published != 'true'
+        # --omit=optional: the CLI build needs none of the GUI platform packages,
+        # and they may not be published yet on this same tag (race with release.yml).
+        run: npm ci --omit=optional
+
+      - name: Build (prepack chain)
+        if: steps.check.outputs.already_published != 'true'
+        working-directory: apps/${{ steps.v.outputs.module }}
+        run: npm run build
+
+      - name: Smoke the packed CLI
+        if: steps.check.outputs.already_published != 'true'
+        working-directory: apps/${{ steps.v.outputs.module }}
+        run: |
+          set -e
+          tgz="$(npm pack --silent | tail -1)"
+          prefix="$(mktemp -d)"
+          npm install -g --prefix "$prefix" "./$tgz"
+          "$prefix/bin/agent-switch" --help
+
+      - name: Publish via OIDC Trusted Publishing
+        if: steps.check.outputs.already_published != 'true'
+        working-directory: apps/${{ steps.v.outputs.module }}
+        run: npm publish --access public
+
+      - name: Job summary
+        if: always()
+        env:
+          SPEC: "@event4u/${{ steps.v.outputs.module }}@${{ steps.v.outputs.version }}"
+        run: |
+          {
+            echo "## npm publish"
+            echo
+            if [ "${{ steps.check.outputs.already_published }}" = "true" ]; then
+              echo "\`$SPEC\` was already on the registry."
+            elif [ "${{ job.status }}" = "success" ]; then
+              echo "Published \`$SPEC\`"
+            else
+              echo "Publish failed (see logs)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
