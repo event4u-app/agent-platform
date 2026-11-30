@@ -102,6 +102,8 @@ interface Topic {
   toolsFor?: number[][];
   /** The prompt whose test run fails, as its reply says (the flaky test, the contrast check); the others pass. */
   fails?: number;
+  /** A message sent with screenshots, `fromEnd` turns before the last (owner, 2026-11-30: images in the chat). */
+  shots?: { fromEnd: number; n: number; prompt: string; reply: string; tools: number[] };
 }
 
 const STORE: Topic = {
@@ -194,6 +196,13 @@ npx vitest run src/v3/themes   # 96 passed
 
 The branch is \`feat/themes\`, PR #145, CI green. Nothing is merged — that is your call.`,
   lastPrompt: "Sum up the theme work and what is left.",
+  shots: {
+    fromEnd: 2,
+    n: 4,
+    prompt: "Four screenshots of the Sessions list in the light themes. In the first one the line under the selected row is hard to read — is that the faint token?",
+    reply: "Yes. In **JetBrains Light** the selected row's second line uses `faint` (`#c4c7cf`) on the selection (`#dfe1e5`): **1.4 : 1**. The other three use `muted` there and pass.\n\nThe row should use `muted` when selected, as it does unselected — one class in `SessionRow`, no theme change.",
+    tools: [0, 1],
+  },
   tools: [
     ["Read", "src/v3/themes/registry.ts", { file_path: "src/v3/themes/registry.ts" }],
     ["Grep", "ensureContrast", { pattern: "ensureContrast", path: "src/v3/themes" }],
@@ -233,9 +242,10 @@ export function longChat(turns = 40, topic: keyof typeof TOPICS = "store"): AsEv
     const id = `long-${i}`;
     const last = i === turns - 1;
     out.push({ t: "turn", id, at: new Date(t0 + i * 90_000).toISOString() });
-    out.push({ t: "message", id, role: "user", text: last ? T.lastPrompt : T.prompts[i % T.prompts.length], images: 0 });
+    const shot = T.shots && i === turns - 1 - T.shots.fromEnd ? T.shots : null;
+    out.push({ t: "message", id, role: "user", text: last ? T.lastPrompt : shot ? shot.prompt : T.prompts[i % T.prompts.length], images: shot ? shot.n : 0 });
     out.push({ t: "thinking", id: `${id}-think` });
-    const picks = last ? [] : (T.toolsFor?.[i % T.toolsFor.length] ?? Array.from({ length: 1 + (i % 3) }, (_, k) => (i + k) % T.tools.length));
+    const picks = last ? [] : shot ? shot.tools : (T.toolsFor?.[i % T.toolsFor.length] ?? Array.from({ length: 1 + (i % 3) }, (_, k) => (i + k) % T.tools.length));
     for (const [k, at] of picks.entries()) {
       const [name, summary, input] = T.tools[at];
       const tid = `${id}-tool-${k}`;
@@ -244,7 +254,7 @@ export function longChat(turns = 40, topic: keyof typeof TOPICS = "store"): AsEv
       const failed = name === "Bash" && (T.fails == null ? i % 7 === 3 : i % T.prompts.length === T.fails);
       out.push({ t: "tool.finished", id: tid, ok: !failed, summary: name === "Bash" ? (failed ? `1 failed, ${T.passed}` : T.passed) : name === "Edit" ? "+1 −1" : "ok" });
     }
-    const text = last ? T.last : T.replies ? T.replies[i % T.replies.length] : i % 3 === 1 ? T.medium[i % T.medium.length] : T.short[i % T.short.length];
+    const text = last ? T.last : shot ? shot.reply : T.replies ? T.replies[i % T.replies.length] : i % 3 === 1 ? T.medium[i % T.medium.length] : T.short[i % T.short.length];
     out.push({ t: "message", id: `${id}-reply`, role: "assistant", text, images: 0 });
     out.push({ t: "turn.end", ok: true, durationMs: 20_000 + (i % 5) * 7_000, costUsd: 0.02 + (i % 4) * 0.01 });
   }

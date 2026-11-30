@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fold } from "../timeline.js";
 import { cannedReply, longChat } from "./long-chat.js";
 import { transcriptScreen } from "./terminal.js";
+import { THEME_SHOTS } from "./theme-shots.js";
 
 describe("the long-chat fixture", () => {
   it("is 40 turns that end in the long last reply, the same on every load", () => {
@@ -47,4 +48,14 @@ describe("the Theme system session's own long chat", () => {
     expect(Math.max(...lines.map((l) => [...l].length))).toBeLessThanOrEqual(80);
     expect(lines.join("\n")).toContain("Here is where things stand after this session.");
   });
+
+  it("the Theme system chat has one message sent with four screenshots, which the terminal shows as [Image #n]", () => {
+    const rows = fold(longChat(40, "themes")).rows;
+    const shots = rows.filter((r) => r.k === "user" && r.images > 0);
+    expect(shots.map((r) => (r.k === "user" ? r.images : 0))).toEqual([4]);
+    const lines = transcriptScreen(rows, { model: "Opus 5.5", acct: "personal", cwd: "~/x" }, 120).text.replace(/\x1b\[[0-9;]*m/g, "");
+    expect(lines).toContain("[Image #1] [Image #2] [Image #3] [Image #4]");
+    expect(THEME_SHOTS).toHaveLength(4);
+  });
 });
+

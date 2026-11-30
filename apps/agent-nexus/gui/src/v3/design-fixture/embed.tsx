@@ -14,6 +14,8 @@ export type Step =
   /** `hold`: no keyup, for a key that acts on release (⌃Tab commits when ⌃ lets go). */
   | { key: string; mod?: boolean; ctrl?: boolean; shift?: boolean; hold?: boolean }
   | { hover: string }
+  /** Scroll the text into the middle of its view (a message further up a chat), its innermost element. */
+  | { reveal: string }
   | { wait: number };
 
 interface Board {
@@ -95,6 +97,10 @@ export const BOARDS: Record<string, Board> = {
   chat: { scene: { chat: true } },
   /** A long chat (40 turns, a long last reply) that opens at its end; send a message and the reply streams in (owner, 2026-11-29). */
   "chat-long": { scene: { chat: true, long: true } },
+  /** The Theme system chat: a message sent with four screenshots, as thumbnails; a click opens one in the image editor
+   *  in place of the chat (owner, 2026-11-30). */
+  "chat-images": { scene: { chat: true }, steps: [{ click: "Theme system, Darcula default" }, { wait: 600 }, { reveal: "Four screenshots of the Sessions list" }, { wait: 800 }] },
+  "chat-images-open": { scene: { chat: true }, steps: [{ click: "Theme system, Darcula default" }, { wait: 600 }, { reveal: "Four screenshots of the Sessions list" }, { wait: 800 }, { click: "Image 1: open to look at or mark up" }, { wait: 500 }] },
   /** An attached screenshot open in the image editor, a sub-view of the tab: marks stay objects to select and move (owner, 2026-11-30). */
   "image-editor": { scene: { chat: true, image: true } },
   "image-editor-selected": { scene: { chat: true, image: "selected" } },
@@ -125,11 +131,25 @@ function find(scope: Element, name: string, nth = 0, exact = false): HTMLElement
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Scroll the text into the middle of its list. A chat draws only the rows in view, so the list is walked up from
+ *  the end, a screen at a time, until the text is drawn. */
+async function reveal(scope: Element, text: string) {
+  const list = scope.querySelector<HTMLElement>('[aria-label="Conversation"]');
+  for (let i = 0; i < 80; i++) {
+    const hit = [...scope.querySelectorAll<HTMLElement>("*")].filter((e) => e.textContent?.includes(text)).at(-1);
+    if (hit) return hit.scrollIntoView({ block: "center" });
+    if (!list || list.scrollTop <= 0) return;
+    list.scrollTop -= list.clientHeight * 0.8;
+    await sleep(40);
+  }
+}
+
 async function run(scope: Element, steps: Step[], alive: () => boolean) {
   for (const s of steps) {
     await sleep(160);
     if (!alive()) return;
     if ("wait" in s) await sleep(s.wait);
+    else if ("reveal" in s) await reveal(scope, s.reveal);
     else if ("key" in s) {
       const ev = { key: s.key, code: s.key.length === 1 ? `Key${s.key.toUpperCase()}` : s.key, metaKey: !!s.mod, ctrlKey: !!s.ctrl, shiftKey: !!s.shift, bubbles: true, cancelable: true };
       // A focused terminal keeps its keys; the shortcuts are the window's.
