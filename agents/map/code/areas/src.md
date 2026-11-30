@@ -24,7 +24,7 @@
 | `src/rebind.ts` | code | 16 | 7 |
 | `src/balance.ts` | code | 15 | 1 |
 | `src/login-mail.ts` | code | 15 | 1 |
-| `src/index.ts` | code | 13 | 50 |
+| `src/index.ts` | code | 13 | 51 |
 | `src/open-in.ts` | code | 13 | 1 |
 | `src/activity.ts` | code | 12 | 1 |
 | `src/keychain.ts` | code | 12 | 0 |

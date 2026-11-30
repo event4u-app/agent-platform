@@ -2,7 +2,7 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-36 files · cohesion 35.9 % · tests 50 % · outside hub folder 0 %
+36 files · cohesion 36 % · tests 50 % · outside hub folder 0 %
 
 ## Files, most used first
 
@@ -10,9 +10,9 @@
 |---|---|---|---|
 | `gui/src/v3/adapter/data.ts` | code | 12 | 22 |
 | `gui/src/v3/adapter/actions.ts` | code | 9 | 17 |
-| `gui/src/v3/adapter/feeds.ts` | code | 8 | 6 |
+| `gui/src/v3/adapter/feeds.ts` | code | 8 | 5 |
 | `gui/src/v3/adapter/useBridge.ts` | code | 8 | 10 |
-| `gui/src/v3/adapter/useFeeds.ts` | code | 8 | 8 |
+| `gui/src/v3/adapter/useFeeds.ts` | code | 8 | 7 |
 | `gui/src/v3/adapter/V3App.tsx` | code | 6 | 45 |
 | `gui/src/v3/adapter/slots.tsx` | code | 6 | 30 |
 | `gui/src/v3/adapter/appearance.ts` | code | 5 | 3 |
@@ -26,7 +26,7 @@
 | `gui/src/v3/adapter/actions.test.ts` | test | 2 | 13 |
 | `gui/src/v3/adapter/deliberation.tsx` | code | 2 | 3 |
 | `gui/src/v3/adapter/reach-app.test.tsx` | test | 2 | 3 |
-| `gui/src/v3/adapter/useFeeds.test.ts` | test | 2 | 6 |
+| `gui/src/v3/adapter/useFeeds.test.ts` | test | 2 | 5 |
 | `gui/src/v3/adapter/viewSwitch.ts` | code | 2 | 0 |
 | `gui/src/v3/adapter/PrConfirm.tsx` | code | 1 | 4 |
 | `gui/src/v3/adapter/link-requests.test.tsx` | test | 1 | 9 |

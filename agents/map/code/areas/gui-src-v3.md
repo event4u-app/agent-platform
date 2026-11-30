@@ -2,23 +2,23 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-113 files · cohesion 55.8 % · tests 56.6 % · outside hub folder 0 %
+113 files · cohesion 55.6 % · tests 56.6 % · outside hub folder 0 %
 
 ## Files, most used first
 
 | File | Role | Used by | Uses |
 |---|---|---|---|
 | `gui/src/v3/kit.tsx` | code | 31 | 5 |
+| `gui/src/v3/timeline.ts` | code | 27 | 0 |
 | `gui/src/v3/window.tsx` | code | 27 | 34 |
-| `gui/src/v3/timeline.ts` | code | 25 | 0 |
 | `gui/src/v3/sessions.tsx` | code | 21 | 8 |
 | `gui/src/v3/window-fixture.tsx` | code | 18 | 3 |
 | `gui/src/v3/workbench.tsx` | code | 17 | 14 |
-| `gui/src/v3/chat.tsx` | code | 15 | 11 |
-| `gui/src/v3/settings.tsx` | code | 15 | 12 |
+| `gui/src/v3/chat.tsx` | code | 16 | 12 |
 | `gui/src/v3/menus.tsx` | code | 14 | 5 |
 | `gui/src/v3/limits.tsx` | code | 13 | 8 |
 | `gui/src/v3/pages.tsx` | code | 12 | 15 |
+| `gui/src/v3/settings.tsx` | code | 12 | 12 |
 | `gui/src/v3/needs.tsx` | code | 11 | 3 |
 | `gui/src/v3/panels.tsx` | code | 10 | 6 |
 | `gui/src/v3/chatview.tsx` | code | 9 | 12 |
@@ -26,7 +26,7 @@
 | `gui/src/v3/dialogs.tsx` | code | 8 | 14 |
 | `gui/src/v3/review.tsx` | code | 8 | 10 |
 | `gui/src/v3/tools.tsx` | code | 8 | 7 |
-| `gui/src/v3/tray.tsx` | code | 7 | 10 |
+| `gui/src/v3/tray.tsx` | code | 7 | 11 |
 | `gui/src/v3/web-seat.tsx` | code | 7 | 8 |
 | `gui/src/v3/frame.tsx` | code | 6 | 7 |
 | `gui/src/v3/layout.ts` | code | 6 | 2 |
@@ -47,6 +47,7 @@
 | `gui/src/v3/firstrun.tsx` | code | 3 | 4 |
 | `gui/src/v3/focus.ts` | code | 3 | 1 |
 | `gui/src/v3/hints.ts` | code | 3 | 1 |
+| `gui/src/v3/login-mail.tsx` | code | 3 | 7 |
 | `gui/src/v3/model-label.ts` | code | 3 | 0 |
 | `gui/src/v3/pane-tabs.test-helper.ts` | code | 3 | 2 |
 | `gui/src/v3/subagent-view.tsx` | code | 3 | 4 |
@@ -57,7 +58,6 @@
 | `gui/src/v3/deliberation.tsx` | code | 2 | 5 |
 | `gui/src/v3/design-gap.test.tsx` | test | 2 | 4 |
 | `gui/src/v3/history.tsx` | code | 2 | 5 |
-| `gui/src/v3/login-mail.tsx` | code | 2 | 7 |
 | `gui/src/v3/mcp.tsx` | code | 2 | 3 |
 | `gui/src/v3/multi-select.tsx` | code | 2 | 4 |
 | `gui/src/v3/running-on.tsx` | code | 2 | 6 |

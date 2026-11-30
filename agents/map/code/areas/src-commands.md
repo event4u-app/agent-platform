@@ -2,7 +2,7 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-55 files · cohesion 11.4 % · tests 25.5 % · outside hub folder 0 %
+55 files · cohesion 11.3 % · tests 25.5 % · outside hub folder 0 %
 
 ## Files, most used first
 

@@ -1,16 +1,16 @@
 {
   "schema": 1,
-  "generation": "efa221387100d087",
-  "commit": "a19256b4c1e6",
+  "generation": "236d69169cfeba34",
+  "commit": "717bc5fd6a7a",
   "built": "2026-11-30",
-  "built_at_commit": "a19256b4c1e6",
-  "state": "edited",
+  "built_at_commit": "717bc5fd6a7a",
+  "state": "fresh",
   "areas": {
     "code": {
       "path": "code/map.json",
       "source": "code-graph",
-      "freshness": "edited",
-      "facts": 955
+      "freshness": "fresh",
+      "facts": 958
     },
     "data": {
       "path": "data/data.json",
@@ -24,20 +24,18 @@
     "systems": {
       "path": "systems/systems.json",
       "source": "systems lane (lockfiles, manifests, version files, images, CI)",
-      "freshness": "stale",
+      "freshness": "fresh",
       "completeness": "complete",
       "facts": 1176,
-      "findings": 4,
-      "reason": "graph state edited"
+      "findings": 4
     },
     "interfaces": {
       "path": "interfaces/interfaces.json",
       "source": "interfaces lane (call sites, contracts, configuration names)",
-      "freshness": "stale",
+      "freshness": "fresh",
       "completeness": "complete",
       "facts": 45,
-      "findings": 8,
-      "reason": "graph state edited"
+      "findings": 8
     },
     "runtime": {
       "path": "runtime/runtime.json",
@@ -51,29 +49,27 @@
     "delivery": {
       "path": "delivery/delivery.json",
       "source": "delivery lane (GitHub Actions, GitLab CI)",
-      "freshness": "stale",
+      "freshness": "fresh",
       "completeness": "complete",
       "facts": 83,
-      "findings": 33,
-      "reason": "graph state edited"
+      "findings": 33
     },
     "impact": {
       "path": "code/map.json",
       "source": "review-risk over the working diff",
-      "freshness": "incomplete",
-      "completeness": "partial",
-      "facts": 204,
+      "freshness": "empty",
+      "completeness": "complete",
+      "facts": 0,
       "findings": 0,
-      "reason": "the reader saw only part of its population"
+      "reason": "no change against HEAD"
     },
     "agent": {
       "path": "code/map.json",
       "source": "code-graph CLI and MCP surface",
-      "freshness": "stale",
+      "freshness": "fresh",
       "completeness": "complete",
-      "facts": 46,
-      "findings": 0,
-      "reason": "graph state edited"
+      "facts": 0,
+      "findings": 0
     }
   }
 }
