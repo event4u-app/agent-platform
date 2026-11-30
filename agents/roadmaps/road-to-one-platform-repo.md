@@ -94,6 +94,7 @@ moves to `packages/` only where both products run it (R5).
 | R16 | Does the missing CI keep 1.6 open? | **Council 2026-11-30, 2 of 2:** no, once a local macOS build shows the last release's names; the dry run on all three platforms moved to 1.8. |
 | R17 | When does Phase 6 run? | **Council 2026-11-30, 2 of 2:** after both cutovers. While both old lines are still developed, moving or unifying files turns every catch-up into merge work, and unifying diverged modules changes the released product at the same time as the migration. 6.2 and 6.3 therefore depend on 1.8 and 3.2. |
 | R18 | What of `agents/` is committed? | **Pull request #2, merged 2026-11-30:** only ADRs, decisions, overrides, settings, knowledge, memory and active roadmaps. Evidence, maps, archived and parked roadmaps and the dashboard stay on the machine; history keeps the earlier copies, and a catch-up (1.3) leaves them out. A verify line below that names `agents/evidence/` is checked on the working machine, and its result is noted at the step. |
+| R19 | How far does either-or go, and in what order? | **Council 2026-11-30:** exclusion is promised only between versions that check for the other product, and such a Switch ships before a public Nexus; going back is supported to the first Switch that does. Switch keeps what it does not understand; a later replace refuses when Nexus-only rules in use would behave differently, waits for running sessions, and keeps copies of changed files only, never of credentials. First slice: writers keep unknown data and detection refuses. One of two seats wanted a new package that owns the shared command; not needed for the first slice. |
 | O3 | Does a standalone Agent Browser belong in this platform at all, given T2? | **Open, owner.** Until answered: not in this repo. |
 | O4 | Gate for merging `dev/v3` into `main`. | **Answered, owner 2026-11-30:** "in den main von agent switch? gar nicht." See R12. |
 | O5 | A further product, a software factory. The owner asked, if a product of its own makes sense: "plane dieses vollständig als weiteres Produkt innerhalb des Agent-Platform-Monorepos". | **Open, owner:** whether and when. It would live in `apps/<name>/` with its own roadmap; nothing in this one waits for it. |
@@ -267,12 +268,19 @@ old repository is archived last.
       every push and fails on any import from `apps/agent-nexus/`.
       verify: the gate is red on a planted import and green without it; on a
       Switch-only install an approved switch request reaches `done` (R9).
-- [ ] **4.4 Least privilege per product**: Switch's Tauri capabilities are no
+- [x] **4.4 Least privilege per product**: Switch's Tauri capabilities are no
       wider than in the last release before the move; Nexus replaces
       `"args": true` with enumerated commands and sets a CSP instead of
       `"csp": null`.
       verify: a capability test per product; the Nexus window cannot run a
       CLI command outside its list.
+      Done 2026-11-30, by tests: `apps/agent-switch/gui/src/capabilities-baseline.test.ts`;
+      in `apps/agent-nexus/gui` the Rust tests of `src-tauri/src/cli.rs` and the
+      `capabilities`, `cli-allowlist`, `csp` and `term-op` tests. The packaged
+      Nexus app was not started: before the first Nexus release every window,
+      terminal operation and CLI-backed screen is tried on macOS, Windows and
+      Linux. Open for the owner: the permission-rule field of the settings
+      screen still accepts a rule as broad as `Bash(*)`.
 - [x] **4.5 Each product is findable on its own** (R7): README, npm page, docs
       section and release titles for both; the root README opens with both and
       the either/or choice.
