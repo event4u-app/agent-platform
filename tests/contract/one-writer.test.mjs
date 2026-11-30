@@ -56,7 +56,9 @@ for (const [first, second] of [
 
     const b = start(t, second, env);
     assert.ok(await until(() => stepsAside(b)), `${second} kept running:\n${b.output}`);
-    assert.match(b.output, second === "agent-nexus" ? WAITING : /already running/);
+    // On Windows Nexus cannot tell which product holds the lock, so it exits as
+    // before instead of waiting (F8 in road-to-nexus-beside-switch.md).
+    assert.match(b.output, second === "agent-nexus" && process.platform !== "win32" ? WAITING : /already running/);
     await sleep(500);
     assert.equal(a.exited, false, a.output);
     assert.equal(owner(state), a.child.pid);
