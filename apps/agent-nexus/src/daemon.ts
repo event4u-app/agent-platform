@@ -33,6 +33,7 @@ import * as path from "node:path";
 
 import { ROOT, activeFor, configDir, isDisabled, labelFor, listProfiles, readAutoSwitch, readBinaryPath, readCodexAutoReset } from "./profiles.js";
 import { ProviderId } from "./providers.js";
+import { withFileLockSync } from "./locks.js";
 import { listAllProfiles, profileDir } from "./profiles.js";
 import { startEngine } from "./engine/run.js";
 import { appHidden, visibilityFile } from "./app-visibility.js";
@@ -236,11 +237,13 @@ export function readPid(file: string = PIDFILE): number | null {
  * daemon is already running.
  */
 export function acquireSingleInstance(myPid: number, file: string = PIDFILE): boolean {
-  const existing = readPid(file);
-  if (existing && existing !== myPid && processAlive(existing)) return false;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, String(myPid) + "\n", { mode: 0o600 });
-  return true;
+  // Services started at the same moment must not all see "no owner yet".
+  return withFileLockSync(file, () => {
+    const existing = readPid(file);
+    if (existing && existing !== myPid && processAlive(existing)) return false;
+    fs.writeFileSync(file, String(myPid) + "\n", { mode: 0o600 });
+    return true;
+  });
 }
 
 export function releaseSingleInstance(myPid: number, file: string = PIDFILE): void {

@@ -6,6 +6,7 @@
 //   CONTRACT_MODULE=agent-switch node --test tests/contract/*.test.mjs
 //
 // Without CONTRACT_MODULE every module is asked. Needs `npm run build` first.
+// With CONTRACT_INSTALL=<package dir> the one named module is asked as installed.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -19,8 +20,9 @@ const MODULES = process.env.CONTRACT_MODULE ? [process.env.CONTRACT_MODULE] : ["
 const TOOLS = ["limits_get", "link_status", "session_whoami", "switch_decide", "switch_list", "switch_request", "switch_status"];
 
 for (const module of MODULES) {
-  const pkg = JSON.parse(fs.readFileSync(path.join(APPS, module, "package.json"), "utf8"));
-  const bin = path.join(APPS, module, pkg.bin["agent-switch"] ?? "missing");
+  const dir = process.env.CONTRACT_INSTALL ?? path.join(APPS, module);
+  const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+  const bin = path.join(dir, pkg.bin["agent-switch"] ?? "missing");
 
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "contract-"));
   const env = {

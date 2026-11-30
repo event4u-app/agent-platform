@@ -49,7 +49,7 @@ jobs:
       # a real Claude Code login and live network, so CI runs the unit suite only.
       - run: npm test
       - name: Contract with agent-config
-        run: node --test ../../tests/contract/agent-config-link.test.mjs ../../tests/contract/approved-move.test.mjs
+        run: node --test ../../tests/contract/agent-config-link.test.mjs ../../tests/contract/approved-move.test.mjs ../../tests/contract/one-writer.test.mjs
         env:
           CONTRACT_MODULE: ${{ inputs.module }}
 

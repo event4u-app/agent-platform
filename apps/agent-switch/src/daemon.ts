@@ -60,6 +60,7 @@ import { appendActivity } from "./activity.js";
 import { rebind } from "./rebind.js";
 import { armsFile, watchArmsOnce, type ArmWatchDeps } from "./rebind-arm.js";
 import { executeApproved } from "./link/execute.js";
+import { withFileLockSync } from "./locks.js";
 import { REQUESTS_DIR, requestStore, selfRunner } from "./link/store.js";
 import { buildLimits } from "./link/limits.js";
 import { candidatesFor } from "./link/candidates.js";
@@ -207,11 +208,13 @@ export function readPid(file: string = PIDFILE): number | null {
  * daemon is already running.
  */
 export function acquireSingleInstance(myPid: number, file: string = PIDFILE): boolean {
-  const existing = readPid(file);
-  if (existing && existing !== myPid && processAlive(existing)) return false;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, String(myPid) + "\n", { mode: 0o600 });
-  return true;
+  // Services started at the same moment must not all see "no owner yet".
+  return withFileLockSync(file, () => {
+    const existing = readPid(file);
+    if (existing && existing !== myPid && processAlive(existing)) return false;
+    fs.writeFileSync(file, String(myPid) + "\n", { mode: 0o600 });
+    return true;
+  });
 }
 
 export function releaseSingleInstance(myPid: number, file: string = PIDFILE): void {
