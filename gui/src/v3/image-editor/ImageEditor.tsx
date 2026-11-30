@@ -58,6 +58,7 @@ import {
   zoomStep,
   BOX_HANDLES,
   type Doc,
+  type ArrowStyle,
   type Handle,
   type History,
   type Kind,
@@ -66,6 +67,9 @@ import {
   type Pt,
   type Rect,
   type Tool,
+  ARROW_STYLES,
+  defaultBend,
+  textBand,
 } from "./annotate.js";
 
 export const COLORS = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#3b82f6", "#a855f7", "#ffffff", "#111111"] as const;
@@ -96,8 +100,77 @@ export const TOOLS: { id: Tool; label: string; key: string; icon: ReactNode }[] 
   { id: "crop", label: "Crop", key: "c", icon: <Crop /> },
 ];
 const KIND_NAME: Record<Kind, string> = { arrow: "Arrow", rect: "Rectangle", ellipse: "Ellipse", line: "Line", pen: "Pen stroke", highlight: "Highlight", text: "Text", counter: "Numbered step", pixelate: "Pixelated area", blur: "Blurred area", spotlight: "Spotlight" };
-const CURSOR: Record<Handle, string> = { a: "move", b: "move", nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize", n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize" };
-const HANDLE_NAME: Record<Handle, string> = { a: "start", b: "end", nw: "top left", n: "top", ne: "top right", e: "right", se: "bottom right", s: "bottom", sw: "bottom left", w: "left" };
+const ARROW_NAME: Record<ArrowStyle, string> = { straight: "Arrow", open: "Open arrow", double: "Double arrow", curved: "Curved arrow" };
+
+/** The highlighter's text line: each pixel row's contrast over the drawn area, read from the image itself (at most
+ *  600 px wide, so a 6K screenshot stays quick). Null where the pixels cannot be read (no canvas). */
+function inkRows(img: CanvasImageSource, r: Rect): number[] | null {
+  try {
+    const w = Math.max(1, Math.min(600, Math.round(r.w)));
+    const h = Math.max(1, Math.round(r.h));
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(img, r.x, r.y, r.w, r.h, 0, 0, w, h);
+    const px = ctx.getImageData(0, 0, w, h).data;
+    const rows: number[] = [];
+    for (let y = 0; y < h; y++) {
+      let sum = 0;
+      let sq = 0;
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const l = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+        sum += l;
+        sq += l * l;
+      }
+      const mean = sum / w;
+      rows.push(Math.sqrt(Math.max(0, sq / w - mean * mean)));
+    }
+    return rows;
+  } catch {
+    return null;
+  }
+}
+
+/** A highlight fitted to the text line under it; as drawn when it covers no text or already fits. */
+function snapToText(m: Mark, img: CanvasImageSource): Mark {
+  if (m.kind !== "highlight") return m;
+  const r = rectOf(m.a, m.b);
+  if (r.h < 6) return m;
+  const ink = inkRows(img, r);
+  const band = ink && textBand(ink);
+  if (!band) return m;
+  const top = r.y + band.top;
+  const bottom = r.y + band.bottom + 1;
+  if (bottom - top >= r.h * 0.9) return m;
+  return { ...m, a: { x: r.x, y: top }, b: { x: r.x + r.w, y: bottom } };
+}
+
+/** The arrow's four looks, drawn as small icons so they read at a glance. */
+function ArrowStylePicker({ value, onPick }: { value: ArrowStyle; onPick: (a: ArrowStyle) => void }) {
+  const icon: Record<ArrowStyle, ReactNode> = {
+    straight: <path d="M3 13 L13 3 M13 3 L7 4 L12 9 Z" fill="currentColor" />,
+    open: <path d="M3 13 L13 3 M8 3 L13 3 L13 8" fill="none" />,
+    double: <path d="M4 12 L12 4 M12 4 L7 5 L11 9 Z M4 12 L9 11 L5 7 Z" fill="currentColor" />,
+    curved: <path d="M3 13 Q3 4 13 4 M13 4 L9 1.5 L9.5 6.5 Z" fill="none" />,
+  };
+  return (
+    <span role="radiogroup" aria-label="Arrow style" className="inline-flex items-center gap-0.5">
+      {ARROW_STYLES.map((a) => (
+        <button key={a} type="button" role="radio" aria-checked={value === a} aria-label={ARROW_NAME[a]} title={ARROW_NAME[a]} onClick={() => onPick(a)} className={cn("inline-flex size-7 items-center justify-center rounded-md", value === a ? "bg-ac-brand-tint text-ac-brand-text" : "text-ac-soft hover:bg-ac-raise hover:text-ac-text")}>
+          <svg viewBox="0 0 16 16" className="size-4" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            {icon[a]}
+          </svg>
+        </button>
+      ))}
+    </span>
+  );
+}
+
+const CURSOR: Record<Handle, string> = { a: "move", b: "move", c: "move", nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize", n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize" };
+const HANDLE_NAME: Record<Handle, string> = { a: "start", b: "end", c: "bend", nw: "top left", n: "top", ne: "top right", e: "right", se: "bottom right", s: "bottom", sw: "bottom left", w: "left" };
 
 export interface ImageEditorProps {
   /** A data URL. */
@@ -248,6 +321,7 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
   const [color, setColor] = useState<string>(COLORS[0]);
   const [size, setSize] = useState<Size>("m");
   const [hlColor, setHlColor] = useState<string>(HIGHLIGHT_DEFAULT);
+  const [arrowStyle, setArrowStyle] = useState<ArrowStyle>("straight");
   const [selId, setSelIdState] = useState<string | null>(null);
   /** How the selection came about: picked on purpose (click, Tab, ⌘-click) or just drawn. A mark only just
    *  drawn takes colour, size and Delete, but not the next drag — that starts the next mark, even on its tip. */
@@ -491,7 +565,11 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
   function markFor(t: Tool, a: Pt, b: Pt, id: string, shift = false): Mark {
     const width = STROKE[size] * u;
     if (t === "pen") return { id, kind: "pen", color, width, points: [a] };
-    if (t === "arrow" || t === "line") return { id, kind: t, color, width, a, b: shift ? snap45(a, b) : b };
+    if (t === "line") return { id, kind: t, color, width, a, b: shift ? snap45(a, b) : b };
+    if (t === "arrow") {
+      const end = shift ? snap45(a, b) : b;
+      return { id, kind: t, color, width, a, b: end, style: arrowStyle, ...(arrowStyle === "curved" ? { bend: defaultBend(a, end) } : {}) };
+    }
     const bb = shift ? squareFrom(a, b) : b;
     if (t === "highlight") return { id, kind: "highlight", color: hlColor, a, b: bb };
     if (t === "pixelate" || t === "blur" || t === "spotlight") return { id, kind: t, a, b: bb };
@@ -629,7 +707,9 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
       case "draw": {
         const m = l && findMark(l, d.id);
         if (l && m && worthKeeping(m)) {
-          keep(l);
+          // The highlighter takes the height of the text line it was drawn over, as CleanShot's does.
+          const snapped = m.kind === "highlight" && img ? snapToText(m, img) : m;
+          keep(snapped === m ? l : replaceMark(l, snapped));
           setSelId(d.id, "drawn");
         }
         return;
@@ -695,7 +775,11 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
   };
   const reorderSel = (to: "front" | "back") => sel && change((d) => reorder(d, sel.id, to));
   const nudge = (dx: number, dy: number) => sel && change((d) => replaceMark(d, translate(sel, dx, dy)));
-  const restyleSel = (s: { color?: string; width?: number; size?: number }) => {
+  const pickArrow = (a: ArrowStyle) => {
+    setArrowStyle(a);
+    if (sel?.kind === "arrow") restyleSel({ arrow: a });
+  };
+  const restyleSel = (s: { color?: string; width?: number; size?: number; arrow?: ArrowStyle }) => {
     if (!sel) return;
     const id = sel.id;
     change((d) => {
@@ -894,6 +978,7 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
             {sel ? (
               <>
                 <span className="px-1 font-medium text-ac-text">{selName}</span>
+                {sel.kind === "arrow" && <ArrowStylePicker value={(sel as { style?: ArrowStyle }).style ?? "straight"} onPick={pickArrow} />}
                 {sel.kind === "counter" && (
                   <>
                     <IconButton label="Earlier step" className="size-7" onClick={() => shiftSel(-1)}>
@@ -930,6 +1015,11 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
                 <Button size="sm" variant="ghost" onClick={() => change((d) => ({ ...d, crop: null }))}>
                   Remove crop
                 </Button>
+              </>
+            ) : tool === "arrow" ? (
+              <>
+                <ArrowStylePicker value={arrowStyle} onPick={pickArrow} />
+                <span className="truncate px-1 text-ac-muted">{arrowStyle === "curved" ? "Drag on the image; to bend it more or less, select it (V) and pull its middle handle" : "Drag on the image; ⇧ keeps it to 45°"}</span>
               </>
             ) : (
               <span className="truncate px-1 text-ac-muted">{tool === "select" ? "Click a mark or press Tab to select it, drag or arrow keys to move it, Delete removes it" : `${toolLabel}: drag on the image${tool === "text" || tool === "counter" ? " — or click" : ""}. Marks stay editable: ⌘-click or V to select, Tab to walk them, double-click a text to change it`}</span>

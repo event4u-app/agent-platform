@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backingScale, boundsOf, commit, counterNumbers, current, handlesOf, historyOf, hitTest, nextOrder, paint, rectOf, redo, removeMark, reorder, resizeBox, resizeMark, restyle, shiftStep, snap45, translate, undo, unitOf, worthKeeping, zoomStep, HIGHLIGHT_SCREEN, type Doc, type Mark } from "./annotate.js";
+import { bendFor, curveAt, curveControl, defaultBend, pathOf, textBand, backingScale, boundsOf, commit, counterNumbers, current, handlesOf, historyOf, hitTest, nextOrder, paint, rectOf, redo, removeMark, reorder, resizeBox, resizeMark, restyle, shiftStep, snap45, translate, undo, unitOf, worthKeeping, zoomStep, HIGHLIGHT_SCREEN, type ArrowMark, type Doc, type Mark } from "./annotate.js";
 import { base64Of, mediaTypeOf } from "./image-source.js";
 import { matchSent } from "../chatview.js";
 
@@ -176,5 +176,60 @@ describe("matchSent", () => {
     expect(matchSent(sent, new Set([0]), { text: " look ", images: 1 })).toBe(1);
     expect(matchSent(sent, new Set(), { text: "two", images: 1 })).toBe(-1);
     expect(matchSent(sent, new Set(), { text: "other", images: 1 })).toBe(-1);
+  });
+});
+
+describe("arrow styles (owner, 2026-11-30, after CleanShot)", () => {
+  const curved = (bend: number): ArrowMark => ({ id: "c", kind: "arrow", color: "#f00", width: 4, a: pt(0, 0), b: pt(200, 0), style: "curved", bend });
+
+  it("the middle handle sits on the curve, and dragging it there gives back the same bend", () => {
+    const c = curveControl(pt(0, 0), pt(200, 0), 40);
+    const mid = curveAt(pt(0, 0), c, pt(200, 0), 0.5);
+    expect(mid.x).toBeCloseTo(100);
+    expect(Math.abs(mid.y)).toBeCloseTo(40);
+    expect(bendFor(pt(0, 0), pt(200, 0), mid)).toBeCloseTo(40);
+    expect(handlesOf(curved(40)).map((h) => h.h)).toEqual(["a", "b", "c"]);
+    expect((handlesOf(curved(40)).find((h) => h.h === "c")!.at.x)).toBeCloseTo(100);
+    const bent = resizeMark(curved(40), "c", pt(100, -70)) as { bend: number };
+    expect(Math.abs(bent.bend)).toBeCloseTo(70);
+  });
+
+  it("a bent arrow is hit along its curve, not along the straight line under it; its bounds take the bulge", () => {
+    const m = curved(60);
+    const onCurve = pathOf(m)[12];
+    expect(hitTest([m], onCurve, 2)?.id).toBe("c");
+    expect(hitTest([m], pt(100, 0), 2)).toBeNull();
+    expect(boundsOf(m).h).toBeGreaterThan(50);
+    expect(boundsOf({ ...m, style: "straight" } satisfies ArrowMark).h).toBe(0);
+  });
+
+  it("restyling to curved bends a straight arrow by a fifth of its length; other styles keep it straight", () => {
+    const straight: Mark = { id: "s", kind: "arrow", color: "#f00", width: 4, a: pt(0, 0), b: pt(100, 0) };
+    expect(restyle(straight, { arrow: "curved" })).toMatchObject({ style: "curved", bend: defaultBend(pt(0, 0), pt(100, 0)) });
+    expect(defaultBend(pt(0, 0), pt(100, 0))).toBeCloseTo(20);
+    expect(handlesOf(restyle(straight, { arrow: "double" })).map((h) => h.h)).toEqual(["a", "b"]);
+    const line: Mark = { id: "l", kind: "line", color: "#f00", width: 4, a: pt(0, 0), b: pt(100, 0) };
+    expect(restyle(line, { arrow: "curved" })).toBe(line);
+  });
+});
+
+describe("textBand: the highlighter fits the text line it was drawn over", () => {
+  const rows = (n: number, inked: Array<[number, number]>, v = 40) => Array.from({ length: n }, (_, i) => (inked.some(([a, b]) => i >= a && i <= b) ? v : 1));
+
+  it("takes the inked band around the middle, bridges a descender's gap, pads a little", () => {
+    const ink = rows(60, [[22, 34], [37, 38]]);
+    expect(textBand(ink)).toEqual({ top: 19, bottom: 41 }); // 22–38 bridged, padded by a fifth of its 17 rows
+  });
+
+  it("picks the line nearest the middle when the drag spans two lines", () => {
+    const ink = rows(80, [[5, 15], [42, 54]]);
+    const band = textBand(ink)!;
+    expect(band.top).toBeGreaterThan(30);
+    expect(band.bottom).toBeLessThan(62);
+  });
+
+  it("an area without text-like contrast is left as drawn", () => {
+    expect(textBand(rows(40, []).map(() => 0))).toBeNull();
+    expect(textBand([])).toBeNull();
   });
 });

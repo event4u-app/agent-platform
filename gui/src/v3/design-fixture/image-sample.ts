@@ -37,7 +37,7 @@ export const SAMPLE_MARKS: Doc = {
     { id: "box", kind: "rect", color: "#ef4444", width: 4, a: { x: 70, y: 42 }, b: { x: 350, y: 106 } },
     { id: "s1", kind: "counter", color: "#ef4444", size: 30, at: { x: 362, y: 238 }, order: 1 },
     { id: "s2", kind: "counter", color: "#ef4444", size: 30, at: { x: 362, y: 334 }, order: 2 },
-    { id: "arrow", kind: "arrow", color: "#ef4444", width: 4, a: { x: 470, y: 230 }, b: { x: 400, y: 238 } },
+    { id: "arrow", kind: "arrow", color: "#ef4444", width: 4, a: { x: 470, y: 230 }, b: { x: 400, y: 238 }, style: "curved", bend: -18 },
     { id: "hide", kind: "pixelate", a: { x: 380, y: 52 }, b: { x: 570, y: 96 } },
     { id: "note", kind: "text", color: "#ef4444", size: 26, at: { x: 480, y: 214 }, text: "54% already?" },
   ],

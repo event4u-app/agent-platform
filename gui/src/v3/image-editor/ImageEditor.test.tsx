@@ -259,6 +259,27 @@ describe("marks stay editable objects", () => {
   });
 });
 
+describe("arrow styles", () => {
+  it("a style picked before drawing makes the arrow; a bent one has a middle handle; the selection restyles in one undo step", async () => {
+    await open();
+    const style = () => screen.getByRole("radiogroup", { name: "Arrow style" }).querySelector('[aria-checked="true"]')?.getAttribute("aria-label");
+    expect(style()).toBe("Arrow");
+    fireEvent.click(screen.getByRole("radio", { name: "Curved arrow" }));
+    expect(style()).toBe("Curved arrow");
+    drag([40, 40], [240, 40]);
+    expect(screen.getByRole("status").textContent).toMatch(/^Arrow /);
+    // Handles show with the select tool, so the next drag with the arrow tool starts a new arrow.
+    expect(handle("c")).toBeNull();
+    key("v");
+    expect(handle("c")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Double arrow" }));
+    expect(handle("c")).toBeNull();
+    expect(style()).toBe("Double arrow");
+    fireEvent.click(btn(/^Undo/));
+    expect(handle("c")).toBeTruthy();
+  });
+});
+
 describe("numbered steps and the highlighter", () => {
   it("a step keeps its number when it is layered; Earlier / Later change its place in the sequence; deleting renumbers", async () => {
     await open();

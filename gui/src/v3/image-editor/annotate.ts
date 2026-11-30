@@ -12,8 +12,14 @@ export type AreaKind = "pixelate" | "blur" | "spotlight";
 
 /** Two-corner marks: drawn by dragging from `a` to `b`. */
 type Span = { a: Pt; b: Pt };
+
+/** An arrow's look, after CleanShot's four (owner, 2026-11-30): a filled head, an open V, a head at both ends,
+ *  or bent — `bend` is how far the curve's middle stands off the straight line, signed, in image pixels. */
+export type ArrowStyle = "straight" | "open" | "double" | "curved";
+export const ARROW_STYLES: readonly ArrowStyle[] = ["straight", "open", "double", "curved"];
+
 export type Mark = { id: string } & (
-  | ({ kind: ShapeKind; color: string; width: number } & Span)
+  | ({ kind: ShapeKind; color: string; width: number; style?: ArrowStyle; bend?: number } & Span)
   | ({ kind: "highlight"; color: string } & Span)
   | ({ kind: AreaKind } & Span)
   | { kind: "pen"; color: string; width: number; points: Pt[] }
@@ -23,6 +29,8 @@ export type Mark = { id: string } & (
   | { kind: "counter"; color: string; size: number; at: Pt; order: number }
 );
 export type Kind = Mark["kind"];
+/** An arrow: a two-corner shape whose kind is "arrow". */
+export type ArrowMark = Extract<Mark, { kind: ShapeKind }> & { kind: "arrow" };
 
 /** What undo steps through: the marks (in paint order, last on top) and the crop. */
 export interface Doc {
@@ -37,6 +45,32 @@ export const newId = (): string => `m${Date.now().toString(36)}-${(seq++).toStri
 /** The box two corners span, whichever way the drag went. Pure. */
 export function rectOf(a: Pt, b: Pt): Rect {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+}
+
+/** A bent arrow's control point: the chord's middle, moved `bend` along the chord's left normal. Pure. */
+export function curveControl(a: Pt, b: Pt, bend: number): Pt {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  return { x: (a.x + b.x) / 2 - (dy / len) * bend * 2, y: (a.y + b.y) / 2 + (dx / len) * bend * 2 };
+}
+/** The point at `t` on the quadratic curve a → b bent through `c`. Pure. */
+export const curveAt = (a: Pt, c: Pt, b: Pt, t: number): Pt => ({ x: (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * c.x + t * t * b.x, y: (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * c.y + t * t * b.y });
+/** The bend a curve's middle at `p` gives the arrow a → b: the inverse of the middle of `curveControl`. Pure. */
+export function bendFor(a: Pt, b: Pt, p: Pt): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  return ((p.x - (a.x + b.x) / 2) * -dy + (p.y - (a.y + b.y) / 2) * dx) / len;
+}
+/** A bent arrow's default bend: a fifth of its length. Pure. */
+export const defaultBend = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y) / 5;
+const isCurved = (m: Mark): m is ArrowMark & { bend: number } => m.kind === "arrow" && m.style === "curved" && typeof m.bend === "number" && m.bend !== 0;
+/** A mark's line as points: the curve sampled for a bent arrow, else its two ends. Pure. */
+export function pathOf(m: Extract<Mark, { a: Pt; b: Pt }>, steps = 24): Pt[] {
+  if (!isCurved(m)) return [m.a, m.b];
+  const c = curveControl(m.a, m.b, m.bend);
+  return Array.from({ length: steps + 1 }, (_, i) => curveAt(m.a, c, m.b, i / steps));
 }
 
 /** The image's stroke unit: lines stay as thick to the eye on a small crop as on a 5K screenshot. Pure. */
@@ -130,6 +164,11 @@ export function boundsOf(m: Mark, measure: Measure = estimateWidth): Rect {
     }
     case "counter":
       return { x: m.at.x - m.size / 2, y: m.at.y - m.size / 2, w: m.size, h: m.size };
+    case "arrow": {
+      if (!isCurved(m)) return rectOf(m.a, m.b);
+      const pts = pathOf(m);
+      return rectOf({ x: Math.min(...pts.map((q) => q.x)), y: Math.min(...pts.map((q) => q.y)) }, { x: Math.max(...pts.map((q) => q.x)), y: Math.max(...pts.map((q) => q.y)) });
+    }
     default:
       return rectOf(m.a, m.b);
   }
@@ -150,8 +189,10 @@ export function distToSegment(p: Pt, a: Pt, b: Pt): number {
 function onMark(m: Mark, p: Pt, tol: number, measure: Measure): boolean {
   switch (m.kind) {
     case "arrow":
-    case "line":
-      return distToSegment(p, m.a, m.b) <= tol + m.width / 2;
+    case "line": {
+      const pts = pathOf(m);
+      return pts.some((q, i) => i > 0 && distToSegment(p, pts[i - 1], q) <= tol + m.width / 2);
+    }
     case "rect": {
       const r = rectOf(m.a, m.b);
       const t = tol + m.width / 2;
@@ -208,8 +249,8 @@ export function moveRectWithin(r: Rect, dx: number, dy: number, w: number, h: nu
   return { ...r, x: Math.min(Math.max(0, r.x + dx), Math.max(0, w - r.w)), y: Math.min(Math.max(0, r.y + dy), Math.max(0, h - r.h)) };
 }
 
-/** End points (`a`, `b`) for arrows and lines; edges and corners for boxes. */
-export type Handle = "a" | "b" | "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+/** End points (`a`, `b`) for arrows and lines, `c` the middle of a bent arrow; edges and corners for boxes. */
+export type Handle = "a" | "b" | "c" | "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 export const CORNERS = ["nw", "ne", "se", "sw"] as const;
 export const BOX_HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
 type Corner = (typeof CORNERS)[number];
@@ -226,11 +267,13 @@ export function handlePoint(r: Rect, h: Handle): Pt {
 export const reshapeOf = (k: Kind): "ends" | "box" | "scale" => (k === "arrow" || k === "line" ? "ends" : k === "pen" || k === "text" || k === "counter" ? "scale" : "box");
 
 export function handlesOf(m: Mark, measure: Measure = estimateWidth): { h: Handle; at: Pt }[] {
-  if (m.kind === "arrow" || m.kind === "line")
-    return [
+  if (m.kind === "arrow" || m.kind === "line") {
+    const ends: { h: Handle; at: Pt }[] = [
       { h: "a", at: m.a },
       { h: "b", at: m.b },
     ];
+    return isCurved(m) ? [...ends, { h: "c", at: curveAt(m.a, curveControl(m.a, m.b, m.bend), m.b, 0.5) }] : ends;
+  }
   const r = boundsOf(m, measure);
   const list: readonly Handle[] = reshapeOf(m.kind) === "box" ? BOX_HANDLES : CORNERS;
   return list.map((h) => ({ h, at: handlePoint(r, h) }));
@@ -273,6 +316,7 @@ export function resizeMark(orig: Mark, h: Handle, p: Pt, shift = false, measure:
   if (orig.kind === "arrow" || orig.kind === "line") {
     if (h === "a") return { ...orig, a: shift ? snap45(orig.b, p) : p };
     if (h === "b") return { ...orig, b: shift ? snap45(orig.a, p) : p };
+    if (h === "c" && orig.kind === "arrow" && orig.style === "curved") return { ...orig, bend: bendFor(orig.a, orig.b, p) };
     return orig;
   }
   if (orig.kind === "pen" || orig.kind === "text" || orig.kind === "counter") {
@@ -292,7 +336,11 @@ export function resizeMark(orig: Mark, h: Handle, p: Pt, shift = false, measure:
 }
 
 /** The mark with a new colour and/or size; marks without a colour (pixelate, blur, spotlight) keep theirs. Pure. */
-export function restyle(m: Mark, s: { color?: string; width?: number; size?: number }): Mark {
+export function restyle(m: Mark, s: { color?: string; width?: number; size?: number; arrow?: ArrowStyle }): Mark {
+  if (s.arrow && m.kind === "arrow") {
+    const bend = s.arrow === "curved" ? (m.bend || defaultBend(m.a, m.b)) : m.bend;
+    return restyle({ ...m, style: s.arrow, ...(bend !== undefined ? { bend } : {}) }, { ...s, arrow: undefined });
+  }
   switch (m.kind) {
     case "pixelate":
     case "blur":
@@ -304,6 +352,8 @@ export function restyle(m: Mark, s: { color?: string; width?: number; size?: num
     case "counter":
       return { ...m, ...(s.color ? { color: s.color } : {}), ...(s.size ? { size: s.size } : {}) };
     default:
+      // Nothing that applies to this mark (an arrow's style on a line): the same mark, so no empty undo step.
+      if (!s.color && !s.width) return m;
       return { ...m, ...(s.color ? { color: s.color } : {}), ...(s.width ? { width: s.width } : {}) };
   }
 }
@@ -347,20 +397,75 @@ function coarsen(ctx: CanvasRenderingContext2D, r: Rect, factor: number, smooth:
   }
 }
 
-function arrow(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, width: number) {
-  const ang = Math.atan2(b.y - a.y, b.x - a.x);
-  const head = Math.max(10, width * 4.5);
-  const back = { x: b.x - Math.cos(ang) * head * 0.8, y: b.y - Math.sin(ang) * head * 0.8 };
+/** A head at `tip`, pointing along `from → tip`: filled, or an open V of the line's own width. Returns where the
+ *  line should stop so it does not poke through a filled head. */
+function head(ctx: CanvasRenderingContext2D, from: Pt, tip: Pt, width: number, open: boolean): Pt {
+  const ang = Math.atan2(tip.y - from.y, tip.x - from.x);
+  const size = Math.max(10, width * 4.5);
+  const l = { x: tip.x - Math.cos(ang - 0.45) * size, y: tip.y - Math.sin(ang - 0.45) * size };
+  const r = { x: tip.x - Math.cos(ang + 0.45) * size, y: tip.y - Math.sin(ang + 0.45) * size };
   ctx.beginPath();
-  ctx.moveTo(a.x, a.y);
-  ctx.lineTo(back.x, back.y);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(b.x, b.y);
-  ctx.lineTo(b.x - Math.cos(ang - 0.45) * head, b.y - Math.sin(ang - 0.45) * head);
-  ctx.lineTo(b.x - Math.cos(ang + 0.45) * head, b.y - Math.sin(ang + 0.45) * head);
+  ctx.moveTo(l.x, l.y);
+  ctx.lineTo(tip.x, tip.y);
+  ctx.lineTo(r.x, r.y);
+  if (open) {
+    ctx.stroke();
+    return tip;
+  }
   ctx.closePath();
   ctx.fill();
+  return { x: tip.x - Math.cos(ang) * size * 0.8, y: tip.y - Math.sin(ang) * size * 0.8 };
+}
+
+function arrow(ctx: CanvasRenderingContext2D, m: ArrowMark) {
+  const style = m.style ?? "straight";
+  if (isCurved(m)) {
+    const c = curveControl(m.a, m.b, m.bend);
+    // The head follows the curve's last stretch, so it points the way the line arrives.
+    const end = head(ctx, curveAt(m.a, c, m.b, 0.9), m.b, m.width, false);
+    ctx.beginPath();
+    ctx.moveTo(m.a.x, m.a.y);
+    ctx.quadraticCurveTo(c.x, c.y, end.x, end.y);
+    ctx.stroke();
+    return;
+  }
+  const open = style === "open";
+  const end = head(ctx, m.a, m.b, m.width, open);
+  const start = style === "double" ? head(ctx, m.b, m.a, m.width, false) : m.a;
+  ctx.beginPath();
+  ctx.moveTo(start.x, start.y);
+  ctx.lineTo(end.x, end.y);
+  ctx.stroke();
+}
+
+/** The text line a highlight was drawn over: from each pixel row's contrast (`ink`, top to bottom), the band of
+ *  rows with ink around the drawn area's middle, gaps of up to a quarter of its height bridged, padded a little.
+ *  Null when the area holds no text-like contrast, so the highlight stays as drawn. Pure. */
+export function textBand(ink: readonly number[]): { top: number; bottom: number } | null {
+  const max = Math.max(0, ...ink);
+  if (!(max > 0)) return null;
+  const on = ink.map((v) => v >= max * 0.25);
+  const mid = Math.floor(ink.length / 2);
+  // The run of inked rows nearest the middle.
+  let seed = -1;
+  for (let d = 0; d < ink.length && seed < 0; d++) {
+    if (on[mid - d]) seed = mid - d;
+    else if (on[mid + d]) seed = mid + d;
+  }
+  if (seed < 0) return null;
+  let top = seed;
+  let bottom = seed;
+  while (top > 0 && on[top - 1]) top--;
+  while (bottom < ink.length - 1 && on[bottom + 1]) bottom++;
+  // Bridge small gaps (a line's ascenders and descenders, the dots of i and j) that stay close to the run.
+  const gap = () => Math.max(2, Math.round((bottom - top + 1) / 4));
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (let i = bottom + 1; i < ink.length && i <= bottom + gap(); i++) if (on[i]) ((bottom = i), (grew = true));
+    for (let i = top - 1; i >= 0 && i >= top - gap(); i--) if (on[i]) ((top = i), (grew = true));
+  }
+  const pad = Math.max(1, Math.round((bottom - top + 1) * 0.2));
+  return { top: Math.max(0, top - pad), bottom: Math.min(ink.length - 1, bottom + pad) };
 }
 
 /** The highlighter's two passes: how strongly it tints light parts (multiply) and dark parts (screen). */
@@ -433,7 +538,7 @@ export function paint(ctx: CanvasRenderingContext2D, img: CanvasImageSource, mar
         ctx.strokeStyle = m.color;
         ctx.fillStyle = m.color;
         ctx.lineWidth = m.width;
-        if (m.kind === "arrow") arrow(ctx, m.a, m.b, m.width);
+        if (m.kind === "arrow") arrow(ctx, m as ArrowMark);
         else if (m.kind === "line") {
           ctx.beginPath();
           ctx.moveTo(m.a.x, m.a.y);
