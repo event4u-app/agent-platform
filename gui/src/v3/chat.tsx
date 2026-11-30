@@ -2,7 +2,7 @@
  *  the timeline of one session drawn from AS events. Read-only unless the
  *  caller passes the approval and question handlers (a bridged session). */
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, ChevronUp, ClipboardCopy, FolderGit2, Hand, ListChecks, MessageCircleQuestion, MessageSquare, TriangleAlert } from "lucide-react";
 
 import { cn } from "../lib/utils.js";
@@ -440,8 +440,19 @@ export function PromptStrip({ recent, first, loadFirst, latest = true, numbers }
       </div>
       {open && (
         <ol aria-label="Context" className="max-h-[50vh] overflow-y-auto border-t border-ac-line px-4 py-1.5">
-          {[...(head ? [{ k: "first", t: head, n: no ? 1 : null }] : []), ...recent.map((t, i) => ({ k: `r${i}`, t, n: no ? no[i] : null }))].map((m, i) => (
-            <li key={m.k} className={cn("flex py-1.5 text-xs leading-snug", i > 0 && "border-t border-ac-line")}>
+          {[...(head ? [{ k: "first", t: head, n: no ? 1 : null }] : []), ...recent.map((t, i) => ({ k: `r${i}`, t, n: no ? no[i] : null }))].map((m, i) => {
+            // Between the first message and the last five: the messages left out (owner, 2026-11-30: "ein … in der Mitte").
+            const skipped = i === 1 && head ? (no ? no[0] - 2 : null) : 0;
+            return (
+              <Fragment key={m.k}>
+                {skipped !== 0 && (
+                  <li role="separator" aria-label={skipped ? `${skipped} ${skipped === 1 ? "message" : "messages"} left out` : "Messages left out"} className="flex items-center gap-2 py-0.5 text-[10px] leading-3 text-ac-faint">
+                    <span className="h-px flex-1 bg-ac-line" />
+                    <span aria-hidden>{skipped ? `⋯ ${skipped} more` : "⋯"}</span>
+                    <span className="h-px flex-1 bg-ac-line" />
+                  </li>
+                )}
+            <li className={cn("flex py-1.5 text-xs leading-snug", i > 0 && skipped === 0 && "border-t border-ac-line")}>
               {/* Its number in the chat, in the icon's column so the texts stay aligned with the strip's (owner, 2026-11-30). */}
               <span data-prompt-no="" aria-hidden={!m.n} className={cn("w-7 shrink-0 whitespace-nowrap pr-1.5 text-right text-[10px] tabular-nums leading-[16.5px] text-ac-faint", m.k === "first" && "pt-3.5")}>
                 {m.n ? `#${m.n}` : ""}
@@ -454,7 +465,9 @@ export function PromptStrip({ recent, first, loadFirst, latest = true, numbers }
                 </span>
               </span>
             </li>
-          ))}
+              </Fragment>
+            );
+          })}
         </ol>
       )}
     </div>

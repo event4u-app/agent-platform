@@ -3,7 +3,7 @@
  *  terminal from Claude Code's own sticky line, which the strip replaces. */
 
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 import { ChatTimeline, PromptStrip, promptAbove, promptContext, promptNamed } from "./chat.js";
 import { topRow } from "./virtual.js";
@@ -91,8 +91,19 @@ describe("the messages' numbers (owner, 2026-11-30)", () => {
     render(<PromptStrip recent={["four", "five", "six"]} numbers={[176, 177, 178]} first="the first ask" />);
     expect(screen.getByText("Your last message (#178)")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show context" }));
-    const items = [...screen.getByRole("list", { name: "Context" }).querySelectorAll("li")];
+    const list = screen.getByRole("list", { name: "Context" });
+    const items = [...list.querySelectorAll("li:not([role=separator])")];
     expect(items.map((li) => li.querySelector("[data-prompt-no]")?.textContent)).toEqual(["#1", "#176", "#177", "#178"]);
+    // Between #1 and #176: a … over the line, saying how many are left out (owner, 2026-11-30).
+    const gap = within(list).getByRole("separator");
+    expect(gap.getAttribute("aria-label")).toBe("174 messages left out");
+    expect(gap.textContent).toBe("⋯ 174 more");
+    expect(list.children[1]).toBe(gap);
+  });
+  it("no … when nothing is left out: the first message is right before the five", () => {
+    render(<PromptStrip recent={["two", "three", "four", "five", "six"]} numbers={[2, 3, 4, 5, 6]} first="one" />);
+    fireEvent.click(screen.getByRole("button", { name: "Show context" }));
+    expect(screen.queryByRole("separator")).toBeNull();
   });
   it("an earlier message says its own number; without numbers there is none", () => {
     const { unmount } = render(<PromptStrip recent={["four"]} numbers={[40]} latest={false} first={null} />);
@@ -119,7 +130,7 @@ describe("PromptStrip — the compact hint's strip, for the last message (owner,
     expect(screen.queryByText("the first ask"), "no hover: only the button unfolds it").toBeNull();
     fireEvent.click(toggle);
     const list = screen.getByRole("list", { name: "Context" });
-    expect([...list.querySelectorAll("li")].map((li) => li.querySelector("[data-prompt-body]")?.textContent)).toEqual(["the first ask", "three", "four", "the long pinned one\nsecond line\nthird line"]);
+    expect([...list.querySelectorAll("li:not([role=separator])")].map((li) => li.querySelector("[data-prompt-body]")?.textContent)).toEqual(["the first ask", "three", "four", "the long pinned one\nsecond line\nthird line"]);
     expect(list.textContent).toContain("First message");
     // Labelled as small and faint as "Your last message" above it.
     const labels = screen.getAllByText(/^(First message|Your last message)$/);
