@@ -194,6 +194,42 @@ test("artefacts the platform keeps local never come back with a catch-up", () =>
   assert.equal(sync(f, "--check").status, 0);
 });
 
+test("a source that lags behind what was imported changes nothing", () => {
+  const f = fixture();
+  const old = git(f.old, "rev-parse", "main");
+  commit(f.old, "newer main work", { "src/newer.ts": body("newer") });
+  assert.equal(sync(f).status, 0);
+  const head = git(f.platform, "rev-parse", "HEAD");
+  const line = git(f.platform, "rev-parse", "line/switch");
+
+  git(f.old, "reset", "-q", "--hard", old);
+  const r = sync(f);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /switch: nothing newer, main there is behind the imported/);
+  assert.equal(git(f.platform, "rev-parse", "HEAD"), head);
+  assert.equal(git(f.platform, "rev-parse", "line/switch"), line);
+  assert.ok(fs.existsSync(path.join(f.platform, "apps/agent-switch/src/newer.ts")));
+});
+
+test("a source that left the imported history is refused, and the other line still comes", () => {
+  const f = fixture();
+  commit(f.old, "published", { "src/published.ts": body("published") });
+  assert.equal(sync(f).status, 0);
+  git(f.old, "reset", "-q", "--hard", "HEAD^");
+  commit(f.old, "something else", { "src/else.ts": body("else") });
+  git(f.old, "checkout", "-q", "dev/v3");
+  commit(f.old, "later v3 work", { "src/later.ts": body("later") });
+  const line = git(f.platform, "rev-parse", "line/switch");
+
+  const r = sync(f);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /switch: main there does not contain the imported/);
+  assert.equal(git(f.platform, "rev-parse", "line/switch"), line);
+  assert.ok(!fs.existsSync(path.join(f.platform, "apps/agent-switch/src/else.ts")));
+  assert.ok(fs.existsSync(path.join(f.platform, "apps/agent-switch/src/published.ts")));
+  assert.ok(fs.existsSync(path.join(f.platform, "apps/agent-nexus/src/later.ts")), r.stdout + r.stderr);
+});
+
 test("a conflict stops with an ordinary unfinished merge", () => {
   const f = fixture();
   assert.equal(sync(f).status, 0);

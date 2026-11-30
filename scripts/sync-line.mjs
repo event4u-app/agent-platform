@@ -174,8 +174,21 @@ function main(argv) {
     return missing ? 1 : 0;
   }
 
+  let refused = 0;
   for (const line of LINES) {
     const oldTip = git(["rev-parse", `refs/remotes/old/${line.branch}`]);
+    // A catch-up only moves forward: from any other tip it would take imported work back.
+    const previous = lastMoved(line, `refs/heads/line/${line.id}`);
+    const imported = previous && trailerOf(previous);
+    if (imported && !isAncestor(imported, oldTip)) {
+      if (isAncestor(oldTip, imported)) {
+        console.log(`${line.id}: nothing newer, ${line.branch} there is behind the imported ${imported.slice(0, 9)}`);
+        continue;
+      }
+      console.error(`${line.id}: ${line.branch} there does not contain the imported ${imported.slice(0, 9)}; bring the old repository's ${line.branch} up to date first`);
+      refused = 1;
+      continue;
+    }
     const moved = movedCommit(line, oldTip);
     const base = joinedBase(moved);
     if (base === moved) {
@@ -196,7 +209,7 @@ function main(argv) {
     }
     console.log(`${line.id}: ${base ? "caught up to" : "imported"} ${line.branch} at ${oldTip.slice(0, 9)}`);
   }
-  return 0;
+  return refused;
 }
 
 try {
