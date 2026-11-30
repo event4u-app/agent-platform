@@ -139,8 +139,9 @@ jobs:
         working-directory: apps/${{ inputs.module }}/gui
       - run: npm run build
         working-directory: apps/${{ inputs.module }}/gui
-      # Compile-check the Tauri Rust shell.
+      # Compile-check the Tauri Rust shell, then run its tests (CLI allowlist, terminal operations).
       - run: cargo check --manifest-path gui/src-tauri/Cargo.toml
+      - run: cargo test --manifest-path gui/src-tauri/Cargo.toml
 
   coverage:
     defaults:
