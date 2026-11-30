@@ -1,5 +1,5 @@
 // The platform repository holds the releases of two products. Agent Switch sees
-// only its own channel (platform roadmap 2.1).
+// only its own channel.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

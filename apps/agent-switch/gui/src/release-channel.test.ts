@@ -1,5 +1,5 @@
 // The platform repository holds the releases of two products. The app sees only
-// its own channel (platform roadmap 2.1).
+// its own channel.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TAG_PREFIX, UPDATE_REPO, fetchLatestRelease, parseReleases } from "./updates.js";

@@ -1,5 +1,5 @@
 // Every path of the product's state follows AGENT_SWITCH_HOME, so a test or a
-// development build cannot reach the installed product's data (platform 1.4).
+// development build cannot reach the installed product's data.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
