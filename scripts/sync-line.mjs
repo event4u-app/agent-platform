@@ -7,6 +7,9 @@
 // For each line it keeps a branch `line/<id>` whose commits are the old tip
 // moved into the module. Each moved commit has the old tip as a parent, so old
 // hashes stay reachable and `git log --follow` crosses the move.
+//
+// A branch that carries a catch-up is merged with a merge commit: a squash drops
+// the join, and the next run no longer knows what it already brought.
 import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
