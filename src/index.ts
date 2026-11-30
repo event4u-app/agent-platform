@@ -46,7 +46,6 @@ import {
 } from "./commands/profiles.js";
 import { cmdRebind } from "./commands/rebind.js";
 import { cmdAccounts } from "./commands/accounts.js";
-import { cmdMail } from "./commands/mail.js";
 import { cmdStore } from "./commands/store.js";
 import { cmdStatusline, cmdStatuslineCli } from "./commands/statusline.js";
 import { cmdFocus, cmdOpenDefault, cmdOpenTerminal, cmdOpenSession, cmdOpenTargets } from "./commands/open-in.js";
@@ -276,7 +275,8 @@ async function main(): Promise<void> {
       return cmdTooling(!!flags.json);
     case "doctor": return process.exit(await runDoctor(!!flags.json));
     case "accounts": return cmdAccounts(positional[0], flags);
-    case "mail": return cmdMail(positional[0], positional.slice(1), flags);
+    // Loaded on use: the mail clients pull in tls, net and http, which every other command would pay for at start.
+    case "mail": return (await import("./commands/mail.js")).cmdMail(positional[0], positional.slice(1), flags);
     case "auth-status": return cmdAuthStatus(providerExplicit ? providerId : undefined, !!flags.json);
     case "activity": return cmdActivity(flags);
     case "picks": return cmdPicks(flags);
