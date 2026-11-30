@@ -78,7 +78,6 @@ import {
 import { Account, LoginGateDeps, Verdict, WRONG_ACCOUNT_EXIT, accountIn, commitStaged, discardStaging, idNamesAccount, judgeSignIn, loginGate, makeStaging, signedInAt, sweepStaleStaging } from "../staged-login.js";
 import { adoptPin, pinSignIn, readPinAt } from "../account-pin.js";
 import { effectiveAccount, runRefusal } from "../lease.js";
-import { prepareMailLink } from "./mail.js";
 import { appWindowWrapperScript, signInEscape, useAppWindow } from "../sign-in-window.js";
 
 export function cmdAdd(providerId: ProviderId, name: string | undefined, browserId?: string, isolated = false, window?: string): void {
@@ -303,7 +302,7 @@ export async function cmdLogin(providerId: ProviderId, name: string | undefined,
   }
   const expected = gate.expected;
   // 6.4: the login mail, read by code, for the account the profile is pinned to; null = today's flow (6.6).
-  const mail = mailLink !== false && providerId === "claude" ? await prepareMailLink(providerId, n, expected.email, mailLink === "auto", appWindow ? "app" : "seat") : null;
+  const mail = mailLink !== false && providerId === "claude" ? await (await import("./mail.js")).prepareMailLink(providerId, n, expected.email, mailLink === "auto", appWindow ? "app" : "seat") : null;
   sweepStaleStaging(credentials);
   const staging = makeStaging(providerId, n);
   const cleanup = () => discardStaging(providerId, staging, credentials);
