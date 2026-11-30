@@ -224,7 +224,7 @@ fn main() {
             signin::signin_window,
             signin::signin_window_place,
             image_file::image_read,
-            image_save::image_save
+            image_save::image_save, image_save::image_export
         ])
         .on_window_event(|window, event| {
             // The tray popover closes as soon as it loses focus.

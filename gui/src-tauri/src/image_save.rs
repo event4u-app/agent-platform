@@ -87,6 +87,88 @@ pub fn image_save(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Re
     path.to_str().map(str::to_owned).ok_or_else(|| "the cache folder's path is not text".into())
 }
 
+/// The file name a saved copy gets from the image's own name: its stem, kept to letters, digits, space, dot,
+/// dash and underscore (anything else becomes a dash), at most 80 characters, with " (marked)" and ".png".
+fn export_name(name: &str, n: u32) -> String {
+    let stem = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let stem = stem.rsplit_once('.').map(|(s, _)| s).unwrap_or(stem);
+    let mut clean: String = stem.chars().map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '.' | '-' | '_') { c } else { '-' }).take(80).collect();
+    clean = clean.trim_matches(|c: char| c == '.' || c == ' ').to_string();
+    if clean.is_empty() {
+        clean = "image".into();
+    }
+    if n <= 1 { format!("{clean} (marked).png") } else { format!("{clean} (marked {n}).png") }
+}
+
+/// Writes a copy the user keeps into `dir`, never over a file already there: the next free name wins.
+fn export_into(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    if bytes.len() > MAX_BYTES {
+        return Err("larger than 20 MB".into());
+    }
+    if !bytes.starts_with(&PNG_MAGIC) {
+        return Err("not a PNG image".into());
+    }
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    for n in 1..1000 {
+        let path = dir.join(export_name(name, n));
+        match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut f) => {
+                f.write_all(bytes).map_err(|e| e.to_string())?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("too many copies with this name already".into())
+}
+
+/// Undoes encodeURIComponent; a malformed escape stays as it is.
+fn pct_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() && s.is_char_boundary(i + 3) {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Shows a saved file in the system's file manager; a failure here leaves the saved file as it is.
+fn reveal(path: &Path) {
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg("-R").arg(path).spawn();
+    #[cfg(target_os = "windows")]
+    let _ = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if let Some(dir) = path.parent() {
+        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+    }
+}
+
+/// "Save to Downloads" in the image editor: the PNG as the raw body, the image's name in the `x-image-name`
+/// header (only its stem is used, cleaned). Saved next to the user's downloads and shown there; the reply is
+/// the path written.
+#[tauri::command]
+pub fn image_export(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected the image's bytes".into());
+    };
+    let name = request.headers().get("x-image-name").and_then(|v| v.to_str().ok()).map(pct_decode).unwrap_or_default();
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    let path = export_into(&dir, &name, bytes)?;
+    reveal(&path);
+    path.to_str().map(str::to_owned).ok_or_else(|| "the downloads folder's path is not text".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,6 +204,22 @@ mod tests {
             assert_eq!(fs::metadata(&a).unwrap().permissions().mode() & 0o777, 0o600);
             assert_eq!(fs::metadata(&d).unwrap().permissions().mode() & 0o777, 0o700);
         }
+    }
+
+    #[test]
+    fn an_export_takes_the_next_free_name_and_never_overwrites() {
+        let d = dir("export");
+        let a = export_into(&d, "limits.png", &png(6)).unwrap();
+        assert_eq!(a.file_name().unwrap(), "limits (marked).png");
+        let b = export_into(&d, "limits.png", &png(7)).unwrap();
+        assert_eq!(b.file_name().unwrap(), "limits (marked 2).png");
+        assert_eq!(fs::read(&a).unwrap(), png(6), "the first copy is untouched");
+        assert_eq!(export_name("../../etc/pass:wd.png", 1), "pass-wd (marked).png");
+        assert_eq!(export_name("", 1), "image (marked).png");
+        assert_eq!(export_name("...", 1), "image (marked).png");
+        assert_eq!(export_name(&pct_decode("M%C3%BCller%20Liste.png"), 1), "Müller Liste (marked).png");
+        assert_eq!(pct_decode("100%"), "100%");
+        assert!(export_into(&d, "x.png", b"GIF89a....").unwrap_err().contains("not a PNG"));
     }
 
     #[test]

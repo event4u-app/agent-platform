@@ -37,3 +37,15 @@ export function bytesOf(base64: string): Uint8Array {
 export async function saveEditedImage(png: string): Promise<string> {
   return invoke<string>("image_save", bytesOf(png));
 }
+
+/** Saves a copy the user keeps into their Downloads folder (never over another file) and shows it there;
+ *  resolves to the path written. Only the stem of `name` is used. */
+export async function exportEditedImage(png: string, name: string): Promise<string> {
+  return invoke<string>("image_export", bytesOf(png), { headers: { "x-image-name": encodeURIComponent(name) } });
+}
+
+/** Puts an edited PNG (base64) on the clipboard as an image. */
+export async function copyEditedImage(png: string): Promise<void> {
+  const blob = new Blob([bytesOf(png) as Uint8Array<ArrayBuffer>], { type: "image/png" });
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+}
