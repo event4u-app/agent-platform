@@ -346,6 +346,15 @@ export async function sessionTimeline(
   return { events: Array.isArray(o.events) ? o.events : [], from: Number(o.from) || 0, total: Number(o.total) || 0, earlierPrompts: Number(o.earlierPrompts) || 0, hidden, version: typeof o.version === "string" ? o.version : null, newerThanFixtures: o.newerThanFixtures === true };
 }
 
+/** `timeline <session> --image <message> --index <n> --json`: one image of a user message from the transcript,
+ *  as a data URL; the timeline only counts them. The CLI checks the bytes and names their type. */
+export async function timelineImage(key: string, messageId: string, index: number): Promise<string> {
+  const o = JSON.parse(await runCli(["timeline", key, "--image", messageId, "--index", String(index), "--json"]));
+  const type = typeof o.mediaType === "string" ? o.mediaType : "";
+  if (!/^image\/(png|jpeg|gif|webp)$/.test(type) || typeof o.data !== "string" || !o.data) throw new Error(`image ${index} of ${messageId} could not be read`);
+  return `data:${type};base64,${o.data}`;
+}
+
 /** `timeline <session> --subagent <id> --json`: one subagent's own transcript, read-only; the CLI reads only its newest part. */
 export async function subagentTimeline(parent: string, agentId: string, limit = 400): Promise<{ events: import("./v3/timeline.js").AsEvent[]; from: number; total: number; version: string | null; newerThanFixtures: boolean; truncated: boolean }> {
   const o = JSON.parse(await runCli(["timeline", parent, "--subagent", agentId, "--json", "--limit", String(limit)]));

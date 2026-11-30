@@ -1,7 +1,7 @@
 /** The chat view of one session (spec §10.8): its timeline over the bridge and the composer. No header line of
  *  its own: model and mode are shown elsewhere in the view, and cost is wrong on a subscription (owner, 2026-11-30). */
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { ChatTimeline, copyRows } from "./chat.js";
 import { useCopySource } from "./copy-source.js";
@@ -14,6 +14,7 @@ import { ImageEditor } from "./image-editor/ImageEditor.js";
 import { dataUrl } from "./image-editor/image-source.js";
 import type { Attachment } from "./adapter/useBridge.js";
 import { cn } from "../lib/utils.js";
+import * as ipc from "../ipc.js";
 
 /** Messages sent from this window with their images' data URLs; the timeline only counts images. */
 interface Sent {
@@ -51,10 +52,29 @@ export const forgetOpenEditors = () => openEditors.clear();
 /** Tells one image from another for its draft, without hashing megabytes of data URL. Pure. */
 export const imageFingerprint = (src: string) => `${src.length}:${src.slice(-32)}`;
 
+/** Images of history messages read from transcripts, by session, message and index; the oldest go first, since each
+ *  can be megabytes. A failed read stays null until the window reloads rather than being asked again on every scroll. */
+const historyImages = new Map<string, Promise<string | null>>();
+const HISTORY_IMAGES_KEPT = 48;
+/** For tests: nothing read by an earlier one. */
+export const forgetHistoryImages = () => historyImages.clear();
+
+/** Image `index` of message `id` of session `key`, read once. */
+export function historyImage(read: (key: string, id: string, index: number) => Promise<string>, key: string, id: string, index: number): Promise<string | null> {
+  const k = `${key}#${id}#${index}`;
+  let p = historyImages.get(k);
+  if (!p) {
+    p = read(key, id, index).catch(() => null);
+    historyImages.set(k, p);
+    while (historyImages.size > HISTORY_IMAGES_KEPT) historyImages.delete(historyImages.keys().next().value as string);
+  }
+  return p;
+}
+
 /** What the agent is told when the user skips its question. */
 export const SKIPPED = "The user skipped this question in Agent Switch; go on without an answer or ask in the chat.";
 
-export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title }: { /** The session's title, for the editor sub-view's "Back to …". */ title?: string; /** The stop key's label (keys.stopTurn). */ stopKbd?: string; b: BridgeState & BridgeActions; /** The chat's key before the agent names its own; says which agent asks. */ sessionKey?: string; findFiles?: (query: string) => Promise<string[]>; worktreeOf?: (agentId: string) => string | null }) {
+export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title, readImage = ipc.timelineImage }: { /** Reads one image of a history message from the transcript. */ readImage?: typeof ipc.timelineImage; /** The session's title, for the editor sub-view's "Back to …". */ title?: string; /** The stop key's label (keys.stopTurn). */ stopKbd?: string; b: BridgeState & BridgeActions; /** The chat's key before the agent names its own; says which agent asks. */ sessionKey?: string; findFiles?: (query: string) => Promise<string[]>; worktreeOf?: (agentId: string) => string | null }) {
   const agent = (b.session?.key ?? sessionKey ?? "").startsWith("codex/") ? "Codex" : "Claude";
   const f = useMemo(() => fold(b.events), [b.events]);
   const running = b.status === "ready" && b.turnOpen;
@@ -103,6 +123,9 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title 
     redraw((n) => n + 1);
   };
   const openSent = (src: string, n: number) => open({ src, name: `Image ${n}` });
+  // Only a session with a transcript has history to read; a new chat's key is not one yet.
+  const historyKey = b.session?.key ?? null;
+  const loadImage = useCallback((id: string, index: number) => (historyKey ? historyImage(readImage, historyKey, id, index) : Promise.resolve(null)), [historyKey, readImage]);
   const openChip = (o: ImageOpen) => open({ src: o.src, name: o.name }, { apply: o.onApply, send: o.onSend });
   // Sent through this render's bridge: only the editor of the session shown here is ever rendered, so this is
   // that session's. A chip's editor sends through its composer (which also takes the chip off) while that
@@ -159,7 +182,7 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title 
         notice={notice}
         agent={agent}
         earlier={b.earlier ? { prompts: b.earlier.prompts, load: b.loadEarlier, all: b.allEvents } : null}
-        on={b.status === "ready" ? { approve: b.approve, deny: b.deny, answer: b.answer, skip: (id) => b.deny(id, SKIPPED), worktreeOf, stale: b.stale, imagesOf, openImage: openSent } : { worktreeOf, stale: b.stale, imagesOf, openImage: openSent, unanswerable: b.status === "starting" ? "Connecting…" : "This chat is not connected; open it again to answer." }}
+        on={b.status === "ready" ? { approve: b.approve, deny: b.deny, answer: b.answer, skip: (id) => b.deny(id, SKIPPED), worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage } : { worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage, unanswerable: b.status === "starting" ? "Connecting…" : "This chat is not connected; open it again to answer." }}
       />
       <Composer
         running={running}

@@ -79,6 +79,9 @@ const VALUE_FLAGS = new Set([
   "expect-push-url",
   "expect-repo",
   "subagent",
+  // `timeline <session> --image ID --index N`: one image of a user message.
+  "image",
+  "index",
   "since",
   // `mail add imap --preset P | --host H --port N --user U --address A`: an IMAP login mailbox's connection.
   // `login --window browser`: the account's browser instead of Agent Switch's sign-in window.

@@ -15,8 +15,9 @@ import { Markdown } from "./markdown/Markdown.js";
 import { fold, type AsEvent, type ChatRow, type DiffHunk } from "./timeline.js";
 import { VirtualList } from "./virtual.js";
 
-/** `shots`: the images' data URLs where this window still has them (sent from here); a click opens one. */
-export function Bubble({ children, images = 0, shots, onOpen }: { children: ReactNode; images?: number; shots?: readonly (string | null)[]; onOpen?: (src: string, n: number) => void }) {
+/** `shots`: the images' data URLs where this window has them (sent from here, or read from the transcript); a click
+ *  opens one. `loading`: they are still being read, so the count of the missing ones is not said yet. */
+export function Bubble({ children, images = 0, shots, onOpen, loading = false }: { children: ReactNode; images?: number; shots?: readonly (string | null)[]; onOpen?: (src: string, n: number) => void; loading?: boolean }) {
   const seen = (shots ?? []).filter((x): x is string => !!x);
   return (
     <div className="ml-auto w-fit max-w-[78%] whitespace-pre-wrap rounded-[10px] bg-ac-raise px-3.5 py-2 text-[13px] text-ac-text">
@@ -30,7 +31,7 @@ export function Bubble({ children, images = 0, shots, onOpen }: { children: Reac
         </div>
       )}
       {children}
-      {images > seen.length && <span className="mt-1 block text-[11px] text-ac-muted">{images === 1 ? "1 image" : `${images} images`}</span>}
+      {!loading && images > seen.length && <span className="mt-1 block text-[11px] text-ac-muted">{images === 1 ? "1 image" : `${images} images`}</span>}
     </div>
   );
 }
@@ -243,10 +244,32 @@ export function QuestionCard({ row, unanswerable = IN_TERMINAL, onAnswer, onSkip
   );
 }
 
+/** A user message from the history whose images this window never had: read from the transcript once its bubble is
+ *  drawn (the loader caches them), so a long conversation does not fetch every image up front. */
+function HistoryBubble({ id, text, images, load, onOpen }: { id: string; text: string; images: number; load: (id: string, index: number) => Promise<string | null>; onOpen?: (src: string, n: number) => void }) {
+  const [shots, setShots] = useState<(string | null)[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    setShots(null);
+    void Promise.all(Array.from({ length: images }, (_, i) => load(id, i).catch(() => null))).then((s) => live && setShots(s));
+    return () => {
+      live = false;
+    };
+  }, [id, images, load]);
+  return (
+    <Bubble images={images} shots={shots ?? undefined} loading={shots === null} onOpen={onOpen}>
+      {text}
+    </Bubble>
+  );
+}
+
 function ChatRowView({ row, on, agent }: { row: ChatRow; on: ChatHandlers; agent?: string }) {
   switch (row.k) {
-    case "user":
-      return <Bubble images={row.images} shots={row.images ? on.imagesOf?.(row) : undefined} onOpen={on.openImage}>{row.text}</Bubble>;
+    case "user": {
+      const shots = row.images ? on.imagesOf?.(row) : undefined;
+      if (!shots && row.images > 0 && on.loadImage) return <HistoryBubble id={row.id} text={row.text} images={row.images} load={on.loadImage} onOpen={on.openImage} />;
+      return <Bubble images={row.images} shots={shots} onOpen={on.openImage}>{row.text}</Bubble>;
+    }
     case "assistant":
       // Prose keeps a readable measure; a table may use the whole width of the chat.
       return <Markdown source={row.text} live={row.live} className={cn("[&>*]:max-w-[86%] [&>[data-md-table]]:max-w-full", row.live && "[&>*:last-child]:after:ml-0.5 [&>*:last-child]:after:animate-pulse [&>*:last-child]:after:content-['▍']")} />;
@@ -303,6 +326,8 @@ export interface ChatHandlers {
   imagesOf?: (row: { id: string; text: string; images: number }) => readonly (string | null)[] | undefined;
   /** Open an image of a message large (the image editor). */
   openImage?: (src: string, n: number) => void;
+  /** Image `index` of a history message, read from the session's transcript as a data URL; null when it cannot be. */
+  loadImage?: (id: string, index: number) => Promise<string | null>;
 }
 
 /** What a card from before the chat opened says: the new connection cannot answer it, a message can. */

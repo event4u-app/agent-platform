@@ -6,6 +6,7 @@
  *
  * `agent-switch timeline <session> [--json] [--limit N] [--before N] [--from N]` — the
  * same session's history, read-only (ADR-010). A page counts drawn rows, not events.
+ * `timeline <session> --image ID [--index N] --json`: one image of a user message, on demand.
  */
 
 import { sessionAgentConfigEnv } from "../agent-config-root.js";
@@ -20,7 +21,7 @@ import { AcpBridge, spawnAcp } from "../bridge/acp-bridge.js";
 import { findAcpSession, parseAcpKey, recordAcpSession } from "../acp-sessions.js";
 import { agentSearchPath } from "../agent-path.js";
 import { CLASS_LABEL, findAgent, type Agent } from "../agents.js";
-import { cleanStaging, stagingDir } from "../bridge/attachments.js";
+import { cleanStaging, MAX_ATTACHMENT_BYTES, sniffImage, stagingDir } from "../bridge/attachments.js";
 import { bridgeApplier, drainInbox } from "../bridge/inbox.js";
 import { clearPending, writePending, type PendingItem } from "../bridge/pending.js";
 import { liveSessions } from "../api.js";
@@ -33,7 +34,7 @@ import { restoreAfterChat } from "./view.js";
 import { configDir, die, readBinaryPath, readPromptSuggestions, requireProfile, ROOT } from "../profiles.js";
 import { provider as providerOf, type ProviderId } from "../providers.js";
 import { readSessionHeader } from "../sessions.js";
-import { fromClaudeText, readClaudeTranscript } from "../timeline/claude.js";
+import { findClaudeImage, fromClaudeText, readClaudeTranscript } from "../timeline/claude.js";
 import { readConfined, sessionFolder, subagentTranscript } from "../lineage.js";
 import { workflowAgentTranscript } from "../workflows.js";
 import * as fs from "node:fs";
@@ -178,9 +179,39 @@ export function readSubagentTimeline(transcript: string, agentId: string, maxByt
   return { ...fromClaudeText(read.text, { sidechain: true }), truncated: read.size > maxBytes };
 }
 
+/**
+ * One image of one user message, read from a Claude transcript on demand: the timeline only counts
+ * them, so a page stays small. Only a base64 image block whose bytes are PNG, JPEG, GIF or WEBP and
+ * at most MAX_ATTACHMENT_BYTES; the type is the one its bytes show, never the one the line claims.
+ * Throws for anything else.
+ */
+export function readTranscriptImage(file: string, messageId: string, index: number): { mediaType: string; data: string } {
+  const src = findClaudeImage(fs.readFileSync(file, "utf8"), messageId, index);
+  if (!src) throw new Error(`message ${messageId} has no image ${index} in this session's transcript`);
+  if (src.sourceType !== "base64") throw new Error(`image ${index} of message ${messageId} is not stored in the transcript`);
+  const data = src.data.replace(/\s+/g, "");
+  if (data.length > Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4) throw new Error(`image ${index} of message ${messageId} is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB`);
+  if (!data || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new Error(`image ${index} of message ${messageId} is not valid base64`);
+  const mediaType = sniffImage(Buffer.from(data.slice(0, 16), "base64"));
+  if (!mediaType) throw new Error(`image ${index} of message ${messageId} is not a PNG, JPEG, GIF or WEBP image`);
+  return { mediaType, data };
+}
+
 export async function cmdTimeline(arg: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
-  if (!arg) die("usage: agent-switch timeline <session> [--subagent ID] [--json] [--limit N] [--before N] [--from N]");
+  if (!arg) die("usage: agent-switch timeline <session> [--subagent ID] [--json] [--limit N] [--before N] [--from N] | --image MESSAGE_ID [--index N] --json");
   const t = target(arg);
+  if (flags.image !== undefined) {
+    if (typeof flags.image !== "string") die("usage: agent-switch timeline <session> --image MESSAGE_ID [--index N] --json");
+    if (t.provider !== "claude" || !t.transcript) die("--image reads images of Claude transcripts only");
+    if (typeof flags.subagent === "string" || flags.subagent === true) die("--image reads the session's own transcript, not a subagent's");
+    const index = flags.index === undefined ? 0 : typeof flags.index === "string" && /^\d+$/.test(flags.index) ? Number(flags.index) : -1;
+    if (index < 0) die("--index takes a whole number from 0");
+    try {
+      return void console.log(JSON.stringify(readTranscriptImage(t.transcript, flags.image, index)));
+    } catch (err) {
+      die((err as Error).message);
+    }
+  }
   let events: AsEvent[];
   let version: string | null = null;
   let newerThanFixtures = false;

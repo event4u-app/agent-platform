@@ -270,3 +270,37 @@ export function compareVersions(a: string, b: string): number {
   }
   return 0;
 }
+
+/** What `findClaudeImage` hands back: the block's source as the transcript stores it, unchecked. */
+export interface ClaudeImageSource {
+  sourceType: string;
+  mediaType: string;
+  data: string;
+}
+
+/**
+ * Image block `index` of the user message `messageId` (its line's `uuid` or `message.id`, as the
+ * timeline names it) in transcript text; null when that message or block is not there. Only the
+ * user's own lines: no subagent's, no tool result's. The caller checks what it got. Pure.
+ */
+export function findClaudeImage(text: string, messageId: string, index: number): ClaudeImageSource | null {
+  if (!messageId || !Number.isInteger(index) || index < 0) return null;
+  const needle = JSON.stringify(messageId);
+  for (const line of text.split("\n")) {
+    // A transcript holds megabytes of other lines; only one names this message.
+    if (!line.includes(needle)) continue;
+    let e: Json;
+    try {
+      e = obj(JSON.parse(line));
+    } catch {
+      continue;
+    }
+    if (str(e.type) !== "user" || e.isSidechain === true || e.isMeta === true) continue;
+    const msg = obj(e.message);
+    if (str(e.uuid) !== messageId && !(str(msg.id) === messageId && !str(e.uuid))) continue;
+    const images = arr(msg.content).map(obj).filter((b) => b.type === "image");
+    const src = images[index] ? obj(images[index].source) : null;
+    return src ? { sourceType: str(src.type), mediaType: str(src.media_type), data: str(src.data) } : null;
+  }
+  return null;
+}
