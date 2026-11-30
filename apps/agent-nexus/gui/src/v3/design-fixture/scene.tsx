@@ -18,6 +18,7 @@ import { ChatTimeline, PromptStrip } from "../chat.js";
 import { Composer } from "../composer.js";
 import { ImageEditor } from "../image-editor/ImageEditor.js";
 import { SAMPLE_IMAGE, SAMPLE_MARKS } from "./image-sample.js";
+import { THEME_SHOTS } from "./theme-shots.js";
 import { addTerminalImages, forgetTerminalImages } from "../terminal-images.js";
 import type { TerminalImageIo } from "../workbench.js";
 
@@ -483,6 +484,12 @@ function useLongChat(topic: Parameters<typeof longChat>[1] = "store") {
   return { events, running, send };
 }
 
+/** A message's screenshots as the transcript gives them (the Theme system chat's four); a click opens one in the editor. */
+const CHAT_IMAGES = (open: (e: { src: string; name: string }) => void) => ({
+  loadImage: async (_id: string, index: number) => THEME_SHOTS[index]?.src ?? null,
+  openImage: (src: string) => open({ src, name: THEME_SHOTS.find((x) => x.src === src)?.name ?? "image.png" }),
+});
+
 /** The tokens each reply used, as Claude Code's transcript reports them (made up, steady per reply). */
 function withUsage(events: readonly AsEvent[]): AsEvent[] {
   const out: AsEvent[] = [];
@@ -534,7 +541,10 @@ function FixtureTerminal({ sessionKey: key, vars, events }: { sessionKey: string
 /** One board: the real v3 window, or one of the screens that live outside it, on fixture data. */
 export function Scene({ view = "main", theme = "darcula", accent = "theme", health, away, chat, platform, layout, board, long, image, terminalImages }: SceneOptions) {
   // Back leaves the editor for the chat, as in the app.
-  const [imageOpen, setImageOpen] = useState(!!image);
+  // The image open in the editor, in place of the chat: the board's marked screenshot, or one a message was sent with.
+  const [editing, setEditing] = useState<{ src: string; name: string; seed?: typeof SAMPLE_MARKS } | null>(image ? { src: SAMPLE_IMAGE, name: "limits.png", seed: SAMPLE_MARKS } : null);
+  const closeEditor = () => setEditing(null);
+  const chatImages = useMemo(() => CHAT_IMAGES(setEditing), []);
   // Every board starts with empty strips; this one with a screenshot dropped on each hosted terminal.
   useState(() => {
     forgetTerminalImages();
@@ -583,12 +593,12 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
         ) : (
           <ExternalBody facts={<p>as-hook p95 benchmark · ~/code/agent-switch · perf/as-hook</p>} lastLine="as-hook is 6.7× faster at p95 (6.2 ms vs 41.8 ms)." />
         )
-      ) : inChat(key) && imageOpen ? (
-        <ImageEditor src={SAMPLE_IMAGE} name="limits.png" parentTitle={SESSIONS.find((x) => x.key === key)?.title ?? key} seed={SAMPLE_MARKS} showcase={image === "selected" ? { selected: "arrow" } : image === "docked" ? { bars: { tools: { dock: "left" }, options: { attached: true } } } : undefined} onBack={() => setImageOpen(false)} onApply={() => setImageOpen(false)} onSend={() => setImageOpen(false)} />
+      ) : inChat(key) && editing ? (
+        <ImageEditor key={editing.src} src={editing.src} name={editing.name} parentTitle={SESSIONS.find((x) => x.key === key)?.title ?? key} seed={editing.seed} showcase={image === "selected" ? { selected: "arrow" } : image === "docked" ? { bars: { tools: { dock: "left" }, options: { attached: true } } } : undefined} onBack={closeEditor} onApply={closeEditor} onSend={closeEditor} />
       ) : inChat(key) ? (
         // As the app's ChatView: the timeline, then the message box (copy is in ⋯, proposal C).
         <div className="flex h-full min-h-0 flex-col bg-ac-bg">
-          <ChatTimeline events={chatOf(key)} copyBar={false} />
+          <ChatTimeline events={chatOf(key)} copyBar={false} on={chatImages} />
           <Composer running={!!runOf(key)?.running} queued={0} mode="default" onMode={() => {}} onSend={runOf(key)?.send ?? (() => {})} onStop={() => {}} />
         </div>
       ) : (

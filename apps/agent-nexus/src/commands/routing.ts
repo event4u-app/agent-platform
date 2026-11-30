@@ -44,8 +44,7 @@ import { askLines, canAsk, parseChoice } from "../unbound-ask.js";
 import * as readline from "node:readline";
 import { GUARD_POLICIES, GUARD_REFUSED_EXIT, GuardPolicy, OVERRIDE_ENV, isGuardPolicy } from "../single-load.js";
 import { mappingRows, normalizeRemoteKey, remoteRows, removeMapping, removeRemoteMapping, resolveMapping, setMapping, setPaused, setRemoteMapping, normalizePath } from "../mappings.js";
-import { liveSessionPids, readProfileCredential } from "../api.js";
-import { credentialPlan } from "../balance.js";
+import { liveSessionPids } from "../api.js";
 import { cachedUsage, checkSingleLoad, launch, logActivity, parseMemberArg, syncClaudeProfile, tildePath } from "./shared.js";
 
 /** Profile names are validated by `profileDir`, which exits on a bad name —
@@ -76,11 +75,9 @@ export function resolveDir(
     if (!seen.has(n)) seen.set(n, identity(providerId, n));
     return seen.get(n) ?? null;
   };
-  const plans = new Map<string, unknown>();
-  const planOf = (n: string) => {
-    if (!plans.has(n)) plans.set(n, profileExistsSafe(providerId, n) ? credentialPlan(readProfileCredential(configDir(providerId, n))) : undefined);
-    return plans.get(n);
-  };
+  const keyOf = (n: string) => (profileExistsSafe(providerId, n) ? accountKey(providerId, n) : null);
+  const excludedKeys = new Set(exclude.map(keyOf).filter((k): k is string => k !== null));
+  const excluded = (n: string) => exclude.includes(n) || (excludedKeys.size > 0 && excludedKeys.has(keyOf(n) ?? ""));
   const picked = resolveForDir({
     providerId,
     mapping: plain ? null : resolveMapping(cwd, providerId),
@@ -90,13 +87,11 @@ export function resolveDir(
     exists: (n) => profileExistsSafe(providerId, n),
     signedIn: (n) => signedInAs(n) !== null,
     // An excluded account is out for THIS start only — the caller just saw it
-    // fail (a limit, an outage) and asks for another one.
-    disabled: (n) => isDisabled(providerId, n) || exclude.includes(n),
+    // fail (a limit, an outage) and asks for another one. Its limits are the
+    // account's, so every profile signed into that same account is out too.
+    disabled: (n) => isDisabled(providerId, n) || excluded(n),
     sharesDefaultLogin: (n) => profileExistsSafe(providerId, n) && sharesDefaultLogin(providerId, n),
-    account: (n) => (profileExistsSafe(providerId, n) ? accountKey(providerId, n) : null),
-    // Read only for an account the balancer is about to weigh: on macOS each
-    // read is a keychain lookup, and this is every wrapped start's hot path.
-    ...(providerId === "claude" ? { plan: (n: string) => planOf(n) } : {}),
+    account: keyOf,
     pool: (id) => findPool(id),
     usage: (n) => cachedUsage(providerId, n),
     // Only providers that write a live-session signal can report one. A start
@@ -115,7 +110,7 @@ export function resolveDir(
   const r = picked.name ? { ...picked, identity: signedInAs(picked.name) } : picked;
   // The resolver says "disabled" for any account it may not use; name the
   // caller's exclusion as such so `picks` does not read like a setting changed.
-  return exclude.length === 0 ? r : { ...r, why: r.why.map((w) => w.replace(/^Skipped (\S+?\/(\S+)): disabled$/, (m, key, n) => (exclude.includes(n) && !isDisabled(providerId, n) ? `Skipped ${key}: excluded by the caller` : m))) };
+  return exclude.length === 0 ? r : { ...r, why: r.why.map((w) => w.replace(/^Skipped (\S+?\/(\S+)): disabled$/, (m, key, n) => (excluded(n) && !isDisabled(providerId, n) ? `Skipped ${key}: excluded by the caller` : m))) };
 }
 
 /**

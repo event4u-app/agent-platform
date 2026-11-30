@@ -177,6 +177,8 @@ export function transcriptScreen(rows: readonly ChatRow[], head: { model: string
       L.push([[""]]);
       prompts.push({ line: L.length, id: r.id });
       wrap(r.text, width - 2, "  ").forEach((l, i) => L.push(i ? [[l]] : [["> ", 8], [l]]));
+      // Images sent with the message, as Claude Code shows them in the terminal.
+      if (r.images) L.push([["  "], [Array.from({ length: r.images }, (_, k) => `[Image #${k + 1}]`).join(" "), 6]]);
       L.push([[""]]);
     } else if (r.k === "tool") {
       L.push([["● ", r.state === "failed" ? 1 : r.name === "Bash" ? 2 : 7], [r.name, undefined, true], [`(${r.summary})`, 8]]);
