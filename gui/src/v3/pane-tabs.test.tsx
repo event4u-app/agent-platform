@@ -156,6 +156,19 @@ describe("Needs you: Sessions | System (owner, 2026-11-25)", () => {
     expect(win.queryByText("asks you")).toBeNull();
   });
 
+  it("after working in Needs you, Current and 24h still open: a focused item pulls its tab forward once, not on every switch", () => {
+    const at = new Date(data().nowMs ?? Date.now()).toISOString();
+    const item = (id: string) => ({ id, kind: "limit" as const, subject: "claude/work", who: "work", what: id, verb: "Decide", since: at, version: "1" });
+    render(<V3Window data={{ ...data(), needs: [item("a"), item("b")] }} slots={slots} act={vi.fn()} needFocus={{ id: "a", n: 1 }} />);
+    const win = within(screen.getByLabelText("Sessions window"));
+    const checked = () => win.getAllByRole("radio").find((r) => r.getAttribute("aria-checked") === "true" && /^(Needs you|Current|24h)/.test(r.textContent ?? ""))?.textContent;
+    expect(checked()).toMatch(/^Needs you/);
+    paneTab("Current");
+    expect(checked()).toMatch(/^Current/);
+    paneTab("24h");
+    expect(checked()).toMatch(/^24h/);
+  });
+
   it("Needs you counts what waits, in one unit: its number is Sessions plus System", () => {
     const at = new Date(data().nowMs ?? Date.now()).toISOString();
     const item = (id: string, kind: "approval" | "ci" | "limit", subject: string) => ({ id, kind, subject, who: subject, what: id, verb: "Go", since: at, version: "1" });

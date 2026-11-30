@@ -1058,7 +1058,8 @@ export function V3Window({
           fill
           dense
           value={paneTab}
-          onChange={setPaneTab}
+          // Picking a tab by hand lets go of a focused item, or the focus effect would pull its tab straight back.
+          onChange={(t) => (t !== paneTab && setFocusedNeed(null), setPaneTab(t))}
           options={[
             { value: "you", label: <>Needs you <PaneCount n={sessionAsks + systemAsks} tone={sessionAsks + systemAsks ? "warn" : undefined} /></> },
             { value: "running", label: <>Current <PaneCount n={current.length} /></> },
