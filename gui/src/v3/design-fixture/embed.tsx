@@ -86,6 +86,8 @@ export const BOARDS: Record<string, Board> = {
   editors: { steps: [...SETTINGS, { click: "Open in" }] },
   agents: { steps: [...SETTINGS, { click: "Agents" }] },
   remote: { steps: [...SETTINGS, { click: "Remote" }] },
+  /** Settings › Login mail: the mailboxes the sign-in reads its login mail from (owner, 2026-11-30). */
+  "login-mail": { steps: [...SETTINGS, { click: "Login mail" }] },
   chat: { scene: { chat: true } },
   /** A long chat (40 turns, a long last reply) that opens at its end; send a message and the reply streams in (owner, 2026-11-29). */
   "chat-long": { scene: { chat: true, long: true } },

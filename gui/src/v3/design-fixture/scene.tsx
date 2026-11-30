@@ -18,6 +18,20 @@ import { ChatTimeline, PromptStrip } from "../chat.js";
 import { Composer } from "../composer.js";
 import { ImageEditor } from "../image-editor/ImageEditor.js";
 import { SAMPLE_IMAGE, SAMPLE_MARKS } from "./image-sample.js";
+import { LoginMailView } from "../login-mail.js";
+
+/** Settings › Login mail on made-up mailboxes (no IPC): Mail on this Mac, an IMAP box, one that lost its sign-in. */
+const LOGIN_MAILBOXES = [
+  { id: "mail-app", kind: "mail-app" as const, address: null, signedIn: true, addedAt: "2026-11-28T09:12:00Z" },
+  { id: "imap-work", kind: "imap" as const, address: "work@example.com", signedIn: true, addedAt: "2026-11-29T14:40:00Z", host: "imap.example.com", port: 993, user: "work@example.com" },
+  { id: "imap-old", kind: "imap" as const, address: "old@example.org", signedIn: false, addedAt: "2026-11-02T08:00:00Z", host: "imap.example.org", port: 993, user: "old@example.org" },
+];
+const LOGIN_MAIL_ON = {
+  add: async () => ({ event: "error" as const, message: "The canvas adds no mailbox." }),
+  test: async () => ({ ok: true as const, detail: "Signed in; the login mail would be read here." }),
+  remove: async () => {},
+  openUrl: () => {},
+};
 import { EarlierNotShown } from "../subagent-view.js";
 import { BoardPage } from "../board/BoardPage.js";
 import { BOARD_FIXTURE, BOARD_WON } from "./board-fixture.js";
@@ -563,7 +577,12 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
         ]}
       />
     ),
-    settings: (s) => <p className="text-[13px] text-ac-muted">{`(2.11 ${s} section)`}</p>,
+    settings: (s) =>
+      s === "Login mail" ? (
+        <LoginMailView rows={LOGIN_MAILBOXES} mailApp={{ running: true, accounts: ["me@example.com", "team@example.net"], error: null }} apps={{ microsoft: true, google: false }} on={LOGIN_MAIL_ON} />
+      ) : (
+        <p className="text-[13px] text-ac-muted">{`(2.11 ${s} section)`}</p>
+      ),
   };
   if (view === "markdown") {
     // Agent markdown (road-to-a-chat-that-reads-well 2.4): every fixture as an assistant reply.
