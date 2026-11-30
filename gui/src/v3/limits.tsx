@@ -243,7 +243,7 @@ export function LimitsStrip({ accounts, nowMs, openKey, currentKey, onOpen, onSi
     if (to != null) el.scrollTo?.({ top: Math.max(0, to), behavior: "smooth" });
   }, [currentKey, tab]);
   return (
-    <section aria-label="Limits" className="relative shrink-0 border-t border-ac-line px-1.5 pb-1.5 pt-1.5">
+    <section aria-label="Limits" className="relative shrink-0 rounded-t-[10px] bg-ac-panel px-1.5 pb-1.5 pt-1.5">
       {tools.length > 1 && (
         <div className="px-1">
           <Segmented

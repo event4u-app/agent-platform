@@ -17,7 +17,8 @@ describe("v3 design guard (spec §14)", () => {
 
   it("v3 code uses only the radii of spec §3.1", () => {
     // rounded-bl-md: the tree elbow (spec §5.2), the row radius on the connector's one corner.
-    const allowed = new Set(["rounded", "rounded-md", "rounded-xl", "rounded-full", "rounded-none", "rounded-[10px]", "rounded-t-md", "rounded-bl-md"]);
+    const allowed = new Set(["rounded", "rounded-md", "rounded-xl", "rounded-full", "rounded-none", "rounded-[10px]", "rounded-t-md", "rounded-bl-md", "rounded-b-[10px]", "rounded-t-[10px]"]);
+    // rounded-b-[10px] / rounded-t-[10px]: the Sessions window split into two islands (list, limits), the island radius on the inner edges.
     const bad: string[] = [];
     for (const f of SOURCES.filter((s) => s.path.startsWith("v3/"))) {
       for (const m of f.text.matchAll(/\brounded(?:-[a-z0-9[\]-]+)?/g)) {
