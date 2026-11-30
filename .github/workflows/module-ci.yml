@@ -48,6 +48,10 @@ jobs:
       # Contract tests (AGENT_SWITCH_CONTRACT_TESTS) stay opt-in / local — they need
       # a real Claude Code login and live network, so CI runs the unit suite only.
       - run: npm test
+      - name: Contract with agent-config
+        run: node --test ../../tests/contract/agent-config-link.test.mjs
+        env:
+          CONTRACT_MODULE: ${{ inputs.module }}
 
   relay:
     # The as-hook relay: its unit tests, the relay tests against the real binary,

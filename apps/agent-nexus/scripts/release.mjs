@@ -27,7 +27,15 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { PRODUCTS } from "../../../scripts/products.mjs";
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const MODULE = path.basename(ROOT);
+const { tagPrefix: TAG_PREFIX } = PRODUCTS[MODULE];
+// Releases made before the platform repository carry bare tags, imported under
+// this prefix. They belong to Agent Switch's history alone.
+const LEGACY_PREFIX = MODULE === "agent-switch" ? "legacy/switch/" : null;
+const TAG_PREFIXES = [TAG_PREFIX, LEGACY_PREFIX].filter(Boolean);
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
 const noPush = args.includes("--no-push");
@@ -73,7 +81,10 @@ function bumpVersion(baseV, kind) {
  *  unpublished/"burned" — npm never lets a burned version be republished). */
 function takenVersions() {
   const taken = new Set();
-  for (const t of git("tag").split("\n").map((x) => x.trim())) if (SEMVER.test(t)) taken.add(t);
+  for (const t of git("tag").split("\n").map((x) => x.trim())) {
+    const prefix = TAG_PREFIXES.find((p) => t.startsWith(p));
+    if (prefix && SEMVER.test(t.slice(prefix.length))) taken.add(t.slice(prefix.length));
+  }
   try {
     const out = execFileSync("npm", ["view", PACKAGE_NAME, "time", "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     for (const k of Object.keys(JSON.parse(out))) if (SEMVER.test(k)) taken.add(k);
@@ -88,13 +99,13 @@ function takenVersions() {
 function detectBump() {
   let since = null;
   try {
-    since = git("describe", "--tags", "--abbrev=0");
+    since = git("describe", "--tags", "--abbrev=0", ...TAG_PREFIXES.flatMap((p) => ["--match", `${p}*`]));
   } catch {
     since = null;
   }
   let log = "";
   try {
-    log = git("log", since ? `${since}..HEAD` : "HEAD", "--format=%B%x1e");
+    log = git("log", since ? `${since}..HEAD` : "HEAD", "--format=%B%x1e", "--", ".");
   } catch {
     log = "";
   }
@@ -140,7 +151,7 @@ while (taken.has(target)) {
 }
 if (skipped.length) note += `${note ? "; " : ""}skipped already-used ${skipped.join(", ")}`;
 
-const tag = target;
+const tag = `${TAG_PREFIX}${target}`;
 const isBump = target !== current;
 
 // ---------- preconditions ----------
@@ -204,7 +215,7 @@ if (isBump) {
     cwd: path.join(ROOT, "gui"),
     stdio: "ignore",
   });
-  git("add", "package.json", "package-lock.json", "gui/package.json", "gui/package-lock.json", "gui/src-tauri/tauri.conf.json", "gui/src-tauri/Cargo.toml", "gui/src-tauri/Cargo.lock");
+  git("add", "package.json", "../../package-lock.json", "gui/package.json", "gui/package-lock.json", "gui/src-tauri/tauri.conf.json", "gui/src-tauri/Cargo.toml", "gui/src-tauri/Cargo.lock");
   git("commit", "-m", `chore(release): ${tag}`);
 } else {
   console.log(`  · tagging ${current} as-is (no version bump)`);

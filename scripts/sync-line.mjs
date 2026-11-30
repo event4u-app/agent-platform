@@ -16,9 +16,10 @@ const LINES = [
   { id: "switch", branch: "main", dir: "apps/agent-switch" },
   { id: "nexus", branch: "dev/v3", dir: "apps/agent-nexus" },
 ];
-/** Workflows and the security policy belong to the repository root. Assets under
- *  `.github/` are module content and move with their line. */
-const REPO_WIDE = [".github/workflows", "SECURITY.md"];
+/** Workflows, the security policy and the one lockfile belong to the repository
+ *  root. Assets under `.github/` and a module's nested lockfiles are module
+ *  content and move with their line. */
+const REPO_WIDE = [".github/workflows", "SECURITY.md", "package-lock.json"];
 const TRAILER = "Old-Tip";
 
 function git(args, { input, env } = {}) {

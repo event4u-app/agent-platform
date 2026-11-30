@@ -6,17 +6,17 @@
 
 ## Overall
 
-**7 / 30 steps done · 23%**
+**8 / 30 steps done · 27%**
 
 ```text
-█████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   23%
+███████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   27%
 ```
 
 ## Open roadmaps
 
 | # | Roadmap | Phases | Steps | Open | Done | Deferred | Cancelled | Blocker | Progress |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| 1 | [road-to-one-platform-repo.md](roadmaps/road-to-one-platform-repo.md) | 7 | 30 | 23 | 7 | 0 | 0 | 0 | ██░░░░░░░░ 23% |
+| 1 | [road-to-one-platform-repo.md](roadmaps/road-to-one-platform-repo.md) | 7 | 30 | 22 | 8 | 0 | 0 | 0 | ███░░░░░░░ 27% |
 
 ---
 
@@ -24,12 +24,12 @@
 
 ### [road-to-one-platform-repo.md](roadmaps/road-to-one-platform-repo.md)
 
-**one platform repo** — 7 / 30 done (23%)
+**one platform repo** — 8 / 30 done (27%)
 
 | # | Phase | State | Open | Done | Deferred | Cancelled | % |
 |---|---|---|---:|---:|---:|---:|---:|
 | 0 | Planning home | ✅ done | 0 | 1 | 0 | 0 | 100% |
-| 1 | The platform repository with both products | 🟡 in progress | 5 | 3 | 0 | 0 | 38% |
+| 1 | The platform repository with both products | 🟡 in progress | 4 | 4 | 0 | 0 | 50% |
 | 2 | The new repository can release and document | ⬜ not started | 3 | 0 | 0 | 0 | 0% |
 | 3 | Hand over the Switch users, retire the old repository | ⬜ not started | 7 | 0 | 0 | 0 | 0% |
 | 4 | Nexus is the superset, each product stands alone | 🟡 in progress | 3 | 2 | 0 | 0 | 40% |

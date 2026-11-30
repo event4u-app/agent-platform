@@ -158,7 +158,7 @@ Moves and identity only, no behaviour change.
       last release; its `npm pack` file list matches, apart from paths that no
       longer exist; both modules' tests are green; contract tests for R10 are
       green for both.
-- [ ] **1.7 Root `package.json` becomes the private workspace root**:
+- [x] **1.7 Root `package.json` becomes the private workspace root**:
       `"private": true`, `"workspaces": ["apps/*", "packages/*"]`. Needs the
       two package names of 1.5.
       verify: `npm ci` at the root and the consumer smoke are green; no tarball

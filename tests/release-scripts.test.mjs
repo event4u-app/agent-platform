@@ -75,3 +75,14 @@ test("a version that differs from the tag is refused", () => {
 test("an unknown module is refused", () => {
   assert.equal(script("check-identity.mjs", "agent-other").status, 1);
 });
+
+for (const [module, prefix] of [
+  ["agent-switch", "switch-v"],
+  ["agent-nexus", "nexus-v"],
+]) {
+  test(`${module}'s release helper tags its own channel`, () => {
+    const r = spawnSync(process.execPath, [path.join(ROOT, "apps", module, "scripts", "release.mjs"), "9.9.9", "--dry-run"], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, new RegExp(`tag ${prefix}9\\.9\\.9`));
+  });
+}

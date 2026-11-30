@@ -94,7 +94,8 @@ test("every version-carrying manifest agrees, lockfiles included", () => {
   // script is fixed; this is the guard that keeps it fixed.
   const read = (...rel: string[]) => JSON.parse(fs.readFileSync(path.join(REPO, ...rel), "utf8"));
   const root = read("package.json").version;
-  assert.equal(read("package-lock.json").version, root, "package-lock.json version drifted from package.json");
+  const workspace = read("..", "..", "package-lock.json").packages[`apps/${path.basename(REPO)}`];
+  assert.equal(workspace.version, root, "the root lockfile drifted from package.json");
   const gui = read("gui", "package.json").version;
   assert.equal(gui, root, "gui/package.json version drifted from the root package.json");
   const guiLock = read("gui", "package-lock.json");

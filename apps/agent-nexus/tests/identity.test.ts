@@ -18,9 +18,8 @@ const json = (...p: string[]) => JSON.parse(read(...p));
 
 test("npm name is @event4u/agent-nexus in the manifest, the lockfile and the code", () => {
   assert.equal(json("package.json").name, "@event4u/agent-nexus");
-  const lock = json("package-lock.json");
-  assert.equal(lock.name, "@event4u/agent-nexus");
-  assert.equal(lock.packages[""].name, "@event4u/agent-nexus");
+  const lock = json("..", "..", "package-lock.json");
+  assert.equal(lock.packages["apps/agent-nexus"].name, "@event4u/agent-nexus");
   assert.equal(PACKAGE_NAME, "@event4u/agent-nexus");
   assert.match(read("gui", "src", "updates.ts"), /export const NPM_PACKAGE = "@event4u\/agent-nexus";/);
 });
