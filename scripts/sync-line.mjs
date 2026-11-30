@@ -60,10 +60,18 @@ function movedTree(oldTip, dir) {
 const commitTree = (tree, parents, message) =>
   git(["commit-tree", tree, ...parents.flatMap((p) => ["-p", p]), "-F", "-"], { input: message });
 
+/** The line's newest moved commit: its branch, or, in a clone without that
+ *  branch, the one HEAD already contains. */
+function lastMoved(line, ref) {
+  if (succeeds(["rev-parse", "--verify", "--quiet", ref])) return git(["rev-parse", ref]);
+  const subject = `^chore\\(import\\): (move ${line.branch} into |catch up ${line.branch}$)`;
+  return git(["log", "-1", "--topo-order", "-E", `--grep=${subject}`, "--format=%H", "HEAD"]) || null;
+}
+
 /** The moved commit for the line's current old tip, creating it if needed. */
 function movedCommit(line, oldTip) {
   const ref = `refs/heads/line/${line.id}`;
-  const previous = succeeds(["rev-parse", "--verify", "--quiet", ref]) ? git(["rev-parse", ref]) : null;
+  const previous = lastMoved(line, ref);
   if (previous && trailerOf(previous) === oldTip) return previous;
   const subject = previous ? `chore(import): catch up ${line.branch}` : `chore(import): move ${line.branch} into ${line.dir}`;
   const commit = commitTree(

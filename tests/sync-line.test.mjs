@@ -135,6 +135,22 @@ test("--check fails while an old commit is missing here", () => {
   assert.match(r.stdout, /switch: 1 commit/);
 });
 
+test("catch-up works in a fresh clone, which has no line branches", () => {
+  const f = fixture();
+  assert.equal(sync(f).status, 0);
+  git(f.platform, "branch", "-D", "line/switch", "line/nexus");
+  const head = git(f.platform, "rev-parse", "HEAD");
+  assert.equal(sync(f).status, 0, "nothing new");
+  assert.equal(git(f.platform, "rev-parse", "HEAD"), head);
+
+  git(f.platform, "branch", "-D", "line/switch", "line/nexus");
+  commit(f.old, "later main work", { "src/main-only.ts": body("main-only") + "more\n" });
+  const r = sync(f);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(path.join(f.platform, "apps/agent-switch/src/main-only.ts"), "utf8"), /more/);
+  assert.equal(sync(f, "--check").status, 0);
+});
+
 test("a second run with nothing new creates no commit", () => {
   const f = fixture();
   assert.equal(sync(f).status, 0);
