@@ -28,12 +28,14 @@ test("home and state root are temporary", () => {
 });
 
 test("the other-product check sees a temporary machine", () => {
-  const r = run("console.log(JSON.stringify({home:require('node:os').homedir(),probe:process.env.AGENT_PLATFORM_PROBE_ROOT}))", {
-    AGENT_PLATFORM_PROBE_ROOT: "/",
-  });
+  const r = run(
+    "const p=process.env.AGENT_PLATFORM_PROBE_ROOT;console.log(JSON.stringify({home:require('node:os').homedir(),probe:p,marker:require('node:fs').existsSync(require('node:path').join(p,'.agent-platform-test-isolated'))}))",
+    { AGENT_PLATFORM_PROBE_ROOT: "/" },
+  );
   assert.equal(r.status, 0, r.stderr);
   const seen = JSON.parse(r.stdout.trim().split("\n")[0]);
   assert.equal(path.dirname(seen.probe), path.dirname(seen.home));
+  assert.equal(seen.marker, true, "the CLI honours the probe root only beside this marker");
 });
 
 test("variables that point at real profiles are removed", () => {

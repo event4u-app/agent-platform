@@ -16,7 +16,7 @@ import { withFileLockSync } from "./locks.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { keepUnknown, readStored } from "./keep-unknown.js";
+import { forget, keepUnknown, readStored } from "./keep-unknown.js";
 import { ROOT, ensureRoot } from "./profiles.js";
 import { ProviderId } from "./providers.js";
 import { UsageSnapshot, sameResetCycle } from "./usage.js";
@@ -61,7 +61,8 @@ function load(file: string): Stored {
 }
 
 /** Writes the profiles and keeps the stored default unless `defaults` replaces it. */
-function save(profiles: Stored, file: string, defaults: Partial<ProtectionPolicy> | undefined = loadFile(file).defaults): void {
+/** `changed`: the members the caller set on purpose, written as given. */
+function save(profiles: Stored, file: string, defaults: Partial<ProtectionPolicy> | undefined = loadFile(file).defaults, changed: readonly (readonly string[])[] = []): void {
   if (file === PROTECTION_FILE) ensureRoot();
   const stored = readStored(file) as any;
   const read = loadFile(file);
@@ -72,7 +73,7 @@ function save(profiles: Stored, file: string, defaults: Partial<ProtectionPolicy
   };
   const next = { schema: 1, ...(defaults ? { defaults } : {}), profiles };
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(keepUnknown(stored, seen, next), null, 2) + "\n", { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify(keepUnknown(forget(stored, changed), seen, next), null, 2) + "\n", { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 
@@ -114,7 +115,7 @@ export function setProtectionDefault(
       if (!(k in stored.profiles)) stored.profiles[k] = before;
     }
     const next = normalize({ ...before, ...patch });
-    save(stored.profiles, file, next);
+    save(stored.profiles, file, next, Object.keys(patch).map((k) => ["defaults", k]));
     return next;
   });
 }
@@ -133,7 +134,7 @@ export function setProtection(
     const all = stored.profiles;
     const next = normalize({ ...normalize(all[key(providerId, name)], normalize(stored.defaults)), ...patch });
     all[key(providerId, name)] = next;
-    save(all, file);
+    save(all, file, undefined, Object.keys(patch).map((k) => ["profiles", key(providerId, name), k]));
     return next;
   });
 }

@@ -18,7 +18,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { keepUnknown, readStored } from "./keep-unknown.js";
+import { forget, keepUnknown, readStored } from "./keep-unknown.js";
 
 export const DEFAULT_CONTEXT_THRESHOLDS = [80, 95];
 
@@ -46,10 +46,11 @@ function configOf(raw: any): TelemetryConfig {
   }
 }
 
-export function writeTelemetryConfig(root: string, cfg: TelemetryConfig): void {
+/** `changed`: the members the caller set on purpose, written as given. */
+export function writeTelemetryConfig(root: string, cfg: TelemetryConfig, changed: readonly (readonly string[])[] = []): void {
   fs.mkdirSync(root, { recursive: true });
   const stored = readStored(configFile(root));
-  fs.writeFileSync(configFile(root), JSON.stringify(keepUnknown(stored, configOf(stored), cfg), null, 2) + "\n", { mode: 0o600 });
+  fs.writeFileSync(configFile(root), JSON.stringify(keepUnknown(forget(stored, changed), configOf(stored), cfg), null, 2) + "\n", { mode: 0o600 });
 }
 
 // ---------- per-session context crossing detection (pure) ----------

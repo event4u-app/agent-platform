@@ -239,13 +239,16 @@ export function removeLaunchersFor(provider: ProviderId, profile: string): numbe
 
 /** A renamed profile's launchers are rebuilt under the new name (best effort:
  *  one that can't be rebuilt is removed rather than left pointing at nothing). */
-export function renameLaunchersFor(provider: ProviderId, from: string, to: string): void {
+export function renameLaunchersFor(provider: ProviderId, from: string, to: string, create: typeof createLauncher = createLauncher): void {
   for (const e of entriesFor(readLaunchers(), provider, from)) {
+    // What Switch does not write moves with the launcher to its new name.
+    const { app: _a, provider: _p, profile: _n, path: _f, ...extras } = e as LauncherEntry & Record<string, unknown>;
     removeLauncher(e.app, e.profile);
     const app = findApp(e.app);
     if (!app) continue;
     try {
-      createLauncher(app, to);
+      const made = create(app, to);
+      if (Object.keys(extras).length > 0) writeLaunchers(readLaunchers().map((x) => (x.app === made.app && x.profile === made.profile ? { ...extras, ...x } : x)));
     } catch {
       /* app gone — nothing to rebuild */
     }

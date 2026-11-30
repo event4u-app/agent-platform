@@ -7,8 +7,7 @@ import { createFoundationActions } from "../vm/actions-foundations.js";
 import { emptyViewModel, loadViewModel } from "../vm/load.js";
 import { ASProvider, useAS } from "../vm/store.js";
 import type { ViewModel } from "../vm/types.js";
-import { useEngines, useStartupEngines } from "./engines/index.js";
-import { Refused } from "./engines/refused.js";
+import { ClaimGate, useEngines } from "./engines/index.js";
 import { withSwitchEffects } from "./engines/switch-effects.js";
 import { OverlayHost, ScreenHost } from "./Hosts.js";
 import { Shell } from "./Shell.js";
@@ -45,18 +44,14 @@ function Frame() {
       s.toast({ tone: "alert", text: t("shell.app.openFailed", { name, error: e instanceof Error ? e.message : String(e) }) }),
     );
   });
-  // With the other product installed, no other engine starts: the window only shows why.
-  const refused = useStartupEngines();
-  if (refused) return <Refused message={refused} />;
   return (
-    <>
-      {refused === null && <Engines />}
+    <ClaimGate engines={<Engines />}>
       <Shell isMac={s.platform === "mac"}>
         <ScreenHost />
       </Shell>
       <OverlayHost />
       <StoreToaster />
-    </>
+    </ClaimGate>
   );
 }
 

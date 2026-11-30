@@ -10,7 +10,7 @@ const O = await import("../src/other-product.js");
 type Answer = { status: number; stdout: string } | null;
 
 /** A machine made of a file table and tool answers; nothing real is read. */
-function machine(platform: NodeJS.Platform, home: string, opts: { files?: Record<string, string | Error>; runs?: Record<string, Answer>; ownModules?: string | null; env?: Record<string, string> } = {}) {
+function machine(platform: NodeJS.Platform, home: string, opts: { files?: Record<string, string | Error>; runs?: Record<string, Answer>; env?: Record<string, string> } = {}) {
   const files = opts.files ?? {};
   const P = platform === "win32" ? path.win32 : path.posix;
   const dirs = new Set<string>();
@@ -20,7 +20,6 @@ function machine(platform: NodeJS.Platform, home: string, opts: { files?: Record
     platform,
     home,
     stateRoot: P.join(home, ".agent-switch"),
-    ownModules: opts.ownModules ?? null,
     env: opts.env ?? {},
     sys: (p) => p,
     read: (f) => {
@@ -49,6 +48,9 @@ function plist(label: string, args: string[]): string {
 const MAC = "/Users/u";
 const OTHER_DIR = "/opt/homebrew/lib/node_modules/@event4u/agent-switch";
 const otherCli = { [`${OTHER_DIR}/package.json`]: pkg(O.SWITCH.npm), [`${OTHER_DIR}/dist/index.js`]: "", "/opt/homebrew/bin/node": "" };
+/** npm links a global package's command into `<prefix>/bin`. */
+const onPath = { PATH: "/usr/bin:/opt/homebrew/bin" };
+const brewBin = { "/opt/homebrew/bin/agent-nexus": "" };
 
 test("a clean machine has no trace of Agent Switch on any system", () => {
   for (const platform of ["darwin", "linux", "win32"] as const) {
@@ -58,8 +60,8 @@ test("a clean machine has no trace of Agent Switch on any system", () => {
   }
 });
 
-test("npm: the Switch package beside this CLI is found by its package name", () => {
-  const { env } = machine("darwin", MAC, { ownModules: "/opt/homebrew/lib/node_modules", files: otherCli });
+test("npm: the Switch package under the prefix of an agent-nexus command on PATH is found by its package name", () => {
+  const { env } = machine("darwin", MAC, { env: onPath, files: { ...otherCli, ...brewBin } });
   const found = O.findProduct(env);
   assert.deepEqual(found.map((f) => [f.state, f.where]), [["installed", OTHER_DIR]]);
   const msg = O.refusal(found)!;
@@ -78,12 +80,72 @@ test("npm: a prefix from ~/.npmrc is searched, on Windows under node_modules dir
 });
 
 test("npm: a folder with another package name is not Agent Switch; an unreadable one blocks", () => {
-  const other = machine("linux", "/home/u", { ownModules: "/usr/lib/node_modules", files: { "/usr/lib/node_modules/@event4u/agent-switch/package.json": pkg("something-else") } });
+  const other = machine("linux", "/home/u", { env: { PATH: "/usr/bin" }, files: { "/usr/bin/agent-nexus": "", "/usr/lib/node_modules/@event4u/agent-switch/package.json": pkg("something-else") } });
   assert.deepEqual(O.findProduct(other.env), []);
-  const locked = machine("linux", "/home/u", { ownModules: "/usr/lib/node_modules", files: { "/usr/lib/node_modules/@event4u/agent-switch/package.json": denied } });
+  const locked = machine("linux", "/home/u", { env: { PATH: "/usr/bin" }, files: { "/usr/bin/agent-nexus": "", "/usr/lib/node_modules/@event4u/agent-switch/package.json": denied } });
   const found = O.findProduct(locked.env);
   assert.equal(found[0].state, "unreadable");
   assert.match(O.refusal(found)!, /could not be read/);
+});
+
+const switchAt = (root: string, P = path.posix) => ({ [P.join(root, "@event4u", "agent-switch", "package.json")]: pkg(O.SWITCH.npm) });
+
+test("npm: global folders of every package manager and Node version manager are searched", () => {
+  const cases: [string, Record<string, string>, Record<string, string | Error>, Record<string, Answer>?][] = [
+    ["NPM_CONFIG_PREFIX", { NPM_CONFIG_PREFIX: "/opt/npm" }, switchAt("/opt/npm/lib/node_modules")],
+    ["npm_config_prefix", { npm_config_prefix: "/opt/npm" }, switchAt("/opt/npm/lib/node_modules")],
+    ["npm root -g", {}, switchAt("/etc-prefix/lib/node_modules"), { "npm root -g": { status: 0, stdout: "/etc-prefix/lib/node_modules\n" } }],
+    ["another nvm version", {}, switchAt(`${MAC}/.nvm/versions/node/v18.20.0/lib/node_modules`)],
+    ["NVM_DIR", { NVM_DIR: "/srv/nvm" }, switchAt("/srv/nvm/versions/node/v22.1.0/lib/node_modules")],
+    ["fnm", {}, switchAt(`${MAC}/.local/share/fnm/node-versions/v20.0.0/installation/lib/node_modules`)],
+    ["fnm on macOS", {}, switchAt(`${MAC}/Library/Application Support/fnm/node-versions/v20.0.0/installation/lib/node_modules`)],
+    ["volta", {}, switchAt(`${MAC}/.volta/tools/image/packages/@event4u/agent-switch/lib/node_modules`)],
+    ["pnpm", { PNPM_HOME: `${MAC}/Library/pnpm` }, switchAt(`${MAC}/Library/pnpm/global/5/node_modules`)],
+    ["bun", {}, switchAt(`${MAC}/.bun/install/global/node_modules`)],
+    ["yarn", {}, switchAt(`${MAC}/.config/yarn/global/node_modules`)],
+  ];
+  for (const [what, vars, files, runs] of cases) {
+    const { env } = machine("darwin", MAC, { env: vars, files, runs });
+    assert.equal(O.findProduct(env)[0]?.state, "installed", what);
+  }
+  const win = machine("win32", "C:\\Users\\u", { env: { PATH: "C:\\Windows;C:\\Users\\u\\AppData\\Roaming\\npm" }, files: { "C:\\Users\\u\\AppData\\Roaming\\npm\\agent-nexus.cmd": "", ...switchAt("C:\\Users\\u\\AppData\\Roaming\\npm\\node_modules", path.win32) } });
+  assert.equal(O.findProduct(win.env)[0]?.state, "installed", "Windows: npm links commands into the prefix itself");
+});
+
+test("npm: a project's own node_modules is not a global folder, even with its .bin on PATH", () => {
+  const { env } = machine("darwin", MAC, {
+    env: { PATH: "/work/app/node_modules/.bin:/usr/bin" },
+    files: { "/work/app/node_modules/.bin/agent-nexus": "", ...switchAt("/work/app/node_modules") },
+  });
+  assert.deepEqual(O.findProduct(env), []);
+});
+
+test("Windows service: a command Task Scheduler keeps in quotes is still read", () => {
+  const xml = `<Task><Actions><Exec><Command>"C:\\nodejs\\node.exe"</Command><Arguments>"C:\\npm\\node_modules\\@event4u\\agent-switch\\dist\\index.js" "service" "run"</Arguments></Exec></Actions></Task>`;
+  const files = { "C:\\nodejs\\node.exe": "", "C:\\npm\\node_modules\\@event4u\\agent-switch\\dist\\index.js": "", "C:\\npm\\node_modules\\@event4u\\agent-switch\\package.json": pkg(O.SWITCH.npm) };
+  const { env } = machine("win32", "C:\\Users\\u", { files, runs: { "schtasks /query /tn com.event4u.agent-switch /xml": { status: 0, stdout: xml } } });
+  assert.deepEqual(O.findProduct(env).map((f) => f.state), ["installed"]);
+  const spaced = xml.replace(`"C:\\nodejs\\node.exe"`, "C:\\Program Files\\nodejs\\node.exe");
+  const unquoted = machine("win32", "C:\\Users\\u", { files: { ...files, "C:\\Program Files\\nodejs\\node.exe": "" }, runs: { "schtasks /query /tn com.event4u.agent-switch /xml": { status: 0, stdout: spaced } } });
+  assert.deepEqual(O.findProduct(unquoted.env).map((f) => f.state), ["installed"], "an unquoted program path with spaces stays one path");
+});
+
+test("a cached copy of the other app alone is a leftover; beside another trace it blocks", () => {
+  const appImage = "/home/u/.agent-switch/gui/2.12.0/agent-switch.AppImage";
+  const alone = O.findProduct(machine("linux", "/home/u", { files: { [appImage]: "" } }).env);
+  assert.equal(O.refusal(alone), null, "a user who moved to this product is not locked out by the old cache");
+  assert.match(O.leftoverNotes(alone)[0], /cached copy/);
+  assert.ok(O.leftoverNotes(alone)[0].includes("/home/u/.agent-switch/gui/2.12.0"));
+  const unit = "/home/u/.config/systemd/user/agent-switch.service";
+  const cli = { "/usr/bin/node": "", "/n/dist/index.js": "", "/n/package.json": pkg(O.SWITCH.npm) };
+  const both = O.findProduct(machine("linux", "/home/u", { files: { [appImage]: "", ...cli, [unit]: "[Service]\nExecStart=/usr/bin/node /n/dist/index.js service run\n" } }).env);
+  assert.match(O.refusal(both)!, /agent-switch\.AppImage/);
+});
+
+test("the test seam needs the runner's marker: the variable alone changes nothing", () => {
+  assert.equal(O.probeRoot({ AGENT_PLATFORM_PROBE_ROOT: "/tmp/x" }, () => false), null);
+  assert.equal(O.probeRoot({ AGENT_PLATFORM_PROBE_ROOT: "/tmp/x" }, (p) => p === path.join("/tmp/x", O.PROBE_MARKER)), "/tmp/x");
+  assert.equal(O.probeRoot({}, () => true), null);
 });
 
 test("macOS service: a LaunchAgent running the Switch CLI blocks; one whose program is gone is a note", () => {
@@ -187,8 +249,9 @@ test("Windows app: an uninstall registration named agent-switch blocks", () => {
 test("this product's own installs are never reported", () => {
   const own = "/opt/homebrew/lib/node_modules/@event4u/agent-nexus";
   const { env } = machine("darwin", MAC, {
-    ownModules: "/opt/homebrew/lib/node_modules",
+    env: onPath,
     files: {
+      ...brewBin,
       [`${own}/package.json`]: pkg("@event4u/agent-nexus"),
       [`${own}/dist/index.js`]: "",
       "/opt/homebrew/bin/node": "",

@@ -33,11 +33,35 @@ export function keepUnknown(stored: unknown, seen: unknown, next: unknown): unkn
   const known: Obj = isObj(seen) ? seen : {};
   const out: Obj = {};
   for (const [k, v] of Object.entries(stored)) {
-    if (k in next) out[k] = keepUnknown(v, known[k], next[k]);
-    else if (!(k in known)) out[k] = v;
+    if (has(next, k)) put(out, k, keepUnknown(v, has(known, k) ? known[k] : undefined, next[k]));
+    else if (!has(known, k)) put(out, k, v);
   }
-  for (const [k, v] of Object.entries(next)) if (!(k in out)) out[k] = v;
+  for (const [k, v] of Object.entries(next)) if (!has(out, k)) put(out, k, v);
   return out;
+}
+
+/**
+ * `stored` without the members at `paths`: what a writer set on purpose is
+ * written as it is, even when it equals the value its reader fell back to for
+ * a stored value it did not take.
+ */
+export function forget(stored: unknown, paths: readonly (readonly string[])[]): unknown {
+  if (paths.length === 0 || !isObj(stored)) return stored;
+  const out: Obj = {};
+  for (const [k, v] of Object.entries(stored)) put(out, k, v);
+  for (const [head, ...tail] of paths) {
+    if (head === undefined || !has(out, head)) continue;
+    if (tail.length === 0) delete out[head];
+    else put(out, head, forget(out[head], [tail]));
+  }
+  return out;
+}
+
+const has = (o: Obj, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+
+/** Assigns as an own member: `__proto__` from a parsed file must stay data. */
+function put(o: Obj, k: string, v: unknown): void {
+  Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
 }
 
 /** The parsed file, or undefined when it is absent or not JSON. */

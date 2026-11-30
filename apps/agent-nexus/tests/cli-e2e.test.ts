@@ -2479,7 +2479,7 @@ function homeWithSwitch(): { home: string; state: string; env: NodeJS.ProcessEnv
 test("with Agent Switch installed, activate, service install/start, engine restart and shellenv install refuse and change nothing", gate, () => {
   const { home, state, env } = homeWithSwitch();
   try {
-    for (const args of [["activate", "--json"], ["activate", "--auto", "--json"], ["service", "install"], ["service", "start"], ["engine", "restart"], ["shellenv", "install", "--shell", "zsh"]]) {
+    for (const args of [["activate", "--json"], ["service", "install"], ["service", "start"], ["engine", "restart"], ["shellenv", "install", "--shell", "zsh"]]) {
       const r = spawnSync("node", [CLI, ...args], { env, encoding: "utf8" });
       assert.notEqual(r.status, 0, `${args.join(" ")} must refuse`);
       assert.match(r.stderr, /Agent Switch is installed for this user/, args.join(" "));
@@ -2496,7 +2496,51 @@ test("with Agent Switch installed, activate, service install/start, engine resta
   }
 });
 
-test("a leftover Agent Switch service whose program is gone does not block activate; it says how to remove it", { skip: gate.skip || (process.platform === "win32" ? "the task leftover is covered by the unit tests" : false) }, () => {
+test("with Agent Switch installed, `activate --auto` of a source checkout skips as before; of an installed copy it refuses", gate, () => {
+  const { home, state, env } = homeWithSwitch();
+  const prefix = fs.mkdtempSync(path.join(os.tmpdir(), "asn-installed-"));
+  try {
+    const checkout = spawnSync("node", [CLI, "activate", "--auto", "--json"], { env, encoding: "utf8" });
+    assert.equal(checkout.status, 0, checkout.stderr);
+    assert.equal(JSON.parse(checkout.stdout).skipped, "source-checkout");
+    const pkg = path.join(prefix, "lib", "node_modules", "@event4u", "agent-nexus");
+    fs.mkdirSync(pkg, { recursive: true });
+    fs.cpSync(path.dirname(CLI), path.join(pkg, "dist"), { recursive: true });
+    fs.copyFileSync(path.resolve(path.dirname(CLI), "../package.json"), path.join(pkg, "package.json"));
+    const installed = spawnSync("node", [path.join(pkg, "dist", "index.js"), "activate", "--auto", "--json"], { env, encoding: "utf8" });
+    assert.notEqual(installed.status, 0);
+    assert.match(installed.stderr, /Agent Switch is installed for this user/);
+    assert.equal(fs.existsSync(path.join(state, "active-cli")), false);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(prefix, { recursive: true, force: true });
+  }
+});
+
+test("with Agent Switch installed, `update` refuses before it asks npm for anything", gate, () => {
+  const { home, env } = homeWithSwitch();
+  const stub = path.join(home, "stub-bin");
+  const calls = path.join(home, "npm-calls.log");
+  fs.mkdirSync(stub);
+  fs.writeFileSync(path.join(stub, "npm"), `#!/bin/sh\necho "$@" >> '${calls}'\nexit 0\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(stub, "npm.cmd"), `@echo %* >> "${calls}"\r\n@exit /b 0\r\n`);
+  try {
+    // Should the guard be gone, the stand-in records the install; if the real npm is
+    // reached first, these make it a dry run into a throwaway prefix without network.
+    const r = spawnSync("node", [CLI, "update"], {
+      env: { ...env, PATH: `${stub}${path.delimiter}${env.PATH ?? ""}`, npm_config_dry_run: "true", npm_config_offline: "true", npm_config_prefix: path.join(home, "throwaway-prefix") },
+      encoding: "utf8",
+    });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /Agent Switch is installed for this user/);
+    assert.doesNotMatch(r.stdout, /via npm|npm install/);
+    assert.equal(fs.existsSync(calls), false, "npm was never asked");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a leftover Agent Switch service whose program is gone does not block activate; it says how to remove it",{ skip: gate.skip || (process.platform === "win32" ? "the task leftover is covered by the unit tests" : false) }, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asn-leftover-"));
   const gone = ["/nonexistent/node", "/nonexistent/agent-switch/dist/index.js", "service", "run"];
   const file =

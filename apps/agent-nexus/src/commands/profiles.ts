@@ -834,7 +834,6 @@ export function isSourceCheckoutCli(cli: string): boolean {
  * with its worktree. Without `auto` it is a deliberate switch and always runs.
  */
 export function cmdActivate(json: boolean, auto = false): void {
-  guardInstall();
   // The CLI entry point (dist/index.js), not this module in dist/commands/.
   const cli = fs.realpathSync(fileURLToPath(new URL("../index.js", import.meta.url)));
   if (auto && isSourceCheckoutCli(cli)) {
@@ -849,6 +848,8 @@ export function cmdActivate(json: boolean, auto = false): void {
     console.log("Run `agent-switch activate` from it to switch on purpose.");
     return;
   }
+  // A source checkout's start-up claim above claims nothing, so it is not refused.
+  guardInstall();
   ensureRoot();
   fs.writeFileSync(path.join(ROOT, "active-cli"), `${cli}\n`, { mode: 0o600 });
   const before = serviceTarget();

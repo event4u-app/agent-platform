@@ -7,7 +7,7 @@ import * as path from "node:path";
 
 import { ProviderId, PROVIDER_IDS, provider, isProviderId } from "./providers.js";
 import { CredentialStore, credentialStore } from "./credentials.js";
-import { keepUnknown, readStored } from "./keep-unknown.js";
+import { forget, keepUnknown, readStored } from "./keep-unknown.js";
 import { DEFAULT_GUARD_POLICY, FRESH_INSTALL_GUARD_POLICY, GuardPolicy, isGuardPolicy } from "./single-load.js";
 import { START_STRATEGIES, type StartStrategy } from "./start-strategy.js";
 import { parseQuietHours } from "./quiet-hours.js";
@@ -411,7 +411,7 @@ export function setOsNotifications(on: boolean): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.osNotifications = on;
-    writeState(state);
+    writeState(state, [["osNotifications"]]);
   });
 }
 
@@ -423,7 +423,7 @@ export function setQuietHours(window: string | null): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.quietHours = window;
-    writeState(state);
+    writeState(state, [["quietHours"]]);
   });
 }
 
@@ -435,7 +435,7 @@ export function setKeepSignedIn(on: boolean): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.keepSignedIn = on;
-    writeState(state);
+    writeState(state, [["keepSignedIn"]]);
   });
 }
 
@@ -447,7 +447,7 @@ export function setTerminalSync(on: boolean): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.terminalSync = on;
-    writeState(state);
+    writeState(state, [["terminalSync"]]);
   });
 }
 
@@ -459,7 +459,7 @@ export function setLinkAutoConnect(on: boolean): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.linkAutoConnect = on;
-    writeState(state);
+    writeState(state, [["linkAutoConnect"]]);
   });
 }
 
@@ -473,7 +473,7 @@ export function setLinkExecutor(executor: LinkExecutor): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.linkExecutor = executor;
-    writeState(state);
+    writeState(state, [["linkExecutor"]]);
   });
 }
 
@@ -485,7 +485,7 @@ export function setPaceSuggest(on: boolean): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.paceSuggest = on;
-    writeState(state);
+    writeState(state, [["paceSuggest"]]);
   });
 }
 
@@ -506,7 +506,7 @@ export function setStrategy(providerId: ProviderId, strategy: StartStrategy): vo
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.strategy = { ...state.strategy, [providerId]: strategy };
-    writeState(state);
+    writeState(state, [["strategy", providerId]]);
   });
 }
 
@@ -518,7 +518,7 @@ export function setCodexAutoReset(on: boolean): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.codexAutoReset = on;
-    writeState(state);
+    writeState(state, [["codexAutoReset"]]);
   });
 }
 
@@ -530,7 +530,7 @@ export function setPromptSuggestions(on: boolean): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.promptSuggestions = on;
-    writeState(state);
+    writeState(state, [["promptSuggestions"]]);
   });
 }
 
@@ -546,7 +546,7 @@ export function setGuard(policy: GuardPolicy): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.guard = policy;
-    writeState(state);
+    writeState(state, [["guard"]]);
   });
 }
 
@@ -562,7 +562,7 @@ export function writeRebindKillSwitch(next: RebindKillSwitch): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.rebind = normalizeRebindState(next);
-    writeState(state);
+    writeState(state, [["rebind", "disabled"], ["rebind", "consecutiveFailures"]]);
   });
 }
 
@@ -574,8 +574,9 @@ export function resetRebindKillSwitch(): void {
 /** What this version does not know is carried over, at any depth: an older CLI
  *  still on PATH, or Agent Switch beside Agent Nexus, must not drop the other's
  *  settings (2.1.0 dropped `disabled`, which silently re-enabled disabled
- *  accounts). */
-export function writeState(state: State): void {
+ *  accounts). `changed` names what the caller set on purpose: it is written even
+ *  when it equals the value the reader fell back to. */
+export function writeState(state: State, changed: readonly (readonly string[])[] = []): void {
   ensureRoot();
   let stored = readStored(STATE_FILE) as any;
   let seen: State | undefined;
@@ -591,7 +592,7 @@ export function writeState(state: State): void {
     stored = { ...stored, autoSwitch: seen.autoSwitch };
   }
   const tmp = `${STATE_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(keepUnknown(stored, seen, state), null, 2) + "\n", { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify(keepUnknown(forget(stored, changed), seen, state), null, 2) + "\n", { mode: 0o600 });
   fs.renameSync(tmp, STATE_FILE);
 }
 
@@ -603,7 +604,7 @@ export function setActive(providerId: ProviderId, name: string | null): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.active[providerId] = name;
-    writeState(state);
+    writeState(state, [["active", providerId]]);
   });
 }
 
@@ -618,7 +619,7 @@ export function setLabel(providerId: ProviderId, name: string, label: ProfileLab
     const key = labelKey(providerId, name);
     if (label) state.labels[key] = label;
     else delete state.labels[key];
-    writeState(state);
+    writeState(state, [["labels", key]]);
   });
 }
 
@@ -644,7 +645,7 @@ export function setDisabled(providerId: ProviderId, name: string, disabled: bool
       state.disabled.push(key);
       if (state.active[providerId] === name) state.active[providerId] = null;
     }
-    writeState(state);
+    writeState(state, [["disabled"]]);
   });
 }
 
@@ -659,7 +660,7 @@ export function setColor(providerId: ProviderId, name: string, color: ProfileCol
     const key = labelKey(providerId, name);
     if (color) state.colors[key] = color;
     else delete state.colors[key];
-    writeState(state);
+    writeState(state, [["colors", key]]);
   });
 }
 
@@ -711,7 +712,7 @@ export function renameProfile(providerId: ProviderId, from: string, to: string, 
       delete state.colors[fromKey];
     }
     state.disabled = state.disabled.map((k) => (k === fromKey ? toKey : k));
-    writeState(state);
+    writeState(state, [["active", providerId], ["labels", toKey], ["colors", toKey]]);
   });
 }
 
@@ -728,7 +729,7 @@ export function setAutoSwitch(providerId: ProviderId, cfg: Partial<AutoSwitchCon
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.autoSwitch[providerId] = normalizeAutoSwitch({ ...state.autoSwitch[providerId], ...cfg });
-    writeState(state);
+    writeState(state, Object.keys(cfg).map((k) => ["autoSwitch", providerId, k]));
     return state.autoSwitch[providerId];
   });
 }
@@ -757,7 +758,7 @@ export function setProviderSurface(providerId: ProviderId, surface: ProviderSurf
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.providers[providerId] = { ...state.providers[providerId], [surface]: enabled };
-    writeState(state);
+    writeState(state, [["providers", providerId, surface]]);
     return state.providers[providerId];
   });
 }
@@ -780,7 +781,7 @@ export function setBinaryPath(providerId: ProviderId, binPath: string | null): v
     const state = readState();
     if (binPath) state.binaryPaths[providerId] = binPath;
     else delete state.binaryPaths[providerId];
-    writeState(state);
+    writeState(state, [["binaryPaths", providerId]]);
   });
 }
 

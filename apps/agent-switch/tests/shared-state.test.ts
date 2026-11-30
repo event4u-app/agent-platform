@@ -159,6 +159,48 @@ test("state.json keeps unknown members named like built-in object properties", (
   assert.equal(raw.toString, "x");
 });
 
+test("state.json: an explicit set writes its value even when it equals what the reader fell back to", () => {
+  const file = path.join(HOME, "state.json");
+  put(file, { active: {}, guard: "ask", osNotifications: "yes", labels: { "claude/b": "Client" } });
+  P.setGuard("block");
+  P.setOsNotifications(false);
+  P.setLabel("claude", "b", null);
+  const raw = get(file);
+  assert.equal(raw.guard, "block");
+  assert.equal(raw.osNotifications, false);
+  assert.equal(raw.labels["claude/b"], undefined, "clearing a label clears a value the reader did not take");
+});
+
+test("state.json keeps a stored member named __proto__", () => {
+  const file = path.join(HOME, "state.json");
+  fs.writeFileSync(file, '{"active":{},"__proto__":{"x":1},"osNotifications":false}');
+  P.setOsNotifications(true);
+  const text = fs.readFileSync(file, "utf8");
+  assert.match(text, /"__proto__": \{\s*"x": 1\s*\}/);
+  assert.equal(JSON.parse(text).osNotifications, true);
+});
+
+test("follow.json with a schema the reader rejects is rewritten as schema 1, so a save is not lost", () => {
+  const root = tmpDir("asw-follow0-");
+  put(path.join(root, "follow.json"), { schema: 0, confirmNew: false, relations: {}, targets: {}, approved: {}, extra: 1 });
+  const f = F.readFollow(root);
+  f.confirmNew = true;
+  F.writeFollow(f, root);
+  assert.equal(F.readFollow(root).confirmNew, true);
+  assert.equal(get(path.join(root, "follow.json")).extra, 1);
+});
+
+test("protection.json and telemetry-config.json: an explicit set equal to the fallback is written", () => {
+  const file = path.join(tmpDir("asw-prot1-"), "protection.json");
+  put(file, { schema: 1, profiles: { "claude/a": { enabled: true, thresholdPct: "high" } } });
+  Prot.setProtection("claude", "a", { thresholdPct: 98 }, file);
+  assert.equal(get(file).profiles["claude/a"].thresholdPct, 98);
+  const root = tmpDir("asw-tel1-");
+  put(path.join(root, "telemetry-config.json"), { notify: "yes", contextThresholds: [80, 95] });
+  Notify.writeTelemetryConfig(root, { ...Notify.readTelemetryConfig(root), notify: false }, [["notify"]]);
+  assert.equal(get(path.join(root, "telemetry-config.json")).notify, false);
+});
+
 test("state.json: a legacy single auto-switch setting is replaced once a provider changes it", () => {
   put(path.join(HOME, "state.json"), { active: {}, autoSwitch: { enabled: true, threshold: 90 } });
   P.setAutoSwitch("codex", { enabled: false });
@@ -232,6 +274,19 @@ test("launchers.json keeps entries of a kind Switch does not know; a removal sti
   assert.equal(raw.length, 2);
   assert.equal(raw[0].icon, "x");
   assert.deepEqual(raw[1], { kind: "browser-seat", browserId: "chrome-1" });
+});
+
+test("launchers.json: renaming a profile keeps its launcher's unknown members", () => {
+  const app = tmpDir("asw-launchren-");
+  const file = path.join(HOME, "launchers.json");
+  put(file, [{ app: "claude-desktop", provider: "claude", profile: "a", path: path.join(app, "A.app"), icon: "custom" }]);
+  const create = (d: { id: string; provider: string }, profile: string) => {
+    const entry = { app: d.id, provider: d.provider as "claude", profile, path: path.join(app, `${profile}.app`) };
+    L.writeLaunchers(L.upsertEntry(L.readLaunchers(), entry));
+    return entry;
+  };
+  L.renameLaunchersFor("claude", "a", "b", create as never);
+  assert.deepEqual(get(file), [{ app: "claude-desktop", provider: "claude", profile: "b", path: path.join(app, "b.app"), icon: "custom" }]);
 });
 
 test("launchers.json: replacing a known launcher's record keeps its unknown members", () => {

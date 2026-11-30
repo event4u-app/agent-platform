@@ -212,11 +212,11 @@ export function cmdAlerts(sub?: string, flags: Record<string, string | boolean> 
     const parsed = flags.threshold.split(",").map((s) => Number(s.trim())).filter((n) => Number.isFinite(n) && n > 0 && n <= 100);
     if (parsed.length === 0) die("--threshold must be a comma-separated list of 1–100 numbers, e.g. --threshold 80,95");
     cfg.contextThresholds = parsed.sort((a, b) => a - b);
-    writeTelemetryConfig(ROOT, cfg);
+    writeTelemetryConfig(ROOT, cfg, [["contextThresholds"]]);
   }
   if (action === "on" || action === "off") {
     cfg.notify = action === "on";
-    writeTelemetryConfig(ROOT, cfg);
+    writeTelemetryConfig(ROOT, cfg, [["notify"]]);
   } else if (action !== "status") {
     die("usage: agent-switch alerts on|off|status [--threshold 80,95]");
   }

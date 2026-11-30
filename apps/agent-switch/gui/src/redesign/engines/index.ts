@@ -11,7 +11,7 @@ import { useSessionsPoll } from "./sessions-poll.js";
 import { useUpdateWatchers } from "./updates.js";
 import { useUsageAutoRefresh } from "./usage-refresh.js";
 
-export { useStartupEngines } from "./startup.js";
+export { ClaimGate } from "./gate.js";
 
 /** Everything but the start-up claim, which runs first and can stop these. */
 export function useEngines(): void {

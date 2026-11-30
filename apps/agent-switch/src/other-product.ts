@@ -18,7 +18,6 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { ROOT, die } from "./profiles.js";
 
@@ -64,8 +63,6 @@ export interface ProbeEnv {
   platform: NodeJS.Platform;
   home: string;
   stateRoot: string;
-  /** The `node_modules` folder this CLI is installed in, or null for a checkout. */
-  ownModules: string | null;
   env: Record<string, string | undefined>;
   /** A machine-wide path, as the probe sees it. */
   sys(p: string): string;
@@ -84,26 +81,33 @@ export interface Finding {
   what: string;
   where: string;
   remove: string;
+  /** A copy the CLI downloaded into the state folder: on its own it runs nothing. */
+  cache?: true;
 }
 
-function modulesRootOf(file: string): string | null {
-  const parts = file.split(path.sep);
-  const i = parts.lastIndexOf("node_modules");
-  return i < 0 ? null : parts.slice(0, i + 1).join(path.sep);
+/** The isolated test runner writes this file into the folder it names. */
+export const PROBE_MARKER = ".agent-platform-test-isolated";
+
+/** The test seam's root, honoured only beside the runner's marker: the variable
+ *  alone, as a user might set it, changes nothing. */
+export function probeRoot(vars: Record<string, string | undefined>, exists: (p: string) => boolean): string | null {
+  const base = vars.AGENT_PLATFORM_PROBE_ROOT;
+  return base && exists(path.join(base, PROBE_MARKER)) ? base : null;
 }
 
-/** The real machine. `AGENT_PLATFORM_PROBE_ROOT` re-roots machine-wide paths and
- *  turns tool calls off: the isolated test runner sets it, so a CLI a test
+/** The real machine. Under the test runner, paths outside the home folder are
+ *  re-rooted into its temporary machine and no tool is asked, so a CLI a test
  *  starts never reads the developer's own installs. */
 export function machineProbeEnv(): ProbeEnv {
-  const base = process.env.AGENT_PLATFORM_PROBE_ROOT;
+  const base = probeRoot(process.env, fs.existsSync);
+  const home = os.homedir();
+  const inHome = (p: string) => p === home || p.startsWith(home + path.sep);
   return {
     platform: process.platform,
-    home: os.homedir(),
+    home,
     stateRoot: ROOT,
-    ownModules: modulesRootOf(fileURLToPath(import.meta.url)),
     env: process.env,
-    sys: (p) => (base ? path.join(base, p.replace(/^[A-Za-z]:/, "")) : p),
+    sys: (p) => (base && !inHome(p) ? path.join(base, p.replace(/^[A-Za-z]:/, "")) : p),
     read: (file) => {
       try {
         return fs.readFileSync(file, "utf8");
@@ -152,17 +156,44 @@ function npmrcPrefix(env: ProbeEnv): string | null {
   return m[1].replace(/^~(?=$|[\\/])/, env.home).replace(/\$\{HOME\}/g, env.home);
 }
 
-function globalModuleRoots(env: ProbeEnv): string[] {
+/**
+ * Folders that package managers use for global installs only. A project's own
+ * `node_modules` is never one of them: a package found there is not installed
+ * for the user, and refusing on it would lock a user out on a wrong guess.
+ */
+function globalModuleRoots(env: ProbeEnv, product: Product): string[] {
+  const p = P(env);
+  const win = env.platform === "win32";
+  const v = env.env;
+  const under = (prefix: string) => (win ? p.join(prefix, "node_modules") : p.join(prefix, "lib", "node_modules"));
+  const each = (dir: string, tail: string[]) => env.list(env.sys(dir)).map((x) => p.join(dir, x, ...tail));
   const roots: string[] = [];
-  if (env.ownModules) roots.push(env.ownModules);
-  const prefix = npmrcPrefix(env);
-  if (prefix) roots.push(env.platform === "win32" ? P(env).join(prefix, "node_modules") : P(env).join(prefix, "lib", "node_modules"));
-  return [...new Set(roots)];
+  // npm links a global package's command into `<prefix>/bin` (`<prefix>` on Windows).
+  for (const dir of (v.PATH ?? v.Path ?? "").split(p.delimiter).filter(Boolean)) {
+    const bin = [SELF.app, OTHER.app].flatMap((c) => (win ? [`${c}.cmd`, `${c}.ps1`] : [c]));
+    if (bin.some((c) => env.exists(env.sys(p.join(dir, c))))) roots.push(win ? p.join(dir, "node_modules") : under(p.dirname(dir)));
+  }
+  for (const prefix of [v.NPM_CONFIG_PREFIX, v.npm_config_prefix, npmrcPrefix(env)]) if (prefix) roots.push(under(prefix));
+  const npmRoot = env.run("npm", ["root", "-g"]);
+  if (npmRoot && npmRoot.status === 0 && npmRoot.stdout.trim()) roots.push(npmRoot.stdout.trim());
+  // Every Node version a version manager installed has its own global folder.
+  const nvm = v.NVM_DIR || p.join(env.home, ".nvm");
+  roots.push(...each(p.join(nvm, "versions", "node"), win ? ["node_modules"] : ["lib", "node_modules"]));
+  if (v.NVM_HOME) roots.push(...each(v.NVM_HOME, ["node_modules"]));
+  for (const fnm of [v.FNM_DIR, p.join(env.home, ".local", "share", "fnm"), p.join(env.home, "Library", "Application Support", "fnm"), v.APPDATA && p.join(v.APPDATA, "fnm")]) {
+    if (fnm) roots.push(...each(p.join(fnm, "node-versions"), win ? ["installation", "node_modules"] : ["installation", "lib", "node_modules"]));
+  }
+  roots.push(under(p.join(v.VOLTA_HOME || p.join(env.home, ".volta"), "tools", "image", "packages", ...product.npm.split("/"))));
+  if (v.PNPM_HOME) roots.push(...each(p.join(v.PNPM_HOME, "global"), ["node_modules"]));
+  roots.push(p.join(v.BUN_INSTALL || p.join(env.home, ".bun"), "install", "global", "node_modules"));
+  roots.push(p.join(env.home, ".config", "yarn", "global", "node_modules"));
+  if (v.LOCALAPPDATA) roots.push(p.join(v.LOCALAPPDATA, "Yarn", "Data", "global", "node_modules"));
+  return [...new Set(roots.map((r) => env.sys(r)))];
 }
 
 function probeNpm(env: ProbeEnv, p: Product): Finding[] {
   const out: Finding[] = [];
-  for (const root of globalModuleRoots(env)) {
+  for (const root of globalModuleRoots(env, p)) {
     const dir = P(env).join(root, ...p.npm.split("/"));
     const r = tryRead(env, P(env).join(dir, "package.json"));
     const remove = `npm uninstall -g ${p.npm}`;
@@ -266,7 +297,10 @@ function probeService(env: ProbeEnv, p: Product): Finding[] {
     const cmd = /<Command>([^<]*)<\/Command>/.exec(q.stdout)?.[1];
     const args = /<Arguments>([^<]*)<\/Arguments>/.exec(q.stdout)?.[1];
     if (cmd === undefined) return [serviceFinding("unreadable", `background service ${p.label}`, "Task Scheduler", `schtasks /delete /tn ${p.label} /f`)];
-    const state = programOf(env, p, [unescapeXml(cmd), ...splitCommandLine(unescapeXml(args ?? ""))]);
+    // Task Scheduler may keep the quotes `schtasks /tr` was given around the program.
+    const command = unescapeXml(cmd).trim();
+    const program = /^"([^"]*)"/.exec(command)?.[1] ?? command;
+    const state = programOf(env, p, [program, ...splitCommandLine(unescapeXml(args ?? ""))]);
     return state === "foreign" ? [] : [serviceFinding(state, `background service ${p.label}`, "Task Scheduler", `schtasks /delete /tn ${p.label} /f`)];
   }
   return [];
@@ -305,7 +339,7 @@ function probeApp(env: ProbeEnv, p: Product): Finding[] {
     }
     for (const app of cachedApps(env, p, `${p.app}.app`)) {
       const f = macBundle(env, p, app, cacheRemove(app));
-      if (f) out.push(f);
+      if (f) out.push({ ...f, cache: true });
     }
   } else if (env.platform === "linux") {
     for (const dir of [env.sys("/usr/share/applications"), env.sys("/usr/local/share/applications"), P(env).join(env.home, ".local", "share", "applications")]) {
@@ -319,7 +353,7 @@ function probeApp(env: ProbeEnv, p: Product): Finding[] {
       const binary = P(env).isAbsolute(exec) ? env.sys(exec) : env.sys(`/usr/bin/${exec}`);
       out.push({ state: env.exists(binary) ? "installed" : "stale", what: `desktop app ${p.app}`, where: entry, remove });
     }
-    for (const f of cachedApps(env, p, `${p.app}.AppImage`)) out.push({ state: "installed", what: `desktop app ${p.app}`, where: f, remove: cacheRemove(f) });
+    for (const f of cachedApps(env, p, `${p.app}.AppImage`)) out.push({ state: "installed", what: `desktop app ${p.app}`, where: f, remove: cacheRemove(f), cache: true });
   } else if (env.platform === "win32") {
     for (const hive of ["HKCU", "HKLM"]) {
       const key = `${hive}\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${p.app}`;
@@ -330,7 +364,7 @@ function probeApp(env: ProbeEnv, p: Product): Finding[] {
       const exe = loc ? P(env).join(loc, `${p.app}.exe`) : null;
       out.push({ state: exe && !env.exists(env.sys(exe)) ? "stale" : "installed", what: `desktop app ${p.app}`, where: loc ?? key, remove: `Settings → Apps → Installed apps → ${p.app} → Uninstall` });
     }
-    for (const f of cachedApps(env, p, `${p.app}.exe`)) out.push({ state: "installed", what: `desktop app ${p.app}`, where: f, remove: cacheRemove(f) });
+    for (const f of cachedApps(env, p, `${p.app}.exe`)) out.push({ state: "installed", what: `desktop app ${p.app}`, where: f, remove: cacheRemove(f), cache: true });
   }
   return out;
 }
@@ -340,9 +374,16 @@ export function findProduct(env: ProbeEnv = machineProbeEnv(), p: Product = OTHE
   return [...probeNpm(env, p), ...probeService(env, p), ...probeApp(env, p)];
 }
 
+/** What blocks: a trace that can run. A cached copy of the app blocks only beside
+ *  another trace; on its own it is what a change of product leaves behind. */
+function blockingOf(found: Finding[]): Finding[] {
+  const live = found.filter((f) => f.state !== "stale");
+  return live.some((f) => !f.cache) ? live : [];
+}
+
 /** The refusal for what was found, or null when nothing blocks. */
 export function refusal(found: Finding[], other: Product = OTHER, self: Product = SELF): string | null {
-  const blocking = found.filter((f) => f.state !== "stale");
+  const blocking = blockingOf(found);
   if (blocking.length === 0) return null;
   const lines = blocking.map((f) => `  - ${f.what}${f.state === "unreadable" ? " (could not be read)" : ""}: ${f.where}\n    remove: ${f.remove}`);
   return [
@@ -354,7 +395,11 @@ export function refusal(found: Finding[], other: Product = OTHER, self: Product 
 
 /** A leftover that cannot run blocks nothing, but the user should be able to clear it. */
 export function leftoverNotes(found: Finding[], other: Product = OTHER): string[] {
-  return found.filter((f) => f.state === "stale").map((f) => `note: a leftover ${f.what} of ${other.name} points at a program that is gone (${f.where}); remove it: ${f.remove}`);
+  const cached = blockingOf(found).length === 0 ? found.filter((f) => f.cache && f.state !== "stale") : [];
+  return [
+    ...found.filter((f) => f.state === "stale").map((f) => `note: a leftover ${f.what} of ${other.name} points at a program that is gone (${f.where}); remove it: ${f.remove}`),
+    ...cached.map((f) => `note: a cached copy of the ${other.name} desktop app is left in the state folder (${f.where}); remove it: ${f.remove}`),
+  ];
 }
 
 /** Run before a command installs or repoints the service, the shell integration

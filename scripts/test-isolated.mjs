@@ -49,6 +49,10 @@ fs.mkdirSync(stubs, { recursive: true });
 for (const tool of BLOCKED) {
   fs.writeFileSync(path.join(stubs, tool), `#!/bin/sh\necho ${tool} >> '${calls}'\necho 'test-isolated: ${tool} is blocked' >&2\nexit 97\n`, { mode: 0o755 });
 }
+// The CLI re-roots its other-product check only beside this marker, so the
+// variable below cannot switch the check off for a user who merely sets it.
+fs.mkdirSync(path.join(base, "system"), { recursive: true });
+fs.writeFileSync(path.join(base, "system", ".agent-platform-test-isolated"), "");
 const gitconfig = path.join(base, "gitconfig");
 fs.writeFileSync(gitconfig, "[user]\n\tname = test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n");
 

@@ -130,7 +130,9 @@ export function writeFollow(f: FollowFile, root = ROOT): void {
   const file = followPath(root);
   const stored = readStored(file);
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(keepUnknown(stored, followOf(stored), f), null, 2) + "\n", { mode: 0o600 });
+  // The stored schema is what was read: one the reader rejected is replaced.
+  const seen = { ...followOf(stored), schema: (stored as { schema?: unknown } | undefined)?.schema };
+  fs.writeFileSync(tmp, JSON.stringify(keepUnknown(stored, seen, f), null, 2) + "\n", { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 
