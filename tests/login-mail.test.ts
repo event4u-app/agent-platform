@@ -12,16 +12,10 @@ const {
   LOGIN_MAIL_SENDER_DOMAINS,
   LOGIN_LINK_HOSTS,
   GraphMailSource,
-  loginMailSource,
-  deviceCodeSignIn,
   accessToken,
-  mailStatusLines,
-  readMailSettings,
-  writeMailSettings,
-  usedStoreAt,
-  sweepUsed,
   startMailLink,
-  MAIL_TOKEN_SERVICE,
+  firstLink,
+  MailAuthError,
 } = await import("../src/login-mail.js");
 
 const NOW = new Date("2026-11-29T10:05:00.000Z");
@@ -148,30 +142,44 @@ function memVault(initial: string | null = null) {
     },
   };
 }
-const SETTINGS = { clientId: "11111111-2222-3333-4444-555555555555", tenant: "contoso.onmicrosoft.com", mailbox: "login@contoso.example", dedicatedConfirmedAt: "2026-11-29T09:00:00Z" };
+const SETTINGS = { clientId: "11111111-2222-3333-4444-555555555555", tenant: "contoso.onmicrosoft.com" };
 const FRESH = JSON.stringify({ access_token: "ACCESS-SECRET", refresh_token: "REFRESH-SECRET", expires_at: NOW.getTime() + 3600_000 });
 
-test("no source configured → no network call at all", async () => {
-  const f = fakeFetch(() => ({ status: 200 }));
-  assert.equal(loginMailSource({ settings: null, vault: memVault(FRESH), fetch: f.fn }), null);
-  assert.equal(loginMailSource({ settings: SETTINGS, vault: memVault(null), fetch: f.fn }), null);
-  assert.equal(f.calls.length, 0);
-});
+const head = (m: Msg) => ({ ...m, body: undefined });
+/** The listing answers headers only; a body is fetched per message. */
+const graphMailbox = (ms: Msg[]) =>
+  fakeFetch((c) => {
+    const one = /\/me\/messages\/([^?]+)\?\$select=body$/.exec(c.url);
+    if (one) return { status: 200, json: { body: ms.find((m) => encodeURIComponent(m.id) === one[1])?.body } };
+    return { status: 200, json: { value: ms.map(head) } };
+  });
 
 test("waitForLink lists the inbox with a fixed, narrow query and returns the picked link", async () => {
-  const f = fakeFetch(() => ({ status: 200, json: { value: [msg({ id: "AAMk=1" })] } }));
+  const f = graphMailbox([msg({ id: "AAMk=1" })]);
   const src = new GraphMailSource({ fetch: f.fn, token: async () => "ACCESS-SECRET" });
   const got = await src.waitForLink(ADDR, SINCE, { now: () => NOW, sleep: async () => {} });
   assert.deepEqual(got, { url: LINK, messageId: "AAMk=1" });
-  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.calls[1].url, "https://graph.microsoft.com/v1.0/me/messages/AAMk%3D1?$select=body");
   const u = new URL(f.calls[0].url);
   assert.equal(u.origin + u.pathname, "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages");
   assert.equal(u.searchParams.get("$filter"), `receivedDateTime ge ${SINCE.toISOString()}`);
-  assert.equal(u.searchParams.get("$select"), "id,receivedDateTime,from,toRecipients,body");
+  assert.equal(u.searchParams.get("$select"), "id,receivedDateTime,from,toRecipients");
   assert.equal(u.searchParams.get("$orderby"), "receivedDateTime desc");
   assert.equal(u.searchParams.get("$top"), "10");
   assert.equal(f.calls[0].headers.Authorization, "Bearer ACCESS-SECRET");
   assert.equal(f.calls[0].method, "GET");
+});
+
+test("waitForLink reads the body of no mail but an allow-listed sender's to the address (owner, 2026-11-29)", async () => {
+  const f = graphMailbox([
+    msg({ id: "private", from: { emailAddress: { address: "friend@example.com" } } }),
+    msg({ id: "other-address", toRecipients: [{ emailAddress: { address: "someone@example.com" } }] }),
+    msg({ id: "login" }),
+  ]);
+  const src = new GraphMailSource({ fetch: f.fn, token: async () => "T" });
+  assert.deepEqual(await src.waitForLink(ADDR, SINCE, { now: () => NOW, sleep: async () => {} }), { url: LINK, messageId: "login" });
+  assert.deepEqual(f.calls.slice(1).map((c) => c.url), ["https://graph.microsoft.com/v1.0/me/messages/login?$select=body"]);
 });
 
 test("waitForLink polls at its interval and gives up at the bounded wait", async () => {
@@ -221,140 +229,136 @@ test("accessToken refreshes an expiring token and stores the new one in the vaul
   assert.equal(await accessToken(SETTINGS, memVault(FRESH), f2.fn, () => NOW), "ACCESS-SECRET");
   assert.equal(f2.calls.length, 0);
   // a refused refresh says how to sign in again, without the token
-  await assert.rejects(accessToken(SETTINGS, vault, fakeFetch(() => ({ status: 400, json: { error: "invalid_grant" } })).fn, () => new Date(NOW.getTime() + 7200_000)), (e: Error) => /mail setup/.test(e.message) && !/R2/.test(e.message));
-});
-
-test("device-code sign-in: prints code + URL, polls through pending, stores the token in the vault", async () => {
-  let polls = 0;
-  const f = fakeFetch((c) => {
-    if (c.url.endsWith("/devicecode")) return { status: 200, json: { device_code: "DEV", user_code: "ABCD-EFGH", verification_uri: "https://microsoft.com/devicelogin", interval: 5, expires_in: 900 } };
-    if (c.url.endsWith("/token")) return ++polls < 3 ? { status: 400, json: { error: "authorization_pending" } } : { status: 200, json: { access_token: "AT-SECRET", refresh_token: "RT-SECRET", expires_in: 3600 } };
-    return { status: 200, json: { mail: "login@contoso.example", userPrincipalName: "login@contoso.onmicrosoft.com" } };
-  });
-  const said: string[] = [];
-  const vault = memVault();
-  const r = await deviceCodeSignIn(SETTINGS, { fetch: f.fn, vault, say: (s: string) => said.push(s), sleep: async () => {}, now: () => NOW });
-  assert.equal(r.mailbox, "login@contoso.example");
-  assert.ok(said.join("\n").includes("ABCD-EFGH") && said.join("\n").includes("https://microsoft.com/devicelogin"));
-  assert.ok(!said.join("\n").includes("SECRET"));
-  assert.equal(JSON.parse(vault.get()!).access_token, "AT-SECRET");
-  const dc = new URLSearchParams(f.calls[0].body);
-  assert.equal(dc.get("scope"), "Mail.ReadWrite offline_access");
-  assert.equal(dc.get("client_id"), SETTINGS.clientId);
-});
-
-test("settings: absent = off; malformed client id or tenant is refused", () => {
-  const file = path.join(home, "login-mail.json");
-  assert.equal(readMailSettings(file), null);
-  writeMailSettings(SETTINGS, file);
-  assert.deepEqual(readMailSettings(file), SETTINGS);
-  fs.writeFileSync(file, JSON.stringify({ ...SETTINGS, tenant: "x/../../evil" }));
-  assert.equal(readMailSettings(file), null);
-  fs.writeFileSync(file, JSON.stringify({ ...SETTINGS, clientId: "not-a-guid" }));
-  assert.equal(readMailSettings(file), null);
-  assert.equal(MAIL_TOKEN_SERVICE, "agent-switch.login-mail.graph");
-});
-
-test("status output names state and mailbox, never a token", () => {
-  const off = mailStatusLines(null, null).join("\n");
-  assert.match(off, /not set up/i);
-  assert.match(off, /mail setup/);
-  const on = mailStatusLines(SETTINGS, FRESH).join("\n");
-  assert.match(on, /login@contoso\.example/);
-  assert.match(on, /signed in/i);
-  for (const s of ["ACCESS-SECRET", "REFRESH-SECRET", "access_token", "refresh_token"]) assert.ok(!on.includes(s), s);
+  await assert.rejects(accessToken(SETTINGS, vault, fakeFetch(() => ({ status: 400, json: { error: "invalid_grant" } })).fn, () => new Date(NOW.getTime() + 7200_000)), (e: Error) => /Settings › Login mail/.test(e.message) && !/R2/.test(e.message));
 });
 
 // ---------- 6.4 assisted mode orchestration ----------
 
-function fakeSource(link: { url: string; messageId: string } | null) {
+function fakeSource(link: { url: string; messageId: string } | null, o: { fail?: Error; removeFails?: boolean } = {}) {
   const removed: string[] = [];
+  let aborted = false;
   return {
     removed,
-    waitForLink: async () => link,
-    remove: async (id: string) => void removed.push(id),
-  };
-}
-
-function deps(source: ReturnType<typeof fakeSource>, usedFile: string) {
-  const lines: { action: string; ok: boolean }[] = [];
-  const said: string[] = [];
-  const opened: string[] = [];
-  const timers: (() => void)[] = [];
-  return {
-    lines,
-    said,
-    opened,
-    timers,
-    d: {
-      source,
-      used: usedStoreAt(usedFile),
-      open: async (u: string) => void opened.push(u),
-      activity: (action: string, ok: boolean) => lines.push({ action, ok }),
-      say: (s: string) => said.push(s),
-      setTimer: (fn: () => void, ms: number) => {
-        assert.equal(ms, 10 * 60_000);
-        timers.push(fn);
-        return () => {};
-      },
+    get aborted() {
+      return aborted;
+    },
+    waitForLink: async (_a: string, _s: Date, opts: { signal?: AbortSignal } = {}) => {
+      if (o.fail) throw o.fail;
+      if (link) return link;
+      // no mail: wait until stopped, like a real reader at its deadline
+      await new Promise<void>((r) => (opts.signal?.aborted ? r() : opts.signal?.addEventListener("abort", () => r(), { once: true })));
+      aborted = true;
+      return null;
+    },
+    remove: async (id: string) => {
+      if (o.removeFails) throw new Error("the server said no");
+      removed.push(id);
     },
   };
 }
 
-test("assisted: the link opens in the seat, a committed sign-in removes exactly that message, one activity line without the link", async () => {
-  const file = path.join(home, "used-1.json");
-  const src = fakeSource({ url: LINK, messageId: "m-used" });
-  const t = deps(src, file);
+function deps(sources: { name: string; source: ReturnType<typeof fakeSource> }[]) {
+  const lines: { action: string; ok: boolean }[] = [];
+  const said: string[] = [];
+  const opened: string[] = [];
+  return {
+    lines,
+    said,
+    opened,
+    d: {
+      sources,
+      open: async (u: string) => void opened.push(u),
+      activity: (action: string, ok: boolean) => lines.push({ action, ok }),
+      say: (s: string) => said.push(s),
+    },
+  };
+}
+
+test("assisted: the first mailbox to find the link wins, the others stop; its mail is trashed when the sign-in ends", async () => {
+  const quiet = fakeSource(null);
+  const hit = fakeSource({ url: LINK, messageId: "m-used" });
+  const t = deps([
+    { name: "Mail", source: quiet },
+    { name: "me@gmx.de", source: hit },
+  ]);
   const run = startMailLink(ADDR, SINCE, t.d);
   await run.opened;
   assert.deepEqual(t.opened, [LINK]);
-  assert.deepEqual(usedStoreAt(file).ids(), ["m-used"]);
+  assert.equal(quiet.aborted, true, "the mailbox still waiting is stopped");
+  assert.match(t.said.join("\n"), /found in me@gmx\.de/);
   await run.finish(true);
-  assert.deepEqual(src.removed, ["m-used"]);
-  assert.deepEqual(usedStoreAt(file).ids(), []);
+  assert.deepEqual(hit.removed, ["m-used"]);
+  assert.deepEqual(quiet.removed, [], "only the mailbox that held the mail removes anything");
   assert.equal(t.lines.length, 1);
   assert.equal(t.lines[0].ok, true);
   const serialized = JSON.stringify(t.lines) + t.said.join("\n");
   for (const s of [LINK, "SECRETLINKTOKEN123", "magic-link", "token"]) assert.ok(!serialized.includes(s), s);
 });
 
-test("assisted: an uncommitted sign-in keeps the record; the 10-minute timer removes it", async () => {
-  const file = path.join(home, "used-2.json");
+test("assisted: a sign-in that was not saved still trashes the used mail (the link is spent); a failed removal is said, not hidden", async () => {
   const src = fakeSource({ url: LINK, messageId: "m2" });
-  const t = deps(src, file);
+  const t = deps([{ name: "Mail", source: src }]);
   const run = startMailLink(ADDR, SINCE, t.d);
   await run.opened;
   await run.finish(false);
-  assert.deepEqual(src.removed, []);
-  assert.deepEqual(usedStoreAt(file).ids(), ["m2"]);
-  assert.equal(t.timers.length, 1);
-  t.timers[0]();
-  await new Promise((r) => setImmediate(r));
   assert.deepEqual(src.removed, ["m2"]);
-  assert.deepEqual(usedStoreAt(file).ids(), []);
+  assert.equal(t.lines[0].ok, false);
+
+  const stuck = fakeSource({ url: LINK, messageId: "m3" }, { removeFails: true });
+  const t2 = deps([{ name: "Mail", source: stuck }]);
+  const run2 = startMailLink(ADDR, SINCE, t2.d);
+  await run2.opened;
+  await run2.finish(true);
+  assert.match(t2.said.join("\n"), /stays in Mail: the server said no/);
+  assert.match(t2.lines[0].action, /left in place/);
 });
 
-test("the next run removes what an earlier run recorded as used, and only that", async () => {
-  const file = path.join(home, "used-3.json");
-  usedStoreAt(file).add("left-over", NOW);
-  const src = fakeSource(null);
-  await sweepUsed(src, usedStoreAt(file));
-  assert.deepEqual(src.removed, ["left-over"]);
-  assert.deepEqual(usedStoreAt(file).ids(), []);
-  // the record holds ids only
-  usedStoreAt(file).add("x", NOW);
-  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(file, "utf8")).used[0]).sort(), ["at", "id"]);
-});
+test("a mailbox that refuses the read is named once; the others keep waiting; all refused = manual at once", async () => {
+  const said: string[] = [];
+  const ok = fakeSource({ url: LINK, messageId: "m4" });
+  const r = await firstLink([{ name: "old@gmx.de", source: fakeSource(null, { fail: new MailAuthError("sign in again") }) }, { name: "Mail", source: ok }], ADDR, SINCE, {}, (s) => said.push(s));
+  assert.equal(r.found?.link.messageId, "m4");
+  assert.deepEqual(said, ["Login mail: old@gmx.de: sign in again."]);
 
-test("no mail in time: nothing opened, nothing removed, the manual path is named", async () => {
-  const file = path.join(home, "used-4.json");
-  const src = fakeSource(null);
-  const t = deps(src, file);
+  const t = deps([{ name: "Mail", source: fakeSource(null, { fail: new Error("boom") }) }]);
   const run = startMailLink(ADDR, SINCE, t.d);
   await run.opened;
+  assert.match(t.said.join("\n"), /Mail: could not be read/);
+  assert.match(t.said.join("\n"), /by hand/);
+  await run.finish(true);
+  assert.equal(t.lines[0].action, "login mail not read; manual sign-in");
+});
+
+test("no mail before the sign-in ends: nothing opened, nothing removed, every mailbox stops", async () => {
+  const a = fakeSource(null);
+  const b = fakeSource(null);
+  const t = deps([
+    { name: "Mail", source: a },
+    { name: "me@gmx.de", source: b },
+  ]);
+  const run = startMailLink(ADDR, SINCE, t.d);
   await run.finish(true);
   assert.deepEqual(t.opened, []);
-  assert.deepEqual(src.removed, []);
-  assert.match(t.said.join("\n"), /by hand|yourself/);
-  assert.equal(t.lines.length, 1);
+  assert.deepEqual([...a.removed, ...b.removed], []);
+  assert.equal(a.aborted && b.aborted, true);
+  assert.equal(t.lines[0].action, "sign-in ended before a login mail arrived");
+});
+
+test("an ended sign-in stops the mail wait at once, not after the poll interval", async () => {
+  const { sleepUnless } = await import("../src/login-mail.js");
+  const { MailAppSource } = await import("../src/mail/mailapp.js");
+  const ac = new AbortController();
+  const t0 = Date.now();
+  setTimeout(() => ac.abort(), 50);
+  await sleepUnless(5_000, ac.signal);
+  assert.ok(Date.now() - t0 < 1_000, "the abort ends the wait");
+  await sleepUnless(10, undefined);
+  // A source polling an empty mailbox returns promptly once the sign-in ends.
+  const idle = { check: async () => [] } as never;
+  const ac2 = new AbortController();
+  const t1 = Date.now();
+  setTimeout(() => ac2.abort(), 50);
+  const link = await new MailAppSource(idle).waitForLink("a@b.de", new Date(), { signal: ac2.signal, intervalMs: 5_000 });
+  assert.equal(link, null);
+  assert.ok(Date.now() - t1 < 1_000, `returned after ${Date.now() - t1} ms`);
 });

@@ -1,26 +1,25 @@
 /**
  * The login mail, read by code (road-to-a-profile-that-stays-its-own-account,
  * Phase 6). Claude's sign-in mail carries a link, not a code; opened in the
- * browser that asked for it, it signs in. This module finds that one mail in a
- * dedicated Microsoft 365 mailbox and moves it to Deleted Items afterwards
- * (Graph's DELETE on a message, recoverable — DP4).
+ * browser that asked for it, it signs in. This module holds the selection
+ * (sender, recipient and link allow-lists), the Microsoft Graph reader and the
+ * wait across every set-up mailbox; Mail.app, Gmail and IMAP readers are
+ * `src/mail/`, the mailbox list is `src/mail/mailboxes.ts`.
  *
  * Constraint 6: this is code, not an agent. A fixed query, a fixed sender
  * allow-list and a link-host allow-list; mail content is untrusted data, never
  * evaluated, never fetched (the link is handed to the account's browser only),
- * never logged. Constraint 7: off until `agent-switch mail setup` ran — without
- * settings and a stored sign-in, {@link loginMailSource} returns null before any
- * network call. Constraint 8 / no token in a file: the Microsoft tokens live only
- * in the OS keychain under {@link MAIL_TOKEN_SERVICE}.
+ * never logged. Only an allow-listed sender's mail to the account is opened, and
+ * only that one message is moved to the trash when the sign-in ends (DP4).
+ * Constraint 7: off until a mailbox is added. Constraint 8: a mailbox's grant or
+ * password lives only in the OS keychain (`src/mail/mailboxes.ts` vaultFor).
  *
  * Refreshing the Graph token here is fine: ADR-004 is about Claude's tokens.
  */
 
-import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { ROOT, ensureRoot } from "./profiles.js";
-import * as keychain from "./keychain.js";
+import { ROOT } from "./profiles.js";
 
 /** Sender domains a login mail may come from (exact domain of the From address). */
 export const LOGIN_MAIL_SENDER_DOMAINS = ["anthropic.com", "mail.anthropic.com"] as const;
@@ -32,15 +31,11 @@ export const SIGN_IN_PATHS = ["/magic-link", "/login"] as const;
 export const MAIL_SCOPES = "Mail.ReadWrite offline_access";
 export const MAIL_TOKEN_SERVICE = "agent-switch.login-mail.graph";
 export const MAIL_SETTINGS_FILE = path.join(ROOT, "login-mail.json");
-export const MAIL_USED_FILE = path.join(ROOT, "login-mail-used.json");
 export const DEFAULT_WAIT_MS = 3 * 60_000;
 export const DEFAULT_INTERVAL_MS = 5_000;
-/** An opened link's mail is removed this long after it was opened, if the sign-in did not commit first. */
-export const UNUSED_REMOVE_MS = 10 * 60_000;
-export const SETUP_HINT = "agent-switch mail setup --client-id <app id> --tenant <tenant>";
 
-const GRAPH = "https://graph.microsoft.com/v1.0";
-const LOGIN = "https://login.microsoftonline.com";
+export const GRAPH = "https://graph.microsoft.com/v1.0";
+export const LOGIN = "https://login.microsoftonline.com";
 /** A mail dated further than this past `now` is malformed, not new. */
 const FUTURE_SKEW_MS = 5 * 60_000;
 
@@ -186,9 +181,21 @@ export type FetchLike = (url: string, init?: FetchInit) => Promise<FetchResponse
 /** An error whose message is ours (never a response body, never a token) and names the fix. */
 export class MailAuthError extends Error {}
 
-const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** Wait `ms`, or less when `signal` aborts: a sign-in that ended must not keep `login` waiting out a poll interval. */
+export function sleepUnless(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
 
-async function errorCode(res: FetchResponse): Promise<string> {
+export async function errorCode(res: FetchResponse): Promise<string> {
   try {
     const e = ((await res.json()) ?? {}) as Record<string, unknown>;
     const code = typeof e.error === "string" ? e.error : typeof (e.error as Record<string, unknown> | undefined)?.code === "string" ? ((e.error as Record<string, unknown>).code as string) : "";
@@ -207,12 +214,13 @@ export class GraphMailSource implements LoginMailSource {
 
   async waitForLink(address: string, since: Date, opts: WaitOptions = {}): Promise<LoginLink | null> {
     const now = opts.now ?? (() => new Date());
-    const sleep = opts.sleep ?? realSleep;
+    const sleep = opts.sleep ?? ((ms: number) => sleepUnless(ms, opts.signal));
     const interval = opts.intervalMs ?? DEFAULT_INTERVAL_MS;
     const deadline = now().getTime() + (opts.timeoutMs ?? DEFAULT_WAIT_MS);
     const q = new URLSearchParams({
       $filter: `receivedDateTime ge ${since.toISOString()}`,
-      $select: "id,receivedDateTime,from,toRecipients,body",
+      // Headers only: a body is read only for a mail an allow-listed sender sent to `address` (owner, 2026-11-29).
+      $select: "id,receivedDateTime,from,toRecipients",
       $orderby: "receivedDateTime desc",
       $top: "10",
     });
@@ -226,10 +234,19 @@ export class GraphMailSource implements LoginMailSource {
         if (e instanceof MailAuthError) throw e;
         res = null; // transient (offline): keep polling until the deadline
       }
-      if (res && (res.status === 401 || res.status === 403)) throw new MailAuthError(`the mailbox refused the read (${await errorCode(res)}). Sign in again: agent-switch mail setup`);
+      if (res && (res.status === 401 || res.status === 403)) throw new MailAuthError(`the mailbox refused the read (${await errorCode(res)}). Sign in again: Settings › Login mail`);
       if (res?.ok) {
-        const body = ((await res.json().catch(() => null)) ?? {}) as { value?: unknown };
-        const found = pickLoginLink(Array.isArray(body.value) ? (body.value as MailMessage[]) : [], { address, since, now: now(), exclude: opts.exclude });
+        const list = ((await res.json().catch(() => null)) ?? {}) as { value?: unknown };
+        const heads = (Array.isArray(list.value) ? (list.value as MailMessage[]) : []).filter((m) => m && typeof m.id === "string" && fromAllowedSender(m) && addressedTo(m, address));
+        const full: MailMessage[] = [];
+        for (const m of heads) {
+          if (opts.exclude?.includes(m.id)) continue;
+          const b = await this.get(`${GRAPH}/me/messages/${encodeURIComponent(m.id)}?$select=body`).catch(() => null);
+          if (b && (b.status === 401 || b.status === 403)) throw new MailAuthError(`the mailbox refused the read (${await errorCode(b)}). Sign in again: Settings › Login mail`);
+          const body = b?.ok ? (((await b.json().catch(() => null)) ?? {}) as { body?: MailBody }).body : undefined;
+          full.push({ ...m, body: body ?? null });
+        }
+        const found = pickLoginLink(full, { address, since, now: now(), exclude: opts.exclude });
         if (found) return found;
       }
       if (opts.signal?.aborted) return null;
@@ -248,11 +265,10 @@ export class GraphMailSource implements LoginMailSource {
 
 // ---------- settings (agent-switch's own; absent = off) ----------
 
+/** The app registration a Graph grant belongs to. */
 export interface MailSettings {
   clientId: string;
   tenant: string;
-  mailbox: string | null;
-  dedicatedConfirmedAt: string | null;
 }
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -260,41 +276,12 @@ const TENANT = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/;
 export const validClientId = (s: unknown): s is string => typeof s === "string" && GUID.test(s);
 export const validTenant = (s: unknown): s is string => typeof s === "string" && TENANT.test(s) && !s.includes("..");
 
-export function readMailSettings(file: string = MAIL_SETTINGS_FILE): MailSettings | null {
-  let r: Record<string, unknown>;
-  try {
-    r = (JSON.parse(fs.readFileSync(file, "utf8")) ?? {}) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-  if (!validClientId(r.clientId) || !validTenant(r.tenant)) return null;
-  const s = (v: unknown) => (typeof v === "string" && v ? v : null);
-  return { clientId: r.clientId, tenant: r.tenant, mailbox: s(r.mailbox), dedicatedConfirmedAt: s(r.dedicatedConfirmedAt) };
-}
-
-export function writeMailSettings(next: MailSettings, file: string = MAIL_SETTINGS_FILE): void {
-  if (file === MAIL_SETTINGS_FILE) ensureRoot();
-  const out: MailSettings = { clientId: next.clientId, tenant: next.tenant, mailbox: next.mailbox, dedicatedConfirmedAt: next.dedicatedConfirmedAt };
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(out, null, 2) + "\n", { mode: 0o600 });
-  fs.renameSync(tmp, file);
-}
-
 // ---------- the token vault: the OS keychain only ----------
 
 export interface TokenVault {
   get(): string | null;
   set(value: string): boolean;
   delete(): boolean;
-}
-
-/** agent-switch's own keychain entry (macOS). Elsewhere there is no keychain helper yet, so the feature stays off. */
-export function keychainVault(): TokenVault {
-  return {
-    get: () => keychain.getPassword(MAIL_TOKEN_SERVICE),
-    set: (v) => keychain.addPassword(MAIL_TOKEN_SERVICE, v),
-    delete: () => keychain.deletePassword(MAIL_TOKEN_SERVICE),
-  };
 }
 
 interface StoredToken {
@@ -314,9 +301,9 @@ function parseStored(raw: string | null): StoredToken | null {
   }
 }
 
-function storeToken(vault: TokenVault, json: Record<string, unknown>, previousRefresh: string | null, now: Date): string {
+export function storeToken(vault: TokenVault, json: Record<string, unknown>, previousRefresh: string | null, now: Date): string {
   const access = typeof json.access_token === "string" ? json.access_token : "";
-  if (!access) throw new MailAuthError("Microsoft returned no access grant. Sign in again: agent-switch mail setup");
+  if (!access) throw new MailAuthError("Microsoft returned no access grant. Sign in again: Settings › Login mail");
   const expiresIn = typeof json.expires_in === "number" ? json.expires_in : Number(json.expires_in) || 3600;
   const stored: StoredToken = { access_token: access, refresh_token: typeof json.refresh_token === "string" ? json.refresh_token : previousRefresh, expires_at: now.getTime() + expiresIn * 1000 };
   if (!vault.set(JSON.stringify(stored))) throw new MailAuthError("the keychain did not take the mailbox sign-in (it is kept only there, so nothing was stored).");
@@ -329,203 +316,109 @@ const FORM = { "Content-Type": "application/x-www-form-urlencoded", Accept: "app
 /** A usable Graph access grant, refreshed when it ends within a minute. Throws {@link MailAuthError} naming the fix. */
 export async function accessToken(settings: MailSettings, vault: TokenVault, fetch: FetchLike, now: () => Date = () => new Date()): Promise<string> {
   const stored = parseStored(vault.get());
-  if (!stored) throw new MailAuthError(`not signed in to the login mailbox. Sign in: agent-switch mail setup`);
+  if (!stored) throw new MailAuthError(`not signed in to the login mailbox. Sign in: Settings › Login mail`);
   if (stored.expires_at - 60_000 > now().getTime()) return stored.access_token;
-  if (!stored.refresh_token) throw new MailAuthError("the mailbox sign-in ended. Sign in again: agent-switch mail setup");
+  if (!stored.refresh_token) throw new MailAuthError("the mailbox sign-in ended. Sign in again: Settings › Login mail");
   const res = await fetch(`${LOGIN}/${settings.tenant}/oauth2/v2.0/token`, {
     method: "POST",
     headers: FORM,
     body: form({ grant_type: "refresh_token", client_id: settings.clientId, refresh_token: stored.refresh_token, scope: MAIL_SCOPES }),
   });
-  if (!res.ok) throw new MailAuthError(`the mailbox sign-in ended (Microsoft: ${await errorCode(res)}). Sign in again: agent-switch mail setup`);
+  if (!res.ok) throw new MailAuthError(`the mailbox sign-in ended (Microsoft: ${await errorCode(res)}). Sign in again: Settings › Login mail`);
   return storeToken(vault, ((await res.json()) ?? {}) as Record<string, unknown>, stored.refresh_token, now());
 }
 
-export interface DeviceCodeDeps {
-  fetch: FetchLike;
-  vault: TokenVault;
-  say: (line: string) => void;
-  sleep?: (ms: number) => Promise<void>;
-  now?: () => Date;
+// ---------- 6.4 assisted mode: every set-up mailbox at once ----------
+
+/** A mailbox's reader and the name it is shown under. */
+export interface NamedSource {
+  name: string;
+  source: LoginMailSource;
+}
+
+export interface FoundLink {
+  link: LoginLink;
+  from: NamedSource;
 }
 
 /**
- * OAuth 2.0 device-code sign-in to the mailbox: prints the code and the URL
- * (Microsoft's own page signs in; constraint 4), polls the token endpoint, keeps
- * the grant in the vault and reads the mailbox's address.
+ * The first login link any of `sources` finds; the others stop then. A mailbox
+ * that refuses the read is named once and left out; the rest keep waiting.
  */
-export async function deviceCodeSignIn(settings: MailSettings, d: DeviceCodeDeps): Promise<{ mailbox: string | null }> {
-  const sleep = d.sleep ?? realSleep;
-  const now = d.now ?? (() => new Date());
-  const base = `${LOGIN}/${settings.tenant}/oauth2/v2.0`;
-  const dc = await d.fetch(`${base}/devicecode`, { method: "POST", headers: FORM, body: form({ client_id: settings.clientId, scope: MAIL_SCOPES }) });
-  if (!dc.ok) throw new MailAuthError(`Microsoft refused the device sign-in (${await errorCode(dc)}). Check --client-id and --tenant, and that the app registration allows public client flows.`);
-  const j = ((await dc.json()) ?? {}) as Record<string, unknown>;
-  const deviceCode = typeof j.device_code === "string" ? j.device_code : "";
-  const userCode = typeof j.user_code === "string" ? j.user_code : "";
-  const uri = typeof j.verification_uri === "string" ? j.verification_uri : "";
-  if (!deviceCode || !userCode || !/^https:\/\//.test(uri)) throw new MailAuthError("Microsoft's device sign-in answer was incomplete; nothing was stored.");
-  d.say(`Open ${uri} and enter the code ${userCode} — sign in there as the dedicated login mailbox.`);
-  let interval = (typeof j.interval === "number" ? j.interval : 5) * 1000;
-  const ends = now().getTime() + (typeof j.expires_in === "number" ? j.expires_in : 900) * 1000;
-  for (;;) {
-    if (now().getTime() >= ends) throw new MailAuthError("the device code expired before the sign-in finished; run agent-switch mail setup again.");
-    await sleep(interval);
-    const res = await d.fetch(`${base}/token`, {
-      method: "POST",
-      headers: FORM,
-      body: form({ grant_type: "urn:ietf:params:oauth:grant-type:device_code", client_id: settings.clientId, device_code: deviceCode }),
+export async function firstLink(sources: readonly NamedSource[], address: string, since: Date, wait: WaitOptions, say: (line: string) => void): Promise<{ found: FoundLink | null; unread: number }> {
+  const ac = new AbortController();
+  const stop = () => ac.abort();
+  wait.signal?.addEventListener("abort", stop, { once: true });
+  let unread = 0;
+  try {
+    const found = await new Promise<FoundLink | null>((resolve) => {
+      let left = sources.length;
+      if (!left) return resolve(null);
+      for (const s of sources) {
+        s.source
+          .waitForLink(address, since, { ...wait, signal: ac.signal })
+          .then(
+            (link) => {
+              if (link) {
+                ac.abort();
+                resolve({ link, from: s });
+              }
+            },
+            (e: unknown) => {
+              unread++;
+              say(`Login mail: ${s.name}: ${e instanceof MailAuthError ? e.message : "could not be read"}.`);
+            },
+          )
+          .finally(() => {
+            if (--left === 0) resolve(null);
+          });
+      }
     });
-    if (res.ok) {
-      const access = storeToken(d.vault, ((await res.json()) ?? {}) as Record<string, unknown>, null, now());
-      const me = await d.fetch(`${GRAPH}/me?$select=mail,userPrincipalName`, { method: "GET", headers: { Authorization: `Bearer ${access}`, Accept: "application/json" } });
-      const m = me.ok ? (((await me.json()) ?? {}) as Record<string, unknown>) : {};
-      const mailbox = typeof m.mail === "string" && m.mail ? m.mail : typeof m.userPrincipalName === "string" && m.userPrincipalName ? m.userPrincipalName : null;
-      return { mailbox };
-    }
-    const code = await errorCode(res);
-    if (code === "authorization_pending") continue;
-    if (code === "slow_down") {
-      interval += 5000;
-      continue;
-    }
-    throw new MailAuthError(`the mailbox sign-in did not finish (Microsoft: ${code}); nothing was stored.`);
+    return { found, unread };
+  } finally {
+    wait.signal?.removeEventListener("abort", stop);
   }
 }
-
-/** The configured source, or null — decided without any network call. */
-export function loginMailSource(o: { settings: MailSettings | null; vault: TokenVault; fetch: FetchLike }): LoginMailSource | null {
-  if (!o.settings || !parseStored(o.vault.get())) return null;
-  const settings = o.settings;
-  return new GraphMailSource({ fetch: o.fetch, token: () => accessToken(settings, o.vault, o.fetch) });
-}
-
-/** `mail status`: state and mailbox address; reads the vault only to know whether a sign-in exists. */
-export function mailStatusLines(settings: MailSettings | null, vaultRaw: string | null): string[] {
-  if (!settings) return ["Login mail: not set up (off). Nothing reads mail; `login` works as always.", `Set up a dedicated mailbox that receives only login mail: ${SETUP_HINT}`];
-  const signedIn = parseStored(vaultRaw) !== null;
-  return [
-    `Login mail: ${signedIn ? "on" : "set up, not signed in"} — Microsoft Graph, tenant ${settings.tenant}, app ${settings.clientId}.`,
-    `Mailbox: ${settings.mailbox ?? "(not read yet)"}${settings.dedicatedConfirmedAt ? `, confirmed as receiving only login mail on ${settings.dedicatedConfirmedAt.slice(0, 10)}` : ""}.`,
-    signedIn ? "Signed in (kept in the keychain only). Use it with: agent-switch login <name> --mail-link" : "Sign in: agent-switch mail setup",
-  ];
-}
-
-export function mailStatusJson(settings: MailSettings | null, vaultRaw: string | null): { configured: boolean; signedIn: boolean; mailbox: string | null; tenant: string | null } {
-  return { configured: !!settings, signedIn: !!settings && parseStored(vaultRaw) !== null, mailbox: settings?.mailbox ?? null, tenant: settings?.tenant ?? null };
-}
-
-// ---------- used message ids (ids only, no content) ----------
-
-export interface UsedStore {
-  ids(): string[];
-  add(id: string, now?: Date): void;
-  drop(id: string): void;
-}
-
-export function usedStoreAt(file: string = MAIL_USED_FILE): UsedStore {
-  const read = (): { id: string; at: string }[] => {
-    try {
-      const r = JSON.parse(fs.readFileSync(file, "utf8")) as { used?: unknown };
-      return Array.isArray(r.used) ? r.used.filter((u): u is { id: string; at: string } => !!u && typeof u.id === "string" && typeof u.at === "string").map((u) => ({ id: u.id, at: u.at })) : [];
-    } catch {
-      return [];
-    }
-  };
-  const write = (used: { id: string; at: string }[]) => {
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ used }, null, 2) + "\n", { mode: 0o600 });
-    fs.renameSync(tmp, file);
-  };
-  return {
-    ids: () => read().map((u) => u.id),
-    add: (id, now = new Date()) => write([...read().filter((u) => u.id !== id), { id, at: now.toISOString() }]),
-    drop: (id) => write(read().filter((u) => u.id !== id)),
-  };
-}
-
-/** Remove every message an earlier run recorded as used; a failed removal stays recorded. */
-export async function sweepUsed(source: LoginMailSource, used: UsedStore): Promise<number> {
-  let n = 0;
-  for (const id of used.ids()) {
-    try {
-      await source.remove(id);
-      used.drop(id);
-      n++;
-    } catch {
-      /* stays recorded for the next run */
-    }
-  }
-  return n;
-}
-
-// ---------- 6.4 assisted mode ----------
 
 export interface MailLinkDeps {
-  source: LoginMailSource;
-  used: UsedStore;
+  sources: readonly NamedSource[];
   /** Open the link in the account's own browser seat. */
   open(url: string): Promise<void>;
   /** One activity line per use: the outcome, never the link. */
   activity(action: string, ok: boolean): void;
   say(line: string): void;
-  setTimer(fn: () => void, ms: number): () => void;
 }
 
 export interface MailLinkRun {
   /** Settles once the wait ended (link opened, timeout, error or abort). */
   opened: Promise<void>;
-  /** The sign-in ended; `committed` = the staged sign-in was saved. */
+  /** The sign-in ended; `committed` = the staged sign-in was saved. The used mail goes to the trash either way. */
   finish(committed: boolean): Promise<void>;
 }
 
-/** Wait for the login link to `address`, open it in the seat, remove its mail after the commit or {@link UNUSED_REMOVE_MS}. */
+/** Wait for the login link to `address` in every mailbox, open it in the seat, trash its mail when the sign-in ends. */
 export function startMailLink(address: string, since: Date, d: MailLinkDeps, wait: Omit<WaitOptions, "signal" | "exclude"> = {}): MailLinkRun {
   const ac = new AbortController();
-  let usedId: string | null = null;
-  let cancelTimer: (() => void) | null = null;
+  let used: FoundLink | null = null;
   let outcome: { action: string; ok: boolean } | null = null;
   const minutes = Math.round((wait.timeoutMs ?? DEFAULT_WAIT_MS) / 60_000);
-
-  const removeNow = async (): Promise<boolean> => {
-    const id = usedId;
-    if (!id) return true;
-    try {
-      await d.source.remove(id);
-      d.used.drop(id);
-      usedId = null;
-      return true;
-    } catch {
-      d.say("Could not move the login mail to Deleted Items now; the next `login --mail-link` run will.");
-      return false;
-    }
-  };
+  const manual = "Finish the sign-in by hand, as always (open the mail's link yourself).";
 
   const opened = (async () => {
-    let link: LoginLink | null;
-    try {
-      link = await d.source.waitForLink(address, since, { ...wait, signal: ac.signal, exclude: d.used.ids() });
-    } catch (e) {
-      const why = e instanceof MailAuthError ? e.message : "the mailbox could not be read";
-      d.say(`Login mail: ${why}. Finish the sign-in by hand, as always (open the mail's link yourself).`);
-      outcome = { action: "login mail not read; manual sign-in", ok: false };
+    const { found, unread } = await firstLink(d.sources, address, since, { ...wait, signal: ac.signal }, d.say);
+    if (!found) {
+      if (ac.signal.aborted) outcome = { action: "sign-in ended before a login mail arrived", ok: false };
+      else if (unread === d.sources.length) (d.say(manual), (outcome = { action: "login mail not read; manual sign-in", ok: false }));
+      else (d.say(`No login mail arrived within ${minutes} minutes. ${manual}`), (outcome = { action: `no login mail within ${minutes} minutes; manual sign-in`, ok: false }));
       return;
     }
-    if (!link) {
-      if (!ac.signal.aborted) d.say(`No login mail arrived within ${minutes} minutes. Finish the sign-in by hand, as always (open the mail's link yourself).`);
-      outcome = { action: ac.signal.aborted ? "sign-in ended before a login mail arrived" : `no login mail within ${minutes} minutes; manual sign-in`, ok: false };
-      return;
-    }
-    usedId = link.messageId;
-    d.used.add(link.messageId);
-    d.say("Login mail found; opening its sign-in link in this account's browser.");
+    used = found;
+    d.say(`Login mail found in ${found.from.name}; opening its sign-in link.`);
     try {
-      await d.open(link.url);
+      await d.open(found.link.url);
     } catch {
       d.say("Could not open this account's browser; open the mail's link yourself.");
     }
-    cancelTimer = d.setTimer(() => void removeNow(), UNUSED_REMOVE_MS);
   })();
 
   return {
@@ -533,14 +426,17 @@ export function startMailLink(address: string, since: Date, d: MailLinkDeps, wai
     async finish(committed: boolean) {
       ac.abort();
       await opened;
-      if (usedId) {
-        if (committed) {
-          cancelTimer?.();
-          const removed = await removeNow();
-          outcome = { action: removed ? "signed in with the login mail's link; mail moved to Deleted Items" : "signed in with the login mail's link; mail removal pending", ok: true };
-        } else {
-          outcome = { action: "login mail's link opened, sign-in not saved; mail removed after 10 minutes or on the next --mail-link run", ok: false };
+      if (used) {
+        // The link is single-use: once opened, its mail has done its job whatever the sign-in's verdict.
+        let removed = true;
+        try {
+          await used.from.source.remove(used.link.messageId);
+        } catch (e) {
+          removed = false;
+          d.say(`The login mail stays in ${used.from.name}: ${e instanceof Error ? e.message : "it could not be moved to the trash"}.`);
         }
+        const where = removed ? "mail moved to the trash" : "mail left in place";
+        outcome = committed ? { action: `signed in with the login mail's link; ${where}`, ok: true } : { action: `login mail's link opened, sign-in not saved; ${where}`, ok: false };
       }
       if (outcome) d.activity(outcome.action, outcome.ok);
     },

@@ -118,22 +118,43 @@ it plans no restore.
 
 ### `mail`
 
-`login --mail-link` reads Claude's login mail ("Secure link to log in to
-Claude.ai") from one **dedicated** Microsoft 365 mailbox that receives nothing
-else, by fixed code — no model or agent reads it. It takes only a mail from
-`anthropic.com` or `mail.anthropic.com`, addressed to the account's pinned
-e-mail, received after the sign-in started, and only an `https` link to
-`claude.ai`, `www.claude.ai` or `console.anthropic.com`. The link is opened in
-the account's browser seat and never printed or logged; the activity log names
-the account and the outcome. The used mail is deleted through Graph, which
-moves it to Deleted Items.
+`login` reads Claude's login mail ("Secure link to log in to Claude.ai") by
+fixed code — no model or agent reads it — from every login mailbox set up, all
+at once. It takes only a mail from `anthropic.com` or `mail.anthropic.com`,
+addressed to the account's pinned e-mail, received after the sign-in started,
+and only an `https` link to `claude.ai`, `www.claude.ai` or
+`console.anthropic.com`. The link is opened in Agent Switch's sign-in window
+or the account's browser seat (see [Sign-in window](#sign-in-window)) and never printed or
+logged; the activity log names the account and the outcome. When the sign-in
+ends, the used mail is moved to the trash. `--no-mail-link` skips it for one
+sign-in.
 
-Setup: register an app in Microsoft Entra with *Allow public client flows* on
-and the delegated Graph permission `Mail.ReadWrite`, then run
-`agent-switch mail setup --client-id <app id> --tenant <tenant id or domain>`.
-It prints a code and a Microsoft URL; sign in there as the mailbox. The
-sign-in is kept in the macOS keychain only (`agent-switch.login-mail.graph`).
-Nothing reads the mailbox in the background.
+Mailboxes, in Settings › Login mail or on the command line:
+
+- `mail add mail-app` — **Mail on this Mac**: the accounts in Apple Mail
+  (Exchange and Microsoft 365 included). Nothing to type; macOS asks once
+  whether Agent Switch may use Mail. Mail is started hidden when needed and
+  never quit; the used mail is deleted only where that account keeps deleted
+  mail in its trash.
+- `mail add imap --preset gmail|outlook|firemail|icloud|gmx|webde|yahoo --user <address> --password-stdin`
+  (or `--host <h> --port <n> [--no-tls]`) — any IMAP mailbox; the password is
+  read from stdin and kept in the macOS keychain only.
+- `mail add microsoft|google` — sign in on Microsoft's or Google's page, only
+  where this build or machine has Agent Switch's own app
+  (`login-mail-apps.json`).
+
+`mail status [--json]`, `mail test <id>` and `mail remove <id>` show, check and
+remove a mailbox. Nothing reads a mailbox in the background.
+
+### Sign-in window
+
+A sign-in started in the app opens in Agent Switch's own sign-in window: a
+private window that starts fresh every time, gets the login mail's link
+itself, and closes when the sign-in ends. The sign-in dialog's *Open sign-in
+in* field picks it (the default) or a browser and remembers the choice; on the
+command line `login --window browser` uses the account's browser instead, and
+`--browser` / `--isolated` always win. From a plain terminal a sign-in always
+uses the browser.
 
 ### `remove`
 

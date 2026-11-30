@@ -16,6 +16,7 @@ process.env.USERPROFILE = home;
 const { cmdAccounts, printPlan } = await import("../src/commands/accounts.js");
 const { cmdBrowserList } = await import("../src/commands/browser.js");
 const { cmdMail } = await import("../src/commands/mail.js");
+const { builtinApps } = await import("../src/mail/builtin-apps.js");
 const { configDir, profileDir } = await import("../src/profiles.js");
 
 function claudeProfile(name: string, stamp: string, pin?: string): void {
@@ -70,11 +71,11 @@ test("browser list: every account's seat, no browser data read outside the temp 
 });
 
 test("mail status: off until set up, says how, and touches no keychain or network", async () => {
-  const text = await output(() => cmdMail("status", {}));
-  assert.ok(text.length > 0);
+  const text = await output(() => cmdMail("status", [], {}));
+  assert.match(text, /no mailbox set up/);
   assert.doesNotMatch(text, /token|https:\/\/claude\.ai/i);
-  const json = JSON.parse(await output(() => cmdMail("status", { json: true })));
-  assert.equal(json.configured, false);
+  const json = JSON.parse(await output(() => cmdMail("status", [], { json: true })));
+  assert.deepEqual(json, { mailboxes: [], builtIn: builtinApps(), mailApp: null });
 });
 
 const { cmdBrowserUnlink, cmdBrowserNewFolder } = await import("../src/commands/browser.js");

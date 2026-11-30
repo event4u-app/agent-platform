@@ -80,9 +80,14 @@ const VALUE_FLAGS = new Set([
   "expect-repo",
   "subagent",
   "since",
-  // `mail setup --client-id ID --tenant T`: the login mailbox's app registration.
-  "client-id",
-  "tenant",
+  // `mail add imap --preset P | --host H --port N --user U --address A`: an IMAP login mailbox's connection.
+  // `login --window browser`: the account's browser instead of Agent Switch's sign-in window.
+  "window",
+  "preset",
+  "host",
+  "port",
+  "user",
+  "address",
   "dir",
 ]);
 

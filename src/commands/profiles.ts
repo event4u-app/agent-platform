@@ -79,12 +79,14 @@ import { Account, LoginGateDeps, Verdict, WRONG_ACCOUNT_EXIT, accountIn, commitS
 import { adoptPin, pinSignIn, readPinAt } from "../account-pin.js";
 import { effectiveAccount, runRefusal } from "../lease.js";
 import { prepareMailLink } from "./mail.js";
+import { appWindowWrapperScript, signInEscape, useAppWindow } from "../sign-in-window.js";
 
-export function cmdAdd(providerId: ProviderId, name: string | undefined, browserId?: string, isolated = false): void {
+export function cmdAdd(providerId: ProviderId, name: string | undefined, browserId?: string, isolated = false, window?: string): void {
   if (!name) die(`usage: agent-switch add [--provider ${providerId}] <profile> [--browser B] [--isolated]`);
   if (profileExists(providerId, name)) die(`profile "${name}" already exists for ${providerId}`);
   const p = provider(providerId);
-  const env = signInBrowser(providerId, name, browserId, isolated).env;
+  if (window !== undefined && window !== "app" && window !== "browser") die("--window takes app or browser.");
+  const { env, appWindow } = signInBrowser(providerId, name, browserId, isolated, window);
   ensureRoot();
   const dir = configDir(providerId, name);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -99,6 +101,7 @@ export function cmdAdd(providerId: ProviderId, name: string | undefined, browser
       : `Launching ${p.binary} for first login (log in inside if prompted)...`,
   );
   const code = launch(p, name, loginArgs, env);
+  if (appWindow) process.stdout.write(signInEscape("close"));
   const id = identity(providerId, name);
   const after = authStatusFor(providerId, name);
   const ok = !!id || after.state === "connected" || after.state === "expiring";
@@ -201,7 +204,17 @@ function settleOwnFolder(providerId: ProviderId, name: string, brand: string): v
  * else the account's browser seat (3.1), else today's behaviour (no override).
  * `viaSeat`: the sign-in opens the seat, so a committed one may witness it.
  */
-function signInBrowser(providerId: ProviderId, name: string, browserId: string | undefined, isolated: boolean): { env: NodeJS.ProcessEnv; viaSeat: boolean } {
+function signInBrowser(providerId: ProviderId, name: string, browserId: string | undefined, isolated: boolean, window?: string): { env: NodeJS.ProcessEnv; viaSeat: boolean; appWindow?: boolean } {
+  // Agent Switch's own sign-in window (owner, 2026-11-29): the default when the app's terminal runs this;
+  // an explicit --browser / --isolated / --window browser still wins.
+  if (!isolated && !browserId && providerId !== "antigravity" && useAppWindow(window)) {
+    const wrapper = path.join(ROOT, "browsers", "sign-in-window");
+    fs.mkdirSync(path.dirname(wrapper), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(wrapper, appWindowWrapperScript(), { mode: 0o700 });
+    fs.chmodSync(wrapper, 0o700);
+    console.log("Signing in in Agent Switch's sign-in window.");
+    return { env: { BROWSER: wrapper }, viaSeat: false, appWindow: true };
+  }
   if (isolated) {
     const env = isolatedEnv(browserId, providerId, name);
     return { env, viaSeat: readSeatAt(profileDir(providerId, name))?.kind === "own-folder" };
@@ -264,11 +277,13 @@ const LOGIN_ARGS: Record<ProviderId, string[]> = {
  * account the profile already belongs to is copied in, so picking the wrong
  * Google account in the browser never replaces the profile's login.
  */
-export async function cmdLogin(providerId: ProviderId, name: string | undefined, browserId?: string, isolated = false, mailLink = false): Promise<void> {
+/** `mailLink`: true = `--mail-link`, false = `--no-mail-link`, "auto" = read the login mail when a mailbox takes this account's mail (owner, 2026-11-29). */
+export async function cmdLogin(providerId: ProviderId, name: string | undefined, browserId?: string, isolated = false, mailLink: boolean | "auto" = "auto", window?: string): Promise<void> {
   const n = requireProfile(providerId, name, "login");
-  if (mailLink && providerId !== "claude") console.log("--mail-link is for Claude accounts; this sign-in runs as always.");
+  if (mailLink === true && providerId !== "claude") console.log("--mail-link is for Claude accounts; this sign-in runs as always.");
   const p = provider(providerId);
-  const { env, viaSeat } = signInBrowser(providerId, n, browserId, isolated);
+  if (window !== undefined && window !== "app" && window !== "browser") die("--window takes app or browser.");
+  const { env, viaSeat, appWindow } = signInBrowser(providerId, n, browserId, isolated, window);
   const args = loginArgsFor(providerId);
   console.log(`Signing ${providerId}/${n} in with \`${[p.binary, ...args].join(" ")}\` (finish it in the browser if one opens)...`);
   if (providerId === "antigravity") return loginInPlace(p, n, args, env);
@@ -288,7 +303,7 @@ export async function cmdLogin(providerId: ProviderId, name: string | undefined,
   }
   const expected = gate.expected;
   // 6.4: the login mail, read by code, for the account the profile is pinned to; null = today's flow (6.6).
-  const mail = mailLink && providerId === "claude" ? await prepareMailLink(providerId, n, expected.email) : null;
+  const mail = mailLink !== false && providerId === "claude" ? await prepareMailLink(providerId, n, expected.email, mailLink === "auto", appWindow ? "app" : "seat") : null;
   sweepStaleStaging(credentials);
   const staging = makeStaging(providerId, n);
   const cleanup = () => discardStaging(providerId, staging, credentials);
@@ -298,6 +313,8 @@ export async function cmdLogin(providerId: ProviderId, name: string | undefined,
   let code: number;
   try {
     if (providerId === "claude") seedClaudeOnboarding(staging);
+    // The address the sign-in is judged against goes to the window first, so it can fill in the form.
+    if (appWindow && expected.email) process.stdout.write(signInEscape("hint", expected.email));
     const run = mail?.start() ?? null;
     try {
       code = run ? await launchInAsync(p, staging, args, env) : launchIn(p, staging, args, env);
@@ -322,6 +339,7 @@ export async function cmdLogin(providerId: ProviderId, name: string | undefined,
   } finally {
     cleanup();
     process.removeListener("exit", cleanup);
+    if (appWindow) process.stdout.write(signInEscape("close"));
   }
 
   const who = (a: Account) => `${a.email ?? "an unknown account"}${a.org && providerId === "claude" ? ` (organization ${a.org})` : ""}`;

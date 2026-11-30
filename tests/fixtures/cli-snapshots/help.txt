@@ -4,7 +4,7 @@ Provider defaults to claude; pass --provider codex|antigravity for the others.
 Run with no command to launch the tray/menubar GUI (single-instance).
 
   agent-switch add [--provider P] <name> [--browser B]   create a profile and sign it in
-  agent-switch login [--provider P] <name> [--browser <id>] [--mail-link]   sign an existing profile in again (after a sign-out / expired login); --browser opens the Claude sign-in in that browser; --mail-link opens the login mail's link from the set-up mailbox
+  agent-switch login [--provider P] <name> [--browser <id>] [--window browser] [--mail-link|--no-mail-link]   sign an existing profile in again (after a sign-out / expired login); --browser opens the Claude sign-in in that browser; from the app it opens in Agent Switch's sign-in window unless --window browser; the login mail's link opens by itself when a login mailbox is set up (--mail-link: say why when none is; --no-mail-link: never)
   agent-switch browsers [--json]               browsers --browser can open (macOS / Linux)
   agent-switch browser open [--provider P] <name> [url] [--usage] [--new-window] [--browser B]   open the web home as that account, in its own browser seat
   agent-switch browser list [--json] | link <name> <browser> <profile-dir> | unlink <name> | new-folder <name> [--browser B] [--yes]   browser seats; data separation is a convenience, not a security boundary
@@ -125,6 +125,6 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-switch doctor [--json]                  per-OS, per-provider self-check
   agent-switch accounts check [--json]          which account each profile is, against its pinned account (e-mails only, no secrets)
   agent-switch accounts repair [--yes]          plan ending recorded rebinds and the sign-ins that untangle the rest; --yes ends the rebinds
-  agent-switch mail status [--json] | setup --client-id <id> --tenant <t> [--confirm-dedicated] | forget   the login mailbox (Microsoft Graph, a dedicated mailbox; off until set up, sign-in kept in the keychain)
+  agent-switch mail status [--json] | add mail-app|imap … | test <id> | remove <id>   login mailboxes (Mail on this Mac, any IMAP); login waits in all of them; only Anthropic's login mail to the account is opened; passwords via stdin, kept in the keychain
 --- stderr ---
 --- exit 0 ---

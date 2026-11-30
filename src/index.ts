@@ -147,8 +147,8 @@ async function main(): Promise<void> {
   }
 
   switch (cmd) {
-    case "add": return cmdAdd(providerId, positional[0], typeof flags.browser === "string" ? flags.browser : undefined, !!flags.isolated);
-    case "login": return cmdLogin(providerId, positional[0], typeof flags.browser === "string" ? flags.browser : undefined, !!flags.isolated, !!flags["mail-link"]);
+    case "add": return cmdAdd(providerId, positional[0], typeof flags.browser === "string" ? flags.browser : undefined, !!flags.isolated, typeof flags.window === "string" ? flags.window : undefined);
+    case "login": return cmdLogin(providerId, positional[0], typeof flags.browser === "string" ? flags.browser : undefined, !!flags.isolated, flags["mail-link"] ? true : flags["no-mail-link"] ? false : "auto", typeof flags.window === "string" ? flags.window : undefined);
     case "browsers": return cmdBrowsers(!!flags.json);
     case "browser": return cmdBrowser(providerId, positional[0], positional.slice(1), flags);
     case "import": return cmdImport(providerId, positional[0]);
@@ -276,7 +276,7 @@ async function main(): Promise<void> {
       return cmdTooling(!!flags.json);
     case "doctor": return process.exit(await runDoctor(!!flags.json));
     case "accounts": return cmdAccounts(positional[0], flags);
-    case "mail": return cmdMail(positional[0], flags);
+    case "mail": return cmdMail(positional[0], positional.slice(1), flags);
     case "auth-status": return cmdAuthStatus(providerExplicit ? providerId : undefined, !!flags.json);
     case "activity": return cmdActivity(flags);
     case "picks": return cmdPicks(flags);

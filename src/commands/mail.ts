@@ -1,155 +1,368 @@
 /**
- * `agent-switch mail status|setup|forget` and the `login --mail-link` wiring
- * (road-to-a-profile-that-stays-its-own-account, Phase 6). The reader itself is
- * `src/login-mail.ts`; this file only composes it with real state. Nothing here
- * runs in the service: every read of the mailbox is a command the owner typed.
+ * `agent-switch mail …` and the `login` wiring of the login mail. The readers
+ * are `src/mail/mailapp.ts` (Mail on this Mac), `src/mail/imap.ts`,
+ * `src/login-mail.ts` (Microsoft Graph) and `src/mail/gmail.ts`; the mailbox list
+ * is `src/mail/mailboxes.ts`. Nothing here runs in the service: every read of a
+ * mailbox is a command the owner started, in the terminal or from Settings ›
+ * Login mail.
+ *
+ * Secrets (an IMAP password) are read from stdin, never from argv, where `ps`
+ * would show them; they are kept in the keychain only. `--json` prints one
+ * event per line for the app: `open-url`, `info`, `done`, `error`.
  */
 
-import * as readline from "node:readline";
+import { spawn } from "node:child_process";
 
 import { die } from "../profiles.js";
 import type { ProviderId } from "../providers.js";
-import {
-  SETUP_HINT,
-  MailAuthError,
-  deviceCodeSignIn,
-  keychainVault,
-  loginMailSource,
-  mailStatusJson,
-  mailStatusLines,
-  readMailSettings,
-  startMailLink,
-  sweepUsed,
-  usedStoreAt,
-  validClientId,
-  validTenant,
-  writeMailSettings,
-  type FetchLike,
-  type MailLinkRun,
-  type MailSettings,
-} from "../login-mail.js";
+import { MailAuthError, accessToken, GraphMailSource, startMailLink, validClientId, validTenant, type FetchLike, type LoginMailSource, type MailLinkRun, type NamedSource, type TokenVault } from "../login-mail.js";
+import { GmailMailSource, googleAccessToken, googleLoopbackSignIn } from "../mail/gmail.js";
+import { builtinApps, googleApp, microsoftApp } from "../mail/builtin-apps.js";
+import { microsoftLoopbackSignIn } from "../mail/microsoft.js";
+import { IMAP_PRESETS, ImapMailSource, verifyImapLogin, type ImapConfig } from "../mail/imap.js";
+import { MailApp, MailAppSource, type MailAppAccount } from "../mail/mailapp.js";
+import { MAIL_APP_ID, mailboxName, newMailboxId, readMailConfig, validAddress, validHost, validId, validPort, validUser, vaultFor, writeMailConfig, type Mailbox, type MailboxKind } from "../mail/mailboxes.js";
 import { cmdBrowserOpen } from "./browser.js";
 import { logActivity } from "./shared.js";
+import { signInEscape } from "../sign-in-window.js";
 
 type Flags = Record<string, string | boolean>;
 
-const USAGE = `usage: agent-switch mail status [--json] | mail setup [--client-id <app id>] [--tenant <tenant>] [--confirm-dedicated] | mail forget`;
+const USAGE = [
+  "usage: agent-switch mail status [--json]",
+  "       agent-switch mail add mail-app [--json]   (the accounts in Apple Mail; macOS asks once)",
+  "       agent-switch mail add imap (--preset gmail|outlook|firemail|icloud|gmx|webde|yahoo | --host <h> --port <n> [--no-tls]) --user <u> [--address <a>] --password-stdin [--json]",
+  "       agent-switch mail add microsoft|google [--json]   (Agent Switch's own sign-in app, in the browser; only where this build has one)",
+  "       agent-switch mail test <id> [--json]",
+  "       agent-switch mail remove <id>",
+].join("\n");
 
 const realFetch: FetchLike = (url, init) => fetch(url, init);
 
-export async function cmdMail(sub: string | undefined, flags: Flags): Promise<void> {
+export async function cmdMail(sub: string | undefined, positional: string[], flags: Flags): Promise<void> {
   switch (sub) {
     case undefined:
     case "status":
       return mailStatus(!!flags.json);
-    case "setup":
-      return mailSetup(flags);
-    case "forget":
-      return mailForget();
+    case "add":
+      if (flags["spec-stdin"]) return mailAddFromSpec();
+      return mailAdd(positional[0], flags);
+    case "test":
+      return mailTest(positional[0], !!flags.json);
+    case "remove":
+      return mailRemove(positional[0]);
     default:
       die(USAGE);
   }
 }
 
-function mailStatus(json: boolean): void {
-  const settings = readMailSettings();
-  const raw = settings ? keychainVault().get() : null;
-  if (json) return void console.log(JSON.stringify(mailStatusJson(settings, raw)));
-  for (const line of mailStatusLines(settings, raw)) console.log(line);
+// ---------- status ----------
+
+/** A mailbox as `mail status --json` and the app see it: no secret, only whether one is stored. */
+export function mailboxJson(m: Mailbox, signedIn: boolean) {
+  const where = m.kind === "imap" ? { host: m.host, port: m.port, user: m.user } : {};
+  return { id: m.id, kind: m.kind, address: m.address, signedIn, addedAt: m.addedAt, ...where };
 }
 
-/** The owner's yes that the mailbox receives only login mail: the flag, or an interactive yes. Never assumed. */
-async function confirmDedicated(flagged: boolean): Promise<boolean> {
-  if (flagged) return true;
-  if (!process.stdin.isTTY) return false;
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const answer: string = await new Promise((resolve) =>
-    rl.question("Does this mailbox receive ONLY Claude's login mail (a dedicated mailbox, nothing personal)? agent-switch will read and delete login mail in it. [y/N] ", resolve),
-  );
-  rl.close();
-  return /^y(es)?$/i.test(answer.trim());
-}
+const KIND_LABEL: Record<MailboxKind, string> = { "mail-app": "Mail on this Mac", microsoft: "Microsoft 365 / Outlook", google: "Gmail", imap: "IMAP" };
 
-async function mailSetup(flags: Flags): Promise<void> {
-  if (process.platform !== "darwin") die("mail setup keeps the mailbox sign-in in the macOS keychain only, so it is macOS-only for now. `login` works as always.");
-  const prior = readMailSettings();
-  const clientId = typeof flags["client-id"] === "string" ? flags["client-id"] : prior?.clientId;
-  const tenant = typeof flags.tenant === "string" ? flags.tenant : prior?.tenant;
-  if (!validClientId(clientId) || !validTenant(tenant)) {
-    die(
-      `mail setup needs the app registration's client id (a GUID) and the tenant (its id or domain): ${SETUP_HINT}\n` +
-        "Register an app in Microsoft Entra with 'Allow public client flows' on and the delegated Graph permission Mail.ReadWrite, for a mailbox that receives only login mail.",
-    );
-  }
-  if (!(await confirmDedicated(!!flags["confirm-dedicated"]))) {
-    die("Not set up: the mailbox must receive only login mail. Confirm with --confirm-dedicated (or answer yes in a terminal). Nothing was changed.");
-  }
-  const settings: MailSettings = { clientId, tenant, mailbox: prior?.mailbox ?? null, dedicatedConfirmedAt: new Date().toISOString() };
-  const vault = keychainVault();
-  let mailbox: string | null;
+const signedIn = (m: Mailbox) => m.kind === "mail-app" || !!vaultFor(m.id).get();
+
+/** Apple Mail's accounts while Mail runs; null when it is not running (it is started at the next sign-in, not for a status). */
+async function mailAppState(mail = new MailApp()): Promise<{ running: boolean; accounts: string[] | null; error: string | null }> {
   try {
-    ({ mailbox } = await deviceCodeSignIn(settings, { fetch: realFetch, vault, say: (s) => console.log(s) }));
+    if (!(await mail.running())) return { running: false, accounts: null, error: null };
+    return { running: true, accounts: addressesOf(await mail.accounts()), error: null };
   } catch (e) {
-    die(`mail setup: ${e instanceof MailAuthError ? e.message : "Microsoft could not be reached"}`);
+    return { running: true, accounts: null, error: e instanceof MailAuthError ? e.message : "Mail did not answer" };
   }
-  writeMailSettings({ ...settings, mailbox });
-  logActivity("settings", null, "login mail set up", "user ran `agent-switch mail setup`");
-  console.log(`Login mail is on for ${mailbox ?? "the mailbox"}. The sign-in is kept in the keychain only. Use it with: agent-switch login <name> --mail-link`);
+}
+const addressesOf = (accounts: MailAppAccount[]) => accounts.filter((a) => a.enabled).flatMap((a) => a.addresses);
+
+async function mailStatus(json: boolean): Promise<void> {
+  const { mailboxes } = readMailConfig();
+  const rows = mailboxes.map((m) => mailboxJson(m, signedIn(m)));
+  const mailApp = mailboxes.some((m) => m.kind === "mail-app") && process.platform === "darwin" ? await mailAppState() : null;
+  if (json) return void console.log(JSON.stringify({ mailboxes: rows, builtIn: builtinApps(), mailApp }));
+  if (!rows.length) {
+    console.log("Login mail: no mailbox set up (off). Nothing reads mail; `login` works as always.");
+    console.log("Add one in Settings › Login mail, or: agent-switch mail add mail-app | imap …");
+    return;
+  }
+  for (const r of rows) {
+    if (r.kind === "mail-app") {
+      const accounts = mailApp?.error ?? (mailApp?.accounts ? `accounts ${mailApp.accounts.join(", ") || "(none)"}` : "Mail is not running; it is started hidden at the next sign-in");
+      console.log(`${r.id}: ${KIND_LABEL[r.kind]} — ${accounts}`);
+      continue;
+    }
+    const where = r.kind === "imap" ? ` ${r.user}@${r.host}:${r.port}` : "";
+    console.log(`${r.id}: ${KIND_LABEL[r.kind]}${where} — ${r.address ?? "(address not read yet)"}, ${r.signedIn ? "signed in" : "not signed in"}`);
+  }
+  console.log("`login` waits in every mailbox for the login mail to the account's address.");
 }
 
-function mailForget(): void {
-  const removed = keychainVault().delete();
-  logActivity("settings", null, "login mail sign-in forgotten", "user ran `agent-switch mail forget`");
-  console.log(
-    removed
-      ? "Forgot the mailbox sign-in (keychain entry deleted). `login --mail-link` reads no mail until `agent-switch mail setup` runs again."
-      : "No mailbox sign-in was stored; nothing to forget.",
-  );
+// ---------- add ----------
+
+type Say = (event: Record<string, unknown>, text: string) => void;
+const sayer = (json: boolean): Say => (event, text) => console.log(json ? JSON.stringify(event) : text);
+
+function fail(json: boolean, message: string): never {
+  if (json) {
+    console.log(JSON.stringify({ event: "error", message }));
+    process.exit(1);
+  }
+  die(message);
+}
+
+/** One line from stdin: the app writes the secret and a line break and cannot close the pipe; a shell pipe ends it with EOF. */
+async function readSecret(): Promise<string> {
+  if (process.stdin.isTTY) return "";
+  let buf = "";
+  process.stdin.setEncoding("utf8");
+  for await (const chunk of process.stdin) {
+    buf += chunk;
+    if (buf.includes("\n") || buf.length > 4096) break;
+  }
+  process.stdin.pause();
+  return buf.split(/\r?\n/)[0] ?? "";
+}
+
+function save(m: Mailbox, say: Say, how: string, detail?: string): void {
+  const config = readMailConfig();
+  writeMailConfig({ v: 3, mailboxes: [...config.mailboxes.filter((x) => x.id !== m.id), m] });
+  logActivity("settings", null, `login mailbox added (${m.kind})`, how);
+  say({ event: "done", mailbox: mailboxJson(m, true) }, `Login mail is on for ${mailboxName(m)}${detail ? ` (${detail})` : ""}. \`login\` now opens the login mail's link by itself.`);
+}
+
+async function mailAdd(kind: string | undefined, flags: Flags, secretIn?: string): Promise<void> {
+  const json = !!flags.json;
+  const say = sayer(json);
+  if (process.platform !== "darwin") fail(json, "Login mail is macOS-only for now (Apple Mail and the keychain). `login` works as always.");
+  const config = readMailConfig();
+  const taken = config.mailboxes.map((m) => m.id);
+  const how = json ? "added in Settings › Login mail" : "user ran `agent-switch mail add`";
+  const now = new Date().toISOString();
+
+  if (kind === "mail-app") {
+    say({ event: "info", text: "Asking Mail for its accounts…" }, "Asking Mail for its accounts (macOS may ask whether Agent Switch may use Mail)…");
+    let accounts: string[];
+    try {
+      const mail = new MailApp();
+      accounts = addressesOf(await mail.accounts());
+    } catch (e) {
+      fail(json, e instanceof MailAuthError ? e.message : "Mail did not answer. Open Mail once and try again.");
+    }
+    if (!accounts.length) fail(json, "Mail has no account yet. Add your mail accounts in System Settings › Internet Accounts (with Mail ticked), then try again.");
+    return save({ id: MAIL_APP_ID, kind: "mail-app", address: null, addedAt: now }, say, how, `accounts ${accounts.join(", ")}`);
+  }
+
+  // A sign-in runs under a temporary keychain entry; once the provider names the address it moves to the
+  // mailbox's id — the existing one when that address was set up before (signing in again replaces it).
+  const tempId = `${kind ?? "x"}-signing-in-${process.pid}`;
+  const settle = (k: "microsoft" | "google", mailbox: string | null): string => {
+    const address = mailbox?.toLowerCase() ?? null;
+    const id = (address && config.mailboxes.find((m) => m.kind === k && m.address === address)?.id) || newMailboxId(k, address, taken);
+    const v = vaultFor(tempId);
+    vaultFor(id).set(v.get() ?? "");
+    v.delete();
+    return id;
+  };
+  const openInBrowser = (url: string) => {
+    say({ event: "open-url", url }, `Opening the sign-in in your browser. If it does not open: ${url}`);
+    // The app opens it itself; in a terminal the default browser does.
+    if (!json) spawn("open", [url], { stdio: "ignore", detached: true }).on("error", () => {}).unref();
+  };
+  const noApp = (who: string) => fail(json, `Sign in with ${who} needs Agent Switch's own app, which this build does not have yet. Use Mail on this Mac or IMAP.`);
+
+  if (kind === "microsoft") {
+    const app = microsoftApp();
+    if (!app) return noApp("Microsoft");
+    const vault = vaultFor(tempId);
+    let mailbox: string | null;
+    try {
+      ({ mailbox } = await microsoftLoopbackSignIn(app.clientId, { fetch: realFetch, vault, openUrl: openInBrowser }, app.tenant));
+    } catch (e) {
+      vault.delete();
+      fail(json, `Microsoft sign-in: ${e instanceof MailAuthError ? e.message : "Microsoft could not be reached"}`);
+    }
+    const id = settle("microsoft", mailbox);
+    return save({ id, kind: "microsoft", clientId: app.clientId, tenant: app.tenant, address: mailbox?.toLowerCase() ?? null, addedAt: now }, say, how);
+  }
+
+  if (kind === "google") {
+    const app = googleApp();
+    if (!app) return noApp("Google");
+    const vault = vaultFor(tempId);
+    let mailbox: string | null;
+    try {
+      ({ mailbox } = await googleLoopbackSignIn(app, { fetch: realFetch, vault, openUrl: openInBrowser }));
+    } catch (e) {
+      vault.delete();
+      fail(json, `Google sign-in: ${e instanceof MailAuthError ? e.message : "Google could not be reached"}`);
+    }
+    const id = settle("google", mailbox);
+    return save({ id, kind: "google", clientId: app.clientId, address: mailbox?.toLowerCase() ?? null, addedAt: now }, say, how);
+  }
+
+  if (kind === "imap") {
+    const preset = typeof flags.preset === "string" ? (IMAP_PRESETS as Record<string, { host: string; port: number; secure: boolean }>)[flags.preset] : undefined;
+    if (typeof flags.preset === "string" && !preset) fail(json, `Unknown --preset ${flags.preset}; known: ${Object.keys(IMAP_PRESETS).join(", ")}.`);
+    const host = preset?.host ?? flags.host;
+    const port = preset?.port ?? (typeof flags.port === "string" ? Number(flags.port) : 993);
+    const secure = preset?.secure ?? !flags["no-tls"];
+    const user = flags.user;
+    const address = typeof flags.address === "string" ? flags.address.toLowerCase() : typeof user === "string" && validAddress(user) ? user.toLowerCase() : null;
+    if (!validHost(host) || !validPort(port)) fail(json, "IMAP needs --host and --port (or --preset).");
+    if (!validUser(user)) fail(json, "IMAP needs --user (usually the mail address).");
+    if (address && !validAddress(address)) fail(json, `--address ${address} is not a mail address.`);
+    const password = secretIn ?? (flags["password-stdin"] ? await readSecret() : "");
+    if (!password) fail(json, "IMAP needs the password (an app password where the provider asks for one) on stdin: --password-stdin.");
+    const cfg: ImapConfig = { host, port, secure, user, auth: { kind: "password", password: () => password } };
+    say({ event: "info", text: `Signing in to ${host}…` }, `Signing in to ${host}:${port}…`);
+    try {
+      await verifyImapLogin(cfg);
+    } catch (e) {
+      fail(json, e instanceof MailAuthError ? `${host} refused the sign-in: ${e.message}` : `${host}:${port} could not be reached (${secure ? "TLS" : "plain"}).`);
+    }
+    const id = config.mailboxes.find((m) => m.kind === "imap" && m.host === host && m.user === user)?.id ?? newMailboxId("imap", address, taken);
+    if (!vaultFor(id).set(JSON.stringify({ password }))) fail(json, "The keychain did not take the password (it is kept only there), so nothing was saved.");
+    return save({ id, kind: "imap", host, port, secure, user, address, addedAt: now }, say, how);
+  }
+
+  fail(json, USAGE);
 }
 
 /**
- * `login --mail-link`: the configured source, or null with the reason printed —
- * then the sign-in runs exactly as without the flag (6.6). Removes what an
- * earlier run recorded as used before it waits.
+ * `mail add --spec-stdin --json`: the app's way in. The whole add — kind, connection and secret — arrives
+ * as one JSON line on stdin, so the app's spawn scope is this one fixed command line, not any arguments
+ * (a spawn scope with free arguments would also start `bridge` in a mode the bridge scope refuses).
  */
-export async function prepareMailLink(providerId: ProviderId, name: string, address: string | null): Promise<{ start(): MailLinkRun } | null> {
+async function mailAddFromSpec(): Promise<void> {
+  let spec: Record<string, unknown>;
+  try {
+    spec = (JSON.parse(await readSecret()) ?? {}) as Record<string, unknown>;
+  } catch {
+    return fail(true, "The app sent no readable mailbox description.");
+  }
+  const str = (k: string) => (typeof spec[k] === "string" && (spec[k] as string).trim() ? (spec[k] as string).trim() : undefined);
+  const flags: Flags = { json: true };
+  const set = (flag: string, v: string | undefined) => void (v !== undefined && (flags[flag] = v));
+  const kind = str("kind");
+  if (kind === "imap") {
+    set("preset", str("preset"));
+    if (!str("preset")) (set("host", str("host")), set("port", typeof spec.port === "number" ? String(spec.port) : str("port")));
+    if (spec.tls === false) flags["no-tls"] = true;
+    set("user", str("user"));
+    set("address", str("address"));
+  }
+  return mailAdd(kind, flags, typeof spec.password === "string" ? spec.password : undefined);
+}
+
+// ---------- test / remove ----------
+
+function findMailbox(id: string | undefined, json = false): Mailbox {
+  if (!validId(id)) fail(json, USAGE);
+  const m = readMailConfig().mailboxes.find((x) => x.id === id);
+  if (!m) fail(json, `No login mailbox ${id}. See: agent-switch mail status`);
+  return m;
+}
+
+async function mailTest(id: string | undefined, json: boolean): Promise<void> {
+  const m = findMailbox(id, json);
+  const say = sayer(json);
+  if (!sourceFor(m)) fail(json, `${m.id} is not signed in. Add it again in Settings › Login mail.`);
+  let detail = "the sign-in works";
+  try {
+    if (m.kind === "mail-app") detail = `Mail answers; accounts ${addressesOf(await new MailApp().accounts()).join(", ") || "(none)"}`;
+    else if (m.kind === "imap") await verifyImapLogin(imapConfig(m, vaultFor(m.id))!);
+    else if (m.kind === "microsoft") await accessToken({ clientId: m.clientId, tenant: m.tenant }, vaultFor(m.id), realFetch);
+    else await googleAccessToken({ clientId: m.clientId }, vaultFor(m.id), realFetch);
+  } catch (e) {
+    fail(json, e instanceof MailAuthError ? e.message : `${mailboxName(m)} could not be reached.`);
+  }
+  say({ event: "done", ok: true, detail }, `${m.id}: ${detail}.`);
+}
+
+function mailRemove(id: string | undefined): void {
+  const m = findMailbox(id);
+  if (m.kind !== "mail-app") vaultFor(m.id).delete();
+  const config = readMailConfig();
+  writeMailConfig({ v: 3, mailboxes: config.mailboxes.filter((x) => x.id !== m.id) });
+  logActivity("settings", null, `login mailbox removed (${m.kind})`, "user removed it");
+  console.log(`Removed ${m.id}${m.kind === "mail-app" ? "" : " and its keychain entry"}. Its mail is untouched.`);
+}
+
+// ---------- sources ----------
+
+function imapConfig(m: Extract<Mailbox, { kind: "imap" }>, vault: TokenVault): ImapConfig | null {
+  const password = (): string | null => {
+    try {
+      const r = JSON.parse(vault.get() ?? "null") as { password?: unknown } | null;
+      return typeof r?.password === "string" && r.password ? r.password : null;
+    } catch {
+      return null;
+    }
+  };
+  if (!password()) return null;
+  return { host: m.host, port: m.port, secure: m.secure, user: m.user, auth: { kind: "password", password } };
+}
+
+/** A mailbox's reader, or null when nothing is stored for it — decided without any network call. */
+export function sourceFor(m: Mailbox, fetchFn: FetchLike = realFetch): LoginMailSource | null {
+  if (m.kind === "mail-app") return new MailAppSource();
+  const vault = vaultFor(m.id);
+  if (!vault.get()) return null;
+  if (m.kind === "microsoft") return validClientId(m.clientId) && validTenant(m.tenant) ? new GraphMailSource({ fetch: fetchFn, token: () => accessToken({ clientId: m.clientId, tenant: m.tenant }, vault, fetchFn) }) : null;
+  if (m.kind === "google") return new GmailMailSource({ fetch: fetchFn, token: () => googleAccessToken({ clientId: m.clientId }, vault, fetchFn) });
+  const cfg = imapConfig(m, vault);
+  return cfg ? new ImapMailSource(cfg) : null;
+}
+
+/**
+ * `login`'s use of the login mail: every set-up mailbox waits for the mail to
+ * the account's address, or null with the reason printed — then the sign-in
+ * runs exactly as without it. `quiet`: the automatic use — no word when no
+ * mailbox is set up, which is the usual case.
+ */
+/** `openIn`: "app" = the login mail's link goes to Agent Switch's sign-in window (the one that asked for it), "seat" = the account's browser. */
+export async function prepareMailLink(providerId: ProviderId, name: string, address: string | null, quiet = false, openIn: "app" | "seat" = "seat"): Promise<{ start(): MailLinkRun } | null> {
   const manual = "The sign-in runs as always: open the link from the login mail yourself.";
+  const { mailboxes } = readMailConfig();
   if (providerId !== "claude") {
-    console.log(`--mail-link is for Claude accounts. ${manual}`);
+    if (!quiet) console.log(`--mail-link is for Claude accounts. ${manual}`);
+    return null;
+  }
+  if (!mailboxes.length) {
+    if (!quiet) console.log(`No login mailbox is set up, so nothing reads mail. ${manual} Add one in Settings › Login mail.`);
     return null;
   }
   if (!address) {
-    console.log(`--mail-link needs the account's e-mail, and ${providerId}/${name} names none yet. ${manual}`);
+    if (!quiet) console.log(`--mail-link needs the account's e-mail, and ${providerId}/${name} names none yet. ${manual}`);
     return null;
   }
-  const settings = readMailSettings();
-  const vault = keychainVault();
-  const source = loginMailSource({ settings, vault, fetch: realFetch });
-  if (!source) {
-    console.log(`${settings ? "The login mailbox is not signed in" : "No login mailbox is set up"}, so nothing reads mail. ${manual} To set one up: ${settings ? "agent-switch mail setup" : SETUP_HINT}`);
+  const sources: NamedSource[] = mailboxes.flatMap((m) => {
+    const source = sourceFor(m);
+    return source ? [{ name: mailboxName(m), source }] : [];
+  });
+  if (!sources.length) {
+    console.log(`No login mailbox is signed in, so nothing reads mail. ${manual} Sign one in again in Settings › Login mail.`);
     return null;
   }
-  const used = usedStoreAt();
-  await sweepUsed(source, used);
   const target = `${providerId}/${name}`;
   return {
     start() {
       const since = new Date(Date.now() - 60_000); // the mail server's clock may run a little behind ours
-      console.log(`Waiting up to 3 minutes for the login mail to ${address}; it opens in this account's browser when it arrives.`);
+      const where = openIn === "app" ? "Agent Switch's sign-in window" : "this account's browser";
+      console.log(`Watching ${sources.map((s) => s.name).join(", ")} for the login mail to ${address} (up to 3 minutes); its link opens in ${where}. Opening the mail's link yourself works too.`);
       return startMailLink(address, since, {
-        source,
-        used,
+        sources,
         open: async (url) => {
+          if (openIn === "app") return void process.stdout.write(signInEscape("nav", url));
           // Not awaited: Playwright's last-resort window resolves only when it is closed.
           void cmdBrowserOpen(providerId, name, url, {}, "the login mail's sign-in link").catch(() => console.log("Could not open this account's browser; open the mail's link yourself."));
         },
-        activity: (action, ok) => logActivity("login", target, action, "user ran `agent-switch login --mail-link`", ok),
+        activity: (action, ok) => logActivity("login", target, action, "user ran `agent-switch login`", ok),
         say: (s) => console.log(s),
-        setTimer: (fn, ms) => {
-          const h = setTimeout(fn, ms);
-          h.unref();
-          return () => clearTimeout(h);
-        },
       });
     },
   };
