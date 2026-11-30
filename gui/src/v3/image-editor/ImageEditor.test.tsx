@@ -283,6 +283,25 @@ describe("numbered steps and the highlighter", () => {
     expect(screen.getByRole("status").textContent).toMatch(/^Step 3 /);
   });
 
+  it("an image this editor made opens again on its original with its marks as objects; a new step follows the old ones", async () => {
+    const onSend = vi.fn();
+    await open({ onSend });
+    key("n");
+    click(50, 50);
+    click(120, 50);
+    fireEvent.click(btn("Send image and message"));
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("", "EDITED"));
+    cleanup();
+    // The sent PNG, opened again from its thumbnail: the steps are still objects, not pixels.
+    await open({ src: "data:image/png;base64,EDITED" });
+    key("v");
+    click(120, 50);
+    expect(screen.getByRole("status").textContent).toMatch(/^Step 2 /);
+    key("n");
+    click(190, 50);
+    expect(screen.getByRole("status").textContent).toMatch(/^Step 3 /);
+  });
+
   it("the highlighter keeps its own colour: picking a highlight does not change the next arrow's colour", async () => {
     await open();
     const checked = (group: string) => screen.getByRole("radiogroup", { name: group }).querySelector('[aria-checked="true"]')?.getAttribute("aria-label");

@@ -129,6 +129,28 @@ function keepDraft(key: string, d: Draft) {
   // The oldest go first; a dozen half-marked screenshots is more than anyone comes back to.
   while (drafts.size > DRAFTS_KEPT) drafts.delete(drafts.keys().next().value as string);
 }
+/** Images this editor made, by the PNG it handed over: the image it was drawn on and its marks. Opening that PNG
+ *  again opens the original with the marks still objects — movable, and numbered steps go on counting — instead
+ *  of marks baked into pixels that a new step would number from 1 again. */
+interface Origin {
+  src: string;
+  doc: Doc;
+}
+const origins = new Map<string, Origin>();
+const ORIGINS_KEPT = 8;
+/** Tells one PNG from another without hashing megabytes of base64. Pure. */
+const pngKey = (b64: string) => `${b64.length}:${b64.slice(0, 64)}:${b64.slice(-64)}`;
+function rememberOrigin(png: string, o: Origin) {
+  const k = pngKey(png);
+  origins.delete(k);
+  origins.set(k, o);
+  while (origins.size > ORIGINS_KEPT) origins.delete(origins.keys().next().value as string);
+}
+/** Where an image (data URL) came from, if this editor made it. */
+export const originOf = (src: string): Origin | null => origins.get(pngKey(src.slice(src.indexOf(",") + 1))) ?? null;
+/** For tests. */
+export const forgetOrigins = () => origins.clear();
+
 /** For tests and for callers that know a draft is finished. */
 export const dropDraft = (key: string) => void drafts.delete(key);
 export const hasDraft = (key: string) => drafts.has(key);
@@ -186,6 +208,9 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
   const measure = useMeasure();
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [failed, setFailed] = useState(false);
+  // An image this editor made opens on the one it was drawn on, with its marks as objects again.
+  const origin = useMemo(() => originOf(src), [src]);
+  const drawnOn = origin?.src ?? src;
   useEffect(() => {
     let alive = true;
     setImg(null);
@@ -194,17 +219,17 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
     i.decoding = "async";
     i.onload = () => alive && setImg(i);
     i.onerror = () => alive && setFailed(true);
-    i.src = src;
+    i.src = drawnOn;
     return () => {
       alive = false;
     };
-  }, [src]);
+  }, [drawnOn]);
   const W = img?.naturalWidth ?? 1;
   const H = img?.naturalHeight ?? 1;
   const u = unitOf(W, H);
 
   // The document: committed history, plus the live doc of a drag in progress (committed on release).
-  const [hist, setHist] = useState<History>(() => (draftKey && drafts.get(draftKey)?.hist) || historyOf({ marks: [], crop: null }));
+  const [hist, setHist] = useState<History>(() => (draftKey && drafts.get(draftKey)?.hist) || historyOf(origin?.doc ?? { marks: [], crop: null }));
   const [live, setLiveState] = useState<Doc | null>(null);
   const liveRef = useRef<Doc | null>(null);
   const setLive = (d: Doc | null) => {
@@ -760,6 +785,7 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
     setTimeout(() => {
       try {
         const png = exportPng(img, docRef.current);
+        rememberOrigin(png, { src: drawnOn, doc: docRef.current });
         done();
         then(png);
       } catch {
