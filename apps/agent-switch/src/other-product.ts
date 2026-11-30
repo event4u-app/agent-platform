@@ -174,7 +174,8 @@ function globalModuleRoots(env: ProbeEnv, product: Product): string[] {
     if (bin.some((c) => env.exists(env.sys(p.join(dir, c))))) roots.push(win ? p.join(dir, "node_modules") : under(p.dirname(dir)));
   }
   for (const prefix of [v.NPM_CONFIG_PREFIX, v.npm_config_prefix, npmrcPrefix(env)]) if (prefix) roots.push(under(prefix));
-  const npmRoot = env.run("npm", ["root", "-g"]);
+  // On Windows npm is a script, which starts only through the shell.
+  const npmRoot = env.platform === "win32" ? env.run("cmd.exe", ["/d", "/s", "/c", "npm root -g"]) : env.run("npm", ["root", "-g"]);
   if (npmRoot && npmRoot.status === 0 && npmRoot.stdout.trim()) roots.push(npmRoot.stdout.trim());
   // Every Node version a version manager installed has its own global folder.
   const nvm = v.NVM_DIR || p.join(env.home, ".nvm");

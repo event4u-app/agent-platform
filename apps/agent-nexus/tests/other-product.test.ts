@@ -112,6 +112,12 @@ test("npm: global folders of every package manager and Node version manager are 
   assert.equal(O.findProduct(win.env)[0]?.state, "installed", "Windows: npm links commands into the prefix itself");
 });
 
+test("npm: on Windows the global folder is asked through the shell, where npm is a script", () => {
+  const root = "D:\\npm-global\\node_modules";
+  const { env } = machine("win32", "C:\\Users\\u", { files: switchAt(root, path.win32), runs: { "cmd.exe /d /s /c npm root -g": { status: 0, stdout: `${root}\r\n` } } });
+  assert.equal(O.findProduct(env)[0]?.state, "installed");
+});
+
 test("npm: a project's own node_modules is not a global folder, even with its .bin on PATH", () => {
   const { env } = machine("darwin", MAC, {
     env: { PATH: "/work/app/node_modules/.bin:/usr/bin" },
