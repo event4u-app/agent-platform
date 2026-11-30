@@ -54,6 +54,19 @@ describe("the image-editor board", () => {
     expect(document.querySelector("[data-terminal-drop]")?.className).toMatch(/\bhidden\b/);
   });
 
+  it("the showcase boards: the curved arrow selected with its own bar; the tool bar docked at the left, vertical", async () => {
+    expect(BOARDS["image-editor-selected"].scene).toEqual({ chat: true, image: "selected" });
+    expect(BOARDS["image-editor-docked"].scene).toEqual({ chat: true, image: "docked" });
+    const a = render(<Scene chat image="selected" />);
+    // jsdom loads no image, so the canvas (and the bar on it) is not drawn here; the selection is.
+    expect(screen.getByRole("status").textContent).toMatch(/^Arrow \(\d of \d\) selected/);
+    expect(screen.getByRole("button", { name: "Select" }).getAttribute("aria-pressed")).toBe("true");
+    a.unmount();
+    render(<Scene chat image="docked" />);
+    expect(screen.getByRole("toolbar", { name: "Tools" }).getAttribute("aria-orientation")).toBe("vertical");
+    expect(document.querySelector("[data-bars]")?.getAttribute("data-dock")).toBe("left");
+  });
+
   it("other boards start with an empty strip", () => {
     render(<Scene />);
     expect(screen.queryByRole("list", { name: "Images in this session" })).toBeNull();

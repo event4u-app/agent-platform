@@ -437,8 +437,9 @@ export interface SceneOptions {
   board?: "live" | "won";
   /** The chat is a long one (40 turns, a long last reply); a message sent gets a streamed reply (owner, 2026-11-29). */
   long?: boolean;
-  /** The chat's image editor is open, a sub-view in place of the chat, on a marked screenshot (owner, 2026-11-30). */
-  image?: boolean;
+  /** The chat's image editor is open, a sub-view in place of the chat, on a marked screenshot (owner, 2026-11-30);
+   *  "selected" shows the curved arrow selected with its own bar, "docked" the tool bar docked at the left. */
+  image?: boolean | "selected" | "docked";
   /** The hosted terminals hold a dropped screenshot in their image strip; a click opens the editor (owner, 2026-11-30). */
   terminalImages?: boolean;
 }
@@ -583,7 +584,7 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
           <ExternalBody facts={<p>as-hook p95 benchmark · ~/code/agent-switch · perf/as-hook</p>} lastLine="as-hook is 6.7× faster at p95 (6.2 ms vs 41.8 ms)." />
         )
       ) : inChat(key) && imageOpen ? (
-        <ImageEditor src={SAMPLE_IMAGE} name="limits.png" parentTitle={SESSIONS.find((x) => x.key === key)?.title ?? key} seed={SAMPLE_MARKS} onBack={() => setImageOpen(false)} onApply={() => setImageOpen(false)} onSend={() => setImageOpen(false)} />
+        <ImageEditor src={SAMPLE_IMAGE} name="limits.png" parentTitle={SESSIONS.find((x) => x.key === key)?.title ?? key} seed={SAMPLE_MARKS} showcase={image === "selected" ? { selected: "arrow" } : image === "docked" ? { bars: { tools: { dock: "left" }, options: { attached: true } } } : undefined} onBack={() => setImageOpen(false)} onApply={() => setImageOpen(false)} onSend={() => setImageOpen(false)} />
       ) : inChat(key) ? (
         // As the app's ChatView: the timeline, then the message box (copy is in ⋯, proposal C).
         <div className="flex h-full min-h-0 flex-col bg-ac-bg">
