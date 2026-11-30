@@ -1,0 +1,12 @@
+# Local editor and OS files
+.idea/
+.DS_Store
+
+# Local-only agent state and the owner inbox
+agents/tmp/
+agents/tmp.old/
+agents/state/
+agents/runtime/
+
+# Build output
+node_modules/

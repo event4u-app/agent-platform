@@ -1,0 +1,349 @@
+---
+complexity: structural
+status: open
+tree_pin: e37e279
+---
+
+# Roadmap: one platform repo
+
+> **Source:** `agents/tmp.old/inbox-2026-11-a/` (owner transcript of
+> 2026-11-24 plus two supplied plans: a three-apps monorepo plan and the
+> `road-to-two-faces-on-one-engine` draft). Owner decision of 2026-11-25:
+> "1 — wenn wir das umbenennen, dann holen wir dieses agents folder rüber, um
+> die historie nicht zu verlieren (also roadmap, etc.)"
+>
+> **Pins:** `event4u-app/agent-switch` `dev/v3` at `e37e279`, `main` at
+> `c3ca61d`. `file:line` in T1–T9 is at `e37e279`; T10–T14 were read on
+> 2026-11-30 (`dev/v3` at `2311d26`, `main` = `origin/main`).
+> **Changed 2026-11-30 (owner):** no repository rename. "ich will, dass es
+> agent-platform heißt […] der ordner hier ist und bleibt agent-platform […]
+> das alte Agent-Switch könnten wir stillegen, mit einem Verweis", then
+> "stillegen mit Verweis. Und einem letzten Update, welches dafür Sorgt, dass
+> die Nutzer davon nichts merken".
+
+## Goal
+
+The Agent platform lives in **one repository**: this folder, `agent-platform/`,
+published as the new repository `event4u-app/agent-platform`. It takes over the
+`agent-switch` history with unchanged commit hashes. `event4u-app/agent-switch`
+ships **one last release** that moves every installed client to the new update
+source without a user step beyond the usual update, then it is archived with a
+pointer. It is never deleted.
+
+The two release lines become **two modules, never merged** (R12):
+
+- `main` (2.x) becomes **Agent Switch** in `apps/agent-switch/`. It keeps
+  today's identity.
+- `dev/v3` becomes **Agent Nexus** in `apps/agent-nexus/`, a superset with
+  everything Switch does plus the window program.
+
+Each line brings its own code **and its own `agents/` tree**. The root
+`agents/` (the one that exists here today) holds platform-level planning only.
+
+Both ship from one repository, **installed either/or** (O1). Each is easy to
+find on its own: own package, own README, own docs section (R7). Shared code
+moves to `packages/` only where both products run it (R5).
+
+## What the tree says today (verified 2026-11-25)
+
+| # | Finding | Evidence |
+|---|---|---|
+| T1 | Of the platform candidates only `agent-switch` and `agent-config` carry code. `agent-config` is checked out locally (corrected 2026-11-30; this row first said there was no checkout). `agent-browser/` holds research notes only. `dev/v3` already carries browser code. | `git remote -v` there; `ls agent-browser`; `origin/dev/v3:src/browser-seat.ts`, `src/browsers.ts`, `src/commands/browser.ts` |
+| T2 | The browser research plans a browser seat **inside agent-config**, not a standalone app in this platform. | `agent-browser/agents/tmp/initial-research/road-to-a-browser-seat-that-answers-to-a-grant.md` front matter (`package_version: 20.7.0`, `hook_manifest.yaml` refs), decision E3 at line 292 |
+| T3 | Two release lines: on 2026-11-30 `main` has 75 commits that `dev/v3` lacks, `dev/v3` has 684 that `main` lacks; merge base `293538b`. | `git rev-list --left-right --count origin/main...origin/dev/v3` on local remote refs |
+| T4 | Installed GUIs fetch updates from a hard-coded repository name. | `src/gui-launch.ts:31` `UPDATE_REPO = "event4u-app/agent-switch"` |
+| T5 | Fixed identifiers that the repository change must **not** touch: bundle id `com.event4u.agent-switch`, product name, npm name `@event4u/agent-switch`, home folder `~/.agent-switch`. Repo URLs that it **does** touch: `package.json:7,53`. | `gui/src-tauri/tauri.conf.json:3,5`; `package.json:2,7,53`; `src/gui-launch.ts:32` |
+| T6 | Many branches and worktrees are live: 25 remote branches not merged into `dev/v3`, 37 not into `main`, 17 worktrees (2026-11-30). | `git branch -r --no-merged`; `git worktree list` |
+| T7 | Separate repositories for engine and app were already rejected. | `docs/adr/ADR-006-v3-module-split.md` § Alternatives |
+| T8 | The target repo already uses the same `agents/` layout (`roadmaps/`, `evidence/`, `roadmaps-progress.md`) and gitignores `agents/tmp/`, `tmp.old/`, `state/`, `runtime/`. | `agent-switch/agents/`; `.gitignore:9-12` |
+| T9 | This folder is not a git repository yet, so "keep the history" today means "keep the files". | `git -C agent-platform status` → not a git repository |
+| T10 | The counts of T3 grow: first read 75/527, later 75/672. | earlier reads of the same command |
+| T11 | The update repository name is compiled in at three places: CLI, GUI download, GUI check. The version check reads `/releases/latest`; the install itself is `npm install -g @event4u/agent-switch`. There is no Tauri updater plugin. | `src/updates.ts:21,125`; `src/gui-launch.ts:32`; `gui/src/updates.ts:17`; `selfUpdateArgs` in `src/updates.ts` |
+| T12 | On released `main`, the GUI's update check is on by default and all release kinds install automatically. Users who switched it off only get what they run by hand. On `dev/v3` the default is notify-only. | `origin/main:gui/src/settings-store.ts:141,165`; `origin/main:gui/src/redesign/engines/updates.ts` `runAutoUpdateCheck` |
+| T13 | npm Trusted Publishing is bound to repository `event4u-app/agent-switch` and `publish-npm.yml`; tags are bare `x.y.z`. `release.yml` uses only `GITHUB_TOKEN`. | `.github/workflows/publish-npm.yml:9,18`; `release.yml:78,101,116` |
+| T14 | Old repository: public, 1 star, 1 fork, 0 open issues and PRs, 449 release-asset downloads. Docs are GitHub Pages under `/agent-switch/`. `event4u-app/agent-platform` does not exist. | `gh repo view`, `gh api …/releases`; `starlight/astro.config.mjs:8` |
+| T15 | Released 2.14.3 carries out approved switch requests itself: the daemon starts the executor, which runs `handoff`, `rebind` or `takeover`. On `dev/v3`, `link/execute.ts` imports `commands/continue.ts`, which imports the engine's host. | `origin/main:src/daemon.ts:563,571,953`; `origin/dev/v3:src/link/execute.ts:21`; `origin/dev/v3:src/commands/continue.ts:10-11` |
+| T16 | `agent-config` depends on Switch: the command `agent-switch`, the old repository name, a written link contract and an MCP server named `agent-switch`. | `agent-config` `origin/main` at `c582f252d3`: `src/scripts/_lib/mcp_bridge.ts:301`; `src/install/agentSwitchDetection.ts:31`; `src/ui/wizard/state.ts:339`; `README.md:227`; `docs/contracts/agent-switch-link.md` |
+| T17 | 43 local tags in bare `x.y.z` form; `release.yml` and `publish-npm.yml` fire on exactly that form. | `git tag \| wc -l`; `origin/main:.github/workflows/release.yml:9-16` |
+| T18 | `main` has no engine, host, bridge, store or timeline code, only the link modules: Switch needs no cut. | `git ls-tree -r origin/main -- src` |
+| T19 | Every CLI command of `main` exists in `dev/v3` (83 against 119 dispatch cases, none only on `main`). 48 `main` commits have no equivalent patch there, and the GUI card `settings/follow.tsx` exists only on `main`; no counterpart was found. | `src/index.ts` of both; `git cherry origin/dev/v3 origin/main`; `git diff --name-status` |
+| T20 | `dev/v3` still carries Switch's identity: npm name, product name and bundle id are the same. | `origin/dev/v3:package.json:2`; `gui/src-tauri/tauri.conf.json:3,5` |
+| T21 | `AGENT_SWITCH_HOME` moves the state root, but not everything: the GUI cache and the signing root use the real home, the app terminal starts in `~/.agent-switch`, `.claude.json` is resolved from the home folder, and the service label, systemd unit and task name are fixed. The tmux socket has its own override. | `origin/dev/v3`: `src/gui-launch.ts:33`; `src/mac-signing.ts:24`; `gui/src-tauri/src/pty.rs:68-73`; `src/commands/shared.ts:69`; `src/service.ts:24,151`; `src/host/tmux-host.ts:103` |
+
+## Decisions
+
+| Id | Question | State |
+|---|---|---|
+| R1 | Where does the monorepo come from? | **Decided by owner 2026-11-30, replaces the rename of 2026-11-25:** this folder becomes the new repository `event4u-app/agent-platform`; `agent-switch` gets one last release that moves users over unnoticed, then it is archived with a pointer. |
+| R2 | How does the history get in? | **Agent's call:** in a temporary clone, one paths-only commit per line moves everything into its module (`main` → `apps/agent-switch/`, `dev/v3` → `apps/agent-nexus/`). Both are joined here by merge commits whose tree is the union of the two, without any content merge. No history rewrite, so old commit hashes keep resolving. This folder's `agents/` is already the root `agents/`. |
+| R3 | Where do the modules and their `agents/` live? | **Owner:** "das agents folder von as muss auch mit verschoben werden. es gehört nur zu der app/modul" (2026-11-25) and "v3 ist schon nexus und sollte dahin gehen" (2026-11-30). `main`'s tree with its `agents/` is `apps/agent-switch/`; `dev/v3`'s tree with its `agents/`, including the open roadmaps there, is `apps/agent-nexus/`. The root `package.json` is a private workspace root. |
+| O1 | Shape of the products. | **Decided by owner 2026-11-25, option D:** two installers, a user installs **either** Switch **or** Nexus. Switch is the small product (accounts, limits, routing, CLI, compact tray). Nexus contains everything Switch can do plus the window program (today's v3). Both are built from the one repository; nobody needs both. Arena of ten independent assessors beforehand: B 5, D 4, C 1, A 0 — record, prompt and every verdict in `agents/evidence/arena-o1-2026-11-25.md`. |
+| O2 | Name of the window program: **Agent Nexus** (owner, 2026-11-25). npm `@event4u/agent-nexus` (unscoped `agent-nexus` is taken; scope matches `@event4u/agent-switch`, 404 on 2026-11-25), bundle id `com.event4u.agent-nexus`, app dir `apps/agent-nexus/`. | **Decided, owner.** Kept against the check in `agents/evidence/name-check-agent-nexus-2026-11-25.md` (name in use by four AI-agent products, unscoped npm and both obvious domains taken); 30-candidate screen in the same file was declined. Residual: register search DPMA/EUIPO/WIPO classes 9/42 before the first public Nexus release (risk register). |
+| R4 | Which product keeps today's identity (T5: bundle id, npm name, update repo, `~/.agent-switch`)? | **Agent's call, unanimous in the arena:** Switch keeps it. Nexus gets a new bundle id and npm name **before anything builds a release from it** (T20). |
+| R5 | What becomes a shared package? | **Agent's call:** only code both products run: `packages/protocol` (shared shapes) and `packages/core` (accounts, profiles, routing, usage, keychain, rebind, link). The two modules start with their own, diverged copies (T3); extraction unifies one module at a time, and until then a fix both need is made in both. `core` is bundled at build time, not published, so Switch keeps zero runtime dependencies. |
+| R6 | Withdrawn. | Replaced by R12: nothing is merged, so the window program cannot reach Switch users through `main`. |
+| R7 | How do people find each product? | **Owner 2026-11-30** (own packages, own docs or docs areas); shape is the **agent's call:** npm `@event4u/agent-switch` and `@event4u/agent-nexus`, each with its own README as npm page; one docs site with a section per product (`event4u-app.github.io/agent-platform/agent-switch/`, `…/agent-nexus/`); release titles name the product; the root README opens with both. |
+| R8 | How do installed clients move over? | **Agent's call:** one bridge release `X` from the Switch line (`main`) in the old repository points all three places of T11 at `agent-platform`, reading only tags `switch-v*`. `X` stays the old repository's latest release for good, so a client that updates a year late still finds it. |
+| R9 | Who carries out approved switch requests? | **Agent's call, keeps today's behaviour (T15):** each product itself, as Switch does today. Only the variant that moves a hosted session needs the engine and exists in Nexus alone. |
+| R10 | What is the contract with `agent-config`? | **Agent's call:** frozen beside T5: the command `agent-switch`, `~/.agent-switch`, the link contract, the MCP server name, and the commands and exit codes `agent-config` calls. Contract tests guard them. Nexus provides the `agent-switch` command too, so the integration survives a replace (superset). Shared wire schemas live as fixtures in this repository and `agent-config` vendors them; nothing is published for it. |
+| R11 | Where do planning, non-goals and ADRs live? | **Follows R3:** each module keeps what its line brings. What binds both products is written once at the root; this includes none of the existing files until someone names it. |
+| R12 | Are the two release lines merged? | **Decided by owner 2026-11-30:** "in den main von agent switch? gar nicht. Im main ist v2 und agent switch kann darauf basieren. v3 ist schon nexus und sollte dahin gehen". |
+| O3 | Does a standalone Agent Browser belong in this platform at all, given T2? | **Open, owner.** Until answered: not in this repo. |
+| O4 | Gate for merging `dev/v3` into `main`. | **Answered, owner 2026-11-30:** "in den main von agent switch? gar nicht." See R12. |
+| O5 | A further product, a software factory. The owner asked, if a product of its own makes sense: "plane dieses vollständig als weiteres Produkt innerhalb des Agent-Platform-Monorepos". | **Open, owner:** whether and when. It would live in `apps/<name>/` with its own roadmap; nothing in this one waits for it. |
+| O6 | Is "no new HTTP listener" a platform-wide rule? Feature proposals ask for a loopback viewer, webhooks and a phone client. | **Open, owner.** Until answered: no listener is added. |
+
+## Phase 0 — Planning home
+
+- [ ] **0.1 Make this folder a git repository** (`git init`, local only, no
+      remote). It is the future platform repository. `.gitignore` covers
+      `.idea/`, `agents/tmp/`, `agents/tmp.old/`, `agents/state/`,
+      `agents/runtime/`. Owner runs it or approves it in the turn.
+      verify: `git log --oneline` shows the commit carrying this roadmap;
+      `git status --ignored` lists the inbox as ignored.
+
+## Phase 1 — The platform repository with both products
+
+Moves and identity only, no behaviour change.
+
+- [ ] **1.1 List the open branches and worktrees** (T6), each with the line it
+      belongs to (`main` or `dev/v3`) and its fate: merge into that line, or
+      abandon. Nothing has to stop: work continues in the old repository until
+      the line's cutover (1.3), and reaches the platform through its line.
+      verify: the list in `agents/evidence/` has a line and a fate for every
+      unmerged branch.
+- [ ] **1.2 Import both lines** per R2. `main` → `apps/agent-switch/`,
+      `dev/v3` → `apps/agent-nexus/`, each with everything its line has
+      (`src/`, `gui/`, `tests/`, `docs/`, `starlight/`, `scripts/`, `agents/`,
+      package, TypeScript and Taskfile files, the Markdown files; `relay/` on
+      `dev/v3` only). Repo-wide files stay at the root: `.github/`,
+      `.gitignore`, `LICENSE`, `SECURITY.md`; `.claude/` is split by content.
+      Old tags are imported as `legacy/switch/<x.y.z>` (T17). The old clone's
+      gitignored `agents/` parts are copied into the module the owner names.
+      verify: each module differs from its branch tip only by the repo-wide
+      files; `git log --follow` on one file per module reaches the commits from
+      before the move; an old commit hash resolves; no tag matches a workflow
+      tag filter.
+- [ ] **1.3 Repeatable catch-up and a cutover per line.** A root script brings
+      later commits of an old line into its module: merge them into the line's
+      moved branch in a temporary clone, so renames carry them into the module,
+      then merge that branch here. Old hashes are kept; where platform and old
+      line disagree on paths or identity, the platform wins. **Cutover**, after
+      which a line is developed only here: `dev/v3` when 1.8 is green; `main`
+      when the bridge release 3.2 is out. The owner confirms each date.
+      verify: after a catch-up `git rev-list origin/<line> --not HEAD` is empty,
+      only that module changed, and the identifier test of 1.5 (once it exists)
+      is green; both cutover dates are written here when reached.
+- [ ] **1.4 A test setup that cannot touch the owner's installation** (T21).
+      Automated tests run with a temporary `HOME` and `AGENT_SWITCH_HOME` and a
+      separate tmux socket. Anything that installs the service, starts the
+      desktop app, writes a keychain item, a shell file or `.claude.json` runs
+      only under a separate OS user or in a virtual machine, until the fixed
+      paths of T21 follow the override and development builds carry their own
+      service and command names.
+      verify: a test fails when a path resolves under the real home while the
+      override is set; the real service entry is unchanged after the suite.
+- [ ] **1.5 Give Nexus its identity** (R4, T20) before anything builds it: npm
+      `@event4u/agent-nexus`, bundle id `com.event4u.agent-nexus`, product and
+      binary names, update source and tag prefix. Nexus also provides the
+      `agent-switch` command (R10); `~/.agent-switch` stays the state root a
+      replace takes over (Phase 5).
+      verify: a test pins both modules' identifiers; the release workflow
+      refuses a Nexus build that carries Switch's bundle id or npm name.
+- [ ] **1.6 Repoint everything that names a path**: one root `.github/` with
+      workflows per module (the two lines' workflows are combined by hand),
+      Tauri `frontendDist`/build commands, `.gitignore`, the code map
+      generator, and every script that resolves the repo root.
+      verify: a Switch release dry run builds the same artifact names as the
+      last release; its `npm pack` file list matches, apart from paths that no
+      longer exist; both modules' tests are green; contract tests for R10 are
+      green for both.
+- [ ] **1.7 Root `package.json` becomes the private workspace root**:
+      `"private": true`, `"workspaces": ["apps/*", "packages/*"]`. Needs the
+      two package names of 1.5.
+      verify: `npm ci` at the root and the consumer smoke are green; no tarball
+      holds a `workspace:` reference.
+- [ ] **1.8 Create `event4u-app/agent-platform` and push.** Hard Floor: a new
+      public repository publishes this folder's planning files too, so the owner
+      reviews the file list and confirms in the turn. Only the new main branch
+      and `legacy/` tags are pushed, plus branches listed in 1.1.
+      verify: a catch-up (1.3) ran just before the push;
+      `gh release list` on the new repository is empty after the push;
+      `gh repo view event4u-app/agent-platform` resolves; CI green on all three
+      platforms; no file under `agents/tmp.old/` in the remote tree.
+
+## Phase 2 — The new repository can release and document
+
+- [ ] **2.1 Two channels, `switch-v*` and `nexus-v*`**: release and npm
+      workflows trigger by prefix; every update lookup (T11) lists releases and
+      keeps only its own prefix instead of `/releases/latest`. Test first.
+      verify: with a mixed list, each product resolves only its own;
+      `switch-v2.15.0` compares as 2.15.0; a release dry run of one product
+      never appears as an update to the other.
+- [ ] **2.2 Point code and docs at the new repository**: update repository,
+      `package.json` `repository` and `bugs`, README and in-app links to
+      `github.com` and `github.io`. Identifiers in T5 stay with Switch, pinned
+      by the test of 1.5.
+      verify: `git grep -nE 'event4u-app(\.github\.io)?/agent-switch'` in
+      the new repository lists only history documents named here; the
+      identifier test is green.
+- [ ] **2.3 Docs site with one section per product** (R7), published from the
+      new repository.
+      verify: the Agent Switch section is reachable at the new URL; a list of
+      every old page URL with its new target exists in `agents/evidence/`.
+
+## Phase 3 — Hand over the Switch users, retire the old repository
+
+The order matters: the new source answers before any client asks it, and the
+old repository is archived last.
+
+- [ ] **3.1 Publish `switch-vX` in `agent-platform`** with the GUI assets built
+      from the bridge commit, without publishing to npm.
+      verify: the release lists all platform assets; their sha256 match the
+      bridge build.
+- [ ] **3.2 Ship bridge release `X` from the old repository** (R8): npm and
+      GitHub release, changing only the update source, the tag reading and the
+      links. Hard Floor: owner confirms in the turn.
+      verify: `gh api repos/event4u-app/agent-switch/releases/latest` returns
+      `X`; `npm view @event4u/agent-switch version` is `X`; a catch-up (1.3)
+      brought the bridge commits here.
+- [ ] **3.3 Prove the handover on real installs** of 2.14.3 on macOS, Linux and
+      Windows: GUI with default settings (installs by itself, T12), auto-update
+      off (notice only), CLI only (`agent-switch update`). Also one install
+      older than 2.14.
+      verify: `agents/evidence/handover-<date>.md`: each case ends on `X`, asks
+      only `agent-platform` afterwards, keeps accounts, settings and the macOS
+      privacy grant. **Stop rule:** a case that fails is fixed with a later
+      bridge release before 3.4; nothing is archived.
+- [ ] **3.4 Move npm Trusted Publishing** to `event4u-app/agent-platform`
+      (owner, on npmjs.com), for both package names.
+      verify: the next `switch-v*` release publishes from the new repository
+      with provenance.
+- [ ] **3.5 Redirect the old docs**: the old Pages site is deployed one last
+      time with a redirect page per URL from 2.3.
+      verify: a sample of old URLs, including README links on npm for older
+      versions, lands on the matching new page.
+- [ ] **3.6 Point `agent-config` at the new repository** (T16): its own
+      repository, its own change and release.
+      verify: `git grep -n 'event4u-app/agent-switch' -- src README.md docs`
+      in `agent-config` is empty or lists only history; detection and the link
+      still work against Switch `X`.
+- [ ] **3.7 Retire `agent-switch`**: README replaced by the pointer, repository
+      archived. Never deleted, no later release there. Hard Floor.
+      verify: before archiving, a catch-up (1.3) shows no commit of either line
+      missing here; the repository is archived; `releases/latest` still returns
+      `X`;
+      a fresh 2.14.3 install still reaches `X` and then the new source.
+
+## Phase 4 — Nexus is the superset, each product stands alone
+
+- [ ] **4.1 Parity audit** (T19): each `main` change Nexus lacks as a patch, and
+      the follow card, is marked present, to port, or not wanted (owner). Changes
+      to Switch made after the import join the list.
+      verify: the table in `agents/evidence/` has no open row.
+- [ ] **4.2 Port the gaps into Nexus**, test first.
+      verify: Nexus' CLI snapshot covers every Switch command; each ported row
+      names its test.
+- [ ] **4.3 Switch stays independent**: a CI gate builds and tests Switch on
+      every push and fails on any import from `apps/agent-nexus/`.
+      verify: the gate is red on a planted import and green without it; on a
+      Switch-only install an approved switch request reaches `done` (R9).
+- [ ] **4.4 Least privilege per product**: Switch's Tauri capabilities are no
+      wider than in the last release before the move; Nexus replaces
+      `"args": true` with enumerated commands and sets a CSP instead of
+      `"csp": null`.
+      verify: a capability test per product; the Nexus window cannot run a
+      CLI command outside its list.
+- [ ] **4.5 Each product is findable on its own** (R7): README, npm page, docs
+      section and release titles for both; the root README opens with both and
+      the either/or choice.
+      verify: both npm pages link to their own docs section; a reader of either
+      section never needs the other to install.
+
+## Phase 5 — Install either, never both
+
+No public Nexus release before this phase is green and the name search of the
+risk register is done.
+
+- [ ] **5.1 Ownership of shared resources**: `~/.agent-switch`, the service
+      label, the `agent-switch` command and autostart each have exactly one owner
+      at a time (R10), and a replace carries hooks and MCP registration over.
+      verify: the R10 contract tests pass against a Nexus install; a test proves
+      one writer on the state root.
+- [ ] **5.2 Exclusion guard**: each install detects the other (global npm
+      package, app bundle, service label) and refuses, or offers the replace of
+      5.3. Never two daemons on one state root.
+      verify: installing the second product with the first present ends in a
+      refusal or a replace, on macOS, Linux and Windows.
+- [ ] **5.3 Replace Switch with Nexus, and back**: Nexus takes over the state
+      root, service unit, autostart and shell wrapper, and retires Switch's
+      bundle and updater; going back keeps the account data, also when Nexus
+      wrote it in a newer format. The macOS privacy grant per bundle is
+      re-requested and documented.
+      verify: an end-to-end test on all three platforms; profiles, usage
+      history and routing survive both directions.
+
+## Phase 6 — Shared code
+
+Can follow the first releases. Each step removes one duplicate.
+
+- [ ] **6.1 Inventory the divergence** of the account layer between the two
+      modules and order the modules to unify.
+      verify: the list in `agents/evidence/` names, per module, which behaviour
+      wins.
+- [ ] **6.2 `packages/protocol`**: only the shapes both products use. Chat and
+      session shapes stay in Nexus.
+      verify: both GUIs import the shared shapes type-only; changing one fails
+      `tsc` in both until handled.
+- [ ] **6.3 `packages/core`** per R5, module by module in the order of 6.1.
+      verify: both builds bundle it; the Switch tarball has no `dependencies`
+      key (the optional `playwright` entry stays as it is) and no `workspace:`
+      reference; both modules' tests stay green after each module.
+
+## Deferred, each with its trigger
+
+| What | Trigger |
+|---|---|
+| Publishing `protocol`, `core`, chat or SDK packages to npm | A second consumer outside the repository has a merged change importing it. |
+| Agent Browser app or package in this repo | O3 answered yes; then its own bundle, never inside Switch or Nexus (unanimous in the arena). Its research targets agent-config (T2); `dev/v3` already has browser code (T1). |
+| Startup and tray size work on Switch | A measurement shows a problem. Switch comes from `main` and needs no engine cut (T18). |
+| Toolchain change to Bun | Reproducible build, lockfile, Tauri and publish comparison; never together with an extraction. |
+
+## Not in this roadmap
+
+- **No merge between the `main` and `dev/v3` lines** (R12).
+- **No Agent Memory**, in any form. The owner stated it is dead and stays dead
+  (transcript, 2026-11-24).
+- **agent-config stays its own repository**, consumed through the contract of
+  R10 only.
+- No change to the identifiers in T5: they stay with Switch (R4). This roadmap
+  adds no HTTP listener (O6).
+- **No feature work and no further product** (O5). Proposals screened on
+  2026-11-30 (`agents/evidence/inbox-screen-2026-11-30.md`) get their own
+  roadmaps if adopted.
+- No history rewrite on import, and `agent-switch` is never deleted.
+
+## Risk register
+
+| Risk | Effect | Guard |
+|---|---|---|
+| Bridge release is wrong | installed clients keep asking the old source or find nothing | 2.1 test first, 3.3 on real installs, 3.7 only after it |
+| A later release in the old repository, or the repository deleted | `X` stops being latest, or late updaters are stranded | 3.7: archived, never deleted |
+| Update check before the new source has a release | "no releases", GUI falls back to a cached build | 3.1 before 3.2 |
+| Users with auto-update off or CLI only | they stay on the old version until they update | `X` stays latest; 3.3 covers both cases; this is not fully unnoticed |
+| npm publishing still bound to the old repository | release from the new repository fails | 3.4 before the next release |
+| Planning files published by accident | private notes public | 0.1 ignore list, 1.8 file-list review |
+| Old docs links die | 404 from npm pages and README copies | 2.3 URL list, 3.5 redirects before 3.7 |
+| Old tags pushed to the new repository | release and npm workflows fire for old versions | 1.2 `legacy/` prefix, 1.8 verify |
+| Nexus released under Switch's identity | 2.x users auto-updated into the big program | 1.5 refusal in the release workflow |
+| Import of two trees with shared history goes wrong | a module mixes files of both lines | R2 union tree, 1.2 per-module diff |
+| Work done in the old repository does not reach the platform | lost work | 1.1 list, 1.3 catch-up, checked at 1.8, 3.2 and 3.7 |
+| Both repositories are developed after a cutover | conflicts, two truths | 1.3 one cutover date per line |
+| A development build changes the owner's installation | accounts, service or settings damaged | 1.4 |
+| The two copies drift further | fixes land in one product only; Nexus stops being a superset | 4.1 list kept current, Phase 6 |
+| `agent-config` keeps the old repository name, or finds no `agent-switch` command | detection or the link breaks | R10 contract tests, 3.6, 5.1 |
+| Both products installed | two daemons, two writers on one state root | 5.1, 5.2 |
+| Replace step loses data | accounts or history gone after upgrade | 5.3 end-to-end test in both directions |
+| Doubled release cost for one maintainer | slower releases, late fixes on one channel | 2.1 one tagged pipeline per product |
+| Nexus identity set late | bundle id or npm name changes after release, orphaned installs | 1.5 before any build |
+| Name conflict "Agent Nexus" | four AI-agent products and an unscoped npm package use the name; a rights holder objects after release | register search DPMA/EUIPO/WIPO (classes 9/42) before the first public Nexus release; identifiers are scoped, so a rename touches display name and domain first |
