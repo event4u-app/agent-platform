@@ -52,6 +52,7 @@ import { mappingRows, pruneMappings, remoteRows, setMapping, setRemoteMapping } 
 import { liveSessionPids } from "../api.js";
 import { liveSessionsHere } from "../sessions.js";
 import { codexSessionCounts } from "../login-keepalive.js";
+import { guardInstall } from "../other-product.js";
 import { serviceInstall, serviceTarget } from "../service.js";
 import { fileURLToPath } from "node:url";
 import { removeLaunchersFor, renameLaunchersFor } from "../launchers.js";
@@ -847,6 +848,8 @@ export function cmdActivate(json: boolean, auto = false): void {
     console.log("Run `agent-switch activate` from it to switch on purpose.");
     return;
   }
+  // A source checkout's start-up claim above claims nothing, so it is not refused.
+  guardInstall();
   ensureRoot();
   fs.writeFileSync(path.join(ROOT, "active-cli"), `${cli}\n`, { mode: 0o600 });
   const before = serviceTarget();

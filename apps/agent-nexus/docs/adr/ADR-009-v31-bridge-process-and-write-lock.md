@@ -29,7 +29,9 @@ Option 1.
   only, and spawn is scoped to `agent-switch bridge` with fixed argument shapes
   and validators (session key, mode without a bypass value, model name, folder
   without line breaks) — narrower than the existing execute scope.
-  `gui/src/ipc-bridge-scope.test.ts` checks the shapes against the capability.
+  The shapes now live in `gui/src-tauri/cli-allowlist.json` (`bridge`,
+  `bridge-new`); `gui/src/cli-allowlist.test.ts` and the Rust tests in
+  `gui/src-tauri/src/cli.rs` check them.
 - The bridge spawns the agent: Claude with `-p --input-format stream-json
   --output-format stream-json --verbose --include-partial-messages --resume <id>
   --permission-prompt-tool stdio --permission-mode <the session's mode>` (the

@@ -306,6 +306,29 @@ test("rebind records the account in the global registry; restore removes it", as
   assert.equal(readBindingRegistry(f.deps)["A"], undefined, "registry entry removed on restore");
 });
 
+test("a registry write keeps entry members and entries Switch does not know", async () => {
+  const f = makeFake();
+  f.kc.set(pSvc, cred("tokP"));
+  f.kc.set(aSvc, cred("tokA"));
+  f.files.set(
+    registryFile,
+    JSON.stringify({
+      X: { runningProfile: "Y", boundAt: "2026-07-24T00:00:00.000Z", sessionId: "s1", endsAt: "2026-07-31T00:00:00.000Z" },
+      lease: { kind: "host" },
+    }) + "\n",
+  );
+
+  await rebind({ account: "A", profile: "P" }, f.deps);
+  const raw = JSON.parse(f.files.get(registryFile)!);
+  assert.equal(raw.A.runningProfile, "P");
+  assert.equal(raw.X.sessionId, "s1");
+  assert.equal(raw.X.endsAt, "2026-07-31T00:00:00.000Z");
+  assert.deepEqual(raw.lease, { kind: "host" });
+
+  await restoreRebind({ profile: "P" }, f.deps);
+  assert.equal(JSON.parse(f.files.get(registryFile)!).A, undefined, "a known entry is still released");
+});
+
 test("the global registry acquires its lock OUTER to CC's per-profile lock", async () => {
   const f = makeFake();
   f.kc.set(pSvc, cred("tokP"));

@@ -94,6 +94,17 @@ test("claude bridge: the account's config dir, a turn with an approval answered 
   assert.ok(events(out).some((e) => e.t === "approval.resolved"));
 });
 
+test("a write to an agent that already ended does not take a bridge down", async () => {
+  const gone = () => Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+  const { f, out } = claude();
+  assert.doesNotThrow(() => f.child.stdin!.emit("error", gone()), "claude");
+  const codex = fakeChild();
+  new AppServer(codex.child);
+  assert.doesNotThrow(() => codex.child.stdin!.emit("error", gone()), "codex");
+  f.child.emit("exit", 1);
+  assert.deepEqual(out.at(-1), { bridge: "exit", code: 1 }, "the end is still reported");
+});
+
 test("claude bridge: names the session once, reports open approvals as they change", async () => {
   const f = fakeChild();
   const out: BridgeOutput[] = [];

@@ -10,7 +10,8 @@ const { create } = vi.hoisted(() => {
   });
   return { create };
 });
-vi.mock("@tauri-apps/plugin-shell", () => ({ Command: { create }, open: vi.fn() }));
+vi.mock("@tauri-apps/plugin-shell", () => ({ open: vi.fn() }));
+vi.mock("../../cli-command.js", () => ({ Command: { create } }));
 vi.mock("@tauri-apps/api/webviewWindow", () => ({ getCurrentWebviewWindow: () => ({ label: "tray", onFocusChanged: async () => () => {}, setSize: async () => {}, listen: async () => () => {} }) }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ setSize: async () => {}, onFocusChanged: async () => () => {}, listen: async () => () => {}, hide: async () => {} }), LogicalSize: class {} }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {}, emit: async () => {}, emitTo: async () => {} }));

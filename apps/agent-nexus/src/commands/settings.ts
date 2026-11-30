@@ -6,7 +6,7 @@
 import { parseQuietHours, formatQuietHours } from "../quiet-hours.js";
 import { die, readOsNotifications, setOsNotifications, readQuietHours, setQuietHours, readKeepSignedIn, setKeepSignedIn, readTerminalSync, setTerminalSync, readCodexAutoReset, setCodexAutoReset, readPromptSuggestions, setPromptSuggestions } from "../profiles.js";
 import { readActivity, ACTIVITY_MAX_LINES } from "../activity.js";
-import { readGuiSettings, writeGuiSettings, applyGuiSetting, type GuiSettingUpdate } from "../gui-settings.js";
+import { readGuiSettings, writeGuiSettings, applyGuiSetting, changedBy, type GuiSettingUpdate } from "../gui-settings.js";
 import { appendNotification, readNotifications, clearNotifications, NotificationKind, readMutedNotices, storedMutedNotices, writeMutedNotices } from "../notifications.js";
 import { NOTICE_CATEGORIES, isNoticeCategory } from "../notice-category.js";
 import { logActivity } from "./shared.js";
@@ -181,7 +181,7 @@ export function cmdGuiSettings(sub: string | undefined, args: string[], flags: R
   } catch (e) {
     die((e as Error).message);
   }
-  writeGuiSettings(after);
+  writeGuiSettings(after, undefined, changedBy(u));
   if (u.key === "autostart" && JSON.stringify(after.autostart) !== JSON.stringify(before.autostart)) {
     logActivity("autostart", null, `start at login ${u.state}`, u.by === "user" ? "user changed it in the desktop app" : "first-run default, confirmed with the OS");
   }

@@ -1,0 +1,10 @@
+/* Transparent, content-sized window: only the rounded card is visible. */
+html.tray,
+html.tray body,
+html.tray #root {
+  height: auto;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}

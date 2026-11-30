@@ -11,7 +11,8 @@ const gate = { skip: fs.existsSync(CLI) && process.platform !== "win32" ? false 
 
 function install(home: string, args: string[]): string {
   const r = spawnSync("node", [CLI, "shellenv", "install", ...args], {
-    env: { PATH: process.env.PATH ?? "", HOME: home, AGENT_SWITCH_HOME: path.join(home, ".agent-switch"), SHELL: "/bin/zsh" },
+    // The isolated runner's probe root keeps the other-product check off the real machine.
+    env: { PATH: process.env.PATH ?? "", HOME: home, AGENT_SWITCH_HOME: path.join(home, ".agent-switch"), SHELL: "/bin/zsh", ...(process.env.AGENT_PLATFORM_PROBE_ROOT ? { AGENT_PLATFORM_PROBE_ROOT: process.env.AGENT_PLATFORM_PROBE_ROOT } : {}) },
     encoding: "utf8",
   });
   assert.equal(r.status, 0, r.stderr);

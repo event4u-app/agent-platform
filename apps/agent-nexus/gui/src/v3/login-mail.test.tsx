@@ -2,10 +2,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-vi.mock("@tauri-apps/plugin-shell", () => ({ Command: { create: vi.fn() }, open: vi.fn() }));
+vi.mock("@tauri-apps/plugin-shell", () => ({ open: vi.fn() }));
+vi.mock("../cli-command.js", () => ({ Command: { create: vi.fn() } }));
 
-import capRaw from "../../src-tauri/capabilities/default.json?raw";
-import { Command } from "@tauri-apps/plugin-shell";
+import allowlistRaw from "../../src-tauri/cli-allowlist.json?raw";
+import { Command } from "../cli-command.js";
 import { MAIL_ADD_ARGS, addMailbox, mailAddLine, type MailAddEvent, type MailboxRow, type MailboxSpec } from "../ipc.js";
 import { EMPTY_IMAP, IMAP_PROVIDERS, LoginMailView, imapSpec, type LoginMailActions } from "./login-mail.js";
 
@@ -34,7 +35,7 @@ describe("mailAddLine — the add as one stdin line", () => {
 });
 
 describe("addMailbox — the app may actually start the sign-in", () => {
-  it("spawns under a scope the capability allows to spawn, writes the secret as one line and reads the events", async () => {
+  it("spawns a call the allowlist lets the main window spawn, writes the secret as one line and reads the events", async () => {
     const written: string[] = [];
     let scope = "";
     const handlers: Record<string, (x: never) => void> = {};
@@ -61,14 +62,12 @@ describe("addMailbox — the app may actually start the sign-in", () => {
     expect(written).toHaveLength(1);
     expect(written[0]!.endsWith("\n") && written[0]!.indexOf("\n") === written[0]!.length - 1).toBe(true);
     expect(JSON.parse(written[0]!)).toMatchObject({ kind: "imap", preset: "gmail", user: "me@gmail.com", password: "pw" });
-    // The bug of 2026-11-29: the plain `agent-switch` scope may execute but not spawn, so every add was refused.
-    const cap = JSON.parse(capRaw);
-    const spawn = cap.permissions.find((p: { identifier?: string }) => typeof p === "object" && p.identifier === "shell:allow-spawn");
-    const entry = spawn.allow.find((a: { name: string }) => a.name === scope);
-    expect(entry, `${scope} may spawn`).toBeTruthy();
+    // The bug of 2026-11-29: a call allowed to execute but not to spawn refused every add.
+    const entry = (JSON.parse(allowlistRaw) as { commands: { id: string; spawn?: boolean; windows: string[]; args: unknown[] }[] }).commands.find((c) => c.id === "mail-add")!;
+    expect(scope).toBe("agent-switch");
+    expect(entry.spawn && entry.windows.includes("main")).toBe(true);
     expect(entry.args).toEqual(argv);
     expect(argv.join(" ")).not.toContain("pw");
-    expect(cap.permissions).toContain("shell:allow-stdin-write");
   });
 });
 

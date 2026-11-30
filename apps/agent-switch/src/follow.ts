@@ -40,6 +40,7 @@ import * as path from "node:path";
 import { findApp, guiDataDir } from "./apps.js";
 import { syncProfileSettings } from "./claude-settings.js";
 import { DEFAULT_DATA_DIR, desktopLayout, mergeDesktopConfig, readJson } from "./desktop-settings.js";
+import { keepUnknown, readStored } from "./keep-unknown.js";
 import { runState, type RunState } from "./launchers.js";
 import { configDir, listProfiles, readBinaryPath, ROOT } from "./profiles.js";
 import { provider, resolveBinary } from "./providers.js";
@@ -105,28 +106,33 @@ function followPath(root: string): string {
 export function readFollow(root = ROOT): FollowFile {
   try {
     const raw = JSON.parse(fs.readFileSync(followPath(root), "utf8"));
-    if (raw?.schema !== 1) {
-      if (typeof raw?.schema === "number" && raw.schema > 1) throw new Error(`${FOLLOW_FILE} was written by a newer agent-switch (schema ${raw.schema}) — update agent-switch.`);
-      return emptyFile();
-    }
-    return {
-      schema: 1,
-      confirmNew: raw.confirmNew === true,
-      relations: raw.relations ?? {},
-      targets: raw.targets ?? {},
-      approved: raw.approved ?? {},
-    };
+    if (typeof raw?.schema === "number" && raw.schema > 1) throw new Error(`${FOLLOW_FILE} was written by a newer agent-switch (schema ${raw.schema}) — update agent-switch.`);
+    return followOf(raw);
   } catch (err: any) {
     if (err?.code === "ENOENT" || err instanceof SyntaxError) return emptyFile();
     throw err;
   }
 }
 
+function followOf(raw: any): FollowFile {
+  if (raw?.schema !== 1) return emptyFile();
+  return {
+    schema: 1,
+    confirmNew: raw.confirmNew === true,
+    relations: raw.relations ?? {},
+    targets: raw.targets ?? {},
+    approved: raw.approved ?? {},
+  };
+}
+
 export function writeFollow(f: FollowFile, root = ROOT): void {
   fs.mkdirSync(root, { recursive: true });
   const file = followPath(root);
+  const stored = readStored(file);
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(f, null, 2) + "\n", { mode: 0o600 });
+  // The stored schema is what was read: one the reader rejected is replaced.
+  const seen = { ...followOf(stored), schema: (stored as { schema?: unknown } | undefined)?.schema };
+  fs.writeFileSync(tmp, JSON.stringify(keepUnknown(stored, seen, f), null, 2) + "\n", { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 

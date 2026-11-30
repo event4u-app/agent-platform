@@ -16,6 +16,7 @@ import { withFileLockSync } from "./locks.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { forget, keepUnknown, readStored } from "./keep-unknown.js";
 import { ROOT, ensureRoot } from "./profiles.js";
 import { ProviderId } from "./providers.js";
 import { UsageSnapshot, sameResetCycle } from "./usage.js";
@@ -47,10 +48,14 @@ function load(file: string): Stored {
   }
 }
 
-function save(profiles: Stored, file: string): void {
+/** `changed`: the members the caller set on purpose, written as given. */
+function save(profiles: Stored, file: string, changed: readonly (readonly string[])[] = []): void {
   if (file === PROTECTION_FILE) ensureRoot();
+  const stored = readStored(file) as any;
+  const seen = { schema: stored?.schema, profiles: Object.fromEntries(Object.entries(load(file)).map(([k, v]) => [k, normalize(v)])) };
+  const next = { schema: 1, profiles };
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ schema: 1, profiles }, null, 2) + "\n", { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify(keepUnknown(forget(stored, changed), seen, next), null, 2) + "\n", { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 
@@ -78,7 +83,7 @@ export function setProtection(
     const all = load(file);
     const next = normalize({ ...normalize(all[key(providerId, name)]), ...patch });
     all[key(providerId, name)] = next;
-    save(all, file);
+    save(all, file, Object.keys(patch).map((k) => ["profiles", key(providerId, name), k]));
     return next;
   });
 }

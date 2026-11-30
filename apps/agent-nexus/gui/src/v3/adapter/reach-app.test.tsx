@@ -21,7 +21,8 @@ const { create, calls } = vi.hoisted(() => {
   });
   return { create, calls };
 });
-vi.mock("@tauri-apps/plugin-shell", () => ({ Command: { create }, open: vi.fn() }));
+vi.mock("@tauri-apps/plugin-shell", () => ({ open: vi.fn() }));
+vi.mock("../../cli-command.js", () => ({ Command: { create } }));
 vi.mock("@tauri-apps/api/webviewWindow", () => ({ getCurrentWebviewWindow: () => ({ label: "main", onFocusChanged: async () => () => {} }) }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn() }));

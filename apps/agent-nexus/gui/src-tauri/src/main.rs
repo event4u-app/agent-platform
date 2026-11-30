@@ -1,5 +1,5 @@
 // agent-switch tray/menubar shell. The window hosts the React UI, which drives
-// the `agent-switch` CLI via the shell plugin; this Rust side only owns the
+// the `agent-switch` CLI through the allowlisted calls in cli.rs; this Rust side only owns the
 // tray icon, the window, the Dock presence, and launch-at-login. No profile
 // logic lives here.
 #![cfg_attr(
@@ -8,8 +8,10 @@
 )]
 
 mod ac;
+mod cli;
 mod image_file;
 mod image_save;
+mod nav;
 mod pet;
 mod pty;
 mod signin;
@@ -186,6 +188,7 @@ fn main() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .plugin(nav::init())
         // Desktop notifications (usage-fetch failures, successful auto-switches).
         // The GUI falls back to its in-window bell/flyout when permission is denied.
         .plugin(tauri_plugin_notification::init())
@@ -195,6 +198,7 @@ fn main() {
             None::<Vec<&str>>,
         ))
         .manage(pty::PtyState::default())
+        .manage(cli::CliState::default())
         .manage(DockPrefs::default())
         .manage(ac::AcState::default())
         .manage(tray::TrayState::default())
@@ -224,7 +228,11 @@ fn main() {
             signin::signin_window,
             signin::signin_window_place,
             image_file::image_read,
-            image_save::image_save
+            image_save::image_save,
+            cli::cli_execute,
+            cli::cli_spawn,
+            cli::cli_write,
+            cli::cli_kill
         ])
         .on_window_event(|window, event| {
             // The tray popover closes as soon as it loses focus.

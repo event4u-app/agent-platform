@@ -19,6 +19,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { keepUnknown, readStored } from "./keep-unknown.js";
 import { ROOT, ensureRoot } from "./profiles.js";
 import { ProviderId } from "./providers.js";
 
@@ -74,7 +75,7 @@ const isPaused = (paused: Paused, key: string, providerId: ProviderId) => !!paus
 export function loadMappings(): Record<string, DirMapping> {
   const data = readFile();
   if (!data) return {};
-  const raw = data && typeof data.mappings === "object" ? data.mappings : {};
+  const raw = data && data.mappings && typeof data.mappings === "object" ? data.mappings : {};
   const out: Record<string, DirMapping> = {};
   for (const [key, value] of Object.entries(raw)) {
     // v1: value was a bare profile name (Claude). v2: value is a provider map.
@@ -93,7 +94,9 @@ function save(mappings: Record<string, DirMapping>, paused: Paused = loadPaused(
     if (live.length > 0) kept[key] = live;
   }
   const body = Object.keys(kept).length > 0 ? { schema: 2, mappings, paused: kept } : { schema: 2, mappings };
-  fs.writeFileSync(MAPPINGS_FILE, JSON.stringify(body, null, 2) + "\n", { mode: 0o600 });
+  const stored = readStored(MAPPINGS_FILE) as any;
+  const seen = { schema: stored?.schema, mappings: loadMappings(), paused: loadPaused() };
+  fs.writeFileSync(MAPPINGS_FILE, JSON.stringify(keepUnknown(stored, seen, body), null, 2) + "\n", { mode: 0o600 });
 }
 
 /** Pause or resume one folder rule. False when the folder has no rule for the provider. */

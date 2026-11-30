@@ -17,6 +17,10 @@ const home = path.join(root, "apps", MODULE);
 const shared = path.join(root, "packages");
 const others = Object.entries(PRODUCTS).filter(([m]) => m !== MODULE);
 
+// The install check finds the other product by its package name, so this one
+// file may name it as data; an import from it still fails.
+const NAMES_OTHERS = path.join("src", "other-product.ts");
+
 const SKIP = new Set(["node_modules", "dist", "dist-test", "target", ".astro", "agents"]);
 const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs|css|rs)$|(^|\/)(package|tsconfig[^/]*|tauri[^/]*)\.json$|(^|\/)Cargo\.toml$/;
 /** Quoted strings: import specifiers, include paths, config references. */
@@ -39,8 +43,15 @@ if (!fs.existsSync(path.join(home, "src"))) {
 
 const problems = [];
 for (const file of walk(home)) {
-  for (const [, value] of fs.readFileSync(file, "utf8").matchAll(QUOTED)) {
-    const byName = others.find(([, p]) => value === p.npm || value.startsWith(`${p.npm}/`));
+  const text = fs.readFileSync(file, "utf8");
+  const mayName = path.relative(home, file) === NAMES_OTHERS;
+  if (mayName) {
+    for (const [, p] of others) {
+      if (new RegExp(`(\\bfrom|\\bimport|\\brequire)\\s*\\(?\\s*["'\`]${p.npm.replace(/[/.]/g, "\\$&")}["'\`]`).test(text)) problems.push(`${path.relative(root, file).split(path.sep).join("/")}: ${p.npm}`);
+    }
+  }
+  for (const [, value] of text.matchAll(QUOTED)) {
+    const byName = others.find(([, p]) => (value === p.npm && !mayName) || value.startsWith(`${p.npm}/`));
     const target = value.startsWith("..") ? path.resolve(path.dirname(file), value) : null;
     const escapes = target && !inside(target, home) && !inside(target, shared) && others.some(([m]) => target.split(path.sep).includes(m));
     if (byName || escapes) problems.push(`${path.relative(root, file).split(path.sep).join("/")}: ${value}`);

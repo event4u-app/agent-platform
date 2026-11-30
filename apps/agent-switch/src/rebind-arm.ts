@@ -18,6 +18,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import type { LiveSession } from "./api.js";
+import { keepUnknown, readStored } from "./keep-unknown.js";
 import { withFileLockSync } from "./locks.js";
 
 /** An arm lives this long; after it, it is ignored and cleaned. */
@@ -46,8 +47,11 @@ export function armsFile(root: string): string {
 }
 
 function load(file: string): ArmStore {
+  return armsOf(readStored(file));
+}
+
+function armsOf(raw: any): ArmStore {
   try {
-    const raw = JSON.parse(fs.readFileSync(file, "utf8"));
     const arms = raw && typeof raw.arms === "object" && raw.arms ? raw.arms : {};
     const out: ArmStore = {};
     for (const [k, a] of Object.entries(arms as Record<string, Partial<RebindArm>>)) {
@@ -63,8 +67,10 @@ function load(file: string): ArmStore {
 
 function save(arms: ArmStore, file: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  const stored = readStored(file) as any;
+  const seen = { schema: stored?.schema, arms: armsOf(stored) };
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ schema: 1, arms }, null, 2) + "\n", { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify(keepUnknown(stored, seen, { schema: 1, arms }), null, 2) + "\n", { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 

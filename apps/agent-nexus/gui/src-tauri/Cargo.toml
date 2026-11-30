@@ -19,6 +19,8 @@ tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 portable-pty = "0.8"
+# Already in the tree through tauri-plugin-shell; validates the CLI calls (cli.rs, pty.rs).
+regex = "1"
 # Loopback HTTP to the agent-config local server only (plain http, no TLS
 # needed). Blocking client — every call runs on the blocking pool (ac.rs).
 ureq = { version = "2", default-features = false }

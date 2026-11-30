@@ -4,20 +4,312 @@
 //! A real pty is required because `claude` is a TTY TUI (piped stdio would
 //! break its raw-mode UI). Output streams to the frontend over a Tauri channel;
 //! keystrokes and resizes come back via commands. Only the `agent-switch`
-//! binary can be launched here — never an arbitrary command.
+//! binary can be launched here, with one of the operations in `TermOp`: the
+//! argument list is built here from checked fields, never taken from the
+//! caller. A session answers only to the window that opened it.
 
-use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
-use serde::Serialize;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
-use tauri::State;
+use tauri::{State, Window};
+
+use crate::cli::{owned_by, take_owned, Owned};
 
 /// The only binary the embedded terminal may run.
 const BIN: &str = "agent-switch";
+
+/// The message a moved session is resumed with (the CLI's `CONTINUE_TEXT`).
+const CONTINUE_TEXT: &str = "Continue where you left off.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    Claude,
+    Codex,
+    Antigravity,
+}
+
+impl Provider {
+    fn as_str(self) -> &'static str {
+        match self {
+            Provider::Claude => "claude",
+            Provider::Codex => "codex",
+            Provider::Antigravity => "antigravity",
+        }
+    }
+}
+
+/// Where a sign-in page opens; absent = the app's own sign-in window.
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum SignIn {
+    DefaultBrowser,
+    Browser {
+        id: String,
+        #[serde(default)]
+        isolated: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolingAction {
+    Install,
+    Upgrade,
+}
+
+/// Everything the embedded terminal can run.
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum TermOp {
+    Add {
+        profile: String,
+        provider: Provider,
+        #[serde(default)]
+        sign_in: Option<SignIn>,
+    },
+    Login {
+        profile: String,
+        provider: Provider,
+        #[serde(default)]
+        sign_in: Option<SignIn>,
+    },
+    Run {
+        profile: String,
+        provider: Provider,
+        #[serde(default)]
+        cwd: Option<String>,
+        #[serde(default)]
+        model: Option<String>,
+        #[serde(default)]
+        effort: Option<String>,
+        #[serde(default)]
+        worktree: bool,
+    },
+    Takeover {
+        session: String,
+        to: String,
+        #[serde(default)]
+        provider: Option<Provider>,
+        #[serde(default)]
+        from: Option<String>,
+        #[serde(default)]
+        keep_source: bool,
+        #[serde(default)]
+        stop_source: bool,
+        #[serde(default)]
+        continue_prompt: bool,
+    },
+    /// The resume a finished switch request names (`run <profile> -- …`).
+    ResumeRun {
+        profile: String,
+        provider: Provider,
+        session: String,
+        #[serde(default)]
+        fork: bool,
+        #[serde(default)]
+        prompt: Option<String>,
+    },
+    HandoffSeed {
+        to: String,
+        provider: Provider,
+        brief: String,
+    },
+    Compact {
+        target: String,
+    },
+    Tooling {
+        action: ToolingAction,
+        tool: String,
+    },
+    HostAttach {
+        key: String,
+    },
+    SessionsResume {
+        key: String,
+    },
+    AgentsInstall {
+        id: String,
+    },
+    OpenApp {
+        app: String,
+        profile: String,
+    },
+}
+
+fn re(cell: &'static OnceLock<Regex>, src: &str) -> &'static Regex {
+    cell.get_or_init(|| Regex::new(src).unwrap())
+}
+
+fn check(what: &str, value: &str, ok: bool) -> Result<(), String> {
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("refused: not a valid {what}: {value:?}"))
+    }
+}
+
+fn profile(v: &str) -> Result<(), String> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    check("account name", v, re(&R, r"^[A-Za-z0-9._][A-Za-z0-9._-]{0,127}$").is_match(v))
+}
+
+fn session_id(v: &str) -> Result<(), String> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    check("session id", v, re(&R, r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$").is_match(v))
+}
+
+fn session_key(v: &str) -> Result<(), String> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    check("session", v, re(&R, r"^(?:claude|codex|antigravity|acp)/[A-Za-z0-9._-]{1,128}/[A-Za-z0-9._:-]{1,128}$").is_match(v))
+}
+
+fn model(v: &str) -> Result<(), String> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    check("model or effort", v, re(&R, r"^[A-Za-z0-9][A-Za-z0-9_.:\[\]-]{0,127}$").is_match(v))
+}
+
+fn word(what: &str, v: &str) -> Result<(), String> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    check(what, v, re(&R, r"^[A-Za-z0-9@][A-Za-z0-9@._/-]{0,127}$").is_match(v))
+}
+
+/// A path or prompt passed as one argument: not empty, no NUL or line break, and
+/// never starting with `-`, so the program cannot read it as an option.
+fn text(what: &str, v: &str, line_breaks: bool) -> Result<(), String> {
+    let ok = !v.is_empty() && v.len() <= 16_384 && !v.starts_with('-') && !v.contains('\0') && (line_breaks || !v.contains(['\r', '\n']));
+    check(what, v, ok)
+}
+
+fn sign_in_args(s: &Option<SignIn>) -> Result<Vec<String>, String> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    Ok(match s {
+        None => vec![],
+        Some(SignIn::DefaultBrowser) => vec!["--window".into(), "browser".into()],
+        Some(SignIn::Browser { id, isolated }) => {
+            check("browser", id, re(&R, r"^[a-z0-9][a-z0-9-]{0,63}$").is_match(id))?;
+            let mut a = vec!["--browser".to_string(), id.clone()];
+            if *isolated {
+                a.push("--isolated".into());
+            }
+            a
+        }
+    })
+}
+
+impl TermOp {
+    /// The checked `agent-switch` arguments for this operation.
+    pub fn argv(&self) -> Result<Vec<String>, String> {
+        let s = |v: &str| v.to_string();
+        Ok(match self {
+            TermOp::Add { profile: p, provider, sign_in } | TermOp::Login { profile: p, provider, sign_in } => {
+                profile(p)?;
+                let verb = if matches!(self, TermOp::Add { .. }) { "add" } else { "login" };
+                let mut a = vec![s(verb), p.clone(), s("--provider"), s(provider.as_str())];
+                a.extend(sign_in_args(sign_in)?);
+                a
+            }
+            TermOp::Run { profile: p, provider, cwd, model: m, effort, worktree } => {
+                profile(p)?;
+                let mut a = vec![s("run"), p.clone(), s("--provider"), s(provider.as_str())];
+                if let Some(dir) = cwd {
+                    text("folder", dir, false)?;
+                    a.extend([s("--cwd"), dir.clone()]);
+                }
+                if let Some(m) = m {
+                    model(m)?;
+                    a.extend([s("--model"), m.clone()]);
+                }
+                if let Some(e) = effort {
+                    model(e)?;
+                    a.extend([s("--effort"), e.clone()]);
+                }
+                if *worktree {
+                    a.push(s("--worktree"));
+                }
+                a
+            }
+            TermOp::Takeover { session, to, provider, from, keep_source, stop_source, continue_prompt } => {
+                session_id(session)?;
+                profile(to)?;
+                let mut a = vec![s("takeover"), session.clone(), s("--to"), to.clone()];
+                if let Some(p) = provider {
+                    a.extend([s("--provider"), s(p.as_str())]);
+                }
+                if let Some(f) = from {
+                    profile(f)?;
+                    a.extend([s("--from"), f.clone()]);
+                }
+                if *keep_source {
+                    a.push(s("--keep-source"));
+                }
+                if *stop_source {
+                    a.push(s("--stop-source"));
+                }
+                if *continue_prompt {
+                    a.extend([s("--prompt"), s(CONTINUE_TEXT)]);
+                }
+                a
+            }
+            TermOp::ResumeRun { profile: p, provider, session, fork, prompt } => {
+                profile(p)?;
+                session_id(session)?;
+                let mut a = vec![s("run"), p.clone()];
+                match provider {
+                    Provider::Claude => {
+                        a.extend([s("--"), s("--resume"), session.clone()]);
+                        if *fork {
+                            a.push(s("--fork-session"));
+                        }
+                    }
+                    Provider::Codex if !fork => a.extend([s("--provider"), s("codex"), s("--"), s("resume"), session.clone()]),
+                    _ => return Err("refused: this resume is not one the app runs".into()),
+                }
+                if let Some(t) = prompt {
+                    text("prompt", t, true)?;
+                    a.push(t.clone());
+                }
+                a
+            }
+            TermOp::HandoffSeed { to, provider, brief } => {
+                profile(to)?;
+                text("brief path", brief, false)?;
+                vec![s("handoff"), s("seed"), s("--to"), to.clone(), s("--provider"), s(provider.as_str()), s("--brief"), brief.clone()]
+            }
+            TermOp::Compact { target } => {
+                profile(target).or_else(|_| session_key(target))?;
+                vec![s("compact"), target.clone()]
+            }
+            TermOp::Tooling { action, tool } => {
+                word("tool", tool)?;
+                let verb = if *action == ToolingAction::Install { "install" } else { "upgrade" };
+                vec![s("tooling"), s(verb), tool.clone()]
+            }
+            TermOp::HostAttach { key } => {
+                session_key(key)?;
+                vec![s("host"), s("attach"), key.clone()]
+            }
+            TermOp::SessionsResume { key } => {
+                session_key(key)?;
+                vec![s("sessions"), s("resume"), key.clone(), s("--yes")]
+            }
+            TermOp::AgentsInstall { id } => {
+                word("agent", id)?;
+                vec![s("agents"), s("install"), id.clone()]
+            }
+            TermOp::OpenApp { app, profile: p } => {
+                word("app", app)?;
+                profile(p)?;
+                vec![s("open"), app.clone(), p.clone()]
+            }
+        })
+    }
+}
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -33,7 +325,7 @@ struct Session {
 }
 
 #[derive(Default)]
-pub struct PtyState(Mutex<HashMap<u64, Session>>);
+pub struct PtyState(Mutex<Owned<Session>>);
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -41,16 +333,18 @@ fn size(rows: u16, cols: u16) -> PtySize {
     PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }
 }
 
-/// Open a pty running `agent-switch <args>`, streaming output to `on_event`.
+/// Open a pty running `agent-switch` with `op`, streaming output to `on_event`.
 /// Returns a session id for `term_write` / `term_resize` / `term_close`.
 #[tauri::command]
 pub fn term_open(
+    window: Window,
     state: State<PtyState>,
     on_event: Channel<TermEvent>,
-    args: Vec<String>,
+    op: TermOp,
     rows: u16,
     cols: u16,
 ) -> Result<u64, String> {
+    let args = op.argv()?;
     let pair = native_pty_system()
         .openpty(size(rows.max(1), cols.max(1)))
         .map_err(|e| e.to_string())?;
@@ -105,7 +399,7 @@ pub fn term_open(
         let _ = on_event.send(TermEvent::Exit { code: None });
     });
 
-    state.0.lock().unwrap().insert(id, Session { writer, master: pair.master, child });
+    state.0.lock().unwrap().insert(id, (window.label().to_string(), Session { writer, master: pair.master, child }));
     Ok(id)
 }
 
@@ -145,27 +439,68 @@ fn take_utf8(pending: &mut Vec<u8>) -> String {
 }
 
 #[tauri::command]
-pub fn term_write(state: State<PtyState>, id: u64, data: String) -> Result<(), String> {
+pub fn term_write(window: Window, state: State<PtyState>, id: u64, data: String) -> Result<(), String> {
     let mut map = state.0.lock().unwrap();
-    let s = map.get_mut(&id).ok_or("no such terminal")?;
+    let s = owned_by(&mut map, id, window.label()).ok_or("no such terminal")?;
     s.writer.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
     s.writer.flush().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn term_resize(state: State<PtyState>, id: u64, rows: u16, cols: u16) -> Result<(), String> {
-    if let Some(s) = state.0.lock().unwrap().get(&id) {
+pub fn term_resize(window: Window, state: State<PtyState>, id: u64, rows: u16, cols: u16) -> Result<(), String> {
+    if let Some(s) = owned_by(&mut state.0.lock().unwrap(), id, window.label()) {
         s.master.resize(size(rows.max(1), cols.max(1))).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
 #[tauri::command]
-pub fn term_close(state: State<PtyState>, id: u64) -> Result<(), String> {
-    if let Some(mut s) = state.0.lock().unwrap().remove(&id) {
+pub fn term_close(window: Window, state: State<PtyState>, id: u64) -> Result<(), String> {
+    if let Some(mut s) = take_owned(&mut state.0.lock().unwrap(), id, window.label()) {
         let _ = s.child.kill();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod op_tests {
+    use super::TermOp;
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct Cases {
+        valid: Vec<Valid>,
+        invalid: Vec<serde_json::Value>,
+    }
+
+    #[derive(Deserialize)]
+    struct Valid {
+        op: serde_json::Value,
+        argv: Vec<String>,
+    }
+
+    fn cases() -> Cases {
+        serde_json::from_str(include_str!("../term-ops.cases.json")).unwrap()
+    }
+
+    #[test]
+    fn every_operation_builds_exactly_its_argument_list() {
+        for c in cases().valid {
+            let op: TermOp = serde_json::from_value(c.op.clone()).unwrap_or_else(|e| panic!("{}: {e}", c.op));
+            assert_eq!(op.argv().unwrap(), c.argv, "{}", c.op);
+        }
+    }
+
+    #[test]
+    fn a_malformed_operation_is_refused_before_a_pty_exists() {
+        for raw in cases().invalid {
+            let refused = match serde_json::from_value::<TermOp>(raw.clone()) {
+                Err(_) => true,
+                Ok(op) => op.argv().is_err(),
+            };
+            assert!(refused, "accepted: {raw}");
+        }
+    }
 }
 
 #[cfg(test)]

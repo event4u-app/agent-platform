@@ -42,6 +42,20 @@ npx @event4u/agent-nexus doctor
 For daily use, install it globally, so that the shell wrapper and `asw` always
 find it.
 
+**Agent Nexus or Agent Switch, never both.** The two products share the
+`agent-switch` command and the `~/.agent-switch` folder, so only one of them can
+be installed for a user. While Agent Switch is installed (its npm package, its
+background service or its desktop app), `activate`, `update`, `service install`,
+`service start`, `engine restart`, `shellenv install` and the desktop app refuse
+to start, name what they found and say how to remove it; read-only commands keep
+working, and `service stop` and `service uninstall` leave a service of Agent
+Switch alone. Remove only what the message lists: `agent-switch uninstall` (see
+below) deletes the shared folder and with it every account of both products. A
+leftover service whose program is gone, or a cached copy of the Agent Switch app
+left in the folder, only gets a note. Released versions of Agent Switch (2.14.3 and older)
+do not check this, so their installer or self-update can put Agent Switch back
+next to Agent Nexus; remove it again in that case.
+
 ## Start the desktop app
 
 ```bash

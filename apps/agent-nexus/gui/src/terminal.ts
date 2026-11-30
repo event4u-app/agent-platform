@@ -7,6 +7,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { signInSlot, signInStepsNow } from "./sign-in-slot.js";
+import { termOp } from "./term-op.js";
 
 export type TermEvent = { kind: "data"; data: string } | { kind: "exit"; code: number | null };
 
@@ -135,12 +136,14 @@ export function attachTerminal(
   };
 }
 
-/** The real backend: a Tauri channel for streamed output + invoke commands. */
+/** The real backend: a Tauri channel for streamed output + invoke commands. Rust
+ *  takes the run as an operation (term-op.ts) and builds the arguments itself. */
 export const tauriBackend: TermBackend = {
-  open(args, rows, cols, onEvent) {
+  async open(args, rows, cols, onEvent) {
+    const op = termOp(args);
     const channel = new Channel<TermEvent>();
     channel.onmessage = onEvent;
-    return invoke<number>("term_open", { onEvent: channel, args, rows, cols });
+    return invoke<number>("term_open", { onEvent: channel, op, rows, cols });
   },
   write(id, data) {
     return invoke("term_write", { id, data });

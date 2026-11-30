@@ -7,6 +7,7 @@ import * as path from "node:path";
 
 import { ProviderId, PROVIDER_IDS, provider, isProviderId } from "./providers.js";
 import { CredentialStore, credentialStore } from "./credentials.js";
+import { forget, keepUnknown, readStored } from "./keep-unknown.js";
 import { DEFAULT_GUARD_POLICY, FRESH_INSTALL_GUARD_POLICY, GuardPolicy, isGuardPolicy } from "./single-load.js";
 import { START_STRATEGIES, type StartStrategy } from "./start-strategy.js";
 
@@ -339,29 +340,7 @@ function normalizeGuard(raw: unknown): GuardPolicy {
 
 export function readState(): State {
   try {
-    const raw = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
-    const labels = normalizeLabels(raw?.labels);
-    const colors = normalizeColors(raw?.colors);
-    const disabled = Array.isArray(raw?.disabled) ? raw.disabled.filter((k: unknown): k is string => typeof k === "string") : [];
-    const autoSwitch = normalizeAutoSwitchMap(raw?.autoSwitch);
-    const providers = normalizeProvidersMap(raw?.providers);
-    const binaryPaths = normalizeBinaryPaths(raw?.binaryPaths);
-    const osNotifications = raw?.osNotifications === true;
-    const keepSignedIn = raw?.keepSignedIn !== false;
-    const codexAutoReset = raw?.codexAutoReset === true;
-    const linkAutoConnect = raw?.linkAutoConnect !== false;
-    const paceSuggest = raw?.paceSuggest !== false;
-    const strategy = normalizeStrategy(raw?.strategy);
-    const rebind = normalizeRebindState(raw?.rebind);
-    const guard = normalizeGuard(raw?.guard);
-    // v1: { active: "<name>" } — a single Claude profile.
-    if (typeof raw?.active === "string") {
-      return { active: { ...emptyActive(), claude: raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, paceSuggest, strategy, rebind, guard };
-    }
-    if (raw?.active && typeof raw.active === "object") {
-      return { active: { ...emptyActive(), ...raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, paceSuggest, strategy, rebind, guard };
-    }
-    return { active: emptyActive(), labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, paceSuggest, strategy, rebind, guard };
+    return stateOf(JSON.parse(fs.readFileSync(STATE_FILE, "utf8")));
   } catch {
     /* absent / unparsable → default */
   }
@@ -372,6 +351,31 @@ export function readState(): State {
   return { active: emptyActive(), labels: {}, colors: {}, disabled: [], autoSwitch: emptyAutoSwitch(), providers: emptyProviders(), binaryPaths: {}, osNotifications: false, keepSignedIn: true, codexAutoReset: false, linkAutoConnect: true, paceSuggest: true, strategy: {}, rebind: { ...DEFAULT_REBIND_STATE }, guard: fresh ? FRESH_INSTALL_GUARD_POLICY : DEFAULT_GUARD_POLICY };
 }
 
+function stateOf(raw: any): State {
+  const labels = normalizeLabels(raw?.labels);
+  const colors = normalizeColors(raw?.colors);
+  const disabled = Array.isArray(raw?.disabled) ? raw.disabled.filter((k: unknown): k is string => typeof k === "string") : [];
+  const autoSwitch = normalizeAutoSwitchMap(raw?.autoSwitch);
+  const providers = normalizeProvidersMap(raw?.providers);
+  const binaryPaths = normalizeBinaryPaths(raw?.binaryPaths);
+  const osNotifications = raw?.osNotifications === true;
+  const keepSignedIn = raw?.keepSignedIn !== false;
+  const codexAutoReset = raw?.codexAutoReset === true;
+  const linkAutoConnect = raw?.linkAutoConnect !== false;
+  const paceSuggest = raw?.paceSuggest !== false;
+  const strategy = normalizeStrategy(raw?.strategy);
+  const rebind = normalizeRebindState(raw?.rebind);
+  const guard = normalizeGuard(raw?.guard);
+  // v1: { active: "<name>" } — a single Claude profile.
+  if (typeof raw?.active === "string") {
+    return { active: { ...emptyActive(), claude: raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, paceSuggest, strategy, rebind, guard };
+  }
+  if (raw?.active && typeof raw.active === "object") {
+    return { active: { ...emptyActive(), ...raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, paceSuggest, strategy, rebind, guard };
+  }
+  return { active: emptyActive(), labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, paceSuggest, strategy, rebind, guard };
+}
+
 export function readOsNotifications(): boolean {
   return readState().osNotifications;
 }
@@ -380,7 +384,7 @@ export function setOsNotifications(on: boolean): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.osNotifications = on;
-    writeState(state);
+    writeState(state, [["osNotifications"]]);
   });
 }
 
@@ -392,7 +396,7 @@ export function setKeepSignedIn(on: boolean): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.keepSignedIn = on;
-    writeState(state);
+    writeState(state, [["keepSignedIn"]]);
   });
 }
 
@@ -404,7 +408,7 @@ export function setLinkAutoConnect(on: boolean): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.linkAutoConnect = on;
-    writeState(state);
+    writeState(state, [["linkAutoConnect"]]);
   });
 }
 
@@ -416,7 +420,7 @@ export function setPaceSuggest(on: boolean): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.paceSuggest = on;
-    writeState(state);
+    writeState(state, [["paceSuggest"]]);
   });
 }
 
@@ -437,7 +441,7 @@ export function setStrategy(providerId: ProviderId, strategy: StartStrategy): vo
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.strategy = { ...state.strategy, [providerId]: strategy };
-    writeState(state);
+    writeState(state, [["strategy", providerId]]);
   });
 }
 
@@ -449,7 +453,7 @@ export function setCodexAutoReset(on: boolean): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.codexAutoReset = on;
-    writeState(state);
+    writeState(state, [["codexAutoReset"]]);
   });
 }
 
@@ -465,7 +469,7 @@ export function setGuard(policy: GuardPolicy): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.guard = policy;
-    writeState(state);
+    writeState(state, [["guard"]]);
   });
 }
 
@@ -481,7 +485,7 @@ export function writeRebindKillSwitch(next: RebindKillSwitch): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.rebind = normalizeRebindState(next);
-    writeState(state);
+    writeState(state, [["rebind", "disabled"], ["rebind", "consecutiveFailures"]]);
   });
 }
 
@@ -490,20 +494,28 @@ export function resetRebindKillSwitch(): void {
   writeRebindKillSwitch({ ...DEFAULT_REBIND_STATE });
 }
 
-/** Keys this version does not know are carried over: an older CLI still on
- *  PATH must not drop a newer one's settings (2.1.0 dropped `disabled`, which
- *  silently re-enabled disabled accounts). */
-export function writeState(state: State): void {
+/** What this version does not know is carried over, at any depth: an older CLI
+ *  still on PATH, or Agent Switch beside Agent Nexus, must not drop the other's
+ *  settings (2.1.0 dropped `disabled`, which silently re-enabled disabled
+ *  accounts). `changed` names what the caller set on purpose: it is written even
+ *  when it equals the value the reader fell back to. */
+export function writeState(state: State, changed: readonly (readonly string[])[] = []): void {
   ensureRoot();
-  let previous: Record<string, unknown> = {};
+  let stored = readStored(STATE_FILE) as any;
+  let seen: State | undefined;
   try {
-    const raw = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
-    if (raw && typeof raw === "object" && !Array.isArray(raw)) previous = raw;
+    seen = stateOf(stored);
   } catch {
-    /* absent / unparsable — nothing to keep */
+    seen = undefined;
+  }
+  // The single global auto-switch setting is migrated by the reader, not unknown:
+  // carried as stored it would override the per-provider values on the next read.
+  const legacy = stored?.autoSwitch;
+  if (seen && legacy && typeof legacy === "object" && ("enabled" in legacy || "threshold" in legacy)) {
+    stored = { ...stored, autoSwitch: seen.autoSwitch };
   }
   const tmp = `${STATE_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ ...previous, ...state }, null, 2) + "\n", { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify(keepUnknown(forget(stored, changed), seen, state), null, 2) + "\n", { mode: 0o600 });
   fs.renameSync(tmp, STATE_FILE);
 }
 
@@ -515,7 +527,7 @@ export function setActive(providerId: ProviderId, name: string | null): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.active[providerId] = name;
-    writeState(state);
+    writeState(state, [["active", providerId]]);
   });
 }
 
@@ -530,7 +542,7 @@ export function setLabel(providerId: ProviderId, name: string, label: ProfileLab
     const key = labelKey(providerId, name);
     if (label) state.labels[key] = label;
     else delete state.labels[key];
-    writeState(state);
+    writeState(state, [["labels", key]]);
   });
 }
 
@@ -556,7 +568,7 @@ export function setDisabled(providerId: ProviderId, name: string, disabled: bool
       state.disabled.push(key);
       if (state.active[providerId] === name) state.active[providerId] = null;
     }
-    writeState(state);
+    writeState(state, [["disabled"]]);
   });
 }
 
@@ -571,7 +583,7 @@ export function setColor(providerId: ProviderId, name: string, color: ProfileCol
     const key = labelKey(providerId, name);
     if (color) state.colors[key] = color;
     else delete state.colors[key];
-    writeState(state);
+    writeState(state, [["colors", key]]);
   });
 }
 
@@ -623,7 +635,7 @@ export function renameProfile(providerId: ProviderId, from: string, to: string, 
       delete state.colors[fromKey];
     }
     state.disabled = state.disabled.map((k) => (k === fromKey ? toKey : k));
-    writeState(state);
+    writeState(state, [["active", providerId], ["labels", toKey], ["colors", toKey]]);
   });
 }
 
@@ -640,7 +652,7 @@ export function setAutoSwitch(providerId: ProviderId, cfg: Partial<AutoSwitchCon
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.autoSwitch[providerId] = normalizeAutoSwitch({ ...state.autoSwitch[providerId], ...cfg });
-    writeState(state);
+    writeState(state, Object.keys(cfg).map((k) => ["autoSwitch", providerId, k]));
     return state.autoSwitch[providerId];
   });
 }
@@ -669,7 +681,7 @@ export function setProviderSurface(providerId: ProviderId, surface: ProviderSurf
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.providers[providerId] = { ...state.providers[providerId], [surface]: enabled };
-    writeState(state);
+    writeState(state, [["providers", providerId, surface]]);
     return state.providers[providerId];
   });
 }
@@ -692,7 +704,7 @@ export function setBinaryPath(providerId: ProviderId, binPath: string | null): v
     const state = readState();
     if (binPath) state.binaryPaths[providerId] = binPath;
     else delete state.binaryPaths[providerId];
-    writeState(state);
+    writeState(state, [["binaryPaths", providerId]]);
   });
 }
 

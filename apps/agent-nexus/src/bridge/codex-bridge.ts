@@ -28,6 +28,8 @@ export class AppServer {
   onExit: (code: number | null) => void = () => {};
 
   constructor(private readonly child: ChildProcess) {
+    // An agent that ended before reading makes the write fail; its exit reports the end.
+    child.stdin?.on("error", () => {});
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (d: string) => this.onData(d));
     child.on("exit", (code) => {

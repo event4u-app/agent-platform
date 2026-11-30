@@ -13,6 +13,7 @@ name = "agent-nexus-gui"
 version = "2.12.0"
 dependencies = [
  "portable-pty",
+ "regex",
  "serde",
  "serde_json",
  "tauri",

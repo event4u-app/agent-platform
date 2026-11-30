@@ -49,6 +49,10 @@ fs.mkdirSync(stubs, { recursive: true });
 for (const tool of BLOCKED) {
   fs.writeFileSync(path.join(stubs, tool), `#!/bin/sh\necho ${tool} >> '${calls}'\necho 'test-isolated: ${tool} is blocked' >&2\nexit 97\n`, { mode: 0o755 });
 }
+// The CLI re-roots its other-product check only beside this marker, so the
+// variable below cannot switch the check off for a user who merely sets it.
+fs.mkdirSync(path.join(base, "system"), { recursive: true });
+fs.writeFileSync(path.join(base, "system", ".agent-platform-test-isolated"), "");
 const gitconfig = path.join(base, "gitconfig");
 fs.writeFileSync(gitconfig, "[user]\n\tname = test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n");
 
@@ -61,6 +65,9 @@ Object.assign(env, {
   XDG_DATA_HOME: path.join(home, ".local", "share"),
   AGENT_SWITCH_HOME: path.join(home, ".agent-switch"),
   AGENT_SWITCH_HOST_SOCKET: socket,
+  // The other-product check reads machine-wide paths (/Applications, Program
+  // Files) and asks launchctl, systemctl, schtasks and reg; here it sees none.
+  AGENT_PLATFORM_PROBE_ROOT: path.join(base, "system"),
   GIT_CONFIG_GLOBAL: gitconfig,
   PATH: `${stubs}${path.delimiter}${env.PATH ?? ""}`,
   // Download caches only; they hold nothing of an installed product.

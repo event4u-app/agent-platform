@@ -20,6 +20,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { appBundlePath, findApp, type AppDescriptor } from "./apps.js";
+import { readStored } from "./keep-unknown.js";
 import { ROOT } from "./profiles.js";
 import { ProviderId } from "./providers.js";
 
@@ -148,18 +149,27 @@ export function entriesFor(entries: readonly LauncherEntry[], provider: Provider
   return entries.filter((x) => x.provider === provider && x.profile === profile);
 }
 
+const isLauncher = (x: any): boolean => !!x && typeof x.app === "string" && typeof x.profile === "string" && typeof x.path === "string";
+
 export function readLaunchers(): LauncherEntry[] {
   try {
     const raw = JSON.parse(fs.readFileSync(MANIFEST, "utf8"));
-    return Array.isArray(raw) ? raw.filter((x) => x && typeof x.app === "string" && typeof x.profile === "string" && typeof x.path === "string") : [];
+    return Array.isArray(raw) ? raw.filter(isLauncher) : [];
   } catch {
     return [];
   }
 }
 
-function writeLaunchers(entries: readonly LauncherEntry[]): void {
+/** Entries of a kind Switch does not read are kept: it cannot remove what they point at. */
+export function writeLaunchers(entries: readonly LauncherEntry[]): void {
   fs.mkdirSync(ROOT, { recursive: true });
-  fs.writeFileSync(MANIFEST, JSON.stringify(entries, null, 2) + "\n", { mode: 0o600 });
+  const stored = readStored(MANIFEST);
+  const list: any[] = Array.isArray(stored) ? stored : [];
+  const foreign = list.filter((x) => !isLauncher(x));
+  // A launcher rebuilt for the same app and profile keeps what Switch does not write.
+  const before = (e: LauncherEntry) => list.find((x) => isLauncher(x) && x.app === e.app && x.profile === e.profile);
+  const known = entries.map((e) => ({ ...before(e), ...e }));
+  fs.writeFileSync(MANIFEST, JSON.stringify([...known, ...foreign], null, 2) + "\n", { mode: 0o600 });
 }
 
 function appIcon(bundle: string): string | null {
@@ -229,13 +239,16 @@ export function removeLaunchersFor(provider: ProviderId, profile: string): numbe
 
 /** A renamed profile's launchers are rebuilt under the new name (best effort:
  *  one that can't be rebuilt is removed rather than left pointing at nothing). */
-export function renameLaunchersFor(provider: ProviderId, from: string, to: string): void {
+export function renameLaunchersFor(provider: ProviderId, from: string, to: string, create: typeof createLauncher = createLauncher): void {
   for (const e of entriesFor(readLaunchers(), provider, from)) {
+    // What Switch does not write moves with the launcher to its new name.
+    const { app: _a, provider: _p, profile: _n, path: _f, ...extras } = e as LauncherEntry & Record<string, unknown>;
     removeLauncher(e.app, e.profile);
     const app = findApp(e.app);
     if (!app) continue;
     try {
-      createLauncher(app, to);
+      const made = create(app, to);
+      if (Object.keys(extras).length > 0) writeLaunchers(readLaunchers().map((x) => (x.app === made.app && x.profile === made.profile ? { ...extras, ...x } : x)));
     } catch {
       /* app gone — nothing to rebuild */
     }

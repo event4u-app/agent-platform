@@ -2464,7 +2464,114 @@ test("activate --auto: an installed build (under node_modules) takes terminals o
   }
 });
 
-test("shell wrapper: `claude` asks the activated CLI, and falls back to agent-switch on PATH when it is gone", { skip: gate.skip || (spawnSync("bash", ["--version"]).status !== 0 ? "no bash" : false) }, () => {
+/** A home in which Agent Switch is installed through npm, under a prefix from ~/.npmrc. */
+function homeWithSwitch(): { home: string; state: string; env: NodeJS.ProcessEnv } {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asn-both-"));
+  const prefix = path.join(home, "npm-global");
+  const pkg = process.platform === "win32" ? path.join(prefix, "node_modules", "@event4u", "agent-switch") : path.join(prefix, "lib", "node_modules", "@event4u", "agent-switch");
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "@event4u/agent-switch" }));
+  fs.writeFileSync(path.join(home, ".npmrc"), `prefix=${prefix}\n`);
+  const state = path.join(home, ".agent-switch");
+  return { home, state, env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, ".config"), AGENT_SWITCH_HOME: state } };
+}
+
+test("with Agent Switch installed, activate, service install/start, engine restart and shellenv install refuse and change nothing", gate, () => {
+  const { home, state, env } = homeWithSwitch();
+  try {
+    for (const args of [["activate", "--json"], ["service", "install"], ["service", "start"], ["engine", "restart"], ["shellenv", "install", "--shell", "zsh"]]) {
+      const r = spawnSync("node", [CLI, ...args], { env, encoding: "utf8" });
+      assert.notEqual(r.status, 0, `${args.join(" ")} must refuse`);
+      assert.match(r.stderr, /Agent Switch is installed for this user/, args.join(" "));
+      assert.match(r.stderr, /npm uninstall -g @event4u\/agent-switch/);
+    }
+    assert.equal(fs.existsSync(path.join(state, "active-cli")), false, "activate wrote nothing");
+    assert.equal(fs.existsSync(path.join(state, "service-manifest.json")), false, "no service was registered");
+    assert.equal(fs.existsSync(path.join(state, "daemon.pid")), false, "no daemon was started");
+    assert.equal(fs.existsSync(path.join(home, ".zshrc")), false, "the shell integration was not installed");
+    const list = spawnSync("node", [CLI, "list", "--json"], { env, encoding: "utf8" });
+    assert.equal(list.status, 0, "a read-only command keeps working");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("with Agent Switch installed, `activate --auto` of a source checkout skips as before; of an installed copy it refuses", gate, () => {
+  const { home, state, env } = homeWithSwitch();
+  const prefix = fs.mkdtempSync(path.join(os.tmpdir(), "asn-installed-"));
+  try {
+    const checkout = spawnSync("node", [CLI, "activate", "--auto", "--json"], { env, encoding: "utf8" });
+    assert.equal(checkout.status, 0, checkout.stderr);
+    assert.equal(JSON.parse(checkout.stdout).skipped, "source-checkout");
+    const pkg = path.join(prefix, "lib", "node_modules", "@event4u", "agent-nexus");
+    fs.mkdirSync(pkg, { recursive: true });
+    fs.cpSync(path.dirname(CLI), path.join(pkg, "dist"), { recursive: true });
+    fs.copyFileSync(path.resolve(path.dirname(CLI), "../package.json"), path.join(pkg, "package.json"));
+    const installed = spawnSync("node", [path.join(pkg, "dist", "index.js"), "activate", "--auto", "--json"], { env, encoding: "utf8" });
+    assert.notEqual(installed.status, 0);
+    assert.match(installed.stderr, /Agent Switch is installed for this user/);
+    assert.equal(fs.existsSync(path.join(state, "active-cli")), false);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(prefix, { recursive: true, force: true });
+  }
+});
+
+test("with Agent Switch installed, `update` refuses before it asks npm to install anything", gate, () => {
+  const { home, env } = homeWithSwitch();
+  const stub = path.join(home, "stub-bin");
+  const calls = path.join(home, "npm-calls.log");
+  fs.mkdirSync(stub);
+  fs.writeFileSync(path.join(stub, "npm"), `#!/bin/sh\necho "$@" >> '${calls}'\nexit 0\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(stub, "npm.cmd"), `@echo %* >> "${calls}"\r\n@exit /b 0\r\n`);
+  try {
+    // Should the guard be gone, the stand-in records the install; if the real npm is
+    // reached first, these make it a dry run into a throwaway prefix without network.
+    // Windows spells it `Path`; a second variable beside it would hide the real one.
+    const vars: Record<string, string | undefined> = { ...env, npm_config_dry_run: "true", npm_config_offline: "true", npm_config_prefix: path.join(home, "throwaway-prefix") };
+    const pathKey = Object.keys(vars).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+    vars[pathKey] = `${stub}${path.delimiter}${vars[pathKey] ?? ""}`;
+    const r = spawnSync(process.execPath, [CLI, "update"], {
+      env: vars,
+      encoding: "utf8",
+    });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /Agent Switch is installed for this user/);
+    assert.doesNotMatch(r.stdout, /via npm|npm install/);
+    // Looking for the other product may ask npm where global packages live, nothing else.
+    const asked = fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").split("\n").map((l) => l.trim()).filter(Boolean) : [];
+    assert.deepEqual(asked.filter((a) => a.replaceAll('"', "") !== "root -g"), [], "npm was asked for more than its global folder");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a leftover Agent Switch service whose program is gone does not block activate; it says how to remove it",{ skip: gate.skip || (process.platform === "win32" ? "the task leftover is covered by the unit tests" : false) }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asn-leftover-"));
+  const gone = ["/nonexistent/node", "/nonexistent/agent-switch/dist/index.js", "service", "run"];
+  const file =
+    process.platform === "darwin"
+      ? path.join(home, "Library", "LaunchAgents", "com.event4u.agent-switch.plist")
+      : path.join(home, ".config", "systemd", "user", "agent-switch.service");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(
+    file,
+    process.platform === "darwin"
+      ? `<plist><dict><key>Label</key><string>com.event4u.agent-switch</string><key>ProgramArguments</key><array>${gone.map((a) => `<string>${a}</string>`).join("")}</array></dict></plist>`
+      : `[Service]\nExecStart=${gone.join(" ")}\n`,
+  );
+  try {
+    const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), AGENT_SWITCH_HOME: path.join(home, ".agent-switch") };
+    const r = spawnSync("node", [CLI, "activate", "--json"], { env, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /leftover background service/);
+    assert.ok(r.stderr.includes(file));
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("shell wrapper: `claude` asks the activated CLI, and falls back to agent-switch on PATH when it is gone",{ skip: gate.skip || (spawnSync("bash", ["--version"]).status !== 0 ? "no bash" : false) }, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "asw-bin-"));
   try {

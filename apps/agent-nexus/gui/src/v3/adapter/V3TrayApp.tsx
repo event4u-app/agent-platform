@@ -1,5 +1,5 @@
 /** The v3 tray card on real data. The tray window may only run its read-only
- *  scopes (capabilities/tray.json), so it reads the queue and the hosted
+ *  calls (src-tauri/cli-allowlist.json, window "tray"), so it reads the queue and the hosted
  *  sessions and nothing else; every action opens or drives the main window; a Needs-you verb goes to its item there. */
 
 import { useEffect, useState, type CSSProperties } from "react";

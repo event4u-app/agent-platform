@@ -7,7 +7,7 @@ import { createFoundationActions } from "../vm/actions-foundations.js";
 import { emptyViewModel, loadViewModel } from "../vm/load.js";
 import { ASProvider, useAS } from "../vm/store.js";
 import type { ViewModel } from "../vm/types.js";
-import { useEngines } from "./engines/index.js";
+import { ClaimGate, useEngines } from "./engines/index.js";
 import { withSwitchEffects } from "./engines/switch-effects.js";
 import { OverlayHost, ScreenHost } from "./Hosts.js";
 import { Shell } from "./Shell.js";
@@ -29,6 +29,11 @@ function StoreToaster() {
   return <Toaster toasts={s.toasts} onDismiss={s.dismissToast} />;
 }
 
+function Engines() {
+  useEngines();
+  return null;
+}
+
 function Frame() {
   const s = useAS();
   useTrayRequests(s.open, s.go, (payload) => {
@@ -39,15 +44,14 @@ function Frame() {
       s.toast({ tone: "alert", text: t("shell.app.openFailed", { name, error: e instanceof Error ? e.message : String(e) }) }),
     );
   });
-  useEngines();
   return (
-    <>
+    <ClaimGate engines={<Engines />}>
       <Shell isMac={s.platform === "mac"}>
         <ScreenHost />
       </Shell>
       <OverlayHost />
       <StoreToaster />
-    </>
+    </ClaimGate>
   );
 }
 

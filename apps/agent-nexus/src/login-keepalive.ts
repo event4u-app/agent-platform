@@ -232,6 +232,8 @@ function runCodexRefresh(dir: string, linked: string | null): Promise<true | str
       out += b.toString("utf8");
       if (/"id"\s*:\s*2\b/.test(out)) finish(true);
     });
+    // A server that ended before reading makes the write fail; its exit settles the result.
+    child.stdin?.on("error", () => {});
     child.stdin?.write(CODEX_REFRESH_REQUEST);
   });
 }

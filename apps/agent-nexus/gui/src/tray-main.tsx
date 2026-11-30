@@ -6,6 +6,7 @@
 
 import React from "react";
 import { createRoot } from "react-dom/client";
+import "./tray.css";
 import "./index.css";
 import TrayApp from "./redesign/tray/TrayApp.js";
 import V3TrayApp from "./v3/adapter/V3TrayApp.js";

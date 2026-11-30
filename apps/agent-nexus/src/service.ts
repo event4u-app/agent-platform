@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import { ROOT, die } from "./profiles.js";
 import { PIDFILE, readDaemonState, readPid, processAlive } from "./daemon.js";
 import { runDaemon } from "./daemon.js";
+import { OTHER, SELF, guardInstall } from "./other-product.js";
 
 /** The launchd label and the Windows logon task of Agent Nexus (never Switch's). */
 export const SERVICE_LABEL = "com.event4u.agent-nexus";
@@ -81,15 +82,51 @@ export function schtasksCreateArgs(exec: string, args: string[], label = LABEL):
 
 // ---------- manifest ----------
 
-function readManifestRaw(): { files: string[]; invocation: { exec: string; args: string[] } | null } {
+function readManifestRaw(): { label?: string; files: string[]; invocation: { exec: string; args: string[] } | null } {
   try {
     const d = JSON.parse(fs.readFileSync(MANIFEST, "utf8"));
     const inv = d?.invocation;
     const invocation = inv && typeof inv.exec === "string" && Array.isArray(inv.args) ? { exec: inv.exec, args: inv.args.map(String) } : null;
-    return { files: Array.isArray(d?.files) ? d.files : [], invocation };
+    return { ...(typeof d?.label === "string" ? { label: d.label } : {}), files: Array.isArray(d?.files) ? d.files : [], invocation };
   } catch {
     return { files: [], invocation: null };
   }
+}
+
+const OWN_FILES = [`${LABEL}.plist`, SYSTEMD_UNIT, `schtasks:${LABEL}`];
+
+/**
+ * Whose service the shared manifest describes: `own`, `none`, or the other
+ * product's name (else its label). A manifest written before it carried a
+ * label is this product's when every file it lists has this product's name.
+ */
+export function manifestOwner(m: { label?: string; files: string[] }): string {
+  const nameOf = (label: string) => (label === OTHER.label ? OTHER.name : label);
+  if (m.label !== undefined) return m.label === LABEL ? "own" : nameOf(m.label);
+  if (m.files.length === 0) return "none";
+  const foreign = m.files.find((f) => !OWN_FILES.includes(path.basename(f)) && !OWN_FILES.includes(f));
+  if (!foreign) return "own";
+  return foreign.includes(OTHER.label) || foreign.endsWith(OTHER.unit) ? OTHER.name : foreign;
+}
+
+/** The product whose CLI a running process is, from its command line; null when unknown. */
+function processProduct(pid: number): string | null {
+  if (process.platform === "win32") return null;
+  const r = spawnSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8" });
+  if (r.status !== 0 || r.error) return null;
+  const script = r.stdout.trim().split(/\s+/).find((a) => /index\.js$/.test(a));
+  if (!script) return null;
+  try {
+    return JSON.parse(fs.readFileSync(path.join(path.dirname(script), "..", "package.json"), "utf8"))?.name ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Says whose service it is and marks the command failed, changing nothing. */
+function notOurs(owner: string, what: string): void {
+  console.error(`error: the ${what} belongs to ${owner}, not to ${SELF.name}; nothing was changed. Use ${owner === OTHER.name ? OTHER.name : "its owner"} to change it.`);
+  process.exitCode = 1;
 }
 
 function readManifest(): string[] {
@@ -170,6 +207,8 @@ export function serviceInstall(log: (line: string) => void = console.log): void 
 }
 
 export function serviceUninstall(): void {
+  const owner = manifestOwner(readManifestRaw());
+  if (owner !== "own" && owner !== "none") return notOurs(owner, "registered background service");
   const files = readManifest();
   if (process.platform === "darwin") {
     for (const f of files) {
@@ -219,7 +258,7 @@ export function launchctlSteps(action: "start" | "stop" | "restart", plist: stri
 
 /** The installed LaunchAgent, when this machine's service is one. */
 function installedPlist(): string | null {
-  if (process.platform !== "darwin") return null;
+  if (process.platform !== "darwin" || manifestOwner(readManifestRaw()) !== "own") return null;
   return readManifest().find((f) => f.endsWith(".plist") && fs.existsSync(f)) ?? null;
 }
 
@@ -253,6 +292,8 @@ export function serviceStart(): void {
 }
 
 export function serviceStop(): void {
+  const owner = manifestOwner(readManifestRaw());
+  if (owner !== "own" && owner !== "none") return notOurs(owner, "registered background service");
   const plist = installedPlist();
   if (plist) return viaLaunchd("stop", plist);
   const pid = readPid();
@@ -260,6 +301,8 @@ export function serviceStop(): void {
     console.log("Daemon is not running.");
     return;
   }
+  // The pid file is shared with the other product; only a daemon proven to be its is left alone.
+  if (processProduct(pid) === OTHER.npm) return notOurs(OTHER.name, `running daemon (pid ${pid})`);
   try {
     process.kill(pid, "SIGTERM");
     console.log(`Sent SIGTERM to daemon (pid ${pid}).`);
@@ -298,10 +341,10 @@ export function serviceStatus(): void {
 export function cmdService(sub?: string): void {
   switch (sub) {
     case "run": return serviceRun();
-    case "start": return serviceStart();
+    case "start": guardInstall(); return serviceStart();
     case "stop": return serviceStop();
     case "status": return serviceStatus();
-    case "install": return serviceInstall();
+    case "install": guardInstall(); return serviceInstall();
     case "uninstall": return serviceUninstall();
     default: die("usage: agent-switch service run|start|stop|status|install|uninstall");
   }

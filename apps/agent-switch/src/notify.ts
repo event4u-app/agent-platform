@@ -18,6 +18,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { forget, keepUnknown, readStored } from "./keep-unknown.js";
+
 export const DEFAULT_CONTEXT_THRESHOLDS = [80, 95];
 
 export interface TelemetryConfig {
@@ -30,8 +32,11 @@ export function configFile(root: string): string {
 }
 
 export function readTelemetryConfig(root: string): TelemetryConfig {
+  return configOf(readStored(configFile(root)));
+}
+
+function configOf(raw: any): TelemetryConfig {
   try {
-    const raw = JSON.parse(fs.readFileSync(configFile(root), "utf8"));
     const thresholds = Array.isArray(raw?.contextThresholds) && raw.contextThresholds.every((n: unknown) => typeof n === "number")
       ? [...raw.contextThresholds].sort((a, b) => a - b)
       : DEFAULT_CONTEXT_THRESHOLDS;
@@ -41,9 +46,11 @@ export function readTelemetryConfig(root: string): TelemetryConfig {
   }
 }
 
-export function writeTelemetryConfig(root: string, cfg: TelemetryConfig): void {
+/** `changed`: the members the caller set on purpose, written as given. */
+export function writeTelemetryConfig(root: string, cfg: TelemetryConfig, changed: readonly (readonly string[])[] = []): void {
   fs.mkdirSync(root, { recursive: true });
-  fs.writeFileSync(configFile(root), JSON.stringify(cfg, null, 2) + "\n", { mode: 0o600 });
+  const stored = readStored(configFile(root));
+  fs.writeFileSync(configFile(root), JSON.stringify(keepUnknown(forget(stored, changed), configOf(stored), cfg), null, 2) + "\n", { mode: 0o600 });
 }
 
 // ---------- per-session context crossing detection (pure) ----------

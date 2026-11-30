@@ -5,7 +5,7 @@ const { create, execute, recordDebug, recentAction } = vi.hoisted(() => {
   const create = vi.fn(() => ({ execute }));
   return { create, execute, recordDebug: vi.fn(), recentAction: vi.fn(() => true) };
 });
-vi.mock("@tauri-apps/plugin-shell", () => ({ Command: { create } }));
+vi.mock("./cli-command.js", () => ({ Command: { create } }));
 vi.mock("./debug-log.js", async (orig) => ({ ...(await orig<typeof import("./debug-log.js")>()), recordDebug, recentAction }));
 
 import * as ipc from "./ipc.js";

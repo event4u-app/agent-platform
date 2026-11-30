@@ -57,6 +57,19 @@ for (const [what, [file, text]] of Object.entries(PLANTED)) {
   });
 }
 
+test("the install check may name Nexus's package as data, and nothing else may", () => {
+  const named = 'export const OTHER = { npm: "@event4u/agent-nexus" };\n';
+  assert.equal(run("--root", tree({ "apps/agent-switch/src/other-product.ts": named })).status, 0);
+  const elsewhere = run("--root", tree({ "apps/agent-switch/src/b.ts": named }));
+  assert.equal(elsewhere.status, 1);
+  const importing = run("--root", tree({ "apps/agent-switch/src/other-product.ts": 'import { e } from "@event4u/agent-nexus/engine";\nimport { f } from "../../agent-nexus/src/engine.js";\n' }));
+  assert.equal(importing.status, 1);
+  assert.match(importing.stderr, /@event4u\/agent-nexus\/engine/);
+  assert.match(importing.stderr, /agent-nexus\/src\/engine\.js/);
+  const exact = run("--root", tree({ "apps/agent-switch/src/other-product.ts": 'const n = await import("@event4u/agent-nexus");\n' }));
+  assert.equal(exact.status, 1, "an import of the bare name still fails there");
+});
+
 test("a missing Switch module fails instead of passing", () => {
   assert.equal(run("--root", fs.mkdtempSync(path.join(os.tmpdir(), "bounds-"))).status, 1);
 });

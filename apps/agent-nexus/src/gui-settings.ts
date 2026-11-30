@@ -13,6 +13,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { forget, keepUnknown, readStored } from "./keep-unknown.js";
 import { ROOT, ensureRoot } from "./profiles.js";
 
 export const GUI_SETTINGS_FILE = path.join(ROOT, "gui-settings.json");
@@ -50,6 +51,10 @@ export function readGuiSettings(file: string = GUI_SETTINGS_FILE): GuiSettings {
   } catch {
     /* absent / unparsable → nothing decided */
   }
+  return settingsOf(raw);
+}
+
+function settingsOf(raw: Record<string, unknown>): GuiSettings {
   const d = raw.autostartDegraded as Record<string, unknown> | null | undefined;
   return {
     petWelcomed: raw.petWelcomed === true,
@@ -61,11 +66,21 @@ export function readGuiSettings(file: string = GUI_SETTINGS_FILE): GuiSettings {
   };
 }
 
-export function writeGuiSettings(next: GuiSettings, file: string = GUI_SETTINGS_FILE): void {
+/** `changed`: the members the caller set on purpose, written as given. */
+export function writeGuiSettings(next: GuiSettings, file: string = GUI_SETTINGS_FILE, changed: readonly (readonly string[])[] = []): void {
   if (file === GUI_SETTINGS_FILE) ensureRoot();
+  const stored = readStored(file) as Record<string, unknown> | undefined;
+  const seen = stored && typeof stored === "object" ? settingsOf(stored) : undefined;
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify(keepUnknown(forget(stored, changed), seen, next), null, 2) + "\n", { mode: 0o600 });
   fs.renameSync(tmp, file);
+}
+
+/** The members an update sets. */
+export function changedBy(update: GuiSettingUpdate): string[][] {
+  if (update.key === "pet-welcomed") return [["petWelcomed"]];
+  if (update.key === "autostart-degraded") return [["autostartDegraded"]];
+  return [["autostart", "state"], ["autostart", "by"], ["autostart", "at"], ["autostartDegraded"]];
 }
 
 export type GuiSettingUpdate =

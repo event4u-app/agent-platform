@@ -4,8 +4,8 @@
  * testable reshaping lives in transforms.ts.
  */
 
-import { Command } from "@tauri-apps/plugin-shell";
 import { invoke } from "@tauri-apps/api/core";
+import { Command } from "./cli-command.js";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { enable as autostartEnable, disable as autostartDisable, isEnabled as autostartIsEnabled } from "@tauri-apps/plugin-autostart";
@@ -49,41 +49,6 @@ import {
 } from "./autostart.js";
 import { claimPetWelcome as claimPetWelcomeWith } from "./pet/welcome.js";
 
-/** The read-only calls the tray popover makes, each under its own shell-scope
- *  name with its exact arguments (src-tauri/capabilities/tray.json — the tray
- *  window has no blanket `agent-switch` entry). Keep the two in step. */
-const TRAY_READ_SCOPES: readonly [string, RegExp][] = [
-  ["as-read-list", /^list --json$/],
-  ["as-read-sessions", /^sessions --recent [0-9]{1,4} --json$/],
-  ["as-read-codex-sessions", /^sessions --recent [0-9]{1,4} --provider codex --json$/],
-  ["as-read-tooling", /^tooling --json$/],
-  ["as-read-notifications", /^notifications --json$/],
-  ["as-read-providers", /^providers status --json$/],
-  ["as-read-apps", /^apps --json$/],
-  ["as-read-protection", /^protection --json$/],
-  ["as-read-auth-status", /^auth-status --json$/],
-  ["as-read-pools", /^pool list --json$/],
-  ["as-read-mappings", /^mappings --json$/],
-  ["as-read-doctor", /^doctor --json$/],
-  ["as-read-activity", /^activity --limit [0-9]{1,4} --json$/],
-  ["as-read-guard", /^guard --json$/],
-  ["as-read-usage", /^status --provider (claude|codex|antigravity) [A-Za-z0-9._][A-Za-z0-9._-]* --json$/],
-  ["as-read-desktop", /^desktop --json$/],
-  ["as-read-launchers", /^launcher list --json$/],
-  ["as-read-needs", /^needs --json$/],
-  ["as-read-host", /^host list --json$/],
-  ["as-read-switch-requests", /^switch list --all --json$/],
-  ["as-read-limits", /^limits --json$/],
-  ["as-read-plain-start", /^dir --provider (claude|codex) --plain --json$/],
-];
-
-/** The tray scope name for `args`, or null when the tray may not run it. */
-export function trayScope(args: readonly string[]): string | null {
-  if (args.some((a) => /\s/.test(a) || a === "")) return null;
-  const line = args.join(" ");
-  return TRAY_READ_SCOPES.find(([, re]) => re.test(line))?.[0] ?? null;
-}
-
 function currentLabel(): string {
   try {
     return getCurrentWebviewWindow().label;
@@ -92,15 +57,11 @@ function currentLabel(): string {
   }
 }
 
-function inTrayWindow(): boolean {
-  return currentLabel() === "tray";
-}
-
-/** The shell-scope name to run `agent-switch <args>` under in this window. In
- *  the tray a call outside its read-only list keeps the plain name, which the
- *  tray capability does not allow — it fails closed. */
+/** `agent-switch <args>`. Rust runs it only when src-tauri/cli-allowlist.json
+ *  lists it for the calling window (the tray holds a read-only list); anything
+ *  else fails closed. */
 function cli(args: string[]) {
-  const cmd = Command.create((inTrayWindow() && trayScope(args)) || "agent-switch", args);
+  const cmd = Command.create("agent-switch", args);
   // Debug log: every failure, and every success that changed something (a read that polls is left out).
   // A proxy, so the command itself is never changed; its other methods run on it as before.
   const execute = async () => {
@@ -401,12 +362,12 @@ export type BridgeSpec =
   | { key: string; mode: ChatMode | "inherit"; model?: string }
   | { new: { profile: string; provider: "claude" | "codex"; cwd: string }; mode: ChatMode | "inherit"; model?: string };
 
-/** The spawn scope (capabilities/default.json `shell:allow-spawn`) and arguments for a bridge. Pure. */
-export function bridgeArgs(spec: BridgeSpec): { scope: string; args: string[] } {
+/** The arguments for a bridge (src-tauri/cli-allowlist.json `bridge`, `bridge-new`). Pure. */
+export function bridgeArgs(spec: BridgeSpec): string[] {
   const model = spec.model ? ["--model", spec.model] : [];
-  if ("key" in spec) return { scope: spec.model ? "as-bridge-model" : "as-bridge", args: ["bridge", spec.key, "--mode", spec.mode, ...model] };
+  if ("key" in spec) return ["bridge", spec.key, "--mode", spec.mode, ...model];
   const n = spec.new;
-  return { scope: spec.model ? "as-bridge-new-model" : "as-bridge-new", args: ["bridge", "--new", n.profile, "--provider", n.provider, "--cwd", n.cwd, "--mode", spec.mode, ...model] };
+  return ["bridge", "--new", n.profile, "--provider", n.provider, "--cwd", n.cwd, "--mode", spec.mode, ...model];
 }
 
 export interface BridgeProcess {
@@ -417,8 +378,7 @@ export interface BridgeProcess {
 /** Start `agent-switch bridge`: every stdout line is handed to `onLine`. `onClose` gets the exit code and
  *  the last of stderr, where a bridge that ended before it could say anything on stdout says why. */
 export async function openBridge(spec: BridgeSpec, onLine: (line: string) => void, onClose: (code: number | null, stderr?: string) => void): Promise<BridgeProcess> {
-  const { scope, args } = bridgeArgs(spec);
-  const cmd = Command.create(scope, args);
+  const cmd = Command.create("agent-switch", bridgeArgs(spec));
   let buf = "";
   cmd.stdout.on("data", (d: string) => {
     buf += d.endsWith("\n") ? d : `${d}\n`;
@@ -736,7 +696,7 @@ async function runCli(args: string[]): Promise<string> {
  *  binary is absent (spawn fails / not on PATH) or prints nothing parseable. */
 export async function agentConfigVersion(): Promise<string | null> {
   try {
-    const out = await Command.create("agent-config-version", ["--version"]).execute();
+    const out = await Command.create("agent-config", ["--version"]).execute();
     if (out.code !== 0) return null;
     return parseAgentConfigVersion(out.stdout);
   } catch {
@@ -1684,7 +1644,7 @@ export type MailboxSpec =
   | { kind: "google" }
   | { kind: "imap"; preset: string | null; host: string; port: number; tls: boolean; user: string; password: string };
 
-/** The one command line the app starts for an add (its spawn scope allows exactly this). */
+/** The one command line the app starts for an add (src-tauri/cli-allowlist.json `mail-add`). */
 export const MAIL_ADD_ARGS = ["mail", "add", "--spec-stdin", "--json"] as const;
 
 /** The add as the one JSON line the CLI reads from stdin: kind, connection and secret — never on argv. */
@@ -1701,8 +1661,8 @@ export type MailAddEvent =
 
 /** `mail add … --json`: each event as it comes; resolves with the last (done or error). */
 export async function addMailbox(spec: MailboxSpec, onEvent: (e: MailAddEvent) => void): Promise<MailAddEvent> {
-  // Its own spawn scope: a sign-in streams events and reads its input from stdin, which `execute` cannot.
-  const cmd = Command.create("as-mail", [...MAIL_ADD_ARGS]);
+  // Spawned: a sign-in streams events and reads its input from stdin, which `execute` cannot.
+  const cmd = Command.create("agent-switch", [...MAIL_ADD_ARGS]);
   let buf = "";
   let last: MailAddEvent = { event: "error", message: "The sign-in ended without an answer." };
   cmd.stdout.on("data", (d: string) => {

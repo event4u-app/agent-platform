@@ -27,7 +27,8 @@ Paths are relative to `gui/src/`.
 | Near-limit threshold lowered past current usage → immediate notice | `redesign/engines/near-limit.ts`, wired in `screens/settings/protection.tsx` |
 | Minimize-to-Dock pushed to Rust on open | `redesign/engines/startup.ts` |
 | Shared-setup reconcile on open and when the Claude account set changes | `redesign/engines/startup.ts` (`reconcileShare`) |
-| Theme before first paint; launch-at-login default (`applyAutostartDefault` → `autostart.ts` `reconcileAutostart`) | `main.tsx` (unchanged — never lived in LegacyApp) |
+| Theme before first paint | `main.tsx` (unchanged — never lived in LegacyApp) |
+| Launch-at-login default (`applyAutostartDefault` → `autostart.ts` `reconcileAutostart`), after the start-up claim | `redesign/engines/startup.ts` |
 | Tray popover enabled by the main window | `redesign/tray/bridge.ts` `useTrayRequests` (now always mounted) |
 | agent-config keepalive (`ac-keepalive.ts`) | **Not started** — it serves the embedded agent-config view, which neither window wires (owner decision: browser flow). Starting it without a visible view would hold AC's server open forever, which the module forbids. |
 
@@ -73,7 +74,7 @@ Paths are relative to `gui/src/`.
 | `getAutostart` | `vm/load.ts` | |
 | `setAutostart` | `screens/settings/general.tsx`, `screens/health.tsx`, `screens/fix-dialog.tsx` | |
 | `getAutostartPreference` | `screens/health.tsx` | |
-| `applyAutostartDefault` | `main.tsx` | |
+| `applyAutostartDefault` | `redesign/engines/startup.ts` | |
 | `claimPetWelcome` | `engines/pet.ts` | |
 | `listApps` | `vm/load.ts` | |
 | `openApp` | `vm/actions.ts` → apps, account sheet/menu, start session; tray account rows via `bridge.ts` `TRAY_APP_EVENT` (validated by `appRequest`, run in the main window — the tray stays read-only) | |

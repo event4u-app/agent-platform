@@ -8,18 +8,19 @@ import { useLimitAutoOpen } from "./limit-open.js";
 import { useNotificationEngine } from "./notifications.js";
 import { usePetAndTray } from "./pet.js";
 import { useSessionsPoll } from "./sessions-poll.js";
-import { useStartupEngines } from "./startup.js";
 import { useUpdateWatchers } from "./updates.js";
 import { useUsageAutoRefresh } from "./usage-refresh.js";
 
+export { ClaimGate } from "./gate.js";
+
 /** `chatsHere`: how many chats this window runs right now. `limitAutoOpen: false`
- *  leaves the 2.11 near-limit sheet shut: the v3 window opens its own DecisionSheet. */
+ *  leaves the 2.11 near-limit sheet shut: the v3 window opens its own DecisionSheet.
+ *  Everything but the start-up claim, which `ClaimGate` runs first. */
 export function useEngines(opts: { chatsHere?: () => number; limitAutoOpen?: boolean } = {}): void {
   useNotificationEngine();
   useUsageAutoRefresh();
   useSessionsPoll();
   useUpdateWatchers(opts.chatsHere);
   usePetAndTray();
-  useStartupEngines();
   useLimitAutoOpen(opts.limitAutoOpen !== false);
 }

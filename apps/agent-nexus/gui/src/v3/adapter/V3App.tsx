@@ -8,7 +8,7 @@ import { LangKeyed } from "../../i18n/LangKeyed.js";
 import * as ipc from "../../ipc.js";
 import type { ChangesExtra } from "./feeds.js";
 import { allActions } from "../../redesign/RedesignApp.js";
-import { useEngines } from "../../redesign/engines/index.js";
+import { ClaimGate, useEngines } from "../../redesign/engines/index.js";
 import { OverlayHost } from "../../redesign/Hosts.js";
 import { PoolsSection } from "../../redesign/screens/pools-panel.js";
 import { UsageHistory, useUsageHistory } from "../../redesign/screens/usage-history.js";
@@ -180,8 +180,6 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
   const sRef = useRef(s);
   sRef.current = s;
   const chatsRunning = useRef(0);
-  // v3's window opens its own limit DecisionSheet; the 2.11 one would open a second sheet for the same limit.
-  useEngines({ chatsHere: () => chatsRunning.current, limitAutoOpen: false });
   const [needFocus, setNeedFocus] = useState<{ id: string; n: number } | undefined>(undefined);
   // The tray's Start session opens this window's v3 New-session dialog, not the 2.11 one.
   const [newSession, setNewSession] = useState<{ n: number } | undefined>(undefined);
@@ -591,6 +589,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
 
   const seatFor = s.overlay.kind === "browser-seat" ? s.accountById(s.overlay.accountId) : undefined;
   return (
+    <ClaimGate engines={<V3Engines chatsHere={() => chatsRunning.current} />}>
     <WebSeatsContext.Provider value={web.seats}>
       <V3Window data={data} slots={slots} act={act} focus={focus} needFocus={needFocus} newSession={newSession} inbox={inbox} layout={localLayout} keys={keys} autoOpenLimits={getLimitAutoOpen()} />
       {chats.runners}
@@ -611,7 +610,15 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
       )}
       {chatAsk && <ChatAccountDialog folder={lastFolder} ask={chatAsk} onClose={() => setChatAsk(null)} onStart={(name) => (setChatAsk(null), startChat(name))} />}
     </WebSeatsContext.Provider>
+    </ClaimGate>
   );
+}
+
+/** The background engines of this window. v3 opens its own limit DecisionSheet;
+ *  the 2.11 one would open a second sheet for the same limit. */
+function V3Engines({ chatsHere }: { chatsHere: () => number }) {
+  useEngines({ chatsHere, limitAutoOpen: false });
+  return null;
 }
 
 type TakeoverState = { key: string; busy: boolean; error: { text: string; forceable: boolean } | null };

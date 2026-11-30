@@ -16,6 +16,8 @@ const cli = (module) => path.join(APPS, module, "dist", "index.js");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function start(t, module, env) {
+  // A product that is not built exits at once, which would look like stepping aside.
+  assert.ok(fs.existsSync(cli(module)), `${module} is not built: ${cli(module)}`);
   const child = spawn(process.execPath, [cli(module), "service", "run"], { env, stdio: ["ignore", "pipe", "pipe"] });
   const run = { child, module, output: "", exited: false };
   child.stdout.on("data", (d) => (run.output += d));
