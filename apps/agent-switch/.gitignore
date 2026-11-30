@@ -1,0 +1,21 @@
+node_modules/
+dist/
+dist-test/
+*.log
+.DS_Store
+.idea/
+
+# agent-layer scratch (local-only)
+agents/runtime/
+agents/tmp/
+agents/tmp.old/
+agents/state/
+gui/node_modules/
+gui/dist/
+gui/src-tauri/target/
+gui/src-tauri/gen/
+.task/
+.claude/
+
+# code-graph cache, lock and opt-in markers (the map itself is tracked)
+agents/map/.build/

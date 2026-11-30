@@ -1,0 +1,35 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "agent-switch GUI: window control + running the agent-switch CLI",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-show",
+    "core:window:allow-hide",
+    "core:window:allow-set-focus",
+    "core:window:allow-start-dragging",
+    "autostart:allow-enable",
+    "autostart:allow-disable",
+    "autostart:allow-is-enabled",
+    "notification:default",
+    "shell:allow-open",
+    "notification:allow-remove-active",
+    "notification:allow-register-listener",
+    {
+      "identifier": "shell:allow-execute",
+      "allow": [
+        {
+          "name": "agent-switch",
+          "cmd": "agent-switch",
+          "args": true
+        },
+        {
+          "name": "agent-config-version",
+          "cmd": "agent-config",
+          "args": ["--version"]
+        }
+      ]
+    }
+  ]
+}

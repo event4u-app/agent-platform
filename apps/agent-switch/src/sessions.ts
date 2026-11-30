@@ -1,0 +1,783 @@
+/**
+ * Session inventory + per-session transfer ("takeover") between Claude profiles.
+ *
+ * Ground truth (docs + upstream issues, re-verified in scripts/spikes/): a
+ * Claude Code session is one file — `<config>/projects/<encoded-cwd>/<id>.jsonl`
+ * (plus an optional `<id>/` checkpoint subdir). An ACCOUNT handoff keeps the
+ * cwd constant, so the encoded project dir is identical in source and target
+ * profile; a takeover is moving that file between two same-named dirs and
+ * resuming under the target's CLAUDE_CONFIG_DIR.
+ *
+ * Iron rules (roadmap: road-to-session-handoff):
+ *   - Transcripts are OPAQUE, version-unstable blobs FOR TRANSFER. The only
+ *     read in THIS module is `readSessionHeader` — first 64 KiB, capped,
+ *     try/catch. There are exactly TWO sanctioned body readers, both guarded +
+ *     capped + fenced + degraded-mode, and NO others: read-only TELEMETRY
+ *     (context/token counts, `src/telemetry.ts`, road-to-agent-switch-session-
+ *     telemetry gate D0) and read-only PREVIEW (the first few conversation
+ *     turns for the GUI list, `src/session-preview.ts`, ADR-002). No other
+ *     module parses a transcript body.
+ *   - Transfers are copy → verify → delete (the `migrateLegacyLayout`
+ *     precedent): no step ever leaves zero copies of a transcript.
+ *   - Index files (`sessions-index.json`, `history.jsonl`) are never written —
+ *     their format is not ours. Resume-by-id is the supported path.
+ *   - Same-id divergence is forbidden by construction: move by default,
+ *     `--fork-session` forced on keep-source, collision = hard refusal.
+ */
+
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { LiveSession, liveSessionPids, liveSessions } from "./api.js";
+
+/** The documented encoding of a project cwd into its transcript dir name:
+ *  every non-alphanumeric character of the absolute path becomes `-`. */
+export function encodeProjectDir(cwd: string): string {
+  return cwd.replace(/[^A-Za-z0-9]/g, "-");
+}
+
+/** Best-effort metadata (cwd, summary) from the complete lines in a
+ *  transcript's first 64 KiB. Each parse is fenced, a line cut by the cap is
+ *  ignored, and absence degrades to nulls — the format is internal and version-unstable,
+ *  so a failed parse must never fail a listing. */
+const HEADER_CAP = 64 * 1024;
+
+export interface SessionHeader {
+  cwd: string | null;
+  summary: string | null;
+}
+
+export function readSessionHeader(file: string): SessionHeader {
+  const none: SessionHeader = { cwd: null, summary: null };
+  let fd: number;
+  try {
+    fd = fs.openSync(file, "r");
+  } catch {
+    return none;
+  }
+  try {
+    const buf = Buffer.alloc(HEADER_CAP);
+    const n = fs.readSync(fd, buf, 0, HEADER_CAP, 0);
+    const chunk = buf.subarray(0, n).toString("utf8");
+    // Claude Code 2.1.x opens with metadata lines that carry no cwd, so scan the
+    // complete lines inside the cap. A trailing partial line (cut by the cap) is
+    // dropped rather than guessed at.
+    const lines = chunk.split("\n");
+    if (n === HEADER_CAP) lines.pop();
+    let cwd: string | null = null;
+    let summary: string | null = null;
+    for (const line of lines) {
+      if (cwd !== null && summary !== null) break;
+      let parsed: any;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (cwd === null && typeof parsed?.cwd === "string") cwd = parsed.cwd;
+      if (summary === null && typeof parsed?.summary === "string") summary = parsed.summary;
+    }
+    return { cwd, summary };
+  } catch {
+    return none;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Tools that always stop for the user's answer. Other tools can't be told
+ *  apart from one that is still running. */
+const QUESTION_TOOLS = new Set(["AskUserQuestion", "ExitPlanMode"]);
+const TAIL_CAP = 64 * 1024;
+
+/** Whether the transcript ends on an open question to the user. */
+export function awaitingAnswer(file: string): boolean {
+  return openQuestion(file) !== null;
+}
+
+/**
+ * The id of the question the transcript ends on — an AskUserQuestion /
+ * ExitPlanMode call with no tool_result after it — or null. The id tells one
+ * question from the next, so two in a row are two moments. Reads only the
+ * last {@link TAIL_CAP} bytes.
+ */
+export function openQuestion(file: string): string | null {
+  let text: string;
+  try {
+    const fd = fs.openSync(file, "r");
+    try {
+      const size = fs.fstatSync(fd).size;
+      const len = Math.min(size, TAIL_CAP);
+      const buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, size - len);
+      text = buf.toString("utf8");
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+  const open = new Set<string>();
+  // The first line may be cut off by the tail window; it fails to parse and is skipped.
+  for (const line of text.split("\n")) {
+    let d: { message?: { content?: unknown } };
+    try {
+      d = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const content = d?.message?.content;
+    if (!Array.isArray(content)) continue;
+    for (const p of content as { type?: string; name?: string; id?: string; tool_use_id?: string }[]) {
+      if (p?.type === "tool_use" && p.id && p.name && QUESTION_TOOLS.has(p.name)) open.add(p.id);
+      else if (p?.type === "tool_result" && p.tool_use_id) open.delete(p.tool_use_id);
+    }
+  }
+  return open.size ? [...open][open.size - 1] : null;
+}
+
+export interface SessionRow {
+  sessionId: string;
+  /** Encoded project dir name (the on-disk truth). */
+  projectDir: string;
+  /** Decoded cwd when the header yields one (best-effort), else null. */
+  cwd: string | null;
+  summary: string | null;
+  mtimeMs: number;
+  /** File creation time — the session's "age" (when it started), distinct from
+   *  `mtimeMs` (last activity). Falls back to `mtimeMs` on filesystems that do
+   *  not report a birthtime. */
+  birthtimeMs: number;
+  live: boolean;
+  /** The host registry's state word for a live session (`idle`, `busy`, …). */
+  hostStatus?: string;
+  /** How `live` was decided: the registry named this session, or the cwd guess. */
+  liveSource?: "registry" | "cwd";
+  /** Waiting on the user: an open question in the transcript, or a hook prompt. */
+  waiting?: boolean;
+  /** What it waits on — the open question's id, or the prompt's time — so the
+   *  next wait in the same session is a new one. */
+  waitingFor?: string;
+  /** Absolute transcript/rollout path — the sanctioned telemetry reader
+   *  (src/telemetry.ts) consumes this. Optional so seeded fakes need not set it. */
+  file?: string;
+}
+
+/** Recent sessions of one profile config dir, newest first, capped at `limit`.
+ *  Pure directory scan — works on seeded fakes, shared trees, and win32. Sorts
+ *  and caps on `stat` alone, so only the returned rows pay for a header read. */
+export function listSessions(configDir: string, limit: number, readHeader: (file: string) => SessionHeader = readSessionHeader): SessionRow[] {
+  const projects = path.join(configDir, "projects");
+  let dirs: fs.Dirent[];
+  try {
+    dirs = fs.readdirSync(projects, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const found: { file: string; sessionId: string; projectDir: string; st: fs.Stats }[] = [];
+  for (const d of dirs) {
+    // A shared-history tree links `projects/` itself, not its children — but be
+    // tolerant of either; only descend into directories (or links to them).
+    const dirPath = path.join(projects, d.name);
+    let entries: string[];
+    try {
+      if (!fs.statSync(dirPath).isDirectory()) continue;
+      entries = fs.readdirSync(dirPath);
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.endsWith(".jsonl")) continue;
+      const file = path.join(dirPath, entry);
+      let st: fs.Stats;
+      try {
+        st = fs.statSync(file);
+      } catch {
+        continue;
+      }
+      if (!st.isFile()) continue;
+      found.push({ file, sessionId: entry.slice(0, -".jsonl".length), projectDir: d.name, st });
+    }
+  }
+  found.sort((a, b) => b.st.mtimeMs - a.st.mtimeMs);
+  return found.slice(0, limit).map(({ file, sessionId, projectDir, st }) => {
+    const header = readHeader(file);
+    return {
+      sessionId,
+      projectDir,
+      cwd: header.cwd,
+      summary: header.summary,
+      mtimeMs: st.mtimeMs,
+      birthtimeMs: st.birthtimeMs || st.mtimeMs,
+      live: false,
+      file,
+    };
+  });
+}
+
+/** A live pid's working directory, without elevated rights. Verified in
+ *  scripts/spikes/g04: `/proc/<pid>/cwd` on linux, `lsof -d cwd` on darwin
+ *  (works for same-user processes; claude/codex are node binaries, whose
+ *  env/cwd are readable — unlike Apple platform binaries). win32: null
+ *  (recent-only inventory there, per roadmap). */
+export function pidCwd(pid: number): string | null {
+  try {
+    if (process.platform === "linux") return fs.readlinkSync(`/proc/${pid}/cwd`);
+    if (process.platform === "darwin") {
+      const out = execFileSync("lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      const m = /^n(.+)$/m.exec(out);
+      return m ? m[1] : null;
+    }
+  } catch {
+    /* fall through */
+  }
+  return null;
+}
+
+/**
+ * Mark the sessions that belong to a live Claude process. When the process's
+ * registry file names its session id, that row is live and carries the host's
+ * status. A pid without a readable id falls back to the guess: its cwd encodes
+ * to the row's project dir AND the row is that dir's newest transcript (a
+ * running session appends to the newest file; older siblings are history).
+ */
+export function markLive(
+  configDir: string,
+  rows: SessionRow[],
+  cwdOf: (pid: number) => string | null = pidCwd,
+  live: LiveSession[] = liveSessions(configDir),
+): void {
+  if (live.length === 0) return;
+  const byId = new Map(rows.map((r) => [r.sessionId, r]));
+  const liveDirs = new Set<string>();
+  for (const s of live) {
+    const row = s.sessionId ? byId.get(s.sessionId) : undefined;
+    if (row) {
+      row.live = true;
+      row.liveSource = "registry";
+      if (s.status) row.hostStatus = s.status;
+      continue;
+    }
+    // A registry id that is not in the listing (older than the cap) needs no guess.
+    if (s.sessionId) continue;
+    const cwd = cwdOf(s.pid);
+    if (cwd) liveDirs.add(encodeProjectDir(cwd));
+  }
+  if (liveDirs.size === 0) return;
+  const newestPerDir = new Map<string, SessionRow>();
+  for (const r of rows) {
+    const seen = newestPerDir.get(r.projectDir);
+    if (!seen || r.mtimeMs > seen.mtimeMs) newestPerDir.set(r.projectDir, r);
+  }
+  for (const [dir, row] of newestPerDir) {
+    if (liveDirs.has(dir) && !row.live) {
+      row.live = true;
+      row.liveSource = "cwd";
+    }
+  }
+}
+
+/** Result of {@link detectRunningClaudeProfile}: exactly one profile running
+ *  (safe to auto-target), more than one (ambiguous — caller must not guess), or
+ *  none. */
+export type RunningProfileResult =
+  | { kind: "single"; profile: string }
+  | { kind: "ambiguous"; profiles: string[] }
+  | { kind: "none" };
+
+/**
+ * Auto-detect which Claude profile has a live session, for `rebind`'s
+ * no-`--profile` resolution. A profile is "running" when its config dir carries
+ * a live session pid (`<configDir>/sessions/<pid>.json` whose pid is alive).
+ *
+ * Returns `single` ONLY when exactly one profile is running — rebind writes a
+ * credential store, so the caller must never guess a target across ambiguity;
+ * `none` / `ambiguous` leave the caller on its explicit-`--profile` / active
+ * fallback. Pure (`livePidsOf` injected) so every branch is unit-tested without
+ * touching real processes.
+ */
+export function detectRunningClaudeProfile(
+  profiles: string[],
+  configDirOf: (profile: string) => string,
+  livePidsOf: (configDir: string) => number[] = liveSessionPids,
+): RunningProfileResult {
+  const running = profiles.filter((p) => livePidsOf(configDirOf(p)).length > 0);
+  if (running.length === 1) return { kind: "single", profile: running[0] };
+  if (running.length > 1) return { kind: "ambiguous", profiles: running };
+  return { kind: "none" };
+}
+
+// ---------- takeover (per-session transfer) ----------------------------------
+
+export interface SessionLocation {
+  configDir: string;
+  projectDir: string;
+  jsonl: string;
+  /** The `<id>/` checkpoint subdir next to the transcript, when present. */
+  checkpointDir: string | null;
+}
+
+/** Where a session id lives inside ONE profile config dir, or null. */
+export function locateSession(configDir: string, sessionId: string): SessionLocation | null {
+  const projects = path.join(configDir, "projects");
+  let dirs: string[];
+  try {
+    dirs = fs.readdirSync(projects);
+  } catch {
+    return null;
+  }
+  for (const d of dirs) {
+    const jsonl = path.join(projects, d, `${sessionId}.jsonl`);
+    if (!fs.existsSync(jsonl)) continue;
+    const sub = path.join(projects, d, sessionId);
+    return {
+      configDir,
+      projectDir: d,
+      jsonl,
+      checkpointDir: fs.existsSync(sub) && fs.statSync(sub).isDirectory() ? sub : null,
+    };
+  }
+  return null;
+}
+
+/** Do two profiles share one history tree (`share on --history`)? Then the
+ *  transcript is already visible on the target and file ops would be self-moves
+ *  — the takeover degrades to just the resume command. */
+export function sharedHistory(srcConfigDir: string, tgtConfigDir: string): boolean {
+  try {
+    const a = fs.realpathSync(path.join(srcConfigDir, "projects"));
+    const b = fs.realpathSync(path.join(tgtConfigDir, "projects"));
+    return a === b;
+  } catch {
+    return false;
+  }
+}
+
+export interface TransferResult {
+  /** Human-readable actions, in execution order. */
+  actions: string[];
+  /** Target transcript path after the transfer. */
+  targetJsonl: string;
+}
+
+/**
+ * Transfer one session's files from its source location into the target
+ * profile. copy → verify → delete-source (unless keepSource): the checkpoint
+ * subdir first, the transcript LAST — the transcript is the resume trigger, so
+ * any crash mid-way leaves the source fully resumable. Verification is
+ * existence + byte size for the transcript (the blob is never read).
+ *
+ * Throws on a target collision — the caller surfaces it; an existing target
+ * file under the same id is a divergence about to happen, never overwritten.
+ */
+export function transferSession(loc: SessionLocation, tgtConfigDir: string, keepSource: boolean): TransferResult {
+  const tgtProj = path.join(tgtConfigDir, "projects", loc.projectDir);
+  const tgtJsonl = path.join(tgtProj, path.basename(loc.jsonl));
+  if (fs.existsSync(tgtJsonl)) {
+    throw new Error(
+      `target already has a transcript for this session id (${tgtJsonl}) — refusing to overwrite`,
+    );
+  }
+  const actions: string[] = [];
+  fs.mkdirSync(tgtProj, { recursive: true, mode: 0o700 });
+
+  if (loc.checkpointDir) {
+    const tgtSub = path.join(tgtProj, path.basename(loc.checkpointDir));
+    fs.cpSync(loc.checkpointDir, tgtSub, { recursive: true });
+    if (!fs.existsSync(tgtSub)) throw new Error(`checkpoint copy failed verification: ${tgtSub}`);
+    actions.push(`copied checkpoint dir ${path.basename(loc.checkpointDir)}/`);
+  }
+
+  fs.copyFileSync(loc.jsonl, tgtJsonl);
+  const srcSize = fs.statSync(loc.jsonl).size;
+  const tgtSize = fs.statSync(tgtJsonl).size;
+  if (srcSize !== tgtSize) {
+    // Bad copy: remove the partial target; the source is untouched.
+    fs.rmSync(tgtJsonl, { force: true });
+    throw new Error(`transcript copy failed verification (${srcSize} != ${tgtSize} bytes)`);
+  }
+  actions.push(`copied transcript (${srcSize} bytes, verified)`);
+
+  if (!keepSource) {
+    fs.rmSync(loc.jsonl, { force: true });
+    if (loc.checkpointDir) fs.rmSync(loc.checkpointDir, { recursive: true, force: true });
+    actions.push("removed source copy (move complete)");
+  } else {
+    actions.push("kept source (fork mode)");
+  }
+  return { actions, targetJsonl: tgtJsonl };
+}
+
+/** Remove the transfer copy that carries the ORIGINAL session id from the
+ *  target after a keep-source fork: the fork got its own id, so the vehicle
+ *  file must go, or two profiles would own the same id (the g02 trap). */
+export function cleanupForkVehicle(tgtConfigDir: string, projectDir: string, sessionId: string): void {
+  const proj = path.join(tgtConfigDir, "projects", projectDir);
+  fs.rmSync(path.join(proj, `${sessionId}.jsonl`), { force: true });
+  fs.rmSync(path.join(proj, sessionId), { recursive: true, force: true });
+}
+
+// ---------- per-session delete (Claude: files; Codex: native command) ---------
+//
+// Delete turns the latent takeover path-traversal (a raw id joined into an fs
+// path) into DIRECT destruction, so a strict id gate runs before any fs access,
+// and a realpath-prefix assertion is defense-in-depth behind it. Claude has no
+// native session-delete, so deletion is a file op — trash-move by default
+// (recoverable), true rm only on `purge`. Codex owns its store (.zst/indexes),
+// so codex deletion is delegated to the native CLI, never a manual rollout rm.
+
+/** Canonical UUID (both providers id sessions this way). */
+const SESSION_ID_RE =
+  /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+/** Strict session-id gate — a canonical UUID only. Rejects `/`, `\`, `..`, and
+ *  anything else before the id is ever joined into a filesystem path. MUST be
+ *  the first call on the `sessions rm` / `restore` path. */
+export function assertValidSessionId(id: string): void {
+  if (typeof id !== "string" || !SESSION_ID_RE.test(id)) {
+    throw new Error(
+      `invalid session id ${JSON.stringify(String(id))} — expected a canonical UUID`,
+    );
+  }
+}
+
+/** Defense-in-depth: the resolved target must live inside `rootDir` after
+ *  symlink resolution, or we refuse to touch it. Both paths must exist. */
+function assertInside(rootDir: string, target: string): void {
+  const root = fs.realpathSync(rootDir);
+  const resolved = fs.realpathSync(target);
+  const rel = path.relative(root, resolved);
+  if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new Error(`refusing to operate on a path outside ${rootDir}: ${target}`);
+  }
+}
+
+const TRASH_DIRNAME = ".agent-switch-trash";
+const TRASH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Move a file/dir into `dest`, falling back to copy→verify→delete across a
+ *  device boundary (rename fails EXDEV). */
+function moveInto(src: string, dest: string, isDir: boolean): void {
+  try {
+    fs.renameSync(src, dest);
+    return;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
+  }
+  if (isDir) {
+    fs.cpSync(src, dest, { recursive: true });
+    fs.rmSync(src, { recursive: true, force: true });
+  } else {
+    fs.copyFileSync(src, dest);
+    if (fs.statSync(src).size !== fs.statSync(dest).size) {
+      fs.rmSync(dest, { force: true });
+      throw new Error(`trash move failed verification: ${dest}`);
+    }
+    fs.rmSync(src, { force: true });
+  }
+}
+
+export interface DeleteResult {
+  mode: "trash" | "purge";
+  /** Set when trashed — the handle `restoreSession` takes. */
+  trashId: string | null;
+  removed: string[];
+  /** Anything a best-effort purge could not remove (privacy residue to surface). */
+  residue: string[];
+}
+
+interface TrashManifest {
+  id: string;
+  projectDir: string;
+  hadCheckpoint: boolean;
+  trashedAt: string;
+}
+
+/**
+ * Delete one Claude session. Ordering is ALWAYS checkpoint-dir first, transcript
+ * LAST — a crash mid-delete then leaves a locatable, still-resumable session
+ * (`locateSession` keys on `<id>.jsonl`) rather than an orphaned checkpoint.
+ * Default is a recoverable trash-move into `<config>/.agent-switch-trash/`;
+ * `purge` does the true irreversible `fs.rmSync`. `now` is injectable for tests.
+ */
+export function deleteSession(
+  loc: SessionLocation,
+  opts: { purge?: boolean; now?: number } = {},
+): DeleteResult {
+  const projectsRoot = path.join(loc.configDir, "projects");
+  assertInside(projectsRoot, loc.jsonl);
+  if (loc.checkpointDir) assertInside(projectsRoot, loc.checkpointDir);
+
+  const removed: string[] = [];
+  const residue: string[] = [];
+
+  if (opts.purge) {
+    if (loc.checkpointDir) {
+      try {
+        fs.rmSync(loc.checkpointDir, { recursive: true, force: true });
+        removed.push(loc.checkpointDir);
+      } catch {
+        residue.push(loc.checkpointDir);
+      }
+    }
+    try {
+      fs.rmSync(loc.jsonl, { force: true });
+      removed.push(loc.jsonl);
+    } catch {
+      residue.push(loc.jsonl);
+    }
+    return { mode: "purge", trashId: null, removed, residue };
+  }
+
+  const id = path.basename(loc.jsonl, ".jsonl");
+  const trashId = `${opts.now ?? Date.now()}-${id}`;
+  const dest = path.join(loc.configDir, TRASH_DIRNAME, trashId);
+  const destProj = path.join(dest, "projects", loc.projectDir);
+  fs.mkdirSync(destProj, { recursive: true, mode: 0o700 });
+
+  if (loc.checkpointDir) {
+    moveInto(loc.checkpointDir, path.join(destProj, path.basename(loc.checkpointDir)), true);
+    removed.push(loc.checkpointDir);
+  }
+  moveInto(loc.jsonl, path.join(destProj, path.basename(loc.jsonl)), false);
+  removed.push(loc.jsonl);
+
+  const manifest: TrashManifest = {
+    id,
+    projectDir: loc.projectDir,
+    hadCheckpoint: loc.checkpointDir !== null,
+    trashedAt: new Date(opts.now ?? Date.now()).toISOString(),
+  };
+  fs.writeFileSync(path.join(dest, "manifest.json"), JSON.stringify(manifest, null, 2));
+
+  return { mode: "trash", trashId, removed, residue };
+}
+
+/** Restore a trashed Claude session back to its origin. Refuses if a live
+ *  transcript already occupies the id (never silently overwrites). */
+export function restoreSession(configDir: string, trashId: string): { restored: string } {
+  const dest = path.join(configDir, TRASH_DIRNAME, trashId);
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(dest, "manifest.json"), "utf8"),
+  ) as TrashManifest;
+  const backProj = path.join(configDir, "projects", manifest.projectDir);
+  const backJsonl = path.join(backProj, `${manifest.id}.jsonl`);
+  if (fs.existsSync(backJsonl)) {
+    throw new Error(`cannot restore: ${backJsonl} already exists`);
+  }
+  fs.mkdirSync(backProj, { recursive: true, mode: 0o700 });
+  const trashProj = path.join(dest, "projects", manifest.projectDir);
+  if (manifest.hadCheckpoint) {
+    moveInto(path.join(trashProj, manifest.id), path.join(backProj, manifest.id), true);
+  }
+  moveInto(path.join(trashProj, `${manifest.id}.jsonl`), backJsonl, false);
+  fs.rmSync(dest, { recursive: true, force: true });
+  return { restored: backJsonl };
+}
+
+/** Drop trashed sessions older than the TTL. Best-effort; `now`/`ttlMs`
+ *  injectable for tests. Returns how many trash entries were removed. */
+export function sweepTrash(configDir: string, now = Date.now(), ttlMs = TRASH_TTL_MS): number {
+  const trash = path.join(configDir, TRASH_DIRNAME);
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(trash, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  let swept = 0;
+  for (const d of entries) {
+    if (!d.isDirectory()) continue;
+    const ts = Number(d.name.split("-")[0]);
+    if (Number.isFinite(ts) && now - ts > ttlMs) {
+      fs.rmSync(path.join(trash, d.name), { recursive: true, force: true });
+      swept++;
+    }
+  }
+  return swept;
+}
+
+/** Does a Claude trash entry with this id exist in this profile? (Lets the CLI
+ *  find which profile owns a trash-id without re-deriving the trash path.) */
+export function trashedSessionExists(configDir: string, trashId: string): boolean {
+  return fs.existsSync(path.join(configDir, TRASH_DIRNAME, trashId, "manifest.json"));
+}
+
+/** Native codex session action → argv. Spawned with `CODEX_HOME` set to the
+ *  profile config dir; codex owns its store, so we never rm rollouts by hand.
+ *  NB: codex exits 0 even when the id is not found — the caller inspects output. */
+export function codexSessionCommand(action: "archive" | "delete" | "unarchive", sessionId: string): string[] {
+  return [action, sessionId];
+}
+
+// ---------- Codex parity (verified in scripts/spikes/g03: outcome (a)) --------
+//
+// Codex CLI's on-disk layout differs from Claude Code's: a session is one
+// date-partitioned rollout file — `<config>/sessions/YYYY/MM/DD/rollout-<ISO8601
+// timestamp>-<uuid>.jsonl` (optionally `.jsonl.zst`) — with no encoded-cwd
+// project dir and no checkpoint subdir. The session id is the trailing UUID in
+// the filename. g03 confirmed outcome (a): a rollout MOVED into another
+// authenticated CODEX_HOME (preserving the date-partitioned relative path)
+// resumes immediately by id — full takeover parity, no index rebuild.
+//
+// Same iron rules as Claude: transcripts are opaque (never read here), transfers
+// are copy → verify → delete, resume-by-id is the supported path. Codex fork
+// (`--keep-source`) has NO verified spike, so codex takeover is MOVE-ONLY — the
+// caller refuses keep-source rather than risk same-id divergence.
+
+/** The trailing UUID of a codex rollout filename, or null. Anchored on the
+ *  `.jsonl[.zst]` tail so the ISO8601 timestamp earlier in the name (which also
+ *  contains hyphen-separated digits) can never be mistaken for the id. */
+export function codexSessionId(filename: string): string | null {
+  const m = /-([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\.jsonl(?:\.zst)?$/.exec(
+    filename,
+  );
+  return m ? m[1] : null;
+}
+
+/** All rollout files under a codex home's `sessions/` tree, as [absPath, dirent-relative].
+ *  Bounded recursive scan of the date partitions; tolerant of a missing tree. */
+function walkCodexRollouts(sessionsDir: string): string[] {
+  const out: string[] = [];
+  const stack = [sessionsDir];
+  while (stack.length > 0) {
+    const dir = stack.pop() as string;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        stack.push(full);
+      } else if (e.isFile() && codexSessionId(e.name) !== null) {
+        out.push(full);
+      }
+    }
+  }
+  return out;
+}
+
+/** Recent codex sessions of one home, newest first, capped at `limit`. The
+ *  rollout blob is never read (format is opaque + version-unstable), so `cwd`
+ *  and `summary` are null; `projectDir` carries the date-partition path for
+ *  display parity with the Claude listing. */
+export function listCodexSessions(configDir: string, limit: number): SessionRow[] {
+  const sessionsDir = path.join(configDir, "sessions");
+  const rows: SessionRow[] = [];
+  for (const file of walkCodexRollouts(sessionsDir)) {
+    const id = codexSessionId(path.basename(file));
+    if (id === null) continue;
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(file);
+    } catch {
+      continue;
+    }
+    if (!st.isFile()) continue;
+    rows.push({
+      sessionId: id,
+      projectDir: path.relative(sessionsDir, path.dirname(file)),
+      cwd: null,
+      summary: null,
+      mtimeMs: st.mtimeMs,
+      birthtimeMs: st.birthtimeMs || st.mtimeMs,
+      live: false,
+      file,
+    });
+  }
+  rows.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return rows.slice(0, limit);
+}
+
+export interface CodexSessionLocation {
+  configDir: string;
+  /** Absolute path to the rollout file. */
+  rollout: string;
+  /** Path of the rollout relative to `configDir` (e.g. `sessions/2026/07/14/rollout-….jsonl`),
+   *  preserved verbatim on transfer so the target's date partitions match. */
+  rel: string;
+}
+
+/** Where a codex session id lives inside ONE home, or null. */
+export function locateCodexSession(configDir: string, sessionId: string): CodexSessionLocation | null {
+  const sessionsDir = path.join(configDir, "sessions");
+  for (const file of walkCodexRollouts(sessionsDir)) {
+    if (codexSessionId(path.basename(file)) === sessionId) {
+      return { configDir, rollout: file, rel: path.relative(configDir, file) };
+    }
+  }
+  return null;
+}
+
+/**
+ * Move one codex rollout into the target home, preserving its date-partitioned
+ * relative path. copy → verify (byte size) → delete-source, mirroring
+ * `transferSession`. Move-only: codex fork is unverified, so there is no
+ * keep-source path here (the caller refuses it) — a same-id copy in two homes
+ * would be exactly the divergence the move avoids. Throws on a target collision.
+ */
+export function transferCodexSession(loc: CodexSessionLocation, tgtConfigDir: string): TransferResult {
+  const tgtRollout = path.join(tgtConfigDir, loc.rel);
+  if (fs.existsSync(tgtRollout)) {
+    throw new Error(
+      `target already has a rollout for this session id (${tgtRollout}) — refusing to overwrite`,
+    );
+  }
+  fs.mkdirSync(path.dirname(tgtRollout), { recursive: true, mode: 0o700 });
+  const actions: string[] = [];
+
+  fs.copyFileSync(loc.rollout, tgtRollout);
+  const srcSize = fs.statSync(loc.rollout).size;
+  const tgtSize = fs.statSync(tgtRollout).size;
+  if (srcSize !== tgtSize) {
+    fs.rmSync(tgtRollout, { force: true });
+    throw new Error(`rollout copy failed verification (${srcSize} != ${tgtSize} bytes)`);
+  }
+  actions.push(`copied rollout (${srcSize} bytes, verified)`);
+
+  fs.rmSync(loc.rollout, { force: true });
+  actions.push("removed source copy (move complete)");
+  return { actions, targetJsonl: tgtRollout };
+}
+
+/**
+ * What a Codex rollout's first line (`session_meta`) says about where the
+ * session works and who started it. Reads at most 256 KiB — the line also
+ * carries the base instructions — and keeps only these fields. Measured on
+ * codex-cli 0.166.0: `cwd`, `source` (`exec`, …), `thread_source` (`user`, …).
+ */
+export function codexSessionMeta(file: string): { cwd: string | null; threadSource: string | null } | null {
+  let head: string;
+  try {
+    const fd = fs.openSync(file, "r");
+    try {
+      const buf = Buffer.alloc(256 * 1024);
+      head = buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, 0)).toString("utf8");
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+  const line = head.split("\n")[0];
+  try {
+    const o = JSON.parse(line);
+    if (o?.type !== "session_meta") return null;
+    const p = o.payload ?? {};
+    return { cwd: typeof p.cwd === "string" ? p.cwd : null, threadSource: typeof p.thread_source === "string" ? p.thread_source : null };
+  } catch {
+    // A first line longer than the window: take the two fields by pattern, nothing else.
+    const cwd = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(line)?.[1];
+    const ts = /"thread_source":"([a-z_]+)"/.exec(line)?.[1];
+    if (!line.startsWith('{"') || !line.includes('"session_meta"')) return null;
+    return { cwd: cwd ? JSON.parse(`"${cwd}"`) : null, threadSource: ts ?? null };
+  }
+}
+

@@ -1,0 +1,902 @@
+/**
+ * Small local (localStorage) UI preferences, guarded so a missing/blocked
+ * localStorage never throws. Backend state (profiles, per-provider auto-switch)
+ * lives in the CLI; these are view-level toggles only.
+ */
+
+import type { Corner, PetAnchor } from "./pet-anchor.js";
+import type { NotificationKind } from "./notifications.js";
+import {
+  DEFAULT_PET,
+  asPetId,
+  type BubbleDuration,
+  type PetId,
+  type PetMotion,
+  type PetSize,
+  type PetTier,
+} from "./pet/model.js";
+
+const AUTOSWITCH_GLOBAL_KEY = "agent-switch-autoswitch-global";
+
+/** Global master for the auto-switch feature. Default OFF — the user must
+ *  explicitly turn it on; only the literal "on" enables it. While off, the app
+ *  hides the auto-switch toggle/dots and no provider can auto-switch. */
+export function getAutoSwitchGlobal(): boolean {
+  try {
+    return localStorage.getItem(AUTOSWITCH_GLOBAL_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function setAutoSwitchGlobalFlag(on: boolean): void {
+  try {
+    localStorage.setItem(AUTOSWITCH_GLOBAL_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const AUTO_REFRESH_KEY = "agent-switch-auto-refresh-limits";
+
+/** Whether usage limits auto-refresh on the 5-minute timer. Default ON — only
+ *  the literal "off" disables it (so a fresh install gets the timer). */
+export function getAutoRefreshLimits(): boolean {
+  try {
+    return localStorage.getItem(AUTO_REFRESH_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setAutoRefreshLimitsFlag(on: boolean): void {
+  try {
+    localStorage.setItem(AUTO_REFRESH_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const NOTIFY_ON_SWITCH_KEY = "agent-switch-notify-on-switch";
+
+/** Whether activating (Use) or deactivating (Off) a profile records a
+ *  notification — so the pet reacts and a desktop notification fires. Default ON
+ *  (only the literal "off" disables it). */
+export function getNotifyOnSwitch(): boolean {
+  try {
+    return localStorage.getItem(NOTIFY_ON_SWITCH_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setNotifyOnSwitchFlag(on: boolean): void {
+  try {
+    localStorage.setItem(NOTIFY_ON_SWITCH_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const SESSION_MONITORING_KEY = "agent-switch-session-monitoring";
+
+/** Whether to watch all Claude sessions and alert (pet) when Claude finishes a
+ *  turn or is waiting on you. OFF by default — it installs additive hooks into
+ *  each profile's Claude settings.json, so it is opt-in. Only the literal "on"
+ *  enables it. */
+export function getSessionMonitoring(): boolean {
+  try {
+    return localStorage.getItem(SESSION_MONITORING_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function setSessionMonitoringFlag(on: boolean): void {
+  try {
+    localStorage.setItem(SESSION_MONITORING_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const REFRESH_INTERVAL_KEY = "agent-switch-refresh-interval-min";
+
+/** Allowed auto-refresh intervals (minutes): 5..60 in 5-minute steps. */
+export const REFRESH_INTERVAL_CHOICES = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60] as const;
+/** One read per account per 5 min: polls at 30–60 s draw lasting 429s from
+ *  /api/oauth/usage (anthropics/claude-code#31637), and CodexBar uses the same
+ *  5-minute fallback and 429 cooldown. */
+export const DEFAULT_REFRESH_MINUTES = 5;
+
+/** Auto-refresh interval in minutes. Drives both the countdown timer and the
+ *  per-profile usage-fetch cooldown. Default 10; a stored value is clamped to
+ *  the nearest allowed step so a bad/legacy entry can never break the timer. */
+export function getRefreshMinutes(): number {
+  try {
+    const raw = Number(localStorage.getItem(REFRESH_INTERVAL_KEY));
+    if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_REFRESH_MINUTES;
+    return REFRESH_INTERVAL_CHOICES.reduce((best, c) =>
+      Math.abs(c - raw) < Math.abs(best - raw) ? c : best,
+    );
+  } catch {
+    return DEFAULT_REFRESH_MINUTES;
+  }
+}
+
+export function setRefreshMinutes(min: number): void {
+  try {
+    localStorage.setItem(REFRESH_INTERVAL_KEY, String(min));
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const AUTO_UPDATE_CHECK_KEY = "agent-switch-auto-update-check";
+
+/** Whether the app checks for a newer release automatically (on open + every
+ *  24h while running) and notifies when one is found. Default ON — only the
+ *  literal "off" disables it, so a fresh install gets update checks. This is a
+ *  check-and-notify toggle, NOT silent self-install. */
+export function getAutoUpdateCheck(): boolean {
+  try {
+    return localStorage.getItem(AUTO_UPDATE_CHECK_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setAutoUpdateCheckFlag(on: boolean): void {
+  try {
+    localStorage.setItem(AUTO_UPDATE_CHECK_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const AUTO_UPDATE_KINDS_KEY = "agent-switch-auto-update-kinds";
+const ALL_UPDATE_KINDS = ["major", "minor", "patch"] as const;
+type StoredUpdateKind = (typeof ALL_UPDATE_KINDS)[number];
+
+/** Which release types auto-update installs when it is on. Default: all three
+ *  (major, minor, patch) — auto-update was turned on, so everything applies
+ *  until the user narrows it. Persisted as a comma list; an unknown/missing
+ *  value falls back to all. */
+export function getAutoUpdateKinds(): StoredUpdateKind[] {
+  try {
+    const raw = localStorage.getItem(AUTO_UPDATE_KINDS_KEY);
+    if (raw == null) return [...ALL_UPDATE_KINDS];
+    const kinds = raw.split(",").filter((k): k is StoredUpdateKind => (ALL_UPDATE_KINDS as readonly string[]).includes(k));
+    return kinds;
+  } catch {
+    return [...ALL_UPDATE_KINDS];
+  }
+}
+
+export function setAutoUpdateKinds(kinds: StoredUpdateKind[]): void {
+  try {
+    localStorage.setItem(AUTO_UPDATE_KINDS_KEY, kinds.join(","));
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const MINIMIZE_TO_DOCK_KEY = "agent-switch-minimize-to-dock";
+
+/** macOS only: whether the yellow minimize button minimizes the window into the
+ *  Dock (standard) or drops the app out of the Dock — same as closing. Default
+ *  OFF: the app shows in the Dock while open, but minimizing/closing removes it
+ *  from the Dock (it stays reachable from the menu-bar tray). Only the literal
+ *  "on" enables minimize-into-Dock. */
+export function getMinimizeToDock(): boolean {
+  try {
+    return localStorage.getItem(MINIMIZE_TO_DOCK_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function setMinimizeToDockFlag(on: boolean): void {
+  try {
+    localStorage.setItem(MINIMIZE_TO_DOCK_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const UPDATE_NOTIFIED_VERSION_KEY = "agent-switch-update-notified-version";
+
+/** The newest version we have already toasted the user about, so an automatic
+ *  check fires at most one "update available" toast per version (not on every
+ *  launch/interval). Empty string = never notified. */
+export function getUpdateNotifiedVersion(): string {
+  try {
+    return localStorage.getItem(UPDATE_NOTIFIED_VERSION_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function setUpdateNotifiedVersion(version: string): void {
+  try {
+    localStorage.setItem(UPDATE_NOTIFIED_VERSION_KEY, version);
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const NEXT_USAGE_REFRESH_AT_KEY = "agent-switch-next-usage-refresh-at";
+
+/** Wall-clock (unix ms) of the next scheduled usage refresh, persisted so a dev
+ *  rebuild/reload does NOT restart the countdown (which would re-fetch and burn
+ *  the rate-limited endpoint). 0 = unset. */
+export function getNextUsageRefreshAt(): number {
+  try {
+    const n = Number(localStorage.getItem(NEXT_USAGE_REFRESH_AT_KEY));
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setNextUsageRefreshAt(ts: number): void {
+  try {
+    localStorage.setItem(NEXT_USAGE_REFRESH_AT_KEY, String(ts));
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const AGENT_CONFIG_NOTIFIED_VERSION_KEY = "agent-switch-agent-config-notified-version";
+
+/** The newest agent-config version we have already notified about, so the
+ *  hourly check fires at most one "update available" notification per version.
+ *  Empty string = never notified. */
+export function getAgentConfigNotifiedVersion(): string {
+  try {
+    return localStorage.getItem(AGENT_CONFIG_NOTIFIED_VERSION_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function setAgentConfigNotifiedVersion(version: string): void {
+  try {
+    localStorage.setItem(AGENT_CONFIG_NOTIFIED_VERSION_KEY, version);
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const AGENT_CONFIG_CARD_DISMISSED_KEY = "agent-switch-agent-config-card-dismissed";
+
+/** Whether the first-run agent-config card on Profiles was dismissed. A
+ *  dismissal is permanent — the recommendation lives on in the Ecosystem
+ *  section, which the user visits deliberately. */
+export function getAgentConfigCardDismissed(): boolean {
+  try {
+    return localStorage.getItem(AGENT_CONFIG_CARD_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setAgentConfigCardDismissed(): void {
+  try {
+    localStorage.setItem(AGENT_CONFIG_CARD_DISMISSED_KEY, "1");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const NOTIF_LAST_READ_KEY = "agent-switch-notif-last-read";
+
+/** Timestamp (unix ms) of the newest notification the user has seen. The bell's
+ *  unread count is the number of notifications newer than this. Default 0 (a
+ *  fresh install treats every existing notification as unread). */
+export function getNotifLastRead(): number {
+  try {
+    const raw = Number(localStorage.getItem(NOTIF_LAST_READ_KEY));
+    return Number.isFinite(raw) && raw > 0 ? raw : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setNotifLastRead(ts: number): void {
+  try {
+    localStorage.setItem(NOTIF_LAST_READ_KEY, String(ts));
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const SHARE_GLOBAL_KEY = "agent-switch-share-global";
+
+/** Whether the global ~/.claude content (agent-config skills etc.) should be
+ *  linked into every profile. Default ON — only the literal "off" disables it,
+ *  so a fresh install shares by default. The GUI reconciles the real link state
+ *  to this preference. */
+export function getShareGlobal(): boolean {
+  try {
+    return localStorage.getItem(SHARE_GLOBAL_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setShareGlobalFlag(on: boolean): void {
+  try {
+    localStorage.setItem(SHARE_GLOBAL_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const SHARE_SOURCE_KEY = "agent-switch-share-source";
+
+/** Which tree `share on` links from: "default" (= ~/.claude) or a Claude
+ *  profile name. Persisted HERE because the CLI never records an active
+ *  source — `share status` only echoes a passed flag back. */
+export function getShareSource(): string {
+  try {
+    return localStorage.getItem(SHARE_SOURCE_KEY) || "default";
+  } catch {
+    return "default";
+  }
+}
+
+export function setShareSourceFlag(source: string): void {
+  try {
+    localStorage.setItem(SHARE_SOURCE_KEY, source);
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const LOGIN_BROWSER_KEY = "agent-switch-login-browser";
+
+/** The browser id (`agent-switch browsers`) the last sign-in opened in; "" =
+ *  the system default. */
+export function getLoginBrowser(): string {
+  try {
+    return localStorage.getItem(LOGIN_BROWSER_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function setLoginBrowser(id: string): void {
+  try {
+    if (id) localStorage.setItem(LOGIN_BROWSER_KEY, id);
+    else localStorage.removeItem(LOGIN_BROWSER_KEY);
+  } catch {
+    /* no/blocked localStorage → the default browser next time */
+  }
+}
+
+const DEV_MODE_KEY = "agent-switch-dev-mode";
+
+/** Developer mode — unlocks in-app test helpers (generate notifications, force
+ *  an auto-switch). Default OFF. The toggle is only offered when the app runs
+ *  from a dev build (`import.meta.env.DEV`), so a shipped release can neither
+ *  show nor enable it. */
+export function getDevMode(): boolean {
+  try {
+    return localStorage.getItem(DEV_MODE_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function setDevModeFlag(on: boolean): void {
+  try {
+    localStorage.setItem(DEV_MODE_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const MUTED_KINDS_KEY = "agent-switch-muted-notif-kinds";
+
+/** Notification kinds the user has muted — suppressed from desktop, toast, and
+ *  the unread badge (they still land in the CLI log). Default: none muted. */
+export function getMutedKinds(): NotificationKind[] {
+  try {
+    const stored = localStorage.getItem(MUTED_KINDS_KEY);
+    // Default (never set): mute `warning` — the "Usage fetch failed" class — so a
+    // transient rate-limit blip doesn't nag on desktop/toast/badge (it still
+    // lands in the flyout log). An explicit stored value (incl. `[]`) wins.
+    if (stored === null) return ["warning"];
+    const raw: unknown = JSON.parse(stored);
+    return Array.isArray(raw) ? (raw.filter((k) => typeof k === "string") as NotificationKind[]) : [];
+  } catch {
+    return ["warning"];
+  }
+}
+
+export function setMutedKinds(kinds: NotificationKind[]): void {
+  try {
+    localStorage.setItem(MUTED_KINDS_KEY, JSON.stringify(kinds));
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const PROVIDER_FILTER_KEY = "agent-switch-provider-filter";
+const PROVIDER_FILTER_CHOICES = ["claude", "codex", "antigravity"] as const;
+type StoredProviderFilter = (typeof PROVIDER_FILTER_CHOICES)[number];
+
+/** Last provider filter chosen in the Profiles section, so Profiles reopens on
+ *  the provider the user last worked with. Default "claude"; an unknown stored
+ *  value falls back to the default. */
+export function getProviderFilter(): StoredProviderFilter {
+  try {
+    const raw = localStorage.getItem(PROVIDER_FILTER_KEY) ?? "";
+    return (PROVIDER_FILTER_CHOICES as readonly string[]).includes(raw) ? (raw as StoredProviderFilter) : "claude";
+  } catch {
+    return "claude";
+  }
+}
+
+export function setProviderFilter(id: StoredProviderFilter): void {
+  try {
+    localStorage.setItem(PROVIDER_FILTER_KEY, id);
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+/* ------------------------------------------------------------------------ *
+ * Desktop pet. All keys are shared between the main window and the pet
+ * window (same origin → same localStorage); the pet window applies changes
+ * live via the cross-window `storage` event, so no restart is ever needed.
+ * ------------------------------------------------------------------------ */
+
+const PET_ENABLED_KEY = "agent-switch-pet-enabled";
+
+/** Desktop-pet master toggle. Default ON — only the literal "off" disables;
+ *  the default presence below keeps the pet invisible except around
+ *  notifications, so "on" is unobtrusive out of the box. */
+export function getPetEnabled(): boolean {
+  try {
+    return localStorage.getItem(PET_ENABLED_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setPetEnabledFlag(on: boolean): void {
+  try {
+    localStorage.setItem(PET_ENABLED_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const PET_PRESENCE_KEY = "agent-switch-pet-presence";
+const PET_PRESENCES = ["message-only", "always"] as const;
+export type PetPresence = (typeof PET_PRESENCES)[number];
+
+/** When the pet is on screen: "message-only" (default) — it appears for a
+ *  notification and hides again once the bubble is gone; "always" — the
+ *  permanent companion. */
+export function getPetPresence(): PetPresence {
+  try {
+    const raw = localStorage.getItem(PET_PRESENCE_KEY) ?? "";
+    return (PET_PRESENCES as readonly string[]).includes(raw) ? (raw as PetPresence) : "message-only";
+  } catch {
+    return "message-only";
+  }
+}
+
+export function setPetPresenceFlag(p: PetPresence): void {
+  try {
+    localStorage.setItem(PET_PRESENCE_KEY, p);
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const PET_WELCOMED_KEY = "agent-switch-pet-welcomed";
+
+/** Whether the one-time welcome bubble was already shown. */
+export function getPetWelcomed(): boolean {
+  try {
+    return localStorage.getItem(PET_WELCOMED_KEY) === "1";
+  } catch {
+    return true; // no storage → never nag
+  }
+}
+
+export function setPetWelcomedFlag(): void {
+  try {
+    localStorage.setItem(PET_WELCOMED_KEY, "1");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const PET_CHOICE_KEY = "agent-switch-pet-choice";
+
+/** Which bundled pet is shown. Unknown/legacy values fall back to the default. */
+export function getPetChoice(): PetId {
+  try {
+    return asPetId(localStorage.getItem(PET_CHOICE_KEY));
+  } catch {
+    return DEFAULT_PET;
+  }
+}
+
+export function setPetChoice(id: PetId): void {
+  try {
+    localStorage.setItem(PET_CHOICE_KEY, id);
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const PET_TIER_KEY = "agent-switch-pet-routing-tier";
+const PET_TIERS = ["pet-only", "hybrid", "os-only"] as const;
+
+/** Notification routing tier: pet-only (pet replaces desktop + toast),
+ *  hybrid (pet + the normal pipeline, default), os-only (pet is decoration). */
+export function getPetTier(): PetTier {
+  try {
+    const raw = localStorage.getItem(PET_TIER_KEY) ?? "";
+    return (PET_TIERS as readonly string[]).includes(raw) ? (raw as PetTier) : "hybrid";
+  } catch {
+    return "hybrid";
+  }
+}
+
+export function setPetTierFlag(tier: PetTier): void {
+  try {
+    localStorage.setItem(PET_TIER_KEY, tier);
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const PET_KINDS_KEY = "agent-switch-pet-react-kinds";
+const ALL_PET_KINDS: NotificationKind[] = ["success", "error", "warning", "info"];
+
+/** Kinds the pet reacts to — independent of the desktop mutes, so "pet reacts
+ *  to errors only" is expressible. Default: all four. */
+export function getPetReactKinds(): NotificationKind[] {
+  try {
+    const stored = localStorage.getItem(PET_KINDS_KEY);
+    if (stored === null) return [...ALL_PET_KINDS];
+    const raw: unknown = JSON.parse(stored);
+    return Array.isArray(raw)
+      ? (raw.filter((k) => (ALL_PET_KINDS as string[]).includes(k as string)) as NotificationKind[])
+      : [...ALL_PET_KINDS];
+  } catch {
+    return [...ALL_PET_KINDS];
+  }
+}
+
+export function setPetReactKinds(kinds: NotificationKind[]): void {
+  try {
+    localStorage.setItem(PET_KINDS_KEY, JSON.stringify(kinds));
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const PET_BUBBLES_KEY = "agent-switch-pet-bubbles";
+
+/** Speech bubbles on notification events. Default ON — only "off" disables. */
+export function getPetBubbles(): boolean {
+  try {
+    return localStorage.getItem(PET_BUBBLES_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setPetBubblesFlag(on: boolean): void {
+  try {
+    localStorage.setItem(PET_BUBBLES_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const PET_BUBBLE_DURATION_KEY = "agent-switch-pet-bubble-duration";
+const BUBBLE_DURATIONS = ["short", "normal", "long"] as const;
+
+export function getPetBubbleDuration(): BubbleDuration {
+  try {
+    const raw = localStorage.getItem(PET_BUBBLE_DURATION_KEY) ?? "";
+    return (BUBBLE_DURATIONS as readonly string[]).includes(raw) ? (raw as BubbleDuration) : "normal";
+  } catch {
+    return "normal";
+  }
+}
+
+export function setPetBubbleDurationFlag(d: BubbleDuration): void {
+  try {
+    localStorage.setItem(PET_BUBBLE_DURATION_KEY, d);
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const PET_SIZE_KEY = "agent-switch-pet-size";
+const PET_SIZES = ["small", "medium", "large"] as const;
+
+export function getPetSize(): PetSize {
+  try {
+    const raw = localStorage.getItem(PET_SIZE_KEY) ?? "";
+    return (PET_SIZES as readonly string[]).includes(raw) ? (raw as PetSize) : "medium";
+  } catch {
+    return "medium";
+  }
+}
+
+export function setPetSizeFlag(s: PetSize): void {
+  try {
+    localStorage.setItem(PET_SIZE_KEY, s);
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const PET_MOTION_KEY = "agent-switch-pet-motion";
+const PET_MOTIONS = ["auto", "on", "off"] as const;
+
+/** Animation mode: auto (default — animate unless the OS prefers reduced
+ *  motion), on (always animate), off (static sprite, reactions still switch
+ *  the shown row). */
+export function getPetMotion(): PetMotion {
+  try {
+    const raw = localStorage.getItem(PET_MOTION_KEY) ?? "";
+    return (PET_MOTIONS as readonly string[]).includes(raw) ? (raw as PetMotion) : "auto";
+  } catch {
+    return "auto";
+  }
+}
+
+export function setPetMotionFlag(m: PetMotion): void {
+  try {
+    localStorage.setItem(PET_MOTION_KEY, m);
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const PET_LABEL_KEY = "agent-switch-pet-label";
+
+/** Dev-only state label under the pet (`<pet> · <reaction>`). Default OFF —
+ *  only the literal "on" enables; production builds never show it regardless. */
+export function getPetLabel(): boolean {
+  try {
+    return localStorage.getItem(PET_LABEL_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function setPetLabelFlag(on: boolean): void {
+  try {
+    localStorage.setItem(PET_LABEL_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const PET_POS_KEY = "agent-switch-pet-pos";
+
+/** Last dragged pet-window position (physical px), or null = default corner.
+ *  Written by the pet window on move; cleared by "Reset pet position". */
+export function getPetPos(): { x: number; y: number } | null {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(PET_POS_KEY) ?? "null");
+    if (raw && typeof raw === "object" && Number.isFinite((raw as { x: unknown }).x) && Number.isFinite((raw as { y: unknown }).y)) {
+      return { x: (raw as { x: number }).x, y: (raw as { y: number }).y };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function setPetPos(pos: { x: number; y: number }): void {
+  try {
+    localStorage.setItem(PET_POS_KEY, JSON.stringify(pos));
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+export function clearPetPos(): void {
+  try {
+    localStorage.removeItem(PET_POS_KEY);
+    localStorage.removeItem(PET_ANCHOR_KEY);
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const PET_ANCHOR_KEY = "agent-switch-pet-anchor";
+
+/** The dragged position as an offset from the nearest screen corner (see
+ *  pet-anchor.ts) — what the pet is restored from; null = none saved yet. */
+export function getPetAnchor(): PetAnchor | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PET_ANCHOR_KEY) ?? "null") as Partial<PetAnchor> | null;
+    const corners: Corner[] = ["top-left", "top-right", "bottom-left", "bottom-right"];
+    if (raw && corners.includes(raw.corner as Corner) && Number.isFinite(raw.dx) && Number.isFinite(raw.dy)) {
+      return { corner: raw.corner as Corner, dx: raw.dx!, dy: raw.dy!, screen: typeof raw.screen === "string" ? raw.screen : null };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function setPetAnchor(anchor: PetAnchor): void {
+  try {
+    localStorage.setItem(PET_ANCHOR_KEY, JSON.stringify(anchor));
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const TOOL_NOTIFIED_KEY = "agent-switch-tool-notified-versions";
+
+/** Per-tool "update available" dedupe: the latest version already notified
+ *  about, keyed by tool id — the Tooling sweep fires at most one notification
+ *  per tool per version (mirrors the agent-config + self-update dedupes). */
+export function getToolNotifiedVersion(id: string): string {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(TOOL_NOTIFIED_KEY) ?? "{}");
+    const v = raw && typeof raw === "object" ? (raw as Record<string, unknown>)[id] : undefined;
+    return typeof v === "string" ? v : "";
+  } catch {
+    return "";
+  }
+}
+
+export function setToolNotifiedVersion(id: string, version: string): void {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(TOOL_NOTIFIED_KEY) ?? "{}");
+    const map = raw && typeof raw === "object" ? (raw as Record<string, string>) : {};
+    map[id] = version;
+    localStorage.setItem(TOOL_NOTIFIED_KEY, JSON.stringify(map));
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const PET_POS_LOCK_KEY = "agent-switch-pet-pos-lock";
+
+/** Lock the pet's position: dragging is disabled (the reset buttons still
+ *  work — they are deliberate). Default OFF — only the literal "on" locks. */
+export function getPetPosLock(): boolean {
+  try {
+    return localStorage.getItem(PET_POS_LOCK_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function setPetPosLockFlag(on: boolean): void {
+  try {
+    localStorage.setItem(PET_POS_LOCK_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const PET_PREV_POS_KEY = "agent-switch-pet-prev-pos";
+
+/** One-step position history: the position the pet had BEFORE the most recent
+ *  move/reset — written at drag start and before a corner reset, consumed by
+ *  "Reset to last position" (which swaps the two, so it toggles). */
+export function getPetPrevPos(): { x: number; y: number } | null {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(PET_PREV_POS_KEY) ?? "null");
+    if (raw && typeof raw === "object" && Number.isFinite((raw as { x: unknown }).x) && Number.isFinite((raw as { y: unknown }).y)) {
+      return { x: (raw as { x: number }).x, y: (raw as { y: number }).y };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function setPetPrevPos(pos: { x: number; y: number }): void {
+  try {
+    localStorage.setItem(PET_PREV_POS_KEY, JSON.stringify(pos));
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const HIDE_SUMMARIES_KEY = "agent-switch-hide-summaries";
+
+/** Suppress session summaries in the Sessions list (the one pre-existing
+ *  transcript-content egress to the GUI). Default OFF — summaries show unless
+ *  the user opts to hide them. */
+export function getHideSummaries(): boolean {
+  try {
+    return localStorage.getItem(HIDE_SUMMARIES_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function setHideSummariesFlag(on: boolean): void {
+  try {
+    localStorage.setItem(HIDE_SUMMARIES_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const TRAY_SHOW_DISABLED_KEY = "agent-switch-tray-show-disabled";
+
+/** Whether the menu-bar popover lists disabled accounts. Default OFF — the
+ *  popover is small, so only the literal "on" shows them. */
+export function getTrayShowDisabled(): boolean {
+  try {
+    return localStorage.getItem(TRAY_SHOW_DISABLED_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function setTrayShowDisabledFlag(on: boolean): void {
+  try {
+    localStorage.setItem(TRAY_SHOW_DISABLED_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const LANGUAGE_KEY = "agent-switch-language";
+
+/** GUI language preference. "system" follows the OS/browser language; only the
+ *  literals "en" and "de" pin one, so a missing or unknown stored value (a fresh
+ *  install, an older build) migrates to "system". */
+export type LanguagePref = "system" | "en" | "de";
+
+export function getLanguagePref(): LanguagePref {
+  try {
+    const v = localStorage.getItem(LANGUAGE_KEY);
+    return v === "en" || v === "de" ? v : "system";
+  } catch {
+    return "system";
+  }
+}
+
+export function setLanguagePrefFlag(pref: LanguagePref): void {
+  try {
+    if (pref === "system") localStorage.removeItem(LANGUAGE_KEY);
+    else localStorage.setItem(LANGUAGE_KEY, pref);
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+const LIMIT_AUTO_OPEN_KEY = "agent-switch-limit-auto-open";
+
+/** Open the decision sheet by itself when a session reaches its limit. Default
+ *  on (owner request 2026-11-04); the move still waits for the user's choice. */
+export function getLimitAutoOpen(): boolean {
+  try {
+    return localStorage.getItem(LIMIT_AUTO_OPEN_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setLimitAutoOpen(on: boolean): void {
+  try {
+    localStorage.setItem(LIMIT_AUTO_OPEN_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}

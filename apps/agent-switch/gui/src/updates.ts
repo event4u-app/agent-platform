@@ -1,0 +1,177 @@
+/**
+ * Update checking (Approach A — check + notify, no self-install).
+ *
+ * The app asks the GitHub Releases API whether a newer version exists and, if
+ * so, links the user to the release page to download it. It never downloads or
+ * installs anything itself — real in-app auto-install (the Tauri native
+ * updater) is a parked follow-up (see the "native-updater" roadmap).
+ *
+ * The version math + release parsing are pure and unit-tested; only
+ * {@link currentVersion} and {@link fetchLatestRelease} touch the outside world.
+ */
+
+import { getVersion } from "@tauri-apps/api/app";
+
+/** The public repo whose GitHub Releases are the update source of truth. */
+export const UPDATE_REPO = "event4u-app/agent-switch";
+
+/** Parse a version tag (`v1.2.3`, `1.2.3`, `1.2`) into numeric components.
+ *  A leading `v`/`V` and any pre-release/build suffix (`-beta.1`, `+meta`) are
+ *  stripped; non-numeric or missing components collapse to 0 so a malformed tag
+ *  can never throw — it just compares low. */
+export function parseVersion(tag: string): number[] {
+  const core = String(tag)
+    .trim()
+    .replace(/^[vV]/, "")
+    .split(/[-+]/, 1)[0]; // drop pre-release / build metadata
+  return core.split(".").map((p) => {
+    const n = Number.parseInt(p, 10);
+    return Number.isFinite(n) ? n : 0;
+  });
+}
+
+/** Compare two version tags. Returns -1 (a<b), 0 (equal), 1 (a>b). Components
+ *  are compared left-to-right; a missing component counts as 0 so `1.2` == `1.2.0`. */
+export function compareVersions(a: string, b: string): -1 | 0 | 1 {
+  const pa = parseVersion(a);
+  const pb = parseVersion(b);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const x = pa[i] ?? 0;
+    const y = pb[i] ?? 0;
+    if (x > y) return 1;
+    if (x < y) return -1;
+  }
+  return 0;
+}
+
+/** True when `latest` is strictly newer than `current`. */
+export function isNewer(latest: string, current: string): boolean {
+  return compareVersions(latest, current) > 0;
+}
+
+/** A semver bump class, used to gate which updates auto-install. */
+export type UpdateKind = "major" | "minor" | "patch";
+
+/** Classify the bump from `current` to `latest`: a higher first component is a
+ *  major bump, a higher second (same major) a minor, otherwise a patch. Returns
+ *  null when `latest` is not strictly newer. Pure. */
+export function releaseKind(current: string, latest: string): UpdateKind | null {
+  if (!isNewer(latest, current)) return null;
+  const c = parseVersion(current);
+  const l = parseVersion(latest);
+  if ((l[0] ?? 0) > (c[0] ?? 0)) return "major";
+  if ((l[1] ?? 0) > (c[1] ?? 0)) return "minor";
+  return "patch";
+}
+
+/** The subset of the GitHub release payload the UI needs. */
+export interface ReleaseInfo {
+  tag: string;
+  name: string;
+  url: string;
+  notes: string;
+  publishedAt: string;
+}
+
+/** Reshape a raw GitHub `releases/latest` payload into {@link ReleaseInfo}.
+ *  Returns null when the payload is a draft/prerelease or lacks a tag — the UI
+ *  treats that as "no usable release". Pure — no network. `repo` only supplies
+ *  the fallback URL for a payload missing `html_url`; it defaults to this app's
+ *  own repo so existing callers are unaffected. */
+export function parseRelease(raw: unknown, repo: string = UPDATE_REPO): ReleaseInfo | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (r.draft === true || r.prerelease === true) return null;
+  const tag = typeof r.tag_name === "string" ? r.tag_name : "";
+  if (!tag) return null;
+  return {
+    tag,
+    name: typeof r.name === "string" && r.name ? r.name : tag,
+    url: typeof r.html_url === "string" ? r.html_url : `https://github.com/${repo}/releases`,
+    notes: typeof r.body === "string" ? r.body : "",
+    publishedAt: typeof r.published_at === "string" ? r.published_at : "",
+  };
+}
+
+/** Reshape a raw GitHub `/releases` array (drafts and prereleases dropped by
+ *  {@link parseRelease}'s existing rule) and order it newest version first, so
+ *  the ordering is the version math rather than GitHub's creation order. Pure. */
+export function parseReleases(raw: unknown, repo: string = UPDATE_REPO): ReleaseInfo[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((r) => parseRelease(r, repo))
+    .filter((r): r is ReleaseInfo => r !== null)
+    .sort((a, b) => compareVersions(b.tag, a.tag));
+}
+
+/** The releases strictly newer than `current`, newest first — i.e. everything
+ *  the user has not seen yet, which is what "what changed" actually means for
+ *  someone several versions behind. Pure. */
+export function releasesNewerThan(releases: readonly ReleaseInfo[], current: string): ReleaseInfo[] {
+  return releases.filter((r) => isNewer(r.tag, current)).sort((a, b) => compareVersions(b.tag, a.tag));
+}
+
+/** The running app version (from the Tauri app metadata). Falls back to
+ *  "0.0.0" outside a Tauri context (tests) so callers never crash. */
+export async function currentVersion(): Promise<string> {
+  try {
+    return await getVersion();
+  } catch {
+    return "0.0.0";
+  }
+}
+
+/** Fetch the latest published release. Returns null when the repo has no
+ *  releases yet (404 — a normal empty state, not an error). Throws on any other
+ *  network/HTTP failure so the caller can surface it distinctly.
+ *
+ *  Uses the webview's `fetch` directly — the GitHub API sends
+ *  `Access-Control-Allow-Origin: *`, so no HTTP plugin or credential is needed;
+ *  the unauthenticated endpoint is rate-limited (60/h per IP), ample for a
+ *  24h/manual check. */
+export async function fetchLatestRelease(repo: string = UPDATE_REPO): Promise<ReleaseInfo | null> {
+  const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+    headers: { Accept: "application/vnd.github+json" },
+  });
+  if (res.status === 404) return null; // no releases published yet
+  if (!res.ok) throw new Error(`GitHub API returned ${res.status}`);
+  return parseRelease(await res.json(), repo);
+}
+
+/** Recent releases for a repo, newest first. `[]` when the repo has none (404)
+ *  — a normal empty state. Throws on any other network/HTTP failure so the
+ *  caller can fall back to {@link fetchLatestRelease} rather than silently
+ *  reporting "nothing new". One request per sweep, same unauthenticated,
+ *  CORS-open posture as {@link fetchLatestRelease}. */
+export async function fetchReleases(repo: string = UPDATE_REPO, perPage = 20): Promise<ReleaseInfo[]> {
+  const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=${perPage}`, {
+    headers: { Accept: "application/vnd.github+json" },
+  });
+  if (res.status === 404) return [];
+  if (!res.ok) throw new Error(`GitHub API returned ${res.status}`);
+  return parseReleases(await res.json(), repo);
+}
+
+/** The result of a single update check, as a discriminated union the UI renders
+ *  directly. `current` is always present so the UI can show the running version
+ *  even on failure. */
+export type UpdateCheck =
+  | { kind: "uptodate"; current: string; latest: string }
+  | { kind: "available"; current: string; release: ReleaseInfo }
+  | { kind: "no-releases"; current: string }
+  | { kind: "error"; current: string; message: string };
+
+/** Run the full check: read the current version, fetch the latest release, and
+ *  classify. Never throws — a network failure becomes an `error` result. */
+export async function checkForUpdate(repo: string = UPDATE_REPO): Promise<UpdateCheck> {
+  const current = await currentVersion();
+  try {
+    const release = await fetchLatestRelease(repo);
+    if (!release) return { kind: "no-releases", current };
+    if (isNewer(release.tag, current)) return { kind: "available", current, release };
+    return { kind: "uptodate", current, latest: release.tag };
+  } catch (e) {
+    return { kind: "error", current, message: e instanceof Error ? e.message : String(e) };
+  }
+}

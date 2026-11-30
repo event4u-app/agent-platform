@@ -1,0 +1,55 @@
+/* Agent Switch docs — brand accent on top of the Rapide theme. */
+
+:root {
+  --sl-color-accent: #c74624;
+  --sl-color-accent-high: #a33a1d;
+  --sl-color-accent-low: #f6d8cc;
+}
+
+:root[data-theme='dark'] {
+  --sl-color-accent: #ff7a50;
+  --sl-color-accent-high: #ffb69c;
+  --sl-color-accent-low: #3e1e1b;
+}
+
+/* Primary buttons: the Rapide theme paints them green; use the brand.
+   Unlayered rules win over the theme's cascade layers. */
+.sl-link-button.primary {
+  background-color: var(--sl-color-accent-low);
+  border: 1px solid var(--sl-color-accent);
+  color: var(--sl-color-accent-high);
+}
+
+.sl-link-button.primary:is(:hover, :focus-visible) {
+  background-color: var(--sl-color-accent);
+  border-color: var(--sl-color-accent);
+  color: var(--sl-color-white);
+}
+
+/* The info banner and app screenshots. */
+.banner-figure {
+  margin: 0 auto 2rem;
+  max-width: 1200px;
+}
+
+.banner-figure img,
+.shot {
+  width: 100%;
+  height: auto;
+  border-radius: 0.75rem;
+  border: 1px solid var(--sl-color-gray-5);
+}
+
+pre {
+  border-radius: 0.5rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th {
+  background-color: var(--sl-color-gray-6);
+  font-weight: 600;
+}
