@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils.js";
-import { ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
+import { Activity, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
 import { Button, IconButton } from "../ui/Button.js";
 import { Kbd } from "../ui/Typography.js";
 import type { ActivityEvent, IdentityColor, ToolEntry } from "../vm/types.js";
@@ -24,6 +24,7 @@ import { limitToOpen, markLimitOpened, openedLimits, wasOpened } from "./adapter
 import { accountOfKey } from "../vm/switch-requests.js";
 import { HistorySheet } from "./history.js";
 import { RunsPage, runningCounts, type RunRow } from "./runs.js";
+import { LivePage } from "./live.js";
 import { InboxPopover, Palette, PeekCard, type DoneItem, type PaletteEntry } from "./overlays.js";
 import { AccountsPage, AllSessionsPage, LibraryPage, type AccountsView, type LibraryRow, type PageAccount, type TableSession, type StatusTab } from "./pages.js";
 import { ChildrenWindow, SummaryWindow, type ChangedFile, type SummaryFacts } from "./panels.js";
@@ -196,6 +197,7 @@ const PAGE_TAB: Record<PageId | "sessions-table", { label: string; icon: ReactNo
   tools: { label: "Tools", icon: <Wrench className="size-3.5" /> },
   settings: { label: "Settings", icon: <Settings className="size-3.5" /> },
   "sessions-table": { label: "All sessions", icon: <ListTree className="size-3.5" /> },
+  live: { label: "Live sessions", icon: <Activity className="size-3.5" /> },
   arenas: { label: "Arenas", icon: <Swords className="size-3.5" /> },
   councils: { label: "Councils", icon: <Users className="size-3.5" /> },
   panels: { label: "Panels", icon: <Gavel className="size-3.5" /> },
@@ -735,6 +737,7 @@ export function V3Window({
     // 8.6: the table in the sidebar's order (its sort), ended sessions after it.
     if (p === "sessions-table") return <AllSessionsPage key={tableTab.n} status={tableTab.status} sessions={data.table} order={sortLive(data.sessions, sortBy, lastActiveOf).map((row) => row.key)} group={tableGroup ?? (groupBy === "project" ? "project" : "none")} onGroup={setTableGroup} nowMs={data.nowMs} onOpen={openSession} batch={batch} />;
     if (p === "tools") return slots.tools;
+    if (p === "live") return <LivePage sessions={data.sessions} bar={data.bar} runs={runs} accounts={data.limits} nowMs={data.nowMs} onOpen={openSession} onAccount={() => openPage("accounts")} />;
     if (p === "arenas" || p === "councils" || p === "panels") return <RunsPage key={p} kind={RUN_KIND[p]} rows={runs} onOpen={(id, r) => (id.startsWith("board:") ? openBoard?.(id) : openSession(r.sessionKey))} />;
     return (
       <SettingsPage current={section} onSection={setSection}>
@@ -1342,6 +1345,7 @@ export function V3Window({
       inboxOpen={overlay === "inbox"}
       historyOpen={overlay === "history"}
       running={runningCounts(runs)}
+      working={liveOrder(data.sessions).filter((s) => statusGroup(s) === "Running").length}
       activePage={active?.startsWith("page:") ? active.slice(5) : null}
       onPageMenu={(id, at) => setOverlay({ pageMenu: id, ...shellPoint(at) })}
       status={activeSession && bar?.place ? <StatusBar place={bar.place} extra={slots.deliberation && bar.tool === "claude" ? slots.deliberation.chip(activeSession) : undefined} /> : null}
