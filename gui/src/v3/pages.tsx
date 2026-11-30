@@ -81,15 +81,17 @@ export interface PageAccount extends Omit<LimitAccount, "tool"> {
 
 /** The accounts board's columns. Each has the width the board gives it as its
  *  floor: below that the table scrolls sideways instead of drawing one column
- *  over the next (the windows column alone needs its label, bar, number and reset). */
-const ACCOUNT_COLS = "grid-cols-[28px_minmax(184px,1.3fr)_88px_minmax(268px,2fr)_64px_152px]";
-/** The sum of those floors, the gaps and the row padding. */
-const ACCOUNT_TABLE_MIN = "min-w-[896px]";
+ *  over the next (the windows column alone needs its label, bar, number and reset).
+ *  The actions column takes its widest row (a lease adds End now), so header and
+ *  rows share one grid through subgrid rather than each guessing a fixed width. */
+const ACCOUNT_COLS = "grid-cols-[28px_minmax(184px,1.3fr)_88px_minmax(268px,2fr)_64px_max-content]";
+/** One header or account row: a full-width line on the board's shared columns. */
+const ACCOUNT_ROW = "col-span-full grid grid-cols-subgrid items-center px-4";
 
 function AccountRowFull({ a, i, nowMs, on }: { a: PageAccount; i: number; nowMs: number; on: AccountActions }) {
   const stale = isStale(a, nowMs);
   return (
-    <div className={`grid ${ACCOUNT_COLS} items-center gap-4 border-b border-ac-line px-4 py-3 last:border-b-0 hover:bg-ac-raise`}>
+    <div className={`${ACCOUNT_ROW} border-b border-ac-line py-3 last:border-b-0 hover:bg-ac-raise`}>
       <span className={cn("font-ac-mono text-[11px]", a.isDefault ? "text-ac-brand-text" : "text-ac-faint")}>{a.signIn ? "–" : `#${i + 1}`}</span>
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-2">
@@ -246,8 +248,8 @@ export function AccountsPage({ accounts, nowMs, nextRefreshMs, view, onView, his
                 )}
               </div>
               <div className="overflow-x-auto overflow-y-hidden rounded-[10px] border border-ac-line bg-ac-panel">
-                <div className={ACCOUNT_TABLE_MIN}>
-                <div className={`grid ${ACCOUNT_COLS} gap-4 border-b border-ac-line px-4 py-2 text-[11px] font-medium text-ac-muted`}>
+                <div className={`grid ${ACCOUNT_COLS} min-w-min gap-x-4`}>
+                <div className={`${ACCOUNT_ROW} border-b border-ac-line py-2 text-[11px] font-medium text-ac-muted`}>
                   <span />
                   <span>Account</span>
                   <span>Used in</span>
