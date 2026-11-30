@@ -26,9 +26,10 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ROOT } from "./profiles.js";
+import { TAG_PREFIX } from "./updates.js";
 
 /** The repo whose GitHub Releases carry the GUI artifacts. */
-const UPDATE_REPO = "event4u-app/agent-switch";
+const UPDATE_REPO = "event4u-app/agent-platform";
 export const CACHE_ROOT = path.join(ROOT, "gui");
 
 /** The running CLI's version, from the package's own package.json. */
@@ -132,6 +133,7 @@ interface Asset {
 interface Release {
   tag_name?: string;
   draft?: boolean;
+  prerelease?: boolean;
   assets?: { name: string; browser_download_url: string }[];
 }
 
@@ -159,6 +161,13 @@ export function newestCachedVersion(names: readonly string[]): string | null {
   return best?.v ?? null;
 }
 
+/** This product's releases from the platform repository, each tag reduced to
+ *  its version. */
+export function ownReleases(releases: readonly Release[]): Release[] {
+  return releases.flatMap((r) => (r.tag_name?.startsWith(TAG_PREFIX) ? [{ ...r, tag_name: r.tag_name.slice(TAG_PREFIX.length) }] : []))
+    .filter((r) => r.prerelease !== true && /^\d+\.\d+\.\d+/.test(r.tag_name ?? ""));
+}
+
 /** The GUI asset from this version's release, else from the newest release
  *  that has one. Null when GitHub cannot be reached or none has one. */
 async function findAsset(version: string, match: RegExp): Promise<(Asset & { tag: string }) | null> {
@@ -171,11 +180,11 @@ async function findAsset(version: string, match: RegExp): Promise<(Asset & { tag
       return null;
     }
   };
-  const own = (await get(`releases/tags/${version}`)) as Release | null;
-  const hit = own ? pickReleaseAsset([own], match) : null;
+  const own = (await get(`releases/tags/${TAG_PREFIX}${version}`)) as Release | null;
+  const hit = own ? pickReleaseAsset(ownReleases([{ ...own, prerelease: false }]), match) : null;
   if (hit) return hit;
-  const list = await get("releases?per_page=30");
-  return Array.isArray(list) ? pickReleaseAsset(list as Release[], match) : null;
+  const list = await get("releases?per_page=100");
+  return Array.isArray(list) ? pickReleaseAsset(ownReleases(list as Release[]), match) : null;
 }
 
 /** Download `url` to `dest` (follows redirects via global fetch). */

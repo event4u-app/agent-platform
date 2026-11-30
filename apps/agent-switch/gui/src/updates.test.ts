@@ -74,7 +74,7 @@ describe("isNewer", () => {
 
 describe("parseRelease", () => {
   const base = {
-    tag_name: "v1.1.0",
+    tag_name: "switch-v1.1.0",
     name: "Release 1.1.0",
     html_url: "https://github.com/event4u-app/agent-switch/releases/tag/v1.1.0",
     body: "notes",
@@ -82,7 +82,7 @@ describe("parseRelease", () => {
   };
   it("reshapes a well-formed payload", () => {
     expect(parseRelease(base)).toEqual({
-      tag: "v1.1.0",
+      tag: "1.1.0",
       name: "Release 1.1.0",
       url: "https://github.com/event4u-app/agent-switch/releases/tag/v1.1.0",
       notes: "notes",
@@ -98,9 +98,9 @@ describe("parseRelease", () => {
     expect(parseRelease(null)).toBeNull();
   });
   it("falls back to the tag for a missing name and a repo URL for a missing html_url", () => {
-    const r = parseRelease({ tag_name: "v2.0.0" });
-    expect(r?.name).toBe("v2.0.0");
-    expect(r?.url).toBe("https://github.com/event4u-app/agent-switch/releases");
+    const r = parseRelease({ tag_name: "switch-v2.0.0" });
+    expect(r?.name).toBe("2.0.0");
+    expect(r?.url).toBe("https://github.com/event4u-app/agent-platform/releases");
   });
 });
 
@@ -172,20 +172,20 @@ describe("checkForUpdate", () => {
 describe("parseReleases / releasesNewerThan", () => {
   it("drops drafts, prereleases and tagless entries and orders newest first", () => {
     const list = parseReleases([
-      { tag_name: "1.0.0", html_url: "a" },
-      { tag_name: "1.2.0", html_url: "c" },
-      { tag_name: "1.3.0", html_url: "d", draft: true },
-      { tag_name: "1.4.0", html_url: "e", prerelease: true },
+      { tag_name: "switch-v1.0.0", html_url: "a" },
+      { tag_name: "switch-v1.2.0", html_url: "c" },
+      { tag_name: "switch-v1.3.0", html_url: "d", draft: true },
+      { tag_name: "switch-v1.4.0", html_url: "e", prerelease: true },
       { name: "no tag" },
-      { tag_name: "1.1.0", html_url: "b" },
+      { tag_name: "switch-v1.1.0", html_url: "b" },
     ]);
     expect(list.map((r) => r.tag)).toEqual(["1.2.0", "1.1.0", "1.0.0"]);
   });
 
   it("orders by version math, not by GitHub's creation order", () => {
     const list = parseReleases([
-      { tag_name: "1.9.1", html_url: "late-backport" },
-      { tag_name: "1.10.0", html_url: "newer" },
+      { tag_name: "switch-v1.9.1", html_url: "late-backport" },
+      { tag_name: "switch-v1.10.0", html_url: "newer" },
     ]);
     expect(list.map((r) => r.tag)).toEqual(["1.10.0", "1.9.1"]);
   });
@@ -201,9 +201,9 @@ describe("parseReleases / releasesNewerThan", () => {
 
   it("keeps only strictly newer releases, newest first", () => {
     const list = parseReleases([
-      { tag_name: "14.0.0", html_url: "a" },
-      { tag_name: "14.1.0", html_url: "b" },
-      { tag_name: "14.2.0", html_url: "c" },
+      { tag_name: "switch-v14.0.0", html_url: "a" },
+      { tag_name: "switch-v14.1.0", html_url: "b" },
+      { tag_name: "switch-v14.2.0", html_url: "c" },
     ]);
     expect(releasesNewerThan(list, "14.0.0").map((r) => r.tag)).toEqual(["14.2.0", "14.1.0"]);
     expect(releasesNewerThan(list, "14.2.0")).toEqual([]);

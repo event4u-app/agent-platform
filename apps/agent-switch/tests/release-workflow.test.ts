@@ -4,11 +4,12 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Compiled to dist-test/tests/, so the repo root is two levels up. These read
+// Compiled to dist-test/tests/, so the module root is two levels up; the
+// workflow belongs to the repository root above it. These read
 // the REAL tracked files (never the compiled copies) — the point is to guard
 // the release config a live Actions run would otherwise be the first to catch.
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const WORKFLOW = path.join(REPO, ".github", "workflows", "release.yml");
+const WORKFLOW = path.join(REPO, "..", "..", ".github", "workflows", "release.yml");
 const TAURI_CONF = path.join(REPO, "gui", "src-tauri", "tauri.conf.json");
 
 const yml = fs.readFileSync(WORKFLOW, "utf8");
@@ -43,12 +44,13 @@ test("release workflow is present and tab-free (YAML forbids literal tabs)", () 
   assert.equal(tabLine, -1, `release.yml line ${tabLine + 1} uses a tab; YAML indentation must be spaces`);
 });
 
-test("release triggers on bare-numeric version tags (not v-prefixed)", () => {
-  assert.match(yml, /on:/);
+test("release triggers on product-prefixed version tags only", () => {
   assert.match(yml, /tags:/, "release must trigger on tag pushes");
-  // Bare-numeric convention (1.2.3), matching the published 1.0.0 release.
-  assert.match(yml, /\[0-9\]\+\\?\.\[0-9\]\+\\?\.\[0-9\]\+/, "release must trigger on bare-numeric tags");
-  assert.doesNotMatch(yml, /["']v\*["']/, "release must NOT use the v* tag pattern (draft/convention drift)");
+  assert.match(yml, /- "switch-v\*"/, "Agent Switch releases on switch-v tags");
+  assert.match(yml, /- "nexus-v\*"/, "Agent Nexus releases on nexus-v tags");
+  // A bare or `v*` filter would also fire for the imported history's tags.
+  assert.doesNotMatch(yml, /- "\[0-9\]/, "release must NOT trigger on bare-numeric tags");
+  assert.doesNotMatch(yml, /["']v\*["']/, "release must NOT use the v* tag pattern");
 });
 
 test("release publishes non-draft (visible to /releases/latest + the update check)", () => {
@@ -63,7 +65,11 @@ test("release matrix covers macOS, Linux, and Windows", () => {
 
 test("release builds via tauri-action from the gui project", () => {
   assert.match(yml, /tauri-apps\/tauri-action@/, "release must build with tauri-action");
-  assert.match(yml, /projectPath:\s*gui/, "tauri-action must target the gui/ project");
+  assert.match(
+    yml,
+    /projectPath:\s*apps\/\$\{\{ needs\.resolve\.outputs\.module \}\}\/gui/,
+    "tauri-action must target the released module's gui/ project",
+  );
 });
 
 test("Linux apt step installs the Tauri v2 prerequisites", () => {
