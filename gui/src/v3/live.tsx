@@ -1,22 +1,23 @@
 /**
  * Live sessions (owner, 2026-11-30): a board for what runs now, opened from the left stripe above
  * Councils — "wo man einfach sieht welche Sessions aktiv sind, welche Profile, wie der Verbrauch
- * ist, der Context, Limits". In the boards' look (Arena, Council): a header with the count and one
- * segment per session, the accounts in use with their windows, then a card per session with its
- * model, context, cache and what runs under it. A card opens its session.
+ * ist, der Context". In the boards' look (Arena, Council): a header with the count and one segment
+ * per session, then a card per session — every card the same rows, nothing wraps. A click opens the
+ * session's info in a flyout (context, tokens so far, how long it runs, messages, tools, files,
+ * git); its footer opens the session (owner, 2026-11-30, second round: no accounts section).
  */
-import { useMemo, useState } from "react";
-import { Activity, Bot, ChevronRight, GitBranch, Gavel, Swords, Users } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Activity, Bot, Flame, Gavel, GitBranch, Minimize2, Snowflake, Swords, Users, X } from "lucide-react";
 import { cn } from "../lib/utils.js";
 import { Segmented } from "../ui/Segmented.js";
 import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import { formatCacheLine, formatTokensK, type SessionCache } from "../transforms.js";
-import { AccountMark, ago, duration, pct } from "./kit.js";
+import { AccountMark, Act, ago, duration, pct } from "./kit.js";
 import { AppMono } from "./menus.js";
 import { liveOrder, statusGroup, type ChildModel, type RowSession, type StatusGroup } from "./sessions.js";
-import { isStale, tone, type LimitAccount, type LimitWindow } from "./limits.js";
 import type { BarSession } from "./workbench.js";
 import type { RunKind, RunRow } from "./runs.js";
+import type { AsEvent } from "./timeline.js";
 import type { IdentityColor } from "../vm/types.js";
 import "./board/board.css";
 
@@ -27,19 +28,24 @@ export interface LiveCard {
   group: StatusGroup;
   tool: "claude" | "codex" | "antigravity";
   account: { name: string; color?: IdentityColor };
-  /** "claude/work": the limits account it draws on (its tool and account name). */
-  accountKey: string;
   model: string | null;
   thinking: string | null;
   contextPct: number | null;
   contextTokens: number | null;
+  windowTokens: number | null;
   cache: SessionCache | null;
   /** Hosted here, or the app it runs in. */
   where: string | null;
   branch: string | null;
-  pr: number | null;
+  worktree: boolean;
+  changed: number | null;
+  ahead: number | null;
+  behind: number | null;
+  cwd: string | null;
+  pr: { number: number; ci: string } | null;
   subagents: { running: number; total: number };
   runs: Partial<Record<RunKind, number>>;
+  startedMs: number | null;
   lastActiveMs: number | null;
   quiet: string | null;
 }
@@ -58,50 +64,87 @@ export function liveCards(sessions: readonly RowSession[], bar: (key: string) =>
     });
     const mine: Partial<Record<RunKind, number>> = {};
     for (const r of runs) if (r.sessionKey === s.key && r.running) mine[r.kind] = (mine[r.kind] ?? 0) + 1;
-    const tool = s.tool ?? "claude";
     return {
       key: s.key,
       title: s.title,
       state: s.state,
       group: statusGroup(s),
-      tool,
+      tool: s.tool ?? "claude",
       account: s.account,
-      accountKey: `${tool}/${s.account.name}`,
       model: b?.model ?? null,
       thinking: b?.thinking ?? null,
       contextPct: b?.contextPct ?? null,
       contextTokens: b?.contextTokens ?? null,
+      windowTokens: b?.windowTokens ?? null,
       cache: b?.cache ?? null,
       where: b ? (b.hosted ? "Hosted" : (b.where ?? null)) : null,
-      branch: s.branch,
-      pr: s.pr?.number ?? null,
+      branch: b?.place?.branch ?? s.branch,
+      worktree: !!b?.place?.worktree,
+      changed: b?.place?.changed ?? null,
+      ahead: b?.place?.ahead ?? null,
+      behind: b?.place?.behind ?? null,
+      cwd: b?.place?.cwd ?? null,
+      pr: s.pr ? { number: s.pr.number, ci: s.pr.ci } : null,
       subagents: sub,
       runs: mine,
+      startedMs: b?.startedMs ?? null,
       lastActiveMs: s.lastActiveMs ?? null,
       quiet: s.quiet ?? null,
     };
   });
 }
 
-export interface LiveAccount {
-  a: LimitAccount;
-  sessions: number;
-  working: number;
-  needs: number;
+export interface ConversationStats {
+  prompts: number;
+  replies: number;
+  tools: number;
+  toolsFailed: number;
+  files: number;
+  added: number;
+  removed: number;
+  subagents: number;
+  compactions: number;
+  errors: number;
+  /** Time the agent spent in its turns, where the transcript records it. */
+  workMs: number | null;
+  costUsd: number | null;
+  /** Summed over the messages; null when the transcript reports none (Codex, an older one). */
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number } | null;
 }
 
-/** The accounts the live sessions run on, busiest first; the rest after, in their own order. Pure. */
-export function liveAccounts(cards: readonly LiveCard[], accounts: readonly LimitAccount[]): { inUse: LiveAccount[]; rest: LimitAccount[] } {
-  const inUse: LiveAccount[] = [];
-  const rest: LimitAccount[] = [];
-  for (const a of accounts) {
-    if (a.disabled) continue;
-    const on = cards.filter((c) => c.accountKey === a.key);
-    if (on.length) inUse.push({ a, sessions: on.length, working: on.filter((c) => c.group === "Running").length, needs: on.filter((c) => c.group === "Needs you").length });
-    else rest.push(a);
+/** What a session's whole conversation adds up to, for its info. Pure. */
+export function conversationStats(events: readonly AsEvent[]): ConversationStats {
+  const s: ConversationStats = { prompts: 0, replies: 0, tools: 0, toolsFailed: 0, files: 0, added: 0, removed: 0, subagents: 0, compactions: 0, errors: 0, workMs: null, costUsd: null, tokens: null };
+  const paths = new Set<string>();
+  const replies = new Set<string>();
+  for (const e of events) {
+    if (e.t === "message") {
+      if (e.role === "user") s.prompts += 1;
+      // One reply can be several text blocks of one message: counted once.
+      else replies.add(e.id.split(":")[0]);
+    } else if (e.t === "tool.started") s.tools += 1;
+    else if (e.t === "tool.finished" && !e.ok) s.toolsFailed += 1;
+    else if (e.t === "diff") {
+      if (e.path) paths.add(e.path);
+      s.added += e.added;
+      s.removed += e.removed;
+    } else if (e.t === "subagent.started") s.subagents += 1;
+    else if (e.t === "notice" && e.kind === "compacted") s.compactions += 1;
+    else if (e.t === "error") s.errors += 1;
+    else if (e.t === "turn.end") {
+      if (e.durationMs != null) s.workMs = (s.workMs ?? 0) + e.durationMs;
+      if (e.costUsd != null) s.costUsd = (s.costUsd ?? 0) + e.costUsd;
+    } else if (e.t === "usage") {
+      const t = (s.tokens ??= { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+      t.input += e.input;
+      t.output += e.output;
+      t.cacheRead += e.cacheRead;
+      t.cacheWrite += e.cacheWrite;
+    }
   }
-  inUse.sort((x, y) => y.working - x.working || y.sessions - x.sessions);
-  return { inUse, rest };
+  s.replies = replies.size;
+  s.files = paths.size;
+  return s;
 }
 
 /** Context fill as a tone: past 80 % it warns, past 92 % it alerts. Pure. */
@@ -113,229 +156,166 @@ const FILL = { ok: "bg-ac-ok", warn: "bg-ac-warn", alert: "bg-ac-alert", none: "
 const TEXT = { ok: "text-ac-soft", warn: "text-ac-warn-text", alert: "text-ac-alert-text", none: "text-ac-muted" } as const;
 const RUN_ICON: Record<RunKind, typeof Swords> = { arena: Swords, council: Users, panel: Gavel };
 const RUN_WORD: Record<RunKind, string> = { arena: "arena", council: "council", panel: "panel" };
+const GROUP_WORD: Record<StatusGroup, string> = { "Needs you": "Needs you", Running: "Working", Idle: "Idle" };
 
 type Show = "all" | StatusGroup;
 
-export function LivePage({ sessions, bar, runs, accounts, nowMs, onOpen, onAccount }: { sessions: readonly RowSession[]; bar: (key: string) => BarSession | null; runs: readonly RunRow[]; accounts: readonly LimitAccount[]; nowMs: number; onOpen: (key: string) => void; onAccount?: (key: string) => void }) {
+/** `read`: the session's whole conversation, for the numbers in its info; absent: the info leaves them out. */
+export function LivePage({ sessions, bar, runs, nowMs, onOpen, read }: { sessions: readonly RowSession[]; bar: (key: string) => BarSession | null; runs: readonly RunRow[]; nowMs: number; onOpen: (key: string) => void; read?: (key: string) => Promise<readonly AsEvent[]> }) {
   const cards = useMemo(() => liveCards(sessions, bar, runs), [sessions, bar, runs]);
-  const { inUse, rest } = useMemo(() => liveAccounts(cards, accounts), [cards, accounts]);
   const [show, setShow] = useState<Show>("all");
+  const [picked, setPicked] = useState<string | null>(null);
   const count = (g: StatusGroup) => cards.filter((c) => c.group === g).length;
   const working = count("Running");
   const needs = count("Needs you");
   const idle = count("Idle");
   const visible = show === "all" ? cards : cards.filter((c) => c.group === show);
+  const open = cards.find((c) => c.key === picked) ?? null;
 
   return (
-    <div data-live-page="" className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 pb-8 pt-4">
-      <header className="relative overflow-hidden rounded-[10px] border border-ac-line bg-ac-panel px-4 py-3">
-        <div className="flex items-start gap-3">
-          <span className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-ac-ok-tint text-ac-ok-text">
-            <Activity className="size-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2 className="text-[14px] font-semibold text-ac-text">Live sessions</h2>
-            <p className="truncate text-[11.5px] text-ac-muted">What runs now: on which account, how full each context is, and how much the accounts have left.</p>
-            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px]">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-ac-ok-tint px-2 py-0.5 text-ac-ok-text">
-                {working > 0 && <span className="ab-pulse inline-block size-1.5 rounded-full bg-current" />}
-                {working} working
-              </span>
-              {needs > 0 && <span className="rounded-full bg-ac-warn-tint px-2 py-0.5 text-ac-warn-text">{needs} need you</span>}
-              <span className="rounded-full bg-ac-raise px-2 py-0.5 text-ac-soft">{idle} idle</span>
-              <span className="rounded-full bg-ac-raise px-2 py-0.5 text-ac-soft">
-                {inUse.length} {inUse.length === 1 ? "account" : "accounts"} in use
-              </span>
+    <div data-live-page="" className="relative flex min-h-0 min-w-0 flex-1">
+      <div data-live-scroll="" className="min-w-0 flex-1 overflow-y-auto px-5 pb-8 pt-4">
+        <header className="relative overflow-hidden rounded-[10px] border border-ac-line bg-ac-panel px-4 py-3">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-ac-ok-tint text-ac-ok-text">
+              <Activity className="size-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[14px] font-semibold text-ac-text">Live sessions</h2>
+              <p className="truncate text-[11.5px] text-ac-muted">What runs now, on which account, and how full each context is.</p>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px]">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-ac-ok-tint px-2 py-0.5 text-ac-ok-text">
+                  {working > 0 && <span className="ab-pulse inline-block size-1.5 rounded-full bg-current" />}
+                  {working} working
+                </span>
+                {needs > 0 && <span className="rounded-full bg-ac-warn-tint px-2 py-0.5 text-ac-warn-text">{needs} need you</span>}
+                <span className="rounded-full bg-ac-raise px-2 py-0.5 text-ac-soft">{idle} idle</span>
+              </div>
+            </div>
+            <div className="shrink-0 text-right">
+              <div className="text-[22px] font-semibold leading-none tabular-nums text-ac-text">
+                {working}
+                <span className="text-[13px] font-normal text-ac-muted"> / {cards.length}</span>
+              </div>
+              <div className="mt-1 text-[11px] text-ac-muted">working</div>
             </div>
           </div>
-          <div className="shrink-0 text-right">
-            <div className="text-[22px] font-semibold leading-none tabular-nums text-ac-text">
-              {working}
-              <span className="text-[13px] font-normal text-ac-muted"> / {cards.length}</span>
+          {/* One segment per session, in the list's order: what runs at a glance. */}
+          {cards.length > 0 && (
+            <div className="mt-3 flex h-1.5 gap-0.5" aria-hidden>
+              {cards.map((c) => (
+                <span key={c.key} className={cn("flex-1 rounded-full", c.group === "Running" ? (c.quiet ? "bg-ac-ok opacity-60" : "ab-pulse bg-ac-ok") : c.group === "Needs you" ? "bg-ac-warn" : "bg-ac-line2")} />
+              ))}
             </div>
-            <div className="mt-1 text-[11px] text-ac-muted">working</div>
+          )}
+        </header>
+
+        <section aria-label="Sessions" className="mt-5">
+          <div className="mb-2 flex items-center gap-2">
+            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ac-muted">Sessions</h3>
+            <span className="text-[11.5px] text-ac-soft">{cards.length} live</span>
+            <span className="ml-auto">
+              <Segmented
+                size="sm"
+                label="Show"
+                value={show}
+                onChange={setShow}
+                options={[
+                  { value: "all", label: `All ${cards.length}` },
+                  { value: "Running", label: `Working ${working}` },
+                  { value: "Needs you", label: `Needs you ${needs}` },
+                  { value: "Idle", label: `Idle ${idle}` },
+                ]}
+              />
+            </span>
           </div>
-        </div>
-        {/* One segment per session, in the list's order: what runs at a glance. */}
-        {cards.length > 0 && (
-          <div className="mt-3 flex h-1.5 gap-0.5" aria-hidden>
-            {cards.map((c) => (
-              <span key={c.key} title={c.title} className={cn("flex-1 rounded-full", c.group === "Running" ? (c.quiet ? "bg-ac-ok opacity-60" : "ab-pulse bg-ac-ok") : c.group === "Needs you" ? "bg-ac-warn" : "bg-ac-line2")} />
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-2">
+            {visible.map((c) => (
+              <SessionCard key={c.key} c={c} nowMs={nowMs} picked={c.key === picked} onPick={() => setPicked((k) => (k === c.key ? null : c.key))} />
             ))}
           </div>
-        )}
-      </header>
-
-      <section aria-label="Accounts" className="mt-5">
-        <div className="mb-2 flex items-center gap-2">
-          <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ac-muted">Accounts</h3>
-          <span className="text-[11.5px] text-ac-soft">
-            {inUse.length} in use · {rest.length} free
-          </span>
-        </div>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-2">
-          {inUse.map((x) => (
-            <AccountCard key={x.a.key} x={x} nowMs={nowMs} onOpen={onAccount} />
-          ))}
-          {rest.map((a) => (
-            <AccountCard key={a.key} x={{ a, sessions: 0, working: 0, needs: 0 }} nowMs={nowMs} onOpen={onAccount} />
-          ))}
-        </div>
-      </section>
-
-      <section aria-label="Sessions" className="mt-7">
-        <div className="mb-2 flex items-center gap-2">
-          <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ac-muted">Sessions</h3>
-          <span className="text-[11.5px] text-ac-soft">{cards.length} live</span>
-          <span className="ml-auto">
-            <Segmented
-              size="sm"
-              label="Show"
-              value={show}
-              onChange={setShow}
-              options={[
-                { value: "all", label: `All ${cards.length}` },
-                { value: "Running", label: `Working ${working}` },
-                { value: "Needs you", label: `Needs you ${needs}` },
-                { value: "Idle", label: `Idle ${idle}` },
-              ]}
-            />
-          </span>
-        </div>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-2">
-          {visible.map((c) => (
-            <SessionCard key={c.key} c={c} nowMs={nowMs} onOpen={onOpen} />
-          ))}
-        </div>
-        {visible.length === 0 && <p className="rounded-[10px] border border-dashed border-ac-line px-3 py-8 text-center text-xs text-ac-muted">{cards.length ? "No session in this state right now." : "No session runs right now."}</p>}
-      </section>
+          {visible.length === 0 && <p className="rounded-[10px] border border-dashed border-ac-line px-3 py-8 text-center text-xs text-ac-muted">{cards.length ? "No session in this state right now." : "No session runs right now."}</p>}
+        </section>
+      </div>
+      {open && <SessionInfo key={open.key} c={open} nowMs={nowMs} read={read} onClose={() => setPicked(null)} onOpen={() => onOpen(open.key)} />}
     </div>
   );
 }
 
-/** One window of an account: label · bar with the pace tick · used · reset. */
-function WindowBar({ w, protect, stale, nowMs }: { w: LimitWindow; protect: number; stale: boolean; nowMs: number }) {
-  const t = tone(w.used, protect);
+/** The cache as one small mark: warm, cold (the next turn re-sends), compacted; its line on hover. */
+function CacheMark({ cache }: { cache: SessionCache | null }) {
+  if (!cache || cache.state === "unknown") return null;
+  const line = formatCacheLine(cache);
+  const Icon = cache.state === "warm" ? Flame : cache.state === "cold" ? Snowflake : Minimize2;
   return (
-    <div className="grid grid-cols-[64px_1fr_34px_54px] items-center gap-2">
-      <span className="truncate text-[11px] text-ac-muted">{w.label.replace("week · ", "week ")}</span>
-      <span className="relative h-1.5 overflow-hidden rounded-full bg-ac-line">
-        {w.used != null && <span className={cn("ab-bar absolute inset-y-0 left-0 rounded-full", FILL[t === "none" ? "ok" : t])} style={{ width: `${Math.min(100, w.used)}%` }} />}
-        {w.pace != null && <span title={`An even pace would be at ${Math.round(w.pace)}% now`} className="absolute inset-y-0 w-px bg-ac-text opacity-60" style={{ left: `${Math.min(100, w.pace)}%` }} />}
-      </span>
-      <span className={cn("text-right font-ac-mono text-[11px] tabular-nums", TEXT[t], stale && "italic")}>{pct(w.used)}</span>
-      <span className="truncate text-right font-ac-mono text-[11px] text-ac-muted">{w.resetsAtMs ? `↻ ${duration(w.resetsAtMs - nowMs)}` : ""}</span>
-    </div>
+    <span title={line} aria-label={line} className={cn("ml-auto inline-flex shrink-0 items-center", cache.state === "warm" ? "text-ac-ok-text" : cache.state === "cold" ? "text-ac-warn-text" : "text-ac-muted")}>
+      <Icon className="size-3.5" />
+    </span>
   );
 }
 
-function AccountCard({ x, nowMs, onOpen }: { x: LiveAccount; nowMs: number; onOpen?: (key: string) => void }) {
-  const { a } = x;
-  const stale = isStale(a, nowMs);
-  const free = x.sessions === 0;
-  return (
-    <button
-      type="button"
-      data-live-account={a.key}
-      onClick={onOpen && (() => onOpen(a.key))}
-      disabled={!onOpen}
-      className={cn("flex flex-col gap-1.5 rounded-[10px] border border-ac-line bg-ac-panel p-2.5 text-left transition-transform enabled:hover:-translate-y-px", x.working > 0 && "ab-alive", free && "opacity-60")}
-    >
-      <span className="flex min-w-0 items-center gap-1.5">
-        <AccountMark color={a.color} />
-        <span className="truncate text-[12.5px] font-medium text-ac-text">{a.name}</span>
-        <span className="shrink-0 text-[11px] text-ac-muted">{a.tool === "codex" ? "Codex" : "Claude"}</span>
-        {a.plan && <span className="min-w-0 truncate text-[11px] text-ac-muted">· {a.plan}</span>}
-        {a.next && (
-          <span className="ml-auto shrink-0 rounded-full bg-ac-raise px-1.5 text-[10px] text-ac-soft" title="Next for new sessions">
-            next
-          </span>
-        )}
-      </span>
-      {a.signIn ? (
-        <span className="py-1 text-[11.5px] text-ac-warn-text">Sign-in needed</span>
-      ) : a.windows.length ? (
-        a.windows.slice(0, 3).map((w) => <WindowBar key={w.label} w={w} protect={a.protect} stale={stale} nowMs={nowMs} />)
-      ) : (
-        <span className="py-1 text-[11.5px] text-ac-muted">No reading yet</span>
-      )}
-      <span className="mt-0.5 flex items-center gap-2 border-t border-ac-line pt-1.5 text-[11px] text-ac-muted">
-        {free ? (
-          "No live session"
-        ) : (
-          <>
-            <span>
-              {x.sessions} {x.sessions === 1 ? "session" : "sessions"}
-            </span>
-            {x.working > 0 && (
-              <span className="inline-flex items-center gap-1 text-ac-ok-text">
-                <span className="ab-pulse inline-block size-1.5 rounded-full bg-current" />
-                {x.working} working
-              </span>
-            )}
-            {x.needs > 0 && <span className="text-ac-warn-text">{x.needs} need you</span>}
-          </>
-        )}
-        {stale && a.checkedMs != null && <span className="ml-auto italic">read {duration(nowMs - a.checkedMs)} ago</span>}
-      </span>
-    </button>
-  );
-}
-
-function SessionCard({ c, nowMs, onOpen }: { c: LiveCard; nowMs: number; onOpen: (key: string) => void }) {
+function SessionCard({ c, nowMs, picked, onPick }: { c: LiveCard; nowMs: number; picked: boolean; onPick: () => void }) {
   const ct = contextTone(c.contextPct);
-  const cache = formatCacheLine(c.cache);
   const runs = (Object.keys(c.runs) as RunKind[]).filter((k) => c.runs[k]);
   return (
     <button
       type="button"
       data-live-session={c.key}
-      onClick={() => onOpen(c.key)}
-      title={`Open ${c.title}`}
+      aria-pressed={picked}
+      onClick={onPick}
+      title={`${c.title} — show its details`}
       className={cn(
-        "group relative flex flex-col gap-2 rounded-[10px] border border-ac-line bg-ac-panel p-2.5 text-left outline-none transition-transform hover:-translate-y-px focus-visible:ring-2 focus-visible:ring-ac-brand",
+        "relative flex flex-col gap-2 rounded-[10px] border border-ac-line bg-ac-panel p-2.5 text-left outline-none transition-transform hover:-translate-y-px focus-visible:ring-2 focus-visible:ring-ac-brand",
         c.group === "Running" && !c.quiet && "ab-ring",
         c.group === "Needs you" && "border-ac-warn",
+        picked && "ring-2 ring-ac-brand",
       )}
     >
-      <span className="flex min-w-0 items-center gap-2">
+      {/* Four rows on every card, each one line: the cards in a row line up. */}
+      <span className="flex h-5 min-w-0 items-center gap-2">
         <SessionStateIcon state={c.state} quiet={!!c.quiet} />
         <span title={TOOL_NAME[c.tool]} className="inline-flex">
           <AppMono m={TOOL_MONO[c.tool]} />
         </span>
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ac-text">{c.title}</span>
-        {c.lastActiveMs != null && <span className="shrink-0 text-[11px] text-ac-muted">{ago(nowMs - c.lastActiveMs)}</span>}
+        {c.lastActiveMs != null && <span className="shrink-0 whitespace-nowrap text-[11px] text-ac-muted">{ago(nowMs - c.lastActiveMs)}</span>}
       </span>
 
-      <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-ac-soft">
+      <span className="flex h-5 min-w-0 items-center gap-1.5 whitespace-nowrap text-[11.5px] text-ac-soft">
         {c.account.color && <AccountMark color={c.account.color} />}
         <span className="shrink-0">{c.account.name}</span>
-        {c.model && <span className="min-w-0 truncate text-ac-muted">· {c.model}{c.thinking ? ` · ${c.thinking}` : ""}</span>}
-        {c.where && <span className="ml-auto shrink-0 rounded-full bg-ac-raise px-1.5 text-[10.5px] text-ac-soft">{c.where}</span>}
+        <span className="min-w-0 flex-1 truncate text-ac-muted">{c.model ? `· ${c.model}${c.thinking ? ` · ${c.thinking}` : ""}` : ""}</span>
+        {c.where && <span className="shrink-0 rounded-full bg-ac-raise px-1.5 text-[10.5px] text-ac-soft">{c.where}</span>}
       </span>
 
-      {/* Context: how full the window is, in the session bar's word and number. */}
-      <span className="grid grid-cols-[64px_1fr_auto] items-center gap-2" title={c.contextPct == null ? "Context not read yet" : `Context ${Math.round(c.contextPct)}% used${c.contextTokens ? ` · ~${formatTokensK(c.contextTokens)} tokens` : ""}`}>
+      <span className="grid h-5 grid-cols-[52px_1fr_auto] items-center gap-2 whitespace-nowrap">
         <span className="text-[11px] text-ac-muted">Context</span>
-        <span className="relative h-1.5 overflow-hidden rounded-full bg-ac-line">{c.contextPct != null && <span className={cn("ab-bar absolute inset-y-0 left-0 rounded-full", FILL[ct])} style={{ width: `${Math.min(100, c.contextPct)}%` }} />}</span>
-        <span className={cn("font-ac-mono text-[11px] tabular-nums", TEXT[ct])}>
-          {pct(c.contextPct)}
-          {c.contextTokens ? <span className="text-ac-muted"> · {formatTokensK(c.contextTokens)}</span> : null}
-        </span>
+        {c.contextPct == null ? (
+          <span className="col-span-2 text-[11px] text-ac-faint">not read yet</span>
+        ) : (
+          <>
+            <span className="relative h-1.5 overflow-hidden rounded-full bg-ac-line">
+              <span className={cn("ab-bar absolute inset-y-0 left-0 rounded-full", FILL[ct])} style={{ width: `${Math.min(100, c.contextPct)}%` }} />
+            </span>
+            <span className={cn("font-ac-mono text-[11px] tabular-nums", TEXT[ct])}>
+              {pct(c.contextPct)}
+              {c.contextTokens ? <span className="text-ac-muted"> · {formatTokensK(c.contextTokens)}</span> : null}
+            </span>
+          </>
+        )}
       </span>
 
-      <span className="mt-auto flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-ac-muted">
-        {c.group === "Needs you" && <span className="rounded-full bg-ac-warn-tint px-1.5 text-ac-warn-text">needs you</span>}
-        {c.quiet && <span className="rounded-full bg-ac-raise px-1.5">{c.quiet}</span>}
+      <span className="flex h-5 min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11px] text-ac-muted">
+        {c.group === "Needs you" && <span className="shrink-0 rounded-full bg-ac-warn-tint px-1.5 text-ac-warn-text">needs you</span>}
         {c.branch && (
-          <span className="inline-flex min-w-0 max-w-[150px] items-center gap-1 rounded-full bg-ac-raise px-1.5" title={c.branch}>
+          <span className="inline-flex min-w-0 shrink items-center gap-1 rounded-full bg-ac-raise px-1.5" title={c.branch}>
             <GitBranch className="size-3 shrink-0" />
             <span className="truncate">{c.branch}</span>
           </span>
         )}
-        {c.pr != null && <span className="rounded-full bg-ac-raise px-1.5">#{c.pr}</span>}
+        {c.pr != null && <span className="shrink-0 rounded-full bg-ac-raise px-1.5">#{c.pr.number}</span>}
         {c.subagents.total > 0 && (
-          <span className={cn("inline-flex items-center gap-1 rounded-full px-1.5", c.subagents.running ? "bg-ac-ok-tint text-ac-ok-text" : "bg-ac-raise")} title={`${c.subagents.total} subagents, ${c.subagents.running} running`}>
+          <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-1.5", c.subagents.running ? "bg-ac-ok-tint text-ac-ok-text" : "bg-ac-raise")} title={`${c.subagents.total} subagents, ${c.subagents.running} running`}>
             <Bot className="size-3" />
             {c.subagents.running ? `${c.subagents.running}/${c.subagents.total}` : c.subagents.total}
           </span>
@@ -343,16 +323,200 @@ function SessionCard({ c, nowMs, onOpen }: { c: LiveCard; nowMs: number; onOpen:
         {runs.map((k) => {
           const Icon = RUN_ICON[k];
           return (
-            <span key={k} className="inline-flex items-center gap-1 rounded-full bg-ac-brand-tint px-1.5 text-ac-brand-text" title={`${c.runs[k]} ${RUN_WORD[k]} running`}>
-              <span className="ab-pulse inline-block size-1.5 rounded-full bg-current" />
+            <span key={k} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-ac-brand-tint px-1.5 text-ac-brand-text" title={`${c.runs[k]} ${RUN_WORD[k]} running`}>
               <Icon className="size-3" />
               {c.runs[k]}
             </span>
           );
         })}
-        {cache && <span className={cn("ml-auto shrink-0", c.cache?.state === "cold" && "text-ac-warn-text")}>{cache}</span>}
-        <ChevronRight className={cn("size-3.5 shrink-0 text-ac-faint", !cache && "ml-auto")} />
+        <CacheMark cache={c.cache} />
       </span>
     </button>
+  );
+}
+
+/** A label and its value, one line. */
+function Fact({ label, children, title }: { label: string; children: ReactNode; title?: string }) {
+  return (
+    <div className="grid min-h-[22px] min-w-0 grid-cols-[112px_minmax(0,1fr)] items-center gap-2 text-[12px]" title={title}>
+      <dt className="text-ac-muted">{label}</dt>
+      <dd className="min-w-0 truncate text-ac-text">{children}</dd>
+    </div>
+  );
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="border-t border-ac-line px-4 py-3 first:border-t-0">
+      <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-ac-muted">{title}</h4>
+      <dl>{children}</dl>
+    </section>
+  );
+}
+
+const n = (v: number) => v.toLocaleString("en-US");
+/** Tokens short: 980, 42.1k, 4.25M. Pure. */
+export const tokensShort = (v: number) => (v >= 1_000_000 ? `${+(v / 1_000_000).toFixed(2)}M` : v >= 1_000 ? `${+(v / 1_000).toFixed(1)}k` : String(v));
+const usd = (v: number) => `$${v < 1 ? v.toFixed(3) : v.toFixed(2)}`;
+
+/** The session's details, beside the cards; the footer opens it. Esc closes. */
+function SessionInfo({ c, nowMs, read, onClose, onOpen }: { c: LiveCard; nowMs: number; read?: (key: string) => Promise<readonly AsEvent[]>; onClose: () => void; onOpen: () => void }) {
+  const [stats, setStats] = useState<ConversationStats | "loading" | "failed" | null>(read ? "loading" : null);
+  useEffect(() => {
+    if (!read) return;
+    let alive = true;
+    read(c.key).then(
+      (ev) => alive && setStats(conversationStats(ev)),
+      () => alive && setStats("failed"),
+    );
+    return () => void (alive = false);
+  }, [c.key, read]);
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  const ct = contextTone(c.contextPct);
+  const st = typeof stats === "object" ? stats : null;
+  const runs = (Object.keys(c.runs) as RunKind[]).filter((k) => c.runs[k]);
+  return (
+    // Beside the cards, not over them: the grid narrows and every card stays in view.
+    <div role="dialog" aria-label={`${c.title} — details`} className="flex w-[380px] shrink-0 flex-col border-l border-ac-line bg-ac-panel">
+      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-ac-line px-4">
+        <SessionStateIcon state={c.state} quiet={!!c.quiet} />
+        <AppMono m={TOOL_MONO[c.tool]} />
+        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ac-text" title={c.title}>
+          {c.title}
+        </span>
+        <button type="button" aria-label="Close" title="Close · Esc" onClick={onClose} className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
+          <X className="size-3.5" />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <Group title="Session">
+          <Fact label="Status">
+            <span className={c.group === "Needs you" ? "text-ac-warn-text" : c.group === "Running" ? "text-ac-ok-text" : undefined}>{GROUP_WORD[c.group]}</span>
+            {c.quiet && <span className="text-ac-muted"> · {c.quiet}</span>}
+          </Fact>
+          <Fact label="Account">
+            <span className="inline-flex items-center gap-1.5">
+              {c.account.color && <AccountMark color={c.account.color} />}
+              {c.account.name} <span className="text-ac-muted">· {TOOL_NAME[c.tool]}</span>
+            </span>
+          </Fact>
+          <Fact label="Model">{c.model ? `${c.model}${c.thinking ? ` · ${c.thinking}` : ""}` : <span className="text-ac-muted">not known</span>}</Fact>
+          {c.where && <Fact label="Runs in">{c.where}</Fact>}
+          <Fact label="Running for">{c.startedMs != null ? `${duration(nowMs - c.startedMs)}` : <span className="text-ac-muted">not known</span>}</Fact>
+          <Fact label="Last activity">{c.lastActiveMs != null ? ago(nowMs - c.lastActiveMs) : <span className="text-ac-muted">not known</span>}</Fact>
+        </Group>
+
+        <Group title="Context">
+          {c.contextPct == null ? (
+            <p className="py-[3px] text-[12px] text-ac-muted">Not read yet.</p>
+          ) : (
+            <>
+              <div className="mb-1.5 mt-0.5 flex items-center gap-2">
+                <span className="relative h-2 flex-1 overflow-hidden rounded-full bg-ac-line">
+                  <span className={cn("ab-bar absolute inset-y-0 left-0 rounded-full", FILL[ct])} style={{ width: `${Math.min(100, c.contextPct)}%` }} />
+                </span>
+                <span className={cn("font-ac-mono text-[12px] tabular-nums", TEXT[ct])}>{pct(c.contextPct)}</span>
+              </div>
+              {c.contextTokens != null && (
+                <Fact label="In use">
+                  {n(c.contextTokens)} tokens{c.windowTokens ? <span className="text-ac-muted"> of {tokensShort(c.windowTokens)}</span> : null}
+                </Fact>
+              )}
+            </>
+          )}
+          {c.cache && c.cache.state !== "unknown" && <Fact label="Cache">{formatCacheLine(c.cache)}</Fact>}
+        </Group>
+
+        {read && (
+          <Group title="Conversation">
+            {stats === "loading" ? (
+              <p className="py-[3px] text-[12px] text-ac-muted">Reading the conversation…</p>
+            ) : stats === "failed" ? (
+              <p className="py-[3px] text-[12px] text-ac-muted">The conversation could not be read.</p>
+            ) : st ? (
+              <>
+                <Fact label="Your messages">{n(st.prompts)}</Fact>
+                <Fact label="Replies">{n(st.replies)}</Fact>
+                <Fact label="Tool calls">
+                  {n(st.tools)}
+                  {st.toolsFailed > 0 && <span className="text-ac-alert-text"> · {n(st.toolsFailed)} failed</span>}
+                </Fact>
+                <Fact label="Files edited">
+                  {n(st.files)}
+                  {st.files > 0 && (
+                    <span className="font-ac-mono text-[11px]">
+                      {" "}
+                      <span className="text-ac-ok-text">+{n(st.added)}</span> <span className="text-ac-alert-text">−{n(st.removed)}</span>
+                    </span>
+                  )}
+                </Fact>
+                {st.subagents > 0 && <Fact label="Subagents">{n(st.subagents)} started</Fact>}
+                {st.compactions > 0 && <Fact label="Compacted">{st.compactions === 1 ? "once" : `${n(st.compactions)} times`}</Fact>}
+                {st.errors > 0 && <Fact label="Errors"><span className="text-ac-alert-text">{n(st.errors)}</span></Fact>}
+                {st.workMs != null && <Fact label="Agent at work">{duration(st.workMs)}</Fact>}
+              </>
+            ) : null}
+          </Group>
+        )}
+
+        {read && st && (
+          <Group title="Tokens so far">
+            {st.tokens ? (
+              <>
+                <Fact label="Total" title="Input, output and cache together, as the API reported them per message">
+                  <span className="font-medium">{tokensShort(st.tokens.input + st.tokens.output + st.tokens.cacheRead + st.tokens.cacheWrite)}</span>
+                </Fact>
+                <Fact label="Output">{n(st.tokens.output)}</Fact>
+                <Fact label="Input">{n(st.tokens.input)}</Fact>
+                <Fact label="Cache read">{n(st.tokens.cacheRead)}</Fact>
+                <Fact label="Cache written">{n(st.tokens.cacheWrite)}</Fact>
+                {st.costUsd != null && <Fact label="Cost">{usd(st.costUsd)}</Fact>}
+              </>
+            ) : (
+              <p className="py-[3px] text-[12px] text-ac-muted">{c.tool === "claude" ? "The transcript reports no token usage." : `${TOOL_NAME[c.tool]} reports no token usage here.`}</p>
+            )}
+          </Group>
+        )}
+
+        <Group title="Work">
+          <Fact label="Branch" title={c.branch ?? undefined}>
+            {c.branch ?? <span className="text-ac-muted">none</span>}
+            {c.worktree && <span className="text-ac-muted"> · worktree</span>}
+          </Fact>
+          {c.changed != null && <Fact label="Changed files">{n(c.changed)}</Fact>}
+          {(c.ahead != null || c.behind != null) && (
+            <Fact label="Ahead / behind">
+              ↑{c.ahead ?? 0} ↓{c.behind ?? 0}
+            </Fact>
+          )}
+          {c.pr && (
+            <Fact label="Pull request">
+              #{c.pr.number} <span className={c.pr.ci === "FAILURE" ? "text-ac-alert-text" : "text-ac-muted"}>· CI {c.pr.ci === "FAILURE" ? "failing" : c.pr.ci.toLowerCase()}</span>
+            </Fact>
+          )}
+          {c.subagents.total > 0 && (
+            <Fact label="Subagents">
+              {c.subagents.running} running <span className="text-ac-muted">of {c.subagents.total}</span>
+            </Fact>
+          )}
+          {runs.length > 0 && <Fact label="Running under it">{runs.map((k) => `${c.runs[k]} ${RUN_WORD[k]}`).join(" · ")}</Fact>}
+          {c.cwd && (
+            <Fact label="Folder" title={c.cwd}>
+              <span className="font-ac-mono text-[11px]">{c.cwd}</span>
+            </Fact>
+          )}
+        </Group>
+      </div>
+      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-ac-line px-4 py-2.5">
+        <Act onClick={onClose}>Close</Act>
+        <Act kind="accent" onClick={onOpen}>
+          Show session
+        </Act>
+      </div>
+    </div>
   );
 }

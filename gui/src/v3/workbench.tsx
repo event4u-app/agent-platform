@@ -285,6 +285,10 @@ export interface BarSession {
   /** For the usage hints (road-to-a-chat-that-reads-well Phase 6). */
   tool?: string;
   contextTokens?: number | null;
+  /** The model's whole context window, when known. */
+  windowTokens?: number | null;
+  /** When the session started (its transcript was created); the Live sessions info says how long it runs. */
+  startedMs?: number | null;
   cache?: SessionCache | null;
   /** Hosted, yet model and thinking cannot change here (Codex): the chips stay locked and say why. */
   respawnWhy?: string;

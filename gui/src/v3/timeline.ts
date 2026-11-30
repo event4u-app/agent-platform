@@ -31,6 +31,8 @@ export type AsEvent =
   | { t: "subagent.finished"; id: string; ok: boolean; agentId?: string }
   | { t: "limits"; status: string; resetsAt: string | null }
   | { t: "turn.end"; ok: boolean; durationMs: number | null; costUsd: number | null }
+  /** The tokens one assistant message used (once per message id). */
+  | { t: "usage"; id: string; input: number; output: number; cacheRead: number; cacheWrite: number }
   | { t: "error"; message: string }
   | { t: "notice"; id: string; kind: "task" | "compacted"; text: string }
   | { t: "unknown"; kind: string };

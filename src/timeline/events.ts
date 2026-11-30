@@ -45,6 +45,8 @@ export type AsEvent =
   | { t: "subagent.finished"; id: string; ok: boolean; agentId?: string }
   | { t: "limits"; status: string; resetsAt: string | null }
   | { t: "turn.end"; ok: boolean; durationMs: number | null; costUsd: number | null }
+  /** The tokens one assistant message used, as the API reported them (once per message id). */
+  | { t: "usage"; id: string; input: number; output: number; cacheRead: number; cacheWrite: number }
   | { t: "error"; message: string }
   /** A line the agent's program adds itself in the user role (a background task finished, the
    *  conversation was compacted): drawn as a small system row, never as a prompt. */
