@@ -11,8 +11,8 @@
 | `gui/src/settings-store.ts` | code | 47 | 4 |
 | `gui/src/transforms.ts` | code | 46 | 1 |
 | `gui/src/notifications.ts` | code | 17 | 3 |
+| `gui/src/terminal.ts` | code | 13 | 2 |
 | `gui/src/updates.ts` | code | 13 | 2 |
-| `gui/src/terminal.ts` | code | 12 | 2 |
 | `gui/src/debug-log.ts` | code | 10 | 2 |
 | `gui/src/agent-config.ts` | code | 8 | 1 |
 | `gui/src/notice-category.ts` | code | 7 | 0 |

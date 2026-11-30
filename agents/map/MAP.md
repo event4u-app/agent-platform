@@ -3,29 +3,29 @@
 > Built by `agent-config code-graph map`; the commit it describes and its freshness are in `manifest.json` — compare that commit with HEAD yourself.
 > Deterministic, no model call. Rebuild with `agent-config code-graph map`; never edit by hand.
 
-**961 files · 34 areas · 15044 trusted links · guess share 7 %**
+**965 files · 34 areas · 15142 trusted links · guess share 7 %**
 
 Thresholds: seed 42 · infrastructure above in-degree 68 · areas under 3 files fold into "small parts" · an area above 25 % is split once · lists capped at 15.
 
 Convention providers: none detected — only the framework-neutral default ran.
 
-## Health — C, 50.2 of 100
+## Health — C, 50.3 of 100
 
 | Part | Value | Points |
 |---|---|---|
 | Dead code files | 0.6 % | 24.2 / 25 |
-| File cycles | 10 | 0 / 25 |
+| File cycles | 11 | 0 / 25 |
 | Guessed edges | 7 % | 19.2 / 25 |
-| Hotspot files | 3.6 % | 6.8 / 25 |
+| Hotspot files | 3.6 % | 6.9 / 25 |
 
 Formula: `health.formula` in `code/map.json`.
 
 Top findings:
 
-- 10 file cycles
+- 11 file cycles
 - no layers.yaml, so no layer breaches checked
 - 3 dead files (exports unchecked: the extractor records no exportedness, so an exported but unimported file counts as dead; entry files and files reached by a guessed link are never counted)
-- hotspot `gui/src/ipc.ts`: 108 commits × 2317 lines
+- hotspot `gui/src/ipc.ts`: 108 commits × 2326 lines
 - hotspot `gui/package-lock.json`: 33 commits × 7029 lines
 
 ## Knowledge areas
@@ -49,19 +49,19 @@ test joins the area of the file it links to most, so an area changes only when i
 | Area | Named after (hub) | Files | Cohesion | Tests | Outside hub folder | Most used |
 |---|---|---|---|---|---|---|
 | [src](code/areas/src.md) | src | 217 | 47.9 % | 53 % | 0 % | `providers.ts`, `usage.ts`, `api.ts` |
-| [gui-src-v3](code/areas/gui-src-v3.md) | gui/src/v3 | 115 | 56.2 % | 56.5 % | 0 % | `kit.tsx`, `timeline.ts`, `window.tsx` |
-| [src-commands](code/areas/src-commands.md) | src/commands | 56 | 11.4 % | 26.8 % | 0 % | `shared.ts`, `bridge.ts`, `needs.ts` |
+| [gui-src-v3](code/areas/gui-src-v3.md) | gui/src/v3 | 118 | 56.3 % | 56.8 % | 0 % | `kit.tsx`, `timeline.ts`, `window.tsx` |
+| [src-commands](code/areas/src-commands.md) | src/commands | 56 | 11.3 % | 26.8 % | 0 % | `shared.ts`, `bridge.ts`, `needs.ts` |
 | [gui-src](code/areas/gui-src.md) | gui/src | 47 | 40.5 % | 48.9 % | 0 % | `settings-store.ts`, `transforms.ts`, `notifications.ts` |
 | [gui-src-redesign-screens](code/areas/gui-src-redesign-screens.md) | gui/src/redesign/screens | 47 | 25.5 % | 19.1 % | 34.2 % | `logic.ts`, `terminal-sheet.tsx`, `prefs.ts` |
-| [gui-src-v3-adapter](code/areas/gui-src-v3-adapter.md) | gui/src/v3/adapter | 36 | 36 % | 50 % | 0 % | `data.ts`, `actions.ts`, `feeds.ts` |
+| [gui-src-v3-adapter](code/areas/gui-src-v3-adapter.md) | gui/src/v3/adapter | 36 | 35.9 % | 50 % | 0 % | `data.ts`, `actions.ts`, `feeds.ts` |
 | [gui-src-i18n](code/areas/gui-src-i18n.md) | gui/src/i18n | 33 | 20.8 % | 3 % | 87.5 % | `index.ts`, `react.tsx`, `index.ts` |
 | [gui-src-vm](code/areas/gui-src-vm.md) | gui/src/vm | 31 | 32.4 % | 61.3 % | 0 % | `store.tsx`, `rules.ts`, `load.ts` |
 | [gui-src-ui](code/areas/gui-src-ui.md) | gui/src/ui | 23 | 11.9 % | 8.7 % | 0 % | `Button.tsx`, `Segmented.tsx`, `Typography.tsx` |
 | [gui-src-redesign-engines](code/areas/gui-src-redesign-engines.md) | gui/src/redesign/engines | 19 | 24.9 % | 31.6 % | 0 % | `bus.ts`, `test-storage.ts`, `notice-text.ts` |
 | [src-link](code/areas/src-link.md) | src/link | 18 | 54.2 % | 44.4 % | 0 % | `requests.ts`, `limits.ts`, `execute.ts` |
 | [tests](code/areas/tests.md) | tests | 15 | 0 % | 100 % | 0 % | `cli-snapshot.test.ts`, `agent-config-root-e2e.test.ts`, `cli-e2e-acp.test.ts` |
-| [gui-src-v3-design-fixture](code/areas/gui-src-v3-design-fixture.md) | gui/src/v3/design-fixture | 14 | 38.8 % | 50 % | 0 % | `scene.tsx`, `embed.tsx`, `long-chat.ts` |
-| [src-bridge](code/areas/src-bridge.md) | src/bridge | 13 | 49.1 % | 46.2 % | 0 % | `claude-bridge.ts`, `inbox.ts`, `pending.ts` |
+| [gui-src-v3-design-fixture](code/areas/gui-src-v3-design-fixture.md) | gui/src/v3/design-fixture | 14 | 38.2 % | 50 % | 0 % | `scene.tsx`, `embed.tsx`, `long-chat.ts` |
+| [src-bridge](code/areas/src-bridge.md) | src/bridge | 13 | 48 % | 46.2 % | 0 % | `claude-bridge.ts`, `inbox.ts`, `pending.ts` |
 | [gui](code/areas/gui.md) | gui | 9 | 0 % | 100 % | 0 % | `ipc-bridge-scope.test.ts`, `parity.test.ts`, `silent-start.test.ts` |
 | [gui-scripts](code/areas/gui-scripts.md) | gui/scripts | 9 | 53.6 % | 0 % | 0 % | `fixtures.mjs`, `seed.mjs`, `tauri-shim.mjs` |
 | [gui-src-v3-markdown](code/areas/gui-src-v3-markdown.md) | gui/src/v3/markdown | 9 | 73.2 % | 33.3 % | 0 % | `Markdown.tsx`, `fixtures.ts`, `parse.ts` |
@@ -71,8 +71,8 @@ test joins the area of the file it links to most, so an area changes only when i
 | [gui-src-redesign-tray](code/areas/gui-src-redesign-tray.md) | gui/src/redesign/tray | 7 | 35.3 % | 42.9 % | 0 % | `bridge.ts`, `TrayApp.tsx`, `Tray.tsx` |
 | [gui-src-v3-board](code/areas/gui-src-v3-board.md) | gui/src/v3/board | 7 | 77.1 % | 14.3 % | 0 % | `types.ts`, `BoardPage.tsx`, `ArenaBoard.tsx` |
 | [gui-src-v3-themes](code/areas/gui-src-v3-themes.md) | gui/src/v3/themes | 6 | 42 % | 50 % | 0 % | `resolve.ts`, `registry.ts`, `settings.test.tsx` |
+| [src-timeline](code/areas/src-timeline.md) | src/timeline | 6 | 45.8 % | 50 % | 0 % | `events.ts`, `claude.ts`, `timeline-claude.test.ts` |
 | [gui-src-redesign](code/areas/gui-src-redesign.md) | gui/src/redesign | 5 | 5.7 % | 0 % | 0 % | `Hosts.tsx`, `Shell.tsx`, `shortcuts.ts` |
-| [src-engine](code/areas/src-engine.md) | src/engine | 5 | 26.7 % | 40 % | 0 % | `server.ts`, `client.ts`, `run.ts` |
 
 9 smaller areas are listed in `code/map.json` and in `index.html`.
 
@@ -80,8 +80,8 @@ test joins the area of the file it links to most, so an area changes only when i
 
 Files used by more than 68 other files. They are drawn apart and do not decide areas.
 
-- `gui/package-lock.json` — used by 325 files
-- `gui/src/ipc.ts` — used by 104 files
+- `gui/package-lock.json` — used by 328 files
+- `gui/src/ipc.ts` — used by 105 files
 - `gui/src/lib/utils.ts` — used by 69 files
 - `gui/src/vm/types.ts` — used by 84 files
 - `src/profiles.ts` — used by 99 files
@@ -117,8 +117,8 @@ a string path or a framework convention the engine does not read is isolated too
 
 | Role | Files |
 |---|---|
-| code | 449 |
-| test | 344 |
+| code | 450 |
+| test | 347 |
 | config | 7 |
 | doc | 142 |
 | infra | 5 |

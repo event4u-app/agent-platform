@@ -2,7 +2,7 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-36 files · cohesion 36 % · tests 50 % · outside hub folder 0 %
+36 files · cohesion 35.9 % · tests 50 % · outside hub folder 0 %
 
 ## Files, most used first
 
@@ -14,9 +14,9 @@
 | `gui/src/v3/adapter/useBridge.ts` | code | 8 | 10 |
 | `gui/src/v3/adapter/useFeeds.ts` | code | 8 | 7 |
 | `gui/src/v3/adapter/V3App.tsx` | code | 6 | 45 |
+| `gui/src/v3/adapter/chats.tsx` | code | 6 | 6 |
 | `gui/src/v3/adapter/slots.tsx` | code | 6 | 30 |
 | `gui/src/v3/adapter/appearance.ts` | code | 5 | 3 |
-| `gui/src/v3/adapter/chats.tsx` | code | 5 | 6 |
 | `gui/src/v3/adapter/useTimeline.ts` | code | 5 | 4 |
 | `gui/src/v3/adapter/V3TrayApp.tsx` | code | 4 | 21 |
 | `gui/src/v3/adapter/limit-auto.ts` | code | 4 | 1 |

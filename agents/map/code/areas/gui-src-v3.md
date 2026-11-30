@@ -2,26 +2,26 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-115 files · cohesion 56.2 % · tests 56.5 % · outside hub folder 0 %
+118 files · cohesion 56.3 % · tests 56.8 % · outside hub folder 0 %
 
 ## Files, most used first
 
 | File | Role | Used by | Uses |
 |---|---|---|---|
 | `gui/src/v3/kit.tsx` | code | 32 | 5 |
-| `gui/src/v3/timeline.ts` | code | 27 | 0 |
-| `gui/src/v3/window.tsx` | code | 27 | 35 |
+| `gui/src/v3/timeline.ts` | code | 31 | 2 |
+| `gui/src/v3/window.tsx` | code | 27 | 36 |
 | `gui/src/v3/sessions.tsx` | code | 23 | 8 |
-| `gui/src/v3/workbench.tsx` | code | 19 | 14 |
+| `gui/src/v3/workbench.tsx` | code | 20 | 17 |
 | `gui/src/v3/window-fixture.tsx` | code | 18 | 3 |
 | `gui/src/v3/chat.tsx` | code | 16 | 12 |
-| `gui/src/v3/limits.tsx` | code | 15 | 8 |
 | `gui/src/v3/menus.tsx` | code | 15 | 5 |
+| `gui/src/v3/limits.tsx` | code | 13 | 8 |
 | `gui/src/v3/pages.tsx` | code | 12 | 15 |
 | `gui/src/v3/settings.tsx` | code | 12 | 12 |
 | `gui/src/v3/needs.tsx` | code | 11 | 3 |
+| `gui/src/v3/chatview.tsx` | code | 10 | 13 |
 | `gui/src/v3/panels.tsx` | code | 10 | 6 |
-| `gui/src/v3/chatview.tsx` | code | 9 | 12 |
 | `gui/src/v3/composer.tsx` | code | 8 | 7 |
 | `gui/src/v3/dialogs.tsx` | code | 8 | 14 |
 | `gui/src/v3/review.tsx` | code | 8 | 10 |
@@ -51,6 +51,7 @@
 | `gui/src/v3/model-label.ts` | code | 3 | 0 |
 | `gui/src/v3/pane-tabs.test-helper.ts` | code | 3 | 2 |
 | `gui/src/v3/subagent-view.tsx` | code | 3 | 4 |
+| `gui/src/v3/terminal-images.tsx` | code | 3 | 1 |
 | `gui/src/v3/transcript-terminal.tsx` | code | 3 | 2 |
 | `gui/src/v3/chat.test.tsx` | test | 2 | 3 |
 | `gui/src/v3/chatview.test.tsx` | test | 2 | 5 |
@@ -67,23 +68,22 @@
 | `gui/src/a11y.test.tsx` | test | 1 | 13 |
 | `gui/src/v3/frame.test.tsx` | test | 1 | 2 |
 | `gui/src/v3/hints.test.ts` | test | 1 | 2 |
-| `gui/src/v3/pages.test.tsx` | test | 1 | 2 |
-| … 55 more | | | |
+| … 58 more | | | |
 
 ## What this area depends on outside itself
 
-- `gui/package-lock.json` (infra) — 203 link(s)
-- `gui/src/ipc.ts` (infra) — 35 link(s)
+- `gui/package-lock.json` (infra) — 209 link(s)
+- `gui/src/ipc.ts` (infra) — 36 link(s)
 - `gui/src/lib/utils.ts` (infra) — 28 link(s)
 - `gui/src/vm/types.ts` (infra) — 23 link(s)
 - `gui/src/ui/Button.tsx` (gui-src-ui) — 18 link(s)
 - `gui/src/v3/themes/resolve.ts` (gui-src-v3-themes) — 16 link(s)
 - `gui/src/ui/SessionStateIcon.tsx` (gui-src-ui) — 14 link(s)
 - `gui/src/ui/Segmented.tsx` (gui-src-ui) — 13 link(s)
-- `gui/src/transforms.ts` (gui-src) — 11 link(s)
+- `gui/src/v3/image-editor/image-source.ts` (gui-src-v3-image-editor) — 11 link(s)
+- `gui/src/transforms.ts` (gui-src) — 10 link(s)
 - `gui/src/v3/adapter/data.ts` (gui-src-v3-adapter) — 9 link(s)
 - `gui/src/v3/adapter/useBridge.ts` (gui-src-v3-adapter) — 9 link(s)
 - `gui/src/v3/adapter/limit-auto.ts` (gui-src-v3-adapter) — 8 link(s)
 - `gui/src/v3/adapter/useTimeline.ts` (gui-src-v3-adapter) — 8 link(s)
-- `gui/src/v3/image-editor/image-source.ts` (gui-src-v3-image-editor) — 7 link(s)
 - `gui/src/redesign/engines/test-storage.ts` (gui-src-redesign-engines) — 6 link(s)

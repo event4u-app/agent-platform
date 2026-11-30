@@ -9,7 +9,7 @@
 | File | Role | Used by | Uses |
 |---|---|---|---|
 | `gui/src/redesign/screens/logic.ts` | code | 15 | 13 |
-| `gui/src/redesign/screens/terminal-sheet.tsx` | code | 12 | 11 |
+| `gui/src/redesign/screens/terminal-sheet.tsx` | code | 12 | 10 |
 | `gui/src/redesign/screens/settings/prefs.ts` | code | 11 | 6 |
 | `gui/src/redesign/screens/settings/protection.tsx` | code | 10 | 19 |
 | `gui/src/redesign/screens/account-logic.ts` | code | 9 | 4 |

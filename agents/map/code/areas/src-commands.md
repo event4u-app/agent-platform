@@ -2,14 +2,14 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-56 files · cohesion 11.4 % · tests 26.8 % · outside hub folder 0 %
+56 files · cohesion 11.3 % · tests 26.8 % · outside hub folder 0 %
 
 ## Files, most used first
 
 | File | Role | Used by | Uses |
 |---|---|---|---|
 | `src/commands/shared.ts` | code | 27 | 25 |
-| `src/commands/bridge.ts` | code | 12 | 30 |
+| `src/commands/bridge.ts` | code | 13 | 30 |
 | `src/commands/needs.ts` | code | 12 | 24 |
 | `src/commands/profiles.ts` | code | 11 | 28 |
 | `src/commands/library.ts` | code | 9 | 13 |

@@ -2,7 +2,7 @@
 
 > Part of [Map of agent-switch](../MAP.md). Generated; never edit by hand.
 
-13 files · cohesion 49.1 % · tests 46.2 % · outside hub folder 0 %
+13 files · cohesion 48 % · tests 46.2 % · outside hub folder 0 %
 
 ## Files, most used first
 
@@ -11,9 +11,9 @@
 | `src/bridge/claude-bridge.ts` | code | 8 | 8 |
 | `src/bridge/inbox.ts` | code | 7 | 0 |
 | `src/bridge/pending.ts` | code | 7 | 0 |
+| `src/bridge/attachments.ts` | code | 5 | 0 |
 | `src/bridge/codex-bridge.ts` | code | 5 | 6 |
 | `tests/bridge.test.ts` | test | 5 | 5 |
-| `src/bridge/attachments.ts` | code | 4 | 0 |
 | `src/bridge/acp-bridge.ts` | code | 3 | 3 |
 | `src/bridge/permission-mode.ts` | code | 3 | 1 |
 | `tests/bridge-inbox.test.ts` | test | 1 | 1 |
