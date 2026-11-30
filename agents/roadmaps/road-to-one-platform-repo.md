@@ -95,7 +95,7 @@ moves to `packages/` only where both products run it (R5).
 
 ## Phase 0 — Planning home
 
-- [ ] **0.1 Make this folder a git repository** (`git init`, local only, no
+- [x] **0.1 Make this folder a git repository** (`git init`, local only, no
       remote). It is the future platform repository. `.gitignore` covers
       `.idea/`, `agents/tmp/`, `agents/tmp.old/`, `agents/state/`,
       `agents/runtime/`. Owner runs it or approves it in the turn.
@@ -106,7 +106,7 @@ moves to `packages/` only where both products run it (R5).
 
 Moves and identity only, no behaviour change.
 
-- [ ] **1.1 List the open branches and worktrees** (T6), each with the line it
+- [x] **1.1 List the open branches and worktrees** (T6), each with the line it
       belongs to (`main` or `dev/v3`) and its fate: merge into that line, or
       abandon. Nothing has to stop: work continues in the old repository until
       the line's cutover (1.3), and reaches the platform through its line.
