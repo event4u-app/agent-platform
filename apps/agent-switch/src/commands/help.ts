@@ -64,6 +64,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-switch limits [--provider P] [--json]  every account's limits from cache: usable or why not, and how fresh
   agent-switch switch list|show|request|decide … [--json]   switch requests near a limit: raise one, or record your decision (first decision counts)
   agent-switch link [on|off|status] [--json]    let agent-config connect (default on)
+  agent-switch nexus-bridge [status] [--json]   beside Agent Nexus every command goes to agent-nexus (AGENT_SWITCH_BRIDGE=off keeps them here)
   agent-switch pace [on|off|status] [--json]    suggest a switch when accounts run at different paces (default on)
   agent-switch mcp serve                        the local MCP server agent-config starts over stdio
   agent-switch rename <old> <new> [--provider P]                               rename a profile (name & keep its tag)

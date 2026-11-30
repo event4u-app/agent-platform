@@ -17,7 +17,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { activateCli, applyAutostartDefault, setMinimizeToDock, shareOff, shareOn, shareStatus, type ShareStatus } from "../../ipc.js";
+import { activateCli, applyAutostartDefault, bridgeStatus, setMinimizeToDock, shareOff, shareOn, shareStatus, stopAutostartBesideNexus, type ShareStatus } from "../../ipc.js";
 import { getMinimizeToDock, getShareGlobal, getShareSource } from "../../settings-store.js";
 import { useAS } from "../../vm/store.js";
 
@@ -47,6 +47,9 @@ export async function reconcileShare(d: ShareDeps = shareDeps): Promise<"linked"
   return "none";
 }
 
+/** What the gate shows beside Agent Nexus instead of a refusal: the bridge screen. */
+export const BESIDE_NEXUS = "beside-nexus";
+
 /** The CLI's refusal when the other product is installed for this user, else null. */
 export function otherProductRefusal(e: unknown): string | null {
   const msg = e instanceof Error ? e.message : String(e);
@@ -66,7 +69,19 @@ export function useStartupEngines(): string | null | undefined {
     // CLI; under `task gui:dev` the CLI declines (`skipped`), so the everyday
     // setup stays on the installed version.
     // Launch-at-login waits for the claim: beside the other product it must not be turned on.
-    activateCli({ auto: true })
+    // Beside Agent Nexus nothing is claimed: Nexus does the switching, and every
+    // command this app would run goes to it.
+    bridgeStatus()
+      .then(async (b) => {
+        if (!b.active) return claim();
+        setRefused(BESIDE_NEXUS);
+        await stopAutostartBesideNexus().catch(() => {});
+      })
+      .finally(() => setActivated(true));
+  }, []);
+
+  function claim(): Promise<void> {
+    return activateCli({ auto: true })
       .then(
         () => void applyAutostartDefault().catch(() => {}),
         (e: unknown) => {
@@ -74,9 +89,8 @@ export function useStartupEngines(): string | null | undefined {
           setRefused(refusal);
           if (!refusal) void applyAutostartDefault().catch(() => {});
         },
-      )
-      .finally(() => setActivated(true));
-  }, []);
+      );
+  }
 
   const claudeKey = !activated || refused !== null || s.readiness === "starting" ? null : s.accounts.filter((a) => a.tool === "claude").map((a) => a.name).sort().join("\n");
   useEffect(() => {

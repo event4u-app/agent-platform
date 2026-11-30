@@ -594,7 +594,12 @@ interface RunOptions {
   log?: (line: string) => void;
   /** Test seam: stop after N cycles (default: run forever). */
   maxCycles?: number;
+  /** Beside Agent Nexus this daemon steps down: checked at start and every
+   *  `everyMs`; `then` removes the service registration. */
+  stepDown?: { when: () => boolean; then: () => void; everyMs?: number; exit?: () => void };
 }
+
+const STEP_DOWN_EVERY_MS = 15_000;
 
 /** One poll cycle: refresh the state cache for the selected profiles. Returns
  *  the number of failures this cycle (for backoff). */
@@ -921,6 +926,12 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
   const log = opts.log ?? ((l: string) => console.log(`[daemon] ${new Date().toISOString()} ${l}`));
   const baseInterval = Math.max(opts.intervalMs ?? MIN_INTERVAL_MS, MIN_INTERVAL_MS);
 
+  const stepDownNote = "Agent Nexus is installed and does the switching; this daemon steps down.";
+  if (opts.stepDown?.when()) {
+    log(stepDownNote);
+    opts.stepDown.then();
+    return;
+  }
   if (!acquireSingleInstance(process.pid)) {
     log("another daemon is already running — exiting.");
     return;
@@ -955,6 +966,26 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
   const stopArmWatcher = startArmWatcher(armWatchDeps(log));
   const stopRequestExecutor = startRequestExecutor(log);
   const stopFollowSync = startFollowSync(log);
+  const stepDown = opts.stepDown;
+  let sleeping: { timer: NodeJS.Timeout; wake: () => void } | null = null;
+  const stepDownTimer = stepDown
+    ? setInterval(() => {
+        if (!stepDown.when()) return;
+        clearInterval(stepDownTimer!);
+        running = false;
+        if (sleeping) {
+          clearTimeout(sleeping.timer);
+          sleeping.wake();
+        }
+        stopArmWatcher();
+        stopRequestExecutor();
+        stopFollowSync();
+        releaseSingleInstance(process.pid);
+        log(stepDownNote);
+        stepDown.then();
+        (stepDown.exit ?? (() => process.exit(0)))();
+      }, stepDown.everyMs ?? STEP_DOWN_EVERY_MS)
+    : null;
   while (running) {
     try {
       const { failures, attempted } = await pollOnce(state, thresholds, notifiedReset, backoff, baseInterval, log);
@@ -972,8 +1003,13 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
     if (opts.maxCycles !== undefined && ++cycles >= opts.maxCycles) break;
     // Jitter ±10% so many machines don't poll in lockstep.
     const jitter = wait * 0.1 * (Math.random() * 2 - 1);
-    await new Promise((r) => setTimeout(r, wait + jitter));
+    await new Promise<void>((r) => {
+      sleeping = { timer: setTimeout(r, wait + jitter), wake: r };
+    });
+    sleeping = null;
   }
+  if (stepDownTimer) clearInterval(stepDownTimer);
+  if (!running) return; // stepped down; the timer already cleaned up
   stopArmWatcher();
   stopRequestExecutor();
   stopFollowSync();

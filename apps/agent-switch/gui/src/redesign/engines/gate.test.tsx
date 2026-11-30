@@ -5,11 +5,14 @@ import { emptyViewModel } from "../../vm/load.js";
 import { ASProvider } from "../../vm/store.js";
 import { ClaimGate } from "./gate.js";
 
-const h = vi.hoisted(() => ({ refuse: null as string | null, started: 0, settle: null as null | (() => void) }));
+const h = vi.hoisted(() => ({ refuse: null as string | null, started: 0, settle: null as null | (() => void), bridge: false, autostartOff: 0, claimed: 0 }));
 vi.mock("../../ipc.js", async (orig) => ({
   ...(await orig<typeof import("../../ipc.js")>()),
+  bridgeStatus: async () => ({ active: h.bridge, nexus: h.bridge ? "/n/dist/index.js" : null }),
+  stopAutostartBesideNexus: async () => void h.autostartOff++,
   activateCli: () =>
     new Promise((resolve, reject) => {
+      h.claimed++;
       h.settle = () => (h.refuse ? reject(new Error(h.refuse)) : resolve({ cli: "/x/dist/index.js", service: "unchanged" }));
     }),
   applyAutostartDefault: async () => ({ state: "unset" }),
@@ -36,6 +39,9 @@ beforeEach(() => {
   h.refuse = null;
   h.started = 0;
   h.settle = null;
+  h.bridge = false;
+  h.autostartOff = 0;
+  h.claimed = 0;
 });
 afterEach(cleanup);
 
@@ -57,6 +63,17 @@ describe("ClaimGate", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/^Agent Nexus is installed/));
     await new Promise((r) => setTimeout(r, 20));
     expect(h.started).toBe(0);
+    expect(screen.queryByText("window")).toBeNull();
+  });
+
+  it("beside an Agent Nexus that takes the commands, claims nothing, starts no engine and points to Nexus", async () => {
+    h.bridge = true;
+    mount();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Open Agent Nexus" })).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.claimed).toBe(0);
+    expect(h.started).toBe(0);
+    expect(h.autostartOff).toBe(1);
     expect(screen.queryByText("window")).toBeNull();
   });
 });

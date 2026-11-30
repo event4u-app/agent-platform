@@ -33,4 +33,8 @@ export const engines = {
   "engines.notice.usageFetchFailedTitle": "Usage fetch failed",
   "engines.notice.usageFetchFailedBody": "Could not fetch usage limits for {profile}.",
   "engines.notice.usageFetchFailedOutage": "Could not fetch usage limits for {profile} for {minutes} min. Keeping the last known values.",
+  "engines.bridge.title": "Agent Nexus does the switching",
+  "engines.bridge.body": "Agent Nexus is installed for this user. Agent Switch passes its commands on to it, so your accounts, folders and limits are all in Agent Nexus.",
+  "engines.bridge.open": "Open Agent Nexus",
+  "engines.bridge.openFailed": "Agent Nexus did not open: {error}",
 } as const;

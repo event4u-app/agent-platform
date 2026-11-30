@@ -432,6 +432,27 @@ export async function activateCli(opts: { auto?: boolean } = {}): Promise<
   return JSON.parse(await runCli(opts.auto ? ["activate", "--auto", "--json"] : ["activate", "--json"]));
 }
 
+/** Whether Agent Nexus takes this machine's commands (`agent-switch nexus-bridge`).
+ *  A CLI from before the bridge does not know the command: then it does not. */
+export async function bridgeStatus(): Promise<{ active: boolean; nexus: string | null }> {
+  try {
+    const o = JSON.parse(await runCli(["nexus-bridge", "--json"]));
+    return { active: o.active === true, nexus: typeof o.nexus === "string" ? o.nexus : null };
+  } catch {
+    return { active: false, nexus: null };
+  }
+}
+
+/** Beside Agent Nexus: `agent-switch gui` reaches `agent-nexus gui`, which opens its app. */
+export async function openNexus(): Promise<void> {
+  await runCli(["gui"]);
+}
+
+/** Beside Agent Nexus this app does not start at login; Nexus's does. */
+export async function stopAutostartBesideNexus(): Promise<void> {
+  if (await autostartIsEnabled()) await autostartDisable();
+}
+
 /** `shellenv install`: add the loader line to the user's shell startup file. */
 export async function installShellIntegration(): Promise<{ shell: string; file: string; alreadyInstalled: boolean }> {
   return JSON.parse(await runCli(["shellenv", "install", "--json"]));

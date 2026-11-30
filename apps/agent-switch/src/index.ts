@@ -13,6 +13,8 @@
  */
 
 import { die, migrateLegacyLayout } from "./profiles.js";
+import { UNINSTALL_BESIDE_NEXUS, bridgeTarget, cmdBridge, findNexus, machineBridgeEnv, passOn } from "./nexus-bridge.js";
+import { findProduct } from "./other-product.js";
 import { parseArgs, parseExec, parseRun } from "./args.js";
 import { runDoctor } from "./doctor.js";
 import { TOOL_IDS } from "./tooling.js";
@@ -81,6 +83,9 @@ import { cmdAuthStatus, cmdAutoswitch, cmdProtection, cmdReset, cmdStatus, cmdUs
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
+  // Beside Agent Nexus every command goes to it (src/nexus-bridge.ts).
+  const nexus = bridgeTarget(argv, machineBridgeEnv());
+  if (nexus) return passOn(nexus, argv);
   const { cmd, providerId, providerExplicit, positional, flags } = parseArgs(argv);
   const rest = argv.slice(1); // args after the command (share/run parse these themselves)
 
@@ -138,7 +143,11 @@ async function main(): Promise<void> {
     case "os-notify": return cmdOsNotify(positional[0], !!flags.json);
     case "keep-signed-in": return cmdKeepSignedIn(positional[0], !!flags.json);
     case "auto-reset": return cmdAutoReset(positional[0], !!flags.json);
-    case "uninstall": return cmdUninstall(flags);
+    case "uninstall":
+      // Also with the bridge off: the folder is Nexus's as much as ours.
+      if (findNexus(machineBridgeEnv()) || findProduct().some((f) => f.state !== "stale" && !f.cache)) die(UNINSTALL_BESIDE_NEXUS);
+      return cmdUninstall(flags);
+    case "nexus-bridge": return cmdBridge(positional[0], !!flags.json);
     case "run": {
       let r: ReturnType<typeof parseRun>;
       try { r = parseRun(rest); } catch (e) { die((e as Error).message); }
