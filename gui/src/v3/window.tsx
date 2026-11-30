@@ -25,6 +25,7 @@ import { accountOfKey } from "../vm/switch-requests.js";
 import { HistorySheet } from "./history.js";
 import { RunsPage, runningCounts, type RunRow } from "./runs.js";
 import { LivePage } from "./live.js";
+import type { AsEvent } from "./timeline.js";
 import { InboxPopover, Palette, PeekCard, type DoneItem, type PaletteEntry } from "./overlays.js";
 import { AccountsPage, AllSessionsPage, LibraryPage, type AccountsView, type LibraryRow, type PageAccount, type TableSession, type StatusTab } from "./pages.js";
 import { ChildrenWindow, SummaryWindow, type ChangedFile, type SummaryFacts } from "./panels.js";
@@ -129,6 +130,8 @@ export interface V3Slots {
   /** v3.1: the Review page of one session (spec §10.9), opened at `focus` when a file was picked. Absent: Review and Commit stay disabled. */
   review?: (key: string, focus?: ReviewFocus) => ReactNode;
   /** The board of one session: its arenas, councils and workflow runs, opened at `focus` ("arena:<run>", "council", "workflow:<runId>"). Absent: those rows do not open. */
+  /** A session's whole conversation as events (the Live sessions info sums it); absent: the info leaves those numbers out. */
+  conversation?: (key: string) => Promise<readonly AsEvent[]>;
   /** Council, arena, panel: the global setting (Settings › Agents) and one chat's control (its status bar). */
   deliberation?: { global: () => ReactNode; chip: (key: string) => ReactNode };
   /** `onSession`: back to the session the board belongs to (its chat or terminal). */
@@ -737,7 +740,7 @@ export function V3Window({
     // 8.6: the table in the sidebar's order (its sort), ended sessions after it.
     if (p === "sessions-table") return <AllSessionsPage key={tableTab.n} status={tableTab.status} sessions={data.table} order={sortLive(data.sessions, sortBy, lastActiveOf).map((row) => row.key)} group={tableGroup ?? (groupBy === "project" ? "project" : "none")} onGroup={setTableGroup} nowMs={data.nowMs} onOpen={openSession} batch={batch} />;
     if (p === "tools") return slots.tools;
-    if (p === "live") return <LivePage sessions={data.sessions} bar={data.bar} runs={runs} accounts={data.limits} nowMs={data.nowMs} onOpen={openSession} onAccount={() => openPage("accounts")} />;
+    if (p === "live") return <LivePage sessions={data.sessions} bar={data.bar} runs={runs} nowMs={data.nowMs} onOpen={openSession} read={slots.conversation} />;
     if (p === "arenas" || p === "councils" || p === "panels") return <RunsPage key={p} kind={RUN_KIND[p]} rows={runs} onOpen={(id, r) => (id.startsWith("board:") ? openBoard?.(id) : openSession(r.sessionKey))} />;
     return (
       <SettingsPage current={section} onSection={setSection}>

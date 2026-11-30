@@ -817,6 +817,8 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
         contextPct: r.context?.pct ?? null,
         tool: r.provider,
         contextTokens: r.context?.contextTokens ?? null,
+        windowTokens: r.context?.windowTokens ?? null,
+        startedMs: r.birthtimeMs ?? null,
         cache: r.cache ?? null,
         repo: r.git?.repoRoot ?? null,
         place: { cwd: r.cwd ?? null, project: projectOf(r), projectRoot: rootOf(r), branch: r.git?.branch ?? null, worktree: !!r.git?.worktree, changed: env.changes.has(key) ? env.changes.get(key)!.length + (env.changesMore?.get(key) ?? 0) : (r.git?.changed ?? null), ahead: r.git?.ahead ?? undefined, behind: r.git?.behind ?? undefined },

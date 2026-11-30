@@ -22,9 +22,13 @@ export interface ClaudeState {
   version: string | null;
   /** A subagent's own transcript: every line is its sidechain, and that is its conversation. */
   sidechain?: boolean;
+  /** Message ids whose usage was told: the transcript repeats it on every content block's line. */
+  usage?: Set<string>;
 }
 
 export const claudeState = (): ClaudeState => ({ tools: new Map(), liveMessage: null, version: null });
+
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : {});
@@ -178,6 +182,12 @@ function assistantLine(e: Json, st: ClaudeState): AsEvent[] {
         if (name === "ExitPlanMode") out.push({ t: "plan", id, text: str(input.plan) });
       } else out.push({ t: "unknown", kind: `assistant:${str(b.type) || "block"}` });
     });
+  // The tokens the message used, once per message (the session info sums them).
+  const u = obj(msg.usage);
+  if (mid && Object.keys(u).length && !(st.usage ??= new Set()).has(mid)) {
+    st.usage.add(mid);
+    out.push({ t: "usage", id: mid, input: num(u.input_tokens), output: num(u.output_tokens), cacheRead: num(u.cache_read_input_tokens), cacheWrite: num(u.cache_creation_input_tokens) });
+  }
   return out;
 }
 

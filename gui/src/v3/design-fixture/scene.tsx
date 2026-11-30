@@ -348,7 +348,7 @@ export function makeData(o: { theme: string; accent: Accent; health?: string; aw
         },
   bar: (key) => {
     const b = BAR[key];
-    return b ? { key, hosted: b.hosted, chatAvailable: b.hosted, view: o.chat?.(key) && b.hosted ? "chat" : "terminal", account: { name: b.acct, color: b.color, fiveH: b.five, protect: b.protect }, model: b.model, thinking: b.thinking, contextPct: b.ctx, place: placeOf(key) } : null;
+    return b ? { key, hosted: b.hosted, chatAvailable: b.hosted, view: o.chat?.(key) && b.hosted ? "chat" : "terminal", account: { name: b.acct, color: b.color, fiveH: b.five, protect: b.protect }, model: b.model, thinking: b.thinking, contextPct: b.ctx, contextTokens: Math.round(b.ctx * 10_000), windowTokens: 1_000_000, startedMs: NOW - (40 + (key.length % 7) * 35) * MIN, cache: { state: b.ctx > 50 ? "cold" : "warm", ttl: "1h", lastResponseAt: null, expiresAt: new Date(NOW + 38 * MIN).toISOString(), resendTokens: Math.round(b.ctx * 10_000), source: "transcript" }, tool: key.startsWith("codex") ? "codex" : "claude", place: placeOf(key) } : null;
   },
   summary: (key) =>
     !key.endsWith("s-checkout") && !key.endsWith("s-store")
@@ -472,6 +472,20 @@ function useLongChat(topic: Parameters<typeof longChat>[1] = "store") {
   return { events, running, send };
 }
 
+/** The tokens each reply used, as Claude Code's transcript reports them (made up, steady per reply). */
+function withUsage(events: readonly AsEvent[]): AsEvent[] {
+  const out: AsEvent[] = [];
+  let i = 0;
+  for (const e of events) {
+    out.push(e);
+    if (e.t === "message" && e.role === "assistant") {
+      i += 1;
+      out.push({ t: "usage", id: `${e.id}#u`, input: 6 + (i % 5), output: 420 + ((i * 137) % 900), cacheRead: 18_000 + i * 4_200, cacheWrite: 900 + ((i * 53) % 700) });
+    }
+  }
+  return out;
+}
+
 /** The hosted terminal on a board: a long chat's turns where the session has one, else its recorded screen.
  *  The strip stands in for Claude Code's sticky line: it names the latest prompt above the view's top row, and
  *  is gone while that prompt is on screen — as the app shows it (owner, 2026-11-29). */
@@ -525,6 +539,8 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
   const runOf = (key: string) => (key === STORE_KEY ? storeRun : key === THEMES_KEY || long ? themesRun : null);
   const chatOf = (key: string) => runOf(key)?.events ?? (CHAT.transcript as AsEvent[]);
   const slots: V3Slots = {
+    // The Live sessions info sums a session's whole conversation: the long chats where there is one, else a shorter one.
+    conversation: async (key) => withUsage(runOf(key)?.events ?? longChat(6 + (key.length % 9), key.includes("themes") ? "themes" : "store")),
     // A subagent's own transcript, never its parent's; the end of a long run, as the real view reads it.
     subagent: (_parent, agentId) => <ChatTimeline events={SUBAGENT_RUNS[agentId] ?? []} notice={<EarlierNotShown />} />,
     board: (key, focus) => <BoardPage sessionKey={key} title={SESSIONS.find((x) => x.key === key)?.title ?? key} live focus={focus} read={async () => (board === "won" ? BOARD_WON : BOARD_FIXTURE)} readLine={async (_k, run, id) => `# ${id}\n\n${run}: the line's rationale, then its diff.\n\n\`\`\`diff\n+ export function signBundle(app: string): SignResult {\n\`\`\`\n`} transcript={(agentId) => <ChatTimeline events={SUBAGENT_RUNS[agentId] ?? SUBAGENT_RUNS.c2} notice={<EarlierNotShown />} />} speak={async () => undefined} />,

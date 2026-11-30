@@ -168,3 +168,13 @@ test("an approval names the rule \"Always allow\" would add, from Claude's own s
   assert.equal(ask().rule, undefined, "no suggestion, no rule");
   assert.equal(ask([]).rule, undefined);
 });
+
+test("an assistant message's usage is told once, though the transcript repeats it on every block's line", () => {
+  const st = claudeState();
+  const line = (block: unknown) => ({ type: "assistant", uuid: `u${Math.random()}`, message: { id: "msg_1", content: [block], usage: { input_tokens: 3, output_tokens: 120, cache_read_input_tokens: 9000, cache_creation_input_tokens: 400 } } });
+  const out = [line({ type: "text", text: "a" }), line({ type: "tool_use", id: "t1", name: "Read", input: { file_path: "x" } })].flatMap((l) => fromClaudeLine(l, st));
+  assert.deepEqual(
+    out.filter((e) => e.t === "usage"),
+    [{ t: "usage", id: "msg_1", input: 3, output: 120, cacheRead: 9000, cacheWrite: 400 }],
+  );
+});

@@ -1,18 +1,18 @@
-/** Live sessions (owner, 2026-11-30): the board of what runs now, from the stripe above Councils. */
+/** Live sessions (owner, 2026-11-30): the board of what runs now, from the stripe above Councils;
+ *  a card opens the session's info in a flyout, whose footer shows the session. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { LivePage, contextTone, liveAccounts, liveCards } from "./live.js";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { LivePage, contextTone, conversationStats, liveCards } from "./live.js";
 import { leftItems } from "./frame.js";
 import type { RowSession } from "./sessions.js";
-import type { LimitAccount } from "./limits.js";
 import type { BarSession } from "./workbench.js";
 import type { RunRow } from "./runs.js";
+import type { AsEvent } from "./timeline.js";
 
 afterEach(cleanup);
 
 const s = (key: string, over: Partial<RowSession> = {}): RowSession => ({ key, title: `session ${key}`, state: "idle", account: { name: key.split("/")[1], nearLimit: false, color: "teal" }, branch: "main", pr: null, children: [], needsYou: false, ...over });
-const acc = (name: string, over: Partial<LimitAccount> = {}): LimitAccount => ({ key: `claude/${name}`, tool: "claude", name, color: "teal", protect: 90, next: false, signIn: false, checkedMs: 0, windows: [{ label: "5h", used: 40, resetsAtMs: null, pace: 30 }], ...over });
-const bar = (key: string): BarSession | null => ({ key, hosted: true, chatAvailable: true, view: "terminal", account: { name: "work", color: "teal", fiveH: 40, protect: 90 }, model: "Opus 5.5", thinking: "High", contextPct: key.endsWith("1") ? 85 : 30, contextTokens: 120_000 });
+const bar = (key: string): BarSession | null => ({ key, hosted: true, chatAvailable: true, view: "terminal", account: { name: "work", color: "teal", fiveH: 40, protect: 90 }, model: "Opus 5.5", thinking: "High", contextPct: key.endsWith("1") ? 85 : 30, contextTokens: 120_000, windowTokens: 1_000_000, startedMs: 0 });
 const sessions = [
   s("claude/work/1", { state: "working", children: [{ id: "a", label: "Explore", kind: "subagent", state: "working", source: "hook" }, { id: "b", label: "Plan", kind: "subagent", state: "done", source: "hook" }] }),
   s("claude/work/2", { state: "needs-you", needsYou: true }),
@@ -20,19 +20,31 @@ const sessions = [
   s("claude/side/4", { state: "done" }),
 ];
 const runs: RunRow[] = [{ id: "board:claude/work/1|arena", kind: "arena", label: "Arena · x", sessionKey: "claude/work/1", sessionTitle: "", running: true }];
+const events: AsEvent[] = [
+  { t: "message", id: "u1", role: "user", text: "fix it", images: 0 },
+  { t: "message", id: "m1:0:x", role: "assistant", text: "on it", images: 0 },
+  { t: "message", id: "m1:2:y", role: "assistant", text: "done", images: 0 },
+  { t: "usage", id: "m1", input: 10, output: 200, cacheRead: 5000, cacheWrite: 300 },
+  { t: "tool.started", id: "t1", name: "Edit", summary: "a.ts", input: {}, parentToolId: null },
+  { t: "diff", toolId: "t1", path: "a.ts", added: 3, removed: 1, hunks: [] },
+  { t: "tool.finished", id: "t1", ok: true, summary: "+3 −1" },
+  { t: "tool.started", id: "t2", name: "Bash", summary: "npm test", input: {}, parentToolId: null },
+  { t: "tool.finished", id: "t2", ok: false, summary: "1 failed" },
+  { t: "notice", id: "c", kind: "compacted", text: "" },
+  { t: "turn.end", ok: true, durationMs: 90_000, costUsd: null },
+  { t: "message", id: "u2", role: "user", text: "again", images: 0 },
+  { t: "usage", id: "m2", input: 5, output: 100, cacheRead: 6000, cacheWrite: 0 },
+];
 
-describe("liveCards / liveAccounts", () => {
+describe("liveCards / conversationStats", () => {
   it("lists the live sessions in the list's order, with model, context, subagents and the runs under them", () => {
     const cards = liveCards(sessions, bar, runs);
     expect(cards.map((c) => c.key)).toEqual(["claude/work/2", "claude/work/1", "claude/side/3"]);
-    const one = cards.find((c) => c.key === "claude/work/1")!;
-    expect(one).toMatchObject({ group: "Running", model: "Opus 5.5", contextPct: 85, where: "Hosted", subagents: { running: 1, total: 2 }, runs: { arena: 1 }, accountKey: "claude/work" });
+    expect(cards.find((c) => c.key === "claude/work/1")).toMatchObject({ group: "Running", model: "Opus 5.5", contextPct: 85, windowTokens: 1_000_000, where: "Hosted", subagents: { running: 1, total: 2 }, runs: { arena: 1 }, startedMs: 0 });
   });
-  it("puts the accounts in use first, busiest first; the rest after; a turned-off one not at all", () => {
-    const cards = liveCards(sessions, bar, runs);
-    const { inUse, rest } = liveAccounts(cards, [acc("side"), acc("free"), acc("work"), acc("off", { disabled: true })]);
-    expect(inUse.map((x) => [x.a.name, x.sessions, x.working, x.needs])).toEqual([["work", 2, 1, 1], ["side", 1, 0, 0]]);
-    expect(rest.map((a) => a.name)).toEqual(["free"]);
+  it("adds up the conversation: one reply per message, tools and failures, files, compactions, time at work, tokens", () => {
+    expect(conversationStats(events)).toEqual({ prompts: 2, replies: 1, tools: 2, toolsFailed: 1, files: 1, added: 3, removed: 1, subagents: 0, compactions: 1, errors: 0, workMs: 90_000, costUsd: null, tokens: { input: 15, output: 300, cacheRead: 11_000, cacheWrite: 300 } });
+    expect(conversationStats([]).tokens).toBeNull();
   });
   it("context warns past 80 %, alerts past 92 %", () => {
     expect([contextTone(null), contextTone(50), contextTone(85), contextTone(95)]).toEqual(["none", "ok", "warn", "alert"]);
@@ -40,9 +52,9 @@ describe("liveCards / liveAccounts", () => {
 });
 
 describe("the Live sessions page", () => {
-  it("counts what works, shows every account and session, filters by state, and a card opens its session", () => {
-    const onOpen = vi.fn();
-    render(<LivePage sessions={sessions} bar={bar} runs={runs} accounts={[acc("work"), acc("side")]} nowMs={0} onOpen={onOpen} />);
+  it("has no accounts section; counts what works and filters the cards by state", () => {
+    render(<LivePage sessions={sessions} bar={bar} runs={runs} nowMs={0} onOpen={vi.fn()} />);
+    expect(screen.queryByRole("region", { name: "Accounts" })).toBeNull();
     const head = within(screen.getByRole("banner"));
     expect(head.getByText("1 working")).toBeTruthy();
     expect(head.getByText("1 need you")).toBeTruthy();
@@ -51,9 +63,23 @@ describe("the Live sessions page", () => {
     expect(cards()).toHaveLength(3);
     fireEvent.click(screen.getByRole("radio", { name: /^Needs you/ }));
     expect(cards().map((c) => c.dataset.liveSession)).toEqual(["claude/work/2"]);
-    fireEvent.click(cards()[0]);
-    expect(onOpen).toHaveBeenCalledWith("claude/work/2");
-    expect(within(screen.getByRole("region", { name: "Accounts" })).getAllByRole("button")).toHaveLength(2);
+  });
+
+  it("a card opens its info in a flyout — context, conversation, tokens — and Show session opens it", async () => {
+    const onOpen = vi.fn();
+    const read = vi.fn(async () => events);
+    render(<LivePage sessions={sessions} bar={bar} runs={runs} nowMs={3 * 3600_000} onOpen={onOpen} read={read} />);
+    await act(async () => fireEvent.click(document.querySelector<HTMLElement>('[data-live-session="claude/work/1"]')!));
+    const info = within(screen.getByRole("dialog", { name: /details$/ }));
+    expect(read).toHaveBeenCalledWith("claude/work/1");
+    expect(info.getByText("120,000 tokens")).toBeTruthy();
+    expect(info.getByText("3h")).toBeTruthy();
+    expect(within(info.getByRole("region", { name: "Conversation" })).getByText("Your messages").nextElementSibling?.textContent).toBe("2");
+    expect(within(info.getByRole("region", { name: "Tokens so far" })).getByText("Output").nextElementSibling?.textContent).toBe("300");
+    fireEvent.click(info.getByRole("button", { name: "Show session" }));
+    expect(onOpen).toHaveBeenCalledWith("claude/work/1");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 

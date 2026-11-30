@@ -79,6 +79,8 @@ export const BOARDS: Record<string, Board> = {
   arenas: { steps: [{ click: "Arenas" }] },
   // Live sessions (owner, 2026-11-30): the board of what runs now, from the stripe above Councils.
   live: { steps: [{ click: "Live sessions" }] },
+  /** A card opens the session's info in a flyout: context, conversation, tokens so far, work; its footer shows the session. */
+  "live-info": { steps: [{ click: "Live sessions" }, { click: "v3 engine: event store", nth: 1 }, { wait: 400 }] },
   councils: { steps: [{ click: "Councils" }] },
   panels: { steps: [{ click: "Panels" }] },
   tray: { scene: { view: "tray" } },

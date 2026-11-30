@@ -540,6 +540,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
       );
     },
     deliberation: { global: () => <DeliberationGlobalSlot />, chip: (key) => <DeliberationChipSlot key={key} sessionKey={key} /> },
+    conversation: async (key) => (await ipc.sessionTimeline(key, { from: 0 })).events,
     subagent: (parent, agentId) => <SubagentTranscript key={`${parent}#${agentId}`} parent={parent} agentId={agentId} />,
     board: (key, focus, onSession) => {
       const row = byKey.get(key);
