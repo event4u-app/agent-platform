@@ -11,12 +11,16 @@ const read = (module, file) => fs.readFileSync(path.join(APPS, module, file), "u
 
 const dispatched = (module) => new Set([...read(module, "src/index.ts").matchAll(/case "([a-z0-9_-]+)"/g)].map((m) => m[1]));
 
-/** `agent-switch <command> [<subcommand>]` of every help line, plus its flags. */
+/** Switch's own hand-over to Nexus (O7, R20): it reports whether Switch passes
+ *  its commands on, which has no meaning inside Nexus itself. */
+const SWITCH_ONLY = new Set(["nexus-bridge"]);
+
+/** `agent-switch|agent-nexus <command> [<subcommand>]` of every help line, plus its flags. */
 function documented(module) {
   const commands = new Set();
   const flags = new Set();
   for (const line of read(module, "tests/fixtures/cli-snapshots/help.txt").split("\n")) {
-    const m = /^\s*agent-switch ([a-z][a-z-]*)(.*?)(\s{2,}|$)/.exec(line);
+    const m = /^\s*agent-(?:switch|nexus) ([a-z][a-z-]*)(.*?)(\s{2,}|$)/.exec(line);
     if (!m) continue;
     commands.add(m[1]);
     for (const flag of m[2].match(/--[a-z][a-z-]*/g) ?? []) flags.add(`${m[1]} ${flag}`);
@@ -24,7 +28,7 @@ function documented(module) {
   return { commands, flags };
 }
 
-const missing = (from, into) => [...from].filter((x) => !into.has(x)).sort();
+const missing = (from, into) => [...from].filter((x) => !into.has(x) && !SWITCH_ONLY.has(x.split(" ")[0])).sort();
 
 test("the comparison sees Switch's commands", () => {
   assert.ok(dispatched("agent-switch").size > 50);
