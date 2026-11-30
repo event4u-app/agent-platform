@@ -47,6 +47,10 @@ jobs:
       # Contract tests (AGENT_SWITCH_CONTRACT_TESTS) stay opt-in / local — they need
       # a real Claude Code login and live network, so CI runs the unit suite only.
       - run: npm test
+      # One test starts both products on one state folder, so both must be built.
+      - name: Build both products
+        run: npm run build
+        working-directory: .
       - name: Contract with agent-config
         run: node --test ../../tests/contract/agent-config-link.test.mjs ../../tests/contract/approved-move.test.mjs ../../tests/contract/one-writer.test.mjs
         env:

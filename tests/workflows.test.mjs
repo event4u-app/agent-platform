@@ -31,6 +31,12 @@ test("workflow-level defaults and concurrency use no context they may not use", 
   }
 });
 
+test("the contract step runs after both products are built", () => {
+  const text = fs.readFileSync(path.join(DIR, "module-ci.yml"), "utf8");
+  const build = text.indexOf("      - name: Build both products\n        run: npm run build\n        working-directory: .\n");
+  assert.ok(build >= 0 && build < text.indexOf("tests/contract/"), "the contract tests need both builds");
+});
+
 test("every job of the module checks runs inside its module", () => {
   const text = fs.readFileSync(path.join(DIR, "module-ci.yml"), "utf8");
   const jobs = topLevel(text, "jobs").join("\n").split(/\n(?= {2}[a-z-]+:\n)/);

@@ -13,7 +13,8 @@ import { SERVICE_LABEL, SYSTEMD_UNIT, launchdPlist, schtasksCreateArgs } from ".
 import { PACKAGE_NAME, UPDATE_REPO } from "../src/updates.js";
 
 const MODULE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (...p: string[]) => fs.readFileSync(path.join(MODULE, ...p), "utf8");
+// A Windows checkout has CRLF line ends; the patterns below are written with LF.
+const read = (...p: string[]) => fs.readFileSync(path.join(MODULE, ...p), "utf8").replace(/\r\n/g, "\n");
 const json = (...p: string[]) => JSON.parse(read(...p));
 
 test("npm name is @event4u/agent-nexus in the manifest, the lockfile and the code", () => {
