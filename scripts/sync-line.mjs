@@ -72,7 +72,10 @@ function lastMoved(line, ref) {
 function movedCommit(line, oldTip) {
   const ref = `refs/heads/line/${line.id}`;
   const previous = lastMoved(line, ref);
-  if (previous && trailerOf(previous) === oldTip) return previous;
+  if (previous && trailerOf(previous) === oldTip) {
+    git(["update-ref", ref, previous]);
+    return previous;
+  }
   const subject = previous ? `chore(import): catch up ${line.branch}` : `chore(import): move ${line.branch} into ${line.dir}`;
   const commit = commitTree(
     movedTree(oldTip, line.dir),
