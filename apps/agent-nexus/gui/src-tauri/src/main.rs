@@ -229,6 +229,7 @@ fn main() {
             signin::signin_window_place,
             image_file::image_read,
             image_save::image_save,
+            image_save::image_export,
             cli::cli_execute,
             cli::cli_spawn,
             cli::cli_write,

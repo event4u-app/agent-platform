@@ -27,6 +27,7 @@ const COMMANDS: &[&str] = &[
     "signin_window_place",
     "image_read",
     "image_save",
+    "image_export",
     "cli_execute",
     "cli_spawn",
     "cli_write",
