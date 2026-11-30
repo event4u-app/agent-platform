@@ -173,10 +173,8 @@ export function LivePage({ sessions, bar, runs, nowMs, onOpen, read }: { session
   const open = cards.find((c) => c.key === picked) ?? null;
 
   return (
-    // With the info open, cards and info are two islands: the frame shows between them, as between the
-    // window's own islands — a thick, rounded divide, not a hairline (owner, 2026-11-30).
-    <div data-live-page="" className={cn("relative flex min-h-0 min-w-0 flex-1", open && "gap-1.5 bg-ac-frame")}>
-      <div data-live-scroll="" className={cn("min-w-0 flex-1 overflow-y-auto bg-ac-bg px-5 pb-8 pt-4", open && "rounded-r-[10px]")}>
+    <div data-live-page="" className="relative flex min-h-0 min-w-0 flex-1">
+      <div data-live-scroll="" className="min-w-0 flex-1 overflow-y-auto px-5 pb-8 pt-4">
         <header className="relative overflow-hidden rounded-[10px] border border-ac-line bg-ac-panel px-4 py-3">
           <div className="flex items-start gap-3">
             <span className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-ac-ok-tint text-ac-ok-text">
@@ -383,7 +381,7 @@ function SessionInfo({ c, nowMs, read, onClose, onOpen }: { c: LiveCard; nowMs: 
   const runs = (Object.keys(c.runs) as RunKind[]).filter((k) => c.runs[k]);
   return (
     // Beside the cards, not over them: the grid narrows and every card stays in view.
-    <div role="dialog" aria-label={`${c.title} — details`} className="flex w-[380px] shrink-0 flex-col overflow-hidden rounded-l-[10px] bg-ac-panel">
+    <div role="dialog" aria-label={`${c.title} — details`} className="flex w-[380px] shrink-0 flex-col border-l border-ac-line bg-ac-panel">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-ac-line px-4">
         <SessionStateIcon state={c.state} quiet={!!c.quiet} />
         <AppMono m={TOOL_MONO[c.tool]} />
