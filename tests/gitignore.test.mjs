@@ -1,6 +1,8 @@
 // Every `agents/` folder is ignored the same way: the root and each app carry the
 // same managed block, so a path that is local-only at the root is local-only in
-// an app too.
+// an app too. apps/agent-config is the exception (D5): it is the imported
+// event4u/agent-config repository, which tracks its agents/ tree and keeps its
+// own .gitignore, so nothing it tracks may be ignored here.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -9,7 +11,9 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const APPS = fs.readdirSync(path.join(ROOT, "apps"));
+/** Imported with its own .gitignore and a tracked agents/ tree; tested below. */
+const OWN_IGNORE = new Set(["agent-config"]);
+const APPS = fs.readdirSync(path.join(ROOT, "apps")).filter((app) => !OWN_IGNORE.has(app));
 const block = (file) => {
   const lines = fs.readFileSync(path.join(ROOT, file), "utf8").split("\n");
   const from = lines.indexOf("# event4u/agent-config");
@@ -53,5 +57,32 @@ test("agent artefacts outside the shared folders stay local-only", () => {
       const r = spawnSync("git", ["check-ignore", "--no-index", "-q", base + file], { cwd: ROOT });
       assert.equal(r.status, 0, `${base + file} is not ignored`);
     }
+  }
+});
+
+test("nothing agent-config tracks is ignored here, not its agents/ tree nor its shipped settings template", () => {
+  const tracked = [
+    "agents/evidence/run/probe.json",
+    "agents/map/code/map.json",
+    "agents/roadmaps/archive/probe.md",
+    "agents/roadmaps/later/probe.md",
+    "agents/roles/probe.md",
+    "agents/reference/probe.md",
+    "agents/reports/probe.md",
+    "agents/tickets/probe.md",
+    "agents/templates/agent-settings.example",
+    "agents/index.md",
+    "agents/.agent-tools.yml",
+    "agents/settings/.agent-user.yml",
+    "src/templates/minimal/.agent-settings.yml",
+  ].map((p) => `apps/agent-config/${p}`);
+  const r = spawnSync("git", ["-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index", "--stdin"], { cwd: ROOT, input: tracked.join("\n"), encoding: "utf8" });
+  assert.deepEqual(r.stdout.split("\n").filter(Boolean), []);
+});
+
+test("the agent-config exception reaches no other app", () => {
+  for (const file of ["apps/agent-switch/agents/evidence/probe.md", "apps/agent-nexus/agents/roadmaps/archive/probe.md", "apps/agent-switch/src/.agent-settings.yml"]) {
+    const r = spawnSync("git", ["check-ignore", "--no-index", "-q", file], { cwd: ROOT });
+    assert.equal(r.status, 0, `${file} is not ignored`);
   }
 });
