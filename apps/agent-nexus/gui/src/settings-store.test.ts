@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  getLimitAutoOpen,
+  setLimitAutoOpen,
   DEFAULT_REFRESH_MINUTES,
   getRefreshMinutes,
   setRefreshMinutes,
@@ -74,6 +76,18 @@ describe("getDevMode / setDevModeFlag", () => {
     expect(getDevMode()).toBe(true);
     setDevModeFlag(false);
     expect(getDevMode()).toBe(false);
+  });
+});
+
+describe("getLimitAutoOpen / setLimitAutoOpen", () => {
+  it("defaults to OFF: the decision sheet does not pop up by itself (owner, 2026-12-01)", () => {
+    expect(getLimitAutoOpen()).toBe(false);
+  });
+  it("only the literal 'on' turns it on", () => {
+    setLimitAutoOpen(true);
+    expect(getLimitAutoOpen()).toBe(true);
+    setLimitAutoOpen(false);
+    expect(getLimitAutoOpen()).toBe(false);
   });
 });
 
