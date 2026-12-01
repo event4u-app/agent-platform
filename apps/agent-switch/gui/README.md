@@ -17,17 +17,17 @@ lock — see `agents/roadmaps/skipped/road-to-agent-switch-autoswitch-rejected.m
 ## Develop
 
 ```bash
+pnpm install         # one install for the whole repository
 cd gui
-npm install
-npm test            # vitest — pure view-model transforms
-npm run tauri dev   # run the tray app (needs the Rust toolchain + a desktop session)
-npm run tauri build # package (.app/.dmg on macOS, .msi/.exe on Windows)
+pnpm test            # vitest — pure view-model transforms
+pnpm run tauri dev   # run the tray app (needs the Rust toolchain + a desktop session)
+pnpm run tauri build # package (.app/.dmg on macOS, .msi/.exe on Windows)
 ```
 
 ## Prerequisites (GUI only — the CLI core stays dependency-free)
 
 - Node ≥ 20 and the Rust toolchain (`rustc`/`cargo`).
-- A tray icon at `src-tauri/icons/icon.png` (generate with `npm run tauri icon <src>`).
+- A tray icon at `src-tauri/icons/icon.png` (generate with `pnpm run tauri icon <src>`).
 - Platform webview: macOS/Windows ship one; Linux needs `webkit2gtk`.
 
 The `agent-switch` binary must be installed on your shell `PATH` — `npm link`
