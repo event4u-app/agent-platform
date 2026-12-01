@@ -913,6 +913,13 @@ export function chatStart(route: Route, accounts: readonly Account[]): { profile
   return profile ? { profile } : null;
 }
 
+/** Which Claude account a chat started from a session (Investigate link) runs on: that
+ *  session's own when it is a Claude account still here and not disabled; else as a new chat. Pure. */
+export function chatStartFrom(from: { provider: string; profile: string }, route: Route, accounts: readonly Account[]): ReturnType<typeof chatStart> {
+  if (from.provider === "claude" && accounts.some((a) => a.tool === "claude" && a.name === from.profile && !a.disabled)) return { profile: from.profile };
+  return chatStart(route, accounts);
+}
+
 /** What the New-session dialog opens with: the project's last start, or — on
  *  the first start there — hosted by Agent Nexus (owner, 2026-11-26), your terminal where
  *  there is no tmux to host in. Pure. */

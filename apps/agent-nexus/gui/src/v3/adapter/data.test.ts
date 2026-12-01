@@ -5,7 +5,7 @@ import { emptyViewModel } from "../../vm/load.js";
 import type { Account, ViewModel } from "../../vm/types.js";
 import { DEFAULT_APPEARANCE } from "../themes/resolve.js";
 import { statusGroup } from "../sessions.js";
-import { chatStart, childrenOf, commitsWithoutPr, decisionFor, doneToday, hasOpenPr, initialPlan, lastStartFolder, nextStep, sessionKey, startCommand, startKey, toV3Data, windowLabel, worktreeOf, type AdapterEnv } from "./data.js";
+import { chatStart, chatStartFrom, childrenOf, commitsWithoutPr, decisionFor, doneToday, hasOpenPr, initialPlan, lastStartFolder, nextStep, sessionKey, startCommand, startKey, toV3Data, windowLabel, worktreeOf, type AdapterEnv } from "./data.js";
 import { emptyFeeds, type V3Feeds } from "./useFeeds.js";
 import { inStatus } from "../pages.js";
 
@@ -745,6 +745,15 @@ describe("start dialog routing", () => {
     expect(toV3Data(vm, targets("warp"), env()).newSession.facts.terminalApp).toBe("Terminal");
     expect(toV3Data(vm, targets(null), env()).newSession.facts.terminalApp).toBe("Terminal.app");
     expect(toV3Data(vm, emptyFeeds(), env()).newSession.facts.terminalApp).toBe("Terminal.app");
+  });
+
+  it("a chat started from a session's link keeps that session's Claude account; otherwise it starts as a new chat does", () => {
+    const accounts = [account("work", { isDefault: true }), account("side"), account("off", { disabled: true }), account("cx", { tool: "codex" })];
+    const route = { profile: "claude/work", why: [] };
+    expect(chatStartFrom({ provider: "claude", profile: "side" }, route, accounts)).toEqual({ profile: "side" });
+    expect(chatStartFrom({ provider: "claude", profile: "off" }, route, accounts)).toEqual({ profile: "work" });
+    expect(chatStartFrom({ provider: "claude", profile: "gone" }, route, accounts)).toEqual({ profile: "work" });
+    expect(chatStartFrom({ provider: "codex", profile: "cx" }, route, accounts)).toEqual({ profile: "work" });
   });
 
   it("a new chat never takes a route read for another tool", () => {
