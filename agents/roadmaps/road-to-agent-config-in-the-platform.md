@@ -101,7 +101,7 @@ failed with an invalid API key). Unanimous unless noted.
       verify: `nx show projects` lists them; a checked-in graph snapshot and a
       test that goes red when the graph changes unnoticed.
       Done in #12: nx 24.1.0, 7 projects, declared edges, graph snapshot test.
-- [ ] **1.4 A registry for every product** (P3): entries carry `kind`
+- [x] **1.4 A registry for every product** (P3): entries carry `kind`
       (`tauri`/`cli`), `dir`, `tagPrefix`, `npm`; `check-identity` reads Tauri
       config only for `tauri`; `check-boundaries` checks every product, `.rs`
       and `.css` included; `release-target` names prefixes from the registry;
@@ -109,6 +109,8 @@ failed with an invalid API key). Unanimous unless noted.
       verify: a fixture third `cli` product passes identity and release-target
       with no script change; planted imports between products, either way,
       turn the gate red.
+      Done in #13: kind/dir/tagPrefix/npm, boundaries across all products incl.
+      .rs/.css, fixture third product.
 - [ ] **1.5 CI by product, one result** (D4): a job computes affected products
       with Nx against the merge base; root files, lockfile, workflows and
       unknown paths select everything; an always-running `Platform result`
