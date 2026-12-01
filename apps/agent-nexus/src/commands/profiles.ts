@@ -80,7 +80,8 @@ import {
 import { Account, LoginGateDeps, Verdict, WRONG_ACCOUNT_EXIT, accountIn, commitStaged, discardStaging, idNamesAccount, judgeSignIn, loginGate, makeStaging, signedInAt, sweepStaleStaging } from "../staged-login.js";
 import { adoptPin, pinSignIn, pinnedElsewhere, readPinAt } from "../account-pin.js";
 import { effectiveAccount, runRefusal } from "../lease.js";
-import { appWindowWrapperScript, signInEscape, useAppWindow } from "../sign-in-window.js";
+import { appWindowWrapperScript, inAppTerminal, signInEscape, useAppWindow } from "../sign-in-window.js";
+import { APP_BUNDLE_ID, cancelRequest, createRequest, exitCodeFor, readRequest, signInViaApp, waitFor } from "../sign-in-requests.js";
 
 export function cmdAdd(providerId: ProviderId, name: string | undefined, browserId?: string, isolated = false, window?: string): void {
   if (!name) die(`usage: agent-nexus add [--provider ${providerId}] <profile> [--browser B] [--isolated]`);
@@ -281,6 +282,11 @@ const LOGIN_ARGS: Record<ProviderId, string[]> = {
 /** `mailLink`: true = `--mail-link`, false = `--no-mail-link`, "auto" = read the login mail when a mailbox takes this account's mail (owner, 2026-11-29). */
 export async function cmdLogin(providerId: ProviderId, name: string | undefined, browserId?: string, isolated = false, mailLink: boolean | "auto" = "auto", window?: string): Promise<void> {
   const n = requireProfile(providerId, name, "login");
+  // From a plain terminal the sign-in goes to the app's own window (owner, 2026-12-01); --window browser, --browser and --isolated keep it here.
+  if (providerId !== "antigravity" && !isolated && !browserId && window !== "browser" && !inAppTerminal()) {
+    const via = signInViaApp();
+    if (via) return loginViaApp(providerId, n, via);
+  }
   if (mailLink === true && providerId !== "claude") console.log("--mail-link is for Claude accounts; this sign-in runs as always.");
   const p = provider(providerId);
   if (window !== undefined && window !== "app" && window !== "browser") die("--window takes app or browser.");
@@ -373,6 +379,46 @@ export async function cmdLogin(providerId: ProviderId, name: string | undefined,
   if (sharesDefaultLogin(providerId, n)) setSharesDefaultLogin(providerId, n, false);
   const id = identity(providerId, n);
   console.log(`${providerId}/${n} is signed in${id ? ` as ${id}` : ""}.`);
+}
+
+/**
+ * `login` from a plain terminal: the app signs the account in, in its own
+ * window, through the same `login` run in its terminal (every check of a
+ * sign-in applies there). This waits for the app to take the request — a
+ * running app polls for it; an installed one not running is started — and
+ * then for the outcome, which it reports with `login`'s own exit codes.
+ */
+async function loginViaApp(providerId: ProviderId, n: string, via: "running" | "installed"): Promise<void> {
+  const flag = providerId === "claude" ? "" : ` --provider ${providerId}`;
+  const req = createRequest(providerId, n);
+  console.log(`Handing the sign-in of ${providerId}/${n} to the Agent Nexus app, to run in its own sign-in window...`);
+  const taken = () => (readRequest(req.id)?.state !== "open" ? true : null);
+  let picked = await waitFor(taken, via === "running" ? 8_000 : 1_000);
+  if (!picked && process.platform === "darwin") {
+    spawnSync("open", ["-b", APP_BUNDLE_ID], { stdio: "ignore" });
+    picked = await waitFor(taken, 45_000);
+  }
+  if (!picked || readRequest(req.id)?.state !== "taken" && readRequest(req.id)?.state !== "done") {
+    cancelRequest(req.id);
+    die(`the Agent Nexus app did not take the sign-in. Nothing was changed. Start the app and try again, or sign in in this account's browser: agent-nexus login ${n}${flag} --window browser`);
+  }
+  console.log("The app took it: finish the sign-in in its window.");
+  const done = await waitFor(() => {
+    const r = readRequest(req.id);
+    return r?.state === "done" && r.outcome ? r.outcome : null;
+  }, 30 * 60_000);
+  if (!done) die(`no answer from the app within 30 minutes. Check ${providerId}/${n} in the app.`);
+  const expected = identity(providerId, n);
+  const say: Record<typeof done, string> = {
+    verified: `${providerId}/${n} is signed in${expected ? ` as ${expected}` : ""}.`,
+    "wrong-account": `${providerId}/${n}: signed in to another account than ${expected ?? "the one it belongs to"}. Nothing was saved.`,
+    unfinished: `${providerId}/${n}: the sign-in was not finished. Nothing was changed.`,
+    cancelled: `${providerId}/${n}: the sign-in was closed in the app. Nothing was changed.`,
+    error: `${providerId}/${n}: the app could not read the account after the sign-in. Check it in the app.`,
+  };
+  (done === "verified" ? console.log : console.error)(say[done]);
+  const code = exitCodeFor(done);
+  if (code !== 0) process.exit(code);
 }
 
 /** Where `login` learns about rebinds and whether a stamp is confirmed. Codex's

@@ -273,6 +273,8 @@ const MAIN: (() => unknown)[] = [
   () => ipc.testMailbox("mb-1"),
   () => ipc.removeMailbox("mb-1"),
   () => ipc.listSwitchRequests(),
+  () => ipc.takeSignInRequests(),
+  () => ipc.finishSignInRequest("0123456789abcdef", "wrong-account"),
   () => ipc.decideSwitchRequest("req-1", "decline"),
   () => ipc.decideSwitchRequest("req-1", "approve", { to: "claude/home", how: "now", executed: "" }),
   () => ipc.decideSwitchRequest("req-1", "snooze", { how: "after-turn" }),

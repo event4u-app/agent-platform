@@ -313,6 +313,7 @@ async function main(): Promise<void> {
     case "picks": return cmdPicks(flags);
     case "limits": return cmdLimits(providerExplicit ? providerId : undefined, flags);
     case "switch": return cmdSwitch(positional[0], positional.slice(1), flags);
+    case "sign-in-request": return (await import("./commands/sign-in-request.js")).cmdSignInRequest(positional[0], positional.slice(1), flags);
     case "link": return cmdLink(positional[0], !!flags.json, positional[1]);
     case "pace": return cmdPace(positional[0], !!flags.json);
     case "protection": return cmdProtection(positional[0], positional.slice(1), flags);

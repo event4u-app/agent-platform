@@ -9,6 +9,8 @@ import * as path from "node:path";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "asw-state-"));
 process.env.AGENT_SWITCH_HOME = dir;
 process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
+// `login` from a plain terminal would hand its sign-in to a running or installed app (src/sign-in-requests.ts).
+process.env.AGENT_NEXUS_APP_SIGNIN = "off";
 
 // The opt-in runs against a real login or keychain say so themselves.
 if (process.platform === "darwin" && !process.env.AGENT_SWITCH_SWITCH_TESTS && !process.env.AGENT_SWITCH_CONTRACT_TESTS) {

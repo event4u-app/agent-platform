@@ -11,7 +11,7 @@ Provider defaults to claude; pass --provider codex|antigravity for the others.
 Run with no command to launch the tray/menubar GUI (single-instance).
 
   agent-nexus add [--provider P] <name> [--browser B]   create a profile and sign it in
-  agent-nexus login [--provider P] <name> [--browser <id>] [--window browser] [--mail-link|--no-mail-link]   sign an existing profile in again (after a sign-out / expired login); --browser opens the Claude sign-in in that browser; from the app it opens in Agent Nexus's sign-in window unless --window browser; the login mail's link opens by itself when a login mailbox is set up (--mail-link: say why when none is; --no-mail-link: never)
+  agent-nexus login [--provider P] <name> [--browser <id>] [--window browser] [--mail-link|--no-mail-link]   sign an existing profile in again (after a sign-out / expired login); --browser opens the Claude sign-in in that browser; from the app it opens in Agent Nexus's sign-in window unless --window browser; from a plain terminal it hands the sign-in to the app (running, or installed and started) and waits for the outcome (AGENT_NEXUS_APP_SIGNIN=off keeps it in the terminal); the login mail's link opens by itself when a login mailbox is set up (--mail-link: say why when none is; --no-mail-link: never)
   agent-nexus browsers [--json]               browsers --browser can open (macOS / Linux)
   agent-nexus browser open [--provider P] <name> [url] [--usage] [--new-window] [--browser B]   open the web home as that account, in its own browser seat
   agent-nexus browser list [--json] | link <name> <browser> <profile-dir> | unlink <name> | new-folder <name> [--browser B] [--yes]   browser seats; data separation is a convenience, not a security boundary
@@ -96,6 +96,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus picks [--limit N] [--json]      which account each wrapped start chose, and why
   agent-nexus limits [--provider P] [--json]  every account's limits from cache: usable or why not, and how fresh
   agent-nexus switch list|show|request|decide … [--json]   switch requests near a limit: raise one, or record your decision (first decision counts)
+  agent-nexus sign-in-request take --json | finish <id> <outcome>   the app's half of a sign-in \`login\` hands over from a plain terminal
   agent-nexus link [on|off|status] [--json]    let agent-config connect (default on)
   agent-nexus link executor [app|service]      who carries out a move answered in the app (default app)
   agent-nexus pace [on|off|status] [--json]    suggest a switch when accounts run at different paces (default on)

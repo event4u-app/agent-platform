@@ -56,7 +56,8 @@ export type Overlay =
   | { kind: "notifications" }
   /** Asks before the app quits; confirming quits. Restart never routes here. */
   | { kind: "quit" }
-  | { kind: "reauth"; accountId: string }
+  /** `requestId`: a sign-in `login` handed over from a plain terminal; the dialog starts it at once and reports back. */
+  | { kind: "reauth"; accountId: string; requestId?: string }
   /** "Browser for this account" (v3 window; road-to-a-browser-that-opens-as-the-account 4.3). */
   | { kind: "browser-seat"; accountId: string }
   | { kind: "fix"; checkId: string }

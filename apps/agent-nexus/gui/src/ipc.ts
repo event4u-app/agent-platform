@@ -1736,6 +1736,25 @@ export interface SwitchRequestRow {
   outcome?: { at: string; ok: boolean; detail: string; newSession?: string; resume?: string };
 }
 
+/** A sign-in `login` in a plain terminal handed to the app (src/sign-in-requests.ts in the CLI). */
+export interface SignInRequestRow {
+  id: string;
+  provider: string;
+  name: string;
+}
+export type SignInRequestOutcome = "verified" | "wrong-account" | "unfinished" | "cancelled" | "error";
+
+/** Open sign-in requests, taken by this call (each is returned once). */
+export async function takeSignInRequests(): Promise<SignInRequestRow[]> {
+  const rows = JSON.parse(await runCli(["sign-in-request", "take", "--json"]));
+  return Array.isArray(rows) ? rows : [];
+}
+
+/** The outcome of a taken sign-in request, for the waiting `login`. */
+export async function finishSignInRequest(id: string, outcome: SignInRequestOutcome): Promise<void> {
+  await runCli(["sign-in-request", "finish", id, outcome]);
+}
+
 /** Every switch request still on disk (open, decided and finished). */
 export async function listSwitchRequests(): Promise<SwitchRequestRow[]> {
   const rows = JSON.parse(await runCli(["switch", "list", "--all", "--json"]));
