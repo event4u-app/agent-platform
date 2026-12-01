@@ -9,3 +9,7 @@ packages:
 onlyBuiltDependencies:
   - esbuild
   - sharp
+
+# nx's install script only prepares its daemon; the runner works without it.
+ignoredBuiltDependencies:
+  - nx
