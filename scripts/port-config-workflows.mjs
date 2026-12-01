@@ -80,6 +80,18 @@ export const GATE_JOB = "release-gate";
 /** Gates over the pull request's commit range, not over a diff. */
 export const COMMIT_RANGE = /\blint_commit_subjects\b/;
 export const DIFF_BASE_STEP = "agent-config diff base (sync-line joins)";
+/**
+ * AC steps that do not run here until the cutover, by step name, with the
+ * reason. Owner decision 2026-12-01: check_kernel_edit_ratified takes its digest
+ * over a commit and refuses a package that is not the git top level. Until
+ * AC's repository stops being the only writer (6.2) it keeps running there in
+ * full; teaching it the subfolder is a governance change that must land in AC,
+ * ratified, before 6.2 (road-to-agent-config-in-the-platform 6.0).
+ */
+export const DEFERRED_STEPS = {
+  "Kernel / governance-hook edits carry a ratification artifact":
+    "check_kernel_edit_ratified needs the package at the git top level; it runs in event4u-app/agent-config until the cutover, see agents/roadmaps/road-to-agent-config-in-the-platform.md 6.0",
+};
 const BASE_SHA = "${{ github.event.pull_request.base.sha }}";
 const PINNED_BASE_SHA = "${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}";
 const RANGE_BASE_SHA = "${{ env.CONFIG_COMMIT_BASE || github.event.pull_request.base.sha }}";
@@ -220,6 +232,12 @@ function steps(job) {
   if (!isSeq(seq)) return;
   for (const step of seq.items) {
     if (!isMap(step)) continue;
+    const deferred = DEFERRED_STEPS[String(step.get("name") ?? "")];
+    if (deferred) {
+      step.set("run", `echo "::notice::Not run in the platform until the cutover: ${deferred}"`);
+      step.delete("env");
+      continue;
+    }
     const uses = String(step.get("uses") ?? "");
     const wd = step.get("working-directory");
     if (typeof wd === "string" && !wd.startsWith("/") && !wd.includes("${{")) setScalar(step, "working-directory", prefixPath(wd));

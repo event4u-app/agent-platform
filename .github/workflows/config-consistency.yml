@@ -836,28 +836,8 @@ jobs:
       # relative imports against the importing file.
       - name: Kernel / governance-hook edits carry a ratification artifact
         if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}
-          GIT_CONFIG_COUNT: '1'
-          GIT_CONFIG_KEY_0: diff.renames
-          GIT_CONFIG_VALUE_0: 'false'
-        run: |
-          GATE=src/scripts/check_kernel_edit_ratified.ts
-          BASE_DIR="$RUNNER_TEMP/ratification-base"
-          if git cat-file -e "$BASE_SHA:$GATE" 2>/dev/null; then
-            git worktree add --detach "$BASE_DIR" "$BASE_SHA" >/dev/null
-            echo "Judging with the BASE revision's gate ($BASE_SHA)."
-            npx tsx "$BASE_DIR/$GATE" --root "$PWD" --base-ref "$BASE_SHA"
-          else
-            # The bootstrap PR — the one that INTRODUCES the gate. There is no
-            # base copy to judge with, so the head's own gate runs and the
-            # independence of that run rests entirely on the ratification
-            # artifact and on human review of this PR. Stated loudly rather
-            # than hidden: this branch is sound exactly once.
-            echo "::warning::BOOTSTRAP — no gate at the base revision; running the head's copy."
-            echo "The independence of this run rests on the ratification artifact and human review."
-            ./scripts-run src/scripts/check_kernel_edit_ratified --base-ref "$BASE_SHA"
-          fi
+        run: |-
+          echo "::notice::Not run in the platform until the cutover: check_kernel_edit_ratified needs the package at the git top level; it runs in event4u-app/agent-config until the cutover, see agents/roadmaps/road-to-agent-config-in-the-platform.md 6.0"
 
       - name: Lint marketplace.json
         run: task lint-marketplace

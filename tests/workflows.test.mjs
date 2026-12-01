@@ -108,7 +108,7 @@ test("the changes job sees the whole history for the merge base", () => {
 
 // agent-config's workflows (road-to-agent-config-in-the-platform 4.5).
 import YAML from "yaml";
-import { CLASSES, COMMIT_RANGE, DIFF_BASE_STEP, GATE_JOB, portAll, targetName, actionCopy } from "../scripts/port-config-workflows.mjs";
+import { CLASSES, COMMIT_RANGE, DEFERRED_STEPS, DIFF_BASE_STEP, GATE_JOB, portAll, targetName, actionCopy } from "../scripts/port-config-workflows.mjs";
 
 const ROOT = path.join(DIR, "..", "..");
 const derivedFiles = () => FILES.filter(DERIVED);
@@ -247,4 +247,14 @@ test("the commit-subject lint takes the commit range base: a pinned first-import
   assert.equal(lint.env.BASE_SHA, "${{ env.CONFIG_COMMIT_BASE || github.event.pull_request.base.sha }}");
   const golden = steps.find((s) => /check_golden_intent/.test(s.run ?? ""));
   assert.equal(golden.env.BASE_SHA, "${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}");
+});
+
+test("the kernel-ratification step is deferred here until the cutover, and says so", () => {
+  const steps = load(targetName("consistency")).jobs[Object.keys(load(targetName("consistency")).jobs)[0]].steps;
+  const step = steps.find((s) => s.name === "Kernel / governance-hook edits carry a ratification artifact");
+  assert.ok(step, "the step is still there, by name");
+  assert.doesNotMatch(step.run, /scripts-run|tsx|\.ts\b/, "the gate is not invoked");
+  assert.match(step.run, /::notice::/);
+  assert.match(step.run, /road-to-agent-config-in-the-platform/);
+  assert.equal(DEFERRED_STEPS[step.name].length > 0, true);
 });
