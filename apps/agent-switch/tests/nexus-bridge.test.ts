@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { bridgeTarget, findNexus, type BridgeEnv } from "../src/nexus-bridge.js";
+import { bridgeTarget, findNexus, forwards, type BridgeEnv } from "../src/nexus-bridge.js";
 import { runDaemon } from "../src/daemon.js";
 import { ownRegistration, removeOwnManifest } from "../src/service.js";
 
@@ -158,4 +158,15 @@ test("the own registration is named by label and path, never read from the share
   assert.equal(ownRegistration("darwin", "/Users/u"), path.join("/Users/u", "Library", "LaunchAgents", "com.event4u.agent-switch.plist"));
   assert.equal(ownRegistration("linux", "/home/u"), path.join("/home/u", ".config", "systemd", "user", "agent-switch.service"));
   assert.equal(ownRegistration("win32", "C:\\Users\\u"), "schtasks:com.event4u.agent-switch");
+});
+
+test("forwards: flags between service and run keep the step-down local; replace and nexus-bridge stay; off keeps all", () => {
+  const on = {};
+  for (const argv of [["service", "run"], ["service", "--json", "run"], ["replace", "--yes"], ["nexus-bridge", "--json"], ["update"], ["uninstall"]]) {
+    assert.equal(forwards(argv, on), false, argv.join(" "));
+  }
+  for (const argv of [["list"], ["service", "status"], ["service", "--json", "status"], ["dir", "--guard"], []]) {
+    assert.equal(forwards(argv, on), true, argv.join(" ") || "(no command)");
+  }
+  assert.equal(forwards(["list"], { AGENT_SWITCH_BRIDGE: "off" }), false);
 });

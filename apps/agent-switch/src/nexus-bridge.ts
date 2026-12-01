@@ -102,13 +102,19 @@ export function findNexus(e: BridgeEnv): string | null {
   return null;
 }
 
+/** Whether this command goes to Agent Nexus when one is found. Flags may stand
+ *  between `service` and `run` (`service --json run`), as the parser allows. */
+export function forwards(argv: string[], vars: Record<string, string | undefined>): boolean {
+  if (bridgeOff(vars)) return false;
+  const [cmd] = argv;
+  if (cmd !== undefined && LOCAL.has(cmd)) return false;
+  if (cmd === "service" && argv.slice(1).find((a) => !a.startsWith("-")) === "run") return false;
+  return true;
+}
+
 /** The Nexus entry this command goes to, or null when it runs here. */
 export function bridgeTarget(argv: string[], e: BridgeEnv): string | null {
-  if (bridgeOff(e.vars)) return null;
-  const [cmd, sub] = argv;
-  if (cmd !== undefined && LOCAL.has(cmd)) return null;
-  if (cmd === "service" && sub === "run") return null;
-  return findNexus(e);
+  return forwards(argv, e.vars) ? findNexus(e) : null;
 }
 
 /** Whether Agent Nexus takes this machine's commands: the state `nexus-bridge` reports. */

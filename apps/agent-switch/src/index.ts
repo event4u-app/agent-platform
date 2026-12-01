@@ -13,7 +13,7 @@
  */
 
 import { ROOT, die, migrateLegacyLayout } from "./profiles.js";
-import { UNINSTALL_BESIDE_NEXUS, bridgeTarget, cmdBridge, findNexus, machineBridgeEnv, passOn } from "./nexus-bridge.js";
+import { UNINSTALL_BESIDE_NEXUS, bridgeTarget, cmdBridge, findNexus, forwards, machineBridgeEnv, passOn } from "./nexus-bridge.js";
 import { findProduct } from "./other-product.js";
 import { fenceRefusal } from "./ownership.js";
 import { GUARD_REFUSED_EXIT } from "./single-load.js";
@@ -22,7 +22,7 @@ import { runDoctor } from "./doctor.js";
 import { TOOL_IDS } from "./tooling.js";
 import { currentVersion } from "./updates.js";
 import { printCswapList } from "./cswap-list.js";
-import { cmdService } from "./service.js";
+import { cmdService, wideNexusEntry } from "./service.js";
 import { cmdReplace } from "./replace.js";
 import { cmdAppSettings, cmdApps, cmdDesktop, cmdLauncher, cmdOpen, cmdWeb } from "./commands/desktop.js";
 import { usage } from "./commands/help.js";
@@ -88,8 +88,12 @@ import { cmdAuthStatus, cmdAutoswitch, cmdProtection, cmdReset, cmdStatus, cmdUs
 const UNFENCED = new Set([
   "help", "--help", "-h", "version", "--version", "list", "ls", "--list", "status", "current", "whoami",
   "mappings", "doctor", "check-update", "check-updates", "shellenv", "auth-status", "limits", "usage",
-  "gui", "activate", "service",
+  "gui", "activate", "service", "nexus-bridge",
 ]);
+
+/** Fenced by Agent Nexus' owner record while Nexus is installed: the commands
+ *  that concern only this package still run here. */
+const BESIDE_NEXUS_LOCAL = new Set(["update", "upgrade"]);
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
@@ -112,7 +116,14 @@ async function main(): Promise<void> {
   if (cmd === "replace") return cmdReplace(flags);
   // While the other product owns the folder or a replace runs, only reading
   // commands run here; `uninstall --force` alone would delete every account.
-  const fenced = fenceRefusal(ROOT);
+  let fenced = fenceRefusal(ROOT);
+  if (fenced) {
+    // Nexus owns the folder but this CLI's own search missed it (another npm
+    // prefix): the daemon's wider search finds it, so commands reach it anyway.
+    const wide = wideNexusEntry();
+    if (wide && forwards(argv, process.env)) return passOn(wide, argv);
+    if (wide && cmd !== undefined && BESIDE_NEXUS_LOCAL.has(cmd)) fenced = null;
+  }
   if (fenced && cmd === "dir") {
     // The shell wrapper stops only on this exit code. Any other failure makes
     // it start claude or codex on the default login, outside every profile.

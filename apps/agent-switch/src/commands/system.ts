@@ -36,7 +36,7 @@ import { releaseNoteBlocks } from "../release-notes.js";
 import { launchGui, waitForExit } from "../gui-launch.js";
 import { checkForUpdate, fetchReleases, releasesNewerThan, selfUpdate, type ReleaseInfo } from "../updates.js";
 import { readPid, PIDFILE, processAlive } from "../daemon.js";
-import { serviceAfterUpdate, serviceInstallFromDisk, serviceTarget, serviceUninstall } from "../service.js";
+import { nexusInstalled, serviceAfterUpdate, serviceInstallFromDisk, serviceTarget, serviceUninstall } from "../service.js";
 import { removeAllLaunchers } from "../launchers.js";
 import { confirmAction, credentials, logActivity } from "./shared.js";
 
@@ -201,7 +201,9 @@ export async function cmdCheckUpdate(json = false): Promise<void> {
 
 /** `agent-switch update` — self-update to the latest published version via npm. */
 export async function cmdUpdate(): Promise<void> {
-  guardInstall();
+  // Beside Agent Nexus an update keeps this package's bridge current and sets up nothing.
+  const besideNexus = nexusInstalled();
+  if (!besideNexus) guardInstall();
   const c = await checkForUpdate();
   if (c.kind === "uptodate") return void console.log(`Already on the latest version (${c.current}).`);
   if (c.kind === "no-releases") return void console.log("No releases published yet — nothing to update to.");
@@ -209,7 +211,7 @@ export async function cmdUpdate(): Promise<void> {
   else console.log(`Update check failed (${c.message}); attempting \`npm install\` anyway…`);
   const code = selfUpdate();
   logActivity("update", null, code === 0 ? "self-update installed" : `self-update failed (exit ${code})`, "user ran `agent-switch update`", code === 0);
-  if (code === 0) await serviceAfterSelfUpdate();
+  if (code === 0 && !besideNexus) await serviceAfterSelfUpdate();
   process.exit(code);
 }
 

@@ -248,10 +248,30 @@ export function serviceRun(): void {
 export function nexusInstalled(): boolean {
   if (bridgeOff(process.env)) return false;
   if (nexusTakesOver() !== null) return true;
+  return wideNexusPackages().length > 0;
+}
+
+/** Nexus packages in every global npm folder the install check knows, also
+ *  outside this shell's PATH (another Node version's prefix). No tool is run. */
+function wideNexusPackages(): string[] {
   const base = machineProbeEnv();
   const extra = [path.dirname(process.execPath), "/opt/homebrew/bin", "/usr/local/bin"];
   const env = { ...base, env: { ...base.env, PATH: [base.env.PATH ?? base.env.Path ?? "", ...extra].filter(Boolean).join(path.delimiter) }, run: () => null };
-  return findProduct(env, NEXUS).some((f) => f.what.startsWith("npm package") && f.state === "installed");
+  return findProduct(env, NEXUS).filter((f) => f.what.startsWith("npm package") && f.state === "installed").map((f) => f.where);
+}
+
+/** The Nexus CLI the daemon's wider search finds, for a CLI fenced by Nexus'
+ *  owner record whose own search missed it. Null when there is none, or the
+ *  bridge is off. */
+export function wideNexusEntry(): string | null {
+  if (bridgeOff(process.env)) return null;
+  const near = nexusTakesOver();
+  if (near) return near;
+  for (const dir of wideNexusPackages()) {
+    const entry = path.join(dir, "dist", "index.js");
+    if (fs.existsSync(entry)) return entry;
+  }
+  return null;
 }
 
 /** The shared manifest goes only while it is ours. Moved aside first and read
