@@ -20,13 +20,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      # Builds both products (prepare); the GUI packages are not needed.
-      - run: npm ci --omit=optional
+          node-version-file: .node-version
+          cache: pnpm
+      # pnpm installs and builds both products (prepare); npm packs, as
+      # publish-npm.yml does. The GUI packages are not needed.
+      - run: pnpm install --frozen-lockfile --no-optional --filter ./apps/agent-switch --filter ./apps/agent-nexus
       # Packed on Linux, as publish-npm.yml publishes: Windows reports no execute
       # bit on dist/index.js, which each product's prepack check refuses.
       - name: Pack
@@ -54,7 +55,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .node-version
       - uses: actions/download-artifact@v4
         with:
           name: side-by-side-packs
