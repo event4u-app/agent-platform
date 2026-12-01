@@ -118,6 +118,7 @@
     { "id": "deactivate", "windows": ["main"], "args": ["deactivate", "--provider", { "v": "PROVIDER" }] },
     { "id": "hooks", "windows": ["main"], "args": ["hooks", { "one": ["install", "uninstall"] }] },
     { "id": "remove", "windows": ["main"], "args": ["remove", { "v": "PROFILE" }, "--provider", { "v": "PROVIDER" }, "--force"] },
+    { "id": "logout", "windows": ["main"], "args": ["logout", { "v": "PROFILE" }, "--provider", { "one": ["claude", "codex"] }, "--yes"] },
     { "id": "rename", "windows": ["main"], "args": ["rename", { "v": "PROFILE" }, { "v": "PROFILE" }, "--provider", { "v": "PROVIDER" }] },
     { "id": "browsers", "windows": ["main"], "args": ["browsers", "--json"] },
     { "id": "web", "spawn": true, "windows": ["main"], "args": ["web", { "v": "PROFILE" }] },

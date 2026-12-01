@@ -508,6 +508,26 @@ function sessionAt(cwd: string): ViewModel["sessions"][number] {
 }
 
 describe("Account sheet", () => {
+  it("signs a signed-in account out after a confirm, and keeps it (owner, 2026-12-01)", async () => {
+    const logoutAccount = vi.fn(() => Promise.resolve());
+    const removeAccount = vi.fn(() => Promise.resolve());
+    mount(fixture(), { overlay: { kind: "account", id: "claude:work" }, act: { logoutAccount, removeAccount } });
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Sign out …/ }));
+    expect(screen.getByText("Sign out of Claude · work?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(logoutAccount).toHaveBeenCalledWith("claude:work"));
+    expect(removeAccount).not.toHaveBeenCalled();
+  });
+
+  it("offers no sign-out for a signed-out account or for Antigravity", async () => {
+    mount(fixture(), { overlay: { kind: "account", id: "claude:personal" }, act: { logoutAccount: vi.fn() } });
+    expect(within(await screen.findByRole("dialog")).queryByRole("button", { name: /Sign out …/ })).toBeNull();
+    cleanup();
+    mount(fixture({ accounts: [acc("ag", { tool: "antigravity", id: "antigravity:ag" })] }), { overlay: { kind: "account", id: "antigravity:ag" }, act: { logoutAccount: vi.fn() } });
+    expect(within(await screen.findByRole("dialog")).queryByRole("button", { name: /Sign out …/ })).toBeNull();
+  });
+
   it("offers no Use for plain starts: the start strategy places new sessions, an account row starts one on that account (owner, 2026-11-26)", async () => {
     mount(fixture(), { overlay: { kind: "account", id: "claude:work" } });
     const dialog = await screen.findByRole("dialog");

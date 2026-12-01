@@ -43,6 +43,7 @@ import {
   cmdMarkShared,
   cmdAgentConfigRoot,
   cmdRemove,
+  cmdLogout,
   cmdRename,
   cmdRun,
   cmdUse,
@@ -288,6 +289,7 @@ async function main(): Promise<void> {
     case "web": return cmdWeb(positional[0]);
     case "sign-in-browser": return cmdSignInBrowser(positional[0], flags);
     case "remove": case "rm": return cmdRemove(providerId, positional[0], !!flags.force, !!flags.yes);
+    case "logout": return cmdLogout(providerId, positional[0], !!flags.yes);
     case "shellenv":
       return positional[0] === "install"
         ? cmdShellenv(flags.shell as string | undefined, "install", !!flags.json)

@@ -12,6 +12,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
 
   agent-nexus add [--provider P] <name> [--browser B]   create a profile and sign it in
   agent-nexus login [--provider P] <name> [--browser <id>] [--window browser] [--mail-link|--no-mail-link]   sign an existing profile in again (after a sign-out / expired login); --browser opens the Claude sign-in in that browser; from the app it opens in Agent Nexus's sign-in window unless --window browser; from a plain terminal it hands the sign-in to the app (running, or installed and started) and waits for the outcome (AGENT_NEXUS_APP_SIGNIN=off keeps it in the terminal); the login mail's link opens by itself when a login mailbox is set up (--mail-link: say why when none is; --no-mail-link: never)
+  agent-nexus logout [--provider P] <name> [--yes]   sign a profile out: its stored login is removed; the account, settings, sessions and pinned account stay (refused while sessions run or a rebind involves it)
   agent-nexus browsers [--json]               browsers --browser can open (macOS / Linux)
   agent-nexus browser open [--provider P] <name> [url] [--usage] [--new-window] [--browser B]   open the web home as that account, in its own browser seat
   agent-nexus browser list [--json] | link <name> <browser> <profile-dir> | unlink <name> | new-folder <name> [--browser B] [--yes]   browser seats; data separation is a convenience, not a security boundary

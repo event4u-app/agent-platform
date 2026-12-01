@@ -937,6 +937,11 @@ export async function removeProfile(provider: ProviderId, name: string): Promise
   await runCli(["remove", name, "--provider", provider, "--force"]);
 }
 
+/** Sign a profile out: its stored login goes; the account, settings, sessions and pinned account stay. */
+export async function logoutProfile(provider: ProviderId, name: string): Promise<void> {
+  await runCli(["logout", name, "--provider", provider, "--yes"]);
+}
+
 /** Rename a profile (name only; its tag is carried over). */
 export async function renameProfile(provider: ProviderId, from: string, to: string): Promise<void> {
   assertValidName(to);

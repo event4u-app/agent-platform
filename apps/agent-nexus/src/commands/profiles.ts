@@ -748,6 +748,40 @@ export function cmdWhoami(providerId: ProviderId, name?: string): void {
   console.log(identity(providerId, n) ?? "not logged in yet");
 }
 
+/**
+ * Sign a profile out without removing it (owner, 2026-12-01): only the stored
+ * login goes — Claude's Keychain entry and `.credentials.json`, Codex's
+ * `auth.json`. The account folder, its settings, sessions, stamp and pin stay,
+ * so the next `login` is judged against the account it belongs to. Refused while
+ * sessions run on it or a rebind involves it.
+ */
+export async function cmdLogout(providerId: ProviderId, name?: string, yes = false): Promise<void> {
+  const n = requireProfile(providerId, name, "logout");
+  if (providerId === "antigravity") die("Antigravity keeps its login in its own keychain under the profile's HOME; sign out in Antigravity itself.");
+  const cfg = configDir(providerId, n);
+  if (providerId === "claude") {
+    const pids = liveSessionPids(cfg);
+    if (pids.length > 0) die(`profile "${n}" has live Claude Code sessions (PIDs ${pids.join(", ")}). Close them first; nothing was changed.`);
+    const binding = readBinding(cfg);
+    if (binding) die(`profile "${n}" serves "${binding.boundToProfile}"'s account through a rebind. End it first: agent-nexus rebind --restore --profile ${n}`);
+    const borrower = borrowerOf(n);
+    if (borrower) die(`profile "${n}"'s account is lent to "${borrower}" through a rebind. End it first: agent-nexus rebind --restore --profile ${borrower}`);
+  }
+  const who = identity(providerId, n);
+  if (!(await confirmAction(`Sign ${providerId}/${n}${who ? ` (${who})` : ""} out? Its stored login is removed; the account, its settings and sessions stay.`, yes))) {
+    console.log("Cancelled — nothing changed.");
+    return;
+  }
+  await withProperLock(cfg, () => {
+    if (providerId === "claude") {
+      credentials.removeEntry(cfg);
+      fs.rmSync(path.join(cfg, ".credentials.json"), { force: true });
+    } else fs.rmSync(path.join(provider(providerId).configDirFor(cfg), "auth.json"), { force: true });
+  });
+  logActivity("settings", `${providerId}/${n}`, "signed out", "user ran `agent-nexus logout`");
+  console.log(`Signed ${providerId}/${n} out${who ? ` (${who})` : ""}. Sign in again: agent-nexus login ${n}${providerId === "claude" ? "" : ` --provider ${providerId}`}`);
+}
+
 export async function cmdRemove(providerId: ProviderId, name?: string, force = false, yes = false): Promise<void> {
   const n = requireProfile(providerId, name, "remove");
   if (activeFor(providerId) === n && !force) {
