@@ -14,7 +14,7 @@
 
 import { die, migrateLegacyLayout, ROOT } from "./profiles.js";
 import { fenceRefusal } from "./ownership.js";
-import { cmdBesideSwitch } from "./other-product.js";
+import { cmdBesideSwitch, findProduct, uninstallRefusal } from "./other-product.js";
 import { GUARD_REFUSED_EXIT } from "./single-load.js";
 import { parseArgs, parseExec, parseRun } from "./args.js";
 import { runDoctor } from "./doctor.js";
@@ -210,7 +210,12 @@ async function main(): Promise<void> {
     case "terminal-sync": return cmdTerminalSync(positional[0], !!flags.json);
     case "auto-reset": return cmdAutoReset(positional[0], !!flags.json);
     case "prompt-suggestions": return cmdPromptSuggestions(positional[0], !!flags.json);
-    case "uninstall": return cmdUninstall(flags);
+    case "uninstall": {
+      // The folder is Agent Switch's as much as ours while it is installed.
+      const refusal = uninstallRefusal(findProduct());
+      if (refusal) die(refusal);
+      return cmdUninstall(flags);
+    }
     case "replace": return cmdReplace(flags); // dispatched above; kept for the CLI reference
     case "run": {
       let r: ReturnType<typeof parseRun>;

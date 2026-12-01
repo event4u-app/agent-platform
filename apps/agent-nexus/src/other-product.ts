@@ -471,6 +471,16 @@ export function besideSwitch(found: Finding[]): BesideSwitch {
   };
 }
 
+/** Why `uninstall` must not run: it deletes the state folder, which an installed
+ *  Agent Switch keeps its accounts in too. Null when it may. */
+export function uninstallRefusal(found: Finding[]): string | null {
+  if (!besideSwitch(found).installed) return null;
+  return (
+    `${OTHER.name} is installed and uses the same state folder, so \`agent-nexus uninstall\` would delete its accounts too. ` +
+    `To remove only ${SELF.name}: npm uninstall -g ${SELF.npm}, and its desktop app. Nothing was changed.`
+  );
+}
+
 /** `agent-nexus beside-switch [--json]`. Reads only. */
 export function cmdBesideSwitch(json: boolean, env: ProbeEnv = machineProbeEnv()): void {
   const b = besideSwitch(findProduct(env, OTHER));

@@ -331,3 +331,13 @@ test("beside-switch: nothing installed, an old package, a bridged package, and l
   assert.deepEqual(O.besideSwitch([app]), { installed: true, bridged: false, remove: null }, "an app alone counts, but has no npm line");
   assert.deepEqual(O.besideSwitch([{ ...npmPkg(), state: "stale" }, { ...app, cache: true }]), { installed: false, bridged: false, remove: null }, "a stale trace or a cached copy is not an install");
 });
+
+test("uninstall refuses while Agent Switch is installed, whose accounts are in the same folder", () => {
+  const npmPkg = { state: "installed" as const, what: "npm package @event4u/agent-switch", where: "/x", remove: "npm uninstall -g @event4u/agent-switch", bridge: true as const };
+  assert.equal(O.uninstallRefusal([]), null);
+  assert.equal(O.uninstallRefusal([{ ...npmPkg, state: "stale" }]), null, "a stale trace holds no accounts");
+  const msg = O.uninstallRefusal([npmPkg])!;
+  assert.match(msg, /^Agent Switch is installed and uses the same state folder/);
+  assert.match(msg, /npm uninstall -g @event4u\/agent-nexus/);
+  assert.match(msg, /Nothing was changed/);
+});
