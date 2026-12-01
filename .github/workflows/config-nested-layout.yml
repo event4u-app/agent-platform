@@ -22,6 +22,7 @@ on:
     paths:
       - "apps/agent-config/src/scripts/**"
       - "apps/agent-config/src/config/**"
+      - "apps/agent-config/tests/scripts/**"
       - "apps/agent-config/scripts-run"
       - "apps/agent-config/package.json"
       - "apps/agent-config/package-lock.json"
@@ -34,6 +35,7 @@ on:
     paths:
       - "apps/agent-config/src/scripts/**"
       - "apps/agent-config/src/config/**"
+      - "apps/agent-config/tests/scripts/**"
       - "apps/agent-config/scripts-run"
       - "apps/agent-config/package.json"
       - "apps/agent-config/package-lock.json"
@@ -83,4 +85,7 @@ jobs:
       - name: Compare the gates at the root and nested at apps/agent-config
         env:
           SHARD: ${{ matrix.shard }}
-        run: ./scripts-run src/scripts/check_nested_layout --hoist --shard "${SHARD}/4"
+        # --timeout 600: check-gate-coverage re-runs every registered gate and
+        # measured 274 s on main against the 300 s default; a timeout in one
+        # layout reads as a layout difference.
+        run: ./scripts-run src/scripts/check_nested_layout --hoist --shard "${SHARD}/4" --timeout 600
