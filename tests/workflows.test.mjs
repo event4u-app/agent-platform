@@ -241,10 +241,10 @@ test("an agent-config job that does not check out the repository runs its shell 
   assert.ok(checked > 0, "the aggregate jobs (Tests result) are among them");
 });
 
-test("the commit-subject lint keeps the pull request's own base: a pinned first-import base would lint the platform's whole history", () => {
+test("the commit-subject lint takes the commit range base: a pinned first-import base would lint the platform's whole history, the plain base AC's", () => {
   const steps = load(targetName("commit-subjects")).jobs.lint.steps;
   const lint = steps.find((s) => COMMIT_RANGE.test(s.run ?? ""));
-  assert.equal(lint.env.BASE_SHA, "${{ github.event.pull_request.base.sha }}");
+  assert.equal(lint.env.BASE_SHA, "${{ env.CONFIG_COMMIT_BASE || github.event.pull_request.base.sha }}");
   const golden = steps.find((s) => /check_golden_intent/.test(s.run ?? ""));
   assert.equal(golden.env.BASE_SHA, "${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}");
 });
