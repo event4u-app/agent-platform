@@ -30,7 +30,8 @@
         "product:agent-nexus"
       ],
       "dependsOn": [
-        "agent-nexus"
+        "agent-nexus",
+        "packages-theme"
       ]
     },
     "agent-nexus-relay": {
@@ -68,6 +69,15 @@
       "tags": [
         "part:gui",
         "product:agent-switch"
+      ],
+      "dependsOn": [
+        "packages-theme"
+      ]
+    },
+    "packages-theme": {
+      "root": "packages/theme",
+      "tags": [
+        "scope:shared"
       ],
       "dependsOn": []
     }

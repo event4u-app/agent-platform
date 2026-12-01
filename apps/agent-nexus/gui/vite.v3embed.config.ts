@@ -3,10 +3,12 @@
 // `npm run v3-embed` → dist-v3embed/as-v3.js + as-v3.css. Not shipped with the app.
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { themeTokens } from "@event4u/theme/vite";
 import { fileURLToPath, URL } from "node:url";
 
 export default defineConfig({
-  plugins: [react()],
+  // themeTokens: the shared token block (packages/theme) in front of src/index.css.
+  plugins: [themeTokens(), react()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   define: { "process.env.NODE_ENV": JSON.stringify("production") },
   publicDir: false,

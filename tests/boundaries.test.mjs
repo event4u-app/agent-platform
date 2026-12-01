@@ -77,6 +77,26 @@ test("a missing Switch module fails instead of passing", () => {
   assert.equal(run("--root", fs.mkdtempSync(path.join(os.tmpdir(), "bounds-"))).status, 1);
 });
 
+const SHARED_PLANTED = {
+  "a product import by name": ["src/a.mjs", 'import { e } from "@event4u/agent-nexus";\n'],
+  "a product subpath import": ["src/a.mjs", 'import { e } from "@event4u/agent-switch/dist/api.js";\n'],
+  "agent-config by name": ["src/a.mjs", 'const ac = await import("@event4u/agent-config");\n'],
+  "a relative import into apps/": ["src/a.mjs", 'import { e } from "../../../apps/agent-nexus/src/engine.js";\n'],
+  "a stylesheet import into apps/": ["src/a.css", '@import "../../../apps/agent-switch/gui/src/index.css";\n'],
+};
+
+for (const [what, [file, text]] of Object.entries(SHARED_PLANTED)) {
+  test(`a shared package with ${what} is refused`, () => {
+    const r = run("--root", tree({ [`packages/theme/${file}`]: text }));
+    assert.equal(r.status, 1, r.stdout);
+    assert.ok(r.stderr.includes(`packages/theme/${file}`), r.stderr);
+  });
+}
+
+test("a shared package may import its own files and other packages", () => {
+  const r = run("--root", tree({ "packages/theme/src/a.mjs": 'import { b } from "./b.mjs";\nimport { c } from "../../util/src/c.mjs";\n', "packages/util/src/c.mjs": "export const c = 1;\n" }));
+  assert.equal(r.status, 0, r.stderr);
+});
 const INTO_SWITCH = {
   "a relative import": ["src/b.ts", 'import { a } from "../../agent-switch/src/a.js";\n'],
   "an import by package name": ["src/b.ts", 'import { a } from "@event4u/agent-switch/a";\n'],

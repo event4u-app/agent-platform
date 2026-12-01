@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The Nx project graph, reduced to what a reviewer must notice: each project's
-// folder, its product and part tags, and the projects it depends on. Nx runs
+// folder, its product, part and scope tags, and the projects it depends on. Nx runs
 // with no plugins and no source analysis (nx.json), so every edge here is an
 // `implicitDependencies` entry in a project.json.
 //
@@ -19,7 +19,7 @@ export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), ".."
 export const SNAPSHOT = path.join(ROOT, "tests", "fixtures", "nx-graph.json");
 export const UPDATE = "node scripts/nx-graph.mjs --write";
 
-const OWN_TAG = /^(product|part):/;
+const OWN_TAG = /^(product|part|scope):/;
 
 function normalize(nodes) {
   const projects = {};
@@ -28,7 +28,8 @@ function normalize(nodes) {
     projects[name] = {
       root: n.root,
       tags: n.tags.filter((t) => OWN_TAG.test(t)).sort(),
-      dependsOn: n.deps.filter((d) => !d.startsWith("npm:")).sort(),
+      // A workspace dependency in package.json and its implicitDependencies entry are one edge.
+      dependsOn: [...new Set(n.deps.filter((d) => !d.startsWith("npm:")))].sort(),
     };
   }
   return { projects };

@@ -2,6 +2,7 @@
 // declared, tags from the product registry, and a graph that cannot change
 // without the snapshot changing with it.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
@@ -45,6 +46,12 @@ test("tags follow scripts/products.mjs", () => {
   const { projects } = declaredGraph();
   const byProduct = new Map(Object.keys(PRODUCTS).map((name) => [name, []]));
   for (const [name, p] of Object.entries(projects)) {
+    if (p.root.startsWith("packages/")) {
+      // Shared code: no product, one scope, never an edge to a product.
+      assert.deepEqual(p.tags, ["scope:shared"], `${name} under packages/ is tagged scope:shared only`);
+      assert.deepEqual(p.dependsOn.filter((d) => !projects[d]?.root.startsWith("packages/")), [], `${name} depends on a product`);
+      continue;
+    }
     const products = p.tags.filter((t) => t.startsWith("product:")).map((t) => t.slice("product:".length));
     assert.equal(products.length, 1, `${name} needs exactly one product: tag`);
     assert.ok(byProduct.has(products[0]), `${name} names product ${products[0]}, which scripts/products.mjs does not know`);
@@ -63,3 +70,16 @@ test("the declared graph equals the snapshot", () => {
 test("Nx computes the snapshot graph", { skip: nxBinary() ? false : "nx is not installed (pnpm install)" }, () => {
   assert.equal(serialize(nxGraph()), snapshot(), stale("The graph `nx graph` computes"));
 });
+
+test("a changed token marks the theme package and both GUIs affected", { skip: nxBinary() ? false : "nx is not installed (pnpm install)" }, () => {
+  const r = spawnSync(nxBinary(), ["show", "projects", "--affected", "--files=packages/theme/tokens/event4u-agent-tokens.json", "--json"], {
+    cwd: ROOT,
+    encoding: "utf8",
+    shell: process.platform === "win32",
+    env: { ...process.env, NX_DAEMON: "false", NX_NO_CLOUD: "true", NX_TUI: "false" },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const affected = JSON.parse(r.stdout);
+  for (const name of ["packages-theme", "agent-switch-gui", "agent-nexus-gui"]) assert.ok(affected.includes(name), `${name} is not affected: ${affected.join(", ")}`);
+});
+

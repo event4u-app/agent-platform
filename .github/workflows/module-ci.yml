@@ -15,7 +15,7 @@ on:
         default: false
         type: boolean
       design-tokens:
-        description: "Also check the generated design-token file"
+        description: "Also run the checks of the shared theme package (packages/theme)"
         required: false
         default: false
         type: boolean
@@ -141,9 +141,15 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
-      # The generated token file must match the vendored shared token source.
+      # The GUIs build their token CSS from packages/theme: its generators stay
+      # byte-identical to the files they replaced, and contrast and the theme
+      # role contract hold.
       - if: ${{ inputs.design-tokens }}
-        run: node scripts/design-tokens.mjs --check
+        run: node --test "test/*.test.mjs"
+        working-directory: packages/theme
+      - if: ${{ inputs.design-tokens }}
+        run: node bin/theme.mjs check
+        working-directory: packages/theme
       - name: Install the workspace
         run: pnpm install --frozen-lockfile
         working-directory: .

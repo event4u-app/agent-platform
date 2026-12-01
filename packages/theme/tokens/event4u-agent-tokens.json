@@ -1,6 +1,6 @@
 {
   "_version": 1,
-  "$description": "Canonical design tokens for the event4u agent tooling — ONE source consumed by two independent GUIs via build-time generators: agent-config's Preact settings GUI (build-ac.mjs → src/ui/tokens.css, hex CSS vars, W3C draft names) and agent-nexus's React/Tailwind/shadcn GUI (build-as.mjs → shadcn :root block, HSL channels). Homed in agent-config: it owns the W3C-draft naming and the more complete surface ladder; a third repo was rejected for a two-consumer problem (roadmap decision). W3C Design Tokens draft shape, canonical values in hex/rgba. `_version` is bumped on ANY value change — a token change is a visual breaking change for the embedded view; the embed provenance strip may surface a host/AC token-version mismatch. Accent family: event4u orange (brand #d15c38, hue 14 / sat 62) with per-theme surface-adjusted lightness so every text role clears WCAG AA on every surface step — measured derivation in tokens/s0.1-contrast-verdict.md. Council convergence 2026-07-27 (claude-sonnet-4-5 + gpt-4o, 2 rounds): one shared warning (AC amber), one shared ladder (AC near-black + sidebar step), light sidebar reuses an existing step instead of inventing a fifth value.",
+  "$description": "Canonical design tokens for the event4u agent tooling — ONE source consumed by two independent GUIs via build-time generators: agent-config's Preact settings GUI (build-ac.mjs → src/ui/tokens.css, hex CSS vars, W3C draft names) and agent-switch's React/Tailwind/shadcn GUI (build-as.mjs → shadcn :root block, HSL channels). Homed in agent-config: it owns the W3C-draft naming and the more complete surface ladder; a third repo was rejected for a two-consumer problem (roadmap decision). W3C Design Tokens draft shape, canonical values in hex/rgba. `_version` is bumped on ANY value change — a token change is a visual breaking change for the embedded view; the embed provenance strip may surface a host/AC token-version mismatch. Accent family: event4u orange (brand #d15c38, hue 14 / sat 62) with per-theme surface-adjusted lightness so every text role clears WCAG AA on every surface step — measured derivation in tokens/s0.1-contrast-verdict.md. Council convergence 2026-07-27 (claude-sonnet-4-5 + gpt-4o, 2 rounds): one shared warning (AC amber), one shared ladder (AC near-black + sidebar step), light sidebar reuses an existing step instead of inventing a fifth value.",
   "brand": {
     "orange": {
       "$type": "color",
@@ -17,7 +17,7 @@
       "sidebar": {
         "$type": "color",
         "$value": "#232427",
-        "$description": "Sidebar chrome step above surface-hover — added for agent-nexus's setup-hub redesign; unused by agent-config's own chrome today."
+        "$description": "Sidebar chrome step above surface-hover — added for agent-switch's setup-hub redesign; unused by agent-config's own chrome today."
       },
       "border": { "$type": "color", "$value": "rgba(255, 255, 255, 0.09)" },
       "border-strong": { "$type": "color", "$value": "rgba(255, 255, 255, 0.22)" },

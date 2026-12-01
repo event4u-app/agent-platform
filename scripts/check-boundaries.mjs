@@ -78,8 +78,18 @@ for (const product of products) {
     for (const value of reaches(file, product.home, others, mayName.has(file))) problems.push(`${shown(file)}: ${value}`);
   }
 }
+// agent-config becomes a product here at the cutover (roadmap 6.2); shared code
+// may not name it already. Shared code reaches into nothing under apps/ either,
+// a folder no product registers yet included.
+const AGENT_CONFIG = { module: "agent-config", npm: "@event4u/agent-config", dir: "apps/agent-config", home: path.join(root, "apps", "agent-config") };
+const sharedOthers = products.some((p) => p.npm === AGENT_CONFIG.npm) ? products : [...products, AGENT_CONFIG];
+const apps = path.join(root, "apps");
 for (const file of walk(shared)) {
-  for (const value of reaches(file, shared, products, false)) problems.push(`${shown(file)}: ${value}`);
+  const found = new Set(reaches(file, shared, sharedOthers, false));
+  for (const [, value] of fs.readFileSync(file, "utf8").matchAll(QUOTED)) {
+    if (/^\.\.?(\/|\\|$)/.test(value) && inside(path.resolve(path.dirname(file), value), apps)) found.add(value);
+  }
+  for (const value of found) problems.push(`${shown(file)}: ${value}`);
 }
 
 if (problems.length) {
