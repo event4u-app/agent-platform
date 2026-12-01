@@ -53,6 +53,11 @@ threshold puts on the brake:
   **Continue on another account**, or `agent-nexus takeover <session> --to <account>`.
   After a live switch the session runs on at once.
 - The brake lifts by itself when the window resets.
+- When the account is free again, the sessions its limit stopped carry on — the
+  ones the brake paused and the ones Claude Code ended on its usage limit — unless
+  they already did by themselves. A session Agent Nexus hosts is typed into, a
+  chat in the app gets the message from the app, and a session in your own
+  terminal waits for one message from you; the "free again" notice says which.
 
 A session started before the hooks were installed does not have them; it pauses
 from its next start. The app does not open the move dialog by itself; Settings ›

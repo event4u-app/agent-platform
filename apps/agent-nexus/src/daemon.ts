@@ -64,7 +64,8 @@ import {
 } from "./notify.js";
 import { readEvents, eventFile } from "./hooks.js";
 import { activeProtectionNotice, autoContinueState, readProtection } from "./protection.js";
-import { guardHooksInstalled, syncGuard, tripped } from "./guard.js";
+import { guardHooksInstalled, readGuard, syncGuard, tripped } from "./guard.js";
+import { queueResume, resumeCandidates, resumeOne, type ResumeAction } from "./after-limit.js";
 import { readSettings } from "./hooks.js";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { appendActivity } from "./activity.js";
@@ -537,6 +538,47 @@ export function continueHosted(key: string): true | string {
   }
 }
 
+/**
+ * An account is free again: the Claude sessions its limit stopped go on — the
+ * ones the brake paused and the ones Claude ended on `rate_limit` — unless they
+ * are gone or already working again. Hosted ones are typed into; for the rest
+ * the app gets a request (it sends it into a chat it holds). Counts by action.
+ */
+export function resumeAfterReset(name: string, now: number = Date.now()): Record<ResumeAction, number> {
+  const cfg = configDir("claude", name);
+  const ids = resumeCandidates(readGuard(cfg), readEvents(eventFile(ROOT, "claude", name)), now - RESUME_LOOKBACK_MS);
+  const counts: Record<ResumeAction, number> = { gone: 0, working: 0, typed: 0, queued: 0 };
+  if (ids.length === 0) return counts;
+  const live = new Set(liveSessionsHere(cfg).map((s) => s.sessionId));
+  const working = new Set(activeSessionsHere(cfg, now).map((s) => s.sessionId));
+  const host = TmuxHost.available() ? new TmuxHost(ROOT) : null;
+  for (const id of ids) {
+    const key = `claude/${name}/${id}`;
+    const action = resumeOne(key, { live: live.has(id), working: working.has(id) }, {
+      type: (k, text) => {
+        if (!host) throw new Error("no hosted sessions here");
+        typeIntoHosted(host, new InputLeases(ROOT), k, { id: `daemon-${process.pid}`, pid: process.pid, kind: "daemon" }, text);
+      },
+      queue: (k, text) => void queueResume(k, text, now),
+    });
+    counts[action]++;
+  }
+  return counts;
+}
+
+/** How far back a `rate_limit` stop counts for the window that just reset: a 5-hour window and its slack. */
+export const RESUME_LOOKBACK_MS = 6 * 3_600_000;
+
+/** The "free again" notice, with what happened to the sessions the limit stopped. Pure. */
+export function freeAgainMessage(key: string, c: Record<ResumeAction, number> | null): string {
+  const base = `${key} is free again — its limit has reset.`;
+  if (!c || c.typed + c.queued === 0) return base;
+  const parts: string[] = [];
+  if (c.typed) parts.push(`${c.typed} session${c.typed === 1 ? "" : "s"} Agent Nexus hosts carried on`);
+  if (c.queued) parts.push(c.queued === 1 ? "1 session carries on in the app's chat, or waits for one message in your own terminal" : `${c.queued} sessions carry on in the app's chat, or wait for one message in your own terminal`);
+  return `${base} ${parts.join("; ")}.`;
+}
+
 /** The live sessions as the executor sees them, the way the app does: a Claude
  *  account is busy while its host registry lists a running session. */
 export function liveMoveContext(): MoveContext {
@@ -922,7 +964,10 @@ async function pollProvider(
     if (provider === "codex") snapshot = await maybeAutoRedeem(name, snapshot, state, log);
     if (freedAfterReset(state.profiles[key], snapshot, thresholdOf(name), Date.now())) {
       log(`reset: ${key} is free again`);
-      notify({ kind: "info", title: "Limit reset", message: `${key} is free again — its limit has reset.`, key: `free-again:${key}` });
+      // The sessions the limit stopped carry on, unless Claude already resumed them itself.
+      const resumed = provider === "claude" ? resumeAfterReset(name) : null;
+      if (resumed && resumed.typed + resumed.queued > 0) log(`reset: ${key} resumed — typed ${resumed.typed}, handed to the app ${resumed.queued}, already working ${resumed.working}`);
+      notify({ kind: "info", title: "Limit reset", message: freeAgainMessage(key, resumed), key: `free-again:${key}` });
     }
     delete state.fetchFailingSince[key];
     if (state.notifiedFetchFail[key]) {
