@@ -82,6 +82,7 @@ export const COMMIT_RANGE = /\blint_commit_subjects\b/;
 export const DIFF_BASE_STEP = "agent-config diff base (sync-line joins)";
 const BASE_SHA = "${{ github.event.pull_request.base.sha }}";
 const PINNED_BASE_SHA = "${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}";
+const RANGE_BASE_SHA = "${{ env.CONFIG_COMMIT_BASE || github.event.pull_request.base.sha }}";
 /** A job that measures against the pull request's base. */
 const DIFF_SCOPED = /base\.sha|base_ref|base\.ref|origin\/main|merge-base|--base\b|--baseline\b|resolve_lint_scope|fetch-depth: 0/;
 
@@ -224,15 +225,15 @@ function steps(job) {
     if (typeof wd === "string" && !wd.startsWith("/") && !wd.includes("${{")) setScalar(step, "working-directory", prefixPath(wd));
     // A commit-range gate judges the pull request's own commits: from the
     // pinned base of a first import its range would be the platform's whole
-    // history, so it keeps the pull request's base.
+    // history, and from the plain base it would be AC's whole history, so it
+    // takes the commit range base (the base plus AC's old tip).
     const commitRange = COMMIT_RANGE.test(String(step.get("run") ?? ""));
-    for (const key of commitRange ? [] : ["run"]) {
-      const node = step.get(key, true);
-      if (isScalar(node) && typeof node.value === "string" && node.value.includes(BASE_SHA)) node.value = node.value.split(BASE_SHA).join(PINNED_BASE_SHA);
-    }
-    for (const key of commitRange ? [] : ["env", "with"]) {
+    const to = commitRange ? RANGE_BASE_SHA : PINNED_BASE_SHA;
+    const node = step.get("run", true);
+    if (isScalar(node) && typeof node.value === "string" && node.value.includes(BASE_SHA)) node.value = node.value.split(BASE_SHA).join(to);
+    for (const key of ["env", "with"]) {
       const map = step.get(key, true);
-      if (isMap(map)) for (const pair of map.items) if (isScalar(pair.value) && pair.value.value === BASE_SHA) pair.value.value = PINNED_BASE_SHA;
+      if (isMap(map)) for (const pair of map.items) if (isScalar(pair.value) && pair.value.value === BASE_SHA) pair.value.value = to;
     }
     const run = step.get("run", true);
     if (isScalar(run) && typeof run.value === "string" && relativeGitDiff(run.value) !== run.value) run.value = relativeGitDiff(run.value);

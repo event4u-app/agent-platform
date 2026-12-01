@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { resolve } from "../scripts/config-diff-base.mjs";
+import { commitBase, resolve } from "../scripts/config-diff-base.mjs";
 
 const SCRIPTS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts");
 const ENV = {
@@ -86,6 +86,25 @@ test("a catch-up is measured from the join of the previous old tip: what AC chan
   assert.deepEqual(relDiff(f.platform, r.base), ["src/later.ts"]);
 });
 
+const subjects = (repo, base, head) => git(repo, "log", "--no-merges", "--format=%s", `${base}..${head}`).split("\n").filter(Boolean);
+
+test("the commit range of a join leaves out AC's own history and keeps the platform's commits", () => {
+  const f = fixture();
+  const joined = sync(f);
+  const first = resolve(f.platform, f.before, joined);
+  assert.ok(subjects(f.platform, f.before, joined).includes("feat: config"), "against the plain base AC's history is in the range");
+  const firstRange = subjects(f.platform, commitBase(f.platform, f.before, first.tip), joined);
+  assert.deepEqual(firstRange.filter((s) => s.startsWith("feat:")), []);
+  assert.ok(firstRange.length >= 1, "the import's own move commit stays in the range");
+  commit(f.ac, "feat: later", { "src/later.ts": "later\n" });
+  const head = commit(f.platform, "fix: a platform edit", { "README.md": "platform 3\n" }) && sync(f);
+  const r = resolve(f.platform, joined, head);
+  assert.equal(r.kind, "catch-up");
+  const range = subjects(f.platform, commitBase(f.platform, joined, r.tip), head);
+  assert.ok(range.includes("fix: a platform edit"));
+  assert.ok(!range.includes("feat: later"), "the caught-up AC commit is AC's, not the pull request's");
+});
+
 test("an ordinary agent-config pull request keeps its merge base", () => {
   const f = fixture();
   const joined = sync(f);
@@ -112,7 +131,7 @@ test("--pin points origin/main at the base and keeps it there across a fetch", (
   assert.equal(run.status, 0, run.stderr);
   const base = resolve(f.platform, f.before, head).base;
   assert.equal(git(f.platform, "rev-parse", "origin/main"), base);
-  assert.equal(fs.readFileSync(ghEnv, "utf8"), `CONFIG_DIFF_BASE=${base}\n`);
+  assert.match(fs.readFileSync(ghEnv, "utf8"), new RegExp(`^CONFIG_DIFF_BASE=${base}\nCONFIG_COMMIT_BASE=[0-9a-f]{40}\n$`));
   const shimDir = fs.readFileSync(ghPath, "utf8").trim();
   const fetched = spawnSync("git", ["fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main"], {
     cwd: f.platform,

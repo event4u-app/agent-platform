@@ -26,7 +26,8 @@
 //
 // Prints kind=… and base=…. With --pin (first-import and catch-up only) it
 // points refs/remotes/origin/<branch> and origin/main at that base, exports
-// CONFIG_DIFF_BASE through $GITHUB_ENV, and puts a git shim first on
+// CONFIG_DIFF_BASE through $GITHUB_ENV (with CONFIG_COMMIT_BASE, the base
+// for commit-range gates: see commitBase), and puts a git shim first on
 // $GITHUB_PATH that re-pins both refs after any fetch, so a gate's own
 // `git fetch origin main` cannot take the base back. An ordinary pull request
 // changes nothing.
@@ -77,16 +78,30 @@ export function resolve(root, base, head = "HEAD", { fetch = false } = {}) {
       .map((l) => l.trim().split(/\s+/))
       .find(([, t]) => t === tip)?.[0];
     if (!moved) return { kind: "n/a", base: null, why: `no moved commit for old tip ${tip.slice(0, 9)} between base and head` };
-    return { kind: "first-import", base: moved };
+    return { kind: "first-import", base: moved, tip };
   }
   const joins = git(root, ["log", "--merges", "--fixed-strings", `--grep=${JOIN}`, "--format=%H %P", base]).out.split("\n").filter(Boolean);
   const join = joins.map((l) => l.split(" ")).find(([, , second]) => second && trailer(root, second) === before)?.[0];
   if (!join) return { kind: "n/a", base: null, why: `no join of old tip ${before.slice(0, 9)} in the base's history` };
-  return { kind: "catch-up", base: join };
+  return { kind: "catch-up", base: join, tip };
+}
+
+/** A commit that has both the pull request's base and AC's old tip as parents:
+ *  `<it>..<head>` is the pull request's own commits, without AC's history,
+ *  which a join brings and AC's commit-range gates judged in AC long ago. */
+export function commitBase(root, base, tip) {
+  const tree = git(root, ["rev-parse", `${base}^{tree}`]).out;
+  const r = spawnSync("git", ["commit-tree", tree, "-p", base, "-p", tip, "-m", "agent-config commit range base"], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, GIT_AUTHOR_NAME: "config-diff-base", GIT_AUTHOR_EMAIL: "config-diff-base@localhost", GIT_COMMITTER_NAME: "config-diff-base", GIT_COMMITTER_EMAIL: "config-diff-base@localhost" },
+  });
+  if (r.status !== 0) throw new Error(`cannot write the commit range base: ${r.stderr}`);
+  return r.stdout.trim();
 }
 
 /** Points the refs at `base` and keeps them there across fetches. */
-export function pin(root, base, branch, env = process.env) {
+export function pin(root, base, branch, env = process.env, rangeBase = null) {
   const refs = [...new Set([`refs/remotes/origin/${branch}`, "refs/remotes/origin/main"])];
   for (const r of refs) if (!git(root, ["update-ref", r, base]).ok) throw new Error(`cannot set ${r}`);
   const realGit = spawnSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
@@ -112,7 +127,7 @@ export function pin(root, base, branch, env = process.env) {
     { mode: 0o755 },
   );
   if (env.GITHUB_PATH) fs.appendFileSync(env.GITHUB_PATH, `${dir}\n`);
-  if (env.GITHUB_ENV) fs.appendFileSync(env.GITHUB_ENV, `CONFIG_DIFF_BASE=${base}\n`);
+  if (env.GITHUB_ENV) fs.appendFileSync(env.GITHUB_ENV, `CONFIG_DIFF_BASE=${base}\n${rangeBase ? `CONFIG_COMMIT_BASE=${rangeBase}\n` : ""}`);
   return { refs, shim: path.join(dir, "git") };
 }
 
@@ -127,7 +142,7 @@ function main(argv) {
   console.log(`kind=${r.kind}\nbase=${r.base ?? ""}${r.why ? `\nwhy=${r.why}` : ""}`);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `kind=${r.kind}\nbase=${r.base ?? ""}\n`);
   if (argv.includes("--pin") && (r.kind === "first-import" || r.kind === "catch-up")) {
-    const { refs } = pin(root, r.base, arg(argv, "--branch") || "main");
+    const { refs } = pin(root, r.base, arg(argv, "--branch") || "main", process.env, commitBase(root, arg(argv, "--base"), r.tip));
     console.log(`pinned ${refs.join(", ")} to ${r.base.slice(0, 9)} for agent-config's diff-scoped gates`);
   }
   return 0;
