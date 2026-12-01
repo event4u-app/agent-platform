@@ -539,3 +539,4 @@ CI goes red. Reproducibility is the proof.
 - [Us vs the category](us-vs-the-category.md) — how it compares.
 - [Showcase](showcase.md) — worked examples.
 - [Governance advantage](governance-advantage.md) — the governance argument in full.
+
