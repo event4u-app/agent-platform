@@ -44,6 +44,13 @@ jobs:
           # `git log base..head` returns the actual PR commits, not
           # the shallow-default single commit.
           fetch-depth: 0
+      - name: agent-config diff base (sync-line joins)
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BRANCH: ${{ github.base_ref }}
+        run: node scripts/config-diff-base.mjs --base "$PR_BASE" --branch "$PR_BRANCH" --fetch --pin
 
       - name: Fetch base ref
         if: github.event_name == 'pull_request'
@@ -72,7 +79,7 @@ jobs:
       - name: Run commit-subject lint
         if: github.event_name == 'pull_request'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
@@ -88,7 +95,7 @@ jobs:
       - name: Golden scenarios changed with a stated intent
         if: github.event_name == 'pull_request'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |

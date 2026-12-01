@@ -44,6 +44,13 @@ jobs:
           # inside the steps would re-introduce the auth-extraheader fetch race
           # this workflow documents, so the depth is set once, here.
           fetch-depth: 0
+      - name: agent-config diff base (sync-line joins)
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BRANCH: ${{ github.base_ref }}
+        run: node scripts/config-diff-base.mjs --base "$PR_BASE" --branch "$PR_BRANCH" --fetch --pin
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -414,7 +421,7 @@ jobs:
         # would vanish from a base...merge diff.
         if: github.event_name == 'pull_request'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -o pipefail
@@ -523,7 +530,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           ./scripts-run src/scripts/check_completion_review \
-            --advisory --base "${{ github.event.pull_request.base.sha }}" || {
+            --advisory --base "${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}" || {
             rc=$?
             if [ "$rc" = "2" ]; then
               echo "::warning::check_completion_review internal error — degraded advisory mode, allowing"
@@ -550,7 +557,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           ./scripts-run src/scripts/dispatch_r2_reviewer \
-            --verify-current --base "${{ github.event.pull_request.base.sha }}" || {
+            --verify-current --base "${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}" || {
             rc=$?
             if [ "$rc" = "2" ]; then
               echo "::warning::dispatch_r2_reviewer --verify-current internal error — degraded advisory mode, allowing"
@@ -756,7 +763,7 @@ jobs:
         # #1059 class, which is the reason this step exists.
         if: github.event_name == 'pull_request'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           # From git, not `gh pr diff`: that refuses a PR over 300 files, and
@@ -793,7 +800,7 @@ jobs:
         # no `git fetch` (and no auth-extraheader race) is involved.
         if: github.event_name == 'pull_request'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}
         run: |
           ./scripts-run src/scripts/check_kernel_rule_bundle --base-ref "$BASE_SHA"
 
@@ -830,7 +837,7 @@ jobs:
       - name: Kernel / governance-hook edits carry a ratification artifact
         if: github.event_name == 'pull_request'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}
           GIT_CONFIG_COUNT: '1'
           GIT_CONFIG_KEY_0: diff.renames
           GIT_CONFIG_VALUE_0: 'false'

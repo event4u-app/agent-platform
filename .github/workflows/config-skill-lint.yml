@@ -73,6 +73,13 @@ jobs:
           # commits — without this the widened scope resolves to nothing and
           # the gate goes blind again through a different door.
           fetch-tags: true
+      - name: agent-config diff base (sync-line joins)
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BRANCH: ${{ github.base_ref }}
+        run: node scripts/config-diff-base.mjs --base "$PR_BASE" --branch "$PR_BRANCH" --fetch --pin
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -246,6 +253,13 @@ jobs:
           # commits — without this the widened scope resolves to nothing and
           # the gate goes blind again through a different door.
           fetch-tags: true
+      - name: agent-config diff base (sync-line joins)
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BRANCH: ${{ github.base_ref }}
+        run: node scripts/config-diff-base.mjs --base "$PR_BASE" --branch "$PR_BRANCH" --fetch --pin
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
