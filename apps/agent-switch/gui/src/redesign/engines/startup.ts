@@ -17,7 +17,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { activateCli, applyAutostartDefault, bridgeStatus, setMinimizeToDock, shareOff, shareOn, shareStatus, stopAutostartBesideNexus, type ShareStatus } from "../../ipc.js";
+import { activateCli, applyAutostartDefault, bridgeStatus, setMinimizeToDock, shareOff, shareOn, shareStatus, type ShareStatus } from "../../ipc.js";
 import { getMinimizeToDock, getShareGlobal, getShareSource } from "../../settings-store.js";
 import { useAS } from "../../vm/store.js";
 
@@ -75,7 +75,6 @@ export function useStartupEngines(): string | null | undefined {
       .then(async (b) => {
         if (!b.active) return claim();
         setRefused(BESIDE_NEXUS);
-        await stopAutostartBesideNexus().catch(() => {});
       })
       .finally(() => setActivated(true));
   }, []);

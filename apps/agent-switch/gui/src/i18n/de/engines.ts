@@ -29,8 +29,7 @@ export const engines: { readonly [K in keyof typeof en]: string } = {
   "engines.notice.usageFetchFailedBody": "Die Nutzungslimits für {profile} ließen sich nicht abrufen.",
   "engines.notice.usageFetchFailedOutage":
     "Die Nutzungslimits für {profile} ließen sich seit {minutes} Min. nicht abrufen. Die letzten bekannten Werte bleiben stehen.",
-  "engines.bridge.title": "Agent Nexus übernimmt das Wechseln",
-  "engines.bridge.body": "Agent Nexus ist für diesen Benutzer installiert. Agent Switch reicht seine Befehle daran weiter, deine Konten, Ordner und Limits findest du also in Agent Nexus.",
+  "engines.bridge.body": "Agent Nexus ist auch installiert und übernimmt das Wechseln; diese App arbeitet darüber. Eines der beiden reicht: Du kannst Agent Switch entfernen (npm uninstall -g @event4u/agent-switch) oder beide behalten.",
   "engines.bridge.open": "Agent Nexus öffnen",
   "engines.bridge.openFailed": "Agent Nexus hat sich nicht geöffnet: {error}",
 };

@@ -37,4 +37,6 @@ export const engines = {
   "engines.notice.usageFetchFailedTitle": "Usage fetch failed",
   "engines.notice.usageFetchFailedBody": "Could not fetch usage limits for {profile}.",
   "engines.notice.usageFetchFailedOutage": "Could not fetch usage limits for {profile} for {minutes} min. Keeping the last known values.",
+  "engines.besideSwitch.body": "Agent Switch is installed too and passes its commands on to Agent Nexus. One of the two is enough: you can remove it with {remove}, or keep both.",
+  "engines.besideSwitch.bodyApp": "Agent Switch is installed too. One of the two is enough: you can remove its app, or keep both.",
 } as const;

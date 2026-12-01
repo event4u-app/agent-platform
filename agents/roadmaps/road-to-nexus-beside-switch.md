@@ -35,7 +35,7 @@ desktop apps) behave the same in all three:
 | F1 | Nexus ships the command `agent-nexus` only; its app, terminal, hooks, MCP command and status line call `agent-nexus`. Shared identifiers stay: `~/.agent-switch`, `AGENT_SWITCH_*`, keychain names, file markers, the theme id. | `apps/agent-nexus/tests/identity.test.ts`; `tests/side-by-side.test.mjs` |
 | F2 | An installed Switch passes every command except `version`, `update`, `check-update`, `uninstall` and `nexus-bridge` on to the Nexus CLI beside it (same `node_modules`) or on PATH, with the same Node, unchanged, with its exit code. A checkout never does, unless `AGENT_SWITCH_BRIDGE=on`. | `apps/agent-switch/src/nexus-bridge.ts`; its test |
 | F3 | Switch's daemon steps down at start and within 15 s beside Nexus (found by the bridge's search or in any global npm folder the install check knows, plus `/opt/homebrew` and `/usr/local`) and removes its own registration by label and path; the shared manifest only while it is still Switch's. Nexus' daemon waits up to 60 s for a Switch holding the daemon lock, then exits with a failure so the service manager retries. | `apps/agent-switch/src/daemon.ts`, `service.ts` `serviceStepDown`, `nexusInstalled`, `removeOwnManifest`; `apps/agent-nexus/src/daemon.ts` `acquireOrAwait` |
-| F4 | Switch's app shows a pointer to Nexus and turns its own launch at login off. | `apps/agent-switch/gui/src/redesign/engines/gate.test.tsx` |
+| F4 | Both apps stay usable side by side. Switch's app opens its window, which works through Nexus and starts no engine, with a bar pointing to Nexus; Nexus' app shows a bar while Switch is installed (`agent-nexus beside-switch`). Each bar says one of the two is enough and closes. Launch at login is left as the user set it. | `gate.test.tsx` in both apps; `apps/agent-nexus/tests/other-product.test.ts` |
 | F5 | Nexus accepts a Switch package that carries `dist/nexus-bridge.js` and refuses an older one with the way to update it. | `apps/agent-nexus/tests/other-product.test.ts` |
 | F6 | Hooks are found by their marker and the status line by the recorded command, both shared, so a reinstall from either side replaces the other's entry. A shell line that calls `agent-switch` is noted by Nexus' doctor (it works only while Switch is installed), and `agent-nexus shellenv install` adds Nexus's own. | `src/hooks.ts`, `src/statusline.ts` `ownershipFor`, `src/doctor.ts` in Nexus |
 | F7 | Not run anywhere yet: a real global install of both, on any platform. | — |
@@ -46,12 +46,12 @@ desktop apps) behave the same in all three:
 - [ ] **1.1 Switch, then Nexus.** With accounts, a pool, a folder rule and usage
       history in Switch: install Nexus; Switch's service is gone and Nexus' runs;
       `agent-switch list`, `agent-switch dir --guard` from a shell line and a
-      Claude hook reach Nexus; the Switch app shows the pointer.
+      Claude hook reach Nexus; both apps show their info bar.
       verify: `agents/evidence/side-by-side-<date>.md` per platform (macOS,
       Linux, Windows) with the commands and their output; accounts, pool, rule and
       history unchanged.
 - [ ] **1.2 Nexus, then Switch.** Install Switch beside a running Nexus; Switch
-      never registers a service; its app shows the pointer from the first start.
+      never registers a service; its app shows the info bar from the first start.
       verify: same file, same three platforms.
 - [ ] **1.3 Remove Nexus, keep Switch.** After `npm uninstall -g
       @event4u/agent-nexus`, `agent-switch` runs alone again. Its service was

@@ -5,11 +5,10 @@ import { emptyViewModel } from "../../vm/load.js";
 import { ASProvider } from "../../vm/store.js";
 import { ClaimGate } from "./gate.js";
 
-const h = vi.hoisted(() => ({ refuse: null as string | null, started: 0, settle: null as null | (() => void), bridge: false, autostartOff: 0, claimed: 0 }));
+const h = vi.hoisted(() => ({ refuse: null as string | null, started: 0, settle: null as null | (() => void), bridge: false, claimed: 0 }));
 vi.mock("../../ipc.js", async (orig) => ({
   ...(await orig<typeof import("../../ipc.js")>()),
   bridgeStatus: async () => ({ active: h.bridge, nexus: h.bridge ? "/n/dist/index.js" : null }),
-  stopAutostartBesideNexus: async () => void h.autostartOff++,
   activateCli: () =>
     new Promise((resolve, reject) => {
       h.claimed++;
@@ -40,7 +39,6 @@ beforeEach(() => {
   h.started = 0;
   h.settle = null;
   h.bridge = false;
-  h.autostartOff = 0;
   h.claimed = 0;
 });
 afterEach(cleanup);
@@ -66,14 +64,23 @@ describe("ClaimGate", () => {
     expect(screen.queryByText("window")).toBeNull();
   });
 
-  it("beside an Agent Nexus that takes the commands, claims nothing, starts no engine and points to Nexus", async () => {
+  it("beside an Agent Nexus that takes the commands, opens the window with an info bar, claims nothing and starts no engine", async () => {
     h.bridge = true;
     mount();
     await waitFor(() => expect(screen.getByRole("button", { name: "Open Agent Nexus" })).toBeTruthy());
     await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByText("window")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toMatch(/One of the two is enough/);
     expect(h.claimed).toBe(0);
     expect(h.started).toBe(0);
-    expect(h.autostartOff).toBe(1);
-    expect(screen.queryByText("window")).toBeNull();
+  });
+
+  it("the info bar beside Agent Nexus closes and leaves the window", async () => {
+    h.bridge = true;
+    mount();
+    const close = await screen.findByRole("button", { name: "Dismiss" });
+    close.click();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Open Agent Nexus" })).toBeNull());
+    expect(screen.getByText("window")).toBeTruthy();
   });
 });

@@ -448,11 +448,6 @@ export async function openNexus(): Promise<void> {
   await runCli(["gui"]);
 }
 
-/** Beside Agent Nexus this app does not start at login; Nexus's does. */
-export async function stopAutostartBesideNexus(): Promise<void> {
-  if (await autostartIsEnabled()) await autostartDisable();
-}
-
 /** `shellenv install`: add the loader line to the user's shell startup file. */
 export async function installShellIntegration(): Promise<{ shell: string; file: string; alreadyInstalled: boolean }> {
   return JSON.parse(await runCli(["shellenv", "install", "--json"]));

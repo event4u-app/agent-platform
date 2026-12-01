@@ -1065,6 +1065,17 @@ export async function setProfileLabel(provider: ProviderId, name: string, label:
   await runCli(["label", name, label ?? "none", "--provider", provider]);
 }
 
+/** Whether Agent Switch is installed too (`agent-nexus beside-switch`). A CLI
+ *  without the command, or one that fails, answers that it is not. */
+export async function besideSwitch(): Promise<{ installed: boolean; bridged: boolean; remove: string | null }> {
+  try {
+    const o = JSON.parse(await runCli(["beside-switch", "--json"]));
+    return { installed: o.installed === true, bridged: o.bridged === true, remove: typeof o.remove === "string" ? o.remove : null };
+  } catch {
+    return { installed: false, bridged: false, remove: null };
+  }
+}
+
 /** `activate`: terminals and the background service use the CLI this window
  *  runs. With `auto` (the start-up claim) a source-checkout CLI — the dev build
  *  under `task gui:dev` — claims nothing and reports `skipped`. */

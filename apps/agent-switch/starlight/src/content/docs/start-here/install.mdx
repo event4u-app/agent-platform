@@ -56,8 +56,10 @@ again.
 - **Agent Nexus runs the background service.** The service of Agent Switch
   removes its own registration when it sees Agent Nexus (within 15 seconds when
   it was already running).
-- **The desktop app points to Agent Nexus** instead of opening its own window,
-  and no longer starts at login.
+- **The desktop app keeps working**, through Agent Nexus, and shows a bar that
+  Agent Nexus is installed. One of the two is enough, so the bar says how to
+  remove Agent Switch and opens Agent Nexus, but you may keep both, for example
+  to try them side by side.
 - **`agent-switch uninstall` refuses**, because it would delete the folder
   Agent Nexus keeps its accounts in. Remove Agent Switch with
   `npm uninstall -g @event4u/agent-switch` instead.
