@@ -270,3 +270,188 @@ test("a dirty worktree is refused", () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /uncommitted/);
 });
+
+// A third line from a second source: agent-config, imported beside the two old
+// lines with its own tag namespace, its tracked agents/ tree and its lockfile.
+
+const OVERLAY = "scripts/import/agent-config.project.json";
+const MANIFEST = "tests/fixtures/imported/agent-config.json";
+
+/** The fixture above plus a second old repository and the platform files the config line needs. */
+function configFixture() {
+  const f = fixture();
+  commit(f.old, "switch plans and a map", { "agents/map/code.json": "map\n", "agents/roadmaps/plan.md": "plan\n" });
+  const ac = path.join(f.root, "ac");
+  fs.mkdirSync(ac);
+  git(ac, "init", "-q", "-b", "main");
+  commit(ac, "config", {
+    "src/cli.ts": body("cli"),
+    "package.json": '{\n  "name": "@x/config",\n  "version": "1.0.0"\n}\n',
+    "package-lock.json": "config lock\n",
+    "SECURITY.md": "report\n",
+    ".gitignore": "/node_modules/\n",
+    ".github/workflows/ci.yml": "config ci\n",
+    ".github/dependabot.yml": "updates\n",
+    "agents/evidence/run.md": "evidence\n",
+    "agents/map/code.json": "config map\n",
+    "agents/roadmaps/archive/done.md": "done\n",
+    "agents/templates/settings.example": "example\n",
+    "src/templates/minimal/.agent-settings.yml": "settings\n",
+  });
+  git(ac, "tag", "1.0.0");
+  commit(ac, "more config", { "src/more.ts": body("more") });
+  git(ac, "tag", "1.1.0");
+  commit(f.platform, "the platform keeps agent maps local and defines the config project", {
+    ".gitignore": "agents/tmp/\n/apps/*/agents/*\n!/apps/*/agents/roadmaps/\n/apps/*/agents/roadmaps/*/\n",
+    [OVERLAY]: '{\n  "name": "agent-config"\n}\n',
+  });
+  return { ...f, ac };
+}
+
+const syncConfig = (f, ...args) =>
+  spawnSync(process.execPath, [SCRIPT, "--line", "config", "--source", f.ac, ...args], { cwd: f.platform, env: ENV, encoding: "utf8" });
+
+test("a line of a second source is imported with its tracked agents tree, its lockfile and its own tag namespace", () => {
+  const f = configFixture();
+  assert.equal(sync(f).status, 0, "the old lines first, as before");
+  const r = syncConfig(f);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+
+  assert.deepEqual(files(f.platform, "HEAD", "apps/agent-config"), [
+    "apps/agent-config/.github/dependabot.yml",
+    "apps/agent-config/.gitignore",
+    "apps/agent-config/SECURITY.md",
+    "apps/agent-config/agents/evidence/run.md",
+    "apps/agent-config/agents/map/code.json",
+    "apps/agent-config/agents/roadmaps/archive/done.md",
+    "apps/agent-config/agents/templates/settings.example",
+    "apps/agent-config/package-lock.json",
+    "apps/agent-config/package.json",
+    "apps/agent-config/project.json",
+    "apps/agent-config/src/cli.ts",
+    "apps/agent-config/src/more.ts",
+    "apps/agent-config/src/templates/minimal/.agent-settings.yml",
+  ]);
+  assert.deepEqual(files(f.platform, "HEAD", "apps/agent-switch/agents"), ["apps/agent-switch/agents/roadmaps/plan.md"], "the old lines still drop what the platform keeps local");
+  assert.equal(git(f.platform, "show", "HEAD:apps/agent-config/project.json"), '{\n  "name": "agent-config"\n}', "the platform's project file is placed beside the import");
+  assert.deepEqual(git(f.platform, "tag").split("\n").sort(), ["legacy/config/1.0.0", "legacy/config/1.1.0", "legacy/switch/1.0.0"]);
+  assert.equal(git(f.platform, "status", "--porcelain"), "", "the worktree follows HEAD");
+  assert.match(git(f.platform, "log", "--follow", "--format=%s", "--", "apps/agent-config/src/cli.ts"), /^config$/m);
+  assert.match(r.stdout, /config: left at the old root, port by hand: \.github\/workflows\/ci\.yml/);
+  assert.match(r.stdout, /config: inert below apps\/agent-config: \.github\/dependabot\.yml/);
+
+  const manifest = JSON.parse(git(f.platform, "show", `HEAD:${MANIFEST}`));
+  assert.equal(manifest.oldTip, git(f.ac, "rev-parse", "main"));
+  assert.equal(manifest.sourceFiles, 13);
+  assert.deepEqual(manifest.stripped, [".github/workflows/ci.yml"]);
+  assert.deepEqual(manifest.dropped, []);
+  assert.equal(manifest.files, 12);
+  assert.deepEqual(manifest.platformFiles, ["project.json"]);
+});
+
+test("--line config touches neither old line", () => {
+  const f = configFixture();
+  const r = syncConfig(f);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(files(f.platform, "HEAD", "apps/agent-switch").length, 0);
+  assert.equal(files(f.platform, "HEAD", "apps/agent-nexus").length, 0);
+  assert.ok(files(f.platform, "HEAD", "apps/agent-config").length > 0);
+  assert.deepEqual(git(f.platform, "tag").split("\n").sort(), ["legacy/config/1.0.0", "legacy/config/1.1.0"]);
+});
+
+test("catch-up of the second source brings its commits into its module only", () => {
+  const f = configFixture();
+  assert.equal(sync(f).status, 0);
+  assert.equal(syncConfig(f).status, 0);
+  commit(f.ac, "later config work", { "src/cli.ts": body("cli") + "more\n", "agents/evidence/later.md": "later\n", ".github/workflows/ci.yml": "config ci 2\n" });
+  git(f.ac, "tag", "1.2.0");
+  const before = git(f.platform, "rev-parse", "HEAD");
+
+  const r = syncConfig(f);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(git(f.platform, "diff", "--name-only", before, "HEAD").split("\n"), [
+    "apps/agent-config/agents/evidence/later.md",
+    "apps/agent-config/src/cli.ts",
+    MANIFEST,
+  ]);
+  assert.match(r.stdout, /config: port by hand: \.github\/workflows\/ci\.yml/);
+  assert.ok(git(f.platform, "tag").split("\n").includes("legacy/config/1.2.0"));
+  const manifest = JSON.parse(fs.readFileSync(path.join(f.platform, MANIFEST), "utf8"));
+  assert.equal(manifest.oldTip, git(f.ac, "rev-parse", "main"));
+  assert.equal(manifest.files, 13);
+  assert.equal(syncConfig(f, "--check").status, 0);
+  assert.equal(sync(f, "--check").status, 0, "the old lines are still complete");
+});
+
+test("in a fresh clone a line finds its own moved commits, not another line's of the same branch name", () => {
+  const f = configFixture();
+  assert.equal(sync(f).status, 0);
+  assert.equal(syncConfig(f).status, 0);
+  git(f.platform, "branch", "-D", "line/switch", "line/nexus", "line/config");
+  const head = git(f.platform, "rev-parse", "HEAD");
+  assert.equal(syncConfig(f).status, 0, "nothing new");
+  assert.equal(sync(f).status, 0, "nothing new");
+  assert.equal(git(f.platform, "rev-parse", "HEAD"), head);
+
+  git(f.platform, "branch", "-D", "line/switch", "line/nexus", "line/config");
+  commit(f.ac, "later config work", { "src/later.ts": body("later") });
+  commit(f.old, "later main work", { "src/main-only.ts": body("main-only") + "more\n" });
+  const before = git(f.platform, "rev-parse", "HEAD");
+  const r = syncConfig(f);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(git(f.platform, "diff", "--name-only", before, "HEAD").split("\n"), ["apps/agent-config/src/later.ts", MANIFEST]);
+  assert.equal(sync(f).status, 0);
+  assert.match(fs.readFileSync(path.join(f.platform, "apps/agent-switch/src/main-only.ts"), "utf8"), /more/);
+  assert.equal(files(f.platform, "HEAD", "apps/agent-switch/src/later.ts").length, 0);
+});
+
+test("--check of the second source fails while one of its commits is missing here", () => {
+  const f = configFixture();
+  assert.equal(syncConfig(f).status, 0);
+  commit(f.ac, "not yet synced", { "src/x.ts": body("x") });
+  const r = syncConfig(f, "--check");
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /config: 1 commit\(s\) of main missing here/);
+});
+
+test("an unknown line is refused", () => {
+  const f = configFixture();
+  const r = spawnSync(process.execPath, [SCRIPT, "--line", "nope", "--source", f.ac], { cwd: f.platform, env: ENV, encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /unknown line nope/);
+});
+
+test("the platform's project file must exist before the second source is imported", () => {
+  const f = configFixture();
+  git(f.platform, "rm", "-q", OVERLAY);
+  git(f.platform, "commit", "-q", "-m", "no project file");
+  const r = syncConfig(f);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, new RegExp(OVERLAY.replace(/[/.]/g, "\\$&")));
+  assert.equal(files(f.platform, "HEAD", "apps/agent-config").length, 0);
+});
+
+test("the parity check passes on an import and names a lost or an extra file", async () => {
+  const { checkParity } = await import("../scripts/import-parity.mjs");
+  const { LINES } = await import("../scripts/sync-line.mjs");
+  const line = LINES.find((l) => l.id === "config");
+  const f = configFixture();
+  assert.equal(checkParity(f.platform, line), null, "nothing to check before the import");
+  commit(f.platform, "agent-config keeps its agents tree", { ".gitignore": fs.readFileSync(path.join(f.platform, ".gitignore"), "utf8") + "!/apps/agent-config/agents/**\n" });
+  assert.equal(syncConfig(f).status, 0);
+  assert.deepEqual(checkParity(f.platform, line), []);
+
+  git(f.platform, "rm", "-q", "apps/agent-config/agents/evidence/run.md");
+  commit(f.platform, "a platform edit inside the module", { "apps/agent-config/src/platform.ts": "x\n" });
+  const problems = checkParity(f.platform, line).join("\n");
+  assert.match(problems, /missing here: apps\/agent-config\/agents\/evidence\/run\.md/);
+  assert.match(problems, /not in the source: apps\/agent-config\/src\/platform\.ts/);
+});
+
+test("the parity check names tracked files the ignore rules here would drop", async () => {
+  const { checkParity } = await import("../scripts/import-parity.mjs");
+  const { LINES } = await import("../scripts/sync-line.mjs");
+  const f = configFixture();
+  assert.equal(syncConfig(f).status, 0);
+  assert.match(checkParity(f.platform, LINES.find((l) => l.id === "config")).join("\n"), /4 tracked file\(s\) the ignore rules here would drop/);
+});

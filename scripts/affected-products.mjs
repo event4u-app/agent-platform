@@ -9,7 +9,8 @@
 // pnpm-workspace.yaml, nx.json, ...), .github/, scripts/, tests/, a package no
 // product declares an edge to, and any unknown path. Documentation that ships
 // with no product (*.md at the root, anything under agents/) selects nothing;
-// the platform job still runs for it.
+// the platform job still runs for it. "Everything" means every product whose
+// folder exists: one registered before its import is skipped with a note.
 //
 //   node scripts/affected-products.mjs --base <sha> --head <sha>
 //   node scripts/affected-products.mjs --all
@@ -24,7 +25,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ROOT, declaredGraph, nxBinary } from "./nx-graph.mjs";
-import { PRODUCTS } from "./products.mjs";
+import { PRODUCTS, presentProducts, skippedNote } from "./products.mjs";
 
 /** The ci.yml job that runs each product's checks. */
 export const CI_JOBS = { "agent-switch": "switch", "agent-nexus": "nexus" };
@@ -66,8 +67,9 @@ export function classify(file, graph, products = PRODUCTS) {
   return "all";
 }
 
-export function selectProducts({ files, graph, products = PRODUCTS, affectedProjects = [] }) {
-  const all = Object.keys(products).sort();
+/** `available`: the products "everything" stands for (default: all of `products`). */
+export function selectProducts({ files, graph, products = PRODUCTS, affectedProjects = [], available = Object.keys(products) }) {
+  const all = [...available].sort();
   const selected = new Set();
   const everything = [];
   for (const file of files) {
@@ -81,8 +83,10 @@ export function selectProducts({ files, graph, products = PRODUCTS, affectedProj
       if (product && product in products) selected.add(product);
     }
   }
-  if (everything.length) return { products: all, everything };
-  return { products: all.filter((n) => selected.has(n)), everything };
+  if (everything.length) return { products: [...new Set([...all, ...selected])].sort(), everything };
+  // A change inside a product's folder selects it even before the folder exists
+  // on the base: that change is what brings it.
+  return { products: [...selected].sort(), everything };
 }
 
 /** The failures that make the run red; empty means green. `selected` null = everything. */
@@ -147,7 +151,9 @@ function main() {
     console.log("Platform result: green");
     return;
   }
-  const all = Object.keys(PRODUCTS).sort();
+  const { present, missing } = presentProducts(PRODUCTS, ROOT);
+  if (missing.length) console.log(skippedNote(missing, PRODUCTS));
+  const all = Object.keys(present).sort();
   const base = arg("--base");
   const head = arg("--head") || "HEAD";
   if (process.argv.includes("--all")) return report(all, "full run");
@@ -156,7 +162,7 @@ function main() {
   const mergeBase = git("merge-base", base, head).trim();
   const files = git("diff", "--name-only", mergeBase, head).split("\n").filter(Boolean);
   const affectedProjects = nxAffected(base, head);
-  const { products, everything } = selectProducts({ files, graph, affectedProjects });
+  const { products, everything } = selectProducts({ files, graph, affectedProjects, available: all });
   const why = everything.length
     ? `shared or unowned: ${everything.slice(0, 5).join(", ")}${everything.length > 5 ? ", …" : ""}`
     : `${files.length} changed file(s); Nx affected: ${affectedProjects.join(", ") || "none"}`;

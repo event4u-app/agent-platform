@@ -35,16 +35,23 @@ function normalize(nodes) {
   return { projects };
 }
 
-// The folders pnpm treats as workspace packages (pnpm-workspace.yaml `packages`,
-// one-level `*` globs only, which is all the file uses).
+// The folders pnpm treats as workspace packages (pnpm-workspace.yaml `packages`:
+// one-level `*` globs, and `!` exclusions of a folder or of everything below it,
+// which is all the file uses).
 export function workspacePackages(root = ROOT) {
   const yaml = fs.readFileSync(path.join(root, "pnpm-workspace.yaml"), "utf8");
   const globs = [];
+  const excluded = [];
   let inPackages = false;
   for (const line of yaml.split("\n")) {
     if (/^\S/.test(line)) inPackages = line.startsWith("packages:");
-    else if (inPackages && /^\s+-\s+/.test(line)) globs.push(line.replace(/^\s+-\s+/, "").replace(/["']/g, "").trim());
+    else if (inPackages && /^\s+-\s+/.test(line)) {
+      const glob = line.replace(/^\s+-\s+/, "").replace(/["']/g, "").trim();
+      if (glob.startsWith("!")) excluded.push(glob.slice(1).replace(/\/\*\*$/, ""));
+      else globs.push(glob);
+    }
   }
+  const isExcluded = (dir) => excluded.some((e) => dir === e || dir.startsWith(`${e}/`));
   const expand = (base, parts) => {
     if (parts.length === 0) return [base];
     const [head, ...rest] = parts;
@@ -58,19 +65,31 @@ export function workspacePackages(root = ROOT) {
   };
   return globs
     .flatMap((g) => expand("", g.split("/")))
-    .filter((dir) => fs.existsSync(path.join(root, dir, "package.json")))
+    .filter((dir) => !isExcluded(dir) && fs.existsSync(path.join(root, dir, "package.json")))
     .sort();
 }
 
-// Every project.json below apps/ and packages/, as Nx would read it.
+// Folders whose subfolders hold no project of this workspace (.nxignore lines
+// `<dir>/**/project.json`): an imported repository's fixtures.
+function opaqueFolders(root) {
+  const file = path.join(root, ".nxignore");
+  if (!fs.existsSync(file)) return new Set();
+  return new Set(
+    fs.readFileSync(file, "utf8").split("\n").map((l) => /^([^!#\s][^*]*)\/\*\*\/project\.json$/.exec(l.trim())?.[1]).filter(Boolean),
+  );
+}
+
+// Every project.json below apps/ and packages/, as Nx would read it (.nxignore
+// included).
 export function projectFiles(root = ROOT) {
   const found = [];
+  const opaque = opaqueFolders(root);
   const walk = (dir) => {
     for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
       if (!e.isDirectory() || ["node_modules", "dist", "dist-test", "target", ".astro"].includes(e.name)) continue;
       const sub = path.posix.join(dir, e.name);
       if (fs.existsSync(path.join(root, sub, "project.json"))) found.push(sub);
-      walk(sub);
+      if (!opaque.has(sub)) walk(sub);
     }
   };
   for (const top of ["apps", "packages"]) if (fs.existsSync(path.join(root, top))) walk(top);

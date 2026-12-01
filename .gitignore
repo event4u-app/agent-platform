@@ -253,3 +253,12 @@ _old-site/
 /apps/*/agents/settings/.agent-user.yml
 
 # event4u/agent-config — END
+
+# apps/agent-config is the event4u/agent-config repository, imported with its
+# history (road-to-agent-config-in-the-platform 4.2, D5). That repository tracks
+# its agents/ tree (evidence its scripts read, archived roadmaps, the npm-shipped
+# templates) and a shipped template settings file; every file it tracks is
+# tracked here too. Its own .gitignore (apps/agent-config/.gitignore) keeps its
+# local files out.
+!/apps/agent-config/agents/**
+!/apps/agent-config/src/templates/minimal/.agent-settings.yml

@@ -35,7 +35,8 @@ function builtPages(module) {
       }),
   );
 }
-const built = Object.fromEntries(Object.keys(PRODUCTS).map((m) => [m, builtPages(m)]));
+const WITH_DOCS = Object.entries(PRODUCTS).filter(([, p]) => fs.existsSync(path.join(ROOT, p.dir, "starlight"))).map(([m]) => m);
+const built = Object.fromEntries(WITH_DOCS.map((m) => [m, builtPages(m)]));
 
 const git = (...args) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8" });
 const tagExists = (() => {
@@ -62,7 +63,7 @@ test("every target is a page the new docs build produces", () => {
   assert.ok(targets.length > 30);
   for (const t of targets) {
     const full = `${newBase}${t}`;
-    const module = Object.keys(PRODUCTS).find((m) => full.startsWith(`/${data.newProject}/${m}/`));
+    const module = WITH_DOCS.find((m) => full.startsWith(`/${data.newProject}/${m}/`));
     assert.equal(module, data.newSection, `${t} does not lead into the ${data.newSection} section`);
     assert.ok(built[module].has(full), `${t} is not built by ${module}`);
   }

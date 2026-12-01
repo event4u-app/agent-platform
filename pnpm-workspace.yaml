@@ -3,6 +3,10 @@ packages:
   - apps/*/gui
   - apps/*/starlight
   - packages/*
+  # agent-config keeps its own npm lockfile while its own repository writes it
+  # (road-to-agent-config-in-the-platform D2); it joins at the cutover (6.5).
+  - "!apps/agent-config"
+  - "!apps/agent-config/**"
 
 # Dependencies whose install script must run: esbuild (vite, astro) fetches its
 # platform binary, sharp (astro images) its libvips.

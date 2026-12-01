@@ -3,13 +3,14 @@
 //
 //   node scripts/check-identity.mjs [<module>] [--version X.Y.Z] [--root DIR]
 //
-// Without a module, every product is checked. A Tauri product's app config
+// Without a module, every product is checked whose folder exists; a product
+// registered before its import is skipped with a note. A Tauri product's app config
 // must carry its identifiers too; a cli product has its package.json alone.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { PRODUCTS } from "./products.mjs";
+import { PRODUCTS, presentProducts, skippedNote } from "./products.mjs";
 
 const argv = process.argv.slice(2);
 const option = (name) => {
@@ -18,13 +19,19 @@ const option = (name) => {
 };
 const version = option("--version");
 const root = option("--root") ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const modules = argv.length ? argv : Object.keys(PRODUCTS);
+const { present, missing } = presentProducts(PRODUCTS, root);
+const modules = argv.length ? argv : Object.keys(present);
+if (!argv.length && missing.length) console.log(skippedNote(missing, PRODUCTS));
 
 const problems = [];
 for (const module of modules) {
   const own = PRODUCTS[module];
   if (!own) {
     problems.push(`unknown module ${module}`);
+    continue;
+  }
+  if (!(module in present)) {
+    problems.push(`${module}: ${own.dir} does not exist`);
     continue;
   }
   const read = (file) => JSON.parse(fs.readFileSync(path.join(root, own.dir, file), "utf8"));
