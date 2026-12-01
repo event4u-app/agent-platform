@@ -44,6 +44,7 @@ separate user account or a virtual machine.
 |---|---|
 | `apps/agent-switch/` | Agent Switch, with its own `agents/` planning tree |
 | `apps/agent-nexus/` | Agent Nexus, with its own `agents/` planning tree |
+| `packages/theme/` | design tokens, their generators and the theme contract; both GUIs build from it ([README](packages/theme/README.md)) |
 | `agents/` | planning for the platform itself |
 | `scripts/`, `tests/` | import, release and repository checks |
 

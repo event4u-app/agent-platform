@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Fails when Agent Switch reaches into another module: by a relative path that
 // leaves apps/agent-switch/ or by another product's package name. Shared code
-// under packages/ is allowed.
+// under packages/ is allowed. Shared code itself reaches into no product: a
+// package under packages/ may not name a product's package or a path under apps/.
 //
 //   node scripts/check-boundaries.mjs [--root DIR]
 import * as fs from "node:fs";
@@ -59,8 +60,20 @@ for (const file of walk(home)) {
   }
 }
 
-if (problems.length) {
-  console.error(`Agent Switch reaches into another module:\n  ${problems.join("\n  ")}`);
-  process.exit(1);
+// agent-config is a product here from the cutover on (roadmap 6.2); its name is refused already.
+const PRODUCT_NAMES = [...Object.values(PRODUCTS).map((p) => p.npm), "@event4u/agent-config"];
+const apps = path.join(root, "apps");
+const sharedProblems = [];
+for (const file of fs.existsSync(shared) ? walk(shared) : []) {
+  for (const [, value] of fs.readFileSync(file, "utf8").matchAll(QUOTED)) {
+    const byName = PRODUCT_NAMES.some((n) => value === n || value.startsWith(`${n}/`));
+    const target = value.startsWith("..") ? path.resolve(path.dirname(file), value) : null;
+    const escapes = target && !inside(target, shared) && inside(target, apps);
+    if (byName || escapes) sharedProblems.push(`${path.relative(root, file).split(path.sep).join("/")}: ${value}`);
+  }
 }
-console.log("boundaries ok: agent-switch stands alone");
+
+if (problems.length) console.error(`Agent Switch reaches into another module:\n  ${problems.join("\n  ")}`);
+if (sharedProblems.length) console.error(`A shared package reaches into a product:\n  ${sharedProblems.join("\n  ")}`);
+if (problems.length || sharedProblems.length) process.exit(1);
+console.log("boundaries ok: agent-switch stands alone, packages/ names no product");

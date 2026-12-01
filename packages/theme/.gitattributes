@@ -1,0 +1,4 @@
+# Byte checks compare these files with what the generators write and with
+# agent-config's copy: a Windows checkout must not turn LF into CRLF.
+tokens/** text eol=lf
+test/fixtures/** text eol=lf

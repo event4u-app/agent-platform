@@ -70,6 +70,13 @@
         "product:agent-switch"
       ],
       "dependsOn": []
+    },
+    "packages-theme": {
+      "root": "packages/theme",
+      "tags": [
+        "scope:shared"
+      ],
+      "dependsOn": []
     }
   }
 }
