@@ -85,6 +85,9 @@ importers:
         specifier: ^2.5.4
         version: 2.6.1
     devDependencies:
+      '@event4u/theme':
+        specifier: workspace:*
+        version: link:../../../packages/theme
       '@tauri-apps/cli':
         specifier: ^2.0.0
         version: 2.11.4
@@ -229,6 +232,9 @@ importers:
         specifier: ^2.5.4
         version: 2.6.1
     devDependencies:
+      '@event4u/theme':
+        specifier: workspace:*
+        version: link:../../../packages/theme
       '@tauri-apps/cli':
         specifier: ^2.0.0
         version: 2.11.4

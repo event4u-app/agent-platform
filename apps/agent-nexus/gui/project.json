@@ -8,7 +8,8 @@
     "part:gui"
   ],
   "implicitDependencies": [
-    "agent-nexus"
+    "agent-nexus",
+    "packages-theme"
   ],
   "targets": {
     "build": {

@@ -38,6 +38,7 @@
     "tailwind-merge": "^2.5.4"
   },
   "devDependencies": {
+    "@event4u/theme": "workspace:*",
     "@tauri-apps/cli": "^2.0.0",
     "@testing-library/react": "^16.0.0",
     "@types/react": "^18.3.1",
