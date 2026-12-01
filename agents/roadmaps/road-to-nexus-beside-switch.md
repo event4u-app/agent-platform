@@ -102,14 +102,22 @@ desktop apps) behave the same in all three:
 
 ## Phase 4 — What of the either/or lane is kept
 
-`lane/phase-5-replace` (`efb7f3b`, not merged) was built for either/or.
+The either/or lane reached main as PR #6 (2026-11-30) while this slice was in
+review.
 
-- [ ] **4.1 Decide per part**: the `npm preinstall` refusal (dropped: both may be
-      installed now), the replace in both directions (dropped: nothing has to be
-      moved, the state folder is shared), the ownership record `ownership.ts`
-      (kept if it records who runs the service beside the other, else dropped).
-      verify: the decision per part is written here; the branch is merged in the
-      kept parts or deleted, by the owner.
+- [x] **4.1 Decide per part** — owner decision 2026-12-01, "Brücke gewinnt,
+      Rest prüfen", and: "Wenn man beide installiert hat, können die Programme
+      anzeigen, dass es reicht eines zu installieren, also Infobar im Programm.
+      Aber so kann ich beides installieren und testen."
+      - the `npm preinstall` refusal: removed (both may be installed);
+      - the ownership record `ownership.ts`: kept; beside Switch, Nexus is never
+        fenced by a record of Switch's and its `activate` takes it over;
+      - the replace in both directions: kept as an option for who wants one
+        product only, never required; each product installs and checks its own
+        command, and `agent-switch replace` is not passed on to Nexus.
+      verify: done in the merge of main into `feat/new-icons-nexus-naming`
+      (PR #7); `tests/ownership.test.ts`, `tests/replace.test.ts` and
+      `tests/contract/replace-roundtrip.test.mjs` of both modules.
 
 ## Phase 5 — Polish that waits for Phase 1
 

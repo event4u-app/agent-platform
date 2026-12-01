@@ -220,6 +220,9 @@ Moves and identity only, no behaviour change.
       new repository.
       verify: the Agent Switch section is reachable at the new URL; a list of
       every old page URL with its new target exists in `agents/evidence/`.
+      State 2026-11-30: the site builds with both sections and the redirect list
+      exists. Open: GitHub Pages is not switched on for the new repository, and
+      publishing is the owner's confirmation (`Build docs`, run by hand).
 
 ## Phase 3 — Hand over the Switch users, retire the old repository
 
@@ -238,6 +241,11 @@ old repository is archived last.
       `X`; `npm view @event4u/agent-switch version` is `X`; a catch-up (1.3)
       brought the bridge commits here; the `main` cutover date, confirmed by the
       owner, is written here.
+      State 2026-11-30: the change is prepared and tested as a patch against the
+      old `main` at `527de08`, kept on the owner's machine under
+      `agents/runtime/bridge/` with the release steps. Not applied, no version
+      chosen, nothing released. A `switch-v*` release of the new repository
+      (3.1) has to exist before any client asks.
 - [ ] **3.3 Prove the handover on real installs** of 2.14.3 on macOS, Linux and
       Windows: GUI with default settings (installs by itself, T12), auto-update
       off (notice only), CLI only (`agent-switch update`). Also one install
@@ -254,6 +262,10 @@ old repository is archived last.
       time with a redirect page per URL from 2.3.
       verify: a sample of old URLs, including README links on npm for older
       versions, lands on the matching new page.
+      State 2026-11-30: `scripts/build-docs-redirects.mjs` builds one redirect
+      page per old address and a `404.html`; `tests/docs-redirects.test.mjs`
+      holds the page list of release 2.14.3 against it, and all 27 targets were
+      found in a local build of the new site. Not deployed.
 - [ ] **3.6 Point `agent-config` at the new repository** (T16): its own
       repository, its own change and release.
       verify: `git grep -n 'event4u-app/agent-switch' -- src README.md docs`
@@ -306,10 +318,11 @@ old repository is archived last.
 
 Rewritten 2026-11-30 for O7: the exclusion of the earlier plan became a bridge
 (R20). No public Nexus release before this phase is green and the name search
-of the risk register is done. The parallel lane `lane/phase-5-replace`
-(`efb7f3b`, not merged: preinstall refusal, replace in both directions,
-ownership record) was built for either/or; what of it is still wanted is decided
-in `road-to-nexus-beside-switch.md`, Phase 4.
+of the risk register is done. The parallel lane for either/or (preinstall
+refusal, replace in both directions, ownership record) reached main as PR #6;
+the merge of 2026-12-01 kept the ownership record and the replace as an option
+and removed the preinstall refusal, by owner decision
+(`road-to-nexus-beside-switch.md`, 4.1).
 
 - [ ] **5.1 Ownership of shared resources**: `~/.agent-switch` and the link
       contract are shared; the service, autostart and command each have one
@@ -318,11 +331,18 @@ in `road-to-nexus-beside-switch.md`, Phase 4.
       verify: the R10 contract tests pass against a Nexus install; a test proves
       one writer on the state root; with both installed, only Nexus' service is
       registered.
-      State 2026-11-30: the contract tests run for the built Nexus module in CI
-      and `tests/contract/one-writer.test.mjs` proves one writer; Switch's daemon
-      steps down beside Nexus (`apps/agent-switch/tests/nexus-bridge.test.ts`).
-      Open: the R10 contract tests against a Nexus-only install, which has no
-      `agent-switch` command (`road-to-nexus-beside-switch.md`, Phase 3).
+      State 2026-12-01: `owner.json` in the state folder names the one owner of
+      folder, service label and login item; every writing command and the
+      service obey it (`src/ownership.ts`, `tests/ownership.test.ts`, merged from
+      PR #6). Beside Switch, Nexus is never fenced by a record of Switch's and its
+      `activate` takes the record over; Switch, fenced by Nexus' record, passes
+      its commands on through the bridge. The contract tests ask each built
+      module for its own command, `tests/contract/one-writer.test.mjs` proves one
+      writer, and Switch's daemon steps down beside Nexus
+      (`apps/agent-switch/tests/nexus-bridge.test.ts`). Open: the R10 contract
+      tests against a Nexus-only install, which has no `agent-switch` command
+      (`road-to-nexus-beside-switch.md`, Phase 3); entries that name a command
+      line by full path are neither carried over by a replace nor reported.
 - [x] **5.2 Bridge instead of exclusion** (R20): Nexus ships `agent-nexus` only;
       Switch passes its commands on beside Nexus; Nexus accepts a Switch that has
       the bridge and refuses an older one.
@@ -335,17 +355,36 @@ in `road-to-nexus-beside-switch.md`, Phase 4.
       engine).
       Done 2026-11-30, by those tests on macOS. Nothing ran on a real Windows or
       Linux machine, and no real global install of both was tried:
-      `road-to-nexus-beside-switch.md`, Phase 1.
+      `road-to-nexus-beside-switch.md`, Phase 1. The npm preinstall refusal of
+      PR #6 was removed in the merge of 2026-12-01: both may be installed (O7).
 - [ ] **5.3 Side by side on real machines, in every order**: Switch then Nexus,
       Nexus then Switch, removing either one; accounts, usage history and
       routing survive each step; the macOS privacy grant per bundle is
       documented.
       verify: `road-to-nexus-beside-switch.md` Phase 1 is closed.
+- [ ] **5.4 Optional replace, in both directions**: for who wants one product
+      only, `replace` moves the service, login item and managed hooks to the
+      product it is run from and uninstalls the other's package with its
+      command; going back keeps the account data, also when Nexus wrote it in a
+      newer format. It is never required: both may stay installed.
+      verify: an end-to-end test on all three platforms; profiles, usage
+      history and routing survive both directions.
+      State 2026-12-01: built in both directions, recoverable and abortable, and
+      refuses while sessions run or Nexus-only rules are in use (`src/replace.ts`,
+      `tests/replace.test.ts`, and the round trip of both built command lines in
+      `tests/contract/replace-roundtrip.test.mjs`, which CI runs on all three
+      platforms with stand-ins for the system tools); each product installs and
+      checks its own command. `agent-switch replace` stays in Switch beside
+      Nexus, so it takes over from Nexus instead of being passed on. Open: a run
+      on real installs of each platform, including the macOS permission prompts.
 
 ## Phase 6 — Shared code
 
 Starts after both cutovers (R17). Each step removes one duplicate. 6.1 is done;
 rerun `scripts/divergence.mjs` before 6.2.
+2026-11-30: asked whether to start earlier now that the old repository's work is
+here; one council seat answered (only the shared types and byte-identical files
+now), the other did not, so R17 stands.
 
 - [x] **6.1 Inventory the divergence** of the account layer between the two
       modules and order the modules to unify.

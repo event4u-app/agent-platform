@@ -52,7 +52,7 @@ jobs:
         run: npm run build
         working-directory: .
       - name: Contract with agent-config
-        run: node --test ../../tests/contract/agent-config-link.test.mjs ../../tests/contract/approved-move.test.mjs ../../tests/contract/one-writer.test.mjs
+        run: node --test ../../tests/contract/agent-config-link.test.mjs ../../tests/contract/approved-move.test.mjs ../../tests/contract/one-writer.test.mjs ../../tests/contract/replace-roundtrip.test.mjs
         env:
           CONTRACT_MODULE: ${{ inputs.module }}
 

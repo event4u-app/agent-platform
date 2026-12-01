@@ -14,6 +14,6 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "node --test tests/*.test.mjs && node scripts/test-isolated.mjs -- npm test --workspaces --if-present",
-    "test:contract": "node scripts/test-isolated.mjs -- node --test tests/contract/agent-config-link.test.mjs tests/contract/approved-move.test.mjs tests/contract/one-writer.test.mjs"
+    "test:contract": "node scripts/test-isolated.mjs -- node --test tests/contract/agent-config-link.test.mjs tests/contract/approved-move.test.mjs tests/contract/one-writer.test.mjs tests/contract/replace-roundtrip.test.mjs"
   }
 }

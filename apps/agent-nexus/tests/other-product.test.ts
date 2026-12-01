@@ -151,7 +151,7 @@ test("npm: global folders of every package manager and Node version manager are 
 
 test("npm: on Windows the global folder is asked through the shell, where npm is a script", () => {
   const root = "D:\\npm-global\\node_modules";
-  const { env } = machine("win32", "C:\\Users\\u", { files: switchAt(root, path.win32), runs: { "cmd.exe /d /s /c npm root -g": { status: 0, stdout: `${root}\r\n` } } });
+  const { env } = machine("win32", "C:\\Users\\u", { files: switchAt(root, path.win32), runs: { "npm root -g": { status: 0, stdout: `${root}\r\n` } } });
   assert.equal(O.findProduct(env)[0]?.state, "installed");
 });
 
@@ -287,6 +287,24 @@ test("Windows app: an uninstall registration named agent-switch blocks", () => {
   assert.equal(O.findProduct(live.env)[0]?.state, "installed");
   const gone = machine("win32", "C:\\Users\\u", { runs: { [`reg query ${key}`]: { status: 0, stdout: out } } });
   assert.equal(O.findProduct(gone.env)[0]?.state, "stale");
+});
+
+test("Windows app: an MSI install, registered under a product code, is found by its display name", () => {
+  const app = O.OTHER.app;
+  const base = "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+  const key = `HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{8F2A0C1E-3B4D-4E5F-9A6B-7C8D9E0F1A2B}`;
+  const search = `reg query ${base} /s /f ${app} /d /e`;
+  const found = `\r\n${key}\r\n    DisplayName    REG_SZ    ${app}\r\n\r\nEnd of search: 1 match(es) found.\r\n`;
+  const full = `\r\n${key}\r\n    DisplayName    REG_SZ    ${app}\r\n    InstallLocation    REG_SZ    C:\\Program Files\\${app}\\\r\n    WindowsInstaller    REG_DWORD    0x1\r\n`;
+  const exe = `C:\\Program Files\\${app}\\${app}.exe`;
+  const live = machine("win32", "C:\\Users\\u", { files: { [exe]: "" }, runs: { [search]: { status: 0, stdout: found }, [`reg query ${key}`]: { status: 0, stdout: full } } });
+  const hit = O.findProduct(live.env);
+  assert.deepEqual(hit.map((f) => [f.state, f.what]), [["installed", `desktop app ${app}`]]);
+  assert.match(hit[0].remove, /Installed apps/);
+  const gone = machine("win32", "C:\\Users\\u", { runs: { [search]: { status: 0, stdout: found }, [`reg query ${key}`]: { status: 0, stdout: full } } });
+  assert.equal(O.findProduct(gone.env)[0]?.state, "stale");
+  const similar = machine("win32", "C:\\Users\\u", { runs: { [search]: { status: 0, stdout: found.replace(`REG_SZ    ${app}`, `REG_SZ    ${app} helper`) } } });
+  assert.deepEqual(O.findProduct(similar.env), [], "another display name is not this app");
 });
 
 test("this product's own installs are never reported", () => {

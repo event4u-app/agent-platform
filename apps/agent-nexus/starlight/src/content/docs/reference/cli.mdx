@@ -601,6 +601,7 @@ of your enabled Claude and Codex accounts about every 5 minutes.
 | `tooling notes [<tool>] [--latest]` | Release notes newer than your version (fetched from GitHub). |
 | `list --format cswap-v1` / `--list --json` | Claude accounts in the format CodexBar and ccdeck read. See [CodexBar & ccdeck](/agent-platform/agent-nexus/guides/codexbar-ccdeck/). |
 | `uninstall [--force]` | Remove all agent-nexus data, keychain entries and the service. Your tools' own installs are untouched. |
+| `replace [--plan] [--yes] [--recover\|--abort] [--json]` | Optional: take over from Agent Switch completely. Both may stay installed side by side; a replace moves Switch's service, login item and managed hooks to Agent Nexus and uninstalls Switch's npm package with its `agent-switch` command; accounts, usage history and routing stay. Run it as `npx @event4u/agent-nexus replace`. `--recover` finishes an interrupted replace, `--abort` undoes one that has not finished. |
 | `version` / `--version` | Print the installed version. |
 | `help` / `--help` / `-h` | Print the command list. |
 

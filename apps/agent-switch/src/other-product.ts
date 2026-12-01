@@ -22,6 +22,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { fenceRefusal } from "./ownership.js";
 import { ROOT, die } from "./profiles.js";
 
 export interface Product {
@@ -74,7 +75,7 @@ export interface ProbeEnv {
   exists(p: string): boolean;
   list(dir: string): string[];
   /** Null when the tool cannot be run or does not answer. */
-  run(cmd: string, args: string[]): { status: number; stdout: string } | null;
+  run(cmd: string, args: string[], vars?: Record<string, string>): { status: number; stdout: string } | null;
 }
 
 export type FindingState = "installed" | "unreadable" | "stale";
@@ -98,9 +99,28 @@ export function probeRoot(vars: Record<string, string | undefined>, exists: (p: 
   return base && exists(path.join(base, PROBE_MARKER)) ? base : null;
 }
 
+/** A tool as the machine runs it. Under the test runner only a stand-in the test
+ *  put at `<root>/bin/<tool>.mjs` is run; without one the tool does not answer,
+ *  so no test can reach a real service manager or package manager. */
+export function runTool(base: string | null, cmd: string, args: string[], vars: Record<string, string> = {}): { status: number; stdout: string } | null {
+  const env = { ...process.env, ...vars };
+  let r;
+  if (base) {
+    const stub = path.join(base, "bin", `${path.basename(cmd).replace(/\.(exe|cmd)$/i, "")}.mjs`);
+    if (!fs.existsSync(stub)) return null;
+    r = spawnSync(process.execPath, [stub, ...args], { encoding: "utf8", timeout: 30_000, env });
+  } else if (process.platform === "win32" && cmd === "npm") {
+    // On Windows npm is a script, which starts only through the shell.
+    r = spawnSync("cmd.exe", ["/d", "/s", "/c", "npm", ...args], { encoding: "utf8", timeout: 600_000, windowsHide: true, env });
+  } else {
+    r = spawnSync(cmd, args, { encoding: "utf8", timeout: cmd === "npm" ? 600_000 : 5000, windowsHide: true, env });
+  }
+  return r.error || r.status === null ? null : { status: r.status, stdout: r.stdout ?? "" };
+}
+
 /** The real machine. Under the test runner, paths outside the home folder are
- *  re-rooted into its temporary machine and no tool is asked, so a CLI a test
- *  starts never reads the developer's own installs. */
+ *  re-rooted into its temporary machine and only the test's stand-in tools are
+ *  asked, so a CLI a test starts never reads the developer's own installs. */
 export function machineProbeEnv(): ProbeEnv {
   const base = probeRoot(process.env, fs.existsSync);
   const home = os.homedir();
@@ -127,11 +147,7 @@ export function machineProbeEnv(): ProbeEnv {
         return [];
       }
     },
-    run: (cmd, args) => {
-      if (base) return null;
-      const r = spawnSync(cmd, args, { encoding: "utf8", timeout: 5000, windowsHide: true });
-      return r.error || r.status === null ? null : { status: r.status, stdout: r.stdout ?? "" };
-    },
+    run: (cmd, args, vars) => runTool(base, cmd, args, vars),
   };
 }
 
@@ -177,8 +193,7 @@ function globalModuleRoots(env: ProbeEnv, product: Product): string[] {
     if (bin.some((c) => env.exists(env.sys(p.join(dir, c))))) roots.push(win ? p.join(dir, "node_modules") : under(p.dirname(dir)));
   }
   for (const prefix of [v.NPM_CONFIG_PREFIX, v.npm_config_prefix, npmrcPrefix(env)]) if (prefix) roots.push(under(prefix));
-  // On Windows npm is a script, which starts only through the shell.
-  const npmRoot = env.platform === "win32" ? env.run("cmd.exe", ["/d", "/s", "/c", "npm root -g"]) : env.run("npm", ["root", "-g"]);
+  const npmRoot = env.run("npm", ["root", "-g"]);
   if (npmRoot && npmRoot.status === 0 && npmRoot.stdout.trim()) roots.push(npmRoot.stdout.trim());
   // Every Node version a version manager installed has its own global folder.
   const nvm = v.NVM_DIR || p.join(env.home, ".nvm");
@@ -359,14 +374,32 @@ function probeApp(env: ProbeEnv, p: Product): Finding[] {
     }
     for (const f of cachedApps(env, p, `${p.app}.AppImage`)) out.push({ state: "installed", what: `desktop app ${p.app}`, where: f, remove: cacheRemove(f), cache: true });
   } else if (env.platform === "win32") {
+    const entry = (key: string, text: string) => {
+      const loc = /InstallLocation\s+REG_SZ\s+(.+)/.exec(text)?.[1].trim().replace(/^"|"$/g, "");
+      const exe = loc ? P(env).join(loc, `${p.app}.exe`) : null;
+      out.push({ state: exe && !env.exists(env.sys(exe)) ? "stale" : "installed", what: `desktop app ${p.app}`, where: loc ?? key, remove: `Settings → Apps → Installed apps → ${p.app} → Uninstall` });
+    };
+    const uninstall = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+    // The NSIS installer registers under the product name.
     for (const hive of ["HKCU", "HKLM"]) {
-      const key = `${hive}\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${p.app}`;
+      const key = `${hive}\\${uninstall}\\${p.app}`;
       const q = env.run("reg", ["query", key]);
       if (!q || q.status !== 0) continue;
       if (/DisplayName\s+REG_SZ\s+(.+)/.exec(q.stdout)?.[1].trim() !== p.app) continue;
-      const loc = /InstallLocation\s+REG_SZ\s+(.+)/.exec(q.stdout)?.[1].trim().replace(/^"|"$/g, "");
-      const exe = loc ? P(env).join(loc, `${p.app}.exe`) : null;
-      out.push({ state: exe && !env.exists(env.sys(exe)) ? "stale" : "installed", what: `desktop app ${p.app}`, where: loc ?? key, remove: `Settings → Apps → Installed apps → ${p.app} → Uninstall` });
+      entry(key, q.stdout);
+    }
+    // The MSI registers under a product code; only its display name says which app it is.
+    for (const base of [`HKCU\\${uninstall}`, `HKLM\\${uninstall}`, `HKLM\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall`]) {
+      const q = env.run("reg", ["query", base, "/s", "/f", p.app, "/d", "/e"]);
+      if (!q || q.status !== 0) continue;
+      for (const block of q.stdout.split(/\r?\n(?=HKEY_)/)) {
+        const key = /^\s*(HKEY_\S.*?)\s*$/m.exec(block)?.[1];
+        // The NSIS entry, already read above.
+        if (!key || key.endsWith(`\\${p.app}`)) continue;
+        if (/DisplayName\s+REG_SZ\s+(.+)/.exec(block)?.[1].trim() !== p.app) continue;
+        const full = env.run("reg", ["query", key]);
+        entry(key, full && full.status === 0 ? full.stdout : block);
+      }
     }
     for (const f of cachedApps(env, p, `${p.app}.exe`)) out.push({ state: "installed", what: `desktop app ${p.app}`, where: f, remove: cacheRemove(f), cache: true });
   }
@@ -393,7 +426,7 @@ export function refusal(found: Finding[], other: Product = OTHER, self: Product 
   return [
     `${other.name} is installed for this user, but ${self.name} cannot pass this command on to it (AGENT_SWITCH_BRIDGE=off, or no agent-nexus command was found), so both would run a background service on the same state folder. Found:`,
     ...lines,
-    `Run the command as agent-nexus instead, or remove what is listed above, then run this again. Do not run \`agent-switch uninstall\`: it deletes the state folder, and with it every account of both products. Nothing was changed.`,
+    `Run the command as agent-nexus instead. Or, to use only ${self.name}, replace it, keeping every account, usage history and routing: \`npx ${self.npm} replace\`, or remove what is listed above, then run this again. Do not run \`agent-switch uninstall\`: it deletes the state folder, and with it every account of both products. Nothing was changed.`,
   ].join("\n");
 }
 
@@ -407,8 +440,11 @@ export function leftoverNotes(found: Finding[], other: Product = OTHER): string[
 }
 
 /** Run before a command installs or repoints the service, the shell integration
- *  or the terminals' CLI. Exits with the refusal; leftovers go to stderr. */
+ *  or the terminals' CLI. Exits with the refusal; leftovers go to stderr. The
+ *  owner record decides first: it holds also where no trace can be seen. */
 export function guardInstall(env: ProbeEnv = machineProbeEnv()): void {
+  const fenced = fenceRefusal(env.stateRoot);
+  if (fenced) die(fenced);
   const found = findProduct(env);
   const msg = refusal(found);
   if (msg) die(msg);

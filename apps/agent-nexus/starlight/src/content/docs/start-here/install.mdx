@@ -54,7 +54,7 @@ is moved and nothing has to be signed in again. With both installed:
 - **`agent-switch` commands reach Agent Nexus.** Agent Switch passes every
   command on to `agent-nexus` unchanged, so scripts, shell lines and tools that
   call `agent-switch` keep working. Only `agent-switch version`, `update`,
-  `check-update`, `nexus-bridge` and `uninstall` stay with Agent Switch, and
+  `check-update`, `nexus-bridge`, `replace` and `uninstall` stay with Agent Switch, and
   `agent-switch uninstall` refuses, because it would delete the shared folder.
   `agent-switch nexus-bridge` shows the state.
 - **The Agent Switch app points to Agent Nexus** instead of opening its own
@@ -68,6 +68,44 @@ and say how to update or remove it; read-only commands keep working. Update it
 with `npm install -g @event4u/agent-switch@latest`, or remove only what the
 message lists: `agent-nexus uninstall` (see below) deletes the shared folder
 and with it every account of both products.
+
+**Keeping only Agent Nexus** (optional; both may stay installed): the replace
+moves everything of Agent Switch over in one step. Run it from the product you
+want to keep, because the other one loses its command half-way:
+
+```bash
+npx @event4u/agent-nexus replace --plan   # what it would do; changes nothing
+npx @event4u/agent-nexus replace          # asks, then does it (--yes: no question)
+```
+
+It stops Agent Switch's background service and daemon, removes its app's login
+item, points the managed Claude hooks at Agent Nexus, uninstalls the Agent Switch
+package (and with it the `agent-switch` command: use `agent-nexus`), installs
+Agent Nexus if it is not installed yet, registers Agent Nexus's service if
+there was one, and records Agent Nexus as the owner in `~/.agent-switch/owner.json`.
+The Agent Switch app goes to the Trash (macOS) or its cached copy is deleted.
+Profiles, credentials, usage history and routing stay where they are. Open a
+new terminal afterwards. Going back works the same way with
+`npx @event4u/agent-switch replace`; it refuses while Agent Nexus rules are in
+use that Agent Switch would not follow (remote routing rules, protection
+defaults, account pins) and lists them.
+
+It also refuses, changes nothing and lists why when: the Agent Switch app is
+running; a sign-in, an account move or a session is running; Agent Switch was
+installed with a native package or installer (remove that first); or a file has
+a newer format than this version reads. If a replace is interrupted, both
+products wait until you run `npx @event4u/agent-nexus replace --recover` to finish
+it or `--abort` to undo it (possible until the owner record has changed). It
+keeps copies of the files it changes, never of credentials, and deletes them
+when it is done.
+
+**macOS permissions after a move.** macOS keeps privacy permissions per app, so
+the ones you gave the old app do not carry over: notifications, and for Agent
+Nexus also Automation of Mail (login mail). The new app asks again the first
+time it needs one. If it does not ask, or you declined, allow it in System
+Settings → Notifications and System Settings → Privacy & Security → Automation;
+you can remove the old app from those lists. Keychain entries of your accounts
+are not affected.
 
 ## Start the desktop app
 

@@ -8,8 +8,9 @@
  *
  * Kept here: what concerns this package itself (`version`, `update`,
  * `check-update`), `uninstall` (which would delete the shared folder), `nexus-bridge`
- * (the state of this hand-over), and `service run`, which steps down instead of
- * starting a second daemon. `AGENT_SWITCH_BRIDGE=off` keeps every command here.
+ * (the state of this hand-over), `replace` (run from this product to take over
+ * from Nexus: passed on, Nexus would replace this product instead), and
+ * `service run`, which steps down instead of starting a second daemon. `AGENT_SWITCH_BRIDGE=off` keeps every command here.
  *
  * Only an installed Switch (a package under `node_modules/@event4u`) hands
  * over. A checkout, such as this repository, where the workspace links
@@ -25,7 +26,7 @@ import { fileURLToPath } from "node:url";
 export const NEXUS_PACKAGE = "@event4u/agent-nexus";
 export const NEXUS_COMMAND = "agent-nexus";
 
-const LOCAL = new Set(["version", "--version", "update", "upgrade", "check-update", "check-updates", "uninstall", "nexus-bridge"]);
+const LOCAL = new Set(["version", "--version", "update", "upgrade", "check-update", "check-updates", "uninstall", "nexus-bridge", "replace"]);
 
 /** Operating-system access, injected so tests never read the real machine. */
 export interface BridgeEnv {
