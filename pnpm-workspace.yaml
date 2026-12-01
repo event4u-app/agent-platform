@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - apps/*/gui
+  - apps/*/starlight
+  - packages/*
+
+# Dependencies whose install script must run: esbuild (vite, astro) fetches its
+# platform binary, sharp (astro images) its libvips.
+onlyBuiltDependencies:
+  - esbuild
+  - sharp

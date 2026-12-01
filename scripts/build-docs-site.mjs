@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds the one documentation site: a section per product under _site/<module>/
 // and a front page that leads to both. Each module's docs must have their
-// dependencies installed (`npm ci` in apps/<module>/starlight).
+// dependencies installed (`pnpm install` at the repository root).
 //
 //   node scripts/build-docs-site.mjs
 import { execFileSync } from "node:child_process";
@@ -21,7 +21,7 @@ const ABOUT = {
 fs.rmSync(SITE, { recursive: true, force: true });
 for (const module of Object.keys(PRODUCTS)) {
   const docs = path.join(ROOT, "apps", module, "starlight");
-  execFileSync("npm", ["run", "build"], { cwd: docs, stdio: "inherit", shell: process.platform === "win32" });
+  execFileSync("pnpm", ["run", "build"], { cwd: docs, stdio: "inherit", shell: process.platform === "win32" });
   fs.cpSync(path.join(docs, "dist"), path.join(SITE, module), { recursive: true });
 }
 

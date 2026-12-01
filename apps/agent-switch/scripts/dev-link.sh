@@ -108,7 +108,7 @@ case "${1:-}" in
   run-shim)
     shift
     [ -n "${1:-}" ] || { echo "dev-link run-shim: need a command" >&2; exit 2; }
-    [ -e "$REPO/dist/index.js" ] || { echo "dev-link run-shim: dist/index.js missing — run npm run build first" >&2; exit 2; }
+    [ -e "$REPO/dist/index.js" ] || { echo "dev-link run-shim: dist/index.js missing — run pnpm run build first" >&2; exit 2; }
     # Shadow, don't replace: a throw-away dir holding only the dev bin goes
     # FIRST on PATH for the child command. The global install stays untouched,
     # so there is nothing to restore — a crash or kill -9 can't lose anything.

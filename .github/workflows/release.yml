@@ -91,11 +91,12 @@ jobs:
             build-essential \
             file
 
+      - uses: pnpm/action-setup@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: apps/${{ needs.resolve.outputs.module }}/gui/package-lock.json
+          cache: pnpm
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -106,17 +107,16 @@ jobs:
           workspaces: apps/${{ needs.resolve.outputs.module }}/gui/src-tauri
 
       # tauri-action does not install frontend deps itself; the Tauri
-      # beforeBuildCommand (`npm run build` → vite) needs them present.
+      # beforeBuildCommand (`pnpm run build` → vite) needs them present.
       - name: Install frontend dependencies
-        run: npm ci
-        working-directory: apps/${{ needs.resolve.outputs.module }}/gui
+        run: pnpm install --frozen-lockfile --filter "./apps/${{ needs.resolve.outputs.module }}/gui"
 
       - name: Dry run — build and list the artifact names
         if: inputs.dry_run
         shell: bash
         working-directory: apps/${{ needs.resolve.outputs.module }}/gui
         run: |
-          npx tauri build ${{ matrix.args }}
+          pnpm exec tauri build ${{ matrix.args }}
           find src-tauri/target -path '*release/bundle/*' -maxdepth 6 \( -name '*.dmg' -o -name '*.app' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.msi' -o -name '*-setup.exe' \) -exec basename {} \; | sort | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: tauri-apps/tauri-action@v0
@@ -125,6 +125,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: apps/${{ needs.resolve.outputs.module }}/gui
+          tauriScript: pnpm tauri
           tagName: ${{ needs.resolve.outputs.tag }}
           releaseName: "${{ needs.resolve.outputs.product }} ${{ needs.resolve.outputs.version }}"
           # Publish immediately (NOT a draft) — a draft release is invisible to

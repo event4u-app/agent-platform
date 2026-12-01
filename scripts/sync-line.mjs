@@ -19,10 +19,12 @@ const LINES = [
   { id: "switch", branch: "main", dir: "apps/agent-switch" },
   { id: "nexus", branch: "dev/v3", dir: "apps/agent-nexus" },
 ];
-/** Workflows, the security policy and the one lockfile belong to the repository
- *  root. Assets under `.github/` and a module's nested lockfiles are module
- *  content and move with their line. */
-const REPO_WIDE = [".github/workflows", "SECURITY.md", "package-lock.json"];
+/** Workflows, the security policy and the root lockfile belong to the
+ *  repository root: the platform's one `pnpm-lock.yaml`, and the
+ *  `package-lock.json` an old line still carries at its root. Assets under
+ *  `.github/` and a module's nested lockfiles are module content and move with
+ *  their line. */
+const REPO_WIDE = [".github/workflows", "SECURITY.md", "package-lock.json", "pnpm-lock.yaml"];
 const TRAILER = "Old-Tip";
 
 function git(args, { input, env } = {}) {

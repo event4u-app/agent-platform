@@ -25,9 +25,9 @@ their accounts in the same `~/.agent-switch` folder.
 ## Working in this repository
 
 ```bash
-npm ci               # installs both modules
-npm test             # platform checks, then both modules in an isolated home
-npm run test:contract
+pnpm install         # one workspace: both modules, their GUIs and docs
+pnpm test            # platform checks, then both modules in an isolated home
+pnpm run test:contract
 ```
 
 Tests run through `scripts/test-isolated.mjs`, which keeps them away from an

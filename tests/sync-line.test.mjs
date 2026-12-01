@@ -171,11 +171,13 @@ test("a changed repo-wide file is named for porting by hand", () => {
 test("a lockfile change of an old line never comes back into a module", () => {
   const f = fixture();
   assert.equal(sync(f).status, 0);
-  commit(f.old, "bump", { "package-lock.json": "lock 2\n" });
+  commit(f.old, "bump", { "package-lock.json": "lock 2\n", "pnpm-lock.yaml": "lock 2\n" });
   const r = sync(f);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /port by hand.*package-lock\.json/);
+  assert.match(r.stdout, /port by hand.*pnpm-lock\.yaml/);
   assert.equal(files(f.platform, "HEAD", "apps/agent-switch/package-lock.json").length, 0);
+  assert.equal(files(f.platform, "HEAD", "apps/agent-switch/pnpm-lock.yaml").length, 0);
 });
 
 test("artefacts the platform keeps local never come back with a catch-up", () => {

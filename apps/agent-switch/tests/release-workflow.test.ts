@@ -86,26 +86,23 @@ test("Linux apt step never lists a known-conflicting package pair", () => {
   }
 });
 
-test("every version-carrying manifest agrees, lockfiles included", () => {
+test("every version-carrying manifest agrees, and the one lockfile covers both", () => {
   // `scripts/release.mjs` bumps package.json, gui/package.json, tauri.conf.json
-  // and the Cargo files, then resyncs BOTH lockfiles. gui/package-lock.json was
-  // missing from that list, so it silently kept the previous release's version
-  // and any `npm install` under gui/ produced an unrelated two-line diff. The
-  // script is fixed; this is the guard that keeps it fixed.
+  // and the Cargo files, then resyncs the workspace lockfile. pnpm's lockfile
+  // records no workspace package's own version, so the manifests carry it alone;
+  // a lockfile beside a manifest would be a second, stale one.
   const read = (...rel: string[]) => JSON.parse(fs.readFileSync(path.join(REPO, ...rel), "utf8"));
   const root = read("package.json").version;
-  const workspace = read("..", "..", "package-lock.json").packages[`apps/${path.basename(REPO)}`];
-  assert.equal(workspace.version, root, "the root lockfile drifted from package.json");
   const gui = read("gui", "package.json").version;
   assert.equal(gui, root, "gui/package.json version drifted from the root package.json");
-  const guiLock = read("gui", "package-lock.json");
-  assert.equal(guiLock.version, gui, "gui/package-lock.json version drifted from gui/package.json");
-  assert.equal(
-    guiLock.packages?.[""]?.version,
-    gui,
-    "gui/package-lock.json packages[''] version drifted from gui/package.json",
-  );
   assert.equal(read("gui", "src-tauri", "tauri.conf.json").version, root, "tauri.conf.json version drifted");
+  const lock = fs.readFileSync(path.join(REPO, "..", "..", "pnpm-lock.yaml"), "utf8").replace(/\r\n/g, "\n");
+  const module = `apps/${path.basename(REPO)}`;
+  assert.ok(lock.includes(`\n  ${module}:\n`), `pnpm-lock.yaml has no importer ${module}`);
+  assert.ok(lock.includes(`\n  ${module}/gui:\n`), `pnpm-lock.yaml has no importer ${module}/gui`);
+  for (const dir of [["..", ".."], [], ["gui"]]) {
+    assert.ok(!fs.existsSync(path.join(REPO, ...dir, "package-lock.json")), `a package-lock.json beside pnpm-lock.yaml: ${path.join(...dir, "package-lock.json")}`);
+  }
 });
 
 test("Tauri bundle targets cover every platform (not a mac/windows-only list)", () => {

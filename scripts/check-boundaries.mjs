@@ -31,7 +31,7 @@ function walk(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) return SKIP.has(e.name) ? [] : walk(p);
-    return SOURCE.test(p.split(path.sep).join("/")) && e.name !== "package-lock.json" ? [p] : [];
+    return SOURCE.test(p.split(path.sep).join("/")) ? [p] : [];
   });
 }
 

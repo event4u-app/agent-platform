@@ -25,7 +25,7 @@ let st;
 try {
   st = statSync(binPath);
 } catch {
-  console.error(`prepack: bin entry ${bin} is missing — run \`npm run build\` first.`);
+  console.error(`prepack: bin entry ${bin} is missing — run \`pnpm run build\` first.`);
   process.exit(1);
 }
 
