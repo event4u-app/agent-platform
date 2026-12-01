@@ -167,3 +167,21 @@ test("service stop does not stop the other product's daemon; it stops this produ
     fs.rmSync(pidfile, { force: true });
   }
 });
+
+test("the CLI script of a daemon is read from its command line, also from a path with spaces", async () => {
+  const { scriptInArgs } = await import("../src/service.js");
+  const real = new Set(["/opt/node/lib/node_modules/@event4u/agent-switch/dist/index.js", "/Users/A B/My Apps/agent-switch/dist/index.js"]);
+  const exists = (p: string) => real.has(p);
+  assert.equal(scriptInArgs("/opt/node/bin/node /opt/node/lib/node_modules/@event4u/agent-switch/dist/index.js service run\n", exists), "/opt/node/lib/node_modules/@event4u/agent-switch/dist/index.js");
+  assert.equal(scriptInArgs("/Users/A B/.nvm/node /Users/A B/My Apps/agent-switch/dist/index.js service run", exists), "/Users/A B/My Apps/agent-switch/dist/index.js");
+  assert.equal(scriptInArgs("node /gone/dist/index.js service run", exists), null, "a script that is not there is no answer");
+  assert.equal(scriptInArgs("node server.js", exists), null);
+});
+
+test("Nexus waits for a lock holder it knows is Switch, or cannot read while a bridged Switch is installed", async () => {
+  const { holderIsSwitch } = await import("../src/service.js");
+  assert.equal(holderIsSwitch("@event4u/agent-switch", () => false), true);
+  assert.equal(holderIsSwitch("@event4u/agent-nexus", () => true), false, "another Nexus daemon: no wait");
+  assert.equal(holderIsSwitch(null, () => true), true, "unreadable holder (Windows) beside a bridged Switch");
+  assert.equal(holderIsSwitch(null, () => false), false, "unreadable holder, no Switch: no wait");
+});

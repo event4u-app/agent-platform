@@ -39,7 +39,7 @@ desktop apps) behave the same in all three:
 | F5 | Nexus accepts a Switch package that carries `dist/nexus-bridge.js` and refuses an older one with the way to update it. | `apps/agent-nexus/tests/other-product.test.ts` |
 | F6 | Hooks are found by their marker and the status line by the recorded command, both shared, so a reinstall from either side replaces the other's entry. A shell line that calls `agent-switch` is noted by Nexus' doctor (it works only while Switch is installed), and `agent-nexus shellenv install` adds Nexus's own. | `src/hooks.ts`, `src/statusline.ts` `ownershipFor`, `src/doctor.ts` in Nexus |
 | F7 | Not run anywhere yet: a real global install of both, on any platform. | — |
-| F8 | On Windows Nexus cannot tell which product holds the daemon lock (`processProduct` reads `ps`), so it does not wait for Switch's daemon there; it exits as before. | `apps/agent-nexus/src/service.ts` `switchHoldsDaemonLock` |
+| F8 | Where Nexus cannot read which product holds the daemon lock (Windows has no `ps`), it waits when a Switch with the bridge is installed; on macOS and Linux the holder's script is read from its command line, also from a path with spaces. | `apps/agent-nexus/src/service.ts` `holderIsSwitch`, `scriptInArgs`; `tests/service.test.ts` |
 
 ## Phase 1 — Every order on real machines
 
@@ -69,8 +69,9 @@ desktop apps) behave the same in all three:
       verify: same file.
 - [ ] **1.6 Windows hand-over of the daemon lock** (F8): the logon task of
       Nexus starts while Switch's daemon still runs.
-      verify: Nexus' daemon runs within a minute of Switch stepping down, or the
-      wait is built for Windows, test first.
+      verify: Nexus' daemon runs within a minute of Switch stepping down. The
+      wait is built for Windows since 2026-12-01 (F8: an unreadable holder beside
+      an installed bridged Switch); open is the run on a real Windows machine.
 
 ## Phase 2 — Release order
 

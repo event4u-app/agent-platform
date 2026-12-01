@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { ROOT, die } from "./profiles.js";
 import { PIDFILE, readDaemonState, readPid, processAlive } from "./daemon.js";
 import { runDaemon } from "./daemon.js";
-import { OTHER, SELF, guardInstall } from "./other-product.js";
+import { OTHER, SELF, findProduct, guardInstall } from "./other-product.js";
 import { fenceRefusal } from "./ownership.js";
 
 /** The launchd label and the Windows logon task of Agent Nexus (never Switch's). */
@@ -110,12 +110,27 @@ export function manifestOwner(m: { label?: string; files: string[] }): string {
   return foreign.includes(OTHER.label) || foreign.endsWith(OTHER.unit) ? OTHER.name : foreign;
 }
 
+/** The CLI script in a process's command line: the first `…index.js` that exists,
+ *  read from each word start, so a path with spaces is found too. Pure but for `exists`. */
+export function scriptInArgs(args: string, exists: (p: string) => boolean): string | null {
+  const line = args.trim();
+  for (let start = 0; start < line.length; start++) {
+    if (start > 0 && line[start - 1] !== " ") continue;
+    for (let end = line.indexOf("index.js", start); end >= 0; end = line.indexOf("index.js", end + 1)) {
+      const candidate = line.slice(start, end + "index.js".length);
+      const next = line[end + "index.js".length];
+      if ((next === undefined || next === " ") && exists(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
 /** The product whose CLI a running process is, from its command line; null when unknown. */
 function processProduct(pid: number): string | null {
   if (process.platform === "win32") return null;
   const r = spawnSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8" });
   if (r.status !== 0 || r.error) return null;
-  const script = r.stdout.trim().split(/\s+/).find((a) => /index\.js$/.test(a));
+  const script = scriptInArgs(r.stdout, fs.existsSync);
   if (!script) return null;
   try {
     return JSON.parse(fs.readFileSync(path.join(path.dirname(script), "..", "package.json"), "utf8"))?.name ?? null;
@@ -246,10 +261,19 @@ export function serviceRun(): void {
   void runDaemon({ awaitLock: { heldByStepper: () => switchHoldsDaemonLock() } });
 }
 
-/** Whether the daemon lock is held by Agent Switch's CLI, which steps down beside Nexus. */
+/** Whether the daemon lock is held by Agent Switch's CLI, which steps down beside
+ *  Nexus. Where the holder cannot be read (Windows has no `ps`), a Switch with
+ *  the bridge installed counts: waiting then costs at most a minute. */
 function switchHoldsDaemonLock(): boolean {
   const pid = readPid();
-  return pid !== null && processAlive(pid) && processProduct(pid) === OTHER.npm;
+  if (pid === null || !processAlive(pid)) return false;
+  return holderIsSwitch(processProduct(pid), () => findProduct().some((f) => f.bridge === true));
+}
+
+/** Pure decision of `switchHoldsDaemonLock`. */
+export function holderIsSwitch(product: string | null, bridgedSwitchInstalled: () => boolean): boolean {
+  if (product !== null) return product === OTHER.npm;
+  return bridgedSwitchInstalled();
 }
 
 /** With a LaunchAgent installed launchd owns the daemon (KeepAlive): a daemon

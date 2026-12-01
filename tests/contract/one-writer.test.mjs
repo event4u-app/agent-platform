@@ -43,7 +43,8 @@ async function until(condition, ms = 20_000) {
 
 const owner = (state) => Number(fs.readFileSync(path.join(state, "daemon.pid"), "utf8").trim());
 const WAITING = /waiting for it to step down/;
-const stepsAside = (r) => r.exited || (r.module === "agent-nexus" && WAITING.test(r.output));
+// A waiter that started its loop after all (logs "started (pid …)") is a writer.
+const stepsAside = (r) => r.exited || (r.module === "agent-nexus" && WAITING.test(r.output) && !/started \(pid/.test(r.output));
 
 for (const [first, second] of [
   ["agent-switch", "agent-nexus"],
@@ -56,8 +57,9 @@ for (const [first, second] of [
 
     const b = start(t, second, env);
     assert.ok(await until(() => stepsAside(b)), `${second} kept running:\n${b.output}`);
-    // On Windows Nexus cannot tell which product holds the lock, so it exits as
-    // before instead of waiting (F8 in road-to-nexus-beside-switch.md).
+    // On Windows Nexus cannot read which product holds the lock; it waits only
+    // beside an installed bridged Switch, and this Switch is a build, not an
+    // install, so it exits (F8 in road-to-nexus-beside-switch.md).
     assert.match(b.output, second === "agent-nexus" && process.platform !== "win32" ? WAITING : /already running/);
     await sleep(500);
     assert.equal(a.exited, false, a.output);
