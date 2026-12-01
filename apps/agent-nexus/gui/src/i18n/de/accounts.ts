@@ -188,6 +188,7 @@ export const accounts: { readonly [K in keyof typeof en]: string } = {
   "accounts.sheet.removeButton": "Entfernen …",
   "accounts.sheet.logoutNote": "Abmelden und das Konto behalten.",
   "accounts.sheet.logoutButton": "Abmelden …",
+  "accounts.sheet.runsAs": "Die gespeicherte Anmeldung gehört zu {other}, nicht zu {own}. Melde dich neu mit {own} an.",
   "accounts.add.blockedAntigravity": "Antigravity wird auf diesem System nur beobachtet, bis getrennte Anmeldungen nachweislich funktionieren.",
   "accounts.add.blockedGemini": "Gemini hat noch kein Backend – dafür lassen sich keine Konten hinzufügen.",
   "accounts.add.stepProvider": "Anbieter",

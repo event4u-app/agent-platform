@@ -127,6 +127,7 @@ export function accountFromProfile(row: ProfileRow, usage: UsageSnapshot | null 
     liveSessions: row.liveSessions,
     pools: extras.pools ?? [],
     ...(row.agentConfigRoot !== undefined ? { agentConfigRoot: row.agentConfigRoot } : {}),
+    ...(row.runsAs ? { runsAs: row.runsAs } : {}),
   };
 }
 

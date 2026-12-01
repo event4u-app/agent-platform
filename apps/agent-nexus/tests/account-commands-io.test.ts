@@ -143,3 +143,22 @@ test("accounts pin: refuses a bad e-mail, a missing profile, another pinned acco
   await output(() => cmdAccounts("pin", { replace: true }, ["lent", "else@example.com"]));
   assert.equal(pinOf("lent").email, "else@example.com");
 });
+
+test("list --json: runsAs names the account a stored login belongs to when it is not the pinned one, and only then", async () => {
+  const { cmdList, foreignStamp } = await import("../src/commands/profiles.js");
+  claudeProfile("borrowed", "matnex@example.com", "own@example.com");
+  claudeProfile("same", "Same@Example.com", "same@example.com");
+  claudeProfile("nopin", "x@example.com");
+  assert.equal(foreignStamp("claude", "borrowed"), "matnex@example.com");
+  assert.equal(foreignStamp("claude", "same"), null, "case does not make another account");
+  assert.equal(foreignStamp("claude", "nopin"), null, "no pin, nothing to differ from");
+  claudeProfile("leased", "lender@example.com", "own2@example.com");
+  fs.writeFileSync(path.join(configDir("claude", "leased"), ".agent-switch-rebind.json"), JSON.stringify({ boundToProfile: "lender", runningOwnStash: "a", targetOrigStash: "b" }));
+  assert.equal(foreignStamp("claude", "leased"), null, "a rebind explains it; the window shows the lease");
+  const rows = JSON.parse(await output(() => cmdList(undefined, true))) as { name: string; identity: string | null; runsAs?: string }[];
+  const row = (n: string) => rows.find((r) => r.name === n)!;
+  assert.equal(row("borrowed").identity, "own@example.com");
+  assert.equal(row("borrowed").runsAs, "matnex@example.com");
+  assert.equal("runsAs" in row("same"), false);
+  assert.equal("runsAs" in row("nopin"), false);
+});

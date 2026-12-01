@@ -35,11 +35,17 @@ const host = async ({ program, args = [], options }) => {
   const ok = program === "agent-nexus" && READ_ONLY.some((f) => f(args));
   calls.push(`${ok ? "run" : "BLOCKED"} ${program} ${args.join(" ")}`);
   if (!ok) return { code: 0, signal: null, stdout: "", stderr: "" };
-  return new Promise((resolve) =>
+  const out = await new Promise((resolve) =>
     execFile(process.execPath, [CLI, ...args], { encoding: "utf8", cwd: options?.cwd || os.homedir(), timeout: 30_000, maxBuffer: 64 << 20 }, (err, stdout, stderr) =>
       resolve({ code: err ? (typeof err.code === "number" ? err.code : 1) : 0, signal: null, stdout: stdout ?? "", stderr: stderr ?? "" }),
     ),
   );
+  // FLYOUT_RUNS_AS=name=email: show that account as running under another login, in the answer only.
+  if (process.env.FLYOUT_RUNS_AS && args[0] === "list" && out.code === 0) {
+    const [who, email] = process.env.FLYOUT_RUNS_AS.split("=");
+    out.stdout = JSON.stringify(JSON.parse(out.stdout).map((r) => (r.name === who ? { ...r, runsAs: email } : r)));
+  }
+  return out;
 };
 
 const freePort = () => new Promise((r) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });

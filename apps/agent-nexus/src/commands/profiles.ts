@@ -421,6 +421,20 @@ async function loginViaApp(providerId: ProviderId, n: string, via: "running" | "
   if (code !== 0) process.exit(code);
 }
 
+/**
+ * The account a profile's stored login names when the profile is pinned to
+ * another one and no rebind lends or borrows it — a login the profile only
+ * runs under for now. Null when they agree, when either is unknown, or while a
+ * rebind is the reason (the window shows the lease for that).
+ */
+export function foreignStamp(providerId: ProviderId, n: string): string | null {
+  const pinned = readPinAt(profileDir(providerId, n))?.email ?? null;
+  const stamped = stampedIdentity(providerId, n);
+  if (!pinned || !stamped || pinned.toLowerCase() === stamped.toLowerCase()) return null;
+  if (providerId === "claude" && (readBinding(configDir("claude", n)) || borrowerOf(n))) return null;
+  return stamped;
+}
+
 /** Where `login` learns about rebinds and whether a stamp is confirmed. Codex's
  *  identity is read from its credential, so a signed-in Codex profile confirms
  *  its own stamp; Claude's credential names no account, so the profile
@@ -708,6 +722,8 @@ export function cmdList(providerId?: ProviderId, json = false): void {
         liveSessions: pid === "claude" ? liveSessionsHere(configDir("claude", n)).length : pid === "codex" ? (codexLive.get(n) ?? 0) : 0,
         // Claude only: the profile's own agent-config root, null = the shared one.
         ...(pid === "claude" ? { agentConfigRoot: agentConfigRootFor(n) } : {}),
+        // The account its stored login names when that is not the pinned one and no rebind explains it.
+        ...((runsAs) => (runsAs ? { runsAs } : {}))(foreignStamp(pid, n)),
       })),
     );
     console.log(JSON.stringify(rows, null, 2));

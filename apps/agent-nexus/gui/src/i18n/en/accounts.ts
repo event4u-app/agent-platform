@@ -187,6 +187,7 @@ export const accounts = {
   "accounts.sheet.removeButton": "Remove …",
   "accounts.sheet.logoutNote": "Sign out and keep the account.",
   "accounts.sheet.logoutButton": "Sign out …",
+  "accounts.sheet.runsAs": "The stored login belongs to {other}, not to {own}. Sign in again with {own}.",
   "accounts.add.blockedAntigravity": "Antigravity stays monitor-only on this OS until sign-in isolation is proven.",
   "accounts.add.blockedGemini": "Gemini has no backend yet — accounts can't be added for it.",
   "accounts.add.stepProvider": "Provider",

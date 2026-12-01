@@ -53,6 +53,11 @@ describe("agent-config root", () => {
     expect(accountFromProfile(row({ agentConfigRoot: "/h/claude/work/agent-config" }), null).agentConfigRoot).toBe("/h/claude/work/agent-config");
     expect(accountFromProfile(row({ agentConfigRoot: null }), null).agentConfigRoot).toBeNull();
     expect("agentConfigRoot" in accountFromProfile(row(), null)).toBe(false);
+    // A stored login of another account (no rebind): the account keeps its own identity and says so.
+    const borrowed = accountFromProfile(row({ identity: "own@x.test", runsAs: "other@x.test" }), null);
+    expect(borrowed.identity).toBe("own@x.test");
+    expect(borrowed.runsAs).toBe("other@x.test");
+    expect("runsAs" in accountFromProfile(row(), null)).toBe(false);
   });
 });
 

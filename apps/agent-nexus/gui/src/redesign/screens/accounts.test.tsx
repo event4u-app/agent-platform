@@ -508,6 +508,20 @@ function sessionAt(cwd: string): ViewModel["sessions"][number] {
 }
 
 describe("Account sheet", () => {
+  it("says when the stored login belongs to another account, and offers to sign in again", async () => {
+    mount(fixture({ accounts: [acc("mberg", { identity: "m.berg@example.test", runsAs: "matnex@example.test" })] }), { overlay: { kind: "account", id: "claude:mberg" } });
+    const dialog = await screen.findByRole("dialog");
+    const alert = within(dialog).getByRole("alert");
+    expect(alert.textContent).toContain("The stored login belongs to matnex@example.test, not to m.berg@example.test");
+    fireEvent.click(within(alert).getByRole("button", { name: "Sign in again" }));
+    expect(screen.getByTestId("where").textContent).toContain("reauth");
+  });
+
+  it("no such note when the stored login is the account's own", async () => {
+    mount(fixture(), { overlay: { kind: "account", id: "claude:work" } });
+    expect(within(await screen.findByRole("dialog")).queryByText(/The stored login belongs to/)).toBeNull();
+  });
+
   it("signs a signed-in account out after a confirm, and keeps it (owner, 2026-12-01)", async () => {
     const logoutAccount = vi.fn(() => Promise.resolve());
     const removeAccount = vi.fn(() => Promise.resolve());
