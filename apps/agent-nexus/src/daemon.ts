@@ -53,7 +53,7 @@ import { isNoticeMuted } from "./notice-category.js";
 import { readOsNotifications, readPaceSuggest, readQuietHours } from "./profiles.js";
 import { inQuietHours, parseQuietHours, type QuietHours } from "./quiet-hours.js";
 import { osNotify } from "./os-notify.js";
-import { SessionRow, listSessions, listCodexSessions, liveSessionsHere, markLive } from "./sessions.js";
+import { SessionRow, activeSessionsHere, listSessions, listCodexSessions, liveSessionsHere, markLive } from "./sessions.js";
 import { readContext } from "./telemetry.js";
 import {
   readTelemetryConfig,
@@ -63,7 +63,7 @@ import {
   ContextSample,
 } from "./notify.js";
 import { readEvents, eventFile } from "./hooks.js";
-import { autoContinueState, protectionNotice, readProtection } from "./protection.js";
+import { activeProtectionNotice, autoContinueState, readProtection } from "./protection.js";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { appendActivity } from "./activity.js";
 import { CONTINUE_TEXT, typeIntoHosted } from "./commands/continue.js";
@@ -869,6 +869,9 @@ async function pollProvider(
   // A session of the account (as the app counts it); a program left over after its session moved on runs nothing here.
   const isLive = (n: string) =>
     provider === "claude" ? liveSessionsHere(configDir("claude", n)).length > 0 : (codexLive?.has(n) ?? false);
+  // Doing something now — a turn running or a prompt waiting — not merely a live
+  // process (owner, 2026-12-01). Codex reports no turn state: a live one counts.
+  const isActive = (n: string) => (provider === "claude" ? activeSessionsHere(configDir("claude", n)).length > 0 : isLive(n));
   // Every start without a folder rule is balanced across all enabled accounts
   // (dir-resolve.ts), so each one needs fresh numbers — at the pool cadence.
   const pooled = names;
@@ -928,7 +931,9 @@ async function pollProvider(
     polled.push({ name, snapshot });
     // Session protection (per profile, default on at 98 %): a warning only.
     const hostWaits = provider === "claude" ? autoContinueState(configDir(provider, name)) : undefined;
-    const pNotice = protectionNotice(key, snapshot, readProtection(provider, name), state.protectionNotified?.[key], hostWaits);
+    // Only for an account something is running on: an idle one cannot run out mid-turn,
+    // and its cycle stays unmarked so the warning still comes once a session starts.
+    const pNotice = activeProtectionNotice(isActive(name), key, snapshot, readProtection(provider, name), state.protectionNotified?.[key], hostWaits);
     if (pNotice) {
       state.protectionNotified = { ...(state.protectionNotified ?? {}), [key]: pNotice.cycle };
       log(`protection: ${pNotice.message}`);
@@ -936,7 +941,7 @@ async function pollProvider(
       // noise), and a default-on protection notice must actually be seen.
       notify({ kind: "info", title: pNotice.title, message: pNotice.message, key: `protection:${key}` });
     }
-    if (isLive(name)) raiseSwitchRequests(provider, name, snapshot, state, log);
+    if (isActive(name)) raiseSwitchRequests(provider, name, snapshot, state, log);
     recordHistorySample(path.join(profileDir(provider, name), "usage-history.json"), snapshot);
     writeLatestSnapshot(path.join(profileDir(provider, name), LATEST_FILE), snapshot);
     if (name === active) {

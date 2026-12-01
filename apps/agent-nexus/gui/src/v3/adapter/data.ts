@@ -5,7 +5,7 @@
 
 import type { SessionRow } from "../../transforms.js";
 import { accountId, activityFromEntries } from "../../vm/build.js";
-import { sessionFromRow } from "../../vm/build.js";
+import { ACTIVE_SESSION_STATES, QUIET_SESSION_STATES, sessionFromRow } from "../../vm/build.js";
 import { TOOL_LABEL } from "../../vm/rules.js";
 import type { Account, IdentityColor, SessionState, ViewModel } from "../../vm/types.js";
 import type { NewSessionFacts, NewSessionPlan, SheetSession } from "../dialogs.js";
@@ -1003,9 +1003,19 @@ export function decisionFor(subject: string, vm: ViewModel, rows: readonly Sessi
     .sort((x, y) => roomOf(y) - roomOf(x) || x.liveSessions - y.liveSessions);
   const resetsAt = w.resetsAt ? Date.parse(w.resetsAt) : NaN;
   const mins = Number.isFinite(resetsAt) ? Math.max(0, Math.round((resetsAt - now) / 60_000)) : null;
+  // The account's active sessions only — a turn running; one waiting for the person,
+  // idle or long silent is not moved (owner, 2026-12-01). One session picked by name moves whatever its state.
+  // A turn that ended while a workflow or agents it started still run reads idle;
+  // it is working, as the session list shows it, and spends the account like one.
+  const byKey = new Map(rows.map((r) => [sessionKey(r), r]));
+  const stateOf = (r: SessionRow): SessionState => {
+    const own = sessionFromRow(r, now).state;
+    return r.live && QUIET_SESSION_STATES.has(own) && workRunsUnder(childrenOf(r, (k) => byKey.get(k))) ? "working" : own;
+  };
   const moving = rows
     .filter((r) => (only ? sessionKey(r) === only : r.live && accountId(r.provider, r.profile) === a.id))
-    .map((r) => ({ r, state: sessionFromRow(r, now).state }));
+    .map((r) => ({ r, state: stateOf(r) }))
+    .filter(({ state }) => only !== null || ACTIVE_SESSION_STATES.has(state));
   const assigned = spreadSessions(
     moving.map(({ r, state }) => ({ key: sessionKey(r), demand: sessionDemand(r, state) })),
     others,

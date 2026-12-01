@@ -267,7 +267,7 @@ describe("decision sheet and End (spec §8.2, §8.3)", () => {
   it("nothing changes until a choice; the default is after this turn; unchecked sessions are not moved", () => {
     const onDecide = vi.fn();
     render(<DecisionSheet account="side" pctUsed={94} window="5h" resetsIn="1h 18m" suggestion="work" room={null} onKeep={vi.fn()} onClose={vi.fn()} onDecide={onDecide} sessions={[{ key: "a", title: "Fix wedge", model: "Opus", target: "work" }, { key: "b", title: "Docs", model: "Sonnet", target: "work" }]} />);
-    expect(screen.getByText("Resets in 1h 18m. 2 sessions run on it. Nothing changes until you choose.")).toBeTruthy();
+    expect(screen.getByText("Resets in 1h 18m. 2 active sessions on it. Nothing changes until you choose.")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("checkbox")[1]); // leave "Docs" where it is
     fireEvent.click(screen.getByText("Continue on work"));
     expect(onDecide).toHaveBeenCalledWith("after-turn", [{ key: "a", target: "work" }]);

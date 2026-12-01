@@ -29,7 +29,7 @@ import { liveSessions } from "../api.js";
 import { codexSessionCounts } from "../login-keepalive.js";
 import type { UsageSnapshot } from "../usage.js";
 import type { ProviderId } from "../providers.js";
-import { listSessions, liveSessionsHere, openQuestion } from "../sessions.js";
+import { activeSessionsHere, listSessions, openQuestion } from "../sessions.js";
 import { proseQuestion } from "../prose-question.js";
 import { authStatusFor, cachedUsage } from "./shared.js";
 import { EXPIRING_MS, type AuthStatus } from "../auth-status.js";
@@ -65,7 +65,8 @@ export function accountLimitCandidate(providerId: ProviderId, profile: string, s
 function liveOn(): (providerId: ProviderId, profile: string) => boolean {
   let codex: Map<string, number> | null = null;
   return (providerId, profile) => {
-    if (providerId === "claude") return liveSessionsHere(configDir("claude", profile)).length > 0;
+    // Doing something now, not merely alive (owner, 2026-12-01).
+    if (providerId === "claude") return activeSessionsHere(configDir("claude", profile)).length > 0;
     if (providerId === "codex") return ((codex ??= codexSessionCounts(listProfiles("codex"))).get(profile) ?? 0) > 0;
     return false;
   };

@@ -192,6 +192,16 @@ export function protectionNotice(
   };
 }
 
+/**
+ * The protection notice for an account only while something runs on it — a turn
+ * or a waiting prompt (owner, 2026-12-01). An idle account gets none, and since
+ * nothing is returned its cycle is not marked: the warning still comes once a
+ * session starts in the same window.
+ */
+export function activeProtectionNotice(active: boolean, ...args: Parameters<typeof protectionNotice>): ReturnType<typeof protectionNotice> {
+  return active ? protectionNotice(...args) : null;
+}
+
 // ---------- the host's own wait at the limit ----------
 
 /** `autoContinueAtUsageLimit` in a profile's settings.json: `on` / `off` when

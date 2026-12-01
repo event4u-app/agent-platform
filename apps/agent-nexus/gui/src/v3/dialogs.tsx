@@ -512,7 +512,7 @@ export function DecisionSheet({
         ) : undefined
       }
       title={pace ? pace.title : `${account} is at ${pctUsed}% of its ${window} window`}
-      sub={pace ? pace.sub : `Resets in ${resetsIn}. ${sessions.length} session${sessions.length === 1 ? " runs" : "s run"} on it. Nothing changes until you choose.`}
+      sub={pace ? pace.sub : `Resets in ${resetsIn}. ${sessions.length} active session${sessions.length === 1 ? "" : "s"} on it. Nothing changes until you choose.`}
       width={580}
       onClose={onClose}
       footer={

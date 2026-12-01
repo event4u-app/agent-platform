@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  activeByAccount,
   accountFromProfile,
   withStoredUsage,
   accountIdFromMember,
@@ -259,6 +260,31 @@ describe("deriveAttention", () => {
     const alone = accountFromProfile(row({ name: "side", liveSessions: 1 }), usage([94]));
     const off = accountFromProfile(row({ disabled: true }), usage([20]));
     expect(deriveAttention([alone, off], [], null, NOW)).toEqual([]);
+  });
+
+  it("Decide appears only for an account with an active session; live but idle ones do not count (owner, 2026-12-01)", () => {
+    const near = accountFromProfile(row({ name: "MathiasB", liveSessions: 7 }), usage([100]));
+    const fine = accountFromProfile(row(), usage([20]));
+    expect(deriveAttention([near, fine], [], null, NOW, new Map())).toEqual([]);
+    expect(deriveAttention([near, fine], [], null, NOW, new Map([[near.id, 1]])).map((x) => x.accountId)).toEqual([near.id]);
+    // Without the session list, the live count stands in (older callers).
+    expect(deriveAttention([near, fine], [], null, NOW).map((x) => x.accountId)).toEqual([near.id]);
+  });
+
+  it("activeByAccount counts a running turn and work running under an ended or waiting one — never a waiting, idle or ended session", () => {
+    const r = (id: string, profile: string, over: Partial<SessionRow> = {}): SessionRow => ({ provider: "claude", profile, sessionId: id, projectDir: "-r", cwd: "/r", mtimeMs: NOW - 3_600_000, live: true, summary: null, ...over });
+    const rt = (state: "working" | "needs-you" | "idle") => ({ runtime: { state, source: "host" as const, observedAt: NOW } });
+    const rows = [
+      r("a1", "a", rt("working")),
+      r("a2", "a", rt("needs-you")),
+      r("a3", "a", rt("idle")),
+      r("b1", "b", { ...rt("idle"), workflows: [{ runId: "wf_1", status: "running" }] }),
+      r("b2", "b", { ...rt("idle"), workflows: [{ runId: "wf_2", status: "completed" }] }),
+      r("c1", "c", { ...rt("idle"), children: [{ kind: "agent", agentId: "x", state: "running" }] }),
+      r("d1", "d", { live: false }),
+      r("e1", "e", { ...rt("needs-you"), workflows: [{ runId: "wf_3", status: "running" }] }),
+    ];
+    expect([...activeByAccount(rows, NOW)]).toEqual([["claude:a", 1], ["claude:b", 1], ["claude:c", 1], ["claude:e", 1]]);
   });
 
   it("raises nothing for an account whose protection is off (no warning for it)", () => {
