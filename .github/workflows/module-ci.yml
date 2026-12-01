@@ -96,7 +96,7 @@ jobs:
     defaults:
       run:
         working-directory: apps/${{ inputs.module }}
-    name: tarball smoke (ubuntu · node 22)
+    name: tarball smoke (ubuntu · node 24)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -163,7 +163,7 @@ jobs:
         working-directory: apps/${{ inputs.module }}
     # Floors live in package.json (module root) and gui/vite.config.ts (GUI).
     # Raise them when coverage rises; never lower them. Measured on macOS.
-    name: coverage floor (macos · node 22)
+    name: coverage floor (macos · node 24)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
