@@ -43,6 +43,7 @@ import {
   cmdMarkShared,
   cmdAgentConfigRoot,
   cmdRemove,
+  cmdLogout,
   cmdRename,
   cmdRun,
   cmdUse,
@@ -78,6 +79,7 @@ import {
   cmdCompact,
   cmdHookEvent,
   cmdChatHint,
+  cmdBrakeHook,
   cmdHooks,
   cmdSessions,
   cmdSessionsPreview,
@@ -138,6 +140,7 @@ async function main(): Promise<void> {
   // profiles) skip it.
   if (cmd === "__hook-event") return cmdHookEvent(); // internal, silent, no migration
   if (cmd === "__chat-hint") return cmdChatHint(); // internal: Claude's prompt hook, never blocks
+  if (cmd === "__guard") return cmdBrakeHook(); // internal: the protection brake's hook, answers only while it is on
   if (cmd === "__statusline") return cmdStatusline(); // internal: Claude's statusLine, prints nothing
   // While the other product owns the folder or a replace runs, only reading
   // commands run here; `uninstall --force` alone would delete every account.
@@ -288,6 +291,7 @@ async function main(): Promise<void> {
     case "web": return cmdWeb(positional[0]);
     case "sign-in-browser": return cmdSignInBrowser(positional[0], flags);
     case "remove": case "rm": return cmdRemove(providerId, positional[0], !!flags.force, !!flags.yes);
+    case "logout": return cmdLogout(providerId, positional[0], !!flags.yes);
     case "shellenv":
       return positional[0] === "install"
         ? cmdShellenv(flags.shell as string | undefined, "install", !!flags.json)
@@ -305,7 +309,7 @@ async function main(): Promise<void> {
       return cmdTooling(!!flags.json);
     case "doctor": return process.exit(await runDoctor(!!flags.json));
     case "beside-switch": return cmdBesideSwitch(!!flags.json);
-    case "accounts": return cmdAccounts(positional[0], flags);
+    case "accounts": return cmdAccounts(positional[0], flags, positional.slice(1), providerId);
     // Loaded on use: the mail clients pull in tls, net and http, which every other command would pay for at start.
     case "mail": return (await import("./commands/mail.js")).cmdMail(positional[0], positional.slice(1), flags);
     case "auth-status": return cmdAuthStatus(providerExplicit ? providerId : undefined, !!flags.json);
@@ -313,6 +317,8 @@ async function main(): Promise<void> {
     case "picks": return cmdPicks(flags);
     case "limits": return cmdLimits(providerExplicit ? providerId : undefined, flags);
     case "switch": return cmdSwitch(positional[0], positional.slice(1), flags);
+    case "sign-in-request": return (await import("./commands/sign-in-request.js")).cmdSignInRequest(positional[0], positional.slice(1), flags);
+    case "resume-request": return (await import("./commands/resume-request.js")).cmdResumeRequest(positional[0], flags);
     case "link": return cmdLink(positional[0], !!flags.json, positional[1]);
     case "pace": return cmdPace(positional[0], !!flags.json);
     case "protection": return cmdProtection(positional[0], positional.slice(1), flags);

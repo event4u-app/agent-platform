@@ -25,10 +25,16 @@ their accounts in the same `~/.agent-switch` folder.
 ## Working in this repository
 
 ```bash
-npm ci               # installs both modules
-npm test             # platform checks, then both modules in an isolated home
-npm run test:contract
+pnpm install         # one workspace: both modules, their GUIs and docs
+pnpm test            # platform checks, then both modules in an isolated home
+pnpm run test:contract
+pnpm run build:all   # every Nx project: CLIs, GUIs, docs, relay
+pnpm run nx:graph    # after changing a project.json: rewrite the graph snapshot
 ```
+
+Nx only runs tasks here: each product part has a `project.json` whose targets
+call the existing scripts, and every edge between parts is declared there
+(`implicitDependencies`).
 
 Tests run through `scripts/test-isolated.mjs`, which keeps them away from an
 installed product. Starting a service or the desktop app from a checkout needs a
@@ -38,6 +44,7 @@ separate user account or a virtual machine.
 |---|---|
 | `apps/agent-switch/` | Agent Switch, with its own `agents/` planning tree |
 | `apps/agent-nexus/` | Agent Nexus, with its own `agents/` planning tree |
+| `packages/theme/` | design tokens, their generators and the theme contract; both GUIs build from it ([README](packages/theme/README.md)) |
 | `agents/` | planning for the platform itself |
 | `scripts/`, `tests/` | import, release and repository checks |
 

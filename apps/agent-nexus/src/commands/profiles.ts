@@ -78,9 +78,10 @@ import {
   shellQuote,
 } from "./shared.js";
 import { Account, LoginGateDeps, Verdict, WRONG_ACCOUNT_EXIT, accountIn, commitStaged, discardStaging, idNamesAccount, judgeSignIn, loginGate, makeStaging, signedInAt, sweepStaleStaging } from "../staged-login.js";
-import { adoptPin, pinSignIn, readPinAt } from "../account-pin.js";
+import { adoptPin, pinSignIn, pinnedElsewhere, readPinAt } from "../account-pin.js";
 import { effectiveAccount, runRefusal } from "../lease.js";
-import { appWindowWrapperScript, signInEscape, useAppWindow } from "../sign-in-window.js";
+import { appWindowWrapperScript, inAppTerminal, signInEscape, useAppWindow } from "../sign-in-window.js";
+import { APP_BUNDLE_ID, cancelRequest, createRequest, exitCodeFor, readRequest, signInViaApp, waitFor } from "../sign-in-requests.js";
 
 export function cmdAdd(providerId: ProviderId, name: string | undefined, browserId?: string, isolated = false, window?: string): void {
   if (!name) die(`usage: agent-nexus add [--provider ${providerId}] <profile> [--browser B] [--isolated]`);
@@ -281,6 +282,11 @@ const LOGIN_ARGS: Record<ProviderId, string[]> = {
 /** `mailLink`: true = `--mail-link`, false = `--no-mail-link`, "auto" = read the login mail when a mailbox takes this account's mail (owner, 2026-11-29). */
 export async function cmdLogin(providerId: ProviderId, name: string | undefined, browserId?: string, isolated = false, mailLink: boolean | "auto" = "auto", window?: string): Promise<void> {
   const n = requireProfile(providerId, name, "login");
+  // From a plain terminal the sign-in goes to the app's own window (owner, 2026-12-01); --window browser, --browser and --isolated keep it here.
+  if (providerId !== "antigravity" && !isolated && !browserId && window !== "browser" && !inAppTerminal()) {
+    const via = signInViaApp();
+    if (via) return loginViaApp(providerId, n, via);
+  }
   if (mailLink === true && providerId !== "claude") console.log("--mail-link is for Claude accounts; this sign-in runs as always.");
   const p = provider(providerId);
   if (window !== undefined && window !== "app" && window !== "browser") die("--window takes app or browser.");
@@ -299,6 +305,12 @@ export async function cmdLogin(providerId: ProviderId, name: string | undefined,
   if (gate.kind === "stamp-disputed") {
     console.error(
       `${providerId}/${n}: its stored login belongs to another account than ${gate.stamp.email}, the account it names, and it has no pinned account to settle that. Nothing was changed. See \`agent-nexus accounts check\`.`,
+    );
+    process.exit(1);
+  }
+  if (gate.kind === "stamp-claimed") {
+    console.error(
+      `${providerId}/${n}: it runs under ${gate.stamp.email}, the account ${providerId}/${gate.owner} is pinned to, and has no account of its own on record. Nothing was changed. Name its own account first: agent-nexus accounts pin ${n} <e-mail>${providerId === "claude" ? "" : ` --provider ${providerId}`}`,
     );
     process.exit(1);
   }
@@ -369,6 +381,60 @@ export async function cmdLogin(providerId: ProviderId, name: string | undefined,
   console.log(`${providerId}/${n} is signed in${id ? ` as ${id}` : ""}.`);
 }
 
+/**
+ * `login` from a plain terminal: the app signs the account in, in its own
+ * window, through the same `login` run in its terminal (every check of a
+ * sign-in applies there). This waits for the app to take the request — a
+ * running app polls for it; an installed one not running is started — and
+ * then for the outcome, which it reports with `login`'s own exit codes.
+ */
+async function loginViaApp(providerId: ProviderId, n: string, via: "running" | "installed"): Promise<void> {
+  const flag = providerId === "claude" ? "" : ` --provider ${providerId}`;
+  const req = createRequest(providerId, n);
+  console.log(`Handing the sign-in of ${providerId}/${n} to the Agent Nexus app, to run in its own sign-in window...`);
+  const taken = () => (readRequest(req.id)?.state !== "open" ? true : null);
+  let picked = await waitFor(taken, via === "running" ? 8_000 : 1_000);
+  if (!picked && process.platform === "darwin") {
+    spawnSync("open", ["-b", APP_BUNDLE_ID], { stdio: "ignore" });
+    picked = await waitFor(taken, 45_000);
+  }
+  if (!picked || readRequest(req.id)?.state !== "taken" && readRequest(req.id)?.state !== "done") {
+    cancelRequest(req.id);
+    die(`the Agent Nexus app did not take the sign-in. Nothing was changed. Start the app and try again, or sign in in this account's browser: agent-nexus login ${n}${flag} --window browser`);
+  }
+  console.log("The app took it: finish the sign-in in its window.");
+  const done = await waitFor(() => {
+    const r = readRequest(req.id);
+    return r?.state === "done" && r.outcome ? r.outcome : null;
+  }, 30 * 60_000);
+  if (!done) die(`no answer from the app within 30 minutes. Check ${providerId}/${n} in the app.`);
+  const expected = identity(providerId, n);
+  const say: Record<typeof done, string> = {
+    verified: `${providerId}/${n} is signed in${expected ? ` as ${expected}` : ""}.`,
+    "wrong-account": `${providerId}/${n}: signed in to another account than ${expected ?? "the one it belongs to"}. Nothing was saved.`,
+    unfinished: `${providerId}/${n}: the sign-in was not finished. Nothing was changed.`,
+    cancelled: `${providerId}/${n}: the sign-in was closed in the app. Nothing was changed.`,
+    error: `${providerId}/${n}: the app could not read the account after the sign-in. Check it in the app.`,
+  };
+  (done === "verified" ? console.log : console.error)(say[done]);
+  const code = exitCodeFor(done);
+  if (code !== 0) process.exit(code);
+}
+
+/**
+ * The account a profile's stored login names when the profile is pinned to
+ * another one and no rebind lends or borrows it — a login the profile only
+ * runs under for now. Null when they agree, when either is unknown, or while a
+ * rebind is the reason (the window shows the lease for that).
+ */
+export function foreignStamp(providerId: ProviderId, n: string): string | null {
+  const pinned = readPinAt(profileDir(providerId, n))?.email ?? null;
+  const stamped = stampedIdentity(providerId, n);
+  if (!pinned || !stamped || pinned.toLowerCase() === stamped.toLowerCase()) return null;
+  if (providerId === "claude" && (readBinding(configDir("claude", n)) || borrowerOf(n))) return null;
+  return stamped;
+}
+
 /** Where `login` learns about rebinds and whether a stamp is confirmed. Codex's
  *  identity is read from its credential, so a signed-in Codex profile confirms
  *  its own stamp; Claude's credential names no account, so the profile
@@ -384,6 +450,7 @@ function loginGateDeps(providerId: ProviderId, n: string): LoginGateDeps {
       const cred = credentials.read(cfg);
       return idNamesAccount(cred ? await resolveAccountViaApi(cred) : null, stamp);
     },
+    pinnedElsewhere: (stamp) => pinnedElsewhere(profileDir(providerId, n), stamp),
   };
 }
 
@@ -393,7 +460,10 @@ function loginGateDeps(providerId: ProviderId, n: string): LoginGateDeps {
 function loginInPlace(p: Provider, n: string, args: string[], env: NodeJS.ProcessEnv): void {
   const stamp = stampedIdentity(p.id, n);
   // agy's identity comes from the token itself, so a readable one confirms it.
-  if (stamp) adoptPin(profileDir(p.id, n), { stamp: { email: stamp, org: null }, credential: "agrees", bound: false });
+  if (stamp) {
+    const account = { email: stamp, org: null };
+    adoptPin(profileDir(p.id, n), { stamp: account, credential: "agrees", bound: false, claimedBy: pinnedElsewhere(profileDir(p.id, n), account) });
+  }
   const before = readPinAt(profileDir(p.id, n))?.email ?? stamp;
   const code = launch(p, n, args, env);
   const after = authStatusFor(p.id, n);
@@ -652,6 +722,8 @@ export function cmdList(providerId?: ProviderId, json = false): void {
         liveSessions: pid === "claude" ? liveSessionsHere(configDir("claude", n)).length : pid === "codex" ? (codexLive.get(n) ?? 0) : 0,
         // Claude only: the profile's own agent-config root, null = the shared one.
         ...(pid === "claude" ? { agentConfigRoot: agentConfigRootFor(n) } : {}),
+        // The account its stored login names when that is not the pinned one and no rebind explains it.
+        ...((runsAs) => (runsAs ? { runsAs } : {}))(foreignStamp(pid, n)),
       })),
     );
     console.log(JSON.stringify(rows, null, 2));
@@ -690,6 +762,40 @@ export function cmdWhoami(providerId: ProviderId, name?: string): void {
   if (!n) die(`no profile given and none active for ${providerId}`);
   requireProfile(providerId, n, "whoami");
   console.log(identity(providerId, n) ?? "not logged in yet");
+}
+
+/**
+ * Sign a profile out without removing it (owner, 2026-12-01): only the stored
+ * login goes — Claude's Keychain entry and `.credentials.json`, Codex's
+ * `auth.json`. The account folder, its settings, sessions, stamp and pin stay,
+ * so the next `login` is judged against the account it belongs to. Refused while
+ * sessions run on it or a rebind involves it.
+ */
+export async function cmdLogout(providerId: ProviderId, name?: string, yes = false): Promise<void> {
+  const n = requireProfile(providerId, name, "logout");
+  if (providerId === "antigravity") die("Antigravity keeps its login in its own keychain under the profile's HOME; sign out in Antigravity itself.");
+  const cfg = configDir(providerId, n);
+  if (providerId === "claude") {
+    const pids = liveSessionPids(cfg);
+    if (pids.length > 0) die(`profile "${n}" has live Claude Code sessions (PIDs ${pids.join(", ")}). Close them first; nothing was changed.`);
+    const binding = readBinding(cfg);
+    if (binding) die(`profile "${n}" serves "${binding.boundToProfile}"'s account through a rebind. End it first: agent-nexus rebind --restore --profile ${n}`);
+    const borrower = borrowerOf(n);
+    if (borrower) die(`profile "${n}"'s account is lent to "${borrower}" through a rebind. End it first: agent-nexus rebind --restore --profile ${borrower}`);
+  }
+  const who = identity(providerId, n);
+  if (!(await confirmAction(`Sign ${providerId}/${n}${who ? ` (${who})` : ""} out? Its stored login is removed; the account, its settings and sessions stay.`, yes))) {
+    console.log("Cancelled — nothing changed.");
+    return;
+  }
+  await withProperLock(cfg, () => {
+    if (providerId === "claude") {
+      credentials.removeEntry(cfg);
+      fs.rmSync(path.join(cfg, ".credentials.json"), { force: true });
+    } else fs.rmSync(path.join(provider(providerId).configDirFor(cfg), "auth.json"), { force: true });
+  });
+  logActivity("settings", `${providerId}/${n}`, "signed out", "user ran `agent-nexus logout`");
+  console.log(`Signed ${providerId}/${n} out${who ? ` (${who})` : ""}. Sign in again: agent-nexus login ${n}${providerId === "claude" ? "" : ` --provider ${providerId}`}`);
 }
 
 export async function cmdRemove(providerId: ProviderId, name?: string, force = false, yes = false): Promise<void> {

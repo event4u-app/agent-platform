@@ -36,10 +36,13 @@ The log keeps the 25 most recent notices. To keep it readable:
 
 In the app, the same log is the bell in the top bar.
 
-## Limit protection: a warning at the threshold
+## Limit protection: a pause at the threshold
 
-Limit protection is on for every account, at 98% by default. When an account
-reaches its threshold, you get a warning. It does not pause or stop anything.
+Limit protection is on for every account, at 98% by default. When a Claude
+account reaches its threshold, its sessions pause and you get a notice: a running
+turn is asked to stop after its current step, and new messages wait until the
+session moves to another account or the limit resets. A Codex account gets the
+notice only. How it works: [Limits & protection](/agent-platform/agent-nexus/concepts/limits-and-protection/).
 
 ```bash
 agent-nexus protection                                   # every account's setting

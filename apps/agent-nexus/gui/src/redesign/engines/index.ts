@@ -8,6 +8,7 @@ import { useLimitAutoOpen } from "./limit-open.js";
 import { useNotificationEngine } from "./notifications.js";
 import { usePetAndTray } from "./pet.js";
 import { useSessionsPoll } from "./sessions-poll.js";
+import { useSignInRequests } from "./sign-in-requests.js";
 import { useUpdateWatchers } from "./updates.js";
 import { useUsageAutoRefresh } from "./usage-refresh.js";
 
@@ -20,6 +21,7 @@ export function useEngines(opts: { chatsHere?: () => number; limitAutoOpen?: boo
   useNotificationEngine();
   useUsageAutoRefresh();
   useSessionsPoll();
+  useSignInRequests();
   useUpdateWatchers(opts.chatsHere);
   usePetAndTray();
   useLimitAutoOpen(opts.limitAutoOpen !== false);

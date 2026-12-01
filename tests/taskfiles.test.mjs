@@ -13,7 +13,8 @@ test("each module installs the command line's dependencies where the shared lock
     const text = fs.readFileSync(path.join(APPS, app, "Taskfile.yml"), "utf8");
     const block = /\n {2}deps:\n((?: {4}.*\n)+)/.exec(text)?.[1] ?? "";
     assert.match(block, /\n? {4}dir: \.\.\/\.\.\n/, `${app}: runs at the repository root`);
-    assert.match(block, / {6}- package-lock\.json\n/, `${app}: watches the shared lockfile`);
+    assert.match(block, / {6}- pnpm-lock\.yaml\n/, `${app}: watches the shared lockfile`);
     assert.match(block, / {6}- apps\/\*\/package\.json\n/, `${app}: watches every module's manifest`);
+    assert.match(block, / {6}- node_modules\/\.modules\.yaml\n/, `${app}: knows the install by the file pnpm writes`);
   }
 });

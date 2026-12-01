@@ -57,6 +57,17 @@ export function confirmRemove(a: Account, s: Store) {
   });
 }
 
+/** Sign out, keep the account (owner, 2026-12-01). */
+export function confirmLogout(a: Account, s: Store) {
+  s.open({
+    kind: "confirm",
+    title: t("accounts.actions.logoutTitle", { tool: TOOL_LABEL[a.tool], name: a.name }),
+    body: t("accounts.actions.logoutBody"),
+    confirm: t("accounts.actions.logoutConfirm"),
+    onConfirm: () => attempt(s, s.act.logoutAccount?.(a.id), t("accounts.actions.logoutFailed", { name: a.name })),
+  });
+}
+
 /** Bundle `h0`. */
 export function confirmRedeem(a: Account, s: Store) {
   s.open({

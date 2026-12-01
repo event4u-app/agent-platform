@@ -12,6 +12,7 @@ import { tray } from "./tray.js";
 import { engines } from "./engines.js";
 import { vm } from "./vm.js";
 import { pet } from "./pet.js";
+import { dialogs } from "./dialogs.js";
 
 export const en = {
   ...common,
@@ -27,4 +28,5 @@ export const en = {
   ...engines,
   ...vm,
   ...pet,
+  ...dialogs,
 } as const;

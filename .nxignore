@@ -1,0 +1,4 @@
+# apps/agent-config carries project.json files of other workspaces as test
+# fixtures; only its own root project.json is a project here.
+apps/agent-config/**/project.json
+!apps/agent-config/project.json

@@ -14,7 +14,7 @@ import { installMemoryStorage } from "../engines/test-storage.js";
 
 // xterm needs a canvas; the pty is Tauri. The fake terminal exits with
 // `exitCode` right away and records what it was asked to run.
-const term = vi.hoisted(() => ({ ran: [] as string[][], exitCode: 0 as number | null }));
+const term = vi.hoisted(() => ({ ran: [] as string[][], exitCode: 0 as number | null, hold: false }));
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     rows = 24;
@@ -32,7 +32,7 @@ vi.mock("../../terminal.js", async (orig) => ({
   ...(await orig<typeof import("../../terminal.js")>()),
   attachTerminal: (_t: unknown, _b: unknown, args: string[], onExit: (c: number | null) => void) => {
     term.ran.push(args);
-    setTimeout(() => onExit(term.exitCode), 0);
+    if (!term.hold) setTimeout(() => onExit(term.exitCode), 0);
     return { resize() {}, dispose: async () => {} };
   },
 }));
@@ -41,12 +41,14 @@ const ipcMock = vi.hoisted(() => ({
   history: [] as { profile: string; samples: { at: string; windows: { key: string; utilization: number }[] }[] }[],
   browsers: [] as { id: string; name: string; isolatable?: boolean }[],
   plain: null as null | { profile: string | null; configDir: string | null; why: string[] },
+  finished: [] as [string, string][],
 }));
 vi.mock("../../ipc.js", async (orig) => ({
   ...(await orig<typeof import("../../ipc.js")>()),
   listProfiles: async () => ipcMock.profiles,
   usageHistory: async () => ipcMock.history,
   listBrowsers: async () => ipcMock.browsers,
+  finishSignInRequest: async (id: string, outcome: string) => void ipcMock.finished.push([id, outcome]),
   resolvePlainStart: async () => {
     if (!ipcMock.plain) throw new Error("no answer");
     return ipcMock.plain;
@@ -132,10 +134,12 @@ function mount(vm: ViewModel, opts: { screen?: Screen; overlay?: Overlay; act?: 
 beforeEach(() => {
   term.ran = [];
   term.exitCode = 0;
+  term.hold = false;
   ipcMock.profiles = [];
   ipcMock.history = [];
   ipcMock.browsers = [];
   ipcMock.plain = null;
+  ipcMock.finished = [];
   installMemoryStorage();
   document.body.style.pointerEvents = ""; // a stuck lock must not leak into the next test
 });
@@ -504,6 +508,40 @@ function sessionAt(cwd: string): ViewModel["sessions"][number] {
 }
 
 describe("Account sheet", () => {
+  it("says when the stored login belongs to another account, and offers to sign in again", async () => {
+    mount(fixture({ accounts: [acc("mberg", { identity: "m.berg@example.test", runsAs: "matnex@example.test" })] }), { overlay: { kind: "account", id: "claude:mberg" } });
+    const dialog = await screen.findByRole("dialog");
+    const alert = within(dialog).getByRole("alert");
+    expect(alert.textContent).toContain("The stored login belongs to matnex@example.test, not to m.berg@example.test");
+    fireEvent.click(within(alert).getByRole("button", { name: "Sign in again" }));
+    expect(screen.getByTestId("where").textContent).toContain("reauth");
+  });
+
+  it("no such note when the stored login is the account's own", async () => {
+    mount(fixture(), { overlay: { kind: "account", id: "claude:work" } });
+    expect(within(await screen.findByRole("dialog")).queryByText(/The stored login belongs to/)).toBeNull();
+  });
+
+  it("signs a signed-in account out after a confirm, and keeps it (owner, 2026-12-01)", async () => {
+    const logoutAccount = vi.fn(() => Promise.resolve());
+    const removeAccount = vi.fn(() => Promise.resolve());
+    mount(fixture(), { overlay: { kind: "account", id: "claude:work" }, act: { logoutAccount, removeAccount } });
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Sign out …/ }));
+    expect(screen.getByText("Sign out of Claude · work?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(logoutAccount).toHaveBeenCalledWith("claude:work"));
+    expect(removeAccount).not.toHaveBeenCalled();
+  });
+
+  it("offers no sign-out for a signed-out account or for Antigravity", async () => {
+    mount(fixture(), { overlay: { kind: "account", id: "claude:personal" }, act: { logoutAccount: vi.fn() } });
+    expect(within(await screen.findByRole("dialog")).queryByRole("button", { name: /Sign out …/ })).toBeNull();
+    cleanup();
+    mount(fixture({ accounts: [acc("ag", { tool: "antigravity", id: "antigravity:ag" })] }), { overlay: { kind: "account", id: "antigravity:ag" }, act: { logoutAccount: vi.fn() } });
+    expect(within(await screen.findByRole("dialog")).queryByRole("button", { name: /Sign out …/ })).toBeNull();
+  });
+
   it("offers no Use for plain starts: the start strategy places new sessions, an account row starts one on that account (owner, 2026-11-26)", async () => {
     mount(fixture(), { overlay: { kind: "account", id: "claude:work" } });
     const dialog = await screen.findByRole("dialog");
@@ -713,6 +751,52 @@ describe("Account colour", () => {
 });
 
 describe("Sign in again", () => {
+  // `agent-nexus login` in a plain terminal hands the sign-in to the app (owner, 2026-12-01).
+  it("a handed-over sign-in starts at once in the app's own window, whatever browser was picked last, and reports verified once", async () => {
+    ipcMock.profiles = [{ provider: "claude", name: "work", identity: "work@example.test", label: null, active: true, liveSessions: 1 }];
+    ipcMock.browsers = [{ id: "arc", name: "Arc" }];
+    setLoginBrowser("arc");
+    mount(fixture(), { overlay: { kind: "reauth", accountId: "claude:work", requestId: "req1" } });
+    await screen.findByText("Connected");
+    expect(term.ran).toEqual([["login", "work", "--provider", "claude"]]);
+    fireEvent.click(screen.getByRole("button", { name: /^Done$/ }));
+    await waitFor(() => expect(ipcMock.finished).toEqual([["req1", "verified"]]));
+  });
+
+  it("a handed-over sign-in into another account reports wrong-account", async () => {
+    term.exitCode = 4;
+    ipcMock.profiles = [{ provider: "claude", name: "work", identity: "work@example.test", label: null, active: true, liveSessions: 1 }];
+    mount(fixture(), { overlay: { kind: "reauth", accountId: "claude:work", requestId: "req2" } });
+    await screen.findByText("Wrong account");
+    await waitFor(() => expect(ipcMock.finished).toEqual([["req2", "wrong-account"]]));
+  });
+
+  it("a handed-over sign-in that ends without an account reports unfinished", async () => {
+    term.exitCode = null;
+    ipcMock.profiles = [{ provider: "claude", name: "work", identity: null, label: null, active: true, liveSessions: 1 }];
+    mount(fixture(), { overlay: { kind: "reauth", accountId: "claude:work", requestId: "req3" } });
+    await waitFor(() => expect(ipcMock.finished.length).toBe(1));
+    expect(ipcMock.finished[0]![1]).toBe("unfinished");
+  });
+
+  it("closing a handed-over sign-in while it runs reports cancelled", async () => {
+    term.hold = true;
+    ipcMock.profiles = [{ provider: "claude", name: "work", identity: "work@example.test", label: null, active: true, liveSessions: 1 }];
+    mount(fixture(), { overlay: { kind: "reauth", accountId: "claude:work", requestId: "req4" } });
+    await waitFor(() => expect(term.ran.length).toBe(1));
+    fireEvent.click(screen.getByRole("button", { name: /^Later$/ }));
+    await waitFor(() => expect(ipcMock.finished).toEqual([["req4", "cancelled"]]));
+  });
+
+  it("without a request nothing is reported back", async () => {
+    ipcMock.profiles = [{ provider: "claude", name: "work", identity: "work@example.test", label: null, active: true, liveSessions: 1 }];
+    mount(fixture(), { overlay: { kind: "reauth", accountId: "claude:work" } });
+    fireEvent.click(screen.getByRole("button", { name: /Sign in with Claude/ }));
+    await screen.findByText("Connected");
+    fireEvent.click(screen.getByRole("button", { name: /^Done$/ }));
+    expect(ipcMock.finished).toEqual([]);
+  });
+
   it("verifies the same account", async () => {
     ipcMock.profiles = [{ provider: "claude", name: "work", identity: "work@example.test", label: null, active: true, liveSessions: 1 }];
     mount(fixture(), { overlay: { kind: "reauth", accountId: "claude:work" } });

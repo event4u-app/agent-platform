@@ -937,6 +937,11 @@ export async function removeProfile(provider: ProviderId, name: string): Promise
   await runCli(["remove", name, "--provider", provider, "--force"]);
 }
 
+/** Sign a profile out: its stored login goes; the account, settings, sessions and pinned account stay. */
+export async function logoutProfile(provider: ProviderId, name: string): Promise<void> {
+  await runCli(["logout", name, "--provider", provider, "--yes"]);
+}
+
 /** Rename a profile (name only; its tag is carried over). */
 export async function renameProfile(provider: ProviderId, from: string, to: string): Promise<void> {
   assertValidName(to);
@@ -1734,6 +1739,38 @@ export interface SwitchRequestRow {
   candidates: { target: string; provider: string; fill: number | null; resetsAt: string | null; how: string[]; spareAtReset?: number }[];
   decision?: { kind: string; target?: string; how?: string; by: string; at: string };
   outcome?: { at: string; ok: boolean; detail: string; newSession?: string; resume?: string };
+}
+
+/** A sign-in `login` in a plain terminal handed to the app (src/sign-in-requests.ts in the CLI). */
+/** A stopped session to carry on after its account is free again (`resume-request take`). */
+export interface ResumeRequestRow {
+  id: string;
+  key: string;
+  text: string;
+}
+
+/** The open carry-on requests, each once (the CLI removes what it returns). */
+export async function takeResumeRequests(): Promise<ResumeRequestRow[]> {
+  const rows = JSON.parse(await runCli(["resume-request", "take", "--json"]));
+  return Array.isArray(rows) ? rows : [];
+}
+
+export interface SignInRequestRow {
+  id: string;
+  provider: string;
+  name: string;
+}
+export type SignInRequestOutcome = "verified" | "wrong-account" | "unfinished" | "cancelled" | "error";
+
+/** Open sign-in requests, taken by this call (each is returned once). */
+export async function takeSignInRequests(): Promise<SignInRequestRow[]> {
+  const rows = JSON.parse(await runCli(["sign-in-request", "take", "--json"]));
+  return Array.isArray(rows) ? rows : [];
+}
+
+/** The outcome of a taken sign-in request, for the waiting `login`. */
+export async function finishSignInRequest(id: string, outcome: SignInRequestOutcome): Promise<void> {
+  await runCli(["sign-in-request", "finish", id, outcome]);
 }
 
 /** Every switch request still on disk (open, decided and finished). */

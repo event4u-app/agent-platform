@@ -6,7 +6,7 @@ import * as path from "node:path";
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-pin-"));
 process.env.AGENT_SWITCH_HOME = home;
-const { readPinAt, pinSignIn, adoptPin, pinFileIn, matchesPin } = await import("../src/account-pin.js");
+const { readPinAt, pinSignIn, adoptPin, pinFileIn, matchesPin, pinByUser, pinnedElsewhere } = await import("../src/account-pin.js");
 const { loginGate, judgeSignIn, commitStaged, idNamesAccount, accountIn } = await import("../src/staged-login.js");
 const { identity, profileDir, configDir } = await import("../src/profiles.js");
 
@@ -188,4 +188,73 @@ test("2.2: a committed sign-in whose account names no e-mail is not pinned, and 
   const dir = freshProfile();
   assert.equal(pinSignIn(dir, { email: null, org: null, uuid: null } as any, NOW), null);
   assert.equal(readPinAt(dir), null);
+});
+
+test("loginGate: an unpinned profile never adopts an account another profile is pinned to", async () => {
+  const dir = freshProfile();
+  const gate = await loginGate(dir, gateDeps({ pinnedElsewhere: (a) => (a.email === A.email ? "owner" : null) }));
+  assert.deepEqual(gate, { kind: "stamp-claimed", stamp: A, owner: "owner" });
+  assert.equal(readPinAt(dir), null);
+});
+
+test("adoptPin: refuses a stamp another profile is pinned to", () => {
+  const dir = freshProfile();
+  assert.equal(adoptPin(dir, { stamp: A, credential: "agrees", bound: false, claimedBy: "owner" }, NOW), null);
+  assert.equal(readPinAt(dir), null);
+});
+
+test("pinByUser: records the original account; a different one only with replace", () => {
+  const dir = freshProfile();
+  const pin = pinByUser(dir, { email: "orig@example.com", org: null }, { replace: false }, NOW);
+  // Older readers know only "sign-in" and "adopted"; the user's hand is kept in `origin`.
+  assert.equal(pin.pinnedBy, "adopted");
+  assert.equal(pin.origin, "user");
+  assert.equal(readPinAt(dir)?.origin, "user");
+  assert.equal(readPinAt(dir)?.email, "orig@example.com");
+  assert.throws(() => pinByUser(dir, { email: "other@example.com", org: null }, { replace: false }, NOW), /already pinned/);
+  assert.equal(pinByUser(dir, { email: "other@example.com", org: null }, { replace: true }, NOW).email, "other@example.com");
+});
+
+test("a user pin keeps the original account while the store names another: login is judged against the pin", async () => {
+  const dir = freshProfile();
+  pinByUser(dir, { email: "orig@example.com", org: null }, { replace: false }, NOW);
+  stampInto(path.join(dir, "config"), { email: A.email, org: A.org, uuid: A.uuid });
+  const gate = await loginGate(dir, gateDeps());
+  assert.equal(gate.kind, "judge");
+  if (gate.kind !== "judge") return;
+  assert.equal(judgeSignIn(gate.expected, A, true), "wrong-account");
+  assert.equal(judgeSignIn(gate.expected, { email: "ORIG@example.com", org: "x", uuid: "y" }, true), "commit");
+});
+
+test("pinnedElsewhere: names the other profile pinned to an account, never the asking one", () => {
+  const C = { email: "c-only@example.com", org: "org-c", uuid: "uuid-c" };
+  const mine = freshProfile();
+  const other = freshProfile();
+  pinSignIn(other, C, NOW);
+  assert.equal(pinnedElsewhere(mine, C), path.basename(other));
+  assert.equal(pinnedElsewhere(other, C), null);
+  assert.equal(pinnedElsewhere(mine, { ...C, uuid: "uuid-other" }), null);
+});
+
+test("pinByUser: the same account again keeps the pin as it is (uuid, org, pinnedBy)", () => {
+  const dir = freshProfile();
+  const signedIn = pinSignIn(dir, { email: "keep@example.com", org: "org-k", uuid: "uuid-k" }, NOW);
+  const again = pinByUser(dir, { email: "KEEP@example.com", org: null }, { replace: false }, new Date("2026-12-01T00:00:00.000Z"));
+  assert.deepEqual(again, signedIn);
+  assert.deepEqual(readPinAt(dir), signedIn);
+});
+
+test("pinByUser: an account another profile is pinned to is refused unless replace says so", () => {
+  const owner = freshProfile();
+  pinSignIn(owner, { email: "taken@example.com", org: "org-t", uuid: "uuid-t" }, NOW);
+  const dir = freshProfile();
+  assert.throws(() => pinByUser(dir, { email: "taken@example.com", org: null }, { replace: false }, NOW), new RegExp(`already the account of ${path.basename(owner)}`));
+  assert.equal(readPinAt(dir), null);
+  assert.equal(pinByUser(dir, { email: "taken@example.com", org: null }, { replace: true }, NOW).email, "taken@example.com");
+});
+
+test("pinnedElsewhere: a user pin without uuid or org still claims a stamp that names them", () => {
+  const owner = freshProfile();
+  pinByUser(owner, { email: "bare@example.com", org: null }, { replace: false }, NOW);
+  assert.equal(pinnedElsewhere(freshProfile(), { email: "bare@example.com", org: "org-x", uuid: "uuid-x" }), path.basename(owner));
 });

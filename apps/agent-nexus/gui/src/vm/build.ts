@@ -43,6 +43,7 @@ import type {
   Provider,
   Readiness,
   Session,
+  SessionState,
   Surface,
   ToolEntry,
 } from "./types.js";
@@ -127,6 +128,7 @@ export function accountFromProfile(row: ProfileRow, usage: UsageSnapshot | null 
     liveSessions: row.liveSessions,
     pools: extras.pools ?? [],
     ...(row.agentConfigRoot !== undefined ? { agentConfigRoot: row.agentConfigRoot } : {}),
+    ...(row.runsAs ? { runsAs: row.runsAs } : {}),
   };
 }
 
@@ -403,7 +405,39 @@ export function launchersFromRows(rows: readonly LauncherRow[]): Launcher[] {
 /** The attention queue from what the backend reports today: fresh near-limit /
  *  limited readouts and available tool updates. Stale usage raises nothing —
  *  an old number must not page the user. */
-export function deriveAttention(accounts: Account[], tools: ToolEntry[], toolsCheckedAt: number | null, now: number): Attention[] {
+/** What counts as running for the limit protection and the switch dialog: a
+ *  turn in progress or a prompt waiting on the user — never an idle or ended
+ *  session, however recently it ran (owner, 2026-12-01). */
+/** States that spend an account: a turn running (a pause may be queued behind it).
+ *  A session waiting for the person spends nothing until they act (owner, 2026-12-01). */
+export const ACTIVE_SESSION_STATES: ReadonlySet<SessionState> = new Set<SessionState>(["working", "pause-requested"]);
+/** States with no turn running, under which a workflow or agents may still work. */
+export const QUIET_SESSION_STATES: ReadonlySet<SessionState> = new Set<SessionState>(["idle", "needs-you", "waiting"]);
+
+/** Whether a session counts as running: its own turn or prompt, or — a turn that
+ *  ended while they go on — a workflow or agent it started that still works. */
+export function sessionIsActive(r: SessionRow, now: number): boolean {
+  const state = sessionFromRow(r, now).state;
+  if (ACTIVE_SESSION_STATES.has(state)) return true;
+  if (!r.live || !QUIET_SESSION_STATES.has(state)) return false;
+  const rec = (x: unknown) => (x ?? {}) as Record<string, unknown>;
+  return (r.workflows ?? []).some((w) => rec(w).status === "running") || (r.children ?? []).some((c) => rec(c).state === "running" || rec(c).state === "working");
+}
+
+/** Active sessions per account id, from the session rows. */
+export function activeByAccount(rows: readonly SessionRow[], now: number): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    if (!sessionIsActive(r, now)) continue;
+    const id = `${r.provider}:${r.profile}`;
+    out.set(id, (out.get(id) ?? 0) + 1);
+  }
+  return out;
+}
+
+/** `active`: active sessions per account (Claude's session list); absent, or for
+ *  a tool the list does not cover, the account's live count stands in. */
+export function deriveAttention(accounts: Account[], tools: ToolEntry[], toolsCheckedAt: number | null, now: number, active?: ReadonlyMap<string, number>): Attention[] {
   const out: Attention[] = [];
   for (const a of accounts) {
     if (a.disabled) continue;
@@ -426,7 +460,8 @@ export function deriveAttention(accounts: Account[], tools: ToolEntry[], toolsCh
     // move, and another account of the same tool that can take it. Otherwise
     // the row's own Near-limit badge says it all.
     const elsewhere = rankAccounts(accounts, a.tool, now).some((r) => r.account.id !== a.id && r.rank != null);
-    if (a.liveSessions === 0 || !elsewhere) continue;
+    const running = active && a.tool === "claude" ? (active.get(a.id) ?? 0) : a.liveSessions;
+    if (running === 0 || !elsewhere) continue;
     const w = bindingWindow(a.windows);
     if (!w || w.utilization == null || a.checkedAt == null) continue;
     const resets = countdown(w.resetsAt, now);

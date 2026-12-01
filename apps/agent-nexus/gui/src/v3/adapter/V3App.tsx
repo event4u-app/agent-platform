@@ -44,6 +44,8 @@ import { afterChatClosed, loadOwnViews, OWN_VIEWS_STORAGE, rememberOwnView, Resu
 import { keyOf, recordDebug } from "../../debug-log.js";
 import { sessionFromRow } from "../../vm/build.js";
 import { ChatView } from "../chatview.js";
+import { BrakeBar } from "../brake.js";
+import { useResumeRequests } from "./resume-requests.js";
 import { clickAction, WebSeatsContext } from "../web-seat.js";
 import { BrowserSeatHost, useWebSeats, webRequest } from "./web-seats.js";
 
@@ -303,6 +305,11 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
   const byKeyRef = useRef(new Map<string, SessionRow>());
   const titleOf = (key: string) => byKeyRef.current.get(key)?.summary ?? key.split("/")[1] ?? "A session";
   const chats = useChats(titleOf);
+  // An account free again: the chats its limit stopped get the message to carry on (after-limit.ts).
+  useResumeRequests((key) => {
+    const tab = chats.tabOf(key);
+    return tab ? (chats.states.get(tab) ?? null) : null;
+  });
   chatsRunning.current = chats.rows.filter((r) => r.live).length;
   const [focus, setFocus] = useState<{ key: string; n: number } | undefined>(undefined);
   const openTab = (key: string) => setFocus((f) => ({ key: chats.tabOf(key) ?? key, n: (f?.n ?? 0) + 1 }));
@@ -511,7 +518,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     body: (key) => {
       const tab = chats.tabOf(key);
       const chat = tab ? chats.states.get(tab) : undefined;
-      if (tab) return chat ? <ChatView b={chat} sessionKey={key} title={data.sessions.find((x) => x.key === key)?.title ?? titleOf(key)} stopKbd={keyLabel(keys.stopTurn, PLATFORM)} findFiles={(q) => ipc.sessionFiles(chat.session?.key ?? key, q)} worktreeOf={worktreeOf(byKey.get(chat.session?.key ?? key))} /> : <p className="m-auto text-[13px] text-ac-muted">Starting the chat…</p>;
+      if (tab) return chat ? <ChatView b={chat} sessionKey={key} brake={byKey.get(chat.session?.key ?? key)?.brake ?? null} title={data.sessions.find((x) => x.key === key)?.title ?? titleOf(key)} stopKbd={keyLabel(keys.stopTurn, PLATFORM)} findFiles={(q) => ipc.sessionFiles(chat.session?.key ?? key, q)} worktreeOf={worktreeOf(byKey.get(chat.session?.key ?? key))} /> : <p className="m-auto text-[13px] text-ac-muted">Starting the chat…</p>;
       // Last seen in the chat (still parked for it): opening the session brings the chat back — once per
       // opening, and never after the person chose the terminal here.
       const resume = resumesChat({ inChat: false, hosted: hostedKeys.has(key), parked: parkedKeys.has(key) });
@@ -523,6 +530,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
           run={() => resumed.current.take(key) && switchView(key, "chat")}
         />
       )}
+      {byKey.get(key)?.brake && <BrakeBar sessionKey={key} brake={byKey.get(key)!.brake!} />}
       <SessionBody
         sessionKey={key}
         row={byKey.get(key)}

@@ -4,16 +4,18 @@
   "description": "Agent Switch and Agent Nexus, two local-first tools for AI coding agents, in one repository.",
   "license": "MIT",
   "type": "module",
+  "packageManager": "pnpm@10.28.0",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.17"
   },
-  "workspaces": [
-    "apps/*",
-    "packages/*"
-  ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "test": "node --test tests/*.test.mjs && node scripts/test-isolated.mjs -- npm test --workspaces --if-present",
-    "test:contract": "node scripts/test-isolated.mjs -- node --test tests/contract/agent-config-link.test.mjs tests/contract/approved-move.test.mjs tests/contract/one-writer.test.mjs tests/contract/replace-roundtrip.test.mjs"
+    "build": "pnpm --filter \"./apps/*\" --filter \"./packages/*\" --if-present run build",
+    "build:all": "nx run-many -t build",
+    "test": "node --test tests/*.test.mjs && node scripts/test-isolated.mjs -- pnpm --filter \"./apps/*\" --filter \"./packages/*\" --workspace-concurrency=1 --if-present run test",
+    "test:contract": "node scripts/test-isolated.mjs -- node --test tests/contract/agent-config-link.test.mjs tests/contract/approved-move.test.mjs tests/contract/one-writer.test.mjs tests/contract/replace-roundtrip.test.mjs",
+    "nx:graph": "node scripts/nx-graph.mjs --write"
+  },
+  "devDependencies": {
+    "nx": "24.1.0"
   }
 }

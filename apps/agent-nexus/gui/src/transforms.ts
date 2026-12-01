@@ -62,6 +62,8 @@ export interface ProfileRow {
   liveSessions: number;
   /** Claude only: the profile's own agent-config root, null = the shared one; absent from older CLIs. */
   agentConfigRoot?: string | null;
+  /** The account the stored login belongs to when it is not the pinned one (no rebind); absent otherwise. */
+  runsAs?: string;
 }
 
 /** Context-window readout for a session/status (Claude). `pct` is that ONE
@@ -109,6 +111,8 @@ export interface SessionRow {
   status?: "live" | "unknown" | "paused" | "interrupted" | "failed" | "ended";
   /** The launch record (`launches` table): what the app knows about a session it started. */
   launch?: { id: string; lastAliveAt?: string; failReason?: string; resumeError?: string; resumeErrorAt?: string; closedReason?: string; uncertain?: boolean; dismissedAt?: string };
+  /** The protection brake on the session's account (guard.ts): it is told to pause, new prompts wait. Absent: none. */
+  brake?: { account: string; pct: number; window: string; threshold: number; resetsAt?: string };
   /** A switch armed for the end of this session's turn (`rebind --when-idle`). */
   armed?: { target: string; createdAt: string; expiresAt: string } | null;
   /** The session's prompt-cache state (Claude only; null when unknown). */

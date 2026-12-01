@@ -120,6 +120,13 @@ test("protection notice: warns once per cycle, says warn, never paused", () => {
   assert.equal(PR.protectionNotice("claude/work", snap(100), { enabled: false, thresholdPct: 98 }, undefined), null);
 });
 
+test("protection notice: only for an account something runs on; an idle one is not warned and its cycle stays open", () => {
+  assert.equal(PR.activeProtectionNotice(false, "claude/MathiasB", snap(100), PR.DEFAULT_PROTECTION, undefined), null);
+  const later = PR.activeProtectionNotice(true, "claude/MathiasB", snap(100), PR.DEFAULT_PROTECTION, undefined);
+  assert.ok(later, "the same window warns once a session runs");
+  assert.match(later!.message, /claude\/MathiasB reached 100%/);
+});
+
 test("protection says what the host does at the limit, and never claims a pause", () => {
   const on = PR.protectionNotice("claude/work", snap(98), PR.DEFAULT_PROTECTION, undefined, "on");
   assert.match(on!.message, /Claude waits at the limit and continues after the reset/);

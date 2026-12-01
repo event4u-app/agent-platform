@@ -92,5 +92,5 @@ export function OverlayHost() {
   if (o.kind === "add-account") return <AddAccountDialog tool={o.tool} />;
   // The v3 window draws its own "Browser for this account" sheet.
   if (o.kind === "browser-seat") return null;
-  return <ReauthDialog key={o.accountId} accountId={o.accountId} />;
+  return <ReauthDialog key={`${o.accountId}:${o.requestId ?? ""}`} accountId={o.accountId} requestId={o.requestId} />;
 }

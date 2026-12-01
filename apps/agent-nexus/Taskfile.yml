@@ -14,36 +14,32 @@ tasks:
 
   # ---------- setup ----------
   install:
-    desc: Install CLI + GUI dependencies (npm ci)
+    desc: Install CLI + GUI + docs dependencies (pnpm install --frozen-lockfile, one workspace)
+    dir: ../..
     cmds:
-      - npm ci
-      - npm --prefix gui ci
+      - pnpm install --frozen-lockfile
 
   deps:
-    desc: Install CLI deps only if package.json / lockfile changed (or node_modules is missing)
-    # One install and one lockfile at the repository root serve both modules.
+    desc: Install the workspace deps only if a manifest / the lockfile changed (or node_modules is missing)
+    # One install and one lockfile at the repository root serve every module,
+    # its GUI and its docs.
     dir: ../..
+    run: once
     method: timestamp
     sources:
       - package.json
+      - pnpm-workspace.yaml
       - apps/*/package.json
-      - package-lock.json
+      - apps/*/*/package.json
+      - pnpm-lock.yaml
     generates:
-      - node_modules/.package-lock.json
+      - node_modules/.modules.yaml
     cmds:
-      - npm install
+      - pnpm install
 
   gui:deps:
-    desc: Install GUI deps only if package.json / lockfile changed (or node_modules is missing)
-    dir: gui
-    method: timestamp
-    sources:
-      - package.json
-      - package-lock.json
-    generates:
-      - node_modules/.package-lock.json
-    cmds:
-      - npm install
+    desc: Install the GUI deps (the same workspace install as deps)
+    deps: [deps]
 
   # ---------- CLI: build / test ----------
   build:
@@ -51,39 +47,39 @@ tasks:
     sources: ["src/**/*.ts", "tsconfig.json"]
     generates: ["dist/**/*.js"]
     cmds:
-      - npm run build
+      - pnpm run build
 
   watch:
     desc: Recompile the CLI on every change (tsc --watch)
     cmds:
-      - npx tsc --watch
+      - pnpm exec tsc --watch
 
   test:
     desc: Run the CLI test suite (node:test)
     cmds:
-      - npm test
+      - pnpm test
 
   test:contract:
     desc: Run the opt-in contract tests too (needs a real login / live network)
     env:
       AGENT_SWITCH_CONTRACT_TESTS: "1"
     cmds:
-      - npm test
+      - pnpm test
 
   test:switch:
     desc: "Local-only E2E tests for the live account switch (rebind): real CLI + real macOS Keychain in a throw-away HOME. Never runs in CI."
     env:
       AGENT_SWITCH_SWITCH_TESTS: "1"
     cmds:
-      - npm run build
-      - npx tsc -p tsconfig.test.json
+      - pnpm run build
+      - pnpm exec tsc -p tsconfig.test.json
       - node --test dist-test/tests/switch-e2e.test.js
 
   test:gui:
     desc: Run the GUI unit tests (vitest)
     dir: gui
     cmds:
-      - npm test
+      - pnpm test
 
   test:all:
     desc: Run CLI + GUI tests
@@ -94,27 +90,27 @@ tasks:
   coverage:
     desc: CLI + GUI tests with coverage; fails below the floor (package.json / gui/vite.config.ts)
     cmds:
-      - npm run coverage
-      - npm --prefix gui run coverage
+      - pnpm run coverage
+      - pnpm --dir gui run coverage
 
   audit:
-    desc: "Dependency audit as CI runs it: npm (CLI + GUI runtime) and cargo audit (needs: cargo install cargo-audit --locked)"
+    desc: "Dependency audit as CI runs it: pnpm (CLI + GUI runtime) and cargo audit (needs: cargo install cargo-audit --locked)"
     cmds:
-      - npm audit --omit=dev
-      - npm --prefix gui audit --omit=dev --audit-level=high
+      - node ../../scripts/audit.mjs .
+      - node ../../scripts/audit.mjs gui --audit-level high
       - cargo audit --file gui/src-tauri/Cargo.lock
 
   typecheck:
     desc: Type-check the CLI (src + tests) without emitting
     cmds:
-      - npx tsc --noEmit
-      - npx tsc -p tsconfig.test.json --noEmit
+      - pnpm exec tsc --noEmit
+      - pnpm exec tsc -p tsconfig.test.json --noEmit
 
   typecheck:gui:
     desc: Type-check the GUI without emitting
     dir: gui
     cmds:
-      - npx tsc --noEmit
+      - pnpm exec tsc --noEmit
 
   # ---------- CLI: run the dev build ----------
   run:
@@ -127,7 +123,7 @@ tasks:
     desc: Build + link this dev build as `agent-nexus` on PATH (backs up any installed version; `task unlink` restores it)
     deps: [deps]
     cmds:
-      - npm run build
+      - pnpm run build
       # Backs up a globally-installed agent-nexus before linking (npm link
       # would otherwise fail EEXIST); `task unlink` restores it.
       - bash scripts/dev-link.sh link
@@ -161,21 +157,21 @@ tasks:
     desc: Run the tray GUI in dev — dev CLI shadows the installed one via a PATH shim (global install untouched)
     deps: [gui:deps, deps]
     cmds:
-      - npm run build
-      - bash scripts/dev-link.sh run-shim 'cd gui && npm run tauri dev'
+      - pnpm run build
+      - bash scripts/dev-link.sh run-shim 'cd gui && pnpm run tauri dev'
 
   gui:build:
     desc: Build the GUI frontend bundle
     dir: gui
     cmds:
-      - npm run build
+      - pnpm run build
 
   gui:screenshots:
     desc: "Render the README screenshots (.github/assets/screenshots/) from a seeded demo home — headless Chromium, real CLI, anonymised fixtures"
     deps: [gui:deps, deps, build]
     dir: gui
     cmds:
-      - npm run screenshots
+      - pnpm run screenshots
 
   gui:cargo-check:
     desc: Compile-check the Tauri Rust shell
@@ -193,34 +189,34 @@ tasks:
 
   # ---------- docs (Starlight) ----------
   docs:install:
-    desc: Install the docs-site dependencies (npm ci)
-    dir: starlight
+    desc: Install the docs-site dependencies (the workspace install)
+    dir: ../..
     cmds:
-      - npm ci
+      - pnpm install --frozen-lockfile
 
   docs:dev:
     desc: "Serve the docs site locally with hot reload (http://localhost:4321/agent-switch/)"
     dir: starlight
     cmds:
-      - npm run dev
+      - pnpm run dev
 
   docs:build:
     desc: Build the static docs site into starlight/dist
     dir: starlight
     cmds:
-      - npm run build
+      - pnpm run build
 
   docs:preview:
     desc: Preview the built docs site locally
     dir: starlight
     cmds:
-      - npm run preview
+      - pnpm run preview
 
   docs:check:
     desc: Type-check + validate the docs content collection
     dir: starlight
     cmds:
-      - npm run astro -- check
+      - pnpm exec astro check
 
   docs:screenshots:
     desc: Regenerate the anonymized docs screenshots (pure-Node SVG, no dependencies)

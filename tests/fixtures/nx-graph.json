@@ -1,0 +1,85 @@
+{
+  "projects": {
+    "agent-nexus": {
+      "root": "apps/agent-nexus",
+      "tags": [
+        "part:cli",
+        "product:agent-nexus"
+      ],
+      "dependsOn": [
+        "agent-nexus-docs",
+        "agent-nexus-gui",
+        "agent-nexus-relay"
+      ]
+    },
+    "agent-nexus-docs": {
+      "root": "apps/agent-nexus/starlight",
+      "tags": [
+        "part:docs",
+        "product:agent-nexus"
+      ],
+      "dependsOn": [
+        "agent-nexus",
+        "agent-nexus-gui"
+      ]
+    },
+    "agent-nexus-gui": {
+      "root": "apps/agent-nexus/gui",
+      "tags": [
+        "part:gui",
+        "product:agent-nexus"
+      ],
+      "dependsOn": [
+        "agent-nexus",
+        "packages-theme"
+      ]
+    },
+    "agent-nexus-relay": {
+      "root": "apps/agent-nexus/relay",
+      "tags": [
+        "part:relay",
+        "product:agent-nexus"
+      ],
+      "dependsOn": []
+    },
+    "agent-switch": {
+      "root": "apps/agent-switch",
+      "tags": [
+        "part:cli",
+        "product:agent-switch"
+      ],
+      "dependsOn": [
+        "agent-switch-docs",
+        "agent-switch-gui"
+      ]
+    },
+    "agent-switch-docs": {
+      "root": "apps/agent-switch/starlight",
+      "tags": [
+        "part:docs",
+        "product:agent-switch"
+      ],
+      "dependsOn": [
+        "agent-switch",
+        "agent-switch-gui"
+      ]
+    },
+    "agent-switch-gui": {
+      "root": "apps/agent-switch/gui",
+      "tags": [
+        "part:gui",
+        "product:agent-switch"
+      ],
+      "dependsOn": [
+        "packages-theme"
+      ]
+    },
+    "packages-theme": {
+      "root": "packages/theme",
+      "tags": [
+        "scope:shared"
+      ],
+      "dependsOn": []
+    }
+  }
+}

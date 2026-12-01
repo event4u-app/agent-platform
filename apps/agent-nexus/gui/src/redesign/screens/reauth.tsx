@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ExternalLink, LoaderCircle, ShieldAlert } from "lucide-react";
 import { t, tp, type TKey } from "../../i18n/index.js";
-import { APP_WINDOW, DEFAULT_BROWSER_ID, listBrowsers, listProfiles, type BrowserInfo } from "../../ipc.js";
+import { APP_WINDOW, DEFAULT_BROWSER_ID, finishSignInRequest, listBrowsers, listProfiles, type BrowserInfo, type SignInRequestOutcome } from "../../ipc.js";
 import { getLoginBrowser, getLoginIsolated, getSignInAuto, setLoginBrowser, setLoginIsolated } from "../../settings-store.js";
 import { signInQueue } from "../../sign-in-queue.js";
 import { closeSignIn, followSlot, skipSignInSteps } from "../../sign-in-slot.js";
@@ -174,11 +174,18 @@ export function SignInPane({ skipSteps = false }: { skipSteps?: boolean }) {
 
 /** Sign in / Sign in again. Bundle `DP` (dialog 540). The provider login runs in
  *  the built-in terminal; afterwards the identity is read again and compared. */
-export function ReauthDialog({ accountId }: { accountId: string }) {
+export function ReauthDialog({ accountId, requestId }: { accountId: string; /** Handed over by `login` in a plain terminal: start at once, report back. */ requestId?: string }) {
   const s = useAS();
   const a = s.accountById(accountId);
-  const [step, setStep] = useState<Step>("start");
-  const [run, setRun] = useState(0);
+  const [step, setStep] = useState<Step>(requestId ? "pending" : "start");
+  const [run, setRun] = useState(requestId ? 1 : 0);
+  // The waiting `login` gets exactly one answer.
+  const answered = useRef(false);
+  const answer = (outcome: SignInRequestOutcome) => {
+    if (!requestId || answered.current) return;
+    answered.current = true;
+    void finishSignInRequest(requestId, outcome).catch(() => {});
+  };
   const [seen, setSeen] = useState<string | null>(null);
   const login = useLoginBrowser(a?.tool ?? "claude");
   // A started sign-in holds its provider until this dialog closes; one asked for meanwhile waits (5.3).
@@ -191,7 +198,9 @@ export function ReauthDialog({ accountId }: { accountId: string }) {
   }, [holding, a?.id]);
   if (!a) return null;
   const shown = seen ?? a.identity;
-  const browser = login.browser;
+  // A handed-over sign-in runs in the app's own window, whatever browser this dialog last remembered.
+  const browser = requestId ? APP_WINDOW : login.browser;
+  const isolated = requestId ? false : login.isolated;
   const inApp = signsInInApp(a.tool, browser);
   const provider = providerOf(a.tool);
   const waiting = s.sessions.filter((x) => x.accountId === a.id && x.state === "auth-paused");
@@ -203,6 +212,7 @@ export function ReauthDialog({ accountId }: { accountId: string }) {
     try {
       const now = await readIdentity(provider, a.name);
       const outcome = reauthOutcome(code, before, now.identity);
+      answer(outcome === "verified" ? "verified" : outcome === "mismatch" ? "wrong-account" : "unfinished");
       setSeen(now.identity);
       if (outcome === "unfinished") {
         setStep("start");
@@ -210,12 +220,14 @@ export function ReauthDialog({ accountId }: { accountId: string }) {
       } else setStep(outcome);
     } catch (e) {
       setStep("start");
+      answer("error");
       s.toast({ tone: "alert", text: t("accounts.reauth.readFailed", { error: e instanceof Error ? e.message : String(e) }) });
     }
     void s.reload();
   }
 
   const close = () => {
+    answer("cancelled");
     s.close();
     if (step !== "start") void s.reload();
   };
@@ -300,7 +312,7 @@ export function ReauthDialog({ accountId }: { accountId: string }) {
           <>
             {inApp ? <SignInPane skipSteps={login.skipSteps} /> : <p className="text-[13px] text-ac-soft">{t("accounts.reauth.finishInBrowser")}</p>}
             <div className={`flex ${inApp ? "h-[110px]" : "h-[280px]"} overflow-hidden rounded-lg border border-ac-line bg-ac-bg p-3`}>
-              <XtermBox key={run} args={signInArgs(provider, a.name, true, browser || undefined, login.isolated)} backend={tauriBackend} onExit={(code) => void finished(code)} />
+              <XtermBox key={run} args={signInArgs(provider, a.name, true, browser || undefined, isolated)} backend={tauriBackend} onExit={(code) => void finished(code)} />
             </div>
           </>
         )}

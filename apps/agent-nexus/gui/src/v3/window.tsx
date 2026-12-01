@@ -47,6 +47,7 @@ import { EMPTY_TABS, canReopen, canShift, closable, closeOthers, closeTab, close
 import { NeedRow, needSession, nextFocus } from "./needs.js";
 import { canCopy, copyConversation } from "./copy-source.js";
 import { stopTurn } from "./turn-stop.js";
+import { setMoveOpener } from "./brake.js";
 import { Switcher } from "./overlays.js";
 import { DEFAULT_GROUP, GROUP_LABEL, SORT_LABEL, liveOrder, type GroupBy, type SortBy } from "./sessions.js";
 
@@ -644,6 +645,13 @@ export function V3Window({
   const openMove = (key: string) => {
     if (!moveWhy(key)) setOverlay({ decide: key });
   };
+  // A paused session's brake bar (brake.tsx) opens the sheet for just that session.
+  const openMoveRef = useRef(openMove);
+  openMoveRef.current = openMove;
+  useEffect(() => {
+    setMoveOpener((key) => openMoveRef.current(key));
+    return () => setMoveOpener(null);
+  }, []);
   /** Why a session-menu item is off: the account move needs usage. */
   const itemWhy = (key: string, item: SessionMenuItem): string | null => (item === "Move to another account…" ? moveWhy(key) : null);
   /** A session-menu pick: the moves open the decision sheet, End… its dialog, the rest are actions. */

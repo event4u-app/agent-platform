@@ -40,13 +40,15 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
+      # pnpm installs and builds; npm packs and publishes (OIDC needs npm).
+      - uses: pnpm/action-setup@v4
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version-file: .node-version
           registry-url: "https://registry.npmjs.org"
-          cache: npm
-          cache-dependency-path: package-lock.json
+          cache: pnpm
 
       - name: Upgrade npm (Trusted Publishing requires >= 11.5.1)
         run: npm install -g npm@11
@@ -74,14 +76,15 @@ jobs:
 
       - name: Install dependencies
         if: steps.check.outputs.already_published != 'true'
-        # --omit=optional: the CLI build needs none of the GUI platform packages,
-        # and they may not be published yet on this same tag (race with release.yml).
-        run: npm ci --omit=optional
+        # Only this product, without optional packages: the CLI build needs
+        # none of the GUI platform packages, and they may not be published yet
+        # on this same tag (race with release.yml).
+        run: pnpm install --frozen-lockfile --no-optional --filter "./apps/${{ steps.v.outputs.module }}"
 
       - name: Build (prepack chain)
         if: steps.check.outputs.already_published != 'true'
         working-directory: apps/${{ steps.v.outputs.module }}
-        run: npm run build
+        run: pnpm run build
 
       - name: Smoke the packed CLI
         if: steps.check.outputs.already_published != 'true'
@@ -89,6 +92,10 @@ jobs:
         run: |
           set -e
           tgz="$(npm pack --silent | tail -1)"
+          if tar -xzOf "$tgz" package/package.json | grep -q '"workspace:'; then
+            echo "the packed package.json names a workspace: version" >&2
+            exit 1
+          fi
           prefix="$(mktemp -d)"
           npm install -g --prefix "$prefix" "./$tgz"
           "$prefix/bin/${{ steps.v.outputs.module }}" --help

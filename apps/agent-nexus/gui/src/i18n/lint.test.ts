@@ -1,8 +1,9 @@
 /**
- * Lint: every visible string in the redesign and the ui kit goes through `t()`.
+ * Lint: every visible string in the GUI goes through `t()` (monorepo rule: the
+ * apps ship in several languages — see AGENTS.md § Languages).
  *
- * Parses each .tsx file under src/redesign and src/ui with the TypeScript
- * compiler and fails on language that is written inline:
+ * Parses every .tsx file under src/ with the TypeScript compiler and fails on
+ * language that is written inline:
  *   - JSX text nodes,
  *   - string-literal JSX attributes, except the non-visible ones below,
  *   - string literals / template text placed directly as JSX children or attribute
@@ -10,13 +11,18 @@
  *   - visible-named object properties (`toast({ text: "…" })`, `{ label: "…" }`).
  * A string with no letters left after removing the allowed non-language tokens
  * (brand and product names, symbols, numbers) passes.
+ *
+ * Files written before the rule covered them are listed in `lint-pending.ts` with
+ * their count. That list only shrinks: a file not on it has to be clean, a listed
+ * file may not gain a finding, and one that lost findings has to be lowered.
  */
 
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { PENDING } from "./lint-pending.js";
 
 // Read through Vite (no @types/node in this browser bundle's typecheck).
-const SOURCES = import.meta.glob(["../redesign/**/*.tsx", "../ui/**/*.tsx", "!../**/*.test.tsx"], {
+const SOURCES = import.meta.glob(["../**/*.tsx", "!../**/*.test.tsx"], {
   query: "?raw",
   import: "default",
   eager: true,
@@ -28,7 +34,7 @@ const NON_VISIBLE_ATTRS = new Set([
   "fill", "stroke", "strokeWidth", "strokeLinejoin", "strokeLinecap", "strokeDasharray", "vectorEffect",
   "viewBox", "preserveAspectRatio", "opacity", "position", "state", "autoComplete", "inputMode",
   "aria-labelledby", "aria-describedby", "aria-live", "aria-autocomplete", "aria-controls", "aria-haspopup",
-  "aria-expanded", "aria-current", "aria-hidden", "data-testid", "name", "target", "rel", "side", "align",
+  "aria-expanded", "aria-current", "aria-hidden", "aria-modal", "aria-invalid", "aria-pressed", "aria-selected", "aria-busy", "data-testid", "name", "target", "rel", "side", "align",
   "orientation", "dir", "lang", "spellCheck", "accept", "pattern", "method", "form", "kind", "provider",
   "icon", "mode", "status", "shape", "dot", "cursor", "transform", "d", "points", "x", "y", "width", "height",
 ]);
@@ -121,12 +127,20 @@ function scan(file: string, code: string): Finding[] {
 }
 
 describe("i18n lint", () => {
-  it("routes every visible string in redesign/ and ui/ through t()", () => {
+  it("routes every visible string in the GUI through t(); the pending list only shrinks", () => {
     const files = Object.keys(SOURCES);
     expect(files.length).toBeGreaterThan(10);
     const findings = files.flatMap((f) => scan(f, SOURCES[f]!));
-    const lines = findings.map((f) => `${f.file}:${f.line}  ${JSON.stringify(f.text)}`);
-    expect(lines, `visible text without t():\n${lines.join("\n")}`).toEqual([]);
+    const counts: Record<string, number> = {};
+    for (const f of findings) counts[f.file] = (counts[f.file] ?? 0) + 1;
+    const problems: string[] = [];
+    for (const f of findings) if (!(f.file in PENDING)) problems.push(`${f.file}:${f.line}  ${JSON.stringify(f.text)}`);
+    for (const [file, n] of Object.entries(PENDING)) {
+      const now = counts[file] ?? 0;
+      if (now > n) problems.push(...findings.filter((f) => f.file === file).map((f) => `${f.file}:${f.line}  ${JSON.stringify(f.text)}  (pending file: ${n} allowed, ${now} found)`));
+      else if (now < n) problems.push(`${file}: ${now} left of ${n} pending — lower it in lint-pending.ts${now === 0 ? " (remove the line)" : ""}`);
+    }
+    expect(problems, `visible text without t():\n${problems.join("\n")}`).toEqual([]);
   });
 
   it("catches inline text, attributes and toast copy (self-test)", () => {

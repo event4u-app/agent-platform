@@ -1,0 +1,17 @@
+{
+  "name": "@event4u/theme",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The shared design tokens, their generators, the theme role contract and the contrast check of the event4u agent tools.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./vite": "./src/vite.mjs",
+    "./tokens.json": "./tokens/event4u-agent-tokens.json"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node bin/theme.mjs check"
+  }
+}

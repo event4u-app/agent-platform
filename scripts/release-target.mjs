@@ -4,7 +4,8 @@
 //   node scripts/release-target.mjs switch-v1.2.3
 //
 // The tag reaches shell steps through these outputs, so only the exact
-// `<prefix><semver>` form is accepted.
+// `<prefix><semver>` form is accepted. A product another repository still
+// releases (`releasedFrom` in the registry) is refused.
 import { PRODUCTS } from "./products.mjs";
 
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
@@ -12,8 +13,13 @@ const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A
 const tag = process.argv[2] ?? "";
 const hit = Object.entries(PRODUCTS).find(([, p]) => tag.startsWith(p.tagPrefix) && SEMVER.test(tag.slice(p.tagPrefix.length)));
 if (!hit) {
-  console.error(`not a release tag: ${JSON.stringify(tag)} (expected switch-vX.Y.Z or nexus-vX.Y.Z)`);
+  const forms = Object.values(PRODUCTS).map((p) => `${p.tagPrefix}X.Y.Z`);
+  console.error(`not a release tag: ${JSON.stringify(tag)} (expected ${forms.slice(0, -1).join(", ")}${forms.length > 1 ? " or " : ""}${forms.at(-1)})`);
   process.exit(1);
 }
 const [module, product] = hit;
+if (product.releasedFrom) {
+  console.error(`${tag}: ${module} is released from ${product.releasedFrom}, not from here, until the cutover`);
+  process.exit(1);
+}
 console.log(`tag=${tag}\nmodule=${module}\nproduct=${product.name}\nversion=${tag.slice(product.tagPrefix.length)}`);

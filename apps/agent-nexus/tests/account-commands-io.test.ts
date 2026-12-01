@@ -101,3 +101,64 @@ test("browser new-folder --yes: the old own folder goes, a fresh seat with an un
   assert.equal(seat?.kind, "own-folder");
   if (seat?.kind === "own-folder") assert.equal(seat.createdBy, null);
 });
+
+/** Runs a command that ends in die(): process.exit throws instead, and what it said is returned. */
+async function refusedPin(run: () => unknown): Promise<string> {
+  const said: string[] = [];
+  const { log, error } = console;
+  const exit = process.exit;
+  console.log = (...a: unknown[]) => void said.push(a.join(" "));
+  console.error = (...a: unknown[]) => void said.push(a.join(" "));
+  process.exit = ((code?: number) => {
+    throw new Error(`exit ${code}`);
+  }) as typeof process.exit;
+  try {
+    await assert.rejects(async () => run(), /exit 1/);
+  } finally {
+    Object.assign(console, { log, error });
+    process.exit = exit;
+  }
+  return said.join("\n");
+}
+
+const pinOf = (name: string) => JSON.parse(fs.readFileSync(path.join(profileDir("claude", name), "account.json"), "utf8"));
+
+test("accounts pin: names the profile's own account, leaves its login alone, and the check then reads foreign", async () => {
+  claudeProfile("lent", "z@example.com");
+  const before = fs.readFileSync(path.join(configDir("claude", "lent"), ".claude.json"), "utf8");
+  const text = await output(() => cmdAccounts("pin", {}, ["lent", "own@example.com"]));
+  assert.match(text, /claude\/lent is pinned to own@example\.com/);
+  assert.equal(pinOf("lent").email, "own@example.com");
+  assert.equal(pinOf("lent").origin, "user");
+  assert.equal(fs.readFileSync(path.join(configDir("claude", "lent"), ".claude.json"), "utf8"), before);
+  assert.match(await output(() => cmdAccounts("check", {})), /claude\/lent\s+foreign account, no lease — pinned own@example\.com, the store names z@example\.com/);
+});
+
+test("accounts pin: refuses a bad e-mail, a missing profile, another pinned account and another profile's account", async () => {
+  assert.match(await refusedPin(() => cmdAccounts("pin", {}, ["lent", "not-an-email"])), /usage: agent-nexus accounts/);
+  assert.match(await refusedPin(() => cmdAccounts("pin", {}, ["ghost", "g@example.com"])), /no profile claude\/ghost/);
+  assert.match(await refusedPin(() => cmdAccounts("pin", {}, ["lent", "else@example.com"])), /already pinned to own@example\.com; pass --replace/);
+  claudeProfile("fresh", "w@example.com");
+  assert.match(await refusedPin(() => cmdAccounts("pin", {}, ["fresh", "w@example.com"])), /already the account of work/);
+  await output(() => cmdAccounts("pin", { replace: true }, ["lent", "else@example.com"]));
+  assert.equal(pinOf("lent").email, "else@example.com");
+});
+
+test("list --json: runsAs names the account a stored login belongs to when it is not the pinned one, and only then", async () => {
+  const { cmdList, foreignStamp } = await import("../src/commands/profiles.js");
+  claudeProfile("borrowed", "matnex@example.com", "own@example.com");
+  claudeProfile("same", "Same@Example.com", "same@example.com");
+  claudeProfile("nopin", "x@example.com");
+  assert.equal(foreignStamp("claude", "borrowed"), "matnex@example.com");
+  assert.equal(foreignStamp("claude", "same"), null, "case does not make another account");
+  assert.equal(foreignStamp("claude", "nopin"), null, "no pin, nothing to differ from");
+  claudeProfile("leased", "lender@example.com", "own2@example.com");
+  fs.writeFileSync(path.join(configDir("claude", "leased"), ".agent-switch-rebind.json"), JSON.stringify({ boundToProfile: "lender", runningOwnStash: "a", targetOrigStash: "b" }));
+  assert.equal(foreignStamp("claude", "leased"), null, "a rebind explains it; the window shows the lease");
+  const rows = JSON.parse(await output(() => cmdList(undefined, true))) as { name: string; identity: string | null; runsAs?: string }[];
+  const row = (n: string) => rows.find((r) => r.name === n)!;
+  assert.equal(row("borrowed").identity, "own@example.com");
+  assert.equal(row("borrowed").runsAs, "matnex@example.com");
+  assert.equal("runsAs" in row("same"), false);
+  assert.equal("runsAs" in row("nopin"), false);
+});

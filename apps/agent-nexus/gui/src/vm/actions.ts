@@ -24,6 +24,8 @@ export interface Actions {
   setDefault?(accountId: string): Promise<void>;
   deactivate?(tool: ProviderId): Promise<void>;
   removeAccount?(accountId: string): Promise<void>;
+  /** Sign out, keep the account. */
+  logoutAccount?(accountId: string): Promise<void>;
   updateAccount?(accountId: string, patch: { name?: string; label?: ProfileLabel | null; color?: IdentityColor }): Promise<void>;
   redeemReset?(accountId: string): Promise<void>;
   refreshUsage?(): Promise<void>;
@@ -111,6 +113,7 @@ export function createActions(getVm: () => ViewModel, reload: () => Promise<void
     setDefault: thenReload((id: string) => ipc.switchProfile(...splitAccountId(id))),
     deactivate: thenReload((tool: ProviderId) => ipc.deactivateProfile(tool)),
     removeAccount: thenReload((id: string) => ipc.removeProfile(...splitAccountId(id))),
+    logoutAccount: thenReload((id: string) => ipc.logoutProfile(...splitAccountId(id))),
     updateAccount: thenReload(async (id: string, patch: { name?: string; label?: ProfileLabel | null; color?: IdentityColor }) => {
       const [provider, name] = splitAccountId(id);
       if (patch.label !== undefined) await ipc.setProfileLabel(provider, name, patch.label);

@@ -4,8 +4,10 @@
  * for every profile, including ones that existed before this file did: a
  * profile with no stored entry simply reads the default.
  *
- * What it does today: the daemon WARNS when a polled profile reaches its
- * threshold. It does not pause anything. What happens AT the limit is the
+ * What it does: on a Claude profile that carries the guard hooks (guard.ts), the
+ * daemon puts on the protection BRAKE when the account reaches its threshold —
+ * a running turn is asked to stop, new prompts wait for another account or the
+ * reset. Elsewhere (Codex, or a profile without the hooks) it only WARNS. What happens AT the limit is the
  * host's call: Claude Code's `autoContinueAtUsageLimit` makes the session wait
  * for the reset and continue by itself (an absent key reads as on in 2.1.314).
  * agent-nexus reads that setting and says which of the two will happen — never
@@ -169,6 +171,8 @@ export function protectionNotice(
   policy: ProtectionPolicy,
   lastCycle: string | undefined,
   hostWaits?: AutoContinueState,
+  /** The profile carries the protection brake (guard.ts): its sessions pause instead. */
+  brake = false,
 ): { cycle: string; title: string; message: string } | null {
   if (!policy.enabled) return null;
   const hit = snap.windows.find((w) => typeof w.utilization === "number" && w.utilization >= policy.thresholdPct);
@@ -178,6 +182,14 @@ export function protectionNotice(
     const at = lastCycle.indexOf("@");
     if (lastCycle.slice(0, at) === hit.key && sameResetCycle(lastCycle.slice(at + 1), hit.resetsAt ?? "")) return null;
   }
+  if (brake)
+    return {
+      cycle,
+      title: "Session protection: sessions paused",
+      message:
+        `${target} reached ${hit.utilization}% of its ${hit.label} limit (protection threshold ${policy.thresholdPct}%). ` +
+        `A running session is asked to stop after its current step; new messages wait until the session moves to another account or the limit resets.`,
+    };
   return {
     cycle,
     title: "Session protection: limit almost reached",
@@ -190,6 +202,16 @@ export function protectionNotice(
           ? " Claude's auto-continue is off — at 100 % the session stops at the limit."
           : ""),
   };
+}
+
+/**
+ * The protection notice for an account only while something runs on it — a turn
+ * or a waiting prompt (owner, 2026-12-01). An idle account gets none, and since
+ * nothing is returned its cycle is not marked: the warning still comes once a
+ * session starts in the same window.
+ */
+export function activeProtectionNotice(active: boolean, ...args: Parameters<typeof protectionNotice>): ReturnType<typeof protectionNotice> {
+  return active ? protectionNotice(...args) : null;
 }
 
 // ---------- the host's own wait at the limit ----------

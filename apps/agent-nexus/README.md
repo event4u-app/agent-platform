@@ -193,8 +193,8 @@ your shell's startup file yourself.
 Issues and pull requests are welcome. To build from source:
 
 ```bash
-npm ci && npm run build && npm link
-npm test
+pnpm install && pnpm run build && npm link
+pnpm test
 ```
 
 The desktop app lives in [`gui/`](gui/) (Tauri + React). The docs site lives in

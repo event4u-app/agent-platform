@@ -37,16 +37,40 @@ every 5 minutes.
 
 ```bash
 agent-nexus protection                                   # every account's policy
-agent-nexus protection set claude/work --threshold 95    # warn earlier for one account
-agent-nexus protection set claude/work --off             # no warnings for one account
+agent-nexus protection set claude/work --threshold 95    # protect earlier for one account
+agent-nexus protection set claude/work --off             # no pause and no warning for one account
 ```
 
-`--off` only silences the warning. A new session still skips an account once it
-reaches its threshold, so set a higher `--threshold` if you want an account to
+**Claude: the sessions pause.** <Badge text="Claude only" variant="note" /> On a
+Claude account with the hooks from `agent-nexus hooks install`, reaching the
+threshold puts on the brake:
+
+- A running turn gets a message in its chat: finish the step it is in, start
+  nothing new, say where it stopped. If it carries on, its tool calls are refused
+  after three more calls or two minutes.
+- A new message is not taken. Claude Code shows why and how to go on: move the
+  session to another account — in the app, the paused session shows a bar with
+  **Continue on another account**, or `agent-nexus takeover <session> --to <account>`.
+  After a live switch the session runs on at once.
+- The brake lifts by itself when the window resets.
+- When the account is free again, the sessions its limit stopped carry on — the
+  ones the brake paused and the ones Claude Code ended on its usage limit — unless
+  they already did by themselves. A session Agent Nexus hosts is typed into, a
+  chat in the app gets the message from the app, and a session in your own
+  terminal waits for one message from you; the "free again" notice says which.
+
+A session started before the hooks were installed does not have them; it pauses
+from its next start. The app does not open the move dialog by itself; Settings ›
+Protection turns that on.
+
+**Codex: a warning.** Codex has no hook that can hold a prompt, so a Codex
+account only gets the notice.
+
+`--off` turns both off for the account. A new session still skips an account once
+it reaches its threshold, so set a higher `--threshold` if you want an account to
 be used closer to 100 %.
 
-Protection warns; it does not pause a session that is already running. What
-happens when a running Claude Code session reaches 100 % is Claude Code's own
+What happens when a running Claude Code session without the brake reaches 100 % is Claude Code's own
 choice, set by its `autoContinueAtUsageLimit` setting: it either waits for the
 reset and continues by itself, or stops. Agent Nexus shows which one applies
 and lets you change it per account <Badge text="Claude only" variant="note" />:

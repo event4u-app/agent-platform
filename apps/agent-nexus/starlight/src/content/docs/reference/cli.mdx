@@ -37,7 +37,10 @@ Running `agent-nexus` with no command starts the desktop app (same as
 | --- | --- |
 | `add <name> [--browser B] [--isolated]` | Create an account and sign it in with the tool's own sign-in. `--isolated`: the sign-in opens in this account's own browser profile (Chrome, Brave, Edge, Vivaldi or Chromium started with its own `--user-data-dir`; the same folder `web` uses), so every account keeps its own Google login. Without such a browser, Playwright's Chromium (Google may refuse its SSO). A second Codex sign-in while one runs uses a device code (Codex's sign-in holds port 1455). |
 | `import <name>` | Turn the login you already have into an account, without signing in again. See [below](#import-and-shared-logins). |
-| `login <name> [--browser B] [--isolated] [--mail-link]` | Sign an existing account in again (signed out, or login expired). Gives an imported account its own login. `--isolated` as for `add`. `--mail-link` (Claude): waits up to 3 minutes for the login mail in the mailbox set up with `mail setup`, opens its link in the account's browser seat, and moves that one mail to Deleted Items after the sign-in is saved (or 10 minutes later). Without a set-up mailbox, or when no mail arrives, the sign-in runs as always. See [below](#mail). |
+| `login <name> [--browser B] [--isolated] [--mail-link]` | Sign an existing account in again (signed out, or login expired). Gives an imported account its own login. `--isolated` as for `add`. `--mail-link` (Claude): waits up to 3 minutes for the login mail in the mailbox set up with `mail setup`, opens its link in the account's browser seat, and moves that one mail to Deleted Items after the sign-in is saved (or 10 minutes later). Without a set-up mailbox, or when no mail arrives, the sign-in runs as always. See [below](#mail). From a plain terminal (not the app's), `login` hands the sign-in to the Agent Nexus app — the running one, or an installed one it starts — which runs it in its own sign-in window; `login` waits and reports the outcome with its usual exit codes (4: another account, nothing saved). `--window browser`, `--browser` and `--isolated` keep the sign-in in the terminal; so does `AGENT_NEXUS_APP_SIGNIN=off`. |
+| `logout <name> [--yes]` | Sign an account out without removing it: its stored login goes (Claude's Keychain entry and `.credentials.json`, Codex's `auth.json`); the folder, its settings, sessions and pinned account stay, so the next `login` is judged against the same account. Refused while sessions run on it or a live switch involves it. Not for Antigravity, which keeps its login itself. |
+| `resume-request take --json` | The app's half of carrying on after a limit: when an account is free again, the service types into the sessions it hosts and leaves a request for the rest; `take` returns those (each once, dropped after 10 minutes) so the app sends the message into the chats it holds. Not meant to be run by hand. |
+| `sign-in-request take --json` / `sign-in-request finish <id> <outcome>` | The app's half of a sign-in `login` hands over from a plain terminal: `take` returns the open requests (each once) and marks the app as running; `finish` records the outcome (`verified`, `wrong-account`, `unfinished`, `cancelled`, `error`) the waiting `login` reports. Not meant to be run by hand. |
 | `browsers` | Browsers `--browser` can open; `--json` marks the ones `--isolated` can use (`isolatable`). <Badge text="macOS" variant="caution" /> and Linux. |
 | `browser open <name> [url] [--usage] [--new-window] [--browser B]` | Open the account's web home (claude.ai, chatgpt.com, gemini.google.com) or `url` in the account's own browser seat, signed in as that account once you signed in there. `--usage`: the usage page (Claude, Codex). `--browser`: this run only; an own folder opens only in the browser that made it. Never falls back to the browser's default profile. <Badge text="macOS" variant="caution" /> and Linux. |
 | `browser list [--json]` | Every account's seat, and the profiles of each installed Chrome-family browser (read from its `Local State` only). Firefox and Safari: "opens, cannot choose a profile". |
@@ -52,6 +55,7 @@ Running `agent-nexus` with no command starts the desktop app (same as
 | `auth-status [--json]` | Login state per account: `connected`, `expiring`, `sign-in-needed`, `unknown` or `lent` (another profile serves the account through a rebind; `rebind --restore` ends it). An ended login carries an `ending`: `lent`, `refresh-window-ended`, `cleared-by-provider`, `shares-default-login` or `never-signed-in`. Never prints a token. `--json` prints `{schema, profiles[]}`. |
 | `accounts check [--json]` | Which account each account folder is, against the account it is pinned to: `own`, `lent to X`, `serves X (lease)`, `foreign account, no lease`, `shares an account with X`, `stash ends <date>`, `unpinned` or `unknown`. E-mails only, never a token. See [below](#accounts-check-and-repair). |
 | `accounts repair [--yes]` | Print a plan from `accounts check`; `--yes` ends the recorded live switches in it. Everything else becomes a `login` line. |
+| `accounts pin <profile> <e-mail> [--provider <id>] [--replace]` | Name an account folder's own account. Only the pin is written: the folder may run under another account for a while, its login is not touched, and the next sign-in is judged against the pin. A pin naming another account is only replaced with `--replace`. |
 | `mail status [--json]` · `mail setup --client-id <id> --tenant <t> [--confirm-dedicated]` · `mail forget` | The login mailbox `login --mail-link` reads. Off until set up. `setup` signs in to Microsoft Graph with a device code and asks you to confirm the mailbox receives only login mail; `forget` deletes its sign-in. Never prints a token or a link. <Badge text="macOS" variant="caution" /> See [below](#mail). |
 | `rename <old> <new>` | Rename an account; its tag, colour and folder rules follow. |
 | `label <name> [Work\|Personal\|Other\|none]` | Tag an account. |
@@ -115,6 +119,13 @@ switch, with all of `rebind --restore`'s checks. Every other verdict that is
 not `own` becomes `sign in again: agent-nexus login …`; repair never moves a
 login on a guess. Without `--yes` it changes nothing. Run again after `--yes`,
 it plans no restore.
+
+An account folder without a pin never takes on an account another folder is
+pinned to: its login names that account only for now. `login` then refuses
+and asks for `accounts pin <profile> <e-mail>`, which records the folder's own
+account without touching its login. A folder that took on another folder's
+account before this check existed shows as `shares an account with X`; pin
+its own account with `accounts pin <profile> <e-mail> --replace`.
 
 ### `mail`
 
@@ -448,7 +459,7 @@ suggested. The background service must be running.
 | `handoff extract <session-id> --from <profile> --to <tool>` | Write a short brief to continue a session in another tool (lossy). |
 | `handoff seed --to <profile> --brief <path>` | Start the target tool on that brief. |
 | `compact <profile\|session> [--clear] [--dry-run] [--force]` | Type `/compact` (or `/clear`) into a session started with `run --tmux`, or into a hosted session named by its key from `host list` (refused while someone else is typing into it). Claude and Codex. |
-| `hooks install\|uninstall\|status [profile] [--provider codex]` | Add the hooks that tell the app when Claude or Codex needs you or finished. Codex runs them once you approved them in Codex; `status` says whether you have. |
+| `hooks install\|uninstall\|status [profile] [--provider codex]` | Add the hooks that tell the app when Claude or Codex needs you or finished, and on Claude the protection brake that pauses a session at its account's threshold. Codex runs them once you approved them in Codex; `status` says whether you have, and brings an older Claude install up to date. |
 | `hooks relay <file>\|off` | Use the `as-hook` relay from the release page for those hooks (about 5 ms per event instead of 45), or stop using it. |
 | `statusline on\|off\|status [profile]` <Badge text="Claude only" variant="note" /> | Opt-in: let Claude Code report each account's 5-hour and weekly usage as it draws its status line, instead of Agent Nexus asking the usage endpoint. Sets a `statusLine` that prints nothing; a profile with a status line of its own is left alone. See [Limits & protection](/agent-platform/agent-nexus/concepts/limits-and-protection/#usage-from-claude-codes-status-line). |
 | `hooks chat on\|off\|status [profile]` <Badge text="Claude only" variant="note" /> | Opt-in prompt hook: when a switch request is open for the session (near the limit, or accounts at different paces), Claude gets one line of context so it can ask you in the chat. Silent when agent-config is wired to this Agent Nexus — it shows the request itself. |
@@ -638,6 +649,7 @@ Used by the desktop app and by hooks; not for direct use.
 | `app-visibility visible\|hidden` | The desktop app, when its window is shown or hidden; the background PR refresh pauses while it is hidden. |
 | `__hook-event` | Claude Code and Codex hooks installed by `hooks install`, and the `as-hook` relay when the app is not running. |
 | `__chat-hint` | The prompt hook installed by `hooks chat on`. Prints nothing and exits 0 on any error. |
+| `__guard` | The protection brake's prompt and tool hooks, installed by `hooks install`; the hook starts it only while the account is over its protection threshold. Lets everything through on any error. |
 | `launch <claude\|codex> --config-dir DIR -- <args…>` | The shell wrapper, after `dir --guard --launch` answered `launch:<dir>`: runs an interactive start in Agent Nexus with this terminal as its view. Exit `87` means "start it the old way"; otherwise the program's exit status. |
 | `__statusline` | The status line set by `statusline on`. Records `rate_limits` from its stdin for the account in `CLAUDE_CONFIG_DIR`; no network, prints nothing, exits 0. |
 | `notify --kind K --title T --message M` | The desktop app, to log a notification. |

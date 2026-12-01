@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppWindow, Check, ExternalLink, RefreshCw, Trash2 } from "lucide-react";
+import { AppWindow, Check, ExternalLink, LogOut, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
 import { t, tp, type TKey } from "../../i18n/index.js";
 import { cn } from "../../lib/utils.js";
 import { hasUsageReadout, type ProfileLabel } from "../../transforms.js";
@@ -18,7 +18,7 @@ import { TextInput } from "../../ui/TextInput.js";
 import { isStale, nextInPools, TOOL_LABEL } from "../../vm/rules.js";
 import { useAS, type AccountSection } from "../../vm/store.js";
 import { IDENTITY_COLORS, type AuthHealth, type AuthState, type IdentityColor } from "../../vm/types.js";
-import { attempt, confirmRedeem, confirmRemove, refreshOne } from "./account-actions.js";
+import { attempt, confirmLogout, confirmRedeem, confirmRemove, refreshOne } from "./account-actions.js";
 import { canSaveName, hasReadout, nameProblem, tagLabel } from "./account-logic.js";
 import { appFor, hasLauncher } from "./logic.js";
 import { AccountStateBadge } from "./rows.js";
@@ -284,11 +284,31 @@ export function AccountSheet({ id, section }: { id: string; section?: AccountSec
               [t("accounts.sheet.keptFreshBy"), auth.keptFreshBy ?? auth.method ?? "—"],
             ]}
           />
+          {a.runsAs && (
+            <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-ac-warn bg-ac-warn-tint px-3 py-2">
+              <span className="flex items-start gap-2 text-xs text-ac-warn-text">
+                <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+                {t("accounts.sheet.runsAs", { other: a.runsAs, own: a.identity ?? a.name })}
+              </span>
+              <Button size="sm" variant="primary" onClick={() => s.open({ kind: "reauth", accountId: a.id })}>
+                {t("accounts.action.signInAgain")}
+              </Button>
+            </div>
+          )}
           {(a.state === "signed-out" || a.state === "wrong-account") && (
             <div className="flex items-center justify-between gap-3 rounded-md border border-ac-line px-3 py-2">
               <span className="text-xs text-ac-muted">{auth.reason ?? t("accounts.sheet.needsSignIn")}</span>
               <Button size="sm" variant="primary" onClick={() => s.open({ kind: "reauth", accountId: a.id })}>
                 {t("accounts.action.signIn")}
+              </Button>
+            </div>
+          )}
+          {/* Sign out without removing (owner, 2026-12-01). Antigravity keeps its login itself. */}
+          {a.tool !== "antigravity" && !["signed-out", "wrong-account"].includes(a.state) && auth.state !== "sign-in-needed" && (
+            <div className="flex items-center justify-between gap-3 rounded-md border border-ac-line px-3 py-2">
+              <span className="text-xs text-ac-muted">{t("accounts.sheet.logoutNote")}</span>
+              <Button size="sm" variant="danger" disabled={!s.act.logoutAccount} onClick={() => confirmLogout(a, s)}>
+                <LogOut /> {t("accounts.sheet.logoutButton")}
               </Button>
             </div>
           )}

@@ -218,7 +218,8 @@ export function cmdTakeover(
     );
   }
   const { profile: source, loc } = hits[0] as { profile: string; loc: NonNullable<ReturnType<typeof locateSession>> };
-  if (source === target) die(`session ${sessionId} is already in profile "${target}"`);
+  // Already where it should go (a repeated move): nothing to do, and not an error.
+  if (source === target) return void console.log(flags.json ? JSON.stringify({ sessionId, from: source, to: target, transferred: [], alreadyThere: true }, null, 2) : `Session ${sessionId} is already in profile "${target}" — nothing to move.`);
 
   // keep-source needs the interactive fork+cleanup step: without it the target
   // would keep a resumable copy under the ORIGINAL id — exactly the divergence
@@ -504,7 +505,7 @@ function takeoverCodex(
     );
   }
   const { profile: source, loc } = hits[0] as { profile: string; loc: NonNullable<ReturnType<typeof locateCodexSession>> };
-  if (source === target) die(`session ${sessionId} is already in profile "${target}"`);
+  if (source === target) return void console.log(json ? JSON.stringify({ sessionId, from: source, to: target, transferred: [], alreadyThere: true }, null, 2) : `Session ${sessionId} is already in profile "${target}" — nothing to move.`);
 
   // Codex keeps writing its session file while it runs. Moving the file under a
   // running process would leave two writers on one session; a hosted window is

@@ -1,7 +1,7 @@
 name: Module CI
 
-# The checks of one product module. ci.yml calls this once per module, so both
-# products are built and tested on every push.
+# The checks of one product module. ci.yml calls this once for each product the
+# change selects (scripts/affected-products.mjs); a selected product runs all of it.
 on:
   workflow_call:
     inputs:
@@ -15,7 +15,7 @@ on:
         default: false
         type: boolean
       design-tokens:
-        description: "Also check the generated design-token file"
+        description: "Also run the checks of the shared theme package (packages/theme)"
         required: false
         default: false
         type: boolean
@@ -34,22 +34,24 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
-        node: [20, 22]
+        node: ["22.17", "24"]
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci
-      - run: npm run build
+          cache: pnpm
+      - name: Install the workspace
+        run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm run build
       # Contract tests (AGENT_SWITCH_CONTRACT_TESTS) stay opt-in / local — they need
       # a real Claude Code login and live network, so CI runs the unit suite only.
-      - run: npm test
+      - run: pnpm test
       # One test starts both products on one state folder, so both must be built.
       - name: Build both products
-        run: npm run build
+        run: pnpm run build
         working-directory: .
       - name: Contract with agent-config
         run: node --test ../../tests/contract/agent-config-link.test.mjs ../../tests/contract/approved-move.test.mjs ../../tests/contract/one-writer.test.mjs ../../tests/contract/replace-roundtrip.test.mjs
@@ -72,17 +74,19 @@ jobs:
         os: [macos-latest, ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
+          node-version-file: .node-version
+          cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --manifest-path relay/Cargo.toml
       - run: cargo build --release --manifest-path relay/Cargo.toml
-      - run: npm ci
-      - run: npm run build
-      - run: npx tsc -p tsconfig.test.json
+      - name: Install the workspace
+        run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm run build
+      - run: pnpm exec tsc -p tsconfig.test.json
       - run: node --test tests/hook-relay.test.js
         working-directory: apps/${{ inputs.module }}/dist-test
       - run: node scripts/spikes/m2-hook-relay.mjs 50 | tee -a "$GITHUB_STEP_SUMMARY"
@@ -92,21 +96,28 @@ jobs:
     defaults:
       run:
         working-directory: apps/${{ inputs.module }}
-    name: tarball smoke (ubuntu · node 22)
+    name: tarball smoke (ubuntu · node 24)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci
-      - run: npm run build
-      # Install the packed tarball into a throwaway prefix and smoke the bin.
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install the workspace
+        run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm run build
+      # Pack and install with npm, as a user does: the packed tarball goes into
+      # a throwaway prefix and the bin is smoked.
       - run: |
           set -e
           tgz="$(npm pack --silent | tail -1)"
+          if tar -xzOf "$tgz" package/package.json | grep -q '"workspace:'; then
+            echo "the packed package.json names a workspace: version" >&2
+            exit 1
+          fi
           prefix="$(mktemp -d)"
           npm install -g --prefix "$prefix" "./$tgz"
           "$prefix/bin/${{ inputs.module }}" --help
@@ -124,20 +135,29 @@ jobs:
         os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .node-version
+          cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
-      # The generated token file must match the vendored shared token source.
+      # The GUIs build their token CSS from packages/theme: its generators stay
+      # byte-identical to the files they replaced, and contrast and the theme
+      # role contract hold.
       - if: ${{ inputs.design-tokens }}
-        run: node scripts/design-tokens.mjs --check
-      - run: npm ci
+        run: node --test "test/*.test.mjs"
+        working-directory: packages/theme
+      - if: ${{ inputs.design-tokens }}
+        run: node bin/theme.mjs check
+        working-directory: packages/theme
+      - name: Install the workspace
+        run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm test
         working-directory: apps/${{ inputs.module }}/gui
-      - run: npm test
+      - run: pnpm exec tsc --noEmit
         working-directory: apps/${{ inputs.module }}/gui
-      - run: npx tsc --noEmit
-        working-directory: apps/${{ inputs.module }}/gui
-      - run: npm run build
+      - run: pnpm run build
         working-directory: apps/${{ inputs.module }}/gui
       # Compile-check the Tauri Rust shell, then run its tests (CLI allowlist, terminal operations).
       - run: cargo check --manifest-path gui/src-tauri/Cargo.toml
@@ -149,20 +169,20 @@ jobs:
         working-directory: apps/${{ inputs.module }}
     # Floors live in package.json (module root) and gui/vite.config.ts (GUI).
     # Raise them when coverage rises; never lower them. Measured on macOS.
-    name: coverage floor (macos · node 22)
+    name: coverage floor (macos · node 24)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci
-      - run: npm run coverage
-      - run: npm ci
-        working-directory: apps/${{ inputs.module }}/gui
-      - run: npm run coverage
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install the workspace
+        run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm run coverage
+      - run: pnpm run coverage
         working-directory: apps/${{ inputs.module }}/gui
 
   audit:
@@ -173,14 +193,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      # The CLI ships with zero runtime dependencies; this keeps it honest.
-      - run: npm audit --omit=dev
+          node-version-file: .node-version
+      # pnpm audits the whole workspace; scripts/audit.mjs keeps one project's
+      # advisories. The CLI ships with zero runtime dependencies; this keeps it honest.
+      - run: node ../../scripts/audit.mjs .
       # Gates what ships in the app bundle.
-      - run: npm audit --omit=dev --audit-level=high
-        working-directory: apps/${{ inputs.module }}/gui
+      - run: node ../../scripts/audit.mjs gui --audit-level high
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo install cargo-audit --locked --version 0.22.2
       - run: cargo audit
@@ -210,16 +231,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # lastUpdated reads each page's git history
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: apps/${{ inputs.module }}/starlight/package-lock.json
+          node-version-file: .node-version
+          cache: pnpm
       - name: Install docs dependencies
-        working-directory: apps/${{ inputs.module }}/starlight
-        run: npm ci
+        working-directory: .
+        run: pnpm install --frozen-lockfile --filter "./apps/${{ inputs.module }}/starlight"
       # prebuild syncs the shared images; starlight-links-validator fails the
       # build on any broken internal link.
       - name: Build docs site
         working-directory: apps/${{ inputs.module }}/starlight
-        run: npm run build
+        run: pnpm run build

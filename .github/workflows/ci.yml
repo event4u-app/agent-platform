@@ -1,14 +1,53 @@
 name: CI
 
+# Product checks run by product (D4): the changes job selects the products a
+# change touches (scripts/affected-products.mjs), each product runs all of its
+# checks or none, and "Platform result" is the one check that stands for the run.
+# The nightly run selects everything, so PR selections can be compared with it.
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    name: affected products
+    runs-on: ubuntu-latest
+    outputs:
+      products: ${{ steps.affected.outputs.products }}
+      agent-switch: ${{ steps.affected.outputs.agent-switch }}
+      agent-nexus: ${{ steps.affected.outputs.agent-nexus }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the merge base and the previous commit on main
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install the workspace
+        run: pnpm install --frozen-lockfile
+      # Pull request: against its base. Push to main: against the previous
+      # commit. Schedule and manual runs: everything.
+      - id: affected
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request) node scripts/affected-products.mjs --base "$PR_BASE" --head HEAD ;;
+            push) node scripts/affected-products.mjs --base "$BEFORE" --head HEAD ;;
+            *) node scripts/affected-products.mjs --all ;;
+          esac
+
   platform:
     name: platform scripts (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -20,19 +59,40 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .node-version
       - run: node --test tests/*.test.mjs
       - run: node scripts/check-identity.mjs
       - run: node scripts/check-boundaries.mjs
 
   switch:
+    needs: changes
+    if: needs.changes.outputs.agent-switch == 'true'
     uses: ./.github/workflows/module-ci.yml
     with:
       module: agent-switch
 
   nexus:
+    needs: changes
+    if: needs.changes.outputs.agent-nexus == 'true'
     uses: ./.github/workflows/module-ci.yml
     with:
       module: agent-nexus
       relay: true
       design-tokens: true
+
+  # The one check to require on main. Green only when every job passed; a
+  # product job may be skipped only when the changes job did not select it.
+  result:
+    name: Platform result
+    if: always()
+    needs: [changes, platform, switch, nexus]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: node scripts/affected-products.mjs --verdict
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          SELECTED: ${{ needs.changes.outputs.products }}
