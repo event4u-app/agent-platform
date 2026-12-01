@@ -210,6 +210,7 @@
     { "id": "dir", "cwd": true, "windows": ["main"], "args": ["dir", "--provider", { "v": "PROVIDER" }, "--json"] },
     { "id": "auth-status", "windows": ["main"], "args": ["auth-status", { "opt": ["--provider", { "v": "PROVIDER" }] }, "--json"] },
     { "id": "doctor", "windows": ["main"], "args": ["doctor", "--json"] },
+    { "id": "beside-switch", "windows": ["main"], "args": ["beside-switch", "--json"] },
     { "id": "activity", "windows": ["main"], "args": ["activity", { "opt": ["--limit", { "v": "NUM" }] }, "--json"] },
     { "id": "guard", "windows": ["main"], "args": ["guard", "--json"] },
     { "id": "guard-set", "windows": ["main"], "args": ["guard", { "v": "ID" }, "--json"] },

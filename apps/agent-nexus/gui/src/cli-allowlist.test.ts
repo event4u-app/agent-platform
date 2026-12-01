@@ -319,6 +319,7 @@ const MAIN: (() => unknown)[] = [
   () => ipc.authStatus(),
   () => ipc.authStatus("claude"),
   () => ipc.doctor(),
+  () => ipc.besideSwitch(),
   () => ipc.listActivity(),
   () => ipc.listActivity(200),
   () => ipc.getGuard(),
