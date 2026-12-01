@@ -51,7 +51,7 @@ function warnFollowers(running: string, target: string): void {
 }
 
 /**
- * The interactive limit dialog (Phase 4) — `agent-switch rebind` with no account
+ * The interactive limit dialog (Phase 4) — `agent-nexus rebind` with no account
  * and no `--restore`. Gathers the OTHER claude profiles + their usage, pre-selects
  * the best-headroom profile as a convenience, and prompts the user to pick. Only
  * an explicit selection switches (via `rebind`); cancel stays put. The user
@@ -76,7 +76,7 @@ async function rebindDialog(running: string): Promise<void> {
   const dialog = buildRebindDialog(candidates, running);
   const rows = selectableRows(dialog);
   if (rows.length === 0) {
-    die(`no other claude profile to rebind "${running}" to — add one with \`agent-switch add <name>\`.`);
+    die(`no other claude profile to rebind "${running}" to — add one with \`agent-nexus add <name>\`.`);
   }
 
   // Non-interactive stdin: never hang. Print the pre-selected profile + the exact
@@ -85,9 +85,9 @@ async function rebindDialog(running: string): Promise<void> {
     const sug = dialog.suggestedProfile;
     if (sug) {
       console.error(`Suggested profile (most headroom): ${sug}`);
-      console.error(`Switch "${running}" to it with:  agent-switch rebind ${sug} --profile ${running}`);
+      console.error(`Switch "${running}" to it with:  agent-nexus rebind ${sug} --profile ${running}`);
     } else {
-      console.error(`No usage data to pre-select a profile. Switch with:  agent-switch rebind <account> --profile ${running}`);
+      console.error(`No usage data to pre-select a profile. Switch with:  agent-nexus rebind <account> --profile ${running}`);
     }
     return;
   }
@@ -148,7 +148,7 @@ async function rebindDialog(running: string): Promise<void> {
 }
 
 /**
- * `agent-switch rebind <account> [--profile <p>]` — point a RUNNING profile's
+ * `agent-nexus rebind <account> [--profile <p>]` — point a RUNNING profile's
  * credential store at another account, so a live Claude session adopts it on its
  * next message (macOS; the user-interaction switch, ADR-003). `--restore` reverses
  * it. With NO account and NO `--restore`, opens the interactive limit dialog
@@ -164,7 +164,7 @@ export async function cmdRebind(
   if (flags.cancel) {
     const which = typeof flags.profile === "string" ? flags.profile : undefined;
     const gone = cancelArms(which, armsFile(ROOT));
-    for (const a of gone) logActivity("rebind", `claude/${a.profile}`, `armed switch to ${a.target} cancelled`, "user ran `agent-switch rebind --cancel`");
+    for (const a of gone) logActivity("rebind", `claude/${a.profile}`, `armed switch to ${a.target} cancelled`, "user ran `agent-nexus rebind --cancel`");
     console.log(gone.length ? gone.map((a) => `Cancelled: "${a.profile}" will not switch to "${a.target}".`).join("\n") : "No armed switch to cancel.");
     return;
   }
@@ -199,11 +199,11 @@ export async function cmdRebind(
   }
 
   if (flags.restore) {
-    if (!profile) die("usage: agent-switch rebind --restore [--profile <p>] — no active claude profile to restore");
+    if (!profile) die("usage: agent-nexus rebind --restore [--profile <p>] — no active claude profile to restore");
     requireProfile("claude", profile, "rebind --restore --profile");
     try {
       const r = await restoreRebind({ profile });
-      logActivity("rebind", `claude/${profile}`, `restored own account (was on ${r.wasBoundTo})`, "user ran `agent-switch rebind --restore`");
+      logActivity("rebind", `claude/${profile}`, `restored own account (was on ${r.wasBoundTo})`, "user ran `agent-nexus rebind --restore`");
       console.log(`Restored "${r.restoredProfile}" to its own account (was rebound to "${r.wasBoundTo}").`);
     } catch (e) {
       die((e as Error).message);
@@ -229,10 +229,10 @@ export async function cmdRebind(
     // D3: arm, do not run. The daemon runs the ordinary rebind at the turn's end.
     try {
       const a = armRebind({ profile, target: account, live: liveSessions(configDir("claude", profile)), sessionId: typeof flags.session === "string" ? flags.session : undefined }, armsFile(ROOT));
-      logActivity("rebind", `claude/${profile}`, `armed: switches to ${account} when the turn ends`, "user ran `agent-switch rebind --when-idle`");
-      console.log(`Armed: "${profile}" switches to "${account}" when session ${a.sessionId.slice(0, 8)}'s turn ends (expires ${a.expiresAt}). Cancel with \`agent-switch rebind --cancel --profile ${profile}\`.`);
+      logActivity("rebind", `claude/${profile}`, `armed: switches to ${account} when the turn ends`, "user ran `agent-nexus rebind --when-idle`");
+      console.log(`Armed: "${profile}" switches to "${account}" when session ${a.sessionId.slice(0, 8)}'s turn ends (expires ${a.expiresAt}). Cancel with \`agent-nexus rebind --cancel --profile ${profile}\`.`);
       const pid = readPid(PIDFILE);
-      if (pid === null || !processAlive(pid)) console.log("The background service is not running — start it (`agent-switch service start` or the app), or the arm expires unused.");
+      if (pid === null || !processAlive(pid)) console.log("The background service is not running — start it (`agent-nexus service start` or the app), or the arm expires unused.");
     } catch (e) {
       die(e instanceof ArmRefused ? `cannot arm: ${e.message}` : (e as Error).message);
     }
@@ -240,7 +240,7 @@ export async function cmdRebind(
   }
   try {
     const r = await rebind({ account, profile, ...(typeof flags.session === "string" ? { sessionId: flags.session } : {}) });
-    logActivity("rebind", `claude/${profile}`, `now serves ${account}'s account`, "user ran `agent-switch rebind`");
+    logActivity("rebind", `claude/${profile}`, `now serves ${account}'s account`, "user ran `agent-nexus rebind`");
     console.log(r.uxNote);
   } catch (e) {
     die((e as Error).message);

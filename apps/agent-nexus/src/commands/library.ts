@@ -1,5 +1,5 @@
 /**
- * `agent-switch sessions pin|unpin|name|tag|untag|archive|unarchive|search|keep|vault`
+ * `agent-nexus sessions pin|unpin|name|tag|untag|archive|unarchive|search|keep|vault`
  * and the daemon's library round (road-to-agent-switch-v3-central Phase 4).
  */
 
@@ -126,12 +126,12 @@ export async function cmdLibrary(action: string, arg: string | undefined, value:
     }
     if (action === "keep") {
       // `sessions keep auto on|off`: the Library's "Auto-keep sessions with an open PR".
-      if (arg !== "auto" || (value !== "on" && value !== "off")) die("usage: agent-switch sessions keep auto on|off");
+      if (arg !== "auto" || (value !== "on" && value !== "off")) die("usage: agent-nexus sessions keep auto on|off");
       fs.writeFileSync(SETTINGS(), JSON.stringify({ autoKeepOpenPr: value === "on" }) + "\n", { mode: 0o600 });
       console.log(`Auto-keep sessions with an open PR: ${value}.`);
       return;
     }
-    if (!arg) die(`usage: agent-switch sessions ${action} <session>${["name", "tag", "untag"].includes(action) ? " <value>" : ""}`);
+    if (!arg) die(`usage: agent-nexus sessions ${action} <session>${["name", "tag", "untag"].includes(action) ? " <value>" : ""}`);
     const s = resolveSession(arg);
     if (!s) die(`no Claude session ${arg}`);
     if (action === "vault") {
@@ -151,8 +151,8 @@ export async function cmdLibrary(action: string, arg: string | undefined, value:
       action === "archive" ? { archived: true } :
       action === "unarchive" ? { archived: false } :
       action === "name" ? { name: value ?? "" } :
-      action === "tag" ? { addTag: value ?? die("usage: agent-switch sessions tag <session> <tag>") } :
-      action === "untag" ? { removeTag: value ?? die("usage: agent-switch sessions untag <session> <tag>") } :
+      action === "tag" ? { addTag: value ?? die("usage: agent-nexus sessions tag <session> <tag>") } :
+      action === "untag" ? { removeTag: value ?? die("usage: agent-nexus sessions untag <session> <tag>") } :
       die(`unknown library action ${action}`);
     const e = updateLibrary(store, s.key, change);
     // A new pin is copied right away; later turns are copied by the background round.
@@ -356,7 +356,7 @@ export function cmdCleanup(sessions: readonly string[], flags: Record<string, st
  *  in the folder it ran in; the preflight's other ways are Claude's. */
 function resumeCodex(key: string, transcript: string, how: How, flags: Record<string, string | boolean>): void {
   const [, account, id] = key.split("/");
-  if (how !== "continue") die(`a Codex session resumes as it is (--how continue); to move it to another account: agent-switch takeover ${id} --provider codex --to <profile>`);
+  if (how !== "continue") die(`a Codex session resumes as it is (--how continue); to move it to another account: agent-nexus takeover ${id} --provider codex --to <profile>`);
   if (!fs.existsSync(transcript)) die(`no Codex session ${key} with a rollout`);
   const cwd = codexSessionMeta(transcript)?.cwd ?? null;
   const folder = cwd && fs.existsSync(cwd) ? cwd : null;
@@ -370,17 +370,17 @@ function resumeCodex(key: string, transcript: string, how: How, flags: Record<st
 }
 
 /**
- * `agent-switch sessions resume <session> [--how continue|fork|account|brief]
+ * `agent-nexus sessions resume <session> [--how continue|fork|account|brief]
  * [--to <account>] [--json] [--yes]` — the preflight, the suggestion and the
  * exact commands (spec §8.4). Without --yes it only shows them.
  */
 export function cmdResume(arg: string | undefined, flags: Record<string, string | boolean>): void {
-  if (!arg) die("usage: agent-switch sessions resume <session> [--how continue|fork|account|brief] [--to <account>] [--yes]");
+  if (!arg) die("usage: agent-nexus sessions resume <session> [--how continue|fork|account|brief] [--to <account>] [--yes]");
   const how = (typeof flags.how === "string" ? flags.how : "continue") as How;
   if (!["continue", "fork", "account", "brief"].includes(how)) die("--how is one of continue, fork, account, brief");
   const s = resolveSession(arg);
   if (s?.key.startsWith("codex/")) return resumeCodex(s.key, s.files.transcript, how, flags);
-  if (!s || !fs.existsSync(s.files.transcript)) die(`no Claude session ${arg} with a transcript${s ? "; restore it from the vault first: agent-switch sessions vault " + s.key + " restore" : ""}`);
+  if (!s || !fs.existsSync(s.files.transcript)) die(`no Claude session ${arg} with a transcript${s ? "; restore it from the vault first: agent-nexus sessions vault " + s.key + " restore" : ""}`);
   const id = s.key.split("/")[2];
   const cfg = configDir("claude", s.account);
   const header = readSessionHeader(s.files.transcript);
@@ -412,7 +412,7 @@ export function cmdResume(arg: string | undefined, flags: Record<string, string 
   for (const c of p.commands) console.log(`  ${shellLine(c)}`);
   if (!flags.yes) return void console.log("\nRun them with --yes.");
   for (const c of p.commands) {
-    const r = spawnSync(c[0] === "agent-switch" ? process.execPath : c[0], c[0] === "agent-switch" ? [process.argv[1], ...c.slice(1)] : c.slice(1), { stdio: "inherit" });
+    const r = spawnSync(c[0] === "agent-nexus" ? process.execPath : c[0], c[0] === "agent-nexus" ? [process.argv[1], ...c.slice(1)] : c.slice(1), { stdio: "inherit" });
     if (r.status !== 0) die(`stopped: ${shellLine(c)} exited ${r.status}`);
   }
 }

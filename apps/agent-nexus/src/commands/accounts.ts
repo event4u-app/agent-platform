@@ -5,7 +5,7 @@ import { restoreRebind } from "../rebind.js";
 import { applyRepair, checkAccounts, loginCommand, planRepair, type AccountRow, type RepairPlan } from "../accounts.js";
 import { logActivity } from "./shared.js";
 
-const USAGE = "usage: agent-switch accounts check [--json]  |  agent-switch accounts repair [--yes]";
+const USAGE = "usage: agent-nexus accounts check [--json]  |  agent-nexus accounts repair [--yes]";
 
 function printRows(rows: AccountRow[]): void {
   if (rows.length === 0) return void console.log("No profiles.");
@@ -18,7 +18,7 @@ function printRows(rows: AccountRow[]): void {
 }
 
 export function printPlan(plan: RepairPlan): void {
-  for (const p of plan.restores) console.log(`restore: agent-switch rebind --restore --profile ${p}`);
+  for (const p of plan.restores) console.log(`restore: agent-nexus rebind --restore --profile ${p}`);
   for (const s of plan.signInAgain) console.log(`sign in again: ${loginCommand(s.provider, s.name)}`);
 }
 
@@ -33,9 +33,9 @@ export async function cmdAccounts(sub: string | undefined, flags: Record<string,
   if (plan.restores.length === 0 && plan.signInAgain.length === 0) return void console.log("Nothing to repair: every profile is its own account.");
   printPlan(plan);
   if (plan.restores.length === 0) return;
-  if (!flags.yes) return void console.log("\nNothing was changed. Run `agent-switch accounts repair --yes` to end the rebinds above.");
+  if (!flags.yes) return void console.log("\nNothing was changed. Run `agent-nexus accounts repair --yes` to end the rebinds above.");
   for (const r of await applyRepair(plan, (profile) => restoreRebind({ profile }))) {
-    logActivity("rebind", `claude/${r.profile}`, r.ok ? "restored own account" : "restore refused", "user ran `agent-switch accounts repair --yes`", r.ok);
+    logActivity("rebind", `claude/${r.profile}`, r.ok ? "restored own account" : "restore refused", "user ran `agent-nexus accounts repair --yes`", r.ok);
     console.log(r.ok ? `Restored claude/${r.profile} to its own account.` : `claude/${r.profile}: not restored — ${r.error}`);
   }
 }

@@ -22,14 +22,14 @@ Node.js 20 or newer. It works on macOS, Linux and Windows.
    <Tabs syncKey="provider">
      <TabItem label="Claude Code">
        ```bash
-       agent-switch add work
-       agent-switch add personal
+       agent-nexus add work
+       agent-nexus add personal
        ```
      </TabItem>
      <TabItem label="Codex">
        ```bash
-       agent-switch add work --provider codex
-       agent-switch add personal --provider codex
+       agent-nexus add work --provider codex
+       agent-nexus add personal --provider codex
        ```
      </TabItem>
    </Tabs>
@@ -42,8 +42,8 @@ Node.js 20 or newer. It works on macOS, Linux and Windows.
    which is what lets Agent Nexus balance your sessions.
 
    ```bash
-   agent-switch shellenv install
-   agent-switch service install
+   agent-nexus shellenv install
+   agent-nexus service install
    ```
 
    Open a **new** terminal afterwards.
@@ -54,18 +54,18 @@ That's it. Run `claude` or `codex` as always. Each start goes to the account
 with the most to give, and you can ask why at any time:
 
 ```bash
-agent-switch dir --json
+agent-nexus dir --json
 ```
 
-Prefer a window? Run `agent-switch`. The desktop app downloads on first use,
+Prefer a window? Run `agent-nexus`. The desktop app downloads on first use,
 with no installer, and starts. See [The desktop app](/agent-platform/agent-nexus/guides/desktop-app/).
 
 ## Check that it worked
 
 ```bash
-agent-switch status           # every account, who it is signed in as, and its limits
-agent-switch doctor           # the CLI, the shell wrapper, every login, API keys that override one
-agent-switch service status   # the background service and when it last checked usage
+agent-nexus status           # every account, who it is signed in as, and its limits
+agent-nexus doctor           # the CLI, the shell wrapper, every login, API keys that override one
+agent-nexus service status   # the background service and when it last checked usage
 ```
 
 `doctor` names anything that is wrong and the command that fixes it.
@@ -76,7 +76,7 @@ agent-switch service status   # the background service and when it last checked 
 sign-in:
 
 ```bash
-agent-switch import personal
+agent-nexus import personal
 ```
 
 That account still shares its login with your default install. If both used it,
@@ -85,7 +85,7 @@ picks a shared account for a balanced start and never refreshes it. Give it its
 own login once, and it takes part like every other account:
 
 ```bash
-agent-switch login personal
+agent-nexus login personal
 ```
 
 <Aside type="caution">
@@ -102,31 +102,31 @@ add it yourself:
   <TabItem label="zsh">
     Add to `~/.zshrc`:
     ```bash
-    eval "$(agent-switch shellenv)"
+    eval "$(agent-nexus shellenv)"
     ```
   </TabItem>
   <TabItem label="bash">
     Add to `~/.bashrc` (on macOS: `~/.bash_profile`):
     ```bash
-    eval "$(agent-switch shellenv)"
+    eval "$(agent-nexus shellenv)"
     ```
   </TabItem>
   <TabItem label="fish">
     Add to `~/.config/fish/config.fish`:
     ```fish
-    agent-switch shellenv --shell fish | source
+    agent-nexus shellenv --shell fish | source
     ```
   </TabItem>
   <TabItem label="PowerShell">
     Add to `$PROFILE`:
     ```powershell
-    agent-switch shellenv --shell powershell | Out-String | Invoke-Expression
+    agent-nexus shellenv --shell powershell | Out-String | Invoke-Expression
     ```
   </TabItem>
   <TabItem label="cmd.exe">
     cmd.exe has no wrapper. Start a session on an account explicitly:
     ```bat
-    agent-switch run work
+    agent-nexus run work
     ```
   </TabItem>
 </Tabs>

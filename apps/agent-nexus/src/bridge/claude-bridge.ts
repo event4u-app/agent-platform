@@ -1,5 +1,5 @@
 /**
- * The Claude side of `agent-switch bridge` (ADR-009): one `claude -p` stream-json
+ * The Claude side of `agent-nexus bridge` (ADR-009): one `claude -p` stream-json
  * process per chat session. It maps the agent's output onto AS events, answers
  * approval requests only when the user does, and queues messages typed during a
  * turn until the turn ends (spec §13.4).
@@ -284,7 +284,7 @@ export class ClaudeBridge {
                 // "Always allow" adds the very rule the terminal prompt would have offered.
                 ...(c.always && Array.isArray(r.permission_suggestions) ? { updatedPermissions: r.permission_suggestions } : {}),
               }
-            : { behavior: "deny", message: c.message || "Denied in Agent Switch" };
+            : { behavior: "deny", message: c.message || "Denied in Agent Nexus" };
         this.write({ type: "control_response", response: { subtype: "success", request_id: c.id, response } });
         // Denying a question skips it: the agent goes on without an answer.
         if (r.tool_name === "AskUserQuestion") this.o.out({ event: { t: "question.resolved", id: c.id, answers: null } });

@@ -129,7 +129,7 @@ test("parseRun takes --tmux and --force as its own only before `--`", () => {
   assert.equal(theirs.force, undefined);
 });
 
-test("parseRun takes --cwd as an agent-switch flag, never a passthrough one", () => {
+test("parseRun takes --cwd as an agent-nexus flag, never a passthrough one", () => {
   assert.deepEqual(parseRun(["work", "--cwd", "/tmp/repo", "--resume"]), {
     providerId: "claude",
     name: "work",

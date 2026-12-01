@@ -1,5 +1,5 @@
 /** Accounts › MCP & plugins (road-to-agent-switch-v3-client Phase 5): what each
- *  account has configured, read from the tool's own config. Agent Switch
+ *  account has configured, read from the tool's own config. Agent Nexus
  *  installs nothing here; "Reveal config" shows the file to edit. */
 
 import { FolderOpen, Plug, Puzzle } from "lucide-react";
@@ -14,7 +14,7 @@ export function McpView({ accounts, loading, onReveal }: { accounts: McpAccountJ
   if (!accounts.length) return <p className="py-6 text-[13px] text-ac-muted">No Claude or Codex account yet.</p>;
   return (
     <div className="space-y-3">
-      <p className="text-xs text-ac-muted">Read from each tool's own configuration. To add or change a server or plugin, edit that file or use the tool's own command (claude mcp add, codex mcp add) — Agent Switch installs nothing.</p>
+      <p className="text-xs text-ac-muted">Read from each tool's own configuration. To add or change a server or plugin, edit that file or use the tool's own command (claude mcp add, codex mcp add) — Agent Nexus installs nothing.</p>
       {accounts.map((a) => (
         <section key={a.key} aria-label={a.key} className="overflow-hidden rounded-[10px] border border-ac-line bg-ac-panel">
           <div className="flex items-center gap-2 border-b border-ac-line px-4 py-2">

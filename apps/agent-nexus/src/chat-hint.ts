@@ -4,7 +4,7 @@
  * context when an open switch request names this session, so the agent can
  * tell the user and record their answer. Claude only — Codex has no prompt hook.
  *
- * Silent when agent-config is wired to this agent-switch (it renders the same
+ * Silent when agent-config is wired to this agent-nexus (it renders the same
  * request through the link; one voice in the chat), and never blocks a prompt:
  * every failure prints nothing and exits 0.
  *
@@ -26,7 +26,7 @@ type Settings = Record<string, any>;
 
 const isChat = (e: any): boolean => !!e && typeof e === "object" && e[CHAT_MARKER] === true;
 
-export function chatHookCommand(bin = "agent-switch"): string {
+export function chatHookCommand(bin = "agent-nexus"): string {
   return `${bin} __chat-hint`;
 }
 
@@ -36,7 +36,7 @@ export function chatHookInstalled(settings: Settings): boolean {
 }
 
 /** Pure: settings with our prompt hook added (idempotent), the user's entries kept. */
-export function withChatHook(settings: Settings, bin = "agent-switch"): Settings {
+export function withChatHook(settings: Settings, bin = "agent-nexus"): Settings {
   const hooks = { ...(settings.hooks ?? {}) };
   const arr: any[] = Array.isArray(hooks[CHAT_HOOK_EVENT]) ? [...hooks[CHAT_HOOK_EVENT]] : [];
   if (!arr.some(isChat)) {
@@ -65,7 +65,7 @@ function write(configDir: string, s: Settings): void {
   fs.writeFileSync(path.join(configDir, "settings.json"), JSON.stringify(s, null, 2) + "\n", { mode: 0o600 });
 }
 
-export function setChatHook(configDir: string, on: boolean, bin = "agent-switch"): { changed: boolean } {
+export function setChatHook(configDir: string, on: boolean, bin = "agent-nexus"): { changed: boolean } {
   const before = readSettings(configDir);
   const after = on ? withChatHook(before, bin) : withoutChatHook(before);
   const changed = JSON.stringify(before) !== JSON.stringify(after);
@@ -84,11 +84,11 @@ function readJson(file: string): any {
 function servesAgentSwitch(servers: unknown): boolean {
   if (!servers || typeof servers !== "object") return false;
   return Object.values(servers as Record<string, any>).some(
-    (s) => s && typeof s.command === "string" && /agent-switch$/.test(s.command) && Array.isArray(s.args) && s.args[0] === "mcp" && s.args[1] === "serve",
+    (s) => s && typeof s.command === "string" && /agent-(switch|nexus)$/.test(s.command) && Array.isArray(s.args) && s.args[0] === "mcp" && s.args[1] === "serve",
   );
 }
 
-/** agent-config wired this agent-switch's MCP server into the session: in the
+/** agent-config wired this agent-nexus's MCP server into the session: in the
  *  profile's user scope, its entry for this folder, or the folder's `.mcp.json`. */
 export function acLinkWired(configDir: string, cwd: string | null): boolean {
   const user = readJson(path.join(configDir, ".claude.json"));
@@ -117,9 +117,9 @@ export function chatHint(i: HintInput): string | null {
     .sort((a, b) => (requestKind(a) === requestKind(b) ? 0 : requestKind(a) === "limit" ? -1 : 1))[0];
   if (!r) return null;
   const to = r.candidates[0];
-  const approve = to ? `\`agent-switch switch decide ${r.id} approve --to ${to.target}\`` : null;
+  const approve = to ? `\`agent-nexus switch decide ${r.id} approve --to ${to.target}\`` : null;
   return [
-    `[Agent Switch] ${requestSummary(r, i.now)}`,
-    `Tell the user and ask whether to move this session. Only after they answer, record it: ${approve ? `${approve}, or ` : ""}\`agent-switch switch decide ${r.id} decline\` (or \`snooze\`). Agent Switch carries out a move; never decide for the user.`,
+    `[Agent Nexus] ${requestSummary(r, i.now)}`,
+    `Tell the user and ask whether to move this session. Only after they answer, record it: ${approve ? `${approve}, or ` : ""}\`agent-nexus switch decide ${r.id} decline\` (or \`snooze\`). Agent Nexus carries out a move; never decide for the user.`,
   ].join(" ");
 }

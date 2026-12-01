@@ -1,5 +1,5 @@
 /**
- * `agent-switch deliberation get|set [off|offer|auto|inherit] [--session <session>] [--json]`: whether the agent
+ * `agent-nexus deliberation get|set [off|offer|auto|inherit] [--session <session>] [--json]`: whether the agent
  * offers a council, an arena or a panel when a question warrants one (owner, 2026-11-26). agent-config owns the
  * setting (`deliberation.mode`) and the per-session override; this passes the GUI's word through to
  * `agent-config deliberation:get|set`, with the session's own agent-config root when its profile has one.
@@ -43,7 +43,7 @@ export function deliberationArgs(verb: "get" | "set", mode: string | undefined, 
 
 export function cmdDeliberation(positional: string[], flags: Record<string, string | boolean>): void {
   const [verb, mode] = positional;
-  if (verb !== "get" && verb !== "set") die("usage: agent-switch deliberation get|set [off|offer|auto|inherit] [--session <session>] [--json]");
+  if (verb !== "get" && verb !== "set") die("usage: agent-nexus deliberation get|set [off|offer|auto|inherit] [--session <session>] [--json]");
   if (verb === "set" && !mode) die("deliberation set needs off, offer, auto or inherit");
   if (verb === "set" && mode !== "inherit" && !(DELIBERATION_MODES as readonly string[]).includes(mode!)) die(`unknown mode ${mode}: off, offer, auto or inherit`);
   if (verb === "set" && mode === "inherit" && typeof flags.session !== "string") die("inherit applies to one session: add --session");

@@ -143,7 +143,7 @@ const THEMES: Topic = {
     "Run the theme tests.",
     "Add JetBrains Light and Dark from the IntelliJ palettes.",
     "The terminal ignores the theme until a restart. Can you see why?",
-    "Make the accent follow the theme unless someone chose Agent Switch's.",
+    "Make the accent follow the theme unless someone chose Agent Nexus's.",
     "Check every theme against the contrast floor and list the ones that fail.",
     "Rename `tone` to `palette` in the theme registry.",
     "Does the scrollbar follow the theme?",
@@ -165,13 +165,13 @@ const THEMES: Topic = {
 2. **Contrast**: every token pair the app uses is checked against 4.5 : 1 (3 : 1 for faint). Three themes needed fixes.
 3. **JetBrains Light and Dark** come from the IntelliJ palettes.
 4. **The terminal follows the theme** at once, no restart.
-5. **Accent**: follows the theme unless you chose Agent Switch's orange.
+5. **Accent**: follows the theme unless you chose Agent Nexus's orange.
 
 ## Themes changed
 
 | Theme | Token | Before | After |
 | --- | --- | --- | --- |
-| Agent Switch Light | warn-text | 3.1 : 1 | 4.7 : 1 |
+| Agent Nexus Light | warn-text | 3.1 : 1 | 4.7 : 1 |
 | Solarized Light | muted | 3.9 : 1 | 4.6 : 1 |
 | Nord | faint | 2.8 : 1 | 3.2 : 1 |
 
@@ -222,8 +222,8 @@ The branch is \`feat/themes\`, PR #145, CI green. Nothing is merged — that is 
     "All 96 theme tests pass.",
     "Added both, from the IntelliJ palettes: JetBrains Light and JetBrains Dark. They show in the picker after Darcula.",
     "The terminal reads its colours once, when it is made. A theme change updates the CSS variables but not xterm's `theme` option.\n\nThe sheet now listens for the theme and sets `term.options.theme` again — no restart.",
-    "Done: the accent follows the theme; once you choose Agent Switch's orange in Appearance, it stays.",
-    "Contrast check over 18 themes:\n\n- 15 pass everywhere\n- **Solarized Light**: `muted` on `panel` 3.9 : 1\n- **Nord**: `faint` on `bg` 2.8 : 1 (faint may sit under 4.5, not under 3)\n- **Agent Switch Light**: the warn colour, fixed above",
+    "Done: the accent follows the theme; once you choose Agent Nexus's orange in Appearance, it stays.",
+    "Contrast check over 18 themes:\n\n- 15 pass everywhere\n- **Solarized Light**: `muted` on `panel` 3.9 : 1\n- **Nord**: `faint` on `bg` 2.8 : 1 (faint may sit under 4.5, not under 3)\n- **Agent Nexus Light**: the warn colour, fixed above",
     "Renamed in 9 files; the registry, the resolver and their tests say `palette` now.",
     "Yes: the thumb uses `--ac-muted` at 40 %, so it follows every theme.",
     "Drafted under *Unreleased*: “Themes — 18 to pick from, Darcula by default; the terminal follows the theme at once.”",

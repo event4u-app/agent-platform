@@ -59,7 +59,7 @@ export function deletePassword(service: string): boolean {
  * Upsert a generic password entry (`-U` overwrites an existing value). Returns
  * true on success. The ONE write to a provider's credential store is
  * `src/rebind.ts` under Claude Code's lock (ADR-003); the only other caller,
- * `src/agy-keychain.ts` and `src/login-mail.ts`, write agent-switch's own
+ * `src/agy-keychain.ts` and `src/login-mail.ts`, write agent-nexus's own
  * `agent-switch.agy.*` / `agent-switch.login-mail.graph` entries.
  *
  * Note: the value is passed on argv (as `security` requires with `-w`), so it is

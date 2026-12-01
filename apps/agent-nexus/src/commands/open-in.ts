@@ -1,9 +1,9 @@
 /**
- * `agent-switch open <session> [--with <target>] [--file F] [--line N]`,
- * `agent-switch open-targets <session> [--json]`,
- * `agent-switch open-default <target> [--repo DIR]`,
- * `agent-switch open-terminal <terminal>` and
- * `agent-switch focus <session>` (road-to-agent-switch-v3-central Phase 5).
+ * `agent-nexus open <session> [--with <target>] [--file F] [--line N]`,
+ * `agent-nexus open-targets <session> [--json]`,
+ * `agent-nexus open-default <target> [--repo DIR]`,
+ * `agent-nexus open-terminal <terminal>` and
+ * `agent-nexus focus <session>` (road-to-agent-switch-v3-central Phase 5).
  */
 
 import { spawn, spawnSync } from "node:child_process";
@@ -43,9 +43,9 @@ export function sessionFolder(provider: string, transcript: string): string | nu
 }
 
 function where(arg: string | undefined): Where {
-  if (!arg) die("name a session (an id or provider/account/id; see agent-switch sessions)");
+  if (!arg) die("name a session (an id or provider/account/id; see agent-nexus sessions)");
   const s = resolveSession(arg);
-  if (!s) die(`unknown app "${arg}" and no session of that id (see agent-switch apps, agent-switch sessions)`);
+  if (!s) die(`unknown app "${arg}" and no session of that id (see agent-nexus apps, agent-nexus sessions)`);
   const [provider, account, sessionId] = s.key.split("/");
   const events = provider === "claude" ? readEvents(eventFile(ROOT, provider, account)) : [];
   const cwd = lastHookCwd(events, sessionId) ?? sessionFolder(provider, s.files.transcript);
@@ -119,7 +119,7 @@ export function cmdOpenTargets(arg: string | undefined, flags: Record<string, st
 }
 
 export function cmdOpenDefault(target: string | undefined, flags: Record<string, string | boolean>): void {
-  if (!target || !TARGET_IDS.includes(target as TargetId)) die(`usage: agent-switch open-default ${TARGET_IDS.join("|")} [--repo DIR]`);
+  if (!target || !TARGET_IDS.includes(target as TargetId)) die(`usage: agent-nexus open-default ${TARGET_IDS.join("|")} [--repo DIR]`);
   const s = readOpenSettings(openSettingsFile(ROOT));
   if (typeof flags.repo === "string") s.perRepo[canonical(flags.repo)] = target as TargetId;
   else s.default = target as TargetId;
@@ -129,7 +129,7 @@ export function cmdOpenDefault(target: string | undefined, flags: Record<string,
 
 /** Which terminal app "Terminal" opens, and where a takeover's new window starts. */
 export function cmdOpenTerminal(id: string | undefined): void {
-  if (!id || !TERMINAL_IDS.includes(id as TerminalId)) die(`usage: agent-switch open-terminal ${TERMINAL_IDS.join("|")}`);
+  if (!id || !TERMINAL_IDS.includes(id as TerminalId)) die(`usage: agent-nexus open-terminal ${TERMINAL_IDS.join("|")}`);
   const installed = terminals(realEnv).find((t) => t.id === id);
   if (!installed?.installed) die(`${id} is not installed here (installed: ${terminals(realEnv).filter((t) => t.installed).map((t) => t.id).join(", ") || "none"})`);
   const s = readOpenSettings(openSettingsFile(ROOT));
@@ -151,26 +151,26 @@ export interface TerminalFacts {
 }
 
 export function terminalFacts(provider: string, pid: number | null, platform: NodeJS.Platform, detect: (pid: number) => TerminalApp | null): TerminalFacts {
-  if (provider !== "claude") return { running: null, terminal: null, focusable: false, why: `${provider === "codex" ? "Codex" : provider} names no program per session, so Agent Switch cannot tell which terminal holds it` };
+  if (provider !== "claude") return { running: null, terminal: null, focusable: false, why: `${provider === "codex" ? "Codex" : provider} names no program per session, so Agent Nexus cannot tell which terminal holds it` };
   if (pid === null) return { running: false, terminal: null, focusable: false, why: "it is not running" };
   const t = detect(pid);
   if (platform !== "darwin") return { running: true, terminal: t?.name ?? null, focusable: false, why: "focusing a terminal works on macOS only" };
   if (!t) return { running: true, terminal: null, focusable: false, why: "the terminal it runs in is not known" };
-  if (!t.app && !t.bundle) return { running: true, terminal: t.name, focusable: false, why: `${t.name} cannot be focused from Agent Switch (Terminal.app and iTerm2 can)` };
+  if (!t.app && !t.bundle) return { running: true, terminal: t.name, focusable: false, why: `${t.name} cannot be focused from Agent Nexus (Terminal.app and iTerm2 can)` };
   return { running: true, terminal: t.name, focusable: true };
 }
 
 /** `focus <session> --where [--json]`: what `terminalFacts` says, without focusing. */
 function cmdFocusWhere(arg: string | undefined, json: boolean): void {
-  if (!arg) die("usage: agent-switch focus <session> [--where] [--json]");
+  if (!arg) die("usage: agent-nexus focus <session> [--where] [--json]");
   const s = resolveSession(arg);
-  if (!s) die(`no session ${arg} (see agent-switch sessions)`);
+  if (!s) die(`no session ${arg} (see agent-nexus sessions)`);
   const [provider, account, sessionId] = s.key.split("/");
   const pid = provider === "claude" ? (liveSessions(configDir("claude", account)).find((l) => l.sessionId === sessionId)?.pid ?? null) : null;
   const f = terminalFacts(provider, pid, process.platform, (p) => terminalOf(p));
   if (json) return void console.log(JSON.stringify({ session: s.key, ...f }));
-  const runs = f.running === false ? "Not running" : f.terminal ? `Runs in ${f.terminal}` : "Runs in a terminal Agent Switch cannot name";
-  console.log(f.focusable ? `${runs}; \`agent-switch focus ${s.key}\` brings it to the front.` : `${runs}${f.why ? ` (${f.why})` : ""}.`);
+  const runs = f.running === false ? "Not running" : f.terminal ? `Runs in ${f.terminal}` : "Runs in a terminal Agent Nexus cannot name";
+  console.log(f.focusable ? `${runs}; \`agent-nexus focus ${s.key}\` brings it to the front.` : `${runs}${f.why ? ` (${f.why})` : ""}.`);
 }
 
 export function cmdFocus(arg: string | undefined, flags: Record<string, string | boolean> = {}): void {

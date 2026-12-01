@@ -8,19 +8,16 @@
   },
   "type": "module",
   "bin": {
-    "agent-nexus": "dist/index.js",
-    "agent-switch": "dist/index.js"
+    "agent-nexus": "dist/index.js"
   },
   "files": [
-    "dist",
-    "scripts/preinstall.mjs"
+    "dist"
   ],
   "publishConfig": {
     "access": "public",
     "provenance": true
   },
   "scripts": {
-    "preinstall": "node scripts/preinstall.mjs",
     "build": "tsc && chmod +x dist/index.js",
     "prepare": "npm run build",
     "prepack": "node scripts/prepack-check.mjs",

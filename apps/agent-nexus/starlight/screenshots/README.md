@@ -32,7 +32,7 @@ another `<label>@<something>.example` address.
 | File | Shows |
 | --- | --- |
 | `asw-list.svg` | `asw` profile list + a switch |
-| `list-multiprovider.svg` | `agent-switch list` grouped by provider |
-| `status.svg` | `agent-switch status` (usage + context bars) |
-| `sessions.svg` | `agent-switch sessions` (context %) |
-| `doctor.svg` | `agent-switch doctor` self-check |
+| `list-multiprovider.svg` | `agent-nexus list` grouped by provider |
+| `status.svg` | `agent-nexus status` (usage + context bars) |
+| `sessions.svg` | `agent-nexus sessions` (context %) |
+| `doctor.svg` | `agent-nexus doctor` self-check |

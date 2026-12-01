@@ -46,7 +46,7 @@ export async function cmdWeb(name?: string): Promise<void> {
  */
 export async function cmdSignInBrowser(url: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
   const dir = typeof flags.dir === "string" ? flags.dir : null;
-  if (!url || !/^https?:\/\//.test(url) || !dir) die("usage: agent-switch sign-in-browser --dir <profile browser dir> <http(s) url>");
+  if (!url || !/^https?:\/\//.test(url) || !dir) die("usage: agent-nexus sign-in-browser --dir <profile browser dir> <http(s) url>");
   let chromium: any;
   try {
     const mod: string = "playwright";
@@ -76,7 +76,7 @@ export function cmdApps(json = false): void {
   }
   if (APPS.length === 0) {
     console.log("No GUI apps registered yet — support for desktop clients (Claude Desktop, Codex UI)");
-    console.log("lands via their roadmaps. The launch layer (`agent-switch open`) is ready.");
+    console.log("lands via their roadmaps. The launch layer (`agent-nexus open`) is ready.");
     return;
   }
   for (const a of APPS) {
@@ -86,9 +86,9 @@ export function cmdApps(json = false): void {
 }
 
 export function cmdOpen(appId?: string, name?: string): void {
-  if (!appId) die("usage: agent-switch open <app> [profile]   (see `agent-switch apps`)");
+  if (!appId) die("usage: agent-nexus open <app> [profile]   (see `agent-nexus apps`)");
   const app = findApp(appId);
-  if (!app) die(`unknown app "${appId}". See \`agent-switch apps\` for registered apps.`);
+  if (!app) die(`unknown app "${appId}". See \`agent-nexus apps\` for registered apps.`);
   if (process.platform !== "darwin") die("GUI app launch is macOS-only for now.");
   const n = name ?? activeFor(app.provider);
   if (!n) die(`no profile given and none active for ${app.provider} — pass a profile name.`);
@@ -109,7 +109,7 @@ export function cmdOpen(appId?: string, name?: string): void {
   if (app.id === "claude-desktop") {
     try {
       const r = syncDesktopBeforeLaunch(n);
-      if (r && r.state !== "applied" && r.state !== "off") console.error(`agent-switch: ${app.displayName} on ${n} not fully in step — ${r.detail}`);
+      if (r && r.state !== "applied" && r.state !== "off") console.error(`agent-nexus: ${app.displayName} on ${n} not fully in step — ${r.detail}`);
     } catch {
       /* the app opens with what it has */
     }
@@ -124,11 +124,11 @@ export function cmdOpen(appId?: string, name?: string): void {
 }
 
 
-/** `agent-switch launcher add|remove <app> <profile>` · `list [--json]` · `repair`. */
+/** `agent-nexus launcher add|remove <app> <profile>` · `list [--json]` · `repair`. */
 export function cmdLauncher(sub: string | undefined, args: string[], flags: Record<string, string | boolean>): void {
   const target = (verb: string) => {
     const app = findApp(args[0] ?? "");
-    if (!app) die(`usage: agent-switch launcher ${verb} <app> <profile>   (see \`agent-switch apps\`)`);
+    if (!app) die(`usage: agent-nexus launcher ${verb} <app> <profile>   (see \`agent-nexus apps\`)`);
     const n = requireProfile(app.provider, args[1], `launcher ${verb}`);
     return { app, n };
   };
@@ -137,7 +137,7 @@ export function cmdLauncher(sub: string | undefined, args: string[], flags: Reco
       const { app, n } = target("add");
       try {
         const e = createLauncher(app, n);
-        logActivity("launcher", `${app.provider}/${n}`, `created ${app.displayName} launcher`, "user ran `agent-switch launcher add`");
+        logActivity("launcher", `${app.provider}/${n}`, `created ${app.displayName} launcher`, "user ran `agent-nexus launcher add`");
         console.log(`Created ${e.path}`);
         console.log("Start it from Spotlight or drag it into the Dock. It opens the app on this account only.");
       } catch (err) {
@@ -148,7 +148,7 @@ export function cmdLauncher(sub: string | undefined, args: string[], flags: Reco
     case "remove": case "rm": {
       const { app, n } = target("remove");
       if (!removeLauncher(app.id, n)) die(`no ${app.displayName} launcher for ${app.provider}/${n}.`);
-      logActivity("launcher", `${app.provider}/${n}`, `removed ${app.displayName} launcher`, "user ran `agent-switch launcher remove`");
+      logActivity("launcher", `${app.provider}/${n}`, `removed ${app.displayName} launcher`, "user ran `agent-nexus launcher remove`");
       console.log(`Removed the ${app.displayName} launcher for ${app.provider}/${n}.`);
       return;
     }
@@ -163,21 +163,21 @@ export function cmdLauncher(sub: string | undefined, args: string[], flags: Reco
     case "list": case undefined: {
       const rows = readLaunchers().map((e) => ({ ...e, exists: fs.existsSync(e.path) }));
       if (flags.json) return void console.log(JSON.stringify(rows, null, 2));
-      if (!rows.length) return void console.log("No launchers. Create one with `agent-switch launcher add <app> <profile>`.");
+      if (!rows.length) return void console.log("No launchers. Create one with `agent-nexus launcher add <app> <profile>`.");
       for (const r of rows) console.log(`${r.exists ? "●" : "○ missing"} ${r.app.padEnd(16)} ${r.provider}/${r.profile}  ${r.path}`);
       return;
     }
     default:
-      die("usage: agent-switch launcher add|remove <app> <profile> | list [--json] | repair");
+      die("usage: agent-nexus launcher add|remove <app> <profile> | list [--json] | repair");
   }
 }
 
-/** `agent-switch app-settings copy <app> --from <profile|default> --to <profile>`. */
+/** `agent-nexus app-settings copy <app> --from <profile|default> --to <profile>`. */
 export function cmdAppSettings(sub: string | undefined, args: string[], flags: Record<string, string | boolean>): void {
   const app = findApp(args[0] ?? "");
   const from = typeof flags.from === "string" ? flags.from : null;
   const to = typeof flags.to === "string" ? flags.to : null;
-  if (sub !== "copy" || !app || !from || !to) die("usage: agent-switch app-settings copy <app> --from <profile|default> --to <profile>");
+  if (sub !== "copy" || !app || !from || !to) die("usage: agent-nexus app-settings copy <app> --from <profile|default> --to <profile>");
   if (!hasSettingsLayout(app.id)) die(`copying settings is not supported for ${app.displayName}.`);
   if (from === to) die("--from and --to are the same profile.");
   const toProfile = requireProfile(app.provider, to, "app-settings copy");
@@ -188,7 +188,7 @@ export function cmdAppSettings(sub: string | undefined, args: string[], flags: R
   if (findRunning(toDir)) die(`${app.displayName} is open on ${app.provider}/${toProfile} — quit it first, then copy.`);
   const r = copyDesktopSettings(app.id, fromDir, toDir);
   if (app.id === "claude-desktop") setRelation("claude-desktop", toProfile, { source: from, enabled: true });
-  logActivity("settings", `${app.provider}/${toProfile}`, `copied ${app.displayName} settings from ${from}`, "user ran `agent-switch app-settings copy`");
+  logActivity("settings", `${app.provider}/${toProfile}`, `copied ${app.displayName} settings from ${from}`, "user ran `agent-nexus app-settings copy`");
   if (flags.json) return void console.log(JSON.stringify({ app: app.id, from, to: toProfile, ...r }, null, 2));
   if (!r.copied.length) return void console.log(`Nothing to copy — ${from} has no ${app.displayName} settings yet.`);
   console.log(`Copied ${r.copied.join(", ")} from ${from} to ${app.provider}/${toProfile}.`);

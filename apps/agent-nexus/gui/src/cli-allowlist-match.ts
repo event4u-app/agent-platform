@@ -37,6 +37,6 @@ function match(tokens: readonly Token[], args: readonly string[]): boolean {
 /** The shape `window` may run `program args` under (cli.rs `Allowlist::find`), or undefined. */
 export function shapeFor(c: { window: string; program?: string; args: readonly string[]; spawn?: boolean }): Shape | undefined {
   return allowlist.commands.find(
-    (s) => (s.cmd ?? "agent-switch") === (c.program ?? "agent-switch") && !!s.spawn === !!c.spawn && s.windows.includes(c.window) && match(s.args, c.args),
+    (s) => (s.cmd ?? "agent-nexus") === (c.program ?? "agent-nexus") && !!s.spawn === !!c.spawn && s.windows.includes(c.window) && match(s.args, c.args),
   );
 }

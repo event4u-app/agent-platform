@@ -361,17 +361,6 @@ body {
 .as-ac input[role="combobox"]:focus-visible {
   outline: none;
 }
-.as-ac .as-icon-light {
-  display: none;
-}
-:root[data-theme="light"] .as-ac .as-icon-light,
-.as-ac[data-mode="light"] .as-icon-light {
-  display: block;
-}
-:root[data-theme="light"] .as-ac .as-icon-dark,
-.as-ac[data-mode="light"] .as-icon-dark {
-  display: none;
-}
 .as-ac p {
   text-wrap: pretty;
 }

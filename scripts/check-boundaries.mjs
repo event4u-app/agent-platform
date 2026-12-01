@@ -17,9 +17,10 @@ const home = path.join(root, "apps", MODULE);
 const shared = path.join(root, "packages");
 const others = Object.entries(PRODUCTS).filter(([m]) => m !== MODULE);
 
-// The install check and the npm preinstall check find the other product by its
-// package name, so these files may name it as data; an import from them still fails.
-const NAMES_OTHERS = [path.join("src", "other-product.ts"), path.join("scripts", "preinstall.mjs")];
+// The install check finds the other product by its package name, and the
+// bridge (with its test) runs the Nexus CLI it finds by that name, so these
+// files may name it as data; an import from it still fails.
+const NAMES_OTHERS = new Set([path.join("src", "other-product.ts"), path.join("src", "nexus-bridge.ts"), path.join("tests", "nexus-bridge.test.ts")]);
 
 const SKIP = new Set(["node_modules", "dist", "dist-test", "target", ".astro", "agents"]);
 const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs|css|rs)$|(^|\/)(package|tsconfig[^/]*|tauri[^/]*)\.json$|(^|\/)Cargo\.toml$/;
@@ -44,7 +45,7 @@ if (!fs.existsSync(path.join(home, "src"))) {
 const problems = [];
 for (const file of walk(home)) {
   const text = fs.readFileSync(file, "utf8");
-  const mayName = NAMES_OTHERS.includes(path.relative(home, file));
+  const mayName = NAMES_OTHERS.has(path.relative(home, file));
   if (mayName) {
     for (const [, p] of others) {
       if (new RegExp(`(\\bfrom|\\bimport|\\brequire)\\s*\\(?\\s*["'\`]${p.npm.replace(/[/.]/g, "\\$&")}["'\`]`).test(text)) problems.push(`${path.relative(root, file).split(path.sep).join("/")}: ${p.npm}`);

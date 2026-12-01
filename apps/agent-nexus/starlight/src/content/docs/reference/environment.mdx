@@ -1,11 +1,11 @@
 ---
 title: Environment variables
-description: The environment variables agent-switch reads, the ones it sets for Claude Code, Codex and Antigravity, and the API keys that override an account's login.
+description: The environment variables agent-nexus reads, the ones it sets for Claude Code, Codex and Antigravity, and the API keys that override an account's login.
 ---
 
 import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-## Variables agent-switch reads
+## Variables agent-nexus reads
 
 | Variable | Default | Effect |
 | --- | --- | --- |
@@ -15,14 +15,14 @@ import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
 | `SHELL` | — | Picks the shell for `shellenv` when `--shell` is not given. On Windows the default is PowerShell. |
 | `PSModulePath` | — | Tells `shellenv install` whether to ask PowerShell 7 or Windows PowerShell for `$PROFILE` first. |
 | `TMUX` | — | Tells `takeover --in-place` whether it runs inside tmux. |
-| `PATH` | — | Where the tools and `agent-switch` itself are looked up. `doctor` checks that `agent-switch` is on it. |
+| `PATH` | — | Where the tools and `agent-nexus` itself are looked up. `doctor` checks that `agent-nexus` is on it. |
 | `APPDATA` | — | On Windows, where the regular Claude Desktop keeps its data (read by `desktop`). |
 | `CLAUDE_CONFIG_DIR` | — | Read by the hook command, to tell which account a hook event came from. A Claude start from inside a session on the same account is not counted as a second session. |
 | `CLAUDE_SECURESTORAGE_CONFIG_DIR` | unset | If set, `rebind` refuses: Claude Code would read a different keychain entry. Unset it first. |
 
-## Variables agent-switch sets for each start
+## Variables agent-nexus sets for each start
 
-When the shell integration or `agent-switch run` starts a tool on an account, it
+When the shell integration or `agent-nexus run` starts a tool on an account, it
 sets one variable to that account's folder,
 `<AGENT_SWITCH_HOME>/<tool>/<name>/config`:
 
@@ -32,7 +32,7 @@ sets one variable to that account's folder,
 | Codex (`codex`) | `CODEX_HOME` | Keeps its settings, history and `auth.json` there. |
 | Antigravity (`agy`) | `HOME` | Keeps its files under `.gemini/` there. |
 
-For Antigravity, `agent-switch run` also sets `CFFIXED_USER_HOME` to the same
+For Antigravity, `agent-nexus run` also sets `CFFIXED_USER_HOME` to the same
 folder on macOS, so the login lands in that account's own keychain.
 
 `add --browser` and `login --browser` set `BROWSER` for the sign-in, so

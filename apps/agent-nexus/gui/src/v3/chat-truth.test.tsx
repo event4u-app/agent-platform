@@ -169,11 +169,11 @@ describe("the approval card", () => {
     vi.stubGlobal("localStorage", { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k), clear: () => map.clear() });
     try {
       const { unmount } = render(<ReadOnlyTimeline t={t} />);
-      expect(screen.queryByText(/is newer than the versions Agent Switch was tested with/)).toBeNull();
+      expect(screen.queryByText(/is newer than the versions Agent Nexus was tested with/)).toBeNull();
       unmount();
       setDevModeFlag(true);
       render(<ReadOnlyTimeline t={t} />);
-      expect(screen.getByText(/Claude Code 2\.1\.330 is newer than the versions Agent Switch was tested with/)).toBeTruthy();
+      expect(screen.getByText(/Claude Code 2\.1\.330 is newer than the versions Agent Nexus was tested with/)).toBeTruthy();
     } finally {
       vi.unstubAllGlobals();
     }

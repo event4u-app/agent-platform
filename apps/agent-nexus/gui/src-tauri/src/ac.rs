@@ -148,7 +148,7 @@ fn config_dir() -> PathBuf {
     Path::new(&home).join(".event4u").join("agent-config")
 }
 
-/// agent-switch's own home, resolved the way the CLI resolves it.
+/// agent-nexus's own home, resolved the way the CLI resolves it.
 fn as_home() -> PathBuf {
     match std::env::var("AGENT_SWITCH_HOME") {
         Ok(h) if !h.is_empty() => PathBuf::from(h),
@@ -173,7 +173,7 @@ fn valid_profile_name(name: &str) -> bool {
 }
 
 /// Present in a Claude profile dir when the user switched that profile to its
-/// own agent-config root (`agent-switch agent-config-root <name> own`). The
+/// own agent-config root (`agent-nexus agent-config-root <name> own`). The
 /// CLI writes it and sets the same root for the profile's sessions.
 const OWN_ROOT_MARKER: &str = "own-agent-config";
 /// The profile's own root, inside the profile but apart from Claude's `config` dir.

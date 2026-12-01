@@ -23,8 +23,9 @@
 </p>
 
 > **One of two products.** [Agent Switch](https://github.com/event4u-app/agent-platform/tree/main/apps/agent-switch#readme)
-> is the small product with accounts, limits and routing only; everything it does is here too. Install one of the two, never both: they use the same `~/.agent-switch`
-> folder and the same `agent-switch` command.
+> is the small product with accounts, limits and routing only; everything it does is here too, under the
+> `agent-nexus` command. Both can be installed: then Agent Nexus does the switching, and every `agent-switch`
+> command is passed on to `agent-nexus`. They keep their accounts in the same `~/.agent-switch` folder.
 
 ## Sound familiar?
 
@@ -46,27 +47,28 @@
 npm install -g @event4u/agent-nexus
 ```
 
-The package installs two commands for the same program: `agent-nexus` and
-`agent-switch`. The examples below use `agent-switch`, the name other tools call.
+The package installs one command, `agent-nexus`. It has every Agent Switch
+command under that name; with Agent Switch installed as well, `agent-switch`
+commands reach Agent Nexus too.
 
 **2. Add each account once.** Each one opens the provider's normal sign-in in
 your browser:
 
 ```bash
-agent-switch add work
-agent-switch add personal
+agent-nexus add work
+agent-nexus add personal
 ```
 
 **3. Turn it on.** This adds the shell wrapper and the background service that
 keeps usage numbers fresh:
 
 ```bash
-agent-switch shellenv install
-agent-switch service install
+agent-nexus shellenv install
+agent-nexus service install
 ```
 
 Open a new terminal and run `claude` as always. It starts on the account with
-the most to give. Want to see it? Run `agent-switch`: the desktop app opens,
+the most to give. Want to see it? Run `agent-nexus`: the desktop app opens,
 with no installer needed.
 
 <p align="center">
@@ -81,7 +83,7 @@ with no installer needed.
 ### Never log in twice
 
 Each account gets its own folder with its own login, the way the provider
-intended. agent-switch only decides which folder the next session uses. It
+intended. agent-nexus only decides which folder the next session uses. It
 never copies, swaps or rotates a login. Nothing goes stale when you switch, and
 running sessions are never touched. With the background service, idle Claude
 logins are kept fresh without spending any quota.
@@ -92,7 +94,7 @@ With no folder rule, a new session is balanced across your accounts. It goes to
 the one that would lose the most of what is left at its next reset, so every
 plan gets used before it resets. An account at its limit is skipped. Folder
 rules pin a project to one account or to a group of accounts. Ask
-`agent-switch dir --json` for any folder, and it tells you which account it
+`agent-nexus dir --json` for any folder, and it tells you which account it
 would pick and why.
 
 ### See everything, move anything
@@ -115,26 +117,20 @@ before its reset while another would let room expire — so the limits last the
 whole run. See
 [Working with agent-config](https://event4u-app.github.io/agent-platform/agent-nexus/guides/agent-config/).
 
-## How it fits together
-
-<p align="center">
-  <img alt="How Agent Nexus fits together: Claude, Codex and Antigravity accounts feed one orchestrator with usage monitor, limit guard, session keep-alive and live rebind; it routes each task from the CLI, IDE or desktop app to the account with free capacity, runs it, monitors it and suggests a switch" src="https://raw.githubusercontent.com/event4u-app/agent-platform/main/apps/agent-nexus/.github/assets/info-image.png" width="900">
-</p>
-
 ## Your logins stay yours
 
-agent-switch is not a proxy and has no server, no account and no telemetry.
+agent-nexus is not a proxy and has no server, no account and no telemetry.
 Logins stay where the provider put them. Over the internet it only talks to:
 
 - the provider's own usage endpoint, with your own login (for Claude,
-  `agent-switch statusline on` lets running sessions report usage locally
+  `agent-nexus statusline on` lets running sessions report usage locally
   instead; the endpoint stays the fallback);
 - GitHub, for releases and the desktop app download;
-- npm, for update checks of agent-switch's tools (the desktop app checks the
+- npm, for update checks of agent-nexus's tools (the desktop app checks the
   `claude` and `codex` CLIs).
 
 It switches a running session only when you confirm.
-[What agent-switch reads, stores and sends →](https://event4u-app.github.io/agent-platform/agent-nexus/trust/security-and-privacy/)
+[What agent-nexus reads, stores and sends →](https://event4u-app.github.io/agent-platform/agent-nexus/trust/security-and-privacy/)
 
 ## What works where
 
@@ -149,7 +145,7 @@ It switches a running session only when you confirm.
 
 Antigravity accounts work with `--provider antigravity`. The desktop app shows
 Claude Code and Codex by default; show Antigravity there with
-`agent-switch providers enable --provider antigravity`. The core works on
+`agent-nexus providers enable --provider antigravity`. The core works on
 macOS, Linux and Windows, in zsh, bash, fish and PowerShell. The
 [platform matrix](https://event4u-app.github.io/agent-platform/agent-nexus/reference/platform-matrix/)
 lists every exception.
@@ -159,10 +155,10 @@ lists every exception.
 ```bash
 asw                        # list your accounts (* = the one you prefer)
 asw work                   # prefer "work" when the accounts are level
-agent-switch run personal  # one session on "personal", whatever the balance says
-agent-switch map work ~/code/client-a   # this folder always uses "work"
-agent-switch status        # every account's limits
-agent-switch doctor        # check the setup
+agent-nexus run personal  # one session on "personal", whatever the balance says
+agent-nexus map work ~/code/client-a   # this folder always uses "work"
+agent-nexus status        # every account's limits
+agent-nexus doctor        # check the setup
 ```
 
 The [CLI reference](https://event4u-app.github.io/agent-platform/agent-nexus/reference/cli/)
@@ -179,14 +175,14 @@ lists every command.
 - **[Move a session](https://event4u-app.github.io/agent-platform/agent-nexus/guides/move-a-session/)**:
   take over, live switch and hand off.
 - **[Troubleshooting & FAQ](https://event4u-app.github.io/agent-platform/agent-nexus/reference/troubleshooting/)**
-- **[What agent-switch will never do](NON-GOALS.md)**: no proxy, no
+- **[What agent-nexus will never do](NON-GOALS.md)**: no proxy, no
   fingerprinting, no pooling of free tiers.
 
 ## Update and uninstall
 
-`agent-switch update` installs the latest version through npm. The desktop app
+`agent-nexus update` installs the latest version through npm. The desktop app
 updates itself. What changed in each version is in the
-[release notes](https://github.com/event4u-app/agent-platform/releases). `agent-switch uninstall` removes its profiles, their stored
+[release notes](https://github.com/event4u-app/agent-platform/releases). `agent-nexus uninstall` removes its profiles, their stored
 logins, the background service and the app launchers. Your default Claude Code,
 Codex and Antigravity installs are untouched. Remove the `shellenv` line from
 your shell's startup file yourself.
@@ -204,7 +200,7 @@ npm test
 The desktop app lives in [`gui/`](gui/) (Tauri + React). The docs site lives in
 [`starlight/`](starlight/).
 
-If agent-switch saves you a login or a wasted limit, a ⭐ on GitHub helps others
+If agent-nexus saves you a login or a wasted limit, a ⭐ on GitHub helps others
 find it.
 
 ## License

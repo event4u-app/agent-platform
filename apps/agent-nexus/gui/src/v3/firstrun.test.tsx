@@ -13,14 +13,14 @@ const tools = [
 describe("first run (spec §10.6)", () => {
   it("one path: the detected tools, add the signed-in ones, then the shell lines before anything changes", () => {
     const h = on();
-    render(<FirstRun tools={tools} shell={{ file: "~/.zshrc", lines: ['eval "$(agent-switch shellenv --shell zsh)"'] }} on={h} />);
+    render(<FirstRun tools={tools} shell={{ file: "~/.zshrc", lines: ['eval "$(agent-nexus shellenv --shell zsh)"'] }} on={h} />);
     expect(screen.getAllByText("Add as “work”")).toHaveLength(2);
     fireEvent.click(screen.getByText("Install…"));
     expect(h.install).toHaveBeenCalledWith("antigravity");
     fireEvent.click(screen.getByText("Add both and continue"));
     expect(h.addAll).toHaveBeenCalledWith(["claude", "codex"]);
     expect(h.applyShell).not.toHaveBeenCalled();
-    expect(screen.getByText('eval "$(agent-switch shellenv --shell zsh)"')).toBeTruthy();
+    expect(screen.getByText('eval "$(agent-nexus shellenv --shell zsh)"')).toBeTruthy();
     fireEvent.click(screen.getByText("Not now"));
     expect(h.applyShell).not.toHaveBeenCalled();
     expect(h.done).toHaveBeenCalledOnce();

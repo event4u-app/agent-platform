@@ -1,5 +1,5 @@
 /**
- * The Needs-you zone (spec §5.1) and its rows, on `agent-switch needs --json`.
+ * The Needs-you zone (spec §5.1) and its rows, on `agent-nexus needs --json`.
  * One queue, most urgent first; the top item is open, ⌘J moves a focus through
  * it; at most three rows, then "N more ›"; one row for a long absence; hidden
  * when nothing waits. Adapted from the reference boards' NeedRow.

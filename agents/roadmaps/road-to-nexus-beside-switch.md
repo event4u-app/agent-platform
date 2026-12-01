@@ -1,0 +1,150 @@
+---
+complexity: structural
+status: open
+tree_pin: feat/new-icons-nexus-naming
+---
+
+# Roadmap: Agent Nexus beside Agent Switch
+
+> **Source:** owner decision O7 of 2026-11-30 in `road-to-one-platform-repo.md`:
+> "Man kann Agent Switch installieren und hat dann die alten agent-switch
+> commands. Man kann Agent Nexus installieren und hat dann unter agent-nexus
+> neue commands nur für nexus, aber auch die alten agent-switch commands, nur
+> unter dem Befehl agent-nexus. Man kann beides installieren und hat dann beides
+> zusammen. Agent Nexus kümmert sich ums wecheln in dem Fall, und Agent Switch
+> ist dann nur eine Art Brücke die Befehle durchreicht."
+> The shape of the bridge is R20 there. This roadmap holds what the first
+> slice (Phase 5.2 there, merged with this file) did not prove or build.
+
+## Goal
+
+Each of the three ways to install works on macOS, Linux and Windows, in every
+order, and the neighbours of both products (agent-config, shells, hooks, the
+desktop apps) behave the same in all three:
+
+| Installed | Command(s) | Does the switching | Background service |
+|---|---|---|---|
+| Switch | `agent-switch` | Switch | Switch's |
+| Nexus | `agent-nexus` | Nexus | Nexus' |
+| Both | `agent-nexus`, and `agent-switch` passed on to it | Nexus | Nexus' only |
+
+## What the first slice built (2026-11-30)
+
+| # | Fact | Evidence |
+|---|---|---|
+| F1 | Nexus ships the command `agent-nexus` only; its app, terminal, hooks, MCP command and status line call `agent-nexus`. Shared identifiers stay: `~/.agent-switch`, `AGENT_SWITCH_*`, keychain names, file markers, the theme id. | `apps/agent-nexus/tests/identity.test.ts`; `tests/side-by-side.test.mjs` |
+| F2 | An installed Switch passes every command except `version`, `update`, `check-update`, `uninstall` and `nexus-bridge` on to the Nexus CLI beside it (same `node_modules`) or on PATH, with the same Node, unchanged, with its exit code. A checkout never does, unless `AGENT_SWITCH_BRIDGE=on`. | `apps/agent-switch/src/nexus-bridge.ts`; its test |
+| F3 | Switch's daemon steps down at start and within 15 s beside Nexus (found by the bridge's search or in any global npm folder the install check knows, plus `/opt/homebrew` and `/usr/local`) and removes its own registration by label and path; the shared manifest only while it is still Switch's. Nexus' daemon waits up to 60 s for a Switch holding the daemon lock, then exits with a failure so the service manager retries. | `apps/agent-switch/src/daemon.ts`, `service.ts` `serviceStepDown`, `nexusInstalled`, `removeOwnManifest`; `apps/agent-nexus/src/daemon.ts` `acquireOrAwait` |
+| F4 | Both apps stay usable side by side. Switch's app opens its window, which works through Nexus and starts no engine, with a bar pointing to Nexus; Nexus' app shows a bar while Switch is installed (`agent-nexus beside-switch`). Each bar says one of the two is enough and closes. Launch at login is left as the user set it. | `gate.test.tsx` in both apps; `apps/agent-nexus/tests/other-product.test.ts` |
+| F5 | Nexus accepts a Switch package that carries `dist/nexus-bridge.js` and refuses an older one with the way to update it. | `apps/agent-nexus/tests/other-product.test.ts` |
+| F6 | Hooks are found by their marker and the status line by the recorded command, both shared, so a reinstall from either side replaces the other's entry. A shell line that calls `agent-switch` is noted by Nexus' doctor (it works only while Switch is installed), and `agent-nexus shellenv install` adds Nexus's own. | `src/hooks.ts`, `src/statusline.ts` `ownershipFor`, `src/doctor.ts` in Nexus |
+| F7 | Not run anywhere yet: a real global install of both, on any platform. | — |
+| F8 | On Windows Nexus cannot tell which product holds the daemon lock (`processProduct` reads `ps`), so it does not wait for Switch's daemon there; it exits as before. | `apps/agent-nexus/src/service.ts` `switchHoldsDaemonLock` |
+
+## Phase 1 — Every order on real machines
+
+- [ ] **1.1 Switch, then Nexus.** With accounts, a pool, a folder rule and usage
+      history in Switch: install Nexus; Switch's service is gone and Nexus' runs;
+      `agent-switch list`, `agent-switch dir --guard` from a shell line and a
+      Claude hook reach Nexus; both apps show their info bar.
+      verify: `agents/evidence/side-by-side-<date>.md` per platform (macOS,
+      Linux, Windows) with the commands and their output; accounts, pool, rule and
+      history unchanged.
+- [ ] **1.2 Nexus, then Switch.** Install Switch beside a running Nexus; Switch
+      never registers a service; its app shows the info bar from the first start.
+      verify: same file, same three platforms.
+- [ ] **1.3 Remove Nexus, keep Switch.** After `npm uninstall -g
+      @event4u/agent-nexus`, `agent-switch` runs alone again. Its service was
+      removed when it stepped down, and `activate` leaves a service that is not
+      installed alone, so today only `agent-switch service install` brings it
+      back. Decide whether the app's next start offers it, test first.
+      verify: same file; the service runs again and usage updates.
+- [ ] **1.4 Remove Switch, keep Nexus.** `npm uninstall -g @event4u/agent-switch`
+      leaves Nexus untouched; shell lines that call `agent-switch` are reported by
+      `agent-nexus doctor` with the line to replace them.
+      verify: same file; doctor's note on a shell line that calls
+      `agent-switch` (built 2026-11-30, F6) appears with its fix.
+- [ ] **1.5 Old Switch beside Nexus** (2.14.3): Nexus' setup commands and app
+      refuse with the update line; after the update the bridge takes over.
+      verify: same file.
+- [ ] **1.6 Windows hand-over of the daemon lock** (F8): the logon task of
+      Nexus starts while Switch's daemon still runs.
+      verify: Nexus' daemon runs within a minute of Switch stepping down, or the
+      wait is built for Windows, test first.
+
+## Phase 2 — Release order
+
+- [ ] **2.1 A Switch with the bridge is released before the first public Nexus
+      release** (R19 kept).
+      verify: `npm view @event4u/agent-switch version` carries
+      `dist/nexus-bridge.js` (`npm pack --dry-run`) before any `nexus-v*` tag
+      exists.
+- [ ] **2.2 The bridge release does not change Switch alone**: the CLI snapshot
+      and the app of a Switch-only install match the release before, except
+      `nexus-bridge` in the help text.
+      verify: snapshot diff; one manual start of the app on each platform.
+
+## Phase 3 — agent-config on all three installs
+
+`agent-config` is its own repository (R10); each step there is its own change.
+
+- [ ] **3.1 Find `agent-nexus` first, then `agent-switch`** in its detection, its
+      MCP wiring and its wizard. The link status of Nexus already names its own
+      command (`mcp.command` in `agent-nexus link status --json`).
+      verify: in `agent-config`, a test per install kind; with Nexus alone the link
+      works, with Switch alone it works as before.
+- [ ] **3.2 The MCP server name** stays `agent-switch` (frozen in R10) or gets a
+      Nexus name: owner decision, asked once the detection works.
+      verify: the decision is recorded in R10 there and here.
+- [ ] **3.3 R10 contract tests against a Nexus-only install**, which has no
+      `agent-switch` command (`road-to-one-platform-repo.md` 5.1).
+      verify: `npm run test:contract` green with only `agent-nexus` on PATH.
+
+## Phase 4 — What of the either/or lane is kept
+
+The either/or lane reached main as PR #6 (2026-11-30) while this slice was in
+review.
+
+- [x] **4.1 Decide per part** — owner decision 2026-12-01, "Brücke gewinnt,
+      Rest prüfen", and: "Wenn man beide installiert hat, können die Programme
+      anzeigen, dass es reicht eines zu installieren, also Infobar im Programm.
+      Aber so kann ich beides installieren und testen."
+      - the `npm preinstall` refusal: removed (both may be installed);
+      - the ownership record `ownership.ts`: kept; beside Switch, Nexus is never
+        fenced by a record of Switch's and its `activate` takes it over;
+      - the replace in both directions: kept as an option for who wants one
+        product only, never required; each product installs and checks its own
+        command, and `agent-switch replace` is not passed on to Nexus.
+      verify: done in the merge of main into `feat/new-icons-nexus-naming`
+      (PR #7); `tests/ownership.test.ts`, `tests/replace.test.ts` and
+      `tests/contract/replace-roundtrip.test.mjs` of both modules.
+
+## Phase 5 — Polish that waits for Phase 1
+
+- [ ] **5.1 The bridge's cost on hot paths**: `agent-switch dir --guard` in a
+      shell prompt now starts two Node processes. Measure; if it is noticeable,
+      `agent-nexus shellenv install` rewrites a Switch line to call `agent-nexus`
+      (with a backup), test first.
+      verify: timing in the evidence file; the rewrite only when measured.
+- [ ] **5.2 The Nexus launcher folder** is still `~/Applications/Agent Switch`
+      (shared with Switch). Moving Nexus' launchers to `~/Applications/Agent
+      Nexus` needs a migration of existing launchers.
+      verify: owner decides; if yes, launchers move and `uninstall` finds both.
+- [ ] **5.3 The local signing identity** of Nexus is still named "Agent Switch
+      Local Signing". Same question as 5.2.
+      verify: owner decides.
+
+## Not in this roadmap
+
+- No merge of the two modules' code (R12); shared code is Phase 6 of
+  `road-to-one-platform-repo.md`.
+- No rename of the state folder `~/.agent-switch` or of `AGENT_SWITCH_*`.
+
+## Risk register
+
+| Risk | Effect | Guard |
+|---|---|---|
+| A bridged command behaves differently in Nexus | a script that worked with Switch breaks | Nexus is a superset (4.1/4.2 there); 1.1 runs Switch's own commands through the bridge |
+| The bridge finds a stale Nexus | commands fail after Nexus was removed half-way | `findNexus` needs the package's `package.json` name and its `dist/index.js`; 1.3 |
+| Switch's service comes back by an old installer or self-update | two daemons, one waits on the lock | the step-down runs at every start; 1.5 |
+| agent-config finds no command on a Nexus-only install | the link and MCP tools are gone | 3.1 before the first public Nexus release |

@@ -121,7 +121,7 @@ export function Swatch({ def, accent, selected }: { def: ThemeDef; accent: Accen
 
 const GROUPS: { id: ThemeGroup; label: string }[] = [
   { id: "jetbrains", label: "JetBrains" },
-  { id: "agent-switch", label: "Agent Switch" },
+  { id: "agent-switch", label: "Agent Nexus" },
   { id: "popular", label: "Popular" },
   { id: "accessible", label: "Accessibility" },
 ];
@@ -182,8 +182,8 @@ export function AppearanceSettings({ a, prefersDark, onChange }: { a: Appearance
       </Group>
       <Group title="Details">
         <Card>
-          <Row title="Accent" detail="Buttons, selection, active tab. The theme's own, or Agent Switch orange.">
-            <Segmented size="sm" label="Accent" value={a.accent} onChange={(accent) => onChange({ ...a, accent })} options={[{ value: "theme", label: "Theme" }, { value: "agent-switch", label: <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-[#ff8c2a]" />Agent Switch</span> }]} />
+          <Row title="Accent" detail="Buttons, selection, active tab. The theme's own, or Agent Nexus orange.">
+            <Segmented size="sm" label="Accent" value={a.accent} onChange={(accent) => onChange({ ...a, accent })} options={[{ value: "theme", label: "Theme" }, { value: "agent-switch", label: <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-[#ff8c2a]" />Agent Nexus</span> }]} />
           </Row>
           <Row title="Terminal uses the theme's colours" detail="Off: the agent's own colours on the theme background.">
             <Switch checked={a.terminalFollows} onChange={(terminalFollows) => onChange({ ...a, terminalFollows })} label="Terminal uses the theme's colours" />
@@ -204,7 +204,7 @@ export function AppearanceSettings({ a, prefersDark, onChange }: { a: Appearance
 
 // ---------- Open in ----------
 
-/** One row of `agent-switch open-targets <session> --json`. */
+/** One row of `agent-nexus open-targets <session> --json`. */
 export interface OpenTarget {
   target: string;
   label: string;
@@ -264,11 +264,11 @@ export function OpenInSettings({ targets, agentApps = [], defaultTarget, perRepo
             </Row>
           )}
           {terminalSync !== null && on.terminalSync && (
-            <Row title="Terminal starts run in Agent Switch" detail="A claude or codex typed in your own terminal runs in Agent Switch, and that terminal shows it: you can type into the same session there and here, and both see everything. Needs tmux and the shell integration. Closing the terminal window leaves the session running; ending the program ends it. Off: they run in the terminal only, and Agent Switch can just read them.">
-              <Switch checked={terminalSync} onChange={on.terminalSync} label="Terminal starts run in Agent Switch" />
+            <Row title="Terminal starts run in Agent Nexus" detail="A claude or codex typed in your own terminal runs in Agent Nexus, and that terminal shows it: you can type into the same session there and here, and both see everything. Needs tmux and the shell integration. Closing the terminal window leaves the session running; ending the program ends it. Off: they run in the terminal only, and Agent Nexus can just read them.">
+              <Switch checked={terminalSync} onChange={on.terminalSync} label="Terminal starts run in Agent Nexus" />
             </Row>
           )}
-          <Row title="Focus terminal" detail="Lets Agent Switch bring a Claude session's own terminal to the front (Open in, Focus terminal). Works with Terminal and iTerm2; macOS asks once for Automation access (error −1743 is explained, not hidden). Off: Agent Switch never brings a terminal to the front.">
+          <Row title="Focus terminal" detail="Lets Agent Nexus bring a Claude session's own terminal to the front (Open in, Focus terminal). Works with Terminal and iTerm2; macOS asks once for Automation access (error −1743 is explained, not hidden). Off: Agent Nexus never brings a terminal to the front.">
             <Switch checked={focusTerminal} onChange={on.focusTerminal} label="Focus terminal" />
           </Row>
           {on.linksAsAccount && (
@@ -431,7 +431,7 @@ export function RemoteSettings({ claudeAccounts, remoteControl, ssh, on }: { cla
               <span className="text-[11px] text-ac-muted">Codex: use the ChatGPT app's remote connections</span>
             </div>
           </Stage>
-          <Stage icon={Wifi} state={ssh ? "on" : "off"} title="Own tunnel (SSH / Tailscale)" detail="ssh <this machine> agent-switch remote rpc — open approvals, allow once or deny. An SSH login is you; the phone web client inside your tailnet comes later." onToggle={on.ssh}>
+          <Stage icon={Wifi} state={ssh ? "on" : "off"} title="Own tunnel (SSH / Tailscale)" detail="ssh <this machine> agent-nexus remote rpc — open approvals, allow once or deny. An SSH login is you; the phone web client inside your tailnet comes later." onToggle={on.ssh}>
             <div className="mt-3 grid grid-cols-3 gap-2 text-[11px] text-ac-muted">
               <span className="inline-flex items-center gap-1.5">
                 <Lock className="size-3.5" /> SSH is the sign-in

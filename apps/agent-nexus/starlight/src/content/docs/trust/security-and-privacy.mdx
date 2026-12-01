@@ -54,12 +54,12 @@ account; nothing else from that payload is read.
 
 **It writes a login in exactly two cases, both on your command:**
 
-- `agent-switch import <name>` copies the login of your existing default install
+- `agent-nexus import <name>` copies the login of your existing default install
   into a new account, so you do not have to sign in again.
-- `agent-switch rebind` switches a running Claude session to another of your
+- `agent-nexus rebind` switches a running Claude session to another of your
   accounts (macOS), and `rebind --restore` reverses it.
 
-When `agent-switch takeover` moves a session to another account, it also copies
+When `agent-nexus takeover` moves a session to another account, it also copies
 that account's answer to "do you trust this folder?" for the session's folder,
 but only if you already said yes on the source account. Tool permissions are
 never copied, and an answer the target account already gave is kept.
@@ -69,10 +69,10 @@ accounts signed in, the background service runs that tool for the account:
 `claude doctor` for Claude, `codex app-server` asked to refresh its account for
 Codex, and `agy models` for Antigravity (macOS). Each makes the tool refresh its
 own login under its own lock, without a model request, and never while a session
-runs on that account. Turn it off with `agent-switch keep-signed-in off`.
+runs on that account. Turn it off with `agent-nexus keep-signed-in off`.
 
 **It stores** usage numbers, your settings, folder rules and a log of its own
-actions (`agent-switch activity`) under `~/.agent-switch`. It never stores a
+actions (`agent-nexus activity`) under `~/.agent-switch`. It never stores a
 token outside the provider's own place for it.
 
 ## Every connection it makes
@@ -83,10 +83,10 @@ token outside the provider's own place for it.
 | `chatgpt.com` (`/backend-api/wham/…`) | Codex usage and banked resets (`reset` redeems one only when you run it) | that account's own login |
 | `api.github.com`, `github.com` | update checks, release notes, downloading the desktop app | nothing personal |
 | `registry.npmjs.org` | the desktop app checks for new versions of the `claude` and `codex` CLIs; `update` and `tooling install` install packages through npm | nothing personal |
-| `raw.githubusercontent.com` | only `agent-switch tooling install rtk`, which runs rtk's own install script | nothing personal |
+| `raw.githubusercontent.com` | only `agent-nexus tooling install rtk`, which runs rtk's own install script | nothing personal |
 | `127.0.0.1` (your own machine) | only when you open agent-config's settings from the desktop app: it talks to agent-config's local server | a token agent-config created for this |
 
-That is the complete list. `agent-switch web` opens claude.ai in a browser
+That is the complete list. `agent-nexus web` opens claude.ai in a browser
 window, which then talks to claude.ai like any browser. Your prompts, code and conversations never pass
 through Agent Nexus.
 

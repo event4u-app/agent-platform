@@ -74,7 +74,7 @@ test("detaching leaves it running and says how to come back", async () => {
   setDead({ dead: false, status: null });
   assert.equal(await launch("claude", "/as/claude/work/config", [], deps), 0);
   assert.deepEqual(calls.ended, []);
-  assert.match(calls.logs.join("\n"), /agent-switch host attach claude\/work\/new-id/);
+  assert.match(calls.logs.join("\n"), /agent-nexus host attach claude\/work\/new-id/);
 });
 
 test("a resume keeps its id and goes to the account that holds the transcript; -c resumes the folder's newest", async () => {

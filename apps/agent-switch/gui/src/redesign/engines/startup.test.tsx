@@ -7,6 +7,7 @@ import { otherProductRefusal, useStartupEngines } from "./startup.js";
 const h = vi.hoisted(() => ({ calls: [] as unknown[], refuse: null as string | null, shared: 0, autostart: 0 }));
 vi.mock("../../ipc.js", async (orig) => ({
   ...(await orig<typeof import("../../ipc.js")>()),
+  bridgeStatus: async () => ({ active: false, nexus: null }),
   activateCli: async (opts?: unknown) => {
     h.calls.push(opts);
     if (h.refuse) throw new Error(h.refuse);

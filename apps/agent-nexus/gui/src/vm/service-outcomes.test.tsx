@@ -39,7 +39,7 @@ describe("useServiceOutcomes", () => {
   it("a finished move is one notice; a resume opens in the app's terminal on one click", () => {
     const { toast, open, update } = mount([row({ id: "a" })]);
     expect(toast).not.toHaveBeenCalled();
-    const done = row({ id: "a", state: "done", outcome: { at: at(4_000), ok: true, detail: "moved to claude/home", resume: "agent-switch run home -- --resume sid-1" } });
+    const done = row({ id: "a", state: "done", outcome: { at: at(4_000), ok: true, detail: "moved to claude/home", resume: "agent-nexus run home -- --resume sid-1" } });
     update([done]);
     expect(toast).toHaveBeenCalledTimes(1);
     const n = toast.mock.calls[0][0];

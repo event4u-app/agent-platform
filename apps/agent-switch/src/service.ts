@@ -20,7 +20,8 @@ import { fileURLToPath } from "node:url";
 import { ROOT, die } from "./profiles.js";
 import { PIDFILE, readDaemonState, readPid, processAlive } from "./daemon.js";
 import { runDaemon } from "./daemon.js";
-import { OTHER, SELF, guardInstall } from "./other-product.js";
+import { NEXUS, OTHER, SELF, findProduct, guardInstall, machineProbeEnv } from "./other-product.js";
+import { bridgeOff, nexusTakesOver } from "./nexus-bridge.js";
 import { fenceRefusal } from "./ownership.js";
 
 const LABEL = "com.event4u.agent-switch";
@@ -235,7 +236,82 @@ export function rotateLog(logFile: string = LOG, capBytes: number = LOG_CAP_BYTE
 
 export function serviceRun(): void {
   rotateLog();
-  void runDaemon();
+  void runDaemon({ stepDown: { when: () => nexusInstalled(), then: () => serviceStepDown() } });
+}
+
+/**
+ * Whether Agent Nexus is installed for this user, as the daemon must judge it:
+ * its service PATH holds no npm folder, so besides the bridge's own search this
+ * looks through every global npm folder the install check knows, plus the
+ * common prefixes. No tool is started: this runs every 15 s.
+ */
+export function nexusInstalled(): boolean {
+  if (bridgeOff(process.env)) return false;
+  if (nexusTakesOver() !== null) return true;
+  const base = machineProbeEnv();
+  const extra = [path.dirname(process.execPath), "/opt/homebrew/bin", "/usr/local/bin"];
+  const env = { ...base, env: { ...base.env, PATH: [base.env.PATH ?? base.env.Path ?? "", ...extra].filter(Boolean).join(path.delimiter) }, run: () => null };
+  return findProduct(env, NEXUS).some((f) => f.what.startsWith("npm package") && f.state === "installed");
+}
+
+/** The shared manifest goes only while it is ours. Moved aside first and read
+ *  again, so a manifest Nexus writes in between is put back, never deleted. */
+export function removeOwnManifest(file: string = MANIFEST): void {
+  const ownerOf = (f: string): string => {
+    try {
+      const d = JSON.parse(fs.readFileSync(f, "utf8"));
+      return manifestOwner({ label: typeof d?.label === "string" ? d.label : undefined, files: Array.isArray(d?.files) ? d.files.map(String) : [] });
+    } catch {
+      return "none";
+    }
+  };
+  if (ownerOf(file) !== "own") return;
+  const aside = `${file}.agent-switch-${process.pid}`;
+  try {
+    fs.renameSync(file, aside);
+  } catch {
+    return;
+  }
+  const owner = ownerOf(aside);
+  if (owner === "own" || owner === "none") fs.rmSync(aside, { force: true });
+  else if (!fs.existsSync(file)) fs.renameSync(aside, file);
+  else fs.rmSync(aside, { force: true });
+}
+
+/** Where this product registers its service, by label and fixed path: beside
+ *  Agent Nexus the shared manifest may already be Nexus's. */
+export function ownRegistration(platform: NodeJS.Platform = process.platform, home: string = os.homedir()): string | null {
+  if (platform === "darwin") return path.join(home, "Library", "LaunchAgents", `${LABEL}.plist`);
+  if (platform === "linux") return path.join(home, ".config", "systemd", "user", "agent-switch.service");
+  if (platform === "win32") return `schtasks:${LABEL}`;
+  return null;
+}
+
+/**
+ * Beside Agent Nexus: take this product's own service registration out of the
+ * service manager, so it is not started again, and leave Nexus's alone. The
+ * manifest goes only while it is ours. The registration is removed last: on
+ * macOS and Linux that also ends the daemon calling this.
+ */
+export function serviceStepDown(log: (line: string) => void = console.log): void {
+  removeOwnManifest();
+  const own = ownRegistration();
+  if (process.platform === "darwin" && own) {
+    fs.rmSync(own, { force: true });
+    log(`Removed the Agent Switch LaunchAgent ${own}; Agent Nexus runs the background service.`);
+    // Not waited for: removing the job signals this very daemon, which exits next anyway.
+    spawn("launchctl", ["remove", LABEL], { stdio: "ignore", detached: true }).unref();
+  } else if (process.platform === "linux" && own) {
+    // Disabled and gone, not stopped: a synchronous stop of its own unit would
+    // wait for this daemon, which exits by itself right after.
+    spawnSync("systemctl", ["--user", "disable", "agent-switch.service"], { stdio: "ignore" });
+    fs.rmSync(own, { force: true });
+    spawnSync("systemctl", ["--user", "daemon-reload"], { stdio: "ignore" });
+    log(`Removed the Agent Switch systemd unit ${own}; Agent Nexus runs the background service.`);
+  } else if (process.platform === "win32") {
+    spawnSync("schtasks", ["/delete", "/tn", LABEL, "/f"], { stdio: "ignore" });
+    log(`Removed the Agent Switch logon task ${LABEL}; Agent Nexus runs the background service.`);
+  }
 }
 
 export function serviceStart(): void {

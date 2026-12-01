@@ -33,9 +33,9 @@ export function parseAppearance(raw: string | null): Appearance | null {
 
 /**
  * The appearance to start with. A stored v3 choice wins; then the 2.11 mode
- * with the Agent Switch palette; then — for an install that already has
+ * with the Agent Nexus palette; then — for an install that already has
  * accounts but never picked a theme (2.11 followed the system and stored
- * nothing) — the Agent Switch palette following the system. Only a new install
+ * nothing) — the Agent Nexus palette following the system. Only a new install
  * gets Darcula. Pure.
  */
 export function initialAppearance(stored: string | null, oldTheme: string | null, existingInstall: boolean): Appearance {

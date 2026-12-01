@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * agent-switch — multi-account profile switcher for Claude Code, Codex, and
+ * agent-nexus — multi-account profile switcher for Claude Code, Codex, and
  * Antigravity (macOS, Linux, Windows).
  *
  * Architecture: config-dir isolation. Each profile is its own config dir with
@@ -14,6 +14,7 @@
 
 import { die, migrateLegacyLayout, ROOT } from "./profiles.js";
 import { fenceRefusal } from "./ownership.js";
+import { cmdBesideSwitch } from "./other-product.js";
 import { GUARD_REFUSED_EXIT } from "./single-load.js";
 import { parseArgs, parseExec, parseRun } from "./args.js";
 import { runDoctor } from "./doctor.js";
@@ -120,7 +121,7 @@ import { runProgramStatus } from "./program-status.js";
 const UNFENCED = new Set([
   "help", "--help", "-h", "version", "--version", "list", "ls", "--list", "status", "current", "whoami",
   "mappings", "doctor", "check-update", "check-updates", "shellenv", "auth-status", "limits", "usage",
-  "gui", "activate", "service",
+  "gui", "activate", "service", "beside-switch",
 ]);
 
 async function main(): Promise<void> {
@@ -148,19 +149,19 @@ async function main(): Promise<void> {
     process.exit(GUARD_REFUSED_EXIT);
   }
   if (cmd === "launch") return cmdLaunch(rest); // the shell wrapper's call; claude's own flags follow --, never parsed here
-  if (cmd === "__program-status") return runProgramStatus(positional[0] ?? die("usage: agent-switch __program-status <state file>")); // internal: a hosted window's pipe-pane reader
+  if (cmd === "__program-status") return runProgramStatus(positional[0] ?? die("usage: agent-nexus __program-status <state file>")); // internal: a hosted window's pipe-pane reader
   // Before the migration: a replace must not move profiles it may still refuse to take over.
   if (cmd === "replace") return cmdReplace(flags);
   if (fenced && cmd !== undefined && !UNFENCED.has(cmd)) die(fenced);
 
-  // A bare `agent-switch` (no command) launches the GUI, which reads profiles —
+  // A bare `agent-nexus` (no command) launches the GUI, which reads profiles —
   // so it runs the migration too. Only pure help / shellenv skip it, and every
   // command while fenced: a replace may still refuse to take these profiles over.
   if (!fenced && (cmd === undefined || !["help", "--help", "-h", "shellenv"].includes(cmd))) {
     const moved = migrateLegacyLayout();
     if (moved.length > 0) {
       // stderr, not stdout: `dir` is machine-consumed by the shell wrapper
-      // (`dir="$(agent-switch dir --provider … --guard)"`), so a status line on
+      // (`dir="$(agent-nexus dir --provider … --guard)"`), so a status line on
       // stdout would pollute the resolved config path. Since the single-load
       // guard needs to speak, the wrapper no longer discards stderr — this
       // one-time migration note is now visible to the user, which is right.
@@ -253,7 +254,7 @@ async function main(): Promise<void> {
     case "statusline": return cmdStatuslineCli(positional[0], positional[1]);
     case "store": return cmdStore(positional[0], flags);
     case "app-visibility":
-      if (positional[0] !== "visible" && positional[0] !== "hidden") die("usage: agent-switch app-visibility visible|hidden");
+      if (positional[0] !== "visible" && positional[0] !== "hidden") die("usage: agent-nexus app-visibility visible|hidden");
       return writeVisibility(visibilityFile(ROOT), positional[0] === "visible");
     case "pr": return positional[0] === "create" ? cmdPrCreate(positional[1], flags) : cmdPr(positional[0], flags);
     case "worktrees": return cmdWorktrees(flags);
@@ -294,10 +295,11 @@ async function main(): Promise<void> {
       }
       if (positional[0] === "notes") return cmdToolingNotes(positional[1], flags);
       if (positional[0] !== undefined) {
-        die(`usage: agent-switch tooling [install|upgrade <${TOOL_IDS.join("|")}>] [notes [<tool>]] [--json]`);
+        die(`usage: agent-nexus tooling [install|upgrade <${TOOL_IDS.join("|")}>] [notes [<tool>]] [--json]`);
       }
       return cmdTooling(!!flags.json);
     case "doctor": return process.exit(await runDoctor(!!flags.json));
+    case "beside-switch": return cmdBesideSwitch(!!flags.json);
     case "accounts": return cmdAccounts(positional[0], flags);
     // Loaded on use: the mail clients pull in tls, net and http, which every other command would pay for at start.
     case "mail": return (await import("./commands/mail.js")).cmdMail(positional[0], positional.slice(1), flags);
@@ -313,7 +315,7 @@ async function main(): Promise<void> {
     case "gui-settings": return cmdGuiSettings(positional[0], positional.slice(1), flags);
     case "debug-log": return cmdDebugLog(positional[0], positional.slice(1), flags);
     case "help": case "--help": case "-h": return usage();
-    // A bare `agent-switch` (no command) launches the GUI; an unknown command
+    // A bare `agent-nexus` (no command) launches the GUI; an unknown command
     // still prints usage and exits non-zero.
     default:
       if (cmd === undefined) return cmdGui();

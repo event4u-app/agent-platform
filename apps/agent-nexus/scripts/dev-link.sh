@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Make `agent-switch` on PATH resolve to THIS repo's dev build.
+# Make `agent-nexus` on PATH resolve to THIS repo's dev build.
 #
 #   dev-link.sh run-shim '<cmd>'  # run <cmd> with the dev build FIRST on PATH —
 #                                 # the global install is NEVER touched (no
@@ -45,7 +45,7 @@ exists() { [ -e "$1" ] || [ -L "$1" ]; }
 
 ensure_linked() {
   if is_dev_link; then
-    echo "dev-link: agent-switch already resolves to this repo — leaving it as is"
+    echo "dev-link: agent-nexus already resolves to this repo — leaving it as is"
     return 0
   fi
   # Back up the bin AND the global package payload: npm link overwrites the
@@ -60,7 +60,7 @@ ensure_linked() {
   if exists "$GLOBAL_BIN"; then
     if ! exists "$BIN_BACKUP"; then
       mv -f "$GLOBAL_BIN" "$BIN_BACKUP"
-      echo "dev-link: backed up the installed agent-switch bin"
+      echo "dev-link: backed up the installed agent-nexus bin"
     else
       rm -f "$GLOBAL_BIN" # a backup already exists — drop the stray
     fi
@@ -92,7 +92,7 @@ restore_backup() {
     # Never restore silently into a broken state: a bin whose target is gone
     # means the payload was lost before this fix existed.
     if node -e 'require("fs").realpathSync(process.argv[1])' "$GLOBAL_BIN" 2>/dev/null; then
-      echo "dev-link: restored the installed agent-switch"
+      echo "dev-link: restored the installed agent-nexus"
     else
       echo "dev-link: WARNING — the restored bin is dangling (payload missing)." >&2
       echo "dev-link: reinstall with: npm install -g @event4u/agent-nexus" >&2
@@ -115,7 +115,7 @@ case "${1:-}" in
     SHIM_DIR="$(mktemp -d "${TMPDIR:-/tmp}/agent-switch-dev-shim.XXXXXX")"
     ln -s "$REPO/dist/index.js" "$SHIM_DIR/agent-switch"
     trap cleanup_shim EXIT INT TERM
-    echo "dev-link: dev build shadows agent-switch via PATH shim ($SHIM_DIR) — global install untouched"
+    echo "dev-link: dev build shadows agent-nexus via PATH shim ($SHIM_DIR) — global install untouched"
     PATH="$SHIM_DIR:$PATH" bash -c "$*"
     ;;
   link)

@@ -1,5 +1,5 @@
 /**
- * What agent-switch says about a session's prompt cache (roadmap:
+ * What agent-nexus says about a session's prompt cache (roadmap:
  * road-to-sessions-that-show-their-cache). Pure text from a CacheReading —
  * tokens only, never money, never a request to act. The probe behind the move
  * line is agents/evidence/cache-move-probe-2026-11.md: the cache is shared

@@ -20,7 +20,7 @@ Nothing moves without your answer, in either tool.
 
 ## How it connects
 
-agent-config starts `agent-switch mcp serve`, a local MCP server, as part of
+agent-config starts `agent-nexus mcp serve`, a local MCP server, as part of
 your agent session. It runs as you, talks over the session's own input and
 output, and opens no port. There is nothing to sign in to.
 
@@ -28,9 +28,9 @@ Turn it off in the app (**Settings › Protection › Let agent-config connect**
 in a terminal:
 
 ```bash
-agent-switch link off      # agent-config stops connecting; mcp serve offers no tools
-agent-switch link on       # the default
-agent-switch link status --json
+agent-nexus link off      # agent-config stops connecting; mcp serve offers no tools
+agent-nexus link on       # the default
+agent-nexus link status --json
 ```
 
 ## agent-config settings per account
@@ -44,9 +44,9 @@ app (**Accounts › the account › Details › agent-config settings**) or in a
 terminal:
 
 ```bash
-agent-switch agent-config-root work own       # this account's own settings
-agent-switch agent-config-root work global    # back to the shared ones (the default)
-agent-switch agent-config-root work --json    # {"root":"own","path":"…/claude/work/agent-config",…}
+agent-nexus agent-config-root work own       # this account's own settings
+agent-nexus agent-config-root work global    # back to the shared ones (the default)
+agent-nexus agent-config-root work --json    # {"root":"own","path":"…/claude/work/agent-config",…}
 ```
 
 With its own settings on, both places use
@@ -112,8 +112,8 @@ chat. You can let the background service carry out those answers too, so one
 executor runs every move, wherever it was answered:
 
 ```bash
-agent-switch link executor service   # the service carries out answers given in the app
-agent-switch link executor app       # the default
+agent-nexus link executor service   # the service carries out answers given in the app
+agent-nexus link executor app       # the default
 ```
 
 In the app: **Settings › Protection › Let the background service carry out
@@ -153,8 +153,8 @@ off (snooze or decline) keeps it closed until that window resets; the question
 near the limit still comes.
 
 ```bash
-agent-switch pace status --json   # {"enabled":true}
-agent-switch pace off             # only the question near the limit remains
+agent-nexus pace status --json   # {"enabled":true}
+agent-nexus pace off             # only the question near the limit remains
 ```
 
 In the app: **Settings › Protection › Suggest a switch when accounts run at
@@ -170,13 +170,13 @@ Without agent-config, Claude Code can still hear about a request. The prompt
 hook is opt-in:
 
 ```bash
-agent-switch hooks chat on        # every Claude account; or name one
-agent-switch hooks chat status
-agent-switch hooks chat off
+agent-nexus hooks chat on        # every Claude account; or name one
+agent-nexus hooks chat status
+agent-nexus hooks chat off
 ```
 
 When a request is open for the session, Claude gets one line of context with
-the summary and the `agent-switch switch decide …` commands, and asks you. It
+the summary and the `agent-nexus switch decide …` commands, and asks you. It
 stays silent while agent-config is wired to this Agent Nexus, so you never hear
 the same question twice, and it never holds up a prompt.
 
@@ -189,12 +189,12 @@ the new tool reads its context again.
 ## From the command line
 
 ```bash
-agent-switch limits --json                          # every account's limits, from cache
-agent-switch switch list                            # open requests
-agent-switch switch list --session claude/work/<id> --json   # with kind and summary
-agent-switch switch request --session claude/work/<id>
-agent-switch switch decide <id> approve --to claude/home --how after-turn
-agent-switch switch decide <id> decline
+agent-nexus limits --json                          # every account's limits, from cache
+agent-nexus switch list                            # open requests
+agent-nexus switch list --session claude/work/<id> --json   # with kind and summary
+agent-nexus switch request --session claude/work/<id>
+agent-nexus switch decide <id> approve --to claude/home --how after-turn
+agent-nexus switch decide <id> decline
 ```
 
 The MCP server offers the same: `limits_get` (with `burnPerHour` and `etaFull`

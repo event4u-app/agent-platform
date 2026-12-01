@@ -1,5 +1,5 @@
 /**
- * `agent-switch engine status|restart [--json]` — is the v3 engine answering?
+ * `agent-nexus engine status|restart [--json]` — is the v3 engine answering?
  * The app reads this for "Engine stopped" in the title bar and the restart
  * banner (spec §4.1, §6.6). Hosted sessions do not depend on the engine: they
  * run in tmux and are counted here so the banner can say they keep running.
@@ -31,7 +31,7 @@ export type ServiceOwner = ReturnType<typeof serviceTarget>;
  *  version, a dev checkout) is the cause a restart cannot fix, so it is named
  *  before the socket error. Pure. */
 export function downReason(service: ServiceOwner, socketError: string, otherCli: string | null): string {
-  if (service === "other-cli") return `the background service runs another Agent Switch${otherCli ? ` (${otherCli})` : ""}; restarting it does not start this engine`;
+  if (service === "other-cli") return `the background service runs another Agent Nexus or Agent Switch${otherCli ? ` (${otherCli})` : ""}; restarting it does not start this engine`;
   return socketError;
 }
 
@@ -60,13 +60,13 @@ export async function cmdEngine(sub: string | undefined, flags: Record<string, s
     const s = await waitForEngine(5000);
     if (flags.json) console.log(JSON.stringify({ ...s, moved }));
     else {
-      if (moved) console.log("The background service now runs this Agent Switch.");
-      console.log(s.running ? `Engine is back (pid ${s.pid}).` : `Engine did not come back: ${s.reason}. See agent-switch service status.`);
+      if (moved) console.log("The background service now runs this Agent Nexus.");
+      console.log(s.running ? `Engine is back (pid ${s.pid}).` : `Engine did not come back: ${s.reason}. See agent-nexus service status.`);
     }
     if (!s.running) process.exitCode = 1;
     return;
   }
-  if (action !== "status") die("usage: agent-switch engine status|restart [--json]");
+  if (action !== "status") die("usage: agent-nexus engine status|restart [--json]");
   const s = await engineStatus();
   if (flags.json) {
     console.log(JSON.stringify(s));
@@ -74,7 +74,7 @@ export async function cmdEngine(sub: string | undefined, flags: Record<string, s
   }
   console.log(s.running
     ? `Engine running (pid ${s.pid}, protocol ${s.protocol}, ${s.driver}).`
-    : `Engine stopped: ${s.reason}.${s.hostedRunning ? ` ${s.hostedRunning} hosted session(s) keep running in tmux.` : ""} ${s.service === "other-cli" ? "Move the service here with" : "Start it with"}: agent-switch engine restart`);
+    : `Engine stopped: ${s.reason}.${s.hostedRunning ? ` ${s.hostedRunning} hosted session(s) keep running in tmux.` : ""} ${s.service === "other-cli" ? "Move the service here with" : "Start it with"}: agent-nexus engine restart`);
 }
 
 /** Polls with single asks: the loop is its own retry, and a long second ask

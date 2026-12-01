@@ -1,5 +1,5 @@
 /**
- * `agent-switch diff <session> [--scope worktree|staged|session|turn] [--json]`
+ * `agent-nexus diff <session> [--scope worktree|staged|session|turn] [--json]`
  * and its actions — the Review page (spec §10.9, road-to-agent-switch-v3-client
  * Phase 3).
  *
@@ -562,7 +562,7 @@ function samePathKey(p: string): string {
 }
 
 export function cmdDiff(arg: string | undefined, action: string | undefined, flags: Record<string, string | boolean>): void {
-  if (!arg) die("usage: agent-switch diff <session> [--scope uncommitted|turn|session|worktree|staged] [--json [--since FINGERPRINT]] · diff <session> stage|unstage|discard --file F [--hunk HASH | --file-hash HASH] · diff <session> undo · diff <session> commit --message M");
+  if (!arg) die("usage: agent-nexus diff <session> [--scope uncommitted|turn|session|worktree|staged] [--json [--since FINGERPRINT]] · diff <session> stage|unstage|discard --file F [--hunk HASH | --file-hash HASH] · diff <session> undo · diff <session> commit --message M");
   const t = target(arg);
   const json = !!flags.json;
   const say = (o: Record<string, unknown>, text: string) => console.log(json ? JSON.stringify(o) : text);
@@ -581,7 +581,7 @@ export function cmdDiff(arg: string | undefined, action: string | undefined, fla
       return;
     }
     if (action === "stage" || action === "unstage" || action === "discard") {
-      if (typeof flags.file !== "string") die(`usage: agent-switch diff <session> ${action} --file F [--hunk HASH | --file-hash HASH]`);
+      if (typeof flags.file !== "string") die(`usage: agent-nexus diff <session> ${action} --file F [--hunk HASH | --file-hash HASH]`);
       const r = act(t, action, flags.file, typeof flags.hunk === "string" ? flags.hunk : null, typeof flags["file-hash"] === "string" ? flags["file-hash"] : undefined);
       return say({ ok: true, ...r }, r.done);
     }

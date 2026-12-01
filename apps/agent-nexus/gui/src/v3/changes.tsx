@@ -4,7 +4,7 @@
  * by folder or a flat list, a checkbox per file and per folder. Rollback,
  * Shelve, Stash and Commit act on the checked files.
  *
- * The Shelf is Agent Switch's own: copies of the files, kept locally, so it
+ * The Shelf is Agent Nexus's own: copies of the files, kept locally, so it
  * works without git too. In a git repository shelving also rolls the files
  * back to HEAD, as PhpStorm's does. In a folder without git a shelf entry is a
  * local snapshot, and the Changes tab lists what changed since the last one
@@ -28,7 +28,7 @@ export interface StashEntry {
   branch?: string | null;
 }
 
-/** One shelf entry: Agent Switch's own copy of some files, kept locally. */
+/** One shelf entry: Agent Nexus's own copy of some files, kept locally. */
 export interface ShelfEntry {
   id: string;
   message: string;
@@ -295,7 +295,7 @@ export function ChangesWindow({
       </div>
       {!git && !source.snapshot ? (
         <div className="px-3.5 py-2 text-xs leading-relaxed text-ac-muted">
-          <p>Not a git repository. Agent Switch can keep local snapshots of this folder: the first one is the base, and this list then shows what changed since.</p>
+          <p>Not a git repository. Agent Nexus can keep local snapshots of this folder: the first one is the base, and this list then shows what changed since.</p>
           {!ask && (
           <div className="mt-2.5">
             <Act kind="accent" disabled={!!noRun} title={noRun ?? undefined} onClick={() => setAsk({ op: "snapshot", message: "" })}>
@@ -354,7 +354,7 @@ export function ChangesWindow({
 
   const shelfTab = (
     <div className="py-1.5">
-      <p className="px-3.5 pb-1.5 text-[11px] leading-relaxed text-ac-muted">{git ? "Local copies Agent Switch keeps; shelving rolled the files back. Unshelve puts them back into the folder." : "Local snapshots of this folder, kept by Agent Switch. Restore puts a snapshot's files back."}</p>
+      <p className="px-3.5 pb-1.5 text-[11px] leading-relaxed text-ac-muted">{git ? "Local copies Agent Nexus keeps; shelving rolled the files back. Unshelve puts them back into the folder." : "Local snapshots of this folder, kept by Agent Nexus. Restore puts a snapshot's files back."}</p>
       {shelves.length === 0 && <p className="px-3.5 py-1 text-xs text-ac-muted">Nothing shelved.</p>}
       {shelves.map((s) => [
         entryRow(

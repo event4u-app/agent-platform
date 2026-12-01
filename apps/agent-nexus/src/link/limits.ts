@@ -1,6 +1,6 @@
 /**
  * Every account's limits as one report, for another tool to read (the
- * agent-config link, `agent-switch limits --json`, MCP `limits_get`).
+ * agent-config link, `agent-nexus limits --json`, MCP `limits_get`).
  *
  * Observations, never reservations: a usable account can be full by the time a
  * caller acts on it. Cached data only — the daemon and the app keep it fresh —

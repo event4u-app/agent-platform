@@ -10,6 +10,7 @@ import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `AGENT_SWITCH_HOME` | `~/.agent-switch` | Where all data and accounts live. The shell integration reads it too, to find `active-cli`. The downloaded desktop app stays in `~/.agent-switch/gui/` either way. |
+| `AGENT_SWITCH_BRIDGE` | — | `off` keeps every command in Agent Switch, also when Agent Nexus is installed. Otherwise an installed Agent Switch passes its commands on to `agent-nexus` while it is installed (`agent-switch nexus-bridge`). A checkout of Agent Switch hands over only with `on`. |
 | `AGENT_SWITCH_ALLOW_DUPLICATE` | unset | Start a session on an account that already has one, this once. Any value except empty, `0` or `false` counts. |
 | `AGENT_SWITCH_CC_VERSION_OVERRIDE` | unset | Lets `rebind` run on a Claude Code version it has not been verified against. Meant for maintainers who re-ran the verification by hand. |
 | `SHELL` | — | Picks the shell for `shellenv` when `--shell` is not given. On Windows the default is PowerShell. |

@@ -27,7 +27,7 @@ const READINESS_LABEL = {
 } as const satisfies Record<string, TKey>;
 
 /** The wordmark is the brand name, never translated. */
-const WORDMARK = "AGENT SWITCH";
+const WORDMARK = "AGENT NEXUS";
 
 function useWindowWidth(): number {
   const [w, setW] = useState(() => (typeof window === "undefined" ? 1040 : window.innerWidth));

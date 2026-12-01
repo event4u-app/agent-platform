@@ -1,11 +1,11 @@
 /**
- * Switch requests: the one object agent-switch and agent-config share when a
+ * Switch requests: the one object agent-nexus and agent-config share when a
  * session nears its limit (road-to-the-agent-config-link).
  *
  * A request asks the user to move work to another account. Either tool may
  * raise it and either may record the user's decision; the FIRST decision wins
  * and every later one reads it back instead of overwriting it, which is what
- * makes "decided in one tool" true in both. Only agent-switch executes, and
+ * makes "decided in one tool" true in both. Only agent-nexus executes, and
  * `claim` hands an approved request to exactly one executor.
  *
  * One file per request, written whole under one directory lock. The id is

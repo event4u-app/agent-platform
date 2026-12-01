@@ -24,7 +24,7 @@ describe("v3 themes", () => {
             expect(contrast(v[k], bg), `${k} on ${bg}`).toBeGreaterThanOrEqual(min - 0.05);
           }
         };
-        // The shipped Agent Switch palettes are kept 1:1 and only reported.
+        // The shipped Agent Nexus palettes are kept 1:1 and only reported.
         if (t.exact) return;
         check("--ac-text", surfaces, FLOOR.text);
         for (const k of ["--ac-soft", "--ac-muted"]) check(k, surfaces, FLOOR.body);
@@ -61,7 +61,7 @@ describe("v3 themes", () => {
   });
 });
 
-describe("the Agent Switch palettes are the 2.11 window's own values", () => {
+describe("the Agent Nexus palettes are the 2.11 window's own values", () => {
   // Parse the shipped stylesheet, so a drift on either side fails here.
   const block = (selector: string) => {
     const start = css.indexOf(`${selector} {`);

@@ -10,7 +10,7 @@
  *     POSIX, a junction on win32 (junctions need no elevation).
  *   - Files (`settings.json`, `keybindings.json`, `CLAUDE.md`) — linked, but
  *     an in-profile `/config` write forks the file (the rename replaces the
- *     link with a regular file). `agent-switch share sync` detects a forked link
+ *     link with a regular file). `agent-nexus share sync` detects a forked link
  *     from the manifest, pushes the profile's edit back into the source, and
  *     re-links (last-sync-wins across profiles). On win32, file symlinks need
  *     Developer Mode/admin, so file links degrade with a message there.
@@ -234,7 +234,7 @@ export function applySharing(sourceDir: string, targetDir: string, withHistory: 
       } else if (item.kind === "file" && managed.has(item.name)) {
         // We linked it before; it's now a regular file → an in-profile write
         // forked it. Don't clobber — `share sync` reconciles it.
-        actions.push(`forked ${item.name}: run 'agent-switch share sync' to re-link`);
+        actions.push(`forked ${item.name}: run 'agent-nexus share sync' to re-link`);
         continue;
       } else {
         actions.push(`skipped ${item.name}: profile has its own copy (remove it to share)`);

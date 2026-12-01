@@ -12,6 +12,8 @@ process.env.AGENT_SWITCH_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "asw-repla
 const R = await import("../src/replace.js");
 const O = await import("../src/other-product.js");
 const { SELF, OTHER } = O;
+/** A product's command, named like its package (owner decision O7). */
+const cmdOf = (p: { npm: string }) => p.npm.slice(p.npm.indexOf("/") + 1);
 
 type Platform = "darwin" | "linux" | "win32";
 type Answer = { status: number; stdout: string } | null;
@@ -60,13 +62,15 @@ function machine(platform: Platform, world: World, version = "9.9.9"): import(".
   const same = (a: string, b: string) => (platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
   const get = (p: string) => f.get(p) ?? (platform === "win32" ? [...f].find(([k]) => same(k, p))?.[1] : undefined);
   const isDir = (p: string) => [...f.keys()].some((k) => same(k.slice(0, p.length + 1), p + P.sep));
-  const shimPath = platform === "win32" ? P.join(L.bin, "agent-switch.cmd") : P.join(L.bin, "agent-switch");
+  const shimOf = (name: string) => {
+    const bin = name.slice(name.indexOf("/") + 1);
+    return platform === "win32" ? P.join(L.bin, `${bin}.cmd`) : P.join(L.bin, bin);
+  };
   const installPkg = (name: string, v: string) => {
     const dir = P.join(L.npmRoot, ...name.split("/"));
     f.set(P.join(dir, "package.json"), JSON.stringify({ name, version: v }));
     f.set(P.join(dir, "dist", "index.js"), "// cli");
-    const shim = platform === "win32" ? P.join(L.bin, "agent-switch.cmd") : P.join(L.bin, "agent-switch");
-    f.set(shim, "");
+    f.set(shimOf(name), "");
   };
   const removeTree = (p: string) => {
     for (const k of [...f.keys()]) if (k === p || k.startsWith(p + P.sep)) f.delete(k);
@@ -77,8 +81,8 @@ function machine(platform: Platform, world: World, version = "9.9.9"): import(".
       const name = a[2].replace(/@[^@/]*$/, "");
       if (a[0] === "uninstall") {
         removeTree(P.join(L.npmRoot, ...name.split("/")));
-        // npm removes the command it linked for the package, also when another package shares the name.
-        f.delete(shimPath);
+        // npm removes the command it linked for the package.
+        f.delete(shimOf(name));
         return { status: 0, stdout: "" };
       }
       if (a[0] === "install") {
@@ -219,7 +223,7 @@ function installedOther(platform: Platform): World {
   f.set(P.join(dir, "package.json"), JSON.stringify({ name: OTHER.npm, version: "2.14.3" }));
   f.set(index, "// cli");
   f.set(L.node, "");
-  f.set(platform === "win32" ? P.join(L.bin, "agent-switch.cmd") : P.join(L.bin, "agent-switch"), "");
+  f.set(platform === "win32" ? P.join(L.bin, `${cmdOf(OTHER)}.cmd`) : P.join(L.bin, cmdOf(OTHER)), "");
   f.set(P.join(root, "daemon.pid"), "4242\n");
   f.set(P.join(root, "active-cli"), `${index}\n`);
   f.set(P.join(root, "owner.json"), JSON.stringify({ v: 1, product: OTHER.npm, generation: 2, command: index, service: OTHER.label, autostart: OTHER.bundleId, since: "2026-01-01" }));
@@ -248,7 +252,7 @@ function installedOther(platform: Platform): World {
     world.run.set(OTHER.app, `"${exe}"`);
   }
   f.set(P.join(root, "gui-settings.json"), JSON.stringify({ autostart: { state: "enabled", by: "first-run", at: "x" }, theme: "dark" }));
-  const otherHook = `${OTHER.npm.endsWith("nexus") ? `'${P.join(root, "bin", "as-hook")}' ` : ""}agent-switch __hook-event`;
+  const otherHook = `${OTHER.npm.endsWith("nexus") ? `'${P.join(root, "bin", "as-hook")}' ` : ""}${cmdOf(OTHER)} __hook-event`;
   // Nexus's hook relay, left in the state folder from an earlier Nexus install.
   if (SELF.npm.endsWith("nexus")) f.set(P.join(root, "bin", platform === "win32" ? "as-hook.exe" : "as-hook"), "relay");
   for (const name of ["work", "home"]) {
@@ -311,7 +315,7 @@ function assertReplaced(platform: Platform, w: World, m: import("../src/replace.
     assert.equal(cmds[1], "say done", "the user's own hook is untouched");
     assert.equal(s.model, "opus");
     if (SELF.npm.endsWith("switch")) assert.equal(cmds[0], "agent-switch __hook-event", "managed hook runs this product's command, not the retired relay");
-    else assert.match(cmds[0], /as-hook(\.exe)?' agent-switch __hook-event$/, "managed hook goes through this product's relay");
+    else assert.match(cmds[0], /as-hook(\.exe)?' agent-nexus __hook-event$/, "managed hook goes through this product's relay");
   }
   assert.equal(w.files.has(P.join(root, "replace.json")), false, "the intent record is gone");
   assert.equal([...w.files.keys()].some((k) => k.includes("replace-copies")), false, "the copies are gone after success");
@@ -702,13 +706,13 @@ test("M4: every recovery message names the npx command of the product being inst
   assert.throws(() => R.abortReplace(machine("darwin", other)), new RegExp(`npx ${OTHER.npm} replace --recover`), "an intent of the other direction is not touched");
 });
 
-test("L1: with both packages installed, the command is still there after the replace", () => {
+test("L1: with both packages installed, this product's command is still there after the replace", () => {
   const w = installedOther("linux");
   w.files.set(`/usr/local/lib/node_modules/${SELF.npm}/package.json`, JSON.stringify({ name: SELF.npm, version: "3.0.0" }));
   w.files.set(`/usr/local/lib/node_modules/${SELF.npm}/dist/index.js`, "// cli");
   const m = machine("linux", w);
   assert.equal(R.runReplace(m, R.planReplace(m)).ok, true);
-  assert.ok(w.files.has("/usr/local/bin/agent-switch"), "the agent-switch command exists");
+  assert.ok(w.files.has(`/usr/local/bin/${cmdOf(SELF)}`), "this product's command exists");
   assert.ok(w.calls.some((c) => c === `npm install -g ${SELF.npm}@3.0.0 (replace)`), "reinstalled at the version that was there");
 });
 

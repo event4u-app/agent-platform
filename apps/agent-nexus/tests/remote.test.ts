@@ -28,7 +28,7 @@ test("R1: --remote-control only for Claude, per session or per account, never a 
 
 test("remoteControlName keeps a safe, bounded name", () => {
   assert.equal(remoteControlName("$(rm -rf ~)"), "rm -rf");
-  assert.equal(remoteControlName("ü"), "agent-switch");
+  assert.equal(remoteControlName("ü"), "agent-nexus");
   assert.equal(remoteControlName("a".repeat(100)).length, 60);
 });
 
@@ -44,7 +44,7 @@ function deps(): RpcDeps & { calls: string[] } {
 test("rpc: off by default, and nothing answers while off", async () => {
   const d = deps();
   const r = await rpc(JSON.stringify({ id: 1, method: "needs.list" }), d, { remoteControlAccounts: [], ssh: false });
-  assert.deepEqual(r, { id: 1, ok: false, error: { code: "off", message: "remote over SSH is off (agent-switch remote ssh on)" } });
+  assert.deepEqual(r, { id: 1, ok: false, error: { code: "off", message: "remote over SSH is off (agent-nexus remote ssh on)" } });
 });
 
 test("rpc: the method table is the whole surface; nothing escalates", async () => {

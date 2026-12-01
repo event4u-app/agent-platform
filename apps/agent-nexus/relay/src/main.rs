@@ -145,7 +145,7 @@ fn via_engine(addr: String, line: String) -> bool {
 fn run_cli(args: &[String], input: &[u8]) {
     let (prog, rest) = match args.split_first() {
         Some((p, r)) => (p.clone(), r.to_vec()),
-        None => ("agent-switch".to_string(), vec!["__hook-event".to_string()]),
+        None => ("agent-nexus".to_string(), vec!["__hook-event".to_string()]),
     };
     let spawn = |cmd: &mut Command| -> bool {
         match cmd.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {

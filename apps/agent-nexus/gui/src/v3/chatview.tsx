@@ -72,7 +72,7 @@ export function historyImage(read: (key: string, id: string, index: number) => P
 }
 
 /** What the agent is told when the user skips its question. */
-export const SKIPPED = "The user skipped this question in Agent Switch; go on without an answer or ask in the chat.";
+export const SKIPPED = "The user skipped this question in Agent Nexus; go on without an answer or ask in the chat.";
 
 export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title, readImage = ipc.timelineImage }: { /** Reads one image of a history message from the transcript. */ readImage?: typeof ipc.timelineImage; /** The session's title, for the editor sub-view's "Back to …". */ title?: string; /** The stop key's label (keys.stopTurn). */ stopKbd?: string; b: BridgeState & BridgeActions; /** The chat's key before the agent names its own; says which agent asks. */ sessionKey?: string; findFiles?: (query: string) => Promise<string[]>; worktreeOf?: (agentId: string) => string | null }) {
   const agent = (b.session?.key ?? sessionKey ?? "").startsWith("codex/") ? "Codex" : "Claude";

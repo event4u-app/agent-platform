@@ -84,7 +84,7 @@ const ENV_FOR: Record<string, string> = { claude: "CLAUDE_CONFIG_DIR", codex: "C
 export class HostUnavailable extends Error {}
 
 /**
- * What "Host in Agent Switch" can promise on this machine. `persistent`: tmux
+ * What "Host in Agent Nexus" can promise on this machine. `persistent`: tmux
  * keeps the session when the window closes. `ephemeral`: no tmux (Windows, until
  * a native host exists) — a session started in the app lives in the app's own
  * terminal and ends with it, and every surface must say so. Pure.
@@ -136,7 +136,7 @@ export class TmuxHost {
   }
 
   /** The `--settings` file that carries AS's hooks into hosted Claude sessions. */
-  ensureHookSettings(bin = "agent-switch"): string {
+  ensureHookSettings(bin = "agent-nexus"): string {
     const hooks = Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [buildHookEntry(bin, relayPath(this.root))]]));
     fs.mkdirSync(path.dirname(this.settingsFile), { recursive: true, mode: 0o700 });
     fs.writeFileSync(this.settingsFile, JSON.stringify({ hooks }, null, 2) + "\n", { mode: 0o600 });
@@ -183,7 +183,7 @@ export class TmuxHost {
     this.tmux(TmuxHost.programStatusPipe(window, cliPrefix, file));
   }
 
-  start(o: StartOptions, hookBin = "agent-switch"): HostedSession {
+  start(o: StartOptions, hookBin = "agent-nexus"): HostedSession {
     if (!/^[a-z][a-z0-9-]*$/.test(o.provider)) throw new Error(`bad provider ${o.provider}`);
     if (!o.account || o.account.includes("/")) throw new Error(`bad account ${o.account}`);
     if (o.sessionId !== undefined && !/^[0-9a-f-]{8,64}$/i.test(o.sessionId)) throw new Error("bad session id");
@@ -252,7 +252,7 @@ export class TmuxHost {
    * in-place takeover (another account) and a next-turn model change both use
    * it, between turns. The session keeps its id; its key follows the account.
    */
-  respawn(key: string, o: StartOptions, hookBin = "agent-switch"): HostedSession {
+  respawn(key: string, o: StartOptions, hookBin = "agent-nexus"): HostedSession {
     const reg = this.readRegistry();
     const cur = reg[key];
     if (!cur) throw new Error(`no hosted session ${key}`);

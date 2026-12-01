@@ -2,7 +2,7 @@
 name = "as-hook"
 version = "0.1.0"
 edition = "2021"
-description = "Agent Switch hook relay: stdin → engine socket, CLI fallback"
+description = "Agent Nexus hook relay: stdin → engine socket, CLI fallback"
 license = "MIT"
 publish = false
 

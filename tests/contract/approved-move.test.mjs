@@ -64,7 +64,7 @@ for (const module of MODULES) {
       last = run("switch", "show", request.id);
     }
     assert.equal(last.state, "done", `${JSON.stringify(last.outcome)}\n${output.join("")}`);
-    assert.match(last.outcome.resume ?? "", /^agent-switch handoff seed --to cx --provider codex --brief /);
+    assert.ok((last.outcome.resume ?? "").startsWith(`${module} handoff seed --to cx --provider codex --brief `), last.outcome.resume);
     const brief = last.outcome.resume.split("--brief ")[1];
     assert.ok(fs.existsSync(brief), `the brief ${brief} exists`);
   });

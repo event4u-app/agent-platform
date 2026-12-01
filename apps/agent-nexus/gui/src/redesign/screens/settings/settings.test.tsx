@@ -358,7 +358,7 @@ describe("Sign-ins", () => {
     expect(screen.queryAllByTestId("unavailable-reason")).toHaveLength(0);
     expect(screen.queryByRole("combobox", { name: "Remind me before a sign-in expires" })).toBeNull();
     expect(screen.getByText(/Antigravity only on macOS/)).toBeTruthy();
-    expect(screen.getByText("What Agent Switch can't prevent")).toBeTruthy();
+    expect(screen.getByText("What Agent Nexus can't prevent")).toBeTruthy();
   });
 
   it("turns the switch back when the write fails", async () => {
@@ -695,7 +695,7 @@ describe("Advanced", () => {
     // No diagnostics export exists (doctor's report carries paths and account names): no dead Export button.
     expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
     expect(screen.queryByText("Diagnostics")).toBeNull();
-    const go = screen.getByRole("button", { name: /Uninstall Agent Switch/ }) as HTMLButtonElement;
+    const go = screen.getByRole("button", { name: /Uninstall Agent Nexus/ }) as HTMLButtonElement;
     expect(go.disabled).toBe(true);
     fireEvent.change(screen.getByPlaceholderText("uninstall"), { target: { value: "uninstall" } });
     expect(go.disabled).toBe(false);

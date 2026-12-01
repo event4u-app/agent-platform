@@ -60,7 +60,7 @@ export interface Account {
   color: IdentityColor;
   /** "Use for plain starts" — today's active profile. */
   isDefault: boolean;
-  /** Kept with its sign-in, but never picked, ranked or polled (`agent-switch disable`). */
+  /** Kept with its sign-in, but never picked, ranked or polled (`agent-nexus disable`). */
   disabled?: boolean;
   /** Other accounts this account's own Claude Desktop window is signed in with. */
   desktopForeign?: string[];
@@ -206,7 +206,7 @@ export interface Surface {
 export interface Launcher {
   appId: string;
   accountId: string;
-  /** False when the bundle was deleted outside agent-switch. */
+  /** False when the bundle was deleted outside agent-nexus. */
   exists: boolean;
 }
 

@@ -13,7 +13,7 @@ import { CompactAccountRow } from "../screens/rows.js";
 import { t, tp } from "../../i18n/index.js";
 
 /** The wordmark is the brand name, never translated. */
-const WORDMARK = "AGENT SWITCH";
+const WORDMARK = "AGENT NEXUS";
 
 export type AttentionTarget = { overlay: Overlay } | { screen: ForwardedScreen };
 

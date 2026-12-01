@@ -29,7 +29,7 @@ const LAYOUTS: Record<string, SettingsLayout> = {
   },
 };
 
-/** The app's own data dir outside agent-switch (the plain, unprofiled install). */
+/** The app's own data dir outside agent-nexus (the plain, unprofiled install). */
 export const DEFAULT_DATA_DIR: Record<string, string> = {
   "claude-desktop": path.posix.join(os.homedir(), "Library", "Application Support", "Claude"),
 };
@@ -76,7 +76,7 @@ function backup(file: string): string {
 
 export function copyDesktopSettings(appId: string, fromDir: string, toDir: string): { copied: string[]; backups: string[] } {
   const layout = LAYOUTS[appId];
-  if (!layout) throw new Error(`${appId} has no settings layout agent-switch knows how to copy.`);
+  if (!layout) throw new Error(`${appId} has no settings layout agent-nexus knows how to copy.`);
   fs.mkdirSync(toDir, { recursive: true });
   const copied: string[] = [];
   const backups: string[] = [];

@@ -1,9 +1,12 @@
 /**
- * Agent Switch and Agent Nexus share the `agent-switch` command, the state
- * folder and the agent-config link, so a user has one of them installed, never
- * both. This finds an installation of the other product: its global npm
- * package, its background service and its desktop app. Commands that install
- * or repoint the service or the shell integration refuse while one is found.
+ * Agent Switch and Agent Nexus share the state folder and the agent-config
+ * link. Beside Agent Nexus, Agent Switch passes every command on to it
+ * (src/nexus-bridge.ts), so the commands below only run here when that hand-over
+ * is off or cannot reach `agent-nexus`. Then both would run a background service
+ * on one state folder. This finds an installation of the other product: its
+ * global npm package, its background service and its desktop app. Commands that
+ * install or repoint the service or the shell integration refuse while one is
+ * found.
  *
  * A name alone proves nothing where the registration or package can be read:
  * a finding needs the package name, the bundle id, or a service that runs the
@@ -421,9 +424,9 @@ export function refusal(found: Finding[], other: Product = OTHER, self: Product 
   if (blocking.length === 0) return null;
   const lines = blocking.map((f) => `  - ${f.what}${f.state === "unreadable" ? " (could not be read)" : ""}: ${f.where}\n    remove: ${f.remove}`);
   return [
-    `${other.name} is installed for this user. Only one of ${self.name} and ${other.name} can be installed, because both use the same command and the same state folder. Found:`,
+    `${other.name} is installed for this user, but ${self.name} cannot pass this command on to it (AGENT_SWITCH_BRIDGE=off, or no agent-nexus command was found), so both would run a background service on the same state folder. Found:`,
     ...lines,
-    `Replace it, keeping every account, usage history and routing: \`npx ${self.npm} replace\`. Or remove what is listed above, then run this again. Do not run \`agent-switch uninstall\`: it deletes the state folder, and with it every account of both products. Nothing was changed.`,
+    `Run the command as agent-nexus instead. Or, to use only ${self.name}, replace it, keeping every account, usage history and routing: \`npx ${self.npm} replace\`, or remove what is listed above, then run this again. Do not run \`agent-switch uninstall\`: it deletes the state folder, and with it every account of both products. Nothing was changed.`,
   ].join("\n");
 }
 

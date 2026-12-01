@@ -25,7 +25,7 @@ describe("New session — audit fixes", () => {
     const { rerender } = render(<NewSessionDialog initial={hosted} facts={facts({ hosting: "ephemeral" })} onStart={onStart} onClose={vi.fn()} />);
     expect(screen.getByRole("radio", { name: /Your terminal/ }).getAttribute("aria-checked")).toBe("true");
     rerender(<NewSessionDialog initial={hosted} facts={facts({ hosting: "persistent" })} onStart={onStart} onClose={vi.fn()} />);
-    expect(screen.getByRole("radio", { name: /Host in Agent Switch/ }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: /Host in Agent Nexus/ }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByText(/Start here/));
     expect(onStart.mock.calls[0][0].where).toBe("hosted");
   });
@@ -90,7 +90,7 @@ describe("New session (spec §8.1)", () => {
   it("hosting: the primary says 'Start here'", () => {
     const onStart = vi.fn();
     render(<NewSessionDialog initial={plan} facts={facts()} onStart={onStart} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole("radio", { name: /Host in Agent Switch/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /Host in Agent Nexus/ }));
     fireEvent.click(screen.getByText(/Start here/));
     expect(onStart.mock.calls[0][0].where).toBe("hosted");
   });
@@ -98,7 +98,7 @@ describe("New session (spec §8.1)", () => {
   it("without tmux hosting is off and says why; a remembered hosted start starts in the terminal", () => {
     const onStart = vi.fn();
     render(<NewSessionDialog initial={{ ...plan, where: "hosted" }} facts={facts({ hosting: "ephemeral" })} onStart={onStart} onClose={vi.fn()} />);
-    const card = screen.getByRole("radio", { name: /Host in Agent Switch/ });
+    const card = screen.getByRole("radio", { name: /Host in Agent Nexus/ });
     expect(card.getAttribute("aria-disabled")).toBe("true");
     expect(screen.getByText(/needs tmux/)).toBeTruthy();
     fireEvent.click(card);
@@ -112,7 +112,7 @@ describe("New session (spec §8.1)", () => {
     const { rerender } = render(<NewSessionDialog initial={plan} facts={facts()} onChange={onChange} onStart={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ tool: "codex" }));
-    rerender(<NewSessionDialog initial={plan} facts={facts({ command: "agent-switch run --provider codex --cwd ~/code/agent-switch --new-window" })} onChange={onChange} onStart={vi.fn()} onClose={vi.fn()} />);
+    rerender(<NewSessionDialog initial={plan} facts={facts({ command: "agent-nexus run --provider codex --cwd ~/code/agent-switch --new-window" })} onChange={onChange} onStart={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Command preview" }));
     expect(screen.getByText(/--provider codex/)).toBeTruthy();
   });
@@ -322,13 +322,13 @@ describe("decision sheet and End (spec §8.2, §8.3)", () => {
   });
 });
 
-describe("Take over (from your terminal into Agent Switch)", () => {
+describe("Take over (from your terminal into Agent Nexus)", () => {
   const claude = { title: "Fix the parser", tool: "claude" as const, account: "work", where: "iTerm2", running: true };
 
   it("a running Claude session: says what happens, and ends the source between turns by default", () => {
     const onTakeOver = vi.fn();
     render(<TakeoverDialog facts={claude} busy={false} error={null} onTakeOver={onTakeOver} onClose={vi.fn()} />);
-    expect(screen.getByText(/same conversation continues here, hosted by Agent Switch on work/)).toBeTruthy();
+    expect(screen.getByText(/same conversation continues here, hosted by Agent Nexus on work/)).toBeTruthy();
     expect(screen.getByRole("radio", { name: /End it in iTerm2 for me/ }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Take over" }));
     expect(onTakeOver).toHaveBeenLastCalledWith({ stopSource: true, force: false });
@@ -344,7 +344,7 @@ describe("Take over (from your terminal into Agent Switch)", () => {
     expect(screen.getByText(/no longer runs in iTerm2/)).toBeTruthy();
   });
 
-  it("Codex: Agent Switch cannot end it, so the user is told exactly what to do in the terminal first", () => {
+  it("Codex: Agent Nexus cannot end it, so the user is told exactly what to do in the terminal first", () => {
     const onTakeOver = vi.fn();
     render(<TakeoverDialog facts={{ ...claude, tool: "codex", where: "your terminal", running: null }} busy={false} error={null} onTakeOver={onTakeOver} onClose={vi.fn()} />);
     expect(screen.queryByRole("radio")).toBeNull();

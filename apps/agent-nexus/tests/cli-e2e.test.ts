@@ -87,7 +87,7 @@ test("`apps --json` lists the registered claude-desktop app", gate, () => {
 test("`open` errors before launching: usage, unknown app, and missing profile", gate, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
   try {
-    assert.throws(() => run(home, ["open"]), /usage: agent-switch open/i);
+    assert.throws(() => run(home, ["open"]), /usage: agent-nexus open/i);
     assert.throws(() => run(home, ["open", "no-such-app"]), /unknown app/i);
     // registered app but nothing to launch → errors before any launch. The exact
     // reason is platform-dependent: non-macOS hits the "macOS-only" guard first;
@@ -147,7 +147,7 @@ test("`autoswitch on --tag work` persists the tag scope and surfaces it in statu
   }
 });
 
-test("`uninstall --force` removes all agent-switch data", gate, () => {
+test("`uninstall --force` removes all agent-nexus data", gate, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
   try {
     seed(home, "claude", "work");
@@ -197,7 +197,7 @@ test("first `dir` after a v1→v2 upgrade migrates and prints only the clean con
     fs.writeFileSync(path.join(home, "legacy", "config", ".claude.json"), "{}");
     fs.writeFileSync(path.join(home, "state.json"), JSON.stringify({ active: "legacy" }));
 
-    // The shell wrapper captures STDOUT only (`dir="$(agent-switch dir 2>/dev/null)"`).
+    // The shell wrapper captures STDOUT only (`dir="$(agent-nexus dir 2>/dev/null)"`).
     const out = execFileSync("node", [CLI, "dir"], {
       env: { ...process.env, AGENT_SWITCH_HOME: home },
       encoding: "utf8",
@@ -472,7 +472,7 @@ test("`sessions resume`: a dirty checkout gets a new worktree at the session's l
     assert.ok(p.checks.some((c: any) => !c.ok && /not committed/.test(c.text)));
     assert.deepEqual(p.commands[0], ["git", "-C", repo, "worktree", "add", "--detach", `${repo}-resume-6666-res`, sha]);
     // Quoted by the same rule the command uses (a Windows path always is: it has backslashes).
-    assert.equal(p.commandLines[1], shellLine(["agent-switch", "run", "work", "--cwd", `${repo}-resume-6666-res`, "--", "--resume", "6666-resume"]));
+    assert.equal(p.commandLines[1], shellLine(["agent-nexus", "run", "work", "--cwd", `${repo}-resume-6666-res`, "--", "--resume", "6666-resume"]));
     assert.equal(fs.existsSync(`${repo}-resume-6666-res`), false, "nothing ran without --yes");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
@@ -1815,7 +1815,7 @@ test("run without an account starts on the one a plain start picks for the folde
     const r = runLogin(home, bin, ["run", "--cwd", repo, "--model", "opus"]);
     assert.equal(r.status, 0, r.stderr);
     const [args, , config] = fs.readFileSync(log, "utf8").trim().split("|");
-    // A fresh interactive start gets its session id from Agent Switch (src/launches.ts).
+    // A fresh interactive start gets its session id from Agent Nexus (src/launches.ts).
     assert.match(args!, /^--session-id [0-9a-f-]{36} --model opus$/);
     assert.match(config!, /claude[/\\]work[/\\]config$/);
   } finally {
@@ -2232,7 +2232,7 @@ test("add: an unfinished sign-in keeps the profile, exits non-zero and names the
     const r = runLogin(home, bin, ["add", "side", "--provider", "codex"]);
     assert.equal(r.status, 1);
     assert.ok(fs.existsSync(path.join(home, "codex", "side")));
-    assert.match(r.stderr, /agent-switch login side --provider codex/);
+    assert.match(r.stderr, /agent-nexus login side --provider codex/);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(bin, { recursive: true, force: true });
@@ -2300,7 +2300,7 @@ test("shellenv install: adds the line to the shell's rc file once, and doctor th
     assert.deepEqual(r1, { shell: "zsh", file: path.join(fake, ".zshrc"), alreadyInstalled: false });
     const rc = fs.readFileSync(path.join(fake, ".zshrc"), "utf8");
     assert.ok(rc.startsWith("export FOO=1\n"), "existing lines stay");
-    assert.match(rc, /\neval "\$\(agent-switch shellenv\)"\n$/);
+    assert.match(rc, /\neval "\$\(agent-nexus shellenv\)"\n$/);
 
     const again = JSON.parse(runIn(home, fake, ["shellenv", "install", "--json"]).stdout);
     assert.equal(again.alreadyInstalled, true);
@@ -2323,7 +2323,7 @@ test("shellenv install: fish gets its own line in its own file, created when mis
     assert.equal(r.status, 0, r.stderr);
     const file = path.join(fake, ".config", "fish", "config.fish");
     assert.equal(JSON.parse(r.stdout).file, file);
-    assert.match(fs.readFileSync(file, "utf8"), /agent-switch shellenv --shell fish \| source/);
+    assert.match(fs.readFileSync(file, "utf8"), /agent-nexus shellenv --shell fish \| source/);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(fake, { recursive: true, force: true });
@@ -2342,7 +2342,7 @@ test("disable: keeps the profile, lists it as disabled, refuses use, leaves the 
     assert.equal(row("work")?.disabled, true);
     assert.equal(row("work")?.active, false, "a disabled account is never the active one");
     assert.ok(fs.existsSync(path.join(home, "claude", "work", "config")), "nothing is deleted");
-    assert.throws(() => run(home, ["use", "work"]), /work is disabled — turn it back on first: agent-switch enable work/);
+    assert.throws(() => run(home, ["use", "work"]), /work is disabled — turn it back on first: agent-nexus enable work/);
     run(home, ["rename", "work", "Work2"]);
     assert.equal(row("Work2")?.disabled, true);
     run(home, ["enable", "Work2"]);
@@ -2478,7 +2478,8 @@ function homeOwnedBy(record: object | string, file = "owner.json"): { home: stri
 }
 
 for (const [what, record, file, message] of [
-  ["the owner record names Agent Switch", { v: 1, product: "@event4u/agent-switch", generation: 2, command: null, service: "com.event4u.agent-switch", autostart: "com.event4u.agent-switch", since: "x" }, "owner.json", /Agent Switch is installed for this user[\s\S]*npx @event4u\/agent-nexus replace/],
+  // A record of Agent Switch's fences nothing: beside it, Agent Nexus does the switching (O7, ownership.test.ts).
+  ["the owner record names an unknown product", { v: 1, product: "@example/other", generation: 2, command: null, service: "x", autostart: "x", since: "x" }, "owner.json", /@example\/other is installed for this user/],
   ["a replace is pending", { v: 1, id: "r1", from: "@event4u/agent-switch", to: "@event4u/agent-nexus", steps: [] }, "replace.json", /replace of Agent Switch with Agent Nexus is in progress[\s\S]*replace --recover/],
 ] as const) {
   test(`when ${what}, activate, service install/start, engine restart, shellenv install and the daemon refuse and change nothing`, gate, () => {
@@ -2659,7 +2660,7 @@ test("a leftover Agent Switch service whose program is gone does not block activ
   }
 });
 
-test("shell wrapper: `claude` asks the activated CLI, and falls back to agent-switch on PATH when it is gone",{ skip: gate.skip || (spawnSync("bash", ["--version"]).status !== 0 ? "no bash" : false) }, () => {
+test("shell wrapper: `claude` asks the activated CLI, and falls back to agent-nexus on PATH when it is gone",{ skip: gate.skip || (spawnSync("bash", ["--version"]).status !== 0 ? "no bash" : false) }, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "asw-bin-"));
   try {
@@ -2670,7 +2671,7 @@ test("shell wrapper: `claude` asks the activated CLI, and falls back to agent-sw
       return p;
     };
     const dev = fakeCli("dev-cli");
-    fakeCli("agent-switch");
+    fakeCli("agent-nexus");
     fs.writeFileSync(path.join(bin, "claude"), `#!/bin/sh\necho "claude $*" >> "${log}"\n`, { mode: 0o755 });
     const script = execFileSync("node", [CLI, "shellenv", "--shell", "bash"], { env: { ...process.env, AGENT_SWITCH_HOME: home }, encoding: "utf8" });
     const call = () =>
@@ -2683,7 +2684,7 @@ test("shell wrapper: `claude` asks the activated CLI, and falls back to agent-sw
     assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n"), [
       "dev-cli dir --provider claude --guard --launch",
       "claude hi",
-      "agent-switch dir --provider claude --guard --launch",
+      "agent-nexus dir --provider claude --guard --launch",
       "claude hi",
     ]);
   } finally {
@@ -2767,7 +2768,7 @@ test("`takeover` moves a Claude Desktop session into the target account's Deskto
   try {
     const body = fs.readFileSync(f.meta, "utf8");
     const out = f.takeover("--print-only");
-    assert.match(out, /agent-switch open claude-desktop side/);
+    assert.match(out, /agent-nexus open claude-desktop side/);
     assert.equal(fs.existsSync(f.meta), false, "gone from work's window");
     assert.equal(fs.readFileSync(f.target, "utf8"), body, "filed under side's account in side's window");
     assert.equal(fs.existsSync(f.transcript), true);
@@ -2881,7 +2882,7 @@ test("import: a seeded import is marked as sharing the default login, and doctor
     const c = doc.checks.find((x: { id: string }) => x.id === "shared-login");
     assert.equal(c.status, "warn");
     assert.match(c.detail, /codex\/imp/);
-    assert.equal(c.fix, "agent-switch login imp --provider codex");
+    assert.equal(c.fix, "agent-nexus login imp --provider codex");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(fakeHome, { recursive: true, force: true });
@@ -3037,7 +3038,7 @@ test("update: a version that is not a semver is refused before npm runs", gate, 
     for (const bad of ["latest", "2.12", "2.12.1;echo x", "@event4u/other"]) {
       const r = runRaw(home, ["update", bad]);
       assert.equal(r.status, 1, bad);
-      assert.match(r.stderr, /usage: agent-switch update \[<version>\]/);
+      assert.match(r.stderr, /usage: agent-nexus update \[<version>\]/);
       assert.doesNotMatch(r.stdout, /npm/);
     }
   } finally {

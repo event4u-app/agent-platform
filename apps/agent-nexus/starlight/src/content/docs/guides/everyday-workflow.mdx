@@ -14,7 +14,7 @@ they use, checking what is left, and keeping your list of accounts tidy.
 
 ## Start a session
 
-With the shell integration installed (`agent-switch shellenv install`), the
+With the shell integration installed (`agent-nexus shellenv install`), the
 commands you already use are wrapped:
 
 ```bash
@@ -41,14 +41,14 @@ a session starts. See [Which account a session uses](/agent-platform/agent-nexus
 for the full rules.
 
 <Aside type="tip">
-Keep the background service running (`agent-switch service install`) or the
+Keep the background service running (`agent-nexus service install`) or the
 desktop app open. Either one keeps usage fresh, which is what makes balanced
 starts possible.
 </Aside>
 
 ## Set your preferred account with `asw`
 
-The shell integration also defines `asw`, a short form of `agent-switch use`:
+The shell integration also defines `asw`, a short form of `agent-nexus use`:
 
 ```bash
 asw                 # list every account, grouped by tool
@@ -64,8 +64,8 @@ cannot be made preferred until you enable it again.
 To clear the preference for a tool:
 
 ```bash
-agent-switch deactivate                     # Claude
-agent-switch deactivate --provider codex    # Codex
+agent-nexus deactivate                     # Claude
+agent-nexus deactivate --provider codex    # Codex
 ```
 
 ## Run one session on a specific account
@@ -74,10 +74,10 @@ When you want exactly one session on a given account, without changing your
 preference or any folder pin, use `run`:
 
 ```bash
-agent-switch run personal
-agent-switch run work --provider codex
-agent-switch run work --cwd ~/code/client-a
-agent-switch run work -- --resume          # everything after -- goes to claude
+agent-nexus run personal
+agent-nexus run work --provider codex
+agent-nexus run work --cwd ~/code/client-a
+agent-nexus run work -- --resume          # everything after -- goes to claude
 ```
 
 `run` starts the tool on that account directly. It skips folder pins and
@@ -97,9 +97,9 @@ no shell integration.
 ## Check what each account has left
 
 ```bash
-agent-switch status                 # every account, with usage where available
-agent-switch status work            # one account
-agent-switch status --provider codex
+agent-nexus status                 # every account, with usage where available
+agent-nexus status work            # one account
+agent-nexus status --provider codex
 ```
 
 For Claude and Codex accounts, `status` shows the 5-hour and weekly limits
@@ -109,8 +109,8 @@ has no usage readout, so its accounts show identity only.
 Two related views:
 
 ```bash
-agent-switch list           # accounts per tool; * marks the preferred one
-agent-switch auth-status    # sign-in state per account (no tokens printed)
+agent-nexus list           # accounts per tool; * marks the preferred one
+agent-nexus auth-status    # sign-in state per account (no tokens printed)
 ```
 
 ## Ask why a start went where it did
@@ -118,8 +118,8 @@ agent-switch auth-status    # sign-in state per account (no tokens printed)
 Every start through the shell wrapper is recorded:
 
 ```bash
-agent-switch picks
-agent-switch picks --limit 5 --json
+agent-nexus picks
+agent-nexus picks --limit 5 --json
 ```
 
 Each entry shows the account chosen (or the refusal) and the reasons, for
@@ -129,16 +129,16 @@ old the usage numbers were.
 To preview the decision for the current folder without starting anything:
 
 ```bash
-agent-switch dir --json
+agent-nexus dir --json
 ```
 
 ## Check your setup
 
 ```bash
-agent-switch doctor
+agent-nexus doctor
 ```
 
-`doctor` runs a self-check for your OS and each tool: whether `agent-switch`
+`doctor` runs a self-check for your OS and each tool: whether `agent-nexus`
 and the tools are on your PATH, whether the shell integration is loaded, and
 whether no two accounts of one tool are signed in to the same login. It exits
 non-zero when something blocks normal use, so it also works in scripts.
@@ -149,9 +149,9 @@ By default, starting a second session on an account that already has one
 prints a warning and continues. You can change that:
 
 ```bash
-agent-switch guard          # show the policy and which accounts are busy
-agent-switch guard block    # move a second session to a free account
-agent-switch guard off      # no check
+agent-nexus guard          # show the policy and which accounts are busy
+agent-nexus guard block    # move a second session to a free account
+agent-nexus guard off      # no check
 ```
 
 With `block`, a start that would land on a busy account moves to a free one.
@@ -171,17 +171,17 @@ session on disk, so Agent Nexus cannot tell whether an account is busy.
    you change the pin.
 
    ```bash
-   agent-switch disable personal
-   agent-switch enable personal
+   agent-nexus disable personal
+   agent-nexus enable personal
    ```
 
 2. **Tag and colour accounts.** Tags (`Work`, `Personal`, `Other`) group
    accounts and can seed pools. Colours show up in the desktop app.
 
    ```bash
-   agent-switch label work Work
-   agent-switch color work teal
-   agent-switch label work none     # clear the tag
+   agent-nexus label work Work
+   agent-nexus color work teal
+   agent-nexus label work none     # clear the tag
    ```
 
 3. **Rename an account.** Folder pins, pool memberships, limit settings and
@@ -190,7 +190,7 @@ session on disk, so Agent Nexus cannot tell whether an account is busy.
    renamed until the session ends.
 
    ```bash
-   agent-switch rename side client-a
+   agent-nexus rename side client-a
    ```
 
 4. **Remove an account.** This deletes the account's folder and its login,
@@ -198,7 +198,7 @@ session on disk, so Agent Nexus cannot tell whether an account is busy.
    question.
 
    ```bash
-   agent-switch remove client-a
+   agent-nexus remove client-a
    ```
 
 </Steps>

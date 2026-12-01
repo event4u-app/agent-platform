@@ -11,7 +11,7 @@
  *   touch every 5s. Claude Code retries a held credentials lock 5x with 1-2s
  *   jittered sleeps, so briefly holding it is fully cooperative.
  *
- * Why we need it: `agent-switch import` snapshots the live default credential. A
+ * Why we need it: `agent-nexus import` snapshots the live default credential. A
  * read landing inside Claude Code's refresh window (read → network → save,
  * all under ~/.claude.lock) could capture a pre-rotation refresh token that
  * is dead the moment the refresh saves. Holding the lock during the read
@@ -96,7 +96,7 @@ export async function withProperLock<T>(
 }
 
 /**
- * Synchronous twin of {@link withProperLock} for agent-switch's own small
+ * Synchronous twin of {@link withProperLock} for agent-nexus's own small
  * stores (pools, protection): one read-modify-write at a time across every
  * CLI and GUI process, so two writers cannot drop each other's change. Same
  * directory-lock protocol and staleness rule; short waits block the thread

@@ -1,5 +1,5 @@
 /**
- * The Codex side of `agent-switch bridge` (ADR-009): one `codex app-server`
+ * The Codex side of `agent-nexus bridge` (ADR-009): one `codex app-server`
  * (JSON-RPC over stdio) per chat session. History comes from `thread/read`,
  * live items from `item/*` notifications, approvals from the server's
  * `item/*\/requestApproval` requests, answered only when the user does.

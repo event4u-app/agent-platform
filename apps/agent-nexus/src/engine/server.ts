@@ -1,7 +1,7 @@
 /**
  * The engine's protocol server (ADR-006): one listener per user, line-delimited
  * JSON (src/protocol/messages.ts). The socket file is created with mode 0600
- * and lives in the agent-switch root (itself 0700), so only the user reaches
+ * and lives in the agent-nexus root (itself 0700), so only the user reaches
  * it; there is no port. A second engine finds the socket alive and refuses to
  * start; a socket left by a crashed engine is taken over.
  */

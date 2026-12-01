@@ -115,8 +115,8 @@ return "not found"`;
 export function interpret(status: number | null, stdout: string, stderr: string, app: string): void {
   if (/-1743/.test(stderr)) {
     throw new FocusFailed(
-      `macOS does not let Agent Switch control ${app} yet (error -1743)`,
-      `System Settings › Privacy & Security › Automation › allow Agent Switch (or your terminal) to control ${app}`,
+      `macOS does not let Agent Nexus control ${app} yet (error -1743)`,
+      `System Settings › Privacy & Security › Automation › allow Agent Nexus (or your terminal) to control ${app}`,
     );
   }
   if (status !== 0) throw new FocusFailed(`${app} could not be asked: ${stderr.trim().split("\n")[0] || `exit ${status}`}`);
@@ -135,7 +135,7 @@ export function focusSession(pid: number): { app: string; tty: string } {
     if (r.status !== 0) throw new FocusFailed(`${found.name} could not be brought to the front: ${(r.stderr ?? "").trim().split("\n")[0] || `exit ${r.status}`}`);
     return { app: found.name, tty };
   }
-  if (!app) throw new FocusFailed(`the session runs in ${found ? found.name : "a terminal"}, which Agent Switch cannot focus (Terminal.app and iTerm2 are supported)`);
+  if (!app) throw new FocusFailed(`the session runs in ${found ? found.name : "a terminal"}, which Agent Nexus cannot focus (Terminal.app and iTerm2 are supported)`);
   const r = spawnSync("osascript", ["-e", focusScript(app, tty)], { encoding: "utf8", timeout: 5000 });
   interpret(r.status, r.stdout ?? "", r.stderr ?? "", app);
   return { app, tty };

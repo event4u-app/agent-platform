@@ -108,7 +108,7 @@ function RuleGroup({ g, busy, onRule, onGroup }: { g: RuleGroupView; busy: boole
 
 const matches = (q: string, ...texts: string[]) => !q || texts.some((x) => x.toLowerCase().includes(q));
 
-/** Settings › Claude Code › updates: every account follows its source (`agent-switch sync`). */
+/** Settings › Claude Code › updates: every account follows its source (`agent-nexus sync`). */
 export function FollowCard({ load = ipc.followStatus }: { load?: () => Promise<ipc.FollowStatus> }) {
   const run = useRun();
   const [status, setStatus] = useState<ipc.FollowStatus | null>(null);

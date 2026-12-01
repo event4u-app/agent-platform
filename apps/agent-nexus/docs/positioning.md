@@ -1,4 +1,4 @@
-# Positioning — the words every agent-switch text uses
+# Positioning — the words every agent-nexus text uses
 
 Internal source for the README, the docs site, the GitHub description, release
 notes and any post. Write from this file. Do not re-derive the message per
@@ -13,7 +13,7 @@ Antigravity on top.
 
 ## The four pains, and the one-line answers
 
-| They say | agent-switch answers |
+| They say | agent-nexus answers |
 |---|---|
 | "I keep logging out and back in to switch accounts." | Every account stays signed in side by side. Switching never logs anyone out. |
 | "One account hits its limit mid-task while the other resets unused." | Each new session starts on the account that would otherwise waste the most of its quota at its next reset. |
@@ -40,7 +40,7 @@ starts on the one with the most left.
      swaps a login (`src/profiles.ts`).
    - `import` turns the login you already have into a profile without signing
      in again. That profile still shares its login with the default install,
-     so it is never balanced or refreshed until `agent-switch login <name>`
+     so it is never balanced or refreshed until `agent-nexus login <name>`
      gives it its own (`src/commands/profiles.ts` cmdImport and cmdLogin,
      `src/dir-resolve.ts`). The quick start therefore leads with `add`.
    - With the background service, Claude logins are kept fresh without spending
@@ -83,9 +83,9 @@ The complete outbound list (kept in sync with
 
 | Objection | Answer |
 |---|---|
-| "Is this against the provider's terms?" | Every profile signs in through the provider's own login and uses the provider's own client. agent-switch does not proxy, pool free tiers, or hold logins for anyone (NON-GOALS.md). This describes the code; it is not legal advice. |
+| "Is this against the provider's terms?" | Every profile signs in through the provider's own login and uses the provider's own client. agent-nexus does not proxy, pool free tiers, or hold logins for anyone (NON-GOALS.md). This describes the code; it is not legal advice. |
 | "Will it touch my credentials?" | Only two commands ever write a credential store, both on your request and only on your machine: `import` and `rebind` (ADR-003). Everything else reads. |
-| "Why not just set `CLAUDE_CONFIG_DIR` myself?" | You can. agent-switch adds the parts you would otherwise script: per-folder rules, balanced starts, usage meters, session moves, a login that stays fresh, uninstall. |
+| "Why not just set `CLAUDE_CONFIG_DIR` myself?" | You can. agent-nexus adds the parts you would otherwise script: per-folder rules, balanced starts, usage meters, session moves, a login that stays fresh, uninstall. |
 | "Why not a keychain-swapping tool like claude-swap?" | Swapping one login in and out means every other account goes stale. Here every account stays live at once. |
 | "Does it switch accounts behind my back?" | Never during a session. It picks an account when a session *starts*. Near a limit it suggests; a running session moves only when you confirm. |
 
@@ -118,12 +118,12 @@ The complete outbound list (kept in sync with
 
 **Clip 1 — the balanced start (terminal, ≤ 20 s).** Generated from the real CLI
 against a seeded, anonymized home.
-1. `agent-switch list`: two Claude accounts, `work` and `personal`.
-2. `agent-switch status`: work at 81% weekly with a reset in 5 days; personal
+1. `agent-nexus list`: two Claude accounts, `work` and `personal`.
+2. `agent-nexus status`: work at 81% weekly with a reset in 5 days; personal
    at 34% with a reset in 14 hours.
-3. `agent-switch dir --json`: picks `personal`, because 66% left that resets
+3. `agent-nexus dir --json`: picks `personal`, because 66% left that resets
    in 14 hours would be lost sooner than 19% left over 5 days.
-4. `claude` starts on `personal`. The pick is in `agent-switch picks`.
+4. `claude` starts on `personal`. The pick is in `agent-nexus picks`.
 
 **Clip 2 — the app (≤ 10 s).** The tray popover with both meters, then the
 overview with "Needs you". Generated with `npm --prefix gui run screenshots`.

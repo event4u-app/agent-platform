@@ -1,9 +1,13 @@
 /**
- * Which product owns the state folder, the `agent-switch` command, the
- * background service label and the desktop app's start at login. Exactly one
- * does at a time, and `owner.json` in the state folder records which. A
- * replace (`replace.ts`) is the only way the record changes hands; while one is
- * pending, `replace.json` fences both products.
+ * Which product owns the state folder, the background service label and the
+ * desktop app's start at login. Exactly one does at a time, and `owner.json` in
+ * the state folder records which. While a replace (`replace.ts`) is pending,
+ * `replace.json` fences both products.
+ *
+ * Installed beside Agent Switch, Agent Nexus does the switching (owner decision
+ * O7): a record naming Agent Switch never fences Agent Nexus, and Nexus's
+ * `activate` takes the record over. Agent Switch passes its commands on to
+ * Nexus, and steps its own service down.
  *
  * The record is read before anything installs, repoints or starts a writer.
  * A folder without a record belongs to whoever claims it first, which keeps
@@ -92,7 +96,7 @@ export function fenceRefusal(root: string): string | null {
   // Past its commit a replace only cleans up after the product it replaced; the new owner may run.
   const committedToSelf = intent?.to === SELF.npm && Array.isArray(intent.done) && intent.done.includes("commit");
   if (intent && !committedToSelf) {
-    // The `agent-switch` command may be the product being replaced, or gone between the npm steps.
+    // The other product's command may be the one being replaced, or gone between the npm steps.
     const known = intent.to === SELF.npm || intent.to === OTHER.npm;
     const npx = `npx ${known ? intent.to : SELF.npm} replace`;
     return known
@@ -101,11 +105,12 @@ export function fenceRefusal(root: string): string | null {
   }
   const owner = readOwner(root);
   if (owner === "unreadable") {
-    return `Cannot verify ownership of ${path.join(root, OWNER_FILE)}. Nothing was changed. If no replace is running, delete that file and run \`agent-switch activate\` to record this product as the owner again.`;
+    return `Cannot verify ownership of ${path.join(root, OWNER_FILE)}. Nothing was changed. If no replace is running, delete that file and run \`agent-nexus activate\` to record this product as the owner again.`;
   }
-  if (owner && owner.product !== SELF.npm) {
+  // A record of Agent Switch's: Nexus takes over beside it, so it is no fence here.
+  if (owner && owner.product !== SELF.npm && owner.product !== OTHER.npm) {
     return [
-      `${nameOf(owner.product)} is installed for this user. It owns the state folder, the \`agent-switch\` command and the background service (${path.join(root, OWNER_FILE)}).`,
+      `${nameOf(owner.product)} is installed for this user. It owns the state folder and the background service (${path.join(root, OWNER_FILE)}).`,
       `To use ${SELF.name} instead, replace it: \`npx ${SELF.npm} replace\`. It keeps your accounts, usage history and routing. Nothing was changed.`,
     ].join("\n");
   }
@@ -140,7 +145,7 @@ export function createWhole(file: string, text: string): boolean {
   }
 }
 
-/** Records this product as the owner, or confirms it. Throws when the other one owns the folder. */
+/** Records this product as the owner, or confirms it; takes over from Agent Switch. Throws when an unknown product owns the folder. */
 export function claimOwner(root: string, command: string | null, now: () => string = stamp): void {
   let current = readOwner(root);
   if (current === null) {
@@ -149,6 +154,11 @@ export function claimOwner(root: string, command: string | null, now: () => stri
     current = readOwner(root);
   }
   if (current === "unreadable" || current === null) throw new Error(`cannot verify ownership of ${path.join(root, OWNER_FILE)}`);
+  if (current.product === OTHER.npm) {
+    // Beside Agent Switch, Nexus takes over: a new owner, so a new generation.
+    writeRecord(root, ownerRecord(SELF, current.generation + 1, command, now()));
+    return;
+  }
   if (current.product !== SELF.npm) throw new Error(`the state folder belongs to ${nameOf(current.product)}`);
   writeRecord(root, { ...current, ...ownerRecord(SELF, current.generation, command, current.since) });
 }

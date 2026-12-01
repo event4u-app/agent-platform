@@ -19,7 +19,7 @@ describe("notice text", () => {
     expect(localizeNoticeText(noticeEn("engines.notice.updatedTitle", { tag: "v1.2.3" }))).toBe("Auf v1.2.3 aktualisiert");
     const msg = noticeEn("engines.notice.limitNearRebind", { tool: "claude", account: "work", threshold: "90", target: "home" });
     expect(localizeNoticeText(msg)).toBe(
-      "claude/work hat ≥90\u00a0% erreicht – Vorschlag: claude/home. Wechsle mit `agent-switch rebind` (kein automatischer Wechsel).",
+      "claude/work hat ≥90\u00a0% erreicht – Vorschlag: claude/home. Wechsle mit `agent-nexus rebind` (kein automatischer Wechsel).",
     );
     const hl = noticeEn("engines.notice.agentConfigBodyHighlight", { current: "1.0", latest: "1.1", highlight: "Faster sync" });
     expect(localizeNoticeText(hl)).toBe("v1.0 → v1.1 – Faster sync · Neuigkeiten unter Tools → agent-config.");

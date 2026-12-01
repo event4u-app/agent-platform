@@ -99,7 +99,7 @@ describe("Tray popover", () => {
         </ASProvider>
       </AcRoot>,
     );
-    expect(screen.getByText("AGENT SWITCH")).toBeTruthy();
+    expect(screen.getByText("AGENT NEXUS")).toBeTruthy();
     expect(screen.getByText("Ready")).toBeTruthy();
     expect(screen.getByText("work")).toBeTruthy();
     expect(screen.getByText("side")).toBeTruthy();
@@ -108,7 +108,7 @@ describe("Tray popover", () => {
     fireEvent.click(screen.getByText("side is at 94 %"));
     expect(screen.getByTestId("overlay").textContent).toBe("limit");
     expect(onOpenApp).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Quit Agent Switch" }));
+    fireEvent.click(screen.getByRole("button", { name: "Quit Agent Nexus" }));
     expect(onQuit).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /Start session/ }));
     expect(screen.getByTestId("overlay").textContent).toBe("start");

@@ -51,7 +51,7 @@ export function parseRequest(line: string): Request {
   return { id: o.id, op: o.op, ...(o.idem !== undefined ? { idem: o.idem } : {}), ...(o.params !== undefined ? { params: o.params } : {}) };
 }
 
-/** Where the engine listens: a 0600 socket in the agent-switch root, or a per-user pipe on Windows. */
+/** Where the engine listens: a 0600 socket in the agent-nexus root, or a per-user pipe on Windows. */
 export function engineAddress(root: string, platform: NodeJS.Platform = process.platform, user = process.env.USERNAME ?? process.env.USER ?? "user"): string {
   if (platform === "win32") return `\\\\.\\pipe\\agent-switch-${user.replace(/[^A-Za-z0-9_.-]/g, "_")}`;
   return `${root.replace(/[\\/]+$/, "")}/engine.sock`;

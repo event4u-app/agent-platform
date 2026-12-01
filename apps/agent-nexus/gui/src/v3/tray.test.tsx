@@ -31,8 +31,8 @@ describe("tray (spec §10.7)", () => {
     expect(at("Needs you")).toBeLessThan(at("Claude"));
     expect(at("Claude")).toBeLessThan(at("Sessions"));
     expect(at("Sessions")).toBeLessThan(at("Limits"));
-    expect(at("Limits")).toBeLessThan(at("Open Agent Switch"));
-    expect(at("Open Agent Switch", )).toBeLessThan(text.lastIndexOf("Start session"));
+    expect(at("Limits")).toBeLessThan(at("Open Agent Nexus"));
+    expect(at("Open Agent Nexus", )).toBeLessThan(text.lastIndexOf("Start session"));
     expect(screen.getByText("session claude/work/7"), "the waiting session comes first").toBeTruthy();
     expect(screen.queryByText("session claude/work/5")).toBeNull();
     fireEvent.click(screen.getByText("2 more ›"));
@@ -67,14 +67,14 @@ describe("tray (spec §10.7)", () => {
     const { container } = render(<V3Tray nowMs={0} ready needs={need} away={null} sessions={[s("claude/work/1")]} accounts={[]} on={handlers} />);
     const head = container.firstElementChild!.firstElementChild as HTMLButtonElement;
     expect(head.tagName).toBe("BUTTON");
-    expect(head.textContent).toBe("Agent SwitchReady");
+    expect(head.textContent).toBe("Agent NexusReady");
     expect(head.querySelector("img")).not.toBeNull();
     fireEvent.click(head);
     expect(handlers.open).toHaveBeenCalledOnce();
     expect(container.textContent).not.toContain("⌘J");
     for (const zone of ["Needs you", "Sessions"]) expect(screen.getByText(zone).parentElement!.className).toContain("h-6");
     const start = screen.getAllByText("Start session").at(-1)!.closest("button")!;
-    const open = screen.getByText("Open Agent Switch", { selector: "button, button *" }).closest("button")!;
+    const open = screen.getByText("Open Agent Nexus", { selector: "button, button *" }).closest("button")!;
     expect(open.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(start.className).toContain("ml-auto");
     expect(open.className).not.toMatch(/\bborder\b/);

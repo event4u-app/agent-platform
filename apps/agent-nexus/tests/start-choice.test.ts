@@ -102,7 +102,7 @@ test("newWorktree: outside a git repository it says so", () => {
   assert.throws(() => newWorktree(dir, "claude"), /not a git repository/);
 });
 
-test("parseRun: --model, --effort and --worktree are agent-switch's before a bare --", () => {
+test("parseRun: --model, --effort and --worktree are agent-nexus's before a bare --", () => {
   const r = parseRun(["work", "--model", "opus", "--effort", "high", "--worktree", "--", "--model", "kept"]);
   assert.equal(r.name, "work");
   assert.equal(r.model, "opus");

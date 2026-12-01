@@ -9,6 +9,9 @@ import * as path from "node:path";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "asw-state-"));
 process.env.AGENT_SWITCH_HOME = dir;
 process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
+// An Agent Nexus the developer has installed must not take the commands a test
+// starts; the bridge's own tests build their machine and turn it back on.
+process.env.AGENT_SWITCH_BRIDGE = "off";
 
 // The opt-in runs against a real login or keychain say so themselves.
 if (process.platform === "darwin" && !process.env.AGENT_SWITCH_SWITCH_TESTS && !process.env.AGENT_SWITCH_CONTRACT_TESTS) {

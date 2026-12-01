@@ -30,7 +30,7 @@ export const WEB_ACTIONS: readonly WebAction[] = [
 
 /** What the button knows of an account's seat. Absent (not read): the CLI decides on click. */
 export type SeatState =
-  /** No seat recorded, set to none, or a kind agent-switch cannot open yet: the click opens the sheet. */
+  /** No seat recorded, set to none, or a kind agent-nexus cannot open yet: the click opens the sheet. */
   | { kind: "none" }
   | { kind: "ready"; browser: string | null; witnessed: boolean }
   /** Recorded, but it cannot open (its browser, folder or profile is gone): orange, the click opens the sheet. */
@@ -251,7 +251,7 @@ export function seatText(
     case "linked":
       return `${names(seat.browser ?? "")} profile “${seat.profileName ?? seat.profileDirectory}”${seat.profileEmail ? ` · ${seat.profileEmail}` : ""}`;
     case "agent-browser":
-      return "An Agent Browser profile, which agent-switch cannot open yet";
+      return "An Agent Browser profile, which agent-nexus cannot open yet";
     case "none":
       return "No browser on purpose";
   }
@@ -481,7 +481,7 @@ export function BrowserSeatSheet({
           })}
         <p className="text-[11px] text-ac-faint">
           Browser data separation is a convenience, not a security boundary. A
-          linked profile stays yours: agent-switch never writes or deletes it.
+          linked profile stays yours: agent-nexus never writes or deletes it.
         </p>
       </div>
     </Sheet>

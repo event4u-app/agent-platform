@@ -642,11 +642,11 @@ function TakeoverHost({ t, set, title, where, running, done, toast }: { t: Takeo
       .hostAdopt(t.key, o)
       .then(() => {
         set(null);
-        toast({ tone: "ok", text: `“${title}” runs in Agent Switch now` });
+        toast({ tone: "ok", text: `“${title}” runs in Agent Nexus now` });
         done(t.key);
       })
       .catch((e: unknown) => {
-        const text = (e instanceof Error ? e.message : String(e)).replace(/^agent-switch:\s*/, "").trim();
+        const text = (e instanceof Error ? e.message : String(e)).replace(/^agent-nexus:\s*/, "").trim();
         // The CLI names --force only where the running program may be another session.
         set({ ...t, busy: false, error: { text, forceable: /--force/.test(text) } });
       });

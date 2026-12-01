@@ -1,9 +1,9 @@
 /**
- * Activity log — what agent-switch itself did, and why. Append-only JSONL,
+ * Activity log — what agent-nexus itself did, and why. Append-only JSONL,
  * size-capped to the newest {@link ACTIVITY_MAX_LINES} entries, read by
- * `agent-switch activity [--json]` and the GUI.
+ * `agent-nexus activity [--json]` and the GUI.
  *
- * Only agent-switch's own actions land here (switch, rebind, login, redeem,
+ * Only agent-nexus's own actions land here (switch, rebind, login, redeem,
  * autostart, guard, update, protection, pool, remove) — never provider traffic.
  * Every string field passes {@link redactSecrets} on the way in, so a token that
  * leaked into an error message never reaches the file.
@@ -43,7 +43,7 @@ export interface ActivityEntry {
   target: string | null;
   /** What happened, in a few words ("activated", "restored", "set warn"). */
   action: string;
-  /** Why: the trigger ("user ran `agent-switch use`", "first-run default"). */
+  /** Why: the trigger ("user ran `agent-nexus use`", "first-run default"). */
   reason: string;
   ok: boolean;
 }

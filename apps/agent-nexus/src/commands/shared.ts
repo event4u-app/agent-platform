@@ -68,7 +68,7 @@ export const credentials = credentialStore();
 export const CLAUDE_HOME = provider("claude").defaultConfigDir(); // ~/.claude
 export const CLAUDE_JSON = path.join(HOME, ".claude.json");
 
-/** Record one of agent-switch's own actions in the activity log (never a token). */
+/** Record one of agent-nexus's own actions in the activity log (never a token). */
 export function logActivity(kind: ActivityKind, target: string | null, action: string, reason: string, ok = true): void {
   appendActivity({ kind, target, action, reason, ok });
 }
@@ -150,7 +150,7 @@ export function syncClaudeProfile(dir: string): void {
     }
     const r = syncAll(undefined, { profile, kinds: ["claude"] });
     const t = r.targets.find((x) => x.key === `claude/${profile}`);
-    if (t && (t.state === "failed" || t.state === "pending-approval")) process.stderr.write(`agent-switch: ${t.key} not fully in step with ${t.source} — ${t.detail} (agent-switch sync status)\n`);
+    if (t && (t.state === "failed" || t.state === "pending-approval")) process.stderr.write(`agent-nexus: ${t.key} not fully in step with ${t.source} — ${t.detail} (agent-nexus sync status)\n`);
   } catch {
     /* the launch goes ahead with the profile's current files */
   }
@@ -167,7 +167,7 @@ export function launchIn(p: Provider, home: string, args: string[], extraEnv: No
   const env = launchEnv(p, home, extraEnv);
   const refused = admit?.() ?? null;
   if (refused) {
-    process.stderr.write(`agent-switch: not starting — ${refused}.\n`);
+    process.stderr.write(`agent-nexus: not starting — ${refused}.\n`);
     return GUARD_REFUSED_EXIT;
   }
   const res = spawnSync(resolveBinary(p.binary, readBinaryPath(p.id)), args, { env, stdio: "inherit" });
@@ -186,7 +186,7 @@ export function launchInAsync(p: Provider, home: string, args: string[], extraEn
 }
 
 function notFound(p: Provider): never {
-  die(`\`${p.binary}\` not found. Install ${p.id}, or link its binary: agent-switch providers link --provider ${p.id} --path <path> (Providers tab in the GUI).`);
+  die(`\`${p.binary}\` not found. Install ${p.id}, or link its binary: agent-nexus providers link --provider ${p.id} --path <path> (Providers tab in the GUI).`);
 }
 
 function launchEnv(p: Provider, home: string, extraEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -340,7 +340,7 @@ export function formatContext(c: ContextReading | null): string {
 }
 
 /**
- * `agent-switch sessions [profile] [--recent N] [--json]` — recent (and, where
+ * `agent-nexus sessions [profile] [--recent N] [--json]` — recent (and, where
  * detectable, live) Claude Code sessions per profile. The JSON branch is the
  * GUI contract: a flat array, metadata only — transcript content never leaves
  * the profile dir (only the guarded first-line header is read).
@@ -375,7 +375,7 @@ export function desktopScan() {
 export async function confirmAction(question: string, yes: boolean): Promise<boolean> {
   if (yes) return true;
   if (!process.stdin.isTTY) {
-    console.error("agent-switch: not a terminal — proceeding without confirmation (pass --yes to make this explicit).");
+    console.error("agent-nexus: not a terminal — proceeding without confirmation (pass --yes to make this explicit).");
     return true;
   }
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -411,12 +411,12 @@ export function parseMemberArg(v: string | undefined, usageLine: string): { prov
 }
 
 /** This very CLI as one shell word each — the node binary and the script — for a
- *  line another terminal or a hook runs, wherever agent-switch is installed. */
+ *  line another terminal or a hook runs, wherever agent-nexus is installed. */
 export function selfCommand(): string {
-  return process.argv[1] ? `${shellQuote(process.execPath)} ${shellQuote(process.argv[1])}` : "agent-switch";
+  return process.argv[1] ? `${shellQuote(process.execPath)} ${shellQuote(process.argv[1])}` : "agent-nexus";
 }
 
-/** POSIX single quote, for a line agent-switch builds for a shell. */
+/** POSIX single quote, for a line agent-nexus builds for a shell. */
 export function shellQuote(s: string): string {
   return `'${s.replace(/'/g, "'\\''")}'`;
 }

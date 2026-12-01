@@ -4,6 +4,6 @@
 <dict>
   <!-- Login mail › Mail on this Mac: without this, macOS refuses Apple Events to Mail without asking. Tauri merges this file into the bundle's Info.plist. -->
   <key>NSAppleEventsUsageDescription</key>
-  <string>Agent Switch reads Claude's login mail in Mail so a sign-in opens by itself. It opens only mail from Anthropic to the account and moves just that mail to the trash.</string>
+  <string>Agent Nexus reads Claude's login mail in Mail so a sign-in opens by itself. It opens only mail from Anthropic to the account and moves just that mail to the trash.</string>
 </dict>
 </plist>

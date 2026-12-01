@@ -29,7 +29,7 @@ const TITLES: readonly TKey[] = ["accounts.add.titleProvider", "accounts.add.tit
 
 type SignIn = { state: "idle" } | { state: "pending"; run: number } | { state: "verified"; identity: string };
 
-/** Add account wizard, a flyout like the account itself. Bundle `KP`. Step 3 runs `agent-switch add`
+/** Add account wizard, a flyout like the account itself. Bundle `KP`. Step 3 runs `agent-nexus add`
  *  in the built-in terminal; the account exists once it finishes. */
 export function AddAccountDialog({ tool: initialTool }: { tool?: string }) {
   const s = useAS();

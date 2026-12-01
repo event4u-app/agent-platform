@@ -1,9 +1,12 @@
 /**
- * Agent Switch and Agent Nexus share the `agent-switch` command, the state
- * folder and the agent-config link, so a user has one of them installed, never
- * both. This finds an installation of the other product: its global npm
- * package, its background service and its desktop app. Commands that install
- * or repoint the service or the shell integration refuse while one is found.
+ * Agent Switch and Agent Nexus share the state folder and the agent-config
+ * link. Each can be installed alone, and both together: then Agent Nexus does
+ * the switching and Agent Switch passes every `agent-switch` command on to
+ * `agent-nexus` (its `dist/nexus-bridge.js`). A Switch without that bridge would
+ * run its own daemon and write the state folder beside Nexus, so it blocks.
+ * This finds an installation of the other product: its global npm package, its
+ * background service and its desktop app. Commands that install or repoint the
+ * service or the shell integration refuse while a blocking one is found.
  *
  * A name alone proves nothing where the registration or package can be read:
  * a finding needs the package name, the bundle id, or a service that runs the
@@ -84,7 +87,12 @@ export interface Finding {
   remove: string;
   /** A copy the CLI downloaded into the state folder: on its own it runs nothing. */
   cache?: true;
+  /** An Agent Switch package that passes its commands on to Agent Nexus. */
+  bridge?: true;
 }
+
+/** The file a Switch package carries when it passes its commands on to Nexus. */
+export const BRIDGE_FILE = ["dist", "nexus-bridge.js"] as const;
 
 /** The isolated test runner writes this file into the folder it names. */
 export const PROBE_MARKER = ".agent-platform-test-isolated";
@@ -222,7 +230,10 @@ function probeNpm(env: ProbeEnv, p: Product): Finding[] {
         out.push({ state: "unreadable", what: `npm package ${p.npm}`, where: dir, remove });
         continue;
       }
-      if (name === p.npm) out.push({ state: "installed", what: `npm package ${p.npm}`, where: dir, remove });
+      if (name !== p.npm) continue;
+      // Switch keeps every command when the user turned its bridge off.
+      const bridge = p.npm === SWITCH.npm && env.env.AGENT_SWITCH_BRIDGE !== "off" && env.exists(P(env).join(dir, ...BRIDGE_FILE));
+      out.push({ state: "installed", what: `npm package ${p.npm}`, where: dir, remove, ...(bridge ? { bridge: true as const } : {}) });
     }
   }
   return out;
@@ -409,9 +420,13 @@ export function findProduct(env: ProbeEnv = machineProbeEnv(), p: Product = OTHE
 }
 
 /** What blocks: a trace that can run. A cached copy of the app blocks only beside
- *  another trace; on its own it is what a change of product leaves behind. */
+ *  another trace; on its own it is what a change of product leaves behind.
+ *  Beside a Switch package that passes its commands on to Nexus, its service and
+ *  app step down for Nexus and block nothing; any other Switch package (an
+ *  older one under another prefix) still does. */
 function blockingOf(found: Finding[]): Finding[] {
   const live = found.filter((f) => f.state !== "stale");
+  if (found.some((f) => f.bridge)) return live.filter((f) => f.what.startsWith("npm package") && !f.bridge);
   return live.some((f) => !f.cache) ? live : [];
 }
 
@@ -421,19 +436,56 @@ export function refusal(found: Finding[], other: Product = OTHER, self: Product 
   if (blocking.length === 0) return null;
   const lines = blocking.map((f) => `  - ${f.what}${f.state === "unreadable" ? " (could not be read)" : ""}: ${f.where}\n    remove: ${f.remove}`);
   return [
-    `${other.name} is installed for this user. Only one of ${self.name} and ${other.name} can be installed, because both use the same command and the same state folder. Found:`,
+    `${other.name} is installed for this user in a version that does not pass its commands on to ${self.name}, so both would run a background service on the same state folder. Found:`,
     ...lines,
-    `Replace it, keeping every account, usage history and routing: \`npx ${self.npm} replace\`. Or remove what is listed above, then run this again. Do not run \`agent-switch uninstall\`: it deletes the state folder, and with it every account of both products. Nothing was changed.`,
+    `Update ${other.name} (npm install -g ${other.npm}@latest), which then hands switching over to ${self.name}; or replace it, keeping every account, usage history and routing: \`npx ${self.npm} replace\`; or remove what is listed above. Then run this again. Do not run \`agent-switch uninstall\`: it deletes the state folder, and with it every account of both products. Nothing was changed.`,
   ].join("\n");
 }
 
 /** A leftover that cannot run blocks nothing, but the user should be able to clear it. */
-export function leftoverNotes(found: Finding[], other: Product = OTHER): string[] {
+export function leftoverNotes(found: Finding[], other: Product = OTHER, self: Product = SELF): string[] {
+  if (found.some((f) => f.bridge)) return [`note: ${other.name} is installed too; it passes its commands on to ${self.name}, which does the switching.`];
   const cached = blockingOf(found).length === 0 ? found.filter((f) => f.cache && f.state !== "stale") : [];
   return [
     ...found.filter((f) => f.state === "stale").map((f) => `note: a leftover ${f.what} of ${other.name} points at a program that is gone (${f.where}); remove it: ${f.remove}`),
     ...cached.map((f) => `note: a cached copy of the ${other.name} desktop app is left in the state folder (${f.where}); remove it: ${f.remove}`),
   ];
+}
+
+/** Agent Switch beside Agent Nexus, for the desktop app's info bar: one of the
+ *  two is enough, though both may stay installed (owner decision O7). */
+export interface BesideSwitch {
+  installed: boolean;
+  /** It passes its commands on to Nexus (`dist/nexus-bridge.js`). */
+  bridged: boolean;
+  /** How to remove its npm package, when one is installed. */
+  remove: string | null;
+}
+
+export function besideSwitch(found: Finding[]): BesideSwitch {
+  const live = found.filter((f) => f.state !== "stale" && !f.cache);
+  return {
+    installed: live.length > 0,
+    bridged: live.some((f) => f.bridge),
+    remove: live.find((f) => f.what.startsWith("npm package"))?.remove ?? null,
+  };
+}
+
+/** `agent-nexus beside-switch [--json]`. Reads only. */
+export function cmdBesideSwitch(json: boolean, env: ProbeEnv = machineProbeEnv()): void {
+  const b = besideSwitch(findProduct(env, OTHER));
+  if (json) {
+    console.log(JSON.stringify(b));
+    return;
+  }
+  if (!b.installed) {
+    console.log(`${OTHER.name} is not installed.`);
+    return;
+  }
+  console.log(
+    `${OTHER.name} is installed too${b.bridged ? ` and passes its commands on to ${SELF.name}` : ""}. One of the two is enough; both may stay installed. ` +
+      `To keep only ${SELF.name}: ${b.remove ?? `remove ${OTHER.name}`}, or \`npx ${SELF.npm} replace\`.`,
+  );
 }
 
 /** Run before a command installs or repoints the service, the shell integration

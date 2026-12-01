@@ -43,7 +43,7 @@ export function effectiveAccount(provider: ProviderId, name: string, d: Effectiv
 
 /** The command that ends the lease a borrower holds. */
 export function restoreCommand(borrower: string): string {
-  return `agent-switch rebind --restore --profile ${borrower}`;
+  return `agent-nexus rebind --restore --profile ${borrower}`;
 }
 
 /** What a lent profile says instead of "No stored login". */

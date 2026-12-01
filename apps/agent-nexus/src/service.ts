@@ -243,7 +243,13 @@ export function rotateLog(logFile: string = LOG, capBytes: number = LOG_CAP_BYTE
 
 export function serviceRun(): void {
   rotateLog();
-  void runDaemon();
+  void runDaemon({ awaitLock: { heldByStepper: () => switchHoldsDaemonLock() } });
+}
+
+/** Whether the daemon lock is held by Agent Switch's CLI, which steps down beside Nexus. */
+function switchHoldsDaemonLock(): boolean {
+  const pid = readPid();
+  return pid !== null && processAlive(pid) && processProduct(pid) === OTHER.npm;
 }
 
 /** With a LaunchAgent installed launchd owns the daemon (KeepAlive): a daemon
@@ -353,6 +359,6 @@ export function cmdService(sub?: string): void {
     case "status": return serviceStatus();
     case "install": guardInstall(); return serviceInstall();
     case "uninstall": fenced(); return serviceUninstall();
-    default: die("usage: agent-switch service run|start|stop|status|install|uninstall");
+    default: die("usage: agent-nexus service run|start|stop|status|install|uninstall");
   }
 }

@@ -2,7 +2,7 @@
  * Directory → (provider, profile) mappings for automatic per-repo account
  * selection across all three CLI assistants.
  *
- * `agent-switch dir --provider <id>` resolves the current working directory to
+ * `agent-nexus dir --provider <id>` resolves the current working directory to
  * the nearest mapped ancestor for that provider, so each shell wrapper
  * (`claude`/`codex`/`agy`) picks the right account per repository without
  * switching. Precedence in the wrapper: directory mapping > active-for-provider

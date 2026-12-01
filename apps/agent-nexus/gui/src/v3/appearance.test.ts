@@ -20,7 +20,7 @@ describe("appearance after the update", () => {
     expect(activeTheme(initialAppearance(null, null, false), true).id).toBe("darcula");
   });
 
-  it("a 2.11 user keeps the mode and the Agent Switch palette — nothing visible changes", () => {
+  it("a 2.11 user keeps the mode and the Agent Nexus palette — nothing visible changes", () => {
     expect(initialAppearance(null, "light", true)).toMatchObject({ mode: "light", light: "agent-switch-light", dark: "agent-switch-dark" });
     expect(initialAppearance(null, "dark", true).mode).toBe("dark");
     // 2.11 stored nothing while it followed the system: accounts exist, so it is no new install.

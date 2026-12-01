@@ -1,6 +1,6 @@
 /**
  * The Pet intro is shown once per install (D36). The flag lives in the GUI
- * settings file (via `agent-switch gui-settings`), not only in the webview's
+ * settings file (via `agent-nexus gui-settings`), not only in the webview's
  * `localStorage`, which a reinstall or a cleared webview profile resets. The old
  * `localStorage` flag is migrated in, and kept in sync as a fallback for when
  * the CLI cannot be reached.

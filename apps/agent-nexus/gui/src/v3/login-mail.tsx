@@ -1,8 +1,8 @@
 /**
- * Settings › Login mail (owner, 2026-11-29): where `agent-switch login` waits
+ * Settings › Login mail (owner, 2026-11-29): where `agent-nexus login` waits
  * for Claude's login mail. Mail on this Mac (Apple Mail's own accounts, nothing
  * to type) is the easy way; any IMAP mailbox with a password works too, and
- * Microsoft / Google sign-in appear once Agent Switch ships its own app.
+ * Microsoft / Google sign-in appear once Agent Nexus ships its own app.
  *
  * A password typed here goes to the CLI on stdin and into the keychain; the page
  * never keeps one after the add ends, and never shows a stored one.
@@ -124,7 +124,7 @@ export function LoginMailView({
     <>
       <Group
         title="Login mail"
-        detail="When you sign an account in again, Agent Switch waits in these mailboxes for Claude's login mail and opens its link in that account's browser. It opens only mail from anthropic.com to the account's address and moves just that mail to the trash afterwards."
+        detail="When you sign an account in again, Agent Nexus waits in these mailboxes for Claude's login mail and opens its link in that account's browser. It opens only mail from anthropic.com to the account's address and moves just that mail to the trash afterwards."
       >
         {failed ? (
           <p className="text-xs text-ac-muted">Could not read the mailboxes: {failed}</p>
@@ -222,7 +222,7 @@ function AddMailbox({ rows, apps, on }: { rows: MailboxRow[]; apps: BuiltInApps;
     <Group title="Add a mailbox" detail="Personal mailboxes are fine: only Claude's login mail to the account is ever opened.">
       <Card>
         {!hasMailApp && (
-          <Row title="Mail on this Mac" detail="Uses the accounts you already have in Apple Mail, Exchange and Microsoft 365 included. Nothing to type; macOS asks once whether Agent Switch may use Mail.">
+          <Row title="Mail on this Mac" detail="Uses the accounts you already have in Apple Mail, Exchange and Microsoft 365 included. Nothing to type; macOS asks once whether Agent Nexus may use Mail.">
             <Button size="sm" variant="primary" disabled={busy} onClick={() => void run({ kind: "mail-app" }, "Asking Mail…")}>
               Use Mail
             </Button>

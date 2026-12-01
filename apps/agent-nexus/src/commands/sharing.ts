@@ -38,7 +38,7 @@ export function cmdShare(mode?: string, flags: string[] = []): void {
       "Prompt history (history.jsonl — what ↑ and Ctrl+R search) is shared too; a profile's own\n" +
         "file was merged in and kept as history.jsonl.pre-share.\n" +
         "Shared directories (skills/, commands/, agents/) write through the link. Shared files\n" +
-        "(settings.json, ...) fork on an in-profile /config edit — run `agent-switch share sync`\n" +
+        "(settings.json, ...) fork on an in-profile /config edit — run `agent-nexus share sync`\n" +
         "to push a fork back to the source and re-link.",
     );
   } else if (mode === "sync") {
@@ -72,12 +72,12 @@ export function cmdShare(mode?: string, flags: string[] = []): void {
     console.log(`share: ${active ? "on" : "off"} (source ${sourceName ?? "default"})`);
     for (const r of rows) console.log(`  ${r.name}: ${r.shared ? "shared" : "own"}${r.shared && !r.prompts ? " (prompt history not linked — run share on)" : ""}`);
   } else {
-    die("usage: agent-switch share on|sync|off|status [--history] [--source <profile|default>]");
+    die("usage: agent-nexus share on|sync|off|status [--history] [--source <profile|default>]");
   }
 }
 
 /**
- * `agent-switch config export|import <profile> [--full]` — move a Claude
+ * `agent-nexus config export|import <profile> [--full]` — move a Claude
  * profile's SHARED config (settings.json, keybindings.json, CLAUDE.md, skills/,
  * commands/, agents/) between machines as a JSON bundle. Config-ONLY — it never
  * touches credentials. Claude-scoped (config lives under the Claude layout).
@@ -109,7 +109,7 @@ export function cmdConfig(sub?: string, name?: string, flags: Record<string, str
     try {
       input = fs.readFileSync(0, "utf8"); // stdin
     } catch {
-      die("config import reads a bundle from stdin — pipe one in (e.g. `gpg -d backup.gpg | agent-switch config import <profile>`).");
+      die("config import reads a bundle from stdin — pipe one in (e.g. `gpg -d backup.gpg | agent-nexus config import <profile>`).");
     }
     let written: string[];
     try {
@@ -122,5 +122,5 @@ export function cmdConfig(sub?: string, name?: string, flags: Record<string, str
     return;
   }
 
-  die("usage: agent-switch config export|import <profile>   (config-only; pipe export | gpg -c > backup.gpg)");
+  die("usage: agent-nexus config export|import <profile>   (config-only; pipe export | gpg -c > backup.gpg)");
 }

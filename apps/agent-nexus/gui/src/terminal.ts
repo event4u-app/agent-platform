@@ -21,7 +21,7 @@ export interface TerminalLike {
   readonly parser?: { registerOscHandler(ident: number, cb: (data: string) => boolean | Promise<boolean>): { dispose(): void } };
 }
 
-/** The escape `agent-switch login` writes for Agent Switch's sign-in window (src/sign-in-window.ts). */
+/** The escape `agent-nexus login` writes for Agent Nexus's sign-in window (src/sign-in-window.ts). */
 export const SIGN_IN_OSC = 7771;
 
 export type SignInRequest = { op: "open" | "nav"; url: string; email?: string } | { op: "close" } | { op: "hint"; email: string };
@@ -65,7 +65,7 @@ export interface TerminalController {
 }
 
 /**
- * Attach `term` to `backend` running `agent-switch <args>`. Streams pty output
+ * Attach `term` to `backend` running `agent-nexus <args>`. Streams pty output
  * into the terminal, forwards keystrokes to the pty, and calls `onExit` when
  * the process ends. A pty that cannot be started (`term_open` rejects) is
  * reported through `onError` — never left as an unhandled rejection. Returns a
@@ -117,7 +117,7 @@ export function attachTerminal(
     if (r?.op === "open" && email) r = { ...r, email };
     if (r)
       void (backend.signIn ?? showSignIn)(r).catch((e: unknown) =>
-        term.write(`\r\n[Agent Switch] The sign-in window could not open this page (${e instanceof Error ? e.message : String(e)}). Open the link above yourself.\r\n`),
+        term.write(`\r\n[Agent Nexus] The sign-in window could not open this page (${e instanceof Error ? e.message : String(e)}). Open the link above yourself.\r\n`),
       );
     return true;
   });

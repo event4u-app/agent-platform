@@ -16,8 +16,8 @@ test("3.5 effectiveAccount: own, lent to a borrower, borrowing from another prof
 });
 
 test("3.5 the lent wording names the borrower and the restore that ends it", () => {
-  assert.equal(restoreCommand("p"), "agent-switch rebind --restore --profile p");
-  assert.equal(lentDetail("p"), "Lent to p — `agent-switch rebind --restore --profile p` ends it");
+  assert.equal(restoreCommand("p"), "agent-nexus rebind --restore --profile p");
+  assert.equal(lentDetail("p"), "Lent to p — `agent-nexus rebind --restore --profile p` ends it");
 });
 
 const lease = (over: Partial<Parameters<typeof leaseDecision>[0]> = {}) => ({ boundAt: T0, endsAt: T0 + 5 * DAY, live: true, now: T0 + DAY, ...over });
@@ -113,7 +113,7 @@ test("3.3 endLeasesOnce: no binding → nothing read, nothing restored", async (
 test("3.5 run on a lent profile refuses with the restore command; own and borrowing profiles start", () => {
   assert.equal(
     runRefusal("a", { via: "lease", lentTo: "p" }),
-    "\"a\" is lent to p — its login serves p's session right now. End the lease first: agent-switch rebind --restore --profile p",
+    "\"a\" is lent to p — its login serves p's session right now. End the lease first: agent-nexus rebind --restore --profile p",
   );
   assert.equal(runRefusal("x", { via: "own" }), null);
   assert.equal(runRefusal("p", { via: "lease", borrowedFrom: "a" }), null);

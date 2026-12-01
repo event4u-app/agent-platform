@@ -94,7 +94,7 @@ test("canAsk: only with a terminal on both stdin and stderr", () => {
 
 test("askLines: numbered choices with the suggestion marked", () => {
   const lines = U.askLines("claude", ["star", "soon"], "star");
-  assert.equal(lines[0], "agent-switch: which claude account should this start use?");
+  assert.equal(lines[0], "agent-nexus: which claude account should this start use?");
   assert.equal(lines[1], "  1) star  (Enter)");
   assert.equal(lines[2], "  2) soon");
 });

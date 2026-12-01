@@ -84,7 +84,7 @@ export function bindingTarget(value: string, tool: Tool): { accountId: string } 
 /** The form's `account:<id>` / `pool:<id>` value for a binding's target. */
 const targetValue = (b: Binding) => (b.target.kind === "account" ? `account:${b.target.accountId}` : `pool:${b.target.pool}`);
 
-/** Inline binding form: folder + tool + account or pool (`agent-switch map`).
+/** Inline binding form: folder + tool + account or pool (`agent-nexus map`).
  *  With `editing` it changes that binding: the same folder and tool are simply
  *  mapped again (a paused rule stays paused); a new folder or tool is mapped,
  *  the old rule removed, and a paused binding paused again in its new place. */
@@ -185,7 +185,7 @@ function BindingForm({ initialDir, editing, onDone }: { initialDir: string; edit
   );
 }
 
-/** Row ⋯ menu: edit the binding inline, or remove it (`agent-switch unmap <folder> --provider P`). */
+/** Row ⋯ menu: edit the binding inline, or remove it (`agent-nexus unmap <folder> --provider P`). */
 function BindingMenu({ rule, onEdit }: { rule: Binding; onEdit: () => void }) {
   const s = useAS();
   const unmap = s.act.unmapFolder;

@@ -1,11 +1,11 @@
-# Lineage contract — telling Agent Switch who started a session
+# Lineage contract — telling Agent Nexus who started a session
 
 Version 1 (2026-11-02). Stable: new fields may be added, existing ones keep their
-meaning. Read by Agent Switch ≥ the v3 engine; written by anything that starts an
+meaning. Read by Agent Nexus ≥ the v3 engine; written by anything that starts an
 agent session on behalf of another one — an agent-config council, an arena, a
 script.
 
-Agent Switch never guesses a parent. A session appears under another one only
+Agent Nexus never guesses a parent. A session appears under another one only
 when it says so itself, through these environment variables, or when Agent
 Switch started it (ADR-007).
 
@@ -13,7 +13,7 @@ Switch started it (ADR-007).
 
 Set them in the environment of the process that starts the child session
 (`claude -p …`, `codex exec …`). Child processes inherit them; Claude Code passes
-its environment on to the hooks Agent Switch installs, which read them once, at
+its environment on to the hooks Agent Nexus installs, which read them once, at
 the child's `SessionStart`. Verified with Claude Code 2.1.316: a child `claude
 -p` sees the variables its parent was started with
 (`agents/evidence/v3-phase0-spikes-2026-11.md`, T-S3).
@@ -28,11 +28,11 @@ the child's `SessionStart`. Verified with Claude Code 2.1.316: a child `claude
 A malformed `AGENT_SWITCH_PARENT_SESSION` is ignored — the child then shows as
 a root, never under a guessed parent. A session never becomes its own parent.
 
-## What Agent Switch sets itself
+## What Agent Nexus sets itself
 
 | Situation | Edge | Source shown |
 |---|---|---|
-| A session started inside an Agent Switch hosted window (`AGENT_SWITCH_HOST_PANE` holds the window's session key) | `started_by` that session | "via host" |
+| A session started inside an Agent Nexus hosted window (`AGENT_SWITCH_HOST_PANE` holds the window's session key) | `started_by` that session | "via host" |
 | `takeover` resuming a session on another account (same id or a fork) | `continued_from` the original | "via host" |
 | A subagent (`SubagentStart` hook) | `subagent` of its session | "via hook" |
 | `/clear` in the same Claude process (`CLAUDE_PID`) | `cleared` from the session before | "via hook" |
@@ -48,7 +48,7 @@ is no link.
 
 ## Where it shows
 
-`agent-switch sessions --json` lists, per session, `children` (each with `kind`,
+`agent-nexus sessions --json` lists, per session, `children` (each with `kind`,
 `state` and `source`), `childCount`, `childSource`, and for a child its `parent`.
 A hook subagent also carries `startedAt` / `endedAt` (its hook times),
 `description` (the first line of its Task call's description, from Claude Code's
@@ -61,15 +61,15 @@ the same fields from its meta file: `type`, `description`, its worktree as
 file says `finished` — otherwise `running` while its session is live and `done`
 when it is not. Its `startedAt` / `endedAt` are its transcript file's creation
 and last-write times. Prompts and answers are never read into this output.
-`agent-switch timeline <session> --subagent <id>` shows that subagent's own
+`agent-nexus timeline <session> --subagent <id>` shows that subagent's own
 transcript, read-only. Every subagent read stays inside the session's own
 folder once links are followed, and reads regular files only.
 A session in a temp folder that no one claims carries `"relation": "unknown"`.
-`agent-switch sessions --tree --json` nests children under their parent; counts
+`agent-nexus sessions --tree --json` nests children under their parent; counts
 of sessions count roots only.
 
 ## For agent-config
 
 agent-config adopts this contract in its own change: its council and arena
-runners set the variables above when they start seats. Agent Switch reads no
+runners set the variables above when they start seats. Agent Nexus reads no
 agent-config files and no agent-config-specific variables.

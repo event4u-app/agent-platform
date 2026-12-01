@@ -53,7 +53,7 @@ export function canSaveName(next: string, original: string): boolean {
 /** Every tool the Accounts screen lists, in the design's order (`A0`). */
 export const ACCOUNT_TOOLS: Tool[] = ["claude", "codex", "gemini", "antigravity"];
 
-/** Tools with an `agent-switch` backend (ProviderId). */
+/** Tools with an `agent-nexus` backend (ProviderId). */
 export function providerOf(tool: Tool): ProviderId | null {
   return tool === "gemini" ? null : tool;
 }
@@ -156,7 +156,7 @@ export function signInArgs(provider: ProviderId, name: string, exists: boolean, 
 
 export type SignInOutcome = "verified" | "mismatch" | "unfinished";
 
-/** `agent-switch login` exits with this when the sign-in belonged to another
+/** `agent-nexus login` exits with this when the sign-in belonged to another
  *  account; it saved nothing, so the identity read afterwards is unchanged. */
 export const WRONG_ACCOUNT_EXIT = 4;
 

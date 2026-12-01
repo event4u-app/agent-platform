@@ -69,7 +69,7 @@ export function cmdProviders(
   // it (from the GUI Providers tab or here). `unlink` reverts to PATH resolution.
   if (mode === "link") {
     const binPath = typeof flags.path === "string" ? flags.path : undefined;
-    if (!binPath) die(`usage: agent-switch providers link --provider ${providerId} --path <path-to-binary>`);
+    if (!binPath) die(`usage: agent-nexus providers link --provider ${providerId} --path <path-to-binary>`);
     if (!fs.existsSync(binPath)) die(`no file at "${binPath}" — pass the full path to the ${provider(providerId).binary} binary.`);
     setBinaryPath(providerId, binPath);
     console.log(`Linked ${providerId} binary → ${binPath}`);
@@ -99,11 +99,11 @@ export function cmdProviders(
     }
     return;
   }
-  die("usage: agent-switch providers enable|disable|link|unlink|status [--provider P] [--surface cli|ui] [--path <bin>] [--json]");
+  die("usage: agent-nexus providers enable|disable|link|unlink|status [--provider P] [--surface cli|ui] [--path <bin>] [--json]");
 }
 
 /**
- * Remove agent-switch's own footprint. Deletes every profile (incl. Claude
+ * Remove agent-nexus's own footprint. Deletes every profile (incl. Claude
  * keychain entries), the state/mappings, and stops+uninstalls the daemon. Does
  * NOT touch the provider CLIs' own default installs, nor `npm`/shell setup —
  * those are surfaced as manual follow-ups. Destructive → requires confirmation.
@@ -112,13 +112,13 @@ export function cmdUninstall(flags: Record<string, string | boolean> = {}): void
   const claudeProfiles = listProfiles("claude");
   const allProfiles = listAllProfiles();
   if (!flags.force && !flags.yes) {
-    console.log("This removes ALL agent-switch data:");
+    console.log("This removes ALL agent-nexus data:");
     console.log(`  - ${allProfiles.length} profile(s) and their configs under ${ROOT}`);
     console.log(`  - ${claudeProfiles.length} Claude keychain credential entr(y/ies) (macOS)`);
     console.log("  - directory mappings, active-profile state, and the background daemon/service");
     console.log("  - app launchers it created in ~/Applications/Agent Switch");
     console.log("It does NOT touch your default claude/codex/antigravity installs.");
-    console.log("\nRe-run with --force to proceed:  agent-switch uninstall --force");
+    console.log("\nRe-run with --force to proceed:  agent-nexus uninstall --force");
     return;
   }
 
@@ -147,12 +147,12 @@ export function cmdUninstall(flags: Record<string, string | boolean> = {}): void
   const removedLaunchers = removeAllLaunchers();
   fs.rmSync(ROOT, { recursive: true, force: true });
 
-  console.log(`Removed ${allProfiles.length} profile(s) and all agent-switch data under ${ROOT}.`);
+  console.log(`Removed ${allProfiles.length} profile(s) and all agent-nexus data under ${ROOT}.`);
   if (removedLaunchers > 0) console.log(`Removed ${removedLaunchers} app launcher(s) from ~/Applications/Agent Switch.`);
   if (removedEntries > 0) console.log(`Removed ${removedEntries} Claude keychain entr(y/ies).`);
   console.log("Follow-ups (manual, if you set them up):");
   console.log("  - `npm uninstall -g @event4u/agent-nexus`  (or `npm unlink -g @event4u/agent-nexus` for a source checkout)");
-  console.log("  - remove the `agent-switch shellenv` line from your shell rc");
+  console.log("  - remove the `agent-nexus shellenv` line from your shell rc");
 }
 
 /** Launch a registered GUI app on a profile, isolated (macOS). Profile: an
@@ -164,18 +164,18 @@ export async function cmdGui(afterPid?: string | boolean): Promise<void> {
   // which launches the version THIS CLI is on — after an update, the new one.
   if (afterPid !== undefined) {
     const pid = Number(afterPid);
-    if (!Number.isInteger(pid) || pid <= 0) die("usage: agent-switch gui [--after-pid <pid>]");
-    if (!(await waitForExit(pid))) die(`the GUI (pid ${pid}) did not quit — start it again with \`agent-switch gui\`.`);
+    if (!Number.isInteger(pid) || pid <= 0) die("usage: agent-nexus gui [--after-pid <pid>]");
+    if (!(await waitForExit(pid))) die(`the GUI (pid ${pid}) did not quit — start it again with \`agent-nexus gui\`.`);
   }
   try {
     const result = await launchGui();
-    console.log(result === "already-running" ? "The agent-switch GUI is already running." : "Launched the agent-switch GUI.");
+    console.log(result === "already-running" ? "The agent-nexus GUI is already running." : "Launched the agent-nexus GUI.");
   } catch (err: any) {
     die(String(err?.message ?? err));
   }
 }
 
-/** `agent-switch check-update` — compare the running version against the latest
+/** `agent-nexus check-update` — compare the running version against the latest
  *  GitHub release (read-only; the same check the GUI runs). */
 export async function cmdCheckUpdate(json = false): Promise<void> {
   const c = await checkForUpdate();
@@ -185,31 +185,31 @@ export async function cmdCheckUpdate(json = false): Promise<void> {
   }
   switch (c.kind) {
     case "uptodate":
-      console.log(`agent-switch ${c.current} — up to date (latest ${c.latest}).`);
+      console.log(`agent-nexus ${c.current} — up to date (latest ${c.latest}).`);
       break;
     case "available":
-      console.log(`Update available: ${c.current} → ${c.release.tag}\n  ${c.release.url}\n  Run \`agent-switch update\` to install it.`);
+      console.log(`Update available: ${c.current} → ${c.release.tag}\n  ${c.release.url}\n  Run \`agent-nexus update\` to install it.`);
       break;
     case "no-releases":
-      console.log(`agent-switch ${c.current} — no releases published yet.`);
+      console.log(`agent-nexus ${c.current} — no releases published yet.`);
       break;
     case "error":
-      console.log(`agent-switch ${c.current} — update check failed: ${c.message}`);
+      console.log(`agent-nexus ${c.current} — update check failed: ${c.message}`);
       break;
   }
 }
 
-/** `agent-switch update [<version>]` — self-update via npm to the latest
+/** `agent-nexus update [<version>]` — self-update via npm to the latest
  *  published version, or to exactly `version` (what the GUI checked, or an
  *  older one to go back to). */
 export async function cmdUpdate(versionArg?: string): Promise<void> {
   guardInstall();
   if (versionArg !== undefined) {
     const version = parseUpdateVersion(versionArg);
-    if (!version) die(`usage: agent-switch update [<version>] — a version like 2.12.1, not "${versionArg}"`);
-    console.log(`Installing agent-switch ${version} via npm…`);
+    if (!version) die(`usage: agent-nexus update [<version>] — a version like 2.12.1, not "${versionArg}"`);
+    console.log(`Installing agent-nexus ${version} via npm…`);
     const code = selfUpdate(version);
-    logActivity("update", null, code === 0 ? `self-update installed ${version}` : `self-update to ${version} failed (exit ${code})`, `user ran \`agent-switch update ${version}\``, code === 0);
+    logActivity("update", null, code === 0 ? `self-update installed ${version}` : `self-update to ${version} failed (exit ${code})`, `user ran \`agent-nexus update ${version}\``, code === 0);
     if (code === 0) await serviceAfterSelfUpdate();
     process.exit(code);
   }
@@ -219,7 +219,7 @@ export async function cmdUpdate(versionArg?: string): Promise<void> {
   if (c.kind === "available") console.log(`Updating ${c.current} → ${c.release.tag} via npm…`);
   else console.log(`Update check failed (${c.message}); attempting \`npm install\` anyway…`);
   const code = selfUpdate();
-  logActivity("update", null, code === 0 ? "self-update installed" : `self-update failed (exit ${code})`, "user ran `agent-switch update`", code === 0);
+  logActivity("update", null, code === 0 ? "self-update installed" : `self-update failed (exit ${code})`, "user ran `agent-nexus update`", code === 0);
   if (code === 0) await serviceAfterSelfUpdate();
   process.exit(code);
 }
@@ -230,18 +230,18 @@ async function serviceAfterSelfUpdate(): Promise<void> {
   switch (serviceAfterUpdate(serviceTarget(), !!process.stdin.isTTY)) {
     case "reinstall":
       console.log("Restarting the background service on the new version…");
-      if (serviceInstallFromDisk() !== 0) console.error("Couldn't restart the service — run `agent-switch service install`.");
+      if (serviceInstallFromDisk() !== 0) console.error("Couldn't restart the service — run `agent-nexus service install`.");
       return;
     case "ask":
       if (await confirmAction("Install the background service that keeps usage fresh (starts at login)?", false)) {
-        if (serviceInstallFromDisk() !== 0) console.error("Couldn't install the service — run `agent-switch service install`.");
-      } else console.log("Skipped. Install it any time with `agent-switch service install`.");
+        if (serviceInstallFromDisk() !== 0) console.error("Couldn't install the service — run `agent-nexus service install`.");
+      } else console.log("Skipped. Install it any time with `agent-nexus service install`.");
       return;
     case "hint":
-      console.log("Tip: `agent-switch service install` keeps usage fresh so starts can be balanced.");
+      console.log("Tip: `agent-nexus service install` keeps usage fresh so starts can be balanced.");
       return;
     case "leave":
-      console.log("The background service runs another agent-switch build — left as it is.");
+      console.log("The background service runs another agent-nexus build — left as it is.");
   }
 }
 
@@ -253,18 +253,18 @@ export function cmdShellenv(shellArg?: string, sub?: string, json = false): void
   // counts; without one, any shell already set up is enough.
   const ownRc = shellArg ? rcFileFor(shell, HOME) : null;
   const present = ownRc
-    ? fs.existsSync(ownRc) && /agent-switch\s+shellenv/.test(fs.readFileSync(ownRc, "utf8"))
+    ? fs.existsSync(ownRc) && /agent-nexus\s+shellenv/.test(fs.readFileSync(ownRc, "utf8"))
     : shellIntegrationCheck(HOME).status === "ok";
   const r = installShellIntegration(shell, HOME, present);
   if (json) return void console.log(JSON.stringify(r));
   console.log(
     r.alreadyInstalled
       ? "The shell integration is already installed."
-      : `Added the shell integration to ${r.file}. Open a new terminal (or run: source ${r.file}) and \`${shell === "powershell" ? "claude" : "type claude"}\` uses agent-switch.`,
+      : `Added the shell integration to ${r.file}. Open a new terminal (or run: source ${r.file}) and \`${shell === "powershell" ? "claude" : "type claude"}\` uses agent-nexus.`,
   );
 }
 
-/** `agent-switch tooling` — ecosystem tool readout (agent-config, rtk, provider
+/** `agent-nexus tooling` — ecosystem tool readout (agent-config, rtk, provider
  *  CLIs). `--json` is the GUI IPC contract: the GUI renders this readout and
  *  never shells out to detect on its own. */
 export function cmdTooling(json = false): void {
@@ -273,22 +273,22 @@ export function cmdTooling(json = false): void {
     console.log(JSON.stringify(tools, null, 2));
     return;
   }
-  console.log(`agent-switch tooling — platform ${process.platform}\n`);
+  console.log(`agent-nexus tooling — platform ${process.platform}\n`);
   for (const l of formatToolingLines(tools)) console.log(l);
   // This readout stays offline by contract; the notes command is where the
   // network lives, so point at it rather than fetching here.
-  console.log("\nWhat changed in a release: `agent-switch tooling notes [<tool>]`");
+  console.log("\nWhat changed in a release: `agent-nexus tooling notes [<tool>]`");
 }
 
 /**
- * `agent-switch tooling notes [<tool>] [--latest] [--json]` — read what an
+ * `agent-nexus tooling notes [<tool>] [--latest] [--json]` — read what an
  * ecosystem update actually contains, in the terminal.
  *
  * Deliberately a SEPARATE subcommand: `tooling` (no args) is a local, offline
  * readout the GUI consumes over `--json`, and that contract stays. This one
  * fetches, and says so in the help.
  *
- * Default tool is `agent-config` (the one agent-switch announces updates for).
+ * Default tool is `agent-config` (the one agent-nexus announces updates for).
  * Shown: every release newer than the installed version, newest first — so
  * someone several versions behind reads all of them, not just the last. Up to
  * date or not installed → the newest release, so the command always answers.
@@ -298,7 +298,7 @@ export function cmdTooling(json = false): void {
 export async function cmdToolingNotes(id: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
   const toolId = (id ?? "agent-config") as ToolId;
   if (!TOOL_IDS.includes(toolId)) {
-    die(`usage: agent-switch tooling notes [<${TOOL_IDS.join("|")}>] [--latest] [--json]`);
+    die(`usage: agent-nexus tooling notes [<${TOOL_IDS.join("|")}>] [--latest] [--json]`);
   }
   const repo = toolReleaseRepo(toolId);
   if (!repo) die(toolNotesRefusal(toolId));
@@ -337,12 +337,12 @@ export async function cmdToolingNotes(id: string | undefined, flags: Record<stri
   if (failure) console.log(`\nCould not reach the release source (${failure}) — showing what was available.`);
 }
 
-/** `agent-switch tooling install|upgrade <id>` — run the tool's per-platform
+/** `agent-nexus tooling install|upgrade <id>` — run the tool's per-platform
  *  install/upgrade command as a visible child process (the GUI runs this inside
  *  its embedded terminal). Exit code = the child's exit code. */
 export function cmdToolingAction(action: ToolAction, id?: string): void {
   if (!id || !TOOL_IDS.includes(id as ToolId)) {
-    die(`usage: agent-switch tooling ${action} <${TOOL_IDS.join("|")}>`);
+    die(`usage: agent-nexus tooling ${action} <${TOOL_IDS.join("|")}>`);
   }
   process.exit(runToolAction(id as ToolId, action));
 }

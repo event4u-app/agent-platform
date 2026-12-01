@@ -109,8 +109,8 @@ jobs:
           tgz="$(npm pack --silent | tail -1)"
           prefix="$(mktemp -d)"
           npm install -g --prefix "$prefix" "./$tgz"
-          "$prefix/bin/agent-switch" --help
-          AGENT_SWITCH_HOME="$(mktemp -d)" "$prefix/bin/agent-switch" doctor || true
+          "$prefix/bin/${{ inputs.module }}" --help
+          AGENT_SWITCH_HOME="$(mktemp -d)" "$prefix/bin/${{ inputs.module }}" doctor || true
 
   gui:
     defaults:

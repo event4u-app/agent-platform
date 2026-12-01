@@ -14,7 +14,7 @@ export function canAsk(tty: { stdin: boolean; stderr: boolean }): boolean {
 /** The question, one numbered line per account; the suggestion is what Enter takes. */
 export function askLines(providerId: string, choices: readonly string[], suggestion: string | null): string[] {
   return [
-    `agent-switch: which ${providerId} account should this start use?`,
+    `agent-nexus: which ${providerId} account should this start use?`,
     ...choices.map((c, n) => `  ${n + 1}) ${c}${c === suggestion ? "  (Enter)" : ""}`),
   ];
 }

@@ -2,7 +2,7 @@
  * The app's half of the debug log (the CLI's `src/debug-log.ts` keeps the file):
  * what the person did, which CLI calls failed or changed something, what the chat
  * and the view switch did, and every error the window saw. Entries are batched and
- * handed to `agent-switch debug-log add`, which sanitizes them again and keeps the
+ * handed to `agent-nexus debug-log add`, which sanitizes them again and keeps the
  * newest 100.
  *
  * Never content: action names and session keys, outcomes, durations, error messages
@@ -188,12 +188,12 @@ export function createDebugLog(deps: DebugLogDeps): DebugLog {
 export const realDeps: DebugLogDeps = {
   // Straight to the CLI command: a call through `ipc` would be logged itself.
   write: async (batch) => {
-    const out = await Command.create("agent-switch", ["debug-log", "add", JSON.stringify(batch)]).execute();
+    const out = await Command.create("agent-nexus", ["debug-log", "add", JSON.stringify(batch)]).execute();
     if (out.code !== 0) throw new Error(out.stderr || "debug-log add failed");
   },
   readEnabled: async () => {
     try {
-      const out = await Command.create("agent-switch", ["debug-log", "status", "--json"]).execute();
+      const out = await Command.create("agent-nexus", ["debug-log", "status", "--json"]).execute();
       const o = JSON.parse(out.stdout.trim()) as { enabled?: unknown };
       return typeof o.enabled === "boolean" ? o.enabled : null;
     } catch {
@@ -246,7 +246,7 @@ export function recordDebug(e: Omit<DebugEntry, "at" | "src">): void {
 /** The main window only: start the log and catch every error the window sees. */
 export function installDebugLog(deps: DebugLogDeps = realDeps, target: Pick<Window, "addEventListener"> = window): DebugLog {
   active = createDebugLog(deps);
-  // The CLI's switch decides (set in the app or with `agent-switch debug-log on|off`); the app follows it.
+  // The CLI's switch decides (set in the app or with `agent-nexus debug-log on|off`); the app follows it.
   const mine = active;
   void deps.readEnabled?.().then((on) => {
     if (on !== null && on !== mine.enabled()) mine.setEnabled(on);

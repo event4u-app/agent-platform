@@ -1,6 +1,6 @@
 /**
  * Runtime dump (owner, 2026-11-26: "debug it with the data the app reads at run time").
- * Mounts the real app (`V3App`) and answers its CLI calls with the real `agent-switch`
+ * Mounts the real app (`V3App`) and answers its CLI calls with the real `agent-nexus`
  * (this checkout's dist/index.js, the user's own home), then writes what the Sessions
  * window shows — every tab, every card — next to the raw rows, so a session in the wrong
  * place can be traced to the field that put it there.

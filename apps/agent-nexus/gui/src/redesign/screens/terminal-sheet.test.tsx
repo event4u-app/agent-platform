@@ -128,7 +128,7 @@ describe("TerminalSheet", () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     expect(ref.current!.overlay.kind).toBe("terminal");
     fireEvent.click(screen.getByRole("tab", { name: "Continue on lab" }));
-    expect(screen.getByText("$ agent-switch takeover b --to lab")).toBeTruthy();
+    expect(screen.getByText("$ agent-nexus takeover b --to lab")).toBeTruthy();
     expect(screen.getByRole("status").textContent).toContain("Running");
     act(() => sinks[1]({ kind: "exit", code: 0 }));
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });

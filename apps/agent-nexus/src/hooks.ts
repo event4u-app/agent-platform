@@ -12,7 +12,7 @@
  *   - idempotent — installing twice is a no-op;
  *   - fully reversible — `uninstallHooks` removes exactly our entries.
  *
- * The installed command is `agent-switch __hook-event`, which reads the hook's
+ * The installed command is `agent-nexus __hook-event`, which reads the hook's
  * stdin JSON + its own CLAUDE_CONFIG_DIR env (so it maps back to the right
  * profile even under a shared settings.json) and appends one line to the event
  * ring. Zero deps.
@@ -48,7 +48,7 @@ export interface HookEntry {
 /** The command Claude runs for each hook — reads stdin + CLAUDE_CONFIG_DIR.
  *  With the `as-hook` relay installed the relay runs first and calls the same
  *  CLI command only when the engine does not take the event. */
-export function hookCommand(bin = "agent-switch", relay?: string | null): string {
+export function hookCommand(bin = "agent-nexus", relay?: string | null): string {
   return relay ? `'${relay.replace(/'/g, "'\\''")}' ${bin} __hook-event` : `${bin} __hook-event`;
 }
 
@@ -61,7 +61,7 @@ export function relayPath(root: string, platform: NodeJS.Platform = process.plat
 /** Build the marker-keyed entry for one event. `async: true` sits on the
  *  command handler: Claude Code ignores it on the matcher group and holds the
  *  turn until the hook exits (agents/evidence/hook-blocking-probe-2026-11.md). */
-export function buildHookEntry(bin = "agent-switch", relay?: string | null): HookEntry {
+export function buildHookEntry(bin = "agent-nexus", relay?: string | null): HookEntry {
   return {
     [HOOK_MARKER]: true,
     hooks: [{ type: "command", command: hookCommand(bin, relay), async: true, [HOOK_MARKER]: true }],
@@ -111,7 +111,7 @@ function isOurs(entry: any): boolean {
 }
 
 /** Ours, and in the current shape: no group-level `async`, every handler async.
- *  An entry written by agent-switch ≤ 2.11 fails this and gets migrated. Given
+ *  An entry written by agent-nexus ≤ 2.11 fails this and gets migrated. Given
  *  a command, it must also be that command — so an install made before the
  *  relay existed moves to it, and one made with it moves back when it is gone. */
 function isCurrent(entry: any, command?: string): boolean {
@@ -139,7 +139,7 @@ export function hooksRecordSubagents(settings: Settings): boolean {
 }
 
 /** Some entry of ours is present but the install is not current — an install
- *  from agent-switch ≤ 2.11, or a partial one. `hooks status` migrates it. */
+ *  from agent-nexus ≤ 2.11, or a partial one. `hooks status` migrates it. */
 export function hooksNeedMigration(settings: Settings, command?: string): boolean {
   const hooks = settings.hooks;
   if (!hooks || typeof hooks !== "object") return false;
@@ -151,7 +151,7 @@ export function hooksNeedMigration(settings: Settings, command?: string): boolea
  *  current shape (idempotent) — pure, so it is unit-testable without touching
  *  disk. Every entry the user has stays as it is, where it is; an old entry of
  *  ours is replaced in its own position, and duplicates of ours are dropped. */
-export function withHooksInstalled(settings: Settings, bin = "agent-switch", relay?: string | null): Settings {
+export function withHooksInstalled(settings: Settings, bin = "agent-nexus", relay?: string | null): Settings {
   const command = hookCommand(bin, relay);
   const next: Settings = { ...settings, hooks: { ...(settings.hooks ?? {}) } };
   for (const ev of HOOK_EVENTS) {
@@ -187,7 +187,7 @@ export function withHooksRemoved(settings: Settings): Settings {
   return next;
 }
 
-export function installHooks(configDir: string, bin = "agent-switch", relay?: string | null): { changed: boolean } {
+export function installHooks(configDir: string, bin = "agent-nexus", relay?: string | null): { changed: boolean } {
   const before = readSettingsStrict(configDir);
   if (hooksInstalled(before, hookCommand(bin, relay))) return { changed: false };
   writeSettings(configDir, withHooksInstalled(before, bin, relay));
@@ -565,8 +565,8 @@ function rotate(file: string, rotateBytes: number): void {
 }
 
 /** Map a running claude's CLAUDE_CONFIG_DIR back to {provider, profile} using
- *  the agent-switch layout `<ROOT>/<provider>/<name>/config`. Returns null when
- *  the dir is not an agent-switch profile config dir. */
+ *  the agent-nexus layout `<ROOT>/<provider>/<name>/config`. Returns null when
+ *  the dir is not an agent-nexus profile config dir. */
 export function profileFromConfigDir(configDir: string, root: string): { provider: string; profile: string } | null {
   const rel = path.relative(root, configDir);
   const parts = rel.split(path.sep);

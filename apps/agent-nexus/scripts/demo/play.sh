@@ -17,20 +17,20 @@ type_cmd() {
 
 cd "$DEMO_HOME"
 say "Two Claude accounts, both signed in. No logging in and out."
-type_cmd "agent-switch list"
+type_cmd "agent-nexus list"
 as list
 sleep 1.6
 
 say "work: 19% of its week left, resets in 5 days."
 say "personal: 66% left, resets in 14 hours — use it or lose it."
-type_cmd "agent-switch dir --json   # where would \`claude\` start right now?"
+type_cmd "agent-nexus dir --json   # where would \`claude\` start right now?"
 as dir --json | grep -v configDir
 sleep 3.2
 
 say "Client work always on the work account:"
-type_cmd "agent-switch map work ~/dev/client-a"
+type_cmd "agent-nexus map work ~/dev/client-a"
 as map work "$DEMO_HOME/dev/client-a"
-type_cmd "cd ~/dev/client-a && agent-switch dir --json"
+type_cmd "cd ~/dev/client-a && agent-nexus dir --json"
 cd "$DEMO_HOME/dev/client-a"
 as dir --json | grep -v configDir
 sleep 3

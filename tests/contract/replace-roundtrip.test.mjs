@@ -21,6 +21,11 @@ const SWITCH = { npm: "@event4u/agent-switch", app: path.join(APPS, "agent-switc
 const NEXUS = { npm: "@event4u/agent-nexus", app: path.join(APPS, "agent-nexus"), label: "com.event4u.agent-nexus", unit: "agent-nexus.service" };
 const TOOLS = ["launchctl", "systemctl", "schtasks", "reg", "npm", "pgrep", "tasklist", "tmux"];
 const win = process.platform === "win32";
+/** A product's command, named like its package (owner decision O7). */
+const commandFile = (w, p) => {
+  const bin = p.npm.slice(p.npm.indexOf("/") + 1);
+  return win ? path.join(w.prefix, `${bin}.cmd`) : path.join(w.prefix, "bin", bin);
+};
 
 function world() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "rt-home-"));
@@ -32,7 +37,10 @@ function world() {
   const npmRoot = win ? path.join(prefix, "node_modules") : path.join(prefix, "lib", "node_modules");
   fs.writeFileSync(path.join(probe, "machine.json"), JSON.stringify({ npmRoot, prefix, apps: { [SWITCH.npm]: SWITCH.app, [NEXUS.npm]: NEXUS.app } }));
   const state = path.join(home, ".agent-switch");
-  const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, ".config"), AGENT_SWITCH_HOME: state, AGENT_PLATFORM_PROBE_ROOT: probe, AGENT_SWITCH_HOST_SOCKET: "as-roundtrip" };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, ".config"), AGENT_SWITCH_HOME: state, AGENT_PLATFORM_PROBE_ROOT: probe, AGENT_SWITCH_HOST_SOCKET: "as-roundtrip",
+    // The bridge has its own tests; here an installed Switch must not pass its
+    // commands on to a Nexus it finds on the developer's PATH.
+    AGENT_SWITCH_BRIDGE: "off" };
   const installed = (p) => path.join(npmRoot, ...p.npm.split("/"), "dist", "index.js");
   const os_ = () => JSON.parse(fs.readFileSync(path.join(probe, "os.json"), "utf8"));
   return { home, probe, prefix, npmRoot, state, env, installed, os: os_ };
@@ -47,7 +55,7 @@ function cli(w, script, args) {
 function installSwitch(w) {
   fs.mkdirSync(path.join(w.npmRoot, "@event4u"), { recursive: true });
   fs.symlinkSync(SWITCH.app, path.join(w.npmRoot, "@event4u", "agent-switch"), "junction");
-  const command = win ? path.join(w.prefix, "agent-switch.cmd") : path.join(w.prefix, "bin", "agent-switch");
+  const command = commandFile(w, SWITCH);
   fs.mkdirSync(path.dirname(command), { recursive: true });
   fs.writeFileSync(command, "# @event4u/agent-switch\n");
   const index = w.installed(SWITCH);
@@ -111,8 +119,8 @@ function assertOwnedBy(w, to, from, generation) {
   assert.equal(fs.readFileSync(path.join(w.state, "active-cli"), "utf8").trim(), w.installed(to));
   assert.equal(fs.existsSync(path.join(w.npmRoot, ...from.npm.split("/"))), false, `${from.npm} was uninstalled`);
   assert.ok(fs.existsSync(w.installed(to)), `${to.npm} was installed`);
-  const command = win ? path.join(w.prefix, "agent-switch.cmd") : path.join(w.prefix, "bin", "agent-switch");
-  assert.equal(fs.readFileSync(command, "utf8"), `# ${to.npm}\n`, "the agent-switch command is the new product's");
+  assert.equal(fs.readFileSync(commandFile(w, to), "utf8"), `# ${to.npm}\n`, "the new product's command is installed");
+  assert.equal(fs.existsSync(commandFile(w, from)), false, "the old product's command went with its package");
   assert.equal(registered(w, to), true, "the service runs the new product");
   assert.equal(registered(w, from), false, "the old service is gone");
   assert.equal(JSON.parse(fs.readFileSync(path.join(w.state, "service-manifest.json"), "utf8")).label, to.label);
@@ -121,7 +129,7 @@ function assertOwnedBy(w, to, from, generation) {
   for (const name of ["work", "home"]) {
     const hooks = JSON.parse(fs.readFileSync(path.join(w.state, "claude", name, "config", "settings.json"), "utf8")).hooks.Stop[0].hooks;
     const relay = path.join(w.state, "bin", win ? "as-hook.exe" : "as-hook");
-    const managed = to === NEXUS ? `'${relay}' agent-switch __hook-event` : "agent-switch __hook-event";
+    const managed = to === NEXUS ? `'${relay}' agent-nexus __hook-event` : "agent-switch __hook-event";
     assert.deepEqual(hooks.map((h) => h.command), [managed, "say done"], "managed hooks run the new product; the user's own hook is untouched");
   }
 }
@@ -136,11 +144,6 @@ test("Agent Switch → Agent Nexus → Agent Switch → Agent Nexus keeps every 
   installSwitch(w);
   const start = accountData(w);
   assert.equal(cli(w, w.installed(SWITCH), ["list", "--json"]).status, 0);
-
-  // A second install of Nexus is refused by npm's preinstall and by the CLI.
-  const pre = spawnSync(process.execPath, [path.join(NEXUS.app, "scripts", "preinstall.mjs")], { env: { ...w.env, npm_config_global: "true", npm_config_prefix: w.prefix }, encoding: "utf8" });
-  assert.equal(pre.status, 1, "a raw global install of Nexus is refused");
-  assert.match(pre.stderr, /Agent Switch is installed for this user[\s\S]*npx @event4u\/agent-nexus replace/);
 
   // 1. Switch → Nexus, run from Nexus as `npx` would.
   const toNexus = cli(w, path.join(NEXUS.app, "dist", "index.js"), ["replace", "--yes", "--json"]);

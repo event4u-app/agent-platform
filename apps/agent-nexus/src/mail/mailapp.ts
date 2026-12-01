@@ -1,7 +1,7 @@
 /**
  * "Mail on this Mac" (owner, 2026-11-29): the login mail read from Apple Mail
  * over Apple Events, so a mailbox needs no password, app registration or grant
- * in agent-switch — the accounts are the ones already set up in Mail. macOS asks
+ * in agent-nexus — the accounts are the ones already set up in Mail. macOS asks
  * once whether the calling app may control Mail.
  *
  * The script is a constant; only a validated address, a time, the allow-listed
@@ -38,7 +38,7 @@ const MAX_SOURCE_BYTES = 4 * 1024 * 1024;
 const ADDRESS = /^[^\s@"'<>()\\,;]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const MESSAGE_ID = /^[\x21-\x7e]{1,998}$/;
 
-export const AUTOMATION_FIX = "macOS does not let Agent Switch use Mail. Allow it in System Settings › Privacy & Security › Automation › Mail, then try again";
+export const AUTOMATION_FIX = "macOS does not let Agent Nexus use Mail. Allow it in System Settings › Privacy & Security › Automation › Mail, then try again";
 
 const SCRIPT = String.raw`
 function run(argv) {

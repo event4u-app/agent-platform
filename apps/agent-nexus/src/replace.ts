@@ -1,11 +1,11 @@
 /**
- * `agent-switch replace`: this product takes over from the other one. It is run
- * from the product that is to stay (e.g. `npx @event4u/agent-switch replace`),
+ * `agent-nexus replace`: this product takes over from the other one. It is run
+ * from the product that is to stay (e.g. `npx @event4u/agent-nexus replace`),
  * because the one being replaced loses its command half-way.
  *
  * What changes hands: the background service, the desktop app's login item,
  * the managed hooks in the Claude profiles, the global npm package and with it
- * the `agent-switch` command, `active-cli`, and finally the owner record. What
+ * its command, `active-cli`, and finally the owner record. What
  * never moves: the state folder, every profile folder, credentials.
  *
  * An intent record (`replace.json`) is written before the first change and
@@ -34,8 +34,11 @@ import { launchdPlist, schtasksCreateArgs, systemdUnit } from "./service.js";
 const ownHookCommand = (m: Machine): string => {
   // Where `relayPath` puts the relay, asked of the machine rather than the disk.
   const relay = P(m).join(m.stateRoot, "bin", m.platform === "win32" ? "as-hook.exe" : "as-hook");
-  return hookCommand("agent-switch", m.exists(relay) ? relay : null);
+  return hookCommand("agent-nexus", m.exists(relay) ? relay : null);
 };
+
+/** A product's command: the name of its npm package (owner decision O7). */
+const commandOf = (p: Product): string => p.npm.slice(p.npm.indexOf("/") + 1);
 
 export interface Machine extends ProbeEnv {
   /** Writes a file, creating its folder. */
@@ -155,7 +158,7 @@ export function compatProblems(m: Machine): string[] {
   if (SELF.npm !== SWITCH.npm) return out;
   // Rules Agent Switch keeps but does not act on: routing and protection would change silently.
   const remotes = readJson(m, p.join(m.stateRoot, "mappings.json"))?.remotes;
-  if (remotes && typeof remotes === "object" && Object.keys(remotes).length) out.push(`remote routing rules (${Object.keys(remotes).join(", ")}) route by git remote, which ${SELF.name} does not do. Remove them in ${OTHER.name} (\`agent-switch unmap --remote …\`) or keep using it.`);
+  if (remotes && typeof remotes === "object" && Object.keys(remotes).length) out.push(`remote routing rules (${Object.keys(remotes).join(", ")}) route by git remote, which ${SELF.name} does not do. Remove them in ${OTHER.name} (\`${commandOf(OTHER)} unmap --remote …\`) or keep using it.`);
   const defaults = readJson(m, p.join(m.stateRoot, "protection.json"))?.defaults;
   if (defaults && typeof defaults === "object" && Object.keys(defaults).length) out.push(`protection defaults for all profiles are set; ${SELF.name} applies protection per profile only. Set them per profile, or keep using ${OTHER.name}.`);
   for (const pr of profiles(m)) if (m.exists(p.join(pr.dir, "account.json"))) out.push(`${pr.provider}/${pr.name} is pinned to one account; ${SELF.name} does not check the pin at sign-in. Remove the pin in ${OTHER.name}, or keep using it.`);
@@ -260,7 +263,7 @@ function npmRootOf(m: Machine): string | null {
   return r && r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
 }
 
-/** The intent's target, whose `npx` command works at every step: the `agent-switch`
+/** The intent's target, whose `npx` command works at every step: the installed
  *  command may be the product being replaced, or missing between the two npm steps. */
 function fixWith(intent: { to?: unknown }): string {
   return `npx ${typeof intent.to === "string" && /^@event4u\/agent-(switch|nexus)$/.test(intent.to) ? intent.to : SELF.npm} replace`;
@@ -356,7 +359,7 @@ export function planReplace(m: Machine): Plan {
     ...(facts.hooks.length ? [`point the managed hooks of ${facts.hooks.length} Claude profile(s) at ${SELF.name}`] : []),
     ...(sourceDir ? [`npm uninstall -g ${OTHER.npm}`] : []),
     ...(facts.target.installed ? [] : [`npm install -g ${SELF.npm}@${m.self.version}`]),
-    `make ${SELF.name} the owner of ${m.stateRoot} and of the \`agent-switch\` command`,
+    `make ${SELF.name} the owner of ${m.stateRoot}`,
     ...facts.apps.map((a) => `move ${a} to the Trash`),
     ...facts.caches.map((c) => `delete the cached ${OTHER.name} app ${c}`),
   ];
@@ -458,7 +461,7 @@ function startService(c: Ctx, p: Product, files: string[], task: boolean, index:
   } else if (m.platform === "linux" && files.length) bad = failed(tool(c, "systemctl", ["--user", "restart", p.unit]));
   else if (m.platform === "win32" && task) bad = failed(tool(c, "schtasks", ["/run", "/tn", p.label]));
   else if (daemonRan && index && m.exists(index)) bad = failed(tool(c, m.node, [index, "service", "start"]));
-  if (bad) c.notes.push(`${p.name}'s background service did not start; start it with \`agent-switch service start\``);
+  if (bad) c.notes.push(`${p.name}'s background service did not start; start it with \`${commandOf(p)} service start\``);
 }
 
 function tool(c: Ctx, cmd: string, args: string[], vars?: Record<string, string>): { status: number; stdout: string } | null {
@@ -472,9 +475,9 @@ function must(c: Ctx, what: string, r: { status: number; stdout: string } | null
 /** Stands for this product's Windows task in `copies` and `wrote`. */
 const taskKey = (c: Ctx): string => P(c.m).join(copiesDir(c), "task-target.xml");
 
-/** Where npm links the `agent-switch` command for a global folder. */
-const commandOf = (m: Machine, npmRoot: string): string =>
-  m.platform === "win32" ? P(m).join(P(m).dirname(npmRoot), "agent-switch.cmd") : P(m).join(P(m).dirname(P(m).dirname(npmRoot)), "bin", "agent-switch");
+/** Where npm links this product's command for a global folder. */
+const binOf = (m: Machine, npmRoot: string): string =>
+  m.platform === "win32" ? P(m).join(P(m).dirname(npmRoot), `${commandOf(SELF)}.cmd`) : P(m).join(P(m).dirname(P(m).dirname(npmRoot)), "bin", commandOf(SELF));
 
 const serviceFileFor = (m: Machine): string =>
   m.platform === "darwin" ? P(m).join(m.home, "Library", "LaunchAgents", `${SELF.label}.plist`) : P(m).join(m.home, ".config", "systemd", "user", SELF.unit);
@@ -524,7 +527,7 @@ const ACTIONS: Record<Step, Action> = {
       }
       const manifest = P(m).join(m.stateRoot, "service-manifest.json");
       if (f.service.manifest && !m.exists(manifest)) restore(c, manifest);
-      if (f.service.launchdLoaded) c.notes.push(`${OTHER.name}'s service was loaded in launchd without a file and was removed; register it again with \`agent-switch service install\``);
+      if (f.service.launchdLoaded) c.notes.push(`${OTHER.name}'s service was loaded in launchd without a file and was removed; register it again with \`${commandOf(OTHER)} service install\``);
     },
   },
   "source-daemon": {
@@ -629,21 +632,20 @@ const ACTIONS: Record<Step, Action> = {
       must(c, `npm install -g ${OTHER.npm}`, tool(c, "npm", ["install", "-g", `${OTHER.npm}@${version ?? "latest"}`], { AGENT_PLATFORM_REPLACE: c.intent.id }));
     },
   },
-  // Also when this product was installed already: npm can take the shared
-  // `agent-switch` command with the other package, and the replace must never
-  // end without one.
+  // Also when this product was installed already: the replace must never end
+  // without this product's command.
   "target-package": {
     do(c) {
       const t = c.intent.facts.target;
       const { m } = c;
       const pkgDir = P(m).dirname(P(m).dirname(t.index));
-      const bin = commandOf(m, c.intent.facts.npmRoot);
+      const bin = binOf(m, c.intent.facts.npmRoot);
       const viaNpm = !!c.intent.facts.npmRoot && pkgDir.startsWith(c.intent.facts.npmRoot);
       if (m.exists(t.index) && (!viaNpm || m.exists(bin))) return;
       const version = readJson(m, P(m).join(pkgDir, "package.json"))?.version ?? m.self.version;
       must(c, `npm install -g ${SELF.npm}`, tool(c, "npm", ["install", "-g", `${SELF.npm}@${version}`], { AGENT_PLATFORM_REPLACE: c.intent.id }));
       if (readJson(m, P(m).join(pkgDir, "package.json"))?.name !== SELF.npm) throw new Error(`${SELF.npm} is not in ${c.intent.facts.npmRoot} after npm install`);
-      if (!m.exists(bin)) throw new Error(`the \`agent-switch\` command (${bin}) is missing after npm install`);
+      if (!m.exists(bin)) throw new Error(`the \`${commandOf(SELF)}\` command (${bin}) is missing after npm install`);
     },
     undo(c) {
       const t = c.intent.facts.target;
@@ -848,7 +850,7 @@ function loadIntent(m: Machine): Intent {
   if (!readable(raw)) {
     throw new Error(
       `cannot read ${intentFile(m)}; nothing was changed. If no replace is running, remove only that record with \`npx ${SELF.npm} replace --abort --force\` ` +
-        `(it undoes nothing: check the background service and \`agent-switch\` afterwards)`,
+        `(it undoes nothing: check the background service and \`${commandOf(SELF)}\` afterwards)`,
     );
   }
   if (raw.to !== SELF.npm) throw new Error(`the replace in progress is to ${raw.to === OTHER.npm ? OTHER.name : raw.to}; finish it with \`${fixWith(raw)} --recover\``);

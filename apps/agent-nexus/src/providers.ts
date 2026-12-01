@@ -55,7 +55,7 @@ export interface Provider {
    */
   readonly importFiles: readonly string[];
   /**
-   * Whether this provider exposes a usage/quota readout agent-switch can read.
+   * Whether this provider exposes a usage/quota readout agent-nexus can read.
    * Only `true` for Claude (its OAuth `/usage` endpoint). Auto-switch is offered
    * ONLY for providers with a readout — there is nothing to trigger on otherwise.
    */

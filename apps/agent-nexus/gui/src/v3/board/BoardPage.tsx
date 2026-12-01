@@ -139,7 +139,7 @@ export function BoardPage({ sessionKey, title, live, focus, read, readLine, tran
 
   let body: ReactNode;
   if (!data) body = <p className="m-auto text-[13px] text-ac-muted">{error ? `The board could not be read: ${error}` : "Reading what this session orchestrates…"}</p>;
-  else if (!tabs.length) body = <p className="m-auto max-w-sm text-center text-[13px] text-ac-muted">This session runs no workflow, arena or council that Agent Switch can find.</p>;
+  else if (!tabs.length) body = <p className="m-auto max-w-sm text-center text-[13px] text-ac-muted">This session runs no workflow, arena or council that Agent Nexus can find.</p>;
   else if (bracket)
     body = (
       <ArenaBoard

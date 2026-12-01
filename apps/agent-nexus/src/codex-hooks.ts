@@ -2,7 +2,7 @@
  * Codex lifecycle hooks (road-to-agent-switch-v3-central Phase 10). Codex reads
  * `$CODEX_HOME/hooks.json` — user level, one file per account — with the same
  * shape and nearly the same stdin as Claude Code's hooks, so the installed
- * command is the same `agent-switch __hook-event` (or the `as-hook` relay in
+ * command is the same `agent-nexus __hook-event` (or the `as-hook` relay in
  * front of it) and the intake tells the two apart by `CODEX_HOME`.
  *
  * Measured on codex-cli 0.166.0 (tests/fixtures/codex-hooks-0.166.0.jsonl):
@@ -12,7 +12,7 @@
  *
  * Trust: Codex runs a hook only after the user approved it ("Review hooks" /
  * "Trust all and continue" when `codex` starts), and stores the approval as a
- * hash in `config.toml`. Agent Switch never writes that approval. It recomputes
+ * hash in `config.toml`. Agent Nexus never writes that approval. It recomputes
  * the hash only to tell the user whether the hooks it installed run yet.
  *
  * Our entries carry no marker field — `hooks.json` is Codex's own schema — so
@@ -110,7 +110,7 @@ function writeCodexHooks(codexHome: string, file: HooksFile): void {
   fs.renameSync(`${f}.tmp`, f);
 }
 
-export function installCodexHooks(codexHome: string, bin = "agent-switch", relay?: string | null): { changed: boolean } {
+export function installCodexHooks(codexHome: string, bin = "agent-nexus", relay?: string | null): { changed: boolean } {
   const before = readCodexHooks(codexHome);
   const command = hookCommand(bin, relay);
   if (codexHooksInstalled(before, command)) return { changed: false };

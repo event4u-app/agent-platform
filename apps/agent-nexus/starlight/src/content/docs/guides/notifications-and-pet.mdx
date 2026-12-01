@@ -15,7 +15,7 @@ own; a running session moves only when you choose to move it.
 
 <Aside type="note">
 Most notices come from the background service. Install it once with
-`agent-switch service install`; without it running, nothing is watched.
+`agent-nexus service install`; without it running, nothing is watched.
 </Aside>
 
 ## The notification log
@@ -23,9 +23,9 @@ Most notices come from the background service. Install it once with
 Every notice lands in one shared log, which the CLI and the app both read:
 
 ```bash
-agent-switch notifications           # newest first
-agent-switch notifications --json
-agent-switch notifications clear
+agent-nexus notifications           # newest first
+agent-nexus notifications --json
+agent-nexus notifications clear
 ```
 
 The log keeps the 25 most recent notices. To keep it readable:
@@ -42,9 +42,9 @@ Limit protection is on for every account, at 98% by default. When an account
 reaches its threshold, you get a warning. It does not pause or stop anything.
 
 ```bash
-agent-switch protection                                   # every account's setting
-agent-switch protection set claude/work --threshold 95
-agent-switch protection set codex/personal --off
+agent-nexus protection                                   # every account's setting
+agent-nexus protection set claude/work --threshold 95
+agent-nexus protection set codex/personal --off
 ```
 
 Protection also keeps balanced starts and pools off an account at its
@@ -54,9 +54,9 @@ For Claude, you can also choose what Claude Code itself does at the limit,
 waiting for the reset or stopping:
 
 ```bash
-agent-switch protection wait on claude/work
-agent-switch protection wait off claude/work
-agent-switch protection wait default claude/work
+agent-nexus protection wait on claude/work
+agent-nexus protection wait off claude/work
+agent-nexus protection wait default claude/work
 ```
 
 This sets Claude Code's own auto-continue option for that account. `default`
@@ -71,10 +71,10 @@ your action, from the app, with `rebind`, or by starting the next session
 elsewhere.
 
 ```bash
-agent-switch autoswitch on --threshold 90
-agent-switch autoswitch on --provider codex --tag work
-agent-switch autoswitch status
-agent-switch autoswitch off
+agent-nexus autoswitch on --threshold 90
+agent-nexus autoswitch on --provider codex --tag work
+agent-nexus autoswitch status
+agent-nexus autoswitch off
 ```
 
 | Option | What it does |
@@ -96,9 +96,9 @@ Off by default. With alerts on, the service records a notice when a live
 session's context window passes a threshold:
 
 ```bash
-agent-switch alerts on --threshold 80,95
-agent-switch alerts status
-agent-switch alerts off
+agent-nexus alerts on --threshold 80,95
+agent-nexus alerts status
+agent-nexus alerts off
 ```
 
 The default thresholds are 80% and 95%. Only your own local session files are
@@ -112,12 +112,12 @@ Claude sessions** in the app. It adds small, removable hooks to each Claude
 account's settings. From the CLI:
 
 ```bash
-agent-switch hooks install          # every Claude account, or name one
-agent-switch hooks status
-agent-switch hooks uninstall
+agent-nexus hooks install          # every Claude account, or name one
+agent-nexus hooks status
+agent-nexus hooks uninstall
 ```
 
-If you share settings across accounts (`share on`), run `agent-switch share
+If you share settings across accounts (`share on`), run `agent-nexus share
 sync` afterwards so the change reaches every account.
 
 ## Desktop notifications
@@ -133,30 +133,30 @@ sync` afterwards so the change reaches every account.
     The app shows notices while it runs. To get them while the app is closed,
     let the background service send them with `notify-send`:
     ```bash
-    agent-switch os-notify on
+    agent-nexus os-notify on
     ```
   </TabItem>
   <TabItem label="Windows">
     The app shows notices while it runs. To get them while the app is closed,
     let the background service show them as a system tray balloon:
     ```powershell
-    agent-switch os-notify on
+    agent-nexus os-notify on
     ```
   </TabItem>
 </Tabs>
 
-`os-notify` is off by default. `agent-switch os-notify status` shows the
+`os-notify` is off by default. `agent-nexus os-notify status` shows the
 current setting. When desktop notifications are off or blocked, notices still
 appear in the bell and as messages inside the app window.
 
 ### Quiet hours
 
-**Settings › Notifications › Quiet hours** (or `agent-switch quiet-hours
+**Settings › Notifications › Quiet hours** (or `agent-nexus quiet-hours
 22:00-07:00`) sets a daily window, in local time, in which neither the app nor
 the background service shows a desktop notification. A window may run over
 midnight. Notices that arrive inside it are still listed in the bell; none is
-shown afterwards. `agent-switch quiet-hours off` ends it, and
-`agent-switch quiet-hours status` shows it.
+shown afterwards. `agent-nexus quiet-hours off` ends it, and
+`agent-nexus quiet-hours status` shows it.
 
 ## The desktop pet
 

@@ -129,9 +129,9 @@ export interface LoopbackResponse {
 export type LoopbackHandler = (method: string, requestUrl: string) => LoopbackResponse;
 export type LoopbackListen = (handler: LoopbackHandler) => Promise<{ port: number; close(): void }>;
 
-const page = (line: string) => `<!doctype html><html><head><meta charset="utf-8"><title>agent-switch</title></head><body><p>${line}</p></body></html>`;
-const PAGE_DONE = page("You can close this window and return to agent-switch.");
-const PAGE_FAILED = page("This sign-in did not go through. You can close this window and return to agent-switch.");
+const page = (line: string) => `<!doctype html><html><head><meta charset="utf-8"><title>agent-nexus</title></head><body><p>${line}</p></body></html>`;
+const PAGE_DONE = page("You can close this window and return to agent-nexus.");
+const PAGE_FAILED = page("This sign-in did not go through. You can close this window and return to agent-nexus.");
 const PAGE_NOT_FOUND = page("Not found.");
 
 /** Binds 127.0.0.1 only, on an ephemeral port; the page never reflects request input. */

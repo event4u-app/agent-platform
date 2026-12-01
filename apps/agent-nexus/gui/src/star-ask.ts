@@ -1,11 +1,11 @@
 /** The GitHub-star ask, on agent-config's cadence (its ADR-301): the first ask
- *  a week after Agent Switch first ran here, then at most once per 30 days,
+ *  a week after Agent Nexus first ran here, then at most once per 30 days,
  *  stopped for good by the user's own word. Nothing is fetched — whether the
  *  user starred is what they told us, never a GitHub lookup. */
 
 export const REPO_URL = "https://github.com/event4u-app/agent-platform";
 export const REDDIT_POST_URL = "https://www.reddit.com/r/ClaudeCode/comments/1xjt9k7";
-export const SHARE_TEXT = "Agent Switch — keep several Claude Code, Codex and Antigravity accounts side by side, free & open source.";
+export const SHARE_TEXT = "Agent Nexus — keep several Claude Code, Codex and Antigravity accounts side by side, free & open source.";
 
 const DAY_MS = 24 * 60 * 60_000;
 export const STAR_ASK_FIRST_DELAY_MS = 7 * DAY_MS;

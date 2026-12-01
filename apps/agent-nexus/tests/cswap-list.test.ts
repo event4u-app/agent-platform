@@ -208,7 +208,7 @@ test("readCswapList reads only the cache: never fetch, never a credential", asyn
   } finally {
     globalThis.fetch = realFetch;
   }
-  // The number map is persisted next to the other agent-switch state.
+  // The number map is persisted next to the other agent-nexus state.
   const stored = JSON.parse(fs.readFileSync(path.join(HOME, C.CSWAP_NUMBERS_FILE), "utf8"));
   assert.equal(stored.numbers.alpha, 1);
 });
@@ -240,7 +240,7 @@ test("e2e: `--list --json` and `list --json --format cswap-v1` agree, within the
   try {
     seedFive(home, Date.now());
     cli(home, ["--list", "--json"]); // warm the OS file cache once
-    // The budget is for agent-switch's own work, so a bare `node` start on the
+    // The budget is for agent-nexus's own work, so a bare `node` start on the
     // same machine is subtracted: on a slow Windows runner the process start
     // alone takes most of 300 ms, on every attempt. Fastest of five each: the
     // other test files run beside this one, and on a shared runner one CPU spike

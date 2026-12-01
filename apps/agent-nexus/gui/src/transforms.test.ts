@@ -69,9 +69,9 @@ describe("trayTooltip", () => {
       routines: null,
       capturedAt: "x",
     };
-    expect(trayTooltip(active, usage)).toBe("agent-switch — claude/work · 55% used");
-    expect(trayTooltip(active, null)).toBe("agent-switch — claude/work");
-    expect(trayTooltip(null, null)).toBe("agent-switch — no active profile");
+    expect(trayTooltip(active, usage)).toBe("agent-nexus — claude/work · 55% used");
+    expect(trayTooltip(active, null)).toBe("agent-nexus — claude/work");
+    expect(trayTooltip(null, null)).toBe("agent-nexus — no active profile");
   });
 });
 
@@ -163,8 +163,8 @@ describe("worstLiveContextPct", () => {
 
 describe("contextTrayTooltip", () => {
   it("shows one number for the active profile, or the bare name when unknown", () => {
-    expect(contextTrayTooltip(82)).toBe("agent-switch — 82% context");
-    expect(contextTrayTooltip(null)).toBe("agent-switch");
+    expect(contextTrayTooltip(82)).toBe("agent-nexus — 82% context");
+    expect(contextTrayTooltip(null)).toBe("agent-nexus");
   });
 });
 

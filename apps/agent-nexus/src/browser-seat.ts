@@ -1,6 +1,6 @@
 /**
  * An account's browser seat — where its web sign-in lives — recorded as
- * `browser.json` beside `account.json` in the profile's own agent-switch folder
+ * `browser.json` beside `account.json` in the profile's own agent-nexus folder
  * (road-to-a-browser-that-opens-as-the-account, contract:
  * docs/contracts/browser-seat.md).
  *
@@ -306,19 +306,19 @@ export function planSignIn(seat: Seat | null, dir: string, deps: BrowserDeps): O
 export function refusalMessage(r: SeatRefusal, account: string, target: string): string {
   switch (r.code) {
     case "seat-none":
-      return `${account} has no browser seat (set to none). Give it one: agent-switch browser new-folder ${target}, or agent-switch browser link ${target} <browser> <profile-directory>`;
+      return `${account} has no browser seat (set to none). Give it one: agent-nexus browser new-folder ${target}, or agent-nexus browser link ${target} <browser> <profile-directory>`;
     case "agent-browser-unbuilt":
-      return `${account}'s seat is an Agent Browser profile, which agent-switch cannot open yet. Nothing was opened.`;
+      return `${account}'s seat is an Agent Browser profile, which agent-nexus cannot open yet. Nothing was opened.`;
     case "no-chromium":
-      return `No Chrome, Brave, Edge, Vivaldi or Chromium is installed, so ${account} has no browser of its own to open. Install one, or pass --browser <id> (see agent-switch browsers).`;
+      return `No Chrome, Brave, Edge, Vivaldi or Chromium is installed, so ${account} has no browser of its own to open. Install one, or pass --browser <id> (see agent-nexus browsers).`;
     case "browser-missing":
-      return `${account}'s browser ${r.browser} is not installed. Nothing was opened. Install it, or give the account another seat: agent-switch browser new-folder ${target} --browser <id>`;
+      return `${account}'s browser ${r.browser} is not installed. Nothing was opened. Install it, or give the account another seat: agent-nexus browser new-folder ${target} --browser <id>`;
     case "own-folder-missing":
-      return `${account}'s own browser folder ${r.path} is gone. Nothing was opened. Start a new one: agent-switch browser new-folder ${target}`;
+      return `${account}'s own browser folder ${r.path} is gone. Nothing was opened. Start a new one: agent-nexus browser new-folder ${target}`;
     case "linked-profile-missing":
-      return `${account}'s linked browser profile ${r.path} is gone. Nothing was opened. Link another one (agent-switch browser list) or: agent-switch browser unlink ${target}`;
+      return `${account}'s linked browser profile ${r.path} is gone. Nothing was opened. Link another one (agent-nexus browser list) or: agent-nexus browser unlink ${target}`;
     case "brand-mismatch":
-      return `${account}'s browser folder belongs to ${r.createdBy}; ${r.asked} cannot open it (each browser encrypts its sign-ins with its own key). Open it with ${r.createdBy}, or start a folder for ${r.asked}: agent-switch browser new-folder ${target} --browser ${r.asked}`;
+      return `${account}'s browser folder belongs to ${r.createdBy}; ${r.asked} cannot open it (each browser encrypts its sign-ins with its own key). Open it with ${r.createdBy}, or start a folder for ${r.asked}: agent-nexus browser new-folder ${target} --browser ${r.asked}`;
   }
 }
 
@@ -366,13 +366,13 @@ export function planLink(
   profileDirectory: string,
   deps: BrowserDeps & { read: (p: string) => string | null },
 ): { ok: true; seat: LinkedSeat } | { ok: false; error: string } {
-  if (!isIsolatable(browser)) return { ok: false, error: `${browser} opens, but agent-switch cannot choose a profile in it; link a Chrome, Brave, Edge, Vivaldi or Chromium profile.` };
+  if (!isIsolatable(browser)) return { ok: false, error: `${browser} opens, but agent-nexus cannot choose a profile in it; link a Chrome, Brave, Edge, Vivaldi or Chromium profile.` };
   if (!locateBrowser(browser, deps)) return { ok: false, error: `${browser} is not installed.` };
   const dataDir = nativeDataDir(browser, deps.platform, deps.home);
   const found = (dataDir && nativeProfiles(browser, deps)?.find((p) => p.directory === profileDirectory)) || null;
-  if (!dataDir || !found) return { ok: false, error: `${browser} has no profile "${profileDirectory}". See its profiles: agent-switch browser list` };
+  if (!dataDir || !found) return { ok: false, error: `${browser} has no profile "${profileDirectory}". See its profiles: agent-nexus browser list` };
   const other = linkConflict(rows, provider, name, browser, dataDir, profileDirectory);
-  if (other) return { ok: false, error: `${browser} profile "${found.name}" is already linked to ${provider}/${other}; one browser profile holds one sign-in. Unlink it there first: agent-switch browser unlink ${other}${provider === "claude" ? "" : ` --provider ${provider}`}` };
+  if (other) return { ok: false, error: `${browser} profile "${found.name}" is already linked to ${provider}/${other}; one browser profile holds one sign-in. Unlink it there first: agent-nexus browser unlink ${other}${provider === "claude" ? "" : ` --provider ${provider}`}` };
   return { ok: true, seat: { kind: "linked", browser, dataDir, profileDirectory, profileName: found.name, profileEmail: found.email, witness: null } };
 }
 

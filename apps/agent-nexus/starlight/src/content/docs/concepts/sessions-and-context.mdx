@@ -13,9 +13,9 @@ own session files, on your machine. No API calls are involved.
 ## Every session, per account
 
 ```bash
-agent-switch sessions             # recent and running sessions, grouped by account
-agent-switch sessions work        # one account
-agent-switch sessions --recent 20 # more history
+agent-nexus sessions             # recent and running sessions, grouped by account
+agent-nexus sessions work        # one account
+agent-nexus sessions --recent 20 # more history
 ```
 
 Running sessions are marked. For Claude Code, a running session also shows:
@@ -45,7 +45,7 @@ this:
 | `off` | Starts without comment. |
 
 ```bash
-agent-switch guard block
+agent-nexus guard block
 ```
 
 A `claude` started inside a running session counts as part of it, not as a
@@ -56,7 +56,7 @@ out. To allow one duplicate start on purpose, set
 ## Context alerts <Badge text="Claude only" variant="note" />
 
 ```bash
-agent-switch alerts on --threshold 80,95
+agent-nexus alerts on --threshold 80,95
 ```
 
 When a running session's context passes a threshold, the background service
@@ -67,7 +67,7 @@ For precise session state, install Agent Nexus's hooks into an account's
 Claude Code settings:
 
 ```bash
-agent-switch hooks install work
+agent-nexus hooks install work
 ```
 
 They report when a session starts, stops, compacts or waits at a usage limit,
@@ -83,11 +83,11 @@ counts and folders, never what you or Claude wrote.
 | `Notification` | that Claude waits for you, or for a usage limit to reset |
 | `SubagentStart`, `SubagentStop` | the subagent's id, type and working folder, under its session |
 
-Each event starts one short `agent-switch` process: about 45 ms and 40 ms of
+Each event starts one short `agent-nexus` process: about 45 ms and 40 ms of
 CPU on an Apple-silicon Mac, 4 CPU seconds per 100 events. With the `as-hook`
-relay from the release page in place (`agent-switch hooks relay <file>`), a
+relay from the release page in place (`agent-nexus hooks relay <file>`), a
 running Agent Nexus takes the event in about 5 ms instead, and the relay falls
-back to `agent-switch` when the app is not running. The hooks are
+back to `agent-nexus` when the app is not running. The hooks are
 added next to your own and removed cleanly with `hooks uninstall`. They run in
 the background, so a turn never waits for them. Run `hooks install` again after
 an update to pick up new events; `hooks status` also brings hooks installed by
@@ -97,7 +97,7 @@ Codex accounts get the same hooks in their own `hooks.json`, next to any hooks
 you have there:
 
 ```bash
-agent-switch hooks install work --provider codex
+agent-nexus hooks install work --provider codex
 ```
 
 They report when a Codex session starts, ends a turn and ends, with its working
@@ -110,8 +110,8 @@ added or removed later changes the hooks, so Codex asks once more.
 ## Compacting from outside <Badge text="macOS & Linux" variant="caution" />
 
 ```bash
-agent-switch run work --tmux    # start a session in a managed tmux pane
-agent-switch compact work       # later: type /compact into it
+agent-nexus run work --tmux    # start a session in a managed tmux pane
+agent-nexus compact work       # later: type /compact into it
 ```
 
 `compact` only types into a pane that Agent Nexus started with `run --tmux`.

@@ -73,7 +73,7 @@ test("no wrapper swallows stderr — the guard has to be able to speak", () => {
   for (const shell of ["zsh", "bash", "fish", "powershell"] as const) {
     const script = shellenvScript(shell);
     for (const line of script.split("\n")) {
-      if (!line.includes("agent-switch dir")) continue;
+      if (!line.includes("agent-nexus dir")) continue;
       assert.doesNotMatch(line, /2>\/dev\/null|2>\$null/, `${shell}: ${line.trim()}`);
     }
   }
@@ -83,22 +83,22 @@ test("wrappers block on the guard's exit code and on nothing else", () => {
   const posix = shellenvScript("zsh");
   assert.match(posix, /rc=\$\?/);
   assert.match(posix, /if \[ \$rc -eq 86 \]; then return \$rc; fi/);
-  // No generic failure branch — a broken/missing agent-switch must fall through.
+  // No generic failure branch — a broken/missing agent-nexus must fall through.
   assert.doesNotMatch(posix, /\$rc -ne 0/);
 
   assert.match(shellenvScript("fish"), /test \$rc -eq 86/);
   assert.match(shellenvScript("powershell"), /\$LASTEXITCODE -eq 86/);
 });
 
-test("an uninstalled agent-switch falls straight through to the real binary", () => {
+test("an uninstalled agent-nexus falls straight through to the real binary", () => {
   assert.match(shellenvScript("zsh"), /as="\$\(__agent_switch_bin\)"\n\s*\[ -n "\$as" \] \|\| \{ command claude "\$@"; return; \}/);
   assert.match(shellenvScript("fish"), /if test -z "\$as"/);
   assert.match(shellenvScript("powershell"), /if \(-not \$as\) \{ & \$exe\.Source @args; return \}/);
 });
 
-test("wrappers call the CLI the running app activated, else agent-switch on PATH", () => {
+test("wrappers call the CLI the running app activated, else agent-nexus on PATH", () => {
   assert.match(shellenvScript("zsh"), /active-cli/);
-  assert.match(shellenvScript("zsh"), /command -v agent-switch >\/dev\/null 2>&1/);
+  assert.match(shellenvScript("zsh"), /command -v agent-nexus >\/dev\/null 2>&1/);
   assert.match(shellenvScript("fish"), /active-cli/);
   assert.match(shellenvScript("powershell"), /active-cli/);
 });
@@ -106,7 +106,7 @@ test("wrappers call the CLI the running app activated, else agent-switch on PATH
 test("D29: the PowerShell asw has no POSIX `command` builtin", () => {
   const ps = shellenvScript("powershell");
   const asw = ps.slice(ps.indexOf("function asw {"));
-  assert.doesNotMatch(asw, /\bcommand agent-switch\b/, "`command` is not a PowerShell builtin");
+  assert.doesNotMatch(asw, /\bcommand agent-nexus\b/, "`command` is not a PowerShell builtin");
   assert.match(asw, /__agent_switch list/);
 });
 
@@ -128,7 +128,7 @@ test("PowerShell: the shell the user runs is asked first", () => {
   assert.deepEqual(powershellOrder({}), ["pwsh", "powershell"]);
 });
 
-test("POSIX: claude runs through launch when dir says it can, and falls back to the plain start on 87 or an older agent-switch", { skip: process.platform === "win32" ? "POSIX shell" : false }, async () => {
+test("POSIX: claude runs through launch when dir says it can, and falls back to the plain start on 87 or an older agent-nexus", { skip: process.platform === "win32" ? "POSIX shell" : false }, async () => {
   const fs = await import("node:fs");
   const os = await import("node:os");
   const { spawnSync } = await import("node:child_process");
@@ -136,8 +136,8 @@ test("POSIX: claude runs through launch when dir says it can, and falls back to 
   const bin = path.join(root, "bin");
   fs.mkdirSync(bin);
   const log = path.join(root, "log");
-  // agent-switch stand-in: `dir` answers per $DIR_OUT, `launch` logs its argv and exits $LAUNCH_RC.
-  fs.writeFileSync(path.join(bin, "agent-switch"), `#!/bin/sh
+  // agent-nexus stand-in: `dir` answers per $DIR_OUT, `launch` logs its argv and exits $LAUNCH_RC.
+  fs.writeFileSync(path.join(bin, "agent-nexus"), `#!/bin/sh
 case "$1" in
   dir) echo "dir $*" >> "${log}"; printf '%s\\n' "$DIR_OUT" ;;
   launch) echo "launch $*" >> "${log}"; exit "$LAUNCH_RC" ;;
@@ -157,7 +157,7 @@ esac
   assert.deepEqual(run("launch:/as/cfg", 3), ["dir dir --provider claude --guard --launch", "launch launch claude --config-dir /as/cfg -- -p two words", "rc=3"]);
   // Plain plan: the old start, on the same config dir.
   assert.deepEqual(run("launch:/as/cfg", 87).slice(1), ["launch launch claude --config-dir /as/cfg -- -p two words", "claude cfg=/as/cfg args=-p two words", "rc=0"]);
-  // An older agent-switch ignores --launch and prints the bare dir: launch is never called.
+  // An older agent-nexus ignores --launch and prints the bare dir: launch is never called.
   assert.deepEqual(run("/as/cfg", 0).slice(1), ["claude cfg=/as/cfg args=-p two words", "rc=0"]);
   fs.rmSync(root, { recursive: true, force: true });
 });

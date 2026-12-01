@@ -152,7 +152,7 @@ describe("safeHref", () => {
     ["data:text/html,<script>", null],
     ["file:///etc/passwd", null],
     ["vbscript:x", null],
-    ["agent-switch://open", null],
+    ["agent-nexus://open", null],
     ["//evil.com/x", null],
     ["./README.md", null],
     ["#top", null],

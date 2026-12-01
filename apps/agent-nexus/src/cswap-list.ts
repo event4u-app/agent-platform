@@ -1,6 +1,6 @@
 /**
  * claude-swap list schema v1 — the account list CodexBar and ccdeck read from
- * `cswap --list --json`, emitted for agent-switch's Claude profiles (roadmap
+ * `cswap --list --json`, emitted for agent-nexus's Claude profiles (roadmap
  * road-to-the-rows-where-others-lead, Phase 2, decision D2).
  *
  * Read-only by design: `supportsAccountSwitching` is always false, so a

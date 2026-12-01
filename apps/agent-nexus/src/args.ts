@@ -84,7 +84,7 @@ const VALUE_FLAGS = new Set([
   "index",
   "since",
   // `mail add imap --preset P | --host H --port N --user U --address A`: an IMAP login mailbox's connection.
-  // `login --window browser`: the account's browser instead of Agent Switch's sign-in window.
+  // `login --window browser`: the account's browser instead of Agent Nexus's sign-in window.
   "window",
   "preset",
   "host",
@@ -147,7 +147,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
  * general parser. Strip only `--provider <val>` and `--cwd <dir>` (before any
  * bare `--`), take the name, pass the rest.
  */
-/** `agent-switch exec [--provider P] [--exclude a,b] [--plain] [--] <args…>` —
+/** `agent-nexus exec [--provider P] [--exclude a,b] [--plain] [--] <args…>` —
  *  start the provider's binary on the account `dir` resolves, for callers that
  *  are not a shell (a subprocess never sees the shellenv wrapper function). */
 export interface ExecArgs {

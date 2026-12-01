@@ -4,7 +4,7 @@
  *
  *   npm --prefix gui run v31-chat
  *
- * A seeded home, the real CLI (`agent-switch bridge`) and a stand-in Claude
+ * A seeded home, the real CLI (`agent-nexus bridge`) and a stand-in Claude
  * that replays a recorded session (fake-claude.mjs). In the browser: the
  * palette's "New session in chat view", a message, the approval card, "Allow
  * once", the answer. Then the chat board at 1440×900 in three themes with the

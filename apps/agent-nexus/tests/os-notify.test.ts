@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { buildOsNotifyCommand, osNotify } from "../src/os-notify.js";
 
 test("buildOsNotifyCommand: macOS sends nothing — an osascript notification would show as Script Editor", () => {
-  // Desktop notices on macOS come from the Agent Switch app itself, or from no one.
+  // Desktop notices on macOS come from the Agent Nexus app itself, or from no one.
   assert.equal(buildOsNotifyCommand("darwin", "Auto-switch", "moved to privat"), null);
 });
 

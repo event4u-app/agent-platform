@@ -194,7 +194,7 @@ export class Store {
     const { user_version } = db.get<{ user_version: number }>("PRAGMA user_version")!;
     if (user_version > STORE_SCHEMA_VERSION) {
       db.close();
-      throw new Error(`store ${file} has schema ${user_version}; this agent-switch knows ${STORE_SCHEMA_VERSION}`);
+      throw new Error(`store ${file} has schema ${user_version}; this agent-nexus knows ${STORE_SCHEMA_VERSION}`);
     }
     if (user_version < STORE_SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${STORE_SCHEMA_VERSION}`);
     return new Store(db, file);

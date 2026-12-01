@@ -6,7 +6,7 @@
  * client as not confidential.
  *
  * No app is built in (owner, 2026-11-29: no publisher yet). A machine can name
- * its own in `login-mail-apps.json` under the agent-switch home — no secret in
+ * its own in `login-mail-apps.json` under the agent-nexus home — no secret in
  * it, only public client ids — and the one-click way works there. Without one,
  * the settings page offers Mail on this Mac and IMAP only.
  *

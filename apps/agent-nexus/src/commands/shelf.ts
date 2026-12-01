@@ -2,7 +2,7 @@
  * The Changes window's Shelf, Stash and Rollback (owner, 2026-11-27, after
  * PhpStorm's Commit tool window).
  *
- * The Shelf is Agent Switch's own: copies of files under
+ * The Shelf is Agent Nexus's own: copies of files under
  * `<root>/shelf/<folder>/<entry>/`, so it works without git. In a git
  * repository shelving rolls the files back to HEAD afterwards. In a folder
  * without git a full snapshot is the base the Changes list compares against

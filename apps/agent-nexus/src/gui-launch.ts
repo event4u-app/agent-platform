@@ -1,5 +1,5 @@
 /**
- * `agent-switch gui` — launch the desktop tray GUI.
+ * `agent-nexus gui` — launch the desktop tray GUI.
  *
  * The GUI is a native (Tauri) binary. Rather than ship it through npm, this
  * downloads the prebuilt artifact from the matching GitHub Release on first
@@ -252,7 +252,7 @@ async function ensureGuiArtifact(spec: { match: RegExp; kind: GuiKind }): Promis
     if (fallback) return fallback;
     throw new Error(
       `no GUI build for ${process.platform}/${process.arch} could be downloaded, and none is cached yet.\n` +
-        `Check the connection to github.com and run \`agent-switch gui\` again.`,
+        `Check the connection to github.com and run \`agent-nexus gui\` again.`,
     );
   }
   // An older release's build (this version's still running) is filed under ITS

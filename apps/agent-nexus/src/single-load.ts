@@ -4,7 +4,7 @@
  * Several sessions on one profile are legitimate, so the default only warns;
  * refusing is an opt-in (`guard block`).
  *
- * The problem it solves: `agent-switch use` writes a GLOBAL active pointer and
+ * The problem it solves: `agent-nexus use` writes a GLOBAL active pointer and
  * the shell wrapper re-resolves it on every invocation, so nothing stops two
  * terminals from starting `claude` on the same profile. Two live sessions on
  * one account share its rate-limit windows and both refresh one rotating OAuth
@@ -52,7 +52,7 @@ export const OVERRIDE_ENV = "AGENT_SWITCH_ALLOW_DUPLICATE";
 
 /** Exit code the wrapper keys on. Distinct from every generic failure (1, 2,
  *  127 …) so the wrapper blocks on a REFUSAL and never on a missing or older
- *  `agent-switch` — fail-open is deliberate: this tool must never be the reason
+ *  `agent-nexus` — fail-open is deliberate: this tool must never be the reason
  *  a user cannot start their assistant. */
 export const GUARD_REFUSED_EXIT = 86;
 
@@ -255,7 +255,7 @@ export function renderGuardMessage(input: MessageInput): string {
     const rows: [string, string][] = [];
 
     rows.push([
-      `agent-switch use ${alternatives.length > 0 ? alternatives[0] : "<other-profile>"}`,
+      `agent-nexus use ${alternatives.length > 0 ? alternatives[0] : "<other-profile>"}`,
       alternatives.length > 1
         ? `switch to a free account — also free: ${alternatives.slice(1).join(", ")}`
         : alternatives.length === 1
@@ -273,8 +273,8 @@ export function renderGuardMessage(input: MessageInput): string {
         : [`${OVERRIDE_ENV}=1 ${binary}`, "start it anyway, this once"],
     );
 
-    rows.push(["agent-switch guard warn", "warn instead of refusing, from now on"]);
-    rows.push(["agent-switch guard off", "turn the guard off entirely"]);
+    rows.push(["agent-nexus guard warn", "warn instead of refusing, from now on"]);
+    rows.push(["agent-nexus guard off", "turn the guard off entirely"]);
 
     lines.push("", "Ways forward:", ...actionTable(rows));
   }

@@ -72,6 +72,43 @@ test("npm: the Switch package under the prefix of an agent-nexus command on PATH
   assert.doesNotMatch(msg, /keeps your accounts/);
 });
 
+test("npm: a Switch without the bridge is told to update, since it would run its own service", () => {
+  const { env } = machine("darwin", MAC, { env: onPath, files: { ...otherCli, ...brewBin } });
+  const msg = O.refusal(O.findProduct(env))!;
+  assert.match(msg, /does not pass its commands on to Agent Nexus/);
+  assert.match(msg, /npm install -g @event4u\/agent-switch@latest/);
+});
+
+test("npm: a Switch that passes its commands on to Nexus blocks nothing, also beside its service and app", () => {
+  const plistFile = `${MAC}/Library/LaunchAgents/com.event4u.agent-switch.plist`;
+  const args = ["/opt/homebrew/bin/node", `${OTHER_DIR}/dist/index.js`, "service", "run"];
+  const files = { ...otherCli, ...brewBin, [`${OTHER_DIR}/${O.BRIDGE_FILE.join("/")}`]: "", [plistFile]: plist("com.event4u.agent-switch", args) };
+  const { env } = machine("darwin", MAC, { env: onPath, files });
+  const found = O.findProduct(env);
+  assert.equal(found.find((f) => f.what.startsWith("npm package"))?.bridge, true);
+  assert.ok(found.some((f) => f.what.startsWith("background service")), "the service is still found");
+  assert.equal(O.refusal(found), null);
+  assert.deepEqual(O.leftoverNotes(found), ["note: Agent Switch is installed too; it passes its commands on to Agent Nexus, which does the switching."]);
+
+  const win = machine("win32", "C:\\Users\\u", { files: { "C:\\Users\\u\\.npmrc": "prefix=C:\\npm\n", "C:\\npm\\node_modules\\@event4u\\agent-switch\\package.json": pkg(O.SWITCH.npm), "C:\\npm\\node_modules\\@event4u\\agent-switch\\dist\\nexus-bridge.js": "" } });
+  assert.equal(O.refusal(O.findProduct(win.env)), null, "the bridge file is found in Windows spelling too");
+});
+
+test("npm: an older Switch under another prefix still blocks beside a bridged one", () => {
+  const nvm = `${MAC}/.nvm/versions/node/v20/lib/node_modules/@event4u/agent-switch`;
+  const files = { ...otherCli, ...brewBin, [`${OTHER_DIR}/${O.BRIDGE_FILE.join("/")}`]: "", [`${nvm}/package.json`]: pkg(O.SWITCH.npm) };
+  const msg = O.refusal(O.findProduct(machine("darwin", MAC, { env: onPath, files }).env));
+  assert.ok(msg && msg.includes(nvm), "the old package is named");
+  assert.ok(!msg!.includes(`: ${OTHER_DIR}\n`), "the bridged one is not");
+});
+
+test("npm: with AGENT_SWITCH_BRIDGE=off a bridged Switch keeps its commands, so it blocks", () => {
+  const files = { ...otherCli, ...brewBin, [`${OTHER_DIR}/${O.BRIDGE_FILE.join("/")}`]: "" };
+  const found = O.findProduct(machine("darwin", MAC, { env: { ...onPath, AGENT_SWITCH_BRIDGE: "off" }, files }).env);
+  assert.equal(found[0].bridge, undefined);
+  assert.match(O.refusal(found)!, /does not pass its commands on/);
+});
+
 test("npm: a prefix from ~/.npmrc is searched, on Windows under node_modules directly", () => {
   const { env } = machine("darwin", MAC, { files: { [`${MAC}/.npmrc`]: "prefix=~/.npm-global\n", [`${MAC}/.npm-global/lib/node_modules/@event4u/agent-switch/package.json`]: pkg(O.SWITCH.npm) } });
   assert.equal(O.findProduct(env)[0]?.state, "installed");
@@ -283,4 +320,14 @@ test("this product's own installs are never reported", () => {
     },
   });
   assert.deepEqual(O.findProduct(env), []);
+});
+
+test("beside-switch: nothing installed, an old package, a bridged package, and leftovers that run nothing", () => {
+  const npmPkg = (extra: object = {}) => ({ state: "installed" as const, what: "npm package @event4u/agent-switch", where: "/x", remove: "npm uninstall -g @event4u/agent-switch", ...extra });
+  assert.deepEqual(O.besideSwitch([]), { installed: false, bridged: false, remove: null });
+  assert.deepEqual(O.besideSwitch([npmPkg()]), { installed: true, bridged: false, remove: "npm uninstall -g @event4u/agent-switch" });
+  assert.deepEqual(O.besideSwitch([npmPkg({ bridge: true })]), { installed: true, bridged: true, remove: "npm uninstall -g @event4u/agent-switch" });
+  const app = { state: "installed" as const, what: "desktop app Agent Switch", where: "/Applications/Agent Switch.app", remove: "drag it to the Trash" };
+  assert.deepEqual(O.besideSwitch([app]), { installed: true, bridged: false, remove: null }, "an app alone counts, but has no npm line");
+  assert.deepEqual(O.besideSwitch([{ ...npmPkg(), state: "stale" }, { ...app, cache: true }]), { installed: false, bridged: false, remove: null }, "a stale trace or a cached copy is not an install");
 });

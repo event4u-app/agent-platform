@@ -38,7 +38,7 @@ describe("Tools (spec §10.4)", () => {
         below={<p>agent-config card</p>}
       />,
     );
-    expect(screen.getByText("What Agent Switch runs, which version, and what's new. Updates never touch running sessions.")).toBeTruthy();
+    expect(screen.getByText("What Agent Nexus runs, which version, and what's new. Updates never touch running sessions.")).toBeTruthy();
     expect(screen.getByText("/usr/local/bin/claude")).toBeTruthy();
     expect(screen.getByText("up to date")).toBeTruthy();
     expect(screen.getByText("latest unknown")).toBeTruthy();
@@ -66,8 +66,8 @@ describe("Tools (spec §10.4)", () => {
       />,
     );
     expect(screen.queryByRole("button", { name: /Install|Update to/ })).toBeNull();
-    expect(screen.getByText("not installed").closest("[title]")?.getAttribute("title")).toBe("Agent Switch cannot install this one. In a terminal: brew install agy");
-    expect(screen.getByText("1.1 available").closest("[title]")?.getAttribute("title")).toBe("Agent Switch cannot update this one; update it the way you installed it");
+    expect(screen.getByText("not installed").closest("[title]")?.getAttribute("title")).toBe("Agent Nexus cannot install this one. In a terminal: brew install agy");
+    expect(screen.getByText("1.1 available").closest("[title]")?.getAttribute("title")).toBe("Agent Nexus cannot update this one; update it the way you installed it");
   });
 
   it("Check now says it is checking and cannot be pressed twice", () => {

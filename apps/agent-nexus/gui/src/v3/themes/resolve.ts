@@ -30,7 +30,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
 };
 
 /** Migration from 2.11's `agent-switch-theme` (light | dark | system):
- *  the mode is kept, the palette stays the shipped Agent Switch one, so an
+ *  the mode is kept, the palette stays the shipped Agent Nexus one, so an
  *  update never changes what a user already sees. New installs get Darcula. */
 export function migrate(old: string | null): Appearance {
   if (old === "light" || old === "dark" || old === "system") {

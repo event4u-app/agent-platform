@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting & FAQ
-description: Fixes for the common agent-switch problems — the wrong account, sign-in needed, unknown usage, a silent shell wrapper, API keys, VS Code and cmd.exe.
+description: Fixes for the common agent-nexus problems — the wrong account, sign-in needed, unknown usage, a silent shell wrapper, API keys, VS Code and cmd.exe.
 ---
 
 import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
@@ -8,41 +8,41 @@ import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
 Start with the self-check. It names most problems and prints the fix:
 
 ```bash
-agent-switch doctor
+agent-nexus doctor
 ```
 
 ### A session started on the wrong account
 
-Ask agent-switch what it would pick here, and why:
+Ask agent-nexus what it would pick here, and why:
 
 ```bash
-agent-switch dir --json      # the pick for this folder, with every reason
-agent-switch picks           # what earlier starts actually chose
-agent-switch mappings        # your folder rules
+agent-nexus dir --json      # the pick for this folder, with every reason
+agent-nexus picks           # what earlier starts actually chose
+agent-nexus mappings        # your folder rules
 ```
 
 Then check, in this order:
 
 1. **A folder rule wins.** A rule for this folder or any parent folder decides
-   first. Remove it with `agent-switch unmap <dir>`, or pause it with
-   `agent-switch map --pause <dir>`.
+   first. Remove it with `agent-nexus unmap <dir>`, or pause it with
+   `agent-nexus map --pause <dir>`.
 2. **Without a rule the start is balanced.** It goes to the account that would
    lose the most of its remaining limit at its next reset — not necessarily
    your preferred account. `use` sets a preference, not a pin.
 3. **Balancing needs fresh usage.** Only numbers from the last 10 minutes count.
-   Without them, the start uses your preferred account (`agent-switch current`).
+   Without them, the start uses your preferred account (`agent-nexus current`).
    Keep them fresh with the background service:
 
    ```bash
-   agent-switch service install
-   agent-switch service status
+   agent-nexus service install
+   agent-nexus service status
    ```
 
 4. **An account at its limit is skipped.** Limit protection (default 98%) keeps
-   starts off it. See `agent-switch protection`.
+   starts off it. See `agent-nexus protection`.
 
-To always use one account, start it by name: `agent-switch run work`, or pin
-the folder: `agent-switch map work`. See
+To always use one account, start it by name: `agent-nexus run work`, or pin
+the folder: `agent-nexus map work`. See
 [Which account a session uses](/agent-platform/agent-nexus/concepts/which-account/).
 
 ### "Sign-in needed"
@@ -50,8 +50,8 @@ the folder: `agent-switch map work`. See
 The account's login ran out or was signed out. Sign it in again:
 
 ```bash
-agent-switch auth-status     # connected · expiring · sign-in-needed · unknown · lent
-agent-switch login work
+agent-nexus auth-status     # connected · expiring · sign-in-needed · unknown · lent
+agent-nexus login work
 ```
 
 For a Codex account add `--provider codex`. With the background service and
@@ -65,7 +65,7 @@ a balanced start skips it and `dir --json` says *"shares its login with the
 default install"*. Give it its own login once:
 
 ```bash
-agent-switch login work
+agent-nexus login work
 ```
 
 That clears the mark. `doctor` lists every account in this state.
@@ -73,8 +73,8 @@ That clears the mark. `doctor` lists every account in this state.
 ### Usage shows "unknown"
 
 - **The background service is not running.** Usage comes from what the service
-  or the desktop app last read. Check with `agent-switch service status`; start
-  it with `agent-switch service install`.
+  or the desktop app last read. Check with `agent-nexus service status`; start
+  it with `agent-nexus service install`.
 - **The account is signed out.** See [Sign-in needed](#sign-in-needed).
 - **It is an Antigravity account.** Antigravity has no usage readout, so it has
   no meters and is never balanced.
@@ -87,12 +87,12 @@ That clears the mark. `doctor` lists every account in this state.
 loaded.
 
 ```bash
-agent-switch shellenv install
+agent-nexus shellenv install
 ```
 
 Then **open a new terminal** (the current one has not read the change).
-`agent-switch doctor` confirms it with *"Shell integration installed"*. If
-`doctor` says *"agent-switch is not on PATH"*, install the CLI globally:
+`agent-nexus doctor` confirms it with *"Shell integration installed"*. If
+`doctor` says *"agent-nexus is not on PATH"*, install the CLI globally:
 `npm install -g @event4u/agent-nexus`.
 
 ### My terminal session keeps running after I closed the window
@@ -100,9 +100,9 @@ Then **open a new terminal** (the current one has not read the change).
 With `terminal-sync` on, a `claude` or `codex` typed in your terminal runs in
 Agent Nexus, and the terminal is only one window onto it. Closing that window
 leaves the session running, like any session started in the app. Join it again
-with `agent-switch host attach <session>` (`agent-switch host list` shows it),
+with `agent-nexus host attach <session>` (`agent-nexus host list` shows it),
 end it in the app, or end the program with `/exit`. To keep terminal starts in
-the terminal only: `agent-switch terminal-sync off`.
+the terminal only: `agent-nexus terminal-sync off`.
 
 ### An API key overrides my account
 
@@ -118,22 +118,22 @@ a new terminal.
 The Claude Code extension for VS Code ignores `CLAUDE_CONFIG_DIR`, so folder
 rules and accounts do not reach it. Use `claude` in VS Code's terminal instead.
 For Codex in VS Code on macOS, start VS Code on an account with
-`agent-switch open codex-ide work`; see
+`agent-nexus open codex-ide work`; see
 [Desktop apps & launchers](/agent-platform/agent-nexus/guides/desktop-apps-and-launchers/).
 
 ### Windows: nothing happens in cmd.exe
 
 There is no shell integration for cmd.exe. Use PowerShell
-(`agent-switch shellenv install`), or start each session by name:
+(`agent-nexus shellenv install`), or start each session by name:
 
 ```bat
-agent-switch run work
-agent-switch run work --provider codex
+agent-nexus run work
+agent-nexus run work --provider codex
 ```
 
 ### macOS says the app can't be opened
 
-`agent-switch gui` downloads the app itself, so it carries no download
+`agent-nexus gui` downloads the app itself, so it carries no download
 quarantine and should open directly. This message comes from the **installers**
 (`.dmg`) on the release page, which are not code-signed yet. Open **System
 Settings › Privacy & Security** and click **Open Anyway**, or run:
@@ -147,13 +147,13 @@ anyway**. See [Install](/agent-platform/agent-nexus/start-here/install/).
 
 ### Two terminals ended up on the same account
 
-That account now has two sessions sharing one limit. `agent-switch guard` shows
+That account now has two sessions sharing one limit. `agent-nexus guard` shows
 the policy and what is running. With `guard block`, a second plain start moves
 to a free account instead. See [Sessions & context](/agent-platform/agent-nexus/concepts/sessions-and-context/).
 
 ### Is this allowed by the provider's terms?
 
-agent-switch signs every account in through the provider's own login and starts
+agent-nexus signs every account in through the provider's own login and starts
 the provider's own tool. It does not proxy requests, pool free accounts, or hold
 logins for anyone else. What it does and does not do is listed in
 [Non-goals](/agent-platform/agent-nexus/trust/non-goals/). Whether your own use fits your

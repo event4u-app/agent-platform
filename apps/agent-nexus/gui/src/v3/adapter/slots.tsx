@@ -82,7 +82,7 @@ function legacyScreen(section: SettingsSection, nav: SettingsNav): ReactNode {
   }
 }
 
-/** The session body: Agent Switch's own terminal for a hosted session, the
+/** The session body: Agent Nexus's own terminal for a hosted session, the
  *  facts and a focus button for one in the user's terminal (D-mirror). */
 export function SessionBody({ sessionKey, row, hosted, ownView = "chat", vars, followTheme, where, onFocus, onExit }: { sessionKey: string; row: SessionRow | undefined; hosted: boolean; ownView?: "terminal" | "chat"; vars: Record<string, string>; followTheme: boolean; where: string; /** Focus reaches its terminal: the read-only view says so where it cannot answer. Focus and Take over themselves are in ⋯ (proposal C). */ onFocus: (() => void) | null; onExit: () => void }) {
   if (hosted) return <HostedTerminal sessionKey={sessionKey} vars={vars} followTheme={followTheme} backend={tauriBackend} onExit={onExit} title={row?.summary ?? undefined} promptStrip={(line) => <TerminalPromptStrip sessionKey={sessionKey} line={line} />} />;
@@ -142,7 +142,7 @@ export function ReadOnlyTimeline({ t, row, where, focusable = false, terminal, s
     </p>
   ) : t.newerThanFixtures && getDevMode() ? (
     <p role="status" className="shrink-0 border-b border-ac-line bg-ac-info-tint px-4 py-1.5 text-xs text-ac-info-text">
-      Claude Code {t.version} is newer than the versions Agent Switch was tested with — some steps may show as not shown. Focus the terminal to see everything.
+      Claude Code {t.version} is newer than the versions Agent Nexus was tested with — some steps may show as not shown. Focus the terminal to see everything.
     </p>
   ) : null;
   const notice = earlier || state ? (

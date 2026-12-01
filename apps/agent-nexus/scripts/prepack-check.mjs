@@ -3,7 +3,7 @@
 // runnable executable. `tsc` emits dist/index.js as 0644 with no execute bit;
 // the build chmods it, but a registry install then relies on that bit being in
 // the tarball (npm does not reliably re-chmod bin targets on install — a 0644
-// bin lands on the user's machine and `agent-switch` fails with "permission
+// bin lands on the user's machine and `agent-nexus` fails with "permission
 // denied"). This runs on `npm pack` and `npm publish` (after `prepare`), so a
 // missing shebang or execute bit fails fast instead of shipping a broken CLI.
 

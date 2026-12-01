@@ -84,7 +84,7 @@ test("`usage` guards: unknown subcommand, unknown --profile, and no profiles all
     seedProfile(home, "claude", "work", FIXTURE);
     assert.throws(
       () => runCli(home, ["usage", "bogus"]),
-      (err: any) => err.status === 1 && /usage: agent-switch usage history/.test(String(err.stderr)),
+      (err: any) => err.status === 1 && /usage: agent-nexus usage history/.test(String(err.stderr)),
     );
     assert.throws(
       () => runCli(home, ["usage", "history", "--profile", "nope"]),

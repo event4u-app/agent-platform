@@ -128,7 +128,7 @@ export function planRepair(rows: AccountRow[]): RepairPlan {
 }
 
 export function loginCommand(provider: ProviderId, name: string): string {
-  return `agent-switch login ${provider === "claude" ? "" : `--provider ${provider} `}${name}`;
+  return `agent-nexus login ${provider === "claude" ? "" : `--provider ${provider} `}${name}`;
 }
 
 export interface RepairOutcome {

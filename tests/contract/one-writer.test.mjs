@@ -1,6 +1,8 @@
 // Both products keep their data in one state folder. Only one background service
 // may write it at a time, whichever product it belongs to, also when both start
-// at the same moment.
+// at the same moment. Agent Switch steps aside beside a running Agent Nexus;
+// Agent Nexus, beside a running Agent Switch, waits without writing for it to step
+// down (R20 in road-to-one-platform-repo.md), so a waiting Nexus is no writer.
 //
 // Run through the isolated runner, which blocks service and keychain tools.
 import assert from "node:assert/strict";
@@ -40,6 +42,8 @@ async function until(condition, ms = 20_000) {
 }
 
 const owner = (state) => Number(fs.readFileSync(path.join(state, "daemon.pid"), "utf8").trim());
+const WAITING = /waiting for it to step down/;
+const stepsAside = (r) => r.exited || (r.module === "agent-nexus" && WAITING.test(r.output));
 
 for (const [first, second] of [
   ["agent-switch", "agent-nexus"],
@@ -51,16 +55,20 @@ for (const [first, second] of [
     assert.ok(await until(() => fs.existsSync(path.join(state, "daemon.pid")) && owner(state) === a.child.pid), a.output);
 
     const b = start(t, second, env);
-    assert.ok(await until(() => b.exited), `${second} kept running:\n${b.output}`);
-    assert.match(b.output, /already running/);
+    assert.ok(await until(() => stepsAside(b)), `${second} kept running:\n${b.output}`);
+    // On Windows Nexus cannot tell which product holds the lock, so it exits as
+    // before instead of waiting (F8 in road-to-nexus-beside-switch.md).
+    assert.match(b.output, second === "agent-nexus" && process.platform !== "win32" ? WAITING : /already running/);
+    await sleep(500);
     assert.equal(a.exited, false, a.output);
     assert.equal(owner(state), a.child.pid);
   });
 }
 
+// A record of Agent Nexus fences Agent Switch. A record of Agent Switch fences
+// nothing: beside it, Agent Nexus does the switching (O7).
 for (const [ownerModule, otherModule] of [
   ["agent-nexus", "agent-switch"],
-  ["agent-switch", "agent-nexus"],
 ]) {
   test(`with the state folder owned by ${ownerModule}, ${otherModule}'s service never writes, also when it starts first`, { timeout: 60_000 }, async (t) => {
     const { state, env } = emptyState();
@@ -74,9 +82,25 @@ for (const [ownerModule, otherModule] of [
   });
 }
 
+test("with the state folder owned by agent-switch, agent-nexus's service writes: beside Switch it does the switching", { timeout: 60_000 }, async (t) => {
+  const { state, env } = emptyState();
+  fs.writeFileSync(path.join(state, "owner.json"), JSON.stringify({ v: 1, product: "@event4u/agent-switch", generation: 1, command: null, service: "x", autostart: "x", since: "x" }));
+  const nexus = start(t, "agent-nexus", env);
+  assert.ok(await until(() => fs.existsSync(path.join(state, "daemon.pid")) && owner(state) === nexus.child.pid), nexus.output);
+});
+
+test("a running agent-nexus service stays when the record names agent-switch", { timeout: 60_000 }, async (t) => {
+  const { state, env } = emptyState();
+  const run = start(t, "agent-nexus", env);
+  assert.ok(await until(() => fs.existsSync(path.join(state, "daemon.pid")) && owner(state) === run.child.pid), run.output);
+  fs.writeFileSync(path.join(state, "owner.json"), JSON.stringify({ v: 1, product: "@event4u/agent-switch", generation: 2, command: null, service: "x", autostart: "x", since: "x" }));
+  await sleep(5_000);
+  assert.equal(run.exited, false, run.output);
+  assert.equal(owner(state), run.child.pid);
+});
+
 for (const [module, other] of [
   ["agent-switch", "agent-nexus"],
-  ["agent-nexus", "agent-switch"],
 ]) {
   test(`a running ${module} service leaves within seconds once the folder belongs to ${other}`, { timeout: 60_000 }, async (t) => {
     const { state, env } = emptyState();
@@ -100,10 +124,10 @@ test("started at the same moment, exactly one service stays", { timeout: 180_000
   for (let round = 0; round < 15; round++) {
     const { state, env } = emptyState();
     const both = [start(t, "agent-switch", env), start(t, "agent-nexus", env)];
-    await until(() => both.some((r) => r.exited), 10_000);
+    await until(() => both.some(stepsAside), 10_000);
     // Give the loser time to appear, then count.
     await sleep(500);
-    const alive = both.filter((r) => !r.exited);
+    const alive = both.filter((r) => !stepsAside(r));
     assert.equal(alive.length, 1, `round ${round}: ${alive.length} writers\n${both.map((r) => `${r.module}: ${r.output}`).join("\n")}`);
     assert.equal(owner(state), alive[0].child.pid);
     both.forEach((r) => r.child.kill("SIGKILL"));

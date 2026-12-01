@@ -1,5 +1,5 @@
 /**
- * The ACP side of `agent-switch bridge` (v3.2 M15): any agent that speaks the
+ * The ACP side of `agent-nexus bridge` (v3.2 M15): any agent that speaks the
  * Agent Client Protocol (JSON-RPC over stdio) — Gemini CLI, OpenCode, Goose,
  * Qwen Code — drives the chat view through the same AS event model as Claude
  * and Codex.
@@ -217,7 +217,7 @@ export class AcpBridge {
   private request(id: number | string, method: string, p: Json): void {
     if (method !== "session/request_permission") {
       // fs/* and terminal/* were not advertised; anything else is refused, never guessed at.
-      this.o.server.send({ id, error: { code: -32601, message: `agent-switch does not offer ${method}` } });
+      this.o.server.send({ id, error: { code: -32601, message: `agent-nexus does not offer ${method}` } });
       this.emit({ t: "unknown", kind: `acp-request:${method}` });
       return;
     }

@@ -1,13 +1,13 @@
 /**
  * "Take over here": a session the user started in their own terminal continues
- * as a session Agent Switch hosts, on the SAME account and under the same id
+ * as a session Agent Nexus hosts, on the SAME account and under the same id
  * (`host adopt`). Nothing moves between accounts; the program in the user's
  * terminal is the one thing in the way, because two programs writing one
  * conversation corrupt it.
  *
  * - Claude names its process per session (`sessions/<pid>.json`): a running
  *   source is refused, or ended between turns when asked (`--stop-source`).
- * - Codex names none: Agent Switch cannot tell which codex program holds the
+ * - Codex names none: Agent Nexus cannot tell which codex program holds the
  *   session, so it never ends one. Any codex running on the account is refused
  *   with what to do in the terminal; `--force` is for when that program is
  *   another session.
@@ -67,7 +67,7 @@ export function adopt(d: AdoptDeps, key: string, o: AdoptOptions): HostedSession
   const [, provider, account, sessionId] = m;
   if (provider !== "claude" && provider !== "codex") throw new AdoptRefused("taking a session over works for Claude and Codex sessions", "unsupported");
   if (!d.accounts(provider).includes(account)) throw new AdoptRefused(`no ${provider} account "${account}"`, "invalid");
-  if (d.hosted().has(key)) throw new AdoptRefused(`${key} already runs in Agent Switch`, "invalid");
+  if (d.hosted().has(key)) throw new AdoptRefused(`${key} already runs in Agent Nexus`, "invalid");
   const loc = d.locate(provider, account, sessionId);
   if (!loc) throw new AdoptRefused(`session ${sessionId} not found on ${provider}/${account}`, "invalid");
   if (!loc.cwd) throw new AdoptRefused(`${key} names no folder to resume it in`, "invalid");
@@ -99,12 +99,12 @@ export function adopt(d: AdoptDeps, key: string, o: AdoptOptions): HostedSession
   }
 
   if (o.stopSource) {
-    throw new AdoptRefused("--stop-source works for Claude sessions only: Agent Switch cannot tell which codex program holds a session, so it never ends one", "unsupported");
+    throw new AdoptRefused("--stop-source works for Claude sessions only: Agent Nexus cannot tell which codex program holds a session, so it never ends one", "unsupported");
   }
   if (!o.force && d.codexRunning(account)) {
     throw new AdoptRefused(
       `codex is running on codex/${account}. Quit Codex in the terminal that holds this session first (type /quit, or press Ctrl+C twice), then take it over. ` +
-        "Agent Switch cannot tell which codex program holds it; --force if the running one is another session.",
+        "Agent Nexus cannot tell which codex program holds it; --force if the running one is another session.",
       "running",
     );
   }

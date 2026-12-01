@@ -64,11 +64,11 @@ describe("the embedded terminal runs typed operations", () => {
       terminalRun({ kind: "terminal", toolId: "agent-config", action: "install" }).args,
       terminalRun({ kind: "terminal", toolId: "codex", action: "update" }).args,
       // the resume commands a finished switch request names (CLI link/execute.ts, commands/takeover.ts)
-      resumeArgs("agent-switch handoff seed --to home --provider claude --brief '/Users/me/.agent-switch/briefs/b 1.md'")!,
-      resumeArgs("agent-switch run home -- '--resume' 's-1' '--fork-session' 'Continue where you left off.'")!,
-      resumeArgs("agent-switch run home -- '--resume' 's-1'")!,
-      resumeArgs("agent-switch run home --provider codex -- 'resume' 's-1' 'Continue where you left off.'")!,
-      resumeArgs("agent-switch open claude-desktop home")!,
+      resumeArgs("agent-nexus handoff seed --to home --provider claude --brief '/Users/me/.agent-switch/briefs/b 1.md'")!,
+      resumeArgs("agent-nexus run home -- '--resume' 's-1' '--fork-session' 'Continue where you left off.'")!,
+      resumeArgs("agent-nexus run home -- '--resume' 's-1'")!,
+      resumeArgs("agent-nexus run home --provider codex -- 'resume' 's-1' 'Continue where you left off.'")!,
+      resumeArgs("agent-nexus open claude-desktop home")!,
     ];
     for (const args of runs) expect(() => termOp(args), args.join(" ")).not.toThrow();
   });

@@ -18,7 +18,7 @@ it. Journeys that need the OS or a native window are listed under
 |---|---|
 | Usage auto-refresh timer (toggle + interval, re-based on change, persisted deadline) | `redesign/engines/usage-refresh.ts` |
 | Usage fetch: cache, per-account cooldown, Claude stagger, sticky resets, "Usage fetch failed" notice, manual refresh forces + restarts countdown, rename drops cache | `vm/usage-loader.ts` (used by `vm/load.ts`), `vm/actions.ts` (`refreshUsage`, `updateAccount`) |
-| 24 h agent-switch auto-update (install enabled kinds, notify others, dedupe, retry failed) | `redesign/engines/updates.ts` (`runAutoUpdateCheck`, `updateDue`) |
+| 24 h agent-nexus auto-update (install enabled kinds, notify others, dedupe, retry failed) | `redesign/engines/updates.ts` (`runAutoUpdateCheck`, `updateDue`) |
 | agent-config update notice (hourly, once per version, only when installed) | `redesign/engines/updates.ts` (`checkAgentConfigUpdate`) |
 | Notification fire path: desktop → toast fallback, osNotified skip, mute kinds, pet routing / `petDeliver`, max 5 per sync, no history replay | `redesign/engines/notifications.ts` |
 | Muted kinds hidden from sheet + badge | `vm/load.ts`, `redesign/engines/notifications.ts` |
@@ -69,7 +69,7 @@ it. Journeys that need the OS or a native window are listed under
 | `setProfileColor` | `vm/actions.ts` (`updateAccount`: colour picked in Add account and the account flyout) | |
 | `PROFILE_NAME_RE`, `assertValidName` | internal to `ipc.ts` (every name it passes to the CLI) | The Add account form checks with its own `ACCOUNT_NAME_RE` (`screens/account-logic.ts`). |
 | `loginArgs` | `screens/account-logic.ts` (add account) | |
-| `reloginArgs` | `screens/account-logic.ts` (sign in again — `agent-switch login`) | |
+| `reloginArgs` | `screens/account-logic.ts` (sign in again — `agent-nexus login`) | |
 | `sessionArgs` | `screens/start-session.tsx` (now with `--cwd`) | |
 | `openWeb` | `vm/actions.ts` (`openUsagePage`) | |
 | `profileUsage` | `vm/usage-loader.ts` | |
@@ -117,7 +117,7 @@ it. Journeys that need the OS or a native window are listed under
 | `createPool`, `addPoolMember` | `screens/settings/distribution.tsx`; via `act` | |
 | `removePoolMember` | `vm/actions-foundations.ts` (`setPoolMembership`) → account sheet | |
 | `createPool`, `renamePool`, `deletePool`, `addPoolMember`, `removePoolMember` | `screens/pools-panel.tsx` (Accounts › Projects & pools: New pool, rename / delete in the card's ⋯ menu, member chips) | |
-| `suggestPools`, `confirmPoolSuggestions` | `vm/actions-foundations.ts` seam only | No control yet; reachable via `agent-switch pool suggest`. |
+| `suggestPools`, `confirmPoolSuggestions` | `vm/actions-foundations.ts` seam only | No control yet; reachable via `agent-nexus pool suggest`. |
 | `listMappings` | `vm/load.ts` | Now `mappings --json`. |
 | `parseMappings` | `listMappings` fallback | Only for a CLI older than `mappings --json`, which ignores the flag and prints text. |
 | `mapFolder`, `unmapFolder` | `vm/actions-foundations.ts` → **Accounts › Projects & pools: Add binding form + row menu "Edit binding" (inline, same form) and "Remove binding"** (new) | |

@@ -20,15 +20,15 @@ Antigravity is off by default, so the desktop app does not show it. Turn it
 on in **Settings › Providers**, or from the CLI:
 
 ```bash
-agent-switch providers enable --provider antigravity
-agent-switch providers status
+agent-nexus providers enable --provider antigravity
+agent-nexus providers status
 ```
 
 The CLI commands accept `--provider antigravity` either way. If `agy` is not
 on your PATH, point Agent Nexus at it:
 
 ```bash
-agent-switch providers link --provider antigravity --path ~/.local/bin/agy
+agent-nexus providers link --provider antigravity --path ~/.local/bin/agy
 ```
 
 ## How the accounts stay apart
@@ -40,7 +40,7 @@ shell wrapper sets `HOME` to that folder before it starts the real `agy`.
 On macOS, `agy` also stores its login in the keychain, always under the same
 name. Agent Nexus therefore gives each account its own keychain file inside
 its folder. The password of that keychain is kept in your login keychain under
-an anonymous name. Your own `agy` login is not touched. `agent-switch doctor`
+an anonymous name. Your own `agy` login is not touched. `agent-nexus doctor`
 checks these keychains.
 
 <Aside type="caution">
@@ -56,24 +56,24 @@ that folder as their home too, not your real one.
    starts `agy` itself in the new account's folder. Sign in there when it asks.
 
    ```bash
-   agent-switch add work --provider antigravity
+   agent-nexus add work --provider antigravity
    ```
 
 2. **Do the same for every other account.**
 
    ```bash
-   agent-switch add personal --provider antigravity
+   agent-nexus add personal --provider antigravity
    ```
 
 3. **Turn on the shell wrapper**, if you have not yet, and open a new terminal.
 
    ```bash
-   agent-switch shellenv install
+   agent-nexus shellenv install
    ```
 
 </Steps>
 
-To sign an account in again later, run `agent-switch login work --provider
+To sign an account in again later, run `agent-nexus login work --provider
 antigravity`; it starts `agy` the same way. Use `add`, not `import`: there is
 no Antigravity login file that `import` could copy.
 
@@ -90,13 +90,13 @@ Pin a folder to an account, and `agy` started there always uses it:
 
 ```bash
 cd ~/code/client-a
-agent-switch map client-a --provider antigravity
+agent-nexus map client-a --provider antigravity
 ```
 
 Or start one session on a given account:
 
 ```bash
-agent-switch run personal --provider antigravity
+agent-nexus run personal --provider antigravity
 ```
 
 Pools add nothing for Antigravity: a pool chooses by usage, and there is none
@@ -126,8 +126,8 @@ On macOS, Agent Nexus can open the Antigravity desktop app as a specific
 account, each with its own browser data, so two accounts can run side by side:
 
 ```bash
-agent-switch open antigravity work
-agent-switch launcher add antigravity work
+agent-nexus open antigravity work
+agent-nexus launcher add antigravity work
 ```
 
 See [Desktop apps and launchers](/agent-platform/agent-nexus/guides/desktop-apps-and-launchers/).

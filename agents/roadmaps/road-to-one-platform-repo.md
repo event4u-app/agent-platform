@@ -20,6 +20,14 @@ tree_pin: e37e279
 > das alte Agent-Switch könnten wir stillegen, mit einem Verweis", then
 > "stillegen mit Verweis. Und einem letzten Update, welches dafür Sorgt, dass
 > die Nutzer davon nichts merken".
+> **Changed 2026-11-30, later (owner):** either/or (O1) is replaced by O7:
+> "Man kann Agent Switch installieren und hat dann die alten agent-switch
+> commands. Man kann Agent Nexus installieren und hat dann unter agent-nexus
+> neue commands nur für nexus, aber auch die alten agent-switch commands, nur
+> unter dem Befehl agent-nexus. Man kann beides installieren und hat dann beides
+> zusammen. Agent Nexus kümmert sich ums wecheln in dem Fall, und Agent Switch
+> ist dann nur eine Art Brücke die Befehle durchreicht." What remains of the
+> side-by-side work is in `road-to-nexus-beside-switch.md`.
 
 ## Goal
 
@@ -40,7 +48,8 @@ The two release lines become **two modules, never merged** (R12):
 Each line brings its own code **and its own `agents/` tree**. The root
 `agents/` (the one that exists here today) holds platform-level planning only.
 
-Both ship from one repository, **installed either/or** (O1). Each is easy to
+Both ship from one repository, **installed alone or together** (O7): beside
+Nexus, Switch passes its commands on to `agent-nexus`. Each is easy to
 find on its own: own package, own README, own docs section (R7). Shared code
 moves to `packages/` only where both products run it (R5).
 
@@ -77,7 +86,8 @@ moves to `packages/` only where both products run it (R5).
 | R1 | Where does the monorepo come from? | **Decided by owner 2026-11-30, replaces the rename of 2026-11-25:** this folder becomes the new repository `event4u-app/agent-platform`; `agent-switch` gets one last release that moves users over unnoticed, then it is archived with a pointer. |
 | R2 | How does the history get in? | **Agent's call:** in a temporary clone, one paths-only commit per line moves everything into its module (`main` → `apps/agent-switch/`, `dev/v3` → `apps/agent-nexus/`). Both are joined here by merge commits whose tree is the union of the two, without any content merge. No history rewrite, so old commit hashes keep resolving. This folder's `agents/` is already the root `agents/`. |
 | R3 | Where do the modules and their `agents/` live? | **Owner:** "das agents folder von as muss auch mit verschoben werden. es gehört nur zu der app/modul" (2026-11-25) and "v3 ist schon nexus und sollte dahin gehen" (2026-11-30). `main`'s tree with its `agents/` is `apps/agent-switch/`; `dev/v3`'s tree with its `agents/`, including the open roadmaps there, is `apps/agent-nexus/`. The root `package.json` is a private workspace root. |
-| O1 | Shape of the products. | **Decided by owner 2026-11-25, option D:** two installers, a user installs **either** Switch **or** Nexus. Switch is the small product (accounts, limits, routing, CLI, compact tray). Nexus contains everything Switch can do plus the window program (today's v3). Both are built from the one repository; nobody needs both. Arena of ten independent assessors beforehand: B 5, D 4, C 1, A 0 — record, prompt and every verdict in `agents/evidence/arena-o1-2026-11-25.md`. |
+| O1 | Shape of the products. | **Superseded by O7 (owner, 2026-11-30)** where it says either/or; the two installers and the superset stay. Was: **decided by owner 2026-11-25, option D:** two installers, a user installs **either** Switch **or** Nexus. Switch is the small product (accounts, limits, routing, CLI, compact tray). Nexus contains everything Switch can do plus the window program (today's v3). Both are built from the one repository; nobody needs both. Arena of ten independent assessors beforehand: B 5, D 4, C 1, A 0 — record, prompt and every verdict in `agents/evidence/arena-o1-2026-11-25.md`. |
+| O7 | May both be installed? | **Decided by owner 2026-11-30, replaces either/or of O1:** three ways. **Switch alone:** the `agent-switch` commands. **Nexus alone:** the `agent-nexus` command, with Nexus' own commands and every Switch command under that name; no `agent-switch` command. **Both:** Nexus does the switching; Switch is a bridge that passes its commands on. Shape of the bridge: R20. |
 | O2 | Name of the window program: **Agent Nexus** (owner, 2026-11-25). npm `@event4u/agent-nexus` (unscoped `agent-nexus` is taken; scope matches `@event4u/agent-switch`, 404 on 2026-11-25), bundle id `com.event4u.agent-nexus`, app dir `apps/agent-nexus/`. | **Decided, owner.** Kept against the check in `agents/evidence/name-check-agent-nexus-2026-11-25.md` (name in use by four AI-agent products, unscoped npm and both obvious domains taken); 30-candidate screen in the same file was declined. Residual: register search DPMA/EUIPO/WIPO classes 9/42 before the first public Nexus release (risk register). |
 | R4 | Which product keeps today's identity (T5: bundle id, npm name, update repo, `~/.agent-switch`)? | **Agent's call, unanimous in the arena:** Switch keeps it. Nexus gets a new bundle id and npm name **before anything builds a release from it** (T20). |
 | R5 | What becomes a shared package? | **Agent's call:** only code both products run: `packages/protocol` (shared shapes) and `packages/core` (accounts, profiles, routing, usage, keychain, rebind, link). The two modules start with their own, diverged copies (T3); extraction unifies one module at a time, and until then a fix both need is made in both. `core` is bundled at build time, not published, so Switch keeps zero runtime dependencies. |
@@ -85,7 +95,7 @@ moves to `packages/` only where both products run it (R5).
 | R7 | How do people find each product? | **Owner 2026-11-30** (own packages, own docs or docs areas); shape is the **agent's call:** npm `@event4u/agent-switch` and `@event4u/agent-nexus`, each with its own README as npm page; one docs site with a section per product (`event4u-app.github.io/agent-platform/agent-switch/`, `…/agent-nexus/`); release titles name the product; the root README opens with both. |
 | R8 | How do installed clients move over? | **Agent's call:** one bridge release `X` from the Switch line (`main`) in the old repository points all three places of T11 at `agent-platform`, reading only tags `switch-v*`. `X` stays the old repository's latest release for good, so a client that updates a year late still finds it. |
 | R9 | Who carries out approved switch requests? | **Agent's call, keeps today's behaviour (T15):** each product itself, as Switch does today. Only the variant that moves a hosted session needs the engine and exists in Nexus alone. |
-| R10 | What is the contract with `agent-config`? | **Agent's call:** frozen beside T5: the command `agent-switch`, `~/.agent-switch`, the link contract, the MCP server name, and the commands and exit codes `agent-config` calls. Contract tests guard them. Nexus provides the `agent-switch` command too, so the integration survives a replace (superset). Shared wire schemas live as fixtures in this repository and `agent-config` vendors them; nothing is published for it. |
+| R10 | What is the contract with `agent-config`? | **Agent's call:** frozen beside T5: the command `agent-switch`, `~/.agent-switch`, the link contract, the MCP server name, and the commands and exit codes `agent-config` calls. Contract tests guard them. ~~Nexus provides the `agent-switch` command too~~ (withdrawn by O7, 2026-11-30): the `agent-switch` command is Switch's alone, and Nexus answers it only through Switch's bridge (R20); with Nexus alone, `agent-config` has to find `agent-nexus` (`road-to-nexus-beside-switch.md`, Phase 3). Shared wire schemas live as fixtures in this repository and `agent-config` vendors them; nothing is published for it. |
 | R11 | Where do planning, non-goals and ADRs live? | **Follows R3:** each module keeps what its line brings. What binds both products is written once at the root; this includes none of the existing files until someone names it. |
 | R12 | Are the two release lines merged? | **Decided by owner 2026-11-30:** "in den main von agent switch? gar nicht. Im main ist v2 und agent switch kann darauf basieren. v3 ist schon nexus und sollte dahin gehen". |
 | R13 | What do modules keep of the repository-wide files? | **Agent's call:** each module keeps its `.gitignore` (nested rules), `LICENSE` (the npm tarball ships it) and its assets under `.github/`. Workflows, `SECURITY.md` and the one lockfile belong to the root. |
@@ -94,7 +104,8 @@ moves to `packages/` only where both products run it (R5).
 | R16 | Does the missing CI keep 1.6 open? | **Council 2026-11-30, 2 of 2:** no, once a local macOS build shows the last release's names; the dry run on all three platforms moved to 1.8. |
 | R17 | When does Phase 6 run? | **Council 2026-11-30, 2 of 2:** after both cutovers. While both old lines are still developed, moving or unifying files turns every catch-up into merge work, and unifying diverged modules changes the released product at the same time as the migration. 6.2 and 6.3 therefore depend on 1.8 and 3.2. |
 | R18 | What of `agents/` is committed? | **Pull request #2, merged 2026-11-30:** only ADRs, decisions, overrides, settings, knowledge, memory and active roadmaps. Evidence, maps, archived and parked roadmaps and the dashboard stay on the machine; history keeps the earlier copies, and a catch-up (1.3) leaves them out. A verify line below that names `agents/evidence/` is checked on the working machine, and its result is noted at the step. |
-| R19 | How far does either-or go, and in what order? | **Council 2026-11-30:** exclusion is promised only between versions that check for the other product, and such a Switch ships before a public Nexus; going back is supported to the first Switch that does. Switch keeps what it does not understand; a later replace refuses when Nexus-only rules in use would behave differently, waits for running sessions, and keeps copies of changed files only, never of credentials. First slice: writers keep unknown data and detection refuses. One of two seats wanted a new package that owns the shared command; not needed for the first slice. |
+| R19 | How far does either-or go, and in what order? | **Superseded by O7 and R20 (2026-11-30);** what stays: exclusion is promised only between versions that know each other, and a Switch with the bridge ships before a public Nexus. Was: **Council 2026-11-30:** exclusion is promised only between versions that check for the other product, and such a Switch ships before a public Nexus; going back is supported to the first Switch that does. Switch keeps what it does not understand; a later replace refuses when Nexus-only rules in use would behave differently, waits for running sessions, and keeps copies of changed files only, never of credentials. First slice: writers keep unknown data and detection refuses. One of two seats wanted a new package that owns the shared command; not needed for the first slice. |
+| R20 | How do the two products work side by side (O7)? | **Agent's call, 2026-11-30.** (a) Nexus ships the command `agent-nexus` only, so two global installs never collide on a command name. (b) Switch passes every command on to the Nexus CLI it finds (the package beside its own in the same `node_modules`, else `agent-nexus` on PATH; run with the same Node), unchanged, with its exit code. It keeps `version`, `update`, `check-update`, `uninstall` (refuses, it would delete the shared folder) and `nexus-bridge`; `AGENT_SWITCH_BRIDGE=off` keeps every command. (c) Nexus is the one writer: Switch's daemon steps down at start and within 15 s when Nexus appears (also when Nexus sits in another npm prefix than the service's PATH shows), and removes its own service registration by label and path; the shared manifest only while it is still Switch's. Nexus' daemon waits up to 60 s for a Switch daemon holding the lock (not on Windows yet), then fails so the service manager retries. (d) Both apps stay usable: Switch's app opens its window, which works through Nexus, starts no engine of its own and shows a bar that points to Nexus; Nexus' app shows a bar while Switch is installed too. Each bar says one of the two is enough and can be closed (owner, 2026-12-01: "Infobar im Programm"). (e) Nexus recognises a Switch with the bridge by the file `dist/nexus-bridge.js` in the installed package, not by a version number; beside an older Switch its setup commands refuse as before. (f) Hooks and status line are found by their marker and recorded command, so a reinstall from either side replaces the other's entry instead of adding one. Pinned by `tests/side-by-side.test.mjs` and the bridge tests of both modules. |
 | O3 | Does a standalone Agent Browser belong in this platform at all, given T2? | **Open, owner.** Until answered: not in this repo. |
 | O4 | Gate for merging `dev/v3` into `main`. | **Answered, owner 2026-11-30:** "in den main von agent switch? gar nicht." See R12. |
 | O5 | A further product, a software factory. The owner asked, if a product of its own makes sense: "plane dieses vollständig als weiteres Produkt innerhalb des Agent-Platform-Monorepos". | **Open, owner:** whether and when. It would live in `apps/<name>/` with its own roadmap; nothing in this one waits for it. |
@@ -154,7 +165,8 @@ Moves and identity only, no behaviour change.
       `@event4u/agent-nexus`, bundle id `com.event4u.agent-nexus`, product and
       binary names, update source and tag prefix. Nexus also provides the
       `agent-switch` command (R10); `~/.agent-switch` stays the state root a
-      replace takes over (Phase 5).
+      replace takes over (Phase 5). *Changed by O7 (2026-11-30): Nexus ships
+      `agent-nexus` only; `~/.agent-switch` stays the shared state root.*
       verify: a test pins both modules' identifiers; the release workflow
       refuses a Nexus build that carries Switch's bundle id or npm name.
 - [x] **1.6 Repoint everything that names a path**: one root `.github/` with
@@ -170,7 +182,7 @@ Moves and identity only, no behaviour change.
       two package names of 1.5.
       verify: `npm ci` at the root and the consumer smoke are green; no tarball
       holds a `workspace:` reference.
-- [ ] **1.8 Create `event4u-app/agent-platform` and push.** Hard Floor: a new
+- [x] **1.8 Create `event4u-app/agent-platform` and push.** Hard Floor: a new
       public repository publishes this folder's planning files too, so the owner
       reviews the file list and confirms in the turn. Only the new main branch
       and `legacy/` tags are pushed, plus branches listed in 1.1.
@@ -184,7 +196,12 @@ Moves and identity only, no behaviour change.
       run of Switch (run 46384235855, commit `930eb63`): Linux, macOS and
       Windows built, six asset names equal to release 2.14.3; the two the
       publishing steps add (`.app.tar.gz`, portable exe) are not built by a dry
-      run. Open: the cutover date, from the owner.
+      run.
+      Done: **cutover of `dev/v3`: 2026-11-30**, confirmed by the owner on
+      2026-12-01; Nexus is developed here from then on. Checked again on
+      2026-12-01: no release in the new repository, the old repository's two
+      lines hold nothing missing here, `main` green on all three platforms, no
+      `agents/tmp.old/` in the remote tree.
 
 ## Phase 2 — The new repository can release and document
 
@@ -297,50 +314,74 @@ old repository is archived last.
       screen still accepts a rule as broad as `Bash(*)`.
 - [x] **4.5 Each product is findable on its own** (R7): README, npm page, docs
       section and release titles for both; the root README opens with both and
-      the either/or choice.
+      the either/or choice. *Since O7 the root README names the three ways to
+      install instead.*
       verify: both npm pages link to their own docs section; a reader of either
       section never needs the other to install.
 
-## Phase 5 — Install either, never both
+## Phase 5 — Install either, or both
 
-No public Nexus release before this phase is green and the name search of the
-risk register is done.
+Rewritten 2026-11-30 for O7: the exclusion of the earlier plan became a bridge
+(R20). No public Nexus release before this phase is green and the name search
+of the risk register is done. The parallel lane for either/or (preinstall
+refusal, replace in both directions, ownership record) reached main as PR #6;
+the merge of 2026-12-01 kept the ownership record and the replace as an option
+and removed the preinstall refusal, by owner decision
+(`road-to-nexus-beside-switch.md`, 4.1).
 
-- [x] **5.1 Ownership of shared resources**: `~/.agent-switch`, the service
-      label, the `agent-switch` command and autostart each have exactly one owner
-      at a time (R10), and a replace carries hooks and MCP registration over.
+- [ ] **5.1 Ownership of shared resources**: `~/.agent-switch` and the link
+      contract are shared; the service, autostart and command each have one
+      owner: alone, the installed product; together, Nexus (R20 c, d). The
+      `agent-switch` command is Switch's alone.
       verify: the R10 contract tests pass against a Nexus install; a test proves
-      one writer on the state root.
-      Done 2026-11-30: `owner.json` in the state folder names one owner of folder,
-      command, service label and login item; every writing command and the
-      service obey it (`src/ownership.ts`, `tests/ownership.test.ts`, and
-      `tests/contract/one-writer.test.mjs`). A replace carries the managed hooks;
-      the MCP registration is the bare command and follows it. Open: entries that
-      name a command line by full path are neither carried over nor reported.
-- [ ] **5.2 Exclusion guard**: each install detects the other (global npm
-      package, app bundle, service label) and refuses, or offers the replace of
-      5.3. Never two daemons on one state root.
-      verify: installing the second product with the first present ends in a
-      refusal or a replace, on macOS, Linux and Windows.
-      State 2026-11-30: a global npm install is refused by a preinstall check, a
-      second product refuses at setup and at app start and names
-      `npx … replace`, and a Windows MSI install is found. Open: native
-      installers and `npm --ignore-scripts` run no check, and nothing ran on a
-      real Windows or Linux install. Released Switch knows no check (R19).
-- [ ] **5.3 Replace Switch with Nexus, and back**: Nexus takes over the state
-      root, service unit, autostart and shell wrapper, and retires Switch's
-      bundle and updater; going back keeps the account data, also when Nexus
-      wrote it in a newer format. The macOS privacy grant per bundle is
-      re-requested and documented.
+      one writer on the state root; with both installed, only Nexus' service is
+      registered.
+      State 2026-12-01: `owner.json` in the state folder names the one owner of
+      folder, service label and login item; every writing command and the
+      service obey it (`src/ownership.ts`, `tests/ownership.test.ts`, merged from
+      PR #6). Beside Switch, Nexus is never fenced by a record of Switch's and its
+      `activate` takes the record over; Switch, fenced by Nexus' record, passes
+      its commands on through the bridge. The contract tests ask each built
+      module for its own command, `tests/contract/one-writer.test.mjs` proves one
+      writer, and Switch's daemon steps down beside Nexus
+      (`apps/agent-switch/tests/nexus-bridge.test.ts`). Open: the R10 contract
+      tests against a Nexus-only install, which has no `agent-switch` command
+      (`road-to-nexus-beside-switch.md`, Phase 3); entries that name a command
+      line by full path are neither carried over by a replace nor reported.
+- [x] **5.2 Bridge instead of exclusion** (R20): Nexus ships `agent-nexus` only;
+      Switch passes its commands on beside Nexus; Nexus accepts a Switch that has
+      the bridge and refuses an older one.
+      verify: the bridge tests of Switch (finding Nexus beside the package, on
+      PATH and through the Windows shim; local commands; a command and its exit
+      code reaching a Nexus CLI end to end; `uninstall` refusing; the daemon
+      stepping down), the guard tests of Nexus (a bridged Switch blocks nothing,
+      an older one is told to update), `tests/side-by-side.test.mjs`, and the
+      Switch app's gate test (beside Nexus it claims nothing and starts no
+      engine).
+      Done 2026-11-30, by those tests on macOS. Nothing ran on a real Windows or
+      Linux machine, and no real global install of both was tried:
+      `road-to-nexus-beside-switch.md`, Phase 1. The npm preinstall refusal of
+      PR #6 was removed in the merge of 2026-12-01: both may be installed (O7).
+- [ ] **5.3 Side by side on real machines, in every order**: Switch then Nexus,
+      Nexus then Switch, removing either one; accounts, usage history and
+      routing survive each step; the macOS privacy grant per bundle is
+      documented.
+      verify: `road-to-nexus-beside-switch.md` Phase 1 is closed.
+- [ ] **5.4 Optional replace, in both directions**: for who wants one product
+      only, `replace` moves the service, login item and managed hooks to the
+      product it is run from and uninstalls the other's package with its
+      command; going back keeps the account data, also when Nexus wrote it in a
+      newer format. It is never required: both may stay installed.
       verify: an end-to-end test on all three platforms; profiles, usage
       history and routing survive both directions.
-      State 2026-11-30: `replace` is built in both directions, recoverable and
-      abortable, and refuses while sessions run or Nexus-only rules are in use
-      (`src/replace.ts`, `tests/replace.test.ts`, and the round trip of both
-      built command lines in `tests/contract/replace-roundtrip.test.mjs`, which
-      CI runs on all three platforms with stand-ins for the system tools). Open:
-      a run on real installs of each platform, including npm's handling of the
-      shared command and the macOS permission prompts.
+      State 2026-12-01: built in both directions, recoverable and abortable, and
+      refuses while sessions run or Nexus-only rules are in use (`src/replace.ts`,
+      `tests/replace.test.ts`, and the round trip of both built command lines in
+      `tests/contract/replace-roundtrip.test.mjs`, which CI runs on all three
+      platforms with stand-ins for the system tools); each product installs and
+      checks its own command. `agent-switch replace` stays in Switch beside
+      Nexus, so it takes over from Nexus instead of being passed on. Open: a run
+      on real installs of each platform, including the macOS permission prompts.
 
 ## Phase 6 — Shared code
 
@@ -405,8 +446,10 @@ now), the other did not, so R17 stands.
 | A development build changes the owner's installation | accounts, service or settings damaged | 1.4 |
 | The two copies drift further | fixes land in one product only; Nexus stops being a superset | 4.1 list kept current, Phase 6 |
 | `agent-config` keeps the old repository name, or finds no `agent-switch` command | detection or the link breaks | R10 contract tests, 3.6, 5.1 |
-| Both products installed | two daemons, two writers on one state root | 5.1, 5.2 |
-| Replace step loses data | accounts or history gone after upgrade | 5.3 end-to-end test in both directions |
+| `agent-config` on a Nexus-only install | it looks for `agent-switch`, which Nexus no longer ships (O7) | `road-to-nexus-beside-switch.md` Phase 3, before the first public Nexus release |
+| Both products installed | two daemons, two writers on one state root | R20: Switch bridges and its daemon steps down; the shared single-instance lock; an older Switch is refused (5.2) |
+| A Switch daemon started before Nexus keeps running | Nexus' daemon waits on the lock | Switch checks every 15 s and steps down (5.2); real machines in 5.3 |
+| Removing Nexus while Switch stays | Switch's service was removed when it stepped down, and `activate` does not install one | `road-to-nexus-beside-switch.md` 1.3: `agent-switch service install` today; whether the app offers it is decided there |
 | Doubled release cost for one maintainer | slower releases, late fixes on one channel | 2.1 one tagged pipeline per product |
 | Nexus identity set late | bundle id or npm name changes after release, orphaned installs | 1.5 before any build |
 | Name conflict "Agent Nexus" | four AI-agent products and an unscoped npm package use the name; a rights holder objects after release | register search DPMA/EUIPO/WIPO (classes 9/42) before the first public Nexus release; identifiers are scoped, so a rename touches display name and domain first |

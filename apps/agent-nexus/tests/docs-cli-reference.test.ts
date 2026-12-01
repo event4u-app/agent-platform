@@ -32,7 +32,7 @@ export function dispatchedCommands(indexSource: string): string[] {
 /** A command counts as documented when a code span in the page starts with it. */
 export function documented(page: string, command: string): boolean {
   const escaped = command.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp("`(agent-switch )?" + escaped + "([ `|\\\\]|$)", "m").test(page);
+  return new RegExp("`(agent-nexus )?" + escaped + "([ `|\\\\]|$)", "m").test(page);
 }
 
 test("every dispatched command has a row in the docs CLI reference", () => {
@@ -46,7 +46,7 @@ test("every dispatched command has a row in the docs CLI reference", () => {
 
 test("documented() needs the command at the start of a code span", () => {
   assert.equal(documented("| `use <name>` | x |", "use"), true);
-  assert.equal(documented("run `agent-switch rebind --restore`", "rebind"), true);
+  assert.equal(documented("run `agent-nexus rebind --restore`", "rebind"), true);
   assert.equal(documented("| `user <name>` |", "use"), false);
   assert.equal(documented("plain text use", "use"), false);
 });

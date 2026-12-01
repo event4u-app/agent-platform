@@ -2,7 +2,7 @@
  * GUI preferences that must outlive the webview's `localStorage` — the Pet
  * intro once-flag (D36) and the launch-at-login preference. The GUI can only
  * reach the filesystem through this CLI, so it reads and writes them with
- * `agent-switch gui-settings`; `doctor` reads the autostart preference from the
+ * `agent-nexus gui-settings`; `doctor` reads the autostart preference from the
  * same file.
  *
  * Additive file (`<ROOT>/gui-settings.json`): absent keys mean "never decided",

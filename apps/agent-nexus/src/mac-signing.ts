@@ -287,7 +287,7 @@ export function ensureIdentity(env: SignEnv, secrets: string[] = []): string {
   writePrivate(p.identity, JSON.stringify({ sha1, createdAt: new Date().toISOString() }) + "\n");
   if (recorded) {
     env.warn(
-      "agent-switch: the local signing identity for the GUI was gone and has been replaced — " +
+      "agent-nexus: the local signing identity for the GUI was gone and has been replaced — " +
         "macOS will ask once more for folder access.",
     );
     env.log({ kind: "error", what: "gui-sign-identity-replaced", ok: true, detail: { adopted: !!adopted } });
@@ -342,7 +342,7 @@ export function stabilizeSignature(app: string, env: SignEnv, identifier?: strin
     let cause = e instanceof Error ? e.message : String(e);
     for (const s of secrets) cause = cause.split(s).join("[redacted]");
     cause = clean(cause, 200);
-    env.warn(`agent-switch: could not give the GUI its stable signature (${cause}) — it starts anyway, but macOS may ask again for folder access.`);
+    env.warn(`agent-nexus: could not give the GUI its stable signature (${cause}) — it starts anyway, but macOS may ask again for folder access.`);
     env.log({ kind: "error", what: "gui-sign", ok: false, error: cause });
     return "failed";
   }

@@ -1,7 +1,7 @@
 // What another tool (agent-config) relies on, asked of the built CLI of each
-// product: the `agent-switch` command, link contract 1, the calls it spawns and
-// the MCP server it registers. Both products must answer alike, so the
-// integration survives replacing one with the other.
+// product: its command (`agent-switch` or `agent-nexus`, owner decision O7), link
+// contract 1, the calls it spawns and the MCP server it registers under that
+// command. Apart from the command both products answer alike.
 //
 //   CONTRACT_MODULE=agent-switch node --test tests/contract/*.test.mjs
 //
@@ -22,7 +22,9 @@ const TOOLS = ["limits_get", "link_status", "session_whoami", "switch_decide", "
 for (const module of MODULES) {
   const dir = process.env.CONTRACT_INSTALL ?? path.join(APPS, module);
   const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
-  const bin = path.join(dir, pkg.bin["agent-switch"] ?? "missing");
+  // Each product's command is its module name; the link status says which.
+  const command = module;
+  const bin = path.join(dir, pkg.bin[command] ?? "missing");
 
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "contract-"));
   const env = {
@@ -38,8 +40,8 @@ for (const module of MODULES) {
     return JSON.parse(r.stdout);
   };
 
-  test(`${module}: provides the agent-switch command`, () => {
-    assert.ok(pkg.bin["agent-switch"], "package.json bin has no agent-switch entry");
+  test(`${module}: provides the ${command} command`, () => {
+    assert.ok(pkg.bin[command], `package.json bin has no ${command} entry`);
     assert.ok(fs.existsSync(bin), `${bin} is not built`);
   });
 
@@ -48,7 +50,7 @@ for (const module of MODULES) {
     assert.equal(status.contract, 1);
     assert.equal(status.enabled, true);
     assert.equal(typeof status.version, "string");
-    assert.deepEqual(status.mcp, { command: "agent-switch", args: ["mcp", "serve"] });
+    assert.deepEqual(status.mcp, { command, args: ["mcp", "serve"] });
   });
 
   test(`${module}: the CLI fallback calls answer with the agreed shapes`, () => {

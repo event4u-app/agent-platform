@@ -58,7 +58,7 @@ export interface DispatchIpc {
   renameSession(key: string, name: string): Promise<void>;
   openSessionIn(key: string, target?: string): Promise<void>;
   openApp(appId: string, name: string): Promise<void>;
-  /** Types the continuation, or `text`, into a session Agent Switch hosts. */
+  /** Types the continuation, or `text`, into a session Agent Nexus hosts. */
   continueSession(key: string, text?: string): Promise<void>;
   takeoverHosted(key: string, target: string): Promise<void>;
   /** Ends a rebind lease: the borrowing profile goes back to its own account (`rebind --restore`). */
@@ -85,7 +85,7 @@ export interface DispatchDeps {
   needs: () => readonly NeedItem[];
   /** The switch requests shared with agent-config; a move answers them. */
   requests?: () => readonly SwitchRequestRow[];
-  /** Who carries out a move answered here (`agent-switch link executor`); read
+  /** Who carries out a move answered here (`agent-nexus link executor`); read
    *  when the user answers. Absent or unreadable → the app. */
   executor?: () => Promise<"app" | "service">;
   /** The background service (the engine) is stopped: nothing is handed to it. */
@@ -249,7 +249,7 @@ async function createPr(key: string, deps: DispatchDeps): Promise<void> {
 const CONTINUE = "Continue where you left off.";
 /**
  * One confirmed move. Claude keeps its conversation through `rebind` and is
- * then told to continue where Agent Switch can type (a hosted window, a chat);
+ * then told to continue where Agent Nexus can type (a hosted window, a chat);
  * "after this turn" arms the switch and the service continues it. Codex has no
  * live login switch: the session moves (`takeover`) and resumes on the target
  * with the continuation — in its window when hosted, else in the app's terminal
@@ -477,7 +477,7 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       }
       if (a.op === "onEnd") {
         const keys = a.keys.filter(deps.hosted);
-        if (!keys.length) return deps.toast({ tone: "info", text: "Only sessions hosted in Agent Switch can be ended here" });
+        if (!keys.length) return deps.toast({ tone: "info", text: "Only sessions hosted in Agent Nexus can be ended here" });
         return deps.open({ kind: "confirm", title: `End ${keys.length} session${keys.length === 1 ? "" : "s"}?`, body: "The programs stop. Transcripts stay.", confirm: "End", danger: true, onConfirm: () => void run(deps, "End", Promise.all(keys.map((k) => deps.ipc.hostEnd(k)))) });
       }
       return;
@@ -574,7 +574,7 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
     case "remote-ssh":
       return run(deps, "Remote over SSH", deps.ipc.setRemoteSsh(a.value));
     case "terminal-sync":
-      return run(deps, a.value ? "Terminal starts run in Agent Switch" : "Terminal starts stay in the terminal", deps.ipc.setTerminalSync(a.value));
+      return run(deps, a.value ? "Terminal starts run in Agent Nexus" : "Terminal starts stay in the terminal", deps.ipc.setTerminalSync(a.value));
     case "agent-install":
       return deps.open({ kind: "terminal", run: { args: ["agents", "install", a.id], title: `Install ${a.id}` } });
     case "restart-engine":

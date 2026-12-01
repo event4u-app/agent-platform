@@ -15,7 +15,7 @@ use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 
 const ALLOWLIST: &str = include_str!("../cli-allowlist.json");
-const DEFAULT_PROGRAM: &str = "agent-switch";
+const DEFAULT_PROGRAM: &str = "agent-nexus";
 
 #[derive(Deserialize)]
 struct RawFile {
@@ -365,7 +365,7 @@ mod tests {
         assert_eq!(ids.len(), n);
         for s in &list.shapes {
             assert!(s.windows.iter().all(|w| w == "main" || w == "tray"), "{} names a window outside main/tray", s.id);
-            assert!(s.program == "agent-switch" || s.program == "agent-config", "{}", s.id);
+            assert!(s.program == "agent-nexus" || s.program == "agent-config", "{}", s.id);
         }
     }
 
@@ -387,8 +387,8 @@ mod tests {
         assert_eq!(prod.matches(".shell()").count(), 1, "one place builds a process");
         let gate = prod.find("impl Admitted").expect("the admitted call builds the process");
         assert!(prod.find(".shell()").unwrap() > gate, "and that place is the admitted call");
-        assert!(admit("tray", "agent-switch", false, &s(&["uninstall", "--force"]), None).is_err());
-        assert!(admit("main", "agent-switch", false, &s(&["uninstall", "--force"]), None).is_ok());
+        assert!(admit("tray", "agent-nexus", false, &s(&["uninstall", "--force"]), None).is_err());
+        assert!(admit("main", "agent-nexus", false, &s(&["uninstall", "--force"]), None).is_ok());
     }
 
     fn s(v: &[&str]) -> Vec<String> {
@@ -416,7 +416,7 @@ mod tests {
         let link = dir.join("codex").to_string_lossy().into_owned();
         std::os::unix::fs::symlink(&claude, &link).unwrap();
         let folder = dir.join("dir/codex").to_string_lossy().into_owned();
-        let link_call = |provider: &str, path: &str| admit("main", "agent-switch", false, &s(&["providers", "link", "--provider", provider, "--path", path]), None);
+        let link_call = |provider: &str, path: &str| admit("main", "agent-nexus", false, &s(&["providers", "link", "--provider", provider, "--path", path]), None);
 
         assert!(link_call("claude", &claude).is_ok());
         assert!(link_call("antigravity", &agy).is_ok());
@@ -447,9 +447,9 @@ mod tests {
     fn a_working_directory_is_taken_only_where_the_shape_names_one() {
         let tmp = std::env::temp_dir().to_string_lossy().into_owned();
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        assert!(admit("main", "agent-switch", false, &s(&["dir", "--provider", "claude", "--json"]), Some(tmp.clone())).is_ok());
-        assert!(admit("main", "agent-switch", false, &s(&["dir", "--provider", "claude", "--json"]), Some("relative".into())).is_err());
-        assert!(admit("main", "agent-switch", false, &s(&["list", "--json"]), Some(tmp)).is_err());
-        assert!(admit("main", "agent-switch", false, &s(&["list", "--json"]), None).is_ok());
+        assert!(admit("main", "agent-nexus", false, &s(&["dir", "--provider", "claude", "--json"]), Some(tmp.clone())).is_ok());
+        assert!(admit("main", "agent-nexus", false, &s(&["dir", "--provider", "claude", "--json"]), Some("relative".into())).is_err());
+        assert!(admit("main", "agent-nexus", false, &s(&["list", "--json"]), Some(tmp)).is_err());
+        assert!(admit("main", "agent-nexus", false, &s(&["list", "--json"]), None).is_ok());
     }
 }

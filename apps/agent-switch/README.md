@@ -23,8 +23,9 @@
 </p>
 
 > **One of two products.** [Agent Nexus](https://github.com/event4u-app/agent-platform/tree/main/apps/agent-nexus#readme)
-> contains all of it plus the window program. Install one of the two, never both: they use the same `~/.agent-switch`
-> folder and the same `agent-switch` command.
+> contains all of it plus the window program, under the `agent-nexus` command. Both can be installed: then Agent
+> Nexus does the switching, and Agent Switch passes every `agent-switch` command on to it (`agent-switch nexus-bridge`
+> shows this; `AGENT_SWITCH_BRIDGE=off` keeps a command here). They keep their accounts in the same `~/.agent-switch` folder.
 
 ## Sound familiar?
 
@@ -111,12 +112,6 @@ asks earlier when your accounts run at different paces — one would run out wel
 before its reset while another would let room expire — so the limits last the
 whole run. See
 [Working with agent-config](https://event4u-app.github.io/agent-platform/agent-switch/guides/agent-config/).
-
-## How it fits together
-
-<p align="center">
-  <img alt="How Agent Switch fits together: Claude, Codex and Antigravity accounts feed one orchestrator with usage monitor, limit guard, session keep-alive and live rebind; it routes each task from the CLI, IDE or desktop app to the account with free capacity, runs it, monitors it and suggests a switch" src="https://raw.githubusercontent.com/event4u-app/agent-platform/main/apps/agent-switch/.github/assets/info-image.png" width="900">
-</p>
 
 ## Your logins stay yours
 

@@ -24,7 +24,7 @@ describe("MCP & plugins", () => {
     expect(screen.getByText("No MCP servers or plugins configured.")).toBeTruthy();
     fireEvent.click(screen.getAllByText("Reveal config")[1]);
     expect(onReveal).toHaveBeenCalledWith("codex/me");
-    expect(screen.getByText(/Agent Switch installs nothing/)).toBeTruthy();
+    expect(screen.getByText(/Agent Nexus installs nothing/)).toBeTruthy();
   });
 
   it("the host reads the CLI once and reports a failure", async () => {

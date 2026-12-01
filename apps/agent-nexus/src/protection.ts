@@ -8,8 +8,8 @@
  * threshold. It does not pause anything. What happens AT the limit is the
  * host's call: Claude Code's `autoContinueAtUsageLimit` makes the session wait
  * for the reset and continue by itself (an absent key reads as on in 2.1.314).
- * agent-switch reads that setting and says which of the two will happen — never
- * "paused", because agent-switch is not the one holding the session.
+ * agent-nexus reads that setting and says which of the two will happen — never
+ * "paused", because agent-nexus is not the one holding the session.
  */
 
 import { withFileLockSync } from "./locks.js";
@@ -183,7 +183,7 @@ export function protectionNotice(
     title: "Session protection: limit almost reached",
     message:
       `${target} reached ${hit.utilization}% of its ${hit.label} limit (protection threshold ${policy.thresholdPct}%). ` +
-      `This is a warning only — agent-switch does not pause running sessions.` +
+      `This is a warning only — agent-nexus does not pause running sessions.` +
       (hostWaits === "on" || hostWaits === "default"
         ? " At 100 % Claude waits at the limit and continues after the reset."
         : hostWaits === "off"

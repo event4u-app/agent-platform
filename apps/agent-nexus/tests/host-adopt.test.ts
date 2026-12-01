@@ -65,7 +65,7 @@ test("take over: a Codex session resumes with `codex resume`; a running codex mu
 });
 
 test("take over refuses what it cannot do honestly", () => {
-  assert.throws(() => adopt(deps({ hosted: () => new Set([`claude/work/${ID}`]) }), `claude/work/${ID}`, {}), /already runs in Agent Switch/);
+  assert.throws(() => adopt(deps({ hosted: () => new Set([`claude/work/${ID}`]) }), `claude/work/${ID}`, {}), /already runs in Agent Nexus/);
   assert.throws(() => adopt(deps(), `claude/nobody/${ID}`, {}), /no claude account "nobody"/);
   assert.throws(() => adopt(deps({ locate: () => null }), `claude/work/${ID}`, {}), /not found/);
   assert.throws(() => adopt(deps({ folderExists: () => false }), `claude/work/${ID}`, {}), /no longer exists/);

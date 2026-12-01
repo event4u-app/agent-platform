@@ -168,7 +168,7 @@ describe("Accounts", () => {
     expect(screen.getByTestId("where").textContent).toBe("accounts/reauth");
   });
 
-  it("shows the account agent-switch would balance a plain start onto, and why", async () => {
+  it("shows the account agent-nexus would balance a plain start onto, and why", async () => {
     ipcMock.plain = {
       profile: "claude/side",
       configDir: "/x",

@@ -224,9 +224,9 @@ export function toolUnavailableReason(tool: Tool, accounts: readonly Account[], 
   return toolCanTakeWork(accounts, tool) ? null : t("sessions.tool.noAccount", { tool: TOOL_LABEL[tool] });
 }
 
-/** A reason line split so an `agent-switch …` command renders unbroken. */
+/** A reason line split so an `agent-nexus …` command renders unbroken. */
 export function reasonParts(line: string): { text: string; code: boolean }[] {
-  const m = line.match(/agent-switch(?: [\w-]+)+(?=$|[),.;]|\s)/);
+  const m = line.match(/agent-nexus(?: [\w-]+)+(?=$|[),.;]|\s)/);
   if (!m || m.index === undefined) return [{ text: line, code: false }];
   const parts = [
     { text: line.slice(0, m.index), code: false },
@@ -392,9 +392,9 @@ export interface PlainStart {
   rules: number;
   /** The whole answer as one sentence (tooltip / accessible name). */
   text: string;
-  /** Why agent-switch picked it, short (from `dir --plain`); null = not asked. */
+  /** Why agent-nexus picked it, short (from `dir --plain`); null = not asked. */
   reason: string | null;
-  /** agent-switch's full reasoning, one line each. */
+  /** agent-nexus's full reasoning, one line each. */
   why: string[];
   /** Set when that account can't take work right now. */
   warn: string | null;
@@ -430,7 +430,7 @@ export function plainStart(accounts: readonly Account[], tool: Tool, rules: read
   return { command, account: def, rules: ruleCount, text: `${t("sessions.plain.onAccount", { command, name: def.name })}${rulesNote}`, warn, reason: null, why: [] };
 }
 
-/** The same answer from agent-switch itself (`dir --plain`), which balances a
+/** The same answer from agent-nexus itself (`dir --plain`), which balances a
  *  plain start across the accounts; the local guess is only the fallback. */
 export function plainStartFromCli(accounts: readonly Account[], tool: Tool, rules: readonly Binding[], r: DirResolution): PlainStart {
   const id = r.profile ? accountIdFromMember(r.profile) : null;

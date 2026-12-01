@@ -98,17 +98,17 @@ import {
 beforeEach(() => vi.clearAllMocks());
 
 describe("ipc", () => {
-  it("listProfiles runs `agent-switch list --json` and parses the JSON", async () => {
+  it("listProfiles runs `agent-nexus list --json` and parses the JSON", async () => {
     execute.mockResolvedValue({ code: 0, stdout: '[{"provider":"claude","name":"work"}]', stderr: "" });
     const rows = await listProfiles();
-    expect(create).toHaveBeenCalledWith("agent-switch", ["list", "--json"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["list", "--json"]);
     expect(rows[0].name).toBe("work");
   });
 
-  it("activeStatus runs `agent-switch status --provider <p> --json`", async () => {
+  it("activeStatus runs `agent-nexus status --provider <p> --json`", async () => {
     execute.mockResolvedValue({ code: 0, stdout: '{"provider":"codex","name":"work","identity":null,"usage":null}', stderr: "" });
     const s = await activeStatus("codex");
-    expect(create).toHaveBeenCalledWith("agent-switch", ["status", "--provider", "codex", "--json"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["status", "--provider", "codex", "--json"]);
     expect(s?.name).toBe("work");
   });
 
@@ -120,14 +120,14 @@ describe("ipc", () => {
   it("switchProfile calls `use <name> --provider <p>` (name-first — avoids the flag-leak)", async () => {
     execute.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
     await switchProfile("codex", "work");
-    expect(create).toHaveBeenCalledWith("agent-switch", ["use", "work", "--provider", "codex"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["use", "work", "--provider", "codex"]);
   });
 
   it("rebindArgs builds `rebind <account> --profile <running>` (pure); rebindTo runs it", async () => {
     expect(rebindArgs("privat", "work")).toEqual(["rebind", "privat", "--profile", "work"]);
     execute.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
     await rebindTo("privat", "work");
-    expect(create).toHaveBeenCalledWith("agent-switch", ["rebind", "privat", "--profile", "work"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["rebind", "privat", "--profile", "work"]);
   });
 
   it("armRebindArgs / cancelArmArgs build the --when-idle and --cancel forms; both run through the CLI", async () => {
@@ -135,9 +135,9 @@ describe("ipc", () => {
     expect(cancelArmArgs("work")).toEqual(["rebind", "--cancel", "--profile", "work"]);
     execute.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
     await armRebind("privat", "work", "s-1");
-    expect(create).toHaveBeenCalledWith("agent-switch", ["rebind", "privat", "--when-idle", "--profile", "work", "--session", "s-1"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["rebind", "privat", "--when-idle", "--profile", "work", "--session", "s-1"]);
     await cancelArm("work");
-    expect(create).toHaveBeenCalledWith("agent-switch", ["rebind", "--cancel", "--profile", "work"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["rebind", "--cancel", "--profile", "work"]);
   });
 
   it("rebindTo throws with the stderr on a non-zero exit (the caller surfaces it)", async () => {
@@ -152,7 +152,7 @@ describe("ipc", () => {
 
   it("openWeb spawns claude.ai fire-and-forget (a browser, not a terminal)", async () => {
     await openWeb("work");
-    expect(create).toHaveBeenCalledWith("agent-switch", ["web", "work"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["web", "work"]);
     expect(spawn).toHaveBeenCalledTimes(1);
   });
 
@@ -175,13 +175,13 @@ describe("ipc", () => {
   it("deactivateProfile clears the active profile for a provider", async () => {
     execute.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
     await deactivateProfile("claude");
-    expect(create).toHaveBeenCalledWith("agent-switch", ["deactivate", "--provider", "claude"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["deactivate", "--provider", "claude"]);
   });
 
   it("removeProfile deletes with --force (deactivate-then-delete in one step)", async () => {
     execute.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
     await removeProfile("codex", "old");
-    expect(create).toHaveBeenCalledWith("agent-switch", ["remove", "old", "--provider", "codex", "--force"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["remove", "old", "--provider", "codex", "--force"]);
   });
 
   it("quitApp invokes the `quit` Tauri command", async () => {
@@ -197,16 +197,16 @@ describe("ipc", () => {
   it("profileUsage reads a named profile's own usage snapshot", async () => {
     execute.mockResolvedValue({ code: 0, stdout: '{"provider":"claude","name":"work","identity":null,"usage":{"windows":[],"routines":null,"capturedAt":"x"}}', stderr: "" });
     const u = await profileUsage("claude", "work");
-    expect(create).toHaveBeenCalledWith("agent-switch", ["status", "--provider", "claude", "work", "--json"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["status", "--provider", "claude", "work", "--json"]);
     expect(u).toEqual({ windows: [], routines: null, capturedAt: "x" });
   });
 
   it("setProfileLabel sets a label, and clears with `none`", async () => {
     execute.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
     await setProfileLabel("claude", "work", "Work");
-    expect(create).toHaveBeenCalledWith("agent-switch", ["label", "work", "Work", "--provider", "claude"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["label", "work", "Work", "--provider", "claude"]);
     await setProfileLabel("claude", "work", null);
-    expect(create).toHaveBeenCalledWith("agent-switch", ["label", "work", "none", "--provider", "claude"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["label", "work", "none", "--provider", "claude"]);
   });
 
   it("getAutoSwitch returns the per-provider map; setAutoSwitch targets one provider", async () => {
@@ -216,29 +216,29 @@ describe("ipc", () => {
       stderr: "",
     });
     const map = await getAutoSwitch();
-    expect(create).toHaveBeenCalledWith("agent-switch", ["autoswitch", "status", "--json"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["autoswitch", "status", "--json"]);
     expect(map.claude).toEqual({ enabled: true, threshold: 90 });
     expect(map.codex.enabled).toBe(false);
 
     await setAutoSwitch("codex", true, 80);
-    expect(create).toHaveBeenCalledWith("agent-switch", ["autoswitch", "on", "--provider", "codex", "--threshold", "80"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["autoswitch", "on", "--provider", "codex", "--threshold", "80"]);
     await setAutoSwitch("antigravity", false);
-    expect(create).toHaveBeenCalledWith("agent-switch", ["autoswitch", "off", "--provider", "antigravity"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["autoswitch", "off", "--provider", "antigravity"]);
   });
 
   it("getProtectionDefault / setProtectionDefault run `protection default`; setProtectionWaitAll writes every Claude profile", async () => {
     execute.mockResolvedValue({ code: 0, stdout: '{"enabled":true,"thresholdPct":98}', stderr: "" });
     expect(await getProtectionDefault()).toEqual({ enabled: true, thresholdPct: 98 });
-    expect(create).toHaveBeenCalledWith("agent-switch", ["protection", "default", "--json"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["protection", "default", "--json"]);
     await setProtectionDefault({ enabled: false });
-    expect(create).toHaveBeenCalledWith("agent-switch", ["protection", "default", "--off", "--json"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["protection", "default", "--off", "--json"]);
     await setProtectionDefault({ thresholdPct: 95 });
-    expect(create).toHaveBeenCalledWith("agent-switch", ["protection", "default", "--threshold", "95", "--json"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["protection", "default", "--threshold", "95", "--json"]);
     await expect(setProtectionDefault({ thresholdPct: 0 })).rejects.toThrow(/Threshold/);
     await setProtectionWaitAll(true);
-    expect(create).toHaveBeenCalledWith("agent-switch", ["protection", "wait", "on", "--all", "--yes"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["protection", "wait", "on", "--all", "--yes"]);
     await setProtectionWaitAll(false);
-    expect(create).toHaveBeenCalledWith("agent-switch", ["protection", "wait", "off", "--all", "--yes"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["protection", "wait", "off", "--all", "--yes"]);
   });
 
   it("listSessions runs `sessions --recent N --json`; takeoverArgs builds the CLI args", async () => {
@@ -248,7 +248,7 @@ describe("ipc", () => {
       stderr: "",
     });
     const s = await listSessions(undefined, 20);
-    expect(create).toHaveBeenCalledWith("agent-switch", ["sessions", "--recent", "20", "--json"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["sessions", "--recent", "20", "--json"]);
     expect(s[0].sessionId).toBe("abc");
     expect(takeoverArgs("abc", "privat")).toEqual(["takeover", "abc", "--to", "privat"]);
     expect(takeoverArgs("abc", "privat", true)).toEqual(["takeover", "abc", "--to", "privat", "--keep-source"]);
@@ -266,7 +266,7 @@ describe("ipc", () => {
       stderr: "",
     });
     const p = await sessionPreview("claude", "abc", "work");
-    expect(create).toHaveBeenCalledWith("agent-switch", ["sessions", "preview", "abc", "--provider", "claude", "--from", "work"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["sessions", "preview", "abc", "--provider", "claude", "--from", "work"]);
     expect(p.messages).toEqual([{ role: "user", text: "hi" }]);
     expect(p.truncated).toBe(true);
   });
@@ -279,7 +279,7 @@ describe("ipc", () => {
   it("listSessions passes --provider when given; deleteSessionArgs carries no live flag", async () => {
     execute.mockResolvedValue({ code: 0, stdout: "[]", stderr: "" });
     await listSessions(undefined, 20, "codex");
-    expect(create).toHaveBeenCalledWith("agent-switch", ["sessions", "--recent", "20", "--provider", "codex", "--json"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["sessions", "--recent", "20", "--provider", "codex", "--json"]);
     expect(deleteSessionArgs("claude", "id1", "work")).toEqual([
       "sessions", "rm", "id1", "--provider", "claude", "--from", "work", "--yes",
     ]);
@@ -293,7 +293,7 @@ describe("ipc", () => {
       .mockResolvedValueOnce({ code: 0, stdout: "# Handoff brief\n- Source session: id1", stderr: "" }) // --print-only
       .mockResolvedValueOnce({ code: 0, stdout: '{"briefPath":"/cfg/.agent-switch/handoff/id1.md"}', stderr: "" }); // --json
     const r = await extractHandoffBrief("claude", "work", "id1", "codex");
-    expect(create).toHaveBeenCalledWith("agent-switch", [
+    expect(create).toHaveBeenCalledWith("agent-nexus", [
       "handoff", "extract", "id1", "--provider", "claude", "--from", "work", "--to", "codex", "--print-only",
     ]);
     expect(r.brief).toMatch(/Handoff brief/);
@@ -307,18 +307,18 @@ describe("ipc", () => {
   it("deleteSession appends --json and returns the trash handle; restoreSession builds restore", async () => {
     execute.mockResolvedValue({ code: 0, stdout: '{"mode":"trash","trashId":"1000-id1"}', stderr: "" });
     const r = await deleteSession("claude", "id1", "work");
-    expect(create).toHaveBeenCalledWith("agent-switch", [
+    expect(create).toHaveBeenCalledWith("agent-nexus", [
       "sessions", "rm", "id1", "--provider", "claude", "--from", "work", "--yes", "--json",
     ]);
     expect(r).toEqual({ mode: "trash", trashId: "1000-id1" });
     await restoreSession("claude", "1000-id1", "work");
-    expect(create).toHaveBeenCalledWith("agent-switch", ["sessions", "restore", "1000-id1", "--provider", "claude", "--from", "work"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["sessions", "restore", "1000-id1", "--provider", "claude", "--from", "work"]);
   });
 
   it("uninstall runs `uninstall --force`", async () => {
     execute.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
     await uninstall();
-    expect(create).toHaveBeenCalledWith("agent-switch", ["uninstall", "--force"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["uninstall", "--force"]);
   });
 
   it("listApps parses `apps --json`; openApp runs `open <app> <profile>`", async () => {
@@ -328,10 +328,10 @@ describe("ipc", () => {
       stderr: "",
     });
     const apps = await listApps();
-    expect(create).toHaveBeenCalledWith("agent-switch", ["apps", "--json"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["apps", "--json"]);
     expect(apps[0].id).toBe("claude-desktop");
     await openApp("claude-desktop", "work");
-    expect(create).toHaveBeenCalledWith("agent-switch", ["open", "claude-desktop", "work"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["open", "claude-desktop", "work"]);
   });
 
   it("listApps returns [] on failure (never blanks the UI)", async () => {
@@ -346,18 +346,18 @@ describe("ipc", () => {
     expect(asIsEnabled).toHaveBeenCalled();
     await setAutostart(true);
     expect(asEnable).toHaveBeenCalled();
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["gui-settings", "set", "autostart", "enabled", "--by", "user"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["gui-settings", "set", "autostart", "enabled", "--by", "user"]);
     await setAutostart(false);
     expect(asDisable).toHaveBeenCalled();
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["gui-settings", "set", "autostart", "disabled", "--by", "user"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["gui-settings", "set", "autostart", "disabled", "--by", "user"]);
   });
 
   it("activateCli: the start-up claim passes --auto; an explicit one does not", async () => {
     execute.mockResolvedValue({ code: 0, stdout: '{"cli":"/x","service":"skipped","skipped":"source-checkout","active":"/y"}', stderr: "" });
     expect(await activateCli({ auto: true })).toEqual({ cli: "/x", service: "skipped", skipped: "source-checkout", active: "/y" });
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["activate", "--auto", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["activate", "--auto", "--json"]);
     await activateCli();
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["activate", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["activate", "--json"]);
   });
 
   it("compactArgs builds `compact <profile>` (embedded-terminal builder, like takeoverArgs)", () => {
@@ -367,21 +367,21 @@ describe("ipc", () => {
   it("getNotifyConfig parses `alerts status --json`; setNotify toggles + passes thresholds", async () => {
     execute.mockResolvedValue({ code: 0, stdout: '{"notify":true,"contextThresholds":[80,95]}', stderr: "" });
     const cfg = await getNotifyConfig();
-    expect(create).toHaveBeenCalledWith("agent-switch", ["alerts", "status", "--json"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["alerts", "status", "--json"]);
     expect(cfg).toEqual({ notify: true, contextThresholds: [80, 95] });
 
     await setNotify(true, [80, 95]);
-    expect(create).toHaveBeenCalledWith("agent-switch", ["alerts", "on", "--threshold", "80,95"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["alerts", "on", "--threshold", "80,95"]);
     await setNotify(false);
-    expect(create).toHaveBeenCalledWith("agent-switch", ["alerts", "off"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["alerts", "off"]);
   });
 
   it("setTrayTooltip invokes the `set_tray_tooltip` Tauri command", async () => {
-    await setTrayTooltip("agent-switch — 82% context");
-    expect(invoke).toHaveBeenCalledWith("set_tray_tooltip", { text: "agent-switch — 82% context" });
+    await setTrayTooltip("agent-nexus — 82% context");
+    expect(invoke).toHaveBeenCalledWith("set_tray_tooltip", { text: "agent-nexus — 82% context" });
   });
 
-  it("toolingStatus runs `agent-switch tooling --json` and parses the readout", async () => {
+  it("toolingStatus runs `agent-nexus tooling --json` and parses the readout", async () => {
     execute.mockResolvedValue({
       code: 0,
       stdout:
@@ -390,7 +390,7 @@ describe("ipc", () => {
       stderr: "",
     });
     const tools = await toolingStatus();
-    expect(create).toHaveBeenCalledWith("agent-switch", ["tooling", "--json"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["tooling", "--json"]);
     expect(tools).toHaveLength(2);
     expect(tools[0]).toEqual({
       id: "agent-config",
@@ -469,7 +469,7 @@ describe("share (global-skill linking)", () => {
   it("shareStatus reads real state via `share status --json` (no --source: the CLI only echoes it)", async () => {
     execute.mockResolvedValue({ code: 0, stdout: '{"active":true,"source":"default","profiles":[{"name":"work","shared":true}]}', stderr: "" });
     const s = await shareStatus();
-    expect(create).toHaveBeenCalledWith("agent-switch", ["share", "status", "--json"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["share", "status", "--json"]);
     expect(s.active).toBe(true);
     expect(s.profiles[0]).toEqual({ name: "work", shared: true });
   });
@@ -477,19 +477,19 @@ describe("share (global-skill linking)", () => {
   it("shareOn / shareOff / shareSync issue the right commands (default source)", async () => {
     execute.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
     await shareOn();
-    expect(create).toHaveBeenCalledWith("agent-switch", ["share", "on", "--source", "default"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["share", "on", "--source", "default"]);
     await shareOff();
-    expect(create).toHaveBeenCalledWith("agent-switch", ["share", "off"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["share", "off"]);
     await shareSync();
-    expect(create).toHaveBeenCalledWith("agent-switch", ["share", "sync", "--source", "default"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["share", "sync", "--source", "default"]);
   });
 
   it("shareOn / shareSync pass a profile source through as --source <profile>", async () => {
     execute.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
     await shareOn("work");
-    expect(create).toHaveBeenCalledWith("agent-switch", ["share", "on", "--source", "work"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["share", "on", "--source", "work"]);
     await shareSync("work");
-    expect(create).toHaveBeenCalledWith("agent-switch", ["share", "sync", "--source", "work"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["share", "sync", "--source", "work"]);
   });
 });
 
@@ -499,14 +499,14 @@ describe("foundations (protection, pools, folder rules, auth, doctor, activity, 
   it("listProtection reads `protection --json`; setProtection sends only the changed fields", async () => {
     ok('[{"profile":"claude/work","enabled":true,"thresholdPct":98}]');
     expect((await listProtection())[0]).toEqual({ profile: "claude/work", enabled: true, thresholdPct: 98 });
-    expect(create).toHaveBeenCalledWith("agent-switch", ["protection", "--json"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["protection", "--json"]);
 
     ok('{"profile":"codex/w","enabled":false,"thresholdPct":90}');
     const row = await setProtection("codex", "w", { enabled: false, thresholdPct: 90 });
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["protection", "set", "codex/w", "--off", "--threshold", "90", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["protection", "set", "codex/w", "--off", "--threshold", "90", "--json"]);
     expect(row.enabled).toBe(false);
     await setProtection("claude", "work", { enabled: true });
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["protection", "set", "claude/work", "--on", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["protection", "set", "claude/work", "--on", "--json"]);
   });
 
   it("setProtection rejects an empty patch and an out-of-range threshold before spawning", async () => {
@@ -519,20 +519,20 @@ describe("foundations (protection, pools, folder rules, auth, doctor, activity, 
   it("pool commands map to `pool <sub> … --json` with provider/name member keys", async () => {
     ok('[{"id":"work","name":"Work","members":["claude/a"],"createdAt":"x","rules":[]}]');
     expect((await listPools())[0].members).toEqual(["claude/a"]);
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["pool", "list", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["pool", "list", "--json"]);
 
     ok('{"id":"team-a","name":"Team A","members":[],"createdAt":"x"}');
     await createPool("Team A");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["pool", "create", "Team A", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["pool", "create", "Team A", "--json"]);
     await renamePool("team-a", "Team B");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["pool", "rename", "team-a", "Team B", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["pool", "rename", "team-a", "Team B", "--json"]);
     await addPoolMember("team-a", "codex", "w");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["pool", "add", "team-a", "codex/w", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["pool", "add", "team-a", "codex/w", "--json"]);
     await removePoolMember("team-a", "codex", "w");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["pool", "remove", "team-a", "codex/w", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["pool", "remove", "team-a", "codex/w", "--json"]);
     ok('{"deleted":"team-a"}');
     await deletePool("team-a");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["pool", "delete", "team-a", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["pool", "delete", "team-a", "--json"]);
   });
 
   it("deletePool surfaces the CLI refusal while a folder rule still uses the pool", async () => {
@@ -543,14 +543,14 @@ describe("foundations (protection, pools, folder rules, auth, doctor, activity, 
   it("suggestPools previews without --confirm; confirmPoolSuggestions creates", async () => {
     ok('{"preview":true,"proposals":[{"id":"work","name":"Work","members":["claude/a"],"exists":false}]}');
     expect((await suggestPools())[0].id).toBe("work");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["pool", "suggest", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["pool", "suggest", "--json"]);
     ok('{"created":["work"]}');
     expect(await confirmPoolSuggestions()).toEqual(["work"]);
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["pool", "suggest", "--confirm", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["pool", "suggest", "--confirm", "--json"]);
   });
 
   it("parseMappings reads the text rows, splits on the last arrow, and skips noise", () => {
-    expect(parseMappings("No directory mappings. Create one with: agent-switch map <profile> [dir]")).toEqual([]);
+    expect(parseMappings("No directory mappings. Create one with: agent-nexus map <profile> [dir]")).toEqual([]);
     expect(
       parseMappings("/a/b -> claude/work\n/odd -> name -> codex/pool:team\ngarbage\n/c -> gemini/x\n"),
     ).toEqual([
@@ -562,29 +562,29 @@ describe("foundations (protection, pools, folder rules, auth, doctor, activity, 
   it("listMappings runs `mappings --json` (text fallback); mapFolder / unmapFolder build the rule commands", async () => {
     ok('[{"path":"/a","provider":"claude","target":"work"},{"path":"/g","provider":"gemini","target":"x"}]');
     expect(await listMappings()).toEqual([{ path: "/a", provider: "claude", target: "work" }]);
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["mappings", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["mappings", "--json"]);
     // An older CLI ignores --json and prints the text rows.
     ok("/a -> claude/work\n");
     expect(await listMappings()).toEqual([{ path: "/a", provider: "claude", target: "work" }]);
-    ok("No directory mappings. Create one with: agent-switch map <profile> [dir]\n");
+    ok("No directory mappings. Create one with: agent-nexus map <profile> [dir]\n");
     expect(await listMappings()).toEqual([]);
 
     ok("");
     await mapFolder("claude", { profile: "work" }, "/a");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["map", "work", "/a", "--provider", "claude"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["map", "work", "/a", "--provider", "claude"]);
     await mapFolder("codex", { pool: "team" }, "/b");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["map", "pool:team", "/b", "--provider", "codex"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["map", "pool:team", "/b", "--provider", "codex"]);
     await unmapFolder("/a");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["unmap", "/a"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["unmap", "/a"]);
     await unmapFolder("/a", "claude");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["unmap", "/a", "--provider", "claude"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["unmap", "/a", "--provider", "claude"]);
     await expect(mapFolder("claude", { profile: "bad name" }, "/a")).rejects.toThrow(/letters, numbers/);
   });
 
   it("resolveDir runs `dir --json` in the given folder", async () => {
     ok('{"profile":"claude/work","configDir":"/p","why":["folder rule /a"]}');
     const r = await resolveDir("claude", "/a/b");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["dir", "--provider", "claude", "--json"], { cwd: "/a/b" });
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["dir", "--provider", "claude", "--json"], { cwd: "/a/b" });
     expect(r.why).toEqual(["folder rule /a"]);
   });
 
@@ -592,10 +592,10 @@ describe("foundations (protection, pools, folder rules, auth, doctor, activity, 
     const row = '{"provider":"claude","name":"w","state":"expiring","expiresAt":null,"lastRefreshAt":null,"keptFreshBy":"claude","detail":""}';
     ok(`{"schema":1,"profiles":[${row}]}`);
     expect((await authStatus())[0].state).toBe("expiring");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["auth-status", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["auth-status", "--json"]);
     ok('{"schema":1,"profiles":[]}');
     expect(await authStatus("codex")).toEqual([]);
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["auth-status", "--provider", "codex", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["auth-status", "--provider", "codex", "--json"]);
     // A CLI from before the shape version printed the bare list.
     ok(`[${row}]`);
     expect((await authStatus())[0].name).toBe("w");
@@ -608,7 +608,7 @@ describe("foundations (protection, pools, folder rules, auth, doctor, activity, 
     expect((await doctor()).readiness).toBe("blocked");
     execute.mockResolvedValue({ code: 0, stdout: '{"readiness":"ready","platform":"darwin","checks":[]}', stderr: "" });
     expect((await doctor()).readiness).toBe("ready");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["doctor", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["doctor", "--json"]);
     execute.mockResolvedValue({ code: 1, stdout: "", stderr: "unknown command" });
     await expect(doctor()).rejects.toThrow(/unknown command/);
   });
@@ -616,18 +616,18 @@ describe("foundations (protection, pools, folder rules, auth, doctor, activity, 
   it("listActivity unwraps `entries` and passes --limit", async () => {
     ok('{"schema":1,"entries":[{"at":"2026-10-28T10:00:00Z","kind":"switch","target":"claude/w","action":"activated","reason":"r","ok":true}],"capacity":2000}');
     expect((await listActivity(5))[0].kind).toBe("switch");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["activity", "--limit", "5", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["activity", "--limit", "5", "--json"]);
     ok("{}");
     expect(await listActivity()).toEqual([]);
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["activity", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["activity", "--json"]);
   });
 
   it("getGuard / setGuard read and set the single-load policy as JSON", async () => {
     ok('{"policy":"warn","loaded":[]}');
     expect((await getGuard()).policy).toBe("warn");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["guard", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["guard", "--json"]);
     await setGuard("block");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["guard", "block", "--json"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["guard", "block", "--json"]);
   });
 });
 
@@ -640,9 +640,9 @@ describe("selfUpdate", () => {
 
   it("installs exactly the version it was given (its tag's v dropped)", async () => {
     expect((await selfUpdate("v2.12.1")).ok).toBe(true);
-    expect(create).toHaveBeenCalledWith("agent-switch", ["update", "2.12.1"]);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["update", "2.12.1"]);
     await selfUpdate("3.0.0-beta.2");
-    expect(create).toHaveBeenLastCalledWith("agent-switch", ["update", "3.0.0-beta.2"]);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["update", "3.0.0-beta.2"]);
   });
 
   it("refuses anything that is not a semver without running the CLI", async () => {

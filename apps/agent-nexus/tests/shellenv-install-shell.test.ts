@@ -23,11 +23,11 @@ test("shellenv install --shell bash sets up bash even when zsh already has the l
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "as-shellenv-"));
   try {
     install(home, ["--shell", "zsh"]);
-    assert.match(fs.readFileSync(path.join(home, ".zshrc"), "utf8"), /agent-switch shellenv/);
+    assert.match(fs.readFileSync(path.join(home, ".zshrc"), "utf8"), /agent-nexus shellenv/);
 
     install(home, ["--shell", "bash"]);
     const bashrc = path.join(home, process.platform === "darwin" ? ".bash_profile" : ".bashrc");
-    assert.match(fs.readFileSync(bashrc, "utf8"), /agent-switch shellenv/, "bash rc file was not written");
+    assert.match(fs.readFileSync(bashrc, "utf8"), /agent-nexus shellenv/, "bash rc file was not written");
 
     // A second run for the same shell changes nothing.
     const before = fs.readFileSync(bashrc, "utf8");
@@ -42,7 +42,7 @@ test("shellenv install without --shell still treats any installed shell as done"
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "as-shellenv-"));
   try {
     fs.mkdirSync(path.join(home, ".config", "fish"), { recursive: true });
-    fs.writeFileSync(path.join(home, ".config", "fish", "config.fish"), "agent-switch shellenv --shell fish | source\n");
+    fs.writeFileSync(path.join(home, ".config", "fish", "config.fish"), "agent-nexus shellenv --shell fish | source\n");
     assert.match(install(home, []), /already installed/);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });

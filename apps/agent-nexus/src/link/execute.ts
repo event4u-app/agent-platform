@@ -1,12 +1,12 @@
 /**
- * Carry out approved switch requests — agent-switch is the only executor.
+ * Carry out approved switch requests — agent-nexus is the only executor.
  *
  * Each approved request is claimed (approved → executing) before anything runs,
  * so two executors never run one request, and is finished with what happened.
  * A failure is recorded, never retried: the user decided on a state that may
  * no longer hold, so a blind retry is a decision nobody made.
  *
- * Every move is an ordinary agent-switch command with all its own guards. The
+ * Every move is an ordinary agent-nexus command with all its own guards. The
  * parts that would open an interactive session (a Codex takeover's resume, a
  * handoff's seed) cannot run from the background service; their command is
  * recorded as `outcome.resume` for the app or agent-config to offer.
@@ -41,7 +41,7 @@ export interface Plan {
 export interface MoveContext {
   /** The account (`provider/name`) runs a session of its own. */
   busy(account: string): boolean;
-  /** Agent Switch hosts this session (`provider/account/id`) in a window. */
+  /** Agent Nexus hosts this session (`provider/account/id`) in a window. */
   hosted(key: string): boolean;
 }
 
@@ -112,7 +112,7 @@ function json(stdout: string): Record<string, unknown> {
 }
 
 function lastLine(s: string): string {
-  return s.trim().split("\n").pop()?.replace(/^(error|agent-switch):\s*/, "") ?? "";
+  return s.trim().split("\n").pop()?.replace(/^(error|agent-nexus):\s*/, "") ?? "";
 }
 
 export function executeApproved(store: RequestStore, run: Runner, ctx: MoveContext = NO_SESSIONS, carryOn?: Continuer): SwitchRequest[] {
@@ -134,7 +134,7 @@ export function executeApproved(store: RequestStore, run: Runner, ctx: MoveConte
         if (plan.movedTo) {
           outcome = { ok: true, detail: `moved to ${r.decision!.target} in its window; it carries on by itself`, newSession: plan.movedTo };
         } else if (r.decision!.how === "handoff" && typeof o.briefPath === "string") {
-          outcome = { ok: true, detail: `brief written for ${r.decision!.target}`, resume: `agent-switch handoff seed --to ${tgt.name} --provider ${tgt.provider} --brief ${o.briefPath}` };
+          outcome = { ok: true, detail: `brief written for ${r.decision!.target}`, resume: `agent-nexus handoff seed --to ${tgt.name} --provider ${tgt.provider} --brief ${o.briefPath}` };
         } else if (typeof o.resumeCommand === "string") {
           const sid = r.session!.split("/")[2];
           outcome = { ok: true, detail: `moved to ${r.decision!.target}`, resume: o.resumeCommand, newSession: `${tgt.provider}/${tgt.name}/${sid}` };

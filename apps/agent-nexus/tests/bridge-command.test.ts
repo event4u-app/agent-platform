@@ -184,7 +184,7 @@ process.stdin.on("end", () => process.exit(0));
     const answer = JSON.parse(fs.readFileSync(answers, "utf8").trim().split("\n")[0]);
     assert.equal(answer.request_id, "r1");
     assert.equal(answer.response.behavior, "deny");
-    assert.equal(answer.response.message, "Closed for the terminal in Agent Switch");
+    assert.equal(answer.response.message, "Closed for the terminal in Agent Nexus");
     const lease = run(h, `const { InputLeases } = await import(${JSON.stringify(leaseMod)}); console.log(JSON.stringify(new InputLeases(process.env.AGENT_SWITCH_HOME).read(${JSON.stringify(key)})));`);
     assert.equal(JSON.parse(lease.stdout), null);
   } finally {
@@ -324,7 +324,7 @@ test("bridge: chat → terminal, then a chat started again on the window running
     const before = runs().length;
     const again = go(`const { cmdBridge } = await import(${JSON.stringify(mod)}); await cmdBridge("claude", ${JSON.stringify(id)}, {}); process.exit(process.exitCode ?? 0);`);
     assert.equal(again.status, 1);
-    assert.match(JSON.parse(again.stdout.trim().split("\n")[0]).message, /open in its terminal in Agent Switch/);
+    assert.match(JSON.parse(again.stdout.trim().split("\n")[0]).message, /open in its terminal in Agent Nexus/);
     spawnSync("sleep", ["0.3"]);
     assert.equal(runs().length, before, `no second program started: ${runs().join(" | ")}`);
     const reg = JSON.parse(fs.readFileSync(path.join(h, "host", "sessions.json"), "utf8"));

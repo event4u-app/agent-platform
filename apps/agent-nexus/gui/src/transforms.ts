@@ -1,7 +1,7 @@
 /**
  * Pure view-model transforms over the CLI's `--json` contract. No Tauri / React
  * imports so they are unit-testable in isolation. The GUI NEVER re-implements
- * profile logic — it only reshapes what `agent-switch <cmd> --json` returns.
+ * profile logic — it only reshapes what `agent-nexus <cmd> --json` returns.
  *
  * Anti-rotation: `nearestLimit` is the max utilization of ONE profile's own
  * windows (its own headroom, as the vendor shows it) — never a comparison
@@ -54,9 +54,9 @@ export interface ProfileRow {
   name: string;
   identity: string | null;
   label: ProfileLabel | null;
-  /** Colour picked with `agent-switch color`; absent from older CLIs. */
+  /** Colour picked with `agent-nexus color`; absent from older CLIs. */
   color?: string | null;
-  /** `agent-switch disable`; absent from older CLIs. */
+  /** `agent-nexus disable`; absent from older CLIs. */
   disabled?: boolean;
   active: boolean;
   liveSessions: number;
@@ -75,7 +75,7 @@ export interface SessionContext {
   confidence: "high" | "low";
 }
 
-/** One row from `agent-switch sessions --json` (Claude sessions inventory). */
+/** One row from `agent-nexus sessions --json` (Claude sessions inventory). */
 export interface SessionRow {
   provider: ProviderId;
   profile: string;
@@ -103,9 +103,9 @@ export interface SessionRow {
   runtime?: SessionRuntime;
   /** Codex: the hosted window this rollout belongs to, when the engine matched one. */
   hostKey?: string;
-  /** Who started it: a chat, terminal or pty Agent Switch started, a hosted window, or found on disk. Absent from an older CLI. */
+  /** Who started it: a chat, terminal or pty Agent Nexus started, a hosted window, or found on disk. Absent from an older CLI. */
   origin?: "as-chat" | "as-terminal" | "as-pty" | "as-hosted" | "external";
-  /** Derived from the launch record and live evidence; present only for a session Agent Switch started. */
+  /** Derived from the launch record and live evidence; present only for a session Agent Nexus started. */
   status?: "live" | "unknown" | "paused" | "interrupted" | "failed" | "ended";
   /** The launch record (`launches` table): what the app knows about a session it started. */
   launch?: { id: string; lastAliveAt?: string; failReason?: string; resumeError?: string; resumeErrorAt?: string; closedReason?: string; uncertain?: boolean; dismissedAt?: string };
@@ -269,7 +269,7 @@ export function isProviderWorking(
 /** Tray tooltip for the active profile's worst live-session context fill. One
  *  number, active profile only — never a per-profile list. */
 export function contextTrayTooltip(pct: number | null): string {
-  return pct == null ? "agent-switch" : t("vm.tray.context", { pct: String(pct) });
+  return pct == null ? "agent-nexus" : t("vm.tray.context", { pct: String(pct) });
 }
 
 /** Compact "how long ago" label from an mtime, e.g. "3m", "2h", "5d". Pure. */
@@ -384,7 +384,7 @@ export function trayTooltip(active: ProfileRow | null, usage: UsageSnapshot | nu
   if (!active) return t("vm.tray.noActive");
   const limit = nearestLimit(usage);
   const profile = `${active.provider}/${active.name}`;
-  return limit === null ? `agent-switch — ${profile}` : t("vm.tray.used", { profile, pct: String(limit) });
+  return limit === null ? `agent-nexus — ${profile}` : t("vm.tray.used", { profile, pct: String(limit) });
 }
 
 /** Relative "resets in" hint from an ISO timestamp, e.g. "2h 47m" or "5d 3h".

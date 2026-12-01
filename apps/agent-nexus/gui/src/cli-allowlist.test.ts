@@ -280,7 +280,7 @@ const MAIN: (() => unknown)[] = [
   () => ipc.getLinkAutoConnect(),
   () => ipc.setLinkAutoConnect(true),
   () => ipc.getLinkExecutor(),
-  () => ipc.setLinkExecutor("agent-switch" as never),
+  () => ipc.setLinkExecutor("agent-nexus" as never),
   () => ipc.getPaceSuggest(),
   () => ipc.setPaceSuggest(false),
   () => ipc.getStrategy("claude"),
@@ -445,7 +445,7 @@ describe("the CLI allowlist", () => {
   it("the tray reads only: every tray shape ends in --json and none names agent-config", () => {
     for (const s of list.commands.filter((x) => x.windows.includes("tray"))) {
       expect(s.args[s.args.length - 1], s.id).toBe("--json");
-      expect(s.cmd ?? "agent-switch", s.id).toBe("agent-switch");
+      expect(s.cmd ?? "agent-nexus", s.id).toBe("agent-nexus");
     }
   });
 });

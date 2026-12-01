@@ -79,7 +79,7 @@ export type ProvidersConfig = Record<ProviderId, ProviderSurfaces>;
 /**
  * Optional per-provider absolute path to the CLI binary. Set when the CLI is not
  * on PATH — the user "links" their install from the GUI (or `providers link`) so
- * agent-switch can drive it without a PATH entry. Absent → resolve via PATH,
+ * agent-nexus can drive it without a PATH entry. Absent → resolve via PATH,
  * then ~/.local/bin (see {@link resolveBinary}).
  */
 export type BinaryPaths = Partial<Record<ProviderId, string>>;
@@ -98,7 +98,7 @@ export const PROVIDERS_ON_BY_DEFAULT: readonly ProviderId[] = ["claude", "codex"
  * that trips after {@link REBIND_FAILURE_LIMIT} consecutive failures);
  * `consecutiveFailures` is the breaker's counter. `rebind --restore` is exempt —
  * it is the recovery path and must work even while disabled. Cleared with
- * `agent-switch rebind --reset` ({@link resetRebindKillSwitch}).
+ * `agent-nexus rebind --reset` ({@link resetRebindKillSwitch}).
  */
 export interface RebindKillSwitch {
   disabled: boolean;
@@ -123,7 +123,7 @@ export interface State {
    *  login (token-freshen.ts). Default true — also for a state file written
    *  before the key existed, because that is what the service already did. */
   keepSignedIn: boolean;
-  /** "Terminal starts run in Agent Switch": a `claude` or `codex` typed in the
+  /** "Terminal starts run in Agent Nexus": a `claude` or `codex` typed in the
    *  user's own terminal runs hosted, the terminal one view of it, so the app can
    *  type into it too (road-to-terminal-sessions-in-sync). Default true — also for
    *  a state file written before the key existed. */
@@ -250,7 +250,7 @@ export function listAllProfiles(): { provider: ProviderId; name: string }[] {
 }
 
 export function requireProfile(providerId: ProviderId, name: string | undefined, cmd: string): string {
-  if (!name) die(`usage: agent-switch ${cmd} <profile>`);
+  if (!name) die(`usage: agent-nexus ${cmd} <profile>`);
   if (!profileExists(providerId, name)) {
     const existing = listProfiles(providerId).join(", ") || "(none)";
     die(`profile "${name}" not found for ${providerId}. Existing: ${existing}`);

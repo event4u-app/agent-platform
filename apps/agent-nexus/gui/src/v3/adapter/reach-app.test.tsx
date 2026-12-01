@@ -201,7 +201,7 @@ describe("V3App on fixture CLI output (spec §11)", () => {
     // The account box and the preview are the Codex ones, read from `dir --provider codex`.
     expect(await within(dialog).findByText("cx has the most room")).toBeTruthy();
     click(within(dialog).getByRole("button", { name: "Command preview" }));
-    expect(within(dialog).getByText("agent-switch run --provider codex --cwd /code/store --effort high --new-window")).toBeTruthy();
+    expect(within(dialog).getByText("agent-nexus run --provider codex --cwd /code/store --effort high --new-window")).toBeTruthy();
     const before = calls.length;
     click(within(dialog).getByRole("button", { name: /^Start in / }));
     await vi.waitFor(() => expect(calls.slice(before).map((c) => c.args.join(" "))).toContain("run --provider codex --cwd /code/store --effort high --new-window"));

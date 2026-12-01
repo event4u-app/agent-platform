@@ -28,7 +28,7 @@ test("an open request for this session → one context line with the summary and
   assert.ok(line);
   assert.equal(line.split("\n").length, 1);
   assert.match(line, /claude\/work runs out in about 6 h/);
-  assert.match(line, /agent-switch switch decide abc123 approve --to claude\/home/);
+  assert.match(line, /agent-nexus switch decide abc123 approve --to claude\/home/);
   assert.match(line, /never decide for the user/);
 });
 
@@ -62,7 +62,7 @@ test("the prompt hook installs once, keeps the user's own, and removes only itse
 test("agent-config wiring is found in the profile's user scope, its folder entry, or the folder's .mcp.json", () => {
   const cfg = fs.mkdtempSync(path.join(os.tmpdir(), "asw-chat-cfg-"));
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "asw-chat-cwd-"));
-  const server = { command: "agent-switch", args: ["mcp", "serve"] };
+  const server = { command: "agent-nexus", args: ["mcp", "serve"] };
   assert.equal(acLinkWired(cfg, cwd), false);
   fs.writeFileSync(path.join(cfg, ".claude.json"), JSON.stringify({ projects: { [cwd]: { mcpServers: { "agent-switch": server } } } }));
   assert.equal(acLinkWired(cfg, cwd), true);
@@ -95,5 +95,5 @@ test("`__chat-hint` never blocks: garbage, no profile, or an open request all ex
   fs.writeFileSync(path.join(dir, `${r.id}.json`), JSON.stringify(r));
   const out = run(JSON.stringify({ session_id: "s1", cwd: home }));
   assert.equal(out.status, 0);
-  assert.match(out.stdout, /\[Agent Switch\] claude\/work runs out/);
+  assert.match(out.stdout, /\[Agent Nexus\] claude\/work runs out/);
 });

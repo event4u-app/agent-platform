@@ -27,14 +27,14 @@ real `codex`. Your normal `~/.codex` stays as it is.
    folder. Finish the sign-in in the browser.
 
    ```bash
-   agent-switch add work --provider codex
-   agent-switch add personal --provider codex
+   agent-nexus add work --provider codex
+   agent-nexus add personal --provider codex
    ```
 
 2. **Turn on the wrapper**, if you have not yet, and open a new terminal.
 
    ```bash
-   agent-switch shellenv install
+   agent-nexus shellenv install
    ```
 
 3. **Start Codex as usual.**
@@ -51,7 +51,7 @@ real `codex`. Your normal `~/.codex` stays as it is.
 in again:
 
 ```bash
-agent-switch import work --provider codex
+agent-nexus import work --provider codex
 ```
 
 The imported account still shares its login with your normal Codex install,
@@ -59,7 +59,7 @@ so Agent Nexus never balances onto it. Give it a login of its own when you
 are ready:
 
 ```bash
-agent-switch login work --provider codex
+agent-nexus login work --provider codex
 ```
 
 `login` is also how you sign an account in again after its login expired.
@@ -72,7 +72,7 @@ token. It shows the windows your plan reports, typically the 5-hour and the
 weekly limit, plus the number of banked resets.
 
 ```bash
-agent-switch status --provider codex
+agent-nexus status --provider codex
 ```
 
 The background service refreshes Codex usage like Claude usage, and the
@@ -89,8 +89,8 @@ Because Codex reports usage, everything that depends on it works:
   Codex account.
 
   ```bash
-  agent-switch map work --provider codex
-  agent-switch pool add work codex/work
+  agent-nexus map work --provider codex
+  agent-nexus pool add work codex/work
   ```
 
 - **Limit protection and suggestions.** Protection warns at 98% by default, and
@@ -109,19 +109,19 @@ again" notice.
 
 A ChatGPT plan can hold banked rate-limit resets. The desktop app shows how
 many each account has. With limit suggestions on for Codex
-(`agent-switch autoswitch on --provider codex`), the notice for a preferred
+(`agent-nexus autoswitch on --provider codex`), the notice for a preferred
 account over the threshold also says when a reset is available.
 To redeem one yourself:
 
 ```bash
-agent-switch reset work --provider codex
+agent-nexus reset work --provider codex
 ```
 
 `reset` waits until the usage readout shows the cleared limit, so the app and
 the next start see the new numbers right away.
 
 Agent Nexus redeems one for you only if you turn it on
-(`agent-switch auto-reset on`, or Settings › Protection › Redeem Codex resets
+(`agent-nexus auto-reset on`, or Settings › Protection › Redeem Codex resets
 automatically). It is off by default. When it is on, an account that reaches
 100 % gets one of its own banked resets, at most once per reset cycle.
 
@@ -133,8 +133,8 @@ a terminal; `--yes` skips the question.
 ## Sessions
 
 ```bash
-agent-switch sessions --provider codex
-agent-switch takeover <session-id> --to personal --provider codex
+agent-nexus sessions --provider codex
+agent-nexus takeover <session-id> --to personal --provider codex
 ```
 
 - `takeover` moves a Codex session to another account and resumes it there
@@ -162,9 +162,9 @@ On macOS, Agent Nexus can open the Codex desktop app or VS Code with the
 Codex extension as a specific account:
 
 ```bash
-agent-switch open codex-desktop work     # the Codex app
-agent-switch open codex-ide work         # VS Code, for the Codex extension
-agent-switch launcher add codex-desktop work
+agent-nexus open codex-desktop work     # the Codex app
+agent-nexus open codex-ide work         # VS Code, for the Codex extension
+agent-nexus launcher add codex-desktop work
 ```
 
 The Codex app gets the account's `CODEX_HOME` and its own browser data folder,

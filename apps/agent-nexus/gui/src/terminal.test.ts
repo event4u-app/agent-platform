@@ -171,7 +171,7 @@ describe("the pty always ends up at the terminal's size (the shifted input line)
   });
 });
 
-describe("the sign-in escape (Agent Switch's own sign-in window)", () => {
+describe("the sign-in escape (Agent Nexus's own sign-in window)", () => {
   const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
 
   it("parses open, nav and close; anything else is no request", async () => {

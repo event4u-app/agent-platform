@@ -38,11 +38,11 @@ test("4.3: every typed ending becomes one item with the action that fixes it", (
     "claude/c:cleared-by-provider:Sign in",
     "codex/e:shares-default-login:Sign in",
   ], "never-signed-in stays with the identity check's own \"is not signed in\" item");
-  assert.equal(out[0].detail, "agent-switch rebind --restore --profile p");
+  assert.equal(out[0].detail, "agent-nexus rebind --restore --profile p");
   assert.match(out[0].what, /is lent to p/);
   // 4.4: the standing item for a profile on the default install's login.
   assert.equal(out[3].what, "shares the default install's login — give it its own login");
-  assert.equal(out[3].detail, "agent-switch login --provider codex e");
+  assert.equal(out[3].detail, "agent-nexus login --provider codex e");
 });
 
 test("4.3: a connected login without an ending, or a provider the queue does not cover, adds nothing", () => {

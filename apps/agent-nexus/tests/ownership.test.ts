@@ -16,11 +16,17 @@ test("no owner record and no replace: nothing is fenced", () => {
   assert.equal(W.fenceRefusal(r), null);
 });
 
-test("an owner record of the other product fences this one, in the words the app recognises", () => {
+test("an owner record of Agent Switch fences nothing: beside it, Agent Nexus does the switching (O7)", () => {
   const r = root();
   put(r, W.OWNER_FILE, { v: 1, product: O.OTHER.npm, generation: 3, command: "/x/index.js", service: O.OTHER.label, autostart: O.OTHER.bundleId, since: "2026-11-30T00:00:00Z" });
+  assert.equal(W.fenceRefusal(r), null);
+});
+
+test("an owner record of an unknown product fences this one, in the words the app recognises", () => {
+  const r = root();
+  put(r, W.OWNER_FILE, { v: 1, product: "@example/other", generation: 3, command: "/x/index.js", service: "x", autostart: "x", since: "2026-11-30T00:00:00Z" });
   const msg = W.fenceRefusal(r)!;
-  assert.match(msg, new RegExp(`^${O.OTHER.name} is installed for this user`));
+  assert.match(msg, /^@example\/other is installed for this user/);
   assert.ok(msg.includes(path.join(r, W.OWNER_FILE)), msg);
   assert.ok(msg.includes(`npx ${O.SELF.npm} replace`), "names the way to change product");
   assert.match(msg, /Nothing was changed/);
@@ -66,9 +72,17 @@ test("claiming again keeps the generation, the first date and members this produ
   assert.deepEqual(raw.later, { kept: true });
 });
 
-test("claiming never takes the record from the other product", () => {
+test("claiming takes the record over from Agent Switch, as a new owner", () => {
   const r = root();
-  const theirs = { v: 1, product: O.OTHER.npm, generation: 2, command: "/theirs", service: O.OTHER.label, autostart: O.OTHER.bundleId, since: "x" };
+  put(r, W.OWNER_FILE, { v: 1, product: O.OTHER.npm, generation: 2, command: "/theirs", service: O.OTHER.label, autostart: O.OTHER.bundleId, since: "x" });
+  W.claimOwner(r, "/mine", () => "2026-12-01T00:00:00Z");
+  const rec = JSON.parse(fs.readFileSync(path.join(r, W.OWNER_FILE), "utf8"));
+  assert.deepEqual([rec.product, rec.generation, rec.command, rec.service, rec.autostart, rec.since], [O.SELF.npm, 3, "/mine", O.SELF.label, O.SELF.bundleId, "2026-12-01T00:00:00Z"]);
+});
+
+test("claiming never takes the record from an unknown product", () => {
+  const r = root();
+  const theirs = { v: 1, product: "@example/other", generation: 2, command: "/theirs", service: "x", autostart: "x", since: "x" };
   put(r, W.OWNER_FILE, theirs);
   assert.throws(() => W.claimOwner(r, "/mine"), /belongs to/);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r, W.OWNER_FILE), "utf8")), theirs);
@@ -100,7 +114,7 @@ test("H2: the first claim never leaves a half record: a failed write leaves no o
 test("H2: an unreadable owner record names the way out", () => {
   const r = root();
   put(r, W.OWNER_FILE, "");
-  assert.match(W.fenceRefusal(r)!, /delete that file and run `agent-switch activate`/);
+  assert.match(W.fenceRefusal(r)!, /delete that file and run `agent-nexus activate`/);
 });
 
 test("gap: creating a record is exclusive: an existing one is never overwritten", () => {
@@ -113,6 +127,6 @@ test("gap: creating a record is exclusive: an existing one is never overwritten"
 
 test("two first claims at once: the second sees the first's record and does not overwrite it", () => {
   const r = root();
-  put(r, W.OWNER_FILE, { v: 1, product: O.OTHER.npm, generation: 1, command: "/theirs", service: O.OTHER.label, autostart: O.OTHER.bundleId, since: "x" });
+  put(r, W.OWNER_FILE, { v: 1, product: "@example/other", generation: 1, command: "/theirs", service: "x", autostart: "x", since: "x" });
   assert.throws(() => W.claimOwner(r, "/mine"), /belongs to/);
 });

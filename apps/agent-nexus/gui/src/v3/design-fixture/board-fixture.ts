@@ -95,7 +95,7 @@ export const BOARD_FIXTURE: Orchestration = {
     {
       run: "tcc-signing",
       dir: "agents/runtime/bracket/tcc-signing",
-      taskTitle: "stable local code signature for the Agent Switch macOS app",
+      taskTitle: "stable local code signature for the Agent Nexus macOS app",
       tier: "S1",
       seed: 1,
       round: 3,

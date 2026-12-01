@@ -58,7 +58,7 @@ function fake(opts: { kcPassword?: string | null; stored?: string; storeFails?: 
 
 const cmds = (f: Fake) => f.calls.map((c) => c[0]);
 
-test("agyPasswordService is stable, per-profile and agent-switch namespaced", () => {
+test("agyPasswordService is stable, per-profile and agent-switch namespaced (a stored name, kept for every install)", () => {
   assert.match(SVC, /^agent-switch\.agy\.[0-9a-f]{16}$/);
   assert.equal(agyPasswordService(HOME), SVC);
   assert.notEqual(agyPasswordService("/Users/u/.agent-switch/antigravity/other/config"), SVC);

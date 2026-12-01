@@ -3,7 +3,6 @@
 // real tool only under the isolated runner's marker. State lives in
 // `<probe root>/os.json`; `npm install -g` links a package to the built app in
 // this repository, so nothing is installed for real.
-import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,8 +21,12 @@ const done = (status, out = "") => {
 const cfg = JSON.parse(fs.readFileSync(path.join(base, "machine.json"), "utf8"));
 const npmRoot = cfg.npmRoot;
 const pkgDir = (name) => path.join(npmRoot, ...name.split("/"));
-// npm links a global package's command into <prefix>/bin (the prefix itself on Windows).
-const command = process.platform === "win32" ? path.join(cfg.prefix, "agent-switch.cmd") : path.join(cfg.prefix, "bin", "agent-switch");
+// npm links a global package's command, named like the package (owner decision
+// O7), into <prefix>/bin (the prefix itself on Windows).
+const commandOf = (name) => {
+  const bin = name.slice(name.indexOf("/") + 1);
+  return process.platform === "win32" ? path.join(cfg.prefix, `${bin}.cmd`) : path.join(cfg.prefix, "bin", bin);
+};
 
 switch (tool) {
   case "launchctl": {
@@ -74,24 +77,16 @@ switch (tool) {
       const st = fs.lstatSync(pkgDir(name), { throwIfNoEntry: false });
       if (st?.isSymbolicLink()) fs.unlinkSync(pkgDir(name));
       else if (st) done(1, "not a link");
-      fs.rmSync(command, { force: true });
+      fs.rmSync(commandOf(name), { force: true });
       done(0);
     }
     if (args[0] === "install") {
       const app = cfg.apps[name];
       if (!app) done(1);
-      // npm refuses another package's command.
-      if (Object.keys(cfg.apps).some((n) => n !== name && fs.existsSync(path.join(pkgDir(n), "package.json")))) done(1, "EEXIST");
-      // npm runs the package's preinstall as it would for a global install.
-      const pre = spawnSync(process.execPath, [path.join(app, "scripts", "preinstall.mjs")], { env: { ...process.env, npm_config_global: "true", npm_config_prefix: cfg.prefix }, encoding: "utf8" });
-      if (pre.status !== 0) {
-        process.stderr.write(pre.stderr);
-        done(pre.status ?? 1);
-      }
       fs.mkdirSync(path.dirname(pkgDir(name)), { recursive: true });
       fs.symlinkSync(app, pkgDir(name), "junction");
-      fs.mkdirSync(path.dirname(command), { recursive: true });
-      fs.writeFileSync(command, `# ${name}\n`);
+      fs.mkdirSync(path.dirname(commandOf(name)), { recursive: true });
+      fs.writeFileSync(commandOf(name), `# ${name}\n`);
       done(0);
     }
     done(1);

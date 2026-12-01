@@ -3,7 +3,7 @@
  * token-freshen.ts, under the same rule (ADR-004 § Amendment 2026-11-01).
  *
  * The provider's own CLI does the refresh, under its own lock, into its own
- * store; agent-switch only decides WHEN and judges the result by re-reading the
+ * store; agent-nexus only decides WHEN and judges the result by re-reading the
  * store's expiry. Both triggers are local and spend no model quota. Verified
  * 2026-11-01:
  *

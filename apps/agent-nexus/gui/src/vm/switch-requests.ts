@@ -1,6 +1,6 @@
 /**
  * Switch requests in the app (road-to-the-agent-config-link): the question
- * agent-config and Agent Switch share when a session nears its limit. The app
+ * agent-config and Agent Nexus share when a session nears its limit. The app
  * shows who asked, records the user's answer, and keeps quiet about a request
  * already answered in agent-config.
  */
@@ -131,7 +131,7 @@ export function serviceOutcomes(rows: readonly SwitchRequestRow[], since: number
   );
 }
 
-/** The service's `outcome.resume` (`agent-switch …`, POSIX single-quoted) as the
+/** The service's `outcome.resume` (`agent-nexus …`, POSIX single-quoted) as the
  *  args the app's terminal runs; null for anything else. */
 export function resumeArgs(cmd: string): string[] | null {
   const out: string[] = [];
@@ -158,6 +158,6 @@ export function resumeArgs(cmd: string): string[] | null {
     }
   }
   if (has) out.push(cur);
-  if (out[0] !== "agent-switch" || out.length < 2) return null;
+  if (out[0] !== "agent-nexus" || out.length < 2) return null;
   return out.slice(1);
 }

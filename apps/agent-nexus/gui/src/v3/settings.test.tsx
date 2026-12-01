@@ -31,12 +31,12 @@ describe("Settings (spec §10.5)", () => {
     const onChange = vi.fn();
     render(<AppearanceSettings a={DEFAULT_APPEARANCE} prefersDark onChange={onChange} />);
     for (const g of ["JetBrains", "Popular", "Accessibility"]) expect(screen.getByText(g)).toBeTruthy();
-    expect(screen.getAllByText("Agent Switch").length).toBeGreaterThan(1); // the group and the accent option
+    expect(screen.getAllByText("Agent Nexus").length).toBeGreaterThan(1); // the group and the accent option
     expect(screen.getAllByRole("button", { pressed: true })).toHaveLength(1);
     const other = THEMES.find((t) => t.mode === "dark" && t.id !== DEFAULT_APPEARANCE.dark)!;
     fireEvent.click(screen.getByText(other.name).closest("button")!);
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ dark: other.id }));
-    fireEvent.click(screen.getByRole("radio", { name: /Agent Switch/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /Agent Nexus/ }));
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ accent: "agent-switch" }));
     expect(screen.getByText(`About ${themeById(DEFAULT_APPEARANCE.dark).name}`)).toBeTruthy();
   });
@@ -55,20 +55,20 @@ describe("Settings (spec §10.5)", () => {
     render(<OpenInSettings defaultTarget={null} perRepo={{}} focusTerminal on={on} targets={[{ target: "vscode", label: "VS Code", kind: "editor", installed: true }]} />);
     expect(screen.getByRole("combobox", { name: "Default for all repositories" }).textContent).toContain("Not set");
     expect(screen.queryByText("Ask")).toBeNull();
-    expect(screen.getByText(/Off: Agent Switch never brings a terminal to the front/)).toBeTruthy();
+    expect(screen.getByText(/Off: Agent Nexus never brings a terminal to the front/)).toBeTruthy();
   });
 
-  it("Open in: 'Terminal starts run in Agent Switch' shows the read value and changes it; unread hides it", () => {
+  it("Open in: 'Terminal starts run in Agent Nexus' shows the read value and changes it; unread hides it", () => {
     const on = { setDefault: vi.fn(), focusTerminal: vi.fn(), terminalSync: vi.fn() };
     const { unmount } = render(<OpenInSettings defaultTarget={null} perRepo={{}} focusTerminal terminalSync on={on} targets={[]} />);
-    const sw = screen.getByRole("switch", { name: "Terminal starts run in Agent Switch" });
+    const sw = screen.getByRole("switch", { name: "Terminal starts run in Agent Nexus" });
     expect(sw.getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText(/Closing the terminal window leaves the session running/)).toBeTruthy();
     fireEvent.click(sw);
     expect(on.terminalSync).toHaveBeenCalledWith(false);
     unmount();
     render(<OpenInSettings defaultTarget={null} perRepo={{}} focusTerminal terminalSync={null} on={on} targets={[]} />);
-    expect(screen.queryByRole("switch", { name: "Terminal starts run in Agent Switch" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Terminal starts run in Agent Nexus" })).toBeNull();
   });
 
   it("Open in: a Terminal row lists only installed terminals and shows the chosen one; no row without any", () => {

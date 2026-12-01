@@ -731,7 +731,7 @@ import tauriConf from "../../../src-tauri/tauri.conf.json?raw";
 describe("the shell open scope admits the PR pages the adapter opens, and no other scheme", () => {
   const scope = new RegExp(`^(?:${JSON.parse(tauriConf).plugins.shell.open})$`);
   it.each(["https://github.com/o/r/pull/9", "https://github.com/o/r/pull/9/checks"])("allows %s", (u) => expect(scope.test(u)).toBe(true));
-  it.each(["javascript:alert(1)", "file:///etc/passwd", "github.com/o/r/pull/9", "agent-switch://pull/9", "https://github.com/o/r/pull/9 x", "https://github.com/o/r/pull/9\n"])("refuses %s", (u) => expect(scope.test(u)).toBe(false));
+  it.each(["javascript:alert(1)", "file:///etc/passwd", "github.com/o/r/pull/9", "agent-nexus://pull/9", "https://github.com/o/r/pull/9 x", "https://github.com/o/r/pull/9\n"])("refuses %s", (u) => expect(scope.test(u)).toBe(false));
 });
 
 describe("Needs-you CI and the blocker strip type where the app can type", () => {
