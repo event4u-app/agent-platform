@@ -18,18 +18,14 @@ const MODULE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", 
 const read = (...p: string[]) => fs.readFileSync(path.join(MODULE, ...p), "utf8").replace(/\r\n/g, "\n");
 const json = (...p: string[]) => JSON.parse(read(...p));
 
-test("npm name is @event4u/agent-nexus in the manifest, the lockfile and the code", () => {
+test("npm name is @event4u/agent-nexus in the manifest and the code", () => {
   assert.equal(json("package.json").name, "@event4u/agent-nexus");
-  const lock = json("..", "..", "package-lock.json");
-  assert.equal(lock.packages["apps/agent-nexus"].name, "@event4u/agent-nexus");
   assert.equal(PACKAGE_NAME, "@event4u/agent-nexus");
   assert.match(read("gui", "src", "updates.ts"), /export const NPM_PACKAGE = "@event4u\/agent-nexus";/);
 });
 
 test("the one command is agent-nexus, and the app calls nothing else", () => {
   assert.deepEqual(json("package.json").bin, { "agent-nexus": "dist/index.js" });
-  const lock = json("..", "..", "package-lock.json");
-  assert.deepEqual(lock.packages["apps/agent-nexus"].bin, { "agent-nexus": "dist/index.js" });
   assert.match(read("gui", "src-tauri", "src", "pty.rs"), /const BIN: &str = "agent-nexus";/);
   assert.match(read("gui", "src-tauri", "src", "cli.rs"), /const DEFAULT_PROGRAM: &str = "agent-nexus";/);
   assert.match(read("gui", "src", "cli-command.ts"), /export type CliProgram = "agent-nexus" \| "agent-config";/);

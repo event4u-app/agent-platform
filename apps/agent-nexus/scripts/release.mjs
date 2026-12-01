@@ -206,16 +206,14 @@ if (!(await confirm(`Release ${tag}${noPush ? " (local only)" : " and push → n
 
 if (isBump) {
   bumpAllFiles();
-  // Resync both package-lock.json files with their bumped package.json so CI
-  // `npm ci` stays happy. The GUI lockfile was previously left out, so it kept
-  // the PREVIOUS release's version field and any `npm install` under gui/
-  // produced an unrelated two-line diff.
-  execFileSync("npm", ["install", "--package-lock-only", "--ignore-scripts"], { cwd: ROOT, stdio: "ignore" });
-  execFileSync("npm", ["install", "--package-lock-only", "--ignore-scripts"], {
-    cwd: path.join(ROOT, "gui"),
+  // Resync the one workspace lockfile with the bumped manifests so CI
+  // `pnpm install --frozen-lockfile` stays happy.
+  execFileSync("pnpm", ["install", "--lockfile-only", "--ignore-scripts"], {
+    cwd: path.join(ROOT, "..", ".."),
     stdio: "ignore",
+    shell: process.platform === "win32",
   });
-  git("add", "package.json", "../../package-lock.json", "gui/package.json", "gui/package-lock.json", "gui/src-tauri/tauri.conf.json", "gui/src-tauri/Cargo.toml", "gui/src-tauri/Cargo.lock");
+  git("add", "package.json", "../../pnpm-lock.yaml", "gui/package.json", "gui/src-tauri/tauri.conf.json", "gui/src-tauri/Cargo.toml", "gui/src-tauri/Cargo.lock");
   git("commit", "-m", `chore(release): ${tag}`);
 } else {
   console.log(`  · tagging ${current} as-is (no version bump)`);
