@@ -45,3 +45,26 @@ test("every job of the module checks runs inside its module", () => {
     assert.match(job, / {4}defaults:\n {6}run:\n {8}working-directory: apps\/\$\{\{ inputs\.module \}\}\n/, job.split("\n")[0]);
   }
 });
+
+test("node comes from .node-version, except the test matrix of 22.17 and 24", () => {
+  const ROOT = path.join(DIR, "..", "..");
+  assert.equal(fs.readFileSync(path.join(ROOT, ".node-version"), "utf8").trim(), "24");
+  for (const file of FILES) {
+    const text = fs.readFileSync(path.join(DIR, file), "utf8");
+    const pins = text.split("\n").filter((l) => /node-version:/.test(l));
+    for (const pin of pins) {
+      assert.match(pin, /node-version(-file)?: (\.node-version|\$\{\{ matrix\.node \}\})$/, `${file}: ${pin.trim()}`);
+    }
+    assert.doesNotMatch(text, /node: \[[^\]]*\b20\b/, `${file}: no job on node 20`);
+  }
+  const matrix = fs.readFileSync(path.join(DIR, "module-ci.yml"), "utf8");
+  assert.match(matrix, /\n {8}node: \["22\.17", "24"\]\n/);
+});
+
+test("root and Nexus require node 22.17; Switch keeps 20 until its bridge release", () => {
+  const ROOT = path.join(DIR, "..", "..");
+  const engines = (p) => JSON.parse(fs.readFileSync(path.join(ROOT, p), "utf8")).engines.node;
+  assert.equal(engines("package.json"), ">=22.17");
+  assert.equal(engines("apps/agent-nexus/package.json"), ">=22.17");
+  assert.equal(engines("apps/agent-switch/package.json"), ">=20");
+});

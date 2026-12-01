@@ -61,7 +61,7 @@ failed with an invalid API key). Unanimous unless noted.
 | E1 | Does AC move into this repository? | **Owner, 2026-12-01:** yes (Source). Replaces "agent-config stays its own repository" in `road-to-one-platform-repo.md`. |
 | D1 | Order of fixes and import | Fix AC's root assumptions **in the AC repository first**, layout-neutral, proven by a nested-checkout gate there; then import. The catch-up carries them. |
 | D2 | Workspace and lockfile until the cutover | AC stays **outside** the pnpm workspace with its own npm lockfile while the AC repository is the writer; one lockfile after the cutover (6.5). |
-| D3 | Base switches | **Separate PRs, merged in sequence:** pnpm, then Node, then Nx (3 of 5 seats; 2 put Node first). Build and CI on Node 24, test floor 22.14, `engines >=22.14`. Nx is a runner only: targets call the existing scripts; no plugins, generators, cloud or Nx Release. |
+| D3 | Base switches | **Separate PRs, merged in sequence:** pnpm, then Node, then Nx (3 of 5 seats; 2 put Node first). Build and CI on Node 24, test floor 22.14, `engines >=22.14`. Nx is a runner only: targets call the existing scripts; no plugins, generators, cloud or Nx Release.<br>Raised to 22.17 on 2026-12-01: Nexus' guarded reads (lstat/fstat dev+ino in `apps/agent-nexus/src/lineage.ts`, `src/bridge/inbox.ts`) fail on Windows before libuv 1.51 (Node 22.17); PR #11 CI. |
 | D4 | Test selection | Across product boundaries yes; **inside AC no** (A1/P6): an affected AC runs its own selection as today. |
 | D5 | AC's `agents/` tree | **Kept tracked** under `apps/agent-config/agents/`; R18 governs the platform's own `agents/` only. A test pins the count. |
 | D6 | Cutover steps | Publishing binding, writer freeze and the channel-repository reduction go to the **owner as one confirmation** naming each object; the agent prepares them. |
@@ -70,14 +70,15 @@ failed with an invalid API key). Unanimous unless noted.
 
 ## Phase 0 — Baselines
 
-- [ ] **0.1 Record what must not change**: tarball file lists and sizes of
+- [x] **0.1 Record what must not change**: tarball file lists and sizes of
       Switch and Nexus (`npm pack --dry-run --json`), AC's at `ad6633bfb`, and
       the nested-gate table of A1.
       verify: the values stand at this step with the command used.
+      Recorded 2026-12-01: Switch 2.14.3 91 files 285,495 B (list sha1 8e46b05b58d1); Nexus 2.12.0 190 files 575,605 B (74d502f4e7f1); AC 20.11.0 at ad6633bfb 4,062 files 14,879,898 B with `--ignore-scripts` (6d6c34691fcd); command `npm pack --dry-run --json`, sorted `files[].path`, `shasum`. Nested gates: 3 abort, 2 differ, 1 empty (A1).
 
 ## Phase 1 — One base for the platform (three PRs, then two)
 
-- [ ] **1.1 pnpm** (D3): `pnpm-workspace.yaml` with `apps/*`, `apps/*/gui`,
+- [x] **1.1 pnpm** (D3): `pnpm-workspace.yaml` with `apps/*`, `apps/*/gui`,
       `apps/*/starlight`, `packages/*` and `onlyBuiltDependencies`;
       `packageManager`; one `pnpm-lock.yaml` replaces the five lockfiles;
       workflows, Taskfiles, `tests/taskfiles.test.mjs`,
@@ -87,10 +88,11 @@ failed with an invalid API key). Unanimous unless noted.
       verify: `pnpm install --frozen-lockfile` and every suite green in CI;
       both tarball lists equal 0.1; Switch's tarball has no `dependencies` key
       and no `workspace:`.
-- [ ] **1.2 Node** (D3): `.node-version` 24; build jobs on 24, test matrix 22.14
-      and 24; root and Nexus `engines >=22.14`. Switch keeps `>=20` until the
+      Done in #10: one pnpm-lock.yaml, tarball lists equal 0.1.
+- [ ] **1.2 Node** (D3): `.node-version` 24; build jobs on 24, test matrix 22.17
+      and 24; root and Nexus `engines >=22.17`. Switch keeps `>=20` until the
       bridge release `X` (`road-to-one-platform-repo.md` 3.2).
-      verify: CI green on 22.14 and 24; no job on 20.
+      verify: CI green on 22.17 and 24; no job on 20.
 - [ ] **1.3 Nx as runner** (D3): `nx` pinned as root devDependency, `nx.json`
       without plugins; projects per product part (Switch CLI and GUI, Nexus
       CLI, GUI and relay, docs); targets call the existing scripts; tags come
