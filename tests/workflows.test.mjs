@@ -68,3 +68,36 @@ test("root and Nexus require node 22.17; Switch keeps 20 until its bridge releas
   assert.equal(engines("apps/agent-nexus/package.json"), ">=22.17");
   assert.equal(engines("apps/agent-switch/package.json"), ">=20");
 });
+
+/** The jobs of ci.yml, each as its id and the text of its block. */
+function ciJobs() {
+  const text = fs.readFileSync(path.join(DIR, "ci.yml"), "utf8");
+  return topLevel(text, "jobs")
+    .join("\n")
+    .split(/\n(?= {2}[a-z-]+:\n)/)
+    .map((block) => ({ id: block.match(/^ {2}([a-z-]+):/m)?.[1], block }))
+    .filter((j) => j.id);
+}
+
+test("one always-running \"Platform result\" job needs every other CI job", () => {
+  const jobs = ciJobs();
+  const result = jobs.filter((j) => /\n {4}name: Platform result\n/.test(j.block));
+  assert.equal(result.length, 1, "exactly one job is named Platform result");
+  const { id, block } = result[0];
+  assert.match(block, /\n {4}if: always\(\)\n/);
+  const needs = block.match(/\n {4}needs: \[([^\]]*)\]\n/)?.[1].split(",").map((s) => s.trim()) ?? [];
+  assert.deepEqual(needs.sort(), jobs.map((j) => j.id).filter((j) => j !== id).sort());
+  assert.match(block, /affected-products\.mjs --verdict/);
+});
+
+test("CI runs every night, so PR selections have a full run to compare with", () => {
+  const text = fs.readFileSync(path.join(DIR, "ci.yml"), "utf8");
+  assert.match(topLevel(text, "on").join("\n"), /\n {2}schedule:\n {4}- cron: "[^"]+"/);
+  assert.match(text, /\*\) node scripts\/affected-products\.mjs --all ;;/, "a scheduled run selects every product");
+});
+
+test("the changes job sees the whole history for the merge base", () => {
+  const changes = ciJobs().find((j) => j.id === "changes");
+  assert.ok(changes, "a changes job");
+  assert.match(changes.block, /fetch-depth: 0/);
+});
