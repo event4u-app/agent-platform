@@ -25,7 +25,7 @@
     "coverage": "tsc -p tsconfig.test.json && node ../../scripts/test-isolated.mjs --cwd dist-test -- node --import ./tests/isolate-state.js --test --experimental-test-coverage --test-coverage-exclude=\"tests/**\" --test-coverage-lines=69 --test-coverage-branches=72 --test-coverage-functions=68"
   },
   "engines": {
-    "node": ">=22.14"
+    "node": ">=22.17"
   },
   "license": "MIT",
   "devDependencies": {

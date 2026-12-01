@@ -34,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
-        node: ["22.14", "24"]
+        node: ["22.17", "24"]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
