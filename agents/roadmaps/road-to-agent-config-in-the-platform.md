@@ -94,12 +94,13 @@ failed with an invalid API key). Unanimous unless noted.
       bridge release `X` (`road-to-one-platform-repo.md` 3.2).
       verify: CI green on 22.17 and 24; no job on 20.
       Done in #11: build on 24, test 22.17 and 24; floor 22.17 (D3 note).
-- [ ] **1.3 Nx as runner** (D3): `nx` pinned as root devDependency, `nx.json`
+- [x] **1.3 Nx as runner** (D3): `nx` pinned as root devDependency, `nx.json`
       without plugins; projects per product part (Switch CLI and GUI, Nexus
       CLI, GUI and relay, docs); targets call the existing scripts; tags come
       from `scripts/products.mjs`.
       verify: `nx show projects` lists them; a checked-in graph snapshot and a
       test that goes red when the graph changes unnoticed.
+      Done in #12: nx 24.1.0, 7 projects, declared edges, graph snapshot test.
 - [ ] **1.4 A registry for every product** (P3): entries carry `kind`
       (`tauri`/`cli`), `dir`, `tagPrefix`, `npm`; `check-identity` reads Tauri
       config only for `tauri`; `check-boundaries` checks every product, `.rs`
