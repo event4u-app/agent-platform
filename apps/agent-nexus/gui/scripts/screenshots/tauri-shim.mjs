@@ -59,6 +59,10 @@ export function installTauriShim({ statics, windowLabel, storage }) {
     if (cmd === "plugin:shell|execute") {
       return window.__asHost({ program: args.program, args: args.args ?? [], options: args.options ?? {} });
     }
+    // The app's own CLI bridge (src/cli-command.ts) replaced the shell plugin.
+    if (cmd === "cli_execute") {
+      return window.__asHost({ program: args.program, args: args.args ?? [], options: args.cwd ? { cwd: args.cwd } : {} });
+    }
     if (cmd === "plugin:shell|spawn") {
       if (!window.__asSpawn) throw new Error("spawn is not available in this harness");
       const pid = await window.__asSpawn({ program: args.program, args: args.args ?? [], options: args.options ?? {} });

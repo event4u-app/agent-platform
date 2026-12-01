@@ -91,7 +91,7 @@ const ACCOUNT_ROW = "col-span-full grid grid-cols-subgrid items-center px-4";
 function AccountRowFull({ a, i, nowMs, on }: { a: PageAccount; i: number; nowMs: number; on: AccountActions }) {
   const stale = isStale(a, nowMs);
   return (
-    <div className={`${ACCOUNT_ROW} border-b border-ac-line py-3 last:border-b-0 hover:bg-ac-raise`}>
+    <div className={`${ACCOUNT_ROW} group border-b border-ac-line py-3 last:border-b-0 hover:bg-ac-raise`}>
       <span className={cn("font-ac-mono text-[11px]", a.isDefault ? "text-ac-brand-text" : "text-ac-faint")}>{a.signIn ? "–" : `#${i + 1}`}</span>
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-2">
@@ -140,7 +140,9 @@ function AccountRowFull({ a, i, nowMs, on }: { a: PageAccount; i: number; nowMs:
           <Shield className="size-3.5 text-ac-muted" /> {a.protect}%
         </span>
       )}
-      <span className="flex items-center justify-end gap-1">
+      {/* Pinned to the table's right edge: the table scrolls sideways when the window is narrower than its
+          columns, and without a visible scrollbar the actions (More opens the account's sheet) were cut off. */}
+      <span data-account-actions="" className="sticky right-0 z-[1] -my-3 flex items-center justify-end gap-1 self-stretch bg-ac-panel py-3 pl-2 group-hover:bg-ac-raise">
         {leaseBorrower(a) && on.endLease && (
           <Button size="sm" variant="ghost" title={leaseTitle(a)} onClick={() => on.endLease!(leaseBorrower(a)!)}>
             End now
