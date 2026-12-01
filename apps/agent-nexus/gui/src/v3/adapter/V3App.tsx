@@ -45,6 +45,7 @@ import { keyOf, recordDebug } from "../../debug-log.js";
 import { sessionFromRow } from "../../vm/build.js";
 import { ChatView } from "../chatview.js";
 import { BrakeBar } from "../brake.js";
+import { useResumeRequests } from "./resume-requests.js";
 import { clickAction, WebSeatsContext } from "../web-seat.js";
 import { BrowserSeatHost, useWebSeats, webRequest } from "./web-seats.js";
 
@@ -304,6 +305,11 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
   const byKeyRef = useRef(new Map<string, SessionRow>());
   const titleOf = (key: string) => byKeyRef.current.get(key)?.summary ?? key.split("/")[1] ?? "A session";
   const chats = useChats(titleOf);
+  // An account free again: the chats its limit stopped get the message to carry on (after-limit.ts).
+  useResumeRequests((key) => {
+    const tab = chats.tabOf(key);
+    return tab ? (chats.states.get(tab) ?? null) : null;
+  });
   chatsRunning.current = chats.rows.filter((r) => r.live).length;
   const [focus, setFocus] = useState<{ key: string; n: number } | undefined>(undefined);
   const openTab = (key: string) => setFocus((f) => ({ key: chats.tabOf(key) ?? key, n: (f?.n ?? 0) + 1 }));
