@@ -14,6 +14,7 @@
 
 import { die, migrateLegacyLayout, ROOT } from "./profiles.js";
 import { fenceRefusal } from "./ownership.js";
+import { cmdBesideSwitch } from "./other-product.js";
 import { GUARD_REFUSED_EXIT } from "./single-load.js";
 import { parseArgs, parseExec, parseRun } from "./args.js";
 import { runDoctor } from "./doctor.js";
@@ -120,7 +121,7 @@ import { runProgramStatus } from "./program-status.js";
 const UNFENCED = new Set([
   "help", "--help", "-h", "version", "--version", "list", "ls", "--list", "status", "current", "whoami",
   "mappings", "doctor", "check-update", "check-updates", "shellenv", "auth-status", "limits", "usage",
-  "gui", "activate", "service",
+  "gui", "activate", "service", "beside-switch",
 ]);
 
 async function main(): Promise<void> {
@@ -298,6 +299,7 @@ async function main(): Promise<void> {
       }
       return cmdTooling(!!flags.json);
     case "doctor": return process.exit(await runDoctor(!!flags.json));
+    case "beside-switch": return cmdBesideSwitch(!!flags.json);
     case "accounts": return cmdAccounts(positional[0], flags);
     // Loaded on use: the mail clients pull in tls, net and http, which every other command would pay for at start.
     case "mail": return (await import("./commands/mail.js")).cmdMail(positional[0], positional.slice(1), flags);

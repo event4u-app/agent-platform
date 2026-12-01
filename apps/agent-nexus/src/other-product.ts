@@ -452,6 +452,42 @@ export function leftoverNotes(found: Finding[], other: Product = OTHER, self: Pr
   ];
 }
 
+/** Agent Switch beside Agent Nexus, for the desktop app's info bar: one of the
+ *  two is enough, though both may stay installed (owner decision O7). */
+export interface BesideSwitch {
+  installed: boolean;
+  /** It passes its commands on to Nexus (`dist/nexus-bridge.js`). */
+  bridged: boolean;
+  /** How to remove its npm package, when one is installed. */
+  remove: string | null;
+}
+
+export function besideSwitch(found: Finding[]): BesideSwitch {
+  const live = found.filter((f) => f.state !== "stale" && !f.cache);
+  return {
+    installed: live.length > 0,
+    bridged: live.some((f) => f.bridge),
+    remove: live.find((f) => f.what.startsWith("npm package"))?.remove ?? null,
+  };
+}
+
+/** `agent-nexus beside-switch [--json]`. Reads only. */
+export function cmdBesideSwitch(json: boolean, env: ProbeEnv = machineProbeEnv()): void {
+  const b = besideSwitch(findProduct(env, OTHER));
+  if (json) {
+    console.log(JSON.stringify(b));
+    return;
+  }
+  if (!b.installed) {
+    console.log(`${OTHER.name} is not installed.`);
+    return;
+  }
+  console.log(
+    `${OTHER.name} is installed too${b.bridged ? ` and passes its commands on to ${SELF.name}` : ""}. One of the two is enough; both may stay installed. ` +
+      `To keep only ${SELF.name}: ${b.remove ?? `remove ${OTHER.name}`}, or \`npx ${SELF.npm} replace\`.`,
+  );
+}
+
 /** Run before a command installs or repoints the service, the shell integration
  *  or the terminals' CLI. Exits with the refusal; leftovers go to stderr. The
  *  owner record decides first: it holds also where no trace can be seen. */

@@ -321,3 +321,13 @@ test("this product's own installs are never reported", () => {
   });
   assert.deepEqual(O.findProduct(env), []);
 });
+
+test("beside-switch: nothing installed, an old package, a bridged package, and leftovers that run nothing", () => {
+  const npmPkg = (extra: object = {}) => ({ state: "installed" as const, what: "npm package @event4u/agent-switch", where: "/x", remove: "npm uninstall -g @event4u/agent-switch", ...extra });
+  assert.deepEqual(O.besideSwitch([]), { installed: false, bridged: false, remove: null });
+  assert.deepEqual(O.besideSwitch([npmPkg()]), { installed: true, bridged: false, remove: "npm uninstall -g @event4u/agent-switch" });
+  assert.deepEqual(O.besideSwitch([npmPkg({ bridge: true })]), { installed: true, bridged: true, remove: "npm uninstall -g @event4u/agent-switch" });
+  const app = { state: "installed" as const, what: "desktop app Agent Switch", where: "/Applications/Agent Switch.app", remove: "drag it to the Trash" };
+  assert.deepEqual(O.besideSwitch([app]), { installed: true, bridged: false, remove: null }, "an app alone counts, but has no npm line");
+  assert.deepEqual(O.besideSwitch([{ ...npmPkg(), state: "stale" }, { ...app, cache: true }]), { installed: false, bridged: false, remove: null }, "a stale trace or a cached copy is not an install");
+});

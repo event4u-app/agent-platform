@@ -592,6 +592,7 @@ of your enabled Claude and Codex accounts about every 5 minutes.
 | Command | What it does |
 | --- | --- |
 | `doctor` | Self-check for this OS and each tool. Exits `1` on a hard error. |
+| `beside-switch [--json]` | Whether Agent Switch is installed too, and whether it passes its commands on to Agent Nexus. One of the two is enough; both may stay installed. `--json`: `{ installed, bridged, remove }`. The desktop app shows this as an info bar. |
 | `activity [--limit N] [--json]` | What agent-nexus itself did, and why (newest 2000 kept). Anything shaped like a token is printed as `[redacted]`, also in entries an older version wrote. `--json` prints `{schema, entries[], capacity}`. |
 | `debug-log [--json]` · `debug-log status\|on\|off\|clear\|reveal` | The app's debug log: the newest 100 things done in the desktop app and what came of them (actions; every CLI call that failed, and those that succeeded right after something the person did; chat and view switches; errors), so polling never crowds them out, for bug reports. On by default; `off` stops every writer and deletes the file. Never prompts, messages or file contents: quoted text, paths and file names are cut out (a file shows only its kind), `password=…`-style values and anything token-shaped show as `[redacted]`, and a command is named by its verb and subcommand, never by the values it was given. The app adds its entries with `debug-log add <json>`. File: `~/.agent-switch/debug-log.jsonl`. |
 | `check-update` / `check-updates` | Compare your version with the latest GitHub release. |
