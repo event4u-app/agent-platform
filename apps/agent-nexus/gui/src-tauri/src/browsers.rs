@@ -625,26 +625,23 @@ mod tests {
 
     #[test]
     fn xdg_dirs_put_the_users_first_and_fall_back_to_the_defaults() {
-        let s = |v: Vec<std::path::PathBuf>| {
-            v.into_iter()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
+        // Built with the same joins as the code, so the separators match on every host.
+        let apps = |base: &str, rest: &[&str]| {
+            rest.iter()
+                .fold(std::path::PathBuf::from(base), |p, r| p.join(r))
+                .join("applications")
         };
         assert_eq!(
-            s(xdg_application_dirs(None, Some("/home/me"), None)),
+            xdg_application_dirs(None, Some("/home/me"), None),
             [
-                "/home/me/.local/share/applications",
-                "/usr/local/share/applications",
-                "/usr/share/applications"
+                apps("/home/me", &[".local/share"]),
+                apps("/usr/local/share", &[]),
+                apps("/usr/share", &[])
             ]
         );
         assert_eq!(
-            s(xdg_application_dirs(
-                Some("/d"),
-                Some("/home/me"),
-                Some("/a:/b:")
-            )),
-            ["/d/applications", "/a/applications", "/b/applications"]
+            xdg_application_dirs(Some("/d"), Some("/home/me"), Some("/a:/b:")),
+            [apps("/d", &[]), apps("/a", &[]), apps("/b", &[])]
         );
     }
 
