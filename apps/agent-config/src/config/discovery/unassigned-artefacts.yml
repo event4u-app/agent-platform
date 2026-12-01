@@ -1,0 +1,76 @@
+# Discovery — unassigned-artefact quarantine
+#
+# Catch-all for artefacts that legitimately resist workspace/pack
+# assignment. Each entry MUST carry a `reason:` field.
+#
+# Stays empty through Phases 1–3 of
+# `agents/roadmaps/archive/automated-pack-workspace-and-skill-discovery.md`
+# (archived, status: completed). Phase 4 populated it with the
+# genuinely cross-cutting cases listed below.
+#
+# Lint: scripts/lint_artefact_frontmatter.py (added in Phase 6)
+# Schema entry shape:
+#
+#   - path: <repo-relative-path-to-artefact>
+#     reason: <one-line explanation>
+
+# Scaffold templates — markdown skeletons consumed by `/agents init`,
+# /skill-management, /override:create, etc. They carry no runtime
+# frontmatter on purpose: the consuming command fills it in. Quarantined
+# from the discovery manifest so strict mode stays clean.
+- path: src/agent-src/templates/AGENTS.md
+  reason: scaffold template for new project AGENTS.md; placeholders filled by /agents init
+- path: src/agent-src/templates/agent-settings.md
+  reason: scaffold for project .agent-settings.yml
+- path: src/agent-src/templates/command.md
+  reason: scaffold for new slash-command authoring
+- path: src/agent-src/templates/tickets.md
+  reason: scaffold template for ticket-bundle tickets (ADR-101); carries no runtime frontmatter — emit-tickets fills it in per ticket
+- path: src/agent-src/templates/contexts.md
+  reason: scaffold index for project contexts/
+- path: src/agent-src/templates/playbook.md
+  reason: scaffold for a Playbook context (ADR-244); its frontmatter is the PLAYBOOK'''s (task/scope/grade/invokes) and is shown in a fence, so the file itself carries none
+- path: src/agent-src/templates/contexts/auth-model.md
+  reason: scaffold for project auth-model context
+- path: src/agent-src/templates/contexts/data-sensitivity.md
+  reason: scaffold for project data-sensitivity context
+- path: src/agent-src/templates/contexts/deployment-order.md
+  reason: scaffold for project deployment-order context
+- path: src/agent-src/templates/contexts/knowledge-card.md
+  reason: fill-in skeleton for committed knowledge cards (evidence-first structure discovery / ADR-098); frontmatter is the example shape a filled card carries, not a runtime artefact
+- path: src/agent-src/templates/contexts/knowledge-pages.md
+  reason: convention doc for the typed agents/knowledge/ page directories (road-to-knowledge-system); documents the optional page frontmatter shape, carries none itself
+- path: src/agent-src/templates/contexts/lesson-card.md
+  reason: fill-in skeleton for Class-C learned lessons (Evidence v2 project-intelligence); frontmatter is the example shape a filled lesson carries, not a runtime artefact
+- path: src/agent-src/templates/contexts/observability.md
+  reason: scaffold for project observability context
+- path: src/agent-src/templates/contexts/tenant-boundaries.md
+  reason: scaffold for project tenant-boundaries context
+- path: src/agent-src/templates/copilot-instructions.md
+  reason: scaffold for project copilot-instructions.md
+- path: src/agent-src/templates/features.md
+  reason: scaffold for project features.md catalogue
+- path: src/agent-src/templates/overrides/command.md
+  reason: scaffold for project override of a shared command
+- path: src/agent-src/templates/overrides/guideline.md
+  reason: scaffold for project override of a shared guideline
+- path: src/agent-src/templates/overrides/rule.md
+  reason: scaffold for project override of a shared rule
+- path: src/agent-src/templates/overrides/skill.md
+  reason: scaffold for project override of a shared skill
+- path: src/agent-src/templates/overrides/template.md
+  reason: scaffold-of-scaffold for new override types
+- path: src/agent-src/templates/persona.md
+  reason: scaffold for new persona authoring
+- path: src/agent-src/templates/roadmaps.md
+  reason: scaffold for new roadmap authoring
+- path: src/agent-src/templates/rule.md
+  reason: scaffold for new rule authoring
+- path: src/agent-src/templates/scripts/README.md
+  reason: scaffold README for project scripts/
+- path: src/agent-src/templates/skill-archive-note.md
+  reason: scaffold for archive-note generation
+- path: src/agent-src/templates/skill.md
+  reason: scaffold for new SKILL.md authoring
+- path: src/agent-src/README.md
+  reason: package-root orientation; carries no artefact frontmatter — follows package core

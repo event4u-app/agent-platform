@@ -1,0 +1,614 @@
+{
+    "$comment": "Behavioural continuity-surface inventory. See src/scripts/_lib/continuity_surface.ts for the contract and src/scripts/check_continuity_surface.ts for the gate. Rows are validated against the tree on every run: every `locus` must resolve, and every persisted-state leaf under agents/runtime/state/ that any source file names must appear here with a disposition. Retiring a surface means DELETING its row \u2014 that is what makes a retirement measured rather than claimed.",
+    "axis_contract": {
+        "public_continuity_commands": "A public CLI verb or slash command that a normal user must invoke for continuity to happen. An optional affordance is excluded WITH its reason, never silently.",
+        "session_resume_pickers": "An interactive surface that asks a human to choose which prior session to resume.",
+        "persistent_continuity_artefacts": "Persisted state written for later session recovery, verification, or context restoration \u2014 whether or not it is labelled continuity. Corpus discovered behaviourally from agents/runtime/state/, never from the word.",
+        "continuity_schemas": "A distinct schema definition for a record a successor session reads to restore state.",
+        "normal_path_manual_actions": "A manual step a normal user must take on the normal path for continuity to work."
+    },
+    "targets": {
+        "public_continuity_commands": 0,
+        "session_resume_pickers": 0,
+        "persistent_continuity_artefacts": 1,
+        "continuity_schemas": 1,
+        "normal_path_manual_actions": 0
+    },
+    "rows": [
+        {
+            "id": "schema:capsule",
+            "axis": "continuity_schemas",
+            "disposition": "counted",
+            "locus": "src/scripts/_lib/subagent_capsule.ts:112",
+            "reason": "The one continuity-record schema: version 4, variant-discriminated, accepting v3 and v4. A recorded lock governs it \u2014 one schema, variant-discriminated, no new format, adding fields or variants but never repurposing or removing one. This is the surviving `1`."
+        },
+        {
+            "id": "schema:context-observation",
+            "axis": "continuity_schemas",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/context_observation.ts:55",
+            "reason": "A recorded probe of external context (the fingerprint a checkpoint may carry). An input to a record, never a record."
+        },
+        {
+            "id": "schema:run-checkpoint",
+            "axis": "continuity_schemas",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/run_checkpoint.ts:45",
+            "reason": "Run-integrity evidence, excluded on the same recorded D2 ruling that excludes the `checkpoints/` artefact: different key (run id), different consumer (`run:supervise`), different failure semantics (an integrity alarm, not a degraded resume)."
+        },
+        {
+            "id": "schema:session-eol-state",
+            "axis": "continuity_schemas",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/session_eol.ts:55",
+            "reason": "The writer`s own bookkeeping, not a record a successor reads. It holds counters and advisory stamps used across Stops within one session; nothing restores a session from it."
+        },
+        {
+            "id": ".dispatcher",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/cline-dispatcher.sh:77",
+            "reason": "The cline dispatcher marker file. Host wiring, not session state."
+        },
+        {
+            "id": ".dispatcher.lock",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/context_hygiene_hook.ts:36",
+            "reason": "A concurrency lock for the dispatcher. Held within one invocation."
+        },
+        {
+            "id": "ai-video-telemetry.jsonl",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/media/lib/telemetry.sh:7",
+            "reason": "Media-pipeline telemetry. A different subsystem entirely."
+        },
+        {
+            "id": "audit",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/activation_receipt_producer.ts:322",
+            "reason": "The append-only orchestration audit log. Telemetry and cost reporting; no restore path reads it."
+        },
+        {
+            "id": "chain-nudge.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/chain_nudge_hook.ts:190",
+            "reason": "Once-per-session nudge latch."
+        },
+        {
+            "id": "checkpoints",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/headless_invocation.ts:48",
+            "reason": "Run-integrity evidence, not conversational state. THE KEEP/RETIRE QUESTION IS ANSWERED HERE, IN WRITING, and the answer is KEEP \u2014 which is what roadmap step 4.1's third verify clause asks for, recorded at the point where the count is computed rather than in a document nobody opens. The AI council of 2026-09-07 (D2) ruled it: a run checkpoint is keyed by RUN id, consumed by `run:supervise` and `latestCheckpointFor`, and a disagreement there is an integrity alarm; a continuity record is keyed by SESSION, consumed by resume, and a gap there is a degraded resume. Different lifecycle, consumer, key and failure semantics, so one concern owning both would be \"a lifecycle subsystem wearing a continuity name\". Excluded from the continuity axis on that ruling \u2014 and this is the exclusion the same council named as the gaming vector for position 3, which is exactly why it is printed on every run instead of living inside a predicate."
+        },
+        {
+            "id": "code-graph-context.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/code_graph_context_hook.ts:90",
+            "reason": "Code-intelligence context state for the code-graph hook. A derived cache over the source tree, rebuildable from it, and read within the session that wrote it \u2014 it restores no conversation and no run."
+        },
+        {
+            "id": "code-graph-refresh.lock",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "reason": "A concurrency lock guarding the code-graph refresh so two checkouts do not rebuild the index at once, taken by `code-graph refresh --single-flight` (which the git hooks and the session concern run) and by `code-graph map`. Its sibling `.owner.json` names the holding pid so a crashed holder's lock can be reclaimed, and a sibling `.reclaim` directory is the short-lived mutex a reclaim holds. Held for the duration of one refresh; it carries no state anyone reads afterwards.",
+            "locus": "src/scripts/code_graph/refresh_lock.ts:24"
+        },
+        {
+            "id": "code-graph-auto-refresh.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "reason": "A per-project opt-in written by `code-graph auto-refresh on` and removed by `off`. The session-start refresh concern reads only its presence; it carries a timestamp nobody restores anything from, and a successor session that finds it learns a preference, not where the work stood.",
+            "locus": "src/scripts/code_graph/refresh_lock.ts:26"
+        },
+        {
+            "id": "code-graph-v1.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/code_graph/cli.ts:28",
+            "reason": "A derived code-intelligence index. A cache of the source tree, rebuildable from it, and never session state."
+        },
+        {
+            "id": "config-weakening.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/block_config_weakening.ts:211",
+            "reason": "Per-session allowlist-growth counters for the config-weakening guard."
+        },
+        {
+            "id": "context-fill.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "counted",
+            "locus": "src/scripts/hooks/session_eol_hook.ts:31",
+            "reason": "Machine-readable fill level plus threshold state, overwritten every Stop. Written for later verification of whether the session crossed the recycle threshold. AUTHORISED FOR RETIREMENT and NOT RETIRED \u2014 the authorisation (AI council 2026-09-08 D1, resting on producer/no-consumer evidence) was obtained on incomplete facts. There is no consumer in code, but `agents/roadmaps/later/road-to-cost-parity-2-state-aware-dispatch.md` is a live parked roadmap whose open steps 1.1 and 1.4c read this file as a planned input, and 1.4c is specifically about bounding its staleness. The same council's own qualification anticipated this: \"no consumer in the tree\" proves no in-repository consumer, and a planned consumer inside the tree is a stronger objection than an external one because it is checkable. Retiring it is a decision for that roadmap's owner, not a side effect of this one. RETENTION DECIDED 2026-09-09 and this row is that decision, not a note about a pending one. An AI council under the owner's written delegation for the drain run (2 seats, anthropic + openai, quorum 2/2) resolved `context-fill-retirement-has-a-parked-consumer` as RETAIN: the file and `writeContextFill` stay, and this row stays `counted`. The named consumer is `agents/roadmaps/later/road-to-cost-parity-2-state-aware-dispatch.md` steps 1.1 and 1.4c. The alternative was re-anchoring those steps, which means editing a roadmap that is parked precisely because nobody is working on it \u2014 one small per-session write is the cheaper side of that trade. The artefact-axis reduction 5 to 4 is NOT claimed. Revisit when that roadmap is resumed, cancelled, or re-anchored onto another source. Blocker: `context-fill-retirement-has-a-parked-consumer`, resolved."
+        },
+        {
+            "id": "context-hygiene.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_cli/cmd_analyze_session.ts:15",
+            "reason": "Tool-call count and freshness milestones for the context-hygiene carrier; never read by a successor."
+        },
+        {
+            "id": "free-hand-shadow.jsonl",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/ai_council/free_hand_shadow.ts:37",
+            "reason": "One row per shadowed hand call: routes, verify verdicts and token counts, never a prompt or an answer. Measurement data for the free-hands claims; nothing resumes from it."
+        },
+        {
+            "id": "hand-kind-flips.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/ai_council/kind_flip.ts:36",
+            "reason": "Which hand kinds the shadow bars moved to a free route, and every flip and reversion with the line a claim row cites. Routing state read on each ask; no session resumes from it."
+        },
+        {
+            "id": "hand-exposure.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/ai_council/exposure_ledger.ts:21",
+            "reason": "Digests of the project files and symbols each hand route has been sent. Provider exposure accounting; no session resumes from it."
+        },
+        {
+            "id": "canary-liveness.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/canary_status.ts:14",
+            "reason": "The cross-model canary's red streak and status line, refolded from the workflow's scheduled runs on every refresh. CI state; nothing resumes from it."
+        },
+        {
+            "id": "council-probes.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/ai_council/probe_store.ts:52",
+            "reason": "Council seat availability probe cache. Provider state."
+        },
+        {
+            "id": "council-route-liveness.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/ai_council/route_liveness.ts:39",
+            "reason": "Per route and model, the streak of unservable answers and when a model was retired from the roster. Provider state; nothing resumes from it."
+        },
+        {
+            "id": "council-route-models.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/ai_council/free_route_catalog.ts:80",
+            "reason": "Model ids a base_url route served at its last discovery. Provider state, cleared on a failed probe; nothing resumes from it."
+        },
+        {
+            "id": "decisions",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_dispatch.bash:1302",
+            "reason": "Decision memos written during a run and rendered by `run:supervise`. A record of what was decided, not state a successor resumes from."
+        },
+        {
+            "id": "design-pass-hook.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/design_pass_hook.ts:66",
+            "reason": "Design-pass hook latch."
+        },
+        {
+            "id": "obligations",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/obligations.ts:57",
+            "reason": "Per-session obligation ledger \u2014 instrumentation, not continuity. A later session must not resume from it: the rows record which obligations THIS session was delivered, and attributing them to a successor would be the one claim the ledger is forbidden to make."
+        },
+        {
+            "id": "design-slop-hook.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/design_slop_hook.ts:18",
+            "reason": "Design-slop hook latch."
+        },
+        {
+            "id": "discovery-graph-v1.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/complexity_report.ts:223",
+            "reason": "A derived artefact-relation cache. Rebuildable from the tree."
+        },
+        {
+            "id": "dispatch-issues.jsonl",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/dispatch_issues.ts:12",
+            "reason": "Dispatcher self-diagnostics. Read by `hooks_doctor`."
+        },
+        {
+            "id": "edit-shape",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/edit_shape_hook.ts:46",
+            "reason": "Edit-shape hook per-file state, scoped to one session."
+        },
+        {
+            "id": "end-review-nudge",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/end_review_nudge_hook.ts:138",
+            "reason": "Once-per-session nudge latch."
+        },
+        {
+            "id": "gate-budget-ledger.jsonl",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/server/schemas/settings.ts:208",
+            "reason": "Gate-budget accounting. CI cost bookkeeping."
+        },
+        {
+            "id": "handoff-context.md",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "counted",
+            "locus": "src/scripts/_cli/cmd_handoff.ts:9",
+            "reason": "A second, prose-shaped session handoff written by `agent-config handoff` and injected once at the next `session_start`. Same job as the record, different format and different lifecycle \u2014 a competing mental model, which is what the count exists to expose."
+        },
+        {
+            "id": "injection-census.jsonl",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "internal/bench/core/bench_hook_injection.ts:42",
+            "reason": "Hook-injection benchmark output. Measurement, not state."
+        },
+        {
+            "id": "learning-dogfood.jsonl",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/memory_learn_hook.ts:191",
+            "reason": "One line per session-end learning run \u2014 wall time, signals in, lessons out. The two numbers the `memory.learn_on_session_end` flip condition names, recorded so a 30-day window can read a zero rather than a silence. Measurement about a session, never state a successor session reads: deleting it costs the window its history and costs no resume anything."
+        },
+        {
+            "id": "injection-turn",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/injection_budget.ts:349",
+            "reason": "Per-turn injection budget accounting. Lives and dies inside one turn."
+        },
+        {
+            "id": "interruptions.jsonl",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/interruption_ledger_hook.ts:6",
+            "reason": "An interruption ledger for reporting. Analysis input, never a restore source."
+        },
+        {
+            "id": "memory-index-v1.sqlite3",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/memory_fts_index.ts:36",
+            "reason": "The memory full-text index. A derived cache over `agents/memory/`, rebuildable, and not session state."
+        },
+        {
+            "id": "onboarding-gate.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/onboarding_gate_hook.ts:87",
+            "reason": "Onboarding latch. Same class as the disclosure latch."
+        },
+        {
+            "id": "probe-throttle",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/probe_throttle.ts:9",
+            "reason": "Generic probe throttling stamps."
+        },
+        {
+            "id": "quota-parked",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/quota_parked.ts:38",
+            "reason": "Council seat quota parking. Provider state, unrelated to session recovery."
+        },
+        {
+            "id": "recycle-envelope.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "counted",
+            "locus": "src/scripts/_cli/cmd_session_recycle.ts:9",
+            "reason": "The continuity record itself: written by `session:recycle` and, since 2026-09-10, by the automatic writer in the session-eol concern (`src/scripts/_lib/continuity_writer.ts` via `writeContinuityRecord`), resolved per session by `resolveContinuityRecord`, consumed once at `session_start` by the handoff-context concern. This is the artefact the whole roadmap is collapsing the others INTO \u2014 the surviving `1`. The locus stays on the command because the command still writes it; the second producer is named here so a reader does not conclude from the locus that a human is still the only source."
+        },
+        {
+            "id": "render",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_dispatch.bash:77",
+            "reason": "Scratch render output for the UI surfaces."
+        },
+        {
+            "id": "reread-guard",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/reread_guard_hook.ts:21",
+            "reason": "Per-file re-read guard stamps, scoped to one session and never restored into another."
+        },
+        {
+            "id": "memory-recall",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/memory_recall_hook.ts:429",
+            "reason": "Per-session once-per-slug latch for the memory-recall advisory, so a delivered memory is not re-injected on the next matching tool call. Slug keys and timestamps only, scoped to one session and never restored into another \u2014 a successor session SHOULD be told again."
+        },
+        {
+            "id": "review-axis",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/review_axis_report.ts:209",
+            "reason": "Review-axis report state. Analysis output."
+        },
+        {
+            "id": "review-baseline",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/review_baseline.ts:68",
+            "reason": "Start-of-session mutation baseline the end-review nudge subtracts. Two numbers and a timestamp, written once at session_start and read at stop; it carries no continuity across sessions and by construction cannot hold a path, a diff or a file body."
+        },
+        {
+            "id": "routing-telemetry.jsonl",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_cli/cmd_route_audit.ts:48",
+            "reason": "Router match telemetry for `route:audit`. Opt-in measurement."
+        },
+        {
+            "id": "rule-inject",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/rule_inject_hook.ts:124",
+            "reason": "Rule-injection dedupe state, scoped to one session."
+        },
+        {
+            "id": "rule-trips.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_cli/cmd_route_audit.ts:17",
+            "reason": "Rule-trip counters for `route:audit`. Measurement."
+        },
+        {
+            "id": "run-continuation.jsonl",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/interruption_report.ts:233",
+            "reason": "An append-only event ledger of a stop-slot continuation gate that NO LONGER EXISTS. The concern was withdrawn on its own pre-registered kill date (road-to-what-was-built-and-never-ran Phase 4), so nothing writes this file any more; the kill criterion kept the observation record, and `interruption_report` still reads it for the autonomy axis. The row stays because a source still names the leaf, which is what this inventory is keyed on."
+        },
+        {
+            "id": "session-eol",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "counted",
+            "locus": "src/scripts/_cli/handoff_sessions.ts:102",
+            "reason": "Per-session end-of-life counters plus the advisory stamps. Persisted for VERIFICATION across Stops (the \"advised, but no envelope exists\" counter-check) and read by `handoff_sessions.ts` to populate the resume picker, so it is in scope under the behavioural rule even though it restores nothing itself."
+        },
+        {
+            "id": "skill-tiers.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/mcp_bridge.ts:319",
+            "reason": "Computed skill tiers. A derived cache over `src/skills/`."
+        },
+        {
+            "id": "source-first-gate.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/source_first_gate_hook.ts:95",
+            "reason": "Source-first gate latch state."
+        },
+        {
+            "id": "source-first-gate.jsonl",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/source_first_gate_hook.ts:93",
+            "reason": "Source-first gate event ledger."
+        },
+        {
+            "id": "subagent-ledger",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/host_capability.ts:219",
+            "reason": "Subagent return envelopes. Worker-generation lifecycle, explicitly a different subject from main-session continuity \u2014 the parent roadmap named the two-envelope vocabulary collision and kept them distinct."
+        },
+        {
+            "id": "suggestion-latch.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/suggestion_capture_hook.ts:58",
+            "reason": "Once-per-session suggestion latch."
+        },
+        {
+            "id": "supervise-relaunches.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/interruption_report.ts:264",
+            "reason": "Relaunch counters for the supervisor. Run-lifecycle bookkeeping under the run-integrity exclusion above."
+        },
+        {
+            "id": "surface-probe.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/surface_probe_hook.ts:15",
+            "reason": "Surface-probe throttle state."
+        },
+        {
+            "id": "team-review-gate.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/ai_team/review_gate.ts:102",
+            "reason": "Team review-gate latch, consumed within the session that set it."
+        },
+        {
+            "id": "telemetry-disclosure.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/telemetry_disclosure_hook.ts:26",
+            "reason": "A once-per-project disclosure latch. It records that a notice was shown, which is consent bookkeeping rather than context."
+        },
+        {
+            "id": "test-results.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/test_red_state.ts:2",
+            "reason": "Last test-run red state. No production code currently writes or reads it \u2014 only this module's own unit test exercises the store; the registry row for this instrument (assurance-capability-registry.json, test-red-evidence) was corrected to degraded on 2026-10-06 for the same reason."
+        },
+        {
+            "id": "egress-observations.jsonl",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/egress_stage.ts",
+            "reason": "Egress-stage counts by field, class and type, one fixed-field line per scanned dispatch. Measurement output, written only while `egress.placeholders.mode` is not `off`; it holds no value and is read by no successor session."
+        },
+        {
+            "id": "tool-result-census.jsonl",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/tool_result_bytes_hook.ts",
+            "reason": "Tool-result byte census (raw_bytes / delivered_bytes). Measurement output, written only where the maintainer workspace resolves."
+        },
+        {
+            "id": "turn-end-gate",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/turn_end_refusals.ts:73",
+            "reason": "Refusal records for the turn-end quality gate. Consumed by the gate and by `hooks_doctor`, not by a successor session."
+        },
+        {
+            "id": "ui-audit.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_dispatch.bash:74",
+            "reason": "UI audit output. Analysis result."
+        },
+        {
+            "id": "render-baselines",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/cli/commands/uiRenderRegion.ts:21",
+            "reason": "Approved computed-style signatures of a page region, written only by `ui:render --approve` and read by the next `--region` comparison. A reference for a check, not state a successor session resumes."
+        },
+        {
+            "id": "design-consistency-shadow.jsonl",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/lint_design_consistency.ts:43",
+            "reason": "Shadow-window measurement of the two consistency findings at several tolerances. Read to derive a threshold, never by a successor session to resume anything."
+        },
+        {
+            "id": "design-consistency-roles.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/design_consistency_pass.ts:36",
+            "reason": "Cache of the control-role map, keyed on HEAD and the dirty primitive files and recomputed whenever that key moves. A derived value, never read by a successor session to resume anything."
+        },
+        {
+            "id": "ui-conformance.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/design_pass_hook.ts:68",
+            "reason": "Behavioural-conformance probe output. Analysis result, on the same footing as its `ui-audit.json` neighbour: keyed on a target path rather than a session, consumed by the design pass as a shadow verdict, and never read by a successor session to resume anything."
+        },
+        {
+            "id": "ui-route-nudge.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/hooks/ui_route_nudge_hook.ts:174",
+            "reason": "Once-per-session nudge latch."
+        },
+        {
+            "id": "unattended-budget.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/unattended_guard.ts:45",
+            "reason": "Unattended-run budget accounting."
+        },
+        {
+            "id": "unattended-jobs.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/unattended_guard.ts:46",
+            "reason": "Unattended job records."
+        },
+        {
+            "id": "verify-before-complete.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/envelope_grounding.ts:130",
+            "reason": "Verification-gate state, consumed within the run that wrote it."
+        },
+        {
+            "id": "work",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/explain_run.ts:725",
+            "reason": "Work-engine decision traces under `work/<id>/`. Per-run explainability output consumed by `explain_run`, not a restore source."
+        },
+        {
+            "id": "x.json",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/check_prefix_stable_mutation.ts:268",
+            "reason": "Not a surface: a string literal inside `check_prefix_stable_mutation`s own fixture, which the discovery walk sees because it scans source text. Listed rather than filtered out, because a filter is where a real leaf would eventually hide."
+        },
+        {
+            "id": "verb:chat-history:checkpoint",
+            "axis": "public_continuity_commands",
+            "disposition": "excluded",
+            "locus": "src/cli/registry.ts:113",
+            "reason": "Also capture, and out of scope on the same ground. What step 4.1b targets is the colliding NAME, not the capability: the verb dispatches to `chat_history.ts hook-append --event phase` and has four live producers in generated git hooks."
+        },
+        {
+            "id": "verb:chat-history:hook",
+            "axis": "public_continuity_commands",
+            "disposition": "excluded",
+            "locus": "src/cli/registry.ts:112",
+            "reason": "Chat-history CAPTURE, which the parent roadmap places out of scope by decision: it is the only cross-host transcript source and has no substitute on hosts with no native transcript."
+        },
+        {
+            "id": "verb:handoff",
+            "axis": "public_continuity_commands",
+            "disposition": "excluded",
+            "locus": "src/cli/registry.ts:62",
+            "reason": "An OPTIONAL affordance, not a required step. The parent roadmap`s blocker resolution of 2026-09-06 explicitly preserved `handoff` and `/agent-handoff` as the surviving verb and command, and its goal states the target as \"no continuity-specific command is REQUIRED\" rather than none existing. Excluded on that wording \u2014 and the tension is recorded rather than hidden: read as a bare count of existing public commands, the parent`s target of 0 is unreachable while its own resolution keeps this verb alive."
+        },
+        {
+            "id": "verb:session:recycle",
+            "axis": "public_continuity_commands",
+            "disposition": "counted",
+            "locus": "src/cli/registry.ts:73",
+            "reason": "RETAINED as an explicit affordance, and no longer the normal path. It was the ONLY writer of the continuity record until step 3.2 of road-to-continuity-writer-activation armed the automatic writer by default (2026-09-10), which is why this row's earlier reason called it REQUIRED. The same AI council (2 seats, convergent, under the owner's written delegation) REFUSED to retire the verb: removing a public callable contract is a different act from removing a manual step, and the automatic writer is not a strict superset of this command \u2014 it leaves no record for a session that claimed no roadmap, and it omits the `git status` anchor fields the command collects. So it stays COUNTED on this axis rather than excluded: it is a public continuity command that exists, the axis counts what exists, and the target of 0 is therefore not reachable while this decision stands. Recorded here rather than argued away, on the same terms as the `verb:handoff` exclusion note above."
+        },
+        {
+            "id": "picker:agent-handoff",
+            "axis": "session_resume_pickers",
+            "disposition": "counted",
+            "locus": "src/domains/meta/agent-handoff/command.md:41",
+            "reason": "A numbered-options block asking a human which prior session to resume. It is a picker by construction, and the parent`s target of 0 pickers is in tension with its preservation of this command \u2014 recorded here so the tension is visible in the count rather than argued away."
+        },
+        {
+            "id": "session-index-latch",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/_lib/session_index_trust.ts:251",
+            "reason": "A duplicate-suppression latch, not a record. It holds one file per session under agents/runtime/state/session-index-latch/ whose entire content is a claim timestamp, and nothing reads it to restore anything \u2014 a successor session that finds it learns only that THIS session already received the memory index, which is the opposite of resumable state. It exists because `session_start` can fire more than once for one session (resume, host reconnect, compaction boundary on some hosts) and two injections double a fixed cost while presenting two corpora as one session memory. Excluded on the same reasoning as schema:session-eol-state: the writer own bookkeeping, not a record a successor reads. Deleting the directory costs a session nothing but a possible second injection."
+        },
+        {
+            "id": "map-outcomes.jsonl",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/code_graph/map.ts:192",
+            "reason": "A local usefulness log, not session state. `code-graph outcome` appends which files a session found useful, and the next `code-graph map` build reads it only to weight its ranking. No session restores from it: a successor that finds it learns nothing about where the previous session stood, and deleting it costs nothing but a map drawn without outcome weights. Excluded on the same reasoning as session-index-latch."
+        },
+        {
+            "id": "security",
+            "axis": "persistent_continuity_artefacts",
+            "disposition": "excluded",
+            "locus": "src/scripts/code_audit.ts:9",
+            "reason": "The consumer's /audit code ledger, one directory per run. Audit evidence keyed by RUN id and read by `audit:code show` and the next audit run, not by a session resume \u2014 the same lifecycle, consumer and key distinction the D2 ruling drew for schema:run-checkpoint. Deleting it costs a session nothing; it costs the next audit run its gap list. Gitignored because an open finding is an exploit map."
+        }
+    ]
+}

@@ -1,0 +1,9 @@
+tools:
+  - claude-code
+  - claude-desktop
+  - augment
+  - copilot
+  - cursor
+  - windsurf
+  - cline
+  - gemini

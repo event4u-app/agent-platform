@@ -1,0 +1,12 @@
+{
+  "line": "config",
+  "branch": "main",
+  "oldTip": "b3b4f85abba0e849995bd545800c91c9f854103a",
+  "sourceFiles": 19474,
+  "stripped": [],
+  "dropped": [],
+  "files": 19474,
+  "platformFiles": [
+    "project.json"
+  ]
+}

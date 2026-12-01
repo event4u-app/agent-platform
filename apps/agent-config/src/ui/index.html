@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="robots" content="noindex" />
+        <title>agent-config</title>
+        <script>
+            // Theme boot — set data-theme BEFORE first paint so there is no
+            // flash of the wrong theme (road-to-setup-experience § Phase 4.2).
+            // Precedence: a host-supplied `?theme=light|dark` boot query wins
+            // (reciprocal-ecosystem embed contract — the host owns the theme),
+            // then a persisted localStorage override, then the OS preference.
+            (function () {
+                var query = null;
+                try {
+                    var q = new URLSearchParams(window.location.search).get('theme');
+                    if (q === 'light' || q === 'dark') query = q;
+                } catch (e) { /* older engine */ }
+                var stored = null;
+                try { stored = localStorage.getItem('agent-config-theme'); } catch (e) { /* private mode */ }
+                var theme = query
+                    ? query
+                    : stored === 'light' || stored === 'dark'
+                        ? stored
+                        : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+                document.documentElement.setAttribute('data-theme', theme);
+            })();
+        </script>
+    </head>
+    <body>
+        <main id="app"></main>
+        <script type="module" src="/main.tsx"></script>
+    </body>
+</html>

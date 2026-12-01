@@ -1,0 +1,176 @@
+diff --git a/.github/workflows/consistency.yml b/.github/workflows/consistency.yml
+index 2e0cf61de8a23ad2fa9d48d11d981495ac700812..02fca67207bd69c6643c96cfb0f5849023982d95 100644
+--- a/.github/workflows/consistency.yml
++++ b/.github/workflows/consistency.yml
+@@ -206,9 +206,12 @@ jobs:
+       # the script by hand. Wired here rather than into rule-backstops.yml
+       # because this job is the only required status check
+       # (docs/contracts/branch-protection-policy.md), which is what makes a red
+-      # actually block a merge. Cost is negligible: 0.53 s measured for the
+-      # parity gate against ~225 s of headroom under the 5-minute per-job
+-      # ceiling in docs/contracts/ci-cost-budget.md (this job averages 75 s).
++      # actually block a merge. Cost, both steps measured rather than the
++      # cheaper one: check_ci_local_parity 0.53 s, check_gate_coverage 18.6 s —
++      # together ~19 s, about 26% on top of this job's recorded 75 s average,
++      # against a 300 s per-job ceiling (docs/contracts/ci-cost-budget.md).
++      # Comfortable, but not the "negligible" this comment first claimed: the
++      # coverage gate spawns every registered gate to read its scanned: line.
+       - name: CI ↔ local gate parity
+         run: ./scripts-run src/scripts/check_ci_local_parity --quiet
+ 
+diff --git a/agents/roadmaps-progress.md b/agents/roadmaps-progress.md
+index eb685b28ccbbe4fc0e8185fd7e840cc9b8e0816c..9aeb8e95fa86e3d61e1822dccad2e700760d8a5a 100644
+--- a/agents/roadmaps-progress.md
++++ b/agents/roadmaps-progress.md
+@@ -2,14 +2,14 @@
+ 
+ > Auto-generated — do not edit. Regenerate with `task roadmap-progress` or by running the `update_roadmap_progress` script for your install; rewritten on every roadmap create / execute / completion change (timestamp lives in git history).
+ >
+-> 34 open roadmaps · [roadmaps/](roadmaps/) · [archive/](roadmaps/archive/) · [skipped/](roadmaps/skipped/) · [later/](roadmaps/later/) · **48** open blockers, **12** need you → `agent-config gates`
++> 32 open roadmaps · [roadmaps/](roadmaps/) · [archive/](roadmaps/archive/) · [skipped/](roadmaps/skipped/) · [later/](roadmaps/later/) · **42** open blockers, **9** need you → `agent-config gates`
+ 
+ ## Overall
+ 
+-**316 / 451 steps done · 70%**
++**298 / 429 steps done · 69%**
+ 
+ ```text
+-████████████████████████████░░░░░░░░░░░░   70%
++████████████████████████████░░░░░░░░░░░░   69%
+ ```
+ 
+ ## ⚠️ Iron Law 3 — unresolved deferred items
+diff --git a/agents/roadmaps/archive/road-to-local-only-gate-reds.md b/agents/roadmaps/archive/road-to-local-only-gate-reds.md
+index 71b5b199d290c11399a5d79696323e70e762aaae..c369540c8a8ae681c8fad35ece16a4e62d58b59b 100644
+--- a/agents/roadmaps/archive/road-to-local-only-gate-reds.md
++++ b/agents/roadmaps/archive/road-to-local-only-gate-reds.md
+@@ -180,7 +180,11 @@ re-derive them.
+       as SLI Phase 1 + SFF Phase 1 Steps 1+3 + SHL Phase 1, **one release**. It
+       shipped as one roadmap already archived before the program existed (SHL),
+       plus PR #1325 at 06:59 (SFF) and PR #1330 at 10:04 (SLI) — three hours and
+-      five first-parent merges apart, with **zero shared files**. The second
++      five first-parent merges apart, sharing only the generated dashboard
++      (`agents/roadmaps-progress.md`), i.e. no substantive file. The first
++      draft said "zero shared files", which the R2 review falsified; the
++      conclusion survives because a regenerated dashboard is not evidence of a
++      co-timed release. The second
+       falsifier clause fired too: SLI's own PR flipped Phase 5 Step 1, a Wave-5
+       item, while the Wave-0 spikes it depends on stayed open. Wave 1's stated
+       exit — a baseline after ≥20 dispatches — is still unmet.
+@@ -560,7 +564,7 @@ remote CI on the PR is the authoritative gate
+   already red, i.e. ~23 merge-blocking reds on the first run of the only required
+   check. § 5's floor red is cleared by a re-anchor argued in the manifest rather
+   than typed: the 443 baseline counted 167 phantoms, so the population fell
+-  without reach being lost, and the new 340 sits below the measured 359 exactly
++  without reach being lost, and the new 340 sits below the measured 360 exactly
+   as `gate-authoring.md` requires.
+ - **Blocks:** Phase 4 — close the class, or state why it stays open
+ - **Observed 2026-08-13, a two-gate contradiction worth folding into the choice:**
+diff --git a/agents/roadmaps/road-to-inbox-harvest-2026-08-b.md b/agents/roadmaps/road-to-inbox-harvest-2026-08-b.md
+index 6a466f988437aca998c3cf122fa5ec3ed6787281..65e1a4f4b82ad0a6b81d81877b1c68ad8c48f060 100644
+--- a/agents/roadmaps/road-to-inbox-harvest-2026-08-b.md
++++ b/agents/roadmaps/road-to-inbox-harvest-2026-08-b.md
+@@ -122,12 +122,12 @@ cancellations with the lock cited inline.
+ |---|---|---|
+ | [`-ci-economy`](road-to-inbox-harvest-2026-08-b-ci-economy.md) | the CI/test economy — `tests.yml` matrix-expands to **23 jobs** (`:76-78` etc.) of which **13** each run the full 6-target build (8 + 1 + 2 + 2, derived in that roadmap's Context), 191 subprocess-spawning tests, dead path filters | largest; baseline must be recorded **from CI** |
+ | [`-ledger-truth`](road-to-inbox-harvest-2026-08-b-ledger-truth.md) | `model_served` vs `model_requested` (0 hits), two un-cross-checked rate tables with different matching strategies, silent zero-costing | highest-value single item in the batch |
+-| [`-council-integrity`](archive/road-to-inbox-harvest-2026-08-b-council-integrity.md) (archived; 1.6 carried to [`-followup`](road-to-inbox-harvest-2026-08-b-council-integrity-followup.md)) | the quorum-attendance defect, shared model-field coercion, synthesis prose-vs-tally | the one fully-surviving source |
++| [`-council-integrity`](archive/road-to-inbox-harvest-2026-08-b-council-integrity.md) (archived; 1.6 carried to [`-followup`](archive/road-to-inbox-harvest-2026-08-b-council-integrity-followup.md)) | the quorum-attendance defect, shared model-field coercion, synthesis prose-vs-tally | the one fully-surviving source |
+ | [`-authoring-contract`](archive/road-to-inbox-harvest-2026-08-b-authoring-contract.md) (archived) | three sections labelled *required* and enforced by nothing; failure-signature drills; 20 unbound research citations | sharpest finding the bundles missed |
+ | [`-estate-lifecycle`](road-to-inbox-harvest-2026-08-b-estate-lifecycle.md) | staleness metadata, archive-not-delete, zero-inbound report | **opens with a decision-revisit offer** against a same-day lock |
+ | [`-install-lifecycle`](archive/road-to-inbox-harvest-2026-08-b-install-lifecycle.md) | there is no uninstall path in `install.ts` at all; plus the org-pack decision | the uninstall half needs no pack system |
+ | [`-dispatch-safety`](road-to-inbox-harvest-2026-08-b-dispatch-safety.md) | scoped-Bash expressibility, a confirmation primitive, checkable handoff fields | a live schema-vs-rule contradiction |
+-| [`-release-integrity`](road-to-inbox-harvest-2026-08-b-release-integrity.md) | the recurring release-head placeholder, the carrier remainder, four flags over existing data | most survivors of any single source |
++| [`-release-integrity`](archive/road-to-inbox-harvest-2026-08-b-release-integrity.md) (archived) | the recurring release-head placeholder, the carrier remainder, four flags over existing data | most survivors of any single source |
+ 
+ - [ ] **2.1 Record the execution order the maintainer picks.** Eight roadmaps opened
+       in one pass is a capacity question, not a throughput one — `ADR-216` re-anchors
+diff --git a/docs/contracts/ci-green-floor.md b/docs/contracts/ci-green-floor.md
+index e8c1ee3a8d7ab2114fac6f59cec8407a8f38dab8..95389a4bb682bf6b67d3d07f1e312381cfa17017 100644
+--- a/docs/contracts/ci-green-floor.md
++++ b/docs/contracts/ci-green-floor.md
+@@ -174,8 +174,11 @@ defects merge. Prefer wiring it into a workflow over declaring it.
+ 
+ ### The local-only backlog — decided 2026-08-13
+ 
+-**166 of 250 local gates have no remote reach, and that is an accepted standing
+-state with a shrink-only ratchet, not an open task.** The number was 0 until the
++**166 of 251 local gates have no remote reach, and that is an accepted standing
++state with a shrink-only ratchet, not an open task.** (The two comparable pairs
++are 167 of 250 before this change and 166 of 251 after it — the wiring moved both
++terms, so a post-wiring numerator against a pre-wiring denominator, as this line
++first read, is not a ratio of anything.) The number was 0 until the
+ same day, by construction: `check_ci_local_parity` built its CI-side set by
+ regexing raw workflow text for `task <name>`, and several workflow *comments*
+ contain the literal string `task ci` while stating that no workflow invokes it.
+@@ -191,13 +194,23 @@ were visible only to whoever ran the script by hand. Measured cost: 0.53 s for
+ the parity gate against ~225 s of headroom under the 5-minute per-job ceiling in
+ [`ci-cost-budget.md`](ci-cost-budget.md).
+ 
+-**Why the backlog is not drained.** Reaching the old coverage floor needed 23
+-gates wired. A 22-gate sample run individually found **3 already red** locally,
+-so wiring at that rate lands on the order of 23 merge-blocking reds on the first
+-run of the only required check — the "gate that lands as N instant blockers"
+-shape this repository has refused before, and the same reason the 166 were
+-baselined rather than hard-failed. Serial runtime is not the obstacle: the sample
+-mean was 0.92 s, so all 166 is roughly 154 s.
++**Why the backlog is not drained — and the first version of this paragraph
++priced it wrong by roughly 8×.** A 22-gate sample run individually found **3
++already red** locally, i.e. ~14 %. Wiring **all 166** at that rate lands on the
++order of **23 merge-blocking reds** on the first run of the only required check —
++the "gate that lands as N instant blockers" shape this repository has refused
++before, and the same reason the 166 were baselined rather than hard-failed.
++Serial runtime is not the obstacle: sample mean 0.92 s, so all 166 is roughly
++154 s.
++
++The correction matters because it changes what was actually declined. The
++original text attached the 23-red figure to the 23 gates that would have restored
++the *old* floor, which is arithmetic nonsense — 23 gates at 14 % is ~3 reds, not
++23. **A partial drain is therefore much cheaper than this paragraph first
++implied**, and it stays on the table: wiring ten or twenty gates a change, each
++red fixed as it appears, is a legitimate way to shrink the ratchet and is what
++"lowering happens by wiring gates into workflows" already means. What is declined
++here is the *sweep*, not the drain.
+ 
+ **What the standing answer buys, stated narrowly.** A *new* gate registered in
+ `task ci` with no workflow reds immediately, and the ratchet is now remotely
+diff --git a/src/config/gate-coverage.yml b/src/config/gate-coverage.yml
+index 2a5ed0c26cea937e65d5a0ce6ad161140c0698f9..3f98cabfa8fc9858aa76c4969306725a2f8c1ec0 100644
+--- a/src/config/gate-coverage.yml
++++ b/src/config/gate-coverage.yml
+@@ -335,9 +335,19 @@ gates:
+       Why 340 and not 360, the measured value: gate-authoring.md § registration
+       requires a floor BELOW the live count, because a floor pinned at today's
+       number reds on the very change that legitimately retires one unit. 340
+-      leaves ~20 units (~5.5%) of headroom while still catching the collapse this
+-      floor exists for — a re-broken extractor would drop the count by 164, not
+-      by 20.
++      leaves ~20 units (~5.5%) of headroom.
++      What this floor can and cannot catch, corrected after the R2 review caught
++      the first version arguing from a break that cannot fire it. The extraction
++      bug INFLATED the count — phantom gate names entering the CI set — so a
++      re-break raises the population to roughly 527 and a min_scanned floor never
++      triggers on a rise. The floor guards the opposite direction: an extractor
++      that stops finding taskfiles or workflows at all, a parse error zeroing one
++      side, a scan root that moves. Those are collapses of 100+ units and 340
++      catches every one of them. The realistic PARTIAL break — one taskfile
++      failing to parse, say ~14 units — passes 340 and would have failed 380,
++      which is the honest cost of the headroom and is accepted here rather than
++      hidden: a floor tight enough to catch that is also tight enough to red on
++      the next legitimate retirement.
+ 
+   - id: check_site_links
+     argv: []
+diff --git a/src/config/gate-violation-baselines.json b/src/config/gate-violation-baselines.json
+index 32ddfc4c164374d99f446df2d071933948552439..1f71fdd4e7efe81c2b2476b793c1a6750ed938df 100644
+--- a/src/config/gate-violation-baselines.json
++++ b/src/config/gate-violation-baselines.json
+@@ -4,7 +4,7 @@
+     "ci-parity:local-only": {
+       "count": 166,
+       "landed": "2026-08-13",
+-      "note": "Gates that `task ci` runs and no workflow does — the direction this manifest's own header calls the one that let real defects merge (16 stale index rows reached the trunk behind a local-only check-index). Revealed, not created, by repairing the checker's extraction: check_ci_local_parity built its CI-side set by regexing RAW workflow text for `task <name>` and expanding each closure, comments included. Several workflow comments contain the literal string `task ci` while stating that no workflow invokes it, so `ci` was read as an invocation and its full 247-gate closure entered the 'runs in CI' set. The count was therefore 0 BY CONSTRUCTION, and the prose documenting the gap was what suppressed it. Measured at the repair: CI-side 273 → 106, undeclared_local_only 0 → 167 of 247 local gates (68%). Baselined rather than hard-failed because 167 findings nobody can clear in the change that reveals them is the gate-that-lands-as-N-instant-blockers failure this repository has refused before; shrink-only keeps the property that matters, namely that a NEW gate registered in `task ci` with no workflow reds immediately. Lowering happens by wiring gates into workflows or declaring them under `local_only:` with a reason. Note the punchline, because it bounds the risk of this entry: check_ci_local_parity ITSELF runs in no workflow, so it is its own finding and this ratchet has no remote reach either — clearing the backlog is what gives it teeth. DRAINED BY ONE, 2026-08-13: check_ci_local_parity itself was wired into consistency.yml, so it left the set it exists to report. That is the whole shape of a legitimate drain here — the gate stops being local-only because a workflow now runs it, not because the declaration list grew. The floor in gate-coverage.yml moved in the same change and for the same reason: wiring two gates raised the parsed population 357 -> 359.",
++      "note": "Gates that `task ci` runs and no workflow does — the direction this manifest's own header calls the one that let real defects merge (16 stale index rows reached the trunk behind a local-only check-index). Revealed, not created, by repairing the checker's extraction: check_ci_local_parity built its CI-side set by regexing RAW workflow text for `task <name>` and expanding each closure, comments included. Several workflow comments contain the literal string `task ci` while stating that no workflow invokes it, so `ci` was read as an invocation and its full 247-gate closure entered the 'runs in CI' set. The count was therefore 0 BY CONSTRUCTION, and the prose documenting the gap was what suppressed it. Measured at the repair: CI-side 273 → 106, undeclared_local_only 0 → 167 of 247 local gates (68%). Baselined rather than hard-failed because 167 findings nobody can clear in the change that reveals them is the gate-that-lands-as-N-instant-blockers failure this repository has refused before; shrink-only keeps the property that matters, namely that a NEW gate registered in `task ci` with no workflow reds immediately. Lowering happens by wiring gates into workflows or declaring them under `local_only:` with a reason. Note the punchline, because it bounds the risk of this entry: check_ci_local_parity ITSELF runs in no workflow, so it is its own finding and this ratchet has no remote reach either — clearing the backlog is what gives it teeth. DRAINED BY ONE, 2026-08-13: check_ci_local_parity itself was wired into consistency.yml, so it left the set it exists to report. That is the whole shape of a legitimate drain here — the gate stops being local-only because a workflow now runs it, not because the declaration list grew. The floor in gate-coverage.yml moved in the same change and for the same reason: wiring two gates raised the parsed population 357 -> 360 (109 CI + 251 local). The intermediate 359 was the reading after the CI-side wiring alone and before check_gate_coverage joined the local `ci` chain; it was committed here by mistake and is corrected rather than left as a second number for the same measurement.",
+       "falsifier": "./scripts-run src/scripts/check_ci_local_parity"
+     },
+     "check_no_new_legacy_path:hardcoded-scan-roots": {

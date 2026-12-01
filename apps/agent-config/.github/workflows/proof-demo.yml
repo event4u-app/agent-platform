@@ -1,0 +1,77 @@
+name: Proof demo
+
+# B8 falsifiability lock. The proof page embeds a recorded GIF of the
+# deterministic "verify it yourself" trust commands. A GIF's timing is not
+# byte-reproducible, so the lock is NOT a pixel diff — it re-runs the exact
+# commands the recording shows (internal/demo/proof-demo-commands.sh). If any
+# stops passing, the demo is stale and this job goes red, so the recording can
+# never drift from current behavior.
+on:
+  pull_request:
+    branches: [main, master]
+    paths:
+      - "internal/demo/**"
+      - "src/scripts/check_claims.ts"
+      - "src/scripts/check_references.ts"
+      - "src/scripts/check_skill_gaps.ts"
+      - "src/scripts/check_comparison.ts"
+      - "src/scripts/build_proof.ts"
+      - "docs/CLAIMS.md"
+      - "docs/comparison.yaml"
+      - "docs/proof.md"
+      # The README gates read the publish surfaces directly: lint_positioning
+      # (rule-backstops) and check_claims (proof-demo) compare README.md,
+      # package.json and .github/about.yml, so a README-only PR must run them
+      # (road-to-docs-that-sell 1.3).
+      - "README.md"
+      - "package.json"
+      - ".github/about.yml"
+      - ".github/workflows/proof-demo.yml"
+      - ".github/actions/setup-task/**"
+  push:
+    branches: [main, master]
+    paths:
+      - "internal/demo/**"
+      - "src/scripts/check_claims.ts"
+      - "src/scripts/check_references.ts"
+      - "src/scripts/check_skill_gaps.ts"
+      - "src/scripts/check_comparison.ts"
+      - "src/scripts/build_proof.ts"
+      - "docs/CLAIMS.md"
+      - "docs/comparison.yaml"
+      - "docs/proof.md"
+      # The README gates read the publish surfaces directly: lint_positioning
+      # (rule-backstops) and check_claims (proof-demo) compare README.md,
+      # package.json and .github/about.yml, so a README-only PR must run them
+      # (road-to-docs-that-sell 1.3).
+      - "README.md"
+      - "package.json"
+      - ".github/about.yml"
+      - ".github/workflows/proof-demo.yml"
+      - ".github/actions/setup-task/**"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  demo-commands-still-pass:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+      # The demo mirrors the proof page, which runs `task check-…`; the runner
+      # needs the go-task binary (same composite action the other workflows use).
+      - uses: ./.github/actions/setup-task
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install dependencies (tsx for the trust commands)
+        run: npm ci --no-audit --no-fund --prefer-offline
+      - name: The recorded demo's commands still pass
+        run: bash internal/demo/proof-demo-commands.sh

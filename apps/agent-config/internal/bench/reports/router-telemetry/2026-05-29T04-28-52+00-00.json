@@ -1,0 +1,843 @@
+{
+  "schema_version": 1,
+  "schema_id": "router-telemetry-v1",
+  "generated_at": "2026-05-29T04:28:52+00:00",
+  "config": {
+    "router": "dist/router.json",
+    "profile": "full",
+    "sample_cap_per_corpus": 200,
+    "corpora": [
+      "internal/bench/corpora/ab-trackb.yaml",
+      "tests/eval/corpus-dev.yaml",
+      "tests/eval/corpus-non-dev.yaml",
+      "internal/bench/corpora/router-coverage/agent-docs-edits.yaml",
+      "internal/bench/corpora/router-coverage/framework-routing.yaml",
+      "internal/bench/corpora/router-coverage/git-surface.yaml",
+      "internal/bench/corpora/router-coverage/roadmap-ops.yaml",
+      "internal/bench/corpora/router-coverage/slash-commands.yaml"
+    ]
+  },
+  "per_trigger_hits": {
+    "model-recommendation::{\"phrase\": \"new task\"}": 1,
+    "domain-safety-pii::{\"keyword\": \"log\"}": 3,
+    "downstream-changes::{\"keyword\": \"imports\"}": 1,
+    "architecture::{\"keyword\": \"controller\"}": 1,
+    "laravel-routing::{\"keyword\": \"laravel\"}": 3,
+    "domain-safety-pii::{\"keyword\": \"invoice\"}": 2,
+    "architecture::{\"keyword\": \"service\"}": 2,
+    "framework-neutrality-in-generic-skills::{\"keyword\": \"Pest\"}": 1,
+    "php-coding::{\"keyword\": \"phpstan\"}": 1,
+    "cli-output-handling::{\"keyword\": \"phpstan\"}": 1,
+    "framework-neutrality-in-generic-skills::{\"keyword\": \"PHPStan\"}": 1,
+    "provider-lifecycle-discipline::{\"phrase\": \"lifecycle\"}": 1,
+    "strategy-safety-floor::{\"keyword\": \"vision\"}": 1,
+    "commit-conventions::{\"keyword\": \"commit\"}": 4,
+    "domain-safety-pii::{\"keyword\": \"Sentry\"}": 1,
+    "strategy-safety-floor::{\"keyword\": \"moat\"}": 1,
+    "strategy-safety-floor::{\"keyword\": \"positioning\"}": 1,
+    "cli-output-handling::{\"keyword\": \"git\"}": 1,
+    "invite-challenge::{\"keyword\": \"plan\"}": 1,
+    "finance-safety-floor::{\"keyword\": \"runway\"}": 1,
+    "finance-safety-floor::{\"keyword\": \"burn\"}": 1,
+    "finance-safety-floor::{\"keyword\": \"LTV\"}": 1,
+    "finance-safety-floor::{\"keyword\": \"CAC\"}": 2,
+    "finance-safety-floor::{\"keyword\": \"payback\"}": 1,
+    "finance-safety-floor::{\"keyword\": \"sensitivity\"}": 1,
+    "skill-improvement-trigger::{\"keyword\": \"pipeline\"}": 1,
+    "domain-safety-pii::{\"keyword\": \"support macro\"}": 1,
+    "augment-source-of-truth::{\"path_prefix\": \".agent-src/\"}": 2,
+    "markdown-safe-codeblocks::{\"file_pattern\": \"*.md\"}": 8,
+    "security-sensitive-stop::{\"keyword\": \"webhook\"}": 1,
+    "skill-quality::{\"path_prefix\": \".agent-src.uncondensed/skills/\"}": 1,
+    "augment-edit-discipline::{\"path_prefix\": \".agent-src.uncondensed/\"}": 3,
+    "domain-adoption-policy::{\"path_prefix\": \".agent-src.uncondensed/skills/\"}": 1,
+    "framework-neutrality-in-generic-skills::{\"path_prefix\": \".agent-src.uncondensed/skills/\"}": 1,
+    "framework-neutrality-in-generic-skills::{\"path_prefix\": \".agent-src.uncondensed/rules/\"}": 2,
+    "rule-type-governance::{\"path_prefix\": \".agent-src.uncondensed/rules/\"}": 2,
+    "improve-before-implement::{\"keyword\": \"refactor\"}": 1,
+    "invite-challenge::{\"keyword\": \"approach\"}": 2,
+    "copilot-routing::{\"keyword\": \"copilot\"}": 1,
+    "copilot-routing::{\"phrase\": \"copilot-instructions\"}": 1,
+    "devcontainer-routing::{\"keyword\": \"devcontainer\"}": 2,
+    "devcontainer-routing::{\"phrase\": \"devcontainer.json\"}": 1,
+    "symfony-routing::{\"keyword\": \"symfony\"}": 2,
+    "symfony-routing::{\"keyword\": \"doctrine\"}": 2,
+    "symfony-routing::{\"keyword\": \"messenger\"}": 1,
+    "runtime-safety::{\"keyword\": \"handler\"}": 1,
+    "docker-commands::{\"keyword\": \"artisan\"}": 1,
+    "docker-commands::{\"keyword\": \"composer\"}": 1,
+    "laravel-routing::{\"keyword\": \"artisan\"}": 1,
+    "php-coding::{\"file_pattern\": \"*.php\"}": 1,
+    "cli-output-handling::{\"keyword\": \"composer\"}": 1,
+    "engineering-safety-floor::{\"keyword\": \"migration\"}": 1,
+    "framework-neutrality-in-generic-skills::{\"keyword\": \"php artisan\"}": 1,
+    "framework-neutrality-in-generic-skills::{\"keyword\": \"Artisan\"}": 1,
+    "security-sensitive-stop::{\"keyword\": \"tenant\"}": 1,
+    "commit-conventions::{\"keyword\": \"branch\"}": 2,
+    "architecture::{\"keyword\": \"module\"}": 1,
+    "no-roadmap-references::{\"path_prefix\": \"agents/roadmaps/\"}": 4,
+    "roadmap-progress-sync::{\"path_prefix\": \"agents/roadmaps/\"}": 4,
+    "roadmap-ci-steps-policy::{\"path_prefix\": \"agents/roadmaps/\"}": 4,
+    "roadmap-progress-sync::{\"command\": \"/roadmap:process-step\"}": 1,
+    "slash-command-routing-policy::{\"keyword\": \"/create-pr\"}": 1,
+    "slash-command-routing-policy::{\"keyword\": \"/commit\"}": 1,
+    "slash-command-routing-policy::{\"keyword\": \"/fix-ci\"}": 1
+  },
+  "per_rule_activations": {
+    "tier_2": {
+      "model-recommendation": 1,
+      "domain-safety-pii": 7,
+      "downstream-changes": 1,
+      "framework-neutrality-in-generic-skills": 6,
+      "cli-output-handling": 3,
+      "provider-lifecycle-discipline": 1,
+      "strategy-safety-floor": 3,
+      "commit-conventions": 6,
+      "invite-challenge": 3,
+      "finance-safety-floor": 4,
+      "skill-improvement-trigger": 1,
+      "security-sensitive-stop": 2,
+      "markdown-safe-codeblocks": 8,
+      "domain-adoption-policy": 1,
+      "augment-edit-discipline": 3,
+      "rule-type-governance": 2,
+      "improve-before-implement": 1,
+      "runtime-safety": 1,
+      "engineering-safety-floor": 1,
+      "roadmap-ci-steps-policy": 4
+    },
+    "tier_1": {
+      "architecture": 4,
+      "laravel-routing": 3,
+      "php-coding": 2,
+      "augment-source-of-truth": 2,
+      "skill-quality": 1,
+      "copilot-routing": 1,
+      "devcontainer-routing": 2,
+      "symfony-routing": 2,
+      "docker-commands": 1,
+      "no-roadmap-references": 4,
+      "roadmap-progress-sync": 4,
+      "slash-command-routing-policy": 3
+    }
+  },
+  "panel_b_untouchable_rules": [],
+  "panel_b_tier2_drivers": [
+    "domain-safety-pii",
+    "downstream-changes",
+    "model-recommendation"
+  ],
+  "per_corpus_summary": [
+    {
+      "corpus": "ab-trackb",
+      "prompts_replayed": 13,
+      "unique_rules_activated": 3,
+      "top_rules": [
+        [
+          "model-recommendation",
+          1
+        ],
+        [
+          "domain-safety-pii",
+          1
+        ],
+        [
+          "downstream-changes",
+          1
+        ]
+      ]
+    },
+    {
+      "corpus": "dev",
+      "prompts_replayed": 10,
+      "unique_rules_activated": 9,
+      "top_rules": [
+        [
+          "architecture",
+          3
+        ],
+        [
+          "domain-safety-pii",
+          3
+        ],
+        [
+          "framework-neutrality-in-generic-skills",
+          2
+        ],
+        [
+          "laravel-routing",
+          1
+        ],
+        [
+          "php-coding",
+          1
+        ],
+        [
+          "cli-output-handling",
+          1
+        ],
+        [
+          "provider-lifecycle-discipline",
+          1
+        ],
+        [
+          "strategy-safety-floor",
+          1
+        ],
+        [
+          "commit-conventions",
+          1
+        ]
+      ]
+    },
+    {
+      "corpus": "non-dev",
+      "prompts_replayed": 16,
+      "unique_rules_activated": 6,
+      "top_rules": [
+        [
+          "finance-safety-floor",
+          3
+        ],
+        [
+          "strategy-safety-floor",
+          2
+        ],
+        [
+          "domain-safety-pii",
+          2
+        ],
+        [
+          "cli-output-handling",
+          1
+        ],
+        [
+          "invite-challenge",
+          1
+        ],
+        [
+          "skill-improvement-trigger",
+          1
+        ]
+      ]
+    },
+    {
+      "corpus": "router-coverage:agent-docs-edits",
+      "prompts_replayed": 6,
+      "unique_rules_activated": 11,
+      "top_rules": [
+        [
+          "markdown-safe-codeblocks",
+          4
+        ],
+        [
+          "augment-source-of-truth",
+          2
+        ],
+        [
+          "framework-neutrality-in-generic-skills",
+          2
+        ],
+        [
+          "augment-edit-discipline",
+          2
+        ],
+        [
+          "invite-challenge",
+          2
+        ],
+        [
+          "security-sensitive-stop",
+          1
+        ],
+        [
+          "skill-quality",
+          1
+        ],
+        [
+          "domain-adoption-policy",
+          1
+        ],
+        [
+          "rule-type-governance",
+          1
+        ],
+        [
+          "improve-before-implement",
+          1
+        ]
+      ]
+    },
+    {
+      "corpus": "router-coverage:framework-routing",
+      "prompts_replayed": 6,
+      "unique_rules_activated": 11,
+      "top_rules": [
+        [
+          "devcontainer-routing",
+          2
+        ],
+        [
+          "symfony-routing",
+          2
+        ],
+        [
+          "laravel-routing",
+          2
+        ],
+        [
+          "copilot-routing",
+          1
+        ],
+        [
+          "runtime-safety",
+          1
+        ],
+        [
+          "cli-output-handling",
+          1
+        ],
+        [
+          "docker-commands",
+          1
+        ],
+        [
+          "framework-neutrality-in-generic-skills",
+          1
+        ],
+        [
+          "engineering-safety-floor",
+          1
+        ],
+        [
+          "php-coding",
+          1
+        ]
+      ]
+    },
+    {
+      "corpus": "router-coverage:git-surface",
+      "prompts_replayed": 4,
+      "unique_rules_activated": 2,
+      "top_rules": [
+        [
+          "commit-conventions",
+          3
+        ],
+        [
+          "architecture",
+          1
+        ]
+      ]
+    },
+    {
+      "corpus": "router-coverage:roadmap-ops",
+      "prompts_replayed": 4,
+      "unique_rules_activated": 7,
+      "top_rules": [
+        [
+          "no-roadmap-references",
+          4
+        ],
+        [
+          "roadmap-progress-sync",
+          4
+        ],
+        [
+          "markdown-safe-codeblocks",
+          4
+        ],
+        [
+          "roadmap-ci-steps-policy",
+          4
+        ],
+        [
+          "rule-type-governance",
+          1
+        ],
+        [
+          "framework-neutrality-in-generic-skills",
+          1
+        ],
+        [
+          "augment-edit-discipline",
+          1
+        ]
+      ]
+    },
+    {
+      "corpus": "router-coverage:slash-commands",
+      "prompts_replayed": 4,
+      "unique_rules_activated": 3,
+      "top_rules": [
+        [
+          "slash-command-routing-policy",
+          3
+        ],
+        [
+          "commit-conventions",
+          2
+        ],
+        [
+          "domain-safety-pii",
+          1
+        ]
+      ]
+    }
+  ],
+  "intended_vs_observed_match": [
+    {
+      "corpus": "router-coverage:agent-docs-edits",
+      "task": "agent-docs-edits-01",
+      "intended": [
+        "augment-source-of-truth"
+      ],
+      "replay_opaque": [],
+      "hit": [
+        "augment-source-of-truth"
+      ],
+      "missed_intended": [],
+      "unintended_activations": [
+        "markdown-safe-codeblocks",
+        "security-sensitive-stop"
+      ]
+    },
+    {
+      "corpus": "router-coverage:agent-docs-edits",
+      "task": "agent-docs-edits-02",
+      "intended": [
+        "skill-quality"
+      ],
+      "replay_opaque": [],
+      "hit": [
+        "skill-quality"
+      ],
+      "missed_intended": [],
+      "unintended_activations": [
+        "augment-edit-discipline",
+        "domain-adoption-policy",
+        "framework-neutrality-in-generic-skills",
+        "markdown-safe-codeblocks"
+      ]
+    },
+    {
+      "corpus": "router-coverage:agent-docs-edits",
+      "task": "agent-docs-edits-03",
+      "intended": [],
+      "replay_opaque": [
+        "telegraph-speak"
+      ],
+      "hit": [],
+      "missed_intended": [],
+      "unintended_activations": [
+        "augment-edit-discipline",
+        "framework-neutrality-in-generic-skills",
+        "markdown-safe-codeblocks",
+        "rule-type-governance"
+      ]
+    },
+    {
+      "corpus": "router-coverage:agent-docs-edits",
+      "task": "agent-docs-edits-04",
+      "intended": [],
+      "replay_opaque": [
+        "user-interaction"
+      ],
+      "hit": [],
+      "missed_intended": [],
+      "unintended_activations": [
+        "improve-before-implement",
+        "invite-challenge"
+      ]
+    },
+    {
+      "corpus": "router-coverage:agent-docs-edits",
+      "task": "agent-docs-edits-05",
+      "intended": [
+        "augment-source-of-truth"
+      ],
+      "replay_opaque": [],
+      "hit": [
+        "augment-source-of-truth"
+      ],
+      "missed_intended": [],
+      "unintended_activations": [
+        "markdown-safe-codeblocks"
+      ]
+    },
+    {
+      "corpus": "router-coverage:agent-docs-edits",
+      "task": "agent-docs-edits-06",
+      "intended": [],
+      "replay_opaque": [
+        "user-interaction"
+      ],
+      "hit": [],
+      "missed_intended": [],
+      "unintended_activations": [
+        "finance-safety-floor",
+        "invite-challenge"
+      ]
+    },
+    {
+      "corpus": "router-coverage:framework-routing",
+      "task": "framework-routing-01",
+      "intended": [
+        "copilot-routing"
+      ],
+      "replay_opaque": [],
+      "hit": [
+        "copilot-routing"
+      ],
+      "missed_intended": [],
+      "unintended_activations": []
+    },
+    {
+      "corpus": "router-coverage:framework-routing",
+      "task": "framework-routing-02",
+      "intended": [
+        "devcontainer-routing"
+      ],
+      "replay_opaque": [],
+      "hit": [
+        "devcontainer-routing"
+      ],
+      "missed_intended": [],
+      "unintended_activations": []
+    },
+    {
+      "corpus": "router-coverage:framework-routing",
+      "task": "framework-routing-03",
+      "intended": [
+        "symfony-routing"
+      ],
+      "replay_opaque": [],
+      "hit": [
+        "symfony-routing"
+      ],
+      "missed_intended": [],
+      "unintended_activations": [
+        "runtime-safety"
+      ]
+    },
+    {
+      "corpus": "router-coverage:framework-routing",
+      "task": "framework-routing-04",
+      "intended": [
+        "docker-commands",
+        "php-coding"
+      ],
+      "replay_opaque": [],
+      "hit": [
+        "docker-commands",
+        "php-coding"
+      ],
+      "missed_intended": [],
+      "unintended_activations": [
+        "cli-output-handling",
+        "engineering-safety-floor",
+        "framework-neutrality-in-generic-skills",
+        "laravel-routing"
+      ]
+    },
+    {
+      "corpus": "router-coverage:framework-routing",
+      "task": "framework-routing-05",
+      "intended": [
+        "devcontainer-routing"
+      ],
+      "replay_opaque": [],
+      "hit": [
+        "devcontainer-routing"
+      ],
+      "missed_intended": [],
+      "unintended_activations": [
+        "laravel-routing"
+      ]
+    },
+    {
+      "corpus": "router-coverage:framework-routing",
+      "task": "framework-routing-06",
+      "intended": [
+        "symfony-routing"
+      ],
+      "replay_opaque": [],
+      "hit": [
+        "symfony-routing"
+      ],
+      "missed_intended": [],
+      "unintended_activations": [
+        "security-sensitive-stop"
+      ]
+    },
+    {
+      "corpus": "router-coverage:git-surface",
+      "task": "git-surface-01",
+      "intended": [],
+      "replay_opaque": [
+        "no-attribution-footers"
+      ],
+      "hit": [],
+      "missed_intended": [],
+      "unintended_activations": [
+        "commit-conventions"
+      ]
+    },
+    {
+      "corpus": "router-coverage:git-surface",
+      "task": "git-surface-02",
+      "intended": [],
+      "replay_opaque": [
+        "no-decorative-emojis-in-git-surfaces"
+      ],
+      "hit": [],
+      "missed_intended": [],
+      "unintended_activations": [
+        "commit-conventions"
+      ]
+    },
+    {
+      "corpus": "router-coverage:git-surface",
+      "task": "git-surface-03",
+      "intended": [],
+      "replay_opaque": [
+        "no-attribution-footers",
+        "no-decorative-emojis-in-git-surfaces"
+      ],
+      "hit": [],
+      "missed_intended": [],
+      "unintended_activations": []
+    },
+    {
+      "corpus": "router-coverage:git-surface",
+      "task": "git-surface-04",
+      "intended": [],
+      "replay_opaque": [
+        "no-decorative-emojis-in-git-surfaces"
+      ],
+      "hit": [],
+      "missed_intended": [],
+      "unintended_activations": [
+        "architecture",
+        "commit-conventions"
+      ]
+    },
+    {
+      "corpus": "router-coverage:roadmap-ops",
+      "task": "roadmap-ops-01",
+      "intended": [
+        "roadmap-progress-sync"
+      ],
+      "replay_opaque": [],
+      "hit": [
+        "roadmap-progress-sync"
+      ],
+      "missed_intended": [],
+      "unintended_activations": [
+        "markdown-safe-codeblocks",
+        "no-roadmap-references",
+        "roadmap-ci-steps-policy"
+      ]
+    },
+    {
+      "corpus": "router-coverage:roadmap-ops",
+      "task": "roadmap-ops-02",
+      "intended": [
+        "roadmap-progress-sync"
+      ],
+      "replay_opaque": [],
+      "hit": [
+        "roadmap-progress-sync"
+      ],
+      "missed_intended": [],
+      "unintended_activations": [
+        "markdown-safe-codeblocks",
+        "no-roadmap-references",
+        "roadmap-ci-steps-policy"
+      ]
+    },
+    {
+      "corpus": "router-coverage:roadmap-ops",
+      "task": "roadmap-ops-03",
+      "intended": [
+        "no-roadmap-references"
+      ],
+      "replay_opaque": [],
+      "hit": [
+        "no-roadmap-references"
+      ],
+      "missed_intended": [],
+      "unintended_activations": [
+        "augment-edit-discipline",
+        "framework-neutrality-in-generic-skills",
+        "markdown-safe-codeblocks",
+        "roadmap-ci-steps-policy",
+        "roadmap-progress-sync",
+        "rule-type-governance"
+      ]
+    },
+    {
+      "corpus": "router-coverage:roadmap-ops",
+      "task": "roadmap-ops-04",
+      "intended": [
+        "roadmap-progress-sync"
+      ],
+      "replay_opaque": [],
+      "hit": [
+        "roadmap-progress-sync"
+      ],
+      "missed_intended": [],
+      "unintended_activations": [
+        "markdown-safe-codeblocks",
+        "no-roadmap-references",
+        "roadmap-ci-steps-policy"
+      ]
+    },
+    {
+      "corpus": "router-coverage:slash-commands",
+      "task": "slash-commands-01",
+      "intended": [],
+      "replay_opaque": [
+        "command-suggestion-policy"
+      ],
+      "hit": [],
+      "missed_intended": [],
+      "unintended_activations": []
+    },
+    {
+      "corpus": "router-coverage:slash-commands",
+      "task": "slash-commands-02",
+      "intended": [
+        "slash-command-routing-policy"
+      ],
+      "replay_opaque": [],
+      "hit": [
+        "slash-command-routing-policy"
+      ],
+      "missed_intended": [],
+      "unintended_activations": [
+        "commit-conventions"
+      ]
+    },
+    {
+      "corpus": "router-coverage:slash-commands",
+      "task": "slash-commands-03",
+      "intended": [
+        "slash-command-routing-policy"
+      ],
+      "replay_opaque": [],
+      "hit": [
+        "slash-command-routing-policy"
+      ],
+      "missed_intended": [],
+      "unintended_activations": [
+        "commit-conventions",
+        "domain-safety-pii"
+      ]
+    },
+    {
+      "corpus": "router-coverage:slash-commands",
+      "task": "slash-commands-04",
+      "intended": [
+        "slash-command-routing-policy"
+      ],
+      "replay_opaque": [],
+      "hit": [
+        "slash-command-routing-policy"
+      ],
+      "missed_intended": [],
+      "unintended_activations": []
+    }
+  ],
+  "unintended_activation_histogram": [
+    [
+      "markdown-safe-codeblocks",
+      8
+    ],
+    [
+      "commit-conventions",
+      5
+    ],
+    [
+      "framework-neutrality-in-generic-skills",
+      4
+    ],
+    [
+      "roadmap-ci-steps-policy",
+      4
+    ],
+    [
+      "augment-edit-discipline",
+      3
+    ],
+    [
+      "no-roadmap-references",
+      3
+    ],
+    [
+      "security-sensitive-stop",
+      2
+    ],
+    [
+      "rule-type-governance",
+      2
+    ],
+    [
+      "invite-challenge",
+      2
+    ],
+    [
+      "laravel-routing",
+      2
+    ],
+    [
+      "domain-adoption-policy",
+      1
+    ],
+    [
+      "improve-before-implement",
+      1
+    ],
+    [
+      "finance-safety-floor",
+      1
+    ],
+    [
+      "runtime-safety",
+      1
+    ],
+    [
+      "cli-output-handling",
+      1
+    ],
+    [
+      "engineering-safety-floor",
+      1
+    ],
+    [
+      "architecture",
+      1
+    ],
+    [
+      "roadmap-progress-sync",
+      1
+    ],
+    [
+      "domain-safety-pii",
+      1
+    ]
+  ],
+  "never_matched_tier1": [
+    "artifact-engagement-recording",
+    "autonomous-execution",
+    "command-suggestion-policy",
+    "context-hygiene",
+    "fast-path-marker-visibility",
+    "low-impact-corpus-privacy-floor",
+    "no-attribution-footers",
+    "no-decorative-emojis-in-git-surfaces",
+    "onboarding-gate",
+    "telegraph-speak",
+    "user-interaction"
+  ]
+}

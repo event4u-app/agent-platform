@@ -1,0 +1,247 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  agents/.ai-video.xml.example
+  ============================
+
+  Operator-facing provider configuration for the /video:* command cluster.
+
+  Copy this file to `agents/.ai-video.xml` and fill in the API keys for the
+  providers you actually use. The real file is gitignored and MUST NEVER be
+  committed.
+
+  Loader: scripts/media/lib/load-config.sh
+  Redaction: scripts/media/lib/redact.sh
+  Docs: agents/reference/ai-video/README.md
+-->
+<ai-video version="1">
+
+  <!--
+    Defaults: pick which provider a /video:* run uses when the command
+    does not pass the image-provider / video-provider flags. Must match
+    a provider id="..." declared below.
+
+    Each provider carries a <lifecycle> tag — experimental | stable |
+    deprecated | community — per docs/contracts/provider-lifecycle.md.
+    Day-one shipped tiers are conservative: every adapter is
+    `experimental` until a maintainer captures a real-API smoke trace.
+    The agent refuses to *default* to a non-stable provider silently;
+    it surfaces the tier and asks before running.
+  -->
+  <default-image-provider>openai-images</default-image-provider>
+  <default-video-provider>gemini-veo</default-video-provider>
+
+  <!-- ============================================================ -->
+  <!-- Image providers                                              -->
+  <!-- ============================================================ -->
+
+  <provider id="openai-images" kind="image">
+    <lifecycle>experimental</lifecycle>
+    <api-key>sk-REPLACE-ME</api-key>
+    <endpoint>https://api.openai.com/v1</endpoint>
+    <default-model>gpt-image-1</default-model>
+    <dry-run>true</dry-run>
+    <tuning>
+      <aspect>16:9</aspect>
+      <quality>high</quality>
+      <best-of-n>4</best-of-n>
+    </tuning>
+  </provider>
+
+  <!-- ============================================================ -->
+  <!-- Video providers                                              -->
+  <!-- ============================================================ -->
+
+  <provider id="higgsfield" kind="image+video">
+    <lifecycle>experimental</lifecycle>
+    <api-key>hf-REPLACE-ME</api-key>
+    <endpoint>https://api.higgsfield.ai/v1</endpoint>
+    <default-model>higgsfield-soul</default-model>
+    <dry-run>true</dry-run>
+    <tuning>
+      <aspect>16:9</aspect>
+      <preset>cinematic</preset>
+      <max-duration>5</max-duration>
+      <best-of-n>2</best-of-n>
+    </tuning>
+  </provider>
+
+  <provider id="gemini-veo" kind="video">
+    <lifecycle>experimental</lifecycle>
+    <api-key>AIza-REPLACE-ME</api-key>
+    <endpoint>https://generativelanguage.googleapis.com/v1beta</endpoint>
+    <default-model>veo-3.0-generate-001</default-model>
+    <dry-run>true</dry-run>
+    <tuning>
+      <aspect>16:9</aspect>
+      <fps>24</fps>
+      <max-duration>8</max-duration>
+      <audio-native>true</audio-native>
+    </tuning>
+  </provider>
+
+  <provider id="kling" kind="video">
+    <lifecycle>experimental</lifecycle>
+    <access-key>kling-access-REPLACE-ME</access-key>
+    <secret-key>kling-secret-REPLACE-ME</secret-key>
+    <endpoint>https://api.klingai.com/v1</endpoint>
+    <default-model>kling-v2-master</default-model>
+    <dry-run>true</dry-run>
+    <tuning>
+      <aspect>16:9</aspect>
+      <fps>30</fps>
+      <max-duration>10</max-duration>
+      <audio-native>false</audio-native>
+    </tuning>
+  </provider>
+
+  <provider id="sora" kind="video">
+    <lifecycle>experimental</lifecycle>
+    <api-key>sora-REPLACE-ME</api-key>
+    <endpoint>https://api.openai.com/v1</endpoint>
+    <default-model>sora-2</default-model>
+    <dry-run>true</dry-run>
+    <tuning>
+      <aspect>16:9</aspect>
+      <fps>30</fps>
+      <max-duration>20</max-duration>
+      <audio-native>true</audio-native>
+    </tuning>
+  </provider>
+
+  <!-- ============================================================ -->
+  <!-- Multiplexer providers — one adapter, many models             -->
+  <!-- Model selection: top-level `model_id` stdin key overrides    -->
+  <!-- <default-model>. Per-model capabilities:                     -->
+  <!-- scripts/ai-video/lib/model-capabilities/<id>.json            -->
+  <!-- Kill-switch: <enabled>false</enabled> refuses every network  -->
+  <!-- subcommand without editing procedures that name the provider.-->
+  <!-- ============================================================ -->
+
+  <provider id="fal" kind="video">
+    <lifecycle>experimental</lifecycle>
+    <enabled>true</enabled>
+    <api-key>fal-REPLACE-ME</api-key>
+    <endpoint>https://queue.fal.run</endpoint>
+    <default-model>fal-ai/ltx-2/text-to-video</default-model>
+    <dry-run>true</dry-run>
+    <tuning>
+      <aspect>16:9</aspect>
+      <max-duration>10</max-duration>
+      <audio-native>false</audio-native>
+    </tuning>
+  </provider>
+
+  <provider id="replicate" kind="video">
+    <lifecycle>experimental</lifecycle>
+    <enabled>true</enabled>
+    <api-key>r8_REPLACE-ME</api-key>
+    <endpoint>https://api.replicate.com/v1</endpoint>
+    <default-model>kwaivgi/kling-v2.1-master</default-model>
+    <dry-run>true</dry-run>
+    <tuning>
+      <aspect>16:9</aspect>
+      <max-duration>10</max-duration>
+      <audio-native>false</audio-native>
+    </tuning>
+  </provider>
+
+  <!--
+    Local ComfyUI (ADR-060 — container-primary sandbox). No api-key:
+    the adapter talks to YOUR ComfyUI. A loopback endpoint is assumed
+    to be the shipped container posture (read-only image, cap-drop ALL,
+    network-none at generation time — run line in the adapter header).
+    A NON-loopback endpoint is the remote escape hatch: isolation is
+    the operator's responsibility and the block must carry
+    <unsandboxed>accepted</unsandboxed> or the adapter refuses (exit 6).
+    Models: wan22-ti2v-5b (default, Apache-2.0) | ltx-2 (audio-sync).
+    Shipped workflow templates only — operator workflow JSONs are
+    rejected by design. macOS: no CUDA — container path is
+    reference-only; use the remote escape hatch.
+  -->
+  <provider id="comfyui" kind="video">
+    <lifecycle>experimental</lifecycle>
+    <enabled>true</enabled>
+    <endpoint>http://127.0.0.1:8188</endpoint>
+    <default-model>wan22-ti2v-5b</default-model>
+    <dry-run>true</dry-run>
+    <tuning>
+      <aspect>16:9</aspect>
+      <max-duration>5</max-duration>
+      <audio-native>false</audio-native>
+    </tuning>
+  </provider>
+
+  <!-- ============================================================ -->
+  <!-- Audio adapters (music-video orchestration)                   -->
+  <!-- Contract: scripts/ai-video/lib/audio-adapter-contract.md     -->
+  <!-- local-cli adapters wrap an OPERATOR-installed tool (pip) —   -->
+  <!-- no api-key element needed; <enabled>false</enabled> opts a   -->
+  <!-- configured-but-unwanted adapter out (otherwise a missing CLI -->
+  <!-- is a loud config failure, never a silent probe fallback).    -->
+  <!-- ============================================================ -->
+
+  <provider id="allin1" kind="audio-analysis">
+    <lifecycle>experimental</lifecycle>
+    <enabled>true</enabled>
+    <dry-run>true</dry-run>
+  </provider>
+
+  <provider id="whisperx" kind="lyrics">
+    <lifecycle>experimental</lifecycle>
+    <enabled>true</enabled>
+    <dry-run>true</dry-run>
+  </provider>
+
+  <!-- ============================================================ -->
+  <!-- Lip-sync post-process (v2 contract, kind="lipsync")          -->
+  <!-- Sparse budget: lib/model-capabilities/syncso.json            -->
+  <!-- ============================================================ -->
+
+  <!--
+    Local (MIT) lip-sync — offline alternative to syncso. Wraps an
+    OPERATOR-installed MuseTalk (github.com/TMElyralab/MuseTalk); the
+    wrapped entry point is configurable via the MUSETALK_CMD env var.
+    No api-key. Same sparse lipsync_budget discipline as syncso
+    (lib/model-capabilities/musetalk.json) — local renders are free but
+    the quality argument for sparseness is unchanged.
+  -->
+  <provider id="musetalk" kind="lipsync">
+    <lifecycle>experimental</lifecycle>
+    <enabled>true</enabled>
+    <dry-run>true</dry-run>
+  </provider>
+
+  <provider id="syncso" kind="lipsync">
+    <lifecycle>experimental</lifecycle>
+    <enabled>true</enabled>
+    <api-key>sk-REPLACE-ME</api-key>
+    <endpoint>https://api.sync.so</endpoint>
+    <default-model>lipsync-2</default-model>
+    <dry-run>true</dry-run>
+  </provider>
+
+  <!-- ============================================================ -->
+  <!-- Extra slot — future providers without schema bump            -->
+  <!-- Use kind="image" | "video" | "image+video" | "audio-analysis"-->
+  <!-- | "lyrics" | "lipsync".                                      -->
+  <!-- ============================================================ -->
+
+  <extra>
+    <!--
+    <provider id="my-future-backend" kind="video">
+      <lifecycle>experimental</lifecycle>
+      <api-key>REPLACE-ME</api-key>
+      <endpoint>https://example.invalid/v1</endpoint>
+      <default-model>example-1</default-model>
+      <dry-run>true</dry-run>
+      <tuning>
+        <aspect>16:9</aspect>
+        <fps>24</fps>
+        <max-duration>6</max-duration>
+        <audio-native>false</audio-native>
+      </tuning>
+    </provider>
+    -->
+  </extra>
+
+</ai-video>

@@ -1,0 +1,396 @@
+# Discovery packs — closed vocabulary + capability-pack registry
+#
+# Source of truth (id vocabulary): docs/decisions/ADR-013-discovery-frontmatter-contract.md §packs
+# Amendments to the id set require an ADR-013 amendment in the same PR.
+#
+# Capability-pack fields (`domain`, `size_class`, `requires`, `suggests`) are
+# governed by docs/contracts/capability-packs.md (6.0.0-B Phase 0). They are
+# REQUIRED for every in-use pack (≥1 referencing artefact) and ABSENT on
+# reserved vocabulary ids that no artefact carries yet.
+#
+# `requires` is the hard dependency graph (transitive, acyclic) the resolver
+#   expands. It supersedes the legacy `requires_hint` name; consumers read
+#   `requires` and fall back to `requires_hint`. The manifest emits both during
+#   the deprecation window.
+# `suggests` is the soft companion graph (one-hop, advisory, never auto-installed).
+# `size_class` is the per-pack VISIBLE-command budget input read by the 6.0.0-C
+#   budget lint (core ≤8 · small ≤2 · medium ≤5 · large ≤8 · platform ≤10).
+# `domain` is the single primary vertical (distinct from the `workspaces` list).
+# `cluster: <language-id>` is advisory wizard grouping (road-to-wizard-ux-improvements
+#   § Phase 4); the value must be a known pack id. The installer does NOT act on it.
+# Lint: scripts/lint_discovery_vocabulary.py (vocab + graph) ·
+#       scripts/lint_discovery_manifest.py (size_class ↔ artefact_count determinism)
+
+- id: engineering-base
+  label: Engineering Base
+  description: Framework-neutral engineering hygiene — git, tests, reviews.
+  workspaces: [engineering]
+  # Companion stacks and layers, never dependencies. This pack's skills are
+  # framework-neutral by contract and carry stack carve-out pointers ("Laravel
+  # → laravel-validation", "Next.js → nextjs-patterns") plus hand-offs into the
+  # design and product layers. `requires` is transitive and install-forcing, so
+  # declaring any of them would push the whole set into every engineering
+  # install; advisory is what the relationship actually is.
+  # D5 of road-to-gates-a-pull-request-can-hear (AI council 2026-10-07).
+  suggests: [php, laravel, symfony, nextjs, react, frontend-design, brand, product-basic]
+  trust_level_default: core
+  domain: engineering
+  size_class: core
+
+- id: git
+  label: Git
+  description: Git workflow — commit, pull requests, branch sync.
+  workspaces: [engineering]
+  requires: [engineering-base]
+  slug_prefix: git
+  trust_level_default: core
+  domain: engineering
+  size_class: small
+
+- id: analysis-workbench
+  label: Analysis Workbench
+  description: RCA, post-mortem, premortem, and decision-review as an integrated learning loop.
+  workspaces: [engineering]
+  requires: [engineering-base]
+  trust_level_default: professional
+  domain: engineering
+  size_class: medium
+
+- id: php
+  label: PHP
+  description: PHP-language patterns (framework-free).
+  workspaces: [engineering]
+  requires: [engineering-base]
+  trust_level_default: professional
+  domain: engineering
+  size_class: medium
+
+- id: laravel
+  label: Laravel
+  description: Laravel framework patterns; depends on PHP at the artefact level.
+  workspaces: [engineering]
+  requires: [php, engineering-base]
+  # The design layer is a companion, not a dependency: this pack ships UI
+  # executors (blade-ui, flux, livewire) whose grounded selection lives in
+  # frontend-design, but a Laravel API-only project needs none of it. Advisory
+  # so the wizard offers it; `requires` would force the weight on every install.
+  suggests: [frontend-design]
+  cluster: php
+  trust_level_default: professional
+  domain: engineering
+  size_class: medium
+
+- id: symfony
+  label: Symfony
+  description: Symfony framework patterns; depends on PHP at the artefact level.
+  workspaces: [engineering]
+  requires: [php, engineering-base]
+  cluster: php
+  trust_level_default: professional
+  domain: engineering
+  size_class: medium
+
+- id: javascript
+  label: JavaScript
+  description: JavaScript-language patterns.
+  workspaces: [engineering]
+  requires: [engineering-base]
+  trust_level_default: professional
+
+- id: typescript
+  label: TypeScript
+  description: TypeScript-language patterns.
+  workspaces: [engineering]
+  requires: [javascript, engineering-base]
+  trust_level_default: professional
+  domain: engineering
+  size_class: medium
+
+- id: react
+  label: React
+  description: React framework patterns.
+  workspaces: [engineering]
+  requires: [javascript, engineering-base]
+  # Companion, not dependency — see the note on `laravel`.
+  suggests: [frontend-design]
+  cluster: typescript
+  trust_level_default: professional
+  domain: engineering
+  size_class: medium
+
+- id: nextjs
+  label: Next.js
+  description: Next.js framework patterns.
+  workspaces: [engineering]
+  requires: [react, typescript, engineering-base]
+  cluster: typescript
+  trust_level_default: professional
+  domain: engineering
+  size_class: medium
+
+- id: frontend-design
+  label: Frontend Design
+  description: Grounded design intelligence — design-knowledge corpus + BM25 grounding engine, design tokens, stack best-practice and chart/typography knowledge.
+  workspaces: [engineering]
+  requires: [engineering-base]
+  # `brand` requires this pack, so the reverse edge can only be advisory: the
+  # design skills defer to a registered brand token where one exists.
+  suggests: [react, nextjs, brand]
+  trust_level_default: professional
+  domain: engineering
+  size_class: medium
+
+- id: brand
+  label: Brand
+  description: Brand as a first-class UX layer — archetype/voice/identity grounding corpus, brand→token derivation, and consistency governance that constrains UI.
+  workspaces: [engineering]
+  requires: [frontend-design]
+  suggests: [ai-image]
+  trust_level_default: professional
+  domain: engineering
+  size_class: medium
+
+- id: scale-discipline
+  label: Scale Discipline
+  description: Scale-safe persistence — index parity, bounded reads, migration safety, growth budgets, thin request path, durable async; deterministic pattern lints gate, heuristics advise.
+  workspaces: [engineering]
+  requires: [engineering-base]
+  # Sibling pack floor: audit tables fall under this pack's growth budget, so
+  # the two rules cross-reference. Advisory — either installs without the other.
+  suggests: [history-discipline]
+  trust_level_default: experimental
+  surface_tier: lab
+  domain: engineering
+  size_class: small
+  default_install: false
+
+- id: history-discipline
+  label: History Discipline
+  description: Audit/change history done right — audit coverage on declared scopes, cheapest-sufficient tier selection (default row-level audit log; event sourcing only by waiver), audit-table hygiene, privacy + reliability interlocks.
+  workspaces: [engineering]
+  requires: [scale-discipline]
+  trust_level_default: experimental
+  surface_tier: lab
+  domain: engineering
+  size_class: small
+  default_install: false
+
+- id: forensics
+  label: Forensic Evidence
+  description: Machine-derived release evidence from git history alone — hotspot risk (change frequency x complexity) and change-coupling analyzers; deterministic, read-only, advisory to the release findings pipeline.
+  workspaces: [engineering]
+  requires: [engineering-base]
+  trust_level_default: experimental
+  surface_tier: lab
+  domain: engineering
+  size_class: small
+  default_install: false
+
+- id: python
+  label: Python
+  description: Python-language patterns.
+  workspaces: [engineering]
+  requires: [engineering-base]
+  trust_level_default: professional
+  domain: engineering
+  size_class: small
+
+- id: product-basic
+  label: Product Basic
+  description: Core PO/PM artefacts (ticket refinement, AC, estimation).
+  workspaces: [product]
+  requires: [engineering-base]
+  suggests: [product-discovery]
+  trust_level_default: professional
+  domain: product
+  size_class: medium
+
+- id: product-discovery
+  label: Product Discovery
+  description: JTBD, interviews, VoC, hypothesis testing.
+  workspaces: [product]
+  requires: [product-basic]
+  trust_level_default: professional
+  domain: product
+  size_class: medium
+
+- id: finance-basic
+  label: Finance Basic
+  description: Cashflow, runway, basic forecasting.
+  workspaces: [finance, founder]
+  # `finance-advanced` requires this pack; the reverse pointers (runway hands
+  # off to scenario modelling, unit economics to DCF) are therefore advisory.
+  suggests: [finance-advanced]
+  trust_level_default: professional
+  domain: finance
+  risk_class: medium   # advisory (finance-safety-floor): not-financial-advice disclaimer
+  size_class: medium
+  onboarding:
+    first_win_doc: FIRST_WIN.md
+    example_workflow: runway-cognition
+    time_to_first_value_minutes: 8
+
+- id: finance-advanced
+  label: Finance Advanced
+  description: DCF, scenario modelling.
+  workspaces: [finance]
+  requires: [finance-basic]
+  trust_level_default: core
+  domain: finance
+  risk_class: medium   # advisory (finance-safety-floor)
+  size_class: medium
+
+- id: gtm-sales
+  label: GTM — Sales
+  description: Pipeline, MEDDIC, forecast accuracy.
+  workspaces: [gtm]
+  suggests: [gtm-marketing]
+  trust_level_default: professional
+  domain: gtm
+  size_class: medium
+  onboarding:
+    first_win_doc: FIRST_WIN.md
+    example_workflow: deal-qualification-meddic
+    time_to_first_value_minutes: 7
+
+- id: gtm-marketing
+  label: GTM — Marketing
+  description: Positioning, messaging, editorial, content funnel.
+  workspaces: [gtm, founder]
+  suggests: [gtm-sales]
+  trust_level_default: professional
+  domain: gtm
+  size_class: medium
+
+- id: ops-people
+  label: Operations — People
+  description: Hiring loops, onboarding programs, comp banding.
+  workspaces: [ops]
+  trust_level_default: professional
+  domain: ops
+  size_class: medium
+  onboarding:
+    first_win_doc: FIRST_WIN.md
+    example_workflow: one-on-one-cadence
+    time_to_first_value_minutes: 6
+
+- id: founder-strategy
+  label: Founder — Strategy
+  description: Vision, fundraising narrative, competitive moat.
+  workspaces: [founder]
+  trust_level_default: core
+  domain: founder
+  size_class: medium
+  risk_class: medium   # advisory (strategy-safety-floor)
+  onboarding:
+    first_win_doc: FIRST_WIN.md
+    example_workflow: vision-articulation
+    time_to_first_value_minutes: 10
+
+- id: small-business
+  label: Small Business
+  description: SMB-shaped owner workflows.
+  workspaces: [small-business]
+  trust_level_default: professional
+
+- id: construction
+  label: Construction
+  description: Trade-business workflows.
+  workspaces: [construction]
+  trust_level_default: professional
+
+- id: legal-review-prep
+  label: Legal Review Prep
+  description: "NOT LEGAL ADVICE — a research/drafting aid to PREPARE for attorney review, not a substitute for a lawyer. EU/DE-scoped contract/NDA/DPA review and triage, procedure-only (no default legal positions); general information + templates only, never individual-case examination; every output a draft for attorney review. Opt-in + council-gated. See LEGAL_NOTICE.md."
+  workspaces: [legal-review-prep]
+  trust_level_default: experimental
+  surface_tier: lab
+  domain: legal
+  size_class: medium
+  # High-risk posture (road-to-legal-review-prep Phase 4). Documentation-first;
+  # enforcement lives in the legal-safety-floor rule + consent gate + lint.
+  risk_class: high
+  risk_profile: rdg_regulated_eu_de
+  requires_explicit_consent: true
+  requires_council: true
+  default_install: false
+  promotion_gate: attorney_framing_review
+  onboarding:
+    first_win_doc: FIRST_WIN.md
+    example_workflow: dpa-review
+    time_to_first_value_minutes: 8
+
+- id: ai-video
+  label: AI Video
+  description: AI video pipeline.
+  workspaces: [small-business]
+  trust_level_default: experimental
+  surface_tier: lab
+  domain: media
+  size_class: large
+  onboarding:
+    first_win_doc: FIRST_WIN.md
+    example_workflow: scene-expander
+    time_to_first_value_minutes: 12
+
+- id: ai-image
+  label: AI Image
+  description: AI image generation — multi-provider, governed (image as a sibling of video).
+  workspaces: [small-business]
+  suggests: [ai-video]
+  trust_level_default: experimental
+  surface_tier: lab
+  domain: media
+  size_class: medium
+
+- id: fun
+  label: Fun
+  description: Non-essential social/fun workflows (prediction-pool tips, etc.).
+  workspaces: [small-business]
+  trust_level_default: experimental
+  surface_tier: lab
+  domain: fun
+  size_class: small
+  onboarding:
+    first_win_doc: FIRST_WIN.md
+    example_workflow: prediction-pool-optimizer
+    time_to_first_value_minutes: 6
+
+- id: meta
+  label: Meta
+  description: Artefacts that maintain this package (agent-config itself).
+  workspaces: [agent-config-maintainer]
+  requires: [engineering-base]  # reasoning-orchestrator (meta) invokes adversarial-review (engineering-base)
+  trust_level_default: core
+  domain: meta
+  size_class: core
+  always_on: true   # default pack — resolver includes it in every projection regardless of profile/workspace
+
+# Capability packs carved out of `meta` (ADR-091, logical re-tag). Opt-in
+# (always_on:false) maintainer capabilities; meta stays the always_on admin core.
+- id: memory
+  label: Memory
+  description: Cross-session memory and chat-history capabilities for the maintainer workspace.
+  workspaces: [agent-config-maintainer]
+  requires: [meta]
+  trust_level_default: core
+  domain: meta
+  size_class: small
+
+- id: analytics
+  label: Analytics
+  description: Cost and usage analytics surfaces for the maintainer workspace.
+  workspaces: [agent-config-maintainer]
+  requires: [meta]
+  trust_level_default: core
+  domain: meta
+  size_class: small
+
+- id: product-reasoning
+  label: Product Reasoning
+  description: Interactive reasoning surfaces (council, challenge-me, grill-me) — classified `product` in the flow surface-map.
+  workspaces: [agent-config-maintainer]
+  requires: [meta]
+  trust_level_default: core
+  domain: meta
+  size_class: medium

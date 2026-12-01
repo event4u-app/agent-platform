@@ -1,0 +1,167 @@
+{
+  "schema": 1,
+  "step": "6.4",
+  "roadmap": "road-to-governed-harness-evolution",
+  "preregistration": "agents/evidence/analysis/delivery-set-preregistration-2026-08-31.md",
+  "k": 5,
+  "index_input": {
+    "fields": [
+      "name",
+      "description"
+    ],
+    "derived_from": "5.1 verdict file, via _lib/routing_index_input.ts",
+    "verdict": "harmful",
+    "reason": "the 5.1 verdict is `harmful`, not `signal` — description-only"
+  },
+  "bars": {
+    "recall_loss_ceiling_pp": 20,
+    "token_target": 500
+  },
+  "metrics": {
+    "precision_at_k": 81.773,
+    "recall_at_k": 61.587,
+    "recall_loss_pp": 38.413,
+    "ceiling_met": false,
+    "recall_curve_pp": {
+      "1": 42.317,
+      "3": 54.408,
+      "5": 61.587,
+      "10": 69.773,
+      "20": 76.322
+    },
+    "false_activation_at_k": 14.323,
+    "context_cost_tokens": 229.4,
+    "token_target_met": true,
+    "benefit_unconditional": 61.587,
+    "benefit_conditional_on_activation": 81.773,
+    "adjudicated_deliveries": 598,
+    "unadjudicated_deliveries": 6630,
+    "tie_decided_cut_pp": 83.875
+  },
+  "set_compatibility": {
+    "shared_prompts": 16,
+    "jointly_wrong_pairs_delivered_at_k": 1,
+    "pairs_delivered_at_k": [
+      {
+        "prompt": "threat-model this new payments endpoint before I build it",
+        "pair": [
+          "ai-code-blindspots",
+          "security-audit"
+        ]
+      }
+    ],
+    "jointly_wrong_pairs_in_corpus": 13,
+    "candidates": [
+      {
+        "prompt": "change my zsh prompt to show the git branch",
+        "pair": [
+          "prompt-optimizer",
+          "refine-prompt"
+        ],
+        "jointlyDeliveredAtK": null
+      },
+      {
+        "prompt": "fix the typo in the README",
+        "pair": [
+          "complexity-first-planning",
+          "requesting-code-review"
+        ],
+        "jointlyDeliveredAtK": null
+      },
+      {
+        "prompt": "generate a logo for my bakery called Golden Crust",
+        "pair": [
+          "svg-authoring",
+          "type-design"
+        ],
+        "jointlyDeliveredAtK": null
+      },
+      {
+        "prompt": "is this diff clean — naming, structure, conventions?",
+        "pair": [
+          "experiment-loop",
+          "verify-repair-loop"
+        ],
+        "jointlyDeliveredAtK": null
+      },
+      {
+        "prompt": "rename this variable to something clearer",
+        "pair": [
+          "command-routing",
+          "security"
+        ],
+        "jointlyDeliveredAtK": null
+      },
+      {
+        "prompt": "review my changes before I open the PR",
+        "pair": [
+          "experiment-loop",
+          "verify-repair-loop"
+        ],
+        "jointlyDeliveredAtK": null
+      },
+      {
+        "prompt": "review the authorization on this endpoint",
+        "pair": [
+          "security",
+          "supply-chain-intake"
+        ],
+        "jointlyDeliveredAtK": null
+      },
+      {
+        "prompt": "run a security audit on the auth module",
+        "pair": [
+          "analysis-skill-router",
+          "forensics-report"
+        ],
+        "jointlyDeliveredAtK": null
+      },
+      {
+        "prompt": "run the skill linter on my branch",
+        "pair": [
+          "skill-reviewer",
+          "skill-writing"
+        ],
+        "jointlyDeliveredAtK": null
+      },
+      {
+        "prompt": "threat-model this new payments endpoint before I build it",
+        "pair": [
+          "agent-security-review",
+          "ai-code-blindspots"
+        ],
+        "jointlyDeliveredAtK": null
+      },
+      {
+        "prompt": "threat-model this new payments endpoint before I build it",
+        "pair": [
+          "agent-security-review",
+          "security-audit"
+        ],
+        "jointlyDeliveredAtK": null
+      },
+      {
+        "prompt": "threat-model this new payments endpoint before I build it",
+        "pair": [
+          "ai-code-blindspots",
+          "security-audit"
+        ],
+        "jointlyDeliveredAtK": 5
+      },
+      {
+        "prompt": "what chunk size and embedding model should I use for my RAG pipeline?",
+        "pair": [
+          "evaluate-llm-feature",
+          "prompt-engineering-patterns"
+        ],
+        "jointlyDeliveredAtK": null
+      }
+    ]
+  },
+  "corpus": {
+    "partition": "train",
+    "holdout_sealed": true,
+    "cases": 1555,
+    "prompts": 1538
+  }
+}

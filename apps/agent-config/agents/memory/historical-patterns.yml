@@ -1,0 +1,275 @@
+version: 1
+entries:
+  - id: a1-crosshost-subagent-degradation
+    status: active
+    confidence: high
+    source:
+      - maintainer-memory-index
+    owner: maintainer
+    last_validated: 2026-07-09
+    review_after_days: 30
+    verified_at_commit: 9beeb0662
+    semantic_verdict: still-true
+    semantic_verdict_at: 2026-08-17
+    key: a1 crosshost subagent degradation
+    body: "A1 keystone complete — subagents project natively to Claude Code and as
+      passive-reference context files to Cursor/Windsurf/Cline. A1 keystone
+      (subagent-v1, ADR-109) is **complete** (PR #720, merged 2026-07-05).
+      Cross-host degradation (§4) closed the last piece: -
+      `generate_claude_subagents()` → `.claude/agents/<name>.md` (native,
+      `@`-dispatch; `model_tier`→`model`, `inherit` passthrough). -
+      `generate_subagent_host_contexts()` (condense.ts, wired into
+      generate-tools) → passive-reference context files, NO faked `@`-dispatch:
+      - Cursor → `.cursor/subagents/<name>.md`, Windsurf → `.windsurf/subagen"
+  - id: ai-council-cli-repo-local-only
+    status: active
+    confidence: high
+    source:
+      - maintainer-memory-index
+    owner: maintainer
+    last_validated: 2026-07-09
+    review_after_days: 30
+    verified_at_commit: 9beeb0662
+    semantic_verdict: still-true
+    semantic_verdict_at: 2026-08-17
+    key: ai council cli repo local only
+    body: "How to actually run the AI council in the agent-config repo — repo-local
+      CLI entry + user-global config resolution. How to actually run the AI
+      council (`council:run` / `council:estimate`) in the agent-config package,
+      post-relocation (ADR-093, branch `refactor/ai-council-global-config`,
+      2026-06-13): 1. **Config is ALWAYS USER-GLOBAL — the project tree is NEVER
+      searched** (ADR-104, PR #631, 2026-06-22, superseding ADR-093's kept
+      project-local override). It lives at
+      `~/.event4u/agent-config/settings/.ai-council.yml` (legacy
+      `~/.config/agent-config/` read-fallback). `src/scripts/ai_council/config."
+  - id: bench-ab-cost-and-activation-mechanics
+    status: active
+    confidence: high
+    source:
+      - maintainer-memory-index
+    owner: maintainer
+    last_validated: 2026-07-09
+    review_after_days: 30
+    verified_at_commit: 9beeb0662
+    semantic_verdict: still-true
+    semantic_verdict_at: 2026-08-17
+    key: bench ab cost and activation mechanics
+    body: "Why the 3-condition value benchmark (bench:ab:value) trips quota / reads
+      flat, and the fixes that make it completable. The `bench:ab` value
+      benchmark (`src/scripts/bench_ab_task_runner.py`, `task bench:ab:value` /
+      `:value:quick`) measures the **lift of agent-config on a fixed host
+      model**, not model-vs-model. Two non-obvious traps, both now fixed: **1.
+      Activation is per-arm at invocation, NOT via clone files.** agent-config
+      is a GLOBAL Claude Code plugin (`enabledPlugins` in
+      `~/.claude/settings.json`), so plain `claude --print` runs it on every arm
+      → flat results (the first run came back 84.6%"
+  - id: command-cluster-ci-surface
+    status: active
+    confidence: high
+    source:
+      - maintainer-memory-index
+    owner: maintainer
+    last_validated: 2026-07-09
+    review_after_days: 30
+    verified_at_commit: 9beeb0662
+    semantic_verdict: still-true
+    semantic_verdict_at: 2026-08-17
+    key: command cluster ci surface
+    body: "Downstream CI surface when adding a NEW pack + command cluster + skills
+      (analysis-workbench, PR. Adding a new **pack + command cluster + skills**
+      touches more generated surface than skills alone. Checklist that turned PR
+      #558 green (each was a separate CI failure): - **packs.yml** registry
+      entry + **ADR-013 §packs table amendment** (same PR — line-3 contract) +
+      **engineering workspace `optional_packs`** +
+      **discovery-manifest.schema.json pack-id enum** (hardcoded list, NOT
+      dynamic — missing it = `lint_discovery_manifest` schema error). -
+      **command-as-skill projections**: every command in the c"
+  - id: live-trigger-eval-human-gate
+    status: active
+    confidence: high
+    source:
+      - maintainer-memory-index
+    owner: maintainer
+    last_validated: 2026-07-09
+    review_after_days: 30
+    verified_at_commit: 9beeb0662
+    semantic_verdict: still-true
+    semantic_verdict_at: 2026-08-17
+    key: live trigger eval human gate
+    body: 'the live trigger-eval (test-triggers-live) is a hard /dev/tty human-gate
+      the agent cannot run; eval:record + the dead default triggers path. The
+      **live** trigger-eval (`task test-triggers-live` / `skill_trigger_eval.py`
+      non-`--dry-run`) is a deliberate human-in-the-loop gate:
+      `require_confirmation` reads `/dev/tty` directly and **hard-aborts under
+      any automation** ("No --force, no --yes, no env-var bypass … Refusing to
+      run under automation"). The agent cannot run it even with token-spend
+      authorization — hand the command to the user to run in a real terminal.
+      `--dry-run` (MockRouter, no API) th'
+  - id: node-modules-symlink-committed
+    status: active
+    confidence: high
+    source:
+      - maintainer-memory-index
+    owner: maintainer
+    last_validated: 2026-07-09
+    review_after_days: 30
+    verified_at_commit: 9beeb0662
+    semantic_verdict: still-true
+    semantic_verdict_at: 2026-08-17
+    key: node modules symlink committed
+    body: "node_modules got committed as a self-referential symlink (mode 120000) →
+      ERR_MODULE_NOT_FOUND 'commander' on local/direct node runs; gitignore
+      trailing-slash doesn't catch symlinks. A `node_modules` **symlink** (git
+      mode `120000`) pointing at the committer's absolute path (`<path>` — a
+      self-loop) was committed in `54de5a85` (PR #507). Symptom: ``` Error
+      [ERR_MODULE_NOT_FOUND]: Cannot find package 'commander' imported from
+      .../dist/cli/agent-config.js ``` **Why it slipped in:** `.gitignore` had
+      `node_modules/` (trailing slash = **directories only**). A symlink named
+      `node_modules` is not a dir "
+  - id: pr-gate-roadmap-archival
+    status: active
+    confidence: high
+    source:
+      - maintainer-memory-index
+    owner: maintainer
+    last_validated: 2026-07-09
+    review_after_days: 30
+    verified_at_commit: 9beeb0662
+    semantic_verdict: still-true
+    semantic_verdict_at: 2026-08-17
+    key: pr gate roadmap archival
+    body: "PR-gate replaced merge-gate — completed roadmaps archive
+      deterministically in their own PR via archive_completed_roadmaps.py, not
+      manually post-merge. The old **merge-gate** (hold a roadmap's last item
+      open + `<!-- merge-gated: pr=N -->` to dodge `update_roadmap_progress.py
+      --check`, then archive manually after merge) was replaced by a **PR-gate**
+      (PR #541, council 2026-06-14: claude-sonnet-4-5 + gpt-4o). The manual
+      post-merge `git mv` kept getting forgotten → finished roadmaps rotted
+      unarchived in `main`. New mechanism: -
+      `src/agent-src/scripts/archive_completed_roadmaps.py` — archives every "
+  - id: py2ts-mcp-serving-and-teardown-pr
+    status: active
+    confidence: high
+    source:
+      - maintainer-memory-index
+    owner: maintainer
+    last_validated: 2026-07-09
+    review_after_days: 30
+    verified_at_commit: 9beeb0662
+    semantic_verdict: still-true
+    semantic_verdict_at: 2026-08-17
+    key: py2ts mcp serving and teardown pr
+    body: "MCP stdio server fully ported to TS (council Option 2) + the atomic
+      Python-teardown PR. 2026-06-18: the py2ts teardown's final deletion landed
+      as **PR #612 → `python2ts`** (atomic Phase 4/5/6: deleted ~696 src + ~409
+      tests + 110 dist `.py` + pyproject/requirements/pytest + migration
+      workflows; kept 41 fixture/sandbox `.py`). **UPDATE 2026-06-21: `python2ts
+      → main` IS MERGED — PR #613 (origin/main HEAD `6cf9320e Merge pull request
+      #613 from event4u-app/python2ts`; `git ls-tree origin/main -- src | grep
+      .py` = 0; local main on `6cf9320e`).** Do NOT call this
+      pending/out-of-scope — it happened. S"
+  - id: roadmap-dashboard-phase-heading-gotcha
+    status: active
+    confidence: high
+    source:
+      - maintainer-memory-index
+    owner: maintainer
+    last_validated: 2026-07-09
+    review_after_days: 30
+    verified_at_commit: 9beeb0662
+    semantic_verdict: still-true
+    semantic_verdict_at: 2026-08-17
+    key: roadmap dashboard phase heading gotcha
+    body: "A ready roadmap is invisible on the dashboard if it has no `## Phase N`
+      heading — the parser skips it entirely. `update_roadmap_progress.py`
+      (`parse_roadmap`) requires at least one `## Phase N — …` heading
+      (`PHASE_RE`). If a roadmap's checkbox section is under any other heading
+      (e.g. `## Deferred-with-trigger work`), `parse_roadmap` returns `None` and
+      the roadmap is **dropped from the dashboard entirely** — even when
+      `status: ready` and it has checkboxes. This is distinct from `status:
+      draft` exclusion (`is_draft`) and from `archive/`/`skipped/`/`later/` dir
+      exclusion. A `ready` roadmap can be"
+  - id: roadmap-dashboard-regen-script-mismatch
+    status: active
+    confidence: high
+    source:
+      - maintainer-memory-index
+    owner: maintainer
+    last_validated: 2026-07-09
+    review_after_days: 30
+    verified_at_commit: 9beeb0662
+    semantic_verdict: still-true
+    semantic_verdict_at: 2026-08-17
+    key: roadmap dashboard regen script mismatch
+    body: "Dashboard regen — always use the canonical ./agent-config
+      roadmap:progress, never a hand-picked .augment projection script. The old
+      py-era mismatch no longer exists.. Regenerate / check the roadmap
+      dashboard ONLY via the canonical wrapper: - `./agent-config
+      roadmap:progress` — regenerate `agents/roadmaps-progress.md` -
+      `./agent-config roadmap:progress-check` — `--check` (read-only, what CI
+      runs) NEVER hand-pick a projection script (`.augment/scripts/...`,
+      `dist/agent-src/scripts/...`). In this repo `src/` is the source of truth
+      and `.augment/` + `dist/` are generated projections (see [[source-"
+  - id: settings-schema-downstream-install-bundle
+    status: active
+    confidence: high
+    source:
+      - maintainer-memory-index
+    owner: maintainer
+    last_validated: 2026-07-09
+    review_after_days: 30
+    verified_at_commit: 9beeb0662
+    semantic_verdict: still-true
+    semantic_verdict_at: 2026-08-17
+    key: settings schema downstream install bundle
+    body: "Editing src/server/schemas/settings.ts requires rebuilding the TRACKED
+      dist/install/install.mjs bundle or CI's Install-Aux rebuild-and-diff gate
+      fails. `dist/install/install.mjs` is a TRACKED esbuild bundle that EMBEDS
+      the Zod settings schema (and the whole install.ts graph). Any edit to
+      `src/server/schemas/settings.ts` (or anything install.ts imports) makes it
+      stale; CI's \"Install Aux Tests\" job rebuilds and diffs it on both OSes
+      and fails on drift. **How to apply:** after schema/install-graph edits run
+      `npm run build:install-bundle` and commit the regenerated bundle (verified
+      2026-07-08, PR "
+  - id: source-confidentiality-sweep
+    status: active
+    confidence: high
+    source:
+      - maintainer-memory-index
+    owner: maintainer
+    last_validated: 2026-07-09
+    review_after_days: 30
+    verified_at_commit: 9beeb0662
+    semantic_verdict: still-true
+    semantic_verdict_at: 2026-08-17
+    key: source confidentiality sweep
+    body: "Repo-wide sweep (2026-06-13) removing readable external
+      inspiration-source names/links from the tracked tree; what stays, what's
+      encrypted, and the link_crypto helper. 2026-06-13: ran a
+      source-confidentiality sweep so the tracked tree never reveals which
+      external packages inspired / were harvested-from / copied-into the suite.
+      Git history was deliberately NOT rewritten (destructive + the package is
+      published), so `git log` / old blobs still record sources —
+      tree-cleanliness only. **What was removed/changed:** - `agents/`:
+      comparison/harvest evidence (`evidence/analysis/compare-*.md`), the `evi"
+  - id: zed-agents-skills-dir
+    status: active
+    confidence: high
+    source:
+      - maintainer-memory-index
+    owner: maintainer
+    last_validated: 2026-07-09
+    review_after_days: 30
+    verified_at_commit: 9beeb0662
+    semantic_verdict: unverifiable
+    semantic_verdict_at: 2026-08-17
+    key: zed agents skills dir
+    body: Zed reads ~/.agents/skills (shared with Antigravity deploy target) and
+      strictly validates name==dir + ^[a-z0-9-]+$; installer never reaps stale
+      entries there. Zed's Agent Skills load from `~/.agents/skills/` and
+      `<worktree>/.agents/skills/` — NOT `.claude/skills`. `~/.agents/` is also
+      the agent-config global deploy anchor for the `antigravity` tool
+      (`_CLAUDE_SKILL_BUNDLE` in install.py), so both tools share the dir. Zed
+      enforces `name:` == folder name and `^[a-z0-9]+(-[a-z0-9]+)*$` (≤64 chars)
+      and surfaces "Skill name must contain only lowercase letters, numbers, and
+      hyphens" per violating ent

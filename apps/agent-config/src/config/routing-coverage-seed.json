@@ -1,0 +1,358 @@
+{
+    "_comment": "Routing-coverage ratchet seeds (road-to-routing-assurance 0.3). Coverage ratio = corpus cases / routed units, per scope, seeded at the MEASURED current value on 2026-08-25. CI fails only on a decrease -- the COUNT-ratchet disposition of lint_trigger_precision.ts. TWO scopes and never one aggregate: a blended figure would read ~0.46 and describe neither surface. Lowering a seed is a defect, not a fix: a ratio falls when a corpus case is removed OR when units are added without cases, and both are things to repair rather than to record.",
+    "schema_version": 1,
+    "registered_at": "2026-08-25",
+    "owner": "maintainer",
+    "review_by": "2027-08-25",
+    "measurement": {
+        "rules": "intersection of tests/eval/routing-matrix/*.yaml stems with the tier_1+tier_2 ids in dist/router.json, over that id count. Intersection rather than the file count, so a fixture naming no routed rule cannot raise the ratio.",
+        "skills": "src/skills/*/evals/triggers.json over src/skills/*/SKILL.md."
+    },
+    "seed": {
+        "rules": 0.9623,
+        "skills": 0.6711
+    },
+    "seed_provenance": {
+        "rules": "102 covered of 106 routed rules on 2026-11-30 — OWNER DECISION in session: no-attribution-footers retired to type manual, which removes a covered routed unit; the 4 uncovered rules are triggerless and may not carry a matrix, so no case could be added. Was 103 covered of 107 routed rules on 2026-10-06; was 102 of 106 on 2026-09-13, 101 of 105 on 2026-09-08 and 94 of 105 (tier-1 21/24, tier-2 73/81) on 2026-08-25.",
+        "skills": "204 of 304 skills carry evals/triggers.json on 2026-11-30 (design-canvas-roundtrip added, shipped with its own corpus); 203 of 303 skills carry evals/triggers.json on 2026-11-03 (hiring-loop-design added, touched by round inbox-2026-11-u); 202 of 303 skills carry evals/triggers.json on 2026-11-03 (data-handling-judgment and performance-analysis added, both touched by round inbox-2026-11-n); 200 of 303 skills carry evals/triggers.json on 2026-11-03 (copilot-config and github-ci added, both touched by the mcp/code-review rename of road-to-a-name-no-host-already-owns); 198 of 303 skills carry evals/triggers.json on 2026-11-03 (song-to-script added, touched by inbox round 2026-11-r); 197 of 303 skills carry evals/triggers.json on 2026-11-03 (character-consistency added by round inbox-2026-11-p, which touched its body); 196 of 303 skills carry evals/triggers.json on 2026-11-02 (founder-idea-interview added, shipped with its own corpus); 195 of 302 skills carry evals/triggers.json on 2026-11-02 (emit-tickets and technical-specification added, both touched by inbox round 2026-11-i); 193 of 302 skills carry evals/triggers.json on 2026-11-02 (code-film added, shipped with its own corpus); 192 of 301 skills carry evals/triggers.json on 2026-11-01 (dcf-modeling, laravel-dto and runway-cognition added); 189 of 301 skills carry evals/triggers.json on 2026-10-29 (standards-from-config added); 188 of 301 skills carry evals/triggers.json on 2026-10-29 (refine-prompt added); 187 of 301 on 2026-10-27 (context-document, mcp, sentry-integration and systematic-debugging added); 183 earlier that day (prompt-optimizer and verify-completion-evidence added); 181 earlier still (migration-architect and multi-tenancy added); 179 of 301 on 2026-10-26 (laravel-migration added); 178 earlier that day; was 176 of 301 on 2026-10-25, 173 of 301 on 2026-10-24, 172 of 301 on 2026-10-21, 169 of 301 on 2026-10-20, 168 of 301 on 2026-10-19, 167 of 301 on 2026-10-18 (second growth that day), 157 of 301 earlier that day, 156 of 300 on 2026-10-17, 151 of 300 on 2026-10-16, 148 of 300 earlier that day, 142 of 300 on 2026-10-14, 141 of 300 earlier that day, 140 of 300 earlier still, 137 of 300 earlier still, 134 of 300 earlier still, 127 of 300 on 2026-10-12, 125 of 300 on 2026-10-11, 124 of 299 on 2026-10-10, 123 on 2026-10-09, 119 on 2026-10-07, 118 after the third growth of 2026-10-06, 115 after the second growth that day, 114 earlier that day, 112 on 2026-10-04, 111 on 2026-10-02, 107 on 2026-10-01, 103 earlier that day, 102 on 2026-09-30, 101 on 2026-09-19 and 100 on 2026-08-30.",
+        "finding": "The gap between the two seeds IS the roadmap defect D1, quantified. The rules surface is ~90% covered by a deterministic corpus that can fail a PR; the skills surface -- the one production routes on -- is far lower and is covered only by a harness that is advisory only, never gating (rule_trigger_eval.ts:4). The figure is deliberately not restated here (corrected 2026-10-01): it read `25%` against a seed that had since moved to 0.3445, which is the same count-drift this file's own history entries keep repairing one field away. The live value is `seed.skills`, two keys above."
+    },
+    "history": [
+        {
+            "date": "2026-08-25",
+            "scope": "skills",
+            "from": 0.2542,
+            "to": 0.301,
+            "reason": "road-to-routing-assurance Phase 2.2 authored 14 high-tier corpus files (76 -> 90 of 299). The seed rises so the gain cannot be given back silently; it may never be LOWERED."
+        },
+        {
+            "date": "2026-08-26",
+            "scope": "skills",
+            "from": 0.301,
+            "to": 0.3144,
+            "reason": "road-to-canonical-terms 2.3 authored 4 corpus files while clearing check-trigger-eval-presence, which was red on main with 18 findings (90 -> 94 of 299). The seed rises for the same reason the previous entry did, and the reason is not bookkeeping: this file's own test asserts the seed IS the live measurement, so a gain left unrecorded reds the suite for doing exactly what the ratchet exists to encourage. It may never be LOWERED."
+        },
+        {
+            "date": "2026-08-30",
+            "scope": "skills",
+            "from": 0.3144,
+            "to": 0.3344,
+            "reason": "road-to-governed-harness-evolution Phase 2.4 authored six wave-1 corpus files (94 -> 100 of 299), chosen by 2.2's inbound-confusion-edge ordering rather than picked. The seed rises so the gain cannot be given back silently; it may never be LOWERED. Surfaced by check_routing_coverage.test.ts, which asserts seed == live measurement in BOTH directions -- a seed left below the tree is a red test, not slack, which is the same asymmetry check_source_size_budget uses and for the same reason: nothing else would force the ratchet to follow a gain."
+        },
+        {
+            "date": "2026-09-08",
+            "scope": "rules",
+            "from": 0.8952,
+            "to": 0.9619,
+            "reason": "road-to-delivery-for-every-host authored seven routing-matrix fixtures -- council-availability, evaluator-independence, fix-what-you-see, missing-skill-recovery, playbook-precedence, recurring-criticism, self-repair-loop (94 -> 101 of 105 routed rules). First entry on the RULES scope; the three above are all skills. The seed rises because this file's own test asserts seed == live measurement in both directions, so the gain would otherwise red the suite for doing what the ratchet encourages. It may never be LOWERED."
+        },
+        {
+            "date": "2026-09-13",
+            "scope": "rules",
+            "from": 0.9619,
+            "to": 0.9623,
+            "reason": "road-to-adversarial-verification-and-long-runs Phase 1.1 added `test-first` as a routed rule, which moved the DENOMINATOR from 105 to 106 -- the ratio-falls-two-ways case this file's own _comment names, and the one that is a defect to record rather than repair. The repair is the corpus file, not the seed: `tests/eval/routing-matrix/test-first.yaml` landed in the same change (101 -> 102 of 106), so the ratio ROSE across a denominator increase rather than merely holding. The rule is trigger-less by design, so its positives describe the situations it governs rather than strings that summon it, and its near-misses are its own § Does NOT fire set. The seed follows the gain because this file's test asserts seed == live measurement in both directions; it may never be LOWERED."
+        },
+        {
+            "date": "2026-09-19",
+            "scope": "skills",
+            "from": 0.3344,
+            "to": 0.3378,
+            "reason": "road-to-release-holds-that-refuse step 1.4 authored one corpus file for `roadmap-writing` (100 -> 101 of 299) and removed its now-false entry from trigger_eval_grandfather.json. ONE file rather than a wave: the step asked for a single positive case whose expected output is a re-sequenced phase rather than a hold, and the eval set is where that expectation is pinned. The seed rises so the gain cannot be given back silently; it may never be LOWERED. Two published measurements moved with it and were re-taken in the same change -- routing-body-signal-verdict.json and the measure_delivery_sets record -- because the trigger corpus is their input, so any skill gaining an eval set re-takes both."
+        },
+        {
+            "date": "2026-09-30",
+            "scope": "skills",
+            "from": 0.3378,
+            "to": 0.3411,
+            "reason": "road-to-a-component-taxonomy-we-follow-but-never-force authored one corpus file for `ui-component-architect` (101 -> 102 of 299). Not a sought gain: the branch edits that skill's placement section, and check_routing_coverage requires a corpus for every skill a diff touches, so the file is the gate's own remedy rather than a coverage push. Five should-trigger cases, one per shape the skill decides, and five near misses whose vocabulary overlaps hardest -- styling an existing component, inventorying what the project owns (existing-ui-audit, which runs first and feeds this one), a backend composition question, a prop rename, and general React knowledge with no component to shape. The seed rises so the gain cannot be given back silently; it may never be LOWERED. The two published measurements the 2026-09-19 entry names -- routing-body-signal-verdict.json and the measure_delivery_sets record -- are re-taken in the same change, for the reason that entry gives: the trigger corpus is their input."
+        },
+        {
+            "date": "2026-10-01",
+            "scope": "skills",
+            "from": 0.3411,
+            "to": 0.3445,
+            "reason": "road-to-corpus-refresh-cadence-shape step 1.2a authored one corpus file for `accessibility-auditor` (102 -> 103 of 299). Same shape as the 2026-09-30 entry and for the same reason: that step re-checked the skill's grounding corpus against WCAG 2.2 and the APG, which edited src/skills/accessibility-auditor/data/, and check_routing_coverage requires a corpus for every skill a diff touches. Ten cases -- five exemplars including the German phrasing the skill's own description names, three near-misses -- tailwind-engineer for token-level contrast and ui-component-architect for landmarks and heading order, both named in that skill's SKILL.md, plus existing-ui-audit for component inventory, which it does not name and which is included because it runs first over the same surface -- and two counterexamples, one guarding the 'accessible' homonym. The seed rises so the gain cannot be given back silently; it may never be LOWERED. The trigger-corpus holdout pin is re-taken in the same change -- and this growth moves it for the first time on the HOLDOUT side (18 -> 19), because sha256('accessibility-auditor')[0:2] is 0x2f = 47, below the ceiling of 51. That is recorded in the holdout artefact with its ordering claim explicitly scoped to the 18 originally sealed rows. The two published measurements the 2026-09-19 and 2026-09-30 entries name -- routing-body-signal-verdict.json and the measure_delivery_sets record -- are deliberately NOT re-taken here, and the departure from those two entries is stated rather than left to be noticed. The reason is the partition, not the date: this growth is HOLDOUT-side, so the train input both measurements read is byte-identical to what it was before this change -- all 84 train rows reproduce -- and re-taking them would publish the same measurement under a newer date, which is a freshness claim nothing earned. The two artefacts are NOT in the same state, and conflating them would repeat the error this sentence replaces: routing-body-signal-verdict.json carries `corpus.partition: train` and `train_corpora: 84` and is current for the train partition; delivery-set-result-2026-08-31.md still reads `82 train corpora, 764 distinct prompts` and carries no re-take section for either the 2026-09-19 or the 2026-09-30 growth, so it is two corpora stale and those two entries' claim that it `is re-taken in the same change` is not backed by the tree. Repairing it is a train-side measurement re-run, out of scope for a holdout-side growth, and is named here so the gap is attributed rather than inherited silently. A FUTURE train-side growth owes both re-takes. Separately, TWO entries were removed from trigger_eval_grandfather.json, and the two reds are of different kinds. `ui-component-architect` was red ON MAIN: it gained a corpus on 2026-09-30 and its now-false allowlist entry was not removed then, which is the convention the 2026-09-19 entry sets and the 2026-09-30 entry omitted. `accessibility-auditor` was NOT red on main -- on main it ships no corpus at all, and check_trigger_eval_presence fires only on an allowlist entry whose skill HAS one, so its entry went stale the moment this change added the corpus. That red is created here and removed here, in the same change. Stated separately because a reader auditing why two entries were dropped would otherwise be told one pre-existing condition explains both."
+        },
+        {
+            "date": "2026-10-01",
+            "scope": "skills",
+            "from": 0.3445,
+            "to": 0.3579,
+            "reason": "road-to-a-trunk-whose-own-gates-are-green authored FOUR corpus files (103 -> 107 of 299) for review-routing, skill-improvement-pipeline, tailwind-engineer and design-system-capture. Same shape as the 2026-09-30 and the earlier 2026-10-01 entries and for the same reason: that branch de-links cross-pack references in those four skills, and check_routing_coverage requires a corpus for every skill a diff touches, so the files are the gate own remedy rather than a coverage push. Four at once rather than one because one de-link pass touched four grandfathered skills in a single change. Each file carries three positives including one German, two near-misses and one counterexample, with the case class declared per query because that discipline is forward-only and these are added files; the near-misses are the surfaces one step either side rather than easy negatives. The seed rises so the gain cannot be given back silently; it may never be LOWERED. Four entries were removed from trigger_eval_grandfather.json (196 -> 192), none of them red on main beforehand: the gate fires only on an allowlist entry whose skill HAS a corpus, so all four went stale the moment this change added one, and each red is created and removed in the same change. The partition split is 3 holdout / 1 train by name hash, which is why BOTH published train-side measurements the 2026-09-19 entry names are re-taken here rather than skipped the way the holdout-only growth above skipped them: routing-body-signal-verdict.json and delivery-set-measurement-2026-08-31.json both move, and the holdout pin gains three sealed rows plus a new set hash with its ordering claim explicitly NOT extended to them."
+        },
+        {
+            "date": "2026-10-02",
+            "scope": "skills",
+            "from": 0.3579,
+            "to": 0.3712,
+            "reason": "road-to-stacks-beyond-php steps 1.2 and 1.4 authored FOUR corpus files (107 -> 111 of 299) for quality-tools, test-driven-development, api-testing and test-performance. Same shape as both 2026-10-01 entries and for the same reason: that lane adds one ecosystem-keyed paragraph to three skill bodies and two reference bodies under a fourth, and check_routing_coverage requires a corpus for every skill a diff touches — so the files are the gate's own remedy rather than a coverage push. Each carries exemplars in DE and EN, near-misses naming the neighbour that actually owns the adjacent job rather than easy negatives, and counterexamples for the two directions its vocabulary over-claims, with the case class declared per query. The seed rises so the gain cannot be given back silently; it may never be LOWERED. The partition split is 2 holdout / 2 train by name hash — quality-tools at 0x20 = 32 and test-performance at 0x10 = 16 seal; test-driven-development at 0x47 = 71 and api-testing at 0x67 = 103 train — so BOTH published train-side measurements are re-taken here on the terms the 2026-10-01 entries set for a train-side growth: routing-body-signal-verdict.json (verdict unchanged in kind, still `harmful`, false activation +7.35 pp against the +2.0 pp guard) and delivery-set-measurement-2026-08-31.json. The holdout pin gains two sealed rows with its ordering claim NOT extended to them, for the reason the 19th row already established: a row authored today predates nothing."
+        },
+        {
+            "date": "2026-10-04",
+            "scope": "skills",
+            "from": 0.3712,
+            "to": 0.3746,
+            "reason": "road-to-corpus-refresh-cadence-shape step 1.2b authored ONE corpus file for `api-design` (111 -> 112 of 299). Same shape as the 2026-10-01 entry this roadmap's 1.2a wrote, and for the same reason: that step re-checked the skill's grounding corpus against RFC 9110/9457/7396/8288, which edited src/skills/api-design/data/, and check_routing_coverage requires a corpus for every skill a diff touches -- so the file is the gate's own remedy rather than a coverage push. Ten cases: five exemplars including the 'expose this as an endpoint' phrasing the skill's own description names and one German, three near-misses -- api-endpoint for implementing an already-designed route and api-testing for covering one, both named in that skill's SKILL.md 'Do NOT use when' block, plus openapi for documenting an existing endpoint set, which it does not name and which is included because it runs over the same endpoint list immediately after design -- and two counterexamples, one guarding the 'API' homonym (consuming a third-party interface rather than designing ours). The seed rises so the gain cannot be given back silently; it may never be LOWERED. The partition is TRAIN, not holdout: sha256('api-design')[0:2] is 0xbb = 187, above the holdout ceiling of 51, which is why BOTH published train-side measurements are re-taken here on the terms the 2026-10-01 and 2026-10-02 entries set for a train-side growth -- routing-body-signal-verdict.json and delivery-set-measurement-2026-08-31.json -- and why the holdout pin is NOT touched: its sealed rows are unchanged by a train-side addition, and re-taking it would publish the same measurement under a newer date, which is a freshness claim nothing earned. ONE entry was removed from trigger_eval_grandfather.json (192 -> 191): `api-design` was NOT red on main -- on main it ships no corpus at all, and check_trigger_eval_presence fires only on an allowlist entry whose skill HAS one, so its entry went stale the moment this change added the corpus. That red is created here and removed here, in the same change. FOUR further entries are red on that gate and are deliberately left alone, with the reason named rather than inherited silently: api-testing, quality-tools, test-driven-development and test-performance all carry a corpus on origin/main already, verified by listing that tree, so their stale allowlist entries are pre-existing debt from the 2026-10-02 growth rather than anything this change created. The gate is bound in no workflow, so none of the five blocks a pull request."
+        },
+        {
+            "date": "2026-10-06",
+            "scope": "skills",
+            "from": 0.3813,
+            "to": 0.3846,
+            "reason": "A CI-fix pass completing `road-to-a-spend-bound-only-where-one-was-set` (drain lane `drain/spend-bound-where-set-20261006`) authored ONE corpus file for `ai-council` (114 -> 115 of 299). Same shape as the 2026-10-04 entry above and for the same reason: the branch edited that skill's `SKILL.md` and two reference bodies while removing the standing default spend ceiling, and check_routing_coverage requires a corpus for every skill a diff touches -- so the file is the gate's own remedy rather than a coverage push. Six cases: three exemplars including one German (`hol dir eine zweite, neutrale Meinung...`), two near-misses naming the two siblings the skill's own See-also section points at -- subagent-orchestration (in-process fan-out, no outside model) and /team (one strong model going deep in the repo, not a breadth poll) -- and one counterexample, an unrelated roadmap-authoring ask. The seed rises so the gain cannot be given back silently; it may never be LOWERED. The partition is TRAIN, not holdout: sha256('ai-council')[0:2] is 0x53 = 83, above the holdout ceiling of 51, which is why BOTH published train-side measurements are re-taken here on the terms the 2026-10-04 entry sets for a train-side growth -- routing-body-signal-verdict.json (verdict unchanged in kind, still `harmful`, false activation +6.91 pp against the +2.0 pp guard) and delivery-set-measurement-2026-08-31.json -- and why the holdout pin is NOT touched beyond its SET-SHA256: its sealed rows are unchanged by a train-side addition, and re-taking the ordering claim would publish the same measurement under a newer date, which is a freshness claim nothing earned. ONE entry was removed from trigger_eval_grandfather.json: `ai-council` was NOT red on main -- on main it ships no corpus at all, and check_trigger_eval_presence fires only on an allowlist entry whose skill HAS one, so its entry went stale the moment this change added the corpus. That red is created here and removed here, in the same change. The four pre-existing reds the 2026-10-04 entry names (api-testing, quality-tools, test-driven-development, test-performance) are untouched -- still pre-existing debt from the 2026-10-02 growth, not anything this change created. The gate is bound in no workflow, so none of the five blocks a pull request."
+        },
+        {
+            "date": "2026-10-06",
+            "scope": "rules",
+            "from": 0.9623,
+            "to": 0.9626,
+            "reason": "road-to-neighbours-that-pull-their-weight step 2.1 added `neighbour-precedence` as a routed rule, moving the DENOMINATOR from 106 to 107. The repair is the corpus file, not the seed: `tests/eval/routing-matrix/neighbour-precedence.yaml` landed in the same change (102 -> 103 of 107), so the ratio rose across a denominator increase. The seed follows the gain because this file's test asserts seed == live measurement in both directions; it may never be LOWERED."
+        },
+        {
+            "date": "2026-10-06",
+            "scope": "skills",
+            "from": 0.3846,
+            "to": 0.3946,
+            "reason": "feat/git-convention-settings, which adds the git.* convention settings (commit_format, branch_pattern, update_strategy), authored THREE corpus files (115 -> 118 of 299) for conventional-commits-writing, jira-integration and merge-conflicts. Same shape as the 2026-10-01 four-corpus entry and for the same reason: the branch edits those three skill bodies, and check_routing_coverage requires a corpus for every skill a diff touches, so the files are the gate's own remedy rather than a coverage push. Each carries four exemplars including one German, three near-misses naming the neighbour that owns the adjacent job, and one counterexample, with the case class declared per query. The seed rises so the gain cannot be given back silently; it may never be LOWERED. The partition split is 2 holdout / 1 train by name hash -- conventional-commits-writing at 0x2f = 47 and merge-conflicts at 0x25 = 37 seal; jira-integration at 0x93 = 147 trains -- so BOTH published train-side measurements are re-taken here on the terms the 2026-10-04 entry sets for a train-side growth: routing-body-signal-verdict.json (verdict unchanged in kind, still `harmful`, false activation +6.85 pp against the +2.0 pp guard) and delivery-set-measurement-2026-08-31.json. The holdout pin gains two sealed rows and a new SET-SHA256, with its ordering claim NOT extended to them. THREE entries were removed from trigger_eval_grandfather.json (188 -> 185), none red on main beforehand: check_trigger_eval_presence fires only on an allowlist entry whose skill HAS a corpus, so each went stale the moment this change added one, and each red is created and removed in the same change."
+        },
+        {
+            "date": "2026-10-07",
+            "scope": "skills",
+            "from": 0.3946,
+            "to": 0.398,
+            "reason": "Correction of the 2026-10-06 entry above, which is right about its three files and silent about a fourth. The same branch (feat/git-convention-settings) later added `src/skills/using-git-worktrees/evals/triggers.json` in its own commit without moving the seed, so the tree held 119 corpus files against a seed of 118/299 and this file's own test (seed == live measurement) read red. Recounted on 2026-10-07: 119 of 299 (`src/skills/*/evals/triggers.json`), so the branch added FOUR corpus files in all (115 -> 119): conventional-commits-writing, jira-integration, merge-conflicts and using-git-worktrees. The seed rises to the live value; it may never be LOWERED. sha256('using-git-worktrees')[0:2] is 0xba = 186, above the holdout ceiling of 51, so the growth is TRAIN-side and both train-side measurements are re-taken in this change -- routing-body-signal-verdict.json (verdict unchanged in kind, still `harmful`, false activation +6.79 pp against the +2.0 pp guard, train corpora 91 -> 92) and delivery-set-measurement-2026-08-31.json -- while the holdout pin is untouched. ONE entry was removed from trigger_eval_grandfather.json: `using-git-worktrees` went stale when its corpus landed, a red this branch created and removes here."
+        },
+        {
+            "date": "2026-10-09",
+            "scope": "skills",
+            "from": 0.398,
+            "to": 0.4114,
+            "reason": "The settings-key retirement (#2274) edited four corpus-less skills -- command-routing, feature-planning, po-discovery and source-discovery -- and check_routing_coverage requires every touched skill to carry a corpus, so each gained evals/triggers.json (119 -> 123 of 299). The seed rises to the live value; it may never be LOWERED. All four name hashes are above the holdout ceiling of 51, so the growth is TRAIN-side and both train-side measurements are re-taken in this change -- routing-body-signal-verdict.json (verdict unchanged in kind, still `harmful`, false activation +6.61 pp against the +2.0 pp guard, train corpora 92 -> 96) and delivery-set-measurement-2026-08-31.json -- while the holdout pin's sealed set is untouched. FOUR entries were removed from trigger_eval_grandfather.json: each went stale when its corpus landed."
+        },
+        {
+            "date": "2026-10-10",
+            "scope": "skills",
+            "from": 0.4114,
+            "to": 0.4147,
+            "reason": "road-to-corpus-refresh-cadence-shape step 1.2c re-checked the `database` grounding corpus against PostgreSQL 18 and MySQL 9.7 reference documentation, which edited src/skills/database/data/, and check_routing_coverage requires a corpus for every skill a diff touches (123 -> 124 of 299). Same shape as the 2026-10-01 and 2026-10-04 entries this roadmap's 1.2a and 1.2b wrote, and for the same reason: the file is the gate's own remedy rather than a coverage push. Ten cases: five exemplars including the bare 'this query is slow' phrasing the skill's own description names verbatim and one German, three near-misses -- ORM model work and a migration-only ask, both named in that skill's 'Do NOT use when' block, plus schema-review for a persistence-rule review, which it does not name and which is included because it reads as a database question -- and two counterexamples guarding the 'database' homonym (a vector store as an embedding index, and a hosting/billing question). The seed rises to the live value; it may never be LOWERED. The partition is TRAIN, not holdout: sha256('database')[0:2] is 0x35 = 53, above the holdout ceiling of 51, so BOTH published train-side measurements are re-taken here on the terms the 2026-10-04 and 2026-10-09 entries set -- routing-body-signal-verdict.json (verdict unchanged in kind, still `harmful`, false activation +6.75 pp against the +2.0 pp guard, train corpora 96 -> 97) and delivery-set-measurement-2026-08-31.json -- while the holdout pin's sealed set is untouched, because re-taking it would publish the same measurement under a newer date. ONE entry was removed from trigger_eval_grandfather.json: `database` was NOT red on main -- on main it ships no corpus at all, and check_trigger_eval_presence fires only on an allowlist entry whose skill HAS one, so its entry went stale the moment this change added the corpus. That red is created here and removed here."
+        },
+        {
+            "date": "2026-10-11",
+            "scope": "skills",
+            "from": 0.4147,
+            "to": 0.4167,
+            "reason": "`svg-authoring` landed as a new skill on the design family's vector side and shipped its own evals/triggers.json in the same change (124 of 299 -> 125 of 300). This is the FIRST entry on the skills scope where the DENOMINATOR moves: every entry above adds a case to a fixed 299, and this one adds a unit and a case together. The _comment names that as the ratio's other failure direction -- units added without cases -- and the repair it prescribes is the corpus file, not the seed; the file landed with the skill, so the ratio ROSE across a denominator increase (0.4147 -> 0.4167) rather than falling, which is the same shape as the 2026-09-13 and 2026-10-06 entries on the RULES scope. The seed rises to the live value; it may never be LOWERED. The partition is TRAIN, not holdout: sha256('svg-authoring')[0:2] is 0x77 = 119, above the holdout ceiling of 51, so BOTH published train-side measurements are re-taken here on the terms the 2026-10-04, 2026-10-09 and 2026-10-10 entries set. routing-body-signal-verdict.json: verdict unchanged in kind, still `harmful`, false activation +7.50 pp against the +2.0 pp guard, delta-recall 2.360 -> 3.383 pp (still below the 5.0 pp bar), train corpora 97 -> 98, catalogue 299 -> 300. The holdout pin IS touched, for two reasons rather than one: svg-authoring adds a train row, and the same branch EDITED image-provider-routing's existing train corpus -- it splits the vector job shapes between a provider and hand-authoring -- which moves that row's hash while moving no count at all, the case a reader counting files would miss. The sealed holdout set is the same 27 rows and byte-identical, so the ordering claim is untouched. NO entry was removed from trigger_eval_grandfather.json: the skill is new, so it was never allowlisted, and check_trigger_eval_presence fires only on an entry whose skill HAS a corpus."
+        },
+        {
+            "date": "2026-10-12",
+            "scope": "skills",
+            "from": 0.4167,
+            "to": 0.4233,
+            "reason": "road-to-account-lifecycle-threat-rows Phase 1 edited six skill bodies to stop the suite teaching four account-flow anti-patterns, and check_routing_coverage requires a corpus for every skill a diff touches. Two had none: `form-handler` and `judge-security-auditor` (125 -> 127 of 300). Same shape as every entry above and for the same reason: the corpus file is the gate's own remedy rather than a coverage push. Ten cases each -- five exemplars in the explicit and the symptom-first phrasing each skill's own description names, three near-misses naming the neighbour that actually owns the query (fe-design and laravel-validation for a form, threat-modeling and authz-review for a security judge), and two counterexamples guarding each homonym (a Google Form and a form letter; a building badge and a security deposit). The seed rises to the live value; it may never be LOWERED. The partition is TRAIN for both, not holdout: sha256('form-handler')[0:2] is 0x5d = 93 and sha256('judge-security-auditor')[0:2] is 0xc8 = 200, both above the holdout ceiling of 51, so BOTH published train-side measurements are re-taken here on the terms the 2026-10-04, 2026-10-09, 2026-10-10 and 2026-10-11 entries set. routing-body-signal-verdict.json: verdict unchanged in kind, still `harmful`, false activation +7.13 pp against the +2.0 pp guard, delta-recall 3.383 -> 3.71 pp (still below the 5.0 pp bar), train corpora 98 -> 100, catalogue unchanged at 300. The holdout pin IS touched for the row-count reason only -- two train rows added, no holdout row's content changed -- so the sealed 27 rows are byte-identical and the ordering claim is untouched. NO entry was removed from trigger_eval_grandfather.json: neither skill was allowlisted, because neither had a corpus for check_trigger_eval_presence to fire on. CORRECTED 2026-10-13 by drain/local-gates-wired-20261013, and the correction is left beside the original rather than overwriting it, because the error is the instructive part. BOTH SKILLS WERE ALLOWLISTED: `form-handler` and `judge-security-auditor` were in the `skills` array of trigger_eval_grandfather.json at that date and remained there, and giving them a corpus in that change is precisely what made the pair redundant. check_trigger_eval_presence consequently exited 1 from that commit until this one, which removes the two entries. The sentence above reads as a deliberate no-op and was a missed downstream change, and the ratchet went red on the trunk for a day with nothing remote to report it -- itself an argument for the drain this correction arrives in, since that gate ran in `task ci` and in no workflow. The easy way to reproduce the original mistake is worth recording too: the file has four top-level keys and the allowlist is `skills`, so a reader taking the first array in it reads `_no_obligation`, which holds one unrelated entry and answers False for both names."
+        },
+        {
+            "date": "2026-10-14",
+            "scope": "skills",
+            "from": 0.4233,
+            "to": 0.4467,
+            "reason": "road-to-skill-scripts-that-run-where-they-land moved the taught invocation line in seven skill bodies to `node <skills-root>/…/<tool>.mjs`, and check_routing_coverage requires a corpus for every skill a diff touches. None of the seven had one: `api-endpoint`, `blade-ui`, `dashboard-design`, `flux`, `livewire`, `react-shadcn-ui` and `sql-writing` (127 -> 134 of 300). Same shape as every entry above and for the same reason: the corpus file is the gate's own remedy rather than a coverage push. ELEVEN cases each, not the ten every earlier entry records -- six exemplars of which one is German, three near-misses naming the neighbour that actually owns the query, and two counterexamples guarding each homonym; 77 cases in all. The seed rises to the live value; it may never be LOWERED. THE PARTITION IS NOT ALL-TRAIN, AND THIS IS THE FIRST ENTRY ON THIS SCOPE WHERE IT IS NOT. Six train: `api-endpoint` 0x3b = 59, `blade-ui` 0x78 = 120, `flux` 0xa2 = 162, `livewire` 0xd9 = 217, `react-shadcn-ui` 0x47 = 71, `sql-writing` 0xf0 = 240, all above the holdout ceiling of 51. One HOLDOUT: `dashboard-design` is 0x04 = 4, far below it, so the partition rule sealed it and nobody chose that -- the property the name-hash rule exists to provide. Every entry from 2026-10-07 onward could write `the holdout is unchanged`; this one cannot. The sealed set moves 27 -> 28 and the realised split is 28/134 = 20.9 % against the rule's 19.9 % target. The holdout pin IS touched, and for a reason none of the recent entries had: a sealed ROW IS ADDED rather than a count line moved. All 27 previously sealed rows and all 100 previously published train rows reproduce BYTE-FOR-BYTE -- the diff against the tree reports exactly seven rows absent, ZERO hash mismatches and ZERO orphans, so no pre-existing corpus file was edited in this change and no holdout result taken against the earlier set is voided. The ordering claim stays scoped for the reason the 19th row established on 2026-10-01: a row authored today predates nothing, and a proposer evaluated against this holdout must either exclude `dashboard-design` or say it is using a row whose seal is younger than the evaluation. BOTH published train-side measurements are re-taken here on the terms the 2026-10-04, 2026-10-09, 2026-10-10, 2026-10-11 and 2026-10-12 entries set. routing-body-signal-verdict.json: verdict unchanged in kind, still `harmful` and still on the false-activation guard, but every input moved -- false activation 7.128 -> 5.917 pp against the unchanged +2.0 pp guard, delta-recall 4.517 -> 2.294 pp (still below the 5.0 pp bar, and now further below it than at any earlier re-take), McNemar p 0.07765 -> 0.3846, train corpora 100 -> 106, cases 964 -> 1030, catalogue unchanged at 300. delivery-set-measurement-2026-08-31.json: precision@5 81.016 -> 80.247 %, recall@5 62.218 -> 62.141 %, false activation 14.885 -> 15.779 %, adjudicated deliveries 374 -> 405, context cost 230.1 -> 230.6 tokens; the recall-loss ceiling stays BREACHED and the token target stays MET, so neither verdict changes in kind. Six train rows is why both moved; `dashboard-design` is sealed and contributes to neither. SEVEN entries were removed from trigger_eval_grandfather.json (173 -> 166). This is the same shape as the correction recorded against 2026-10-12 one entry above, and the difference is where it was caught: there the pair kept their entries, check_trigger_eval_presence exited 1 from the corpus commit onward and the trunk carried a red ratchet for a day; here the gate named all seven before the branch left the machine. The allowlist is shrink-only, so a skill that gains a corpus owes the removal in the same change -- and the easy way to miss it is the one that entry records: the file has four top-level keys and the allowlist is `skills`, so a reader taking the first array reads `_no_obligation` and gets False for every name. One date reads oddly on purpose: routing-body-signal-verdict.json stamps `measured_at` from UTC and the write landed at 23:xx UTC, so it says 2026-10-13 while this entry says 2026-10-14. The record is not stale; the two clocks disagree by two hours."
+        },
+        {
+            "date": "2026-10-14",
+            "scope": "skills",
+            "from": 0.4567,
+            "to": 0.4667,
+            "reason": "road-to-sentences-the-tree-can-back made three dated or unsourced claims defer to their source -- market-entry-analysis now requires a cited source on every market-size, growth-rate, price and competitor claim; positioning-strategy gained a Sourcing section over segment, category and alternative claims; and react-native-setup's Node floor reads the project's own .nvmrc / engines.node instead of a 2025 baseline that had already expired unnoticed. check_routing_coverage requires a corpus for every skill a diff touches and none of the three had one (137 -> 140 of 300). TEN cases each, the 2026-10-14b shape rather than the eleven of 2026-10-14: 5 exemplars of which one is German, 3 near-misses naming the neighbour each skill's own Do-NOT or cross-link list hands off to, and 2 counterexamples guarding that skill's own homonyms -- entry as a program entry point, market as an exchange feed, positioning as CSS, position as a camera placement, native as a database operator, expo as a trade show; 30 cases in all. The seed rises to the live value; it may never be LOWERED. ALL THREE ROWS SEAL, AND NO EARLIER ENTRY ON THIS SCOPE RECORDS THAT. market-entry-analysis is 0x00 = 0, positioning-strategy 0x04 = 4 and react-native-setup 0x21 = 33, every one below the holdout ceiling of 51. Three independent draws under the ceiling has probability (51/256)^3 ~ 0.79 %, so this is the unlikely arm of a fair rule and not a choice -- the directory names predate the corpus. 0x00 is the floor of the range and nothing can draw lower, which also falsifies a claim the 2026-10-14 entry makes in passing: 0x04 was not the lowest bucket ever drawn even then, because analysis-autonomous-mode and judge-spec-compliance sit at 0x02 and worktree-lifecycle at 0x03. The sealed set moves 28 -> 31, the train set does NOT move and stays at 109, and the realised split is 31/140 = 22.14 % against the rule's 19.9 % target, the widest it has stood. The holdout pin IS touched -- three sealed rows are ADDED -- and the ordering claim's scope moves with it: AC-6 still rests on the same 18 rows, so it is 18 of 31 rather than 18 of 28, and a proposer evaluated against this holdout must exclude the three or say it is using rows whose seal is younger than the evaluation. All 28 previously sealed rows and all 109 previously published train rows reproduce BYTE-FOR-BYTE: the diff against the tree reports exactly three rows absent, ZERO hash mismatches and ZERO orphans over the 137 rows published before this change, so no pre-existing corpus file was edited and no holdout result taken against the earlier set is voided. SET-SHA256 8446fbd4... -> bb76aad9..., recomputed by the artefact's own shell recipe rather than read off an assertion, and cross-checked against an independent implementation that agreed. BOTH published train-side measurements were re-taken although a holdout-only growth does not owe them (Growth 2026-10-01 says so explicitly). They were run because 'the partition says they cannot have moved' is a prediction, and a published pin is measured rather than predicted: measure_routing_signal --write and measure_delivery_sets --write each rewrote their file and diff against the pre-run copy reports ZERO bytes changed. routing-body-signal-verdict.json is unchanged in kind and in every input -- still harmful, false activation +5.94 pp against the +2.0 pp guard, delta-recall +1.86 pp against the 5.0 pp bar, McNemar p 0.4823, train corpora 109, cases 1060, catalogue 300. delivery-set-measurement-2026-08-31.json likewise: precision@5 80.10 %, recall@5 62.08 %, false activation@5 15.90 %. Three grandfather entries removed with the corpora: 163 -> 160, the shrink-only direction, line-scoped so the file's escaped em-dashes stay as they were. One pre-existing gap closed in passing: the artefact's Train table held 108 rows against 109 train corpora because `database` was published only as a malformed cell in the Correction 2026-08-31 table and never reached the Train table; its hash there matches the tree, so nothing was unpinned and no hash moves. ONE GAP IS LEFT OPEN AND NAMED: the 0.4467 -> 0.4567 step earlier today moved seed and seed_provenance without writing a history row, so the chain below reads 0.4233 -> 0.4467 and then 0.4567 -> 0.4667. The missing row is that change's to record, not this one's, and inventing it here would publish a reason this session did not take."
+        },
+        {
+            "date": "2026-10-14",
+            "scope": "skills",
+            "from": 0.4667,
+            "to": 0.47,
+            "reason": "road-to-account-lifecycle-threat-rows Phase 3.1 gave `security` the `triggers:` block and the trigger corpus it had never carried (140 -> 141 of 300). Unlike the 2026-10-12 entry above, this corpus is the STEP's own deliverable rather than a gate's remedy: the step exists because 'add login with Google' was a should-NOT for authz-review and a should-trigger for no skill in the tree, so the account-lifecycle rows this roadmap adds to the threat corpus had no skill a consumer would reach them through. Sixteen cases -- nine exemplars covering sign-up, verification, reset, password storage, MFA, passkey, session rotation, logout and the Google-login query itself, five near-misses that are this skill's own four written 'Do NOT use when' routes plus request validation, and two counterexamples carrying no security vocabulary at all. The seed rises to the live value; it may never be LOWERED. The partition is TRAIN, not holdout: sha256('security')[0:2] is 0x5d = 93, above the holdout ceiling of 51, so BOTH published train-side measurements are re-taken here on the terms the 2026-10-04 through 2026-10-14c entries set. THE FROM-VALUE AND EVERY FIGURE IN THIS ENTRY WERE RE-TAKEN ON 2026-10-14 AFTER MERGING origin/main, AND THE ORIGINAL TAKE IS NOT PRESERVED BESIDE THEM, because it was never published: the branch measured 127 -> 128 of 300 against a trunk that had since reached 140, and a from-value chaining off a superseded trunk is a wrong number rather than an instructive one. What the original take DID record and is kept: the measurement was taken twice on the branch because the first ran after the corpus landed but before 3.2 added fifteen lines to the same skill's BODY, and the body arm reads the body -- a train-side measurement is valid only when every edit to a train skill, corpus and body alike, is already on disk. The holdout pin IS touched for the row-count reason only -- one train row added, no holdout row's content changed -- so the sealed 31 rows are byte-identical and the ordering claim is untouched. ONE entry was removed from trigger_eval_grandfather.json with this corpus. The branch's own earlier note claimed three removals (`security`, `form-handler`, `judge-security-auditor`); the latter two were already removed on the trunk by drain/local-gates-wired-20261013, which the 2026-10-12 entry's correction above records, so only `security` was left to remove and the merge kept exactly that one."
+        },
+        {
+            "date": "2026-10-14",
+            "scope": "skills",
+            "from": 0.47,
+            "to": 0.4733,
+            "reason": "road-to-account-surface-detector step 3.2 wired check_account_surface into launch-readiness AUTH area (and into the production-validator subagent, which carries no corpus), so check_routing_coverage required a corpus from the touched skill and it had none (141 -> 142 of 300). TEN cases, the 2026-10-14b shape: 5 exemplars of which one is German covering the go/no-go decision, the pre-merge checklist, the rollout plan with rollback criteria, the prelaunch diagnostic and the ops handoff; 3 near-misses that are the skill own WHEN-NOT routes (release-comms, finishing-a-development-branch, stakeholder-tradeoff); 2 counterexamples guarding launch and rollback outside a release. The seed rises to the live value; it may never be LOWERED. The partition is TRAIN: sha256(launch-readiness)[0:2] is 0x71 = 113, above the holdout ceiling of 51, so the sealed 31 rows are untouched and BOTH published train-side measurements are re-taken in the same change, after the skill body edit was on disk. One grandfather entry removed with the corpus: 159 -> 158 as check_trigger_eval_presence reads it, the shrink-only direction."
+        },
+        {
+            "date": "2026-10-16",
+            "scope": "skills",
+            "from": 0.4733,
+            "to": 0.4933,
+            "reason": "road-to-skills-that-arrive-when-called step 1.1 renamed the package frontmatter key context: large to context_window: large on the six skills that carried it (deep-reading-analyst, project-analysis-core, project-analysis-hypothesis-driven, project-analyzer, repomix-packer, universal-project-analysis), so the host-owned context key is free. check_routing_coverage requires a corpus from every touched skill and none of the six had one (142 -> 148 of 300). SIX cases each, smaller than the 2026-10-14b shape and stated as such: 3 exemplars of which one is German, 2 near-misses naming the neighbour each skill's own Do-NOT list hands off to, 1 counterexample. The seed rises to the live value; it may never be LOWERED. ONE ROW SEALS: deep-reading-analyst is 0x19 = 25, below the holdout ceiling of 51; the other five train. The sealed set moves 31 -> 32 and the train set 111 -> 116. BOTH published train-side measurements were re-taken after every skill edit was on disk: routing-body-signal-verdict.json still harmful (false activation +5.829 pp against the +2.0 pp guard, delta-recall +1.94 pp against the 5.0 pp bar, McNemar p 0.4445, train corpora 116, cases 1116, catalogue 300); delivery-set-measurement-2026-08-31.json precision@5 80.6 %, recall@5 61.552 %, false activation@5 15.301 %. Six grandfather entries removed with the corpora: 158 -> 152, the shrink-only direction."
+        },
+        {
+            "date": "2026-10-16",
+            "scope": "skills",
+            "from": 0.4933,
+            "to": 0.5033,
+            "reason": "road-to-steps-the-skill-cannot-skip steps 1.2 and 2.1 repaired reference links in design-review and roadmap-management and aligned skill-reviewer's split rule, so check_routing_coverage required a corpus from each touched skill and none of the three had one (148 -> 151 of 300). TEN cases each, the 2026-10-14b shape: 5 exemplars of which one is German, 3 near-misses, 2 counterexamples. The seed rises to the live value; it may never be LOWERED. TWO ROWS SEAL: design-review is 0x1d = 29 and roadmap-management 0x07 = 7, below the holdout ceiling of 51; skill-reviewer is 0x51 = 81 and trains. The sealed set moves 32 -> 34 and the train set 116 -> 117. BOTH published train-side measurements were re-taken after every skill edit was on disk: routing-body-signal-verdict.json still harmful (false activation +5.776 pp against the +2.0 pp guard, delta-recall +2.269 pp against the 5.0 pp bar, McNemar p 0.3616, train corpora 117, cases 1127, catalogue 300); delivery-set-measurement-2026-08-31.json precision@5 80.645 %, recall@5 61.082 %, false activation@5 15.162 %. Three grandfather entries removed with the corpora: 152 -> 149, the shrink-only direction."
+        },
+        {
+            "date": "2026-10-18",
+            "scope": "skills",
+            "from": 0.5033,
+            "to": 0.52,
+            "reason": "RECONSTRUCTED 2026-10-22 by the 17.0.0 self-review, because the change that moved the seed added no row and the chain jumped 0.5033 -> 0.52 unrecorded. git log -S'\"skills\": 0.52' names 3a9b54d4c (#2449, brand checkability), which authored corpus files for content-funnel-design, gtm-launch, messaging-architecture, release-comms and voice-and-tone-design (151 -> 156 of 300). Recorded from the commit, not re-measured on that tree."
+        },
+        {
+            "date": "2026-10-18",
+            "scope": "skills",
+            "from": 0.52,
+            "to": 0.5216,
+            "reason": "road-to-type-with-a-witness Phase 4 added the `type-design` skill, which moved the DENOMINATOR 300 -> 301 -- the ratio-falls-two-ways case the _comment names. The repair is the corpus, not the seed: the skill shipped its own evals/triggers.json in the same change (156 -> 157 of 301), so the ratio ROSE across the increase. 12 cases: 6 exemplars of which one is German, 5 near-misses naming the neighbours and 1 counterexample. sha256('type-design')[0:2] is 0x43 = 67, above the holdout ceiling of 51, so it trains (121 -> 122) and the sealed set stays at 35. BOTH published train-side measurements were re-taken after every skill edit was on disk: routing-body-signal-verdict.json still harmful (false activation +5.73 pp against the +2.0 pp guard, delta-recall +3.67 pp against the 5.0 pp bar, McNemar p 0.1214, train corpora 122, cases 1175, catalogue 301); delivery-set-measurement-2026-08-31.json precision@5 80.81 %, recall@5 59.77 %, false activation@5 14.76 %. The seed rises to the live value; it may never be LOWERED."
+        },
+        {
+            "date": "2026-10-18",
+            "scope": "skills",
+            "from": 0.5216,
+            "to": 0.5548,
+            "reason": "road-to-steps-the-skill-cannot-skip AC-1 repaired dead SKILL.md links in ten skills that carried no corpus, so check_routing_coverage required one from each (157 -> 167 of 301). TEN cases each: 5 exemplars of which one is German, 3 near-misses, 2 counterexamples. ONE ROW SEALS: condense-memory is 0x01 = 1, below the holdout ceiling of 51; the other nine train. The sealed set moves 35 -> 36 and the train set 122 -> 131. BOTH published train-side measurements were re-taken after every skill edit was on disk: routing-body-signal-verdict.json still harmful (false activation +5.636 pp against the +2.0 pp guard, delta-recall +3.106 pp against the 5.0 pp bar, McNemar p 0.1768, train corpora 131, cases 1265, catalogue 301); delivery-set-measurement-2026-08-31.json precision@5 80.793 %, recall@5 60.093 %, false activation@5 14.815 %. Ten grandfather entries removed with the corpora, the shrink-only direction. The seed rises to the live value; it may never be LOWERED."
+        },
+        {
+            "date": "2026-10-19",
+            "scope": "skills",
+            "from": 0.5548,
+            "to": 0.5581,
+            "reason": "road-to-a-canvas-the-code-owns step 7.3 added one sentence to playwright-testing's SKILL.md, so check_routing_coverage required a corpus from the touched skill, which had none (167 -> 168 of 301). TEN cases: 5 exemplars of which one is German, 3 near-misses (playwright-architect, mobile-e2e-strategy, api-testing), 2 counterexamples. sha256('playwright-testing')[0:2] is 0x61 = 97, above the holdout ceiling of 51, so it trains (131 -> 132) and the sealed set stays at 36. BOTH published train-side measurements were re-taken after the skill edit was on disk: routing-body-signal-verdict.json still harmful (false activation +5.751 pp against the +2.0 pp guard, delta-recall +2.928 pp against the 5.0 pp bar, McNemar p 0.2018, train corpora 132, cases 1275, catalogue 301); delivery-set-measurement-2026-08-31.json precision@5 80.952 %, recall@5 60.247 %, false activation@5 14.696 %. One grandfather entry removed with the corpus, the shrink-only direction. The seed rises to the live value; it may never be LOWERED."
+        },
+        {
+            "date": "2026-10-20",
+            "scope": "skills",
+            "from": 0.5581,
+            "to": 0.5615,
+            "reason": "road-to-an-analysis-family-that-deepens-itself step 6.2b renamed the source door analyze:repo -> analyze:reference, which rewrote two routing-away links in competitive-positioning's SKILL.md, so check_routing_coverage required a corpus from the touched skill, which had none (168 -> 169 of 301). SEVEN cases: 3 exemplars of which one is German, 3 near-misses taken from that skill's own When-to-use routing-away list (analyze-reference, upstream-contribute, dcf-modeling), 1 counterexample. sha256('competitive-positioning')[0:2] is 0x21 = 33, BELOW the holdout ceiling of 51, so the partition rule SEALS it: the sealed set moves 36 -> 37 and the train set stays at 132. The two published train-side measurements were therefore NOT re-taken, and that is the partition rather than a skipped step -- both are computed over the TRAIN corpora, this growth adds none and edits none, so routing-body-signal-verdict.json (still harmful; train corpora 132, cases 1275, catalogue 301) and delivery-set-measurement-2026-08-31.json (precision@5 80.952 %, recall@5 60.247 %, false activation@5 14.696 %) carry over byte-identical inputs and unchanged figures. The seed rises to the live value; it may never be LOWERED."
+        },
+        {
+            "date": "2026-10-21",
+            "scope": "skills",
+            "from": 0.5615,
+            "to": 0.5714,
+            "reason": "road-to-security-fixes-carried-to-the-merge and road-to-advisories-heard-the-same-day edited composer-packages (a Composer audit section), dependency-upgrade (the security-fix procedure) and docker (an example image pin), so check_routing_coverage required a corpus from each touched skill (169 -> 172 of 301). Ten cases each: 5 exemplars of which one is German, 3 near-misses, 2 counterexamples. All three TRAIN (0x53, 0x5a, 0xd5, above the ceiling of 51): the sealed set stays at 37, the train set moves 132 -> 135, and both train-side measurements were re-taken in the same change (routing-body-signal-verdict.json still harmful, +5.77 pp false activation; delivery-set-measurement-2026-08-31.json precision@5 80.85 %). The seed rises to the live value; it may never be LOWERED."
+        },
+        {
+            "date": "2026-10-24",
+            "scope": "skills",
+            "from": 0.5714,
+            "to": 0.5748,
+            "reason": "road-to-a-claim-that-is-not-a-key 4.2 edited mcp-builder (a per-tool authority block and two authority questions), so check_routing_coverage required a corpus from the touched skill (172 -> 173 of 301). Ten cases: 5 exemplars of which one is German, 3 near-misses, 2 counterexamples. It TRAINS (0x7e, above the ceiling of 51): the sealed set stays at 37, the train set moves 135 -> 136, and both train-side measurements were re-taken in the same change (routing-body-signal-verdict.json still harmful, +5.56 pp false activation; delivery-set-measurement-2026-08-31.json recall loss 39.31 pp). The seed rises to the live value; it may never be LOWERED."
+        },
+        {
+            "date": "2026-10-25",
+            "scope": "skills",
+            "from": 0.5748,
+            "to": 0.5847,
+            "reason": "road-to-closing-the-gaps-a-comparison-named 2.1 added behavioural evals to judge-bug-hunter, judge-test-coverage and judge-code-quality, so check_routing_coverage required a corpus from each touched skill (173 -> 176 of 301). Eleven cases each: 6 exemplars of which one is German, 3 near-misses, 2 counterexamples. judge-test-coverage SEALS (0x1a = 26 < 51): the sealed set moves 37 -> 38; the other two TRAIN (0x77, 0xd6), so the train set moves 136 -> 138, and both train-side measurements were re-taken in the same change (routing-body-signal-verdict.json still harmful, +5.17 pp false activation; delivery-set-measurement-2026-08-31.json recall loss 38.54 pp). The seed rises to the live value; it may never be LOWERED."
+        },
+        {
+            "date": "2026-10-26",
+            "scope": "skills",
+            "from": 0.5847,
+            "to": 0.5914,
+            "reason": "road-to-tells-a-near-miss-can-refute 5.4 edited readme-writing and readme-writing-package (a cross-pack link named instead of linked), so check_routing_coverage required a corpus from each touched skill (176 -> 178 of 301). Eleven cases each: 5 exemplars of which one is German, 5 near-misses, 1 counterexample. readme-writing-package SEALS (0x02 = 2 < 51): the sealed set moves 38 -> 39; readme-writing TRAINS (0x78), so the train set moves 138 -> 139, and both train-side measurements were re-taken in the same change (routing-body-signal-verdict.json still harmful, +5.12 pp false activation; delivery-set-measurement-2026-08-31.json recall loss 38.55 pp). The seed rises to the live value; it may never be LOWERED."
+        },
+        {
+            "date": "2026-10-26",
+            "scope": "skills",
+            "from": 0.5914,
+            "to": 0.5947,
+            "reason": "road-to-database-keys-that-hold 1.3 edited laravel-migration (template without a boolean index or a project-specific block), so check_routing_coverage required its corpus (178 -> 179 of 301). Eleven cases: 6 exemplars of which one is German, 3 near-misses, 2 counterexamples; its grandfather line is gone. It TRAINS (0x94), so both train-side measurements were re-taken in the same change (routing-body-signal-verdict.json still harmful, +5.08 pp false activation; delivery-set-measurement-2026-08-31.json recall loss 38.36 pp). The seed rises to the live value; it may never be LOWERED."
+        },
+        {
+            "date": "2026-10-27",
+            "scope": "skills",
+            "from": 0.5947,
+            "to": 0.6013,
+            "reason": "road-to-database-relational-modeling 2.2 gave migration-architect a corpus and removed its grandfather line and step 4.8 touched multi-tenancy, so check_routing_coverage required both corpora (179 -> 181 of 301). Nine cases each: 4 exemplars of which one is German, 3 near-misses, 2 counterexamples. multi-tenancy SEALS (0x12 = 18 < 51): the sealed set moves 39 -> 40. Step 2.6 also extended database's corpus by two modeling exemplars. migration-architect and database TRAIN (0x36, 0x35), so both train-side measurements were re-taken in the same change (routing-body-signal-verdict.json still harmful, +4.90 pp false activation; delivery-set-measurement-2026-08-31.json recall loss 38.75 pp). The seed rises to the live value; it may never be LOWERED."
+        },
+        {
+            "date": "2026-10-27",
+            "scope": "skills",
+            "from": 0.6013,
+            "to": 0.608,
+            "reason": "road-to-a-prompt-that-deepens-not-widens 1.1-1.3 edited prompt-optimizer and verify-completion-evidence, so check_routing_coverage required both corpora (181 -> 183 of 301). Ten cases each: 5 exemplars of which one is German, 3 near-misses, 2 counterexamples; both grandfather lines are gone. Both TRAIN (0x94, 0xcd), so both train-side measurements were re-taken in the same change (routing-body-signal-verdict.json still harmful, +4.97 pp false activation; delivery-set-measurement-2026-08-31.json recall loss 39.05 pp). The seed rises to the live value; it may never be LOWERED."
+        },
+        {
+            "date": "2026-10-27",
+            "scope": "skills",
+            "from": 0.608,
+            "to": 0.6213,
+            "reason": "Inbox round 2026-10-bf step J.7a edited context-document, mcp, sentry-integration and systematic-debugging, so check_routing_coverage required their corpora (183 -> 187 of 301); all four grandfather lines are gone. mcp and systematic-debugging SEAL (0x10 = 16, 0x1e = 30 < 51): the sealed set moves 40 -> 42. context-document and sentry-integration TRAIN (0x56, 0xee), so both train-side measurements were re-taken in the same change (routing-body-signal-verdict.json still harmful, +4.76 pp false activation; delivery-set-measurement-2026-08-31.json recall loss 39.11 pp). The seed rises to the live value; it may never be LOWERED."
+        },
+        {
+            "date": "2026-10-29",
+            "scope": "skills",
+            "from": 0.6213,
+            "to": 0.6246,
+            "reason": "road-to-a-prompt-that-deepens-not-widens-carried edited refine-prompt, so check_routing_coverage required its corpus (187 -> 188 of 301). The seed rises so the gain cannot be given back silently."
+        },
+        {
+            "date": "2026-10-29",
+            "scope": "skills",
+            "from": 0.6246,
+            "to": 0.6279,
+            "reason": "road-to-a-correction-that-is-heard 2.3 touched standards-from-config, and a touched skill owes a corpus (188 -> 189 of 301). The seed rises so the gain cannot be given back silently; it may never be LOWERED."
+        },
+        {
+            "date": "2026-11-01",
+            "scope": "skills",
+            "from": 0.6279,
+            "to": 0.6379,
+            "reason": "Inbox round inbox-2026-11-a (archive/road-to-numbers-a-skill-can-stand-behind) touched dcf-modeling, laravel-dto and runway-cognition, and a touched skill owes a corpus (189 -> 192 of 301). The seed rises so the gain cannot be given back silently; it may never be LOWERED."
+        },
+        {
+            "date": "2026-11-02",
+            "scope": "skills",
+            "from": 0.6379,
+            "to": 0.6391,
+            "reason": "road-to-a-film-built-from-time added the `code-film` skill with its own evals/triggers.json, so numerator and denominator both rose (192/301 -> 193/302). The seed rises so the gain cannot be given back silently; it may never be LOWERED."
+        },
+        {
+            "date": "2026-11-02",
+            "scope": "skills",
+            "from": 0.6391,
+            "to": 0.6457,
+            "reason": "Inbox round 2026-11-i edited emit-tickets and technical-specification, which then owed corpora; both now carry evals/triggers.json (193/302 -> 195/302). The seed rises so the gain cannot be given back silently; it may never be LOWERED."
+        },
+        {
+            "date": "2026-11-02",
+            "scope": "skills",
+            "from": 0.6457,
+            "to": 0.6469,
+            "reason": "road-to-a-founder-interview-that-ends-in-a-plan (owner decision OQ-61) added the `founder-idea-interview` skill with its own evals/triggers.json, so numerator and denominator both rose (195/302 -> 196/303). The seed rises so the gain cannot be given back silently; it may never be LOWERED."
+        },
+        {
+            "date": "2026-11-03",
+            "scope": "skills",
+            "from": 0.6469,
+            "to": 0.6502,
+            "reason": "Round inbox-2026-11-p wrote the character-consistency corpus (196 -> 197 of 303). The seed rises so the gain cannot be given back silently; it may never be LOWERED."
+        },
+        {
+            "date": "2026-11-03",
+            "scope": "skills",
+            "from": 0.6502,
+            "to": 0.6535,
+            "reason": "Round inbox-2026-11-r touched song-to-script and wrote its corpus (197 -> 198 of 303). The seed rises so the gain cannot be given back silently; it may never be LOWERED."
+        },
+        {
+            "date": "2026-11-03",
+            "scope": "skills",
+            "from": 0.6667,
+            "to": 0.67,
+            "reason": "Round inbox-2026-11-u wrote the hiring-loop-design corpus and removed it from the grandfather allowlist (202 -> 203 of 303). The seed rises so the gain cannot be given back silently; it may never be LOWERED."
+        },
+        {
+            "date": "2026-11-30",
+            "scope": "skills",
+            "from": 0.67,
+            "to": 0.6711,
+            "reason": "road-to-a-design-canvas-that-round-trips added the `design-canvas-roundtrip` skill with its own evals/triggers.json, so numerator and denominator both rose (203/303 -> 204/304). The seed rises so the gain cannot be given back silently."
+        }
+    ]
+}

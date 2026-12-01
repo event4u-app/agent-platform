@@ -1,0 +1,27 @@
+---
+type: "auto"
+tier: "3"
+description: "Symfony work (DI, bundles, Doctrine, Messenger, voters, console) — route to symfony-workflow"
+triggers:
+  - keyword: "symfony"
+  - keyword: "doctrine"
+  - keyword: "twig"
+  - keyword: "messenger"
+routes_to:
+  - "skill:symfony-workflow"
+workspaces: [engineering]
+packs: [symfony]
+trust:
+  level: professional
+install:
+  default: false
+  removable: true
+obligation_frequency: "none"
+---
+
+# Symfony Routing
+
+**Iron Law.** Symfony-flavoured PHP → `symfony-workflow`. Discriminator: entry point and router, not the dependency list — `symfony/*` with no skeleton marker is the third verdict.
+
+Body migrated to `skill:symfony-workflow`. Disambiguates the laravel ↔ symfony-workflow cluster head per `docs/contracts/adr-architectural-consensus-mechanism.md`.
+Trigger-set above activates this routing on demand, independent of the discipline profile (ADR-110).

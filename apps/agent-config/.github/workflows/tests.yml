@@ -1,0 +1,1064 @@
+name: Tests
+
+on:
+  # Inert: the owner rejected a merge queue on 2026-11-07 — do not enable one
+  # (agents/evidence/owner-directives/2026-11-07-no-merge-queue.md). PR-only steps are
+  # already guarded by `github.event_name == 'pull_request'` or an empty
+  # `github.base_ref`, the same path workflow_dispatch takes.
+  merge_group:
+    types: [checks_requested]
+  # No `paths:` on pull_request: `Tests result` must REPORT on every PR to be
+  # requirable (docs/contracts/branch-protection-policy.md § The path-filter
+  # trap). The same path list now lives in src/scripts/ci_select_tests.ts
+  # (`CODE_PATHS`) and gates the jobs from inside, so a docs-only PR still costs
+  # one selection job, not the matrix.
+  pull_request:
+    branches: [main, master]
+  push:
+    branches: [main, master]
+    paths:
+      - "src/scripts/**"
+      - "tests/**"
+      - "src/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - "vite.config.ts"
+      - "vitest.config.ts"
+      - "eslint.config.js"
+      - "Taskfile.yml"
+      - "taskfiles/**"
+      - "setup.sh"
+      - ".github/workflows/tests.yml"
+  # Manual re-trigger from the Actions UI / `gh workflow run tests.yml`.
+  # Needed because the path filter sometimes skips a synchronize event
+  # even when scripts/** or tests/** changed (observed on PR #34).
+  workflow_dispatch:
+
+# Cancel superseded runs on the same ref. Saves ~7min per re-push on
+# the install-tests matrix and keeps the queue depth low so fresh
+# pushes don't sit behind stale ones.
+concurrency:
+  # A merge_group run gets its own group and is never cancelled: two queue
+  # entries share no ref-level staleness, and cancelling one drops it from
+  # the queue. push and pull_request keep the ref group and cancellation.
+  group: ${{ github.workflow }}-${{ github.event_name == 'merge_group' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+
+# Read-only token. The repository default is write, and these jobs run
+# untrusted inputs (planted SVG fixtures in a real browser among them).
+permissions:
+  contents: read
+
+jobs:
+  platform-scope:
+    # Which macOS legs this run requests (council 2026-10-22, decision A,
+    # agents/evidence/council/ci-macos-tier-and-static-diagnostic-2026-10-22.md).
+    # A pull request whose diff cannot reach platform behaviour runs node-tests,
+    # golden and svg-witness on ubuntu only; install, install-aux,
+    # collector-lifecycle and workspace keep their macOS legs regardless. Every
+    # other event, label `ci:macos`, and any diff ci_platform_scope cannot read
+    # or calls platform-sensitive get both OSes. The decision is written to the
+    # job summary so a skipped macOS leg that later fails on `push: main` is
+    # traceable to the PR that skipped it — the escape threshold the council set.
+    name: Platform scope
+    runs-on: ubuntu-latest
+    outputs:
+      os_list: ${{ steps.scope.outputs.os_list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '22'
+      - name: Classify the diff
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          LABELED: ${{ contains(github.event.pull_request.labels.*.name, 'ci:macos') }}
+        run: |
+          scope=full
+          if [ "$EVENT" = "pull_request" ] && [ "$LABELED" != "true" ]; then
+            scope="$(node --experimental-strip-types src/scripts/ci_platform_scope.ts --base "origin/$BASE_REF" | sed -n 's/^macos=//p')"
+          fi
+          if [ "$scope" = "tier" ]; then
+            echo 'os_list=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'os_list=["ubuntu-latest","macos-26"]' >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo "### Platform scope: macOS ${scope}"
+            echo "event=${EVENT} label ci:macos=${LABELED}"
+            if [ "$scope" = "tier" ]; then
+              echo "Skipped on macOS: node-tests ×4, golden, svg-witness (they run on push: main)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  select-tests:
+    # Which Vitest files can this diff reach? (src/scripts/ci_select_tests.ts;
+    # contract: docs/contracts/ci-test-selection.md). A pull request is measured
+    # against its base branch, a merge-queue entry against the queue's base SHA.
+    # Since 2026-11-25 the selection governs the macOS legs only — Linux runs the
+    # whole suite on every PR, so a green PR is green on main for every
+    # single-change break on Linux. `push: main`, workflow_dispatch and the label
+    # `ci:full-tests` run macOS in full too.
+    name: Select tests
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.select.outputs.mode }}
+      node_files: ${{ steps.select.outputs.node_files }}
+      node_shards: ${{ steps.select.outputs.node_shards }}
+      node_shard_total: ${{ steps.select.outputs.node_shard_total }}
+      code: ${{ steps.select.outputs.code }}
+      golden: ${{ steps.select.outputs.golden }}
+      workspace: ${{ steps.select.outputs.workspace }}
+      browser: ${{ steps.select.outputs.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '22'
+      - name: Select the reachable test files
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full-tests') }}
+        run: |
+          args=(--full)
+          if [ "$EVENT" = "pull_request" ] && [ "$FULL_LABEL" != "true" ]; then
+            args=(--base "origin/$BASE_REF")
+          elif [ "$EVENT" = "merge_group" ] && [ -n "$QUEUE_BASE" ]; then
+            args=(--base "$QUEUE_BASE")
+          fi
+          node --experimental-strip-types src/scripts/ci_select_tests.ts "${args[@]}" > /dev/null
+
+  install-tests:
+    # test_install.sh runs each of 35 tests in its own mktemp dir,
+    # invoking install.sh which symlinks hundreds of skill/rule/command
+    # files. Wall-clock dominated by fs ops — sharded across 4 matrix
+    # jobs so each shard runs ~9 tests, then --parallel 9 fans those
+    # out concurrently within the shard. Default nproc on macOS-arm64
+    # runners returns only 3, leaving cycles on the table; with only
+    # 9 tests/shard the fs contention that hurt at the un-sharded
+    # -P 8 setting is no longer a concern.
+    #
+    # macOS runs it as ONE unsharded job. GitHub-hosted macOS is capped at 5
+    # concurrent jobs and every macOS job in this workflow queues for a slot
+    # (PR #2569: 5.7-33 min); four 1-2 min shards bought four queue entries.
+    # The -P 8 contention note above is the risk this trades against, so the
+    # job's runtime is recorded in docs/contracts/ci-cost-budget.md and the
+    # shards come back if it costs more than the slots it frees.
+    #
+    # Release-PR skip: docs/contracts/release-pr-gating.md § Cut surface —
+    # a release PR (head branch `release/X.Y.Z`) touches only that
+    # contract's allowlist, which admits no install script and no test
+    # source. It does admit the npm manifests, which every job consumes —
+    # the contract's § Cut surface row says what covers them on the release
+    # path. The list lives there, not here: a copy of it in this comment
+    # went stale once already. release-validation.yml
+    # is the kept surface for release PRs; push: main + workflow_dispatch
+    # stay unconditional.
+    needs: select-tests
+    if: ${{ !startsWith(github.head_ref, 'release/') && needs.select-tests.outputs.code == 'true' }}
+    name: Install Script Tests (${{ matrix.os }}, ${{ matrix.slice }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, slice: shard 1/4, shard: '1/4' }
+          - { os: ubuntu-latest, slice: shard 2/4, shard: '2/4' }
+          - { os: ubuntu-latest, slice: shard 3/4, shard: '3/4' }
+          - { os: ubuntu-latest, slice: shard 4/4, shard: '4/4' }
+          - { os: macos-26, slice: unsharded, shard: '' }
+    env:
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      # The installer is now TypeScript (install.ts via tsx); the bridges stage
+      # + skill-registration probe resolve node_modules/.bin/tsx. Without a
+      # local install, resolve_tsx_bin falls back to `npx tsx`, whose on-the-fly
+      # fetch fails offline (esbuild ENOENT). Provide node_modules up front.
+      - name: Install dependencies (provides node_modules/.bin/tsx for the installer)
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: Run install.sh integration tests (${{ matrix.slice }})
+        run: bash tests/test_install.sh --parallel 9
+
+  install-aux-tests:
+    # Orchestrator + key-contract + one-liner smoke. Smaller suites
+    # (orchestrator ~40 tests, keys <2s each, one-liner ~15s) so a
+    # single job per OS hits the 1–2 min target without sharding.
+    #
+    # Release-PR skip per docs/contracts/release-pr-gating.md — release
+    # PRs don't touch the orchestrator, key installers, or setup.sh.
+    needs: select-tests
+    if: ${{ !startsWith(github.head_ref, 'release/') && needs.select-tests.outputs.code == 'true' }}
+    name: Install Aux Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      # The installer is now TypeScript (install.ts via tsx); without a local
+      # install, resolve_tsx_bin falls back to `npx tsx` whose fetch fails
+      # offline (esbuild ENOENT). Provide node_modules up front.
+      - name: Install dependencies (provides node_modules/.bin/tsx for the installer)
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      # The committed dist/install/install.mjs is the raw-source consumer
+      # bridge runner (node, no tsx) used by setup.sh. Rebuild it and assert
+      # no drift — a stale bundle ships old install behavior to consumers.
+      # Scope note: esbuild only, so this covers install.mjs and NOT the tsc
+      # output in the same directory — that is the static-checks job's
+      # "Committed build output is fresh (dist/install/)" gate.
+      - name: Install bundle is fresh (dist/install/install.mjs)
+        run: |
+          npm run build:install-bundle
+          drift="$(git status --porcelain -- dist/install/)"
+          if [ -n "$drift" ]; then
+            echo "::error::dist/install/install.mjs is stale. Run 'npm run build:install-bundle' and commit the result."
+            echo "$drift"
+            exit 1
+          fi
+
+      # The six skill entry points ship as committed single-file bundles, so a
+      # consumer can start them with the one runtime the install proves
+      # present. A source edit without a rebuild would ship old behaviour
+      # under a path the skill still teaches — the same class as the step
+      # above, and the reason that step exists.
+      - name: Skill-script bundles are fresh (src/skills/*/scripts/*.mjs)
+        run: |
+          npm run build:skill-scripts
+          # --porcelain, not `git diff`: a new entry point whose bundle was
+          # never committed is untracked, and `git diff` does not see it.
+          drift="$(git status --porcelain -- 'src/skills/*/scripts/*.mjs')"
+          if [ -n "$drift" ]; then
+            echo "::error::Skill-script bundles are stale or missing. Run 'npm run build:skill-scripts' and commit the result."
+            echo "$drift"
+            exit 1
+          fi
+
+      # road-to-feedback-9.2.0-followups Phase 4: three 9.1 commits each
+      # manually rebuilt this bundle to strip a leaked build-machine path
+      # (worktree-relative, repo-relative, and full /Users/<name>/... module
+      # comments). This makes that class fail the build instead.
+      - name: Install bundle has no build-machine path leakage
+        run: ./scripts-run src/scripts/check_bundle_path_leakage
+
+      # road-to-consistent-rule-scoping: importing a maintainer CLI into the
+      # installer bundles its module-level `process.exit()`, and a CLI entry
+      # guard comparing import.meta.url to argv[1] evaluates TRUE inside a
+      # bundle — killing a consumer install after the payload is written. The
+      # behavioural smoke caught it only post-push, on all four legs.
+      - name: Installer imports no module-level process.exit()
+        run: ./scripts-run src/scripts/check_installer_import_purity
+
+      - name: Run install orchestrator integration tests
+        # Default nproc on macOS-arm64 runners returns 3, bottlenecking
+        # the ~40-test orchestrator suite. Explicit -P 8 keeps wall-clock
+        # under 90s without the fs contention seen in larger suites.
+        run: bash tests/test_install_orchestrator.sh --parallel 8
+
+      - name: Run install_openai_key.sh + install_anthropic_key.sh contract tests
+        # Tiny suites (<2s each) — folded into one step so the per-step
+        # overhead doesn't dwarf the actual work.
+        run: |
+          bash tests/test_install_openai_key.sh
+          bash tests/test_install_anthropic_key.sh
+
+      - name: One-liner entrypoint smoke tests (setup.sh + npx wrapper)
+        # Phase-2 smoke test for road-to-simplicity-and-everywhere.
+        # Builds a local tarball, points both setup.sh and the npm wrapper
+        # at it via AGENT_CONFIG_TARBALL_URL=file://, and asserts that
+        # `.claude/` populates and `.agent-settings.yml` renders.
+        run: bash tests/test_one_liner_entrypoints.sh
+
+  node-tests:
+    # Consolidates TypeScript CLI/UI tests (Phase 5.2 of
+    # typescript-cli-and-local-gui-foundation) and the installer-package
+    # tests (Phase 3.1/6 of monorepo-phase-3-typescript-installer, ADR-016)
+    # into one runner. Both share the same OS matrix, Node version, and
+    # root `npm ci` — merging halves checkout + setup-node + npm ci cost
+    # per OS without losing diagnostic clarity (step names remain
+    # distinct). The installer package shares the root node_modules via
+    # npm-hoisting for @inquirer/prompts, commander, js-yaml, vitest,
+    # typescript; no separate `npm ci` is required inside the package
+    # directory. `build` chains SIX targets (package.json:78) — cli,
+    # install-bundle, hooks, mcp-bundle, cli-delegate, ui — so the previous
+    # explicit build:cli + build:ui + build triple was a no-op duplicate;
+    # collapsed to a single build invocation.
+    #
+    # THE LINUX LEG, AND IT IS NOT SELECTED. Every pull request runs the whole
+    # suite here, exactly as push: main does. Test selection made a PR green
+    # that main then failed: replayed on 2026-11-25, 15 of 19 red push:main runs
+    # failed a suite the PR never ran (tree-wide invariants, subprocess and data
+    # paths the static graph does not follow). Decided by a 10-agent arena the
+    # same day; selection now governs only `node-tests-macos` below
+    # (docs/contracts/ci-test-selection.md).
+    name: Node Tests (ubuntu-latest, shard ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    # Release-PR skip per docs/contracts/release-pr-gating.md § Cut surface.
+    # The allowlist DOES admit five paths under src/ — pack and domain
+    # metadata, their READMEs, the settings-template pin — but no TypeScript
+    # and no test source, so ESLint, tsc, vitest and prepack-check have
+    # nothing new to prove. The contract's enumeration is the list; it is
+    # deliberately not copied here.
+    if: ${{ !startsWith(github.head_ref, 'release/') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Vitest is core-saturated on a single runner (the subprocess suites
+        # spawn ./agent-config / tsx heavily), so the wall clock is
+        # total-CPU-work ÷ cores. `--shard=N/4` fans the file set across 4
+        # parallel runners. The golden-replay suite — the single
+        # heaviest cluster — is pulled into its OWN job (`golden-tests`) and
+        # EXCLUDED here, because vitest shards by file COUNT not duration and
+        # would otherwise clump the golden files into one > 2 min bucket.
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          # 22: Vitest 5 declares `engines: ^22.12.0 || ^24.0.0 || >=26.0.0`, and the
+          # package floor is `engines.node >=22.6.0` since 17.0.0 (ADR-290).
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies (hoists installer toolchain)
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: Build discovery manifest (gitignored; cli-e2e reads it)
+        # `agent-config commands ls/explain` and the cli-e2e suite read
+        # dist/discovery/discovery-manifest.json — a generated artefact
+        # absent from CI checkouts. Built via the TypeScript builder
+        # (scripts-run → tsx); needs node_modules, so it runs after npm ci.
+        run: ./scripts-run src/scripts/build_discovery_manifest --write --quiet
+
+      # FFmpeg, for `tests/scripts/ai_video_stitch_flags.test.ts`. Steps 6.4
+      # and 6.5 of road-to-unknowns-that-say-so open every clip before concat
+      # and measure the output after it, so those cases decode real video and
+      # skip with a reason where ffmpeg is absent. Decision D7 binds the
+      # install to the same change as the checks, and this is it.
+      #
+      # LINUX ONLY, and that is a cost decision rather than an oversight: the
+      # matrix is 2 OSes x 4 shards, `brew install ffmpeg` is minutes on a
+      # macOS runner, and the suite shards by file count so the stitch file
+      # lands on an unpredictable shard — every shard would have to pay it.
+      # The cases skip on macOS with their recorded reason and run on all four
+      # ubuntu shards, which is coverage of the behaviour on every pull
+      # request at roughly no cost.
+      #
+      # The guard makes it free when the image already ships ffmpeg, which is
+      # not assumed either way here.
+      #
+      # Bounded and non-fatal: the apt install hung twice on 2026-10-22 until
+      # the run was cancelled. Without ffmpeg the stitch cases skip with their
+      # reason, so a stalled mirror costs those cases, never the shard.
+      - name: FFmpeg (stitch suite decodes real video; skipped where present)
+        if: runner.os == 'Linux'
+        timeout-minutes: 4
+        continue-on-error: true
+        run: command -v ffmpeg >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
+
+      # ── Root TS CLI + UI ───────────────────────────────────────────
+      # ESLint / typecheck / prepack are whole-tree gates with nothing to
+      # shard — they live in the dedicated `static-checks` job (runs once,
+      # not per OS × shard) so no vitest shard carries their ~40s and every
+      # shard is build + vitest only.
+      - name: Build (dist/cli + UI bundle)
+        # `build` chains six targets (package.json:78), not two. Every shard
+        # needs dist/ — the subprocess suites spawn `./agent-config` →
+        # dist/cli/agent-config.js.
+        run: npm run build --silent
+
+      - name: Vitest (shard ${{ matrix.shard }}/4, heavy suites excluded)
+        # `--` forwards flags to vitest; each runner executes a deterministic
+        # quarter of the file set. The subprocess-heavy clusters (golden +
+        # workspace) hash-clump into one over-budget shard regardless of shard
+        # count, so they are excluded here and run in the dedicated
+        # `golden-tests` / `workspace-tests` jobs below. (There has never been a
+        # `heavy-tests` job; the name this comment used to carry named nothing.)
+        #
+        # The exclusion does NOT make the shards balanced, and this comment used
+        # to claim it did. Measured over 50 successful `main` runs on 2026-08-18:
+        # shard 3/4 averages 357 s ubuntu / 516 s macOS against 147–164 s for its
+        # three siblings, so it is 2.3× the others and over the 5-min per-job
+        # ceiling. The driver is `tests/scripts/build_proof.test.ts`, which is
+        # NOT excluded here and spawns nothing — its cost is `render()` at ~54 s
+        # a call. Folding the two dedicated jobs back in was evaluated against
+        # these figures and rejected; the arithmetic and the revisit-if live in
+        # docs/contracts/ci-cost-budget.md § Fold-back decision, 2026-08-18.
+        #
+        # VITEST_BALANCED_SHARDS=1 replaces the count split with a duration
+        # split from tests/timing-manifest.json (tests/_lib/balanced-sequencer.ts),
+        # refreshed from a CI run by `plan_test_shards --run <id> --write`.
+        # Replayed on run 39643700286's own timings, the slowest shard's summed
+        # test time drops from 685 s to 539 s on ubuntu and 1089 s to 899 s on
+        # macOS; every file still runs in exactly one shard. First CI run with it
+        # (PR #2577, run 39709319417): ubuntu node-test jobs 5m14s-6m12s, ratio
+        # 1.19 against the 2.3 recorded above.
+        #
+        env:
+          VITEST_BALANCED_SHARDS: '1'
+          SHARD: ${{ matrix.shard }}/4
+        run: |
+          npm run test:ts --silent -- \
+            --shard="$SHARD" \
+            --exclude 'tests/golden/**' \
+            --exclude 'tests/server/workspace.test.ts' \
+            --exclude 'tests/scripts/collector_lifecycle.test.ts' \
+            --exclude 'tests/scripts/cli/python/**'
+
+  node-tests-macos:
+    # The macOS leg of `node-tests` (steps and exclusions mirror it; a test pins
+    # the Vitest command equal). Selected, because macOS is the long pole and
+    # GitHub-hosted macOS is capped at 5 concurrent jobs: platform scope decides
+    # whether a PR needs macOS at all (council 2026-10-22, decision A), and the
+    # selection decides which files. push: main, workflow_dispatch, `ci:macos`
+    # and `ci:full-tests` run it in full. A macOS-only red that reaches main
+    # after a green PR is the residual this split accepts.
+    name: Node Tests (macos-26, shard ${{ matrix.shard }}/${{ needs.select-tests.outputs.node_shard_total }})
+    needs: [platform-scope, select-tests]
+    runs-on: macos-26
+    if: ${{ !startsWith(github.head_ref, 'release/') && contains(needs.platform-scope.outputs.os_list, 'macos-26') && needs.select-tests.outputs.node_shards != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # 1-4 shards: four on a full run, fewer when the selection is small
+        # enough that a shard's fixed setup cost outweighs the parallelism.
+        shard: ${{ fromJSON(needs.select-tests.outputs.node_shards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies (hoists installer toolchain)
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: Build discovery manifest (gitignored; cli-e2e reads it)
+        run: ./scripts-run src/scripts/build_discovery_manifest --write --quiet
+
+      - name: Build (dist/cli + UI bundle)
+        run: npm run build --silent
+
+      - name: Vitest (shard ${{ matrix.shard }}/${{ needs.select-tests.outputs.node_shard_total }}, heavy suites excluded)
+        # On a targeted run NODE_FILES carries the selected paths (positional
+        # filters, word-split on purpose); on a full run it is empty and the
+        # whole file set runs.
+        env:
+          VITEST_BALANCED_SHARDS: '1'
+          SHARD: ${{ matrix.shard }}/${{ needs.select-tests.outputs.node_shard_total }}
+          NODE_FILES: ${{ needs.select-tests.outputs.mode == 'targeted' && needs.select-tests.outputs.node_files || '' }}
+        run: |
+          # shellcheck disable=SC2086
+          npm run test:ts --silent -- \
+            --shard="$SHARD" \
+            --exclude 'tests/golden/**' \
+            --exclude 'tests/server/workspace.test.ts' \
+            --exclude 'tests/scripts/collector_lifecycle.test.ts' \
+            --exclude 'tests/scripts/cli/python/**' \
+            $NODE_FILES
+
+  static-checks:
+    # Whole-tree gates that have nothing to shard: ESLint, tsc --noEmit, and
+    # the prepack compiled-bin shape check. Run once (ubuntu only — all three
+    # are OS-independent) instead of on every node-tests shard, so no vitest
+    # shard's wall clock carries their ~40s and the check dedups across OSes.
+    name: Static Checks (ESLint · typecheck · prepack)
+    runs-on: ubuntu-latest
+    needs: select-tests
+    if: ${{ !startsWith(github.head_ref, 'release/') && needs.select-tests.outputs.code == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          # The two test gates below are DIFF-SCOPED — they resolve a base ref
+          # and diff against it. At the default depth 1 no parent is fetched,
+          # `git diff` fails, and the gate exits 2 rather than reporting a
+          # verdict. Depth 0 the way `consistency.yml`'s gate job does it, and
+          # set here rather than fetched inside a step for the same reason that
+          # workflow records: a fetch inside the steps re-introduces the
+          # auth-extraheader race.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies (hoists installer toolchain)
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: ESLint (src/**/*.ts)
+        run: npm run lint:ts --silent
+
+      - name: Typecheck (tsc --noEmit)
+        run: npm run typecheck --silent
+
+      - name: MCP catalog drift (--strict)
+        # Phase 3 of road-to-credible-install: consumer_tool_catalog.json is
+        # generated FROM the tool registry (ALLOWLIST in mcp_server/tools.ts
+        # + STUB_TOOLS in mcp_server/tool_catalog_source.ts) — a hand-edit
+        # or an un-regenerated registry change both fail this gate red.
+        run: ./scripts-run src/scripts/build_mcp_catalog --strict
+
+      - name: Test delta on a code change
+        # A diff that touches production code and touches no test at all. It
+        # cannot see whether the test came first or tests the thing that changed
+        # — both are judgements a diff does not carry — so it proves an ABSENCE,
+        # which is the half that is mechanically decidable. The escape is the
+        # `test-delta-acknowledged` PR label, an owner action outside the diff
+        # under review rather than a file an agent can widen inside it.
+        run: ./scripts-run src/scripts/check_test_delta --quiet
+
+      - name: No silent test weakening
+        # A test file that asserts less after the diff than before, or gains a
+        # skip, with no independent-verdict artefact in the same diff. Counts are
+        # NET: editing an assertion removes one line and adds another, and a gate
+        # that reds every legitimate test edit gets its exemption widened until it
+        # finds nothing.
+        run: ./scripts-run src/scripts/check_test_weakening --quiet
+
+      - name: CLI registry ↔ evaluator budget sync
+        # A registry entry added without moving cli_help_command_count (budget +
+        # committed record) only WARNS on main and BLOCKS the next release —
+        # the 9.15.0 failure mode. This fails the registering PR instead.
+        run: ./scripts-run src/scripts/check_cli_registry_budget_sync
+
+      - name: Build (dist/cli + UI bundle)
+        # prepack-check asserts the chmod +x hook applied by build:cli.
+        run: npm run build --silent
+
+      # dist/install/ is a TRACKED, npm-shipped tree (package.json `files`), and
+      # the build above emits tsc output straight into it — but nothing asserted
+      # the committed output still derives from src/install/. Two drift classes
+      # shipped to consumers before PR #1052 caught them by hand: rule_scope.js
+      # built without the `roles` scope dimension (so the shipped build ignored
+      # `rule_roles` while the source honoured it), and three sources
+      # (agentSwitchDetection, agentSwitchProfile, wizardDismissals) with no
+      # compiled counterpart at all.
+      #
+      # Neither was visible: the sibling "Install bundle is fresh" gate in
+      # install-aux-tests rebuilds only install.mjs via esbuild, so it never
+      # exercises the tsc side, and node-tests runs build:cli without asserting
+      # drift. `--porcelain` over `git diff --exit-code` on purpose — diff sees
+      # modified files only, and MISSING output is untracked, not modified.
+      # Free ride: this reuses the build already run above, no extra compile.
+      - name: Committed build output is fresh (dist/install/)
+        run: |
+          drift="$(git status --porcelain -- dist/install/)"
+          if [ -n "$drift" ]; then
+            echo "::error::dist/install/ no longer derives from src/install/. Run 'npm run build:cli' and commit the result."
+            echo "$drift"
+            git --no-pager diff -- dist/install/
+            exit 1
+          fi
+
+      - name: prepack-check (compiled bin shape + shipped-import completeness)
+        # Dry-run of the publish gate on every PR: also asserts every relative
+        # import reachable from the shipped src/ trees resolves to a file the
+        # package.json `files` whitelist actually ships (the 8.3.0
+        # ERR_MODULE_NOT_FOUND class — doctor/conformance crashed in the
+        # global install because src/install/ was never packed), and that
+        # every consumer-side lifecycle script target exists + ships (the
+        # 9.8.0 dead-postinstall class).
+        run: node src/scripts/prepack-check.mjs
+
+      - name: hook-latency bench gate (pre-registered budget, real path)
+        # Standing published gate (road-to-credible-install Phase 1;
+        # real-path flip: road-to-hook-latency-repair Phase 1): 50
+        # invocations per hook event via the EXACT command hooks.json
+        # installs (bash wrapper + shim probe + CLI), i.e. the path
+        # consumers actually pay — not the bare dist/hooks/dispatch.js
+        # bundle the old gate measured. p95 must meet
+        # src/config/hook-latency-budget.json and must not regress beyond
+        # regression_gate vs the recorded docs/hook-latency.json numbers
+        # (regression net applies only when the recorded invocation_path
+        # matches; absolute budgets always bind).
+        # --record-composite: A1.1 of road-to-per-turn-hook-economy-carry. The
+        # bench used to print the per-turn composite and discard it, which made
+        # per_turn_composite.arming_precondition ("at least 10 CI gate readings
+        # from at least 2 distinct runner sessions") impossible to evaluate in
+        # either direction. The reading is written BEFORE the ceiling comparison,
+        # so a run that fails the gate still contributes its number — a store
+        # holding only the passing runs is biased in the direction that makes a
+        # ceiling look met.
+        run: ./scripts-run internal/bench/core/bench_hook_latency --gate --via-cli --record-composite "$RUNNER_TEMP/composite-reading.jsonl"
+
+      - name: report the composite arming state (never gates)
+        # Reads the reading this job just wrote and says whether the precondition
+        # holds. It cannot hold from ONE run — that is the point: the output names
+        # the shortfall so the accumulation is visible per run instead of being
+        # discovered as a surprise when someone tries to arm the ceiling.
+        if: always()
+        # continue-on-error, deliberately: this step REPORTS, it does not gate. A
+        # bench run that failed before writing leaves no store, which the
+        # predicate reports as "not measured yet" and exits 0 on (D46); the bench
+        # step above is what fails the job in that case. A store that exists but
+        # is unreadable, malformed or empty still exits 1, which is the right
+        # behaviour for the predicate and the wrong reason to red this job.
+        continue-on-error: true
+        run: ./scripts-run src/scripts/check_composite_arming --store "$RUNNER_TEMP/composite-reading.jsonl"
+
+      - name: upload the composite reading
+        # Durability, and the honest boundary of this phase. A workflow cannot
+        # append to a tracked file without a push, so each run uploads its own
+        # single-record shard and the shards are concatenated into
+        # agents/evidence/hook-composite-readings.jsonl by whoever collects them.
+        # That collection step is NOT built here and is named in the roadmap
+        # rather than implied — a store nothing fills would be the mechanism this
+        # phase exists to avoid.
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: composite-reading-${{ runner.os }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/composite-reading.jsonl
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: hook-latency path comparison (diagnostic, never gates)
+        # Answers ONE question the gate above cannot: when the cli path misses
+        # 150 ms, is the path intrinsically that expensive, or did it REGRESS?
+        # road-to-hook-latency-repair closed on 2026-08-03 at cli p95 84 ms
+        # against this same budget; main now measures 117-152 ms and fails the
+        # gate outright on some runs. Those two numbers come from different
+        # runners weeks apart, so on their own they cannot separate a real
+        # regression from runner variance — and picking the wrong explanation
+        # is what a budget relaxation looks like when it is written up as a
+        # calibration fix.
+        #
+        # The discriminator is the BUNDLE path measured beside the cli path:
+        # dist/hooks/dispatch.js is recorded at p95 81 ms in
+        # docs/hook-latency.json. Bundle still ~81 while cli sits near 150 puts
+        # the growth in the wrapper the consumer pays (bash + shim probe + CLI
+        # startup); both risen together puts it in the dispatcher itself.
+        #
+        # Both legs run here, back to back, so they share a cache state and the
+        # comparison between THEM is symmetric. The gate above keeps its own
+        # position and conditions untouched — perturbing the measurement under
+        # dispute would defeat the point — and the delta between its cli number
+        # and this step's cli number reports the warm/cold effect for free.
+        #
+        # `always()` because the gate red is exactly the run whose numbers are
+        # worth having. Never gates: it prints, and a human reads it. Wiring a
+        # second budget here would re-introduce the moved-bar move this step
+        # exists to make unnecessary.
+        if: always()
+        # `continue-on-error` because "never gates" was a claim this step could not
+        # keep. It has no build of its own: `always()` makes it run after an earlier
+        # failure has SKIPPED the Build step, the bundle path then exits 2 on a
+        # missing `dist/hooks/dispatch.js`, and with the default `bash -e` shell that
+        # failed the job. Observed on run 32736574349, where a typecheck error
+        # produced TWO red steps — the real one, and this diagnostic reporting that it
+        # had nothing to measure. A diagnostic that turns one failure into two is
+        # worse than no diagnostic: it adds a line a reader has to rule out before
+        # reaching the cause. Now it prints what it can and never contributes a
+        # failure, which is what the comment above always said it did.
+        continue-on-error: true
+        run: |
+          echo "::group::bundle path — node dist/hooks/dispatch.js"
+          ./scripts-run internal/bench/core/bench_hook_latency
+          echo "::endgroup::"
+          echo "::group::cli path — the exact command hooks.json installs"
+          ./scripts-run internal/bench/core/bench_hook_latency --via-cli
+          echo "::endgroup::"
+
+      - name: publint (published-package shape)
+        # Release-gate addition (road-to-credible-install Phase 0): catches
+        # dead script targets / broken exports / files[] mistakes in the
+        # packed artifact structurally, on every PR instead of at publish.
+        run: npm run lint:publint --silent
+
+      - name: npm audit (runtime deps, high+)
+        # Standing audit gate (road-to-credible-install Phase 0): the same
+        # floor status as ci-green. Dev-only advisories do not block; the
+        # runtime dependency tree must stay free of high/critical findings.
+        run: npm audit --omit=dev --audit-level=high
+
+  golden-tests:
+    # Golden-transcript replay — 30 scenarios × `./agent-config` (dist/cli)
+    # spawn per cycle, split across 6 files (tests/golden/golden_replay*.test.ts)
+    # so vitest's fork pool runs them concurrently on a DEDICATED runner
+    # (~25 s local). Kept out of the sharded `node-tests` matrix because vitest
+    # shards by file COUNT not duration and would clump the golden files into
+    # one over-budget bucket (the observed 167 s shard-2 failure mode).
+    # Separate from `workspace-tests` on purpose: running both subprocess-heavy
+    # clusters in one job oversubscribed the fork pool and produced flaky
+    # spawn-timeout failures — each cluster gets its own runner.
+    #
+    # Linux on every PR; macOS only when the selection reaches the golden suite
+    # AND platform scope keeps macOS (the same split as node-tests / node-tests-macos).
+    name: Golden Tests (${{ matrix.os }})
+    needs: [platform-scope, select-tests]
+    runs-on: ${{ matrix.os }}
+    if: ${{ !startsWith(github.head_ref, 'release/') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.select-tests.outputs.golden == 'true' && needs.platform-scope.outputs.os_list || '["ubuntu-latest"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          # 22: Vitest 5 declares `engines: ^22.12.0 || ^24.0.0 || >=26.0.0`, and the
+          # package floor is `engines.node >=22.6.0` since 17.0.0 (ADR-290).
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies (hoists installer toolchain)
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: Build discovery manifest (gitignored; cli-e2e reads it)
+        run: ./scripts-run src/scripts/build_discovery_manifest --write --quiet
+
+      - name: Build (dist/cli + UI bundle)
+        # The golden suite spawns `./agent-config` → dist/cli/agent-config.js.
+        run: npm run build --silent
+
+      - name: Vitest (tests/golden — fork-parallel)
+        run: npm run test:ts --silent -- tests/golden
+
+  svg-witness-tests:
+    # The two suites that drive a REAL browser: the asset profile's engine
+    # readings and the five end-to-end SVG scenarios. Excluded from the sharded
+    # matrix and given a dedicated runner for one reason — Playwright's browser
+    # binaries are not on a GitHub-hosted runner, and installing Chromium on
+    # all eight shards to serve two files would pay that cost eight times.
+    #
+    # They are RUN rather than skipped, which is the point of the roadmap they
+    # come from: fill ratio, text fit against the resolved font family, a frame
+    # at a declared time and a hole that is actually near-white paint are
+    # readings no static check can take, and a witness that never executes in
+    # CI is the state that roadmap argues against. The absence path — no
+    # Playwright resolves, the manifest reads `unverified` and nothing reports a
+    # pass — is covered by `absent-path-reads-unverified`, which needs no
+    # browser and therefore stays in the sharded matrix with everything else.
+    #
+    # Linux on every PR; macOS only when the selection reaches a browser suite
+    # AND platform scope keeps macOS (the same split as node-tests / node-tests-macos).
+    name: SVG Witness Tests (${{ matrix.os }})
+    needs: [platform-scope, select-tests]
+    runs-on: ${{ matrix.os }}
+    if: ${{ !startsWith(github.head_ref, 'release/') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.select-tests.outputs.browser == 'true' && needs.platform-scope.outputs.os_list || '["ubuntu-latest"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          # 22, like every other job that invokes Vitest.
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies (hoists installer toolchain)
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: Install the Chromium the witness reads with
+        # Chromium only. The witness opens local files and takes readings; it
+        # needs no second engine, and `--with-deps` is the documented way to
+        # get the shared libraries a headless browser needs on a bare runner.
+        run: npx playwright install --with-deps chromium
+
+      - name: Build (dist/cli + UI bundle)
+        run: npm run build --silent
+
+      - name: Vitest (the browser witness)
+        # The env var is what puts these two files back: `vitest.config.ts`
+        # excludes them at the PROJECT level, because a `--exclude` flag does
+        # not reach a project's include set and the file runs anyway.
+        env:
+          AGENT_CONFIG_BROWSER_SUITES: '1'
+        run: >-
+          npm run test:ts --silent --
+          tests/cli/ui_render_asset_profile.test.ts
+          tests/cli/ui_render_film_capture.test.ts
+          tests/design-artifacts/svg_scenarios.test.ts
+          tests/cli/uiRenderInteract.test.ts
+          tests/cli/uiRenderRegion.test.ts
+          tests/cli/uiRender_geometry.test.ts
+          tests/scripts/design_slop_render_bench.test.ts
+          tests/scripts/ui_conformance_probe_sibling.test.ts
+          tests/scripts/web_launch_render_live.test.ts
+
+  collector-lifecycle:
+    # The five process-level lifecycle properties of the telemetry collector
+    # (road-to-supervised-telemetry-collector step 5.1, AC-8). Spawns real
+    # daemons — orphan behaviour, signal handling and file locking are process
+    # facts and a mocked suite proves none of them.
+    #
+    # PLATFORMS, NAMED, because the blocker `lifecycle-ci-runner-provisioning`
+    # requires this job to name them rather than leave them to be inferred:
+    #
+    #   macos-26  — the declared macOS row (per-user launchd). VERIFIED here.
+    #   Linux with a user session bus — the second declared supported row.
+    #                   NOT CERTIFIED, and not certifiable on a GitHub-hosted
+    #                   runner: ubuntu-latest has no user session bus, so it is
+    #                   the static-fallback row of the platform table, not the
+    #                   supported one. Running the suite there would produce a
+    #                   green tick that says nothing about `systemd --user`.
+    #
+    # "NOT CERTIFIED" rather than "NOT RUN", corrected on R2 round-2 finding 3:
+    # the suite is excluded from `node-tests` now, but the distinction is the
+    # honest one either way — whether the file executes somewhere and whether
+    # this project claims a platform from it are different questions, and only
+    # the second one is what AC-8 turns on.
+    #
+    # That split IS the AI council's decision of 2026-08-29 (UNANIMOUS, 2/2):
+    # option (b) — run on the one platform CI provides, record the other as
+    # unverified, and keep it out of release claims EVEN IF its static fallback
+    # appears to work. (a), provisioning a runner with a real user session bus,
+    # remains the target.
+    name: Collector Lifecycle (macos-26 — the macOS row only)
+    runs-on: macos-26
+    # Spawns real daemons with 90 s per-case timeouts, and runs the
+    # dispatcher-reaching suite twice for the parity comparison; a hang here
+    # would otherwise sit at the runner default (R2 round-2 finding 2).
+    timeout-minutes: 20
+    needs: select-tests
+    if: ${{ !startsWith(github.head_ref, 'release/') && needs.select-tests.outputs.code == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          # Node 24, not the repo-wide 22: the suite opens `node:sqlite`, which
+          # carries an ExperimentalWarning on 22 and does not exist before 22.5.
+          # Where it is absent `isStoreAvailable()` is false, `describe.runIf(STORE)`
+          # skips all seven cases, and `run_lifecycle_suite` reds on the skip — so
+          # as first authored (on 20) this job could never execute the properties
+          # it exists to certify.
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: Build discovery manifest (gitignored; the suites read it)
+        # R2 round-2 finding 2: this job runs vitest twice — once through
+        # `run_lifecycle_suite`, once through `check_static_parity`'s
+        # double run — and was the only vitest job in this workflow skipping the
+        # two preparation steps every other one performs. A test depending on
+        # the generated manifest or on `dist/` reds identically in both parity
+        # runs, and the gate then exits 1 on "one of the two runs is red".
+        run: ./scripts-run src/scripts/build_discovery_manifest --write --quiet
+
+      - name: Build (dist/cli + UI bundle)
+        run: npm run build --silent
+
+      - name: Run the lifecycle suite and write its evidence artifact
+        # Non-zero on a red suite, on ANY skipped case (AC-8: a skip is a
+        # failure on that platform, not an absence), and when not every named
+        # property passed.
+        run: ./scripts-run src/scripts/run_lifecycle_suite
+
+      - name: Consume the evidence in the SAME job
+        # R2 finding 1. The artifact used to be written here and read only by
+        # `check_supervision_claim_atomicity` in `rule-backstops.yml` — a
+        # different workflow, so a different filesystem, with no
+        # upload/download-artifact wiring and a gitignored file. The gate
+        # therefore always took its "no lifecycle evidence" branch and the
+        # AC-8/AC-9 chain was broken at the workflow boundary.
+        #
+        # Running the reader in the producing job is what closes it: this is the
+        # only place in CI where the artifact and the revision that produced it
+        # exist together. The gate in `rule-backstops.yml` stays — there it is
+        # correctly vacuous, because a checkout with no artifact and no
+        # present-tense supervision claim has nothing to refuse.
+        run: |
+          # The gate reads the artifact only after a present-tense supervision
+          # claim matches on a public surface, and none carries one — so on its
+          # own this step passes identically whether the artifact is correct,
+          # stale or absent (R2 round-5 finding 6). The assertions below are
+          # what actually exercise the producer -> reader link: the artifact
+          # exists, names this revision, and records real processes.
+          test -f internal/reports/supervision-lifecycle.json
+          node -e '
+            const fs = require("node:fs");
+            const { execFileSync } = require("node:child_process");
+            const ev = JSON.parse(fs.readFileSync("internal/reports/supervision-lifecycle.json", "utf8"));
+            const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+            const fail = (m) => { console.error("evidence chain: " + m); process.exit(1); };
+            if (ev.revision !== head) fail("revision " + ev.revision + " != HEAD " + head);
+            if (ev.processes_exercised !== true) fail("processes_exercised is not true");
+            if (!(ev.cases_run > 0) || ev.cases_skipped !== 0) fail("cases_run/skipped are not a clean run");
+            console.log("evidence chain: artifact matches HEAD and records " + ev.cases_run + " real-process cases");
+          '
+          ./scripts-run src/scripts/check_supervision_claim_atomicity
+
+      - name: Show the evidence artifact
+        # `always()` so a RED run still prints the artifact — which is exactly
+        # the run where its contents matter, and the step had no condition at
+        # all before.
+        if: always()
+        run: cat internal/reports/supervision-lifecycle.json || true
+
+      - name: Static-operation parity (AC-7)
+        # R2 finding 5: this gate was invoked by nothing — no workflow, no task,
+        # no package script. Its AC-7 evidence was a single hand-run that CI
+        # could not reproduce or regression-detect, which is the shape step 5.2
+        # argues against for the sibling suite.
+        #
+        # It runs the dispatcher-reaching suite twice (once with the collector
+        # present-but-off, once with it aliased away) and compares per-test
+        # verdicts. Placed here rather than in `task ci` because the double run
+        # is roughly a minute, which is not a per-change local gate; declared
+        # `ci_only` in `src/config/ci-local-parity.yml` with that reason and
+        # reachable on demand. The test count is deliberately not written here —
+        # it moves with the suite and the gate prints the live figure.
+        #
+        # The floor src/config/gate-coverage.yml declares for this gate is
+        # asserted HERE, from the output this step already produced, so the
+        # required Consistency job does not run both suites a second time
+        # (`floor_asserted_in` on the row). `shell: bash` gives pipefail, so
+        # the gate's own exit code still decides the step.
+        shell: bash
+        run: |
+          ./scripts-run src/scripts/check_static_parity --quiet | tee "$RUNNER_TEMP/static-parity.out"
+          ./scripts-run src/scripts/check_gate_coverage --from-output "$RUNNER_TEMP/static-parity.out" --only check_static_parity
+
+  workspace-tests:
+    # The workspace cluster: tests/server/workspace.test.ts + the cli/python
+    # workspace suite (each spawns `tsx src/cli/python/*.ts` per assertion).
+    # These `workspace*`-named files hash-clump into one node-tests shard
+    # regardless of shard count, so they run on their own DEDICATED runner
+    # (~12 s local, ~40 s CI). Separate from `golden-tests` to avoid
+    # over-subscribing the fork pool (see the flaky-spawn note there).
+    # Linux on every PR; macOS whenever the selection reaches the workspace
+    # suite (it never followed platform scope).
+    name: Workspace Tests (${{ matrix.os }})
+    needs: select-tests
+    runs-on: ${{ matrix.os }}
+    if: ${{ !startsWith(github.head_ref, 'release/') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.select-tests.outputs.workspace == 'true' && '["ubuntu-latest","macos-26"]' || '["ubuntu-latest"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          # 22: Vitest 5 declares `engines: ^22.12.0 || ^24.0.0 || >=26.0.0`, and the
+          # package floor is `engines.node >=22.6.0` since 17.0.0 (ADR-290).
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies (hoists installer toolchain)
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: Build discovery manifest (gitignored; cli-e2e reads it)
+        run: ./scripts-run src/scripts/build_discovery_manifest --write --quiet
+
+      - name: Build (dist/cli + UI bundle)
+        run: npm run build --silent
+
+      - name: Vitest (workspace suite — fork-parallel)
+        run: >-
+          npm run test:ts --silent --
+          tests/server/workspace.test.ts
+          tests/scripts/cli/python
+
+  # NOTE: windows-lockfile-export moved to
+  # .github/workflows/windows-lockfile-export.yml in
+  # road-to-optimized-ci-and-release-gates Phase C Step 1 — own
+  # workflow with a tight path-filter on scripts/install_global*.py,
+  # scripts/cmd_export.py, and the two test modules. Was previously
+  # firing on every PR touching scripts/**, even ones that never
+  # went near install_global (measured ~60-90 s wasted wall-clock
+  # on the Windows leg per such PR).
+
+  tests-result:
+    # One stable check name over the whole matrix. A required-set change can pin
+    # this instead of shard/OS names, which a matrix edit renames silently
+    # (docs/contracts/branch-protection-policy.md § why shard names are not
+    # required). Required since 2026-11-07 (ruleset 17749383). Skipped legs pass — they are
+    # skipped by their own `if:` (release PRs), not lost.
+    name: Tests result
+    runs-on: ubuntu-latest
+    if: always()
+    outputs:
+      all_skipped: ${{ steps.aggregate.outputs.all_skipped }}
+    needs:
+      - platform-scope
+      - select-tests
+      - install-tests
+      - install-aux-tests
+      - node-tests
+      - node-tests-macos
+      - static-checks
+      - golden-tests
+      - svg-witness-tests
+      - collector-lifecycle
+      - workspace-tests
+    steps:
+      - name: Every needed job passed or was skipped by its own condition
+        id: aggregate
+        # An all-skipped matrix is still green (the release-PR skip is
+        # intended), but it checked nothing, so the summary says so instead of
+        # letting "skipped" read as "passed".
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "needed job results: $RESULTS"
+          ran=0
+          skipped=0
+          for r in $RESULTS; do
+            case "$r" in
+              success) ran=$((ran + 1)) ;;
+              skipped) skipped=$((skipped + 1)) ;;
+              *) echo "::error::a needed Tests job ended '$r'"; exit 1 ;;
+            esac
+          done
+          if [ "$ran" -eq 0 ]; then
+            echo "all_skipped=true" >> "$GITHUB_OUTPUT"
+            echo "Tests result: nothing ran — all $skipped needed job(s) skipped." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "all_skipped=false" >> "$GITHUB_OUTPUT"
+          fi

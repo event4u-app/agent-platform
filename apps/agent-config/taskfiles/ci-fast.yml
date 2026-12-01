@@ -1,0 +1,2709 @@
+version: '3'
+
+tasks:
+  preflight:
+    silent: true
+    desc: |
+      Repo-content gates that CI runs and no local chain reached until 2026-07-30.
+      Measured 25.1s total (2026-08-06, including the two gates added that day;
+      15s at authoring 2026-07-30 — most of the drift is environment, the added
+      gates account for 1.1s of it) — affordable before a push, which is the
+      point: each of these turned a PR red for something local would have caught.
+      Deliberately EXCLUDES check_enforcement_coverage (30.7s measured): a pre-push
+      gate that doubles the hook teaches people to skip it. That one stays in the
+      full `task ci` and belongs in the post-CI loop.
+
+      THIS TASK DOES NOT HAVE PARITY WITH CI, AND IS NOT MEANT TO.
+      Measured 2026-08-12 (round 7): preflight reaches 22 gates; 209 CI-enforced
+      gates run neither here nor anywhere else this push runs locally. A green
+      preflight is a cheap pre-push filter, never a prediction that CI will be
+      green — three measured
+      "green locally, red remotely" cycles came out of reading it as one (the
+      Thin-Root char cap, the ratchet in the Node-Tests shard, derived-page
+      freshness).
+      This line previously read "Parity with CI is enforced by
+      `task check-ci-local-parity`". That checker compares CI against `task ci`,
+      which INCLUDES preflight — so it never inspected this task, and the sentence
+      claimed an authority nothing held. `check_ci_local_parity` now reports the
+      gap on every run; run `task ci` when you need the full set.
+    cmds:
+      # Before anything reads the tree: is the tree even current? Measured
+      # 2026-08-08 — a branch cut from a fetch at the start of a ninety-minute
+      # run pushed into a `main` that had moved twice, one of the merges
+      # shipping the same roadmap phase the branch was implementing. Every other
+      # gate here inspects local content and none of them can see that. It asks
+      # the SERVER rather than the tracking ref — comparing against the local ref
+      # would reproduce the stale reading that caused the incident.
+      # Up to THREE round trips, not one: a `gh pr list` to resolve WHICH base
+      # this branch's open PR actually targets; when there is no open PR — the
+      # common case on the /create-pr path — an `ls-remote --symref` for the
+      # server's default branch; then the `ls-remote` against the base itself.
+      # The last was always here (~0.3s); the other two were added because a
+      # hardcoded `main` reports a true-but-irrelevant green for any branch whose
+      # PR targets a release line or a parent PR, and because taking the default
+      # branch NAME from the local origin/HEAD reintroduces the stale-local-state
+      # failure the gate exists to catch.
+      # Budget: ~1-2s typical against the 25s pre_push_budget_seconds ceiling in
+      # src/config/ci-local-parity.yml. The WORST case is worth stating rather
+      # than averaging away: NETWORK_TIMEOUT_MS in the gate is 8s and bounds
+      # `git` as well as `gh`, so three hung calls spend 24s and stay under the
+      # ceiling by construction. Bounding `gh` alone was not enough — the two
+      # `ls-remote` calls went through an untimed `git`, so an unresponsive SSH
+      # remote could hang past any stated worst case.
+      # Fast failures (no `gh` -> ENOENT, no auth -> non-zero exit) return
+      # immediately; only an unresponsive endpoint reaches a timeout.
+      # Either way it degrades rather than fails: the run falls back to the repo
+      # default and SAYS SO, so an offline push is never blocked by the step.
+      # No-op in CI, where the forge owns mergeability.
+      - ./scripts-run src/scripts/check_branch_freshness --quiet
+      # Immediately after the freshness probe, and paired with it on purpose: that
+      # gate asks "is the branch behind its BASE", this one asks "does the open PR
+      # carry what is committed here, and did its green run against THIS head".
+      # Measured on PR #1391 — a fix committed locally while the PR still carried
+      # the failure, a green that had run against the pre-fix commit, and a branch
+      # behind its OWN remote after someone pressed Update branch. None of the
+      # three is visible from a green local gate, and all three make a CI fix look
+      # delivered when it is not. Degrades to exit 0 with the reason named when
+      # the remote cannot be observed; no-op where there is no open PR.
+      - ./scripts-run src/scripts/check_pr_ci_current --pre-push --quiet
+      # FIRST among the content gates, and the order is the whole point: this
+      # gate reads the host rule
+      # trees as they stand, and check_bridge_derivation below REGENERATES them.
+      # Run after it and the five-week-stale projection it exists to catch
+      # (.claude/rules holding 92 of 108 rules, last generated 2026-07-05) has
+      # already been repaired in-place and the check is a fixpoint. 0.7s measured.
+      - ./scripts-run src/scripts/check_rule_projection_integrity --quiet
+      # Byte-identity for every host OUTSIDE lean_projection.hosts
+      # (road-to-delivery-for-every-host 1.4). The gate above reads the trees as
+      # they stand and can see a stub in the wrong tree; it cannot see any other
+      # divergence, and the acceptance criterion is byte-identity. This one
+      # generates both projections into a temp root it owns and diffs them, so
+      # its position in the chain does not matter — it touches no tree here.
+      - ./scripts-run src/scripts/check_host_tree_parity --quiet
+      - ./scripts-run src/scripts/check_bridge_derivation
+      # Evidence artifacts added on this branch declare what KIND of evidence
+      # they are (road-to-release-review-p0 Phase 2). Diff-scoped against the
+      # resolved base ref, so it scans 0 and exits 0 on a branch that adds
+      # none — which is why it is deliberately absent from gate-coverage.yml
+      # (no honest `min_scanned` floor exists for it; same reason and same
+      # shape as check_rule_projection_integrity above). Its ledger half IS
+      # discharged, so check_gate_completeness counts it as an adopter.
+      - ./scripts-run src/scripts/lint_evidence_artifacts --quiet
+      # Detector corpus: every self-repair detector carries all three fixture
+      # classes AND every fixture behaves as its class says. Cheap (pure
+      # functions over a 22-entry YAML corpus, no I/O beyond the one read).
+      - ./scripts-run src/scripts/check_detector_corpus
+      # The kill-switch table's equality, which decayed within a day of shipping.
+      - ./scripts-run src/scripts/check_kill_switch_table
+      # One artefact, one layer (ADR-236). Binds HERE and not in CI on a measured
+      # fact rather than a preference: .claude/ is gitignored and no CI leg installs
+      # at user scope, so a CI run of this check finds ZERO layers and reports on a
+      # topology no contributor has. The overlap is a property of the developer
+      # machine. AI council 2/2 converged on preflight, and both seats attached the
+      # same condition — the binding must be provably live, because two gates in this
+      # exact area are weaker than they look: check_standing_rule_delivery sits in
+      # taskfiles/dev.yml and nothing runs it automatically, and
+      # check_rule_projection_integrity — which DOES run, here and in CI — is inert
+      # when .agent-tools.yml selects zero tools, so it passes without auditing.
+      # (An earlier version of this comment said both "report to nobody", which
+      # overstated the second: it reports, it just has nothing to report on.)
+      # That proof is
+      # tests/scripts/preflight_single_delivery_binding.test.ts.
+      # REPORT MODE, deliberately: the invariant is not true yet — Phase 2 of
+      # road-to-single-delivery ships the partition — so --enforce here would red
+      # every preflight on a defect nobody can currently fix, which is how a gate
+      # teaches people to skip it. The --enforce flip lands WITH Phase 2.
+      - ./scripts-run src/scripts/check_single_delivery --quiet
+      # One rule, one layer — the RULE half of ADR-236, across all five host
+      # directories (road-to-single-rule-layer Phase 4). Binds HERE for the same
+      # measured reason as the gate above: the comparison needs a global layer, and
+      # CI has none. It runs in CI too, where it prints "nothing compared" rather
+      # than a success line.
+      #
+      # ENFORCE, not report: unlike check_single_delivery above, this invariant IS
+      # true as of this change — all five directories measure 0 duplicated rules
+      # after one `task generate-tools`. A gate whose defect nobody can fix teaches
+      # people to skip it; a gate whose defect is one command away does not.
+      #
+      # If it reds on your checkout, the tree is stale rather than broken: run
+      # `task sync && task generate-tools` (that order) and re-run. It never reds on
+      # a host whose global layer it could not read — that case is skipped by name.
+      - ./scripts-run src/scripts/check_rule_layer_partition
+      # No shipped artefact may DIRECT a silent re-run — the mechanism was
+      # benchmarked and falsified (recursive-verification, TERMINAL 2026-07-28).
+      - ./scripts-run src/scripts/lint_never_silent
+      - ./scripts-run src/scripts/check_host_loadability --root .
+      # Per-host projection REACH — does each generated host tree carry anything,
+      # and when it does not, is the tool absent or the projection dead? The shape
+      # check above reports those two as the same green. LOCAL-only by declaration:
+      # a CI runner has no host tool installed, so every row would skip and the gate
+      # would scan nothing (road-to-skill-ecosystem-runtime-enforcement Phase 3.2).
+      - ./scripts-run src/scripts/check_host_loadability --reach --root .
+      - ./scripts-run src/scripts/check_bundle_path_leakage
+      - ./scripts-run src/scripts/check_installer_import_purity
+      # Directly after the two bundle gates above, and about the same artefact
+      # from the third angle: those two ask whether the COMMITTED bundle is
+      # clean and importable, this one whether it still matches the sources it
+      # is built from. Registry-driven, so the ADR evidence census rides along.
+      #
+      # Measured 2026-09-12: three separate incidents in ONE drain run — two ADR
+      # body edits that left the committed census stale, and a settings-schema
+      # description rewrite that left dist/install/install.mjs stale and took
+      # four CI jobs red. Every one of them already had a gate, and every one of
+      # those gates ran only in CI, so each cost a red run plus a fixup push.
+      # This is the same question asked before the push.
+      #
+      # DIFF-SCOPED, which is what makes it affordable here: it regenerates only
+      # a triple whose SOURCE this branch touched. 0.37s measured in the common
+      # case (nothing in scope, two triples skipped); the esbuild rebuild costs
+      # ~0.3s more and the census ~4s, and neither runs unless the branch
+      # actually edited that artefact's source.
+      - ./scripts-run src/scripts/check_generator_sync --quiet
+      - ./scripts-run src/scripts/check_backstop_debt
+      - ./scripts-run src/scripts/lint_topics_yaml
+      - ./scripts-run src/scripts/build_mcp_catalog --strict
+      - ./scripts-run src/scripts/check_cli_registry_budget_sync
+      - ./scripts-run src/scripts/check_safety_floor_untouched
+      - ./scripts-run src/scripts/check_no_new_legacy_path
+      - ./scripts-run src/scripts/check_kernel_rule_bundle
+      # ADR-268 § 4's replacement for the retired kernel tool-call deny. Cheap:
+      # it reads a name-only diff and, on the overwhelming majority of PRs,
+      # finds no kernel rule and no governance hook and exits at once.
+      - ./scripts-run src/scripts/check_kernel_edit_ratified
+      # The platform half of the same mechanism: the artifact records who
+      # reviewed, this checks the forge actually required anyone to. Same cheap
+      # shape — it consults the network only on a diff that already needs
+      # ratification, so an ordinary PR exits before the first API call.
+      - ./scripts-run src/scripts/check_platform_anchor
+      # Catches the one failure that is invisible to CI AND to the test suite:
+      # a self-hosted hook bundle older than the hook sources it bundles, i.e.
+      # the agent running a merged hook fix that was never built. On 2026-08-06
+      # four such fixes ran nowhere for a full session. Sub-second (38 stats).
+      # In CI it declares a loud no-op — a fresh checkout has no bundle — rather
+      # than passing silently on an invariant it never evaluated.
+      # The healer runs FIRST: the staleness the gate catches is a routine
+      # consequence of any hook-source merge (dist/ is untracked), and on
+      # 2026-08-09 it blocked the 9.28.0 release push. The healer rebuilds
+      # SAFELY (build to .new → probe the dispatcher → atomic rename), which
+      # removes the gate's documented never-build hazard; the gate behind it
+      # then verifies the fixpoint and still reds if the heal failed. In CI
+      # both are no-ops — a fresh checkout has no bundle.
+      - ./scripts-run src/scripts/rebuild_hook_bundle
+      - ./scripts-run src/scripts/check_hook_bundle_freshness
+      # Byte-equivalence behind the mtime check. The freshness gate compares
+      # ORDERING (every source older than the bundle); this compares BYTES
+      # (the bundle is what these sources produce). An mtime-preserving edit,
+      # a `touch` on the bundle, or a `cp -p` restore passes the first and
+      # fails the second — demonstrated 2026-08-21 with an edit that changed
+      # the dispatcher's digest while leaving its size and mtime untouched.
+      # NOT claimed: that the mtime gate missed the 2026-08-21 incident. It is
+      # pre-push and was not run; an ordinary edit would have reddened it.
+      # LOCAL-ONLY BY CONSTRUCTION: dist/hooks/ is untracked, so CI has no
+      # bundle to compare and declares a no-op. A green CI says nothing about
+      # the bundle a maintainer is actually executing — which is precisely the
+      # blind spot that cost the 2026-08-21 drain run its first hour.
+      # Cost, measured rather than assumed like its neighbours here: 0.27s /
+      # 0.27s / 0.26s over three consecutive runs (esbuild bundles this tree in
+      # ~22ms; the rest is process start). It runs unconditionally rather than
+      # only when the healer reports staleness, because staleness is exactly
+      # the mtime inference this gate exists to distrust.
+      - ./scripts-run src/scripts/check_hook_bundle_content
+      # What is INSIDE the bundle, which neither neighbour above asks: one YAML
+      # reader, and a byte ceiling. The mtime gate compares ordering and the
+      # content gate compares digests, so a second parser arriving for one
+      # concern — 95,846 bytes paid on every dispatch, 2026-10-01 — passed both
+      # and reached a release as an external review finding. Same argv as the
+      # `Consistency` workflow step, which is why this one is NOT declared
+      # local-only: it builds its own bundle rather than reading the untracked
+      # one, so it is not a CI no-op. Cost measured here: 0.35s over three runs.
+      - ./scripts-run src/scripts/check_hook_bundle_composition
+      - ./scripts-run src/scripts/lint_regression
+      # Same argv the CI `skill-lint` job runs. NOT chosen for speed — both
+      # forms are sub-second here (0.44s --changed / 0.52s --all, measured
+      # 2026-08-06) — but for argv parity and blast radius: `--all` would let
+      # a pre-existing finding anywhere in the tree block an unrelated push,
+      # which is how a pre-push gate teaches people to skip it. `--all` still
+      # runs in `task ci` via `lint-skills`.
+      # Its absence is what let a 226-char command description reach CI on
+      # 2026-08-06 — `validate_frontmatter` does not check the description
+      # cap, only the linter does, so no other preflight gate could catch it.
+      - ./scripts-run src/scripts/skill_linter --changed
+      # agents/index.md + docs/catalog.md embed artefact descriptions verbatim,
+      # so ANY description edit makes them stale — the consistency workflow says
+      # so in its own comment. Same 2026-08-06 PR reddened CI twice on the same
+      # one-line change: once for the cap, once for this drift. 0.69s measured.
+      - task: check-index
+      # The discovery scanner in STRICT mode, and it belongs here for the same
+      # reason `check-index` does: a new artefact's `packs:` value is a
+      # vocabulary question this change answers, and nothing else in preflight
+      # asks it. `validate_frontmatter` checks the SHAPE of the key, not whether
+      # the value names a pack that exists.
+      #
+      # Measured 2026-08-20: a new rule shipped `packs: [core]` — a real
+      # directory under src/packs/, so it read as plausible, and not a member of
+      # the discovery vocabulary. Every gate in this preflight passed. CI then
+      # failed FIFTEEN checks in 18-31s each, because `consumer-matrix.yml` runs
+      # this scanner with `--strict` and it aborts the job before the suite even
+      # starts. `consistency.yml` runs the same scanner WITHOUT `--strict` and
+      # says nothing, which is why the non-strict form here would have been
+      # theatre.
+      #
+      # ~1s, and the value is the failure mode it removes: a vocabulary typo
+      # currently costs a full red CI matrix and a fixup push, and it is
+      # invisible locally right up to that point.
+      - ./scripts-run src/scripts/build_discovery_manifest --write --strict {{.QUIET_FLAG}}
+      # Gate R1 + R2 (plan-governance) — pre-push layer; CI is authoritative.
+      # Exit 2 = degraded advisory (a broken gate never blocks its own fix).
+      - task: lint-plan-risk-register
+      - task: check-completion-review
+      # The PRESENCE half of the evidence-type contract, and it belongs here
+      # rather than in CI: an evidence artifact this change adds or modifies must
+      # declare what kind of evidence it is, which is a question about the change
+      # set. CI runs the same script with `--all` for the globally decidable half
+      # (a declared type must agree with its body). Splitting them is not
+      # duplication — the two halves have different scopes on purpose, and the
+      # changed-files mode has no trippable `scanned:` floor to register.
+      # Exit-2 shim, same as check-completion-review above: an internal error is
+      # warn-and-allow per the exit-code contract § 6, so a broken gate never
+      # blocks its own fix. Without it this was stricter LOCALLY than in CI —
+      # the one direction that teaches a contributor to skip the pre-push run.
+      - cmd: |
+          ./scripts-run src/scripts/lint_evidence_artifacts --quiet || {
+            rc=$?;
+            if [ "$rc" = "2" ]; then echo "⚠️  lint_evidence_artifacts: internal error — degraded advisory mode, allowing (exit-code contract §6)"; else exit "$rc"; fi;
+          }
+
+  check-ci-local-parity:
+    silent: true
+    desc: |
+      Fail when a gate runs in CI but no local chain reaches it, or runs locally and
+      in no workflow — unless declared with a reason in src/config/ci-local-parity.yml.
+      Both directions cost real defects; see the manifest header.
+    cmd: ./scripts-run src/scripts/check_ci_local_parity {{.QUIET_FLAG}}
+
+  check-ci-strict-superset:
+    silent: true
+    desc: |
+      Assert `ci-strict` still delegates to `ci` (`- task: ci` as its first gate
+      entry), which is what makes the strict tier a superset BY CONSTRUCTION.
+      The two lists were once maintained independently and drifted to six gates
+      that ran in `ci` and nowhere in `ci-strict` — a release gate proving less
+      than the everyday gate, invisible because check-ci-local-parity scopes
+      itself to the 'ci' and 'consistency' roots only.
+    cmd: ./scripts-run src/scripts/check_ci_strict_superset {{.QUIET_FLAG}}
+
+  lint-originality-shingles:
+    desc: "Re-skin detector — entity-masked 8-word shingle overlap across skills/personas/subagents. Report-only (calibration); arm with --threshold <pct> once the allowlist is seeded."
+    cmd: ./scripts-run src/scripts/lint_originality_shingles --top 10
+
+  lint-skills:
+    silent: true
+    desc: Lint all skills and rules
+    cmd: ./scripts-run src/scripts/skill_linter --all {{.QUIET_FLAG}}
+
+  lint-namespace:
+    silent: true
+    desc: |
+      Namespace contract gate (step-11 Phase 5.1). Enforces
+      `<stem>-<intent>` kebab-case + reserved-names list across
+      skills / rules / commands / personas. Contract:
+      docs/contracts/namespace.md.
+    cmd: ./scripts-run src/scripts/lint_namespace {{.QUIET_FLAG}}
+
+  lint-mcp-inventory:
+    silent: true
+    desc: |
+      MCP-tool inventory drift gate (step-11 Phase 5.3). Regenerates
+      docs/contracts/mcp-tool-inventory.md from the source-of-truth
+      catalog and fails if the on-disk file is stale. Run
+      `./scripts-run src/scripts/audit_mcp_tools --write` to refresh.
+    cmd: ./scripts-run src/scripts/audit_mcp_tools --check {{.QUIET_FLAG}}
+
+  lint-agent-security:
+    silent: true
+    desc: |
+      Agent-security self-audit (road-to-security-pillar.md P1). Runs the five
+      corpus linters — hidden-unicode, mixed-script-confusable,
+      instruction-smuggling, mcp-config-security, dangerous-frontmatter — over
+      src/ AND dist/agent-src/ (the shipped projection, so the scanned bytes are
+      the published bytes) under the false-positive containment convention
+      (docs/guidelines/agent-infra/security-lint-containment.md).
+      Supply-chain integrity gate for the suite's own shipped artifacts.
+    cmd: ./scripts-run src/scripts/lint_agent_security {{.QUIET_FLAG}}
+
+  lint-skills-strict:
+    silent: true
+    desc: Lint all skills and rules, warnings fail too
+    cmd: ./scripts-run src/scripts/skill_linter --all --strict-warnings
+
+  lint-skills-changed:
+    silent: true
+    desc: Lint changed skills and rules
+    cmd: ./scripts-run src/scripts/skill_linter --changed
+
+  lint-skills-json:
+    silent: true
+    desc: Lint all skills and rules with JSON output
+    cmd: ./scripts-run src/scripts/skill_linter --all --format json
+
+  lint-skills-report:
+    silent: true
+    desc: Generate quality report for all skills and rules
+    cmd: ./scripts-run src/scripts/skill_linter --all --report
+
+  lint-skills-pairs:
+    silent: true
+    desc: Check condensation quality between uncondensed and condensed pairs
+    cmd: ./scripts-run src/scripts/skill_linter --all --pairs --condensation-quality
+
+  skill-usage:collect:
+    silent: true
+    desc: |
+      Append exposure/mention records from Claude Code session jsonl into
+      agents/runtime/metrics/skill-usage.jsonl. Feeds step-2-skill-inventory-rationalization
+      Phase 1. Privacy-safe (SHA-256 prompt-prefix hashes, no bodies).
+    cmd: ./scripts-run src/scripts/skill_usage_collect {{.QUIET_FLAG}}
+
+  skill-usage:report:
+    silent: true
+    desc: |
+      Aggregate agents/runtime/metrics/skill-usage.jsonl into
+      agents/runtime/metrics/skill-usage-report.md (per-skill 30-day rolling window
+      with active / exposed-only / dead status), plus a second section over the
+      Class-A sink export at agents/runtime/metrics/telemetry-class-a.jsonl when
+      one is present (--sink). Baseline only — Phase 2 does the
+      rationalization decisions.
+    cmd: ./scripts-run src/scripts/skill_usage_report {{.QUIET_FLAG}}
+
+  skill-overlap:
+    silent: true
+    desc: |
+      Scan .agent-src.uncondensed/skills/*/SKILL.md frontmatter and body
+      symbol references; emit agents/runtime/metrics/skill-overlap.md with
+      strong (≥ 0.6) and candidate (≥ 0.30 token / ≥ 0.50 symbol) tiers.
+      Feeds step-2-skill-inventory-rationalization Phase 2 Step 3.
+    cmd: ./scripts-run src/scripts/skill_overlap {{.QUIET_FLAG}}
+
+  lint-skill-originality:
+    silent: true
+    desc: |
+      Anti-duplicate originality gate (road-to-competitive-borrow P1.1).
+      Scans src/skills/*/SKILL.md description+trigger Jaccard; same-domain
+      (shared packs:) pairs >= 0.6 are the would-fail class, advisory warns
+      >= 0.40. WARN-ONLY by default per adr-architectural-consensus-mechanism
+      (fail-the-build deferred until thresholds stable one full release cycle).
+      Allowlist: src/scripts/lint_skill_originality_allowlist.json (capped 20).
+      Promotion path: add --strict once thresholds are confirmed stable.
+    cmd: ./scripts-run src/scripts/lint_skill_originality {{.QUIET_FLAG}}
+
+  audit-skill-overlap:
+    silent: true
+    desc: |
+      BLOCKING gate (road-to-overlap-truth-and-skill-cut P6). Canonical
+      content cosine over src/skills/*/SKILL.md; prints the same-domain pair
+      table and rewrites agents/reports/skill-overlap.{json,md}.
+      Exit 1 = a same-pack pair at or above 0.70 with no reviewed
+      justification in src/scripts/audit_skill_overlap_allowlist.json
+      (capped 20 — crossing the cap means the threshold is wrong, not that the
+      corpus needs a 21st exception). Exit 3 = DEAD SCAN SCOPE, the defect this
+      task exists to make loud: the tool spent its whole life rooted at the
+      pre-ADR-051 source container and reported nothing for 287 skills.
+      Cross-pack pairs never block — that merge changes install shape.
+      --print-table survives --quiet on purpose; a report nobody sees is the
+      same silent green.
+    cmd: ./scripts-run src/scripts/audit_skill_overlap {{.QUIET_FLAG}} --print-table --strict
+
+  sweep-dead-scan-roots:
+    silent: true
+    desc: |
+      Full-population dead-scan-root sweep (road-to-gates-that-can-fail P1).
+      Scans every lint_*/audit_*/check_*/verify_* script for repo paths that do
+      not exist AND carry positive read evidence. Deliberately NOT in `task ci`:
+      it exits 1 on the 13 class-A findings currently in the tree, and a gate
+      that turns CI red on debt it did not create is the failure mode this track
+      exists to avoid. Wiring follows the dead-gate-finding-triage disposition.
+      Exit contract: 0 clean · 1 class-A findings · 2 self-test blind ·
+      3 ledger hygiene (stale/cap). Findings outrank hygiene.
+      Ledger: agents/evidence/sweep-dispositions.json (capped 15).
+    cmd: ./scripts-run src/scripts/sweep_dead_scan_roots {{.CLI_ARGS}}
+
+  lint-skill-descriptions:
+    silent: true
+    desc: |
+      Description-quality gate (ecosystem-harvest skill-quality-gates P1).
+      Scans src/skills/*/SKILL.md for four routing-breaking description
+      defects: desc≡name, verbatim duplicated trigger phrase, triggers all
+      substrings of the name, and no routing signal (no condition marker /
+      imperative-verb lead / specifics enumeration / example query).
+      Plus two POSITIVE checks scoped to clustered skills only — a skill the
+      canonical overlap tool pairs with a same-pack sibling at >= threshold
+      must name that sibling and must carry a quoted user phrase. Dormant
+      while the cluster set is empty; that scoping is what keeps a
+      quoted-phrase mandate from becoming corpus-wide noise.
+      Allowlist: src/scripts/lint_skill_descriptions_allowlist.json (capped 20).
+    cmd: ./scripts-run src/scripts/lint_skill_descriptions {{.QUIET_FLAG}}
+
+  lint-skill-scripts-readonly:
+    silent: true
+    desc: |
+      Read-only-by-default script gate (ecosystem-harvest skill-quality-gates P3).
+      A script under src/skills/*/scripts/** that mutates the filesystem must gate
+      the mutation behind an explicit flag (--writable/--apply/--write/--output/
+      --fix) or be allowlisted with a rationale
+      (src/scripts/lint_skill_scripts_readonly_allowlist.json, capped 20).
+    cmd: ./scripts-run src/scripts/lint_skill_scripts_readonly {{.QUIET_FLAG}}
+
+  lint-archived-skills:
+    silent: true
+    desc: |
+      Validate agents/evidence/archived-skills/ archive notes against the
+      contract in .agent-src.uncondensed/templates/skill-archive-note.md.
+      Fails if a note is missing required fields, a replacement slug
+      doesn't exist, an archived slug still has a live SKILL.md, or a
+      live skill cites an archived slug as replaced_by. Step-2 Phase 3.
+    cmd: ./scripts-run src/scripts/lint_archived_skills {{.QUIET_FLAG}}
+
+  ci:required-checks:
+    silent: true
+    desc: |
+      Print the required-check set the current branch will face on the
+      PR — per-PR-shape resolution (feature / release / docs-only) per
+      docs/contracts/branch-protection-policy.md. Pure preview, no
+      network, no spend. Useful before pushing to confirm the diff
+      stays within the release-PR allowlist.
+    cmd: ./scripts-run src/scripts/print_required_checks {{.CLI_ARGS}}
+
+  ci:status:
+    silent: true
+    desc: |
+      Assert the required-check set is green on the given branch (default
+      `main`). Wraps `gh run list`, filters phantom 0-job runs per
+      docs/contracts/ci-green-floor.md § Phantom 0-job runs, and exits
+      non-zero on any real red. Pass `--strict` to also fail on missing
+      checks (gate-mode for the freeze rule). Phase A Step 6 of
+      road-to-adoption-proof-and-ci-green.md.
+    cmd: ./scripts-run src/scripts/ci_status {{.CLI_ARGS}}
+
+  ci:time-ratio:
+    silent: true
+    desc: |
+      Report the CI-time / local-edit-time ratio per touched-path class
+      (doc / skill / test / meta / mixed) by sampling recent commits and
+      their GitHub Actions durations. Median > 5x for a frequent class
+      means that class needs a cheaper tier; < 3x across all classes
+      means the structural overhead is acceptable. Needs `gh` auth and
+      hits the network. Writes agents/reports/ci-time-ratio.json.
+      Pass --limit N / --branch NAME / --out PATH.
+    cmd: ./scripts-run src/scripts/ci_time_ratio {{.CLI_ARGS}}
+
+  adoption:status:
+    silent: true
+    desc: |
+      One-screen adoption dashboard: registry-submission status counts
+      from docs/distribution/registry-submissions.md, recruit-session
+      report count under agents/recruit-sessions/, latest required-check
+      colour on `main`. Phase C Step 6 of
+      road-to-adoption-proof-and-ci-green.md. Pass `--json` for the
+      machine-readable shape.
+    cmd: ./scripts-run src/scripts/adoption_status {{.CLI_ARGS}}
+
+  adoption:snapshot:
+    silent: true
+    desc: |
+      Append one row to agents/runtime/metrics/adoption-snapshots.jsonl
+      with the four public adoption signals (npm installs / version
+      distribution / GitHub stars / topic-search rank). Phase D Step 2
+      of road-to-adoption-proof-and-ci-green.md. Contract:
+      docs/contracts/adoption-signal-floor.md (local-only by default;
+      no consumer telemetry). Pass `--no-network` for a CI-side dry run.
+    cmd: ./scripts-run src/scripts/adoption_snapshot {{.CLI_ARGS}}
+
+  adoption:report:
+    silent: true
+    desc: |
+      Roll up agents/runtime/metrics/adoption-snapshots.jsonl into
+      agents/runtime/metrics/adoption-report.md (rolling 8-week window
+      per signal). Phase D Step 3 of
+      road-to-adoption-proof-and-ci-green.md. Mirrors the shape of
+      `task skill-usage:report`.
+    cmd: ./scripts-run src/scripts/adoption_report {{.CLI_ARGS}}
+
+  lint-bench:
+    silent: true
+    desc: |
+      Validate tests/eval/corpus-*.yaml against the contract in
+      docs/contracts/benchmark-corpus-spec.md (per-prompt schema,
+      composition gate). Then validate the A/B bench corpora
+      (ab-tracka.yaml, ab-trackb.yaml) and docs/benchmark.md shape
+      via scripts/lint_bench_ab.py. Step-4 Phase 1 Step 3 +
+      Phase 5 Step 3. Then score every v2 fixture task in arms that did
+      no work, plus its reference patch (check_bench_task_validity --gate). Then
+      the showcase pages against their bundles (render_showcase --check) and
+      the artifact graders against their planted pairs (bench_artifact_selftest).
+    cmds:
+      - ./scripts-run src/scripts/lint_bench_corpus {{.QUIET_FLAG}}
+      - ./scripts-run src/scripts/lint_bench_ab {{.QUIET_FLAG}}
+      - ./scripts-run src/scripts/check_bench_task_validity --gate {{.QUIET_FLAG}}
+      - ./scripts-run src/scripts/render_showcase --check
+      - ./scripts-run internal/bench/core/bench_artifact_selftest
+
+  lint-skills-regression:
+    silent: true
+    desc: Compare lint results between current branch and main (detect regressions)
+    cmd: ./scripts-run src/scripts/lint_regression --baseline main
+
+  lint-rule-tiers:
+    silent: true
+    desc: Validate that every rule under .agent-src.uncondensed/rules/ declares a `tier:` frontmatter key with a known value
+    cmd: ./scripts-run src/scripts/lint_rule_tiers {{.QUIET_FLAG}}
+
+  lint-command-tiers:
+    silent: true
+    desc: Validate that every slash command declares a `visibility:` frontmatter key (visible/advanced/internal) — see docs/contracts/command-surface-tiers.md. The integer `tier:` alias this gate is named for was removed in road-to-tier-removal Phase 4; the gate id is kept so the Taskfile entry, the contract, and CI keep resolving.
+    cmd: ./scripts-run src/scripts/lint_command_tiers {{.QUIET_FLAG}}
+
+  lint-ghostwriter-source:
+    silent: true
+    desc: "Enforce ghostwriter storage tiers — package fixtures must be allowlisted + fictional; consumer-tree profiles must not be fictional (see docs/contracts/ghostwriter-schema.md)"
+    cmd: ./scripts-run src/scripts/lint_ghostwriter_source {{.QUIET_FLAG}}
+
+  lint-media-policy-linkage:
+    silent: true
+    desc: "Enforce structural reachability of media governance policies — every agents/settings/policies/media/*.md (except README) must be linked from a skill, rule, or sibling policy (see agents/settings/policies/media/README.md § Enforcement model)"
+    cmd: ./scripts-run src/scripts/lint_media_policy_linkage {{.QUIET_FLAG}}
+
+  lint-adapter-tier:
+    silent: true
+    desc: "Every media adapter header reading `# Lifecycle: stable` must resolve to a dated row in agents/evidence/ai-video/trace-index.json inside 180 days, every manifest smoke_trace id must resolve, and the generated tier table in docs/contracts/provider-lifecycle.md § 5 must match the tree (see docs/contracts/provider-lifecycle.md § 5)"
+    cmd: ./scripts-run src/scripts/lint_adapter_tier {{.QUIET_FLAG}}
+
+  lint-eval-fixture-citations:
+    silent: true
+    desc: "Every design-artifact eval fixture id must be cited by a contract, guideline, skill, rule, or test — an uncited fixture is an eval nobody runs (see tests/design-artifacts/eval-fixtures.md § Notes)"
+    cmd: ./scripts-run src/scripts/lint_eval_fixture_citations {{.QUIET_FLAG}}
+
+  lint-rule-skill-pack-reach:
+    silent: true
+    desc: "Report where a rule and the skills it routes to cannot arrive in the same install — unreachable-route (obligation without artefact) and unrouted-skill (artefact with no routing rule). ADVISORY: exit 0 while the finding set is non-empty; promote with --strict once it is (see src/rules/design-review-after-ui-write.md § pack asymmetry)"
+    cmd: ./scripts-run src/scripts/lint_rule_skill_pack_reach {{.QUIET_FLAG}}
+
+  lint-ui-stack-bundles:
+    silent: true
+    desc: "Enforce the UI-track verb→skill-bundle map — every bundle member must resolve to a real skill, and a pack-agnostic lane (incl. the `plain` fallback) must name only stack-neutral skills (see docs/contracts/ui-track-flow.md § implement → apply)"
+    cmd: ./scripts-run src/scripts/lint_ui_stack_bundles {{.QUIET_FLAG}}
+
+  lint-glama-drift:
+    silent: true
+    desc: "Fail if internal/glama/README.md no longer documents the literal commands internal/glama/build|run actually run (see internal/glama/README.md)"
+    cmd: ./scripts-run src/scripts/lint_glama_drift {{.QUIET_FLAG}}
+
+  lint-persona-governance:
+    silent: true
+    desc: "Enforce per-domain specialist cap (≤ 2) from .agent-src.uncondensed/rules/persona-governance.md; citation floor surfaced as warning (see scripts/lint_persona_governance.py)"
+    cmd: ./scripts-run src/scripts/lint_persona_governance {{.QUIET_FLAG}}
+
+  lint-subagent-determinism:
+    silent: true
+    desc: "Enforce the ADR-109 subagent-v1 guarantees the schema mini-validator cannot express (schema_version / discovery.visible const, tools uniqueItems, name↔stem match + global uniqueness) over src/subagents/*.md"
+    cmd: ./scripts-run src/scripts/lint_subagent_determinism {{.QUIET_FLAG}}
+
+  lint-rule-budget:
+    silent: true
+    desc: Enforce kernel-bucket + per-rule size caps (Council R2 amendments) and the auto-bucket growth ratchet — see road-to-kernel-and-router.md P5.1 and road-to-design-fidelity-proof Phase 3
+    # Both flags on ONE invocation, deliberately. The kernel check bounds nine
+    # rules; the auto check bounds the other 107, which carry ~93 % of the
+    # estate's rule prose and were measured by this script and gated by nothing.
+    # A second task step would be a new gate `check_ci_local_parity` has to be
+    # told about, for two checks over one measurement.
+    cmd: ./scripts-run src/scripts/measure_rule_budget --kernel-budget-check --auto-budget-check
+
+  lint-handoffs:
+    silent: true
+    desc: Validate cross-wing handoff graph from senior-tier skills' `## Related Skills` blocks (no cycles, no dangling refs, no tier mismatch) — see docs/contracts/cross-wing-handoff.md
+    cmd: ./scripts-run src/scripts/lint_handoffs {{.QUIET_FLAG}}
+
+  lint-hook-manifest:
+    silent: true
+    desc: Validate scripts/hook_manifest.yaml — concern scripts exist, platform/event names are known, no orphan trampolines
+    cmd: ./scripts-run src/scripts/lint_hook_manifest
+
+  lint-surface-matrix:
+    silent: true
+    desc: Validate src/config/surface-matrix.yml — every USER_SCOPE_PATHS tool has an entry, scope paths match, duplicate classes carry converge actions (docs/contracts/surface-matrix.md)
+    cmd: ./scripts-run src/scripts/lint_surface_matrix
+
+  lint-marketplace-install:
+    silent: true
+    desc: |
+      Plugin-side completeness check (Phase 6 of road-to-hooks-actually-fire-in-consumers).
+      Every command in hooks/hooks.json must resolve to a real dispatcher
+      subcommand in scripts/_dispatch.bash. Does NOT check consumer-side
+      scaffolding — that's the runtime dispatch-issues.jsonl job.
+    cmd: ./scripts-run src/scripts/lint_marketplace_install_completeness
+
+  lint-hook-concern-budget:
+    silent: true
+    desc: P3.3 — concerns-per-event budget + fail_closed Tier-1 gate. Warn-only until hooks.concern_budget.hard_fail flips
+    cmd: ./scripts-run src/scripts/lint_hook_concern_budget
+
+  lint-showcase-sessions:
+    silent: true
+    desc: Gate docs/showcase.md ↔ docs/showcase/sessions/ — every reference resolves to a file with frontmatter + metrics block
+    cmd: ./scripts-run src/scripts/lint_showcase_sessions
+
+  lint-projection-fidelity:
+    silent: true
+    desc: Probe per-tool projection fidelity (Phase 4.2 of step-1-v2-feedback-followup) — see docs/contracts/multi-tool-projection-fidelity.md
+    cmd: ./scripts-run src/scripts/probe_projection_fidelity
+
+  audit-descriptions:
+    silent: true
+    desc: Audit skill descriptions for pushy-description pattern compliance (worst 15)
+    cmd: ./scripts-run src/scripts/audit_skill_descriptions
+
+  audit-descriptions-full:
+    silent: true
+    desc: Audit skill descriptions (full list of all flagged)
+    cmd: ./scripts-run src/scripts/audit_skill_descriptions --full
+
+  lint-readme:
+    silent: true
+    desc: Lint README.md for quality, correctness, and completeness
+    cmd: ./scripts-run src/scripts/readme_linter README.md --root .
+
+  lint-readme-strict:
+    silent: true
+    desc: Lint README.md with warnings as errors
+    cmd: ./scripts-run src/scripts/readme_linter README.md --root . --strict
+
+  lint-featured-skills:
+    silent: true
+    desc: |
+      Validate every artefact + pack hint in docs/featured-skills.md
+      resolves against dist/discovery/discovery-manifest.json
+      (road-to-role-first-onboarding Phase 1 Step 3).
+    cmd: ./scripts-run src/scripts/lint_featured_skills {{.QUIET_FLAG}}
+
+  lint-reasoning-fixtures:
+    silent: true
+    desc: |
+      Structural validation of tests/reasoning-layer-eval/trigger-fixtures.json.
+      The corpus lost both its validators in the Python retirement and ran
+      unchecked; this is the replacement for the cost-free half only.
+    cmd: ./scripts-run src/scripts/lint_reasoning_fixtures {{.QUIET_FLAG}}
+
+  lint-skill-trigger-contradiction:
+    silent: true
+    desc: |
+      No SKILL.md may say "explicit request only" in its description and also
+      publish an "## Auto-trigger keywords" section.
+    cmd: ./scripts-run src/scripts/lint_skill_trigger_contradiction {{.QUIET_FLAG}}
+
+  check-enforcement-matrix:
+    silent: true
+    desc: |
+      The per-slot enforcement table in docs/enforcement-by-host.md must match
+      what src/scripts/hooks/host_lowering.yaml produces, and every cell must
+      carry a vocabulary value some line in that file actually backs. Regenerate
+      with `--write`; corrections belong in the YAML or the generator, never in
+      the table. The region is titled CONFIGURED behaviour: this gate proves
+      agreement with the configuration and nothing about any host's runtime.
+    cmd: ./scripts-run src/scripts/check_enforcement_matrix {{.QUIET_FLAG}}
+
+  check-read-surface-coverage:
+    silent: true
+    desc: |
+      The sanitize floor's read-surface table in
+      docs/contracts/retrieval-read-surfaces.md is GENERATED from the import
+      graph, and this fails when the committed copy and the tree disagree, when
+      retrieval_sanitize.ts's header restates the table instead of pointing at
+      it, or when the structural-hiding detector publishes a recall figure it
+      has no corpus for. Regenerate with `--write`; the list is derived, so a
+      correction belongs in the tree or the scanner, never in the table.
+    cmd: ./scripts-run src/scripts/check_read_surface_coverage {{.QUIET_FLAG}}
+  check-skill-body-budget:
+    silent: true
+    desc: |
+      A skill body may shrink, never silently grow. `lint_token_budget_discipline`
+      gates only `token_budget_class: rich` and skips a skill with no key, so 141
+      of the 147 bodies over 8 KiB (the ceilings first recorded at 4d2e0424f)
+      had nothing stopping them growing. The ceiling
+      per skill is the measured distribution in `src/config/skill-body-budget.json`,
+      monotone down: re-record with `--update` after a shrink, and raise one only
+      through a `raised` entry carrying a reason. The check moves no ceiling itself.
+    cmd: ./scripts-run src/scripts/check_skill_body_budget {{.QUIET_FLAG}}
+  check-host-format-column:
+    silent: true
+    desc: |
+      The compile-time (format) column of the host table in
+      docs/enforcement-by-host.md may only name paths an emitter in this tree
+      actually writes. The Cursor cell read `.cursorrules` — a file nothing has
+      ever written — until an external reader found it. The gate runs the two
+      install-time rule emitters into a throwaway tree and reads what they left
+      on disk, rather than scraping emitter source, so an interpolated target
+      cannot be reported as drift.
+    cmd: ./scripts-run src/scripts/check_host_format_column {{.QUIET_FLAG}}
+
+  check-mcp-doc-drift:
+    silent: true
+    desc: |
+      The documented MCP client snippets must match the entry the installer
+      writes. Four snippets documented an absolute tsx path while the installer
+      wrote npx.
+    cmd: ./scripts-run src/scripts/check_mcp_doc_drift {{.QUIET_FLAG}}
+
+  lint-readme-size:
+    silent: true
+    desc: |
+      Hold README.md to three budgets — 750 lines, 4849 words and a first
+      executable command by line 75. The two newer budgets come from the file
+      as it stood when readme-and-docs-improvement.md archived, not from today.
+    cmd: ./scripts-run src/scripts/lint_readme_size {{.QUIET_FLAG}}
+
+  lint-readme-jargon:
+    silent: true
+    desc: |
+      Cap above-fold (lines 1..120) jargon density at <= 3 hits
+      from the kernel/contract/iron-law/projection/manifest/lint/
+      ADR/soak/drift/gate/harness watchlist
+      (road-to-role-first-onboarding Phase 2 Step 3).
+    cmd: ./scripts-run src/scripts/lint_readme_jargon {{.QUIET_FLAG}}
+
+  lint-readme-serial-comma:
+    silent: true
+    desc: |
+      Enforce the no-serial-comma house style in README.md prose — no comma
+      directly before a final "and" / "or". README is the public claim
+      surface, so copy-style drift is guarded like a drifting number.
+      Prose only: fenced code, inline backticks, HTML comments, URLs, and
+      table rows are masked before matching.
+    cmd: ./scripts-run src/scripts/lint_readme_serial_comma {{.QUIET_FLAG}}
+
+  lint-pack-first-win:
+    silent: true
+    desc: |
+      Verify every featured pack ships FIRST_WIN.md + an onboarding
+      block in pack.yaml (first_win_doc, example_workflow,
+      time_to_first_value_minutes)
+      (road-to-role-first-onboarding Phase 4 Step 4).
+    cmd: ./scripts-run src/scripts/lint_pack_first_win {{.QUIET_FLAG}}
+
+  lint-marketplace:
+    silent: true
+    desc: Lint .claude-plugin/marketplace.json against the Claude Code Plugin schema
+    cmd: ./scripts-run src/scripts/lint_marketplace
+
+  lint-user-type-axis:
+    silent: true
+    desc: Audit recommended_for_user_types frontmatter vs user-types/*.yml stems (step-9 Phase 4)
+    cmd: ./scripts-run src/scripts/audit_user_type_axis {{.QUIET_FLAG}}
+
+  regen-user-type-axis-report:
+    silent: true
+    desc: Regenerate agents/reports/user-type-axis-audit.md — the only caller that passes --write; the lint above reads and writes nothing
+    cmd: ./scripts-run src/scripts/audit_user_type_axis --write
+
+  lint-skill-tools:
+    silent: true
+    desc: Block D · D1 — meta-lint src/scripts/skill_tools/*.ts (--json flag, snake_case_verb_noun naming, embedded _SAMPLE or CLI-entry guard); asserts its scan scope, so an emptied corpus fails instead of reporting clean
+    cmd: ./scripts-run src/scripts/lint_skill_tools {{.QUIET_FLAG}}
+
+  lint-agents-md:
+    silent: true
+    desc: Enforce the Thin-Root contract on AGENTS.md + templates/AGENTS.md (size caps, ≥40% pointer ratio, why-clause length, target resolution, emergency-triage block) — see .agent-src.uncondensed/skills/agents-md-thin-root/SKILL.md
+    cmd: ./scripts-run src/scripts/lint_agents_md {{.QUIET_FLAG}}
+
+  check-refs:
+    silent: true
+    desc: Check for broken cross-references in .md files
+    cmd: ./scripts-run src/scripts/check_references
+
+  check-no-conflict-markers:
+    silent: true
+    desc: "Fail on leftover merge/stash conflict state — unmerged index entries or <<<<<<< / >>>>>>> markers in tracked files (conflict-marker-guard hardening, 2026-06-15)"
+    cmd: ./scripts-run src/scripts/check_no_conflict_markers {{.QUIET_FLAG}}
+
+  check-secret-leak:
+    silent: true
+    desc: "Fail on a high-confidence secret in the changed set (diff vs origin/main + untracked) — the non-bypassable CI net behind the secret-vcs-guard rule (secret_detector)"
+    cmd: ./scripts-run src/scripts/check_secret_leak
+
+  check-credential-spelling:
+    silent: true
+    desc: "Fail when a raw-key prefix is spelled outside the one rule table (src/scripts/_lib/egress_rules.ts) under src/scripts or src/cli — a second spelling is how the private copies drifted apart (road-to-one-detector-and-the-senders-we-own 2.2)"
+    cmd: ./scripts-run src/scripts/check_credential_spelling
+
+  check-egress-mutations:
+    silent: true
+    desc: "Fail when a listed mutation of the egress engine (class precedence, a credential token that restores, a raw value in the count record) survives its invariant — each recipe runs on a scratch copy (road-to-one-detector-and-the-senders-we-own 2.6)"
+    cmd: ./scripts-run src/scripts/check_egress_mutations
+
+  check-secret-leak-pack:
+    silent: true
+    desc: "Fail on a high-confidence secret in what actually SHIPS — the npm pack payload, including shipped-but-gitignored paths (dist/cli/**) that every git-backed mode of the sibling gate cannot reach by construction. An additive mode nothing calls is indistinguishable from no mode at all, which is why this task exists rather than only the flag (road-to-publish-boundary-evidence Phase 2)"
+    cmd: ./scripts-run src/scripts/check_secret_leak --pack
+
+  check-publish-surface:
+    silent: true
+    desc: "Publish-surface drift gate — package.json files[] and .npmignore resolve to a committed artefact, so a change to what ships is a diff a reviewer reads instead of a silent change. files[] is an ALLOWLIST and overrides .npmignore for anything under an included root, which is why the artefact also reports which .npmignore patterns the live payload contradicts (road-to-publish-boundary-evidence Phase 3)"
+    cmd: ./scripts-run src/scripts/check_publish_surface
+
+  check-claims:
+    silent: true
+    desc: "Claims-Ledger gate — every <!-- claim:ID --> marker in README/docs binds to a backed, resolvable entry in docs/CLAIMS.md (road-to-final-state-and-market-readiness B1)"
+    cmd: ./scripts-run src/scripts/check_claims {{.QUIET_FLAG}}
+
+  check-adr-frontmatter:
+    silent: true
+    desc: "ADR frontmatter gate — required fields, valid status, and a named `review_trigger` CONDITION (not a cadence) on every ADR dated 2026-07-25 or later. Earlier ADRs warn; grandfathering is by date, not an allowlist (road-to-enforcement-proof P4.1-P4.4)"
+    cmd: ./scripts-run src/scripts/check_adr_frontmatter
+
+  check-adr-citations:
+    silent: true
+    desc: "ADR citation gate — every `ADR-NNN` named in src/rules, src/skills, src/domains or docs resolves to a real decision record; an unresolvable citation FAILS. NOT registered in gate-coverage.yml — the manifest keys on a name prefix this script does not carry, so registering it reddened gate_population.test.ts; the row and its reasoning sit in gate-coverage.yml where the entry would have been, and the cost is that this gate has no minimum-scan floor (road-to-evidence-based-adr-governance 2.3, which is also where the finding that no workflow ran this tool at all is recorded)"
+    cmd: ./scripts-run src/scripts/adr_cite_check --cited
+
+  check-adr-evidence-census:
+    silent: true
+    desc: "ADR evidence-census freshness — regenerates the proposal artifact to a temp path and FAILS if it differs from the committed agents/evidence/analysis/adr-evidence-census-2026-08.md. The census itself is proposal-only and never a gate; this target gates only the artifact's freshness, because AC-2 and AC-3 of road-to-evidence-based-adr-governance rest on those rows and, until this existed, the census was wired into nothing at all — no workflow step, no task target, no manifest row, no stated exemption (completion-review finding 8). NOT registered in src/config/gate-coverage.yml: gate_population.matchesGatePattern classifies on a name prefix (lint|check|audit|skill|verify_) and evidence_census.ts carries none of them, so a row there would red gate_population.test.ts — the same two-gates-disagree case already documented for adr_cite_check. Consequence: this step runs with no minimum-scan floor of its own, though the census asserts its own scan scope internally"
+    cmd: |
+      set -eu
+      tmp="$(mktemp)"
+      trap 'rm -f "$tmp"' EXIT
+      ./scripts-run src/scripts/adr/evidence_census --out "$tmp" >/dev/null
+      if ! diff -u agents/evidence/analysis/adr-evidence-census-2026-08.md "$tmp"; then
+        echo "❌  adr-evidence-census: the committed artifact is stale. Run ./scripts-run src/scripts/adr/evidence_census and commit the result." >&2
+        exit 1
+      fi
+      echo "✅  adr-evidence-census: committed artifact matches a fresh run"
+
+  check-new-adr-evidence:
+    silent: true
+    desc: "New-ADR evidence gate — a decision record ADDED on this branch with `status: accepted` must carry `provenance.kind`, `evidence.strength` and an `## Evidence` section. Closes the first clause of AC-5 of road-to-evidence-based-adr-governance, which had no mechanism: `check_adr_frontmatter.check_descriptive_axes` validates the SHAPE of an axis that is present and a single-file linter has no notion of NEW, so a fresh record with none of the three passed every gate. Diff-scoped (`--diff-filter=A` vs the resolved base ref), so a branch that adds no record exits 0 — the pre-existing 147 accepted records are deliberately out of scope, same reasoning as lint_evidence_artifacts. `authority_basis: owner_intent` governs authority, never disclosure, and exempts nothing. Registered in src/config/gate-coverage.yml with an inert `min_scanned: 0` floor plus a real `--self-test`, because for a gate whose usual reading is zero added records only a self-test can prove the verdict still moves"
+    cmd: ./scripts-run src/scripts/check_new_adr_evidence
+
+  check-subagent-floor:
+    silent: true
+    desc: "Subagent safety-floor freshness — every dispatch prompt carries the generated floor derived from the kernel rules; drift FAILS (not WARN, unlike the reference implementation we took the idea from) (road-to-enforcement-proof P3.3)"
+    cmd: ./scripts-run src/scripts/generate_subagent_floor --check
+
+  lint-override-kernel-guard:
+    silent: true
+    desc: "Kernel-override audit — a `replace` on a kernel/safety-floor rule is refused, an `extend` on one needs a registered exception. Reports what exists; hard-fails only on this repo's own authoring surface, because the override layer is model-resolved and other relax routes are not visible to a linter (road-to-enforcement-proof P2.6)"
+    cmd: ./scripts-run src/scripts/lint_override_kernel_guard --strict
+
+  lint-output-slop:
+    silent: true
+    desc: "Fail on placeholder prose in the package's own authored artefacts (Lorem ipsum, `// rest of component`, `for brevity`, TODO-implement stubs) — the CI net the output-discipline rule has always claimed and, until now, did not have"
+    cmd: ./scripts-run src/scripts/lint_output_slop
+
+  lint-code-comments:
+    silent: true
+    desc: "Fail on comments in changed source that carry a non-English language, an analysis-report structure, or the provenance of the code — the carrier `code-comment-discipline` never had, and the one the `Code comments English` clause of `language-and-tone` names a `.md`-only validator for. Diff-scoped against origin/main"
+    cmd: ./scripts-run src/scripts/lint_code_comments --base origin/main
+
+  check-step-receipts:
+    silent: true
+    desc: "Report a roadmap step this diff ticks without a `<!-- receipt: -->` marker, or with a lowered-depth claim the diff does not allow — the record a lowered ceremony depth is audited against. Report-only while the depth table is shadow, failing from the flip on. Diff-scoped against origin/main"
+    cmd: ./scripts-run src/scripts/check_step_receipts --base origin/main
+
+  check-step-production-reach:
+    silent: true
+    desc: "Report a roadmap step this diff ticks whose tested symbols no production entry reaches, or that is ticked while it says `built, not wired`. Enforcing since road-to-a-tick-the-shipped-path-earns 3.3; a false positive carries a line `reach exempt: <reason>` in its own step block. Diff-scoped against origin/main"
+    cmd: ./scripts-run src/scripts/check_step_production_reach --base origin/main --enforce
+
+  report-production-reach-unreached:
+    silent: true
+    desc: "Fail when an analysis engine module (src/scripts/analysis_*.ts) no production entry reaches carries no `reference spec, model-carried` label in its door, or a labelled module is reached after all or missing from the tree (road-to-a-ledger-that-can-say-no 2.3). Whole-tree, not diff-scoped"
+    cmd: ./scripts-run src/scripts/report_production_reach --unreached 'src/scripts/analysis_*.ts'
+
+  check-graph-writers:
+    silent: true
+    desc: "Fail a graph, map or cache write that lands outside the two layouts ADR-303 allows (agents/map/ in a project, the hub's map/ elsewhere), then run the gate's own self-test"
+    cmds:
+      - ./scripts-run src/scripts/check_graph_writers
+      - ./scripts-run src/scripts/check_graph_writers --self-test
+
+  lint-deferral-integrity:
+    silent: true
+    desc: "Fail when a deferral carried out of an archived roadmap has lost its receiver — deleted, renamed, re-parented, skipped, or archived with open steps. Walks from the archived parent, which is the durable record, because the archival sweep validates a carry exactly once and never sees the pair again"
+    cmd: ./scripts-run src/scripts/lint_deferral_integrity
+
+  lint-never-silent:
+    silent: true
+    desc: "No shipped rule, skill, or command may direct a silent re-run or the concealment of a detected miss — the hidden attempt→critic→re-attempt mechanism is falsified (ADR-106 gate, TERMINAL null) and correction is always visible. Prose that describes or forbids the mechanism stays legal (road-to-rule-delivery-integrity P4.4)"
+    cmd: ./scripts-run src/scripts/lint_never_silent
+
+  lint-spawn-payload:
+    silent: true
+    desc: "WARN-ONLY — makes the subagent-spawn-contract.md Iron Law (never bulk-dump context into a subagent) deterministic: per-tier payload size cap, no inline knowledge_refs bodies, no uncut >40-line file dumps, over JSON spawn fixtures + golden-transcript spawn payloads (road-to-lean-agent-init Phase 3). Promotion path: add --strict once caps hold across a clean observation window"
+    cmd: ./scripts-run src/scripts/lint_spawn_payload
+
+  lint-judge-prompt-expectation:
+    silent: true
+    desc: "WARN-ONLY — warns when a CAPTURED judge prompt states an expectation of the outcome, the softer form of pre-judging that evidence_independence's verdict phrase list does not catch (road-to-review-independence step 4.2). Always exits 0: a phrase list that could refuse a review would refuse its false positives too. Cannot see a paraphrase, an omitted prompt package, or a substituted prompt — all three stated in the script header"
+    cmd: ./scripts-run src/scripts/lint_judge_prompt_expectation --quiet
+
+  lint-pre-migration-refs:
+    silent: true
+    desc: "Fail on pre-migration install hints (pip install agent-config, python install.py, retired Python MCP entry) in shipped files — the doc-rot net from road-to-credible-install Phase 0 (ADR-200 retired the Python installer)"
+    cmd: ./scripts-run src/scripts/lint_pre_migration_refs
+
+  lint-consumer-internal-refs:
+    silent: true
+    desc: "Fail on maintainer-internal path/task references (Taskfile verbs, .agent-src.uncondensed/, src/scripts/ without the node_modules prefix, this package's own tests/scripts/, the ./scripts-run dispatcher) in consumer-projected skills — the doc-rot net from road-to-credible-install Phase 4 step 2 (review claimed 84/281, verified 17)"
+    cmd: ./scripts-run src/scripts/lint_consumer_internal_refs
+
+  lint-budget-ownership:
+    silent: true
+    desc: "Every gate-budget config under src/config/*budget*.json carries an owner + review date — anti-ossification lint (road-to-credible-install Phase 6.2); overdue review warns, missing date fails"
+    cmd: ./scripts-run src/scripts/lint_budget_ownership
+
+  evaluator-umbrella:
+    desc: "The external evaluator's first five minutes as ONE suite over the PACKED artifact — audit, publint, headless tarball install, staleness lints, hook bench, cold-start/size/surface budgets, npx smoke (road-to-credible-install Phase 6.1; CI: evaluator-umbrella.yml on release PRs + nightly)"
+    cmd: bash src/scripts/evaluator_umbrella.sh
+
+  lint-governed-writes:
+    silent: true
+    desc: "Static scan for direct fs writes to protected ledger/governance surfaces (claims ledger, append-only intake/audit jsonl) that bypass the atomic-write layer — allowlist-free; zero findings is the pre-registered null (road-to-enforcement-peer-disposition P1)"
+    cmd: ./scripts-run src/scripts/lint_governed_writes
+
+  check-enforcement-coverage:
+    silent: true
+    desc: "Enforcement-coverage ratchet — each rule's enforced_by is RESOLVED, not trusted: the script must exist AND be reachable from a taskfile/workflow/hook manifest, and a fail_closed:false hook counts as observer, never validator. Blocking coverage may not fall; unwired declarations may not rise (road-to-enforcement-proof P1.4)"
+    cmd: ./scripts-run src/scripts/check_enforcement_coverage --check
+
+  check-artefact-counts:
+    silent: true
+    desc: "Artefact-count messaging gate — every count-shaped prose mention of skills/commands/governed rules/guidelines/personas on a flagship surface matches the source count; internal inconsistency (two different numbers for one kind) fails (road-to-truth-and-reference-hygiene Phase 1)"
+    cmd: ./scripts-run src/scripts/check_artefact_count_messaging {{.QUIET_FLAG}}
+
+  check-pack-size:
+    silent: true
+    desc: "Published-tarball payload budget — compressed size (absolute + >10% creep) and per-skill share of the skills subtree, with named exceptions. The UNPACKED size stays owned by evaluator-budgets; this gate covers the two axes nothing measured before (road-to-zero-ceremony-install Phase 4)"
+    # `deps: [build-ts]` since 2026-10-17, and the dependency is the gate's
+    # correctness rather than a convenience. `check_pack_size` routes on
+    # `payloadIsBuilt`, which keys on `dist/cli/**` ALONE: a tree carrying
+    # `dist/cli` but not `dist/mcp` and `dist/ui` is classified BUILT and then
+    # compared against a figure recorded from a FULL build. The required
+    # Consistency job was exactly that tree — it runs no build, yet reached
+    # this gate with `dist/cli` present — so it measured 3,455 entries /
+    # 13.703 MB against a 13.700 ceiling derived from a 3,568-entry reading
+    # and reddened `main` itself at 8c90aad26. The 113-entry difference is a
+    # blind spot, not headroom. The reading is recorded with its council
+    # disposition in `src/config/pack-size-budget.json`.
+    #
+    # Building here rather than in the workflow puts the fix where the
+    # divergence is: every caller of this gate — CI, `task ci`, a maintainer
+    # at a prompt — now measures the one surface
+    # `built_surface_measurement_2026_10_17.built.command` names, instead of
+    # whatever its checkout happened to carry.
+    deps: [build-ts]
+    cmd: ./scripts-run src/scripts/check_pack_size
+
+  report-pack-delta:
+    silent: true
+    desc: >-
+      Branch-vs-base packed-payload delta — a REPORT, never a gate. The
+      2026-08-24 cap trip was a merge artifact: main measured 8.3911 and the
+      branch 8.4305 against a cap of 8.4, so neither side was over alone and no
+      per-branch absolute check could see it. check-pack-size answers "is the
+      total under the cap"; this answers "how much did THIS branch add", which is
+      the number that would have made four cap raises visible while they were
+      still small. Both refs are measured in unbuilt detached worktrees under
+      pack-size-budget.json's own documented conditions — a delta between two
+      figures measured differently is noise, and a built tree reads ~2 MB high.
+      Exits 0 whatever the number: a threshold here would be a second cap with
+      no derivation behind it.
+    cmd: ./scripts-run src/scripts/report_pack_delta {{.CLI_ARGS}}
+
+  check-dependency-floors:
+    silent: true
+    desc: "Runtime dependency-floor gate — every caret floor is a settled minor (^X.Y.0), every exact pin is a named ABI exception, so a consumer on prefer-offline or a lagging registry mirror cannot hit ETARGET. npm resolves dependencies before our bin runs, so this failure cannot be retried at runtime — only made unreachable at publish time (road-to-zero-ceremony-install Phase 2)"
+    cmd: ./scripts-run src/scripts/check_dependency_floors
+
+  check-preamble-payload:
+    silent: true
+    desc: "Per-spawn preamble payload ratchet — the deterministic in-repo payload (project-scope rules + skills catalog + project CLAUDE.md) may not grow past the ceiling. Every token here is re-written on EVERY subagent spawn, so growth is paid per spawn (road-to-cache-economy Phase 3). CEILING PARITY, and the reason this invocation is BARE again: the ceiling is MEASURED now — max(design_ceiling, payload at the base ref + active grants) — so there is no number to pass and no second place for one to drift. The stored allowance stage 1 kept beside it was deleted on 2026-09-11 (ADR-276), so this is the whole formula. That closes the parity problem from the other side. From 2026-08-26 this task passed --ceiling because a bare invocation judged against the DESIGN ceiling (107,646) while the workflow judged the same tree against the stored one, so `task ci` was red on a tree remote CI passed: the mirror image of the green-locally/red-remotely class check_ci_local_parity exists for, and just as misleading. Local and CI now make the identical comparison because both compute it. ADR-275; roadmap step 4.4 of road-to-delivery-for-every-host."
+    cmd: ./scripts-run src/scripts/check_preamble_payload_budget --verify-approvals
+
+  check-standing-payload-delta:
+    silent: true
+    desc: "Per-PR standing-payload delta against the merge-base — the two-sided debit/credit ranking its sibling ratchet cannot show. A REPORT, not a gate: it never fails on the delta in either direction, only when it cannot measure. CORRECTED 2026-08-24 (road-to-standing-payload-truth AC-2): this used to justify itself with '(check-preamble-payload already fails on growth)', and that premise was FALSE -- that gate ran only in the local task chain and no workflow in .github/ invoked it, so nothing failed a pull request on preamble growth. It does now, behind a grace ceiling, as a step of standing-payload-delta.yml. Wired here so the number is reachable locally rather than discoverable only after a push (road-to-standing-payload-diet Phase 0.3-0.5)"
+    cmd: ./scripts-run src/scripts/check_standing_payload_delta --base "$(git merge-base origin/main HEAD)" --rank
+
+  report-rule-requires:
+    silent: true
+    desc: "Requires table — for each act a rule's triggers name (path_prefix, file_pattern, command), the load_context references it needs, marked required/conditional/informational, with the inject-budget fit. A REPORT, not a gate (road-to-a-reference-that-arrives-before-the-act 2.1)."
+    cmd: ./scripts-run src/scripts/rule_reference_requires {{.CLI_ARGS}}
+
+  check-static-layer-stability:
+    silent: true
+    desc: "Static-layer hygiene lint — machine-volatile markers (home paths, uuid-shaped ids) in the NON-kernel always-loaded layer; the kernel prefix keeps its own drift guard. Phase-1 null downgraded the cache-ordering phase to exactly this lint (road-to-token-economy-cache 2.2; spike: agents/settings/contexts/cache-injection-anatomy.md)"
+    cmd: ./scripts-run src/scripts/check_static_layer_stability
+
+  bench-hook-injection:
+    silent: true
+    desc: "Hook-injection byte budget gate — every concern's emitted reason/additional_context/context bytes vs src/config/hook-token-budget.json (the latency budget's twin); an emitting concern over its row is a red build (road-to-token-economy-cache 3.2)"
+    cmd: ./scripts-run internal/bench/core/bench_hook_injection
+
+  check-memory-replay:
+    silent: true
+    desc: "Memory-retrieval replay regression — the corpus-derived replay set's payload must stay within +5% of the pinned baseline (inert until internal/bench/reports/memory-retrieval-baseline.json exists; road-to-memory-retrieval-economy Phase 0)"
+    cmd: ./scripts-run src/scripts/memory_replay --check
+
+  check-second-brain-scorer:
+    silent: true
+    desc: "Second-brain recall scorer dry-run — the deterministic multi-session recall scorer must score the shipped good transcripts PASS and the bad ones FAIL (no model-in-the-loop, no spend; road-to-second-brain-delta-proof Phase 1)"
+    cmd: ./scripts-run src/scripts/second_brain_score --dry-run
+
+  check-second-brain-retrieval:
+    silent: true
+    desc: "Second-brain retrieval-precision dry-run — the REAL memory_lookup retrieval must still recall every needed decision into the top-k against the confuser store, and the stubbed arms must wire (deterministic, no spend; road-to-second-brain-retrieval-precision)"
+    cmd: ./scripts-run src/scripts/second_brain_retrieval --dry-run
+
+  check-eval-coverage:
+    silent: true
+    desc: "Behavioural-eval coverage ratchet — overall + per-tier coverage may not drop below the pinned floor (internal/evals/coverage-floor.json); the floor only rises via --write-floor after authoring evals (road-to-skill-eval-coverage Phase 3)"
+    cmd: ./scripts-run src/scripts/skill_eval_coverage --check
+
+  check-domain-soundness:
+    silent: true
+    desc: "Domain-soundness ratchet — the count of non-coding domain skills with a passing domain-truth fixture may not drop below the pinned floor (internal/evals/domain-soundness-floor.json); enforced honesty for the finance/founder/ops/content provenance claim (road-to-domain-soundness Phase 3)"
+    cmd: ./scripts-run src/scripts/domain_soundness_status --check
+
+  lint-behavioural-eval-freshness:
+    silent: true
+    desc: "Behavioural-eval freshness — a skill whose evals.json pins skill_body_sha must still match its SKILL.md body, or the eval is stale (deterministic, no token spend; unpinned evals out of scope; road-to-skill-eval-coverage Phase 3)"
+    cmd: ./scripts-run src/scripts/lint_behavioural_eval_freshness {{.QUIET_FLAG}}
+
+  lint-no-python-twin-rationale:
+    silent: true
+    desc: "Python-twin rationale guard — comments in src/scripts may not rationalise behaviour by fidelity to the deleted Python originals (twin of / latent quirks replicated / byte-identical to the Python); cite the live consumer instead (road-to-truth-and-reference-hygiene Phase 2)"
+    cmd: ./scripts-run src/scripts/lint_no_python_twin_rationale {{.QUIET_FLAG}}
+
+  check-skill-gaps:
+    silent: true
+    desc: "Skill honest-null gaps lock (B6) — every src/skills/*/SKILL.md gaps[].witness points at a test file that exists; keeps the proof-page 'Known Limits' from citing a phantom witness"
+    cmd: ./scripts-run src/scripts/check_skill_gaps {{.QUIET_FLAG}}
+
+  check-comparison:
+    silent: true
+    desc: "Comparison-honesty lock (B7) — every docs/comparison.yaml row's our_evidence pointer resolves (reuses the check_claims resolver); keeps the proof-page comparison 'checkable ✅' column from ever lying"
+    cmd: ./scripts-run src/scripts/check_comparison {{.QUIET_FLAG}}
+
+  check-structural-breaking:
+    silent: true
+    desc: "Fail when a structural break (artifact deleted/renamed, or a contract schema changed without an x-schemaVersion bump) lacks a breaking annotation — road-to-contract-integrity F3"
+    cmd: ./scripts-run src/scripts/check_structural_breaking {{.QUIET_FLAG}}
+
+  check-trigger-evals:
+    silent: true
+    desc: "Regression-lock skill trigger sets — every src/skills/*/evals/triggers.json carries a fresh (<=90d) last_eval and passes the offline structural smoke (road-to-contract-integrity F4)"
+    cmd: ./scripts-run src/scripts/check_trigger_evals {{.QUIET_FLAG}}
+
+  trigger-evals:import-rotation:
+    silent: true
+    desc: "Record suites that passed the weekly live trigger-eval rotation (cross-model canary artifacts) in the freshness ledger check-trigger-evals reads"
+    cmd: ./scripts-run src/scripts/import_trigger_eval_rotation {{.CLI_ARGS}}
+
+  check-trigger-eval-presence:
+    silent: true
+    desc: "Presence ratchet — every skill outside the shrink-only grandfather allowlist ships evals/triggers.json (road-to-composition-ratchet)"
+    cmd: ./scripts-run src/scripts/check_trigger_eval_presence {{.QUIET_FLAG}}
+
+  lint-workflow-security:
+    silent: true
+    desc: "Audit of .github/workflows/* — a HIGH (pull_request_target/workflow_run untrusted checkout, write-all, install w/o --ignore-scripts inside a pull_request_target workflow) fails under --strict, as in CI; MEDIUM (mutable action pins, kept checkout credentials) stays advisory"
+    cmd: ./scripts-run src/scripts/lint_workflow_security --strict {{.QUIET_FLAG}}
+
+  lint-missions:
+    silent: true
+    desc: "Validate src/missions/*/mission.yaml against mission.schema.json + catalogs against mission-catalog.schema.json (command safe-prefix allowlist) — road-to-mission-mode P2A"
+    cmd: ./scripts-run src/scripts/lint_missions {{.QUIET_FLAG}}
+
+  check-no-new-legacy-path:
+    silent: true
+    desc: "Regression guard — no NEW .agent-src.uncondensed/ references added under src/ (ADR-051)"
+    cmd: ./scripts-run src/scripts/check_no_new_legacy_path
+
+  check-refs-json:
+    silent: true
+    desc: Check for broken cross-references (JSON output)
+    cmd: ./scripts-run src/scripts/check_references --format json
+
+  check-portability:
+    silent: true
+    desc: Check package portability (no project-specific references)
+    cmd: ./scripts-run src/scripts/check_portability
+
+  check-placeholder-drift:
+    silent: true
+    desc: Foreign in-prose placeholder syntaxes may shrink, never grow (road-to-an-invocation-contract-that-reaches-the-wire 1.2). Seeded at the measured counts in src/config/placeholder-drift-budget.json; never fails on the absolute number or on the plurality form, so holding at the seed is permanently green and no working body is under pressure to be rewritten.
+    cmd: ./scripts-run src/scripts/check_placeholder_drift
+
+  lint-deny-text:
+    silent: true
+    desc: "A blocking concern's refusal message never names its own kill switch (road-to-a-kernel-that-guards-its-plumbing 1.3). The switch may exist and may be documented; it may not appear in the text printed to the party that was just refused."
+    cmd: ./scripts-run src/scripts/lint_deny_text
+
+  lint-exit-codes:
+    silent: true
+    desc: "A hook's exit code comes from hooks/exit_codes.ts, never from a numeral (road-to-a-kernel-that-guards-its-plumbing 4.1). 1 and 2 mean opposite things in this tree and on the host, and a bare numeral records neither dialect."
+    cmd: ./scripts-run src/scripts/lint_exit_codes
+
+  check-input-references:
+    silent: true
+    desc: "Every in-body placeholder on an artifact that declares an inputs block is backed by a declaration (2.2). Scoped to declaring artifacts, so it arrives with zero findings and grows only with adoption."
+    cmd: ./scripts-run src/scripts/check_input_references
+
+  check-argument-hint:
+    silent: true
+    desc: "Where a command declares an inputs block, its argument-hint is derived from that declaration and a hand-written hint that disagrees is a build failure (3.1) — one authority for what an artifact takes, not two that drift."
+    cmd: ./scripts-run src/scripts/check_argument_hint
+
+  check-inputs-parity:
+    silent: true
+    desc: "What the stdlib-only MCP reader gets from an inputs block equals what a real YAML parser gets. The reader declines forms it cannot model; this is what makes a decline a red gate instead of a wrong argument on the wire."
+    cmd: ./scripts-run src/scripts/check_inputs_parity
+
+  check-provider-home-joins:
+    silent: true
+    desc: "Shrink-only ratchet on runtime joins of the home dir with .claude/.codex/.gemini — a profile session (CLAUDE_CONFIG_DIR / CODEX_HOME) must read its own dir, so new code resolves through _lib/provider_home.ts"
+    cmd: ./scripts-run src/scripts/check_provider_home_joins
+
+  check-no-external-sources:
+    silent: true
+    desc: Block readable external inspiration/harvest source names from the tracked tree (source-confidentiality rule + 2026-06-13 sweep); --report retains the warn tier, per the how-loud-the-slug-heuristic-is decision
+    cmd: ./scripts-run src/scripts/check_no_external_sources --report agents/runtime/reports/source-shape.json
+
+  check-source-pointer-freshness:
+    silent: true
+    desc: Fail when an authoring file names the retired .agent-src.uncondensed/ tree as source of truth (doc-follows-code — downstream-changes § Doc-Impact)
+    cmd: ./scripts-run src/scripts/check_source_pointer_freshness
+
+  check-module-management-neutral:
+    silent: true
+    desc: Verify module-management SKILL stays framework-neutral (Phase C of road-to-configurable-modules)
+    cmd: ./scripts-run src/scripts/check_module_management_neutral
+
+  check-release-trunk-sync:
+    silent: true
+    desc: Fail if main is more than one tagged release behind a release/X.Y.Z branch (P1.3 of road-to-productization, contract docs/contracts/release-trunk-sync.md)
+    cmd: ./scripts-run src/scripts/check_release_trunk_sync
+
+  check-release-published:
+    silent: true
+    desc: "Fail if main's package.json version has no matching tag (release merged but never tagged/published). No-ops off main; tag invariant only — the npm invariant runs in the scheduled release-drift workflow. See scripts/check_release_published.py"
+    cmd: ./scripts-run src/scripts/check_release_published --strict --require-main
+
+  validate-decision-engine:
+    silent: true
+    desc: Validate decision_engine block schema in agent-settings.template.yml and any local .agent-settings.yml (P2 of road-to-productization, contract docs/contracts/decision-engine-gates.md)
+    cmd: ./scripts-run src/scripts/validate_decision_engine
+
+  validate-agent-settings:
+    silent: true
+    desc: Enum-validate value-bearing settings keys (rule_loading_tier, memory.cadence, model.auto_switch, …) in agent-settings.template.yml + any local .agent-settings.yml against scripts/schemas/agent-settings.schema.json — prevents the value-vocabulary collision the 2026-06-01 rule_loading_tier untangle fixed
+    cmd: ./scripts-run src/scripts/validate_agent_settings
+
+  check-token-optimizer-freshness:
+    silent: true
+    desc: Verify token-optimizer catalog rows still match their cited assets (P1.3 of road-to-token-optimization)
+    cmd: ./scripts-run src/scripts/check_token_optimizer_freshness
+
+  check-examples-shape:
+    silent: true
+    desc: Lint docs/guidelines/agent-infra/*-demos.md for wrong/right/why shape (Phase 3.4 of road-to-context-layer-maturity)
+    cmd: ./scripts-run src/scripts/lint_examples {{.QUIET_FLAG}}
+
+  lint-roadmap-complexity:
+    silent: true
+    desc: Enforce roadmap-complexity-standard contract on agents/roadmaps/*.md (Phase 5.2 of road-to-context-layer-maturity)
+    cmd: ./scripts-run src/scripts/lint_roadmap_complexity {{.QUIET_FLAG}}
+
+  lint-decision-classes:
+    silent: true
+    desc: Enforce the `## Decisions` contract on agents/roadmaps/*.md — the eight ownership classes, the resolver vocabulary, and no unresolved marker in a ready roadmap
+    cmd: ./scripts-run src/scripts/lint_decision_classes {{.QUIET_FLAG}}
+
+  lint-verify-exit-masking:
+    silent: true
+    desc: No roadmap verify clause or claims exec pointer reads the exit code of a trailing tail, head or echo instead of the verifier's
+    cmd: ./scripts-run src/scripts/lint_verify_exit_masking {{.QUIET_FLAG}}
+
+  lint-roadmap-producers:
+    silent: true
+    desc: "Every command declaring produces_roadmap ends in the closure pass (/challenge-me closure)"
+    cmd: ./scripts-run src/scripts/lint_roadmap_producers {{.QUIET_FLAG}}
+
+  lint-roadmap-ci-steps:
+    silent: true
+    desc: Forbid full-pipeline CI steps (task ci / make test / npm run check) in roadmaps when quality.local_auto_run=false (roadmap-ci-steps-policy rule)
+    cmd: ./scripts-run src/scripts/lint_roadmap_ci_steps {{.QUIET_FLAG}}
+
+  report-imperative-density:
+    silent: true
+    desc: Advisory imperative-density ratio over authored rules and skills — gates on nothing; direction unsettled per the sweep record § R2
+    cmd: ./scripts-run src/scripts/report_imperative_density
+
+  report-skill-activation:
+    silent: true
+    desc: "Advisory skill-activation census (round-6 Phase 3.1) — shipped skills vs machine-matchable triggers vs actual invocations; gates on nothing and prints no rate, because none is available"
+    cmd: ./scripts-run src/scripts/report_skill_activation {{.CLI_ARGS}}
+
+  report-skill-obligation-violations:
+    silent: true
+    desc: "Advisory SK-2 loaded-but-violated (round-6 Phase 3.2) — a skill body was in context and a mechanisable obligation stated in it was violated later in the same session; leads with its coverage ratio (3 of 110 obligation lines are testable without judgement) and gates on nothing"
+    cmd: ./scripts-run src/scripts/report_skill_obligation_violations {{.CLI_ARGS}}
+
+  report-carrier-divergence:
+    silent: true
+    desc: "Advisory cross-carrier rule divergence (round-5 Phase 1.3) — which rules the project projection and the machine-global install deliver differently, by name; gates on nothing, because a checkout ahead of its own global install is the normal development state"
+    cmd: ./scripts-run src/scripts/report_carrier_divergence {{.CLI_ARGS}}
+
+  report-doc-path-inventory:
+    silent: true
+    desc: "Doc path inventory (road-to-docs-that-sell 1.5) — every docs/README/site-content path named by src/scripts, tests, .github and gate-coverage.yml, regenerated into docs/maintainers/doc-path-inventory.md; pass -- --check to fail on drift"
+    cmd: ./scripts-run src/scripts/report_doc_path_inventory {{.CLI_ARGS}}
+
+  report-acceptance-citations:
+    silent: true
+    desc: "Report-only acceptance-citation resolver (road-to-a-grade-that-saw-the-evidence 2.1, owner decision OQ-63 a) — counts test files whose AC-n citations resolve to exactly one roadmap anchor, are ambiguous, or dangle; always exits 0, wired into no pipeline, because a ratchet over these counts is council-reserved; pass -- --list for per-file status"
+    cmd: ./scripts-run src/scripts/report_acceptance_citations {{.CLI_ARGS}}
+
+  lint-settings-classes:
+    silent: true
+    desc: Every settings-template leaf carries an A/B/C class in docs/contracts/settings-classes.md (road-to-zero-ceremony-settings Phase 1)
+    cmd: ./scripts-run src/scripts/lint_settings_classes {{.QUIET_FLAG}}
+
+  lint-no-activation-gates:
+    silent: true
+    desc: |
+      Always-on orchestration (road-to-always-on-orchestration Phase 1): the
+      settings template may never reintroduce a per-layer on/off switch for
+      subagents, council, or team — only the one audited incident switch
+      (emergency.orchestration_halt) survives.
+    cmd: ./scripts-run src/scripts/lint_no_activation_gates {{.QUIET_FLAG}}
+
+  check-rule-evidence-declaration:
+    silent: true
+    desc: |
+      Provenance-declaration gate for the ten security and safety floors
+      (road-to-retired-claims-stay-retired Phase 3.2): each carries an
+      `evidence:` block naming where its normative content came from, or
+      records `source_type: own-analysis`. Scope is an explicit list in the
+      gate — there is no frontmatter marker that delimits "safety floor", and
+      a proxy would admit and drop rules as unrelated frontmatter moved.
+    cmd: ./scripts-run src/scripts/check_rule_evidence_declaration {{.QUIET_FLAG}}
+
+  lint-rule-enforcement-declaration:
+    silent: true
+    desc: |
+      enforced_by-declaration ratchet (road-to-feedback-9-29 Phase 1.4): a NEW
+      rule must declare its enforcement (validator/hook/test/observer or an
+      honest none + body gap line); the 84 legacy undeclared rules are
+      baselined in src/config/rule-enforcement-baseline.json, shrink-only.
+    cmd: ./scripts-run src/scripts/lint_rule_enforcement_declaration {{.QUIET_FLAG}}
+
+  lint-empty-roadmaps:
+    silent: true
+    desc: Reject empty (0-byte / whitespace-only) roadmap files under agents/roadmaps/ — backstop against auto-commit 0-byte stubs
+    cmd: ./scripts-run src/scripts/lint_empty_roadmaps {{.QUIET_FLAG}}
+
+  lint-symptom-intake:
+    silent: true
+    desc: |
+      Warn when an operator symptom entry under agents/tickets/symptoms/ is
+      unresolved more than 30 days after its reported date — it must carry either
+      a `## confirmed:` block (defect + file:line at a pinned commit) or a
+      `## null:` block (checked, not reproducible). Warn-only on purpose: intake
+      must stay cheaper than the work it triggers, and a gate that reds CI
+      because a human has not yet investigated a symptom teaches people to stop
+      filing symptoms. Only a dead scan scope exits non-zero.
+    cmd: ./scripts-run src/scripts/lint_symptom_intake {{.QUIET_FLAG}}
+
+  lint-roadmap-family-cap:
+    silent: true
+    desc: |
+      Enforce the skill-ecosystem roadmap concurrency cap (ADR-215 § D2 as
+      amended by ADR-216 § D3). The cap is a capacity mechanism — one maintainer
+      cannot hold N parallel workstreams — and it is the only surviving restraint
+      after the adoption-anchored gates were struck, so it must be mechanical
+      rather than carried by discipline. Counts top-level roadmaps only;
+      archive/ later/ skipped/ stubs/ are not concurrently open.
+    cmd: ./scripts-run src/scripts/lint_roadmap_family_cap {{.QUIET_FLAG}}
+
+  check-rule-activation-census:
+    silent: true
+    desc: >
+      Ratchet on the rule-activation split — which rules the Claude host loads on
+      a path match and which load in every session. Two axes: the scoped/mixed ID
+      SETS are pinned by identity, and the unconditional corpus's exact-BPE token
+      total may only walk down. Exists because commit 33c7c20 moved nineteen
+      rules from path-scoped to always-on in one emitter change and nothing in
+      the repo would have caught it — the only witnesses were a commit body and,
+      months later, an external analysis. A count-only check can be satisfied by
+      one rule in and one rule out; the id-set axis cannot.
+    cmd: ./scripts-run src/scripts/check_rule_activation_census {{.QUIET_FLAG}}
+
+  check-rule-stub-ceiling:
+    silent: true
+    desc: >
+      Hold a migrated rule at the size its pointer claims. 44 rules carry a line
+      saying their body moved to a guideline, skill or context; nothing asserted
+      they stay small, so migration was executed as an event and never encoded as
+      a state. Two axes: every pointer target must resolve, and every migrated
+      rule sits under a per-rule exact-BPE ceiling whose raises each carry a
+      reason sentence. The aggregate census ratchet next door cannot catch this
+      and is not meant to — it pins the CORPUS total with a drift allowance, so
+      one rule growing while another shrinks is a green run. Measured at
+      adoption, `context-hygiene` was 10,988 B against a 3,491 B migration
+      target: the rule was three times the size of the file it migrated into.
+    cmd: ./scripts-run src/scripts/check_rule_stub_ceiling {{.QUIET_FLAG}}
+
+  lint-scheduled-deprecations:
+    silent: true
+    desc: |
+      Check the `docs/MIGRATION.md` scheduled-deprecations table by arithmetic
+      against the shipped `package.json` major, instead of by somebody
+      remembering to read it. The release runbook's pre-flight already sends the
+      releaser there with a manual checkbox whose own text says "A row left
+      unread is how a removal commitment becomes folklore" — and a row was
+      missed anyway, so the defect is the absence of a check.
+
+      Deliberately asymmetric: an ordinary branch gets the report and exits 0,
+      because an overdue row can be a considered deferral and a hard refusal
+      everywhere would turn a judgement into an outage. `--cutting <X.Y.Z>`
+      turns the same finding into a refusal, measured against the TARGET major
+      rather than the shipped one — at the cut to N, package.json still reads
+      N-1, so comparing against it would let the cut that CREATES a miss pass
+      and only ever refuse rows already a major late. A row the grammar cannot
+      resolve reds in BOTH modes: an invented due version would move a
+      commitment silently, which is worse than a parse failure.
+
+      Known and accepted: while a row is overdue the ⚠️ block prints on every
+      run and no contributor can clear it — only the maintainer answering the
+      row's blocker can. That is a standing notice, which is the mechanism that
+      let the runbook checkbox fail in the first place, so it is bounded rather
+      than assumed harmless: the row is refused at the next major cut, which is
+      a hard stop no amount of habituation survives.
+    cmd: ./scripts-run src/scripts/lint_scheduled_deprecations {{.QUIET_FLAG}}
+
+  lint-major-migration-sections:
+    silent: true
+    desc: |
+      The BACKWARD half of the MIGRATION.md obligation the task above covers
+      forward. That one checks commitments due at a FUTURE major; this one
+      checks that a major which already SHIPPED a breaking change told a
+      consumer what to do about it.
+
+      The requirement is a stated answer, never a procedure: a section saying
+      the change asks nothing of a consumer satisfies it, and is the right
+      answer when it is true. Not every breaking change asks something, and a
+      gate that could not express that would turn into a ritual heading with no
+      content -- which is worse than no gate, because the heading is believed.
+
+      Majors below the floor constant in the gate are forgiven on the record.
+      A cutoff derived from the shipped version instead -- the shape the
+      rollback linter uses -- would have left this gate comparing ZERO majors
+      on the day it landed, which is the gate-that-scans-nothing green.
+
+      The same predicate refuses at the cut: release.ts calls the gate's
+      pendingMajorFinding on the rendered entry, before anything is written.
+    cmd: ./scripts-run src/scripts/lint_major_migration_sections {{.QUIET_FLAG}}
+
+  check-gate-completeness:
+    silent: true
+    desc: |
+      Ratchet ledger adoption across the CI-registered gate estate. A gate
+      either imports `_lib/gate_ledger.ts` (per-target completeness accounting,
+      so "found nothing" and "looked at almost nothing" stop printing the same
+      green line) or carries a `// ledger-exempt: <reason>` marker. Today's
+      un-adopted count is the baseline and may only shrink — deliberately a
+      ratchet rather than a 220-gate sweep, which would be an unreviewable diff.
+    cmd: ./scripts-run src/scripts/check_gate_completeness {{.QUIET_FLAG}}
+
+  check-suppression-hygiene:
+    silent: true
+    desc: |
+      Shrink-only enforced against the BASE REF, not against a count — a count
+      comparison passes swap-one-out-add-one-in, which keeps the number flat
+      while the estate moves backwards. Also requires a `reason` on every
+      human-authored suppression entry and a `falsifier` (a re-runnable command
+      that decides it) on every NEW one, and fails on a suppression-shaped file
+      the inventory does not declare.
+    cmd: ./scripts-run src/scripts/check_suppression_hygiene {{.QUIET_FLAG}}
+
+  check-review-dispositions:
+    silent: true
+    desc: |
+      Archived review rounds must not leave a finding recorded `open` after it
+      was fixed. Runs in the consistency workflow and, until now, nowhere
+      locally — a CI-only gate with no reason it could not run here, which is
+      the "local-only by neglect" direction inverted. Reachable locally now, so
+      a contributor sees it before pushing.
+    cmd: ./scripts-run src/scripts/check_review_dispositions {{.QUIET_FLAG}}
+
+  check-no-currency-in-cost-surfaces:
+    silent: true
+    desc: |
+      No cost surface prints a currency figure or a per-token rate. The suite
+      does not know a consumer's contract, so a monetary figure would be
+      extrapolated from a rate it invented — actionable and wrong, which is worse
+      than absent. Scope is a named watchlist of four files, not a pattern:
+      `cache_realization_report` legitimately carries a cost_usd block, and a
+      pattern gate would be neutered with an allowlist within a release.
+    cmd: ./scripts-run src/scripts/check_no_currency_in_cost_surfaces {{.QUIET_FLAG}}
+
+  check-prefix-stable-mutation:
+    silent: true
+    desc: |
+      The RUNTIME half of prefix stability. `check_kernel_prefix_stability`
+      guards the kernel prefix at authoring time and `payload_hash_drift`
+      measures churn after the fact; neither can see a hook rewriting a
+      prefix-stable surface DURING a session, which invalidates the prompt cache
+      for the rest of it and makes the next call pay the cache-write rate over
+      the whole prefix. Fails a mid-session writer that declares no `re_arm:`
+      boundary. Fails CLOSED on a write target it cannot classify when the same
+      file carries a literal resolving into a declared surface.
+    cmd: ./scripts-run src/scripts/check_prefix_stable_mutation {{.QUIET_FLAG}}
+
+  check-loss-class-declared:
+    silent: true
+    desc: |
+      A module that shortens, summarises, redacts or drops content on a path
+      that reaches the model declares its loss class, and a `recoverable-lossy`
+      declaration carries the recovery locator that distinguishes it from
+      `ephemeral-lossy`. Scoped to model-facing paths per the council that
+      resolved the strictness question; unknown reachability counts as
+      model-reaching.
+    cmd: ./scripts-run src/scripts/check_loss_class_declared {{.QUIET_FLAG}}
+
+  check-benchmark-report-fields:
+    silent: true
+    desc: |
+      Cache read:write ratio and stable-prefix share are REQUIRED fields on a
+      benchmark report. A report that cannot compute one emits
+      `{ unavailable: "<reason>" }` — never a blank and never a zero standing in
+      for "not measured", which is the shape that turns a blind report into a
+      believed one.
+    cmd: ./scripts-run src/scripts/check_benchmark_report_fields {{.QUIET_FLAG}}
+
+  lint-composition-review:
+    silent: true
+    desc: |
+      The authoring-search record. A `composition_review` block that is present
+      must be well-formed: its candidate resolves to a real artefact, and its
+      `none`/`none_found` pair agrees — a record naming an incumbent that is not
+      in the tree reads as evidence of a search that cannot have happened, which
+      is worse than no record. An artefact ADDED without a record is reported
+      and never blocks; flipping that needs a false-positive rate from a release
+      of advisory operation, which does not exist yet.
+    cmd: ./scripts-run src/scripts/lint_composition_review {{.QUIET_FLAG}}
+
+  lint-evidence-artifacts:
+    silent: true
+    desc: |
+      Every evidence artifact that declares a type must agree with the body it
+      sits above (docs/contracts/evidence-artifact-types.md § 4), and the
+      untyped remainder is published on every run so it shrinks observably.
+
+      `--all` is the CI-identical argv on purpose. The gate's DEFAULT mode is
+      changed-files scoped and its ordinary pass is `scanned: 0`, which is
+      exactly the shape check_gate_coverage exists to reject — so the mode with
+      a real, trippable floor is the one registered. The presence half (a
+      newly written artifact must declare its type) runs in the pre-push path,
+      where a base ref always resolves.
+    cmd: |
+      ./scripts-run src/scripts/lint_evidence_artifacts --all {{.QUIET_FLAG}} || {
+        rc=$?;
+        if [ "$rc" = "2" ]; then echo "⚠️  lint_evidence_artifacts: internal error — degraded advisory mode, allowing (exit-code contract §6)"; else exit "$rc"; fi;
+      }
+
+  check-continuity-surface:
+    silent: true
+    desc: |
+      Continuity-surface ratchet (road-to-continuity-retirement-sequencing 4.2 /
+      AC-8). Publishes the five end-state numbers of
+      road-to-one-continuity-record — public continuity commands, session resume
+      pickers, persistent continuity artefacts, continuity schemas, normal-path
+      manual actions — derived from src/config/continuity-surface.json rather
+      than asserted, and refuses growth in any of them above the base ref.
+
+      The artefact axis is discovered BEHAVIOURALLY: every distinct leaf under
+      agents/runtime/state/ that any source names must be disposed of in the
+      inventory as counted or excluded-with-a-reason. That is deliberate. The AI
+      council of 2026-09-07 found that a count keyed on the word "continuity" is
+      gameable by renaming, and required the rule to read "any persisted state
+      written for later session/run recovery, verification, or context
+      restoration ... whether or not it is labeled continuity", with exclusions
+      staying visible. `checkpoints/` is the worked example the same council
+      named, and its exclusion is printed on every run.
+
+      It does NOT fail on distance-to-target. The targets are the roadmap's
+      destination, not an admission criterion: failing on them would red the
+      tree on debt the landing change did not cause, which this repository
+      reverts rather than adopts.
+    cmd: ./scripts-run src/scripts/check_continuity_surface
+
+  check-estate-count:
+    silent: true
+    desc: |
+      Roadmap-estate ratchet (road-to-estate-drawdown T2) plus the
+      one-in-one-out lint (T3). The committed baseline in
+      src/config/estate-count-budget.json walks DOWN only — growth in the
+      active count, the later/ count or the open-blocker count is a policy
+      failure — and a change that adds an active roadmap archives, parks or
+      merges one in the same change unless the added file declares an
+      estate_offset_exempt reason. Nothing read the estate as a whole before
+      this gate: lint_roadmap_family_cap bounds one road-to-<family>-* family,
+      and the total was visible only to whoever read the dashboard header.
+      Exit-code contract: 0 pass, 1 policy violation, **2 blocks as well** — and
+      that is a deliberate divergence from the R1/R2 steps beside it, which
+      degrade exit 2 to warn-and-allow. Exit 2 here means the estate could not be
+      counted (roadmap root moved, budget unreadable), and a ratchet that passes
+      when it could not read its corpus is the false green the whole
+      gate-coverage manifest exists to prevent. The warn-and-allow carve-out is
+      for gates whose own fix they would otherwise block; this one has no such
+      bootstrap.
+    cmd: ./scripts-run src/scripts/check_estate_count
+
+  check-verify-expectation-delta:
+    silent: true
+    desc: |
+      A `verify:` clause this change ADDS names what its command must produce.
+      The `-> 0` / `-> /regex/` grammar already shipped and nothing asked anyone
+      to use it: over the active estate, 99 clauses name a command and 34 name
+      an expectation, all 34 authored in one round.
+
+      Diff-scoped, which is not a weaker estate gate. Gating the estate would
+      red every clause nobody wrote today, and a gate arriving red on most of
+      its corpus is a backlog with an exit code. Prose clauses stay legal by
+      design, and a single-token backticked FILE PATH is a pointer rather than
+      a command — measured at 8 of 49 bare clauses, not assumed.
+
+      Reproduce the false-positive cost rather than trusting a number here:
+          ./scripts-run src/scripts/check_verify_expectation_delta --replay 30
+
+      Exit-code contract: 0 pass, 1 a bare clause was added, **2 blocks as
+      well** — same divergence, same reason, as check-estate-count beside it.
+      Exit 2 means the diff could not be read, and a diff-scoped gate with no
+      diff passes every possible tree.
+    cmd: ./scripts-run src/scripts/check_verify_expectation_delta
+
+  check-verify-expectation-delta-self-test:
+    silent: true
+    desc: |
+      The new gate's own negative control, which is what its gate-coverage row
+      points at INSTEAD of a planted canary: this gate's violation is a property
+      of the DIFF, so a file planted in the tree is either a true positive or,
+      once committed, invisible. 9 cases, 3 rejecting.
+    cmd: ./scripts-run src/scripts/check_verify_expectation_delta --self-test
+
+  check-held-object-arrivals:
+    silent: true
+    desc: |
+      A held object (a stub or a parked roadmap) cited inside a LIVE roadmap's
+      blocker carries an arrival count. The citation is the estate saying "this
+      held thing is in the way of work we are doing now", which is the subject
+      arriving a second time; without the number the next round meets a fresh
+      argument instead of a count and re-derives the same conclusion.
+
+      ADVISORY by the check's own default — it exits 0 on every firing and only
+      `--enforce` turns a firing into a failure. It had NO caller anywhere before
+      this entry, so an advisory check was reporting to nobody. Promotion to
+      `--enforce` is a one-word edit after a green run on main; it is held back
+      because the reading has live objects firing on the day it lands, and a gate
+      that arrives red is a backlog rather than a control.
+    cmd: ./scripts-run src/scripts/check_held_object_arrivals
+
+  lint-plan-risk-register:
+    silent: true
+    desc: |
+      Gate R1 — every ready (non-draft) roadmap carries a schema-valid
+      ## Risk Register (marker, ranked rows, mitigation + in-document anchor,
+      staleness vs last substantial change, exact honest-null grammar).
+      Grandfather clause for pre-activation roadmaps; drafts exempt.
+      Contract: docs/contracts/plan-review-gates.md § 1. Exit-code contract:
+      0 pass, 1 policy violation (block), 2 internal error → degraded
+      advisory (warn-and-allow — a broken gate never blocks its own fix).
+    cmd: |
+      ./scripts-run src/scripts/lint_plan_risk_register {{.QUIET_FLAG}} || {
+        rc=$?;
+        if [ "$rc" = "2" ]; then echo "⚠️  lint_plan_risk_register: internal error — degraded advisory mode, allowing (exit-code contract §6)"; else exit "$rc"; fi;
+      }
+
+  check-completion-review:
+    silent: true
+    desc: |
+      Gate R2 — completion-review artifact (findings-before-fixes, diff-hash
+      bound, ancestry-checked) for the current branch diff. ADVISORY during
+      the Stage-A baseline window (first 10 gated PRs): violations warn,
+      exit 0. The enforced-mode flip removes --advisory (Stage B — see
+      docs/contracts/plan-review-gates.md § Advisory window). Exit 2 =
+      internal error → degraded advisory (warn-and-allow).
+    cmd: |
+      ./scripts-run src/scripts/check_completion_review --advisory --base origin/main || {
+        rc=$?;
+        if [ "$rc" = "2" ]; then echo "⚠️  check_completion_review: internal error — degraded advisory mode, allowing (exit-code contract §6)"; else exit "$rc"; fi;
+      }
+
+  check-review-prompt-binding:
+    silent: true
+    desc: |
+      Gate R2 — the prompt→verdict binding. `prompt_hash` was written into every
+      findings marker and compared to nothing; this re-derives it from the
+      committed `<slug>.review-input/prompt.md` and runs the pre-loaded-verdict
+      predicate over the text. Corpus-wide on purpose: a committed prompt and its
+      hash are both immutable, so a break is branch-independent. Exit 2 =
+      internal error → degraded advisory (warn-and-allow), per the exit-code
+      contract § 6: a malformed baseline must not hard-block the PR that
+      repairs it.
+    cmd: |
+      ./scripts-run src/scripts/check_review_prompt_binding || {
+        rc=$?;
+        if [ "$rc" = "2" ]; then echo "⚠️  check_review_prompt_binding: internal error — degraded advisory mode, allowing (exit-code contract §6)"; else exit "$rc"; fi;
+      }
+
+  check-r2-manifest:
+    silent: true
+    desc: |
+      Gate R2 — context-manifest re-derivation (plan-review-gates §5): the
+      manifest is verification, not self-attestation, so the input hashes are
+      re-derived and a mismatch fails. Selection lives inside the script
+      (`--verify-current`): grepping the header for the current HEAD sha can
+      never match (§ 2.0), and looping over every artefact reds as soon as the
+      tracked reviews dir holds another branch's artefact (§ 2.6 poisoning).
+      Local mirror of the consistency-workflow step; exit 2 = degraded advisory.
+    cmd: |
+      ./scripts-run src/scripts/dispatch_r2_reviewer --verify-current --base origin/main || {
+        rc=$?;
+        if [ "$rc" = "2" ]; then echo "⚠️  dispatch_r2_reviewer --verify-current: internal error — degraded advisory mode, allowing"; else exit "$rc"; fi;
+      }
+
+  lint-roadmap-blockers:
+    silent: true
+    desc: Enforce the roadmap ## Blockers contract — required fields present, blocked-by references resolve (templates/roadmaps.md rule 20)
+    cmd: ./scripts-run src/scripts/lint_roadmap_blockers {{.QUIET_FLAG}}
+
+  lint-ticked-unmet-criteria:
+    silent: true
+    desc: >-
+      No acceptance criterion is ticked [x] over its own "NOT met". Takes no
+      flags — it is called bare here because that is the only argv it accepts,
+      and a {{.QUIET_FLAG}} would exit 2 on an unknown argument.
+    cmd: ./scripts-run src/scripts/lint_ticked_unmet_criteria
+
+  check-live-tree-check-classes:
+    silent: true
+    desc: >-
+      Every invocation of the 16 live-tree checks matches its class in
+      src/config/live-tree-check-classes.json: an invariant still blocks its
+      caller, an observation-only run does not, and a non-blocking invariant
+      carries a recorded demotion.
+    cmd: ./scripts-run src/scripts/check_live_tree_check_classes {{.QUIET_FLAG}}
+
+  lint-blocker-citations:
+    silent: true
+    desc: >-
+      Every `### blocker:` citation resolves to a file and a line that exist.
+      Ratcheted against src/config/gate-violation-baselines.json; takes no
+      flags, same reason as the task above.
+    cmd: ./scripts-run src/scripts/lint_blocker_citations
+
+  lint-release-holds:
+    silent: true
+    desc: >-
+      Every declared release hold is well-formed and lifecycle-clean
+      (templates/roadmaps.md rule 28). In NORMAL ci, not only on a release
+      branch — a malformed declaration must redden here, or a broken hold
+      fails open by being unparseable.
+    cmd: ./scripts-run src/scripts/check_release_holds --lint {{.QUIET_FLAG}}
+
+  lint-adr-sweep-routing:
+    silent: true
+    desc: Every REVIEW-NOW / SUPERSEDE (candidate) row in an ADR evidence sweep carries a route and a dated follow-up (road-to-evidence-based-adr-governance 3.4)
+    cmd: ./scripts-run src/scripts/lint_adr_sweep_routing
+
+  check-requirements-trace:
+    silent: true
+    desc: "Requirement-to-acceptance-to-evidence inventory over the active roadmap corpus — a LISTING, exits 0 always (road-to-requirements-traceability-minimal Phase 1)"
+    cmd: ./scripts-run src/scripts/check_requirements_trace
+
+  lint-roadmap-later-disposition:
+    silent: true
+    desc: Enforce the later/ disposition — status:later roadmaps live under agents/roadmaps/later/, and every later/ roadmap records a resume condition
+    cmd: ./scripts-run src/scripts/lint_roadmap_later_disposition
+
+  lint-tickets:
+    silent: true
+    desc: Build-readiness gate for ticket bundles — DoR floor, acyclic manifest graph, traceability spine, asset cap, split-severity staleness (ADR-101)
+    cmd: ./scripts-run src/scripts/lint_ticket_buildable
+
+  lint-commit-subjects:
+    silent: true
+    desc: Reject sloppy commit subjects (no Conventional-Commits prefix, < 10 chars after it, or blocklist tokens wip/leftover/temp/tmp/fixup) feeding the auto-generated changelog (ADR-033 + road-to-distribution-identity Phase 3)
+    cmd: |
+      ./scripts-run src/scripts/lint_commit_subjects \
+        --base "${LINT_BASE:-origin/main}" \
+        --head "${LINT_HEAD:-HEAD}" {{.QUIET_FLAG}}
+
+  gate-self-tests:
+    silent: true
+    desc: >-
+      Run every gate's --self-test, discovered from src/scripts (any script
+      calling runSelfTest). A crash or a missing module is a harness error,
+      never a catch (road-to-checks-that-name-their-catch 2.1).
+    cmd: ./scripts-run src/scripts/run_gate_self_tests
+
+  gate-contracts:
+    silent: true
+    desc: >-
+      New or changed gates refuse an unknown flag; the permissive-gate list and
+      the undeclared exit-dialect count only shrink
+      (road-to-checks-that-name-their-catch 1.3, 3.2). `-- --all` probes every gate.
+    cmd: ./scripts-run src/scripts/check_gate_contracts --base "${LINT_BASE:-origin/main}" {{.CLI_ARGS}}
+
+  check-golden-intent:
+    silent: true
+    desc: >-
+      Every golden scenario changed under tests/golden/baseline/GT-*/ in the
+      range carries a `Golden-Intent: GT-<id> — <reason>` line in a commit
+      message or the PR body (road-to-checks-that-name-their-catch 5.1). Not in
+      the `ci` aggregate: a local run has no PR body. No {{.QUIET_FLAG}} — the
+      gate parses strictly and exits 2 on an unknown flag.
+    cmd: |
+      ./scripts-run src/scripts/check_golden_intent \
+        --base "${LINT_BASE:-origin/main}" \
+        --head "${LINT_HEAD:-HEAD}"
+
+  lint-eval-specs:
+    silent: true
+    desc: Gate this package's own measurement inputs — duplicate keys, untracked fixtures, self-disagreeing derivations, graders that enforce nothing (road-to-skill-ecosystem-eval-integrity Phase 1)
+    cmd: ./scripts-run src/scripts/lint_eval_specs {{.QUIET_FLAG}}
+
+  lint-skill-link-reach:
+    silent: true
+    desc: Every cross-skill body link resolves inside the tree the installer deploys, not merely inside src/ (road-to-inbox-harvest-2026-08-f-skill-selection-evidence 2.2)
+    cmd: ./scripts-run src/scripts/lint_skill_link_reach {{.QUIET_FLAG}}
+
+  lint-canonical-terms:
+    silent: true
+    desc: Hold the house dialect recorded in src/config/canonical-terms.yml — ratchet over authored prose under src/ and docs/ (road-to-canonical-terms Phase 2)
+    cmd: ./scripts-run src/scripts/lint_canonical_terms {{.QUIET_FLAG}}
+  lint-memory-twin-parity:
+    silent: true
+    desc: Parity between src/scripts/ and src/agent-src/templates/scripts/ — both ship, and they diverged in both directions until road-to-memory-twin-reconciliation. Non-comment diff only; verdicts in src/config/memory-twin-verdicts.yml
+    cmd: ./scripts-run src/scripts/lint_memory_twin_parity {{.QUIET_FLAG}}
+
+  lint-host-portability:
+    silent: true
+    desc: A tool grant no host is known to honour, and a subagent_type that resolves to nothing — both are IGNORED at load, so the artefact reads restricted and is not (road-to-skill-ecosystem-runtime-enforcement Phase 3)
+    cmd: ./scripts-run src/scripts/lint_host_portability {{.QUIET_FLAG}}
+
+  lint-discovery-vocab:
+    silent: true
+    desc: Validate src/config/discovery/{workspaces,packs}.yml against ADR-013 frozen vocabulary, cross-refs, and ADR-010 non-overlap (R3 Phase 1)
+    cmd: ./scripts-run src/scripts/lint_discovery_vocabulary {{.QUIET_FLAG}}
+
+  lint-pack-risk-class:
+    silent: true
+    desc: Enforce the risk_class invariant — a high-risk pack must be off-by-default + consent + lab (road-to-capability-governance Phase 2)
+    cmd: ./scripts-run src/scripts/lint_pack_risk_class {{.QUIET_FLAG}}
+
+  lint-design-antipattern-parity:
+    silent: true
+    desc: Enforce catalog-to-rule parity — every design-antipattern entry classified, every backed entry matched by a slop rule (road-to-design-detector-evidence Phase 1)
+    cmd: ./scripts-run src/scripts/lint_design_antipattern_parity {{.QUIET_FLAG}}
+
+  lint-motion-authority-drift:
+    silent: true
+    desc: Enforce one motion authority — design-patterns.md § Motion states the duration bands, easing choice and bounce prohibition; the five dependent carriers may state nothing it does not permit (road-to-one-motion-authority Phase 1)
+    cmd: ./scripts-run src/scripts/lint_motion_authority_drift {{.QUIET_FLAG}}
+
+  check-trunk-drift:
+    silent: true
+    desc: "Advisory pre-PR check — fail if the branch is behind origin/main (road-to-product-clarity Phase 4b). Run in the /create-pr pre-flight; wire into blocking CI per branch-protection policy."
+    cmd: ./scripts-run src/scripts/check_trunk_drift {{.QUIET_FLAG}}
+
+  lint-profile-overlay-set-only:
+    silent: true
+    desc: Freeze the set-only overlay invariant — aliases resolve only to pack-id sets, no scalar audience-hint / precedence key feeds runtime.active_packs (session-profile-observability Phase 3, ADR-010 addendum)
+    cmd: ./scripts-run src/scripts/lint_profile_overlay_set_only {{.QUIET_FLAG}}
+
+  build-discovery-manifest:
+    silent: true
+    desc: Run the release-time discovery scanner — writes dist/discovery/discovery-manifest.{json,summary.md} (R3 Phase 2.1)
+    cmd: ./scripts-run src/scripts/build_discovery_manifest --write {{.QUIET_FLAG}}
+
+  build-discovery:
+    silent: true
+    desc: Alias for build-discovery-manifest — roadmap-stable name (monorepo Phase 2, ADR-015)
+    deps: [build-discovery-manifest]
+
+  validate-discovery-manifest:
+    silent: true
+    desc: Re-build the discovery manifest in memory and diff against the committed dist/discovery/discovery-manifest.json (monorepo Phase 2, ADR-015)
+    cmd: ./scripts-run src/scripts/validate_discovery_manifest {{.QUIET_FLAG}}
+
+  discovery-stats:
+    silent: true
+    desc: Pretty-print the stats block from the committed discovery manifest (monorepo Phase 2, ADR-015)
+    cmd: ./scripts-run src/scripts/discovery_stats
+
+  lint-discovery-manifest:
+    silent: true
+    desc: Validate dist/discovery/discovery-manifest.json against schema, checksum, and vocabulary cross-refs (R3 Phase 2.2)
+    deps: [build-discovery-manifest]
+    cmd: ./scripts-run src/scripts/lint_discovery_manifest {{.QUIET_FLAG}}
+
+  lint-artefact-frontmatter:
+    silent: true
+    desc: Validate the five ADR-013 discovery keys on every skill/rule/command/template (R3 Phase 6.1)
+    cmd: ./scripts-run src/scripts/lint_artefact_frontmatter {{.QUIET_FLAG}}
+
+  lint-eval-freshness:
+    silent: true
+    # NOT yet in the ci-fast aggregate: it hard-fails until the SHA-pinned
+    # corpus skills (design-intelligence) carry a recorded upstream.last_eval,
+    # and that recording requires a LIVE trigger-eval run (token spend). Wire
+    # this into the ci-fast `deps` together with the backfill — see
+    # road-to-image-brand-typography Phase D + docs/guides/frontend-design-corpus-refresh.md.
+    desc: Corpus-backed skills must carry a current upstream.last_eval (ADR-061 §6 refresh DoD; deterministic, no token spend)
+    cmd: ./scripts-run src/scripts/lint_eval_freshness {{.QUIET_FLAG}}
+
+  check-skill-requires:
+    silent: true
+    desc: Validate the skill-composition graph (requires_skills) — every sub-skill ships wherever its parent ships (roadmap 3.4)
+    cmd: ./scripts-run src/scripts/check_skill_requires
+
+  check-gate-paths:
+    silent: true
+    desc: Assert every gate that enforces a fixed packages/core/ target still resolves it (R2 of road-to-test-and-gate-integrity — guards the aab5755 silent-no-op class)
+    cmd: ./scripts-run src/scripts/check_gate_paths
+
+  check-test-coverage-diff:
+    silent: true
+    desc: WARN-only — flag a new scripts/check_*|lint_* gate added with no matching test (R3 of road-to-test-and-gate-integrity — calibrated nudge, exit 0; never blocks)
+    cmd: ./scripts-run src/scripts/check_test_coverage_diff
+
+  lint-model-tier-coverage:
+    silent: true
+    desc: Fail when a skill or command lacks a `recommended_model` value (ADR-034 / road-to-model-capability-tiers.md — explicit lite/medium/high or inherit required (ADR-035))
+    cmd: ./scripts-run src/scripts/lint_model_tier_coverage {{.QUIET_FLAG}}
+
+  lint-frontmatter-boilerplate:
+    silent: true
+    desc: Fail when an artefact carries a frontmatter field equal to its schema default (road-to-abstraction-reduction.md Phase 3 — omit it, the loader injects the default)
+    cmd: ./scripts-run src/scripts/lint_frontmatter_boilerplate {{.QUIET_FLAG}}
+
+  lint-trust-coherence:
+    silent: true
+    desc: Enforce safety-floor / HRR-banner / kernel-trust coherence across the manifest (monorepo Phase 5.4, ADR-018)
+    deps: [build-discovery-manifest]
+    cmd: ./scripts-run src/scripts/lint_trust_coherence {{.QUIET_FLAG}}
+
+  lint-legal-pack:
+    silent: true
+    desc: Enforce the legal-safety-floor backstops (attorney-review line, Jurisdiction tag, freshness shape) over every legal-pack skill (road-to-legal-pack Phase 1)
+    cmd: ./scripts-run src/scripts/lint_legal_pack {{.QUIET_FLAG}}
+
+  lint-provenance:
+    silent: true
+    desc: >-
+      Provenance ledger gate (road-to-provenance-and-license-governance S1.3) —
+      STRICT from day one, no warn-only phase: checks provenance/borrows.jsonl
+      against our own closed schema (not fuzzy similarity), fails every
+      deny-class or unknown license and every missing/rename-only
+      transformation_note, and fails if docs/THIRD-PARTY-NOTICES.md drifts
+      from the ledger.
+    cmd: ./scripts-run src/scripts/lint_provenance {{.QUIET_FLAG}}
+
+  lint-metric-consumers:
+    silent: true
+    desc: >-
+      Metric-registry gate (road-to-experience-loop-broadening 0.3) — every
+      entry in src/config/metric-registry.yml names a consumer, the decision it
+      feeds, and what fails without it. A metric with no consumer is telemetry
+      decoration and should not land. Checks SHAPE, not truth: it makes the
+      omission impossible, not the answer correct.
+    cmd: ./scripts-run src/scripts/lint_metric_consumers {{.QUIET_FLAG}}
+
+  lint-promotion-paths:
+    silent: true
+    desc: >-
+      Promotion-path structural invariant (road-to-harness-promotion-bridge,
+      discharge route 1). Inventories every approval-synthesis site, every
+      promoted-state record write and every candidate-derived filesystem write
+      in the source and test trees, and fails when one bypasses the single
+      guarded capability in src/scripts/_lib/promotion_capability.ts — which is
+      unobtainable while blocker merge-authority is open. Fails on a collapsed
+      population rather than exiting green over nothing.
+    cmd: ./scripts-run src/scripts/lint_promotion_paths {{.QUIET_FLAG}}
+
+  lint-harvest-provenance:
+    silent: true
+    desc: >-
+      Harvest ledger gate — the knowledge-side sibling of lint-provenance.
+      Checks provenance/harvests.jsonl against its own closed schema, rejects an
+      unpinned source_ref and a duplicate harvest_id, fails a row whose artefact
+      no longer exists, and fails a `<!-- harvest:id -->` citation with no ledger
+      row. Like its sibling it audits our own records, so it cannot see an
+      unrecorded harvest — an empty ledger with zero citations is a legitimate
+      pass and the green line says so.
+    cmd: ./scripts-run src/scripts/lint_harvest_provenance {{.QUIET_FLAG}}
+
+  check-score-contract:
+    silent: true
+    desc: >-
+      Score-contract gate — an unreferenced prose "10" becomes impossible.
+      `agents/evidence/ac-capability-scorecard.yaml` records one row per rubric
+      category recoverable from the tracked tree; this gate makes `status` a
+      DERIVED field, so a row whose status disagrees with its own evidence arrays
+      fails and nobody can hand-award a `ten`. It also refuses `rubric.state:
+      complete` while the authoritative 32-category rubric is unavailable — nine
+      identities are unknown, and incompleteness is enforced rather than
+      commented. It deliberately never judges outcome QUALITY: emptiness and
+      resolvability only, because a judgement behind a gate is score theatre.
+      Six negative-control twins under `tests/fixtures/score-contract/twins/`
+      each red on exactly one finding code; `--self-test` drives the real binary
+      against all six plus a dead-scan-root case.
+    cmd: ./scripts-run src/scripts/check_score_contract {{.QUIET_FLAG}}
+
+  check-supervision-claim-atomicity:
+    silent: true
+    desc: >-
+      Atomicity gate for the runtime reversal (ADR-249). A public surface may
+      state the adopted policy — resident processes are permitted only under the
+      supervision contract — and may NOT assert, in the present tense, that a
+      resident process IS supervised, bounded, isolated or auto-restarted while
+      no lifecycle evidence exists for THIS revision. The evidence side refuses
+      four separate things rather than checking a file is present: an unnamed
+      suite, a result from another revision, a suite that did not exercise real
+      processes, and a suite that ran nothing or skipped at least as much as it
+      ran. `--self-test` drives the real binary against three seeded negatives
+      (no evidence, an emptied suite, a foreign revision) plus a positive
+      control, in a throwaway git repo so the revision check is meaningful.
+    cmd: ./scripts-run src/scripts/check_supervision_claim_atomicity {{.QUIET_FLAG}}
+
+  lint-skill-router-head:
+    silent: true
+    desc: >-
+      Router-head gate — makes the published K6 cap (400 lines) enforced for NEW
+      skills. Over the cap with no tasks/ or references/ directory is a monolith
+      and fails; the four skills already over it sit in a SHRINK-ONLY allowlist
+      that may lose entries and never gain them. Not a token or activation
+      claim: what the host loads on trigger is unobservable from this tree, so
+      the gate asserts only that an existing published contract now holds.
+    cmd: ./scripts-run src/scripts/lint_skill_router_head {{.QUIET_FLAG}}
+
+  reuse-lint:
+    silent: true
+    desc: >-
+      REUSE 3.3 compliance gate (road-to-provenance-and-license-governance
+      S4.2) — ci-strict only, since it needs the `reuse` Python tool present.
+      Licensing is declared via path globs in REUSE.toml rather than ~1,700
+      per-file SPDX headers: the same compliance outcome with a reviewable
+      diff, and every declared path is first-party MIT. Skips cleanly with a
+      notice when `reuse` is not installed, so a missing optional tool never
+      fails the build.
+    cmd: |
+      if command -v reuse >/dev/null 2>&1; then
+        reuse lint
+      else
+        echo "reuse-lint: skipped — the 'reuse' tool is not installed (pip install reuse)"
+      fi
+
+  lint-provenance-vocabulary:
+    silent: true
+    desc: >-
+      Provenance-vocabulary gate (road-to-provenance-and-license-governance
+      S3.2/S3.3) — STRICT from day one: bans "copyright-safe" and its near
+      variants across README.md + docs/**, requires every approved-vocabulary
+      use ("provenance-governed", etc.) to co-locate a "Scope & limits" box
+      naming what is NOT detectable, and cross-checks every measured N/D
+      figure in that box against docs/CLAIMS.md.
+    cmd: ./scripts-run src/scripts/lint_provenance_vocabulary {{.QUIET_FLAG}}
+
+  lint-explain-trace:
+    silent: true
+    desc: Validate an ExplainTrace v1 JSON file against docs/contracts/explain-trace.schema.json (explainability v2 Phase 1.2)
+    cmd: ./scripts-run src/scripts/lint_explain_trace {{.CLI_ARGS}}
+
+  check-discovery-determinism:
+    silent: true
+    desc: Run the discovery scanner twice and assert byte-identical output apart from generated_at (R3 Phase 2.3)
+    cmd: ./scripts-run src/scripts/check_discovery_determinism
+
+  check-artefact-checksums:
+    silent: true
+    desc: Re-hash every artefact in dist/discovery/discovery-manifest.json and assert the per-artefact checksum still matches the source bytes (monorepo Phase 2, ADR-015 §Phase 6)
+    cmd: ./scripts-run src/scripts/check_artefact_checksums {{.QUIET_FLAG}}
+
+  assert-discovery-in-tarball:
+    silent: true
+    desc: Assert dist/discovery/discovery-manifest.json ships in the `npm pack` tarball (R3 Phase 5.2)
+    deps: [build-discovery-manifest]
+    # --ignore-scripts keeps the JSON output clean — without it, the
+    # prepack chain (vite build, discovery scanner) writes to stdout
+    # and corrupts jq's input.
+    cmd: npm pack --dry-run --json --ignore-scripts --silent | jq -e '.[0].files | map(.path) | any(. == "dist/discovery/discovery-manifest.json")'
+
+  check-release-includes-discovery:
+    silent: true
+    desc: Assert dist/discovery/discovery-manifest.json exists and is non-empty before `npm publish` (R3 Phase 5.3)
+    cmd: ./scripts-run src/scripts/check_release_includes_discovery
+
+  lint-topics-yaml:
+    silent: true
+    desc: Validate `.github/topics.yml` shape (slug regex, length, duplicates, notes key, equivalents map) — R5 Phase 1.3
+    cmd: ./scripts-run src/scripts/lint_topics_yaml {{.QUIET_FLAG}}
+
+  sync-github-topics:
+    silent: true
+    desc: Dry-run diff of `.github/topics.yml` + `.github/about.yml` against the live GitHub repo. Pass `-- --apply` to mutate (requires GITHUB_TOKEN with admin:write) — R5 Phase 1.2
+    cmd: ./scripts-run src/scripts/sync_github_metadata {{.CLI_ARGS}}
+
+  build-mcp-registry-manifest:
+    silent: true
+    desc: Render dist/mcp/registry-manifest.json + the two payloads (awesome-mcp-servers row, Cloudflare catalogue entry) — R5 Phase 2.2
+    cmd: ./scripts-run src/scripts/build_mcp_registry_manifest --write --strict {{.QUIET_FLAG}}
+
+  lint-mcp-registry-manifest:
+    silent: true
+    desc: Validate dist/mcp/registry-manifest.json against the schema; assert payload shapes — R5 Phase 2 exit gate
+    # `deps:` rather than a bare cmd, matching `lint-discovery-manifest` above:
+    # dist/ is gitignored (.gitignore:212), so the artefact this gate reads does
+    # not exist in a fresh checkout and the gate dies on a missing file rather
+    # than on the property it measures. That is exactly what happened when
+    # road-to-gates-that-do-not-run Phase 2 wired the gate into a workflow —
+    # "❌ missing: dist/mcp/registry-manifest.json" on every PR run.
+    #
+    # The dep also settles CI↔local parity: with the builder reachable from
+    # `task ci` through this target, `check_ci_local_parity` no longer reports
+    # it as a gate CI runs and no local chain reaches. Declaring it `ci_only:`
+    # would have been the wrong shape — it is a BUILDER, and it does run
+    # locally.
+    deps: [build-mcp-registry-manifest]
+    cmd: ./scripts-run src/scripts/lint_mcp_registry_manifest {{.QUIET_FLAG}}
+
+  lint-positioning:
+    silent: true
+    desc: Assert README tagline ↔ package.json.description ↔ .github/about.yml agree and every topic appears in README — R5 Phase 3
+    cmd: ./scripts-run src/scripts/lint_positioning {{.QUIET_FLAG}}
+
+  check-gate-reachability:
+    silent: true
+    desc: >-
+      Fail when a gate-shaped task target is reachable from neither `task ci`
+      nor any workflow and carries no row in
+      src/config/gate-reachability-exemptions.json — and when a row names a
+      target that IS reachable, because an exemption nobody withdrew is how a
+      registry stops being read.
+    cmd: ./scripts-run src/scripts/check_gate_reachability --gate {{.QUIET_FLAG}}
+
+  visibility-check:
+    silent: true
+    desc: Run every visibility-as-code lint in sequence (topics + MCP registry + positioning) — R5 Phase 3.3
+    cmds:
+
+      - task: lint-topics-yaml
+      - task: lint-mcp-registry-manifest
+      - task: lint-positioning
+
+  lint-framework-leakage:
+    silent: true
+    desc: "Block PHP/Laravel/etc. leakage in generic skills/rules/commands (framework-neutrality-in-generic-skills rule)"
+    cmd: ./scripts-run src/scripts/lint_framework_leakage {{.QUIET_FLAG}}
+
+  lint-abstraction-thresholds:
+    silent: true
+    desc: "Extraction-threshold drift gate (ADR-213) — a numeric extraction threshold outside the canon must cite docs/guidelines/abstraction-thresholds.md; canon rows + citing sites are pinned bidirectionally"
+    cmd: ./scripts-run src/scripts/lint_abstraction_thresholds {{.QUIET_FLAG}}
+
+  lint-profile-personas:
+    silent: true
+    desc: "Profile → persona join gate — every defaults.personas id in src/agent-src/profiles/*.yml must resolve to a persona file under src/agent-src/personas/ (incl. advisors/)"
+    cmd: ./scripts-run src/scripts/lint_profile_personas {{.QUIET_FLAG}}
+
+  lint-token-budget-discipline:
+    silent: true
+    desc: "Token-budget discipline (token-budget-discipline rule) — rich-tagged skills stay under the 15% cap and carry a '## Why this skill is rich' section; invalid class values fail"
+    cmd: ./scripts-run src/scripts/lint_token_budget_discipline {{.QUIET_FLAG}}
+
+  lint-trigger-precision:
+    silent: true
+    desc: "Ratchet on short (<=3 char) keyword triggers — a keyword matches as an unanchored substring, so a new short one claims part of the language"
+    cmd: ./scripts-run src/scripts/lint_trigger_precision {{.QUIET_FLAG}}
+
+  lint-trigger-collisions:
+    silent: true
+    desc: "Every trigger value shared by >=2 routed rules carries a written collision_ok/precedence disposition in each sharer's frontmatter"
+    cmd: ./scripts-run src/scripts/lint_trigger_collisions {{.QUIET_FLAG}}
+
+  lint-context-spine-usage:
+    silent: true
+    desc: Verify every skill that declares context_spine cites each slot in its body (closes lint gap from 1.34.0)
+    cmd: ./scripts-run src/scripts/lint_context_spine_usage {{.QUIET_FLAG}}
+
+  check-surface-tiers:
+    silent: true
+    desc: "Surface-tier boundary guard — registry exhaustive over src/scripts/*/ and no core module hard-imports a lab module (road-to-install-contract-stability Phase 2)"
+    cmd: ./scripts-run src/scripts/check_surface_tiers
+
+  check-public-links:
+    silent: true
+    desc: Validate README/AGENTS.md/docs/architecture.md links into docs/contracts/ against stability frontmatter
+    cmd: ./scripts-run src/scripts/check_public_links
+
+  check-beta-review-markers:
+    silent: true
+    desc: Verify every stability=beta contract carries promote-to / keep-beta-until / superseded-by (P5.4)
+    cmd: ./scripts-run src/scripts/check_beta_review_markers
+
+  check-public-catalog-links:
+    silent: true
+    desc: Verify docs/catalog.md links resolve to shipped surfaces (no .agent-src.uncondensed/, all paths under package.json#files)
+    cmd: ./scripts-run src/scripts/check_public_catalog_links {{.QUIET_FLAG}}
+
+  check-md-language:
+    silent: true
+    desc: |
+      Enforce docs/ are English (language-and-tone § ".md ALWAYS English").
+      Scans every docs/**/*.md except the two generated catalogs
+      (catalog.md / skills-catalog.md), whose German is sanctioned
+      trigger-example data sourced from skill descriptions — see
+      agents/reports/6.0.0-e-md-language-audit.md. Legitimately-required
+      German (verbatim provenance quotes, quoted trigger/forbidden-pattern
+      examples) is preserved via per-line `<!-- md-language-check: ignore -->`.
+      Era-split archives (docs/archive/CHANGELOG-pre-*.md) are excluded for
+      the same generated-and-verbatim reason: they quote commit subjects
+      word-for-word and are declared read-only, so an umlaut in a historical
+      subject fails the gate the moment a split moves it under docs/.
+    cmd: ./scripts-run src/scripts/check_md_language $(find docs -name '*.md' ! -name 'catalog.md' ! -name 'skills-catalog.md' ! -path 'docs/archive/CHANGELOG-pre-*.md' | sort) {{.QUIET_FLAG}}
+
+  check-command-count:
+    silent: true
+    desc: Verify README/AGENTS.md/docs/getting-started.md command counts match the cluster registry (active vs. shim split)
+    cmd: ./scripts-run src/scripts/check_command_count_messaging {{.QUIET_FLAG}}
+
+  check-default-asset-removal:
+    silent: true
+    desc: Fail when a rule or skill is deleted without a removal record that answers interpretation, census, margin, safety fixture and prior hiding
+    cmd: ./scripts-run src/scripts/check_default_asset_removal {{.QUIET_FLAG}}
+
+  check-startup-contracts:
+    silent: true
+    desc: Fail when a high-consequence or safety-floor rule lacks a self-contained startup contract that witnesses every audited clause (road-to-a-session-start-under-the-host-limit 1.1–1.3)
+    cmd: ./scripts-run src/scripts/check_startup_contracts {{.QUIET_FLAG}}
+
+  check-session-start-budget:
+    silent: true
+    desc: Project a default global install into a scratch HOME and fail when the claude-code session-start rule layer exceeds 80,000 chars; prints the project-layer allowance (road-to-a-session-start-under-the-host-limit 3.1)
+    cmds:
+      # The installer thins only on a reached carrier, which needs the hook bundle.
+      - test -f dist/hooks/dispatch.js || npm run --silent build:hooks
+      - ./scripts-run src/scripts/check_session_start_budget {{.QUIET_FLAG}}
+
+  lint-no-new-atomic-commands:
+    silent: true
+    desc: Fail when a new atomic command lands without a `cluster:` field (P0.8c)
+    cmd: ./scripts-run src/scripts/lint_no_new_atomic_commands
+
+  lint-command-budget:
+    silent: true
+    desc: "Fail when a newly visible command pushes its pack over the size_class budget (6.0.0-C Phase 1; existing commands grandfathered)"
+    cmd: ./scripts-run src/scripts/audit_command_surface --check-new {{.QUIET_FLAG}}
+
+  lint-command-verbs:
+    silent: true
+    desc: "Fail when a new/promoted visible command uses an unapproved verb or a banned create-* prefix (6.0.0-C Phase 2; ADR-041)"
+    cmd: ./scripts-run src/scripts/lint_command_verbs {{.QUIET_FLAG}}
+
+  check-skill-admissions:
+    silent: true
+    desc: >-
+      Fail when a skill added since the base ref carries no row in
+      agents/decisions/skill-admissions.jsonl, when an admission row's five
+      skill-growth answers are missing or boilerplate, or when a `rejected` row
+      names a skill that exists. Forward-only: the 299 pre-existing skills are
+      grandfathered by the diff scope.
+    cmd: ./scripts-run src/scripts/check_skill_admissions {{.QUIET_FLAG}}
+  check-concern-admissions:
+    silent: true
+    desc: >-
+      Fail when a hook concern added since the base ref carries no `admitted`
+      row in agents/decisions/concern-admissions.jsonl, when a row's five
+      answers are missing, or when a `rejected` row names a concern that
+      exists. Forward-only: the 55 pre-existing concerns are grandfathered by
+      the scope, which is a SET DIFFERENCE over concern ids rather than a file
+      diff — a concern is a key inside one manifest, so a file-level diff would
+      say only "the manifest changed" and discriminate nothing.
+    cmd: ./scripts-run src/scripts/check_concern_admissions {{.QUIET_FLAG}}
+  lint-skill-trigger-corpus:
+    silent: true
+    desc: >-
+      Fail when a skill trigger corpus breaks the routing-matrix discipline —
+      fewer than 3 positives or fewer than 2 near-misses. A changed or added
+      corpus must additionally declare `"language": "de"` on one positive:
+      declared, never detected, because a detector would pass German-looking
+      English and fail short German.
+    cmd: ./scripts-run src/scripts/lint_skill_trigger_corpus {{.QUIET_FLAG}}
+
+  description-route-check:
+    silent: true
+    desc: >-
+      Diff-scoped routing regression check on the DESCRIPTION surface (dry tier
+      — no key, no network, no spend). Reachable locally so the CI job is not a
+      gate only a workflow can run; the cached-live tier stays inside the key
+      boundary and is scheduled, never per-PR.
+    cmds:
+      - "git diff --name-only origin/main...HEAD > /tmp/description-route-changed.txt || true"
+      - "touch /tmp/description-route-changed.txt"
+      - "./scripts-run src/scripts/description_route_check --changed-files /tmp/description-route-changed.txt --dry"
+
+  check-routing-coverage:
+    silent: true
+    desc: >-
+      Fail when routing-corpus coverage falls below its seed on either scope —
+      rules (routing-matrix fixtures over routed router ids) or skills
+      (evals/triggers.json over SKILL.md). A ratio, not a count: adding skills
+      without corpus cases lowers coverage while every count rises.
+    cmd: ./scripts-run src/scripts/check_routing_coverage {{.QUIET_FLAG}}
+
+  check-command-examples:
+    silent: true
+    desc: >-
+      Fail when a command a user can see (visibility: visible|advanced) carries
+      no `## Examples` section, an invocation that does not resolve to its own
+      name, an undocumented flag, or a Why line citing no registered
+      prompt-pattern id. Forward-only: the 23 in-scope commands as of
+      2026-08-24 are grandfathered in a frozen set inside the gate.
+    cmd: ./scripts-run src/scripts/check_command_examples {{.QUIET_FLAG}}
+
+  lint-command-routing:
+    silent: true
+    desc: "Fail when a visible command is missing required intent/routes_to/replaces frontmatter or a routing eval (6.0.0-C Phase 2 Steps 4b+5)"
+    cmd: ./scripts-run src/scripts/lint_command_routing {{.QUIET_FLAG}}
+
+  lint-skill-names:
+    silent: true
+    desc: "Fail when a command/skill name violates the Agent-Skills spec or differs from its path-derived slug (2026-06 Zed fix — colon names break Zed)"
+    cmd: ./scripts-run src/scripts/lint_agent_skill_names {{.QUIET_FLAG}}
+
+  lint-new-skill-gate:
+    silent: true
+    desc: "Fail when a NEW skill lacks a triggers stub or >70%-overlaps an existing same-domain skill (6.0.0-C Phase 4 Step 8b; back catalogue grandfathered)"
+    cmd: ./scripts-run src/scripts/lint_new_skill_gate {{.QUIET_FLAG}}
+
+  check-cluster-patterns:
+    silent: true
+    desc: Verify Phase-2 cluster dispatchers match Phase-1 reference structure (Phase 1 § 1.4.1)
+    cmd: ./scripts-run src/scripts/check_cluster_patterns
+
+  lint-orchestrator-auto-detect:
+    silent: true
+    desc: "Fail when an auto_detect orchestrator lacks the non-interactive-contract link or detection section (6.1.0 Step 1; AC1)"
+    cmd: ./scripts-run src/scripts/lint_orchestrator_auto_detect {{.QUIET_FLAG}}
+
+  lint-rule-interactions:
+    silent: true
+    desc: Validate docs/contracts/rule-interactions.yml schema, slugs, evidence paths, and anchor-pair coverage (P2.2)
+    cmd: ./scripts-run src/scripts/lint_rule_interactions {{.QUIET_FLAG}}
+
+  lint-load-context:
+    silent: true
+    desc: Validate the `load_context:` / `load_context_eager:` frontmatter schema (docs/contracts/load-context-schema.md)
+    cmd: ./scripts-run src/scripts/lint_load_context {{.QUIET_FLAG}}
+
+  check-context-paths:
+    silent: true
+    desc: Validate context-file path tree, basename collisions, and orphans (docs/contracts/context-paths.md)
+    cmd: ./scripts-run src/scripts/check_context_paths
+
+  check-no-roadmap-refs:
+    silent: true
+    desc: Stable artifacts must not cite specific files in agents/roadmaps/ (no-roadmap-references rule)
+    cmd: ./scripts-run src/scripts/check_no_roadmap_refs
+
+  check-no-stub-inventory-table:
+    silent: true
+    desc: agents/roadmaps/stubs/README.md must not carry an inventory table of its own directory
+    cmd: ./scripts-run src/scripts/check_no_stub_inventory_table {{.QUIET_FLAG}}
+
+  lint-documented-commands:
+    silent: true
+    desc: Every documented package command in shipped skill/rule/command docs resolves (reachability bug class; road-to-reachable-code-memory Phase 1)
+    cmd: ./scripts-run src/scripts/lint_documented_commands
+
+  lint-store-boundary:
+    silent: true
+    desc: No global-root literal in memory/knowledge index code outside the sanctioned path modules (ADR-130 invariant 1)
+    cmd: ./scripts-run src/scripts/lint_store_boundary
+
+  check-knowledge-cards:
+    silent: true
+    desc: "Knowledge-card pointer-CI — size ≤ 150, mandatory authoritative pointer, trust tagging, multi-evidence consistency (evidence-first structure discovery / ADR-097)"
+    cmd: ./scripts-run src/scripts/check_knowledge_cards
+
+  check-knowledge-pages:
+    silent: true
+    desc: "Warn-only lint for the lifecycle-typed knowledge pages (sessions/concepts/procedures/decisions) — road-to-knowledge-system Phase 2; never fails the build"
+    cmd: ./scripts-run src/scripts/check_knowledge_pages
+
+  lint-knowledge-scale:
+    silent: true
+    desc: "Warn-only scale + budget tripwires for the memory/knowledge substrate (intake/sessions/type/corpus) — road-to-second-brain Phase 0; never fails the build"
+    cmd: ./scripts-run src/scripts/lint_knowledge_scale {{.QUIET_FLAG}}
+
+  lint-versioned-cache:
+    silent: true
+    desc: "Fail-on-violation gate: every derived cache-file path (`-index.json`, `-cache.json`, `.stat-index.json`, `.agent-learning.json` …) carries a version namespace OR an explicit invalidation comment — road-to-retrieval-substrate-hardening B5b"
+    cmd: ./scripts-run src/scripts/lint_versioned_cache {{.QUIET_FLAG}}
+
+  check-knowledge-sharing:
+    silent: true
+    desc: "Team-sharing gate over the STAGED git index — blocks staged agents/memory/intake/ files and visibility: private knowledge pages, warns on 5+ new pages in one commit (road-to-knowledge-system Phase 3). Wired as a pre-commit hook via install-hooks.sh; not part of the full CI chain since it depends on staged state, not repo state."
+    cmd: ./scripts-run src/scripts/check_knowledge_sharing
+
+  knowledge-global:
+    silent: true
+    desc: "Global knowledge-card store surface (ADR-100). Usage: task knowledge-global -- <list|show|trace|forget|promote|validate> [args]. Default: list."
+    cmd: ./scripts-run src/scripts/knowledge_global_cli {{.CLI_ARGS | default "list"}}
+
+  knowledge-global-validate:
+    silent: true
+    desc: "Validate the untracked global knowledge-card store (offline; --check-urls for live pointer check)."
+    cmd: ./scripts-run src/scripts/knowledge_global_cli validate {{.CLI_ARGS}}
+
+  check-no-local-settings:
+    silent: true
+    desc: .agent-settings.local.yml (per-machine override layer) must never be committed
+    cmd: ./scripts-run src/scripts/check_no_local_settings_committed
+
+  check-owner-question-ids:
+    silent: true
+    desc: Every OQ-<N> heading in agents/owner-questions.md is unique (a union merge can duplicate one without a conflict)
+    cmd: ./scripts-run src/scripts/check_owner_question_ids
+
+  check-council-references:
+    silent: true
+    desc: Stable artifacts must not link specific files in agents/runtime/council/{questions,responses,sessions}/ (no-transient-references rule, council clause)
+    cmd: ./scripts-run src/scripts/check_council_references {{.QUIET_FLAG}}
+
+  lint-one-off-age:
+    silent: true
+    desc: Enforce the one-off-script lifecycle (docs/contracts/one-off-script-lifecycle.md)
+    cmd: ./scripts-run src/scripts/lint_one_off_age
+
+  check-reply-consistency:
+    silent: true
+    desc: Scan shipped sources for legacy (recommended) inline tags on numbered options
+    cmd: ./scripts-run src/scripts/check_reply_consistency {{.QUIET_FLAG}} --scan-dir src
+
+  check-iron-law-prominence:
+    silent: true
+    desc: Verify Iron Laws sit at the top of every rule file (H2, first 2 positions)
+    cmd: ./scripts-run src/scripts/check_iron_law_prominence {{.QUIET_FLAG}}
+
+  check-rule-invariants:
+    silent: true
+    desc: Kernel semantic invariants — load-bearing clauses of the 9 kernel rules must survive in src + dist (tests/golden/invariants.json; guards the #840/#844 lost-merge-content class)
+    cmd: ./scripts-run src/scripts/check_rule_invariants
+
+  lint-changelog-rollback:
+    silent: true
+    desc: New minor/major CHANGELOG sections above the current version must carry a `Rollback:` line (docs/contracts/release-sizing.md)
+    cmd: ./scripts-run src/scripts/lint_changelog_rollback
+
+  lint-breaking-changes-index:
+    silent: true
+    desc: A released `### BREAKING` CHANGELOG entry must be mirrored in BREAKING_CHANGES.md in the same diff (override trailer breaking-index-override)
+    cmd: ./scripts-run src/scripts/lint_breaking_changes_index {{.QUIET_FLAG}}
+
+  check-always-budget:
+    silent: true
+    desc: Always-rule budget gate (warn at 80%, fail at 90% of 49,000 chars)
+    cmd: ./scripts-run src/scripts/check_always_budget {{.QUIET_FLAG}} --quiet
+
+  check-kernel-rule-bundle:
+    silent: true
+    desc: Fail PRs that touch > 1 kernel rule (override label `bundled-always-rules-acknowledged`)
+    cmd: ./scripts-run src/scripts/check_kernel_rule_bundle
+
+  # The desc must not name another `src/scripts/…` path before the cmd does.
+  # `check_gate_reachability.scriptOf` joins EVERY line of a target — desc
+  # included — and takes the FIRST match, so a path in the prose shadows the
+  # real script and the target reads unreachable. Cost one CI cycle.
+  check-kernel-edit-ratified:
+    silent: true
+    desc: >-
+      ADR-268 § 4 — a diff touching a kernel rule, a blocking governance hook,
+      or this gate's own mechanism must carry a ratification artifact under
+      agents/evidence/ratifications/ with a passing verdict. Runs ALONGSIDE the
+      tool-call deny, not in place of it: a two-round independent review refused
+      the replacement while the required check is not platform-anchored.
+    cmd: ./scripts-run src/scripts/check_kernel_edit_ratified {{.QUIET_FLAG}}
+
+  # Same desc discipline as its sibling above: no other `src/scripts/…` path in
+  # the prose before the cmd, or `scriptOf` reads the wrong script.
+  check-platform-anchor:
+    silent: true
+    desc: >-
+      The platform half of the ratification mechanism. The artifact records who
+      reviewed a kernel or governance edit; this compares the committed
+      expectation against the live ruleset — an active branch ruleset over the
+      default branch, review-thread resolution, deletion and force-push blocked,
+      at least one required status check context, and no unconditional bypass
+      actor. A baseline dimension may deviate under a dated, owner-authorised
+      waiver, which is reported as an accepted risk rather than hidden. Fails
+      closed: a platform state it cannot read is UNVERIFIABLE, which is a
+      failure and not a pass. Fires only on a diff that already requires
+      ratification. It is a LOCAL control an administrator may skip and both
+      sides of whose comparison an administrator may edit, so it does not
+      establish repository-wide enforcement — see `enforcement_boundary_note` in
+      `src/config/platform-anchor.json`. Corrected 2026-09-13: this text named
+      "at least one approving review, last-push approval", dimensions the owner
+      ruling of 2026-09-10 removed from the trust model entirely.
+    cmd: ./scripts-run src/scripts/check_platform_anchor {{.QUIET_FLAG}}
+
+  check-nested-layout:
+    silent: true
+    desc: >-
+      The gates of `task ci` behave the same with this package at the repository
+      root and nested at apps/agent-config/ of a larger repository
+      (road-to-agent-config-in-the-platform 3.1). Builds both layouts from the
+      tracked tree in a temp dir and runs every gate twice, so it is NOT in the
+      `ci` chain (it would run itself): CI runs it in nested-layout.yml, split
+      over four runners. Pass `-- --gates a,b` for a subset, `-- --hoist` for
+      node_modules at the outer root.
+    cmd: ./scripts-run src/scripts/check_nested_layout {{.CLI_ARGS}}
+
+  check-test-delta:
+    silent: true
+    desc: >-
+      A code change with no test path in the same diff is a finding — the cheap,
+      mechanically decidable half of the test-first rule. It cannot see whether the
+      test came first or tests the thing that changed; it proves an ABSENCE. The
+      escape is a PR label an owner applies, never a file an agent can edit inside
+      the diff under review.
+    cmd: ./scripts-run src/scripts/check_test_delta {{.QUIET_FLAG}}
+
+  check-test-weakening:
+    silent: true
+    desc: >-
+      A test file that asserts less after the diff than before, or gains a skip,
+      needs an independent-verdict artefact in the same diff. Counts are NET, so
+      editing an assertion is not weakening — a gate that reds every legitimate
+      test edit gets its exemption widened until it finds nothing.
+    cmd: ./scripts-run src/scripts/check_test_weakening {{.QUIET_FLAG}}
+
+  check-gate-coverage:
+    silent: true
+    desc: >-
+      Meta-gate — verifies the gates in src/config/gate-coverage.yml actually inspect
+      something (baseline floor, CI-identical argv, machine-readable `scanned:` count).
+      Catches the class where a gate scans a dead root and exits 0; see ADR-201 context.
+    cmd: ./scripts-run src/scripts/check_gate_coverage
+
+  lint-decision-impact:
+    silent: true
+    desc: >-
+      The evidence bar on `decision_impact: already-complied-with` — the one
+      classification that permits removing a rule.
+    cmd: ./scripts-run src/scripts/lint_decision_impact --quiet
+
+  lint-rule-migration-ledger:
+    silent: true
+    desc: >-
+      Every rule whose body was migrated out has a ledger, every pre-migration
+      heading has exactly one disposition, every target anchor resolves.
+    cmd: ./scripts-run src/scripts/lint_rule_migration_ledger --quiet
+
+  lint-example-fences:
+    silent: true
+    desc: >-
+      Hold authored fenced examples to the rules they sit beside — render-security
+      sinks, credential literals, hook bypass. Strict: the corpus is at zero.
+    cmd: ./scripts-run src/scripts/lint_example_fences --strict
+
+  lint-workflow-paths:
+    silent: true
+    desc: >-
+      A workflow `paths:` filter matching no tracked file never fires, and no
+      other gate can see that — actionlint validates the schema, not the tree.
+      Strict: the corpus is at zero.
+    cmd: ./scripts-run src/scripts/lint_workflow_paths
+
+  check-depth-budget:
+    silent: true
+    desc: >-
+      Per-file ceiling on the on-demand depth layer (contexts + guidelines).
+      Shrink-only ratchet — a fifth over-ceiling file reds.
+    cmd: ./scripts-run src/scripts/check_depth_budget
+
+  check-source-size-budget:
+    silent: true
+    desc: >-
+      Growth ratchet over oversized TypeScript sources (src/**/*.ts, ceiling
+      1,500 lines). The metric is TOTAL LINES ABOVE THE CEILING, not a file
+      count, so growth inside an already-oversized file reds too.
+    cmd: ./scripts-run src/scripts/check_source_size_budget
+
+  check-augment-description-cap:
+    silent: true
+    desc: Auto-rule description-length gate (≤ 150 chars) — see road-to-augment-limit-fit P1.3
+    cmd: ./scripts-run src/scripts/check_augment_description_cap
+
+  check-augment-budget:
+    silent: true
+    desc: Augment workspace-guidelines budget meter (cap from src/config/budgets.yml; informational, never fails CI yet) — see road-to-augment-limit-fit P1.4
+    cmd: ./scripts-run src/scripts/measure_augment_budget
+
+  check-augment-budget-strict:
+    silent: true
+    desc: Augment workspace-guidelines budget gate (fails ≥95%) — wired into CI after road-to-augment-limit-fit Phase 4
+    cmd: ./scripts-run src/scripts/measure_augment_budget --check
+
+  check-one-off-location:
+    silent: true
+    desc: Fail if any _one_off_*.py script lands outside scripts/ai_council/one_off_archive/<YYYY-MM>/
+    cmd: ./scripts-run src/scripts/check_one_off_location {{.QUIET_FLAG}} --quiet
+
+  check-agent-artifact-location:
+    silent: true
+    desc: >
+      Fail if a roadmap-shaped .md sits outside agents/roadmaps/. Detects by
+      SHAPE, not by filename alone: the shared is_roadmap_candidate name filter
+      plus roadmap frontmatter plus a `## Phase` heading plus a checkbox step,
+      all three. Scans THIS repository only — a consumer project never runs it,
+      and the failure this was written for happened in one. The gate's own
+      header states that limit.
+    cmd: ./scripts-run src/scripts/check_agent_artifact_location {{.QUIET_FLAG}}
+
+  check-review-schema:
+    silent: true
+    desc: "Every committed review-findings ledger conforms to its schema and declares its independence consistently — a same-family reviewer set may not claim cross-model acceptance"
+    cmd: ./scripts-run src/scripts/check_review_schema {{.QUIET_FLAG}}
+
+  check-evaluator-schema:
+    silent: true
+    desc: "Every registered evaluator emits output conforming to evaluator-output.schema.json, over recorded verifier fixtures (green, red, and degraded — a green-only corpus cannot tell a working adapter from one that hardcodes success)"
+    cmd: ./scripts-run src/scripts/check_evaluator_schema {{.QUIET_FLAG}}
+
+  validate-schema:
+    silent: true
+    desc: Validate artefact frontmatter against JSON-Schema (scripts/schemas/)
+    cmd: ./scripts-run src/scripts/validate_frontmatter
+
+  lint-supported-tools-matrix:
+    silent: true
+    desc: README Supported-tools matrix ↔ adapter registry ↔ generator roots (fail on drift either direction — skill-quality-gates Phase 4)
+    cmd: ./scripts-run src/scripts/lint_supported_tools_matrix
+
+  check-bridge-derivation:
+    silent: true
+    desc: |
+      Generated bridge trees derive from src/ — symlink targets valid,
+      regeneration is a fixpoint (skill-quality-gates Phase 4). Regenerates
+      .claude/.cursor/.windsurf/.augment as a side effect.
+      Scoped to the roots this checkout writes: a root whose tool is off in
+      agents/.agent-tools.yml has no regeneration path, so it is skipped and
+      named on stderr. .augment is never skipped — its projection carries no
+      tool gate.
+    cmd: ./scripts-run src/scripts/check_bridge_derivation
+
+  check-rule-projection-integrity:
+    silent: true
+    desc: |
+      Host rule trees (.claude/rules, .cursor/rules, .clinerules) are complete
+      against the generator's own emit plan and no entry is older than the
+      dist/ rule it points at — conformance-round5 Phase 1.1/1.2. Pure read: it
+      does NOT regenerate, which is what lets it see a stale tree at all.
+      Run it BEFORE anything that regenerates.
+    cmd: ./scripts-run src/scripts/check_rule_projection_integrity {{.CLI_ARGS}}
+
+  check-host-tree-parity:
+    silent: true
+    desc: |
+      Every host NOT in lean_projection.hosts receives exactly what an
+      `eager-all` projection writes — road-to-delivery-for-every-host 1.4.
+      Generates both projections into a temporary root and diffs them; it never
+      writes into the checkout, so it is safe to run at any point in a chain.
+    cmd: ./scripts-run src/scripts/check_host_tree_parity {{.CLI_ARGS}}
+
+  check-detector-corpus:
+    silent: true
+    desc: |
+      Every self-repair detector carries all three fixture classes — `fire`,
+      `near-miss-fire`, `must-not-fire` — and every fixture behaves as its class
+      says (road-to-rule-delivery-integrity P4.3). Precision and recall fail in
+      opposite directions, so a corpus with only the easy half hides the other:
+      before this gate, `detectUserReport` fired on "das ist fine, du hast
+      nichts falsch gemacht" — an absolution scored as a complaint. A detector
+      missing any class is a failure, not a warning.
+    cmd: ./scripts-run src/scripts/check_detector_corpus {{.CLI_ARGS}}
+
+  kill-switch-table:
+    silent: true
+    desc: |
+      `docs/contracts/hook-architecture-v1.md` § Kill switches carries one row
+      per `AGENT_CONFIG_*` identifier the hook layer reads, and publishes the
+      command that reproduces the count. This compares the two SETS — not the
+      counts, because one switch added plus one row left behind for a deleted
+      switch is the pair a count cannot see. The table shipped equal and was
+      stale within a day; a review found it, which is a worse way than a gate.
+    cmd: ./scripts-run src/scripts/check_kill_switch_table {{.CLI_ARGS}}
+
+  smoke-host-loadability:
+    silent: true
+    desc: Real-host loadability smoke — claude plugin validate + temp-home install + metadata cross-consistency. Self-skips (static checks only) when the claude CLI is absent; pass REQUIRE=1 for the release gate.
+    cmd: bash src/scripts/smoke_host_loadability.sh {{if eq .REQUIRE "1"}}--require{{end}}
+
+  quality-report:
+    silent: true
+    desc: Generate quality score report (per artifact type)
+    cmd: ./scripts-run src/scripts/skill_linter --report
+
+  # ---------------------------------------------------------------------------
+  # TypeScript CLI shell gates — Phase 5.2 of
+  # typescript-cli-and-local-gui-foundation. Narrow per-tool harnesses so each
+  # phase's checkbox names exactly what it just produced (per
+  # roadmap-ci-steps-policy). Wired into `task ci` below.
+  # ---------------------------------------------------------------------------
+
+  lint-role-experiences:
+    silent: true
+    desc: |
+      Lint agents/roles/<slug>/ scaffolds — structural floor pinned in
+      docs/contracts/role-experience.md (≥ 5 prompts, ≥ 3 first tasks,
+      required frontmatter, every skill `id` resolves). Includes the
+      `--plain-language` jargon scan (docs/contracts/plain-language-surface.md).
+    cmd: ./scripts-run src/scripts/lint_role_experiences --plain-language
+
+  lint-ts:
+    silent: true
+    desc: ESLint over src/**/*.ts (TS CLI shell — ADR-012)
+    cmd: npm run lint:ts --silent
+
+  typecheck-ts:
+    silent: true
+    desc: tsc --noEmit over tsconfig.json (TS CLI shell — ADR-012)
+    cmd: npm run typecheck --silent
+
+  build-ts:
+    silent: true
+    desc: Build dist/cli (TS CLI shell + UI bundle) — ADR-012
+    cmd: npm run build --silent
+
+  test-ts:
+    silent: true
+    desc: Vitest run over tests/{cli,server,ui}/**/*.ts (TS CLI shell — ADR-012)
+    cmd: npm run test:ts --silent
+
+  # Note: the `installer-typecheck` / `installer-test` gates were removed
+  # in v4.0.0 — the TypeScript installer at `packages/core/installer/{src,
+  # tests}` was deleted in road-to-unified-setup § D1. The unified setup
+  # engine lives under `src/install/` and is covered by the root
+  # `test:ts` gate above (Vitest run over `tests/**/*.ts`).
