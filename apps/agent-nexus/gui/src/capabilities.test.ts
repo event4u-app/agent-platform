@@ -53,6 +53,8 @@ const MAIN = [
   "ac_open_in_browser",
   "ac_open_settings_window",
   "ac_release",
+  "browser_open",
+  "browsers_list",
   "cli_execute",
   "cli_kill",
   "cli_spawn",

@@ -38,6 +38,8 @@
     "allow-ac-release",
     "allow-ac-open-settings-window",
     "allow-ac-open-in-browser",
+    "allow-browsers-list",
+    "allow-browser-open",
     "allow-signin-window",
     "allow-signin-window-place",
     "allow-image-read",

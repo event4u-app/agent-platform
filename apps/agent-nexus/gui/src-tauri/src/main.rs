@@ -8,6 +8,7 @@
 )]
 
 mod ac;
+mod browsers;
 mod cli;
 mod image_file;
 mod image_save;
@@ -225,6 +226,8 @@ fn main() {
             ac::ac_release,
             ac::ac_open_settings_window,
             ac::ac_open_in_browser,
+            browsers::browsers_list,
+            browsers::browser_open,
             signin::signin_window,
             signin::signin_window_place,
             image_file::image_read,
