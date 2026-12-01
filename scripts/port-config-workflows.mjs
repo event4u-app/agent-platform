@@ -279,6 +279,15 @@ export function port(name, source) {
     const jobWd = isMap(jobRun) ? jobRun.get("working-directory") : undefined;
     if (typeof jobWd === "string" && !jobWd.includes("${{")) jobRun.set("working-directory", prefixPath(jobWd));
     steps(job);
+    // A job that never checks out the repository (an aggregate such as
+    // "Tests result", a reusable-workflow call) has no apps/agent-config to
+    // start a shell in: it runs at the workspace root.
+    const checksOut = isSeq(job.get("steps", true)) && job.get("steps", true).items.some((st) => isMap(st) && /^actions\/checkout@/.test(String(st.get("uses") ?? "")));
+    if (!checksOut && !job.has("uses") && typeof jobWd !== "string") {
+      if (isMap(job.get("defaults", true))) job.setIn(["defaults", "run", "working-directory"], ".");
+      else job.set("defaults", doc.createNode({ run: { "working-directory": "." } }));
+      moveBefore(job, "defaults", "steps");
+    }
     if (cls !== "dispatch" && !job.has("container") && !/windows/.test(String(job.get("runs-on"))) && DIFF_SCOPED.test(YAML.stringify(job))) {
       const seq = job.get("steps", true);
       const at = isSeq(seq) ? seq.items.findIndex((st) => isMap(st) && /^actions\/checkout@/.test(String(st.get("uses") ?? ""))) : -1;

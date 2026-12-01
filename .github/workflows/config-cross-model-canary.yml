@@ -79,6 +79,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       anthropic: ${{ steps.probe.outputs.anthropic }}
+    defaults:
+      run:
+        working-directory: .
     steps:
       - id: probe
         env:

@@ -138,6 +138,9 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
+    defaults:
+      run:
+        working-directory: .
     steps:
       - name: Required checks of the commit being released are green
         id: verify
