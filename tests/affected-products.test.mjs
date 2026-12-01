@@ -63,23 +63,34 @@ test("a path no product owns selects everything", () => {
 });
 
 test("a package selects the products that depend on it, or everything when none is declared", () => {
-  assert.equal(classify("packages/theme/src/tokens.json", graph), "all", "no project.json: no declared edge");
+  // The real theme package: both GUIs declare an edge to it, so a token change selects both products.
+  assert.deepEqual(classify("packages/theme/tokens/event4u-agent-tokens.json", graph), ["agent-nexus", "agent-switch"]);
+  assert.deepEqual(select(["packages/theme/tokens/event4u-agent-tokens.json"]), ["agent-nexus", "agent-switch"]);
+  // The cases below start from the graph without the theme package and its edges.
+  const bare = {
+    projects: Object.fromEntries(
+      Object.entries(graph.projects)
+        .filter(([n]) => n !== "packages-theme")
+        .map(([n, p]) => [n, { ...p, dependsOn: p.dependsOn.filter((d) => d !== "packages-theme") }]),
+    ),
+  };
+  assert.equal(classify("packages/theme/src/tokens.json", bare), "all", "no project.json: no declared edge");
   const withTheme = {
     projects: {
-      ...graph.projects,
+      ...bare.projects,
       theme: { root: "packages/theme", tags: [], dependsOn: [] },
-      "agent-nexus-gui": { ...graph.projects["agent-nexus-gui"], dependsOn: ["agent-nexus", "theme"] },
+      "agent-nexus-gui": { ...bare.projects["agent-nexus-gui"], dependsOn: ["agent-nexus", "theme"] },
     },
   };
   assert.deepEqual(classify("packages/theme/src/tokens.json", withTheme), ["agent-nexus"], "edge from a GUI selects its product");
-  const orphan = { projects: { ...graph.projects, lonely: { root: "packages/lonely", tags: [], dependsOn: [] } } };
+  const orphan = { projects: { ...bare.projects, lonely: { root: "packages/lonely", tags: [], dependsOn: [] } } };
   assert.equal(classify("packages/lonely/index.ts", orphan), "all", "a package nobody depends on yet");
   const chained = {
     projects: {
-      ...graph.projects,
+      ...bare.projects,
       base: { root: "packages/base", tags: [], dependsOn: [] },
       theme: { root: "packages/theme", tags: [], dependsOn: ["base"] },
-      "agent-switch-gui": { ...graph.projects["agent-switch-gui"], dependsOn: ["theme"] },
+      "agent-switch-gui": { ...bare.projects["agent-switch-gui"], dependsOn: ["theme"] },
     },
   };
   assert.deepEqual(classify("packages/base/x.ts", chained), ["agent-switch"], "edges are followed transitively");
