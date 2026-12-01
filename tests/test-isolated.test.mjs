@@ -63,3 +63,20 @@ test("service and keychain tools are blocked and reported", () => {
 test("the command's exit code is passed on", () => {
   assert.equal(run("process.exit(3)").status, 3);
 });
+
+test("the search path keeps its own name and its entries, so `node` stays found (Windows spells it Path)", () => {
+  const original = process.env.PATH ?? process.env.Path ?? "";
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "PATH"));
+  const r = spawnSync(process.execPath, [SCRIPT, "--", process.execPath, "-e", "console.log(JSON.stringify(Object.entries(process.env).filter(([k])=>k.toUpperCase()==='PATH')))"], {
+    encoding: "utf8",
+    env: { ...env, Path: original },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const seen = JSON.parse(r.stdout.trim().split("\n")[0]);
+  assert.equal(seen.length, 1, `one search path, not two: ${JSON.stringify(seen.map(([k]) => k))}`);
+  const [key, value] = seen[0];
+  assert.equal(key, "Path");
+  const parts = value.split(path.delimiter);
+  assert.ok(parts.length > 1, "the stand-ins come first, then the original entries");
+  assert.equal(parts.slice(1).join(path.delimiter), original);
+});

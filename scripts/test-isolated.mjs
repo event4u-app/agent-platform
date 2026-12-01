@@ -69,12 +69,16 @@ Object.assign(env, {
   // Files) and asks launchctl, systemctl, schtasks and reg; here it sees none.
   AGENT_PLATFORM_PROBE_ROOT: path.join(base, "system"),
   GIT_CONFIG_GLOBAL: gitconfig,
-  PATH: `${stubs}${path.delimiter}${env.PATH ?? ""}`,
   // Download caches only; they hold nothing of an installed product.
   npm_config_cache: env.npm_config_cache ?? path.join(realHome, ".npm"),
   CARGO_HOME: env.CARGO_HOME ?? path.join(realHome, ".cargo"),
   RUSTUP_HOME: env.RUSTUP_HOME ?? path.join(realHome, ".rustup"),
 });
+
+// The stand-ins go first on the search path, under the name it already has:
+// Windows spells it `Path`, and a second `PATH` beside it hides every real entry.
+const pathKey = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+env[pathKey] = `${stubs}${path.delimiter}${env[pathKey] ?? ""}`;
 
 const before = SERVICE_ENTRIES.map(fingerprint);
 const result = spawnSync(command, args, { cwd, env, stdio: "inherit", shell: process.platform === "win32" });
