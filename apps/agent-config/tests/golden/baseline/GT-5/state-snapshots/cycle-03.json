@@ -1,0 +1,58 @@
+{
+  "ticket": {
+    "id": "GT-5-NEG",
+    "title": "Add negate(a) to the toy calculator",
+    "acceptance_criteria": [
+      "Function signature is `negate(a: int) -> int` and returns `-a` for any integer input.",
+      "Edge cases covered: negate(0) returns 0; negate(-7) returns 7.",
+      "A pytest test `test_negate_returns_negation` lives in `tests/test_calculator.py` and pins both edge cases."
+    ]
+  },
+  "persona": "senior-engineer",
+  "memory": [],
+  "plan": [
+    {
+      "title": "Add negate(a)",
+      "detail": "Append negate(a: number): number to src/calculator.ts"
+    },
+    {
+      "title": "Add negate(a)",
+      "detail": "Append a negate test to tests/calculator.test.ts"
+    },
+    {
+      "title": "Add negate(a)",
+      "detail": "Run vitest to confirm both edge cases pass"
+    }
+  ],
+  "changes": [
+    {
+      "path": "src/calculator.ts",
+      "purpose": "applied by GT recipe"
+    },
+    {
+      "path": "tests/calculator.test.ts",
+      "purpose": "applied by GT recipe"
+    }
+  ],
+  "tests": {
+    "red": {
+      "behaviour": "the changed behaviour under test",
+      "failure_class": "missing_target"
+    }
+  },
+  "verify": null,
+  "outcomes": {
+    "refine": "success",
+    "memory": "success",
+    "analyze": "success",
+    "plan": "success",
+    "implement": "blocked"
+  },
+  "questions": [
+    "@agent-directive: apply-plan ticket=GT-5-NEG",
+    "> Ticket GT-5-NEG — applying the recorded plan under `minimal-safe-diff` + `scope-control`.",
+    "> 1. Continue — apply the plan as recorded",
+    "> 2. Abort — stop before any edits are made"
+  ],
+  "report": ""
+}

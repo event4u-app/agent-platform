@@ -1,0 +1,158 @@
+# Derived from apps/agent-config/.github/workflows/evaluator-umbrella.yml by scripts/port-config-workflows.mjs (active).
+# Do not edit: change the source in event4u-app/agent-config, catch it up
+# (scripts/sync-line.mjs --line config), then run the port with --write.
+
+name: agent-config · Evaluator Umbrella
+
+# The external evaluator's "first five minutes" as ONE containerized suite
+# over the PACKED artifact (road-to-credible-install Phase 6): audit gate,
+# tarball integrity + publint, headless install from the tarball, staleness
+# lints, hook-latency bench, cold-start / size / surface budgets
+# (src/config/evaluator-budgets.json — owner-dated, lint-enforced), npx
+# smoke. Runs on any PR that touches a measured input (see `paths` below),
+# on release PRs, and nightly — never against the checkout's working tree.
+
+on:
+  pull_request:
+    branches: [main, master]
+    # PR selection is owned by this `paths` filter, NOT by a head-branch
+    # `if` guard any more (road-to-gates-that-can-fail Phase 4). Every path
+    # below is an INPUT this umbrella measures, so a PR that changes one is
+    # the PR that can break a budget — and it must fail there rather than at
+    # release time (9.9.0 hit four release-gated checks at once).
+    #
+    # Release PRs still trigger by construction: `release.ts` step 4 bumps
+    # `package.json` (and the lockfile) on every release branch, so the
+    # first two entries always match a `release/X.Y.Z` diff.
+    paths:
+      - 'apps/agent-config/package.json' # the `files[]` whitelist + version bump
+      - 'apps/agent-config/package-lock.json' # runtime_dep_count derives from the lock
+      - 'apps/agent-config/src/cli/registry.ts' # cli_help_command_count
+      - 'apps/agent-config/src/scripts/mcp_server/**' # mcp_public_tool_count
+      - 'apps/agent-config/src/config/evaluator-budgets.json'
+      - 'apps/agent-config/src/scripts/install.ts' # headless-install leg
+      - 'apps/agent-config/src/scripts/evaluator_umbrella.sh'
+      - 'apps/agent-config/src/scripts/check_evaluator_budgets.ts'
+      - '.github/workflows/config-evaluator-umbrella.yml'
+  workflow_dispatch:
+
+    # Workflow default stays read-only; the umbrella job below raises its own
+    # `contents` scope to `write` because the NIGHTLY commits the measurement
+    # record back to the default branch (see the record steps in that job).
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: apps/agent-config
+
+jobs:
+  umbrella:
+    # No head-branch `if` guard any more. The `paths` filter above already
+    # decided that this PR touches a measured input; re-adding a `release/`
+    # guard here would make the path trigger cosmetic — the workflow would
+    # start and its only job would skip.
+    name: Packed-artifact evaluation (clean container)
+    runs-on: ubuntu-latest
+    permissions:
+      # `write` only so the scheduled run can push the measurement record to
+      # its own branch and open a pull request for it. Every other trigger
+      # leaves the record untouched — the record step is gated on
+      # `event_name == 'schedule'`.
+      contents: write
+      pull-requests: write
+    container:
+      # Clean Node container — the point is the PACKED artifact evaluated
+      # outside the checkout's toolchain assumptions.
+      image: node:22-bullseye
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # persist-credentials KEPT: the nightly record step force-pushes its own branch with the ambient credential.
+          persist-credentials: true
+
+      # This job runs INSIDE a container, so the checkout is owned by a
+      # different UID than the container user and git refuses every command
+      # with "fatal: detected dubious ownership". The umbrella shells out to
+      # git for its staleness lints (lint_pre_migration_refs), so mark the
+      # workspace safe before anything reaches git. Non-containerized jobs
+      # never hit this, which is why it surfaced only when this job first ran
+      # on a release PR.
+      - name: Mark the workspace safe for git (containerized checkout)
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install dependencies (build toolchain for npm pack's prepack chain)
+        run: |
+          npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=10000 \
+            || (sleep 10 && npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=10000)
+
+      # UMBRELLA_RECORD=1 only on the nightly: it is the one trigger that runs
+      # against an unchanged default branch, so its numbers are the reference
+      # a later PR's fresh measurement is compared against. A PR run measures
+      # and compares but never rewrites the record.
+      - name: Run the evaluator umbrella
+        env:
+          UMBRELLA_RECORD: ${{ github.event_name == 'schedule' && '1' || '0' }}
+        run: bash src/scripts/evaluator_umbrella.sh
+
+      # Always upload — a red run's numbers are the interesting ones.
+      - name: Upload the measurement record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evaluator-measurements
+          path: apps/agent-config/agents/evidence/metrics/evaluator-measurements.json
+          if-no-files-found: ignore
+
+      # Commit the refreshed record so drift shows up in a diff on the next PR
+      # that touches a measured input, instead of only at release time
+      # (road-to-gates-that-can-fail Phase 5; council route 2026-08-02 —
+      # committed artifact over an auto-managed issue or a notification channel
+      # a single maintainer would mute).
+      #
+      # Through a pull request, never a direct push: the default branch's
+      # ruleset requires a PR and two status checks, so `git push HEAD:main`
+      # was declined on every nightly (GH013) and the record never landed.
+      # One fixed branch, force-pushed, and at most one open PR for it — the
+      # next nightly refreshes the same PR instead of opening another.
+      - name: Commit the measurement record (nightly only)
+        if: github.event_name == 'schedule'
+        # The job runs in a container, where the default shell is dash and
+        # `set -o pipefail` is an illegal option — the step died on its first
+        # line on every nightly. node:22-bullseye carries bash, and the step
+        # above already shells out to it.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          record=agents/evidence/metrics/evaluator-measurements.json
+          if git diff --relative --quiet -- "$record"; then
+            echo "measurement record unchanged — nothing to commit"
+            exit 0
+          fi
+          git config user.name  'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add "$record"
+          branch=chore/evaluator-nightly-record
+          git checkout -B "$branch"
+          git commit -m 'chore(evaluator): refresh the nightly measurement record'
+          # `npm ci` ran `prepare`, which installed this repo's pre-push hook, and
+          # its CI-mirror check wants a local replay stamp no runner has: every
+          # nightly with a changed record died here. The PR this push opens runs
+          # every CI gate, so the local replay check is the one skipped (printed).
+          AGENT_CONFIG_SKIP_PREPUSH_MIRROR=1 git push --force origin "HEAD:refs/heads/${branch}"
+          api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H 'Accept: application/vnd.github+json')
+          open="$(curl -fsS "${auth[@]}" "${api}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${branch}")"
+          if printf '%s' "$open" | grep -q '"number"'; then
+            echo "pull request for ${branch} already open — refreshed by the force-push"
+            exit 0
+          fi
+          curl -fsS "${auth[@]}" -X POST "${api}/pulls" \
+            -d "{\"title\":\"chore(evaluator): refresh the nightly measurement record\",\"head\":\"${branch}\",\"base\":\"${GITHUB_REF_NAME}\",\"body\":\"Opened by the nightly evaluator umbrella run ${GITHUB_RUN_ID}. The diff is the drift against the last recorded measurement.\"}" \
+            >/dev/null
+          echo "opened a pull request for ${branch}"

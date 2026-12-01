@@ -1,0 +1,592 @@
+version: '3'
+
+tasks:
+  sync:
+    silent: true
+    desc: Sync .agent-src.uncondensed/ → dist/agent-src/, then project → .augment/, then refresh doc counts and local agent-settings
+    cmds:
+      - ./scripts-run src/scripts/generate_reference_toc
+      - bash src/scripts/condense.sh --sync
+      - ./scripts-run src/scripts/update_counts
+      - ./scripts-run src/scripts/generate_pack_manifests
+      - task: build-archive-index
+      - task: compile-corpus
+      - task: sync-agent-settings
+
+  sync-agent-settings:
+    silent: true
+    desc: Reconcile local .agent-settings.yml with the canonical template (skipped on fresh clones)
+    cmds:
+      # Both locations, because the SCRIPT resolves canonical-first
+      # (`resolveSettingsRead`: agents/settings/ then the repo-root legacy
+      # file). Guarding on the repo-root path alone skipped the sync entirely
+      # on any checkout carrying only the canonical file — which is the layout
+      # ADR-038 made standard, so the guard was answering a question about a
+      # different file than the one the script reads.
+      - |
+        if [ -f agents/settings/.agent-settings.yml ] || [ -f .agent-settings.yml ]; then
+          ./scripts-run src/scripts/sync_agent_settings --quiet
+        else
+          echo "ℹ️  .agent-settings.yml absent — skipping sync (run src/scripts/install.py for first-run setup)"
+        fi
+
+  project-augment:
+    silent: true
+    desc: Rebuild the .augment/ projection from dist/agent-src/ (copies rules, symlinks rest)
+    cmd: ./scripts-run src/scripts/condense --project-augment
+
+  sync-list:
+    silent: true
+    desc: List ALL .md files (regardless of change status)
+    cmd: bash src/scripts/condense.sh --list
+
+  sync-changed:
+    silent: true
+    desc: List .md files whose projection is out of date (dist != rewrite(src))
+    cmd: bash src/scripts/condense.sh --changed
+
+  sync-check:
+    silent: true
+    desc: Check that every source under src/ has its dist/agent-src/ counterpart (for CI)
+    cmd: bash src/scripts/condense.sh --check
+
+  generate-tools:
+    silent: true
+    desc: Generate tool-specific directories (.claude/, .cursor/, .clinerules/, .windsurfrules, GEMINI.md)
+    cmds:
+      - ./scripts-run src/scripts/condense --generate-tools
+      # Say what writing the project layer costs when a global layer holds the same
+      # names (ADR-236). A separate step rather than a call inside condense.ts:
+      # check_source_size_budget is a shrink-only ratchet and that module is already
+      # over its ceiling, so an import plus a call there is +2 the ratchet refuses.
+      # Advisory by construction — it cannot fail the build.
+      - ./scripts-run src/scripts/report_layer_overlap || true
+
+  probe:skills:
+    silent: true
+    desc: Detect duplicate/drifting skill registrations across user-global and project-local scopes (road-to-clean-skill-distribution-channels Phase C)
+    cmd: ./scripts-run src/scripts/probe_skill_registration --format=text
+
+  release-prepare:
+    silent: true
+    desc: Release pipeline — sync, regenerate discovery manifest, regenerate tool projections (monorepo Phase 2, ADR-015)
+    cmds:
+      - task: sync
+      - task: build-discovery
+      - task: generate-tools
+
+  clean-tools:
+    silent: true
+    desc: Remove all generated tool directories and files
+    cmd: ./scripts-run src/scripts/condense --clean-tools
+
+  record-proof-demo:
+    silent: true
+    desc: "Re-record the proof-page demo GIF (B8): asciinema records the deterministic trust commands → agg → docs/media/proof-demo.gif. Needs asciinema + agg (task check-media-deps). Rebuild the site to propagate."
+    cmds:
+      - task: check-media-deps
+      - asciinema rec -c "bash internal/demo/proof-demo-commands.sh" --overwrite docs/media/proof-demo.cast
+      - agg --speed 1.4 docs/media/proof-demo.cast docs/media/proof-demo.gif
+      - cmd: echo "→ docs/media/proof-demo.gif regenerated. Embedded on docs/proof.md; the site copies it via site/sync-docs.mjs on build."
+
+  check-media-deps:
+    silent: true
+    desc: "Detect the optional media tooling (asciinema + agg) for B8 recorded demos. Never installs — prints the platform install command on demand (missing-tool-handling). Exit 1 if any is missing."
+    cmd: ./scripts-run src/scripts/check_media_deps {{.CLI_ARGS}}
+
+  check-site-links:
+    silent: true
+    desc: "Verify the built Starlight site (site/dist) has no broken internal links (B4). Run `cd site && npm run build` first; exits 2 if not built."
+    cmd: ./scripts-run src/scripts/check_site_links {{.CLI_ARGS}}
+
+  site-build-check:
+    silent: true
+    desc: "Build the Starlight site and gate it on the internal-link checker (B4). Self-contained: installs site deps, builds, checks."
+    cmds:
+      - cmd: cd site && npm ci && npm run build
+      - task: check-site-links
+
+  generate-catalog:
+    silent: true
+    desc: Regenerate llms.txt and docs/skills-catalog.md from SKILL.md frontmatter
+    cmd: ./scripts-run src/scripts/generate_catalog
+
+  generate-index:
+    silent: true
+    desc: Regenerate agents/index.md (internal) and docs/catalog.md (public)
+    cmd: ./scripts-run src/scripts/generate_index
+
+  check-index:
+    silent: true
+    desc: Verify agents/index.md and docs/catalog.md are in sync (fails on drift)
+    cmd: ./scripts-run src/scripts/generate_index --check
+
+  compile-router:
+    silent: true
+    desc: Compile rule frontmatter into router.json (kernel + tier-1/2 routing)
+    cmd: ./scripts-run src/scripts/compile_router
+
+  check-router:
+    silent: true
+    desc: Verify router.json matches a fresh compile (fails on drift)
+    cmd: ./scripts-run src/scripts/compile_router --check
+
+  build-archive-index:
+    silent: true
+    desc: Regenerate agents/roadmaps/archive/{INDEX.md,index.json} — the dedup index over the roadmap archive
+    cmd: ./scripts-run src/scripts/build_archive_index {{.QUIET_FLAG}}
+
+  check-archive-index:
+    silent: true
+    # `--untracked-mode`: this repository does NOT commit the archive index —
+    # both halves are written by one `build_archive_index` call, so every open
+    # branch collided on them (49 of the last 120 merge commits each, and the
+    # single most frequent Consistency failure). Untracked is not unchecked: a
+    # copy present on disk is still compared against a fresh render, and one
+    # still in the git index fails naming `git rm --cached`.
+    desc: Verify a present archive index is fresh, and fail if it is still tracked (CI gate)
+    cmd: ./scripts-run src/scripts/build_archive_index --check --untracked-mode
+
+  compile-corpus:
+    silent: true
+    desc: Compile agents/decisions/low-impact-decisions.md → .lock.yaml (decisions source-of-truth)
+    cmd: ./scripts-run src/scripts/ai_council/compile_corpus
+
+  check-corpus:
+    silent: true
+    desc: Verify agents/decisions/low-impact-decisions.lock.yaml matches a fresh compile (fails on drift)
+    cmd: ./scripts-run src/scripts/ai_council/compile_corpus --check
+
+  check-augmentignore:
+    silent: true
+    desc: Advisory check — reminds to refresh .augmentignore (non-blocking, always exits 0)
+    cmd: ./scripts-run src/scripts/check_augmentignore {{.QUIET_FLAG}}
+
+  counts-update:
+    silent: true
+    desc: Sync skill/rule/command/guideline counts in README.md, AGENTS.md, docs/getting-started.md, docs/architecture.md
+    cmd: ./scripts-run src/scripts/update_counts
+
+  counts-check:
+    silent: true
+    desc: Verify doc counts match reality (fails if stale)
+    cmd: ./scripts-run src/scripts/update_counts --check
+
+  consistency:
+    silent: true
+    desc: Verify sync + generated tool outputs are clean
+    cmds:
+      # check-condensation also runs as its own `ci` step. Keep it here anyway:
+      # the pre-push hook runs ONLY `task consistency`, so this is what gives a
+      # push its byte-exactness guarantee. It replaces the sync-check-hashes step
+      # ADR-201 removed; dropping it instead would have silently weakened pre-push.
+      # Costs 0.72s.
+      - task: sync-check
+      - task: check-condensation
+      - task: sync
+      - task: generate-tools
+      - task: compile-router
+      - task: compile-corpus
+      # The doc path inventory reads src/scripts, tests and .github, so a merge
+      # from main changes it without touching any file of this branch; without
+      # this step the drift surfaced only as a red test after the push.
+      - task: report-doc-path-inventory
+      # SCOPED to the paths the five regen tasks above actually write AND that
+      # git can see (road-to-session-closeout 6.1). It was a bare
+      # `git diff --quiet` until 2026-08-20, and the pre-push hook runs ONLY
+      # this task — so in a shared checkout a PEER SESSION's unrelated
+      # uncommitted file failed a check about DERIVED-OUTPUT DRIFT. That is what
+      # blocked the 14.6.0 tag push, where the agent correctly refused
+      # `--no-verify` and went to a clean clone instead. The pathspec is the
+      # fix; "be careful" is not one.
+      #
+      # FOUR paths, not eleven, and the difference is a finding rather than an
+      # oversight. `generate-tools` also writes .augment/, .cursor/,
+      # .clinerules/, .windsurfrules and GEMINI.md, and `compile-router` also
+      # writes dist/router.pretty.json — every one of them is GITIGNORED
+      # (`git check-ignore`, measured 2026-08-20), so the bare form never
+      # watched them either and listing them here would claim coverage that
+      # cannot exist. What this check guarantees before a push is byte-exactness
+      # of dist/agent-src/ (1154 tracked files), dist/router.json, the
+      # decisions lock and the doc path inventory. The per-tool roots are outside any `git diff`'s reach
+      # and need a different mechanism if they are ever to be guarded.
+      - git diff --quiet -- dist/agent-src/ dist/router.json agents/decisions/low-impact-decisions.lock.yaml docs/maintainers/doc-path-inventory.md
+
+  consistency-fix:
+    silent: true
+    desc: Regenerate all derived outputs from source-of-truth
+    cmds:
+      - task: sync
+      - task: generate-tools
+      - task: compile-router
+      - task: compile-corpus
+      - task: report-doc-path-inventory
+
+  check-condensation:
+    silent: true
+    desc: Check condensation quality (headings, code blocks, frontmatter, word count)
+    cmd: ./scripts-run src/scripts/check_condensation
+
+  check-projected-rule-routes:
+    silent: true
+    desc: "Every projected rule's `routes_to: guideline:` target resolves inside dist/agent-src/ (road-to-design-intent-conformance 2.2)"
+    cmd: ./scripts-run src/scripts/check_projected_rule_routes
+
+  check-condensed-paths:
+    silent: true
+    desc: "Validate condensed-output paths in dist/agent-src/rules/*.md (road-to-path-fixes P5.2)"
+    cmd: ./scripts-run src/scripts/check_condensed_paths {{.QUIET_FLAG}}
+
+  check-overlay-cascade-subdirs:
+    silent: true
+    desc: "Verify agents_overlay constants ↔ docs/customization.md table (road-to-portable-runtime P1.6)"
+    cmd: ./scripts-run src/scripts/check_overlay_cascade_subdirs
+
+  check-template-pin-drift:
+    silent: true
+    desc: "Verify package.json version ↔ agent_config_version in project-settings template (road-to-portable-runtime P3.3)"
+    cmd: ./scripts-run src/scripts/check_template_pin_drift
+
+  check-reach-channels:
+    silent: true
+    desc: "Validate src/config/reach-channels.yml against reach-channels.schema.json — required fields, the tier + lifecycle enums, and the install pinning pattern (road-to-internet-reach P1.3)"
+    cmd: ./scripts-run src/scripts/check_reach_channels {{.QUIET_FLAG}}
+
+  check-reach-prescriptions:
+    silent: true
+    desc: "Offline supply-chain gate for reach install prescriptions — pinning, moving-target sources, intake-record coverage + pin traceability, plus the unpinned-install / pipe-to-shell grep gate over src/config/reach-*.yml and the reach sections of docs/ (road-to-internet-reach P3.3 + P3.5)"
+    cmd: ./scripts-run src/scripts/validate_reach_prescriptions {{.QUIET_FLAG}}
+
+  check-corpus-staleness:
+    silent: true
+    desc: "Offline staleness + CSV-integrity gate for the grounding corpora — a declared refresh_cadence past its bound, or a declared CSV that is missing / header-only / short a declared column (schema_validator never opens a CSV)"
+    cmd: ./scripts-run src/scripts/check_corpus_staleness {{.QUIET_FLAG}}
+
+  check-reach-staleness:
+    silent: true
+    desc: "Offline staleness gate for the reach channel registry — last_verified older than 90 days, a deprecated channel with no replacement, or a channel past its removal_after date and still present (road-to-internet-reach P7.3)"
+    cmd: ./scripts-run src/scripts/check_reach_staleness {{.QUIET_FLAG}}
+
+  generate-ownership-matrix:
+    silent: true
+    desc: Regenerate the file-ownership matrix JSON + MD (docs/contracts/file-ownership-matrix.md)
+    cmd: ./scripts-run src/scripts/generate_ownership_matrix
+
+  check-ownership-matrix:
+    silent: true
+    desc: Verify the committed ownership matrix matches a fresh regeneration (CI gate)
+    cmd: ./scripts-run src/scripts/generate_ownership_matrix --check
+
+  generate-settings-reference:
+    silent: true
+    desc: Regenerate the settings reference page (docs/settings-reference.md)
+    cmd: ./scripts-run src/scripts/generate_settings_reference
+
+  check-settings-reference:
+    silent: true
+    desc: Verify the committed settings reference matches a fresh regeneration (CI gate)
+    cmd: ./scripts-run src/scripts/generate_settings_reference --check
+
+  roadmap-progress:
+    silent: true
+    desc: Regenerate agents/roadmaps-progress.md, archiving any completed roadmap
+    # `--archive`: a completed roadmap is moved to agents/roadmaps/archive/ here
+    # rather than reported as a warning nobody acts on. `roadmap-progress-check`
+    # deliberately does NOT pass it — a CI gate must not mutate its own subject.
+    # Source path, not `.augment/scripts/…`: that tree is a gitignored
+    # projection `task sync` builds, so the projection form fails outright in
+    # a fresh worktree and in any CI step ordered before `task sync`.
+    cmd: ./scripts-run src/agent-src/scripts/update_roadmap_progress --archive
+
+  roadmap-progress-check:
+    silent: true
+    # `--untracked-mode`: this repository does NOT commit the dashboard (it is a
+    # local convenience view, and the #1 merge-conflict path at 830 commits in
+    # 60 days). Untracked is not unchecked — a dashboard present on disk is
+    # still compared against a fresh render, and one still in the git index
+    # fails naming `git rm --cached`.
+    desc: Fail if a present agents/roadmaps-progress.md is stale, or if it is still tracked (for CI)
+    cmd: ./scripts-run src/agent-src/scripts/update_roadmap_progress --check --untracked-mode
+
+  roadmap-dashboard-untracked-check:
+    silent: true
+    # The NARROW half of `roadmap-progress-check`, and the only half that
+    # belongs behind a required status check. `--dashboard-only` asserts this
+    # artefact's own state — tracked / absent / stale — and skips the
+    # estate-wide conditions (completed-but-unarchived, Iron Law 3), which are
+    # about roadmaps an unrelated PR never touched. Wiring the full gate into
+    # the required job turned a pre-existing deferred item on `main` into a
+    # merge block on every PR; measured 2026-08-22 on PR #1520.
+    desc: Fail if the roadmap dashboard is tracked or stale (narrow; for the required CI job)
+    cmd: ./scripts-run src/agent-src/scripts/update_roadmap_progress --check --untracked-mode --dashboard-only
+  check-roadmap-trackable:
+    silent: true
+    desc: Fail if any active roadmap has unparseable headings or zero-checkbox phases (roadmap-progress-sync rule)
+    cmd: ./scripts-run src/scripts/check_roadmap_trackable {{.QUIET_FLAG}}
+
+  check-council-layout:
+    silent: true
+    desc: Fail if council-* artefacts are placed outside the canonical agents/runtime/council/{questions,responses,sessions}/ dirs (ai-council § Output path convention)
+    cmd: ./scripts-run src/scripts/check_council_layout {{.QUIET_FLAG}}
+
+  check-council-config-location:
+    silent: true
+    desc: Fail if council surfaces tie config to .agent-settings.yml instead of .ai-council.yml (ADR-093)
+    cmd: ./scripts-run src/scripts/check_council_config_location {{.QUIET_FLAG}}
+
+  lint-agents-layout:
+    silent: true
+    desc: Fail on unknown flat files at agents/ root; warn on legacy entries scheduled for migration (see scripts/lint_agents_layout.py)
+    cmd: ./scripts-run src/scripts/lint_agents_layout {{.QUIET_FLAG}}
+
+  lint-agents-layout-strict:
+    silent: true
+    desc: Promote agents/ layout legacy warnings to errors (release-tag gate)
+    cmd: ./scripts-run src/scripts/lint_agents_layout --strict {{.QUIET_FLAG}}
+
+  check-gitignore-freshness:
+    silent: true
+    desc: Fail if any consumer-scoped ignored path in agents-paths.yml is missing from gitignore-block.txt
+    cmd: ./scripts-run src/scripts/check_gitignore_freshness {{.QUIET_FLAG}}
+
+  check-no-automerge-key:
+    silent: true
+    desc: Fail if the settings key space declares an auto-merge policy key (ADR-239 namespace ratchet)
+    cmd: ./scripts-run src/scripts/check_no_automerge_key {{.QUIET_FLAG}}
+
+  check-enforcement-denominator:
+    silent: true
+    desc: Fail if a published doc restates an enforcement denominator the resolver did not generate
+    cmd: ./scripts-run src/scripts/check_enforcement_denominator {{.QUIET_FLAG}}
+
+  lint-deterministic-time:
+    silent: true
+    desc: Fail if a check_/lint_ gate script reads the wall clock instead of routing through _lib/as_of.ts
+    cmd: ./scripts-run src/scripts/lint_deterministic_time {{.QUIET_FLAG}}
+
+  check-permission-deny-syntax:
+    silent: true
+    desc: Fail if a host permission deny-rule pin is stale or renders a rule outside its recorded grammar
+    cmd: ./scripts-run src/scripts/check_permission_deny_syntax
+
+  check-pack-conformance-fixture:
+    silent: true
+    desc: Run the pack-conformance fixture harness (conformant fixture + one seeded twin per fixture-provable gate)
+    cmd: ./scripts-run src/scripts/check_pack_conformance_fixture {{.QUIET_FLAG}}
+  grade-target-readiness-self-test:
+    silent: true
+    desc: Prove the target-readiness grader still discriminates (knockout min, not-detectable != 0, no aggregate score)
+    cmd: ./scripts-run src/scripts/grade_target_readiness --self-test
+
+  check-composite-arming-self-test:
+    silent: true
+    desc: Prove the per-turn-composite arming predicate still refuses (9-from-3 and 12-from-1 both not-armable, nulls dropped)
+    cmd: ./scripts-run src/scripts/check_composite_arming --self-test
+
+  check-generator-output-coverage:
+    silent: true
+    desc: Fail if any generator output root in condense.ts is not classified in agents-paths.yml or .gitignore
+    cmd: ./scripts-run src/scripts/check_generator_output_coverage {{.QUIET_FLAG}}
+
+  check-tracked-but-ignored:
+    silent: true
+    desc: Fail if any git-tracked file is now covered by an ignore pattern (tracked-but-ignored drift)
+    cmd: ./scripts-run src/scripts/check_tracked_but_ignored {{.QUIET_FLAG}}
+
+  check-generated-artefact-headers:
+    silent: true
+    desc: Warn/fail when regenerable tracked analysis artefacts are missing the freshness marker
+    cmd: ./scripts-run src/scripts/check_generated_artefact_headers {{.QUIET_FLAG}}
+
+  check-role-doc-links:
+    silent: true
+    desc: "Fail if any skill link in docs/getting-started-by-role.md or getting-started-laravel.md does not resolve (step-12 Phase 2 CI gate)"
+    cmd: ./scripts-run src/scripts/check_role_doc_links {{.QUIET_FLAG}}
+
+  council-prune:
+    desc: Prune council artefacts older than ai_council.session_retention_days (default 7) across questions, responses, and sessions dirs
+    cmd: ./scripts-run src/scripts/council_prune
+
+  janitor:
+    desc: "Report expired files in TTL-managed dirs (agents/tmp.old/, agents/runtime/tmp/). Add --apply to delete."
+    cmd: ./scripts-run src/scripts/janitor {{.CLI_ARGS}}
+
+  janitor-apply:
+    desc: Delete expired files in TTL-managed dirs (agents/tmp.old/ TTL=30d, agents/runtime/tmp/ TTL=7d). Never touches agents/tmp/ (user inbox).
+    cmd: ./scripts-run src/scripts/janitor --apply
+
+  migration-plan:
+    silent: true
+    desc: "Phase 4 (ADR-017) — emit dist/migration/move-plan.json from frontmatter packs[]; non-zero on conflicts"
+    cmd: ./scripts-run src/scripts/plan_physical_move
+
+  migration-snapshot:
+    silent: true
+    desc: "Phase 4 (ADR-017) — capture pre-move sha256 snapshot of dist/agent-src/, .augment/, and the discovery manifest"
+    cmd: ./scripts-run src/scripts/snapshot_agent_outputs
+
+  migration-verify:
+    silent: true
+    desc: "Phase 4 (ADR-017) — diff current outputs against the snapshot; only artefacts[].path may differ"
+    cmd: ./scripts-run src/scripts/verify_physical_move
+
+  generate-pack-manifests:
+    silent: true
+    desc: "Phase 4.4 (ADR-017) — regenerate packages/*/pack.yaml + README.md from frontmatter + packs vocab"
+    cmd: ./scripts-run src/scripts/generate_pack_manifests
+
+  generate-pack-manifests-check:
+    silent: true
+    desc: "Phase 4.4 (ADR-017) — fail if pack manifests are out of date (CI gate)"
+    cmd: ./scripts-run src/scripts/generate_pack_manifests --check
+
+  lint-pack-boundaries:
+    silent: true
+    desc: "Phase 4.4 (ADR-017) — fail on cross-pack references not declared in pack.yaml requires[]"
+    cmd: ./scripts-run src/scripts/lint_pack_boundaries --quiet
+
+  validate-pack-yaml:
+    silent: true
+    desc: "road-to-6.0.0-D Phase 0 — validate packages/*/pack.yaml against the schema + resolve every dependency reference"
+    cmd: ./scripts-run src/scripts/validate_pack_yaml
+
+  lint-pack-dependencies:
+    silent: true
+    desc: "road-to-6.0.0-D Phase 0 — pack.yaml dependency drift (declared vs actual includes) + pack-graph DAG check"
+    cmd: ./scripts-run src/scripts/lint_pack_dependencies
+
+  lint-flows:
+    silent: true
+    desc: "road-to-6.1.0 Step 8b (ADR-055) — validate src/flows/*.yaml against the flow schema + resolve every command/skill reference + closed-set/completeness"
+    cmd: ./scripts-run src/scripts/lint_flows {{.QUIET_FLAG}}
+
+  lint-originality:
+    silent: true
+    desc: "Anti-reskin gate — entity-neutralized shingle overlap over skills/personas/commands; blocks find-replace re-skins (FAIL 60, calibrated). Full audit writes agents/reports/originality.md; --changed <file...> for a PR-scoped check."
+    cmd: ./scripts-run src/scripts/lint_originality {{.QUIET_FLAG}}
+
+  check-originality-freshness:
+    silent: true
+    desc: "Advisory, LOCAL ONLY — regenerates the originality report, diffs it against the committed bytes, restores them, and WARNS on drift. Never fails, and skips when CI is set: the sweep is not byte-reproducible across environments, so a CI warning would fire regardless of staleness."
+    cmd: ./scripts-run src/scripts/check_originality_freshness {{.QUIET_FLAG}}
+
+  validate-flow-teams:
+    silent: true
+    desc: "Advisory — every flow `team:` annotation resolves to a real persona id and skill slug (demand-probe primitive; formalize a roster schema only on organic use)."
+    cmd: ./scripts-run src/scripts/validate_flow_teams {{.QUIET_FLAG}}
+
+  lint-command-flow-coverage:
+    silent: true
+    desc: "road-to-6.1.0 Step 9 — every src/domains command is classified into exactly one flow/surface in src/flows/surface-map.yaml (the Flows primary view)"
+    cmd: ./scripts-run src/scripts/lint_command_flow_coverage {{.QUIET_FLAG}}
+
+  generate-command-flows:
+    silent: true
+    desc: "road-to-6.1.0 Step 9 — (re)generate docs/command-flows.md (the Flows primary view) from surface-map.yaml + src/flows/*.yaml"
+    cmd: ./scripts-run src/scripts/generate_command_flows {{.CLI_ARGS}}
+
+  generate-command-flows-check:
+    silent: true
+    desc: "road-to-6.1.0 Step 9 — fail if docs/command-flows.md is stale vs surface-map.yaml + src/flows/*.yaml"
+    cmd: ./scripts-run src/scripts/generate_command_flows --check
+
+  generate-capability-matrix:
+    silent: true
+    desc: "road-to-competitive-borrow P1.3 — (re)generate docs/capability-matrix.md + dist/discovery/capability-matrix.json from condense.py generate_tools() projection logic"
+    cmd: ./scripts-run src/scripts/generate_capability_matrix {{.CLI_ARGS}}
+
+  generate-capability-matrix-check:
+    silent: true
+    desc: "road-to-competitive-borrow P1.3 — fail if the capability matrix is stale vs the generate_tools() projection logic"
+    cmd: ./scripts-run src/scripts/generate_capability_matrix --check
+
+  build-proof:
+    silent: true
+    desc: "market-readiness B4 — (re)generate docs/proof.md (claim→evidence bindings from docs/CLAIMS.md + honest-null pointer + verify-it-yourself block)"
+    cmd: ./scripts-run src/scripts/build_proof {{.CLI_ARGS}}
+
+  build-proof-check:
+    silent: true
+    desc: "market-readiness B4 — fail if docs/proof.md is stale vs docs/CLAIMS.md (the proof page must never drift from its sources)"
+    cmd: ./scripts-run src/scripts/build_proof --check
+
+  generate-capabilities-index:
+    silent: true
+    desc: "road-to-capability-discoverability P2 — (re)generate CAPABILITIES.yaml (capability area → coverage → backing skills/commands → gaps) from packs.yml + skill/command frontmatter"
+    cmd: ./scripts-run src/scripts/generate_capabilities_index {{.CLI_ARGS}}
+
+  generate-capabilities-index-check:
+    silent: true
+    desc: "road-to-capability-discoverability P2 — fail if CAPABILITIES.yaml is stale vs the skill/command/pack surface (auto-run in CI; kill-switch on >5s / >50KB)"
+    cmd: ./scripts-run src/scripts/generate_capabilities_index --check
+
+  generate-host-cost-table:
+    silent: true
+    desc: "road-to-delivery-for-every-host 7.2 — (re)generate the per-host standing-cost table in docs/contracts/rule-router.md from the standing-payload-by-host census; refuses when the census is missing, unparseable, or disagrees with the tree"
+    cmd: ./scripts-run src/scripts/generate_host_cost_table {{.CLI_ARGS}}
+
+  generate-host-cost-table-check:
+    silent: true
+    desc: "road-to-delivery-for-every-host 7.2 — fail if the per-host cost table in docs/contracts/rule-router.md is stale vs the census, or if the census itself no longer matches the tree"
+    cmd: ./scripts-run src/scripts/generate_host_cost_table --check
+
+  complexity-report:
+    silent: true
+    desc: "road-to-feedback-8.11 P5 — regenerate internal/reports/complexity-report.md (soft ratchet: report-only, ALWAYS exit 0; kill criterion in the report header)"
+    cmd: ./scripts-run src/scripts/complexity_report
+
+  generate-cookbook:
+    silent: true
+    desc: "road-to-competitive-borrow P1.4 — (re)generate docs/cookbook.md from src/flows/cookbook.yaml + the four user-work flows (validates every command/skill ref)"
+    cmd: ./scripts-run src/scripts/generate_cookbook {{.CLI_ARGS}}
+
+  generate-cookbook-check:
+    silent: true
+    desc: "road-to-competitive-borrow P1.4 — fail if docs/cookbook.md is stale or references a non-existent command/skill"
+    cmd: ./scripts-run src/scripts/generate_cookbook --check
+
+  generate-role-experiences-catalog:
+    silent: true
+    desc: "road-to-competitive-borrow P1.0 — (re)generate docs/role-experiences.md from agents/roles/*/index.md taglines"
+    cmd: ./scripts-run src/scripts/generate_role_experiences_catalog {{.CLI_ARGS}}
+
+  generate-role-experiences-catalog-check:
+    silent: true
+    desc: "road-to-competitive-borrow P1.0 — fail if docs/role-experiences.md is stale vs the role taglines"
+    cmd: ./scripts-run src/scripts/generate_role_experiences_catalog --check
+
+  lint-namespace-collisions:
+    silent: true
+    desc: "road-to-6.0.0-D Phase 0 — every skill/rule/command name unique within its namespace (single flat library)"
+    cmd: ./scripts-run src/scripts/lint_namespace_collisions
+
+  new-skill:
+    desc: "Phase 4.5 (ADR-017) — interactive scaffolder for new skills/rules/commands under packages/. Flags forwarded after `--`."
+    cmd: ./scripts-run src/scripts/new_skill {{.CLI_ARGS}}
+
+  move-artefact:
+    desc: "Phase 4.5 (ADR-017) — move a skill/rule/command between packs via `git mv` + frontmatter rewrite. Flags forwarded after `--`."
+    cmd: ./scripts-run src/scripts/move_artefact {{.CLI_ARGS}}
+
+  voice-lexicon:
+    silent: true
+    desc: "OPT-IN (never in default CI) — run check_voice_lexicon over this branch's PERSISTED prose: the PR title/body and the branch commit messages. Brand findings flag, they never block; a style gate in a team's default pipeline is a social bug."
+    cmds:
+      - |
+        base="${BASE:-origin/main}"
+        slot="agents/context-spine/brand-voice.md"
+        if [ -f "$slot" ]; then slot_arg="--slot $slot"; else slot_arg=""; fi
+        if [ -f .agent-user.md ]; then user_arg="--user .agent-user.md"; else user_arg=""; fi
+        prose=$({ if command -v gh >/dev/null 2>&1; then
+            gh pr view --json title,body --jq '"# " + .title + "\n\n" + .body' 2>/dev/null || true
+          fi
+          printf '\n\n'
+          git log --format=%B --end-of-options "$base"..HEAD 2>/dev/null || true
+        })
+        # Level with the base and no PR yet is the ordinary start of a change,
+        # not an unusable invocation — do not surface the checker's exit 2.
+        if [ -z "$(printf '%s' "$prose" | tr -d '[:space:]')" ]; then
+          echo "no persisted prose on this branch yet (no PR text, no commits vs $base) — nothing to check"
+          exit 0
+        fi
+        printf '%s\n' "$prose" | ./scripts-run src/scripts/check_voice_lexicon --draft - $slot_arg $user_arg

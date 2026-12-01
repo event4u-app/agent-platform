@@ -1,0 +1,95 @@
+# Derived from apps/agent-config/.github/workflows/release-adjacent-health.yml by scripts/port-config-workflows.mjs (dispatch).
+# Do not edit: change the source in event4u-app/agent-config, catch it up
+# (scripts/sync-line.mjs --line config), then run the port with --write.
+
+name: agent-config · Release-Adjacent Health
+
+# Daily tripwire for the "red for five releases without anyone noticing"
+# failure mode (deploy-mcp-worker was red from 8.2.0 through 8.6.0 —
+# post-tag workflows are nobody's PR, so nothing surfaced the streak).
+#
+# src/scripts/check_release_adjacent_health.ts inspects the most recent
+# COMPLETED run of every release-adjacent workflow; any workflow whose
+# last completed run is non-success and older than 48h with no newer
+# success fails this job — a visible red on main with an error
+# annotation naming the offender.
+#
+# Part of road-to-proof-under-real-conditions Phase 1; counterfactual
+# mapping in docs/distribution/consumer-matrix.md.
+
+on:
+  # Dispatch only until agent-config is released from here (roadmap 6.3); see scripts/port-config-workflows.mjs.
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Run no job (agent-config is still released from event4u-app/agent-config)
+        type: boolean
+        default: true
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  actions: read
+  contents: read
+defaults:
+  run:
+    working-directory: apps/agent-config
+
+jobs:
+  release-gate:
+    # Refuses a real run while another repository releases agent-config.
+    name: release gate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: node scripts/release-gate.mjs agent-config
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+  health:
+    name: Watch release-adjacent workflows
+    needs:
+      - release-gate
+    if: ${{ needs.release-gate.result == 'success' && !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/agent-config/package-lock.json
+
+      - name: Install deps
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: Check last completed run of each watched workflow
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx tsx src/scripts/check_release_adjacent_health.ts --max-red-hours 48
+
+      # A submission is done only once its entry is live. This reds the job when a
+      # ledger row has fallen behind its upstream (row 1b read `submitted` for 39
+      # days after its PR closed), a review waits for an answer, or a listing went
+      # missing or stale. It fails the job rather than `continue-on-error`, which
+      # would leave the run green and the drift unseen; `!cancelled()` keeps it
+      # independent of the step above. An unreadable upstream is never an action,
+      # so a network outage cannot red it. `gh` reads GITHUB_TOKEN as its token.
+      - name: Check every listing submission is still live and the ledger current
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts-run src/scripts/adoption_status --check-upstream --fail-on-action

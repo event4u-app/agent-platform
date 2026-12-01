@@ -1,0 +1,96 @@
+name: Release Guard
+
+# On every pushed tag, assert that package.json's `version` matches the
+# tag name. Prevents npm publishes on tags whose tarball still carries a
+# stale version (the class of bug that kept npm pinned at 1.4.0 while
+# git tags moved to 1.8.0).
+#
+# A tag pushed under the default GITHUB_TOKEN (release.yml's --ci path,
+# when no RELEASE_PR_TOKEN is configured) does not trigger the `push:
+# tags:` event below — release.ts dispatches this workflow explicitly
+# instead (`workflow_dispatch` with `inputs.tag`), same pattern as
+# publish-npm.yml / cloud-release.yml.
+
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to assert (e.g. 1.10.0). Used by release.ts --ci to cover the GITHUB_TOKEN tag-push recursion guard.'
+        required: true
+        type: string
+
+concurrency:
+  group: release-guard-${{ github.ref }}
+  cancel-in-progress: false
+
+
+jobs:
+  assert-version-matches-tag:
+    name: package.json.version == tag
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve tag name
+        id: tag
+        # Free text reaches the shell only through env:, and the resolved name is
+        # held to a release-version shape so every later `steps.tag.outputs.name`
+        # interpolation reads a fixed-shape value (lint rule template-injection).
+        env:
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="$TAG_INPUT"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+          case "$tag" in
+            *[!0-9A-Za-z.-]*|"")
+              echo "::error::tag '$tag' is not a release version" >&2
+              exit 1 ;;
+          esac
+          echo "name=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Check out tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ steps.tag.outputs.name }}
+
+      # Template rule 28, on the TAGGED tree rather than on main. The checkout
+      # above is pinned to the tag, so this reads the tree that is actually
+      # being published -- which is the whole reason the boundary exists here
+      # and not only in the pre-flight: a tag can be pushed by hand.
+      - name: No roadmap declares an open, unpublishable tree state
+        run: |
+          npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=10000 \
+            || (sleep 10 && npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=10000)
+          ./scripts-run src/scripts/check_release_holds --lint
+          ./scripts-run src/scripts/check_release_holds --require-safe --channel all
+
+      - name: Compare versions
+        run: |
+          tag="${{ steps.tag.outputs.name }}"
+          pkg="$(jq -r '.version' package.json)"
+          mp="$(jq -r '.metadata.version' .claude-plugin/marketplace.json)"
+          echo "tag:                   $tag"
+          echo "package.json:          $pkg"
+          echo "marketplace.json:      $mp"
+          fail=0
+          if [ "$tag" != "$pkg" ]; then
+            echo "::error::package.json version ($pkg) does not match tag ($tag)."
+            fail=1
+          fi
+          if [ "$tag" != "$mp" ]; then
+            echo "::error::.claude-plugin/marketplace.json metadata.version ($mp) does not match tag ($tag)."
+            fail=1
+          fi
+          if [ "$fail" = "1" ]; then
+            echo "Releases are driven by src/scripts/release.ts — do not tag by hand."
+            echo "From main, run:  task release"
+            echo "Or merge a PR labeled 'release' — see .github/workflows/release.yml"
+            exit 1
+          fi
+          echo "✅  package.json, marketplace.json, and tag agree on $tag"

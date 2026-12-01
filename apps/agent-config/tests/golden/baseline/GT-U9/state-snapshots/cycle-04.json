@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "input": {
+    "kind": "prompt",
+    "data": {
+      "raw": "Build the first marketing landing page for our brand-new SaaS product.\n",
+      "reconstructed_ac": [],
+      "assumptions": []
+    }
+  },
+  "intent": "ui-build",
+  "directive_set": "ui",
+  "stack": null,
+  "ui_audit": {
+    "greenfield": true,
+    "components_found": [],
+    "design_tokens": {},
+    "greenfield_decision": "scaffold",
+    "audit_path": "greenfield"
+  },
+  "app_spec": {
+    "pages": [
+      "Landing"
+    ],
+    "entity_model": [
+      "SignupLead"
+    ],
+    "flow_map": {
+      "Landing": [
+        "signup-submit"
+      ]
+    },
+    "confirmed": true
+  },
+  "ui_design": null,
+  "ui_scaffold": null,
+  "ui_review": null,
+  "ui_polish": null,
+  "contract": null,
+  "stitch": null,
+  "self_fix": null,
+  "halts": [],
+  "persona": "senior-engineer",
+  "memory": [],
+  "plan": null,
+  "changes": [],
+  "tests": null,
+  "verify": null,
+  "outcomes": {
+    "refine": "success",
+    "memory": "blocked"
+  },
+  "questions": [
+    "> Input: Build the first marketing landing page for our brand-new SaaS product.",
+    "> Derived app spec — confirm the shape before scaffold:",
+    "> Pages (1): Landing",
+    "> Entities (1): SignupLead",
+    "> 1. Confirm — the derived page-set + entity model look right (set `state.app_spec.confirmed = true`)",
+    "> 2. Edit — adjust the derived spec, then re-run the app-spec skill",
+    "> 3. Just scaffold — skip confirmation (set `state.app_spec.bypassed = true`)",
+    "",
+    "**Recommendation: 1 — Confirm** — the derived shape is the cheapest point to catch a wrong page-set, before the scaffold plan locks routes and layout. Caveat: flip to 2 if a page or entity is missing / wrong."
+  ],
+  "report": ""
+}

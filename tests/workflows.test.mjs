@@ -46,10 +46,14 @@ test("every job of the module checks runs inside its module", () => {
   }
 });
 
+// agent-config's derived workflows keep AC's own node pins until the cutover
+// (they test AC as AC's repository does); none of them runs node 20.
+const DERIVED = (f) => f.startsWith("config-") && f !== "config-ci.yml";
+
 test("node comes from .node-version, except the test matrix of 22.17 and 24", () => {
   const ROOT = path.join(DIR, "..", "..");
   assert.equal(fs.readFileSync(path.join(ROOT, ".node-version"), "utf8").trim(), "24");
-  for (const file of FILES) {
+  for (const file of FILES.filter((f) => !DERIVED(f))) {
     const text = fs.readFileSync(path.join(DIR, file), "utf8");
     const pins = text.split("\n").filter((l) => /node-version:/.test(l));
     for (const pin of pins) {
@@ -100,4 +104,157 @@ test("the changes job sees the whole history for the merge base", () => {
   const changes = ciJobs().find((j) => j.id === "changes");
   assert.ok(changes, "a changes job");
   assert.match(changes.block, /fetch-depth: 0/);
+});
+
+// agent-config's workflows (road-to-agent-config-in-the-platform 4.5).
+import YAML from "yaml";
+import { CLASSES, COMMIT_RANGE, DEFERRED_STEPS, DIFF_BASE_STEP, GATE_JOB, portAll, targetName, actionCopy } from "../scripts/port-config-workflows.mjs";
+
+const ROOT = path.join(DIR, "..", "..");
+const derivedFiles = () => FILES.filter(DERIVED);
+const load = (file) => YAML.parse(fs.readFileSync(path.join(DIR, file), "utf8"));
+const classOfFile = (file) => Object.entries(CLASSES).find(([, names]) => names.map(targetName).includes(file))?.[0];
+
+test("every agent-config workflow is derived from its inert source, and is current", () => {
+  const derived = portAll(ROOT);
+  const names = Object.keys(derived);
+  assert.equal(names.length, 37, names.join(" "));
+  assert.deepEqual(derivedFiles().sort(), names.map(targetName).sort(), "one config-*.yml per source workflow, no orphan");
+  for (const [name, text] of Object.entries(derived)) {
+    assert.equal(fs.readFileSync(path.join(DIR, targetName(name)), "utf8"), text, `${targetName(name)} is stale: run node scripts/port-config-workflows.mjs --write`);
+  }
+  const { from, to } = actionCopy(ROOT);
+  assert.equal(fs.readFileSync(to, "utf8"), fs.readFileSync(from, "utf8"), "the setup-task action is a copy of AC's");
+});
+
+test("every agent-config workflow runs in apps/agent-config and names its files from the root", () => {
+  for (const file of derivedFiles()) {
+    const wf = load(file);
+    assert.equal(wf.defaults?.run?.["working-directory"], "apps/agent-config", file);
+    for (const [event, filter] of Object.entries(wf.on ?? {})) {
+      for (const key of ["paths", "paths-ignore"]) {
+        for (const p of filter?.[key] ?? []) {
+          assert.match(p.replace(/^!/, ""), /^(apps\/agent-config\/|\.github\/workflows\/config-|\.github\/actions\/config-setup-task\/)/, `${file}: on.${event}.${key} ${p}`);
+        }
+      }
+    }
+    for (const [id, job] of Object.entries(wf.jobs)) {
+      for (const step of job.steps ?? []) {
+        assert.ok(!String(step.uses ?? "").startsWith("./.github/actions/setup-task"), `${file}/${id}: the root copy of setup-task`);
+        const wd = step["working-directory"];
+        if (wd && id !== GATE_JOB && step.name !== DIFF_BASE_STEP) assert.match(wd, /^apps\/agent-config\b/, `${file}/${id}: ${wd}`);
+        const w = step.with ?? {};
+        for (const key of ["path", "cache-dependency-path"]) {
+          for (const p of String(w[key] ?? "").split("\n").map((l) => l.trim()).filter(Boolean)) {
+            assert.match(p, /^(apps\/agent-config\/|\/|~|\$\{\{ runner\.)|^apps\/agent-config\/\$\{\{/, `${file}/${id}: ${key} ${p}`);
+          }
+        }
+        if (/^actions\/setup-node@/.test(step.uses ?? "") && w.cache) assert.ok(w["cache-dependency-path"], `${file}/${id}: AC's lockfile for the npm cache`);
+      }
+    }
+    assert.doesNotMatch(fs.readFileSync(path.join(DIR, file), "utf8"), /node: \[[^\]]*\b20\b|node-version: ['"]?20\b/, `${file}: no job on node 20`);
+  }
+});
+
+test("agent-config's required checks run as the ci.yml job \"config\" and report into Platform result", () => {
+  const ci = load("ci.yml");
+  assert.equal(ci.jobs.config.uses, "./.github/workflows/config-ci.yml");
+  assert.equal(ci.jobs.config.if, "needs.changes.outputs.agent-config == 'true'");
+  assert.ok(ci.jobs.result.needs.includes("config"));
+  const called = Object.values(load("config-ci.yml").jobs).map((j) => j.uses).sort();
+  assert.deepEqual(called, CLASSES.called.map((n) => `./.github/workflows/${targetName(n)}`).sort());
+  for (const n of CLASSES.called) {
+    const wf = load(targetName(n));
+    assert.deepEqual(Object.keys(wf.on).filter((e) => e !== "workflow_dispatch"), ["workflow_call"], `${n}: called only`);
+    assert.equal(wf.concurrency, undefined, `${n}: shares the caller's concurrency`);
+  }
+});
+
+test("agent-config's other gates select themselves by AC paths only, never by schedule or tag", () => {
+  for (const n of CLASSES.active) {
+    const wf = load(targetName(n));
+    assert.deepEqual(Object.keys(wf.on).filter((e) => !["pull_request", "push", "workflow_dispatch"].includes(e)), [], n);
+    for (const e of ["pull_request", "push"]) {
+      if (!(e in wf.on)) continue;
+      assert.ok(wf.on[e]?.paths?.length, `${n}: on.${e} has a path filter`);
+      assert.equal(wf.on[e].tags, undefined, `${n}: no tag trigger`);
+    }
+  }
+});
+
+test("no agent-config workflow can publish, release or deploy until agent-config is released from here (6.3)", () => {
+  const PUBLISH = /\bnpm publish\b(?![^\n]*--dry-run)|\bwrangler deploy\b(?![^\n]*--dry-run)|mcp-publisher"? publish|actions\/deploy-pages|\bgh release (create|upload|edit)|\bgit push\b|\bid-token: write/;
+  for (const file of derivedFiles()) {
+    const cls = classOfFile(file);
+    assert.ok(cls, `${file} is classified`);
+    const wf = load(file);
+    if (cls !== "dispatch") {
+      for (const [id, job] of Object.entries(wf.jobs)) {
+        // A step only a schedule runs cannot run here: active workflows have no schedule.
+        const reachable = (job.steps ?? []).filter((st) => !/^github\.event_name == 'schedule'$/.test(String(st.if ?? "")));
+        const runs = reachable.map((st) => `${st.uses ?? ""}\n${st.run ?? ""}`).join("\n");
+        const text = `${runs}\n${YAML.stringify({ permissions: job.permissions ?? wf.permissions ?? {} })}`.split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
+        assert.doesNotMatch(text, PUBLISH, `${file}/${id} publishes, so it must be dispatch-only`);
+      }
+      continue;
+    }
+    assert.deepEqual(Object.keys(wf.on), ["workflow_dispatch"], `${file}: dispatch only`);
+    const dry = wf.on.workflow_dispatch.inputs.dry_run;
+    assert.equal(dry.type, "boolean");
+    assert.equal(dry.default, true, `${file}: a dispatch is a dry run unless said otherwise`);
+    const gate = wf.jobs[GATE_JOB];
+    assert.ok(gate, `${file}: the release gate`);
+    assert.ok(gate.steps.some((s) => s.run === "node scripts/release-gate.mjs agent-config" && s.env?.DRY_RUN === "${{ inputs.dry_run }}"), file);
+    for (const [id, job] of Object.entries(wf.jobs)) {
+      if (id === GATE_JOB) continue;
+      assert.ok([job.needs].flat().includes(GATE_JOB), `${file}/${id} needs the gate`);
+      assert.match(String(job.if), /^\$\{\{ needs\.release-gate\.result == 'success' && !inputs\.dry_run( && \(.*\))? \}\}$/s, `${file}/${id}: ${job.if}`);
+    }
+  }
+});
+
+test("agent-config's diff-scoped gates resolve their base first, so a sync-line join is measured from the previous import", () => {
+  for (const n of [...CLASSES.called, ...CLASSES.active]) {
+    const others = Object.values(load(targetName(n)).jobs).flatMap((j) => (j.steps ?? []).filter((s) => s.name !== DIFF_BASE_STEP && !COMMIT_RANGE.test(s.run ?? "")));
+    assert.doesNotMatch(YAML.stringify(others), /\$\{\{ github\.event\.pull_request\.base\.sha \}\}/, `${n}: the base SHA comes through env.CONFIG_DIFF_BASE`);
+    for (const [id, job] of Object.entries(load(targetName(n)).jobs)) {
+      const steps = job.steps ?? [];
+      const at = steps.findIndex((s) => s.name === DIFF_BASE_STEP);
+      const reads = /origin\/main|base_ref|base\.sha|merge-base|resolve_lint_scope/.test(YAML.stringify(steps));
+      if (reads && !job.container && !/windows/.test(String(job["runs-on"]))) assert.ok(at > 0, `${n}/${id} reads the base but does not resolve it`);
+      if (at < 0) continue;
+      assert.match(steps[at - 1].uses ?? "", /^actions\/checkout@/, `${n}/${id}: right after the checkout`);
+      assert.equal(steps[at].run, 'node scripts/config-diff-base.mjs --base "$PR_BASE" --branch "$PR_BRANCH" --fetch --pin');
+    }
+  }
+});
+
+test("an agent-config job that does not check out the repository runs its shell at the workspace root", () => {
+  let checked = 0;
+  for (const file of derivedFiles()) {
+    for (const [id, job] of Object.entries(load(file).jobs)) {
+      if (job.uses || (job.steps ?? []).some((s) => /^actions\/checkout@/.test(s.uses ?? ""))) continue;
+      checked += 1;
+      assert.equal(job.defaults?.run?.["working-directory"], ".", `${file}/${id}: apps/agent-config does not exist without a checkout`);
+    }
+  }
+  assert.ok(checked > 0, "the aggregate jobs (Tests result) are among them");
+});
+
+test("the commit-subject lint takes the commit range base: a pinned first-import base would lint the platform's whole history, the plain base AC's", () => {
+  const steps = load(targetName("commit-subjects")).jobs.lint.steps;
+  const lint = steps.find((s) => COMMIT_RANGE.test(s.run ?? ""));
+  assert.equal(lint.env.BASE_SHA, "${{ env.CONFIG_COMMIT_BASE || github.event.pull_request.base.sha }}");
+  const golden = steps.find((s) => /check_golden_intent/.test(s.run ?? ""));
+  assert.equal(golden.env.BASE_SHA, "${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}");
+});
+
+test("the kernel-ratification step is deferred here until the cutover, and says so", () => {
+  const steps = load(targetName("consistency")).jobs[Object.keys(load(targetName("consistency")).jobs)[0]].steps;
+  const step = steps.find((s) => s.name === "Kernel / governance-hook edits carry a ratification artifact");
+  assert.ok(step, "the step is still there, by name");
+  assert.doesNotMatch(step.run, /scripts-run|tsx|\.ts\b/, "the gate is not invoked");
+  assert.match(step.run, /::notice::/);
+  assert.match(step.run, /road-to-agent-config-in-the-platform/);
+  assert.equal(DEFERRED_STEPS[step.name].length > 0, true);
 });

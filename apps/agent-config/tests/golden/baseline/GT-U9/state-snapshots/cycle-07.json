@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "input": {
+    "kind": "prompt",
+    "data": {
+      "raw": "Build the first marketing landing page for our brand-new SaaS product.\n",
+      "reconstructed_ac": [],
+      "assumptions": []
+    }
+  },
+  "intent": "ui-build",
+  "directive_set": "ui",
+  "stack": null,
+  "ui_audit": {
+    "greenfield": true,
+    "components_found": [],
+    "design_tokens": {},
+    "greenfield_decision": "scaffold",
+    "audit_path": "greenfield"
+  },
+  "app_spec": {
+    "pages": [
+      "Landing"
+    ],
+    "entity_model": [
+      "SignupLead"
+    ],
+    "flow_map": {
+      "Landing": [
+        "signup-submit"
+      ]
+    },
+    "confirmed": true
+  },
+  "ui_design": {
+    "layout": "single-column landing page, max-w-5xl, hero + 3 feature blocks",
+    "components": [
+      {
+        "name": "MarketingLanding",
+        "primitives": [
+          "hero",
+          "feature-grid",
+          "cta"
+        ]
+      }
+    ],
+    "states": {
+      "empty": "First load with hero, features, CTA",
+      "loading": "CTA button shows spinner while signup form submits",
+      "error": "Inline validation on signup field",
+      "success": "CTA replaced by 'Thanks — check your inbox'",
+      "disabled": "CTA disabled while submission is in flight"
+    },
+    "microcopy": {
+      "hero_title": "Ship faster with our SaaS platform",
+      "hero_subtitle": "Deploy in minutes, not days.",
+      "cta_button": "Start free trial",
+      "success": "Thanks — check your inbox to confirm your email."
+    },
+    "a11y": {
+      "labels": "hero h1 is the page title; CTA button labelled explicitly",
+      "focus": "skip link to main content; CTA receives focus on success",
+      "aria_live": "success message announced via aria-live=polite"
+    },
+    "reused_from_audit": [],
+    "design_confirmed": true
+  },
+  "ui_scaffold": {
+    "pages": [
+      "Landing"
+    ],
+    "routes": [
+      "/"
+    ],
+    "layout_strategy": "single-column-shell",
+    "component_manifest": [
+      "MarketingLanding",
+      "SignupForm"
+    ],
+    "token_seed": {
+      "radius": "0.5rem",
+      "font": "system-ui"
+    }
+  },
+  "ui_review": null,
+  "ui_polish": null,
+  "contract": null,
+  "stitch": null,
+  "self_fix": null,
+  "halts": [],
+  "persona": "senior-engineer",
+  "memory": [],
+  "plan": null,
+  "changes": [],
+  "tests": null,
+  "verify": null,
+  "outcomes": {
+    "refine": "success",
+    "memory": "success",
+    "analyze": "success",
+    "plan": "blocked"
+  },
+  "questions": [
+    "@agent-directive: ui-scaffold-plan",
+    "> Input: Build the first marketing landing page for our brand-new SaaS product.",
+    "> Greenfield scaffold — derive a stack-agnostic skeleton plan from the confirmed `state.app_spec` (page-set + entity model) and the locked `state.ui_design` brief. The engine writes no files; this stage only produces the plan.",
+    "> Write `state.ui_scaffold` = {pages, routes, layout_strategy, component_manifest, token_seed}.",
+    "> `token_seed`: derive from the locked design brief's tokens; fall back to sane defaults (neutral scale, system font) when the brief leaves a slot open (no `tokens.json` brand source detected).",
+    "> 1. Continue — derive the scaffold plan into `state.ui_scaffold`",
+    "> 2. Abort — drop this UI request",
+    "",
+    "**Recommendation: 1 — derive the plan** — the stack-agnostic plan is the recoverable checkpoint: if the build stage fails, scaffold re-runs from here without touching design or apply."
+  ],
+  "report": ""
+}

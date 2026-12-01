@@ -1,0 +1,267 @@
+# Agent config — tool-scope leftovers (ADR-020 § global-only consumer
+# install). After the Phase-5 migration the entire `.augment/`, `.claude/`,
+# `.cursor/` trees live under `~/.event4u/agent-config/`; consumers carry
+# only `agents/overrides/`. Pre-Phase-5 entries kept as a defence-in-depth
+# ignore list for legacy installs that have not migrated yet.
+#
+# CORRECTED 2026-08-21 (road-to-merge-hotspot-drawdown 2.2): this header used to
+# end "— Phase 5 unstages them on first migrate run", and NOTHING DOES. Verified
+# on the live tree: `cmd_migrate.ts` refreshes this block
+# (`_update_gitignore`, :619-647) and performs no git index operation of any
+# kind, and no executable path anywhere in the repo runs `git rm --cached` —
+# `check_tracked_but_ignored.ts:80` and `check_no_local_settings_committed.ts:85`
+# only PRINT the command, and `/sync-gitignore:fix` states in as many words that
+# git-ops are user-owned and must not be run automatically. So an entry added
+# here ignores a path for the future and leaves an already-committed file
+# tracked; a consumer who has committed it must unstage it themselves. The false
+# claim mattered because a consumer-rollout plan was built on it as precedent:
+# an auto-unstage would be a new mechanism AND a deliberate reversal of the
+# user-owned-git-ops design, not an extension of something already shipped.
+.augment/skills/
+.augment/commands/
+.augment/guidelines/
+.augment/templates/
+.augment/contexts/
+.augment/scripts/
+.augment/rules/
+.augment/README.md
+.claude/skills/
+.claude/commands/
+.claude/agents/
+.claude/CLAUDE.md
+.cursor/rules/
+
+# Agent config — consumer bridge marker + per-tool project anchors.
+# The bridge marker was retired (ADR-020 amendment 2026-07-13): it carried
+# no project-specific data (global_root resolves from `~/.event4u/agent-config`)
+# yet was committed and rewritten by every developer's install. The global
+# root is now the well-known path. The Windsurf / Cline / Gemini-CLI anchors
+# remain (those tools cannot read user scope) but are gitignored — each
+# developer regenerates them on install; they are never shared. The install
+# deletes any legacy committed marker; this entry keeps a stale one ignored.
+/agents/.event4u-bridge.yml
+.windsurf/agent-config.bridge.yml
+.clinerules/agent-config.bridge.yml
+.gemini/agent-config.bridge.yml
+
+# Agent config — Phase 5 migration snapshot (ADR-020). Written by
+# `agent-config migrate-to-global` as a copy-then-move safety net so a
+# migration can be rolled back. Local-only — never commit.
+.legacy-pre-global-only/
+
+# Agent config — host-config backups. Written next to a host settings file
+# (`.cursor/mcp.json`, `.vscode/settings.json`, …) before agent-config rewrites
+# it; they hold the previous bytes, resolved MCP tokens included. Never commit.
+*.agent-config.bak
+
+# Agent config — CLI wrapper (auto-generated on every install)
+/agent-config
+
+# Agent config — personal settings (written by the installer)
+.agent-settings.yml
+.agent-settings.local.yml
+.agent-settings
+.agent-settings.backup.key-value
+
+# Agent config — user-persona file (.agent-user.md, written by /agents user init)
+# Contains who the user is and how they want to be addressed. Local-only by
+# default; commit explicitly only via the deferred --shared opt-in.
+# See docs/contracts/agent-user-schema.md.
+.agent-user.md
+.agent-user.md.bak
+
+# Agent config — user-persona observation buffer (append-only JSONL,
+# never shared). Feeds /agents user review / accept only.
+.agent-user.observations.jsonl
+
+# Agent config — raw memory intake (append-only, low-confidence, agent-written
+# by /memory mine-session). Local scratch only — commit ONLY the curated YAML
+# promoted out of it (agents/memory/<type>/*.yml stays tracked). Keeps the team
+# repo free of unbounded raw signals. See road-to-memory-pipeline-consolidation.
+/agents/memory/intake/
+
+# Agent config — typed knowledge-observation events (append-only JSONL,
+# convention_detected / mistake_made / api_shape_learned / context_stale).
+# Local scratch only, consolidated via /team-knowledge consolidate into the
+# committed pages under agents/knowledge/{sessions,concepts,procedures,decisions}/.
+# See road-to-knowledge-system Phase 5.
+/agents/knowledge/intake/
+
+# Agent config — project-bootstrap staging (deterministic template pages from
+# /team-knowledge bootstrap). Review-then-commit: pages move into
+# agents/knowledge/ only after human review; nothing here is ever the
+# committed artifact. See road-to-knowledge-system Phase 6.
+/agents/.bootstrap-staging/
+
+# Agent config — Evidence v2 ephemeral project-intelligence tier. Auto-captured
+# trial-and-error / transient / task-local observations, retained N days, NEVER
+# promoted to committed context (distinct from intake, which holds promotion
+# candidates). Keeps the promotion queue free of per-session noise. See
+# contexts/execution/project-intelligence.md § Memory tiers.
+/agents/memory/ephemeral/
+
+# Agent config — ghostwriter profiles (real-person public-figure voices,
+# written by /ghostwriter:fetch). Local-only by default; commit explicitly
+# only via the deferred --shared opt-in. README.md stays tracked.
+# agents/reference/ghostwriter/ is where every command writes them;
+# agents/ghostwriter/ is the legacy path. Both cover nested files and
+# *.md.bak copies. See docs/contracts/ghostwriter-schema.md.
+/agents/reference/ghostwriter/**
+!/agents/reference/ghostwriter/README.md
+/agents/ghostwriter/**
+!/agents/ghostwriter/README.md
+
+# Agent config — legacy chat-history flat path. Current installs put
+# the file at agents/runtime/.agent-chat-history (covered by the
+# /agents/runtime/ catch-all below). Kept for back-compat with older
+# installs that have not migrated yet.
+/agents/.agent-chat-history
+/agents/.agent-chat-history.bak
+/agents/.agent-chat-history.*.bak
+
+# Agent config — artefact engagement telemetry (default-off, maintainer-only, never commit)
+.agent-engagement.jsonl
+.agent-engagement.jsonl.bak
+
+# Agent config — org usage telemetry (Class-A records; default-off and
+# inactive without an org pack, never commit)
+.agent-telemetry.jsonl
+.agent-telemetry.jsonl.bak
+
+# Agent config — volatile runtime artefacts (machine-generated,
+# regenerated on demand, never committed). Single catch-all per the
+# Volatile Runtime policy: everything under agents/runtime/ is
+# local-only — price cache, council questions/responses/sessions,
+# council events log, Tier 1 hook runtime state, chat-history, budget
+# history, density / frugality / logs / mcp-telemetry / tmp scratch.
+# Durable evidence cited from docs / ADRs lives in agents/evidence/;
+# decision records in agents/decisions/.
+/agents/runtime/
+
+# Agent config — the code map and its build folder (`agent-config code-graph
+# map`, ADR-297 + ADR-303). agents/map/ is one folder per project: the map
+# itself (MAP.md, manifest.json, code/, data/, interfaces/, runtime/,
+# delivery/) is deterministic — same tree in, same bytes out. Since the owner
+# directive of 2026-11-30 the whole map is local (the agents/ allowlist at the
+# end of this block); the two entries below predate it. Local are its .build/ — the code-graph index, its SQLite twin and
+# extracts sidecar, the single-flight refresh lock, the auto-refresh opt-in and
+# the redraw staging — and index.html, the viewer: it embeds all of the data
+# above and changes on every redraw, so it is rendered from the committed data
+# instead (each refresh, `code-graph open`). Named rather than left to a wider
+# pattern:
+#
+#   · Some hosts key a prompt cache on a hash of the workspace file list. After
+#     `agent-config code-graph auto-refresh on` the index is rewritten at every
+#     agent session start (the `code-graph-refresh` hook concern), so it is the
+#     most frequently-changing file a consumer never edits. An entry a reader
+#     can find by grepping the folder's own name is what makes that cost
+#     traceable.
+#
+# Everything in .build/ is derived and disposable (ADR-129): rollback is `rm`,
+# and the next build or refresh re-creates it. The three agents/runtime/state/
+# lines are where a release before ADR-303 kept the index; it is still read
+# from there for one release, so it stays ignored there too.
+/agents/map/.build/
+/agents/map/index.html
+/agents/runtime/state/code-graph-v1.json
+/agents/runtime/state/code-graph-v1.sqlite3
+/agents/runtime/state/code-graph-refresh.lock/
+
+# Agent config — Tier 1 hook + wizard runtime state (machine-generated,
+# regenerated on demand, never committed). Holds the dispatcher lock,
+# per-rule hook state (context-hygiene, verify-before-complete,
+# minimal-safe-diff, onboarding-gate), and the GUI wizard resume snapshot.
+# Local-only per the Volatile Runtime policy.
+/agents/state/
+
+# Agent config — user inbox (free-form notes/todos for the agent to consume).
+# User-owned; never auto-swept by the janitor.
+# Agent scratch → agents/runtime/tmp/ (NOT this dir).
+# See docs/contracts/agents-layout.md § User Inbox Workflow.
+/agents/tmp/
+
+# Agent config — processed inbox archive. The agent moves consumed tmp/ files
+# here after processing (roadmap created, note promoted, etc.).
+# Janitor TTL: 30 days. See docs/contracts/agents-layout.md § User Inbox Workflow.
+/agents/tmp.old/
+
+# Agent config — unified-setup wizard partial state (Roadmap R2 Phase 1).
+# Written by POST /api/v1/wizard/state between step transitions, deleted
+# on POST /api/v1/wizard/finish. Local-only crash-recovery aid.
+/.agent-config/wizard-state.json
+
+# Agent config — neighbour-census caches, written by `agent-config doctor
+# neighbours` into the otherwise-TRACKED `agents/reports/` directory. Named
+# here because that placement is what makes them a leak rather than a nuisance:
+# every other file in that directory is a committed report, so a broad staging
+# of the directory is the normal thing to do and would publish
+#
+#   · each neighbour skill's ABSOLUTE source path, which is rooted at the
+#     consumer's home directory and therefore carries their account name
+#     (`/Users/<name>/.claude/skills/...`), and
+#   · the consumer's full installed-skill inventory with per-file digests.
+#
+# Both are derived and disposable: rollback is `rm`, and the next
+# `doctor neighbours` run rebuilds them from the census digest. Neither has
+# ever been tracked in this repository or shipped in a release, so this entry
+# ignores them going forward and unstages nothing — see this file's header on
+# why an entry here is never a tracked -> untracked transition.
+/agents/reports/neighbour-overlap.json
+/agents/reports/neighbour-scan.json
+
+# Agent config — local-only agent artefacts (owner directive 2026-11-30).
+# agents/ is an ALLOWLIST: only what a team shares stays tracked — decision
+# records (adrs/, decisions/), configuration (overrides/, settings/,
+# knowledge/, curated memory/) and the ACTIVE roadmaps directly in
+# agents/roadmaps/. Everything else an agent writes there — evidence, council
+# and arena runs, reviews, ratification prompts, analysis, maps, drafts,
+# plans, archived / parked / stub roadmaps, the roadmap dashboard — is bulk
+# the team does not need and may carry information its owner does not want
+# shared, so it stays on the machine. Module-scoped agents/ folders follow the
+# same allowlist. Entries are order-sensitive: each `/x/*` line must precede
+# its `!` re-includes. As the header says, an entry here unstages nothing that
+# is already committed; the `block-agent-artifact-commits` guard and
+# `check_tracked_but_ignored` catch those, and `git rm -r --cached`
+# removes them.
+/agents/*
+!/agents/.gitkeep
+!/agents/adrs/
+!/agents/decisions/
+!/agents/overrides/
+!/agents/settings/
+!/agents/knowledge/
+!/agents/memory/
+!/agents/roadmaps/
+/agents/roadmaps/*/
+/agents/settings/.agent-user.yml
+# The ghostwriter README is the one documented file the allowlist must keep
+# under reference/ and the legacy ghostwriter/ path; re-included here, in
+# order, after the line that excluded its parent.
+!/agents/reference/
+/agents/reference/*
+!/agents/reference/ghostwriter/
+/agents/reference/ghostwriter/*
+!/agents/reference/ghostwriter/README.md
+!/agents/ghostwriter/
+/agents/ghostwriter/*
+!/agents/ghostwriter/README.md
+/app/Modules/*/agents/*
+!/app/Modules/*/agents/.gitkeep
+!/app/Modules/*/agents/adrs/
+!/app/Modules/*/agents/decisions/
+!/app/Modules/*/agents/overrides/
+!/app/Modules/*/agents/settings/
+!/app/Modules/*/agents/knowledge/
+!/app/Modules/*/agents/memory/
+!/app/Modules/*/agents/roadmaps/
+/app/Modules/*/agents/roadmaps/*/
+/Modules/*/agents/*
+!/Modules/*/agents/.gitkeep
+!/Modules/*/agents/adrs/
+!/Modules/*/agents/decisions/
+!/Modules/*/agents/overrides/
+!/Modules/*/agents/settings/
+!/Modules/*/agents/knowledge/
+!/Modules/*/agents/memory/
+!/Modules/*/agents/roadmaps/
+/Modules/*/agents/roadmaps/*/

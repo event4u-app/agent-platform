@@ -1,0 +1,78 @@
+{
+  "_comment": "Every binary entry the published tarball is allowed to carry, one entry per file. Consulted by check_pack_size's binary-eligibility predicate; an entry is ALLOWED only when every mechanical condition in that predicate holds, so a row here is a claim the gate re-verifies rather than a permission it grants. Path-exact by construction: no wildcards, no directory grants, and a second row for the same path is a hard failure. AUTHORITY: AI council 2026-09-08, 2 seats, unanimous, deep tier — it reopened the `binary` class that f573d628c closed 24 hours earlier. `archive` is NOT reopened and this file may never carry one: that collision supplied zero evidence about archives. ANCHOR: every condition the predicate checks reads THIS file, so a commit that edits a row and its bytes together satisfies all of them. The check that anchors these bytes to something outside this repository is `src/scripts/_lib/vendored_grammar_upstream.ts`, exercised by `tests/scripts/vendored_grammar_upstream.test.ts`; the threat boundary between the two is written out in `packed_binary_predicate.ts`'s docblock.",
+  "schema_version": 1,
+  "entries": [
+    {
+      "path": "src/vendor/grammars/tree-sitter-php.wasm",
+      "sha256": "55bb617b6f01e14bab997861f0b20a2420cf6ba3199ffeb295b9ec398966d8a3",
+      "size": 812594,
+      "kind": "tree-sitter-wasm-grammar",
+      "grammar_id": "php",
+      "abi": 14,
+      "why": "The PHP grammar the code-graph engine loads. ADR-259 ships the parsers so a consumer install can build a graph with no manual step; compiled WebAssembly is the only form a grammar has, and the production loader reads these exact bytes."
+    },
+    {
+      "path": "src/vendor/grammars/tree-sitter-typescript.wasm",
+      "sha256": "8515404dceed38e1ed86aa34b09fcf3379fff1b4ff9dd3967bcd6d1eb5ac3d8f",
+      "size": 2342690,
+      "kind": "tree-sitter-wasm-grammar",
+      "grammar_id": "typescript",
+      "abi": 14,
+      "why": "The TypeScript grammar, which also serves .tsx. Same reason as the php entry."
+    },
+    {
+      "path": "src/vendor/grammars/tree-sitter-javascript.wasm",
+      "sha256": "63812b9e275d26851264734868d27a1656bd44a2ef6eb3e85e6b03728c595ab5",
+      "size": 647334,
+      "kind": "tree-sitter-wasm-grammar",
+      "grammar_id": "javascript",
+      "abi": 14,
+      "why": "The JavaScript grammar. Same reason as the php entry."
+    },
+    {
+      "path": "src/vendor/grammars/tree-sitter-python.wasm",
+      "sha256": "9056d0fb0c337810d019fae350e8167786119da98f0f282aceae7ab89ee8253b",
+      "size": 476105,
+      "kind": "tree-sitter-wasm-grammar",
+      "grammar_id": "python",
+      "abi": 14,
+      "why": "The Python grammar (road-to-a-map-that-draws-itself 6.1). Same reason as the php entry: the engine indexes .py files in a consumer install with no manual parser step."
+    },
+    {
+      "path": "src/vendor/grammars/tree-sitter-go.wasm",
+      "sha256": "9963ca89b616eaf04b08a43bc1fb0f07b85395bec313330851f1f1ead2f755b6",
+      "size": 235957,
+      "kind": "tree-sitter-wasm-grammar",
+      "grammar_id": "go",
+      "abi": 14,
+      "why": "The Go grammar (road-to-a-map-that-draws-itself 6.1). Same reason as the php entry: the engine indexes .go files in a consumer install with no manual parser step."
+    },
+    {
+      "path": "src/vendor/grammars/tree-sitter-java.wasm",
+      "sha256": "637aac4415fb39a211a4f4292d63c66b5ce9c32fa2cd35464af4f681d91b9a1f",
+      "size": 430239,
+      "kind": "tree-sitter-wasm-grammar",
+      "grammar_id": "java",
+      "abi": 14,
+      "why": "The Java grammar (road-to-a-map-that-draws-itself 6.1). Same reason as the php entry: the engine indexes .java files in a consumer install with no manual parser step."
+    },
+    {
+      "path": "src/vendor/grammars/tree-sitter-c_sharp.wasm",
+      "sha256": "6266a7e32d68a3459104d994dc848df15d5672b0ea8e86d327274b694f8e6991",
+      "size": 3978594,
+      "kind": "tree-sitter-wasm-grammar",
+      "grammar_id": "c_sharp",
+      "abi": 13,
+      "why": "The C# grammar (road-to-graph-providers-for-every-stack 5.2). Same reason as the php entry: the engine indexes .cs files in a consumer install with no manual parser step. ABI 13, not 14: tree-sitter-wasms@0.1.13 compiles this one grammar at ABI 13, which the pinned web-tree-sitter loads, so the loader pins it per language."
+    },
+    {
+      "path": "src/vendor/grammars/tree-sitter-ruby.wasm",
+      "sha256": "93a5022855314cdb45458c7bb026a24a0ebc3a5ff6439e542e881f14dfa13a39",
+      "size": 2106447,
+      "kind": "tree-sitter-wasm-grammar",
+      "grammar_id": "ruby",
+      "abi": 14,
+      "why": "The Ruby grammar (road-to-graph-providers-for-every-stack-carried 1.1). Same reason as the php entry: the engine indexes .rb files in a consumer install with no manual parser step."
+    }
+  ]
+}

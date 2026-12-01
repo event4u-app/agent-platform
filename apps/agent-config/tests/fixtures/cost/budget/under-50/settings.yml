@@ -1,0 +1,7 @@
+rule_loading_tier: minimal
+cost:
+  budgets:
+    daily: 0
+    weekly: 0
+    monthly: 100
+  enforcement: advisory

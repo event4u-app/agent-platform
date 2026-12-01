@@ -1,0 +1,451 @@
+#!/usr/bin/env tsx
+/**
+ * Validate every `packages/*\/pack.yaml` (and src/packs, src/domains) against
+ * the pack schema.
+ *
+ * Ported from the retired Python `src/scripts/validate_pack_yaml.py` (ADR-088, Phase 4 /
+ * Wave 4c). The CLI contract is pinned — no flags, exit codes
+ * (0 all valid, 1 ≥1 violation, 3 internal error), stdout/stderr split,
+ * byte-identical reference-error messages, the same manifest-dir scan order,
+ * the same allowlist + closed-vocabulary logic, and the same `_lib/agent_src`
+ * resolution. Loads the SAME `src/scripts/schemas/pack.schema.json`.
+ *
+ * DIVERGENCE CANDIDATE (documented under the ADR-088 process): the SHAPE-error
+ * prose (`schema error at <loc>: <msg>`) replicates Python `jsonschema`'s
+ * `Draft7Validator` wording with a hand-rolled validator. The wording can
+ * differ from the exact `jsonschema` message string and is Python-version
+ * dependent; the parity contract is exit code + the set of error LOCATIONS,
+ * not byte-exact `jsonschema` prose. The REFERENCE-resolution messages (the
+ * `dependencies.* references …` / `… references unknown pack id …` lines) are
+ * byte-identical. On the real repo every manifest is valid → exit 0, no shape
+ * errors emitted.
+ *
+ * Exit codes: 0 = all valid · 1 = at least one violation · 3 = internal error.
+ */
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parse as parseYaml } from 'yaml';
+
+import { resolve_logical } from './_lib/agent_src.js';
+
+const _HERE = fileURLToPath(import.meta.url);
+const ROOT = path.resolve(path.dirname(_HERE), '..', '..');
+const PACKAGES = path.join(ROOT, 'packages');
+const SRC_PACKS = path.join(ROOT, 'src', 'packs');
+const SRC_DOMAINS = path.join(ROOT, 'src', 'domains');
+const PACKS_VOCAB = path.join(ROOT, 'src', 'config', 'discovery', 'packs.yml');
+const SCHEMA = path.join(ROOT, 'src', 'scripts', 'schemas', 'pack.schema.json');
+const ALLOWLIST = path.join(ROOT, 'src', 'scripts', 'pack_dependency_allowlist.json');
+
+type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
+type JsonObject = { [k: string]: Json };
+
+function _isDir(p: string): boolean {
+    try {
+        return fs.statSync(p).isDirectory();
+    } catch {
+        return false;
+    }
+}
+
+function _exists(p: string): boolean {
+    try {
+        fs.statSync(p);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function _iterdirSorted(p: string): string[] {
+    let names: string[];
+    try {
+        names = fs.readdirSync(p);
+    } catch {
+        return [];
+    }
+    names.sort();
+    return names.map((n) => path.join(p, n));
+}
+
+/**
+ * Every directory that may own a `pack.yaml` — 6.0.x `src/packs/*\/`
+ * (manifest-only capability packs incl. core) + `src/domains/*\/` (command-
+ * bearing) + legacy `packages/*\/` (back-compat during the move window).
+ */
+function _manifest_dirs(): string[] {
+    const dirs: string[] = [];
+    for (const parent of [SRC_PACKS, SRC_DOMAINS, PACKAGES]) {
+        if (_isDir(parent)) {
+            for (const p of _iterdirSorted(parent)) {
+                if (_isDir(p) && !path.basename(p).startsWith('_')) {
+                    dirs.push(p);
+                }
+            }
+        }
+    }
+    return dirs;
+}
+
+/** Baseline of pre-existing (pack_id, slug) references to skip. */
+function _load_allowlist(): Set<string> {
+    const out = new Set<string>();
+    if (!_exists(ALLOWLIST)) {
+        return out;
+    }
+    let data: Json;
+    try {
+        data = JSON.parse(fs.readFileSync(ALLOWLIST, 'utf-8')) as Json;
+    } catch {
+        return out;
+    }
+    const entries =
+        data !== null && typeof data === 'object' && !Array.isArray(data)
+            ? (data as JsonObject)['entries']
+            : undefined;
+    if (Array.isArray(entries)) {
+        for (const e of entries) {
+            if (e !== null && typeof e === 'object' && !Array.isArray(e)) {
+                const obj = e as JsonObject;
+                if ('pack' in obj && 'slug' in obj) {
+                    out.add(`${String(obj['pack'])}\0${String(obj['slug'])}`);
+                }
+            }
+        }
+    }
+    return out;
+}
+
+/** Closed pack-id vocabulary: discovery vocab ids + physical pack ids. */
+function _known_pack_ids(): Set<string> {
+    const ids = new Set<string>();
+    try {
+        const vocab = (parseYaml(fs.readFileSync(PACKS_VOCAB, 'utf-8'), { version: '1.1' }) ??
+            []) as Json;
+        if (Array.isArray(vocab)) {
+            for (const entry of vocab) {
+                if (entry !== null && typeof entry === 'object' && !Array.isArray(entry)) {
+                    const id = (entry as JsonObject)['id'];
+                    if (typeof id === 'string') {
+                        ids.add(id);
+                    }
+                }
+            }
+        }
+    } catch {
+        // OSError / YAMLError → pass
+    }
+    if (_isDir(PACKAGES)) {
+        for (const pkg of _iterdirSorted(PACKAGES)) {
+            if (_isDir(pkg)) {
+                const name = path.basename(pkg);
+                ids.add(name.startsWith('pack-') ? name.slice(5) : name);
+            }
+        }
+    }
+    if (_isDir(SRC_DOMAINS)) {
+        for (const dom of _iterdirSorted(SRC_DOMAINS)) {
+            const name = path.basename(dom);
+            if (_isDir(dom) && !name.startsWith('_')) {
+                ids.add(name);
+            }
+        }
+    }
+    return ids;
+}
+
+/** A dependency reference resolves if it backs a real skill OR rule. */
+function _slug_resolves(slug: string, _kind: string): boolean {
+    return (
+        resolve_logical(`skills/${slug}/SKILL.md`) !== null ||
+        resolve_logical(`rules/${slug}.md`) !== null
+    );
+}
+
+// --- Hand-rolled Draft-07 validator (collect-all, sorted-by-path) ------------
+
+interface SchemaErr {
+    path: (string | number)[];
+    message: string;
+}
+
+function _jsonRepr(v: Json | undefined): string {
+    return JSON.stringify(v ?? null);
+}
+
+function _typeMatches(data: Json, type: string): boolean {
+    switch (type) {
+        case 'object':
+            return data !== null && typeof data === 'object' && !Array.isArray(data);
+        case 'array':
+            return Array.isArray(data);
+        case 'string':
+            return typeof data === 'string';
+        case 'integer':
+            return typeof data === 'number' && Number.isInteger(data);
+        case 'number':
+            return typeof data === 'number';
+        case 'boolean':
+            return typeof data === 'boolean';
+        case 'null':
+            return data === null;
+        default:
+            return true;
+    }
+}
+
+function _validateNode(
+    data: Json,
+    schema: JsonObject,
+    segs: (string | number)[],
+    errors: SchemaErr[],
+): void {
+    const type = schema['type'];
+    if (typeof type === 'string') {
+        if (!_typeMatches(data, type)) {
+            errors.push({ path: [...segs], message: `${_jsonRepr(data)} is not of type '${type}'` });
+            return;
+        }
+    }
+
+    if (Array.isArray(schema['enum'])) {
+        const allowed = schema['enum'] as Json[];
+        if (!allowed.some((e) => JSON.stringify(e) === JSON.stringify(data))) {
+            errors.push({
+                path: [...segs],
+                message: `${_jsonRepr(data)} is not one of ${_jsonRepr(allowed)}`,
+            });
+        }
+    }
+
+    if (typeof data === 'string') {
+        const minLength = schema['minLength'];
+        if (typeof minLength === 'number' && data.length < minLength) {
+            errors.push({ path: [...segs], message: `${_jsonRepr(data)} is too short` });
+        }
+        const pattern = schema['pattern'];
+        if (typeof pattern === 'string' && !new RegExp(pattern).test(data)) {
+            errors.push({
+                path: [...segs],
+                message: `${_jsonRepr(data)} does not match '${pattern}'`,
+            });
+        }
+    }
+
+    if (typeof data === 'number') {
+        const minimum = schema['minimum'];
+        if (typeof minimum === 'number' && data < minimum) {
+            errors.push({
+                path: [...segs],
+                message: `${_jsonRepr(data)} is less than the minimum of ${minimum}`,
+            });
+        }
+    }
+
+    if (Array.isArray(data)) {
+        const items = schema['items'];
+        if (items !== undefined && typeof items === 'object' && !Array.isArray(items)) {
+            data.forEach((el, i) => _validateNode(el, items as JsonObject, [...segs, i], errors));
+        }
+    }
+
+    if (data !== null && typeof data === 'object' && !Array.isArray(data)) {
+        const obj = data as JsonObject;
+        const required = schema['required'];
+        if (Array.isArray(required)) {
+            for (const key of required) {
+                if (typeof key === 'string' && !(key in obj)) {
+                    errors.push({
+                        path: [...segs],
+                        message: `'${key}' is a required property`,
+                    });
+                }
+            }
+        }
+        const props = schema['properties'];
+        const propObj =
+            props !== null && typeof props === 'object' && !Array.isArray(props)
+                ? (props as JsonObject)
+                : {};
+        if (schema['additionalProperties'] === false) {
+            for (const key of Object.keys(obj)) {
+                if (!(key in propObj)) {
+                    errors.push({
+                        path: [...segs],
+                        message: `Additional properties are not allowed ('${key}' was unexpected)`,
+                    });
+                }
+            }
+        }
+        for (const key of Object.keys(obj)) {
+            const sub = propObj[key];
+            if (sub !== undefined && typeof sub === 'object' && !Array.isArray(sub)) {
+                _validateNode(obj[key]!, sub as JsonObject, [...segs, key], errors);
+            }
+        }
+    }
+}
+
+/** Mirror `sorted(validator.iter_errors(data), key=lambda e: list(e.path))`. */
+function _iter_errors_sorted(data: Json, schema: JsonObject): SchemaErr[] {
+    const errors: SchemaErr[] = [];
+    _validateNode(data, schema, [], errors);
+    errors.sort((a, b) => {
+        const la = a.path.map(String);
+        const lb = b.path.map(String);
+        const n = Math.min(la.length, lb.length);
+        for (let i = 0; i < n; i++) {
+            if (la[i]! < lb[i]!) return -1;
+            if (la[i]! > lb[i]!) return 1;
+        }
+        return la.length - lb.length;
+    });
+    return errors;
+}
+
+function _validate_manifest(
+    p: string,
+    schema: JsonObject,
+    knownPacks: Set<string>,
+    allowlist: Set<string>,
+): string[] {
+    const errors: string[] = [];
+    let data: Json;
+    try {
+        data = (parseYaml(fs.readFileSync(p, 'utf-8'), { version: '1.1' }) ?? {}) as Json;
+    } catch (exc) {
+        const msg = exc instanceof Error ? exc.message : String(exc);
+        return [`${p}: cannot parse YAML — ${msg}`];
+    }
+
+    for (const err of _iter_errors_sorted(data, schema)) {
+        const loc = err.path.length ? err.path.map(String).join('/') : '<root>';
+        errors.push(`${p}: schema error at ${loc}: ${err.message}`);
+    }
+
+    const dataObj =
+        data !== null && typeof data === 'object' && !Array.isArray(data)
+            ? (data as JsonObject)
+            : ({} as JsonObject);
+    const packId =
+        typeof dataObj['id'] === 'string' ? (dataObj['id'] as string) : path.basename(path.dirname(p));
+    const depsRaw = dataObj['dependencies'];
+    const deps =
+        depsRaw !== null && typeof depsRaw === 'object' && !Array.isArray(depsRaw)
+            ? (depsRaw as JsonObject)
+            : ({} as JsonObject);
+    for (const kind of ['skills', 'rules']) {
+        const list = deps[kind];
+        if (Array.isArray(list)) {
+            for (const slug of list) {
+                if (typeof slug !== 'string') {
+                    continue;
+                }
+                if (allowlist.has(`${packId}\0${slug}`)) {
+                    continue;
+                }
+                if (!_slug_resolves(slug, kind)) {
+                    errors.push(
+                        `${p}: dependencies.${kind} references '${slug}' but no ` +
+                            'skill or rule with that slug exists (typo or unmoved artefact?)',
+                    );
+                }
+            }
+        }
+    }
+    for (const field of ['requires', 'suggests']) {
+        const list = dataObj[field];
+        if (Array.isArray(list)) {
+            for (const pid of list) {
+                if (typeof pid === 'string' && !knownPacks.has(pid)) {
+                    errors.push(`${p}: ${field} references unknown pack id '${pid}'`);
+                }
+            }
+        }
+    }
+    const packsList = deps['packs'];
+    if (Array.isArray(packsList)) {
+        for (const pid of packsList) {
+            if (typeof pid === 'string' && !knownPacks.has(pid)) {
+                errors.push(`${p}: dependencies.packs references unknown pack id '${pid}'`);
+            }
+        }
+    }
+    return errors;
+}
+
+function main(): number {
+    if (!_exists(SCHEMA)) {
+        process.stderr.write(`❌  pack schema not found: ${SCHEMA}\n`);
+        return 3;
+    }
+    const schema = JSON.parse(fs.readFileSync(SCHEMA, 'utf-8')) as JsonObject;
+    const manifestDirs = _manifest_dirs();
+    if (manifestDirs.length === 0) {
+        process.stdout.write('no pack homes (packages/ or src/domains/) — nothing to validate\n');
+        return 0;
+    }
+    const knownPacks = _known_pack_ids();
+    const allowlist = _load_allowlist();
+    const allErrors: string[] = [];
+    let count = 0;
+    for (const pkg of manifestDirs) {
+        const manifest = path.join(pkg, 'pack.yaml');
+        if (!_exists(manifest)) {
+            continue;
+        }
+        count += 1;
+        allErrors.push(..._validate_manifest(manifest, schema, knownPacks, allowlist));
+    }
+    if (allErrors.length) {
+        for (const e of allErrors) {
+            process.stderr.write(`❌  ${e}\n`);
+        }
+        process.stderr.write(
+            `\n${allErrors.length} pack.yaml violation(s) across ${count} manifest(s).\n`,
+        );
+        return 1;
+    }
+    process.stdout.write(
+        `✅  ${count} pack.yaml manifest(s) valid (schema + references resolve).\n`,
+    );
+    return 0;
+}
+
+function _isCliEntry(): boolean {
+    if (process.argv[1] === undefined) {
+        return false;
+    }
+    const argvUrl = pathToFileURL(path.resolve(process.argv[1])).href;
+    if (import.meta.url === argvUrl) {
+        return true;
+    }
+    // A symlinked invocation (e.g. via an installed `.augment/` projection,
+    // or macOS /var → /private/var temp dirs) makes the raw URLs differ:
+    // import.meta.url is the resolved real path while argv[1] keeps the
+    // symlink path. Compare realpaths so the entry guard still fires
+    // (without this the CLI silently no-ops when run through a symlink).
+    try {
+        const here = fs.realpathSync(fileURLToPath(import.meta.url));
+        const argv = fs.realpathSync(path.resolve(process.argv[1]));
+        return here === argv;
+    } catch {
+        return false;
+    }
+}
+
+if (_isCliEntry() || process.argv[1] === _HERE) {
+    process.exit(main());
+}
+
+export {
+    ROOT,
+    SCHEMA,
+    _manifest_dirs,
+    _load_allowlist,
+    _known_pack_ids,
+    _slug_resolves,
+    _validate_manifest,
+    main,
+};

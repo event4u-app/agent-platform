@@ -1,0 +1,2138 @@
+# Hook manifest — single source of truth for which concerns fire on which
+# (platform, event) tuples. Consumed by:
+#   - src/scripts/hooks/dispatch_hook.ts   (runtime resolver)
+#   - src/scripts/lint_hook_manifest.ts    (CI gate; Phase 7.10)
+#   - src/scripts/install.ts               (per-platform config writer)
+#
+# Schema and event vocabulary: docs/contracts/hook-architecture-v1.md.
+# Per-platform event-name mapping: agents/settings/contexts/chat-history-platform-hooks.md.
+#
+# When you add or remove a concern, also update:
+#   - agents/decisions/concern-admissions.jsonl   (REQUIRED — see below)
+#   - scripts/agent-config         (CLI subcommand wiring, if exposed)
+#   - the source rule's "Copilot fallback" section (Phase 7.9)
+#   - the relevant snapshot tests under tests/hooks/ (Phase 7.11)
+#
+# ADDING A CONCERN — the five questions, answered in the ledger row.
+# `check_concern_admissions` fails a concern added since the base ref with no
+# `admitted` row, or with a row whose answers are blank. The 55 present on
+# 2026-08-30 are grandfathered: the scope is a SET DIFFERENCE over concern ids,
+# so a pre-existing concern can neither demand a row nor be forgotten off one.
+#
+#   slot                          Which lifecycle slot does it bind?
+#   binding_hosts                 Which hosts actually BIND it — not which ones
+#                                 declare the slot. These differ, and the
+#                                 difference is the usual over-claim.
+#   behaviour_where_deny_ignored  What does it do where the host ignores a deny?
+#                                 A concern whose only answer is "it blocks" is
+#                                 describing one host.
+#   why_not_extend                Why can no existing concern carry this?
+#   per_event_budget_impact       What does it cost against the per-(platform,
+#                                 event) cap in lint_hook_concern_budget.ts?
+#
+# The total count is ALSO ratcheted, in check_estate_count's `concern_count`
+# axis, because the per-event cap is blind to total growth by construction:
+# eight new concerns spread across eight events violate it zero times.
+#
+# `decision: rejected` is a first-class row. A recorded refusal is the point.
+#
+# `effect:` — what a concern DELIVERS to a turn, from a closed set. Read by the
+# neighbour census (`agent-config doctor neighbours`), which has to say what
+# sharing an event with another package's hook entry actually risks.
+#
+# The axis is OBSERVABLE DELIVERY, never primary purpose. An independent review
+# found the distinction load-bearing: a shadow concern whose purpose is
+# verification but which emits nothing and never blocks delivers a RECORD, so it
+# is `telemetry`. Classify by what a turn can tell happened.
+#
+#   permission    can REFUSE the thing it fires on. Equivalent to
+#                 `severity: blocking`, and `lint_hook_manifest` enforces the
+#                 equivalence in both directions. "Can refuse" is the whole
+#                 definition — it is not "decides authorization", so a gate that
+#                 refuses on a quality threshold is `permission` too.
+#   context       puts text in front of the model
+#   verification  checks a claim or a shape and REPORTS what it found
+#   telemetry     records state, a ledger, a counter
+#   memory        reads or writes the memory layer
+#   notification  tells the human something and changes nothing else
+#   formatting    reshapes a command or a generated file
+#
+schema_version: 1
+
+concerns:
+  chat-history:
+    script: src/scripts/chat_history.ts
+    args: [hook-dispatch]
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+    needs_payload_bodies: [result]
+  # Restore persisted memory session index (road-to-memory-retrieval-economy
+  # P5). session_start only: the dispatcher forwards the returned `context`
+  # block to its own stdout (Claude Code SessionStart injection).
+  # The working-memory CACHE this concern used to write on stop / session_end /
+  # pre_compact was retired in road-to-continuity-writer-activation step 3.1;
+  # the id is kept deliberately, so the restore stays a tagged concern rather
+  # than untagged running code. Never blocks.
+  hot-context:
+    script: src/scripts/hot_context_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: memory
+  # One-shot handoff injection (road-to-agent-handoff-resume Phase 3).
+  # session_start only: if `agent-config handoff` wrote
+  # agents/runtime/state/handoff-context.md, inject it as spotlighted DATA
+  # and DELETE the file (consume-once; a >48h stamp discards instead).
+  # Runs directly AFTER hot-context so the handoff lands after the generic
+  # session-index block. Never blocks.
+  handoff-context:
+    script: src/scripts/handoff_context_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: context
+  # Debounced since road-to-per-turn-hook-economy step 3.1 (D-3). It used to
+  # re-shell the dashboard regenerator through tsx on EVERY roadmap write — a
+  # cold tsx start per write, in exactly the roadmap-heavy workflow this repo
+  # runs. It now APPENDS the touched repo roots to a ledger on post_tool_use and
+  # regenerates ONCE from `stop` / `session_end`, which is why it is bound on
+  # three slots rather than one.
+  #
+  # The two extra bindings are paid for, not free additions to a capped chain:
+  # they REPLACE an unbounded number of per-write spawns with one per turn, and
+  # the flush path costs a read of one small JSON file when nothing is dirty.
+  # No flush binding on windsurf, deliberately — it has no post_tool_use surface,
+  # so nothing there ever marks the ledger.
+  #
+  # The ledger lives under `--project-dir`, not beside the edited file: a touched
+  # root may be a sibling worktree and `stop` carries no roadmap path, so a
+  # marker written at the target would be unfindable at flush time. A ledger that
+  # cannot be written makes the hook regenerate inline, so a broken state
+  # directory costs latency rather than a silently stale dashboard.
+  roadmap-progress:
+    script: src/scripts/roadmap_progress_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: formatting
+    needs_payload_bodies: [input]
+  onboarding-gate:
+    script: src/scripts/onboarding_gate_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: notification
+  context-hygiene:
+    script: src/scripts/context_hygiene_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+  # Phase 5 — Tier-1 hook for the verify-before-complete rule. Records
+  # observable evidence of verification commands (tests, quality tools,
+  # builds) into agents/state/verify-before-complete/<digest>.json — ONE FILE
+  # PER SESSION since 2026-08-20, addressed through
+  # `before_complete_hook.statePathFor`. Two earlier corrections are worth
+  # keeping visible, because this comment was wrong about the path twice: it
+  # said `agents/runtime/state/` until round 7 (a directory the code never
+  # used), and it named the single `STATE_FILE` until the split, which is the
+  # constant `prune_legacy_state_file` now DELETES. The rule body cites that
+  # state as the source of truth for "verified this turn?". Since round 7 it
+  # also carries `ci_last`, the session-scoped CI-settle negative that
+  # `turn-end-gate` reads to refuse a premature completion claim — and
+  # "session-scoped" is now a property of the layout rather than of a reset
+  # that fired when a foreign id showed up in a shared file.
+  verify-before-complete:
+    script: src/scripts/before_complete_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: verification
+    needs_payload_bodies: [input, result]
+  # Phase 5 — Tier-1 hook for the minimal-safe-diff rule. Counts unique
+  # files touched per turn into agents/runtime/state/minimal-safe-diff.json and
+  # flips warning=true past hooks.minimal_safe_diff.threshold.
+  # road-to-metric-loop-and-review-integrity Phase 4 — shipping-intent gate on
+  # diff VOLUME, complementary to `minimal-safe-diff` rather than a duplicate:
+  # that concern counts unique files touched PER TURN, this one counts changed
+  # lines on the branch AT A SHIP VERB. Threshold 1695 is the corrected p90 of
+  # this repository's own last 40 merged PRs, and the exclusion set (review-input
+  # snapshots, generated indexes, projection trees) is part of the metric's
+  # definition, not a tuning knob — the replay measured the naive metric
+  # double-counting the diff it was measuring. Warn-level first; escalation waits
+  # for one release of recorded firings. Evidence:
+  # agents/evidence/eval-findings/metric-loop-s04.md
+  ship-diff-volume:
+    script: src/scripts/hooks/ship_diff_volume_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: verification
+    needs_payload_bodies: [input]
+  minimal-safe-diff:
+    script: src/scripts/minimal_safe_diff_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: verification
+    needs_payload_bodies: [input]
+  # road-to-security-pillar.md P3.2 — PostToolUse prompt-injection scanner.
+  # Warn-in-context (exit 2), never blocks. Default-OFF: no-ops unless
+  # hooks.injection_scan.enabled is true in .agent-settings.yml. The runtime
+  # backstop layered on the always-on untrusted-input-defense rule.
+  #
+  # THE INPUT IT READS, AND WHY IT CANNOT MOVE TO A BLOCKING SLOT
+  # (road-to-a-content-scanner-on-a-slot-that-can-refuse 1.1). It scans the
+  # tool RESULT -- fetched pages, file reads, MCP/tool responses -- which is
+  # why it declares `result` below. `pre_tool_use` is the only slot on this
+  # host with a non-null `block_exit`, and a pre-call payload has no tool
+  # response in it: the `result` body class resolves to `tool_response` /
+  # `toolResponse` / `tool_result` / `toolUseResult` (hooks/payload_stub.ts),
+  # none of which exist before the call runs. So rebinding for the deny would
+  # leave the scanner reading the arguments it was never written to inspect --
+  # more enforcing-looking and strictly less detecting. It stays on
+  # `post_tool_use` and the published claims say `detected, not blocked`;
+  # `docs/enforcement-by-host.md` § "The slot rows are not a statement about
+  # any concern" carries the reasoning, and `check_enforcement_matrix` prints
+  # the per-host binding audit that keeps it from drifting back.
+  injection-scan:
+    script: src/scripts/injection_scan_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: verification
+    needs_payload_bodies: [input, result]
+  # road-to-security-hardening Phase 3 — PreToolUse guard turning the
+  # git-history-discipline Iron Law into a deterministic gate. Blocks
+  # `git … --no-verify` / `-n` and `git -c core.hooksPath=…` (which would
+  # bypass the pre-commit/pre-push hooks). MUST be pre_tool_use: --no-verify
+  # skips git hooks by definition, so a git hook cannot catch it. fail_closed:
+  # a parse failure on a git-containing command blocks (the guard must not be
+  # the bypass). No agent-accessible env override (council 2026-06-15).
+  block-no-verify:
+    script: src/scripts/hooks/block_no_verify.ts
+    args: []
+    fail_closed: true
+    severity: blocking
+    effect: permission
+    needs_payload_bodies: [input]
+  # road-to-ai-employee-borrowings Phase 1 — kernel immutability Layer 1.
+  # PreToolUse guard: DENIES Write/Edit/NotebookEdit (and cross-platform
+  # equivalents) whose target path is a kernel rule file — the source tree
+  # (src/rules/<kernel>.md) or any projection (dist/agent-src/rules/,
+  # .claude/**/rules/, .augment/rules/, …). ADR-127 permits more than one
+  # blocking hook; this is the second (after block-no-verify). fail_closed:
+  # a parse/detection failure never crashes into a false block — the
+  # guarantee applies to a DETECTED kernel-rule write, which this hook
+  # always catches deterministically (no I/O beyond stdin). No
+  # agent-accessible override — the only legitimate bypass is the
+  # human-owned exception registry named in the deny message.
+  block-kernel-rule-writes:
+    script: src/scripts/hooks/block_kernel_rule_writes.ts
+    args: []
+    fail_closed: true
+    severity: blocking
+    effect: permission
+    needs_payload_bodies: [input]
+  # road-to-a-kernel-that-guards-its-plumbing 1.2 — the build-output half of
+  # "one mechanism per file class". PreToolUse guard: DENIES Write/Edit/
+  # NotebookEdit and the shell write shapes whose target is
+  # `dist/hooks/dispatch.js` (the esbuild bundle) or `hooks/hooks.json` (the
+  # host binding file). Both are GENERATED — by `npm run build:hooks` and by
+  # condense.ts via `task sync` — so a hand edit is never legitimate, and a
+  # hand-edited bundle reaches every dispatch while being invisible in a source
+  # review. The plumbing SOURCES beside them (hook_manifest.yaml,
+  # host_lowering.yaml, the *-dispatcher.sh trampolines, both budget files) are
+  # edited on purpose all the time and carry the ADR-268 § 4 ratification
+  # RECORD instead — check_kernel_edit_ratified, path set extended by step 1.1.
+  # The legitimate builds pass: they reach these files through a build tool,
+  # not through a redirect / in-place sed / tee / mv shape. fail_closed: true —
+  # the guarantee is about a DETECTED write; a malformed envelope with no
+  # target allows. No agent-accessible override; the fix is to rebuild.
+  block-plumbing-writes:
+    script: src/scripts/hooks/block_plumbing_writes.ts
+    args: []
+    fail_closed: true
+    severity: blocking
+    effect: permission
+    needs_payload_bodies: [input]
+  # road-to-asked-not-parked Phase 5.1 — one question per structured-ask call.
+  # PreToolUse guard: DENIES a call to a host's native question picker whose
+  # payload carries more than one question. `ask-when-uncertain`'s Iron Law is
+  # one question per turn and `user-interaction` narrows "one" to one decision
+  # point; a picker makes N-in-one cheap, and the user then answers a form
+  # instead of a question. Denies with a reason rather than truncating to the
+  # first question — a truncation hides the decisions that were dropped.
+  #
+  # fail_closed: false, DELIBERATELY, and the direction is the opposite of
+  # block-no-verify's. There the guard must not become the bypass. Here a
+  # parse failure means an unrecognised picker shape, and blocking what it
+  # cannot read would turn an unknown payload into a wedged session for a
+  # SHAPE defect, not a safety one. The hook allows what it cannot parse and
+  # says so in its own header.
+  #
+  # It fires on nothing today, and that is the honest state rather than a
+  # defect: `_lib/structured_ask.ts` carries no OBSERVED per-host picker, so
+  # the `tools:` filter below lists the candidate NAMES that library matches —
+  # it is a narrowing filter, never a claim that any host emits one of them.
+  # Bound on `claude` only: it is the one platform that both binds
+  # pre_tool_use and honours a deny (hook-architecture-v1.md § Which hosts
+  # carry pre_tool_use), and a deny bound where the verdict is discarded would
+  # be dead weight wearing a guard's name.
+  one-question-per-ask:
+    script: src/scripts/hooks/one_question_per_ask_hook.ts
+    args: []
+    fail_closed: false
+    severity: blocking
+    effect: permission
+    tools: [AskUserQuestion, AskQuestion, UserQuestion, ask_user_question, ask_question, user_question]
+    needs_payload_bodies: [input]
+  # road-to-source-silence Phase 4.2 — the write-time half of source
+  # confidentiality. Every other gate in that programme catches the QUOTE of a
+  # speaking inbox directory name; this catches the NAME, at the only moment
+  # removing it is free — before anything can cite it. Measured at Phase 0: 190
+  # block-tier occurrences of quoted non-opaque agents/tmp(.old)/<name>/ paths
+  # across the tracked tree, plus one tracked findings file named after a round.
+  # Narrow by construction: refuses only a NEW first-level directory under
+  # agents/tmp(.old)/ whose name is not an opaque round id or a named working
+  # set (both read from _lib/source_shape.ts, so guard and gate cannot drift).
+  # A scratch file directly under agents/tmp/ and an ALREADY-EXISTING directory
+  # both pass — refusing every later write would wedge a round mid-flight
+  # without removing the name. fail_closed: false — a DETECTED violation
+  # refuses, a malformed envelope or any crash ALLOWS; a scratch-directory
+  # guard must never be why an unrelated edit fails. Kill switch:
+  # AGENT_CONFIG_ALLOW_SPEAKING_INBOX=1.
+  block-speaking-inbox-dir:
+    script: src/scripts/hooks/block_speaking_inbox_dir.ts
+    args: []
+    fail_closed: false
+    severity: blocking
+    effect: permission
+    needs_payload_bodies: [input]
+  # road-to-one-detector-and-the-senders-we-own 1.1 — best-effort prevention
+  # ahead of the egress stage: what a session reads is sent to the model
+  # provider, so a credential never read is a credential never sent.
+  # Refuses a file tool on a credential-class path (env files except the
+  # template names, private keys, cloud/CLI and package-registry credential
+  # files), a shell command handing such a path to anything but a short list of
+  # commands that do not print it, and a command that prints the environment.
+  # The class list is _lib/credential_files.ts, shared with the installer's
+  # native deny tier. fail_closed: false — a DETECTED read refuses, a malformed
+  # envelope or a crash allows. Kill switch: AGENT_CONFIG_ALLOW_CREDENTIAL_READS=1.
+  block-credential-reads:
+    script: src/scripts/hooks/block_credential_reads.ts
+    args: []
+    fail_closed: false
+    severity: blocking
+    effect: permission
+    needs_payload_bodies: [input]
+  # Owner directive 2026-11-30 — agent artefacts (evidence, council/arena runs,
+  # reviews, analysis, maps, drafts, archived roadmaps) never reach a commit.
+  # The consumer .gitignore block makes agents/ an allowlist; this concern
+  # closes what an ignore entry cannot: `git add -f` over an ignored artefact,
+  # staging a change to one committed before the entry existed, and a
+  # `git commit` (index, `-a`, pathspecs) carrying either. Policy is the
+  # repository's own .gitignore (`git check-ignore --no-index`), limited to
+  # paths with an `agents` segment; deletions pass so the cleanup is never
+  # refused. No kill switch — sharing such a file on purpose is a `!`
+  # re-include in .gitignore, a reviewed diff. fail_closed: false — a DETECTED
+  # artefact refuses; a malformed envelope, an unattributable command or a git
+  # failure allows.
+  block-agent-artifact-commits:
+    script: src/scripts/hooks/block_agent_artifact_commits.ts
+    args: []
+    fail_closed: false
+    severity: blocking
+    effect: permission
+    needs_payload_bodies: [input]
+  # An arena is the bracket engine (`/arena` = `/judge bracket`, state in
+  # agents/runtime/bracket/<run>/bracket.json), never a hand-written Workflow
+  # named after one. Refuses a Workflow call whose script `meta` names an
+  # arena or a bracket as a word unless the script names a run
+  # (`…/agents/runtime/bracket/<run>`, absolute or under the session cwd, or
+  # `agent-config bracket … --run <run>`) whose bracket.json meets the engine's
+  # own invariants: version 1, runId equal to the folder, taskHash equal to the
+  # sha-256 of its task.md, lines/matches/log arrays. A mention, a foreign
+  # folder or a bare bracket.json releases nothing. The engine signs nothing, so
+  # a writer who reproduces those invariants on purpose passes. The deny
+  # message names /arena, the engine commands and /panel for a non-bracket
+  # comparison. A `scriptPath` script is read (bounded to 256 KB). Measured on 2026-11-25 against the 19 Workflow scripts on the
+  # author's machine, each with its own session's cwd: 7/7 hand-written
+  # arena-named workflows refused (one of them named an engine path whose folder
+  # holds no bracket.json), 8/8 carriers of engine runs allowed, 4/4 others
+  # allowed. Bound on claude only — the one host that honours a deny and has a
+  # Workflow tool. fail_closed: false — an unreadable script, a saved workflow
+  # by name or a malformed envelope ALLOWS; a crash refuses, as for every
+  # blocking concern. The script is read only on a Workflow call (`tools:`),
+  # and the body ships in its own lazy chunk.
+  # Kill switch: AGENT_CONFIG_ALLOW_HANDROLLED_ARENA=1 (per session, allows
+  # every call while the concern stays bound). Rollback: revert the change by
+  # pull request (the owner or a maintainer; the revert touches this file and
+  # carries its own ratification record). Rollback trigger: one verified refusal
+  # of a Workflow carrying a run whose bracket.json existed at the call, or the
+  # owner naming a refused workflow as one that should have run.
+  arena-route:
+    script: src/scripts/hooks/arena_route_hook.ts
+    args: []
+    fail_closed: false
+    severity: blocking
+    effect: permission
+    needs_payload_bodies: [input]
+    tools: [Workflow]
+  # road-to-renewal-leverage Phase 2 — "fix the code, not the config".
+  # PreToolUse guard over the recorded allowlist-growth antipattern
+  # (autonomous-execution § Antipattern): warns as an allowlist grows within a
+  # session and BLOCKS past the cap that rule already states in words (>20
+  # entries in one session = the linter is wrong). Baselines and budget
+  # thresholds warn only — whether a rising count is weakening or a legitimate
+  # ratchet reset is not decidable from the edit alone. Council 2026-08-02
+  # rejected inventing a "fix-loop is active" predicate; the SESSION is the
+  # window the recorded rule already names. fail_closed: false — a malformed
+  # envelope must never block an unrelated edit.
+  block-config-weakening:
+    script: src/scripts/hooks/block_config_weakening.ts
+    args: []
+    fail_closed: false
+    severity: blocking
+    effect: permission
+    needs_payload_bodies: [input]
+  # token-saving Phase 3 — PreToolUse RTK-wrap nudge. DETERMINISTIC: keys off a
+  # live `which rtk` probe (not the self-reported flag). When rtk is installed
+  # and the agent is about to run a single verbose CLI command that is NOT
+  # completeness-critical, warns "re-run wrapped with rtk" (60–90% fewer output
+  # tokens). Warn only — never blocks (the v1 contract has no transparent
+  # rewrite); never fires when rtk is absent (silent plain-command fallback).
+  # Default-OFF (hooks.rtk_wrap.enabled). fail_closed: false — never break a
+  # command for a token optimization.
+  rtk-wrap:
+    script: src/scripts/hooks/rtk_wrap_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: formatting
+    needs_payload_bodies: [input]
+  # road-to-anti-slop-detector Phase 3 — OPTIONAL PreToolUse anti-slop nudge.
+  # Runs the lint_design_slop registry against about-to-be-written UI content
+  # and WARNS (exit 2) on P0/P1 aesthetic tells. Never blocks (flags, not
+  # blocks). Default-OFF (hooks.design_slop.enabled). Anti-loop degradation: a
+  # file::rule signature surfaced >=3x goes silent so it never traps the agent.
+  # The universal source of truth is the lint_design_slop linter/CI; this hook
+  # is a host-limited convenience layer. fail_closed: false.
+  design-slop:
+    script: src/scripts/hooks/design_slop_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: verification
+    needs_payload_bodies: [input]
+  # road-to-frontend-power E1.1 / E1.2 / E1.3 — the DELIVERY carrier the 0.0 %
+  # UI-write measurement never had. One script on two slots:
+  #   design-pass          (post_tool_use) — the file just written; findings as
+  #                        context, never a block.
+  #   design-pass-stop     (stop)          — every UI file touched this session,
+  #                        deduped against what the post pass already surfaced.
+  #                        P0 objective floors block here (E1.3); P1-P3 never do.
+  #
+  # post_tool_use rather than pre_tool_use, for two MEASURED reasons recorded in
+  # internal/bench/frontend-power/BASELINE-2026-08-23.md:
+  #   1. Reach — pre_tool_use is declared by three hosts and honoured by one;
+  #      post_tool_use is declared by six. The 0.0 % was a delivery failure
+  #      before it was anything else.
+  #   2. _lib/ui_surface.ts is a PATH predicate (recall 20/23, all three misses
+  #      being a UI request with no UI file yet), so a pre-write gate cannot fire
+  #      on the FIRST write of a new surface — the write it most wants.
+  #
+  # Default-OFF (hooks.design_pass.enabled). fail_closed: false — Risk 1 of the
+  # parent roadmap is that one false block on clean UI turns the carrier OFF for
+  # good, which is the state the 0.0 % already measured.
+  design-pass:
+    script: src/scripts/hooks/design_pass_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: notification
+    needs_payload_bodies: [input]
+  # `advisory`, and the code MATCHES the declaration rather than the prose.
+  #
+  # E1.3 specifies "P0 blocks at stop". Declaring `advisory` while returning
+  # EXIT_BLOCK would have shipped an INERT block: the dispatcher enforces
+  # advisory as a ceiling (`_is_advisory` downgrades EXIT_BLOCK to EXIT_WARN)
+  # and `host_semantics.emitFor` maps stop+warn to exit 0 — the exact defect
+  # a withdrawn stop concern recorded in concern_severity.test.ts's allowlist,
+  # where `advisory` made a turn-end refusal do nothing while every other
+  # assertion about it passed. That concern is gone (road-to-what-was-built-
+  # and-never-ran Phase 4); the defect it recorded is not.
+  #
+  # `blocking` is the honest declaration for a refusal, and it is NOT taken
+  # here: that allowlist says in its own header that adding to it is a
+  # security-relevant decision, and this would be the THIRD turn-END refusal in
+  # the tree — blast radius every session rather than one command. A frontend
+  # PR is not where that gets decided unilaterally, and the roadmap already
+  # transfers the sibling decision (turning this carrier ON at all) to the
+  # owner. So the pass COMPUTES the P0 verdict and reports it as
+  # "would block at stop", and the refusal itself is transferred with E1.4.
+  # `stubs/road-to-frontend-power-default-flip.md` carries it as a named gate.
+  design-pass-stop:
+    script: src/scripts/hooks/design_pass_hook.ts
+    args: ['--slot', 'stop']
+    fail_closed: false
+    severity: advisory
+    effect: notification
+  # road-to-frontend-skill-application Phase 4 — OPTIONAL PreToolUse UI-route
+  # nudge. On a Write/Edit to a UI surface with no design consultation latched
+  # this session, WARNS (exit 2) naming the route; a read or search touching a
+  # design surface latches consultation and silences it. Anti-loop: at most 2
+  # nudges per session. It does NOT read the two UI rules — the UI-surface
+  # decision comes from _lib/ui_surface.ts — so it runs parallel to them rather
+  # than consuming their triggers, and it is a nudge, never a block, so
+  # "enforced_by: none" on those rules stays honest.
+  # Default-OFF (hooks.ui_route_nudge.enabled).
+  # fail_closed: false.
+  ui-route-nudge:
+    script: src/scripts/hooks/ui_route_nudge_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: notification
+    needs_payload_bodies: [input]
+  # road-to-a-graph-that-is-shipped 1.2 — PreToolUse code-graph CONTEXT line,
+  # replacing the ADR-124 Phase 4 nudge concern, whose hook was deleted in the
+  # same change. (Its file name is deliberately not spelled here: step 1.2's
+  # own verify greps this manifest for it and requires zero hits, so naming it
+  # would fail the check that proves it is gone.)
+  #
+  # Why a replacement and not a rename. The nudge shipped default-OFF behind
+  # `hooks.code_graph.enabled`, a flag the settings table described as
+  # "deprecated — honest null 2026-07-28" and which required manually installing
+  # the ABI-locked parser pair. Phase 0.1 ships the parsers, so the flag's
+  # premise is gone. Two behavioural changes came with it:
+  #
+  #   · it speaks ONLY on `fresh` / `behind:N`, never on ABSENT. The nudge's
+  #     common case was advertising a capability the consumer had not built and,
+  #     before 0.1, could not build. Absent → silent is what makes default-on
+  #     defensible: a consumer who never builds a graph never hears from it.
+  #   · it carries STATE, not an instruction. `behind:N` is the fact that
+  #     changes a decision, and only the hook knows N.
+  #
+  # Delivery is the dispatcher's: `warn` + reason is lowered by `emitFor` to the
+  # host's structured envelope — on Claude Code `hookSpecificOutput.
+  # additionalContext` at exit 0. Never a plain echo. On a host with no verified
+  # PreToolUse contract the dispatcher swallows concern stdout, so the same line
+  # travels as a rule (`external-code-graph-interop`) instead. Which hosts those
+  # are resolves from `VERIFIED_PLATFORMS` in hooks/host_semantics.ts, never
+  # from a host name.
+  #
+  # No settings flag. fail_closed: false — every error path returns allow.
+  # road-to-suggestion-block-capture Phase 2 — the capture instrument.
+  # TWO SLOTS, and the split is the whole design: `stop` reads
+  # `last_assistant_message` (a payload field, no transcript file read) to latch
+  # "a suggestion block was emitted"; `user_prompt_submit` CONSUMES that latch
+  # and classifies `prompt`. A live probe established both halves —
+  # agents/evidence/analysis/suggestion-capture-probe.md.
+  #
+  # The roadmap planned one slot reading the transcript tail. That works and is
+  # strictly more expensive: it reads a file on every turn and is blind on turn 1,
+  # where `transcript_path` is present but the file is not yet written.
+  #
+  # Consume-once is the correctness argument, not a detail: a bare "1" three turns
+  # later must never read as a pick, so the latch is deleted on read and a prompt
+  # with no latch classifies `other`. Past its TTL, or unparseable, it is
+  # `stale_block` — never a guess.
+  #
+  # Counts only. src/config/suggestion-capture.json registers five fields and none
+  # can hold free text; a test asserts the written key set equals that registry, so
+  # an added field fails rather than shipping quietly.
+  #
+  # Default-OFF (`hooks.suggestion_capture.enabled`). fail_closed: false and every
+  # path exits 0 — an instrument must never break the turn it is observing.
+  suggestion-capture:
+    script: src/scripts/hooks/suggestion_capture_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+  # road-to-autonomous-auto-mode — the carrier for `token-efficiency` § One
+  # command per Bash call. That rule is `type: auto`, so its triggers match the
+  # PROMPT, and no prompt announces that the next tool call will be chained;
+  # the obligation applies at tool-call time and was reachable by nothing
+  # there. This concern is that reach.
+  #
+  # WHY IT EARNS A SLOT. The host splits a compound command on `&&`, `||`, `;`,
+  # `|`, `|&`, `&` and newlines and requires each segment to match the
+  # allowlist independently, so ONE unmatched segment sends the whole call down
+  # the permission path even when every other segment was allowed. Measured
+  # over 40,268 real Bash calls: 17.9 % had a head token matching no pattern,
+  # and 5,037 of those were a leading `VAR=…` assignment — a shape no allowlist
+  # pattern can express. It shrinks only by not being written.
+  #
+  # SECOND SHAPE CLASS (2026-09-10). A Bash command that fills a file — `sed
+  # -i`, `cat > f`, `tee f`, `perl -i`, a `python3 -c` opening a path for
+  # writing — costs a confirmation no allowlist entry removes: the host's own
+  # permission documentation records a permanent saved rule for a read-only
+  # command and a session-lifetime one for a write-shaped command, so the same
+  # shape is confirmed again next session. Edit and Write carry no such expiry
+  # inside the working directory. Measured 2026-09-10 over 7,569 distinct real
+  # Bash calls in 39 transcripts: 306 (4.0 %) wrote a file through the shell,
+  # 216 of them `cat >` — a FLOOR, since the rules are a positive list of five
+  # commands rather than a redirect scanner. Re-measure with
+  # `./scripts-run src/scripts/autonomy_friction_traffic`.
+  #
+  # Warn-only, once per SHAPE CLASS per session, ON by default with
+  # `hooks.chain_nudge.enabled: false` as the opt-out. Per class, not per
+  # call: the anti-nagging decision this concern was written under refuses
+  # repeating a line every call, and a single boolean latch would have let
+  # whichever shape came first silence the other for the rest of the session.
+  #
+  # The inverted default is deliberate and differs from
+  # `code-graph-context` below: that one gates on a project capability that may
+  # be absent, while the fact this one carries is a property of the HOST's
+  # permission matcher and therefore holds in every consumer.
+  #
+  # NO `tools:` FILTER, for the reason the block below gives for the blocking
+  # guards: the shell tool's name varies by host (`Bash` / `BashTool` /
+  # `launch-process` / `shell` / …) and the hook carries that set itself in
+  # COMMAND_TOOLS. A manifest filter would have to restate it and could drift.
+  chain-nudge:
+    script: src/scripts/hooks/chain_nudge_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: notification
+    needs_payload_bodies: [input]
+  code-graph-context:
+    script: src/scripts/hooks/code_graph_context_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: context
+    # Per-concern tool filter — the dispatcher skips this concern in-process on
+    # any other tool. See `_concern_matches_tool` in hooks/dispatch_hook.ts for
+    # the semantics (absent = every event, "*" = the same, non-tool events are
+    # never filtered) and for why the filter is NOT a host `matcher`.
+    #
+    # This set is not a guess: the hook's entire branch surface is
+    # `name === 'Grep' || name === 'Glob'`, `name === 'Read'` and
+    # `name === 'Bash'` (code_graph_context_hook.ts), and a test pins the
+    # manifest list against it.
+    #
+    # `Bash` is the ONE host-named tool declared here, and the caveat the
+    # blocking-guard paragraph below raises applies to it: on a host that calls
+    # the shell `launch-process` or `BashTool` this concern will not see it. That
+    # is a missed advisory line, not a disabled guard — the trade the paragraph
+    # below refuses for a security hook is the right one for a context line, and
+    # the alternative (dropping the filter) would dispatch this concern on every
+    # tool call in the session.
+    #
+    # Deliberately NOT declared on the four blocking PreToolUse guards
+    # (block-no-verify, block-kernel-rule-writes, block-plumbing-writes,
+    # block-config-weakening): their
+    # tool sets span host-specific naming variants (`Bash` / `BashTool` /
+    # `launch-process` / `launch_process`, `str-replace-editor` /
+    # `str_replace_editor` / `save-file` / …), so a list that misses one variant
+    # silently disables a security guard on that host. The concerns already
+    # re-read `tool_name` and return early; paying one dispatch to keep a guard
+    # correct is the right trade, and the cheap filter is reserved for advisory
+    # concerns whose set is provable from their own source.
+    tools: [Grep, Glob, Read, Bash]
+    needs_payload_bodies: [input]
+  # road-to-reachable-code-memory Phase 4 — session_end learning-sidecar
+  # aggregation. Joins the EXISTING session_end concern set (no new platform
+  # wiring). Aggregates agents/memory/intake/*.jsonl through the learning
+  # sidecar into the gitignored .agent-learning.json + LESSONS.md; emits the
+  # one-line memory-visibility marker when lessons exist. Default-OFF
+  # (memory.learn_on_session_end — council 2026-07-27: ships off; flip is
+  # proposed only after the 30-day dogfood shows non-trivial signal AND
+  # session-end p95 < 2 s). Budget-capped (2 s), fail-open. Promotion stays
+  # human via /memory:propose. fail_closed: false.
+  memory-learn:
+    script: src/scripts/memory_learn_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: memory
+  # Phase 2 of road-to-hooks-actually-fire-in-consumers — session_start
+  # gate that surfaces the marketplace-install-but-unscaffolded shape.
+  # Writes .augment/.first-run-action-needed.md + one stderr line so
+  # both file-browser users and lifecycle-log readers see the issue.
+  # Council R3 HIGH: stderr alone is invisible to the average user.
+  first-run-gate:
+    script: src/scripts/first_run_gate_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: notification
+  # session-profile-activation Phase 1 — emits a one-line staleness notice
+  # when a new session starts with a `runtime.active_packs` overlay carried
+  # over from a previous session. Never resets (option a, explicit
+  # /profile deactivate); never blocks.
+  profile-staleness:
+    script: src/scripts/profile_staleness_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: notification
+  # Defense-in-depth twin of the update-command wrapper refresh
+  # (cmd_upgrade / cmd_refresh). On session_start, re-stamps a stale
+  # project-local ./agent-config wrapper from the canonical template so
+  # an outdated, fallback-less copy cannot keep breaking the hooks.
+  # Never creates a wrapper, never touches the source repo, fail-open.
+  wrapper-freshness:
+    script: src/scripts/wrapper_freshness_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: notification
+  # Tells the user, at session start, that their global install is behind or
+  # has just moved. It installs nothing and starts nothing: a 2026-10-20
+  # council refused it 2/2 while it could spawn `upgrade --unattended`
+  # (agents/evidence/council/lazy-concern-authority-expansion-20261020.md),
+  # and that capability was removed rather than the effect widened (D13).
+  # Its writes are its own bookkeeping — a day stamp and the last version it
+  # reported, user-global, read by no other module (a CI assertion).
+  # Bound on `claude` alone: its text goes out through the user channel
+  # (`hooks/user_notice.ts`, `systemMessage`), which is UI-only, and claude is
+  # the one host with a verified field of that kind. Every other host keeps
+  # the CLI banner. Day-throttled, file reads only, loaded from its own chunk.
+  # Kill switches: `AGENT_CONFIG_NO_UPDATE_CHECK=1`, `update.mode: off`.
+  # `update-auto-invite` (step 4.3) is not registered.
+  update-notice:
+    script: src/scripts/update_notice_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: notification
+  # Asks the user, at most once a month, to star the repository on GitHub,
+  # until they say they have (owner ruling ADR-301, amending ADR-286 § D2).
+  # Text-only; reads the user-global settings and writes one user-global state
+  # file, no network and no GitHub identity: the stop
+  # condition is the user-global A-class key `star_ask.starred`. Bound on
+  # `claude` alone for the reason `update-notice` gives — its text goes out
+  # through the user channel (`hooks/user_notice.ts`, `systemMessage`).
+  # Kill switches: `AGENT_CONFIG_NO_STAR_ASK=1`, `star_ask.mode: off`.
+  star-ask:
+    script: src/scripts/star_ask_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: notification
+  # What the user is told about plan quota and paid tokens (owner directive
+  # 2026-10-22, road-to-a-quota-the-user-sees-coming Phase 3-4). Reads the
+  # machine-wide quota ledger the status-line tap writes and emits through the
+  # user channel: one notice per (window, state, reset) on the machine at warm /
+  # hot / exhausted, a context line on every prompt while the session sits at or
+  # above 80 % context fill (since road-to-a-memory-that-arrives 2.1; the band is
+  # `CONTEXT_NOTICE_PCT` in `_lib/pressure.ts`, shared with the status-line
+  # segment), one per session that may bill per token. Bound on `claude` alone for the reason `update-notice`
+  # gives. Claim files dedup across sessions. Never blocks.
+  # Kill switch: `AGENT_CONFIG_NO_QUOTA_NOTICE=1`.
+  quota-notice:
+    script: src/scripts/quota_notice_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: notification
+  # The ask before AC fans out on metered money. In a session that may bill per
+  # token, with no billing grant, an Agent/Task spawn gets the host's native
+  # `ask` until the user has allowed one: the ask marks that call (hashed
+  # tool_use_id) pending, and only that call's own post_tool_use approves the
+  # session — a "no", or a spawn that ran without an ask, approves nothing. Never a
+  # deny, never an amount. `effect: confirmation` is the only effect whose `ask`
+  # the dispatcher hands to the host. CI and print mode do not silence it: an
+  # unanswered ask keeps the spawn from running (observed on 2.1.310), so a
+  # headless paid fan-out needs a billing grant. Kill switch: `AGENT_CONFIG_NO_SPAWN_ASK=1`. Same
+  # script as `quota-notice`.
+  metered-spawn-ask:
+    script: src/scripts/quota_notice_hook.ts
+    args: ['--ask']
+    fail_closed: false
+    severity: advisory
+    effect: confirmation
+    tools: [Agent, Task]
+  # road-to-install-path-convergence Phase 4 — duplicate-surface probe.
+  # Reads src/config/surface-matrix.yml, existence-checks declared duplicate
+  # classes, nudges ONCE per day (state: agents/runtime/state/
+  # surface-probe.json). Fail-open, never blocking; silent when clean or
+  # when install.auto_converge is already set.
+  surface-probe:
+    script: src/scripts/surface_probe_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+  # road-to-team-mode Phase 4 — managed Review-Gate circuit breaker.
+  # Runs AFTER the plugin's own Stop gate: reads the persisted gate job
+  # record, counts consecutive BLOCK verdicts per session, injects the
+  # circuit-breaker notice exactly once at ai_team.review_gate.
+  # max_consecutive_blocks. No-op (byte-identical Stop path) while
+  # ai_team.review_gate.managed is false — the shipped default.
+  # Never blocks, exit 0 always.
+  team-review-gate:
+    script: src/scripts/team_review_gate_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: verification
+  # Reply-shape backstop for the direct-answers rule (reply-close): a PR
+  # created THIS turn must end the reply as the literal last raw URL. This
+  # PostToolUse hook fires right after a PR *create* (gh pr create, or a
+  # github create-pull-request tool) that produced a `…/pull/<n>` URL, and
+  # WARNS in context (exit 2) so the reminder lands before the reply closes.
+  # Never blocks; unconditional (reinforces an always-on rule, fires only on
+  # the rare create event, so no settings gate). fail_closed: false.
+  pr-url-reminder:
+    script: src/scripts/pr_url_reminder_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: notification
+    needs_payload_bodies: [input, result]
+  # Push-settle reminder — the second half of "a push closes its own loop".
+  # The pre-push hook answers "is this push safe to make"; nothing answered "is
+  # this push finished". Measured over the 30 sessions / 50 PRs before
+  # 2026-09-04: 22 of 30 sessions ran `gh run view --log-failed`, 17 of 36
+  # readable PRs carried a failed run, and 20 of 50 PRs carried a follow-up
+  # `fix(ci|gates|budget)` commit. Every one of those pushes SUCCEEDED — what
+  # failed was the ending. Fires only when git's own report shows a ref actually
+  # ADVANCED (silent on up-to-date, rejected, dry-run, delete), so it cannot nag
+  # on a push that did not happen. Warn only. fail_closed: false.
+  push-settle:
+    script: src/scripts/hooks/push_settle_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: verification
+    needs_payload_bodies: [input, result]
+  # Language-mirror pin — carries the ONE fact the transcript cannot express:
+  # which language the human actually typed. 47 skill/slash-command bodies were
+  # measured arriving in the `user` role across 21 of 30 audited sessions, and
+  # in the worst case a 4,196-char English skill body was the last user-role
+  # content before 136 consecutive English replies to a German prompt.
+  # `user_prompt_submit` is the only event a skill body never reaches.
+  # Advisory: it supplies a fact, it never blocks.
+  language-mirror:
+    script: src/scripts/language_mirror_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: context
+  # Git-authorization ledger — records which git ops the user's OWN WORDS
+  # authorize this turn. Writes state only; never blocks.
+  git-authorization:
+    script: src/scripts/git_authorization_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: verification
+  # The blocking half was REMOVED by owner decision on 2026-09-04 (ADR-254).
+  # It refused authorizations the owner had in fact given: a guardrail sentence
+  # inside an authorization ("never merge empty PRs") read as a withdrawal and
+  # erased the ledger, and an answer given as an option number matched no
+  # authorizing pattern at all. `git-authorization` above still RECORDS what a
+  # turn authorized — `evidence_independence` reads its ledger as a per-turn
+  # stamp — and the command parser survives as `hooks/git_command_classifier.ts`
+  # for `block_no_verify` and `conformance_scan`. Nothing enforces git
+  # authorization any more; `non-destructive-by-default` is model-carried here.
+  # Evaluator independence. Gates EVALUATION dispatches only. Two branches with
+  # DIFFERENT severities, per the tier rule in
+  # docs/contracts/hook-architecture-v1.md (§ What a concern may block on):
+  #   · pre-loaded verdict → BLOCKS. It matches a literal steering formulation
+  #     ("NO-FINDINGS is expected and welcome"), which IS the violation rather
+  #     than evidence of one.
+  #   · second self-scoped dispatch in a turn → WARNS (exit 0 + decision:"warn").
+  #     It decides from prose alone — Tier 3 — and a cross-project audit measured
+  #     the cost of blocking on that: a 16-way IMPLEMENTATION fan-out lost 15 of
+  #     its workers, because the phrase `this branch` (an address every worktree
+  #     dispatch prompt carries) read as a self-reference.
+  # `severity: blocking` therefore states the HIGHEST severity this concern can
+  # reach, not the severity of every path through it.
+  # Ordinary parallel fan-out was always meant to be untouched: the council's
+  # "second dispatch of any kind" criterion would have blocked 6 of the 7 analysis
+  # subagents in the very session that produced this guard. fail_closed: false — a
+  # malformed envelope must never block a dispatch.
+  evidence-independence:
+    script: src/scripts/hooks/evidence_independence.ts
+    args: []
+    fail_closed: false
+    severity: blocking
+    effect: permission
+    needs_payload_bodies: [input]
+  # Canary injection — deterministic carrier for the
+  # session-canary rule (greet-by-name at task start + reply-close markers
+  # as a user-observable context-degradation signal). Gated on
+  # `personal.canary_name` in .agent-settings.yml (empty = clean no-op),
+  # so unconfigured consumers pay nothing. Emits a `context` block the
+  # dispatcher forwards on session_start (hot-context mechanism).
+  # Bound in TWO slots on purpose: session_start carries the full contract once,
+  # user_prompt_submit carries a one-line beat. The obligation is per TASK and no
+  # host has a per-task slot (Cline maps TaskStart/TaskResume onto session_start;
+  # Claude Code has no task event), so per-turn — a strict superset — is the
+  # reachable covering period. Session scope alone measured a ~13-of-15 miss rate
+  # on task starts. Augment has no user_prompt_submit and is a DECLARED gap: its
+  # `stop` fires after the reply, so injecting there could not shape the reply the
+  # reminder is for, and counting it would be exactly the over-credit this pairing
+  # was added to remove.
+  # Never blocks. fail_closed: false.
+  session-canary:
+    script: src/scripts/session_canary_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: context
+  # Council-availability fact. Carries whether a council is configured and from
+  # where, because the always-loaded layer refers to the council conditionally
+  # and never says how to check. Measured 2026-08-08: an agent announced "kein
+  # Council konfiguriert (keine .agent-settings.yml)" and substituted a weaker
+  # path; the council was configured user-globally the whole time, and the
+  # project tree is never searched for it (ADR-104). Advisory: supplies a fact,
+  # never blocks.
+  council-availability:
+    script: src/scripts/council_availability_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: verification
+  # Org-telemetry disclosure (road-to-org-telemetry Phase 3.2; ADR-233 § D5).
+  # `org-pack` is the only consent class in this suite granted by somebody
+  # OTHER than the person it binds — an org administrator, once, for every
+  # install the pack reaches. Telling that person is what makes the grant
+  # legitimate rather than a courtesy on top of it. Emits once per
+  # (org_id, endpoint) pair and re-discloses when either changes, because a
+  # new sink is a new fact. An inactive install prints nothing and writes
+  # nothing. Advisory: it informs, it never blocks a session start.
+  telemetry-disclosure:
+    script: src/scripts/telemetry_disclosure_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: notification
+  # road-to-org-telemetry Phase 2 (step 2.1) — session-end Class-A flush.
+  # Checks whether the outbound spool has bytes and, if so, spawns a DETACHED
+  # sender and returns. It makes no network call in the session's own process,
+  # ever, and that shape is measured rather than preferred: Phase 0's second
+  # spike pre-registered "at or below one second at p95" for an inline flush
+  # and measured 1002 ms against a blackhole sink (a socket that accepts and
+  # never answers — the shape a wedged sink takes), against 20.5 ms for the
+  # detached spool. The step's own text defers to that result.
+  #
+  # DEFAULT-OFF and then some, exactly as telemetry-usage: `active` needs
+  # `enabled` AND an endpoint AND an org id AND a salt, none of which this
+  # public repository ships a value for, so a clone cannot reach the spawn
+  # path. `flush: never` short-circuits before the spool is stat-ed. Inactive
+  # ⇒ zero telemetry file operations and zero network calls.
+  #
+  # Bound on the six platforms that carry `session_end`; windsurf has the slot
+  # nowhere in this manifest, so an org running it keeps its records local
+  # until a flush slot exists there — a readable absence, not a silent one.
+  #
+  # Silent on every path and exit 0 always, including a failed spawn: a
+  # telemetry concern has nothing to say to the model, least of all at session
+  # end where the line would arrive after the last thing the user reads.
+  # Carries no hook-token-budget row — it emits nothing. fail_closed: false.
+  telemetry-flush:
+    script: src/scripts/hooks/telemetry_flush_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+  # Self-repair intake (road-to-self-repair Phase 1). Two slots, one queue:
+  # user_prompt_submit opens a record when the user states the agent worked
+  # wrongly and injects the open-queue line; stop runs the deterministic
+  # detectors over the finished turn and records silently (a reminder fired
+  # after the reply cannot shape it). ADVISORY by construction — it records,
+  # it never gates; the outward step is a separate, user-run CLI command.
+  self-repair:
+    script: src/scripts/self_repair_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+  # Shared per-session register (road-to-parallel-session-coordination) — writes
+  # this session into <git-common-dir>/agent-sessions/<session_id>.json so every
+  # other worktree of the repo can see it, and on session_start injects the live
+  # foreign sessions as a `context` block (hot-context mechanism).
+  #
+  # Bound in FOUR slots, with deliberately asymmetric meanings:
+  #   session_start        → register + prune expired + inject foreign sessions
+  #   user_prompt_submit   → heartbeat (pre-reply carrier)
+  #   stop                 → heartbeat (post-reply carrier), NOT deregistration
+  #   session_end          → deregister
+  #
+  # `stop` is per-turn, not session end: on Claude Code the native Stop fires
+  # after every assistant reply (see _lib/obligation_frequency.ts), so
+  # deregistering there would kill a live session's own record after its first
+  # reply. The ONE exception is Cline, whose stop is TaskCancel and whose
+  # session_end is TaskComplete — a cancelled Cline task reaches neither, so it
+  # would leak its claim until TTL. That exception is an explicit platform
+  # allow-list in _lib/session_register.ts, never a condition computed from the
+  # frequency lattice: a future platform must be added by a human, deliberately.
+  #
+  # Correctness rests on heartbeat + TTL alone; deregistration only frees a claim
+  # sooner. So Windsurf's missing session_end costs latency, not correctness.
+  # Declared non-carriers: copilot (this package binds nothing there and has
+  # measured nothing there), cursor (per-turn reachability unestablished), cowork
+  # (slots wired, lifecycle events inert) — a session there
+  # registers but expires by TTL rather than heartbeating, and the concern says so
+  # on stderr rather than letting the coverage join read green.
+  # Never blocks. fail_closed: false.
+  session-register:
+    script: src/scripts/session_register_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+  # road-to-orchestrator-discipline-carriers Phase 3 (F6) — deterministic
+  # PostToolUse orchestration-telemetry capture. Fires only on an Agent/Task
+  # tool-use completion (the two observed subagent-dispatch tool names) and
+  # appends one `orchestration_record` line — no model step, replacing the
+  # measured 0.27% model-carried capture rate for future dispatches. Silent
+  # on every path (never writes to stdout); exit 0 always, including a
+  # malformed envelope or a write failure. fail_closed: false.
+  orchestration-record:
+    script: src/scripts/hooks/orchestration_record_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+    tools: [Agent, Task]
+    needs_payload_bodies: [input, result]
+  # road-to-org-telemetry Phase 1 (step 1.2) — Class-A usage capture. Fires
+  # only on a `Skill` tool-use completion, the event Phase 0's first spike
+  # confirmed carries the invoked skill name (`tool_input.skill`, present on
+  # 164 of 164 real invocations). Exists because the regex collector is blind
+  # to consumer installs by construction — spike 3 measured 0 of 89
+  # invocations detected on the set it reads.
+  #
+  # DEFAULT-OFF and then some: `read_remote_settings` activates only when
+  # `telemetry.remote.enabled` is true AND the org pack supplied an endpoint,
+  # an org id, and a salt. A clone of this repository carries the key names
+  # and no values, so it cannot reach the write path. Inactive ⇒ zero
+  # telemetry file operations and zero network calls.
+  #
+  # It appends to a LOCAL JSONL file and stops — no outbound call exists in
+  # this concern. Transport is Phase 2 (blocked on `sink-choice`); org-wide
+  # enablement is Phase 3 (blocked on `dpo-signoff`).
+  #
+  # BOUND ON SIX PLATFORMS, INERT ON MOST OF THEM — and that asymmetry is a
+  # reading caveat for Phase 4, not a defect to fix by unbinding. A `Skill`
+  # tool is a Claude-family surface; on a host that has none, this concern
+  # never fires and the org's record set carries no rows for it. A zero from
+  # such a host therefore means "no instrument", NOT "no adoption" — which is
+  # precisely the blind-zero class this roadmap exists to remove, so it must
+  # not be read as a measurement. Every record carries `host`, so the
+  # denominator is reconstructable per host; unbinding would convert a
+  # readable absence into a guaranteed one.
+  #
+  # Silent on every path (never writes to stdout); exit 0 always, including a
+  # malformed envelope or a write failure. Carries no hook-token-budget row —
+  # it emits nothing, same as orchestration-record. fail_closed: false.
+  #
+  # Concern-budget note: this takes all six `post_tool_use` cells from 10 to
+  # 11 against a `max_per_event: 8` that is warn-only (`hard_fail: false`)
+  # and was already exceeded by 2 before this change. The threshold is a
+  # placeholder awaiting session evidence, per its own comment in the
+  # settings template — not a bar this concern is the first to cross.
+  telemetry-usage:
+    script: src/scripts/hooks/telemetry_usage_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+    # Provable from the hook's own source: the only branch surface is
+    # `extractToolName(payload) !== SKILL_TOOL_NAME`.
+    tools: [Skill]
+    # `[input]` only, and provable by reading the hook: it takes the skill
+    # name from `tool_input.skill` and the host/session from the envelope.
+    # It never touches `tool_response` — a skill invocation's RESULT body is
+    # the large one, and this concern records a usage FACT rather than an
+    # outcome, so the result class would be paid for and discarded.
+    needs_payload_bodies: [input]
+  # road-to-neighbours-that-pull-their-weight step 3.3, decision D12 (owner,
+  # 2026-10-06) — foreign MCP tool NAMES, observed for `doctor neighbours`.
+  # DEFAULT-ON LOCAL OBSERVATION THAT BYPASSES THE TELEMETRY OPT-IN, by design:
+  # the store is a local census input under gitignored `agents/runtime/`, no
+  # transport reads it, and gating it on the org switch would print `0` on
+  # every install. A concern of its own rather than a branch of
+  # `telemetry-usage`, whose exact-match `tools: [Skill]` filter meant the
+  # dispatcher never called that branch (council 2026-10-02, both seats).
+  # No `tools:` key — MCP names are not enumerable and matching is exact; the
+  # hook's `mcp__` prefix test is the filter. No `needs_payload_bodies` — the
+  # dispatcher serves it size-only stubs for `tool_input` and `tool_response`,
+  # so it receives the tool name and nothing it could leak. Silent, exit 0
+  # always, emits nothing (no hook-token-budget row). fail_closed: false.
+  mcp-usage-observation:
+    script: src/scripts/hooks/mcp_usage_observation_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+  # road-to-orchestrator-discipline-carriers Phase 4 (F3-lite) — conditional
+  # delegation nudge. Extracts cheap structural signals from the SUBMITTED
+  # prompt (enumerated file lists, "for each"/"alle …" shapes, explicit slice
+  # counts, ordered-plan markers, multi-deliverable conjunctions), classifies
+  # via `classifyTask`, and — only on a positive do-in-parallel/do-in-steps
+  # verdict — reports `{decision:"warn", reason, additional_context}` at exit
+  # 2, mirroring `language-mirror`'s shipped delivery pattern so the verdict
+  # line actually reaches `hookSpecificOutput.additionalContext` on the
+  # verified `claude` platform. Silence is the anti-canary default: no
+  # enumerated signal → no injection at all. Never blocks the turn — see the
+  # hook's file header for the `host_semantics.emitFor` proof. fail_closed:
+  # false.
+  # `nudge_rank` (road-to-standing-context-40k Phase 4 step 4.2) — nudge-class
+  # exclusivity. At most ONE ranked nudge leaves per slot; the LOWEST rank wins
+  # and the dispatcher records every suppression as a `nudge_interference_drop`
+  # dispatch issue. A concern without the field is not nudge-class and is never
+  # suppressed by this policy.
+  #
+  # Measured before the policy was written, so the overlap is a fact rather than
+  # a hypothesis: the prompt "Use when starting parallel work in isolation from
+  # the current branch — spawn a git worktree … for src/a.ts, src/b.ts, src/c.ts
+  # and src/d.ts, each independently" fires delegation-nudge AND skill-route
+  # together on `user_prompt_submit`. Pinned by tests/eval/nudge-interference/.
+  #
+  # WHY delegation-nudge OUTRANKS skill-route, stated because the order is a
+  # decision and not an accident: the delegation verdict changes the SHAPE of
+  # the work (dispatch vs in-session), while a skill pointer is a hint the model
+  # may ignore — and the suppressed half has a first-class recovery path that
+  # the suppressed delegation verdict would not, because `suggest_skill_for_task`
+  # ranks the same catalogue on demand (see the missing-skill-recovery rule).
+  # Losing the pointer costs one tool call; losing the delegation verdict costs
+  # the plan.
+  delegation-nudge:
+    script: src/scripts/hooks/delegation_nudge_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: notification
+    nudge_rank: 1
+  # road-to-inbox-harvest-2026-08-d-runtime-skill-routing Phase 2 — binds the
+  # deterministic task→skill ranker, which had shipped with ZERO production
+  # callers: `score_skill_relevance.rank` and its `suggest_skill_for_task`
+  # wrapper were reachable only from their CLIs and from `routing:doctor`.
+  # Ranks the SUBMITTED prompt over the installed skill catalogue and injects
+  # at most one line naming the top-3 skill ids and their scores — POINTERS,
+  # never bodies, never a load instruction. Same delivery as `delegation-nudge`
+  # above: `{decision:"warn", reason, additional_context}` at exit 2, reduced
+  # to a real exit of 0 by `host_semantics.emitFor`'s warn branch, so it never
+  # blocks a turn.
+  #
+  # Silence is the default and its floor is MEASURED, not chosen: `rank`
+  # returns something on nearly every real prompt, so the trigger is a top-1
+  # score at or above 30/100 — the p90 of the routing-matrix corpus (496 prompt
+  # lines; median 18, p75 28, max 70), firing on 13.9% of them. A median floor
+  # would speak on half of all turns, which is the per-turn-reminder shape this
+  # estate has already measured failing. fail_closed: false.
+  skill-route:
+    script: src/scripts/hooks/skill_route_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: context
+    nudge_rank: 2
+  # Owner decision OQ-25 (2026-10-28): on a task prompt, one line naming the
+  # intake pass — sort the prompt's gaps, ask the owner only the one that is
+  # theirs. Shipped on, no settings key (ADR-293); the agent judges the gap,
+  # the hook never rewrites the prompt. Silent on questions, continuations,
+  # slash commands and prompts already asking for an interview.
+  # COST, named: on EVERY prompt the dispatcher loads the ~10 KB lazy chunk
+  # (one `require`, cached for the rest of that dispatch) and runs the
+  # classifier, emitted or not. On a task prompt it adds about 470 B of context,
+  # every host binding the slot, repeated per task prompt; a false positive adds
+  # that line and may prompt one owner question the task did not need.
+  # Kill switch: `AGENT_CONFIG_NO_INTAKE_PASS=1`.
+  intake-pass:
+    script: src/scripts/hooks/intake_pass_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: context
+  # Session titles that sharpen as the session learns. Claude Code writes its
+  # `ai-title` once and repeats it; at prompt milestones (3, 8, 20, 45, 100,
+  # 200, then every 200) this asks the agent whether the goal can now be named more
+  # precisely and how to publish it (`agent-config session:title`). Silent
+  # between milestones, after the user renamed the session (a `custom-title`
+  # is final), and when `sessions.auto_title: false` — a global setting, on by
+  # default. Claude only: no other host writes a title this could refine.
+  session-title:
+    script: src/scripts/hooks/session_title_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: context
+  # deliberation.mode (off|offer|auto) for THIS session: one line telling the
+  # agent whether to offer /council, /arena or /panel on a real decision
+  # (`offer`, opt-in), or — in `auto`, opt-in too — to run the fitting one and
+  # answer its own implementation questions, while every Hard-Floor action
+  # (merge, deploy, push, release, production data/infra, bulk deletion,
+  # irreversible external actions) still asks. Resolution: per-session override
+  # under the user-global state dir > user-global `deliberation.mode` > `off`.
+  # It is the only always-on carrier on purpose: no rule file, so the per-spawn
+  # preamble does not grow; the procedure is `/deliberation` and the
+  # `ai-council` skill. Silent on `off`, the default (bar a prompt that names one
+  # of the tools, where it states how to switch it on), slash commands, harness
+  # turns and replies under three words.
+  # COST, named: on every prompt the lazy chunk loads and reads at most the two
+  # user-global settings layers plus one <= 4 KiB state file; on a qualifying
+  # prompt it adds nothing at `off`, about 530 B in `offer` and 890 B in `auto`.
+  # Kill switch: `AGENT_CONFIG_NO_DELIBERATION_HINT=1`.
+  deliberation-mode:
+    script: src/scripts/hooks/deliberation_mode_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: context
+  # road-to-trigger-delivered-rule-bodies Phase 1 — the DELIVERY twin of
+  # `skill-route` above: same two slots, opposite payload policy. `skill-route`
+  # ships pointers because a skill is invoked; this ships BODIES because a rule
+  # is something the agent must already be under, and the only datum on
+  # pointer-shaped rule delivery is the 36.2 %-against-48 % run at
+  # docs/CLAIMS.md:188-189.
+  #
+  # SHIPPED ON FOR CLAUDE CODE SINCE ADR-267 — corrected 2026-09-12, because
+  # this comment still read "DEFAULT OFF … under every shipped default it emits
+  # nothing … there is no measured emission yet" after its twin in
+  # `hooks/rule_inject_hook.ts` had already been corrected. The shipped template
+  # carries `lean_projection.mode: delivery` with `hosts: [claude-code]`, and
+  # the emission IS measured: p50 6,674 B, p90 16,188 B, max 20,406 B over 318
+  # gate-open fires on the frozen corpus, which is the distribution the
+  # `user_prompt_submit` raise in `hook-token-budget.json` is derived from.
+  #
+  # OFF STILL MEANS ZERO BYTES: the concern returns before reading
+  # `dist/router.json` unless the resolved (mode, hosts) pair thins THIS host —
+  # so on any other host, and on a `mode: eager-all` rollback, it emits nothing.
+  #
+  # DELIBERATELY NOT nudge-class: it carries no `nudge_rank`. A rule body is not
+  # a hint the model may ignore, so the one-ranked-nudge-per-slot exclusivity
+  # above must not suppress it against `delegation-nudge` / `skill-route`, and it
+  # must not suppress them either. It is still advisory and still droppable by
+  # the per-turn injection ceiling, which is the budget that should govern it.
+  #
+  # `pre_compact` re-arms the once-per-session-per-rule seen-set — the same
+  # pin-lost shape `language-mirror` uses on that slot. Bound on `claude` only:
+  # step 2.4's flip is Claude-only by construction (a thin projection without a
+  # body-delivering hook is the pointer arm that already scored 36.2 %), so
+  # binding a default-off concern on hosts whose flip can never happen would pay
+  # slot cost for nothing. fail_closed: false.
+  rule-inject:
+    script: src/scripts/hooks/rule_inject_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: context
+    needs_payload_bodies: [input]
+  # road-to-orchestrator-discipline-carriers Phase 5 (F4-lite) — end-review
+  # nudge. Fires ONLY when the session mutated tracked+untracked, non-doc
+  # files beyond MUTATION_LINE_THRESHOLD (50 lines; untracked files added
+  # post-review, F6) AND no reviewer ran this session (scanned from the
+  # Stop payload's `transcript_path`) AND this session has not already
+  # fired once (F2 — a once-per-session gate; state under
+  # agents/runtime/state/end-review-nudge/, gitignored). On fire, reports
+  # `{decision:"warn", reason, additional_context}` at exit 2 (same delivery
+  # pattern as `language-mirror`/`delegation-nudge` above) and appends one
+  # `review_skipped` telemetry line — hook-carried, not model-carried — so a
+  # future blocking decision has a measured distribution to cite. Never
+  # blocks the turn — see the hook's file header for the `host_semantics.
+  # emitFor` proof. fail_closed: false.
+  # The reader the delivered-obligation record never had. SHADOW ONLY: it
+  # computes the verdict an armed detector would reach, records one row per
+  # missing SET, and returns allow on every path — arming is gated on a bar
+  # pre-registered in docs/CLAIMS.md before any code able to refuse exists.
+  # advisory + fail_closed: false, and both are load-bearing rather than
+  # conventional: this estate already carries one BLOCKING turn-end concern,
+  # and the first-ranked risk against this lane is that a second one refuses a
+  # clean turn and an operator disables the carrier for good.
+  obligation-settle:
+    script: src/scripts/hooks/obligation_settle_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: verification
+  end-review-nudge:
+    script: src/scripts/hooks/end_review_nudge_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: notification
+    # road-to-stop-gate-honesty step 3.1 — skipped on a refusal RETRY.
+    # ARGUMENT, per concern as that step requires: the F2 fire gate is a
+    # once-per-session marker, and this concern's own header records that a
+    # second run "reads the marker and returns silently, without re-running the
+    # transcript scan". The retry therefore cannot change its artefact — the
+    # telemetry line was already written, or already suppressed, on the first
+    # Stop. Idempotence is the concern's own construction, not our assumption
+    # about it. The saving is the module load rather than a large read, which is
+    # the smaller of the two flags below it and is stated as such.
+    skip_on_refusal_retry: true
+  # road-to-a-question-that-survives-the-turn Phase 2 — the session baseline
+  # `end-review-nudge` subtracts. CAPTURE ONLY: one small JSON file per session
+  # under agents/runtime/state/review-baseline/ (gitignored), holding HEAD and
+  # the count of non-doc lines already dirty when the session began. It emits no
+  # context, never warns, and always exits 0.
+  #
+  # WHY. `end_review_nudge_hook`'s own header records that a dirty tree
+  # predating the session is charged to the session, and names the reason it was
+  # left: "no such baseline exists anywhere a `stop` concern can read it". That
+  # was true of a one-concern phase and stale by the time it mattered —
+  # session_start is bound on seven hosts here. Measured cost of leaving it: on
+  # an accumulator branch the nudge read 1,771 lines of two crashed sessions'
+  # uncommitted work and fired every turn.
+  #
+  # The counting function is IMPORTED from the nudge, so the baseline and the
+  # measurement cannot drift on what a non-doc mutated line is.
+  #
+  # BOUND ON `claude` ALONE, and narrowly on purpose. Seven hosts carry
+  # session_start, but `end-review-nudge` — the only reader — is bound on
+  # claude's stop slot and nowhere else (cowork refuses it explicitly). Binding
+  # the writer everywhere would spend ~91 ms of git per session start on six
+  # hosts to produce a file nothing opens. It is dropped for the `worker` role
+  # alongside its reader, for the same reason. Where the baseline is absent the
+  # nudge reads `absent` and degrades to exactly its previous behaviour,
+  # recorded in its telemetry row rather than inferred. fail_closed: false.
+  review-baseline:
+    script: src/scripts/hooks/review_baseline_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+  # road-to-conformance-round5 Phase 3 — the FIRST concern that can refuse a
+  # turn-END. Round 5 measured the reason: both blocking carriers reached zero
+  # violations, neither advisory carrier did, and 19 language violations
+  # survived a pin that had fired 26-35 seconds earlier. Refusal-capable
+  # intercepts enforce; context injection requests.
+  #
+  # SIX detectors on one guard — promissory closing, language mismatch,
+  # unverified edit, unsettled completion claim, a decision the turn asked
+  # and then dropped, and a behaviour change shipped untested. This said "Two"
+  # and later "FIVE" after `untested` joined; it named the first pair, which was true
+  # of the concern on the day it was registered and of nothing since; the
+  # authority is `DetectorId` in the hook, and the demotion contract carries the
+  # per-detector bars. Original note, kept because its reason still holds:
+  # promissory closing (20 measured) and language
+  # mismatch (19 measured) — because building the unsafe part twice is how a
+  # second detector becomes a second outage.
+  #
+  # ALWAYS ARMED — no settings surface (2026-08-12). It shipped default-OFF on
+  # the round-6 council's "soak before it binds", and the maintainer removed the
+  # switch on the ground that a concern which is off cannot soak: the flag made
+  # the soak it protected unreachable. Whether the gate fires is decided by each
+  # detector's own trigger conditions, which is the same shape `delegation-nudge`
+  # uses — no signal, no output. `hooks.turn_end_gate.*` is in REMOVED_KEYS.
+  #
+  # fail_closed: FALSE — and read what that flag still DOES before changing it.
+  # Since the dispatcher resolves rc >= 3 by SEVERITY it no longer decides the
+  # crash branch at all; it decides the stdin-read-failure deny
+  # (`stdin_failure_policy._is_fail_closed_blocking`), and nothing else. An
+  # independent review named the old wording a reviewer trap: an operator
+  # reading "fail_closed: false — a crash must let the turn END" would believe
+  # they were configuring crash behaviour, and flipping it would change the
+  # read-failure deny instead. The REASON it was set false is still true —
+  # failing closed on a turn-end gate does not degrade the session, it wedges
+  # it — but the flag is no longer what delivers it.
+  #
+  # What answers it now lives in the dispatcher, which is the only layer that
+  # can: a blocking `stop` concern spends its refusal ONCE, and on the retry the
+  # host marks (`stop_hook_active`) a crash falls back to fail-open and the turn
+  # ends. The hook's own two re-entrancy layers cannot do this job — both run
+  # INSIDE `main()`, so a crash never reaches them.
+  #
+  # The trade is deliberate: one refused Stop buys a guard that no longer
+  # permits every turn end precisely when it is broken, and the second Stop
+  # releases. Re-entrancy inside the hook stays what it was (`stop_hook_active`;
+  # a marker keyed on the last USER message, never the reply) — see the hook's
+  # file header.
+  turn-end-gate:
+    script: src/scripts/hooks/turn_end_gate_hook.ts
+    args: []
+    fail_closed: false
+    severity: blocking
+    effect: permission
+  # Comment-discipline advisory — the write-time half of
+  # `lint_code_comments`. Scans the TEXT JUST WRITTEN (Write ->
+  # tool_input.content, Edit -> tool_input.new_string), never the file on
+  # disk, so it is forward-only by construction: a pre-existing comment the
+  # edit did not touch cannot fire it and there is no baseline to keep. Three
+  # classes: `de-comment` (a non-English comment line), `report-comment` (a
+  # comment shaped like an analysis report — markdown table, box rule, `§`
+  # head, revisit-if) and `provenance-comment` (a roadmap or reference path
+  # explaining where the code came from). Reports `{decision:"warn", reason,
+  # additional_context}` at exit 2, the same verified delivery as
+  # `delegation-nudge`; never blocks, because the classifier is a line
+  # heuristic and the deterministic refusal belongs in the gate where a human
+  # reads the whole file. NOT once-per-session, unlike edit-shape: the
+  # measured failure was 41 files each carrying the defect, and a nudge that
+  # speaks once while forty more land is that incident. fail_closed: false.
+  comment-discipline:
+    script: src/scripts/hooks/comment_discipline_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: verification
+    tools: [Write, Edit]
+    needs_payload_bodies: [input]
+  # road-to-token-economy-cache Phase 5.1/5.2 — edit-shape advisory. Fires
+  # when a Write replaced an existing, git-tracked file of >= 50 lines while
+  # the effective diff (`git diff HEAD --numstat` added+deleted vs current
+  # file lines) was <= 20% — one line naming the cheaper primitive (a
+  # targeted Edit pays for the diff, not the file). Thresholds are COMMITTED
+  # in the concern header. Once per session (F2-style marker under
+  # agents/runtime/state/edit-shape/). Reports `{decision:"warn", reason,
+  # additional_context}` at exit 2 (same verified delivery pattern as
+  # `delegation-nudge`); never blocks. Exempt: dist/**, */generated/*,
+  # *.lock, *.min.*, agents/runtime/**. fail_closed: false.
+  edit-shape:
+    script: src/scripts/hooks/edit_shape_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: verification
+    # Provable from the hook's own source: the only branch surface is
+    # `toolName !== 'Write'` — same cheap-filter discipline as
+    # `orchestration-record`'s [Agent, Task].
+    tools: [Write]
+    needs_payload_bodies: [input]
+  # road-to-token-economy-cache Phase 6.1/6.2 — re-read guard + post-edit
+  # scope hint. PreToolUse, ADVISORY ONLY (never exit 1 — a stale-ledger
+  # false positive on a block would corrupt work): a full-file Read of a
+  # path already fully read this session and unchanged since (mtime+size vs
+  # a session-scoped ledger under agents/runtime/state/reread-guard/ — paths
+  # and numbers only, never content), or a full-file Read right after this
+  # session's own Edit/Write to the same path, gets one advisory line naming
+  # the ranged-read alternative. Per-path once-per-session latch. Same
+  # exemption list as edit-shape. Delivery mirrors `delegation-nudge`
+  # (exit-2 warn never blocks on the verified `claude` platform).
+  # fail_closed: false.
+  reread-guard:
+    script: src/scripts/hooks/reread_guard_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: verification
+    # Provable from the hook's own source: READ_TOOLS ∪ WRITE_TOOLS, plus Bash
+    # for a completed whole-file `cat <absolute file>` (recordCompletedCat), which
+    # is credited at post_tool_use from the tool result, never before it ran.
+    tools: [Read, Edit, Write, Bash]
+    needs_payload_bodies: [input, result]
+  # Memory recall — delivers a memory the store ALREADY holds, at the moment
+  # the tool call it is about would run. The finding: in one long autonomous
+  # run the agent walked into four traps that each had a memory file written
+  # weeks earlier, and the store's own index records "of eleven error classes
+  # in one session, nine had a file here already and all nine were read AFTER
+  # the failure". `memory_lookup` is a CLI nothing calls automatically, so
+  # recall is model-carried and fails exactly when the agent is busy.
+  #
+  # A COMMITTED TRIGGER TABLE, never a similarity score: `RECALL_RULES` maps
+  # one precisely-decidable payload condition to one memory slug, so the floor
+  # is a predicate rather than a threshold and every row is replayed against a
+  # real payload in tests. A fuzzy match over 467 memory files would fire on
+  # most calls and be tuned out within a day.
+  #
+  # ADVISORY ONLY — binds on the blocking slot and never returns exit 1 on any
+  # path; a stale trigger row must never deny work. Delivery mirrors
+  # `reread-guard` (exit-2 warn, host-facing exit 0 on the verified `claude`
+  # platform). ONE memory per fire, pointer + the memory's own description,
+  # hard-capped at 768 bytes (registered BELOW the 1024 default in
+  # hook-token-budget.json so a later change that injects memory BODIES fails
+  # the build). Per-session per-slug latch under
+  # agents/runtime/state/memory-recall/ — slug keys and timestamps only, no
+  # field able to hold a path or a command. The silent path does zero fs work.
+  # An unresolvable store emits the pointer anyway plus a stderr diagnostic:
+  # an absent store and a store with no match are different answers.
+  # fail_closed: false.
+  memory-recall:
+    script: src/scripts/hooks/memory_recall_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: memory
+    # Provable from the hook's own source: the union of the `tools` sets on
+    # RECALL_RULES — COMMAND_TOOLS (rules 1 and 4) ∪ EDIT_TOOLS (rules 2, 3).
+    tools: [Bash, Edit, Write, MultiEdit, str-replace-editor, save-file, launch-process]
+    needs_payload_bodies: [input]
+  # road-to-token-economy-recycling Phases 1.1 / 3.2 / 4.2 — session
+  # end-of-life instrument + recycle advisory. Every Stop, incrementally
+  # folds the transcript's newly appended lines (payload `transcript_path`,
+  # validated like end-review-nudge) into counts-only per-session state
+  # under agents/runtime/state/session-eol/ (final context tokens via
+  # cc_transcript's billable-input definition, turn count, observed
+  # compaction events) and overwrites the machine-readable fill surface
+  # agents/runtime/state/context-fill.json. Past the committed recycle
+  # threshold (src/config/recycle-threshold-budget.json), injects ONE
+  # advisory line ONCE per session (F2) — `{decision:"warn", reason,
+  # additional_context}` at exit 2, the verified delivery pattern of
+  # end-review-nudge. Absent config or unreadable transcript is silence,
+  # never a block; hooks cannot inject /clear, so the recycle action itself
+  # is advisory-carried by design. fail_closed: false.
+  session-eol:
+    script: src/scripts/hooks/session_eol_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: notification
+  # road-to-user-out-of-the-loop Phase 0 Step 1 — the interruption ledger.
+  # Every Stop, classifies whether the turn that just ended put a synchronous
+  # contact to the user and appends one `{run_id, turn, kind, class, roadmap}`
+  # line to gitignored runtime state (agents/runtime/state/interruptions.jsonl,
+  # file shape after gate-metrics.jsonl). Three classes, not two: a hand-back
+  # ("das entscheidest Du", "your call") ends the turn and waits for the user
+  # exactly as a question does, so counting only `?` would report this
+  # package's own preferred shape as zero contacts.
+  #
+  # CAPTURE ONLY, and that is the point rather than caution: Phase 0's two
+  # pre-registered claims are baselines, and a baseline can only be read off a
+  # window no mechanism reacted to. It emits nothing, never warns, and always
+  # returns 0 — so it carries no src/config/hook-token-budget.json row, the
+  # same as subagent-ledger and orchestration-record.
+  #
+  # Reply-shape detection is IMPORTED from turn-end-gate (readTranscriptTail,
+  # finalParagraph, HANDBACK) rather than copied — a second copy would drift
+  # from the measured corpus's detector and the drift would land silently in
+  # the baseline. Dedupe on the turn ordinal, the same identity that hook
+  # derives, because a host may fire Stop twice for one turn. fail_closed: false.
+  interruption-ledger:
+    script: src/scripts/hooks/interruption_ledger_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+    # road-to-stop-gate-honesty step 3.1 — skipped on a refusal RETRY, and this
+    # is the flag with the real saving.
+    # ARGUMENT, per concern: `alreadyRecorded(ledgerPath, run_id, turn)` dedupes
+    # on the TURN ORDINAL, and a refusal retry is the same turn by construction
+    # — the gate's layer-2 marker is keyed on that same ordinal. So the ledger
+    # already writes nothing on the retry and the artefact is provably identical.
+    # What it does NOT already avoid is the cost: `main()` calls
+    # `readTranscriptTail` (up to 8 MB, walking the whole file) BEFORE reaching
+    # `alreadyRecorded`, so today every refused Stop pays a full transcript walk
+    # and then discards the result. That is the "pure duplicate cost" § D-3
+    # names, measured in the source rather than assumed.
+    skip_on_refusal_retry: true
+  # road-to-subagent-lifecycle-integrity Phase 1 (Steps 2+3) — the subagent
+  # lifecycle ledger. Binds ONLY the two new events; on every other slot it is
+  # not listed at all. Appends `subagent_start` / `subagent_stop` lines to
+  # gitignored runtime state and keeps one open-record file per live dispatch
+  # so depth and concurrency are derived from the set rather than asserted.
+  #
+  # CAPTURE ONLY, and that is load-bearing rather than cautious: Phase 1's
+  # falsifier (envelope return rate >=95% and no dispatch over 2x its tier
+  # budget-equivalent duration) can only be read off a window no mechanism
+  # reacted to. `validateResponse` runs in observe mode — the verdict is
+  # written down and dropped, never emitted as a decision. Phase 2's
+  # return-gate and Phase 3's spawn-guard are the concerns allowed to act, and
+  # both are pre-registered as gated on the baseline this one produces.
+  #
+  # Never blocks, never warns: exit 0 on every path including a malformed
+  # payload or an unwritable disk. fail_closed: false.
+  # road-to-a-setup-that-decides-itself step 1.1 — the instructions-loaded
+  # observer. CAPTURE ONLY: one classified line per loaded file into
+  # `<machine root>/runtime/arrivals/<session>.jsonl`, the input of the arrival
+  # record the computed layer form reads. Emits nothing to the model; exit 0 on
+  # every path. Loaded from its own conditional chunk, never inlined.
+  # Kill switch: `AGENT_CONFIG_INSTRUCTIONS_OBSERVER=off`, or remove the
+  # `instructions_loaded` row under `platforms.claude` and reinstall.
+  instructions-observer:
+    script: src/scripts/hooks/instructions_observer_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+  # Consumer-side code-graph freshness. The git-hook refresh in install-hooks.sh
+  # reaches this package's own checkout only; a consumer project's graph and
+  # agents/map/ never refreshed. It spawns a detached
+  # `agent-config code-graph refresh --single-flight --map` and returns — only
+  # for a project with an opt-in marker (`code-graph auto-refresh on`, or a
+  # local `build`/`map` without a prior `off`), whose marker and cache git does
+  # not track, with an `agent-config` on PATH that resolves outside the
+  # repository. The council of 2026-10-23 (two of two seats) kept it off `stop`
+  # because a spawn per turn is waste; on 2026-11-01 the owner reported a map 20
+  # commits behind, so `stop` is bound with a different mechanism: one
+  # `git rev-parse HEAD` and an exclusive claim file per HEAD and fixed
+  # THROTTLE_MS window (day folders swept two days on), so normally one launch
+  # per HEAD and window; a rarer duplicate backs off on the refresh lock.
+  # `session_end` stays unbound — it would refresh for a session that is gone. Silent, exit 0, POSIX only, no hook-token-budget
+  # row — it emits nothing. Loaded from its own chunk.
+  # Kill switch: `AGENT_CONFIG_CODE_GRAPH_REFRESH=off`.
+  code-graph-refresh:
+    script: src/scripts/hooks/code_graph_refresh_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: execution
+  # road-to-a-setup-that-decides-itself step 3.3 — promote the claude rule layer
+  # in a session, after proof; the installer is the default writer of the
+  # reduced layer (road-to-a-session-start-under-the-host-limit 3.2). On
+  # session_start: demote a thinned layer the latest arrival record (taken after
+  # the promotion) shows missing a standing law, or — only on a machine
+  # `install --enrol` enrolled — thin a full one for the FOLLOWING sessions when
+  # the layer-form decision returns `thinned`. Silent, exit 0 on every path, no
+  # hook-token-budget row — it emits nothing. claude alone: the arrival record
+  # and the carrier describe the claude layer only. Loaded from its own chunk.
+  # Kill switch: `AGENT_CONFIG_LAYER_PROMOTE=off`.
+  layer-promote:
+    script: src/scripts/hooks/layer_promotion_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: execution
+  # road-to-a-tick-the-shipped-path-earns 2.4 — the constraint carrier for a
+  # subagent whose definition sets `omitClaudeMd`. On SubagentStart it reads the
+  # definition the host runs (project, then user `.claude/agents/<type>.md`)
+  # and, when that definition skips the instruction files, returns a bounded
+  # digest of the project's CLAUDE.md files and the user's own layer (CLAUDE.md,
+  # its imports, each rule's Iron Law blocks; road-to-a-cold-start-paid-once D16)
+  # as `additional_context`, which the host adds to the subagent's context.
+  # Safety-floor and consequence-class laws get room first. Silent for every
+  # other subagent.
+  # AUTHORITY: deliberately overrides part of `omitClaudeMd` for the project's
+  # and the user's instruction files (the step's purpose), and such a file can
+  # permit as well as forbid, so this changes what such a subagent may decide; it
+  # grants no tool or file permission. Reviewed as authority-expanding, not as neutral.
+  # Claude only: cowork's trampoline discards stdout. Loaded from its own chunk
+  # (decision A9). Kill switch: `AGENT_CONFIG_SUBAGENT_CONSTRAINTS=off`.
+  subagent-constraints:
+    script: src/scripts/hooks/subagent_constraints_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: context
+  subagent-ledger:
+    script: src/scripts/hooks/subagent_ledger_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+  # road-to-inbox-harvest-2026-08-d-context-ledger Phase 1 Step 1.1 — the
+  # tool-result byte counter. `hook-token-budget.json` registers the gap it
+  # closes in its own words: bytes-into-context from tool RESULTS are
+  # instrumented nowhere, so every context-cost claim in this tree is made
+  # against a denominator missing its dominant term.
+  #
+  # CAPTURE ONLY. It appends `{ts, tool, bytes, measurable}` to a gitignored
+  # census file and emits NOTHING to the model — zero injection bytes, which
+  # is why it carries a metric registration rather than a per-concern byte
+  # cap. The threshold question (when is a result too large) is deliberately
+  # unanswered: the distribution has never been observed, and the house rule
+  # is baseline before mechanism.
+  #
+  # The record type has four fields and none can hold free text — a tool
+  # NAME, a byte COUNT, a timestamp and a measurable flag. Tool results
+  # routinely carry file contents and command output; none of it can reach
+  # this output because the output has no field able to carry it.
+  #
+  # Never blocks, never warns: exit 0 on every path. fail_closed: false.
+  tool-result-bytes:
+    script: src/scripts/hooks/tool_result_bytes_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+  # road-to-subagent-lifecycle-integrity Phase 3 Step 1 — spawn guard, SHADOW
+  # ONLY, per docs/contracts/concern-activation-policy.md. On every Agent/Task
+  # call it appends one `spawn_guard_shadow` line recording what a guard WOULD
+  # have done at three candidate threshold pairs. It emits nothing to the model
+  # and has no code path that can deny.
+  #
+  # It skips the warn rung deliberately: the activation policy rules it out for
+  # a concern on its way to blocking, because a verified-firing per-turn
+  # injection left its own compliance rate unmoved (session-canary, 24 of 29)
+  # while both blocking carriers in conformance round 5 reached zero. A warn
+  # would pay this concern's full per-call cost and buy nothing measurable;
+  # shadow pays the same cost and buys the distribution the shipped threshold
+  # has to be derived from.
+  #
+  # Never blocks, never warns: exit 0 on every path. fail_closed: false.
+  spawn-guard-shadow:
+    script: src/scripts/hooks/spawn_guard_shadow_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+    # SendMessage: a resume is admitted past the host's spawn cap, so the guard
+    # counts it with the spawns (road-to-a-cold-start-paid-once 1.5, 3.3). On
+    # post_tool_use a completed named spawn records which ledger ref its name
+    # addresses, because a send names the worker and the ledger keys its id.
+    tools: [Agent, Task, SendMessage]
+    needs_payload_bodies: [input, result]
+    # Each body narrowed to the addressing fields it reads: never a prompt,
+    # a message or a result body (ratification 2026-10-22, condition 4).
+    payload_fields: [name, subagent_type, to, recipient_kind, agentId]
+  # The host's StopFailure with error class rate_limit writes the quota_parked
+  # marker tagged host-sourced; record-only, and every other class writes
+  # nothing (road-to-a-cold-start-paid-once 4.3).
+  host-rate-marker:
+    script: src/scripts/hooks/host_rate_marker_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+  # road-to-a-memory-each-worker-is-handed 2.2 + 2.3 — memory audience, RECORD-ONLY
+  # and SHADOW. A child's Write/Edit under agents/memory/ (payload carries
+  # agent_id) appends one `memory_child_write_attempt` line; the orchestrator's
+  # Agent/Task call appends the counts of the curated slice its prompt names
+  # (`memory_slice_shadow`), delivering nothing. The prompt is read in memory
+  # only: a line carries a tool name, a target class and integers. claude only —
+  # the one host whose payload carries agent_id. Never blocks, never emits:
+  # exit 0 on every path, fail_closed: false.
+  memory-audience-shadow:
+    script: src/scripts/hooks/memory_audience_shadow_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+    tools: [Agent, Task, Write, Edit, MultiEdit]
+    needs_payload_bodies: [input]
+    payload_fields: [prompt, file_path, path]
+  # road-to-source-first-frontend Phase 3 Steps 1-2 — source-first gate, SHADOW
+  # ONLY, per docs/contracts/concern-activation-policy.md. On every
+  # capture-shaped tool call it appends one `source_first_gate_shadow` line
+  # recording what the gate WOULD have warned under four candidate gating
+  # rules. It emits nothing to the model and has no code path that can warn or
+  # deny.
+  #
+  # Phase 3 Step 1 was drafted as `exit 2 warn` and Step 2 left the posture an
+  # explicit maintainer call; the roadmap's own 2026-08-17 correction records
+  # that the activation policy contradicts the drafted default-ON warn. Shadow
+  # is the re-argued answer, and it dissolves both of that step's blocking
+  # dependencies rather than waiting on them: the verifier-exemption risk is a
+  # harm of EMISSION (a concern that emits nothing warns nobody, so the open
+  # SLI `agent_id` binding becomes a recorded field instead of a gate), and the
+  # unfinished multi-host matcher census becomes the measurement rather than a
+  # false-positive generator (`capture_kind` separates page-reaching capture
+  # from display capture on every record).
+  #
+  # No `tools:` filter on purpose: the concern must see ordinary reads to latch
+  # whether the handover source was read before the capture. The flip condition
+  # to advisory is pre-registered in the hook header.
+  #
+  # Never blocks, never warns: exit 0 on every path. fail_closed: false.
+  # `effect: telemetry`, not `verification`, and the script's own header is why:
+  # "it emits nothing to the model and it never blocks". A shadow concern
+  # records what a gate WOULD have said; recording is what it delivers.
+  source-first-gate:
+    script: src/scripts/hooks/source_first_gate_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+    needs_payload_bodies: [input]
+  # road-to-runtime-event-journal Phase 1 step 1.4 — the journal's hook binding
+  # (AI council 2026-08-28, decision 3). `_lib/runtime_journal.ts` shipped bound
+  # in no slot, so production capture was ZERO BY CONSTRUCTION and 1.4's
+  # measurement had neither a numerator nor a denominator. Both seats read the
+  # honest `undefined` as correct and as NOT discharging the step: "zero
+  # numerator does not establish 0 % when the population itself was not
+  # observed." This entry is the population.
+  #
+  # DEFAULT-OFF, gated on `hooks.runtime_journal.enabled`. The append-a-JSONL
+  # instruments on this slot (orchestration-record, tool-result-bytes,
+  # subagent-ledger) ship ON with no setting because they append to a gitignored
+  # directory that already exists; the journal CREATES a storage surface — a
+  # SQLite database under `<git-common-dir>/agent-journal/` — which is
+  # engine-shaped, and ADR-124 § 3's default-off floor is explicitly NOT
+  # superseded by ADR-249. The consequence is stated in the hook header rather
+  # than hidden: a default install still records nothing, so 1.4 moves from
+  # "zero by construction" to "zero until opted in".
+  #
+  # Class A, checkable from the file (AC-8): open, write, close, exit. No
+  # resident process, no timer, no state spanning invocations. Emits NOTHING to
+  # the model and returns 0 on every path — a locked database, an unreadable
+  # settings file, a malformed envelope and a full disk all degrade to silence,
+  # never to a failed turn. Carries no hook-token-budget row for the same reason
+  # orchestration-record does not: it writes to disk and injects no context.
+  #
+  # No `tools:` filter: it records the dispatch stream itself, and every one of
+  # the ten vocabulary members is in scope. No `needs_payload_bodies`, and this
+  # is provable by reading the hook — it touches neither `tool_input` nor
+  # `tool_response`; the only payload strings it reads are ids and the tool
+  # NAME, all of which ride in the stub.
+  #
+  # `pre_tool_use` is DELIBERATELY UNBOUND, and the omission is a binding
+  # decision rather than a coverage claim: that slot is on the critical path of
+  # every tool call, and `post_tool_use` already records the same call once it
+  # has happened. The journal's own RECORDED_EVENTS / NOT_RECORDED partition is
+  # unchanged — it governs the vocabulary, not the bindings — so the capture
+  # evidence states the unbound slot instead of the partition implying coverage.
+  # road-to-state-and-pins-across-compaction 1.2: writes a keys-only marker
+  # at `pre_compact` under the user-global runtime directory and classifies it
+  # at `session_start(compact)`. Injects nothing (council 2026-11-08: the keys
+  # name the session, not the compaction attempt). Claude only — the one host whose compaction records
+  # were measured. Kill switch: `AGENT_CONFIG_NO_COMPACT_CHECKPOINT=1`.
+  compact-checkpoint:
+    script: src/scripts/hooks/compact_checkpoint_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+  journal-record:
+    script: src/scripts/hooks/journal_record_hook.ts
+    args: []
+    fail_closed: false
+    severity: advisory
+    effect: telemetry
+
+# Role axis (road-to-token-economy-dispatch Phase 2). The dispatcher reads
+# AGENT_CONFIG_SESSION_ROLE (resolved via _lib/session_role.ts — set ONLY by
+# suite-owned CLI spawn wrappers, never guessed from host state) and applies
+# the role's `drop` list to every slot EXCEPT pre_tool_use: safety guards run
+# on every role, structurally — the resolver refuses pre_tool_use drops and
+# lint_hook_manifest rejects a drop entry bound to that slot.
+# Missing / unknown role → the full orchestrator chain, byte-identical to a
+# manifest without this block (fail-open, Phase 2.4).
+# Host limitation, pre-registered in the roadmap's worker-chain-host-delivery
+# blocker: in-process Agent-tool subagents inherit the host process env and
+# cannot be marked per-spawn; the axis binds where the suite launches a CLI
+# session itself.
+#
+# Superseded in part, 2026-08-14 (road-to-subagent-lifecycle-integrity Phase 4
+# Step 2). The env half above still stands — nothing marks an in-process spawn
+# per-process. What has changed is that env is no longer the only candidate
+# channel: `subagent_start` / `subagent_stop` are bound on this host
+# (2.1.229, Phase 0 Step 1) and their payload carries `agent_id`, which
+# `subagent-ledger` correlates on today. So a payload-bound role axis —
+# `agent_id` present ⇒ role `worker` — is a live proposal (Phase 4 Step 1),
+# not a closed question.
+# It is NOT implemented, and the reason is a missing measurement rather than a
+# missing decision: whether `agent_id` reaches a `PreToolUse` / `PostToolUse`
+# payload inside a subagent is unverified on this host. That is Phase 0 Step 4,
+# blocked on `raw-capture-needs-host-env` (the capture itself is already
+# shipped — `dispatch_hook._maybe_capture_payload`). A neighbouring assertion
+# from the same spike already came back negative: `agent_type` does NOT arrive
+# on `SubagentStop` (18 of 25 stop records null), so the documented-field
+# presence is not assumed for `agent_id` either.
+# Until that spike lands the env path is the only one wired, and the
+# pre_tool_use exemption above is unaffected either way — a payload-resolved
+# `worker` still cannot drop a pre_tool_use concern.
+roles:
+  worker:
+    # Orchestrator-only concerns (Phase 2.3): a worker never talks to the
+    # user, never dispatches sub-workers, never runs the council, and its
+    # complaints route via the orchestrator.
+    # `skill-route` joins the drop list for the same reason `delegation-nudge`
+    # is on it: a worker was handed a bounded slice by an orchestrator that
+    # already chose the approach, so a routing pointer there advises nobody who
+    # can act on it and costs the dispatch anyway.
+    # `interruption-ledger` joins it on the first clause verbatim — "a worker
+    # never talks to the user". Its whole measurement is synchronous user
+    # contacts, so a worker turn that ends in a question to its orchestrator
+    # would be recorded as a contact that never reached a human, inflating the
+    # exact baseline Phase 0 pre-registers.
+    drop: [delegation-nudge, skill-route, intake-pass, deliberation-mode, end-review-nudge, review-baseline, council-availability, team-review-gate, self-repair, session-eol, interruption-ledger, session-title]
+
+platforms:
+  # `ask:` — the SHAPE of this host's user-facing question primitive.
+  #
+  #   native   the host exposes a structured-ask tool the agent can call, and
+  #            an owner-owned question uses it, carrying the recommendation as
+  #            its default option.
+  #   text     no such primitive; the numbered text block is the ask, and it
+  #            keeps its own Iron Law.
+  #
+  # DECLARED, NOT PROBED, and the difference matters: this row records what the
+  # host's documented tool surface offers, and nothing here verifies it at
+  # runtime. A host declaring `native` whose primitive turns out to be absent
+  # degrades to the text block — the same output either way — so the risk of a
+  # wrong row is a missed upgrade, never a broken ask.
+  #
+  # It exists so the shape is a row `hooks:status` prints rather than an
+  # assumption a contract makes on every host's behalf.
+  augment:
+    ask:              text
+    session_start:    [chat-history, hot-context, handoff-context, session-canary, council-availability, telemetry-disclosure, first-run-gate, onboarding-gate, verify-before-complete, minimal-safe-diff, profile-staleness, wrapper-freshness, surface-probe, session-register, code-graph-refresh]
+    session_end:      [chat-history, memory-learn, session-register, roadmap-progress, telemetry-flush]
+    stop:             [chat-history, verify-before-complete, self-repair, session-register, roadmap-progress, design-pass-stop, code-graph-refresh]
+    pre_tool_use:     [block-no-verify, evidence-independence, block-kernel-rule-writes, block-plumbing-writes, block-config-weakening, block-speaking-inbox-dir, block-credential-reads, block-agent-artifact-commits, rtk-wrap, design-slop, ui-route-nudge, code-graph-context, chain-nudge, ship-diff-volume, reread-guard, memory-recall]
+    post_tool_use:    [chat-history, roadmap-progress, context-hygiene, verify-before-complete, minimal-safe-diff, injection-scan, pr-url-reminder, push-settle, orchestration-record, telemetry-usage, mcp-usage-observation, tool-result-bytes, edit-shape, comment-discipline, design-pass]
+
+  claude:
+    ask:              native
+    session_start:    [chat-history, hot-context, handoff-context, session-canary, council-availability, telemetry-disclosure, first-run-gate, onboarding-gate, verify-before-complete, minimal-safe-diff, profile-staleness, wrapper-freshness, update-notice, star-ask, surface-probe, session-register, review-baseline, journal-record, rule-inject, code-graph-refresh, layer-promote, compact-checkpoint]
+    # `rule-inject` is bound here for ONE source: `compact`
+    # (road-to-a-rule-carrier-that-works-outside-the-repo step 1.6). The concern
+    # returns before reading anything on `startup`, `resume`, `clear` and
+    # `fork`, so this binding costs a function call per session on every other
+    # source. It exists because `pre_compact` can only re-ARM delivery — it
+    # cannot deliver, since the host is about to discard the context it would
+    # emit into. The law sections of the pre-compaction seen-set are sent here
+    # instead, under the same 8,000-character budget, which is the half the
+    # concern's own header used to end at: a rule whose trigger does not recur
+    # was not restored at all.
+    session_end:      [chat-history, memory-learn, session-register, roadmap-progress, telemetry-flush, journal-record]
+    stop:             [chat-history, verify-before-complete, team-review-gate, end-review-nudge, obligation-settle, turn-end-gate, self-repair, session-register, session-eol, interruption-ledger, roadmap-progress, design-pass-stop, suggestion-capture, code-graph-refresh, journal-record]
+    user_prompt_submit: [chat-history, verify-before-complete, minimal-safe-diff, language-mirror, delegation-nudge, skill-route, git-authorization, session-canary, self-repair, session-register, rule-inject, suggestion-capture, journal-record, quota-notice, intake-pass, deliberation-mode, session-title]
+    # `rule-inject` was bound here and is not any more
+    # (road-to-delivery-for-every-host 3.2, owner ruling E2). E2's strategy is
+    # `user_prompt_submit` + `pre_compact`; this slot is the hottest one in the
+    # manifest and its measured gate-open p90 for the concern is 19,649 B against
+    # a 2,048-byte slot sum cap E2 keeps unchanged. The three rules that were
+    # reachable ONLY from this slot — design-review-after-ui-write,
+    # source-of-truth, ui-audit-gate — lose nothing: `project_thin_rules.path_only_ids`
+    # keeps a path-only rule full-bodied, the same exemption a trigger-less rule
+    # already had, so they are projected eagerly instead of delivered.
+    #
+    # WHAT "LOSE NOTHING" DOES NOT COVER, added 2026-09-08 after R2 finding 1 read
+    # the sentence above as covering more than those three. It is accurate for the
+    # three and silent about the class next to them: 18 rules carry BOTH path and
+    # non-path triggers, `path_only_ids` uses `every`, so all 18 are THINNED and
+    # their path-shaped half has no carrier once this binding is gone. They keep
+    # every keyword / phrase / command route through the concern, and on this host
+    # they never had a separate host-native path route — `_claude_paths_plan` emits
+    # no `paths:` for a mixed-trigger rule on purpose — so what is lost is the
+    # difference between loading unconditionally and being delivered on a prompt
+    # match. The names, the measurement and the reason the exemption is not widened
+    # (+16,329 GPT tok, +69 % on the thin rule layer) are in
+    # `project_thin_rules.path_only_ids`; the receiver is
+    # `agents/roadmaps/stubs/road-to-a-path-route-under-delivery.md`.
+    pre_tool_use:     [block-no-verify, evidence-independence, block-kernel-rule-writes, block-plumbing-writes, block-config-weakening, block-speaking-inbox-dir, block-credential-reads, block-agent-artifact-commits, arena-route, one-question-per-ask, rtk-wrap, design-slop, ui-route-nudge, code-graph-context, chain-nudge, ship-diff-volume, reread-guard, spawn-guard-shadow, metered-spawn-ask, source-first-gate, memory-recall, memory-audience-shadow]
+    post_tool_use:    [chat-history, roadmap-progress, context-hygiene, verify-before-complete, minimal-safe-diff, injection-scan, pr-url-reminder, push-settle, orchestration-record, telemetry-usage, mcp-usage-observation, tool-result-bytes, edit-shape, comment-discipline, language-mirror, design-pass, journal-record, spawn-guard-shadow, metered-spawn-ask, reread-guard]
+    # `language-mirror` — round-5 § 6.1. `pre_compact` sets a pin-lost marker;
+    # the `post_tool_use` entry above re-emits the pin exactly once while that
+    # marker is set, then clears it. One extra injection per compaction EVENT —
+    # never one per tool call, which is the shape § 6.2 refuses. claude only: it
+    # is the sole verified platform, and the measured compaction defect is a
+    # Claude Code transcript fact. (It was the ONLY binding on this slot until
+    # the entry below; that sentence is retired rather than left to rot.)
+    #
+    pre_compact:      [language-mirror, rule-inject, journal-record, reread-guard, compact-checkpoint]
+    # road-to-subagent-lifecycle-integrity Phase 1 Step 1. `claude` is the only
+    # platform where both native events were measured present on the installed
+    # binary (2.1.229 — see the evidence page cited on the alias rows below).
+    subagent_start:   [subagent-ledger, journal-record, subagent-constraints]
+    subagent_stop:    [subagent-ledger, journal-record]
+    agent_error:      [host-rate-marker]
+    # Observe-only; the host runs this event asynchronously, once per loaded file.
+    # `journal-record` is deliberately not bound here: the event is recordable
+    # (RECORDED_EVENTS), but its capture lives under runtime/arrivals/.
+    instructions_loaded: [instructions-observer]
+
+  # Cowork — the Claude desktop app's local-agent-mode runtime, built
+  # on top of the Claude Code CLI. Same lifecycle vocabulary, same
+  # event-payload shape (PascalCase native names; Stop carries
+  # `transcript_path`). Listed as a separate platform so chat-history
+  # entries can attribute events to Cowork vs CLI Claude Code via the
+  # `agent` field.
+  #
+  # Upstream caveat (anthropics/claude-code#40495, #27398): Cowork
+  # sessions currently ignore all three Claude Code settings sources
+  # (user, project, env), and `--setting-sources user` excludes
+  # plugin-scope hooks. Until those land, the dispatcher binding
+  # below is structurally ready but lifecycle events do not fire.
+  # Decision matrix + upstream blockers tracked in
+  # agents/settings/contexts/chat-history-platform-hooks.md § Cowork.
+  cowork:
+    ask:              text
+    session_start:    [chat-history, hot-context, handoff-context, session-canary, council-availability, telemetry-disclosure, first-run-gate, onboarding-gate, verify-before-complete, minimal-safe-diff, profile-staleness, wrapper-freshness, surface-probe, session-register, code-graph-refresh]
+    session_end:      [chat-history, memory-learn, session-register, roadmap-progress, telemetry-flush]
+    # end-review-nudge and delegation-nudge are DELIBERATELY NOT bound on
+    # this platform (F10, review) — cowork-dispatcher.sh's own header states
+    # it "always exit[s] 0" and its dispatch line discards the dispatcher's
+    # exit code AND stdout unconditionally (`>/dev/null 2>&1 || true`). Both
+    # concerns' delivery depends entirely on `additional_context` reaching
+    # the model via stdout at the verified exit-2 warn path — a delivery this
+    # trampoline makes structurally impossible regardless of which platform
+    # is later verified to forward it. Binding them here would be dead
+    # weight: the concern still runs (git diff, transcript scan, classifier),
+    # still costs the dispatch, and its entire output is thrown away.
+    stop:             [chat-history, verify-before-complete, self-repair, session-register, roadmap-progress, design-pass-stop, code-graph-refresh]
+    user_prompt_submit: [chat-history, verify-before-complete, minimal-safe-diff, language-mirror, git-authorization, session-canary, self-repair, session-register, intake-pass, deliberation-mode]
+    pre_tool_use:     [block-no-verify, evidence-independence, block-kernel-rule-writes, block-plumbing-writes, block-config-weakening, block-speaking-inbox-dir, block-credential-reads, block-agent-artifact-commits, rtk-wrap, design-slop, ui-route-nudge, code-graph-context, chain-nudge, ship-diff-volume, reread-guard, spawn-guard-shadow, source-first-gate, memory-recall]
+    post_tool_use:    [chat-history, roadmap-progress, context-hygiene, verify-before-complete, minimal-safe-diff, injection-scan, pr-url-reminder, push-settle, orchestration-record, telemetry-usage, mcp-usage-observation, tool-result-bytes, edit-shape, comment-discipline, design-pass, spawn-guard-shadow]
+    # subagent-ledger IS bound here, unlike the two nudges above, and the
+    # difference is the delivery channel rather than the platform: the nudges
+    # depend on stdout reaching the model, which this trampoline discards by
+    # construction; the ledger's entire output is a disk append, which survives
+    # a discarded stdout and a discarded exit code alike. It stays dead until
+    # the upstream settings-source blockers land and the events actually fire —
+    # structurally ready, costing nothing in the meantime.
+    subagent_start:   [subagent-ledger]
+    subagent_stop:    [subagent-ledger]
+
+  # Phase 7.5 — Cursor. `.cursor/hooks.json` (project) is read by the
+  # IDE and CLI; `~/.cursor/hooks.json` (user) is opt-in via
+  # `agent-config install --cursor-user-hooks` and uses scripts/hooks/cursor-dispatcher.sh
+  # to route into the active workspace. UserPromptSubmit maps to
+  # `beforeSubmitPrompt` (Cursor third-party-hooks table). Whether the CLI
+  # surface fires `stop` is not established here; the /checkpoint fallback
+  # covers a session where it does not. See
+  # agents/settings/contexts/chat-history-platform-hooks.md § Cursor.
+  cursor:
+    ask:              text
+    session_start:      [chat-history, hot-context, handoff-context, session-canary, council-availability, telemetry-disclosure, first-run-gate, onboarding-gate, verify-before-complete, minimal-safe-diff, profile-staleness, wrapper-freshness, surface-probe, session-register, code-graph-refresh]
+    session_end:        [chat-history, memory-learn, session-register, roadmap-progress, telemetry-flush]
+    stop:               [chat-history, verify-before-complete, self-repair, session-register, roadmap-progress, design-pass-stop, code-graph-refresh]
+    user_prompt_submit: [chat-history, verify-before-complete, minimal-safe-diff, language-mirror, git-authorization, session-canary, self-repair, session-register, intake-pass, deliberation-mode]
+    post_tool_use:      [chat-history, roadmap-progress, context-hygiene, verify-before-complete, minimal-safe-diff, injection-scan, pr-url-reminder, push-settle, orchestration-record, telemetry-usage, mcp-usage-observation, tool-result-bytes, edit-shape, comment-discipline, design-pass]
+
+  # Phase 7.6 — Cline. Hooks live under `.clinerules/hooks/<HookName>`
+  # (project, no file extension, must be executable per Cline docs) or
+  # `~/Documents/Cline/Hooks/<HookName>` (global). Each script reads a
+  # JSON payload from stdin (`taskId`, `hookName`, `workspaceRoots`,
+  # `model`, plus a hook-specific field). Cline emits two distinct
+  # task-start events — TaskStart (new) and TaskResume (continue) —
+  # both map to session_start. TaskCancel maps to stop because the
+  # session is interrupted with partial state (mirrors Augment Stop).
+  cline:
+    ask:              text
+    session_start:      [chat-history, hot-context, handoff-context, session-canary, council-availability, telemetry-disclosure, first-run-gate, onboarding-gate, verify-before-complete, minimal-safe-diff, profile-staleness, wrapper-freshness, surface-probe, session-register, code-graph-refresh]
+    session_end:        [chat-history, memory-learn, session-register, roadmap-progress, telemetry-flush]
+    stop:               [chat-history, verify-before-complete, self-repair, session-register, roadmap-progress, design-pass-stop, code-graph-refresh]
+    user_prompt_submit: [chat-history, verify-before-complete, minimal-safe-diff, language-mirror, git-authorization, session-canary, self-repair, session-register, intake-pass, deliberation-mode]
+    post_tool_use:      [chat-history, roadmap-progress, context-hygiene, verify-before-complete, minimal-safe-diff, injection-scan, pr-url-reminder, push-settle, orchestration-record, telemetry-usage, mcp-usage-observation, tool-result-bytes, edit-shape, comment-discipline, design-pass]
+
+  # Phase 7.7 — Windsurf (Cascade). Hooks live at `.windsurf/hooks.json`
+  # (project) or `~/.codeium/windsurf/hooks.json` (user). Cascade has
+  # no generic post-tool-use surface — roadmap-progress and
+  # context-hygiene therefore have no Windsurf binding (documented
+  # platform limitation). chat-history wires through the per-turn
+  # cycle: pre_user_prompt for the turn-check, post_cascade_response
+  # for the per-turn append, and post_setup_worktree for first-run
+  # init (rare, fires only on worktree creation; advisory not
+  # blocking — Windsurf docs).
+  # Windsurf — verify-before-complete tracks lifecycle only (no post_tool_use
+  # surface to record verification commands; documented limitation).
+  # minimal-safe-diff is omitted entirely on Windsurf for the same reason.
+  # 2026-11-07 (issue #2805): `stop` and `user_prompt_submit` are no longer
+  # bound — `pre_user_prompt` / `post_cascade_response` are documented on no
+  # live vendor page, so `host_lowering.yaml` withdrew both slots. Only the
+  # documented `post_setup_worktree` → `session_start` binding remains.
+  windsurf:
+    ask:              text
+    session_start:      [chat-history, hot-context, handoff-context, session-canary, council-availability, telemetry-disclosure, first-run-gate, onboarding-gate, verify-before-complete, profile-staleness, wrapper-freshness, surface-probe, session-register, code-graph-refresh]
+
+  # Phase 7.8 — Gemini CLI. Hooks live at `.gemini/settings.json`
+  # (project) or `~/.gemini/settings.json` (user). Per Gemini docs
+  # (geminicli.com/docs/hooks/reference/), each event maps to an
+  # array of hook groups; each group has a `matcher` (regex for
+  # tool events, exact string for lifecycle) and a `hooks` array of
+  # `{type: "command", command: "..."}`. SessionStart/SessionEnd are
+  # advisory (cannot block); BeforeAgent fires after the user
+  # submits a prompt and before agent planning, so it carries the
+  # turn-check semantics. AfterAgent fires when the agent loop ends
+  # — this is our `stop` slot.
+  gemini:
+    ask:              text
+    session_start:      [chat-history, hot-context, handoff-context, session-canary, council-availability, telemetry-disclosure, first-run-gate, onboarding-gate, verify-before-complete, minimal-safe-diff, profile-staleness, wrapper-freshness, surface-probe, session-register, code-graph-refresh]
+    session_end:        [chat-history, memory-learn, session-register, roadmap-progress, telemetry-flush]
+    stop:               [chat-history, verify-before-complete, self-repair, session-register, roadmap-progress, design-pass-stop, code-graph-refresh]
+    user_prompt_submit: [chat-history, verify-before-complete, minimal-safe-diff, language-mirror, git-authorization, session-canary, self-repair, session-register, intake-pass, deliberation-mode]
+    post_tool_use:      [chat-history, roadmap-progress, context-hygiene, verify-before-complete, minimal-safe-diff, injection-scan, pr-url-reminder, push-settle, orchestration-record, telemetry-usage, mcp-usage-observation, tool-result-bytes, edit-shape, comment-discipline, design-pass]
+
+  # Phase 7.9 — this package binds no hook on Copilot and has measured none
+  # there. Concerns route through rule-only fallback; the dispatcher silently
+  # no-ops on --platform copilot.
+  copilot:
+    ask:              text
+    fallback_only: true
+
+# Native-event → agent-config-event translation table. Used by per-platform
+# trampolines when the platform speaks a different vocabulary. Trampolines
+# pass --native-event for traceability; the dispatcher does NOT branch on it.
+native_event_aliases:
+  augment:
+    SessionStart:    session_start
+    SessionEnd:      session_end
+    Stop:            stop
+    PostToolUse:     post_tool_use
+    PreToolUse:      pre_tool_use
+  claude:
+    SessionStart:      session_start
+    SessionEnd:        session_end
+    Stop:              stop
+    UserPromptSubmit:  user_prompt_submit
+    PostToolUse:       post_tool_use
+    # A FAILING tool call does not fire `PostToolUse` at all — it fires
+    # `PostToolUseFailure`, which until now was bound to nothing, so the
+    # verification recorder never saw a red command and `verification_runs`
+    # could only ever hold passes. Observed on 2.1.286, three one-shot sessions,
+    # exactly one of the two events per call — not inferred from the event list.
+    # Lowered onto the SAME canonical slot rather than given a canonical event
+    # of its own: one slot, one concern list, no change to the event vocabulary.
+    # Deliberately claude-only. Cowork is Claude Code underneath and the rows
+    # below duplicate this vocabulary, but this pair was measured on claude and
+    # on no other host, and an alias row asserting a host behaviour nobody
+    # observed is the defect class this suite keeps finding in its own tables.
+    PostToolUseFailure: post_tool_use
+    PreToolUse:        pre_tool_use
+    PreCompact:        pre_compact
+    # road-to-subagent-lifecycle-integrity Phase 1 Step 1. Both tokens were
+    # re-extracted from the installed binary at 2.1.229 (exact-token counts 12
+    # and 24) rather than carried over from the 2.1.220 spike — see
+    # agents/evidence/investigations/subagent-lifecycle-phase0-host-pin.md.
+    SubagentStart:     subagent_start
+    SubagentStop:      subagent_stop
+    # Present on the installed binary (exact-token count 9):
+    # agents/evidence/investigations/standing-context-40k-host-and-machine-probes.md § 1.
+    InstructionsLoaded: instructions_loaded
+    # StopFailure fires on an API failure and carries its class in `error`
+    # (observed on 2.1.308 with `server_error`; `rate_limit` is the host's
+    # documented value for the plan limit and has not been observed live, so a
+    # different spelling would leave the marker unwritten); lowered onto the agent-level
+    # crash slot, which no concern bound before. Claude-only: measured nowhere else.
+    StopFailure:       agent_error
+  # Cowork shares Claude Code's PascalCase event vocabulary verbatim
+  # (Cowork is Claude Code under the hood). Native names are duplicated
+  # here rather than aliased so dispatcher logs / feedback carry the
+  # platform tag the operator expects.
+  cowork:
+    SessionStart:      session_start
+    SessionEnd:        session_end
+    Stop:              stop
+    UserPromptSubmit:  user_prompt_submit
+    PostToolUse:       post_tool_use
+    PreToolUse:        pre_tool_use
+    PreCompact:        pre_compact
+    # Cowork is Claude Code under the hood, so the subagent pair is aliased
+    # here for the same reason the rest of the table is duplicated rather than
+    # referenced. NOT independently measured on a Cowork build — the alias
+    # costs nothing if the host never sends the event, and the ledger records
+    # absence as data rather than assuming arrival.
+    SubagentStart:     subagent_start
+    SubagentStop:      subagent_stop
+  cursor:
+    sessionStart:        session_start
+    sessionEnd:          session_end
+    stop:                stop
+    beforeSubmitPrompt:  user_prompt_submit
+    postToolUse:         post_tool_use
+    preToolUse:          pre_tool_use
+    preCompact:          pre_compact
+  cline:
+    TaskStart:         session_start
+    TaskResume:        session_start
+    TaskComplete:      session_end
+    TaskCancel:        stop
+    UserPromptSubmit:  user_prompt_submit
+    PostToolUse:       post_tool_use
+    PreToolUse:        pre_tool_use
+    PreCompact:        pre_compact
+  # Windsurf (Cascade) — snake_case event names per
+  # docs.windsurf.com/windsurf/cascade/hooks. post_cascade_response is
+  # async (off the critical path) so the per-turn append safely lands
+  # in the `stop` slot rather than `session_end`. The first two are no longer
+  # bound (2026-11-07); their aliases stay so an entry an older install wrote
+  # still resolves until the next install prunes it.
+  windsurf:
+    pre_user_prompt:        user_prompt_submit
+    post_cascade_response:  stop
+    post_setup_worktree:    session_start
+  # Gemini CLI — PascalCase event names per geminicli.com/docs/hooks/.
+  # BeforeAgent fires after the user submits a prompt and before
+  # planning (carries the turn-check / append-on-prompt semantics).
+  # AfterAgent fires when the agent loop ends — our `stop` slot.
+  gemini:
+    SessionStart:  session_start
+    SessionEnd:    session_end
+    BeforeAgent:   user_prompt_submit
+    AfterAgent:    stop
+    BeforeTool:    pre_tool_use
+    AfterTool:     post_tool_use
+
+# The oldest host version recorded as ACCEPTING a native event, per platform.
+# The global install asks the host for its `--version` and writes the event
+# only when that version parses and is at least this one; an older or
+# unreadable version does not get it, and neither does the static plugin
+# hooks.json, which has no host to ask. An event absent here is ungated. The version
+# is the earliest observation in this tree, not the host's first release with
+# the event: lowering it needs a recorded observation on that older version.
+native_event_min_host_version:
+  claude:
+    # StopFailure observed on 2.1.308 (`server_error`); see the alias above.
+    StopFailure: "2.1.308"

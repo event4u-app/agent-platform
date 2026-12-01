@@ -1,0 +1,194 @@
+#!/usr/bin/env node
+/**
+ * A5 — Near-miss clustering (learning-loop #4). A second pass over the audit-log
+ * pattern surface: within each `(phase, outcome)` key, cluster distinct
+ * rule-sets whose Jaccard overlap is high but NOT identical. These near-misses
+ * are candidates the human reviews — e.g. a rule inconsistently applied across
+ * otherwise-identical runs, or two patterns that should converge.
+ *
+ * Read-only over `audit-log-v1`. **Never auto-merges** — it only surfaces
+ * clusters for human review. Reuses the `extract_audit_patterns` twin's loader
+ * shape via `mine_missing_guardrails.loadRecords` (no change to the byte-identical
+ * twin). Exit 0 always.
+ */
+import * as path from 'node:path';
+import * as fs from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { DEFAULT_AUDIT_DIR, SCHEMA_VERSION, loadRecords } from './mine_missing_guardrails.js';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Rec = Record<string, any>;
+
+function jaccard(a: Set<string>, b: Set<string>): number {
+    if (a.size === 0 && b.size === 0) return 1;
+    let inter = 0;
+    for (const x of a) if (b.has(x)) inter += 1;
+    const uni = a.size + b.size - inter;
+    return uni === 0 ? 0 : inter / uni;
+}
+
+interface RuleSet {
+    key: string; // sorted rules joined — the identity of this distinct set
+    rules: string[];
+    count: number; // records carrying exactly this set
+    work_ids: Set<string>;
+}
+
+export interface NearMissCluster {
+    phase: string;
+    outcome: string;
+    rule_sets: { rules: string[]; count: number; work_ids: string[] }[];
+    min_jaccard: number;
+    differing_rules: string[]; // union of symmetric differences across the cluster
+}
+
+export function clusterNearMisses(records: Rec[], threshold: number): NearMissCluster[] {
+    // Group by (phase, outcome) → distinct rule-sets.
+    const groups = new Map<string, Map<string, RuleSet>>();
+    for (const r of records) {
+        const gk = `${r.phase}\0${r.outcome}`;
+        const rules = [...new Set(r.rules_applied as string[])].sort();
+        const rk = rules.join('\x01');
+        let g = groups.get(gk);
+        if (!g) groups.set(gk, (g = new Map()));
+        let rs = g.get(rk);
+        if (!rs) g.set(rk, (rs = { key: rk, rules, count: 0, work_ids: new Set() }));
+        rs.count += 1;
+        rs.work_ids.add(typeof r.work_id === 'string' ? r.work_id : (r.id as string));
+    }
+
+    const clusters: NearMissCluster[] = [];
+    for (const [gk, g] of [...groups.entries()].sort()) {
+        const sets = [...g.values()];
+        if (sets.length < 2) continue; // need ≥2 distinct sets to have a near-miss
+        // Union-find over near-miss edges (jaccard ≥ threshold, not identical).
+        const parent = sets.map((_, i) => i);
+        const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+        const union = (i: number, j: number): void => {
+            parent[find(i)] = find(j);
+        };
+        const pairMin = new Map<number, number>(); // root → min jaccard seen in cluster
+        for (let i = 0; i < sets.length; i += 1) {
+            for (let j = i + 1; j < sets.length; j += 1) {
+                const jac = jaccard(new Set(sets[i]!.rules), new Set(sets[j]!.rules));
+                if (jac >= threshold && jac < 1) {
+                    union(i, j);
+                    const root = find(i);
+                    pairMin.set(root, Math.min(pairMin.get(root) ?? 1, jac));
+                }
+            }
+        }
+        // Emit clusters of size ≥2.
+        const byRoot = new Map<number, number[]>();
+        for (let i = 0; i < sets.length; i += 1) {
+            const root = find(i);
+            if (!byRoot.has(root)) byRoot.set(root, []);
+            byRoot.get(root)!.push(i);
+        }
+        const [phase, outcome] = gk.split('\0');
+        for (const [root, idxs] of byRoot) {
+            if (idxs.length < 2) continue;
+            const members = idxs.map((i) => sets[i]!);
+            // Differing rules = rules not shared by ALL members (symmetric-diff union).
+            const shared = members.reduce<Set<string> | null>((acc, m) => {
+                const s = new Set(m.rules);
+                if (acc === null) return s;
+                for (const x of [...acc]) if (!s.has(x)) acc.delete(x);
+                return acc;
+            }, null) as Set<string>;
+            const differing = new Set<string>();
+            for (const m of members) for (const r of m.rules) if (!shared.has(r)) differing.add(r);
+            clusters.push({
+                phase: phase as string,
+                outcome: outcome as string,
+                rule_sets: members
+                    .sort((a, b) => b.count - a.count || (a.key < b.key ? -1 : 1))
+                    .map((m) => ({ rules: m.rules, count: m.count, work_ids: [...m.work_ids].sort() })),
+                min_jaccard: Math.round((pairMin.get(root) ?? 1) * 1000) / 1000,
+                differing_rules: [...differing].sort(),
+            });
+        }
+    }
+    clusters.sort(
+        (a, b) => b.rule_sets.length - a.rule_sets.length || a.phase.localeCompare(b.phase) || a.outcome.localeCompare(b.outcome),
+    );
+    return clusters;
+}
+
+const NEVER_MERGE_NOTE =
+    'These are near-misses for HUMAN review — never auto-merged. A high-overlap ' +
+    'pair may be a rule inconsistently applied, or two patterns that should ' +
+    'converge, or a legitimate difference. The human decides via ' +
+    'learning-to-rule-or-skill.';
+
+export function main(argv: string[] = process.argv.slice(2)): number {
+    let auditDir = DEFAULT_AUDIT_DIR;
+    let month: string | null = null;
+    let threshold = 0.6;
+    let asJson = false;
+    for (let i = 0; i < argv.length; i += 1) {
+        const a = argv[i];
+        if (a === '--audit-dir') auditDir = argv[++i] ?? auditDir;
+        else if (a === '--month') month = argv[++i] ?? null;
+        else if (a === '--jaccard') threshold = parseFloat(argv[++i] ?? '0.6') || 0.6;
+        else if (a === '--json') asJson = true;
+    }
+    const records = loadRecords(auditDir, month);
+    const clusters = clusterNearMisses(records, threshold);
+    if (asJson) {
+        process.stdout.write(
+            JSON.stringify(
+                { schema_version: SCHEMA_VERSION, records: records.length, jaccard_threshold: threshold, note: NEVER_MERGE_NOTE, clusters },
+                null,
+                2,
+            ) + '\n',
+        );
+        return 0;
+    }
+    if (records.length === 0) {
+        process.stdout.write('near-miss: no audit-log-v1 records found (nothing to cluster).\n');
+        return 0;
+    }
+    if (clusters.length === 0) {
+        process.stdout.write(`near-miss: ${records.length} record(s), 0 near-miss clusters (jaccard ≥ ${threshold}).\n`);
+        return 0;
+    }
+    process.stdout.write(`near-miss: ${clusters.length} cluster(s) from ${records.length} record(s):\n\n`);
+    for (const c of clusters) {
+        process.stdout.write(
+            `  (${c.phase}/${c.outcome}) ${c.rule_sets.length} near rule-sets, min-jaccard ${c.min_jaccard}, differ on: [${c.differing_rules.join(', ')}]\n`,
+        );
+        for (const rs of c.rule_sets) {
+            process.stdout.write(`      ×${rs.count}: [${rs.rules.join(', ')}]\n`);
+        }
+    }
+    process.stdout.write(`\n⚠️  ${NEVER_MERGE_NOTE}\n`);
+    return 0;
+}
+
+function _isCliEntry(): boolean {
+    if (process.argv[1] === undefined) {
+        return false;
+    }
+    const argvUrl = pathToFileURL(path.resolve(process.argv[1])).href;
+    if (import.meta.url === argvUrl) {
+        return true;
+    }
+    // A symlinked invocation (e.g. via an installed `.augment/` projection,
+    // or macOS /var → /private/var temp dirs) makes the raw URLs differ:
+    // import.meta.url is the resolved real path while argv[1] keeps the
+    // symlink path. Compare realpaths so the entry guard still fires
+    // (without this the CLI silently no-ops when run through a symlink).
+    try {
+        const here = fs.realpathSync(fileURLToPath(import.meta.url));
+        const argv = fs.realpathSync(path.resolve(process.argv[1]));
+        return here === argv;
+    } catch {
+        return false;
+    }
+}
+
+const _isCli =
+    _isCliEntry();
+if (_isCli) process.exit(main());

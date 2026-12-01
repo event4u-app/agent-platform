@@ -23,6 +23,7 @@ jobs:
       products: ${{ steps.affected.outputs.products }}
       agent-switch: ${{ steps.affected.outputs.agent-switch }}
       agent-nexus: ${{ steps.affected.outputs.agent-nexus }}
+      agent-config: ${{ steps.affected.outputs.agent-config }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,9 +58,14 @@ jobs:
         os: [macos-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
+          cache: pnpm
+      # The workflow tests parse YAML (the yaml package of the root workspace).
+      - name: Install the workspace
+        run: pnpm install --frozen-lockfile
       - run: node --test tests/*.test.mjs
       - run: node scripts/check-identity.mjs
       - run: node scripts/check-boundaries.mjs
@@ -80,12 +86,22 @@ jobs:
       relay: true
       design-tokens: true
 
+  # agent-config's required checks (config-ci.yml); its other workflows
+  # (config-*.yml) select themselves by their own path filters.
+  config:
+    needs: changes
+    if: needs.changes.outputs.agent-config == 'true'
+    permissions:
+      contents: read
+      pull-requests: write # the sticky payload-delta comment
+    uses: ./.github/workflows/config-ci.yml
+
   # The one check to require on main. Green only when every job passed; a
   # product job may be skipped only when the changes job did not select it.
   result:
     name: Platform result
     if: always()
-    needs: [changes, platform, switch, nexus]
+    needs: [changes, platform, switch, nexus, config]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

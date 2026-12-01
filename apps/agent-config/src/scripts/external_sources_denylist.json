@@ -1,0 +1,215 @@
+{
+  "_README": "Denylist for check_no_external_sources.ts — blocks readable inspiration/harvest/comparison source names from re-entering the tracked tree. See rule source-confidentiality + the 2026-06-13 source-confidentiality sweep. Recommending an integrated tool is allowed; recording that we copied/derived/were-inspired-by an external source is not. To intentionally retain a source link, encrypt it via src/scripts/_lib/link_crypto.ts. A COMPARISON CORPUS IS A PRODUCER OF THIS FILE: every subject a comparison / scorecard round audits owes at least one `deny` pattern here, and the `subjects` registry at the bottom of this file is that binding made machine-checkable — tests/scripts/external_source_subject_registry.test.ts reds when a registry row is not matched by any pattern above. Adding a subject without a row is the defect that produced the 2026-09-29 reading recorded in that test. (Both filenames above read `.py` until 2026-09-29; the Python originals were retired in the ADR-200 teardown, so the pointers named files that no longer exist.)",
+  "deny": [
+    "kdcllc",
+    "nidhinjs",
+    "\\bmicrock\\b",
+    "obra/superpowers",
+    "composiohq",
+    "ordinary-claude-skills",
+    "ruvnet",
+    "\\bruflo\\b",
+    "nextlevelbuilder",
+    "juliusbrussee",
+    "\\bcaveman\\b",
+    "tenfoldmarc",
+    "grandamenium",
+    "ginobefun",
+    "deep-reading-analyst-skill",
+    "dustdustpy",
+    "aaddrick",
+    "gammalabtechnologies",
+    "\\bharmonist\\b",
+    "mhattingpete",
+    "claude-skills-marketplace",
+    "dongitran",
+    "coreyhaines",
+    "marketingskills",
+    "neolabhq",
+    "context-engineering-kit",
+    "anthropics/skills",
+    "anthropics/knowledge-work-plugins",
+    "bmad-method",
+    "spec-kit",
+    "awesome-copilot",
+    "alirezarezvani",
+    "conorluddy",
+    "ios-simulator-skill",
+    "anton-abyzov",
+    "\\bspecweave\\b",
+    "aj-geddes",
+    "jezweb",
+    "ui-ux-pro-max",
+    "\\bdeepscan\\b",
+    "\\bhoodini\\b",
+    "dream-skill",
+    "\\bsmithery\\b",
+    "claudekit",
+    "affaan-m",
+    "agency-agents",
+    "msitarzewski",
+    "610ClaudeSubagents",
+    "ChrisRoyse",
+    "pbakaus",
+    "leonxlnx",
+    "gztchan",
+    "amaancoderx",
+    "npxskillui",
+    "\\bskillui\\b",
+    "\\bgraphify\\b",
+    "graphify-labs",
+    "penpax",
+    "\\bagent-reach\\b",
+    "panniantong",
+    "virgiliojr94",
+    "book-to-skill",
+    "project-codeguard",
+    "\\bcodeguard\\b",
+    "\\bcosai\\b",
+    "\\bqoderai\\b",
+    "\\bbetter-harness\\b",
+    "\\bshanraisshan\\b",
+    "claude-code-best-practice",
+    "\\boraios\\b",
+    "oraios/serena",
+    "\\bopen-gsd\\b",
+    "\\bgsd-core\\b",
+    "\\bgsd-build\\b",
+    "\\bget-shit-done\\b",
+    "\\bblazity\\b",
+    "blazity/atlas",
+    "\\bpacifio\\b",
+    "pacifio/atlas",
+    "\\bagulli\\b",
+    "\\batlas-agents\\b",
+    "\\batlasgo\\b",
+    "\\bariga\\b",
+    "\\bclaudecowork\\b",
+    "\\btryatlas\\b",
+    "\\batlasengine\\b"
+  ],
+  "_deny_digests_README": "DORMANT (road-to-source-silence Phase 1.1). HMAC-SHA256 digests of the deny set, derived from the gitignored private master by src/scripts/build_source_digests.ts. It is EMPTY on purpose: the plaintext `deny` array above stays in force and is not deleted. Provisioning the CI secret SOURCE_DENY_KEY, generating production digests, removing the plaintext array and switching CI to strict mode are ONE ATOMIC MAINTAINER CHANGE (AI council 2026-08-28, blocker `where-the-key-lives`, 2/2) — splitting them leaves the gate either failing every run for want of a key or silently degraded to warn mode, which is the failure this whole programme exists to remove. Recipe: docs/maintainers/source-deny-digests.md",
+  "deny_digests": [],
+  "skip_paths": [
+    "src/scripts/check_no_external_sources.ts",
+    "src/scripts/external_sources_denylist.json",
+    "src/skills/design-intelligence/*",
+    "src/skills/corpus-grounding/*",
+    "src/skills/design-tokens/*",
+    "src/skills/react-shadcn-ui/*",
+    "src/skills/tailwind-engineer/*",
+    "dist/agent-src/skills/design-intelligence/*",
+    "dist/agent-src/skills/corpus-grounding/*",
+    "dist/agent-src/skills/design-tokens/*",
+    "dist/agent-src/skills/react-shadcn-ui/*",
+    "dist/agent-src/skills/tailwind-engineer/*",
+    "docs/decisions/ADR-061-corpus-grounding-layer.md",
+    "docs/decisions/ADR-086-read-only-cross-agent-mcp-discovery-helper.md",
+    "docs/mcp.md",
+    "docs/mcp-registries.md",
+    "docs/DISTRIBUTION_CHECKLIST.md",
+    "internal/workers/mcp/content.json",
+    "CREDITS.md",
+    "provenance/borrows.jsonl",
+    "docs/THIRD-PARTY-NOTICES.md"
+  ],
+  "skip_reason": {
+    "vendored_cluster": "design-intelligence/corpus-grounding/design-tokens/react-shadcn-ui/tailwind-engineer + cost/*.mjs ship vendored Apache/MIT code; their upstream attribution is license-required and must NOT be stripped (ADR-061). CREDITS.md is the repo-level attribution file FOR that same cluster — it names the upstreams because the licenses require it, which is the one case source-confidentiality explicitly exempts. It was missing here, so the gate flagged the very attribution the rule mandates.",
+    "recommendation_docs": "mcp.md, mcp-registries.md, DISTRIBUTION_CHECKLIST.md, ADR-086, marketing-copy.yml reference registries (Smithery/Glama) as recommendations/distribution targets — allowed.",
+    "generated_bundles": "content.json* bundle the vendored-cluster skill bodies above.",
+    "self": "the linter + its denylist + the source-confidentiality rule necessarily contain the deny tokens as data.",
+    "provenance_ledger": "provenance/borrows.jsonl and the docs/THIRD-PARTY-NOTICES.md it generates are the license-attribution surfaces for CODE borrows, and code-provenance REQUIRES the upstream name in them: the ledger's `source_url` is a mandatory field (provenance/README.md), and lint_provenance fails when the notices file drifts from it. That is the same license-required-attribution case source-confidentiality already exempts for the vendored cluster and CREDITS.md — the rule forbids derivation-attribution, not the notice a license obliges. The collision only surfaced on 2026-08-13 because the ledger had been empty until its first record; before that there was no name to flag. Scope is deliberately these two paths and not `provenance/*`: the harvest ledger next door governs KNOWLEDGE claims, where anonymisation is the rule and no license compels a name.",
+    "_dead_entries_removed_2026_08_28": "road-to-source-silence Phase 2.3, first drawdown. Three skip_paths named files that no longer exist and were therefore exempting nothing: src/scripts/check_no_external_sources.py and src/scripts/validate_safe_paths.py (both retired in the ADR-200 Python teardown) and internal/workers/mcp/content.json.gz (a .gz, which the extension skip-list already covers). The roadmap's measurement named ONE dead entry; re-checked at execution there were three. The `validate_safe_paths` reason key went with its path. Removing a dead exemption is pure shrink -- it cannot loosen the gate, and check_suppression_hygiene forbids growth in the other direction.",
+    "_entries_removed_2026_08_29": "road-to-source-silence Phases 2.1/2.3/3.4 drew skip_paths from 32 to 22. TEN entries went, and the arithmetic is stated so it can be checked: three DEAD (suppressed zero hits, measured per entry by removal and re-scan), five archived roadmaps plus ONE roadmap-asset file REDACTED in place under ADR-250 (dated markers, mechanical word-diff audit, 0 unexplained changes) = six, one comment rephrased generically, and the review-snapshot diff.patch carve-out replaced by earned per-finding deduplication in _lib/source_snapshot_dedup.ts. 3 + 6 + 1 + 1 = 10, and 32 - 10 = 22. An earlier version of this note said \"Eleven entries went\" by counting the roadmap-asset file separately from the five archived roadmaps AND in the six; the published ledger was right and this sentence was wrong. Full 32-entry ledger with per-entry suppressed-hit counts and dispositions: agents/evidence/reports/source-skip-paths-ledger.md."
+  },
+  "_excluded_tokens": {
+    "agent-os": "collides with our own coined 'Agent-OS primitive' term (universal-skills) — too FP-prone to auto-deny; scrub external 'agent-os' mentions by review.",
+    "telegraph-shrink / telegraph-condense": "collide with our own 'telegraph'/'telegraph-condensed' feature vocabulary; the telegraph upstream is guarded via 'caveman' + 'juliusbrussee' instead.",
+    "serena": "S8's repo half. A common given name — a bare \\bserena\\b would turn a confidentiality gate into a ban on a person's name in any example or persona. The subject is guarded by the owner token \\boraios\\b plus the owner-qualified 'oraios/serena' instead, which is exactly the standard the pre-existing 'obra/superpowers' row already meets. Measured 2026-09-29: 0 occurrences in 11,598 tracked files, so the exclusion is a policy choice about future prose, not a reaction to a live collision.",
+    "gsd": "S9/S10's shared stem. A three-letter acronym is too collision-prone to deny bare. The two subjects are guarded by the four qualified rows \\bopen-gsd\\b, \\bgsd-core\\b, \\bgsd-build\\b and \\bget-shit-done\\b instead. Note the last one is hyphenated on purpose: the spaced English phrase is ordinary prose and is deliberately NOT denied.",
+    "atlas": "S11-S17's shared repo/product half. A bare \\batlas\\b would collide with the ordinary word already in the tracked tree (a design-canon mention and several archived review diffs, 87 occurrences measured 2026-10-16), and with Atlassian. The seven subjects are guarded by their owner or host tokens instead — \\bblazity\\b, \\bpacifio\\b, \\bagulli\\b, \\batlasgo\\b, \\bariga\\b, \\bclaudecowork\\b, \\btryatlas\\b, \\batlasengine\\b — plus the two owner-qualified rows and the hyphenated \\batlas-agents\\b, which is distinctive on its own."
+  },
+  "_subjects_README": "Registry of the comparison / scorecard subject set, added 2026-09-29 by road-to-a-denylist-that-sees-every-subject. It exists so that 'a subject was audited' and 'a subject is denied' cannot drift apart again: tests/scripts/external_source_subject_registry.test.ts asserts every `slug` below is matched by at least one `deny` pattern above, and reds when a row is added without its pattern. The slugs live HERE and nowhere else in the tracked tree — this file is the one path skip_paths exempts from its own scan, and it already had to hold these tokens as deny data, so the registry discloses nothing the array above did not. A fixture that named them would be a tracked file publishing exactly what the gate exists to hide, so the test synthesises its corpus from this registry at run time and never commits a resolved name. `id` values are the S1..S10 identifiers the maintainer-held source map uses; they are deliberately opaque here.",
+  "subjects": [
+    {
+      "id": "S1",
+      "slug": "graphify-labs/graphify"
+    },
+    {
+      "id": "S2",
+      "slug": "ruvnet/ruflo"
+    },
+    {
+      "id": "S3",
+      "slug": "affaan-m/everything-claude-code"
+    },
+    {
+      "id": "S4",
+      "slug": "obra/superpowers"
+    },
+    {
+      "id": "S5",
+      "slug": "qoderai/better-harness",
+      "note": "Added 2026-09-29. Owner and repo both denied; the repo half is a hyphenated compound, so the ordinary word 'harness' — which this tree uses constantly — is untouched."
+    },
+    {
+      "id": "S6",
+      "slug": "github/spec-kit"
+    },
+    {
+      "id": "S7",
+      "slug": "shanraisshan/claude-code-best-practice",
+      "note": "Added 2026-09-29. The repo half is denied unanchored because the hyphenated triple is distinctive on its own; the spaced phrase 'claude code best practice' is ordinary prose and stays allowed."
+    },
+    {
+      "id": "S8",
+      "slug": "oraios/serena",
+      "note": "Added 2026-09-29. Owner-qualified on purpose — see _excluded_tokens.serena."
+    },
+    {
+      "id": "S9",
+      "slug": "open-gsd/gsd-core",
+      "note": "Added 2026-09-29. Both halves denied with \\b anchors; the bare stem is excluded — see _excluded_tokens.gsd."
+    },
+    {
+      "id": "S10",
+      "slug": "gsd-build/get-shit-done",
+      "note": "Added 2026-09-29. Archived predecessor of S9. Not re-audited, but a name is a name: it is denied on the same terms."
+    },
+    {
+      "id": "S11",
+      "slug": "blazity/atlas",
+      "note": "Added 2026-10-16 by round inbox-2026-10-t. Guarded by the owner or host token, never the bare shared word - see _excluded_tokens.atlas."
+    },
+    {
+      "id": "S12",
+      "slug": "pacifio/atlas",
+      "note": "Added 2026-10-16 by round inbox-2026-10-t. Guarded by the owner or host token, never the bare shared word - see _excluded_tokens.atlas."
+    },
+    {
+      "id": "S13",
+      "slug": "agulli/atlas-agents",
+      "note": "Added 2026-10-16 by round inbox-2026-10-t. Guarded by the owner or host token, never the bare shared word - see _excluded_tokens.atlas."
+    },
+    {
+      "id": "S14",
+      "slug": "ariga/atlas",
+      "note": "Added 2026-10-16 by round inbox-2026-10-t. Guarded by the owner or host token, never the bare shared word - see _excluded_tokens.atlas."
+    },
+    {
+      "id": "S15",
+      "slug": "claudecowork.im/atlas",
+      "note": "Added 2026-10-16 by round inbox-2026-10-t. Guarded by the owner or host token, never the bare shared word - see _excluded_tokens.atlas."
+    },
+    {
+      "id": "S16",
+      "slug": "tryatlas.cc/atlas",
+      "note": "Added 2026-10-16 by round inbox-2026-10-t. Guarded by the owner or host token, never the bare shared word - see _excluded_tokens.atlas."
+    },
+    {
+      "id": "S17",
+      "slug": "atlasengine.dev/atlas-engine",
+      "note": "Added 2026-10-16 by round inbox-2026-10-t. Guarded by the owner or host token, never the bare shared word - see _excluded_tokens.atlas."
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "input": {
+    "kind": "prompt",
+    "data": {
+      "raw": "Build the first marketing landing page for our brand-new SaaS product.\n",
+      "reconstructed_ac": [],
+      "assumptions": []
+    }
+  },
+  "intent": "ui-build",
+  "directive_set": "ui",
+  "stack": null,
+  "ui_audit": {
+    "greenfield": true,
+    "components_found": [],
+    "design_tokens": {},
+    "greenfield_decision": "scaffold",
+    "audit_path": "greenfield"
+  },
+  "app_spec": {
+    "pages": [
+      "Landing"
+    ],
+    "entity_model": [
+      "SignupLead"
+    ],
+    "flow_map": {
+      "Landing": [
+        "signup-submit"
+      ]
+    }
+  },
+  "ui_design": null,
+  "ui_scaffold": null,
+  "ui_review": null,
+  "ui_polish": null,
+  "contract": null,
+  "stitch": null,
+  "self_fix": null,
+  "halts": [],
+  "persona": "senior-engineer",
+  "memory": [],
+  "plan": null,
+  "changes": [],
+  "tests": null,
+  "verify": null,
+  "outcomes": {
+    "refine": "success",
+    "memory": "blocked"
+  },
+  "questions": [
+    "@agent-directive: app-spec",
+    "> Input: Build the first marketing landing page for our brand-new SaaS product.",
+    "> Greenfield scaffold — grounding the app shape before any skeleton is planned. Derive the page-set, entity model, and flow-map from the prompt.",
+    "> 1. Continue — derive {pages, entity_model, flow_map} into `state.app_spec`",
+    "> 2. Just scaffold — skip the app spec (set `state.app_spec.bypassed = true` and go straight to scaffold)",
+    "> 3. Abort — drop this UI request",
+    "",
+    "**Recommendation: 1 — derive the spec** — a confirmed page-set keeps the multi-page scaffold coherent and is seconds of work. Caveat: flip to 2 if the prompt already pins an exact, single-screen shape."
+  ],
+  "report": ""
+}

@@ -1,0 +1,156 @@
+{
+    "_comment": "Turnaround baseline (road-to-agent-turnaround Phase 1.2/1.3). Produced by src/scripts/probe_turnaround.ts, NOT by the throwaway script that wrote agents/evidence/analysis/agent-turnaround-2026-08-30.md — see `instrument_vs_source` below, which records where the two disagree and why. EMPTY-CORPUS BEHAVIOUR, the whole of step 1.3: `empty_corpus: \"fail\"`, and the probe is deliberately NOT wired into `task ci` or any workflow. A transcript store is machine-local — `~/.claude/projects/<mangled-cwd>/*.jsonl` — so a fresh CI checkout has none, and a gate over it would be green-because-empty, which is the gate-that-scans-nothing-exits-green failure this repository names in src/config/gate-coverage.yml. Fail-closed plus local-only is the pair: the flag refuses an empty corpus rather than certifying it, and nothing schedules it where the corpus is always empty. Re-run it by hand, or from `task preflight` on a machine that has a store. THE MEASURING SESSION IS EXCLUDED, and that is correctness rather than hygiene: the first registered baseline (81.42) failed its own re-run minutes later at 81.61, because the probe was reading its own execution — API calls accumulating in the newest transcript against a user-request denominator of one. With the exclusion, two consecutive runs report 72.67 identically. `--include-current` opts back in for an offline corpus nobody is writing to.",
+    "schema_version": 1,
+    "registered_at": "2026-08-30",
+    "owner": "maintainer",
+    "review_by": "2027-02-28",
+    "instrument": "src/scripts/probe_turnaround.ts",
+    "corpus": {
+        "window": "the 10 most recently modified sessions in this package's transcript store, EXCLUDING the measuring session, read 2026-08-30",
+        "sessions": 10,
+        "user_requests": 42,
+        "api_calls": 3052,
+        "tool_calls": 3031,
+        "note": "The corpus is a MOVING WINDOW by construction — `--limit 10` over mtime — so a re-run is never the same ten sessions. That is why the baseline records the window's shape (sessions, requests, calls) alongside the ratios: a ratio that moves because the denominator changed is not a regression, and without the shape nobody can tell the two apart."
+    },
+    "baseline": {
+        "calls_per_request": 72.67,
+        "mean_batch_size": 1.01,
+        "blocking_share": 0.6202,
+        "context_floor_max": 230705
+    },
+    "directions": {
+        "calls_per_request": "REPORTED ONLY, not compared. Measured unstable twice for reasons that are not regressions: 81.42 -> 72.67 when the measuring session was excluded, then 72.67 -> 73.73 within the same afternoon because the corpus is an mtime window and concurrent sessions in the same project store slide into it. A ratchet on a number that moves when nothing changed teaches a reader to ignore the gate. The recorded value stays as the reference reading.",
+        "mean_batch_size": "UP — 1.00 is fully serial, so a HIGHER number is the improvement",
+        "blocking_share": "DOWN",
+        "context_floor_max": "DOWN"
+    },
+    "empty_corpus": "fail",
+    "regression_reader": {
+        "added_at": "2026-10-17",
+        "reason": "road-to-agent-throughput-recovery step 1.3 — `blocking_share` and `context_floor_max` read red from 2026-10-01 to 2026-10-15 with nobody reading the exit 1. `--queue-root` turns that exit 1 into one self-repair record (one per verdict shape; a later red reading increments it and stamps `last_seen`), which the prompt-time hook injects as the queue line.",
+        "invocation": "./scripts-run src/scripts/probe_turnaround --store \"<the main checkout's transcript store under ~/.claude/projects/>\" --limit 10 --against-baseline --queue-root \"$(git rev-parse --path-format=absolute --git-common-dir)/..\"",
+        "note": "Both paths are explicit because the run may start in a lane worktree: there the default store is the worktree's own empty project directory, which `empty_corpus: \"fail\"` reports as an empty corpus and queues as one, never as green. The schedule that runs this line daily is machine-local (cron, launchd or a routine on the measuring machine) and is not a tracked file; the CI exclusion in `_comment` is unchanged."
+    },
+    "instrument_vs_source": {
+        "context_floor": "AGREES. Instrument 217,385–230,705; source analysis 218,705–230,705. The upper bound is identical and the lower differs by 0.6 %, which is the strongest available evidence that the two readers parse the same store the same way.",
+        "blocking_share": "AGREES within the window difference: 60 % here, 64 % in the source.",
+        "mean_batch_size": "DISAGREES, and this is a FINDING rather than an instrument defect. The source reports 1.00 across 3,212 tool-using messages — 'not one message in the corpus carried two tool calls'. This window reports 1.01: 27 of 2,889 tool-using requests (0.93 %) carried 2–4 tool_use blocks, spread over five sessions. Parallel calls therefore DO occur, so 1.00 was a property of that window and not a floor with a mechanism behind it. Step 2.1 turns on exactly this.",
+        "calls_per_request": "DISAGREES LARGELY — 72.67 here against 42.6 in the source — and the difference is a DENOMINATOR effect, not a regression. This window contains long autonomous runs in which one user prompt drives hundreds of calls, so `user_requests` falls (42 vs 76) while `api_calls` stays comparable (3,052 vs 3,241). The metric is sensitive to session SHAPE, which is a real limitation of it as a ratchet and is recorded here rather than smoothed over: read it together with `corpus`, and treat a movement that tracks `user_requests` as no evidence at all."
+    },
+    "subsequent_readings": [
+        {
+            "read_at": "2026-08-30",
+            "reason": "road-to-turnaround-followups step 1.1 — re-read `mean_batch_size` against the 1.01 baseline after the batching obligation landed in `src/agent-src/contexts/communication/rules-auto/token-efficiency-mechanics.md` (commit af0cf0bf0, 2026-08-30 16:38:40 +0200 = 14:38:40Z).",
+            "invocation": "./scripts-run src/scripts/probe_turnaround --store ~/.claude/projects/-Users-mathiasberg-projects-galawork-galawork-packages-event4u-agent-config --limit 10 --against-baseline",
+            "invocation_note": "The roadmap's literal command carries no `--store`, and the probe defaults to `defaultStore(process.cwd())`. This reading was taken from the `drain/turnaround-followups` worktree at /private/tmp/ac-drain10, whose slug `-private-tmp-ac-drain10` names no directory — so the bare command measures ZERO sessions and exits 1 on `empty_corpus: \"fail\"`, correctly. `--store` was pointed at the store the FIRST reading measured, because a delta against a different corpus is not a delta.",
+            "corpus": {
+                "window": "the 10 most recently modified sessions in this package's transcript store, EXCLUDING the measuring session (dropped by CLAUDE_CODE_SESSION_ID 90ddc54d…, which the host exported), read 2026-08-30 ~20:20Z",
+                "sessions": 10,
+                "user_requests": 35,
+                "api_calls": 3281,
+                "tool_calls": 3266,
+                "tool_using_requests": 3237,
+                "note": "THE TEN-POST-CHANGE-SESSION PRECONDITION IS NOT MET, and this is the reading's principal finding rather than a caveat on it — risk 2 of the roadmap that ordered this step predicted exactly it. By first-transcript-timestamp, ONE of the ten sessions (4fb84fae, first 16:25:33Z) began after the obligation landed at 14:38:40Z; two more (25ee3009 13:05→18:43Z, d116c1ff 11:46→16:08Z) span the moment; the remaining SEVEN ended entirely before it. Stronger still: `grep -rl` over `~/.claude` finds the obligation's text in NO installed tree — not `~/.claude/rules/token-efficiency.md` (mtime 2026-08-25), not the marketplace plugin copy — only in two transcripts, one of which is the session that authored it. The only delivered copy is the main checkout's own projection (mtime 2026-08-30 16:39), reachable on demand via `load_context` and not otherwise. So the count of sessions that could have RECEIVED the obligation is not 'fewer than ten'; on the evidence available it is at most the one that started after 14:38:40Z, and possibly zero.",
+                "shape_addition": "`tool_using_requests` is recorded here and is NOT in the first entry's corpus block. It is added because without it the ratio is not reproducible from the entry — and the first entry demonstrates the cost: its `tool_calls: 3031` over the 2,889 tool-using requests its own § E2 reports gives 1.05, not the 1.01 it registers. The two figures came from different runs. A corpus block exists so a reader can recompute the ratio; this one can be recomputed (3266 / 3237 = 1.008959 → 1.01)."
+            },
+            "reading": {
+                "calls_per_request": 93.74,
+                "mean_batch_size": 1.01,
+                "blocking_share": 0.6641,
+                "context_floor_max": 226528
+            },
+            "delta_vs_baseline": {
+                "mean_batch_size": "NULL — 1.01 → 1.01, the pre-committed outcome. Unrounded 1.008959 against a first reading whose unrounded value was not recorded. The finer signal moved the same way and no further: multi-block requests were 27 of 2,889 (0.93 %) and are now 26 of 3,237 (0.80 %) — 24 of size 2, one of size 3, one of size 4. The step pre-committed to this being the RESULT, not a reason to repeat the reminder more loudly; that pre-commitment binds even harder here, because the corpus could not have received the reminder in the first place.",
+                "blocking_share": "+0.0439 — 0.6202 → 0.6641, which the gate reports as a REGRESSION and is why the run exits 1. DELIBERATELY NOT RE-BASELINED. It is not this step's metric, raising a baseline needs its own reason in its own change, and this is one local mtime-window reading.",
+                "context_floor_max": "-4,177 — 230,705 → 226,528, within the baseline in the gated direction (DOWN). DELIBERATELY NOT LOWERED: a ratchet is never tightened on a single local reading.",
+                "calls_per_request": "72.67 → 93.74. REPORTED ONLY, and the movement is the denominator again exactly as `directions` records: `api_calls` is comparable (3,052 → 3,281) while `user_requests` fell 42 → 35. Evidence of nothing."
+            },
+            "gate_verdict": "exit 1, on `blocking_share` alone. `mean_batch_size` passed."
+        },
+        {
+            "read_at": "2026-10-16",
+            "reason": "road-to-agent-throughput-recovery step 0.2 — the two regressions `--against-baseline` has reported since 2026-10-01 (`agents/evidence/analysis/turnaround-reading-2026-10-01.md:100` left them 'for whoever owns that number next') get an owner. This entry records the reading and the ownership; it raises and lowers no baseline.",
+            "owned_by": "road-to-agent-throughput-recovery",
+            "owned_figures": ["blocking_share", "context_floor_max"],
+            "invocation": "./scripts-run src/scripts/probe_turnaround --store ~/.claude/projects/-Users-mathiasberg-projects-galawork-galawork-packages-event4u-agent-config --limit 10 --against-baseline",
+            "invocation_note": "Run from a lane worktree, so `--store` points at the main checkout's store; the bare command would read the worktree's own (empty) project directory and exit 1 on `empty_corpus: \"fail\"`.",
+            "corpus": {
+                "window": "the 10 most recently modified sessions in the main checkout's transcript store, read 2026-10-16; the measuring session wrote to a worktree-suffixed store and is not in this window",
+                "sessions": 10,
+                "user_requests": 267,
+                "api_calls": 2912,
+                "tool_calls": 2962,
+                "tool_using_requests": 2577,
+                "blocking_tail_calls": 130,
+                "blocking_tail_minutes": 555,
+                "tool_minutes": 686,
+                "note": "Ratios recompute from this block: 2912 / 267 = 10.91; 2962 / 2577 = 1.15. `blocking_share` is computed from unrounded seconds, so the rounded minutes here give 555 / 686 = 0.8090 against the recorded 0.8091; the minutes are for reading, the share is the probe's. The cause split of the blocking tail, in minutes: sleep-poll 212, ci-wait 186, network 115, unknown 38, test 3, build 1, subagent-wait 0, mcp 0, user-wait 0 (sum 555)."
+            },
+            "reading": {
+                "calls_per_request": 10.91,
+                "mean_batch_size": 1.15,
+                "blocking_share": 0.8091,
+                "context_floor_min": 212193,
+                "context_floor_max": 244472
+            },
+            "delta_vs_baseline": {
+                "blocking_share": "+0.1889 — 0.6202 → 0.8091. REGRESSION, owned by road-to-agent-throughput-recovery from this entry on. Not re-baselined.",
+                "context_floor_max": "+13,767 — 230,705 → 244,472. REGRESSION, owned by road-to-agent-throughput-recovery from this entry on. Not re-baselined.",
+                "mean_batch_size": "1.01 → 1.15, in the gated direction (UP). Not raised: a ratchet is never tightened on a single local reading.",
+                "calls_per_request": "72.67 → 10.91. REPORTED ONLY — `user_requests` rose 42 → 267, the denominator effect `directions` names."
+            },
+            "gate_verdict": "exit 1, on `blocking_share` and `context_floor_max`."
+        },
+        {
+            "read_at": "2026-10-16",
+            "reason": "road-to-agent-throughput-recovery step 1.2 — the throughput baseline the roadmap's goal is judged against, registered here rather than in a new baseline file. It is a git reading, not a transcript reading, so it carries its own window shape and does not feed `--against-baseline`.",
+            "kind": "throughput-git",
+            "invocation": "./scripts-run src/scripts/probe_turnaround --ref 085ec41ff --git 2026-09-28..2026-10-13 — first-parent commits of `main` @ 085ec41ff, dated in Europe/Berlin; a night is 22:00–08:00, a commit before 08:00 belongs to the previous evening's night. The denominator is EVERY night in the window, so a night on which runs stalled and nothing landed stays in it. Net ticked steps = added minus removed `- [x]` lines under `agents/roadmaps/` in each commit's first-parent diff, excluding files the commit creates (a roadmap authored with checked steps is authoring, not work done). A merged change is a commit whose subject ends in `(#N)` or is GitHub's merge subject.",
+            "corpus": {
+                "window": "nights 2026-09-28 .. 2026-10-13",
+                "ref": "085ec41ff",
+                "calendar_nights": 16,
+                "nights_with_a_commit": 14,
+                "commits": 108,
+                "commits_naming_a_pr": 108,
+                "true_merge_commits": 13,
+                "net_ticked_steps": 282,
+                "net_ticked_steps_including_created_files": 306,
+                "note": "Ratios recompute from this block: 108 / 16 = 6.75 merged changes per night; 282 / 16 = 17.625 → 17.63 net ticked steps per night. Every commit in the window names a PR, so commits and merged changes coincide here; `true_merge_commits` is small because PRs land as squash commits. Same method over 2026-08-10..23: 14 nights (13 with a commit), 148 commits all naming a PR, 383 net ticked (10.6 / 27.4); over 2026-08-24..09-06: 14 nights (13), 98 commits all naming a PR, 311 net ticked (7.0 / 22.2). Counting created files too gives 794 / 420 / 306, i.e. 56.7 / 30.0 / 19.1 per calendar night — the series the roadmap's Context printed."
+            },
+            "reading": {
+                "merged_changes_per_night": 6.75,
+                "net_ticked_steps_per_night": 17.63
+            },
+            "directions": {
+                "merged_changes_per_night": "UP",
+                "net_ticked_steps_per_night": "UP"
+            }
+        },
+        {
+            "read_at": "2026-10-21",
+            "reason": "road-to-a-step-that-costs-what-it-changes step 0.2 — the per-STEP baseline its Goal is read against. Thresholds were pre-registered (that roadmap's D14) in a commit before this reading.",
+            "owned_by": "road-to-a-step-that-costs-what-it-changes",
+            "invocation": "./scripts-run src/scripts/probe_turnaround --steps --limit 316 --store <every ~/.claude/projects store of this repository, comma-separated: the main checkout's and each worktree's>",
+            "invocation_note": "316 is the number of transcripts across those stores modified in the 7 days before the reading, subagent transcripts under <session>/subagents/ included. 75 of the 79 transcripts that close a roadmap step are subagent files, which is why the session files alone read 13 steps.",
+            "corpus": {
+                "window": "the 7 days to 2026-10-21, every store of this repository, measuring session excluded",
+                "transcripts": 316,
+                "closed_steps": 75
+            },
+            "reading": {
+                "step_p50_minutes": 4.2,
+                "step_p90_minutes": 33.6,
+                "share_by_class": { "model": 0.303, "change": 0.028, "verify": 0.039, "ceremony": 0.095, "wait": 0.535, "refusal": 0.0, "unknown": 0.0 },
+                "steps_by_change_class": { "R0": 4, "R1": 5, "R2": 30, "R3": 36 },
+                "p50_minutes_by_change_class": { "R0": 2.1, "R1": 2.7, "R2": 7.7, "R3": 0.1 }
+            },
+            "limits": "A step runs from the previous close in the same transcript, so a subagent that ticks several boxes in a row gives the work to the first and near-zero intervals with no edited path to the rest; those classify R3 by upward resolution, which is why the R3 p50 is 0.1 min and the R3 count is high. The anatomy measures time inside the transcript that closes the step; the orchestrating session's review rounds, PR and CI wait around a subagent's step are not in it.",
+            "directions": {
+                "step_p50_minutes": "DOWN",
+                "ceremony_share": "DOWN"
+            }
+        }
+    ]
+}

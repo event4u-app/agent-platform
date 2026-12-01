@@ -28,7 +28,7 @@ import { ROOT, declaredGraph, nxBinary } from "./nx-graph.mjs";
 import { PRODUCTS, presentProducts, skippedNote } from "./products.mjs";
 
 /** The ci.yml job that runs each product's checks. */
-export const CI_JOBS = { "agent-switch": "switch", "agent-nexus": "nexus" };
+export const CI_JOBS = { "agent-switch": "switch", "agent-nexus": "nexus", "agent-config": "config" };
 
 const NO_PRODUCT = [/^[^/]+\.md$/, /^agents\//];
 
@@ -105,8 +105,9 @@ export function verdict(needs, selected, products = PRODUCTS) {
 }
 
 function git(...args) {
-  const r = spawnSync("git", args, { cwd: ROOT, encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed:\n${r.stderr}`);
+  // An import adds tens of thousands of paths: more than the 1 MiB default buffer.
+  const r = spawnSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed:\n${r.error?.message ?? r.stderr}`);
   return r.stdout;
 }
 
@@ -116,6 +117,7 @@ function nxAffected(base, head) {
   const r = spawnSync(bin, ["show", "projects", "--affected", `--base=${base}`, `--head=${head}`, "--json"], {
     cwd: ROOT,
     encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
     shell: process.platform === "win32",
     env: { ...process.env, NX_DAEMON: "false", NX_NO_CLOUD: "true", NX_TUI: "false" },
   });

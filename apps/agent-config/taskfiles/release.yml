@@ -1,0 +1,141 @@
+version: '3'
+
+tasks:
+  # Prove the release's own first read works, before anything else runs.
+  #
+  # `task release` step 2 of 10 is `task release-prepare`, whose `sync` step
+  # reads `agents/settings/.agent-settings.yml`. That file is gitignored local
+  # state: no CI job sees it, no fixture covers it, and a file the reader
+  # chokes on is discovered only by running a release — after the version bump,
+  # with package.json, the manifests and the CHANGELOG already rewritten.
+  # 15.0.0 hit exactly that on 47 duplicate mapping keys.
+  #
+  # `--dry-run` so the probe cannot write (the release asserts a clean tree
+  # moments later, and a probe that dirtied it would fail the check it is
+  # standing in front of). Drift is not a failure — the sync exits 0 whether or
+  # not the file is in step with the template, so this fires only on a file
+  # that cannot be READ. A gate that also fired on ordinary drift would fire on
+  # nearly every release and be switched off inside a month.
+  #
+  # stdout to /dev/null because a dry-run prints the drift diff; the diagnosis
+  # goes to stderr and survives.
+  #
+  # A Taskfile step rather than a guard inside release.ts: that file is 1826
+  # lines against a 1500-line shrink-only budget, so wiring three lines into
+  # `main()` would need a governance exception for a check that costs nothing
+  # here and runs at the same moment.
+  # The same existence test `sync-agent-settings` uses, for the same reason: on
+  # a fresh clone with no settings file the release skips the sync, so a probe
+  # that blocked there would refuse a release the sync would not have run at
+  # all. Both locations, because the script resolves canonical-first.
+  _settings-readable:
+    internal: true
+    silent: true
+    cmd: |
+      if [ -f agents/settings/.agent-settings.yml ] || [ -f .agent-settings.yml ]; then
+        ./scripts-run src/scripts/sync_agent_settings --dry-run --quiet > /dev/null
+      fi
+
+  release:
+    desc: |
+      Release a new version end-to-end with auto-detected bump (the
+      interactive/local entry point — for the unattended alternative, label
+      a PR `release` and merge it; see .github/workflows/release.yml and
+      ADR-113). Auto-detects major/minor/patch from Conventional Commits
+      since the last tag (feat!: → major, feat: → minor, fix:/perf: →
+      patch). Runs src/scripts/release.ts, which bumps package.json +
+      marketplace.json + CHANGELOG, opens a release PR, waits for checks,
+      merges, tags main, and creates a GitHub Release. The tag push
+      triggers publish-npm.yml. Pass --yes to skip the confirmation prompt,
+      --no-wait to merge without waiting for CI, or --dry-run to preview
+      without touching git/gh. Usage:
+      task release                     # interactive, auto-detect
+      task release -- --dry-run        # preview only
+      task release -- --yes --no-wait  # non-interactive
+    interactive: true
+    cmds:
+      - task: _settings-readable
+      - ./scripts-run src/scripts/release {{.CLI_ARGS}}
+
+  release:verify:
+    desc: |
+      Run every release-PR assertion that can run locally, BEFORE anything is
+      pushed. Derived from src/config/release-gate-locality.yml, which
+      tests/scripts/release_gate_locality.test.ts keeps in step with
+      .github/workflows/release-validation.yml — so a new release-validation job
+      cannot land without either a local command here or a declared, classified
+      reason it has none. Run it before `task release`; a failure here costs one
+      local edit, the same failure on the release PR costs a branch, a PR and a
+      CI run. Usage:
+      task release:verify
+      task release:verify -- --version 14.17.0
+      task release:verify -- --list
+    cmds:
+      # This is the documented "run it before `task release`" command, so the
+      # local-state probe belongs here too — otherwise the pre-check reports
+      # green for a release that dies at step 2.
+      - task: _settings-readable
+      - ./scripts-run src/scripts/release_verify {{.CLI_ARGS}}
+
+  release:drill:
+    desc: |
+      Exercise the release step machinery (checkout → push → PR → checks →
+      merge → tag → GitHub Release) against a SIMULATED git/gh world — no
+      network, no git mutation, no spend. Runs the real execute() through
+      every measured failure mode (rejected push, BEHIND head, merge race,
+      hard merge failure, failing checks) plus the happy path. Run it after
+      touching src/scripts/release.ts, before trusting a live release. The
+      same scenarios run in CI via tests/scripts/release_drill.test.ts.
+    cmd: ./scripts-run src/scripts/release_drill
+
+  release:major:
+    desc: |
+      Force a major release (X+1.0.0) overriding auto-detect. Same
+      pipeline and flags as `task release`. Usage:
+      task release:major
+      task release:major -- --dry-run
+    interactive: true
+    cmd: ./scripts-run src/scripts/release --as major {{.CLI_ARGS}}
+
+  release:minor:
+    desc: |
+      Force a minor release (X.Y+1.0) overriding auto-detect. Same
+      pipeline and flags as `task release`. Usage:
+      task release:minor
+      task release:minor -- --dry-run
+    interactive: true
+    cmd: ./scripts-run src/scripts/release --as minor {{.CLI_ARGS}}
+
+  release:patch:
+    desc: |
+      Force a patch release (X.Y.Z+1) overriding auto-detect. Same
+      pipeline and flags as `task release`. Usage:
+      task release:patch
+      task release:patch -- --dry-run
+    interactive: true
+    cmd: ./scripts-run src/scripts/release --as patch {{.CLI_ARGS}}
+
+  release:version:
+    desc: |
+      Release an exact pinned version (e.g. to jump past a yanked
+      version). Pass the target X.Y.Z as the first positional arg. Same
+      pipeline and flags as `task release`. Usage:
+      task release:version -- 2.0.0
+      task release:version -- 2.0.0 --dry-run
+    interactive: true
+    cmd: ./scripts-run src/scripts/release --version {{.CLI_ARGS}}
+
+  npm:login:
+    desc: |
+      Open the interactive npm login flow scoped to the @event4u org
+      against the public registry. Web-auth (browser) + 2FA. Verifies
+      with `npm whoami` and prints the org access list afterwards.
+      Required for manual npm publishing fallback; routine releases run
+      through publish-npm.yml on tag push. Usage:
+      task npm:login
+    cmds:
+      - npm login --scope=@event4u --registry=https://registry.npmjs.org
+      - cmd: npm whoami
+      - cmd: npm access list packages @event4u
+
+

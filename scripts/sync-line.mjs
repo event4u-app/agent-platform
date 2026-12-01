@@ -43,6 +43,8 @@ const SWITCH_REPO_WIDE = [".github/workflows", "SECURITY.md", "package-lock.json
  *               comes (D5).
  * inert         paths that move with the line but do nothing below <dir>
  *               (GitHub reads .github/ at the root only); named on each run.
+ * ported        inert paths the platform derives root files from by a script;
+ *               a run that brings a change to one names the script to re-run.
  * overlay       files the platform owns inside <dir>, from a platform path,
  *               written by every join.
  * manifest      where the join records what came, for the parity test.
@@ -56,11 +58,14 @@ export const LINES = [
     branch: "main",
     dir: "apps/agent-config",
     tagNamespace: "legacy/config",
-    // AC keeps its own npm lockfile until the cutover (D2); its workflows are
-    // ported by hand as config-*.yml (4.5).
-    repoWide: [".github/workflows"],
+    // AC keeps its own npm lockfile until the cutover (D2). Its workflow files
+    // come along inert: AC's own gates read them from its package root, and
+    // scripts/port-config-workflows.mjs derives .github/workflows/config-*.yml
+    // from them (4.5).
+    repoWide: [],
     agentsPolicy: "keep",
     inert: [".github"],
+    ported: { paths: [".github/workflows"], by: "node scripts/port-config-workflows.mjs --write" },
     overlay: { "project.json": "scripts/import/agent-config.project.json" },
     manifest: "tests/fixtures/imported/agent-config.json",
   },
@@ -114,7 +119,8 @@ function move(oldTip, line) {
   out.tree = buildTree((env) => {
     git(["read-tree", "--empty"], { env });
     git(["read-tree", `--prefix=${line.dir}/`, oldTip], { env });
-    const rootOnly = git(["ls-files", "-z", "--", ...line.repoWide.map((p) => `${line.dir}/${p}`)], { env });
+    // An empty pathspec would name every file.
+    const rootOnly = line.repoWide.length ? git(["ls-files", "-z", "--", ...line.repoWide.map((p) => `${line.dir}/${p}`)], { env }) : "";
     if (rootOnly) git(["update-index", "--force-remove", "-z", "--stdin"], { env, input: rootOnly });
     out.stripped = relative(rootOnly);
     if (line.agentsPolicy === "keep") return;
@@ -343,7 +349,7 @@ function main(argv) {
     }
     const conflicts = join(line, moved, base, oldTip);
     if (base) {
-      const byHand = git(["diff", "--name-only", trailerOf(base), oldTip, "--", ...line.repoWide]);
+      const byHand = line.repoWide.length ? git(["diff", "--name-only", trailerOf(base), oldTip, "--", ...line.repoWide]) : "";
       if (byHand) console.log(`${line.id}: port by hand: ${byHand.split("\n").join(", ")}`);
     } else {
       const { stripped } = move(oldTip, line);
@@ -353,6 +359,8 @@ function main(argv) {
       const range = base ? ["diff", "--name-only", trailerOf(base), oldTip] : ["ls-tree", "-r", "--name-only", oldTip];
       const inert = listOf(git([...range, "--", ...line.inert])).filter((p) => !line.repoWide.some((w) => p === w || p.startsWith(`${w}/`)));
       if (inert.length) console.log(`${line.id}: inert below ${line.dir}: ${inert.join(", ")}`);
+      const ported = inert.filter((p) => line.ported?.paths.some((w) => p === w || p.startsWith(`${w}/`)));
+      if (ported.length) console.log(`${line.id}: ported to the root, re-run ${line.ported.by}: ${ported.join(", ")}`);
     }
     if (conflicts.length) {
       console.error(

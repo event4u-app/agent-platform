@@ -319,6 +319,7 @@ test("a line of a second source is imported with its tracked agents tree, its lo
 
   assert.deepEqual(files(f.platform, "HEAD", "apps/agent-config"), [
     "apps/agent-config/.github/dependabot.yml",
+    "apps/agent-config/.github/workflows/ci.yml",
     "apps/agent-config/.gitignore",
     "apps/agent-config/SECURITY.md",
     "apps/agent-config/agents/evidence/run.md",
@@ -337,15 +338,16 @@ test("a line of a second source is imported with its tracked agents tree, its lo
   assert.deepEqual(git(f.platform, "tag").split("\n").sort(), ["legacy/config/1.0.0", "legacy/config/1.1.0", "legacy/switch/1.0.0"]);
   assert.equal(git(f.platform, "status", "--porcelain"), "", "the worktree follows HEAD");
   assert.match(git(f.platform, "log", "--follow", "--format=%s", "--", "apps/agent-config/src/cli.ts"), /^config$/m);
-  assert.match(r.stdout, /config: left at the old root, port by hand: \.github\/workflows\/ci\.yml/);
-  assert.match(r.stdout, /config: inert below apps\/agent-config: \.github\/dependabot\.yml/);
+  assert.doesNotMatch(r.stdout, /left at the old root/, "agent-config leaves nothing at its old root");
+  assert.match(r.stdout, /config: inert below apps\/agent-config: \.github\/dependabot\.yml, \.github\/workflows\/ci\.yml/);
+  assert.match(r.stdout, /config: ported to the root, re-run node scripts\/port-config-workflows\.mjs --write: \.github\/workflows\/ci\.yml/);
 
   const manifest = JSON.parse(git(f.platform, "show", `HEAD:${MANIFEST}`));
   assert.equal(manifest.oldTip, git(f.ac, "rev-parse", "main"));
   assert.equal(manifest.sourceFiles, 13);
-  assert.deepEqual(manifest.stripped, [".github/workflows/ci.yml"]);
+  assert.deepEqual(manifest.stripped, []);
   assert.deepEqual(manifest.dropped, []);
-  assert.equal(manifest.files, 12);
+  assert.equal(manifest.files, 13);
   assert.deepEqual(manifest.platformFiles, ["project.json"]);
 });
 
@@ -370,15 +372,17 @@ test("catch-up of the second source brings its commits into its module only", ()
   const r = syncConfig(f);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(git(f.platform, "diff", "--name-only", before, "HEAD").split("\n"), [
+    "apps/agent-config/.github/workflows/ci.yml",
     "apps/agent-config/agents/evidence/later.md",
     "apps/agent-config/src/cli.ts",
     MANIFEST,
   ]);
-  assert.match(r.stdout, /config: port by hand: \.github\/workflows\/ci\.yml/);
+  assert.doesNotMatch(r.stdout, /port by hand/);
+  assert.match(r.stdout, /config: ported to the root, re-run node scripts\/port-config-workflows\.mjs --write: \.github\/workflows\/ci\.yml/);
   assert.ok(git(f.platform, "tag").split("\n").includes("legacy/config/1.2.0"));
   const manifest = JSON.parse(fs.readFileSync(path.join(f.platform, MANIFEST), "utf8"));
   assert.equal(manifest.oldTip, git(f.ac, "rev-parse", "main"));
-  assert.equal(manifest.files, 13);
+  assert.equal(manifest.files, 14);
   assert.equal(syncConfig(f, "--check").status, 0);
   assert.equal(sync(f, "--check").status, 0, "the old lines are still complete");
 });

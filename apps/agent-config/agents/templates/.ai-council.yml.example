@@ -1,0 +1,632 @@
+# --- AI Council (external second-opinion network) ---
+#
+# WHERE THIS FILE GOES: copy it to the USER-GLOBAL path
+#   ~/.event4u/agent-config/settings/.ai-council.yml
+# and edit it there. This is the ONLY location the council reads (ADR-104,
+# superseding ADR-093) — one global file serves every project, worktree,
+# and CWD. Do NOT place it in a project's `agents/` tree: the project tree
+# is never searched and a `.ai-council.yml` found there is ignored. The
+# only other accepted source is an explicit absolute path in the
+# `$AI_COUNCIL_CONFIG` env var (tests / power users).
+#
+# When enabled, the /council command lets the agent poll independent
+# external models (Anthropic, OpenAI, Gemini, xAI, Perplexity) for a
+# neutral critique of a roadmap, diff, prompt, or file set. Council
+# members never see the host agent's reasoning — only the artefact + a
+# neutral system prompt.
+#
+# Tokens are NEVER stored here. Keys live in 0600 files under
+# ~/.event4u/agent-config/<provider>.key (installed via
+#   bash scripts/install_anthropic_key.sh
+#   bash scripts/install_openai_key.sh
+# for providers with an installer) or in environment variables. The
+# legacy ~/.config/agent-config/<provider>.key tree is read as a
+# fallback. The `api_key_ref:` field below points at one of those —
+# never at the raw secret. See docs/contracts/ai-council-config.md for
+# the full schema.
+#
+# Cost note: a consultation is billed only when it resolves to the metered
+# `api` rung. A vendor CLI under your subscription is preferred whenever one
+# resolves, so the common case costs nothing per token — run
+# `agent-config council status` to see the resolved transport and billing class
+# per member before invoking.
+#
+# This block used to end "the /council command always asks before invoking,
+# even under autonomy: on". That was already untrue when ADR-230 replaced the
+# unconditional ask with a three-case bound, and ADR-279 has since removed the
+# last case that asked. The command does not ask; it shows the estimate as
+# information. What bounds a billable run is a ceiling you set below — and
+# with nothing set, nothing bounds it.
+
+# Master switch (true, false). REQUIRED — the loader has no default for it,
+# so this file's value is the only value.
+#
+# This example ships `true`, and two members below ship `enabled: true`.
+# That is deliberate: the file's job is to be a WORKING starter, and a
+# starter that consults nobody teaches nothing. But be clear about what
+# copying it means — installing a key is not the same as wanting the agent
+# to spend money on it, so review the `members:` block before you copy,
+# and set `enabled: false` on anything you do not want called.
+#
+# `agent-config doctor --check detection` shows, per provider, what this
+# machine detected AND whether it is allowed to spend — so the gap between
+# "could work" and "may spend" is visible rather than mysterious.
+enabled: true
+
+# Per-invocation defaults.
+defaults:
+  # There is NO transport-mode setting, deliberately.
+  #
+  # Transport is resolved per machine per invocation — `cli → api →
+  # unavailable`, and an airgapped host forces the `api` rung. A vendor CLI
+  # under your subscription is preferred whenever one resolves with a
+  # credential, so the free transport wins without anybody configuring it.
+  #
+  # It used to be `defaults.mode`, with a per-member override. The default was
+  # flipped to CLI-first, but a default only fires on an ABSENT key: every
+  # config that had spelled the key out — which this template did, and which
+  # the setup wizard wrote — kept its old `api` value and went on paying per
+  # token while a paid-for subscription CLI sat unused on the same machine.
+  # A knob whose stale value silently costs money is worse than no knob.
+  #
+  # A file that still carries `mode:` (here or under a member) loads fine; the
+  # key is ignored and `agent-config council status` lists it as ignored so you
+  # can delete it. To pin one transport for ONE run — including the free,
+  # key-free `manual` copy-paste loop — pass `--mode-override` on the
+  # invocation. That is a flag, not a setting: it cannot go stale.
+  #
+  # `agent-config council status` prints the resolved transport and the billing
+  # class per member, which is the only honest answer to "will this cost money".
+
+  # Default number of debate rounds per /council invocation.
+  #
+  # Round 1 sees the artefact alone. Round 2+ sees the artefact plus
+  # anonymised critiques from the previous round (provider/model
+  # identity stripped per the neutrality Iron Law). Applies identically
+  # to api and manual transports — manual mode runs round 1 across all
+  # members, the host agent consolidates, then round 2 starts with the
+  # anonymised round-1 critiques folded in.
+  #
+  # Default is 2 so council members critique each other at least once
+  # before convergence. The agent does NOT ask "how many rounds?" when
+  # the requested rounds <= min_rounds; pass `rounds:N` on the
+  # invocation (or `--rounds N` to the CLI) to override.
+  min_rounds: 2
+
+  # Higher floor for deep-reasoning artefacts (architecture review,
+  # refactoring proposals, bug-diagnosis runs). Activated when the
+  # consuming rule, skill, or command declares `council_depth: deep`
+  # in its frontmatter, or the user passes `--depth deep` to the CLI.
+  # Effective rounds = max(deep_min_rounds, min_rounds), so this floor
+  # is monotonic — lowering it below `min_rounds` has no effect.
+  # Standard tasks keep `min_rounds`; cost rises only when an artefact
+  # opts in. Set to `min_rounds` to disable the deep tier.
+  deep_min_rounds: 3
+
+  # Per-member output-token budget passed to every API call. The CLI
+  # `--max-tokens` flag overrides this on a single invocation; the
+  # cost estimator uses the same value as its worst-case ceiling.
+  # `0` means "unlimited" — internally widened to the safe provider
+  # ceiling (16384) because Anthropic rejects max_tokens=0. This
+  # template ships a right-sized 4096 as a cost lever: council member
+  # positions rarely exceed it, and the estimator uses this value as
+  # its worst-case ceiling, so a tight default stops the pre-flight
+  # gate over-charging. Raise per-run with `--max-tokens`, bump here
+  # for consistently long syntheses, or set `0` for the full ceiling.
+  max_output_tokens: 4096
+
+  # Retention for `agents/council-sessions/` audit folders. Sessions
+  # older than this are pruned automatically on the next `save()`.
+  # `0` disables pruning (keep forever — disk grows unbounded).
+  session_retention_days: 7
+
+  # Reserved by Phase 0, wired in Phase 7 (/council debate). Maximum
+  # number of debate rounds before the orchestrator refuses to continue
+  # even with --auto-continue. Progressive-disclosure cost gate fires
+  # between every round regardless.
+  debate_max_rounds: 4
+
+# Hard cost ceiling per /council invocation. The orchestrator pauses
+# before any member whose projected spend would breach a cap and asks
+# the user to continue. Each `0` disables that single cap; other caps
+# still apply.
+#
+# Applies to BILLABLE members only. Billing follows the PROVIDER and its
+# credential, never the transport name: `mode: manual` never bills, and
+# `mode: cli` is billable=False for the VENDOR-OFFICIAL CLIs (anthropic,
+# openai, gemini — subscription auth), but stays billable=True for the
+# COMMUNITY wrappers (xai, perplexity), whose CLIs consume the same paid
+# API key as `mode: api`. So `max_total_usd` does NOT gate a vendor CLI
+# member and DOES still gate an xai / perplexity member on any transport.
+# Vendor-CLI subscription quotas are guarded by `cli_call_budget` below.
+#
+# Prices come from agents/.agent-prices.md (gitignored, refreshed weekly
+# by `python3 scripts/update_prices.py`; bootstrapped from
+# scripts/ai_council/_default_prices.py on first run).
+#
+# These ship at 0 — no ceiling on tokens or money unless you set one
+# (ADR-279). `max_calls` is NOT a ceiling on money: it bounds fan-out per
+# invocation, so it keeps its value. To get a bound back, replace a 0 with the
+# figure you want; the units are TOKENS for the first two and US DOLLARS for
+# `max_total_usd`.
+#
+# If you copied this file before 2026-10-06 it carries 500000 / 200000 / 20.0
+# explicitly. Those are YOUR figures now and nothing rewrites them — delete the
+# lines to become unbounded, or keep them to stay bounded.
+cost_budget:
+  max_input_tokens: 0
+  max_output_tokens: 0
+  max_calls: 50
+  max_total_usd: 0.0
+
+# Phase 8 — Debate cost-visibility + hard refusal cap.
+#
+# `max_cost_usd` is the unconditional refusal cap. When the pre-flight
+# high-end estimate (expected × 1.20 over-run buffer) exceeds the cap,
+# `/council debate` refuses to start — the user must lower `--rounds`,
+# drop members, or raise the cap explicitly. No --proceed-anyway override.
+#
+# It ships at 0 — disabled, per ADR-279. Set a USD figure to get the refusal
+# back. The between-round confirmation below is a separate control and is NOT
+# a money ceiling: it stays on whatever this is set to.
+#
+# `cost_disclosure.mode` ∈ {"always", "above_threshold", "off"}:
+#   always           — emit the disclosure block before every debate.
+#   above_threshold  — emit only when expected_usd > threshold_usd.
+#   off              — power-user opt-out; the refusal cap still fires.
+# `cost_disclosure.show_per_member` toggles the per-member breakdown.
+#
+# Per-lens override for analysis / default (cheap lenses default to off):
+#   lenses:
+#     analysis:
+#       cost_disclosure:
+#         mode: above_threshold
+#         threshold_usd: 0.50
+debate:
+  max_cost_usd: 0.00
+  cost_disclosure:
+    mode: always
+    threshold_usd: 1.00
+    show_per_member: true
+
+# Per-day call-count guard for `mode: cli` / `mode: auto` members. The
+# standard `cost_budget` block skips CLI calls because they are
+# billable=False — but provider subscriptions still carry their own quotas
+# (Claude Pro 5h windows, ChatGPT Plus message caps, Gemini free-tier
+# per-day limits). The loader SHIPS EVERY known provider populated at
+# 50/day by default (road-to-always-on-orchestration Phase 3.4) — a config
+# that omits this block entirely, or omits one provider from the map
+# below, still gets that floor for the missing entries. It is a GUARD
+# against an always-on `auto` default silently exhausting a subscription's
+# plan quota, not a brake — override a provider explicitly to tighten it
+# (worked example below) or loosen it further.
+#
+# Counter state persists at ~/.event4u/agent-config/cli-calls.json
+# with daily UTC reset. Wired by Phase 1 of the CLI-transport roadmap.
+#
+# The three entries below TIGHTEN the 50/day floor, deliberately: `mode:
+# auto` prefers the cli rung, so a config that consults heavily wants a
+# number sized to its own worst case, not the generic guard. Sized from
+# the worst case one invocation can cost — a deep debate is at most
+# `debate_max_rounds` (4) calls per member — so 24 permits roughly six
+# full deep debates per provider per day before the guard fires. That is
+# well inside a Pro-tier window while still bounding a runaway loop, and
+# failures count too (a wedged CLI cannot burn the whole budget retrying).
+# Gemini's free tier is the tightest, hence the lower cap. xai and
+# perplexity are left unlisted here and so keep the loader's 50/day floor —
+# raise or lower any of the five if you consult heavily or want a tighter
+# rein; `council:quota` reports usage and `council:quota --reset` clears
+# the day.
+cli_call_budget:
+  max_calls_per_day:
+    anthropic: 24
+    openai: 24
+    gemini: 16
+  # Warn once usage crosses this fraction of a cap (0..1).
+  warn_at: 0.8
+
+# Mid-flight cli -> api fallback. When a CLI call fails partway through a
+# pass, the seat can retry once on that provider's metered api rung instead
+# of being lost. The classes where the CLI provably never reached the
+# provider (missing binary, rejected auth, unsupported CLI, unservable
+# model) fall through unconditionally; a timeout or a 5xx NEVER does, under
+# any setting, because a half-completed call must not be paid for twice.
+#
+# `api_on_quota` is the one BILLING-CLASS decision in that design, which is
+# why it is a key and not a rule. Both quota shapes are safe to retry — the
+# local `cli_call_budget` cap refuses before anything is sent, and a
+# provider plan quota is rejected at the request boundary — so the question
+# is not double spend, it is that an unmetered subscription call becomes a
+# USD one. Off by default; the retry still passes the `cost_budget` gates
+# above. Turn it on if you would rather keep the seat than keep the $0.
+fallback:
+  api_on_quota: false
+
+# Quorum for a council pass to CONCLUDE (road-to-always-on-orchestration
+# Phase 3.3). Default "majority" resolves to ceil(n / 2) enabled members —
+# a SIMPLE majority, deliberately not "more than half": at n=2 that is
+# 1-of-2, because requiring 2-of-2 turns any single absent member into a
+# deadlocked release gate. Below quorum the pass is `inconclusive` and, at
+# a release gate, HOLDS for a human — never silently downgraded to
+# advisory. Set an explicit integer to require a fixed count instead:
+#
+#   quorum: 2
+#
+# See docs/contracts/ai-council-config.md § Quorum for the full resolver
+# contract and the manifest.json / rendered-report fields it feeds.
+quorum: majority
+
+# Per-member configuration — you decide what may spend; detection tells
+# you what is already here.
+#
+# DON'T hand-audit this block. Run:
+#
+#   agent-config doctor --check detection
+#
+# It reports, per provider: detected · authenticated · auth source ·
+# billing class · enabled-in-config, the transport `mode: auto` would
+# pick, and a one-line fix for anything unusable. Everything a comment
+# here used to have to explain — which binary, whether a key resolves,
+# whether the CLI is logged in, whether spend is metered or on your
+# subscription — that command answers against YOUR machine.
+#
+# What stays your call is the last column: `enabled`. Detection reports
+# capability; it never grants permission. A provider can be fully
+# detected and still sit at `enabled: false`, and that is a recorded
+# decision, not a misconfiguration — `doctor` prints the exact one-line
+# edit when you want to change it.
+#
+# The three fields:
+#   model:        which model receives the query.
+#   api_key_ref:  a 0600 key file (`file:<name>` — relative paths resolve
+#                 under ~/.event4u/agent-config/, legacy
+#                 ~/.config/agent-config/ read as a fallback) or an env
+#                 var (`env:<VAR>`). Raw keys here are a hard validation
+#                 error. Optional: it is the credential for the metered `api`
+#                 fallback rung. Absent, that rung is simply unavailable and
+#                 the member needs a working CLI. Not needed for cli /
+#                 manual / auto (those may authenticate via the CLI).
+#   mode:         overrides defaults.mode for this member only.
+#   binary:       absolute path to the provider's CLI — only valid when
+#                 the effective mode is `cli` or `auto`. Omit it and the
+#                 default binary name is resolved on $PATH.
+#
+# --- Low-impact fast-path opt-in (Phase 11, default OFF) ---
+# `decision_resolution.classes.low_impact.mode` (see below) defaults
+# to `agent` — low-impact questions resolve on the host and the
+# council never sees them. Routing low-impact to the council is an
+# EXPLICIT TWO-KNOB OPT-IN:
+#   1. flip the class to `mode: council` in `decision_resolution`
+#   2. set `participate_low_impact: true` on each member that should
+#      run on the fast-path (default `false`, per-member opt-in)
+# Missing either knob → fast-path stays unavailable; the loader
+# warns and the resolver falls back to `agent` (or escalates to the
+# user when confidence is below the threshold). See
+# docs/contracts/ai-council-config.md § "Low-impact council opt-in"
+# for the worked example, validation behaviour, and transparency
+# markers.
+members:
+  anthropic:
+    # `sonnet` is a vendor ALIAS, not a version. `claude --help` documents
+    # 'fable', 'opus' and 'sonnet' as "an alias for the latest model" in their
+    # band, so this line cannot go stale the way a dated id can — the same
+    # property `codex-default` gives the openai member below.
+    #
+    # Until 2026-08-22 this read a dated, several-generation-old id: an enabled
+    # member of a quality council pinned in a template nobody re-reads, with
+    # nothing in the file able to notice. Read from the provider's own CLI
+    # surface, never from recall.
+    #
+    # A member on an alias or a sentinel needs no `verified_at:` — see the
+    # disabled members below for the stamped form.
+    enabled: true
+    model: sonnet
+    api_key_ref: file:anthropic.key
+    # binary: /usr/local/bin/claude      # only valid when mode == cli
+    # Reasoning effort of the CLI seat: low | medium | high. Absent → the
+    # lens default (debate high; pr/design/analysis medium; else low).
+    # `council run --effort <level>` overrides it for one invocation.
+    # effort: low
+    # Phase 7 — size-fit downgrade ladder (smallest → largest). The
+    # active `model:` above must appear on this list. When the size
+    # classifier flags a request as oversized, it suggests the next
+    # rung *down*; the top rung is the default for complex prompts.
+    model_ladder:
+      - haiku
+      - sonnet
+      - opus
+    # Prompt caching (GA — no beta header) is ON by default: the stable
+    # system + artefact prefix is sent as a cache-controlled block, so
+    # members 2..N in a round (and round-2+ within the 5-min TTL) read
+    # it at ~0.1x input cost. Kill-switch — uncomment to disable:
+    # prompt_cache: false
+    # Phase 4 (road-to-cache-economy) — TTL tier for both breakpoints.
+    # '5m' is the permanent default; do NOT set '1h' without first
+    # confirming the falsification condition in
+    # docs/contracts/ai-council-config.md § prompt_cache.ttl.
+    # prompt_cache:
+    #   ttl: 5m
+    # Phase 11 — opt this member in to the lightweight-QA fast-path.
+    # Only opted-in members run when a `low_impact` question routes
+    # to `council`. Loader default is false, and this example ships
+    # false to match: the fast-path bypasses the standard fan-out, so
+    # pre-flipping a consent knob on the user's behalf is exactly the
+    # thing the master-switch note above warns against. The OTHER knob
+    # (`decision_resolution.classes.low_impact.mode`) also defaults to
+    # `agent`, so the fast-path stays unavailable until you flip both.
+    participate_low_impact: false
+
+  openai:
+    enabled: true
+    # `codex-default` — the vendor-default SENTINEL, not a model id. It passes
+    # NO `--model` flag, so the codex CLI applies whatever the subscription
+    # currently serves.
+    #
+    # This shipped as `gpt-4o` and that value did not select a model, it
+    # disabled the seat: a subscription-authed (ChatGPT) account answers
+    # `400 invalid_request_error` for `gpt-4o`, `gpt-5` and `gpt-5.1-codex`
+    # alike — all three are on `CODEX_MEASURED_UNSERVABLE`. The deny-list now
+    # refuses such a pin before it spends quota, which makes the failure loud
+    # rather than silent; it does not make a freshly seeded config WORK. Only
+    # not shipping a pin does that.
+    #
+    # On the api transport the sentinel resolves to the client's own default,
+    # so one value stays correct whichever transport a member resolves to. Pin
+    # a real id here if you are on api and want a specific model — a set value
+    # always passes through verbatim and is never rewritten.
+    model: codex-default
+    api_key_ref: file:openai.key
+    #
+    # SWITCHING THIS MEMBER TO SUBSCRIPTION AUTH? THE `model:` ABOVE MUST GO.
+    #
+    # `mode: cli` routes this member through the `codex` CLI on a ChatGPT
+    # account, and that transport refuses an explicitly pinned model. Measured
+    # 2026-08-15, every candidate tried — `gpt-4o`, `gpt-5`, `gpt-5.1-codex` —
+    # came back with:
+    #
+    #   400 invalid_request_error: The '<model>' model is not supported when
+    #   using Codex with a ChatGPT account.
+    #
+    # Omitting `--model` answered normally, so the working configuration is NO
+    # pin. The CLI publishes no list of models it does accept, which is why
+    # this note names what was refused rather than what to switch to. A member
+    # left pinned here fails every call and, before the pre-flight check
+    # landed, did so while the pass still printed a quorum line.
+    #
+    # So the subscription form of this member is:
+    #
+    #   openai:
+    #     enabled: true
+    #     mode: cli                      # ChatGPT Plus/Pro via the Codex CLI — free
+    #     model: codex-default           # the sentinel: let the CLI choose
+    #     # no api_key_ref, no model_ladder — both are API-transport concepts
+    #
+    # binary: /usr/local/bin/codex       # only valid when mode == cli
+    #
+    # Phase 7 — size-fit downgrade ladder (smallest → largest). API transport
+    # only: the ladder picks a smaller MODEL, and the CLI transport has no
+    # model to pick. The active `model:` above must appear on this list.
+    model_ladder:
+      - gpt-4o-mini
+      - gpt-4o
+      - gpt-4.1
+    # See the anthropic member above — ships false, loader default false.
+    participate_low_impact: false
+
+  gemini:
+    enabled: false
+    # HONEST NULL, not a probe result (road-to-admissible-council-seats 1.2).
+    # `council:status` prints this line, so the seat is no longer silently off.
+    disabled_reason: >-
+      honest null 2026-09-07 — the CLI headless contract could not be
+      established: the free tier on the probing machine fails with
+      IneligibleTierError before the run reaches the point where a piped stdin
+      alone would decide it, so whether the gemini CLI stays non-interactive
+      without -p/--prompt is UNKNOWN, not false. The api transport for this
+      provider became live in the same change; this seat stays off until the
+      contract is observed on a machine that can reach it.
+    # not-listed: gemini — the `gemini` CLI is installed here and its `--help` exposes only `-m, --model <string>` — no listing subcommand and no documented "latest" alias, so no sentinel could be substituted. An honest null for this provider, not a guess.
+    # The pin is therefore stamped as-of the drain date with NO refresh claimed;
+    # `verified_at` records when a human last looked, which is the only thing it
+    # has ever meant. This member ships disabled, so the pin costs nothing today
+    # and `check_council_pin_staleness` will say so when the stamp ages out.
+    model: gemini-2.5-pro
+    verified_at: "2026-08-22"
+    api_key_ref: env:GEMINI_API_KEY
+    # binary: /usr/local/bin/gemini      # only valid when mode == cli
+
+  xai:
+    enabled: false
+    # not-listed: grok — no `grok` binary on this machine, so the provider's own surface was unreachable.
+    # The pin is therefore stamped as-of the drain date with NO refresh claimed;
+    # `verified_at` records when a human last looked, which is the only thing it
+    # has ever meant. This member ships disabled, so the pin costs nothing today
+    # and `check_council_pin_staleness` will say so when the stamp ages out.
+    model: grok-4
+    verified_at: "2026-08-22"
+    api_key_ref: env:XAI_API_KEY
+    # binary: /usr/local/bin/grok        # The CLI consumes XAI_API_KEY and remains billable=True;
+    #                                    # cost_budget.max_total_usd STILL applies. Opt-in only.
+
+  perplexity:
+    enabled: false
+    # not-listed: sonar — no `sonar` binary on this machine, so the provider's own surface was unreachable.
+    # The pin is therefore stamped as-of the drain date with NO refresh claimed;
+    # `verified_at` records when a human last looked, which is the only thing it
+    # has ever meant. This member ships disabled, so the pin costs nothing today
+    # and `check_council_pin_staleness` will say so when the stamp ages out.
+    model: sonar-pro
+    verified_at: "2026-08-22"
+    api_key_ref: env:PERPLEXITY_API_KEY
+    # binary: /usr/local/bin/perplexity  # The CLI consumes PERPLEXITY_API_KEY and remains billable=True;
+    #                                    # cost_budget.max_total_usd STILL applies. Opt-in only.
+
+# Thinking-style advisors (replace-mode). When any `advisors.<key>.enabled:
+# true`, the orchestrator REPLACES that advisor's `member:` plain-member
+# call with an advisor-persona call on the same provider. Plain calls
+# fire only for providers whose enabled member is NOT the target of an
+# active advisor.
+#
+# Per-advisor fields:
+#   enabled: <bool>      — off by default; opt-in per advisor.
+#   member:  <provider>  — required; which enabled provider runs this
+#                          advisor (validation fails closed if the named
+#                          member is missing or disabled).
+#   model:   <string>    — optional; overrides the member's plain model
+#                          for this advisor call only. Falls back to the
+#                          member's `model:` when omitted.
+#
+# Persona files live under .agent-src.uncondensed/personas/advisors/
+# and ship with the package; the orchestrator loads them from
+# dist/agent-src/personas/advisors/<key>.md (condensed projection) at call
+# time. See personas/advisors/ + docs/contracts/ai-council-config.md.
+advisors:
+  contrarian:
+    enabled: false
+    member: anthropic
+    # model: claude-opus-4   # uncomment to pin a specific model
+  first-principles:
+    enabled: false
+    member: anthropic
+  expansionist:
+    enabled: false
+    member: openai
+  outsider:
+    enabled: false
+    member: openai
+  executor:
+    enabled: false
+    member: anthropic
+
+# Consensus-scoring round (Phase 4 / F3). After the final deliberation
+# round and before synthesis, members score each other's anonymised
+# findings (1-10 + agree/disagree + one-line reason). The renderer
+# buckets findings by consensus strength:
+#
+#   strength > strong_threshold      → "Strong Consensus" (top of output)
+#   minority < strength ≤ strong     → "Findings" (default body)
+#   strength ≤ minority_threshold    → "Minority Views" (footer, kept)
+#
+# Cost: one extra inference call per member per consultation. The
+# `council:estimate` command accounts for this when `enabled: true` and
+# the active lens is in `lenses`. Default off — opt in deliberately.
+consensus_scoring:
+  enabled: false
+  strong_threshold: 0.7
+  minority_threshold: 0.4
+  lenses:
+    - analysis
+
+# Peer-review pass (Phase 5 / F1, anonymous peer review). After the
+# final deliberation round and before synthesis, each member sees the
+# OTHER members' anonymised outputs (Response-A, Response-B, …) and
+# returns a critique focused on:
+#
+#   - Strongest response (and why)
+#   - Weakest blind spot
+#   - What everyone missed
+#
+# Provider/model identity is stripped (Iron Law of Neutrality); advisor
+# personas (Phase 6) are preserved as signal. The synthesis template
+# gains a "Peer-Review-Surfaced Blind Spots" slot.
+#
+# Cost: one extra inference call per billable member per consultation.
+# Opt-in per R2 verdict — default off. Activated either via this flag
+# or the `--peer-review` CLI flag.
+peer_review:
+  enabled: false
+
+# Council-necessity classifier (Phase 6). Heuristic pre-flight that
+# decides whether the prompt actually warrants a council deliberation
+# before any member fires. Three verdicts drive three exit paths:
+#
+#   necessary  / borderline → proceed (council runs)
+#   unnecessary             → skip (agent) or educate (user_explicit)
+#
+# The classifier is shape-based (word-boundary regex over trigger
+# buckets) — fast, deterministic, no LLM pre-flight cost. False
+# positives on `necessary` are preferable to false negatives; the
+# educate path lets the user override a wrong `unnecessary` verdict
+# via `--proceed-anyway`.
+#
+# Modes:
+#   off     = classifier disabled entirely (legacy behaviour)
+#   educate = unnecessary + user_explicit → educate paragraph + exit 2
+#             unnecessary + agent         → silent skip + exit 0
+#   block   = unnecessary → skip on both invocation paths (no override)
+#
+# See docs/contracts/ai-council-config.md for the trigger lists and
+# per-lens override schema (`lenses.<lens>.necessity_classifier.mode`).
+necessity_classifier:
+  enabled: true
+  mode: educate
+
+
+# ── Decision resolution by impact (Phase 10) ────────────────────────────────
+# Five-class impact classifier routes pending agent questions:
+#   trivial         → agent  (naming, whitespace, comments)
+#   low_impact      → agent  (local idioms, DTOs, test extensions)
+#   medium_impact   → council (API shape, contract changes)
+#   high_impact     → user   (LOCKED — security, auth, migrations, billing)
+#   user_required   → user   (LOCKED — explicit "ask me" / "review first")
+#
+# Iron Law: `high_impact` and `user_required` ALWAYS route to the user.
+# Remapping either to `agent` or `council` is rejected at schema load.
+# `confidence_threshold` is the minimum classifier confidence required to
+# keep the configured mode; below it the mode is upgraded one rung
+# (agent → council → user).
+#
+# See docs/contracts/ai-council-config.md for the trigger lists and the
+# Iron-Law clause.
+# `second_model` — the OPTIONAL local rung between the agent and the
+# council (UOTL Phase 4.1). It exists because the council used to be the
+# only rung before a halt: a medium-impact question stopped the run
+# whenever no council was configured or its quota was gone.
+#
+# Name a provider whose LOCAL CLI runs under subscription auth —
+# anthropic, openai or gemini. That set is narrower than the five
+# providers `members:` accepts, on purpose: xai and perplexity ship
+# community CLI wrappers that consume an API key, so routing a
+# resolution there would spend USD on the rung whose whole point is not
+# to. The rung MUST book against the same `cli_call_budget` counter above
+# — one subscription, one counter. That is an obligation on the rung, not
+# a guard that already exists: nothing reads this key at runtime yet, so
+# setting it declares intent rather than activating a bounded mechanism.
+#
+# The key is REFUSED on high_impact and user_required, not ignored. Those
+# classes reach you, and a silently-dropped key would read as configured.
+decision_resolution:
+  enabled: true
+  classes:
+    trivial:
+      mode: agent
+      confidence_threshold: 0.6
+    low_impact:
+      mode: agent
+      confidence_threshold: 0.6
+    medium_impact:
+      mode: council
+      confidence_threshold: 0.6
+      # second_model: gemini   # uncomment to add the local rung
+    high_impact:
+      mode: user            # LOCKED — Iron Law
+      confidence_threshold: 0.6
+    user_required:
+      mode: user            # LOCKED — Iron Law
+      confidence_threshold: 0.6
+
+  # Phase 11: lightweight-QA fast-path. Hard caps for `low_impact`
+  # resolutions that route to `council`. Cuts latency + spend by
+  # narrowing the fan-out to opted-in members only and stripping
+  # debate. Multi-round is structurally forbidden — `max_rounds`
+  # MUST stay 1 (the loader rejects any other value).
+  #
+  # Opt members in via `members.<name>.participate_low_impact: true`
+  # below. With no opt-in, fast-path is unavailable and the caller
+  # falls back to the standard council path or escalates to user.
+  fast_path:
+    max_members: 2          # 1 or 2 only — wider fan-out belongs to standard council
+    max_rounds: 1           # LOCKED — Iron Law of the fast-path
+    max_tokens: 2500        # combined input + output budget per resolution
+    max_cost_usd: 0.05      # USD ceiling per resolution
+

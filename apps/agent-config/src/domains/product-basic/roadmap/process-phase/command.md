@@ -1,0 +1,87 @@
+---
+model_tier: medium
+name: roadmap-process-phase
+pack: product-basic
+visibility: internal
+cluster: roadmap
+sub: process-phase
+skills: [agent-docs-writing, ai-council, roadmap-management]
+description: Autonomously process every open step in the next or current phase of a roadmap, then stop. Default execution scope of the /roadmap cluster.
+argument-hint: "[roadmap]"
+suggestion:
+  eligible: false
+  rationale: "Cluster sub-command — reached via its cluster head's routing or its explicit /cluster:sub name; not independently suggested (surface-consolidation)."
+workspaces:
+  - agent-config-maintainer
+packs:
+  - meta
+---
+
+# /roadmap:process-phase
+
+Default execution scope of the [`/roadmap`](../roadmap.md) cluster.
+Sibling of [`/roadmap:process-step`](process-step.md) and
+[`/roadmap:process-full`](process-full.md). Replaces the legacy
+`/roadmap execute` (which paused for confirmation before every step).
+
+## Instructions
+
+Run the canonical loop in
+[`contexts/execution/roadmap-process-loop`](../../contexts/execution/roadmap-process-loop.md)
+with the **scope delta below**. The loop file owns roadmap discovery,
+pre-run summary, cadence resolution, the § 3 pre-scan (execution
+contract when frontmatter declares `execution.mode: autonomous |
+phase-checkpoints` — see
+[`roadmap-execution-contract`](../../contexts/execution/roadmap-execution-contract.md) —
+otherwise the legacy commit-step ask), the step loop with AI-council
+branching, halt conditions, and the archival check.
+
+## Scope delta
+
+- **Execution mode:** derived per the § 3a ladder. The invocation is the
+  grant (ADR-237 as extended on 2026-11-03): there is no contract screen to
+  accept. `phase-checkpoints` behaves like `autonomous` inside this single
+  phase, because its checkpoint fires at the boundary where this wrapper stops
+  anyway. An explicit `interactive` is still honoured.
+- **Working set:** all open steps in the **first phase with
+  `count_open > 0`**. If every phase is closed → report "Roadmap
+  already complete." and run the archival check from
+  [`roadmap-process-loop § 6`](../../contexts/execution/roadmap-process-loop.md#6-final-report-and-archival).
+- **Stop after:** the phase boundary. Do **not** advance into the next
+  phase. Use [`/roadmap:process-full`](process-full.md) for continuous
+  execution across phases.
+- **Quality cadence at the boundary:** run the per-phase pipeline when
+  `quality_cadence: per_phase` (or `per_step`) AND
+  `quality.local_auto_run: true`. Skip when `end_of_roadmap` — and
+  always skip under the default (`local_auto_run` `false` / missing);
+  remote CI is the gate.
+
+## Rules
+
+- **Autonomous within the phase, never beyond.** The user picks
+  `process-step` for one step or `process-full` for the whole roadmap.
+- **The invocation is the grant** for exactly the run's feature branch,
+  chunked commits on it, a push to that branch only and opening the PR. It
+  never covers a merge, a tag, any other branch or a bulk-destructive op; see
+  [`roadmap-execution-contract § 3`](../../contexts/execution/roadmap-execution-contract.md),
+  [`commit-policy`](../../rules/commit-policy.md) and
+  [`scope-control § git-ops`](../../rules/scope-control.md#git-operations--permission-gated).
+  An explicit `interactive` run falls back to the single-upfront-ask flow in
+  [`roadmap-process-loop § 3`](../../contexts/execution/roadmap-process-loop.md#3-pre-scan--execution-contract-or-commit-step-ask).
+- **Every checkbox edit syncs the dashboard in the same response** per
+  [`roadmap-progress-sync`](../../rules/roadmap-progress-sync.md).
+- **AI-council consultations run silently when council is on.** No
+  per-call confirmation. The opt-in covers the whole run.
+- **Decline = silence.** Once the user said "skip council", do not
+  re-offer for the rest of this run.
+- **Halt cleanly on Hard-Floor or true ambiguity.** Surface state,
+  wait. Resume on the user's next turn from the same checkbox.
+
+## See also
+
+- [`/roadmap`](../roadmap.md) — cluster orchestrator
+- [`/roadmap:process-step`](process-step.md) — single-step variant
+- [`/roadmap:process-full`](process-full.md) — across-phases variant
+- [`/roadmap:create`](create.md) — sibling, scaffolds roadmaps
+- [`roadmap-process-loop`](../../contexts/execution/roadmap-process-loop.md) — canonical mechanics
+- [`roadmap-management`](../../skills/roadmap-management/SKILL.md) — checkbox + archival mechanics

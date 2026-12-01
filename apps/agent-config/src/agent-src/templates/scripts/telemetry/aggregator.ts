@@ -1,0 +1,279 @@
+/**
+ * Engagement-log aggregator (Phase 4).
+ *
+ * TypeScript twin of `aggregator.py` (ADR-094). Byte-for-byte parity on the
+ * dataclasses the renderer consumes: same skip-don't-crash behaviour, same
+ * exclusive-lower-bound `since`, same sort-stable `rank_artefacts`.
+ */
+import * as fs from 'node:fs';
+
+import {
+    ALLOWED_OUTCOMES,
+    type EngagementEvent,
+    EngagementSchemaError,
+    parse_event,
+} from './engagement.js';
+
+export class ArtefactStat {
+    readonly kind: string;
+    readonly artefact_id: string;
+    readonly consulted: number;
+    readonly applied: number;
+    readonly loaded: number;
+    readonly last_seen_ts: string;
+
+    constructor(init: {
+        kind: string;
+        artefact_id: string;
+        consulted: number;
+        applied: number;
+        loaded?: number;
+        last_seen_ts: string;
+    }) {
+        this.kind = init.kind;
+        this.artefact_id = init.artefact_id;
+        this.consulted = init.consulted;
+        this.applied = init.applied;
+        this.loaded = init.loaded ?? 0;
+        this.last_seen_ts = init.last_seen_ts;
+    }
+
+    /** Applied / consulted; 0.0 when never consulted. */
+    get applied_ratio(): number {
+        return this.consulted ? this.applied / this.consulted : 0.0;
+    }
+
+    /** Fired (= consulted) / loaded; 0.0 when never recorded as loaded (U1a). */
+    get fired_ratio(): number {
+        return this.loaded ? this.consulted / this.loaded : 0.0;
+    }
+}
+
+interface Bucket {
+    consulted: number;
+    applied: number;
+    loaded: number;
+    last_seen_ts: string;
+}
+
+export class AggregateResult {
+    total_events = 0;
+    parsed_events = 0;
+    skipped_lines = 0;
+    /** Events that carried the U1a `loaded` denominator. */
+    loaded_events = 0;
+    earliest_ts: string | null = null;
+    latest_ts: string | null = null;
+    // Insertion-ordered map keyed by `${kind}\x00${id}` to mirror the
+    // Python dict[(kind,id)] insertion order.
+    artefacts: Map<string, Bucket> = new Map();
+    // Event-level outcome counts; insertion-ordered like the Python dict.
+    outcomes: Map<string, number> = new Map();
+
+    stats(): ArtefactStat[] {
+        const out: ArtefactStat[] = [];
+        for (const [key, bucket] of this.artefacts) {
+            const [kind, artId] = _splitKey(key);
+            out.push(new ArtefactStat({
+                kind,
+                artefact_id: artId,
+                consulted: bucket.consulted,
+                applied: bucket.applied,
+                loaded: bucket.loaded,
+                last_seen_ts: bucket.last_seen_ts,
+            }));
+        }
+        return out;
+    }
+}
+
+function _key(kind: string, artId: string): string {
+    return `${kind}\0${artId}`;
+}
+
+function _splitKey(key: string): [string, string] {
+    const idx = key.indexOf('\0');
+    return [key.slice(0, idx), key.slice(idx + 1)];
+}
+
+/** Parse a `%Y-%m-%dT%H:%M:%SZ` stamp into a UTC epoch-ms; null if malformed. */
+function _parse_iso(ts: unknown): number | null {
+    if (typeof ts !== 'string' || !ts) {
+        return null;
+    }
+    // strict strptime("%Y-%m-%dT%H:%M:%SZ") — fixed-width, literal Z.
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/u.exec(ts);
+    if (!m) {
+        return null;
+    }
+    const [, y, mo, d, h, mi, s] = m;
+    const year = Number(y);
+    const month = Number(mo);
+    const day = Number(d);
+    const hour = Number(h);
+    const minute = Number(mi);
+    const sec = Number(s);
+    // strptime rejects out-of-range fields (e.g. month 13, hour 25).
+    if (month < 1 || month > 12 || day < 1 || day > 31
+        || hour > 23 || minute > 59 || sec > 61) {
+        return null;
+    }
+    const epoch = Date.UTC(year, month - 1, day, hour, minute, sec);
+    // Reject day overflow (Date.UTC rolls over; strptime would have raised).
+    const back = new Date(epoch);
+    if (back.getUTCMonth() !== month - 1 || back.getUTCDate() !== day) {
+        return null;
+    }
+    return epoch;
+}
+
+function* _iter_events(log_path: string): Generator<[number, EngagementEvent | null]> {
+    if (!_isFile(log_path)) {
+        return;
+    }
+    const text = fs.readFileSync(log_path, 'utf-8');
+    // Python iterates file lines (split on \n, keeping trailing-newline
+    // semantics). enumerate(fh) yields each physical line.
+    const lines = _pyFileLines(text);
+    let lineNo = 0;
+    for (const line of lines) {
+        lineNo += 1;
+        const stripped = line.trim();
+        if (!stripped) {
+            continue;
+        }
+        try {
+            const event = parse_event(`${stripped}\n`);
+            yield [lineNo, event];
+        } catch (exc) {
+            if (exc instanceof EngagementSchemaError) {
+                yield [lineNo, null];
+                continue;
+            }
+            throw exc;
+        }
+    }
+}
+
+/** Iterate physical lines like Python's `for line in fh`. */
+function _pyFileLines(text: string): string[] {
+    if (text === '') {
+        return [];
+    }
+    const parts = text.split('\n');
+    // A trailing newline yields a final '' that Python does not iterate.
+    if (parts[parts.length - 1] === '') {
+        parts.pop();
+    }
+    return parts;
+}
+
+function _isFile(p: string): boolean {
+    try {
+        return fs.statSync(p).isFile();
+    } catch {
+        return false;
+    }
+}
+
+export interface AggregateOptions {
+    since?: number | null;
+}
+
+/** Stream the JSONL log and compute per-artefact stats. */
+export function aggregate(log_path: string, opts: AggregateOptions = {}): AggregateResult {
+    const since = opts.since ?? null;
+    const result = new AggregateResult();
+    for (const [, event] of _iter_events(log_path)) {
+        result.total_events += 1;
+        if (event === null) {
+            result.skipped_lines += 1;
+            continue;
+        }
+        const ts = _parse_iso(event.ts);
+        if (since !== null && ts !== null && ts <= since) {
+            continue;
+        }
+        result.parsed_events += 1;
+        if (result.earliest_ts === null || event.ts < result.earliest_ts) {
+            result.earliest_ts = event.ts;
+        }
+        if (result.latest_ts === null || event.ts > result.latest_ts) {
+            result.latest_ts = event.ts;
+        }
+        _accumulate(result.artefacts, event.consulted, event.applied, event.ts);
+        if (event.loaded !== null) {
+            result.loaded_events += 1;
+            for (const [kind, ids] of Object.entries(event.loaded)) {
+                for (const artId of ids) {
+                    const entry = _ensure(result.artefacts, kind, artId);
+                    entry.loaded += 1;
+                }
+            }
+        }
+        if (event.outcomes && event.outcomes.length > 0) {
+            for (const label of event.outcomes) {
+                if ((ALLOWED_OUTCOMES as readonly string[]).includes(label)) {
+                    result.outcomes.set(label, (result.outcomes.get(label) ?? 0) + 1);
+                }
+            }
+        }
+    }
+    return result;
+}
+
+function _accumulate(
+    bucket: Map<string, Bucket>,
+    consulted: Record<string, string[]>,
+    applied: Record<string, string[]>,
+    ts: string,
+): void {
+    for (const [kind, ids] of Object.entries(consulted)) {
+        for (const artId of ids) {
+            const entry = _ensure(bucket, kind, artId);
+            entry.consulted += 1;
+            if (ts > entry.last_seen_ts) {
+                entry.last_seen_ts = ts;
+            }
+        }
+    }
+    for (const [kind, ids] of Object.entries(applied)) {
+        for (const artId of ids) {
+            const entry = _ensure(bucket, kind, artId);
+            entry.applied += 1;
+            if (ts > entry.last_seen_ts) {
+                entry.last_seen_ts = ts;
+            }
+        }
+    }
+}
+
+function _ensure(bucket: Map<string, Bucket>, kind: string, artId: string): Bucket {
+    const key = _key(kind, artId);
+    let entry = bucket.get(key);
+    if (entry === undefined) {
+        entry = { consulted: 0, applied: 0, loaded: 0, last_seen_ts: '' };
+        bucket.set(key, entry);
+    }
+    return entry;
+}
+
+export function rank_artefacts(stats: Iterable<ArtefactStat>): ArtefactStat[] {
+    // Python: sorted(key=lambda s: (-applied, -consulted, kind, artefact_id)).
+    // JS Array.sort is stable (ES2019+); replicate the tuple comparator.
+    return [...stats].sort((a, b) => {
+        if (a.applied !== b.applied) {
+            return b.applied - a.applied;
+        }
+        if (a.consulted !== b.consulted) {
+            return b.consulted - a.consulted;
+        }
+        if (a.kind !== b.kind) {
+            return a.kind < b.kind ? -1 : 1;
+        }
+        if (a.artefact_id !== b.artefact_id) {
+            return a.artefact_id < b.artefact_id ? -1 : 1;
+        }
+        return 0;
+    });
+}

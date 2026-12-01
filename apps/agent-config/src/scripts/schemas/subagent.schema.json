@@ -1,0 +1,144 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/event4u-app/agent-config/scripts/schemas/subagent.schema.json",
+  "title": "Subagent frontmatter (subagent-v1)",
+  "$comment": "Source: ADR-109. A subagent is an addressable, tool-scoped execution context projected to a host's native subagent format (Claude Code `.claude/agents/`) or, on non-subagent hosts, to a loadable context file. Static projection only — dispatch stays with the host/user, never runtime-enforced. Governance fields (trust, lifecycle, discovery.visible) are REQUIRED, mirroring the skill trust block so subagents share one governance model. model_tier reuses model_tier.ts (ADR-034/035).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "name",
+    "description",
+    "model_tier",
+    "tools",
+    "trust",
+    "lifecycle",
+    "discovery",
+    "source",
+    "reuse"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "subagent-v1"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "Addressable handle. Must match the subagent filename stem and be globally unique within the subagent category (projection-path collision guard)."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240,
+      "description": "User-facing summary. On Claude Code this drives `@`-menu discoverability; keep it action-oriented."
+    },
+    "model_tier": {
+      "type": "string",
+      "enum": ["lite", "medium", "high", "frontier", "inherit"],
+      "description": "Vendor-neutral capability band (ADR-034/035, amended by ADR-232). frontier/high/medium/lite project to a native Claude `model:` via model_tier.ts; `inherit` is a documented passthrough sentinel (→ CC `model: inherit`), not a new mapping. `frontier` is the band above the strongest generally-recommended one - opt-in, expected to stay rare, and never the resolution of `inherit`."
+    },
+    "effort": {
+      "type": "string",
+      "enum": ["low", "medium", "high", "xhigh", "max"],
+      "description": "Optional pinned reasoning-effort level. Projects into the generated .claude/agents/<name>.md frontmatter (`effort:`) on hosts with an effort knob; ignored elsewhere. Orthogonal to `model_tier`. Omit for host-default effort.",
+      "$comment": "road-to-ecosystem-harvest-skill-quality-gates Phase 4, Source S."
+    },
+    "tools": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(Read|Write|Edit|Grep|Glob|Bash|WebFetch|WebSearch|NotebookEdit|SendMessage)(\\([^()]+\\))?$"
+      },
+      "description": "A tool grant: one of the Claude Code tool names, optionally scoped — `Bash(npm test:*)` grants one command family where a bare `Bash` grants a shell. The base name stays closed, so a typo still fails CI rather than producing broken `.claude/agents/` YAML in the user's IDE; only the optional `(...)` suffix is new. Prefer the narrowest grant the task actually needs, per tool-safety Least Agency.",
+      "$comment": "Was a bare enum, which made the scoped-grant syntax `tool-safety` prescribes literally inexpressible here — a schema forbidding what the rule asks for. skill.schema.json's allowed_tools permits that syntax by validating nothing at all; this pattern permits it while keeping the base-name guarantee that made the enum worth having."
+    },
+    "trust": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "confidence", "human_review_required"],
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": ["core", "professional", "experimental", "advisory", "restricted"],
+          "default": "core"
+        },
+        "confidence": {
+          "type": "string",
+          "enum": ["high", "medium", "low"],
+          "default": "high"
+        },
+        "human_review_required": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "description": "ADR-013 trust block, mirrored from the skill schema so subagents share one governance model."
+    },
+    "lifecycle": {
+      "type": "string",
+      "enum": ["active", "deprecated", "experimental", "archived"],
+      "default": "active",
+      "description": "ADR-013 lifecycle state."
+    },
+    "discovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["visible", "requires_capability"],
+      "properties": {
+        "visible": {
+          "const": false,
+          "description": "Subagents are default-off. The value MUST be false; a pack/profile opts in explicitly via include: [\"subagent:<name>\"]."
+        },
+        "requires_capability": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Host-capability gate (e.g. claude_subagents). Hosts without the capability receive the loadable-context-file degradation, not native dispatch."
+        },
+        "categories": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true,
+          "description": "Optional pack-include tags (include: [\"subagent:category:<tag>\"])."
+        }
+      }
+    },
+    "source": {
+      "type": "string",
+      "enum": ["package", "project"],
+      "default": "package"
+    },
+    "reuse": {
+      "type": "string",
+      "enum": ["continuity", "never"],
+      "description": "Freshness class, declared rather than inferred. `continuity` lets a finished worker be re-tasked when every condition in `_lib/worker_reuse.ts` holds; `never` means every dispatch is fresh — required of every judge, reviewer and validator (judge Iron Law). Read off the source definition; never projected, because the host has no per-definition reuse key.",
+      "$comment": "road-to-a-cold-start-paid-once Phase 2 (steps 2.2, 2.4)."
+    },
+    "omit_project_instructions": {
+      "type": "boolean",
+      "description": "Skip the project instruction hierarchy for this worker. Projects to the host's skip flag; ships unset on every definition until step 2.5's net-delta reading and its kernel-and-constraints fixture both hold."
+    },
+    "preload_skills": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+      "description": "Skills whose full body the host injects at every cold start. Each one is paid per spawn, so add one only on a paired measurement showing the worker needs it on almost every run."
+    },
+    "max_turns": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Upper bound on agentic turns per run. Projects to the host's turn cap."
+    },
+    "background": {
+      "type": "boolean",
+      "description": "Run the worker in the background by default. Projects to the host's background flag."
+    },
+    "cache_ttl": {
+      "type": "string",
+      "enum": ["5m", "1h"],
+      "description": "Prompt-cache TTL the worker's reuse decision reads as condition (b). Ships unset (host default) on every definition — decision D7: a one-hour write is spend, taken only on a measured re-task gap distribution. Not projected: the host's TTL knob is a settings value, not a per-definition key."
+    }
+  }
+}

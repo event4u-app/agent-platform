@@ -11,6 +11,9 @@ importers:
       nx:
         specifier: 24.1.0
         version: 24.1.0(typescript@5.9.3)
+      yaml:
+        specifier: 2.9.0
+        version: 2.9.0
 
   apps/agent-nexus:
     devDependencies:

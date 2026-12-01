@@ -1,0 +1,447 @@
+version: '3'
+
+tasks:
+  install:
+    desc: Run the installer orchestrator (sync + bridges)
+    cmd: bash src/scripts/install {{.CLI_ARGS}}
+
+  install-hooks:
+    desc: Install git hooks (pre-commit marketplace lint, pre-push sync check, chat-history bridges)
+    cmd: bash src/scripts/install-hooks.sh
+
+  conformance:
+    desc: 'Consumer conformance contract: green = agent-config is installed AND firing here (docs/contracts/conformance.md)'
+    cmd: ./agent-config conformance {{.CLI_ARGS}}
+
+  first-run:
+    desc: Show the recommended first-run experience for new users
+    cmd: bash src/scripts/first-run.sh
+
+  bench:
+    silent: true
+    desc: |
+      Run the unified bench orchestrator (selection + cost + quality).
+      Emits versioned JSON + Markdown reports under internal/bench/reports/.
+      Usage: task bench -- --corpus dev
+             task bench -- --corpus dev --top-k 3 --quiet
+             task bench -- --corpus dev --agent-output outputs.json
+      Step-4 Phase 2 deliverable; schema in
+      docs/contracts/benchmark-report-schema.md.
+    cmd: ./scripts-run internal/bench/core/bench_run {{.CLI_ARGS}}
+
+  bench:baseline:
+    silent: true
+    desc: |
+      Run the legacy selection-only baseline collector
+      (scripts/bench_runner.py). Use when you only need top-K hit
+      ratios without cost or quality scoring.
+      Usage: task bench:baseline -- --corpus dev --json
+    cmd: ./scripts-run internal/bench/core/bench_runner {{.CLI_ARGS}}
+
+  bench:drift:
+    silent: true
+    desc: |
+      Compare the latest bench report against the previous N runs for
+      the same corpus. Step-4 Phase 3 Step 2. Exit 0 = no drift /
+      warmup; exit 2 = drift detected (warn-only in CI per roadmap —
+      not a merge gate until baseline closes).
+      Usage: task bench:drift
+             task bench:drift -- --corpus dev --window 5 --json
+    cmd: ./scripts-run internal/bench/core/bench_drift_check {{.CLI_ARGS}}
+
+  bench:baseline-ready:
+    silent: true
+    desc: |
+      Single arbiter of "is the 60-day measurement baseline closed".
+      Step-4 Phase 3 Step 4. Exit 0 iff days_elapsed ≥ 60 AND
+      report_count ≥ 30. Read by P2 enforcement roadmaps (step-99 G1).
+      Usage: task bench:baseline-ready
+             task bench:baseline-ready -- --json
+    cmd: ./scripts-run internal/bench/core/bench_baseline_ready {{.CLI_ARGS}}
+
+  bench:projection:
+    silent: true
+    desc: |
+      Per-tool projection-fidelity scorer (Augment / Claude / Cursor /
+      Cline / Windsurf). Step-4 Phase 4. Computes
+      selection_accuracy(tool) / selection_accuracy(reference=augment).
+      Threshold 0.85 = fit-for-purpose; below = generate_tools.py
+      mapping needs attention. Cursor / Cline / Windsurf are rules-only
+      surfaces — reported as not_applicable. Exit 0 = all OK, exit 1 =
+      one or more below threshold.
+      Usage: task bench:projection
+             task bench:projection -- --corpus dev --write-report
+             task bench:projection -- --threshold 0.85 --json
+    cmd: ./scripts-run internal/bench/core/bench_per_tool {{.CLI_ARGS}}
+
+  test:
+    silent: true
+    desc: Run the full test surface — bash integration tests (parallel where safe) + the TS unit suite (`test-ts`, vitest). Narrow vitest runs stay native (`npx vitest run <file>`).
+    cmds:
+      - bash tests/test_install.sh --parallel
+      - bash tests/test_install_orchestrator.sh --parallel
+      - bash tests/test_install_openai_key.sh
+      - bash tests/test_install_anthropic_key.sh
+      - task: test-ai-video
+      - task: test-ts
+
+  test-ai-video:
+    silent: true
+    desc: Offline smoke test for the /video:* pipeline against banana-arc (Phase 6 Step 4)
+    cmds:
+      - bash src/scripts/ai-video/test-pipeline.sh
+
+  video:smoke-trace:
+    silent: true
+    desc: "Capture an adapter smoke trace. Dry-run by default (no spend); pass PROVIDER=<id> and LIVE=1 for the real round-trip (needs a key + real spend — maintainer Hard Floor)."
+    cmds:
+      - bash src/scripts/ai-video/smoke-trace.sh --provider {{.PROVIDER | default "gemini-veo"}} {{if eq .LIVE "1"}}--live{{end}}
+
+  test-install:
+    silent: true
+    desc: Run install.sh + orchestrator + key-script bash tests. Installer unit tests run via `task test-ts` (vitest, tests/install/**).
+    cmds:
+      - bash tests/test_install.sh --parallel
+      - bash tests/test_install_orchestrator.sh --parallel
+      - bash tests/test_install_openai_key.sh
+      - bash tests/test_install_anthropic_key.sh
+
+  test-install-local:
+    silent: true
+    desc: |
+      End-to-end smoke test of the local installation flow. Packs the
+      current checkout into a tarball, points setup.sh and the npx
+      wrapper at it via AGENT_CONFIG_TARBALL_URL=file://..., runs both
+      installers into temp dirs, and asserts .claude/ + .agent-settings.yml
+      are populated. Offline (no network, no npm publish). Exits non-zero
+      if any sub-test fails. Usage:
+      task test-install-local
+    cmd: bash tests/test_one_liner_entrypoints.sh
+
+  release-install-e2e:
+    silent: true
+    desc: |
+      Release gate, runnable locally before cutting a release: packs the
+      current checkout into a tarball (or uses RELEASE_TARBALL), installs
+      it into an isolated global npm prefix, upgrades from a 9.7.0
+      baseline (fetched once, or BASELINE_TARBALL), boots the GUI server
+      headless and pings it, runs reach:doctor, smokes the repo-side
+      secret gate, then uninstalls cleanly. Needs network (npm install -g
+      resolves real dependencies) — expect several minutes. Usage:
+      task release-install-e2e
+      RELEASE_TARBALL=/path/to/agent-config.tgz task release-install-e2e
+    cmd: bash tests/test_release_install_e2e.sh
+
+  test-triggers:
+    silent: true
+    desc: "Run trigger eval for one skill (MockRouter, no API call). Usage: task test-triggers -- eloquent"
+    cmd: ./scripts-run src/scripts/skill_trigger_eval --skill {{.CLI_ARGS}} --dry-run
+
+  trigger-coverage:
+    silent: true
+    desc: "Deterministic MUST-LOAD floor — adversarial 'task → rule fires' cases vs dist/router.json (Phase 2.1/2.2). Gate at 100%; run before/after any Phase-3 rule demotion. Also gated in CI via `task test`."
+    cmd: ./scripts-run src/scripts/trigger_coverage
+
+  audit-tokens:
+    silent: true
+    desc: "Unified initial-context token audit (Phase 1.3): per-tool rule-body footprint + description-catalog cost + longest rules, in tokens (tiktoken when installed, else proxy). Writes internal/bench/reports/projection-cost.{md,json}."
+    cmd: ./scripts-run src/scripts/audit_initial_context --write
+
+  audit-tokens-budget:
+    silent: true
+    desc: "Token-budget gate (Phase 1.4): fail if a measured initial-context surface exceeds its configured budget. Budgets are advisory (None) until Phase 3 sets them — passes today."
+    cmd: ./scripts-run src/scripts/audit_initial_context --fail-if-over-budget
+
+  check-token-regression:
+    silent: true
+    desc: "Token-regression gate (token-saving Phase 0): regenerate the projection report, then fail if any tracked always-loaded/projected token surface grows >5% over internal/bench/reports/token-baseline.json. Re-anchor a deliberate increase with `./scripts-run src/scripts/check_token_regression --update-baseline`."
+    deps: [audit-tokens]
+    cmd: ./scripts-run src/scripts/check_token_regression
+
+  check-token-quality-golden:
+    silent: true
+    desc: "Validate the token-quality golden set structure + rule coverage (token-saving Phase 0). Scaffold mode: fails only on structural errors; stubs / uncovered rules are reported (operator fills labels). Add `--require-complete` for the operator-completion gate."
+    cmd: ./scripts-run src/scripts/check_token_quality_golden
+
+  bench-rule-load-latency:
+    silent: true
+    desc: "Measure on-demand (non-kernel) rule-load latency p50/p95/p99 (token-saving Phase 0). Mechanical resolve+read cost of `dist/agent-src/rules/<id>.md`; measurement only, never gates. `--write` → internal/bench/reports/rule-load-latency.json."
+    cmd: ./scripts-run internal/bench/core/bench_rule_load_latency
+
+  bench-quality-run:
+    silent: true
+    desc: "Produce internal/bench/reports/quality-run.json — the thin-vs-eager length-controlled judge run that activates the check-quality-regression gate (Phase 0 EXIT). API-GATED: a live run needs an Anthropic key + costs $ (golden tasks × 2 arms + 2 judge calls). `--dry-run` proves the pipeline with no API; `--limit N` bounds a live run; then run `check-quality-regression`."
+    cmd: ./scripts-run internal/bench/core/bench_quality_run {{.CLI_ARGS}}
+
+  check-quality-regression:
+    silent: true
+    desc: "Quality-regression gate (token-saving Phase 0): length-controlled paired judge over the golden set; fail if thin's win-rate < 48% vs eager. INERT until internal/bench/reports/quality-run.json exists (the thin-vs-eager judge run is the operator/cost gate), so CI stays green until then."
+    cmd: ./scripts-run src/scripts/check_quality_regression
+
+  check-kernel-prefix-stability:
+    silent: true
+    desc: "Kernel-prefix byte-stability guard (token-saving Phase 5, cache-aware ordering): fail if the always-loaded kernel-rule prefix (ordered bodies) drifts from internal/bench/reports/kernel-prefix.json — a change there invalidates the KV-cache for every consumer. Re-anchor a deliberate, reviewed kernel edit in the same PR with `./scripts-run src/scripts/check_kernel_prefix_stability --update-baseline`."
+    cmd: ./scripts-run src/scripts/check_kernel_prefix_stability
+
+  probe-host-compliance:
+    silent: true
+    desc: "Thin-projection host-compliance probe (token-saving Phase 0). Mechanical: assert the projector demotes the canary fixture to a router pointer (body removed, still selectable); fails if not. Prints the LIVE per-host checklist (operator gate) for Claude Code / Cursor / Augment."
+    cmd: ./scripts-run src/scripts/probe_host_compliance
+
+  lean-projection-measure:
+    silent: true
+    desc: "Measure the thin-projection token delta (Phase 3.1): eager vs (kernel full + non-kernel pointers). Read-only — never writes the live projections. Set lean_projection.mode=thin + `task generate-tools` to actually thin (validate with bench:ab:live first)."
+    cmd: ./scripts-run src/scripts/project_thin_rules --measure
+
+  install-anthropic-key:
+    desc: |
+      Install the Anthropic API key used by live trigger evals and the
+      AI Council `anthropic` member. Interactive: key is read with no
+      echo and stored in ~/.event4u/agent-config/anthropic.key (mode
+      0600; legacy ~/.config/agent-config/anthropic.key read as
+      fallback). Piped stdin is refused. Rerun to rotate.
+    cmd: bash src/scripts/install_anthropic_key.sh
+    interactive: true
+
+  install-openai-key:
+    desc: |
+      Install the OpenAI API key used by the AI Council `openai`
+      member. Interactive: key is read with no echo and stored in
+      ~/.event4u/agent-config/openai.key (mode 0600; legacy
+      ~/.config/agent-config/openai.key read as fallback). Piped stdin
+      is refused. Rerun to rotate.
+    cmd: bash src/scripts/install_openai_key.sh
+    interactive: true
+
+  test-triggers-live:
+    desc: |
+      Run trigger eval against Claude API. The runner enforces:
+        1) key file ~/.event4u/agent-config/anthropic.key (mode 0600;
+           legacy ~/.config/agent-config/anthropic.key read as fallback)
+        2) interactive tty stdin
+        3) explicit 'yes' at the pre-run cost preview
+      Install the key once:  task install-anthropic-key
+      Usage: task test-triggers-live -- eloquent
+    cmd: ./scripts-run src/scripts/skill_trigger_eval --skill {{.CLI_ARGS}}
+    interactive: true
+
+  runtime-list:
+    silent: true
+    desc: List all runtime-capable skills
+    cmd: ./scripts-run src/scripts/runtime_registry
+
+  runtime-list-json:
+    silent: true
+    desc: List all runtime-capable skills (JSON output)
+    cmd: ./scripts-run src/scripts/runtime_registry --format json
+
+  runtime-validate:
+    silent: true
+    desc: Validate runtime registry consistency
+    cmd: ./scripts-run src/scripts/runtime_registry --validate
+
+  tool-list:
+    silent: true
+    desc: List all registered tools
+    cmd: ./scripts-run src/scripts/tool_registry
+
+  tool-validate:
+    silent: true
+    desc: Validate tool declarations
+    cmd: ./scripts-run src/scripts/tool_registry --validate-tools {{.CLI_ARGS}}
+
+  runtime-e2e:
+    desc: End-to-end gate — dispatch each runnable pilot skill and fail on any non-zero exit
+    cmds:
+      - ./scripts-run src/scripts/runtime_dispatcher run --skill lint-skills
+      - ./scripts-run src/scripts/runtime_dispatcher run --skill check-refs
+
+  smoke-quickstart:
+    silent: true
+    desc: |
+      Structural smoke test for the README Quickstart path
+      (road-to-productization P3.1a). Runs the installer into a
+      tmpdir, asserts the documented default rule_loading_tier, and
+      parses the decision_engine block through the runtime parser.
+    cmd: ./scripts-run src/scripts/smoke_quickstart
+
+  build-cloud-bundle:
+    silent: true
+    desc: "Build one cloud-skill ZIP (Anthropic Skills format) — usage: task build-cloud-bundle -- SKILL=name"
+    cmd: ./scripts-run src/scripts/build_cloud_bundle --skill {{.SKILL}}
+
+  build-cloud-bundles-all:
+    silent: true
+    desc: Build every eligible skill into dist/cloud/<name>.zip (T3-H skipped)
+    cmd: ./scripts-run src/scripts/build_cloud_bundle --all --clean
+
+  ci-cloud-bundle:
+    silent: true
+    desc: Validate cloud-bundle invariants without producing files (CI gate)
+    cmd: ./scripts-run src/scripts/build_cloud_bundle --check
+
+  audit-cloud:
+    silent: true
+    desc: Tier classification for cloud-distribution readiness
+    cmd: ./scripts-run src/scripts/audit_cloud_compatibility {{.CLI_ARGS}}
+
+  build-linear-digest:
+    silent: true
+    desc: Build the Linear AI rules digest (workspace + team + personal) into dist/linear/
+    cmd: ./scripts-run src/scripts/build_linear_digest {{.CLI_ARGS}}
+
+  ci-linear-digest:
+    silent: true
+    desc: Validate the Linear AI digest builds clean (CI gate, no per-rule drift, under budget)
+    cmd: ./scripts-run src/scripts/build_linear_digest --strict-missing
+
+  mcp:render:
+    silent: true
+    desc: "Render mcp.json → .cursor/mcp.json, .windsurf/mcp.json (add --claude-desktop for user-scope)"
+    cmd: ./scripts-run src/scripts/mcp_render {{.CLI_ARGS}}
+
+  mcp:check:
+    silent: true
+    desc: "Check MCP targets are in sync with mcp.json (non-zero exit if stale)"
+    cmd: ./scripts-run src/scripts/mcp_render --check {{.CLI_ARGS}}
+
+  memory:status:
+    silent: true
+    desc: "Engineering-memory observability — backend status, intake counts, curated staleness"
+    cmd: ./scripts-run src/scripts/memory_report {{.CLI_ARGS}}
+
+  check-memory:
+    silent: true
+    desc: "Validate agents/memory/ schema, statuses, and staleness (short-circuits if empty)"
+    cmd: |
+      if [ -d "agents/memory" ] && [ "$(find agents/memory -name '*.yml' 2>/dev/null | wc -l)" -gt 0 ]; then
+        ./scripts-run src/scripts/check_memory --path agents/memory
+      else
+        echo "  ℹ️  no agents/memory/*.yml files — skipping"
+      fi
+      # Append-only guard over agents/memory/intake/*.jsonl — CI twin lives in
+      # .github/workflows/rule-backstops.yml (was fail-open: nothing invoked the flag).
+      ./scripts-run src/scripts/check_memory --append-only
+
+  memory:pointers:
+    silent: true
+    desc: "Pointer integrity of curated memory — dead/moved/unparseable citations + anchor coverage (NOT staleness, see cf04)"
+    cmd: ./scripts-run src/scripts/report_memory_pointers {{.CLI_ARGS}}
+
+  memory:consolidation:
+    silent: true
+    desc: "Near-duplicate pairs in the curated memory store — reports, never merges"
+    cmd: ./scripts-run src/scripts/memory_consolidation {{.CLI_ARGS}}
+
+  memory:eviction:
+    silent: true
+    desc: "Eviction ladder plan (due → quarantine → delete). Dry-run; pass -- --apply to execute"
+    cmd: ./scripts-run src/scripts/memory_eviction {{.CLI_ARGS}}
+
+  cost:
+    silent: true
+    desc: |
+      Capture the active Claude Code session into
+      agents/cost-tracking/sessions.jsonl, then check the budget.
+      Surfaces the 50/75/90/100% alert ladder (sibling of the
+      /cost:report skill). Step-4 Phase 2 Step 4.
+      Usage: task cost
+             BUDGET_PERIOD=week task cost
+    cmds:
+      - node src/scripts/cost/track.mjs {{.CLI_ARGS}}
+      - node src/scripts/cost/budget.mjs check
+
+  cost:budget:
+    silent: true
+    desc: |
+      Get / set / check the project's cost budget. Wraps
+      scripts/cost/budget.mjs — local jsonl store, no MCP.
+      Usage: task cost:budget -- check
+             task cost:budget -- set 50
+             task cost:budget -- get
+    cmd: node src/scripts/cost/budget.mjs {{.CLI_ARGS}}
+
+  cost:track:
+    silent: true
+    desc: |
+      Capture the active Claude Code session only (no budget check).
+      Usage: task cost:track
+             TRACK_QUIET=1 task cost:track
+    cmd: node src/scripts/cost/track.mjs {{.CLI_ARGS}}
+
+  cost:preflight:
+    silent: true
+    desc: |
+      Hard-stop preflight hook (step-11 Phase 2 Step 3). Wraps
+      scripts/cost/budget.mjs check; exits non-zero only when
+      cost.enforcement is hard-stop AND level is HARD_STOP.
+      Fail-open when no budget is configured.
+      Surface: shell / CI wrappers invoke BEFORE composing a turn.
+      Contract: docs/contracts/cost-enforcement.md
+      ADR: docs/adrs/cost/0001-hard-stop-hook.md
+      Usage: task cost:preflight
+             PREFLIGHT_QUIET=1 task cost:preflight
+    cmd: node src/scripts/cost/preflight.mjs
+
+  test-cost-budget:
+    silent: true
+    desc: |
+      Run the cost-budget fixture suite (step-11 Phase 2 Step 5).
+      Exercises scripts/cost/budget.mjs and scripts/cost/preflight.mjs
+      against tests/fixtures/cost/budget/{under-50,mid-75,high-90,at-100,over-100}.
+      Asserts budget.mjs JSON matches expected.json and preflight exit
+      code matches expected_exit. See tests/fixtures/cost/budget/README.md.
+    cmd: node tests/cost/budget-fixtures.mjs
+
+  smoke:
+    silent: true
+    desc: |
+      Run all per-tier smoke contracts (step-11 Phase 3). Aggregates
+      kernel, router, schema, skills smokes. Each ≤ 30 s wall.
+      Contract: docs/contracts/smoke-contracts.md
+    cmds:
+      - task: smoke:kernel
+      - task: smoke:router
+      - task: smoke:schema
+      - task: smoke:skills
+
+  smoke:kernel:
+    silent: true
+    desc: |
+      Kernel smoke (step-11 Phase 3.2): 9 rules · 8 Iron-Law fences ·
+      ≤ 2 budget breaches. Contract: docs/contracts/smoke-contracts.md § 3.1
+    cmd: scripts/smoke/kernel.sh
+
+  smoke:router:
+    silent: true
+    desc: |
+      Router smoke (step-11 Phase 3.3): 75 router ids · 0 broken rule
+      pointers · ≤ 2 missing contracts.
+      Contract: docs/contracts/smoke-contracts.md § 3.2
+    cmd: scripts/smoke/router.sh
+
+  smoke:schema:
+    silent: true
+    desc: |
+      Schema smoke (step-11 Phase 3.4): 0 schema FAILs · ≤ 92 warns ·
+      ≥ 438 lintable artefacts.
+      Contract: docs/contracts/smoke-contracts.md § 3.3
+    cmd: scripts/smoke/schema.sh
+
+  smoke:skills:
+    silent: true
+    desc: |
+      Skills smoke (step-11 Phase 3.5): 5 random skills (epoch-day seed)
+      resolve, frontmatter validates, name matches directory.
+      Contract: docs/contracts/smoke-contracts.md § 3.4
+    cmd: scripts/smoke/skills.sh
+
+  lint-adr-coverage:
+    silent: true
+    desc: |
+      Per-area ADR coverage gate (step-11 Phase 4.5). Exits non-zero on
+      hard failures (number gaps, missing area README, malformed
+      filenames); emits warnings on missing bootstrap ADRs without
+      failing. Contract: docs/contracts/adr-layout.md.
+    cmd: ./scripts-run src/scripts/audit_adr_coverage --check
+

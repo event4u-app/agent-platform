@@ -1,0 +1,520 @@
+version: '3'
+
+# Root Taskfile — orchestration only.
+# Task groups live under taskfiles/ and are flattened into the root namespace
+# so existing invocations (`task ci`, `task sync`, `task lint-skills`, …) keep
+# working unchanged.
+
+# Phase 10.7 — verbosity-aware --quiet injection.
+# `--quiet` is passed to scripts that support it unless
+# AGENT_SCRIPT_VERBOSITY=verbose. Scripts that ignore the flag are unaffected.
+vars:
+  QUIET_FLAG:
+    sh: '[ "$AGENT_SCRIPT_VERBOSITY" = "verbose" ] && echo "" || echo "--quiet"'
+
+includes:
+  content:
+    taskfile: ./taskfiles/content.yml
+    flatten: true
+  ci-fast:
+    taskfile: ./taskfiles/ci-fast.yml
+    flatten: true
+  engine:
+    taskfile: ./taskfiles/engine.yml
+    flatten: true
+  release:
+    taskfile: ./taskfiles/release.yml
+    flatten: true
+  mcp:
+    taskfile: ./taskfiles/mcp.yml
+    flatten: true
+  dev:
+    taskfile: ./taskfiles/dev.yml
+    flatten: true
+  bench-ab:
+    taskfile: ./taskfiles/bench-ab.yml
+    flatten: true
+  bench-ui:
+    taskfile: ./taskfiles/bench-ui.yml
+    flatten: true
+  value:
+    taskfile: ./taskfiles/value.yml
+    flatten: true
+
+tasks:
+  _ci-start:
+    desc: "Internal — record CI start time for duration reporting (P2.4)"
+    internal: true
+    cmd: date +%s > /tmp/agent-config-ci-start.txt
+
+  _ci-end:
+    desc: "Internal — print CI duration line (P2.4)"
+    internal: true
+    cmds:
+      - |
+        if [ -f /tmp/agent-config-ci-start.txt ]; then
+          start=$(cat /tmp/agent-config-ci-start.txt)
+          end=$(date +%s)
+          dur=$((end - start))
+          mins=$((dur / 60))
+          secs=$((dur % 60))
+          printf "\n⏱  task ci duration: %dm %ds (%ds total)\n" "$mins" "$secs" "$dur"
+          rm -f /tmp/agent-config-ci-start.txt
+        fi
+
+  # CI tiers — Phase 1.4 of step-1-v2-feedback-followup roadmap (council U2).
+  #
+  #   ci        — full local CI, WARN-permissive (lint-skills + lint-readme)
+  #   ci-strict — `ci` PLUS the WARN-fatal twins and reuse-lint. Superset by
+  #               construction (it delegates to `ci`); guarded by
+  #               check-ci-strict-superset. Intended release-tag gate;
+  #               surfaces the WARN backlog and is not yet wired into the
+  #               release workflow.
+  #
+  # NOTE (2026-08-02): there is no `ci-fast` TASK. `taskfiles/ci-fast.yml` is
+  # included with `flatten: true`, which creates no namespace and no aggregate —
+  # it is a file of individual gate tasks, not a tier. This comment used to list
+  # `ci-fast` as a third tier, and `src/scripts/check_enforcement_coverage.ts`
+  # still names it as an aggregate; `task ci-fast` fails with "task not found".
+  # Left as a named finding rather than silently inventing the tier — creating
+  # one is a scoped decision, not a comment fix.
+  ci:
+    desc: Run ALL CI checks locally (must pass before push) — emits duration line (P2.4)
+    cmds:
+      - task: _ci-start
+      - defer: { task: _ci-end }
+      - task: consistency
+      - task: preflight
+      - task: check-ci-local-parity
+      # Defined in taskfiles/ci-fast.yml since it was written and referenced by
+      # NOTHING — not this chain, not a workflow — so the gate that reads every
+      # other gate's coverage floor could only be seen by running it by hand.
+      # Wiring it into consistency.yml without this line would have made it
+      # CI-only, i.e. a failure a contributor meets only after pushing, which is
+      # the mirror image of the defect road-to-local-only-gate-reds was about.
+      - task: check-test-delta
+      - task: check-test-weakening
+      - task: check-gate-coverage
+      # road-to-checks-that-name-their-catch 2.1 / 3.2.
+      - task: gate-self-tests
+      - task: gate-contracts
+      - task: check-ci-strict-superset
+      - task: counts-check
+      - task: check-index
+      # src/scripts/build_archive_index — the dedup index over the roadmap
+      # archive. A generated artefact nobody re-derives goes stale in one
+      # merge, so the drift check rides the same chain as check-index.
+      - task: check-archive-index
+      - task: check-router
+      - task: check-condensation
+      - task: check-projected-rule-routes
+      - task: check-condensed-paths
+      - task: check-overlay-cascade-subdirs
+      - task: check-template-pin-drift
+      - task: check-reach-channels
+      - task: check-reach-prescriptions
+      - task: check-reach-staleness
+      - task: check-corpus-staleness
+      - task: check-refs
+      - task: check-no-conflict-markers
+      - task: check-secret-leak
+      - task: check-credential-spelling
+      - task: check-egress-mutations
+      - task: check-claims
+      - task: check-adr-frontmatter
+      - task: check-adr-citations
+      - task: check-adr-evidence-census
+      - task: check-new-adr-evidence
+      - task: check-subagent-floor
+      - task: lint-override-kernel-guard
+      - task: lint-output-slop
+      - task: lint-code-comments
+      - task: check-step-receipts
+      - task: check-step-production-reach
+      - task: report-production-reach-unreached
+      - task: check-graph-writers
+      - task: lint-deferral-integrity
+      - task: lint-never-silent
+      - task: lint-example-fences
+      - task: lint-workflow-paths
+      - task: lint-rule-migration-ledger
+      - task: lint-decision-impact
+      - task: check-depth-budget
+      - task: check-source-size-budget
+      - task: lint-spawn-payload
+      - task: lint-judge-prompt-expectation
+      - task: lint-pre-migration-refs
+      - task: lint-consumer-internal-refs
+      - task: lint-budget-ownership
+      - task: lint-governed-writes
+      - task: check-enforcement-coverage
+      - task: check-artefact-counts
+      - task: check-dependency-floors
+      - task: check-pack-size
+      - task: check-preamble-payload
+      - task: check-standing-payload-delta
+      - task: check-static-layer-stability
+      - task: bench-hook-injection
+      - task: lint-no-python-twin-rationale
+      - task: check-memory-replay
+      - task: check-second-brain-scorer
+      - task: check-second-brain-retrieval
+      - task: check-eval-coverage
+      - task: check-domain-soundness
+      - task: lint-behavioural-eval-freshness
+      - task: check-skill-gaps
+      - task: check-comparison
+      - task: check-structural-breaking
+      - task: check-trigger-evals
+      - task: check-trigger-eval-presence
+      - task: lint-eval-freshness
+      - task: lint-workflow-security
+      - task: lint-missions
+      - task: check-token-optimizer-freshness
+      - task: check-portability
+      - task: check-placeholder-drift
+      - task: lint-deny-text
+      - task: lint-exit-codes
+      - task: check-input-references
+      - task: check-argument-hint
+      - task: check-inputs-parity
+      - task: check-no-external-sources
+      - task: check-provider-home-joins
+      - task: check-source-pointer-freshness
+      - task: check-module-management-neutral
+      - task: check-release-trunk-sync
+      - task: check-release-published
+      - task: validate-decision-engine
+      - task: validate-agent-settings
+      - task: lint-settings-classes
+      - task: lint-no-activation-gates
+      - task: lint-rule-enforcement-declaration
+      - task: report-imperative-density
+      - task: smoke-quickstart
+      - task: check-examples-shape
+      - task: lint-roadmap-complexity
+      - task: lint-decision-classes
+      - task: lint-verify-exit-masking
+      - task: lint-roadmap-producers
+      - task: lint-roadmap-ci-steps
+      - task: lint-empty-roadmaps
+      - task: lint-symptom-intake
+      - task: lint-roadmap-blockers
+      - task: lint-ticked-unmet-criteria
+      - task: check-live-tree-check-classes
+      - task: lint-blocker-citations
+      - task: lint-release-holds
+      - task: lint-roadmap-later-disposition
+      - task: lint-roadmap-family-cap
+      # src/scripts/check_rule_activation_census — ratchet on which rules the
+      # Claude host loads on a path match vs. in every session. Identity axis
+      # (the scoped and mixed ID sets) plus an exact-BPE weight axis that may
+      # only walk down. Commit 33c7c20 moved nineteen rules across that line in
+      # one emitter change with no gate watching.
+      - task: check-rule-activation-census
+      # src/scripts/check_rule_stub_ceiling — the per-rule half of the same
+      # question. The census above pins the corpus total with a drift allowance,
+      # so a migrated rule re-growing under an aggregate cap is a green run there.
+      - task: check-rule-stub-ceiling
+      # src/scripts/lint_scheduled_deprecations — the MIGRATION.md scheduled-
+      # deprecations table, checked by arithmetic against the shipped major.
+      - task: lint-scheduled-deprecations
+      # src/scripts/lint_major_migration_sections — the backward half: a major
+      # that shipped BREAKING CHANGES owes docs/MIGRATION.md a section.
+      - task: lint-major-migration-sections
+      - task: check-gate-completeness
+      - task: check-suppression-hygiene
+      - task: check-review-dispositions
+      # road-to-runtime-context-floors — the three runtime floors: no
+      # mid-session mutation of a cached-prefix surface, every model-facing
+      # lossy transform declares its class, and the cache fields are required.
+      - task: check-no-currency-in-cost-surfaces
+      - task: check-prefix-stable-mutation
+      - task: check-loss-class-declared
+      - task: check-benchmark-report-fields
+      - task: lint-composition-review
+      - task: lint-evidence-artifacts
+      - task: lint-plan-risk-register
+      - task: check-completion-review
+      - task: check-review-prompt-binding
+      - task: check-r2-manifest
+      # The estate as a whole, which no other gate reads: the roadmap counts
+      # walk down only, and a new active roadmap pays for itself in the same
+      # change (road-to-estate-drawdown T2 + T3).
+      - task: check-estate-count
+      # The inward half of every roadmap a change adds or extends: what exists
+      # in its area, and what becomes of it (contexts/execution/estate-reconciliation.md).
+      - task: check-roadmap-estate-section
+      - task: check-roadmap-estate-section-self-test
+      # The verify-clause half of the same family: an added `verify:` clause
+      # names what its command must produce, so a step cannot be flipped on a
+      # command that was never able to fail. Diff-scoped, with its own self-test
+      # as the negative control a planted canary cannot express.
+      - task: check-verify-expectation-delta
+      - task: check-verify-expectation-delta-self-test
+      # Advisory by its own default: a held object cited in a live blocker
+      # carries an arrival count. It had no caller at all before this entry.
+      - task: check-held-object-arrivals
+      # The CONTINUITY estate, which check-estate-count does not read: the
+      # five end-state numbers of road-to-one-continuity-record, derived from a
+      # behaviourally-discovered inventory rather than from the word
+      # "continuity" (road-to-continuity-retirement-sequencing 4.2 / AC-8).
+      - task: check-continuity-surface
+      - task: lint-tickets
+      - task: lint-commit-subjects
+      - task: lint-discovery-vocab
+      - task: lint-pack-risk-class
+      - task: lint-design-antipattern-parity
+      - task: lint-motion-authority-drift
+      - task: lint-profile-overlay-set-only
+      - task: lint-discovery-manifest
+      - task: lint-artefact-frontmatter
+      - task: check-skill-requires
+      - task: check-gate-paths
+      - task: check-test-coverage-diff
+      - task: lint-frontmatter-boilerplate
+      - task: lint-model-tier-coverage
+      - task: lint-trust-coherence
+      - task: lint-legal-pack
+      - task: lint-provenance
+      - task: lint-metric-consumers
+      - task: lint-promotion-paths
+      - task: lint-harvest-provenance
+      - task: check-score-contract
+      - task: check-supervision-claim-atomicity
+      - task: lint-skill-router-head
+      - task: lint-provenance-vocabulary
+      - task: lint-eval-specs
+      - task: lint-skill-link-reach
+      - task: lint-canonical-terms
+      - task: lint-host-portability
+      - task: lint-memory-twin-parity
+      - task: validate-discovery-manifest
+      - task: check-discovery-determinism
+      - task: check-artefact-checksums
+      - task: lint-framework-leakage
+      - task: lint-abstraction-thresholds
+      - task: lint-token-budget-discipline
+      - task: lint-profile-personas
+      - task: lint-trigger-precision
+      - task: lint-trigger-collisions
+      - task: lint-context-spine-usage
+      - task: check-surface-tiers
+      - task: check-public-links
+      - task: check-beta-review-markers
+      - task: check-public-catalog-links
+      - task: check-md-language
+      - task: check-command-count
+      - task: lint-no-new-atomic-commands
+      - task: check-default-asset-removal
+      - task: check-startup-contracts
+      - task: check-session-start-budget
+      - task: lint-command-budget
+      - task: lint-command-verbs
+      - task: check-skill-admissions
+      - task: check-concern-admissions
+      - task: check-command-examples
+      - task: lint-skill-trigger-corpus
+      - task: check-routing-coverage
+      - task: description-route-check
+      - task: lint-command-routing
+      - task: lint-skill-names
+      - task: lint-new-skill-gate
+      - task: lint-skill-originality
+      # BLOCKING at 0.70 for same-pack pairs (road-to-overlap-truth-and-skill-cut
+      # P6). Exit 1 on an unjustified pair, exit 3 on a dead scan scope. The
+      # corpus is at zero pairs today, so this gate's job is future growth, not
+      # this sweep — which is what a blocking gate should look like.
+      - task: audit-skill-overlap
+      - task: lint-skill-descriptions
+      - task: lint-skill-scripts-readonly
+      - task: check-cluster-patterns
+      - task: lint-orchestrator-auto-detect
+      - task: lint-rule-interactions
+      - task: lint-load-context
+      - task: check-context-paths
+      - task: check-no-roadmap-refs
+      - task: check-no-stub-inventory-table
+      - task: lint-documented-commands
+      - task: lint-store-boundary
+      - task: check-knowledge-cards
+      - task: check-knowledge-pages
+      - task: lint-knowledge-scale
+      - task: lint-versioned-cache
+      - task: check-no-local-settings
+      - task: check-council-references
+      - task: check-owner-question-ids
+      - task: lint-one-off-age
+      - task: check-ownership-matrix
+      - task: check-settings-reference
+      - task: check-reply-consistency
+      - task: check-iron-law-prominence
+      - task: check-rule-invariants
+      - task: lint-changelog-rollback
+      - task: lint-breaking-changes-index
+      - task: check-always-budget
+      - task: check-augment-description-cap
+      - task: check-augment-budget-strict
+      - task: check-one-off-location
+      - task: check-agent-artifact-location
+      - task: validate-schema
+      - task: check-evaluator-schema
+      - task: check-review-schema
+      - task: lint-supported-tools-matrix
+      - task: lint-rule-budget
+      - task: audit-tokens-budget
+      - task: check-token-regression
+      - task: check-token-quality-golden
+      - task: check-quality-regression
+      - task: check-kernel-prefix-stability
+      - task: lint-skills
+      - task: lint-role-experiences
+      - task: lint-namespace
+      - task: lint-mcp-inventory
+      - task: lint-agent-security
+      - task: lint-adr-coverage
+      - task: lint-archived-skills
+      - task: lint-bench
+      - task: lint-rule-tiers
+      - task: lint-command-tiers
+      - task: lint-ghostwriter-source
+      - task: lint-media-policy-linkage
+      - task: lint-adapter-tier
+      - task: lint-ui-stack-bundles
+      - task: lint-rule-skill-pack-reach
+      - task: lint-eval-fixture-citations
+      - task: lint-glama-drift
+      - task: lint-persona-governance
+      - task: lint-subagent-determinism
+      - task: lint-handoffs
+      - task: lint-hook-manifest
+      - task: lint-marketplace-install
+      - task: lint-surface-matrix
+      - task: lint-hook-concern-budget
+      - task: lint-showcase-sessions
+      - task: lint-marketplace
+      - task: lint-user-type-axis
+      - task: lint-skill-tools
+      - task: lint-agents-md
+      - task: lint-projection-fidelity
+      - task: generate-pack-manifests-check
+      - task: lint-pack-boundaries
+      - task: validate-pack-yaml
+      - task: lint-pack-dependencies
+      - task: lint-flows
+      - task: lint-originality
+      # Advisory, never fails, and self-skips on CI — it warns LOCALLY when the
+      # committed originality report describes an older corpus. Listed here so
+      # the warning is seen, not to gate on it: that report blocks nothing on
+      # its own by design, and its bytes are not reproducible across runners.
+      - task: check-originality-freshness
+      - task: validate-flow-teams
+      - task: lint-command-flow-coverage
+      - task: generate-command-flows-check
+      - task: generate-capability-matrix-check
+      - task: generate-capabilities-index-check
+      - task: complexity-report
+      - task: build-proof-check
+      - task: generate-cookbook-check
+      - task: generate-role-experiences-catalog-check
+      - task: lint-namespace-collisions
+      - task: ci-cloud-bundle
+      - task: ci-linear-digest
+      - task: check-memory
+      - task: test
+      - task: runtime-e2e
+      - task: lint-ts
+      - task: typecheck-ts
+      # test-ts now runs inside `task: test` above (unified entrypoint,
+      # council 2026-07-08) — not repeated here to avoid a double vitest run.
+      - task: build-ts
+      # installer-typecheck / installer-test removed in v4.0.0 — the unified
+      # setup engine under src/install/ is covered by test-ts (see the note
+      # in taskfiles/ci-fast.yml above test:ts).
+      - task: check-roadmap-trackable
+      - task: check-council-layout
+      - task: check-council-config-location
+      - task: lint-agents-layout
+      - task: check-gitignore-freshness
+      - task: grade-target-readiness-self-test
+      - task: check-composite-arming-self-test
+      - task: check-no-automerge-key
+      # src/scripts/lint_deterministic_time — a gate's verdict must be a function
+      # of the tree, not of the hour it ran. 17 gates read the clock inline until
+      # 2026-08-23; the seam is _lib/as_of.ts and this is the ratchet that keeps
+      # them on it.
+      - task: lint-deterministic-time
+      # src/scripts/check_permission_deny_syntax — the host permission
+      # deny-rule pins. road-to-a-project-contract-written-down D7 makes this
+      # gate the substitute for the plumbing ratification D5's placement
+      # avoids, so it has to be reachable locally as well as in CI.
+      - task: check-permission-deny-syntax
+      # src/scripts/check_enforcement_denominator — exactly ONE enforcement
+      # denominator is quotable, and it comes from check_enforcement_coverage.
+      # The tree published five figures for that one property until 2026-08-23.
+      - task: check-enforcement-denominator
+      - task: check-pack-conformance-fixture
+      - task: check-generator-output-coverage
+      - task: check-tracked-but-ignored
+      - task: check-generated-artefact-headers
+      - task: check-role-doc-links
+      - task: roadmap-progress-check
+      - task: lint-readme
+      - task: lint-positioning
+      - task: check-gate-reachability
+      - task: check-rule-evidence-declaration
+      - task: lint-mcp-registry-manifest
+      - task: lint-adr-sweep-routing
+      - task: check-requirements-trace
+      - task: check-release-includes-discovery
+      - task: check-publish-surface
+      - task: check-knowledge-sharing
+      - task: check-augmentignore
+      - task: lint-reasoning-fixtures  # tests/reasoning-layer-eval/ corpus shape
+      - task: lint-skill-trigger-contradiction
+      - task: check-mcp-doc-drift
+      - task: check-enforcement-matrix
+      - task: check-read-surface-coverage
+      - task: check-skill-body-budget
+      - task: check-host-format-column
+      - task: lint-readme-size
+      - task: lint-readme-jargon
+      - task: lint-readme-serial-comma
+      - task: lint-featured-skills
+      - task: lint-pack-first-win
+
+  ci-strict:
+    desc: Run ALL CI checks with WARN promoted to ERROR (release-tag gate — Phase 1.4 / U2)
+    # SUPERSET BY CONSTRUCTION (road-to-renewal-foundation Phase 1; council
+    # 2026-08-02 decision A1, 2/2).
+    #
+    # `ci-strict` used to be an independently maintained 197-entry copy of
+    # `ci`'s 202-entry list. The two drifted, and nothing detected it: SIX
+    # gates ran in `ci` with no counterpart here at all — `preflight` (which
+    # alone fans out to 11 scripts, among them check_no_new_legacy_path and
+    # check_kernel_rule_bundle), check-ci-local-parity,
+    # check-gitignore-freshness, check-generator-output-coverage,
+    # check-tracked-but-ignored, check-generated-artefact-headers. The
+    # "release-tag gate" was therefore strictly WEAKER than the everyday gate
+    # on ~16 concrete script runs.
+    #
+    # Delegating to `ci` makes the superset property tautological — it cannot
+    # drift, because there is only one list. Entries below are additive only.
+    # Three are WARN-fatal twins whose permissive versions also run via `ci`
+    # (lint-skills / lint-readme / lint-agents-layout); that duplication is
+    # deliberate and cheap, and it is the price of by-construction
+    # correctness. `reuse-lint` is genuinely strict-only — it needs the
+    # external `reuse` tool and self-skips when absent.
+    #
+    # `_ci-start` / `_ci-end` are NOT repeated here: `ci` already brackets the
+    # run, so the duration line still prints once.
+    #
+    # Guarded by `check-ci-strict-superset` (src/scripts/check_ci_strict_superset.ts),
+    # which asserts the single invariant that makes this work: the first gate
+    # entry below is `- task: ci`.
+    cmds:
+      - task: ci
+      - task: reuse-lint
+      - task: lint-skills-strict
+      - task: lint-agents-layout-strict
+      - task: lint-readme-strict
