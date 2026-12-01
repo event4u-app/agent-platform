@@ -248,11 +248,21 @@ failed with an invalid API key). Unanimous unless noted.
 
 ## Phase 5 — Seams the platform can close on its own side
 
-- [ ] **5.1 Nexus reads what AC writes, tested here**: a contract test pins
+- [x] **5.1 Nexus reads what AC writes, tested here**: a contract test pins
       the settings path Nexus reads, the title sidecar, the bracket rubric
       (`PL:apps/agent-nexus/src/bracket.ts:28` equal to
       `apps/agent-config/src/scripts/bracket/engine.ts`) and the token source.
       verify: a planted change on either side turns it red.
+      Done 2026-12-01: `tests/nexus-reads-ac.test.mjs` compares four seams read
+      as text from both sources: settings root, files and order and the key
+      `sessions.auto_title`; the title sidecar `.agent-title.json` and its
+      fields; the bracket rubric, run root and `bracket.json`; the token file
+      byte for byte. 21 planted changes go red with "differ", a renamed
+      constant with "not found"; a real edit of `engine.ts` and of
+      `TOKENS_FILE` turned it red and was reverted. Not pinned: the YAML
+      layout `settings:set` writes (Nexus reads it with a regex), and an
+      `EVENT4U_CONFIG_HOME` given as `~/…` or relative, which AC expands and
+      Nexus does not.
 
 ## Phase 6 — Cutover (owner, one confirmation)
 
