@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// Fails when Agent Switch reaches into another module: by a relative path that
-// leaves apps/agent-switch/ or by another product's package name. Shared code
-// under packages/ is allowed. Shared code itself reaches into no product: a
-// package under packages/ may not name a product's package or a path under apps/.
+// Fails when a product reaches into another one, or shared code under
+// packages/ reaches into any product: by a relative path that lands in another
+// product's folder or by another product's package name. Products may use
+// packages/. Every product in scripts/products.mjs is checked; sources are
+// TypeScript and JavaScript, stylesheets (@import, url()), Rust (include!,
+// include_str!, #[path]) and the package, tsconfig, Tauri and Cargo manifests.
 //
 //   node scripts/check-boundaries.mjs [--root DIR]
 import * as fs from "node:fs";
@@ -13,22 +15,18 @@ import { PRODUCTS } from "./products.mjs";
 
 const at = process.argv.indexOf("--root");
 const root = at >= 0 ? process.argv[at + 1] : path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const MODULE = "agent-switch";
-const home = path.join(root, "apps", MODULE);
 const shared = path.join(root, "packages");
-const others = Object.entries(PRODUCTS).filter(([m]) => m !== MODULE);
-
-// The install check finds the other product by its package name, and the
-// bridge (with its test) runs the Nexus CLI it finds by that name, so these
-// files may name it as data; an import from it still fails.
-const NAMES_OTHERS = new Set([path.join("src", "other-product.ts"), path.join("src", "nexus-bridge.ts"), path.join("tests", "nexus-bridge.test.ts")]);
+const products = Object.entries(PRODUCTS).map(([module, p]) => ({ module, ...p, home: path.join(root, p.dir) }));
 
 const SKIP = new Set(["node_modules", "dist", "dist-test", "target", ".astro", "agents"]);
 const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs|css|rs)$|(^|\/)(package|tsconfig[^/]*|tauri[^/]*)\.json$|(^|\/)Cargo\.toml$/;
 /** Quoted strings: import specifiers, include paths, config references. */
 const QUOTED = /["'`]([^"'`\n]+)["'`]/g;
+/** Unquoted stylesheet references: url(../x.png). */
+const CSS_URL = /url\(\s*([^"'`)\s][^)\s]*)\s*\)/g;
 
 function walk(dir) {
+  if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) return SKIP.has(e.name) ? [] : walk(p);
@@ -37,43 +35,65 @@ function walk(dir) {
 }
 
 const inside = (child, parent) => child === parent || child.startsWith(parent + path.sep);
+const shown = (file) => path.relative(root, file).split(path.sep).join("/");
+const escape = (s) => s.replace(/[/.]/g, "\\$&");
 
-if (!fs.existsSync(path.join(home, "src"))) {
-  console.error(`no sources under ${path.relative(root, home)}`);
-  process.exit(1);
+/**
+ * The references in `file` that reach into one of `others`. `home` is the
+ * folder the file may reach anywhere in; `mayName` lets it name another
+ * product's bare package name as data, though never import it.
+ */
+function reaches(file, home, others, mayName) {
+  const text = fs.readFileSync(file, "utf8");
+  const found = [];
+  if (mayName) {
+    for (const p of others) {
+      if (new RegExp(`(\\bfrom|\\bimport|\\brequire)\\s*\\(?\\s*["'\`]${escape(p.npm)}["'\`]`).test(text)) found.push(p.npm);
+    }
+  }
+  const values = [...text.matchAll(QUOTED)].map((m) => m[1]);
+  if (file.endsWith(".css")) values.push(...[...text.matchAll(CSS_URL)].map((m) => m[1]));
+  for (const value of values) {
+    const byName = others.some((p) => (value === p.npm && !mayName) || value.startsWith(`${p.npm}/`));
+    const target = /^\.\.?(\/|\\|$)/.test(value) ? path.resolve(path.dirname(file), value) : null;
+    const escapes =
+      target &&
+      !inside(target, home) &&
+      (others.some((p) => inside(target, p.home)) ||
+        (!inside(target, shared) && others.some((p) => target.split(path.sep).includes(path.basename(p.dir)))));
+    if (byName || escapes) found.push(value);
+  }
+  return found;
 }
 
 const problems = [];
-for (const file of walk(home)) {
-  const text = fs.readFileSync(file, "utf8");
-  const mayName = NAMES_OTHERS.has(path.relative(home, file));
-  if (mayName) {
-    for (const [, p] of others) {
-      if (new RegExp(`(\\bfrom|\\bimport|\\brequire)\\s*\\(?\\s*["'\`]${p.npm.replace(/[/.]/g, "\\$&")}["'\`]`).test(text)) problems.push(`${path.relative(root, file).split(path.sep).join("/")}: ${p.npm}`);
-    }
+for (const product of products) {
+  if (!fs.existsSync(path.join(product.home, "src"))) {
+    problems.push(`${product.dir}: no sources under ${product.dir}/src`);
+    continue;
   }
-  for (const [, value] of text.matchAll(QUOTED)) {
-    const byName = others.find(([, p]) => (value === p.npm && !mayName) || value.startsWith(`${p.npm}/`));
-    const target = value.startsWith("..") ? path.resolve(path.dirname(file), value) : null;
-    const escapes = target && !inside(target, home) && !inside(target, shared) && others.some(([m]) => target.split(path.sep).includes(m));
-    if (byName || escapes) problems.push(`${path.relative(root, file).split(path.sep).join("/")}: ${value}`);
+  const others = products.filter((p) => p !== product);
+  const mayName = new Set((product.mayNameOthers ?? []).map((f) => path.join(product.home, f)));
+  for (const file of walk(product.home)) {
+    for (const value of reaches(file, product.home, others, mayName.has(file))) problems.push(`${shown(file)}: ${value}`);
   }
 }
-
-// agent-config is a product here from the cutover on (roadmap 6.2); its name is refused already.
-const PRODUCT_NAMES = [...Object.values(PRODUCTS).map((p) => p.npm), "@event4u/agent-config"];
+// agent-config becomes a product here at the cutover (roadmap 6.2); shared code
+// may not name it already. Shared code reaches into nothing under apps/ either,
+// a folder no product registers yet included.
+const AGENT_CONFIG = { module: "agent-config", npm: "@event4u/agent-config", dir: "apps/agent-config", home: path.join(root, "apps", "agent-config") };
+const sharedOthers = products.some((p) => p.npm === AGENT_CONFIG.npm) ? products : [...products, AGENT_CONFIG];
 const apps = path.join(root, "apps");
-const sharedProblems = [];
-for (const file of fs.existsSync(shared) ? walk(shared) : []) {
+for (const file of walk(shared)) {
+  const found = new Set(reaches(file, shared, sharedOthers, false));
   for (const [, value] of fs.readFileSync(file, "utf8").matchAll(QUOTED)) {
-    const byName = PRODUCT_NAMES.some((n) => value === n || value.startsWith(`${n}/`));
-    const target = value.startsWith("..") ? path.resolve(path.dirname(file), value) : null;
-    const escapes = target && !inside(target, shared) && inside(target, apps);
-    if (byName || escapes) sharedProblems.push(`${path.relative(root, file).split(path.sep).join("/")}: ${value}`);
+    if (/^\.\.?(\/|\\|$)/.test(value) && inside(path.resolve(path.dirname(file), value), apps)) found.add(value);
   }
+  for (const value of found) problems.push(`${shown(file)}: ${value}`);
 }
 
-if (problems.length) console.error(`Agent Switch reaches into another module:\n  ${problems.join("\n  ")}`);
-if (sharedProblems.length) console.error(`A shared package reaches into a product:\n  ${sharedProblems.join("\n  ")}`);
-if (problems.length || sharedProblems.length) process.exit(1);
-console.log("boundaries ok: agent-switch stands alone, packages/ names no product");
+if (problems.length) {
+  console.error(`a product or shared package reaches into another product:\n  ${problems.join("\n  ")}`);
+  process.exit(1);
+}
+console.log(`boundaries ok: ${products.map((p) => p.module).join(", ")} stand alone; packages/ reaches into none`);

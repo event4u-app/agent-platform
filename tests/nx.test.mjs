@@ -55,7 +55,8 @@ test("tags follow scripts/products.mjs", () => {
     const products = p.tags.filter((t) => t.startsWith("product:")).map((t) => t.slice("product:".length));
     assert.equal(products.length, 1, `${name} needs exactly one product: tag`);
     assert.ok(byProduct.has(products[0]), `${name} names product ${products[0]}, which scripts/products.mjs does not know`);
-    assert.ok(p.root === `apps/${products[0]}` || p.root.startsWith(`apps/${products[0]}/`), `${name} lives outside apps/${products[0]}`);
+    const dir = PRODUCTS[products[0]].dir;
+    assert.ok(p.root === dir || p.root.startsWith(`${dir}/`), `${name} lives outside ${dir}`);
     assert.equal(p.tags.filter((t) => t.startsWith("part:")).length, 1, `${name} needs exactly one part: tag`);
     byProduct.get(products[0]).push(name);
   }

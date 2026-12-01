@@ -13,12 +13,17 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { PRODUCTS } from "./products.mjs";
+
 const BLOCKED = ["launchctl", "systemctl", "schtasks", "security", "osascript", "open"];
-const REAL_PROFILE_VARS = /^(CLAUDE|CODEX|ANTIGRAVITY|EVENT4U|AGENT_SWITCH)/;
+// The agents' own profiles, plus what each product declares in its registry entry.
+const isolations = Object.values(PRODUCTS).map((p) => p.isolation);
+const STRIP = ["CLAUDE", "CODEX", "ANTIGRAVITY", ...isolations.flatMap((i) => i.stripEnv)];
+const REAL_PROFILE_VARS = new RegExp(`^(${STRIP.join("|")})`);
 const realHome = os.userInfo().homedir;
 const SERVICE_ENTRIES = [
-  path.join(realHome, "Library", "LaunchAgents", "com.event4u.agent-switch.plist"),
-  path.join(realHome, ".config", "systemd", "user", "agent-switch.service"),
+  ...isolations.flatMap((i) => i.services.launchd.map((label) => path.join(realHome, "Library", "LaunchAgents", `${label}.plist`))),
+  ...isolations.flatMap((i) => i.services.systemd.map((unit) => path.join(realHome, ".config", "systemd", "user", unit))),
 ];
 
 const fingerprint = (file) => {
@@ -63,8 +68,8 @@ Object.assign(env, {
   USERPROFILE: home,
   XDG_CONFIG_HOME: path.join(home, ".config"),
   XDG_DATA_HOME: path.join(home, ".local", "share"),
-  AGENT_SWITCH_HOME: path.join(home, ".agent-switch"),
-  AGENT_SWITCH_HOST_SOCKET: socket,
+  ...Object.fromEntries(isolations.flatMap((i) => Object.entries(i.stateEnv).map(([name, folder]) => [name, path.join(home, folder)]))),
+  ...Object.fromEntries(isolations.flatMap((i) => i.socketEnv.map((name) => [name, socket]))),
   // The other-product check reads machine-wide paths (/Applications, Program
   // Files) and asks launchctl, systemctl, schtasks and reg; here it sees none.
   AGENT_PLATFORM_PROBE_ROOT: path.join(base, "system"),
