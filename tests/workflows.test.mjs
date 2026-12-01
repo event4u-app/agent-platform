@@ -108,7 +108,7 @@ test("the changes job sees the whole history for the merge base", () => {
 
 // agent-config's workflows (road-to-agent-config-in-the-platform 4.5).
 import YAML from "yaml";
-import { CLASSES, GATE_JOB, portAll, targetName, actionCopy } from "../scripts/port-config-workflows.mjs";
+import { CLASSES, DIFF_BASE_STEP, GATE_JOB, portAll, targetName, actionCopy } from "../scripts/port-config-workflows.mjs";
 
 const ROOT = path.join(DIR, "..", "..");
 const derivedFiles = () => FILES.filter(DERIVED);
@@ -142,7 +142,7 @@ test("every agent-config workflow runs in apps/agent-config and names its files 
       for (const step of job.steps ?? []) {
         assert.ok(!String(step.uses ?? "").startsWith("./.github/actions/setup-task"), `${file}/${id}: the root copy of setup-task`);
         const wd = step["working-directory"];
-        if (wd && id !== GATE_JOB) assert.match(wd, /^apps\/agent-config\b/, `${file}/${id}: ${wd}`);
+        if (wd && id !== GATE_JOB && step.name !== DIFF_BASE_STEP) assert.match(wd, /^apps\/agent-config\b/, `${file}/${id}: ${wd}`);
         const w = step.with ?? {};
         for (const key of ["path", "cache-dependency-path"]) {
           for (const p of String(w[key] ?? "").split("\n").map((l) => l.trim()).filter(Boolean)) {
@@ -209,6 +209,22 @@ test("no agent-config workflow can publish, release or deploy until agent-config
       if (id === GATE_JOB) continue;
       assert.ok([job.needs].flat().includes(GATE_JOB), `${file}/${id} needs the gate`);
       assert.match(String(job.if), /^\$\{\{ needs\.release-gate\.result == 'success' && !inputs\.dry_run( && \(.*\))? \}\}$/s, `${file}/${id}: ${job.if}`);
+    }
+  }
+});
+
+test("agent-config's diff-scoped gates resolve their base first, so a sync-line join is measured from the previous import", () => {
+  for (const n of [...CLASSES.called, ...CLASSES.active]) {
+    const others = Object.values(load(targetName(n)).jobs).flatMap((j) => (j.steps ?? []).filter((s) => s.name !== DIFF_BASE_STEP));
+    assert.doesNotMatch(YAML.stringify(others), /\$\{\{ github\.event\.pull_request\.base\.sha \}\}/, `${n}: the base SHA comes through env.CONFIG_DIFF_BASE`);
+    for (const [id, job] of Object.entries(load(targetName(n)).jobs)) {
+      const steps = job.steps ?? [];
+      const at = steps.findIndex((s) => s.name === DIFF_BASE_STEP);
+      const reads = /origin\/main|base_ref|base\.sha|merge-base|resolve_lint_scope/.test(YAML.stringify(steps));
+      if (reads && !job.container && !/windows/.test(String(job["runs-on"]))) assert.ok(at > 0, `${n}/${id} reads the base but does not resolve it`);
+      if (at < 0) continue;
+      assert.match(steps[at - 1].uses ?? "", /^actions\/checkout@/, `${n}/${id}: right after the checkout`);
+      assert.equal(steps[at].run, 'node scripts/config-diff-base.mjs --base "$PR_BASE" --branch "$PR_BRANCH" --fetch --pin');
     }
   }
 });

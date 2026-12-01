@@ -18,6 +18,12 @@
 //             waits for a gate that refuses unless dry_run is false and the
 //             registry no longer names another repository as agent-config's
 //             publisher (`releasedFrom`, until 6.3). A dry run runs no job.
+//
+// In called and active workflows, every job that measures against the pull
+// request's base first runs scripts/config-diff-base.mjs (DIFF_BASE_STEP): on a
+// pull request that carries a sync-line join or catch-up it pins origin/main
+// and the base SHA to the previous import, so the files the import brings do
+// not count as new; the base SHA reaches AC's steps as env.CONFIG_DIFF_BASE.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -71,6 +77,28 @@ export const CLASSES = {
   ],
 };
 export const GATE_JOB = "release-gate";
+export const DIFF_BASE_STEP = "agent-config diff base (sync-line joins)";
+const BASE_SHA = "${{ github.event.pull_request.base.sha }}";
+const PINNED_BASE_SHA = "${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}";
+/** A job that measures against the pull request's base. */
+const DIFF_SCOPED = /base\.sha|base_ref|base\.ref|origin\/main|merge-base|--base\b|--baseline\b|resolve_lint_scope|fetch-depth: 0/;
+
+/**
+ * The step that resolves the base of a pull request that carries a sync-line
+ * join or catch-up (scripts/config-diff-base.mjs): there, AC's diff-scoped
+ * gates measure from the previous import, not from a base without it, so the
+ * files the import brings do not all count as new. An ordinary pull request
+ * changes nothing.
+ */
+function diffBaseStep(doc) {
+  return doc.createNode({
+    name: DIFF_BASE_STEP,
+    if: "github.event_name == 'pull_request'",
+    "working-directory": ".",
+    env: { PR_BASE: BASE_SHA, PR_BRANCH: "${{ github.base_ref }}" },
+    run: 'node scripts/config-diff-base.mjs --base "$PR_BASE" --branch "$PR_BRANCH" --fetch --pin',
+  });
+}
 
 export const classOf = (name) => Object.entries(CLASSES).find(([, names]) => names.includes(name))?.[0];
 
@@ -192,6 +220,14 @@ function steps(job) {
     const uses = String(step.get("uses") ?? "");
     const wd = step.get("working-directory");
     if (typeof wd === "string" && !wd.startsWith("/") && !wd.includes("${{")) setScalar(step, "working-directory", prefixPath(wd));
+    for (const key of ["run"]) {
+      const node = step.get(key, true);
+      if (isScalar(node) && typeof node.value === "string" && node.value.includes(BASE_SHA)) node.value = node.value.split(BASE_SHA).join(PINNED_BASE_SHA);
+    }
+    for (const key of ["env", "with"]) {
+      const map = step.get(key, true);
+      if (isMap(map)) for (const pair of map.items) if (isScalar(pair.value) && pair.value.value === BASE_SHA) pair.value.value = PINNED_BASE_SHA;
+    }
     const run = step.get("run", true);
     if (isScalar(run) && typeof run.value === "string" && relativeGitDiff(run.value) !== run.value) run.value = relativeGitDiff(run.value);
     const env = step.get("env", true);
@@ -243,6 +279,11 @@ export function port(name, source) {
     const jobWd = isMap(jobRun) ? jobRun.get("working-directory") : undefined;
     if (typeof jobWd === "string" && !jobWd.includes("${{")) jobRun.set("working-directory", prefixPath(jobWd));
     steps(job);
+    if (cls !== "dispatch" && !job.has("container") && !/windows/.test(String(job.get("runs-on"))) && DIFF_SCOPED.test(YAML.stringify(job))) {
+      const seq = job.get("steps", true);
+      const at = isSeq(seq) ? seq.items.findIndex((st) => isMap(st) && /^actions\/checkout@/.test(String(st.get("uses") ?? ""))) : -1;
+      if (at >= 0) seq.items.splice(at + 1, 0, diffBaseStep(doc));
+    }
     if (cls !== "dispatch") continue;
     const needs = job.get("needs");
     job.set("needs", doc.createNode([GATE_JOB, ...(needs == null ? [] : Array.isArray(needs) ? needs : typeof needs === "string" ? [needs] : needs.toJSON?.() ?? [])]));
