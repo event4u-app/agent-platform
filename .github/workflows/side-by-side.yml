@@ -1,0 +1,70 @@
+name: Side by side
+
+# Agent Switch and Agent Nexus installed together, in every order, on fresh
+# GitHub runners (road-to-nexus-beside-switch.md, Phase 1). Each job installs
+# both products globally and registers background services, so this runs on
+# demand only, never on push. The logic is in scripts/side-by-side.mjs, pinned
+# by tests/side-by-side-run.test.mjs; each job's protocol goes to its step
+# summary and to an artifact.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    name: pack both products
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      # Builds both products (prepare); the GUI packages are not needed.
+      - run: npm ci --omit=optional
+      # Packed on Linux, as publish-npm.yml publishes: Windows reports no execute
+      # bit on dist/index.js, which each product's prepack check refuses.
+      - name: Pack
+        run: node scripts/side-by-side.mjs pack --out packs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: side-by-side-packs
+          path: packs/*.tgz
+          if-no-files-found: error
+
+  run:
+    needs: pack
+    name: ${{ matrix.scenario }} · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        # One fresh runner per order: a runner's HOME is used once.
+        scenario: [switch-first, nexus-first, old-switch]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: side-by-side-packs
+          path: packs
+      - name: Install, check, write the protocol to the step summary
+        run: node scripts/side-by-side.mjs run --scenario ${{ matrix.scenario }} --packs packs
+      - name: Upload the protocol
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: side-by-side-${{ matrix.scenario }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/side-by-side/protocol/
+          if-no-files-found: warn
