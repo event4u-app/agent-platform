@@ -185,3 +185,7 @@ test("Nexus waits for a lock holder it knows is Switch, or cannot read while a b
   assert.equal(holderIsSwitch(null, () => true), true, "unreadable holder (Windows) beside a bridged Switch");
   assert.equal(holderIsSwitch(null, () => false), false, "unreadable holder, no Switch: no wait");
 });
+
+test("[throwaway] planted failure", () => {
+  assert.equal(1, 2);
+});
