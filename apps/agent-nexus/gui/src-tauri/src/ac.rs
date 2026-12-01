@@ -793,13 +793,13 @@ pub async fn ac_release(state: tauri::State<'_, AcState>) -> Result<(), AcError>
 pub const SETTINGS_WINDOW_LABEL: &str = "ac-settings";
 
 /// The accents the embed may name: the brand colours of the shared token set
-/// (`gui/design-tokens/event4u-agent-tokens.json`, the source of the generated
-/// `as-tokens.css`).
+/// (`packages/theme/tokens/event4u-agent-tokens.json`, the source of the
+/// shadcn token block the GUI build puts in front of `gui/src/index.css`).
 fn accents() -> &'static [String] {
     static ACCENTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     ACCENTS.get_or_init(|| {
         serde_json::from_str::<serde_json::Value>(include_str!(
-            "../../design-tokens/event4u-agent-tokens.json"
+            "../../../../../packages/theme/tokens/event4u-agent-tokens.json"
         ))
         .ok()
         .and_then(|doc| {
@@ -1383,9 +1383,10 @@ mod tests {
 
     #[test]
     fn accents_come_from_the_shared_token_set() {
-        let doc: serde_json::Value =
-            serde_json::from_str(include_str!("../../design-tokens/event4u-agent-tokens.json"))
-                .unwrap();
+        let doc: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../packages/theme/tokens/event4u-agent-tokens.json"
+        ))
+        .unwrap();
         let brand: Vec<&str> = doc["brand"]
             .as_object()
             .unwrap()

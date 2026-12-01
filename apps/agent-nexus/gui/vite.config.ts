@@ -1,9 +1,11 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { themeTokens } from "@event4u/theme/vite";
 import { fileURLToPath, URL } from "node:url";
 
 export default defineConfig({
-  plugins: [react()],
+  // themeTokens: the shared token block (packages/theme) in front of src/index.css.
+  plugins: [themeTokens(), react()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // Tauri expects a fixed dev port and a relative base for the bundled assets.
   clearScreen: false,

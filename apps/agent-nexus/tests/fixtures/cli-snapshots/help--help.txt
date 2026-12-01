@@ -91,6 +91,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus limits [--provider P] [--json]  every account's limits from cache: usable or why not, and how fresh
   agent-nexus switch list|show|request|decide … [--json]   switch requests near a limit: raise one, or record your decision (first decision counts)
   agent-nexus sign-in-request take --json | finish <id> <outcome>   the app's half of a sign-in `login` hands over from a plain terminal
+  agent-nexus resume-request take --json   the app's half of carrying on after a limit: the chats it holds get the message
   agent-nexus link [on|off|status] [--json]    let agent-config connect (default on)
   agent-nexus link executor [app|service]      who carries out a move answered in the app (default app)
   agent-nexus pace [on|off|status] [--json]    suggest a switch when accounts run at different paces (default on)

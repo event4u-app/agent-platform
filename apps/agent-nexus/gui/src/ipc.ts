@@ -1742,6 +1742,19 @@ export interface SwitchRequestRow {
 }
 
 /** A sign-in `login` in a plain terminal handed to the app (src/sign-in-requests.ts in the CLI). */
+/** A stopped session to carry on after its account is free again (`resume-request take`). */
+export interface ResumeRequestRow {
+  id: string;
+  key: string;
+  text: string;
+}
+
+/** The open carry-on requests, each once (the CLI removes what it returns). */
+export async function takeResumeRequests(): Promise<ResumeRequestRow[]> {
+  const rows = JSON.parse(await runCli(["resume-request", "take", "--json"]));
+  return Array.isArray(rows) ? rows : [];
+}
+
 export interface SignInRequestRow {
   id: string;
   provider: string;

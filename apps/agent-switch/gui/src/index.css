@@ -5,10 +5,13 @@
 /* Themes in the shadcn token schema (HSL channels only, per `hsl(var(--token))`).
  * Dark is the default (JetBrains Darcula); `:root[data-theme="light"]` is the
  * IntelliJ-Light palette. `theme.ts` sets `data-theme` on <html> (resolving
- * "system" against the OS preference). Radius/shared vars stay theme-agnostic. */
+ * "system" against the OS preference). Radius/shared vars stay theme-agnostic.
+ * The build puts the shared token block (packages/theme, Vite plugin in
+ * vite.config.ts) in front of this file; the values below are this GUI's own
+ * where they differ from it, and win. A value equal to the token source is
+ * taken from there (--radius; light --popover, --primary-foreground and
+ * --destructive-foreground). */
 :root {
-  --radius: 0.5rem;
-
   --background: 225 6% 13%; /* #1e1f22 editor bg */
   --foreground: 220 11% 89%; /* #dfe1e5 text */
 
@@ -53,11 +56,9 @@
   --card: 220 20% 98%; /* #f7f8fa */
   --card-foreground: 220 13% 18%;
 
-  --popover: 0 0% 100%;
   --popover-foreground: 220 13% 18%;
 
   --primary: 15 66% 47%; /* event4u orange, deeper for contrast on white */
-  --primary-foreground: 0 0% 100%;
 
   --secondary: 220 14% 92%; /* #e7e9ee */
   --secondary-foreground: 220 13% 22%;
@@ -69,7 +70,6 @@
   --accent-foreground: 220 13% 18%;
 
   --destructive: 0 72% 51%; /* #e5484d */
-  --destructive-foreground: 0 0% 100%;
 
   --success: 130 45% 34%; /* #2f7d3a — darker green for white bg */
 
