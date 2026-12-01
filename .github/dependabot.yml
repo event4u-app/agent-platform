@@ -1,0 +1,38 @@
+# Dependency updates. GitHub reads this file at the repository root only.
+#
+# agent-config's entries (from apps/agent-config/.github/dependabot.yml, which is
+# inert below its folder) are here with their directories under
+# /apps/agent-config, but open no pull request until the cutover
+# (road-to-agent-config-in-the-platform 6.2): until then event4u-app/agent-config
+# is the only writer of apps/agent-config, its own Dependabot bumps it there, and
+# the bump arrives here with the next catch-up. A bump opened here would be a
+# second writer and conflict with that catch-up. At 6.2, raise
+# open-pull-requests-limit to AC's values (3, 1, 1) and copy its groups and
+# ignore lists from the inert file.
+
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /apps/agent-config
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    labels:
+      - dependencies
+
+  - package-ecosystem: npm
+    directory: /apps/agent-config/site
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    labels:
+      - dependencies
+
+  - package-ecosystem: npm
+    directory: /apps/agent-config/deploy/telemetry-worker
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    labels:
+      - dependencies
