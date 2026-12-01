@@ -752,9 +752,39 @@ const ACTIONS: Record<Step, Action> = {
       if (left.length) throw new Error(`still found: ${left.map((f) => `${f.what} at ${f.where} (${f.remove})`).join("; ")}`);
       c.m.remove(copiesDir(c));
       c.m.remove(intentFile(c.m));
+      for (const file of shellLinesOfOther(c.m)) {
+        c.notes.push(
+          `${file} loads the shell integration through \`${commandOf(OTHER)} shellenv\`, which went with ${OTHER.name}: ` +
+            `run \`${commandOf(SELF)} shellenv install\` and remove that line, or new shells start claude and codex outside their profiles`,
+        );
+      }
     },
   },
 };
+
+/** Shell startup files that load the integration through the other product's
+ *  command, which the replace removed. Named in the outcome, never edited: they
+ *  are the user's files, and the replace keeps no copy of them. */
+function shellLinesOfOther(m: Machine): string[] {
+  const p = P(m);
+  const files = [
+    p.join(m.home, ".zshrc"),
+    p.join(m.home, ".bashrc"),
+    p.join(m.home, ".bash_profile"),
+    p.join(m.home, ".config", "fish", "config.fish"),
+    p.join(m.home, "Documents", "PowerShell", "Microsoft.PowerShell_profile.ps1"),
+    p.join(m.home, "Documents", "WindowsPowerShell", "Microsoft.PowerShell_profile.ps1"),
+  ];
+  const calls = new RegExp(`\\b${commandOf(OTHER)}(\\.cmd)?\\s+shellenv\\b`);
+  return files.filter((f) => {
+    try {
+      const text = m.read(f);
+      return text !== null && calls.test(text);
+    } catch {
+      return false;
+    }
+  });
+}
 
 export interface Outcome {
   ok: boolean;

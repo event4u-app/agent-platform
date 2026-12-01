@@ -885,3 +885,18 @@ test("gap: the owner record names the other product, nothing of it is installed:
   assert.equal(R.runReplace(m, plan).ok, true);
   assert.equal(JSON.parse(w.files.get(`${ROOTS.darwin}/owner.json`)!).product, SELF.npm);
 });
+
+test("a shell startup file that loads the integration through the other product's command is named afterwards, never edited", () => {
+  const w = installedOther("linux");
+  const line = `eval "$(${cmdOf(OTHER)} shellenv)"\n`;
+  w.files.set("/home/u/.zshrc", `export A=1\n${line}`);
+  w.files.set("/home/u/.bashrc", "export B=2\n");
+  const m = machine("linux", w);
+  const out = R.runReplace(m, R.planReplace(m));
+  assert.equal(out.ok, true);
+  const notes = out.notes.filter((n) => n.includes("shellenv"));
+  assert.equal(notes.length, 1, out.notes.join("\n"));
+  assert.match(notes[0], /\/home\/u\/\.zshrc/);
+  assert.ok(notes[0].includes(`${cmdOf(SELF)} shellenv install`), notes[0]);
+  assert.equal(w.files.get("/home/u/.zshrc"), `export A=1\n${line}`, "the file is untouched");
+});
