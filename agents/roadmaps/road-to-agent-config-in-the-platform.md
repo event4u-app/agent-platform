@@ -111,97 +111,127 @@ failed with an invalid API key). Unanimous unless noted.
       turn the gate red.
       Done in #13: kind/dir/tagPrefix/npm, boundaries across all products incl.
       .rs/.css, fixture third product.
-- [ ] **1.5 CI by product, one result** (D4): a job computes affected products
+- [x] **1.5 CI by product, one result** (D4): a job computes affected products
       with Nx against the merge base; root files, lockfile, workflows and
       unknown paths select everything; an always-running `Platform result`
       fails unless every selected job passed.
       verify: a Switch-only PR starts 0 Nexus jobs and the reverse; a docs-only
       PR ends green; a throwaway PR with a planted failing test ends red
       (closed, not merged).
+      Done in #15: changes job, affected-products, Platform result, nightly; throwaway PRs #16–#18 proved switch-only, docs-only, red.
 - [~] **1.6 Make `Platform result` required** (D7, owner): ruleset on `main`
       with that one status check.
       verify: a PR without it cannot merge.
 
 ## Phase 2 — One theme package
 
-- [ ] **2.1 `packages/theme`**: the DTCG token source, both generators and the
+- [x] **2.1 `packages/theme`**: the DTCG token source, both generators and the
       contrast check, from `AC:tokens/` and
       `PL:apps/agent-nexus/scripts/design-tokens.mjs`.
       verify: it writes Nexus' checked-in `as-tokens.css` and AC's
       `src/ui/tokens.css` byte-identical.
-- [ ] **2.2 Both GUIs build from it**, bundled at build time; the vendored copy
+      Done in #14; GUIs keep 41 own values, 10 text-subtle contrast exceptions recorded — owner decision.
+- [x] **2.2 Both GUIs build from it**, bundled at build time; the vendored copy
       in `apps/agent-nexus/gui/design-tokens/` is gone; Switch's GUI gets the
       same tokens.
       verify: a changed token marks theme and both GUIs affected in Nx;
       Switch's tarball list equals 0.1.
-- [ ] **2.3 Themes as data**: every theme sets the same roles; info, warning
+      Done in #14; GUIs keep 41 own values, 10 text-subtle contrast exceptions recorded — owner decision.
+- [x] **2.3 Themes as data**: every theme sets the same roles; info, warning
       and error keep their meaning in every theme.
       verify: a theme missing a role is rejected; each text role passes the
       contrast check on each surface in light and dark.
+      Done in #14; GUIs keep 41 own values, 10 text-subtle contrast exceptions recorded — owner decision.
 
 ## Phase 3 — AC works from a subfolder (PRs in `event4u-app/agent-config`)
 
-- [ ] **3.1 Nested-checkout gate, red first** (D1): a script and CI job copy
+- [x] **3.1 Nested-checkout gate, red first** (D1): a script and CI job copy
       the tree into `apps/agent-config/` of a scratch repository, run the gate
       list there and at the root, and fail on any abort, any different result
       and any gate that scans nothing in one layout but not the other.
       verify: on `ad6633bfb` it reports exactly the six gates of A1.
-- [ ] **3.2 Git paths relative to the package** (A2): `--relative` on the
+      Done in agent-config#3058 (+#3059 cross-spawn); nested gate found more than the six of A1, all fixed.
+- [x] **3.2 Git paths relative to the package** (A2): `--relative` on the
       name-only/name-status calls, a helper for `git show <ref>:<path>` from
       the package root, `resolveRepoRoot` where `--show-toplevel` means AC's
       root.
       verify: 3.1 green; full suite green at the root.
-- [ ] **3.3 Release scoped to the package** (A3): commit range, changelog eras
+      Done in agent-config#3058 (+#3059 cross-spawn); nested gate found more than the six of A1, all fixed.
+- [x] **3.3 Release scoped to the package** (A3): commit range, changelog eras
       and latest tag read only the package directory and accept a tag prefix.
       verify: in a fixture repository a commit outside the package does not
       bump; tags `config-v1.2.3` are read like `1.2.3`.
-- [ ] **3.4 Hooks and runner in a subfolder** (A2): `prepare` asks git, not
+      Done in agent-config#3058 (+#3059 cross-spawn); nested gate found more than the six of A1, all fixed.
+- [x] **3.4 Hooks and runner in a subfolder** (A2): `prepare` asks git, not
       `.git`; `install-hooks.sh` installs nothing repository-wide from a
       subfolder and says so; `scripts-run` resolves `tsx` through node
       resolution.
       verify: 3.1 green with dependencies hoisted to the parent.
-- [ ] **3.5 Small debts the probe found**: `ajv` declared; `package-self-orientation.md`
+      Done in agent-config#3058 (+#3059 cross-spawn); nested gate found more than the six of A1, all fixed.
+- [x] **3.5 Small debts the probe found**: `ajv` declared; `package-self-orientation.md`
       names today's installers; `tokens/build-as.mjs` reads the platform path
       when it exists.
       verify: typecheck under strict resolution has no undeclared import; a
       test holds the paths the doc names against `git ls-files`.
+      Done in agent-config#3058 (+#3059 cross-spawn); nested gate found more than the six of A1, all fixed.
 
 ## Phase 4 — Import (one PR here)
 
-- [ ] **4.1 `sync-line` for a second source, test first** (P2): each line names
+- [x] **4.1 `sync-line` for a second source, test first** (P2): each line names
       its source, branch, directory, tag namespace, repo-wide list and
       `agents/` policy; the AC line keeps `package-lock.json`.
       verify: tests import a third line from a second source with tags
       `legacy/config/*`; the existing Switch/Nexus tests stay unchanged.
-- [ ] **4.2 Nothing tracked is lost** (A4, D5): `.gitignore` allows
+      Done in #19.
+- [x] **4.2 Nothing tracked is lost** (A4, D5): `.gitignore` allows
       `apps/agent-config/agents/**` and the shipped templates.
       verify: a test compares the tracked file count under `apps/agent-config/`
       with the source tree minus the declared repo-wide set; 0 missing.
-- [ ] **4.3 AC beside the workspace** (D2): excluded from `pnpm-workspace.yaml`,
+      Done in #19.
+- [x] **4.3 AC beside the workspace** (D2): excluded from `pnpm-workspace.yaml`,
       own `npm ci`; an Nx project whose targets run its scripts in its folder.
       verify: `nx run agent-config:build` and `:test` run AC's own commands.
-- [ ] **4.4 History in, unrewritten**: from a full clone, moved commit, merge,
+      Done in #19.
+- [x] **4.4 History in, unrewritten**: from a full clone, moved commit, merge,
       tags `legacy/config/<x.y.z>`.
       verify: `git log --follow` reaches pre-import commits; after a catch-up
       `git rev-list <old-tip> --not HEAD` is empty; no imported tag matches a
       workflow tag filter.
+      Done 2026-12-01: old tip `b3b4f85ab`, 18,628 AC commits (pack 32.6 → 204.8 MiB); `git log --follow apps/agent-config/package.json` reaches 402 commits back to 2026-04-14; `git rev-list b3b4f85ab --not HEAD` empty; 241 tags `legacy/config/*`, none matches a workflow tag filter here nor a push trigger of the workflows inside the tagged commits. AC's workflow files arrive inert under `apps/agent-config/.github/workflows/` (its gates read them from the package root), not stripped.
 - [ ] **4.5 Workflows** (A5): AC's 36 as `config-*.yml` with prefixed paths and
       working directory; release and publish run on `workflow_dispatch` with
       `dry_run` only until 6.3; AC's jobs report into `Platform result` when AC
       is affected.
       verify: an AC-only PR starts no Switch/Nexus job and the reverse; AC's
       pipeline green here; no workflow here can publish AC.
-- [ ] **4.6 Two roles, one tree**: AC's development projection and hooks act
+- [x] **4.6 Two roles, one tree**: AC's development projection and hooks act
       under `apps/agent-config/` only, never at the platform root.
       verify: after AC's sync there is no `.claude/agents` at the root; a push
       touching only Nexus runs no AC hook.
+      Done 2026-12-01: `task sync` in `apps/agent-config` changed nothing at the root (no `.claude/agents`, `.augment`, `AGENTS.md` change); `npm run prepare` there says it installs no hook from a subfolder and the shared hooks folder stayed empty; `tests/two-roles.test.mjs` holds that the root tracks no projection.
 - [ ] **4.7 Parity**: `npm pack` in `apps/agent-config` lists the files AC
       packs at the imported tip; 3.1's gate list from here: 0 abort, 0 differ,
       0 empty.
       verify: both lists diffed at this step.
-- [ ] **4.8 Catch-up works**: `node scripts/sync-line.mjs` brings the AC
+      Open, 2026-12-01 at `b3b4f85ab`: `npm pack --dry-run --json` lists 4,583
+      files on both sides, sorted lists equal; the one byte difference is
+      `dist/discovery/dormancy-report.md` (build timestamp, and the history
+      reason: path-limited `git log` here starts at the move commit). Gate list
+      (335 leaf gates of `task ci` minus exclusions) run in a clone of this
+      branch against a clone of AC at the tip, both with their GitHub origin
+      and a local `main`: 324 agree with exit 0, 9 fail identically in both
+      (local environment), 0 empty scans, `lint-agent-security` scans one more
+      file (`project.json`, the platform's), and **2 abort only here**:
+      `check-portability` reads the outer repository's origin
+      (`agent-platform` → "platform" flagged 881 times) and `preflight`'s
+      `check_kernel_edit_ratified` refuses a package that is not the git top
+      level. Both are AC root assumptions the scratch-repository gate of 3.1
+      cannot see (no origin there); fixes go to the AC repository (D1) and
+      arrive by catch-up.
+- [x] **4.8 Catch-up works**: `node scripts/sync-line.mjs` brings the AC
       commits made since 4.4.
       verify: run once in this phase; result noted here.
+      Done 2026-12-01: AC `main` moved to `484b74bc5`; the catch-up brought 7 commits (20 files, no workflow change), `git rev-list 484b74bc5 --not HEAD` empty; a second run printed "up to date", exit 0.
 
 ## Phase 5 — Seams the platform can close on its own side
 
