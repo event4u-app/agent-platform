@@ -246,6 +246,16 @@ failed with an invalid API key). Unanimous unless noted.
 Until 6.3 has published, AC keeps releasing from its own repository; its
 `main` is tagged `pre-platform-cutover` before 6.2.
 
+- [ ] **6.0 Kernel ratification from a subfolder** (owner decision 2026-12-01,
+      gate for 6.2): `check_kernel_edit_ratified` takes its digest over a commit
+      and refuses a package that is not the git top level. Until 6.2 it runs in
+      the AC repository only; the platform's `config-consistency.yml` replaces
+      the step with a notice (`DEFERRED_STEPS` in
+      `scripts/port-config-workflows.mjs`). Before 6.2 the gate learns the
+      subfolder in AC, as a ratified governance change with its ADR amendment
+      (ADR-268/281/282), and the entry leaves `DEFERRED_STEPS`.
+      verify: the step runs here on a PR that edits a kernel rule under
+      `apps/agent-config` and goes red without a ratification artifact.
 - [~] **6.1 npm**: `@event4u/agent-config` gains the trusted publisher
       `event4u-app/agent-platform` with `config-publish-npm.yml`; the old one
       stays until 6.3.
