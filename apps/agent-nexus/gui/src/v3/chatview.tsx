@@ -4,6 +4,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { ChatTimeline, copyRows } from "./chat.js";
+import { LinkScope } from "./markdown/link-menu.js";
 import { useCopySource } from "./copy-source.js";
 import { useTurnStop } from "./turn-stop.js";
 import { BrakeBar, type Brake } from "./brake.js";
@@ -177,6 +178,7 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
         />
       )}
       <div data-chat-body="" aria-hidden={editing ? true : undefined} className={cn("min-h-0 flex-1 flex-col", editing ? "hidden" : "flex")}>
+      <LinkScope sessionKey={b.session?.key ?? sessionKey}>
       <ChatTimeline
         copyBar={false}
         events={b.events}
@@ -185,6 +187,7 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
         earlier={b.earlier ? { prompts: b.earlier.prompts, load: b.loadEarlier, all: b.allEvents } : null}
         on={b.status === "ready" ? { approve: b.approve, deny: b.deny, answer: b.answer, skip: (id) => b.deny(id, SKIPPED), worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage } : { worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage, unanswerable: b.status === "starting" ? "Connecting…" : "This chat is not connected; open it again to answer." }}
       />
+      </LinkScope>
       {brake && <BrakeBar sessionKey={b.session?.key ?? sessionKey ?? ""} brake={brake} />}
       <Composer
         running={running}

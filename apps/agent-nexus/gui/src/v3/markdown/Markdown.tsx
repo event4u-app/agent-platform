@@ -9,7 +9,10 @@ import { Check, ChevronRight, Copy } from "lucide-react";
 import { cn } from "../../lib/utils.js";
 import { getChatMarkdown } from "../../settings-store.js";
 import { DiffLines } from "../chat.js";
-import { activateLink, copyLink, type LinkOutcome } from "./links.js";
+import { t, type TKey } from "../../i18n/index.js";
+import { openLinkWith } from "./browsers.js";
+import { LinkMenu } from "./link-menu.js";
+import { activateLink, copyLink, safeHref, splitLinks, type LinkOutcome } from "./links.js";
 import type { Block, Inline } from "./nodes.js";
 import { parseMarkdown } from "./parse.js";
 
@@ -320,45 +323,77 @@ function inline(x: Inline, key: number, inert: boolean): ReactNode {
   }
 }
 
-const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-/** The modifier that opens a link: ⌘ on macOS, Ctrl elsewhere. */
-export const OPEN_KEY = IS_MAC ? "⌘" : "Ctrl";
-
-const NOTE: Record<LinkOutcome, string> = {
-  copied: "Link copied",
-  opened: "Opened in the browser",
-  refused: "Not a link that can be copied or opened",
+const NOTE: Record<LinkOutcome, TKey> = {
+  copied: "ui.link.copied",
+  opened: "ui.link.opened",
+  refused: "ui.link.refused",
 };
 
-/** A link in agent output (owner, 2026-11-05): a click copies the address,
- *  ⌘/Ctrl-click opens it in the browser. The tooltip shows the real address and
- *  says so; a short note confirms what happened. */
+/** A link in the chat (owner, 2026-12-01; was click-to-copy since 2026-11-05): a click
+ *  opens it in the default browser, a right-click opens its menu (link-menu.tsx). The
+ *  webview never navigates. The tooltip shows the real address; a short note confirms
+ *  what happened. */
 export function LinkView({ href, children }: { href: string; children: ReactNode }) {
   const [note, setNote] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; anchor: Element } | null>(null);
   useEffect(() => {
     if (!note) return;
     const id = setTimeout(() => setNote(null), 1800);
     return () => clearTimeout(id);
   }, [note]);
+  const open = () => void activateLink(href).then((r) => setNote(t(r === "copied" ? "ui.link.onlyCopied" : NOTE[r])));
+  const copy = () => void copyLink(href).then((r) => setNote(t(NOTE[r])));
+  const openWith = (id: string) => {
+    const url = safeHref(href);
+    if (!url) return setNote(t("ui.link.refused"));
+    openLinkWith(id, url).then(
+      () => setNote(t("ui.link.opened")),
+      (e: unknown) => setNote(t("ui.link.openFailed", { error: e instanceof Error ? e.message : String(e) })),
+    );
+  };
   return (
     <>
       <a
         href={href}
-        title={`${href}\nClick: copy link · ${OPEN_KEY}-click: open in browser`}
+        title={`${href}\n${t("ui.link.tip")}`}
         className="text-ac-brand-text underline decoration-ac-brand-line underline-offset-2 hover:decoration-current"
         onClick={(e) => {
           e.preventDefault();
-          const open = e.metaKey || e.ctrlKey;
-          void (open ? activateLink(href) : copyLink(href)).then((r) => setNote(open && r === "copied" ? "This address can only be copied — link copied" : NOTE[r]));
+          open();
         }}
         onAuxClick={(e) => e.preventDefault()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          const el = e.currentTarget;
+          // From the keyboard (the menu key, Shift+F10) there is no pointer: open under the link.
+          const r = el.getBoundingClientRect();
+          setMenu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY, anchor: el } : { x: r.left, y: r.bottom, anchor: el });
+        }}
       >
         {children}
       </a>
+      {menu && <LinkMenu url={href} at={menu} anchor={menu.anchor} onClose={() => setMenu(null)} act={{ copy, open, openWith }} />}
       {note && (
         <span role="status" className="ml-1.5 rounded bg-ac-raise px-1.5 py-px text-[11px] text-ac-muted">
           {note}
         </span>
+      )}
+    </>
+  );
+}
+
+/** Plain text (a message the person wrote) with its bare http(s) URLs as links. */
+export function LinkedText({ text }: { text: string }) {
+  return (
+    <>
+      {splitLinks(text).map((p, i) =>
+        p.t === "link" ? (
+          <LinkView key={i} href={p.href}>
+            {p.v}
+          </LinkView>
+        ) : (
+          p.v
+        ),
       )}
     </>
   );

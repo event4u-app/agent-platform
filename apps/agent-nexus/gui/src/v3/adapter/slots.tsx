@@ -19,6 +19,7 @@ import { SignInSettings } from "../../redesign/screens/settings/sign-ins.js";
 import { LoginMailSettings } from "../login-mail.js";
 import { UpdatesSettings } from "../../redesign/screens/settings/updates.js";
 import type { SettingsSection } from "../settings.js";
+import { LinkScope } from "../markdown/link-menu.js";
 import { ChatTimeline, EarlierTurns, PromptStrip, copyRows, promptContext, promptNamed } from "../chat.js";
 import { useCopySource } from "../copy-source.js";
 import { TranscriptTerminal } from "../transcript-terminal.js";
@@ -106,7 +107,7 @@ function ExternalSession({ sessionKey, row, view, where, facts, onFocus }: { ses
   // Copy conversation sits in the session's ⋯ menu (proposal C).
   const rows = useMemo(() => fold(t.events).rows, [t.events]);
   useCopySource(sessionKey, rows.length ? () => copyRows(rows, t.earlier ? () => t.earlier!.all().then((all) => fold(all).rows) : undefined) : null);
-  return <ExternalBody facts={facts} lastLine={null} timeline={<ReadOnlyTimeline t={t} row={row} where={where} focusable={!!onFocus} terminal={view === "terminal"} copyBar={false} />} />;
+  return <ExternalBody facts={facts} lastLine={null} timeline={<LinkScope sessionKey={sessionKey}><ReadOnlyTimeline t={t} row={row} where={where} focusable={!!onFocus} terminal={view === "terminal"} copyBar={false} /></LinkScope>} />;
 }
 
 /** In a hosted terminal, the prompt Claude Code's sticky top line names — shown only while it does, i.e.

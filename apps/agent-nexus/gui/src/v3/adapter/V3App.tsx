@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
+import { t } from "../../i18n/index.js";
 import { LangKeyed } from "../../i18n/LangKeyed.js";
 import * as ipc from "../../ipc.js";
 import type { ChangesExtra } from "./feeds.js";
@@ -31,7 +32,7 @@ import { localLayout } from "../layout.js";
 import { KEYS_STORAGE, label as keyLabel, withRebinds } from "../keys.js";
 import { dispatchV3, type DispatchDeps } from "./actions.js";
 import { applyAppearance, loadAppearance, saveAppearance, themeVars } from "./appearance.js";
-import { chatStart, hasOpenPr, initialPlan, lastStartFolder, nextTurnReached, NO_TERMINAL_WHY, sessionKey, startKey, toV3Data, worktreeOf, type AdapterEnv, type NextTurn, type SessionTerminal } from "./data.js";
+import { chatStart, chatStartFrom, hasOpenPr, initialPlan, lastStartFolder, nextTurnReached, NO_TERMINAL_WHY, sessionKey, startKey, toV3Data, worktreeOf, type AdapterEnv, type NextTurn, type SessionTerminal } from "./data.js";
 import { SessionBody, SubagentTranscript, ToolsSlot, settingsSection } from "./slots.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./deliberation.js";
 import { BoardPage } from "../board/BoardPage.js";
@@ -44,6 +45,8 @@ import { afterChatClosed, loadOwnViews, OWN_VIEWS_STORAGE, rememberOwnView, Resu
 import { keyOf, recordDebug } from "../../debug-log.js";
 import { sessionFromRow } from "../../vm/build.js";
 import { ChatView } from "../chatview.js";
+import { LinkScope } from "../markdown/link-menu.js";
+import { investigatePrompt } from "../markdown/links.js";
 import { BrakeBar } from "../brake.js";
 import { useResumeRequests } from "./resume-requests.js";
 import { clickAction, WebSeatsContext } from "../web-seat.js";
@@ -314,17 +317,37 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
   const [focus, setFocus] = useState<{ key: string; n: number } | undefined>(undefined);
   const openTab = (key: string) => setFocus((f) => ({ key: chats.tabOf(key) ?? key, n: (f?.n ?? 0) + 1 }));
   openTabRef.current = openTab;
-  const [chatAsk, setChatAsk] = useState<{ name: string; color: IdentityColor }[] | null>(null);
-  const startChat = (profile: string) => {
+  const [chatAsk, setChatAsk] = useState<{ ask: { name: string; color: IdentityColor }[]; folder: string; prompt?: string } | null>(null);
+  // A chat's first message, sent once its bridge is ready (Investigate link).
+  const firstPrompts = useRef(new Map<string, string>());
+  const startChat = (profile: string, cwd = lastFolder, prompt?: string) => {
     const tab = `claude/${profile}/chat-${Date.now().toString(36)}`;
-    chats.open(tab, { new: { profile, provider: "claude", cwd: lastFolder }, mode: "inherit" });
+    if (prompt) firstPrompts.current.set(tab, prompt);
+    chats.open(tab, { new: { profile, provider: "claude", cwd }, mode: "inherit" });
     openTab(tab);
   };
+  useEffect(() => {
+    for (const [tab, text] of firstPrompts.current) {
+      const chat = chats.states.get(tab);
+      if (chat?.status === "ready") (firstPrompts.current.delete(tab), chat.send(text));
+      else if (chat?.status === "error" || chat?.status === "closed") firstPrompts.current.delete(tab);
+    }
+  }, [chats.states]);
   const newChat = () => {
     const how = chatStart(chatRoute, s.accounts);
     if (!how || lastFolder === "~") return s.toast({ tone: "warn", text: "No Claude account or folder to start a chat in yet" });
-    if ("ask" in how) return setChatAsk(how.ask);
+    if ("ask" in how) return setChatAsk({ ask: how.ask, folder: lastFolder });
     startChat(how.profile);
+  };
+  // "Investigate link with Nexus": a new chat in the folder of the session the link is in, on its account where it can.
+  const investigateLink = (url: string, key: string) => {
+    const row = byKeyRef.current.get(key) ?? chats.rows.find((r) => sessionKey(r) === key);
+    if (!row?.cwd) return s.toast({ tone: "warn", text: t("ui.link.noFolder") });
+    const how = chatStartFrom(row, chatRoute, s.accounts);
+    if (!how) return s.toast({ tone: "warn", text: t("ui.link.noAccount") });
+    const prompt = investigatePrompt(url);
+    if ("ask" in how) return setChatAsk({ ask: how.ask, folder: row.cwd, prompt });
+    startChat(how.profile, row.cwd, prompt);
   };
 
   const data = toV3Data(s, feeds, {
@@ -599,7 +622,9 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
   return (
     <ClaimGate engines={<V3Engines chatsHere={() => chatsRunning.current} />}>
     <WebSeatsContext.Provider value={web.seats}>
-      <V3Window data={data} slots={slots} act={act} focus={focus} needFocus={needFocus} newSession={newSession} inbox={inbox} layout={localLayout} keys={keys} autoOpenLimits={getLimitAutoOpen()} />
+      <LinkScope investigate={investigateLink}>
+        <V3Window data={data} slots={slots} act={act} focus={focus} needFocus={needFocus} newSession={newSession} inbox={inbox} layout={localLayout} keys={keys} autoOpenLimits={getLimitAutoOpen()} />
+      </LinkScope>
       {chats.runners}
       <OverlayHost />
       {seatFor && <BrowserSeatHost key={seatFor.id} account={seatFor} list={web.list} reload={web.reload} close={s.close} toast={s.toast} />}
@@ -616,7 +641,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
           toast={s.toast}
         />
       )}
-      {chatAsk && <ChatAccountDialog folder={lastFolder} ask={chatAsk} onClose={() => setChatAsk(null)} onStart={(name) => (setChatAsk(null), startChat(name))} />}
+      {chatAsk && <ChatAccountDialog folder={chatAsk.folder} ask={chatAsk.ask} onClose={() => setChatAsk(null)} onStart={(name) => (setChatAsk(null), startChat(name, chatAsk.folder, chatAsk.prompt))} />}
     </WebSeatsContext.Provider>
     </ClaimGate>
   );

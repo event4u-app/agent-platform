@@ -31,7 +31,7 @@ export const PENDING: Readonly<Record<string, number>> = {
   "v3/limits.tsx": 43,
   "v3/live.tsx": 83,
   "v3/login-mail.tsx": 60,
-  "v3/markdown/Markdown.tsx": 10,
+  "v3/markdown/Markdown.tsx": 8,
   "v3/mcp.tsx": 8,
   "v3/menus.tsx": 16,
   "v3/needs.tsx": 6,

@@ -11,7 +11,7 @@ import { TextInput } from "../ui/TextInput.js";
 import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import { sessionMarkdown } from "./chat-export.js";
 import { Act } from "./kit.js";
-import { Markdown } from "./markdown/Markdown.js";
+import { LinkedText, Markdown } from "./markdown/Markdown.js";
 import { fold, type AsEvent, type ChatRow, type DiffHunk } from "./timeline.js";
 import { VirtualList } from "./virtual.js";
 
@@ -258,7 +258,7 @@ function HistoryBubble({ id, text, images, load, onOpen }: { id: string; text: s
   }, [id, images, load]);
   return (
     <Bubble images={images} shots={shots ?? undefined} loading={shots === null} onOpen={onOpen}>
-      {text}
+      {text && <LinkedText text={text} />}
     </Bubble>
   );
 }
@@ -268,7 +268,7 @@ function ChatRowView({ row, on, agent }: { row: ChatRow; on: ChatHandlers; agent
     case "user": {
       const shots = row.images ? on.imagesOf?.(row) : undefined;
       if (!shots && row.images > 0 && on.loadImage) return <HistoryBubble id={row.id} text={row.text} images={row.images} load={on.loadImage} onOpen={on.openImage} />;
-      return <Bubble images={row.images} shots={shots} onOpen={on.openImage}>{row.text}</Bubble>;
+      return <Bubble images={row.images} shots={shots} onOpen={on.openImage}>{row.text && <LinkedText text={row.text} />}</Bubble>;
     }
     case "assistant":
       // Prose keeps a readable measure; a table may use the whole width of the chat.

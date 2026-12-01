@@ -23,6 +23,8 @@ const COMMANDS: &[&str] = &[
     "ac_release",
     "ac_open_settings_window",
     "ac_open_in_browser",
+    "browsers_list",
+    "browser_open",
     "signin_window",
     "signin_window_place",
     "image_read",
