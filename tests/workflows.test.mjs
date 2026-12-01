@@ -108,7 +108,7 @@ test("the changes job sees the whole history for the merge base", () => {
 
 // agent-config's workflows (road-to-agent-config-in-the-platform 4.5).
 import YAML from "yaml";
-import { CLASSES, DIFF_BASE_STEP, GATE_JOB, portAll, targetName, actionCopy } from "../scripts/port-config-workflows.mjs";
+import { CLASSES, COMMIT_RANGE, DIFF_BASE_STEP, GATE_JOB, portAll, targetName, actionCopy } from "../scripts/port-config-workflows.mjs";
 
 const ROOT = path.join(DIR, "..", "..");
 const derivedFiles = () => FILES.filter(DERIVED);
@@ -215,7 +215,7 @@ test("no agent-config workflow can publish, release or deploy until agent-config
 
 test("agent-config's diff-scoped gates resolve their base first, so a sync-line join is measured from the previous import", () => {
   for (const n of [...CLASSES.called, ...CLASSES.active]) {
-    const others = Object.values(load(targetName(n)).jobs).flatMap((j) => (j.steps ?? []).filter((s) => s.name !== DIFF_BASE_STEP));
+    const others = Object.values(load(targetName(n)).jobs).flatMap((j) => (j.steps ?? []).filter((s) => s.name !== DIFF_BASE_STEP && !COMMIT_RANGE.test(s.run ?? "")));
     assert.doesNotMatch(YAML.stringify(others), /\$\{\{ github\.event\.pull_request\.base\.sha \}\}/, `${n}: the base SHA comes through env.CONFIG_DIFF_BASE`);
     for (const [id, job] of Object.entries(load(targetName(n)).jobs)) {
       const steps = job.steps ?? [];
@@ -239,4 +239,12 @@ test("an agent-config job that does not check out the repository runs its shell 
     }
   }
   assert.ok(checked > 0, "the aggregate jobs (Tests result) are among them");
+});
+
+test("the commit-subject lint keeps the pull request's own base: a pinned first-import base would lint the platform's whole history", () => {
+  const steps = load(targetName("commit-subjects")).jobs.lint.steps;
+  const lint = steps.find((s) => COMMIT_RANGE.test(s.run ?? ""));
+  assert.equal(lint.env.BASE_SHA, "${{ github.event.pull_request.base.sha }}");
+  const golden = steps.find((s) => /check_golden_intent/.test(s.run ?? ""));
+  assert.equal(golden.env.BASE_SHA, "${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}");
 });

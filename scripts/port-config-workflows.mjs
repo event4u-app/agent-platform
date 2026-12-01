@@ -77,6 +77,8 @@ export const CLASSES = {
   ],
 };
 export const GATE_JOB = "release-gate";
+/** Gates over the pull request's commit range, not over a diff. */
+export const COMMIT_RANGE = /\blint_commit_subjects\b/;
 export const DIFF_BASE_STEP = "agent-config diff base (sync-line joins)";
 const BASE_SHA = "${{ github.event.pull_request.base.sha }}";
 const PINNED_BASE_SHA = "${{ env.CONFIG_DIFF_BASE || github.event.pull_request.base.sha }}";
@@ -220,11 +222,15 @@ function steps(job) {
     const uses = String(step.get("uses") ?? "");
     const wd = step.get("working-directory");
     if (typeof wd === "string" && !wd.startsWith("/") && !wd.includes("${{")) setScalar(step, "working-directory", prefixPath(wd));
-    for (const key of ["run"]) {
+    // A commit-range gate judges the pull request's own commits: from the
+    // pinned base of a first import its range would be the platform's whole
+    // history, so it keeps the pull request's base.
+    const commitRange = COMMIT_RANGE.test(String(step.get("run") ?? ""));
+    for (const key of commitRange ? [] : ["run"]) {
       const node = step.get(key, true);
       if (isScalar(node) && typeof node.value === "string" && node.value.includes(BASE_SHA)) node.value = node.value.split(BASE_SHA).join(PINNED_BASE_SHA);
     }
-    for (const key of ["env", "with"]) {
+    for (const key of commitRange ? [] : ["env", "with"]) {
       const map = step.get(key, true);
       if (isMap(map)) for (const pair of map.items) if (isScalar(pair.value) && pair.value.value === BASE_SHA) pair.value.value = PINNED_BASE_SHA;
     }
