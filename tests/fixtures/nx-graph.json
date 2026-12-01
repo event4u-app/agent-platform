@@ -1,5 +1,13 @@
 {
   "projects": {
+    "agent-config": {
+      "root": "apps/agent-config",
+      "tags": [
+        "part:cli",
+        "product:agent-config"
+      ],
+      "dependsOn": []
+    },
     "agent-nexus": {
       "root": "apps/agent-nexus",
       "tags": [

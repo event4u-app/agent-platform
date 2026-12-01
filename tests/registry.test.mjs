@@ -52,7 +52,7 @@ test("the real products keep their kinds", () => {
 test("an imported product registered before its folder exists is skipped by identity and boundaries, with a note", () => {
   const root = copyRealIdentity(rootWithThirdProduct());
   fs.appendFileSync(path.join(root, "scripts", "products.mjs"), 'PRODUCTS["agent-fixture"] = { ...PRODUCTS["agent-fixture"], importedFrom: "event4u-app/agent-fixture" };\n');
-  plant(root, { "apps/agent-switch/src/index.ts": "export {};\n", "apps/agent-nexus/src/index.ts": "export {};\n" });
+  plant(root, Object.fromEntries(Object.values(presentProducts(PRODUCTS, ROOT).present).map((p) => [`${p.dir}/src/index.ts`, "export {};\n"])));
   for (const script of ["check-identity.mjs", "check-boundaries.mjs"]) {
     const r = scriptIn(root, script, "--root", root);
     assert.equal(r.status, 0, `${script}: ${r.stderr}`);
@@ -74,7 +74,7 @@ const scriptIn = (root, name, ...args) => spawnSync(process.execPath, [path.join
 
 function copyRealIdentity(root) {
   for (const p of Object.values(presentProducts(PRODUCTS, ROOT).present)) {
-    for (const file of ["package.json", "gui/src-tauri/tauri.conf.json"]) {
+    for (const file of p.kind === "tauri" ? ["package.json", "gui/src-tauri/tauri.conf.json"] : ["package.json"]) {
       const to = path.join(root, p.dir, file);
       fs.mkdirSync(path.dirname(to), { recursive: true });
       fs.copyFileSync(path.join(ROOT, p.dir, file), to);

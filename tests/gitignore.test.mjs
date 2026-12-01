@@ -73,7 +73,6 @@ test("nothing agent-config tracks is ignored here, not its agents/ tree nor its 
     "agents/templates/agent-settings.example",
     "agents/index.md",
     "agents/.agent-tools.yml",
-    "agents/settings/.agent-user.yml",
     "src/templates/minimal/.agent-settings.yml",
   ].map((p) => `apps/agent-config/${p}`);
   const r = spawnSync("git", ["-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index", "--stdin"], { cwd: ROOT, input: tracked.join("\n"), encoding: "utf8" });

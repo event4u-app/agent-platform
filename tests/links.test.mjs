@@ -19,6 +19,9 @@ const HISTORY = [
   /^tests\/links\.test\.mjs$/,
   // the importer reads from the old repository until it is retired
   /^scripts\/sync-line\.mjs$/,
+  // agent-config is a file-for-file copy of its own repository until the
+  // cutover (6.2); its links are fixed there and arrive by catch-up
+  /^apps\/agent-config\//,
 ];
 /** Test data that quotes pull requests and releases that exist only there. */
 const HISTORIC_LINE = /\/(pull|releases\/tag)\/v?\d/;
@@ -27,7 +30,7 @@ const HISTORIC_LINE = /\/(pull|releases\/tag)\/v?\d/;
 const BARE = /event4u-app\.github\.io\/agent-platform\/(?!agent-switch(?![\w-])|agent-nexus(?![\w-]))[\w#?]/;
 
 test("every link into the docs site names a product's section", () => {
-  const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
+  const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }).split("\0").filter(Boolean);
   const hits = [];
   for (const file of files) {
     if (HISTORY.some((p) => p.test(file)) || !/\.(md|mdx|ts|tsx|json|mjs|js|rs|ya?ml|html)$/.test(file)) continue;
@@ -43,7 +46,7 @@ test("every link into the docs site names a product's section", () => {
 });
 
 test("no code or document points at the old repository", () => {
-  const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
+  const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }).split("\0").filter(Boolean);
   assert.ok(files.length > 500, "the tracked tree was not read");
   const hits = [];
   for (const file of files) {

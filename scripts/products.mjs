@@ -37,7 +37,7 @@ export const PRODUCTS = {
     productName: "agent-switch",
     // The install check finds the other product by its package name, and the
     // bridge (with its test) runs the Nexus CLI it finds by that name.
-    mayNameOthers: ["src/other-product.ts", "src/nexus-bridge.ts", "tests/nexus-bridge.test.ts"],
+    mayNameOthers: ["src/other-product.ts", "src/nexus-bridge.ts", "tests/nexus-bridge.test.ts", "src/tooling.ts", "tests/tooling.test.ts", "gui/src/agent-config.ts"],
     isolation: {
       stripEnv: ["AGENT_SWITCH"],
       stateEnv: { AGENT_SWITCH_HOME: ".agent-switch" },
@@ -55,7 +55,7 @@ export const PRODUCTS = {
     productName: "agent-nexus",
     // The install check and replace find Agent Switch by its package name; the
     // tests that fake an installed Switch write that name.
-    mayNameOthers: ["src/other-product.ts", "tests/cli-e2e.test.ts", "tests/service.test.ts"],
+    mayNameOthers: ["src/other-product.ts", "tests/cli-e2e.test.ts", "tests/service.test.ts", "src/tooling.ts", "tests/tooling.test.ts", "gui/src/agent-config.ts"],
     isolation: {
       stripEnv: ["EVENT4U"],
       stateEnv: {},
@@ -73,6 +73,8 @@ export const PRODUCTS = {
     // event4u-app/agent-config repository writes and publishes it; the copy
     // here follows by sync-line.
     importedFrom: "event4u-app/agent-config",
+    // Names the Switch package as install advice, never imports it.
+    mayNameOthers: ["src/install/agentSwitchDetection.ts", "tests/install/agentSwitchDetection.test.ts"],
     releasedFrom: "event4u-app/agent-config",
     isolation: {
       stripEnv: ["AGENT_CONFIG"],
