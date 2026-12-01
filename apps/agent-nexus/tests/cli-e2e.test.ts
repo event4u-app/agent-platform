@@ -609,6 +609,23 @@ test("`takeover --print-only` moves the transcript between profiles and prints t
   }
 });
 
+test("`takeover` of a session already on the target is a no-op, not an error (a repeated move)", gate, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  try {
+    seed(home, "claude", "privat");
+    seed(home, "claude", "work");
+    const src = seedTranscript(home, "privat", "-tmp-proj", "0000-twice-id");
+    run(home, ["takeover", "0000-twice-id", "--to", "work", "--print-only"]);
+    assert.equal(fs.existsSync(src), false);
+    const again = run(home, ["takeover", "0000-twice-id", "--to", "work", "--print-only"]);
+    assert.match(again, /already in profile "work" — nothing to move/);
+    const json = JSON.parse(run(home, ["takeover", "0000-twice-id", "--to", "work", "--print-only", "--json"]));
+    assert.deepEqual([json.from, json.to, json.alreadyThere], ["work", "work", true]);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("`takeover` carries the source's folder trust to the target, never invents it", gate, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
   try {

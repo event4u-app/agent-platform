@@ -20,6 +20,7 @@ import { AccountMark, CheckBox, Chip, Disclosure, Label } from "./kit.js";
 import { LimitBar, type LimitAccount } from "./limits.js";
 import { Anchored } from "./menus.js";
 import { useModalFocus } from "./focus.js";
+import { t, tp } from "../i18n/index.js";
 
 export function Modal({ title, kicker, badge, sub, width = 600, children, footer, onClose }: { title: string; kicker?: string; badge?: ReactNode; sub?: ReactNode; width?: number; children: ReactNode; footer: ReactNode; onClose: () => void }) {
   const scrim = useRef<HTMLDivElement>(null);
@@ -39,7 +40,7 @@ export function Modal({ title, kicker, badge, sub, width = 600, children, footer
             <h2 className="text-[16px] font-semibold text-ac-text">{title}</h2>
             {sub && <p className="mt-1 text-xs text-ac-muted">{sub}</p>}
           </div>
-          <IconButton label="Close  Esc" className="-mr-2" onClick={onClose}>
+          <IconButton label={t("dialogs.close")} className="-mr-2" onClick={onClose}>
             <X />
           </IconButton>
         </div>
@@ -167,9 +168,9 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
   }, []);
   const folders = Array.from(new Set([p.folder, ...facts.folders]));
   const models = facts.models[p.tool];
-  const modelOptions = [{ value: "", label: `${toolName}'s default` }, ...models.map((m) => ({ value: m.id, label: m.label })), ...(p.model && !models.some((m) => m.id === p.model) ? [{ value: p.model, label: p.model }] : [])].map((o) => ({
+  const modelOptions = [{ value: "", label: t("dialogs.new.toolDefault", { tool: toolName }) }, ...models.map((m) => ({ value: m.id, label: m.label })), ...(p.model && !models.some((m) => m.id === p.model) ? [{ value: p.model, label: p.model }] : [])].map((o) => ({
     ...o,
-    hint: initial.remembered && o.value && o.value === initial.model && p.tool === initial.tool ? "last used here" : undefined,
+    hint: initial.remembered && o.value && o.value === initial.model && p.tool === initial.tool ? t("dialogs.new.lastUsed") : undefined,
   }));
   const typeFolder = () => {
     const tf = typedFolder(typed, facts.home);
@@ -180,28 +181,28 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
   };
   return (
     <Modal
-      title={`${toolName} in ${p.folder}`}
-      kicker="New session"
-      sub={initial.remembered ? "Everything below is prefilled from your last start here — ⌘↵ starts right away." : "Your choices here are remembered for the next start — ⌘↵ starts right away."}
+      title={t("dialogs.new.title", { tool: toolName, folder: p.folder })}
+      kicker={t("dialogs.new.kicker")}
+      sub={initial.remembered ? t("dialogs.new.subRemembered") : t("dialogs.new.subFresh")}
       width={620}
       onClose={onClose}
       footer={
         <>
-          <span className="mr-auto text-[11px] text-ac-muted">{initial.remembered ? "Remembered for this project" : ""}</span>
+          <span className="mr-auto text-[11px] text-ac-muted">{initial.remembered ? t("dialogs.new.remembered") : ""}</span>
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            {t("dialogs.cancel")}
           </Button>
           <Button variant="primary" disabled={!ready} onClick={() => start.current()}>
-            <Play /> {p.where === "terminal" ? `Start in ${facts.terminalApp}` : "Start here"} <Kbd>⌘↵</Kbd>
+            <Play /> {p.where === "terminal" ? t("dialogs.new.startIn", { app: facts.terminalApp }) : t("dialogs.new.startHere")} <Kbd>⌘↵</Kbd>
           </Button>
         </>
       }
     >
       <div className="grid grid-cols-2 gap-x-3 gap-y-4">
         <div>
-          <Label aside={(facts.gitState !== undefined ? facts.gitState : p.gitState) ?? undefined}>Folder</Label>
+          <Label aside={(facts.gitState !== undefined ? facts.gitState : p.gitState) ?? undefined}>{t("dialogs.new.folder")}</Label>
           <Select
-            ariaLabel="Folder"
+            ariaLabel={t("dialogs.new.folder")}
             mono
             value={typing ? TYPED : p.folder}
             onChange={(v) => {
@@ -209,15 +210,15 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
               setTyping(false);
               set({ folder: v });
             }}
-            options={[...folders.map((f) => ({ value: f, label: f })), { value: TYPED, label: "Another folder…" }]}
+            options={[...folders.map((f) => ({ value: f, label: f })), { value: TYPED, label: t("dialogs.new.anotherFolder") }]}
           />
           {typing && (
             <>
               <TextInput
                 mono
                 autoFocus
-                aria-label="Folder path"
-                placeholder="/path/to/project or ~/project — Enter to use it"
+                aria-label={t("dialogs.new.folderPath")}
+                placeholder={t("dialogs.new.folderPlaceholder")}
                 className="mt-2 w-full"
                 value={typed}
                 aria-invalid={typedError ? true : undefined}
@@ -237,28 +238,28 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
           )}
           <div className="mt-2">
             <CheckBox checked={p.worktree} onChange={() => set({ worktree: !p.worktree })}>
-              In a new worktree
+              {t("dialogs.new.worktree")}
             </CheckBox>
           </div>
         </div>
         <div>
-          <Label>Tool</Label>
-          <Segmented label="Tool" size="sm" fill value={p.tool} onChange={(tool) => set({ tool })} options={[{ value: "claude", label: "Claude" }, { value: "codex", label: "Codex" }, { value: "antigravity", label: "Antigravity" }]} />
+          <Label>{t("dialogs.new.tool")}</Label>
+          <Segmented label={t("dialogs.new.tool")} size="sm" fill value={p.tool} onChange={(tool) => set({ tool })} options={[{ value: "claude", label: "Claude" }, { value: "codex", label: "Codex" }, { value: "antigravity", label: "Antigravity" }]} />
         </div>
         <div>
-          <Label>Model</Label>
-          <Select ariaLabel="Model" value={p.model} disabled={p.tool === "antigravity"} onChange={(model) => set({ model })} options={p.tool === "antigravity" ? [{ value: "", label: "Antigravity's own model" }] : modelOptions} />
+          <Label>{t("dialogs.new.model")}</Label>
+          <Select ariaLabel={t("dialogs.new.model")} value={p.model} disabled={p.tool === "antigravity"} onChange={(model) => set({ model })} options={p.tool === "antigravity" ? [{ value: "", label: t("dialogs.new.antigravityModel") }] : modelOptions} />
         </div>
         <div>
           {facts.thinkingLevels[p.tool].length > 0 ? (
             <>
-              <Label aside="higher = slower, uses more limit">Thinking</Label>
-              <Segmented label="Thinking" size="sm" fill value={p.thinking} onChange={(thinking) => set({ thinking })} options={facts.thinkingLevels[p.tool].map((l) => ({ value: l, label: l[0].toUpperCase() + l.slice(1) }))} />
+              <Label aside={t("dialogs.new.thinkingAside")}>{t("dialogs.new.thinking")}</Label>
+              <Segmented label={t("dialogs.new.thinking")} size="sm" fill value={p.thinking} onChange={(thinking) => set({ thinking })} options={facts.thinkingLevels[p.tool].map((l) => ({ value: l, label: l[0].toUpperCase() + l.slice(1) }))} />
             </>
           ) : (
             <>
-              <Label>Thinking</Label>
-              <Select ariaLabel="Thinking" value="own" disabled onChange={() => {}} options={[{ value: "own", label: `${toolName}'s own thinking` }]} />
+              <Label>{t("dialogs.new.thinking")}</Label>
+              <Select ariaLabel={t("dialogs.new.thinking")} value="own" disabled onChange={() => {}} options={[{ value: "own", label: t("dialogs.new.ownThinking", { tool: toolName }) }]} />
             </>
           )}
         </div>
@@ -267,17 +268,17 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
         <Label
           aside={
             <button type="button" aria-expanded={picking} onClick={() => setPicking((v) => !v)} className="text-ac-info-text hover:underline">
-              Choose another…
+              {t("dialogs.new.chooseAnother")}
             </button>
           }
         >
-          Account
+          {t("dialogs.new.account")}
         </Label>
         {picking && (
-          <div role="radiogroup" aria-label="Account to start on" className="mb-2 flex flex-wrap gap-2">
+          <div role="radiogroup" aria-label={t("dialogs.new.accountToStart")} className="mb-2 flex flex-wrap gap-2">
             {!asks && (
               <AccountPick on={!p.account} onPick={() => set({ account: undefined })}>
-                Automatic
+                {t("dialogs.new.automatic")}
               </AccountPick>
             )}
             {facts.accounts[p.tool].map((a) => (
@@ -285,25 +286,25 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
                 <AccountMark color={a.color} /> {a.name}
               </AccountPick>
             ))}
-            {facts.accounts[p.tool].length === 0 && <span className="text-[11.5px] text-ac-muted">No {toolName} account yet.</span>}
+            {facts.accounts[p.tool].length === 0 && <span className="text-[11.5px] text-ac-muted">{t("dialogs.new.noAccount", { tool: toolName })}</span>}
           </div>
         )}
         {asks && !p.account ? (
           <div className="rounded-[10px] border border-ac-line bg-ac-bg px-3 py-2.5">
-            <div className="text-[13px] text-ac-muted">Ask me — choose an account</div>
-            <div role="radiogroup" aria-label="Account" className="mt-2 flex flex-wrap gap-2">
+            <div className="text-[13px] text-ac-muted">{t("dialogs.new.askChoose")}</div>
+            <div role="radiogroup" aria-label={t("dialogs.new.account")} className="mt-2 flex flex-wrap gap-2">
               {facts.ask!.map((a) => (
                 <AccountPick key={a.name} on={false} onPick={() => set({ account: a.name })}>
                   <AccountMark color={a.color} /> {a.name}
                 </AccountPick>
               ))}
             </div>
-            <div className="mt-2 text-[11px] text-ac-muted">New {toolName} sessions ask first: pick the account this one runs on.</div>
+            <div className="mt-2 text-[11px] text-ac-muted">{t("dialogs.new.askFirst", { tool: toolName })}</div>
           </div>
         ) : (
           <div className="rounded-[10px] border border-ac-line bg-ac-bg px-3 py-2.5">
             <div className="flex items-center gap-2 text-[13px] text-ac-text">
-              <span className="text-ac-muted">{facts.account.chosen ? "Chosen →" : "Automatic →"}</span>
+              <span className="text-ac-muted">{facts.account.chosen ? t("dialogs.new.chosenArrow") : t("dialogs.new.automaticArrow")}</span>
               <AccountMark color={facts.account.color} /> {facts.account.name}
               <span className="ml-auto text-[11px] text-ac-muted">{facts.account.reason}</span>
             </div>
@@ -316,7 +317,7 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
               <span>{facts.account.paceText ?? ""}</span>
               {facts.account.why.length > 0 && (
                 <button type="button" aria-expanded={why} onClick={() => setWhy((v) => !v)} className="inline-flex shrink-0 items-center gap-1 hover:text-ac-text">
-                  <ChevronRight className={cn("size-3 transition-transform", why && "rotate-90")} /> Why?
+                  <ChevronRight className={cn("size-3 transition-transform", why && "rotate-90")} /> {t("dialogs.new.why")}
                 </button>
               )}
             </div>
@@ -331,20 +332,20 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
         )}
       </div>
       <div className="mt-4">
-        <Label>Where it runs</Label>
-        <div role="radiogroup" aria-label="Where it runs" className="flex gap-2">
-          <Choice on={p.where === "terminal"} onPick={() => set({ where: "terminal" })} title="Your terminal" detail={`A new ${facts.terminalApp} window. Agent Nexus shows it; you type there.`} />
+        <Label>{t("dialogs.new.whereRuns")}</Label>
+        <div role="radiogroup" aria-label={t("dialogs.new.whereRuns")} className="flex gap-2">
+          <Choice on={p.where === "terminal"} onPick={() => set({ where: "terminal" })} title={t("dialogs.new.yourTerminal")} detail={t("dialogs.new.yourTerminalDetail", { app: facts.terminalApp })} />
           <Choice
             on={p.where === "hosted"}
             disabled={!hostable}
             onPick={() => set({ where: "hosted" })}
-            title="Host in Agent Nexus"
-            detail={hostable ? "Keeps running when the window closes; type into it here. Chat view possible." : "Hosting needs tmux, which this computer does not have (macOS: brew install tmux)."}
+            title={t("dialogs.new.host")}
+            detail={hostable ? t("dialogs.new.hostDetail") : t("dialogs.new.hostNeedsTmux")}
           />
         </div>
       </div>
       <button type="button" aria-expanded={preview} onClick={() => setPreview((v) => !v)} className="mt-3 inline-flex items-center gap-1 text-[11.5px] text-ac-muted hover:text-ac-text">
-        <ChevronRight className={cn("size-3 transition-transform", preview && "rotate-90")} /> Command preview
+        <ChevronRight className={cn("size-3 transition-transform", preview && "rotate-90")} /> {t("dialogs.new.commandPreview")}
       </button>
       {preview && <pre className="mt-1.5 whitespace-pre-wrap rounded-md bg-ac-bg px-2.5 py-2 font-ac-mono text-[11px] text-ac-soft">{facts.command}</pre>}
     </Modal>
@@ -371,24 +372,24 @@ export function ChatAccountDialog({ folder, ask, onStart, onClose }: { folder: s
   const [pick, setPick] = useState<string | null>(null);
   return (
     <Modal
-      title={`Claude in ${folder}`}
-      kicker="New session in chat view"
+      title={t("dialogs.chat.title", { folder })}
+      kicker={t("dialogs.chat.kicker")}
       width={460}
       onClose={onClose}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            {t("dialogs.cancel")}
           </Button>
           <Button variant="primary" disabled={!pick} onClick={() => pick && onStart(pick)}>
-            <Play /> Start here
+            <Play /> {t("dialogs.new.startHere")}
           </Button>
         </>
       }
     >
-      <Label>Account</Label>
-      <div className="text-[13px] text-ac-muted">Ask me — choose an account</div>
-      <div role="radiogroup" aria-label="Account" className="mt-2 flex flex-wrap gap-2">
+      <Label>{t("dialogs.new.account")}</Label>
+      <div className="text-[13px] text-ac-muted">{t("dialogs.new.askChoose")}</div>
+      <div role="radiogroup" aria-label={t("dialogs.new.account")} className="mt-2 flex flex-wrap gap-2">
         {ask.map((a) => (
           <Choice
             key={a.name}
@@ -483,7 +484,8 @@ export function DecisionSheet({
   const dests = [...new Set(sessions.filter((s) => checked.has(s.key)).map((s) => chosen[s.key] ?? s.target))];
   const target = dests.length === 1 ? dests[0] : dests.length === 0 ? (chosen[sessions[0]?.key ?? ""] ?? suggestion) : "";
   const spread = dests.length > 1;
-  const where = spread ? "the accounts above" : target;
+  const where = spread ? t("dialogs.sheet.theAccountsAbove") : target;
+  const [showFollowers, setShowFollowers] = useState(false);
   // A brief starts one new session; it does not fan out.
   const briefBlocked = how === "brief" && checked.size > 1;
   const ready = checked.size > 0 && dests.every(Boolean) && !briefBlocked;
@@ -503,42 +505,42 @@ export function DecisionSheet({
   const followers = switching.length ? alsoOn.filter((x) => !switching.some((m) => m.key === x.key)) : [];
   return (
     <Modal
-      kicker={pace ? "Accounts at different paces" : nearLimit === false ? "Move sessions" : "Near limit"}
+      kicker={pace ? t("dialogs.sheet.kickerPace") : nearLimit === false ? t("dialogs.sheet.kickerMove") : t("dialogs.sheet.kickerNear")}
       badge={
         askedByAgentConfig ? (
-          <Chip kind="status" tone="info" title="agent-config asked the same in your session. Answer here or there; the first answer counts for both.">
-            agent-config asked
+          <Chip kind="status" tone="info" title={t("dialogs.sheet.askedTip")}>
+            {t("dialogs.sheet.asked")}
           </Chip>
         ) : undefined
       }
-      title={pace ? pace.title : `${account} is at ${pctUsed}% of its ${window} window`}
-      sub={pace ? pace.sub : `Resets in ${resetsIn}. ${sessions.length} session${sessions.length === 1 ? " runs" : "s run"} on it. Nothing changes until you choose.`}
+      title={pace ? pace.title : t("dialogs.sheet.title", { account, pct: pctUsed, window })}
+      sub={pace ? pace.sub : tp("dialogs.sheet.sub", sessions.length, { resetsIn })}
       width={580}
       onClose={onClose}
       footer={
         <>
           <Button variant="ghost" onClick={onKeep}>
-            Keep going on {account}
+            {t("dialogs.sheet.keep", { account })}
           </Button>
           <Button variant="primary" disabled={!ready} onClick={() => onDecide(how, moves())}>
-            {spread ? `${tool === "codex" ? "Move" : "Switch"} ${checked.size} sessions` : `Continue on ${target}`}
+            {spread ? tp(tool === "codex" ? "dialogs.sheet.moveN" : "dialogs.sheet.switchN", checked.size) : t("dialogs.sheet.continueOn", { account: target })}
           </Button>
         </>
       }
     >
-      <Label>Sessions on {account}</Label>
+      <Label>{t("dialogs.sheet.sessionsOn", { account })}</Label>
       <div className="mb-4 rounded-[10px] border border-ac-line bg-ac-bg">
         {sessions.map((s) => {
           const to = chosen[s.key] ?? s.target;
           return (
             <div key={s.key} className="relative flex items-center gap-2.5 px-3 py-2 text-xs">
-              <CheckBox size={14} label={`Move ${s.title}`} checked={checked.has(s.key)} onChange={() => setChecked((c) => (c.has(s.key) ? new Set([...c].filter((k) => k !== s.key)) : new Set([...c, s.key])))} />
+              <CheckBox size={14} label={t("dialogs.sheet.moveOne", { title: s.title })} checked={checked.has(s.key)} onChange={() => setChecked((c) => (c.has(s.key) ? new Set([...c].filter((k) => k !== s.key)) : new Set([...c, s.key])))} />
               {s.state && <SessionStateIcon state={s.state} />}
               <span className="min-w-0 flex-1 truncate text-ac-text">{s.title}</span>
               <span className="shrink-0 text-ac-muted">{s.model ? `${s.model} · →` : "→"}</span>
               <button
                 type="button"
-                aria-label={`Target account for ${s.title}`}
+                aria-label={t("dialogs.sheet.targetFor", { title: s.title })}
                 aria-haspopup="listbox"
                 aria-expanded={picking === s.key}
                 data-popover-trigger=""
@@ -546,15 +548,15 @@ export function DecisionSheet({
                 onClick={() => setPicking((p) => (p === s.key ? null : s.key))}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-ac-line2 px-2 py-0.5 text-ac-text disabled:cursor-default"
               >
-                <AccountMark color={colorOf(to)} /> {to || "no other account"} {targets.length > 1 && <ChevronDown className="size-3 text-ac-muted" />}
+                <AccountMark color={colorOf(to)} /> {to || t("dialogs.sheet.noOther")} {targets.length > 1 && <ChevronDown className="size-3 text-ac-muted" />}
               </button>
               {picking === s.key && (
                 <Anchored onClose={() => setPicking(null)} className="absolute right-3 top-9 z-10">
-                <div role="listbox" aria-label="Target account" className="w-[180px] rounded-xl border border-ac-line2 bg-ac-panel p-1" style={{ boxShadow: "var(--ac-shadow)" }}>
-                  {targets.map((t) => (
-                    <button key={t.name} type="button" role="option" aria-selected={t.name === to} onClick={() => (setChosen((c) => ({ ...c, [s.key]: t.name })), setPicking(null))} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] text-ac-soft hover:bg-ac-raise">
-                      <AccountMark color={t.color} /> {t.name}
-                      {t.busy && <span className="ml-auto text-[11px] text-ac-muted">in use</span>}
+                <div role="listbox" aria-label={t("dialogs.sheet.target")} className="w-[180px] rounded-xl border border-ac-line2 bg-ac-panel p-1" style={{ boxShadow: "var(--ac-shadow)" }}>
+                  {targets.map((x) => (
+                    <button key={x.name} type="button" role="option" aria-selected={x.name === to} onClick={() => (setChosen((c) => ({ ...c, [s.key]: x.name })), setPicking(null))} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] text-ac-soft hover:bg-ac-raise">
+                      <AccountMark color={x.color} /> {x.name}
+                      {x.busy && <span className="ml-auto text-[11px] text-ac-muted">{t("dialogs.sheet.inUse")}</span>}
                     </button>
                   ))}
                 </div>
@@ -564,30 +566,39 @@ export function DecisionSheet({
           );
         })}
       </div>
-      <Label>How</Label>
-      <div role="radiogroup" aria-label="How" className="flex flex-col gap-2">
+      <Label>{t("dialogs.sheet.how")}</Label>
+      <div role="radiogroup" aria-label={t("dialogs.sheet.how")} className="flex flex-col gap-2">
         {tool === "codex" ? (
-          <Choice on={how !== "brief"} onPick={() => setHow("now")} title={`Move and continue on ${where}`} detail={`Moves ${spread ? "each conversation to its account" : `the conversation to ${target}`} and resumes it there with “continue”. End codex in your own terminal first; a session Agent Nexus hosts moves in its window.`} />
+          <Choice on={how !== "brief"} onPick={() => setHow("now")} title={t("dialogs.sheet.codexTitle", { where })} detail={spread ? t("dialogs.sheet.codexDetailSpread") : t("dialogs.sheet.codexDetail", { target })} />
         ) : (
           <>
-            <Choice on={how === "after-turn"} disabled={!!afterTurnWhy} onPick={() => setHow("after-turn")} title={`After this turn, continue on ${where}`} detail={afterTurnWhy ?? `Switches when the turn ends, then carries on by itself where Agent Nexus hosts the session.`} />
-            <Choice on={how === "now"} onPick={() => setHow("now")} title="Switch now and continue" detail={spread ? `Checked for this Claude version. Each session adopts its account and is told to continue; a session whose switch fails stays on ${account}.` : `Checked for this Claude version. The session adopts ${target} and is told to continue; if the switch fails, it stays on ${account}.`} />
+            <Choice on={how === "after-turn"} disabled={!!afterTurnWhy} onPick={() => setHow("after-turn")} title={t("dialogs.sheet.afterTurnTitle", { where })} detail={afterTurnWhy ?? t("dialogs.sheet.afterTurnDetail")} />
+            <Choice on={how === "now"} onPick={() => setHow("now")} title={t("dialogs.sheet.nowTitle")} detail={spread ? t("dialogs.sheet.nowDetailSpread", { account }) : t("dialogs.sheet.nowDetail", { target, account })} />
           </>
         )}
-        <Choice on={how === "brief"} onPick={() => setHow("brief")} title="New session with a brief" detail={checked.size > 1 ? "Starts one session fresh with a summary — check only the session to brief." : `Starts fresh on ${target} with a summary of this one.`} />
+        <Choice on={how === "brief"} onPick={() => setHow("brief")} title={t("dialogs.sheet.briefTitle")} detail={checked.size > 1 ? t("dialogs.sheet.briefMany") : t("dialogs.sheet.briefOne", { target })} />
       </div>
       {moving.length > 0 && (
         <p role="status" className="mt-2 text-xs text-ac-muted">
-          {moving.join(", ")} {moving.length === 1 ? "runs a session of its" : "run sessions of their"} own, so this conversation moves to {moving.join(", ")} and resumes there — its own session keeps running. A session in your own terminal is ended there between turns; one Agent Nexus hosts moves in its window.
+          {tp("dialogs.sheet.takeover", moving.length, { accounts: moving.join(", ") })}
         </p>
       )}
       {followers.length > 0 && (
-        <p role="status" className="mt-2 text-xs text-ac-warn">
-          A live switch changes {account}'s sign-in, so these sessions switch too: {followers.map((f) => f.title).join(", ")}.
-        </p>
+        <div role="status" className="mt-2 text-xs text-ac-warn">
+          <p>{tp("dialogs.sheet.followers", followers.length, { account })}</p>
+          <Disclosure open={showFollowers} label={t("dialogs.sheet.followersShow")} onToggle={() => setShowFollowers((v) => !v)}>
+            <ul className="space-y-0.5 text-ac-muted">
+              {followers.map((f) => (
+                <li key={f.key} className="truncate">
+                  {f.title}
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
+        </div>
       )}
-      <Label className="mt-4" aside={suggestion ? `suggested: ${suggestion}${suggestionWhy ? ` — ${suggestionWhy}` : ""}` : undefined}>
-        Room left
+      <Label className="mt-4" aside={suggestion ? (suggestionWhy ? t("dialogs.sheet.suggestedWhy", { name: suggestion, why: suggestionWhy }) : t("dialogs.sheet.suggested", { name: suggestion })) : undefined}>
+        {t("dialogs.sheet.roomLeft")}
       </Label>
       {room}
     </Modal>
@@ -618,46 +629,44 @@ export function TakeoverDialog({ facts, busy, error, onTakeOver, onClose }: { fa
   const stop = choose && stopSource;
   return (
     <Modal
-      title={`Take over “${facts.title}”?`}
-      kicker="Take over here"
-      sub={`The same conversation continues here, hosted by Agent Nexus on ${facts.account}: you type in this window, and it keeps running when the window closes.`}
+      title={t("dialogs.takeover.title", { title: facts.title })}
+      kicker={t("dialogs.takeover.kicker")}
+      sub={t("dialogs.takeover.sub", { account: facts.account })}
       width={520}
       onClose={onClose}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            {t("dialogs.cancel")}
           </Button>
           {error?.forceable && (
             <Button variant="secondary" disabled={busy} onClick={() => onTakeOver({ stopSource: stop, force: true })}>
-              Take over anyway
+              {t("dialogs.takeover.anyway")}
             </Button>
           )}
           <Button variant="primary" disabled={busy} onClick={() => onTakeOver({ stopSource: stop, force: false })}>
-            {busy ? "Taking over…" : "Take over"}
+            {busy ? t("dialogs.takeover.busy") : t("dialogs.takeover.go")}
           </Button>
         </>
       }
     >
       {choose ? (
         <>
-          <Label>It still runs in {facts.where}</Label>
-          <div role="radiogroup" aria-label="How it ends there" className="flex flex-col gap-2">
-            <Choice on={stopSource} onPick={() => setStopSource(true)} title={`End it in ${facts.where} for me`} detail={`Agent Nexus ends the program there when its current turn is over, then resumes the conversation here. Mid-turn it waits for you to try again.`} />
-            <Choice on={!stopSource} onPick={() => setStopSource(false)} title="I end it myself" detail={`In ${facts.where}, type /exit (or press Ctrl+C twice), then take over.`} />
+          <Label>{t("dialogs.takeover.stillRuns", { where: facts.where })}</Label>
+          <div role="radiogroup" aria-label={t("dialogs.takeover.howEnds")} className="flex flex-col gap-2">
+            <Choice on={stopSource} onPick={() => setStopSource(true)} title={t("dialogs.takeover.endForMe", { where: facts.where })} detail={t("dialogs.takeover.endForMeDetail")} />
+            <Choice on={!stopSource} onPick={() => setStopSource(false)} title={t("dialogs.takeover.endMyself")} detail={t("dialogs.takeover.endMyselfDetail", { where: facts.where })} />
           </div>
         </>
       ) : facts.tool === "codex" ? (
-        <p className="text-[12.5px] text-ac-soft">
-          Quit Codex in {facts.where} first: type /quit, or press Ctrl+C twice. Agent Nexus cannot tell which Codex program holds this conversation, so it cannot end it for you; two programs writing one conversation would corrupt it.
-        </p>
+        <p className="text-[12.5px] text-ac-soft">{t("dialogs.takeover.codex", { where: facts.where })}</p>
       ) : (
-        <p className="text-[12.5px] text-ac-soft">It no longer runs in {facts.where}, so nothing has to end there first.</p>
+        <p className="text-[12.5px] text-ac-soft">{t("dialogs.takeover.notRunning", { where: facts.where })}</p>
       )}
       {error && (
         <p role="alert" className="mt-3 rounded-[10px] border border-ac-alert bg-ac-alert-tint px-3 py-2 text-[12px] text-ac-alert-text">
           {error.text}
-          {error.forceable && <span className="mt-1 block text-ac-muted">Take over anyway only if you are sure the running program is another session.</span>}
+          {error.forceable && <span className="mt-1 block text-ac-muted">{t("dialogs.takeover.anywayNote")}</span>}
         </p>
       )}
     </Modal>
@@ -667,28 +676,28 @@ export function TakeoverDialog({ facts, busy, error, onTakeOver, onClose }: { fa
 export function EndDialog({ title, stops, kept, onEnd, onCloseTab, onClose }: { title: string; stops: string[]; kept: boolean; onEnd: () => void; /** Absent: the session is in the main tab, which does not close. */ onCloseTab?: () => void; onClose: () => void }) {
   return (
     <Modal
-      title={`End “${title}”?`}
+      title={t("dialogs.end.title", { title })}
       width={500}
       onClose={onClose}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            {t("dialogs.cancel")}
           </Button>
           {onCloseTab && (
             <Button variant="secondary" onClick={onCloseTab}>
-              Just close the tab
+              {t("dialogs.end.closeTab")}
             </Button>
           )}
           <Button variant="danger" onClick={onEnd}>
-            End session
+            {t("dialogs.end.go")}
           </Button>
         </>
       }
     >
       {stops.length > 0 && (
         <>
-          <Label>Stops with it</Label>
+          <Label>{t("dialogs.end.stops")}</Label>
           <ul className="mb-3 space-y-0.5 text-[12.5px] text-ac-soft">
             {stops.map((x) => (
               <li key={x}>{x}</li>
@@ -697,7 +706,7 @@ export function EndDialog({ title, stops, kept, onEnd, onCloseTab, onClose }: { 
         </>
       )}
       {/* D-vault (owner, 2026-11-02): say whether THIS session is kept, rather than "kept either way". */}
-      <p className="text-[12.5px] text-ac-muted">{kept ? "Its transcript is kept in the vault." : "Its transcript stays where Claude keeps it; pin the session to keep a copy in the vault."}</p>
+      <p className="text-[12.5px] text-ac-muted">{kept ? t("dialogs.end.kept") : t("dialogs.end.notKept")}</p>
     </Modal>
   );
 }

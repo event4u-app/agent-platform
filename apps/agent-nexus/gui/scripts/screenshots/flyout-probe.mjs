@@ -70,6 +70,9 @@ try {
   await page.waitForSelector('[aria-label="Sessions window"][data-loaded="true"]', { timeout: 60_000 }).catch(() => errors.push("never loaded"));
   await page.waitForTimeout(2500);
   await page.screenshot({ path: path.join(OUT, "0-home.png") });
+  // What opened by itself after the first read (a limit's decision sheet does).
+  const opened = await page.locator("[role=dialog]").evaluateAll((ds) => ds.map((d) => (d.textContent || "").replace(/\s+/g, " ").slice(0, 160)));
+  console.log(`== dialogs open after load: ${opened.length ? opened.join(" ;; ") : "(none)"}`);
 
   const names = (process.env.ACCOUNTS || "MBerg,MatzeB").split(",");
   for (const name of names) {
@@ -88,6 +91,17 @@ try {
       const dialogs = await page.locator('[role=dialog]').evaluateAll((ds) => ds.map((d) => `${d.getAttribute("aria-label")} inputs=${d.querySelectorAll("input:not([disabled]),select:not([disabled]),textarea:not([disabled])").length} disabledInputs=${d.querySelectorAll("input[disabled],button[disabled]").length} buttons=${[...d.querySelectorAll("button")].map((b) => (b.getAttribute("aria-label") || b.textContent || "").trim().slice(0, 18)).join("|").slice(0, 300)}`));
       console.log(`  [${i}] "${desc}" at ${Math.round(box.x)},${Math.round(box.y)} hit=${hit}\n     dialogs ${before}->${dialogs.length}: ${dialogs.join(" ;; ")}`);
       await page.screenshot({ path: path.join(OUT, `${name}-${i}.png`) });
+      // The account-wide move from its limits popover: which sessions does the sheet offer?
+      const moveAll = page.locator("[role=dialog]").getByRole("button", { name: /^Move (its|their) session/ });
+      if (await moveAll.count()) {
+        await moveAll.first().click();
+        await page.waitForTimeout(700);
+        const rows = await page.locator("[role=dialog]").evaluateAll((ds) => ds.map((d) => `${(d.querySelector("h2,[data-title]")?.textContent || d.getAttribute("aria-label") || "").trim()} | sub: ${(d.textContent || "").match(/Resets in[^.]*\.[^.]*\./)?.[0] ?? "-"} | rows: ${[...d.querySelectorAll('input[type=checkbox]')].length}`));
+        console.log(`     account-wide move: ${rows.join(" ;; ") || "(no sheet)"}`);
+        await page.screenshot({ path: path.join(OUT, `${name}-${i}-move.png`) });
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(300);
+      }
       await page.keyboard.press("Escape");
       await page.waitForTimeout(300);
     }

@@ -22,6 +22,7 @@ import {
   loginInUse,
   bindingsFromMappings,
   checksFromDoctor,
+  activeByAccount,
   deriveAttention,
   deriveReadiness,
   guardFromStatus,
@@ -154,15 +155,16 @@ export async function loadViewModel(): Promise<ViewModel> {
   const autostart = value(autostartR);
   const failures = [profilesR, toolingR, providersR].filter((r) => r.status === "rejected");
   const cliError = profilesR.status === "rejected" ? String(profilesR.reason?.message ?? profilesR.reason) : null;
+  const sessions = (value(sessionsR) ?? []).map((s) => sessionFromRow(s, now));
 
   return {
     now,
     accounts,
-    sessions: (value(sessionsR) ?? []).map((s) => sessionFromRow(s, now)),
+    sessions,
     sessionRows: value(sessionsR) ?? [],
     rules: bindingsFromMappings(value(mappingsR) ?? []),
     pools,
-    attention: [...deriveAttention(accounts, tools, toolsCheckedAt, now), ...paceAttention(value(requestsR) ?? [], accounts, now)].sort((x, y) => y.at - x.at),
+    attention: [...deriveAttention(accounts, tools, toolsCheckedAt, now, activeByAccount(value(sessionsR) ?? [], now)), ...paceAttention(value(requestsR) ?? [], accounts, now)].sort((x, y) => y.at - x.at),
     checks: doctor ? checksFromDoctor(doctor) : [],
     tools,
     toolsCheckedAt,

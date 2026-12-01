@@ -528,6 +528,29 @@ describe("pieces", () => {
     expect(decisionFor("claude/none", vm, [], NOW)).toBeNull();
   });
 
+  it("decisionFor moves only the active sessions — a turn running or work under one — never one waiting for the person, idle or long silent (owner, 2026-12-01)", () => {
+    const vm = vmWith([account("MathiasB", { state: "limited", windows: [{ key: "five_hour", label: "5h", utilization: 100, resetsAt: null }] }), account("home", { windows: [{ key: "five_hour", label: "5h", utilization: 10, resetsAt: null }] })], []);
+    const rt = (state: "working" | "needs-you" | "idle") => ({ runtime: { state, source: "host" as const, observedAt: NOW } });
+    const rows = [
+      row("busy", rt("working")),
+      row("asks", rt("needs-you")),
+      row("idle", rt("idle")),
+      row("days", { mtimeMs: NOW - 6 * 86_400_000 }), // no host word, silent for six days
+      row("flow", { ...rt("idle"), workflows: [{ runId: "wf_1", name: "arena-round", status: "running", done: 1, total: 4 }] }), // its turn ended, its workflow works
+      row("askflow", { ...rt("needs-you"), workflows: [{ runId: "wf_2", name: "review", status: "running", done: 0, total: 2 }] }), // waits on you, its workflow works
+      row("ended", { live: false }),
+    ].map((r) => ({ ...r, profile: "MathiasB" }));
+    const d = decisionFor("claude/MathiasB", vm, rows, NOW)!;
+    expect(d.sessions.map((s) => s.key)).toEqual(["claude/MathiasB/busy", "claude/MathiasB/flow", "claude/MathiasB/askflow"]);
+    // Every live session still switches along with a live login switch: it is on that login.
+    expect(d.alsoOn.map((x) => x.key)).toEqual(["claude/MathiasB/busy", "claude/MathiasB/asks", "claude/MathiasB/idle", "claude/MathiasB/days", "claude/MathiasB/flow", "claude/MathiasB/askflow"]);
+    // Nothing active — waiting, idle, silent: nothing to move, so the sheet does not open by itself.
+    const idleOnly = decisionFor("claude/MathiasB", vm, rows.filter((r) => ["asks", "idle", "days"].includes(r.sessionId)), NOW)!;
+    expect(idleOnly.sessions).toEqual([]);
+    // One session picked by name moves whatever its state.
+    expect(decisionFor("claude/MathiasB/idle", vm, rows, NOW)!.sessions.map((s) => s.key)).toEqual(["claude/MathiasB/idle"]);
+  });
+
   it("decisionFor says whether the account is near its limit, so the sheet does not call 60 % near", () => {
     const vm = vmWith([account("work", { state: "ready", windows: [{ key: "five_hour", label: "5h", utilization: 60, resetsAt: null }] }), account("near", { state: "near-limit", windows: [{ key: "five_hour", label: "5h", utilization: 97, resetsAt: null }] }), account("home")], []);
     expect(decisionFor("claude/work", vm, [], NOW)?.nearLimit).toBe(false);

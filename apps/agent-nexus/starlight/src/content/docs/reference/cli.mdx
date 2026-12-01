@@ -458,7 +458,7 @@ suggested. The background service must be running.
 | `handoff extract <session-id> --from <profile> --to <tool>` | Write a short brief to continue a session in another tool (lossy). |
 | `handoff seed --to <profile> --brief <path>` | Start the target tool on that brief. |
 | `compact <profile\|session> [--clear] [--dry-run] [--force]` | Type `/compact` (or `/clear`) into a session started with `run --tmux`, or into a hosted session named by its key from `host list` (refused while someone else is typing into it). Claude and Codex. |
-| `hooks install\|uninstall\|status [profile] [--provider codex]` | Add the hooks that tell the app when Claude or Codex needs you or finished. Codex runs them once you approved them in Codex; `status` says whether you have. |
+| `hooks install\|uninstall\|status [profile] [--provider codex]` | Add the hooks that tell the app when Claude or Codex needs you or finished, and on Claude the protection brake that pauses a session at its account's threshold. Codex runs them once you approved them in Codex; `status` says whether you have, and brings an older Claude install up to date. |
 | `hooks relay <file>\|off` | Use the `as-hook` relay from the release page for those hooks (about 5 ms per event instead of 45), or stop using it. |
 | `statusline on\|off\|status [profile]` <Badge text="Claude only" variant="note" /> | Opt-in: let Claude Code report each account's 5-hour and weekly usage as it draws its status line, instead of Agent Nexus asking the usage endpoint. Sets a `statusLine` that prints nothing; a profile with a status line of its own is left alone. See [Limits & protection](/agent-platform/agent-nexus/concepts/limits-and-protection/#usage-from-claude-codes-status-line). |
 | `hooks chat on\|off\|status [profile]` <Badge text="Claude only" variant="note" /> | Opt-in prompt hook: when a switch request is open for the session (near the limit, or accounts at different paces), Claude gets one line of context so it can ask you in the chat. Silent when agent-config is wired to this Agent Nexus — it shows the request itself. |
@@ -648,6 +648,7 @@ Used by the desktop app and by hooks; not for direct use.
 | `app-visibility visible\|hidden` | The desktop app, when its window is shown or hidden; the background PR refresh pauses while it is hidden. |
 | `__hook-event` | Claude Code and Codex hooks installed by `hooks install`, and the `as-hook` relay when the app is not running. |
 | `__chat-hint` | The prompt hook installed by `hooks chat on`. Prints nothing and exits 0 on any error. |
+| `__guard` | The protection brake's prompt and tool hooks, installed by `hooks install`; the hook starts it only while the account is over its protection threshold. Lets everything through on any error. |
 | `launch <claude\|codex> --config-dir DIR -- <args…>` | The shell wrapper, after `dir --guard --launch` answered `launch:<dir>`: runs an interactive start in Agent Nexus with this terminal as its view. Exit `87` means "start it the old way"; otherwise the program's exit status. |
 | `__statusline` | The status line set by `statusline on`. Records `rate_limits` from its stdin for the account in `CLAUDE_CONFIG_DIR`; no network, prints nothing, exits 0. |
 | `notify --kind K --title T --message M` | The desktop app, to log a notification. |

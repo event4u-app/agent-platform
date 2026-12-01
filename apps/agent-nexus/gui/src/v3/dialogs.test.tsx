@@ -267,26 +267,46 @@ describe("decision sheet and End (spec §8.2, §8.3)", () => {
   it("nothing changes until a choice; the default is after this turn; unchecked sessions are not moved", () => {
     const onDecide = vi.fn();
     render(<DecisionSheet account="side" pctUsed={94} window="5h" resetsIn="1h 18m" suggestion="work" room={null} onKeep={vi.fn()} onClose={vi.fn()} onDecide={onDecide} sessions={[{ key: "a", title: "Fix wedge", model: "Opus", target: "work" }, { key: "b", title: "Docs", model: "Sonnet", target: "work" }]} />);
-    expect(screen.getByText("Resets in 1h 18m. 2 sessions run on it. Nothing changes until you choose.")).toBeTruthy();
+    expect(screen.getByText("Resets in 1h 18m. 2 active sessions on it. Nothing changes until you choose.")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("checkbox")[1]); // leave "Docs" where it is
     fireEvent.click(screen.getByText("Continue on work"));
     expect(onDecide).toHaveBeenCalledWith("after-turn", [{ key: "a", target: "work" }]);
   });
 
-  it("a live switch names the sessions on the account that switch along; a brief or a move does not", () => {
+  it("a live switch counts the sessions on the account that switch along and lists them on request; a brief or a move does not", () => {
     const sessions = [{ key: "a", title: "Fix wedge", model: "Opus", target: "work" }, { key: "b", title: "Docs", model: "Sonnet", target: "work" }];
     const alsoOn = [{ key: "a", title: "Fix wedge" }, { key: "b", title: "Docs" }, { key: "c", title: "Release notes" }];
     render(<DecisionSheet account="side" pctUsed={94} window="5h" resetsIn="1h" suggestion="work" room={null} onKeep={vi.fn()} onClose={vi.fn()} onDecide={vi.fn()} sessions={sessions} alsoOn={alsoOn} />);
-    // Both checked: the one outside the sheet still follows.
-    expect(screen.getByText("A live switch changes side's sign-in, so these sessions switch too: Release notes.")).toBeTruthy();
+    // Both checked: the one outside the sheet still follows. A count, the names behind "Which ones".
+    expect(screen.getByText("A live switch changes side's sign-in, so 1 more session switches along.")).toBeTruthy();
+    expect(screen.queryByText("Release notes")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Which ones" }));
+    expect(screen.getByText("Release notes")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("checkbox")[1]); // leave "Docs" — it follows anyway
-    expect(screen.getByText("A live switch changes side's sign-in, so these sessions switch too: Docs, Release notes.")).toBeTruthy();
+    expect(screen.getByText("A live switch changes side's sign-in, so 2 more sessions switch along.")).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: /New session with a brief/ }));
-    expect(screen.queryByText(/switch too/)).toBeNull();
+    expect(screen.queryByText(/switch along/)).toBeNull();
     cleanup();
     render(<DecisionSheet account="side" pctUsed={94} window="5h" resetsIn="1h" suggestion="work" room={null} onKeep={vi.fn()} onClose={vi.fn()} onDecide={vi.fn()} sessions={sessions} alsoOn={alsoOn} tool="codex" />);
-    expect(screen.queryByText(/switch too/)).toBeNull();
+    expect(screen.queryByText(/switch along/)).toBeNull();
     cleanup();
+  });
+
+  it("speaks German when German is set — no English left in the sheet", async () => {
+    const { setLangForTests } = await import("../i18n/index.js");
+    setLangForTests("de");
+    try {
+      const sessions = [{ key: "a", title: "Bild-Editor", model: "Opus", target: "work" }];
+      render(<DecisionSheet account="side" pctUsed={100} window="5h" resetsIn="1 Std. 5 Min." suggestion="work" room={null} onKeep={vi.fn()} onClose={vi.fn()} onDecide={vi.fn()} sessions={sessions} alsoOn={[{ key: "a", title: "Bild-Editor" }, { key: "c", title: "WoW-Kontext" }]} />);
+      expect(screen.getByText("side steht bei 100 % des 5h-Fensters")).toBeTruthy();
+      expect(screen.getByText("Setzt in 1 Std. 5 Min. zurück. 1 aktive Sitzung darauf. Nichts ändert sich, bevor du wählst.")).toBeTruthy();
+      expect(screen.getByText("Ein Live-Wechsel ändert die Anmeldung von side, deshalb wechselt 1 weitere Sitzung mit.")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Auf work weitermachen" })).toBeTruthy();
+      expect(screen.queryByText(/switch|session|Continue/i)).toBeNull();
+    } finally {
+      setLangForTests("en");
+      cleanup();
+    }
   });
 
   it("sessions bound for different accounts all move, each to its own; the labels stop naming one account", () => {

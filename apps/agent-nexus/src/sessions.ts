@@ -31,6 +31,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { LiveSession, liveSessionPids, liveSessions } from "./api.js";
+import { UNCONFIRMED_AFTER_MS, runtimeState } from "./runtime-state.js";
+import { readWorkflows } from "./workflows.js";
 import { configDir as profileConfigDir, listProfiles } from "./profiles.js";
 
 /** The documented encoding of a project cwd into its transcript dir name:
@@ -565,6 +567,52 @@ export function liveSessionsHere(configDir: string): LiveSession[] {
   let others: string[] | null = null;
   const elsewhere = (id: string) => (others ??= listProfiles("claude").map((n) => profileConfigDir("claude", n)).filter((d) => path.resolve(d) !== here)).some((d) => locateSession(d, id) !== null);
   return liveSessions(configDir).filter((x) => !x.sessionId || locateSession(configDir, x.sessionId) !== null || !elsewhere(x.sessionId));
+}
+
+/**
+ * The live sessions on a profile that are doing something: a turn running, or a
+ * workflow or agents still working under one that ended (runtime-state.ts). A
+ * session waiting for the person, or whose turn ended minutes or days ago, is not: the limit
+ * protection and the switch dialog act on these only (owner, 2026-12-01).
+ */
+export function activeSessionsHere(configDir: string, now: number = Date.now()): LiveSession[] {
+  return liveSessionsHere(configDir).filter((s) => {
+    const loc = s.sessionId ? locateSession(configDir, s.sessionId) : null;
+    let mtimeMs = 0;
+    try {
+      if (loc) mtimeMs = fs.statSync(loc.jsonl).mtimeMs;
+    } catch {
+      /* no transcript yet: only the host's word can make it active */
+    }
+    const rt = runtimeState({ live: true, hostStatus: s.status ?? undefined, hostStatusAt: s.statusUpdatedAt ?? undefined, mtimeMs }, now);
+    // Waiting for the person spends nothing until they act (owner, 2026-12-01).
+    if (rt !== null && rt.state === "working") return true;
+    // A turn that ended while a workflow or agents it started still run reads idle;
+    // that work spends the account like a turn does (as the window shows it).
+    return loc !== null && workRunsUnder(loc.jsonl, now);
+  });
+}
+
+/** A subagent log written within this window: the agent is still at work. */
+export const SUBAGENT_FRESH_MS = UNCONFIRMED_AFTER_MS;
+
+/** A workflow with no end, or a subagent that wrote lately, under a live session's transcript. */
+function workRunsUnder(transcript: string, now: number): boolean {
+  if (readWorkflows(transcript, true, false).some((r) => r.status === "running")) return true;
+  const agents = path.join(path.dirname(transcript), path.basename(transcript, ".jsonl"), "subagents");
+  let names: string[];
+  try {
+    names = fs.readdirSync(agents);
+  } catch {
+    return false;
+  }
+  return names.some((n) => {
+    try {
+      return n.endsWith(".jsonl") && now - fs.statSync(path.join(agents, n)).mtimeMs <= SUBAGENT_FRESH_MS;
+    } catch {
+      return false;
+    }
+  });
 }
 
 export function locateSession(configDir: string, sessionId: string): SessionLocation | null {

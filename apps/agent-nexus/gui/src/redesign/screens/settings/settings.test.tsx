@@ -495,7 +495,7 @@ describe("Protection: new accounts, continue after the reset, accounts without a
     fireEvent.click(sw());
     await waitFor(() => expect(ipcMock.setProtectionDefault).toHaveBeenCalledWith({ enabled: false }));
     await waitFor(() => expect(sw().getAttribute("aria-checked")).toBe("false"));
-    fireEvent.click(screen.getByRole("combobox", { name: "Warn new accounts at" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Protect new accounts at" }));
     fireEvent.click(screen.getByRole("option", { name: /95 %/ }));
     await waitFor(() => expect(ipcMock.setProtectionDefault).toHaveBeenCalledWith({ thresholdPct: 95 }));
     expect(screen.queryByText(/not adjustable here yet/)).toBeNull();

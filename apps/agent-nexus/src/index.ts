@@ -79,6 +79,7 @@ import {
   cmdCompact,
   cmdHookEvent,
   cmdChatHint,
+  cmdBrakeHook,
   cmdHooks,
   cmdSessions,
   cmdSessionsPreview,
@@ -139,6 +140,7 @@ async function main(): Promise<void> {
   // profiles) skip it.
   if (cmd === "__hook-event") return cmdHookEvent(); // internal, silent, no migration
   if (cmd === "__chat-hint") return cmdChatHint(); // internal: Claude's prompt hook, never blocks
+  if (cmd === "__guard") return cmdBrakeHook(); // internal: the protection brake's hook, answers only while it is on
   if (cmd === "__statusline") return cmdStatusline(); // internal: Claude's statusLine, prints nothing
   // While the other product owns the folder or a replace runs, only reading
   // commands run here; `uninstall --force` alone would delete every account.

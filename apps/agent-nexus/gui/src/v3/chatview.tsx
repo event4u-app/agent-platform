@@ -6,6 +6,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { ChatTimeline, copyRows } from "./chat.js";
 import { useCopySource } from "./copy-source.js";
 import { useTurnStop } from "./turn-stop.js";
+import { BrakeBar, type Brake } from "./brake.js";
 import { Composer, type ImageOpen } from "./composer.js";
 import { fold } from "./timeline.js";
 import type { BridgeActions, BridgeState } from "./adapter/useBridge.js";
@@ -74,7 +75,7 @@ export function historyImage(read: (key: string, id: string, index: number) => P
 /** What the agent is told when the user skips its question. */
 export const SKIPPED = "The user skipped this question in Agent Nexus; go on without an answer or ask in the chat.";
 
-export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title, readImage = ipc.timelineImage }: { /** Reads one image of a history message from the transcript. */ readImage?: typeof ipc.timelineImage; /** The session's title, for the editor sub-view's "Back to …". */ title?: string; /** The stop key's label (keys.stopTurn). */ stopKbd?: string; b: BridgeState & BridgeActions; /** The chat's key before the agent names its own; says which agent asks. */ sessionKey?: string; findFiles?: (query: string) => Promise<string[]>; worktreeOf?: (agentId: string) => string | null }) {
+export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title, brake = null, readImage = ipc.timelineImage }: { /** The protection brake on the session's account: a bar says so, and sending waits for another account. */ brake?: Brake | null; /** Reads one image of a history message from the transcript. */ readImage?: typeof ipc.timelineImage; /** The session's title, for the editor sub-view's "Back to …". */ title?: string; /** The stop key's label (keys.stopTurn). */ stopKbd?: string; b: BridgeState & BridgeActions; /** The chat's key before the agent names its own; says which agent asks. */ sessionKey?: string; findFiles?: (query: string) => Promise<string[]>; worktreeOf?: (agentId: string) => string | null }) {
   const agent = (b.session?.key ?? sessionKey ?? "").startsWith("codex/") ? "Codex" : "Claude";
   const f = useMemo(() => fold(b.events), [b.events]);
   const running = b.status === "ready" && b.turnOpen;
@@ -184,6 +185,7 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
         earlier={b.earlier ? { prompts: b.earlier.prompts, load: b.loadEarlier, all: b.allEvents } : null}
         on={b.status === "ready" ? { approve: b.approve, deny: b.deny, answer: b.answer, skip: (id) => b.deny(id, SKIPPED), worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage } : { worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage, unanswerable: b.status === "starting" ? "Connecting…" : "This chat is not connected; open it again to answer." }}
       />
+      {brake && <BrakeBar sessionKey={b.session?.key ?? sessionKey ?? ""} brake={brake} />}
       <Composer
         running={running}
         queued={b.queued}
@@ -195,7 +197,7 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
         stopKbd={stopKbd}
         commands={b.session?.commands}
         findFiles={findFiles}
-        disabled={b.status !== "ready"}
+        disabled={b.status !== "ready" || !!brake}
         nextPrompt={running ? null : b.suggestion}
         attachRef={attach}
         onOpenImage={openChip}

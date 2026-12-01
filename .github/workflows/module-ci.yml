@@ -1,7 +1,7 @@
 name: Module CI
 
-# The checks of one product module. ci.yml calls this once per module, so both
-# products are built and tested on every push.
+# The checks of one product module. ci.yml calls this once for each product the
+# change selects (scripts/affected-products.mjs); a selected product runs all of it.
 on:
   workflow_call:
     inputs:

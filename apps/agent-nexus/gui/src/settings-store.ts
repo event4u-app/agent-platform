@@ -979,12 +979,12 @@ export function setUiWindow(w: UiWindow): void {
 const LIMIT_AUTO_OPEN_KEY = "agent-switch-limit-auto-open";
 
 /** Open the decision sheet by itself when a session reaches its limit. Default
- *  on (owner request 2026-11-04); the move still waits for the user's choice. */
+ *  off (owner, 2026-12-01: the popup interrupts); Settings › Protection turns it on. */
 export function getLimitAutoOpen(): boolean {
   try {
-    return localStorage.getItem(LIMIT_AUTO_OPEN_KEY) !== "off";
+    return localStorage.getItem(LIMIT_AUTO_OPEN_KEY) === "on";
   } catch {
-    return true;
+    return false;
   }
 }
 

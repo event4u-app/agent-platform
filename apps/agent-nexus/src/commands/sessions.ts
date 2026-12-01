@@ -9,6 +9,7 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { configDir, die, listProfiles, readLinkAutoConnect, readPaceSuggest, requireProfile, readBinaryPath, ROOT } from "../profiles.js";
 import { acLinkWired, chatHint, chatHookInstalled, setChatHook } from "../chat-hint.js";
+import { guardHook, guardHooksInstalled, readGuard } from "../guard.js";
 import { requestStore } from "../link/store.js";
 import { ProviderId, provider, resolveBinary } from "../providers.js";
 import { armForSession, armsFile, readArms } from "../rebind-arm.js";
@@ -125,6 +126,19 @@ export function cmdChatHint(): void {
     if (line) process.stdout.write(line + "\n");
   } catch {
     // never block a prompt
+  }
+}
+
+/** Claude's guard hook (guard.ts): reached only while the profile's guard file
+ *  exists. Any failure lets the prompt or tool through: the brake never wedges a session. */
+export function cmdBrakeHook(): void {
+  try {
+    const payload = JSON.parse(fs.readFileSync(0, "utf8"));
+    const cfg = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
+    const { stdout } = guardHook(cfg, payload);
+    if (stdout) process.stdout.write(stdout + "\n");
+  } catch {
+    // let it through
   }
 }
 
@@ -630,6 +644,17 @@ export async function cmdSessions(
     const marks = new MarkMemo(marksFile(ROOT));
     // Where each row came from and, for a start AS recorded, how it stands now; read-only.
     const launches = launchFields(providerId, all, profiles);
+    // The protection brake on the profile now (guard.ts): only where its hooks can hold a session.
+    const brakes = new Map<string, { account: string; pct: number; window: string; threshold: number; resetsAt?: string } | null>();
+    const brakeOf = (profile: string) => {
+      if (!brakes.has(profile)) {
+        const cfg = configDir("claude", profile);
+        const g = guardHooksInstalled(readSettings(cfg)) ? readGuard(cfg) : null;
+        const on = g && !(g.resetsAt && Date.parse(g.resetsAt) <= Date.now());
+        brakes.set(profile, on ? { account: g.account, pct: g.pct, window: g.window, threshold: g.threshold, ...(g.resetsAt ? { resetsAt: g.resetsAt } : {}) } : null);
+      }
+      return brakes.get(profile) ?? null;
+    };
     const json = all.map((r) => {
       const c = contextForRow(providerId, r);
       const key = `${providerId}/${r.profile}/${r.sessionId}`;
@@ -650,6 +675,7 @@ export async function cmdSessions(
         ...r,
         ...(runtimeOf.get(key) ? { runtime: runtimeOf.get(key) } : {}),
         armed: armedFor(r),
+        ...(providerId === "claude" && r.live && brakeOf(r.profile) ? { brake: brakeOf(r.profile) } : {}),
         context: c
           ? { pct: c.pct, contextTokens: c.contextTokens, windowTokens: c.windowTokens, model: c.model, effort: c.effort ?? null, confidence: c.confidence, source: "transcript" }
           : null,

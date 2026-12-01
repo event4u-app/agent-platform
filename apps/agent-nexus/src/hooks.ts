@@ -21,6 +21,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { guardHooksInstalled, withGuardHooks } from "./guard.js";
 import type { ResumeFacts } from "./telemetry.js";
 
 /** The hook events we install. `source`/matcher values confirmed in spikes/t6
@@ -128,7 +129,7 @@ function isCurrent(entry: any, command?: string): boolean {
 export function hooksInstalled(settings: Settings, command?: string): boolean {
   const hooks = settings.hooks;
   if (!hooks || typeof hooks !== "object") return false;
-  return HOOK_EVENTS.every((ev) => Array.isArray(hooks[ev]) && hooks[ev].some((e: any) => isCurrent(e, command)) && hooks[ev].filter(isOurs).length === 1);
+  return HOOK_EVENTS.every((ev) => Array.isArray(hooks[ev]) && hooks[ev].some((e: any) => isCurrent(e, command)) && hooks[ev].filter(isOurs).length === 1) && guardHooksInstalled(settings);
 }
 
 /** Does this install record subagents? `sessions --json` leaves `children`
@@ -168,7 +169,9 @@ export function withHooksInstalled(settings: Settings, bin = "agent-nexus", rela
     if (!placed) out.push(buildHookEntry(bin, relay));
     next.hooks[ev] = out;
   }
-  return next;
+  // The protection brake (guard.ts): synchronous, on prompts and tool calls; the
+  // agent-nexus binary, not the relay — it has to answer, not just record.
+  return withGuardHooks(next, bin);
 }
 
 /** Return a NEW settings object with ONLY our entries removed. Pure. Empty

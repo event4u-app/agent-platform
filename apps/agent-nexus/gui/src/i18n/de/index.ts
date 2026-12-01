@@ -12,6 +12,7 @@ import { tray } from "./tray.js";
 import { engines } from "./engines.js";
 import { vm } from "./vm.js";
 import { pet } from "./pet.js";
+import { dialogs } from "./dialogs.js";
 
 /** All German namespaces, merged; typed so a missing or extra key fails tsc. */
 export const de: { readonly [K in keyof typeof en]: string } = {
@@ -28,4 +29,5 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   ...engines,
   ...vm,
   ...pet,
+  ...dialogs,
 };
