@@ -48,3 +48,5 @@ separate user account or a virtual machine.
 | `scripts/`, `tests/` | import, release and repository checks |
 
 MIT licensed. Security reports: [SECURITY.md](SECURITY.md).
+
+<!-- [throwaway] CI selection probe: a root-doc-only change. -->
