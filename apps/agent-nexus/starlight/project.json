@@ -1,0 +1,33 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "agent-nexus-docs",
+  "root": "apps/agent-nexus/starlight",
+  "projectType": "application",
+  "tags": [
+    "product:agent-nexus",
+    "part:docs"
+  ],
+  "implicitDependencies": [
+    "agent-nexus",
+    "agent-nexus-gui"
+  ],
+  "targets": {
+    "build": {
+      "executor": "nx:run-script",
+      "options": {
+        "script": "build"
+      },
+      "cache": true,
+      "inputs": [
+        "default",
+        "{workspaceRoot}/apps/agent-nexus/.github/assets/**/*",
+        "{workspaceRoot}/apps/agent-nexus/gui/public/pets/**/*",
+        "toolchain"
+      ],
+      "outputs": [
+        "{projectRoot}/dist",
+        "{projectRoot}/public/media"
+      ]
+    }
+  }
+}

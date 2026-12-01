@@ -89,10 +89,11 @@ failed with an invalid API key). Unanimous unless noted.
       both tarball lists equal 0.1; Switch's tarball has no `dependencies` key
       and no `workspace:`.
       Done in #10: one pnpm-lock.yaml, tarball lists equal 0.1.
-- [ ] **1.2 Node** (D3): `.node-version` 24; build jobs on 24, test matrix 22.17
+- [x] **1.2 Node** (D3): `.node-version` 24; build jobs on 24, test matrix 22.17
       and 24; root and Nexus `engines >=22.17`. Switch keeps `>=20` until the
       bridge release `X` (`road-to-one-platform-repo.md` 3.2).
       verify: CI green on 22.17 and 24; no job on 20.
+      Done in #11: build on 24, test 22.17 and 24; floor 22.17 (D3 note).
 - [ ] **1.3 Nx as runner** (D3): `nx` pinned as root devDependency, `nx.json`
       without plugins; projects per product part (Switch CLI and GUI, Nexus
       CLI, GUI and relay, docs); targets call the existing scripts; tags come

@@ -28,7 +28,13 @@ their accounts in the same `~/.agent-switch` folder.
 pnpm install         # one workspace: both modules, their GUIs and docs
 pnpm test            # platform checks, then both modules in an isolated home
 pnpm run test:contract
+pnpm run build:all   # every Nx project: CLIs, GUIs, docs, relay
+pnpm run nx:graph    # after changing a project.json: rewrite the graph snapshot
 ```
+
+Nx only runs tasks here: each product part has a `project.json` whose targets
+call the existing scripts, and every edge between parts is declared there
+(`implicitDependencies`).
 
 Tests run through `scripts/test-isolated.mjs`, which keeps them away from an
 installed product. Starting a service or the desktop app from a checkout needs a

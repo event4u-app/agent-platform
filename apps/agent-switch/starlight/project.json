@@ -1,0 +1,33 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "agent-switch-docs",
+  "root": "apps/agent-switch/starlight",
+  "projectType": "application",
+  "tags": [
+    "product:agent-switch",
+    "part:docs"
+  ],
+  "implicitDependencies": [
+    "agent-switch",
+    "agent-switch-gui"
+  ],
+  "targets": {
+    "build": {
+      "executor": "nx:run-script",
+      "options": {
+        "script": "build"
+      },
+      "cache": true,
+      "inputs": [
+        "default",
+        "{workspaceRoot}/apps/agent-switch/.github/assets/**/*",
+        "{workspaceRoot}/apps/agent-switch/gui/public/pets/**/*",
+        "toolchain"
+      ],
+      "outputs": [
+        "{projectRoot}/dist",
+        "{projectRoot}/public/media"
+      ]
+    }
+  }
+}
