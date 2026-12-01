@@ -28,7 +28,7 @@ import { ROOT, declaredGraph, nxBinary } from "./nx-graph.mjs";
 import { PRODUCTS, presentProducts, skippedNote } from "./products.mjs";
 
 /** The ci.yml job that runs each product's checks. */
-export const CI_JOBS = { "agent-switch": "switch", "agent-nexus": "nexus" };
+export const CI_JOBS = { "agent-switch": "switch", "agent-nexus": "nexus", "agent-config": "config" };
 
 const NO_PRODUCT = [/^[^/]+\.md$/, /^agents\//];
 

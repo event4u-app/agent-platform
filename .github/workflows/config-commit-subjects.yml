@@ -1,0 +1,99 @@
+# Derived from apps/agent-config/.github/workflows/commit-subjects.yml by scripts/port-config-workflows.mjs (called).
+# Do not edit: change the source in event4u-app/agent-config, catch it up
+# (scripts/sync-line.mjs --line config), then run the port with --write.
+
+name: agent-config · Commit subjects
+
+# Per ADR-033 + road-to-distribution-identity Phase 3 — reject sloppy
+# commit subjects on PRs before they leak into the auto-generated
+# CHANGELOG.md via scripts/release.py. Runs on every PR regardless of
+# touched paths; the gate is the PR's commit range vs. the base ref.
+#
+# `lint commit subjects` is a required check, so it must also report on
+# `merge_group`: a merge queue treats a required check that never reports as
+# never satisfied and blocks `main` with no red X. Every check here judges the
+# PR's own commits, title and body, which the queue entry does not change, so
+# under `merge_group` the job reports green without re-running them
+# (agents/evidence/analysis/merge-group-pr-only-steps-2026-11.md).
+
+on:
+  # Called by config-ci.yml (ci.yml, job "config") when agent-config is selected.
+  workflow_call: {}
+
+permissions:
+  contents: read
+  pull-requests: read
+defaults:
+  run:
+    working-directory: apps/agent-config
+
+jobs:
+  lint:
+    name: lint commit subjects
+    runs-on: ubuntu-latest
+    steps:
+      - name: Queue entry — subjects, title and body were checked on the PR
+        if: github.event_name == 'merge_group'
+        run: echo "merge_group run - the PR run already linted this PR's commits, title and body."
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          # Need the full history of the PR branch + the base ref so
+          # `git log base..head` returns the actual PR commits, not
+          # the shallow-default single commit.
+          fetch-depth: 0
+
+      - name: Fetch base ref
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+
+      - name: Set up Node
+        if: github.event_name == 'pull_request'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/agent-config/package-lock.json
+
+      - name: Install Node deps
+        if: github.event_name == 'pull_request'
+        run: |
+          npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=10000 \
+            || (sleep 10 && npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=10000)
+
+      # The PR title is linted with the commits: the repo squash-merges with the
+      # PR title as the trunk commit subject. It goes through `env:`, never an
+      # inline expansion — a title is untrusted, author-controlled text.
+      - name: Run commit-subject lint
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          ./scripts-run src/scripts/lint_commit_subjects \
+            --base "${BASE_SHA}" \
+            --head "${HEAD_SHA}" \
+            --title "${PR_TITLE}"
+
+      # road-to-checks-that-name-their-catch 5.1: a changed golden scenario
+      # needs a `Golden-Intent: GT-<id> — <reason>` line in a commit of the
+      # range or in the PR body. The body is untrusted text, so it reaches the
+      # gate through `env:` and a file, never an inline expansion.
+      - name: Golden scenarios changed with a stated intent
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s' "${PR_BODY}" > "${RUNNER_TEMP}/pr-body.md"
+          ./scripts-run src/scripts/check_golden_intent \
+            --base "${BASE_SHA}" \
+            --head "${HEAD_SHA}" \
+            --pr-body-file "${RUNNER_TEMP}/pr-body.md"

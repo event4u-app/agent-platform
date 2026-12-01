@@ -1,0 +1,367 @@
+# Derived from apps/agent-config/.github/workflows/publish-npm.yml by scripts/port-config-workflows.mjs (dispatch).
+# Do not edit: change the source in event4u-app/agent-config, catch it up
+# (scripts/sync-line.mjs --line config), then run the port with --write.
+
+name: agent-config · Publish to npm
+
+# Publishes @event4u/agent-config to the npm registry via OIDC Trusted
+# Publishing whenever a bare-numeric version tag is pushed (e.g. 1.10.0,
+# 1.11.0, 2.0.0-rc.1). Tags follow the repository convention: no `v`
+# prefix, no component prefix.
+#
+# Tags are created by src/scripts/release.ts, invoked either via
+# `task release` (local) or `.github/workflows/release.yml` (the
+# `release`-labeled-PR CI path). A tag pushed under the default
+# GITHUB_TOKEN does not trigger this workflow's `push: tags:` event, so
+# release.yml's --ci path dispatches this workflow explicitly
+# (`workflow_dispatch` with `inputs.tag`) right after tagging. The
+# "Skip if already published" step makes that dispatch idempotent against
+# the native tag-push trigger firing too (e.g. when a RELEASE_PR_TOKEN
+# PAT is configured) — this is the single publish path either way.
+
+on:
+  # Dispatch only until agent-config is released from here (roadmap 6.3); see scripts/port-config-workflows.mjs.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to publish (e.g. 1.10.0). Used only when the workflow file was missing at tag-push time.'
+        required: true
+        type: string
+      dry_run:
+        description: Run no job (agent-config is still released from event4u-app/agent-config)
+        type: boolean
+        default: true
+
+concurrency:
+  # Keyed on the VERSION, never on `github.ref` — the two triggers for one
+  # release do not share a ref, so keying on the ref put them in two different
+  # groups and they raced.
+  #
+  # Measured on 14.0.0 (2026-08-18): release.ts dispatches this workflow with
+  # `--ref main` (so `github.ref` is `refs/heads/main`), while the PAT-pushed
+  # tag fires it natively with `refs/tags/14.0.0`. Both ran at 09:00, both
+  # passed the "Skip if already published" probe below because neither had
+  # published yet, both built, and the loser died on
+  # `E403 cannot publish over the previously published versions: 14.0.0`.
+  # The package shipped exactly once; the artefact was a red run on a green
+  # release, which is the kind of noise that trains people to ignore red.
+  #
+  # `github.ref_name` on a tag push is the bare version, and `inputs.tag` is
+  # the same string, so both triggers now land in one group. With
+  # cancel-in-progress false the second run waits and then finds the version
+  # on the registry — the idempotency probe becomes reachable instead of being
+  # raced past.
+  group: publish-npm-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: apps/agent-config
+
+jobs:
+  release-gate:
+    # Refuses a real run while another repository releases agent-config.
+    name: release gate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: node scripts/release-gate.mjs agent-config
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+  publish-npm:
+    name: Publish to npm
+    needs:
+      - release-gate
+    if: ${{ needs.release-gate.result == 'success' && !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # required for npm OIDC Trusted Publishing + provenance
+    steps:
+      - name: Check out released tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+          # Actions cache left off: this job is privileged (lint rule privileged-job-cache).
+
+      - name: Upgrade npm (Trusted Publishing requires >= 11.5.1)
+        # Pin to the npm 11 line: npm@latest moved to 12.x, which requires
+        # Node >=22 and failed EBADENGINE while this job ran Node 20 (the
+        # 8.8.0 publish). The job runs 22 since 17.0.0; the major pin stays so
+        # a new npm major never reaches the publish path unreviewed. npm 11
+        # already satisfies the >= 11.5.1 floor.
+        run: npm install -g npm@11
+
+      - name: Resolve effective tag
+        id: tag
+        # Free text reaches the shell only through env:, and the resolved name is
+        # held to a release-version shape so every later `steps.tag.outputs.name`
+        # interpolation reads a fixed-shape value (lint rule template-injection).
+        env:
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="$TAG_INPUT"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+          case "$tag" in
+            *[!0-9A-Za-z.-]*|"")
+              echo "::error::tag '$tag' is not a release version" >&2
+              exit 1 ;;
+          esac
+          echo "name=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Verify package version matches tag
+        run: |
+          tag="${{ steps.tag.outputs.name }}"
+          pkg="$(node -p "require('./package.json').version")"
+          if [ "$tag" != "$pkg" ]; then
+            echo "::error::package.json version ($pkg) does not match tag ($tag); aborting publish."
+            exit 1
+          fi
+          echo "✅  $pkg == $tag"
+
+      - name: Skip if already published (idempotency — dispatch-chained from release.yml)
+        # release.yml's --ci path explicitly dispatches this workflow after
+        # creating the GitHub Release (a bot-pushed tag does not trigger the
+        # `push: tags:` event above). If RELEASE_PR_TOKEN is ALSO configured,
+        # that same tag push fires this workflow natively too — the dispatch
+        # and the native trigger would otherwise race to `npm publish` the
+        # same version twice, and the registry hard-rejects the second
+        # attempt. Same protection covers a human re-running this workflow
+        # by hand for an already-published tag.
+        id: check
+        run: |
+          tag="${{ steps.tag.outputs.name }}"
+          if npm view "@event4u/agent-config@${tag}" version >/dev/null 2>&1; then
+            echo "already_published=true" >> "$GITHUB_OUTPUT"
+            echo "@event4u/agent-config@${tag} is already on the registry — skipping publish."
+          else
+            echo "already_published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install npm dependencies
+        if: steps.check.outputs.already_published != 'true'
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: Build CLI and UI ahead of pack (prepack chain)
+        if: steps.check.outputs.already_published != 'true'
+        run: npm run build
+
+      - name: Build discovery manifest
+        if: steps.check.outputs.already_published != 'true'
+        run: |
+          ./scripts-run src/scripts/build_discovery_manifest --write --strict
+          ./scripts-run src/scripts/lint_discovery_manifest --quiet
+
+      - name: Assert discovery manifest is in the tarball
+        if: steps.check.outputs.already_published != 'true'
+        # --ignore-scripts so the JSON output is not polluted by vite/build
+        # logs from a re-invoked prepack; manifest was already written above.
+        run: |
+          npm pack --dry-run --json --ignore-scripts --silent \
+            | jq -e '.[0].files | map(.path) | any(. == "dist/discovery/discovery-manifest.json")'
+
+      - name: Agent-security gate (hidden-unicode / confusable / instruction-smuggling)
+        if: steps.check.outputs.already_published != 'true'
+        # Fail-closed on the RELEASE path, not just the PR path: scan the exact
+        # bytes about to be published (src/ + dist/agent-src/) for hidden-Unicode,
+        # mixed-script-confusable, instruction-smuggling, mcp-config, and
+        # dangerous-frontmatter payloads. A blocking finding aborts the job before
+        # `npm publish`, so "what ships to npm is machine-checked" is a structural
+        # property of this workflow, not a branch-protection configuration.
+        run: ./scripts-run src/scripts/lint_agent_security
+
+      - name: Resolve dist-tag channel (docs/releases.md contract)
+        if: steps.check.outputs.already_published != 'true'
+        id: channel
+        # Channel routing (road-to-credible-install Phase 5): prerelease
+        # versions (any semver prerelease suffix, e.g. X.Y.Z-next.N) publish
+        # to the `next` dist-tag; plain X.Y.Z publishes to `latest`. The
+        # cadence contract lives in docs/releases.md.
+        run: |
+          tag="${{ steps.tag.outputs.name }}"
+          if [[ "$tag" == *-* ]]; then
+            echo "dist_tag=next" >> "$GITHUB_OUTPUT"
+          else
+            echo "dist_tag=latest" >> "$GITHUB_OUTPUT"
+          fi
+          echo "dist-tag channel: $(grep -o 'next\|latest' <<< "${tag/*-*/next}" | head -1)"
+
+      - name: Publish via OIDC Trusted Publishing
+        if: steps.check.outputs.already_published != 'true'
+        run: npm publish --tag "${{ steps.channel.outputs.dist_tag }}"
+
+      - name: Job summary
+        if: always()
+        run: |
+          tag="${{ steps.tag.outputs.name }}"
+          {
+            echo "## npm publish"
+            echo
+            if [ "${{ steps.check.outputs.already_published }}" = "true" ]; then
+              echo "⏭️  \`@event4u/agent-config@${tag}\` was already on the registry — nothing to do."
+            elif [ "${{ job.status }}" = "success" ]; then
+              echo "📦  Published \`@event4u/agent-config@${tag}\` to https://registry.npmjs.org"
+              echo "- https://www.npmjs.com/package/@event4u/agent-config/v/${tag}"
+            else
+              echo "❌  Publish failed (see logs)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The official MCP Registry entry renews on every plain X.Y.Z release
+  # (road-to-listings-a-release-keeps-current Phase 2). A separate job, so a
+  # re-dispatch of a tag already on npm still reaches the registry — the npm
+  # job skips its install on that path — and so a registry failure turns red
+  # without touching a package that is already published.
+  publish-mcp-registry:
+    name: Publish to the MCP Registry
+    needs:
+      - release-gate
+      - publish-npm
+    if: ${{ needs.release-gate.result == 'success' && !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write # mcp-publisher login github-oidc; no secret
+    env:
+      # Pinned with its checksum from the release's registry_<v>_checksums.txt.
+      MCP_PUBLISHER_VERSION: '1.8.1'
+      MCP_PUBLISHER_SHA256: 'a06c9096dcb9727c13555b6be26c7effa707b01f06a4c561ba7a3635443cf2cc'
+      MCP_SERVER_NAME: 'io.github.event4u-app/agent-config'
+    steps:
+      - name: Resolve tag and channel
+        id: tag
+        # Free text reaches the shell only through env:, and the resolved name is
+        # held to a release-version shape so every later `steps.tag.outputs.name`
+        # interpolation reads a fixed-shape value (lint rule template-injection).
+        env:
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="$TAG_INPUT"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+          case "$tag" in
+            *[!0-9A-Za-z.-]*|"")
+              echo "::error::tag '$tag' is not a release version" >&2
+              exit 1 ;;
+          esac
+          echo "name=$tag" >> "$GITHUB_OUTPUT"
+          # A prerelease never becomes the registry's latest entry.
+          if [[ "$tag" == *-* ]]; then
+            echo "stable=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "stable=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Skip if this version is already in the registry
+        if: steps.tag.outputs.stable == 'true'
+        id: registry
+        run: |
+          tag="${{ steps.tag.outputs.name }}"
+          body="$(curl -fsS --max-time 60 --get \
+            --data-urlencode "search=${MCP_SERVER_NAME}" \
+            --data-urlencode "version=${tag}" \
+            'https://registry.modelcontextprotocol.io/v0/servers')"
+          if jq -e --arg n "$MCP_SERVER_NAME" --arg v "$tag" \
+              '[.servers[]? | (.server // .) | select(.name == $n) | .version] | index($v) != null' \
+              <<< "$body" >/dev/null; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out released tag
+        if: steps.tag.outputs.stable == 'true' && steps.registry.outputs.present != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Set up Node
+        if: steps.tag.outputs.stable == 'true' && steps.registry.outputs.present != 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          # Actions cache left off: this job is privileged (lint rule privileged-job-cache).
+
+      - name: Build and lint server.json
+        if: steps.tag.outputs.stable == 'true' && steps.registry.outputs.present != 'true'
+        run: |
+          npm ci --no-audit --no-fund --prefer-offline
+          ./scripts-run src/scripts/build_discovery_manifest --write --strict
+          ./scripts-run src/scripts/build_mcp_registry_manifest --write --strict
+          ./scripts-run src/scripts/lint_mcp_registry_manifest
+
+      - name: Install mcp-publisher (pinned, checksum-verified)
+        if: steps.tag.outputs.stable == 'true' && steps.registry.outputs.present != 'true'
+        run: |
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          curl -fsSL -o "$archive" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/v${MCP_PUBLISHER_VERSION}/${archive}"
+          echo "${MCP_PUBLISHER_SHA256}  ${archive}" | sha256sum -c -
+          tar xzf "$archive" mcp-publisher
+
+      # npm accepts a publish before it serves the version, and the registry
+      # validates against what npm serves: on 19.0.0 the registry answered 400
+      # "version not found" two minutes after a successful npm publish, and on
+      # 20.2.0 npm took about 13 minutes to serve an 18.7 MB tarball.
+      - name: Wait until npm serves this version
+        if: steps.tag.outputs.stable == 'true' && steps.registry.outputs.present != 'true'
+        run: |
+          tag="${{ steps.tag.outputs.name }}"
+          for i in $(seq 1 120); do
+            if [ "$(npm view "@event4u/agent-config@${tag}" version --prefer-online 2>/dev/null)" = "$tag" ]; then
+              echo "npm serves ${tag} after ~$((i * 15 - 15))s"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::npm still does not serve @event4u/agent-config@${tag} after 30 minutes"
+          exit 1
+
+      - name: Publish server.json to the MCP Registry
+        if: steps.tag.outputs.stable == 'true' && steps.registry.outputs.present != 'true'
+        run: |
+          ./mcp-publisher login github-oidc
+          cd dist/mcp
+          "$GITHUB_WORKSPACE/apps/agent-config/mcp-publisher" publish
+
+      - name: Job summary
+        if: always()
+        run: |
+          tag="${{ steps.tag.outputs.name }}"
+          {
+            echo "## MCP Registry publish"
+            echo
+            if [ "${{ steps.tag.outputs.stable }}" != "true" ]; then
+              echo "⏭️  \`${tag}\` is a prerelease — the registry is not updated."
+            elif [ "${{ steps.registry.outputs.present }}" = "true" ]; then
+              echo "⏭️  skipping: \`${MCP_SERVER_NAME}@${tag}\` is already in the registry."
+            elif [ "${{ job.status }}" = "success" ]; then
+              echo "✅  Published \`${MCP_SERVER_NAME}@${tag}\` — it counts as listed only once a live read finds it."
+            else
+              echo "❌  Registry publish failed; npm is unaffected (see logs)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

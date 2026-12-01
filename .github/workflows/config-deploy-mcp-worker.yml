@@ -1,0 +1,229 @@
+# Derived from apps/agent-config/.github/workflows/deploy-mcp-worker.yml by scripts/port-config-workflows.mjs (dispatch).
+# Do not edit: change the source in event4u-app/agent-config, catch it up
+# (scripts/sync-line.mjs --line config), then run the port with --write.
+
+name: agent-config · deploy-mcp-worker
+
+# Phase 4 of road-to-cloudflare-mcp-hosting.md.
+#
+# Triggers:
+#   - release: published    — every GitHub release auto-deploys the
+#                             corresponding tag to Cloudflare.
+#   - workflow_dispatch     — manual run for hotfix-without-release
+#                             or re-deploy of a tag.
+#
+# A0-cloud invariants enforced here (not in the Worker):
+#   - Packer rejects empty content (exit 2) and > 5 MB uncondensed (exit 1).
+#   - R2 release prefix is treated immutable: pipeline refuses overwrite.
+#   - `latest.txt` is repointed only after post-deploy smoke passes.
+
+on:
+  # Dispatch only until agent-config is released from here (roadmap 6.3); see scripts/port-config-workflows.mjs.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to deploy (e.g. v1.37.0). Defaults to current ref."
+        required: false
+        default: ""
+      dry_run:
+        description: Run no job (agent-config is still released from event4u-app/agent-config)
+        type: boolean
+        default: true
+
+permissions:
+  contents: write # needed by "Comment on release" step to PATCH the release body
+
+concurrency:
+  group: deploy-mcp-worker
+  cancel-in-progress: false
+defaults:
+  run:
+    working-directory: apps/agent-config
+
+jobs:
+  # Tests what `deploy` ships, at the ref it ships, on the read-only token and
+  # with no Cloudflare secret in scope: the content packer's contract and the
+  # Worker's typecheck. `deploy` waits on it.
+  release-gate:
+    # Refuses a real run while another repository releases agent-config.
+    name: release gate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: node scripts/release-gate.mjs agent-config
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+  verify:
+    needs:
+      - release-gate
+    if: ${{ needs.release-gate.result == 'success' && !inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      # The commit, not the name: a tag or branch that moves after this job
+      # cannot hand `deploy` code this job did not test.
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - name: Resolve target ref
+        id: ref
+        # Free text reaches the shell only through env: (lint rule template-injection).
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            echo "ref=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          elif [ -n "$TAG_INPUT" ]; then
+            echo "ref=$TAG_INPUT" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=${{ github.ref }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ steps.ref.outputs.ref }}
+
+      - name: Record the commit under test
+        id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            apps/agent-config/package-lock.json
+            apps/agent-config/internal/workers/mcp/package-lock.json
+
+      - name: Install repo deps
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: Install Worker deps
+        run: npm ci --no-audit --no-fund --prefer-offline
+        working-directory: apps/agent-config/internal/workers/mcp
+
+      - name: Test the content packer
+        run: npx vitest run tests/scripts/pack_mcp_content.test.ts
+
+      - name: Typecheck the Worker
+        run: npx tsc --noEmit
+        working-directory: apps/agent-config/internal/workers/mcp
+
+  deploy:
+    needs:
+      - release-gate
+      - verify
+    if: ${{ needs.release-gate.result == 'success' && !inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      R2_BUCKET: agent-config-mcp
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.verify.outputs.sha }}
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          # Actions cache left off: this job is privileged (lint rule privileged-job-cache).
+
+      - name: Install Worker deps
+        run: npm ci --no-audit --no-fund --prefer-offline
+        working-directory: apps/agent-config/internal/workers/mcp
+
+      # scripts-run resolves the REPO-ROOT node_modules/.bin/tsx — the
+      # worker-scoped install above does not provide it. Missing root deps
+      # broke every release-triggered deploy since the scripts moved to tsx
+      # (8.2.0 … 8.6.0 all failed at "Pack content blob" with exit 127).
+      - name: Install repo deps (scripts-run needs root tsx)
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: Pack content blob
+        id: pack
+        # actionlint shellchecks only CHANGED workflow files, so this step's
+        # pre-existing SC2129 (style: group the >> redirects) first surfaced
+        # when the dependabot action bump touched this file. The individual
+        # redirects are deliberate — each line pairs one computed value with
+        # its output key, which reads clearer than a grouped block.
+        run: |
+          ./scripts-run src/scripts/pack_mcp_content
+          sig=$(node -e "console.log(require('./internal/workers/mcp/manifest.json').signature)")
+          release_key=$(node -e "console.log(require('./internal/workers/mcp/manifest.json').release_key)")
+          pkg=$(node -e "console.log(require('./internal/workers/mcp/manifest.json').package_version)")
+          # shellcheck disable=SC2129
+          echo "signature=$sig" >> "$GITHUB_OUTPUT"
+          echo "release_key=$release_key" >> "$GITHUB_OUTPUT"
+          echo "package_version=$pkg" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse overwrite of existing release prefix
+        run: |
+          key="releases/${{ steps.pack.outputs.release_key }}/manifest.json"
+          if npx wrangler r2 object get "$R2_BUCKET/$key" --pipe > /dev/null 2>&1; then
+            echo "::error::R2 prefix releases/${{ steps.pack.outputs.release_key }}/ already exists; refusing to overwrite."
+            exit 1
+          fi
+        working-directory: apps/agent-config/internal/workers/mcp
+
+      - name: Upload archival copy to R2
+        run: |
+          base="releases/${{ steps.pack.outputs.release_key }}"
+          npx wrangler r2 object put "$R2_BUCKET/$base/content.json.gz" \
+            --file content.json.gz --content-type application/gzip
+          npx wrangler r2 object put "$R2_BUCKET/$base/manifest.json" \
+            --file manifest.json --content-type application/json
+        working-directory: apps/agent-config/internal/workers/mcp
+
+      - name: Deploy Worker
+        run: |
+          npx wrangler deploy \
+            --var PACKAGE_VERSION:"${{ steps.pack.outputs.package_version }}" \
+            --var RELEASE_KEY:"${{ steps.pack.outputs.release_key }}"
+        working-directory: apps/agent-config/internal/workers/mcp
+
+      - name: Post-deploy smoke
+        env:
+          MCP_WORKER_URL: https://agent-config-mcp.${{ secrets.CLOUDFLARE_WORKER_SUBDOMAIN }}.workers.dev
+          MCP_SMOKE_TOKEN: ${{ secrets.MCP_SMOKE_TOKEN }}
+        run: npx tsx test/dev-smoke.ts
+        working-directory: apps/agent-config/internal/workers/mcp
+
+      - name: Repoint latest.txt (only after smoke passes)
+        run: |
+          echo -n "${{ steps.pack.outputs.release_key }}" | \
+            npx wrangler r2 object put "$R2_BUCKET/releases/latest.txt" \
+              --pipe --content-type text/plain
+        working-directory: apps/agent-config/internal/workers/mcp
+
+      - name: Comment on release
+        if: github.event_name == 'release'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const key = "${{ steps.pack.outputs.release_key }}";
+            const sig = "${{ steps.pack.outputs.signature }}";
+            await github.rest.repos.updateRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: context.payload.release.id,
+              body: `${context.payload.release.body || ""}\n\n---\n**MCP Worker deployed:** \`${key}\` · signature \`${sig}\``,
+            });

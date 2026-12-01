@@ -1,0 +1,201 @@
+# Derived from apps/agent-config/.github/workflows/host-docs-digest.yml by scripts/port-config-workflows.mjs (dispatch).
+# Do not edit: change the source in event4u-app/agent-config, catch it up
+# (scripts/sync-line.mjs --line config), then run the port with --write.
+
+name: agent-config · Host Docs Digest Watch
+
+# READ-ONLY watcher for the "a vendor rewrote its hooks contract and nothing
+# noticed" failure mode (road-to-hooks-on-every-host Phase 1.3).
+#
+# `src/scripts/hooks/host_lowering.yaml` records, per host, the page each row's
+# answers were read off and the sha256 of that page's body on the day it was
+# read. Without this job the only thing watching those pages is the row's own
+# `expires`, which is up to a year out — so a host could change its refusal
+# contract and every gate in this tree would stay green for months.
+#
+# WHAT THIS JOB DOES NOT DO, deliberately. It never writes to the table and it
+# never opens a pull request. A changed body is evidence that the page MOVED,
+# not a reading of what it now says, and the one thing this package must not do
+# is adopt upstream text automatically — that would turn a vendor's edit into
+# this package's claim without a human ever reading it. The job goes red; a
+# human reads the page; the row is re-established BY HAND. Note that
+# `./scripts-run src/scripts/check_host_docs_digest --fetch --write` does not
+# finish that job — it marks the row stale (pulls `expires` BACK and keeps the
+# recorded digest) and nothing moves `expires` forward again. Re-establishing
+# means editing `docs_at`, `docs_digest` and `expires` after reading the page,
+# and that edit carries its own ratification artifact (the table is on
+# `check_kernel_edit_ratified`'s plumbing list).
+#
+# So: red here means "go read a page", never "something is broken in this repo".
+#
+# A MOVED DIGEST IS NOT ITSELF A RED. The digest is a sha256 over the whole body,
+# so it moves on every cosmetic vendor edit, and a red that fired on all of them
+# named no row and no claim. When the digest moves the checker now asks whether
+# the tokens the ROW claims (its slots' native event names; a page row's
+# `claims:` list) are still on the page: all present is CONFIRMED (green, a note
+# in the log), any absent is ABSENT (red, the log names the row and the missing
+# token). A row that claims no token cannot be confirmed and stays a plain
+# CHANGED red. The class is carried into the tracking issue's title.
+#
+# A RED ROUTES TO AN ISSUE, because a red alone reached nobody. GitHub mails a
+# scheduled failure only to whoever last edited the cron line, and the job went
+# red on main on 2026-10-05 and 2026-10-12 with no row re-established; the drift
+# surfaced only because an unrelated task ran the checker locally. A scheduled
+# red now opens one issue under a fixed title, or comments on it while it stays
+# open, so a recurrence lands on the same record. Closing the issue is the
+# acknowledgement. The issue is a route, not an owner: who triages it is not
+# decided here. Only a detected drift is routed, and `issues: write` sits on a
+# separate job that checks nothing out and runs no repository code.
+#
+# Unreachable is not drift. `--strict-fetch` is deliberately NOT passed: a
+# flaky vendor host or a runner with no egress establishes nothing about the
+# page, and a watcher that cried wolf on every 503 would be muted within a
+# month. Unreachable rows are listed in the log and the job stays green.
+#
+# A 404/410 is the exception and reds WITHOUT `--strict-fetch`, because a
+# removed page is not a flake: it is the server stating that the citation is
+# dead, which is the one thing a watcher must not sit on quietly while the row
+# keeps a stale digest and a year-long `expires`.
+#
+# Recovery writes TWO files, not one. `--fetch --write` rewrites the YAML, and
+# `src/scripts/hooks/host_lowering.json` is fingerprinted over that YAML's
+# text, so the write makes the compiled sibling stale and reds `task preflight`
+# and CI until `./scripts-run src/scripts/compile_hook_manifest --table
+# host-lowering` is run too. The script prints that as a NEXT line; it is
+# repeated here because this comment is where someone reading a red run looks.
+
+on:
+  # Dispatch only until agent-config is released from here (roadmap 6.3); see scripts/port-config-workflows.mjs.
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Run no job (agent-config is still released from event4u-app/agent-config)
+        type: boolean
+        default: true
+permissions:
+  contents: read
+
+# Keyed by trigger, so a manual dispatch never cancels the scheduled run whose
+# drift only a schedule routes.
+concurrency:
+  group: host-docs-digest-${{ github.event_name }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: apps/agent-config
+
+jobs:
+  release-gate:
+    # Refuses a real run while another repository releases agent-config.
+    name: release gate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: node scripts/release-gate.mjs agent-config
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+  digest-watch:
+    needs:
+      - release-gate
+    if: ${{ needs.release-gate.result == 'success' && !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    outputs:
+      drifted: ${{ steps.fetch.outputs.drifted }}
+      drift_class: ${{ steps.fetch.outputs.drift_class }}
+    steps:
+      # No `ref: main`. Pinning the ref made the job untestable before it was
+      # relied on: a scheduled run already uses the default branch, while a
+      # `workflow_dispatch` from a branch would have checked out main anyway and
+      # run main's table rather than the branch's. Taking the dispatched ref
+      # means this YAML and this table can be exercised once from a branch
+      # before anyone depends on the weekly signal — which a completion review
+      # pointed out had never happened.
+      - name: Check out the dispatched ref (the default branch on a schedule)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/agent-config/package-lock.json
+
+      # `./scripts-run` execs node_modules/.bin/tsx — without this the job dies
+      # at exit 127 and a real drift is indistinguishable from a broken runner.
+      - name: Install Node deps
+        run: |
+          npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=10000 \
+            || (sleep 10 && npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=10000)
+
+      # Offline first, and this step is load-bearing beyond tidiness. It is the
+      # invocation `check_gate_coverage` spawns on every pull request to read
+      # this gate's `scanned:` floor — `src/config/gate-coverage.yml` pins
+      # `argv: []` to match it. Pinning the `--fetch` form instead would make
+      # every PR in the repository issue eight live vendor requests to learn a
+      # number that `reportScanned` emits before any fetch happens, and would
+      # put up to 8 x 30s of third-party latency inside a required check.
+      - name: Report the watch scope (offline, no egress)
+        run: ./scripts-run src/scripts/check_host_docs_digest
+
+      # `drifted` is set only when the checker's own verdict names an ABSENT
+      # claim, an unclaimed CHANGED page or a GONE page, so a crash, a timeout
+      # or a broken runner stays an ordinary red and is never routed as "a page
+      # moved". `drift_class` lists which of the three fired, for the issue title.
+      - name: Re-fetch each host docs page and compare (read-only)
+        id: fetch
+        shell: bash
+        run: |
+          set +e
+          ./scripts-run src/scripts/check_host_docs_digest --fetch 2>&1 | tee digest.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            classes=""
+            grep -q 'claimed token(s) ABSENT' digest.log && classes="${classes:+$classes,}ABSENT"
+            grep -q 'changed since the row was established' digest.log && classes="${classes:+$classes,}CHANGED"
+            grep -qE 'are GONE \(404/410\)' digest.log && classes="${classes:+$classes,}GONE"
+            if [ -n "$classes" ]; then
+              echo "drifted=true" >> "$GITHUB_OUTPUT"
+              echo "drift_class=$classes" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          exit "$rc"
+
+  # The issue grant lives on its own job, which checks nothing out and runs no
+  # repository code, so `npm ci` and the checker above never hold a write token.
+  # Scheduled runs only: a `workflow_dispatch` from a branch is someone already
+  # looking, and must not file against main's record.
+  route-drift:
+    needs:
+      - release-gate
+      - digest-watch
+    if: ${{ needs.release-gate.result == 'success' && !inputs.dry_run && (always() && needs.digest-watch.outputs.drifted == 'true' && github.event_name == 'schedule') }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DRIFT_CLASS: ${{ needs.digest-watch.outputs.drift_class }}
+        run: |
+          title="Host Docs Digest Watch is red (${DRIFT_CLASS}): read the drifted vendor pages"
+          body="The scheduled run found drift (${DRIFT_CLASS}): ${RUN_URL}
+
+          ABSENT means a token the row claims (a slot's native event name, or a page row's claims entry) is no longer on its page, and the log names the row and the token; CHANGED means the page moved and the row claims no token to confirm against; GONE means the citation is dead. A moved page whose claims all survive is CONFIRMED and is not routed. Read each page the log lists, record what it now says about refusing a tool call, and re-establish the row by hand (docs_at, docs_digest, expires forward). A host_lowering.yaml row also needs the ratification artifact that table requires; a host_docs_pages.yaml row does not. Close this issue once the watch is green."
+          num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"${title}\" in:title" --json number,title --jq "map(select(.title == \"${title}\")) | .[0].number // empty")
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi

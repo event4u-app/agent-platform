@@ -1,0 +1,23 @@
+name: agent-config CI
+
+# agent-config's required checks (its four ruleset contexts), run from the
+# platform root. ci.yml calls this as its "config" job when the changes job
+# selects agent-config, so the checks report into "Platform result". Inside AC
+# nothing is narrowed further here (D4): each called workflow keeps AC's own
+# selection. The called files are derived by scripts/port-config-workflows.mjs.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  tests:
+    uses: ./.github/workflows/config-tests.yml
+  consistency:
+    uses: ./.github/workflows/config-consistency.yml
+  standing-payload-delta:
+    uses: ./.github/workflows/config-standing-payload-delta.yml
+  commit-subjects:
+    uses: ./.github/workflows/config-commit-subjects.yml

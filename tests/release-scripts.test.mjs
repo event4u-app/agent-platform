@@ -86,3 +86,12 @@ for (const [module, prefix] of [
     assert.match(r.stdout, new RegExp(`tag ${prefix}9\\.9\\.9`));
   });
 }
+
+test("the release gate of agent-config's dispatch workflows lets a dry run through and refuses a real one while AC releases elsewhere", () => {
+  const gate = (dry) => spawnSync(process.execPath, [path.join(ROOT, "scripts", "release-gate.mjs"), "agent-config"], { encoding: "utf8", env: { ...process.env, DRY_RUN: dry } });
+  assert.equal(gate("true").status, 0);
+  const real = gate("false");
+  assert.equal(real.status, 1);
+  assert.match(real.stderr, /released from event4u-app\/agent-config/);
+  assert.equal(spawnSync(process.execPath, [path.join(ROOT, "scripts", "release-gate.mjs"), "nope"], { encoding: "utf8" }).status, 1);
+});

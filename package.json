@@ -16,6 +16,7 @@
     "nx:graph": "node scripts/nx-graph.mjs --write"
   },
   "devDependencies": {
-    "nx": "24.1.0"
+    "nx": "24.1.0",
+    "yaml": "2.9.0"
   }
 }

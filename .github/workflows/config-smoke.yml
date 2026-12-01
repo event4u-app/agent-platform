@@ -1,0 +1,131 @@
+# Derived from apps/agent-config/.github/workflows/smoke.yml by scripts/port-config-workflows.mjs (active).
+# Do not edit: change the source in event4u-app/agent-config, catch it up
+# (scripts/sync-line.mjs --line config), then run the port with --write.
+
+name: agent-config · Smoke Contracts
+
+# Per-tier smoke contracts from step-11 Phase 3. Each smoke runs ≤ 30 s,
+# asserts measured baselines (not aspirational), and locks regression
+# without forcing aspirational fixes on unrelated PRs.
+#
+# Path filters dispatch only the smokes whose tier the PR actually
+# touched (kernel / router / schema / skills). Pushes to main run all
+# four so the baseline numbers stay tracked.
+#
+# Contract: docs/contracts/smoke-contracts.md
+
+on:
+  pull_request:
+    branches: [main, master]
+    paths:
+      - "apps/agent-config/dist/agent-src/rules/**"
+      - "apps/agent-config/dist/router.json"
+      - "apps/agent-config/src/scripts/smoke/**"
+      - "apps/agent-config/src/scripts/measure_rule_budget.ts"
+      - "apps/agent-config/src/scripts/skill_linter.ts"
+      - "apps/agent-config/src/scripts/validate_frontmatter.ts"
+      - "apps/agent-config/src/scripts/schemas/**"
+      - "apps/agent-config/docs/contracts/**"
+      - "apps/agent-config/docs/guidelines/**"
+      - "apps/agent-config/docs/contracts/smoke-contracts.md"
+      - ".github/workflows/config-smoke.yml"
+      # docs-only PR shape (per docs/contracts/branch-protection-policy.md):
+      # Smoke Contracts is a REQUIRED check for docs-only PRs, so it must
+      # trigger on the docs-only paths or such PRs deadlock (required check
+      # never runs). docs/contracts/** + docs/guidelines/** are already above.
+      - "apps/agent-config/CHANGELOG.md"
+      - "apps/agent-config/README.md"
+      - "apps/agent-config/CONTRIBUTING.md"
+      - "apps/agent-config/LICENSE"
+      - "apps/agent-config/llms.txt"
+      - "apps/agent-config/docs/**"
+  push:
+    branches: [main, master]
+    paths:
+      - apps/agent-config/apps/agent-config/**
+      - .github/workflows/config-config-smoke.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: apps/agent-config
+
+jobs:
+  smoke-kernel:
+    name: Smoke — kernel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/agent-config/package-lock.json
+      - name: Install Node deps
+        run: |
+          npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=10000 \
+            || (sleep 10 && npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=10000)
+      - name: Run kernel smoke
+        run: src/scripts/smoke/kernel.sh
+
+  smoke-router:
+    name: Smoke — router
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/agent-config/package-lock.json
+      - name: Install Node deps
+        run: |
+          npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=10000 \
+            || (sleep 10 && npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=10000)
+      - name: Run router smoke
+        run: src/scripts/smoke/router.sh
+
+  smoke-schema:
+    name: Smoke — schema
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/agent-config/package-lock.json
+      - name: Install Node deps
+        run: |
+          npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=10000 \
+            || (sleep 10 && npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=10000)
+      - name: Run schema smoke
+        run: src/scripts/smoke/schema.sh
+
+  smoke-skills:
+    name: Smoke — skills
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/agent-config/package-lock.json
+      - name: Install Node deps
+        run: |
+          npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=10000 \
+            || (sleep 10 && npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=10000)
+      - name: Run skills smoke
+        run: src/scripts/smoke/skills.sh
