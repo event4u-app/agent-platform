@@ -113,3 +113,4 @@ export function readActivity(limit?: number, file: string = ACTIVITY_FILE): Acti
   if (limit === undefined || limit < 0) return out;
   return limit === 0 ? [] : out.slice(-limit);
 }
+// [throwaway] CI selection probe: a Switch-only change.
