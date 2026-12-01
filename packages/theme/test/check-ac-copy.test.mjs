@@ -42,3 +42,9 @@ test("a copy that differs by one byte fails", () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /DRIFT/);
 });
+
+test("a checkout's line endings are not a difference: git stores both copies with LF", () => {
+  const crlf = fs.readFileSync(TOKENS_FILE, "utf8").replace(/\n/g, "\r\n");
+  const r = run(root(crlf));
+  assert.equal(r.status, 0, r.stderr);
+});
