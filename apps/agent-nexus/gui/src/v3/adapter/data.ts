@@ -22,6 +22,7 @@ import { SESSION_MENU, type SessionMenuItem, type V3Data } from "../window.js";
 import { THINKING_LEVELS } from "../workbench.js";
 import type { BarSession, ModelChoices } from "../workbench.js";
 import { modelLabel } from "../model-label.js";
+import { t } from "../../i18n/index.js";
 import { shortAge } from "../../ui/format.js";
 import { choiceFlags, type StartChoice } from "../../ipc.js";
 import { type RememberedStart } from "../../settings-store.js";
@@ -1020,7 +1021,8 @@ export function decisionFor(subject: string, vm: ViewModel, rows: readonly Sessi
     moving.map(({ r, state }) => ({ key: sessionKey(r), demand: sessionDemand(r, state) })),
     others,
   );
-  const titleOf = (r: SessionRow) => r.library?.name || (vm.hideSummaries ? null : r.summary) || r.sessionId.slice(0, 8);
+  // An unnamed session goes by its project folder, as in the session list; the id only as a last resort.
+  const titleOf = (r: SessionRow) => r.library?.name || (vm.hideSummaries ? null : r.summary) || basename(r.cwd) || r.sessionId.slice(0, 8);
   const sessions: SheetSession[] = moving.map(({ r, state }) => ({ key: sessionKey(r), title: titleOf(r), model: modelLabel(r.context?.model), target: assigned.get(sessionKey(r)) ?? "", state }));
   // A Desktop session runs on Desktop's own login: a rebind of the profile does not move it.
   const alsoOn = rows.filter((r) => r.live && r.surface !== "desktop-app" && accountId(r.provider, r.profile) === a.id).map((r) => ({ key: sessionKey(r), title: titleOf(r) }));
@@ -1037,17 +1039,17 @@ export function decisionFor(subject: string, vm: ViewModel, rows: readonly Sessi
     targets: others.map((x) => ({ name: x.name, color: x.color, busy: x.liveSessions > 0 })),
     pctUsed: w.utilization ?? 0,
     window: windowLabel(w.key, w.label),
-    resetsIn: mins === null ? "unknown" : mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`,
+    resetsIn: mins === null ? t("dialogs.sheet.resetsUnknown") : mins >= 60 ? t("dialogs.sheet.resetsHm", { h: Math.floor(mins / 60), m: mins % 60 }) : t("dialogs.sheet.resetsM", { m: mins }),
     sessions,
     alsoOn,
     suggestion,
-    suggestionWhy: suggestion ? (spread ? "spread by expected use — the busiest session gets the most room" : "most room left") : undefined,
+    suggestionWhy: suggestion ? (spread ? t("dialogs.sheet.whySpread") : t("dialogs.sheet.whyRoom")) : undefined,
     askedByAgentConfig: (vm.switchRequests ?? []).some((r) => r.state === "open" && r.raisedBy === "ac" && r.account === cliAccount(a.id) && Date.parse(r.expiresAt) > now),
     ...paceWording(vm, a, now),
   };
 }
 
-const hoursText = (h: number) => (h < 48 ? `${Math.max(1, Math.round(h))} h` : `${Math.round(h / 24)} days`);
+const hoursText = (h: number) => (h < 48 ? t("dialogs.sheet.hours", { n: Math.max(1, Math.round(h)) }) : t("dialogs.sheet.days", { n: Math.round(h / 24) }));
 
 /** An open pace request words the sheet (road-to-limits-that-last-the-whole-run
  *  4.2) — unless the account is at its limit, where the limit wording is the true one. */
@@ -1057,9 +1059,9 @@ function paceWording(vm: ViewModel, a: Account, now: number): { pace?: { title: 
   if (!r) return {};
   const to = r.candidates[0];
   const resetMs = r.reason.resetsAt ? Date.parse(r.reason.resetsAt) - now : NaN;
-  const reset = Number.isFinite(resetMs) && resetMs > 0 ? `Its limit resets only in ${hoursText(resetMs / 3_600_000)}. ` : "";
-  const spare = to ? `${to.target.split("/")[1] ?? to.target} would let ${to.spareAtReset ?? 0}% expire unused at its reset. ` : "";
-  return { pace: { title: `${a.name} runs out in about ${hoursText(r.reason.etaFull ?? 0)}`, sub: `${reset}${spare}Moving spreads your limits; nothing changes until you choose.` } };
+  const reset = Number.isFinite(resetMs) && resetMs > 0 ? t("dialogs.sheet.paceReset", { eta: hoursText(resetMs / 3_600_000) }) : "";
+  const spare = to ? t("dialogs.sheet.paceSpare", { name: to.target.split("/")[1] ?? to.target, pct: to.spareAtReset ?? 0 }) : "";
+  return { pace: { title: t("dialogs.sheet.paceTitle", { account: a.name, eta: hoursText(r.reason.etaFull ?? 0) }), sub: `${reset}${spare}${t("dialogs.sheet.paceRest")}` } };
 }
 
 /** The window that binds an account: the fullest one, the 5h window on a tie (as the limits strip). Pure. */
