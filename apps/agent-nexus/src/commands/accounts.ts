@@ -1,11 +1,35 @@
-/** `accounts check [--json]` and `accounts repair [--yes]`. */
+/** `accounts check [--json]`, `accounts repair [--yes]` and `accounts pin <profile> <e-mail>`. */
 
-import { die } from "../profiles.js";
+import { pinByUser } from "../account-pin.js";
+import { die, profileDir, profileExists } from "../profiles.js";
+import { type ProviderId } from "../providers.js";
 import { restoreRebind } from "../rebind.js";
 import { applyRepair, checkAccounts, loginCommand, planRepair, type AccountRow, type RepairPlan } from "../accounts.js";
 import { logActivity } from "./shared.js";
 
-const USAGE = "usage: agent-nexus accounts check [--json]  |  agent-nexus accounts repair [--yes]";
+const USAGE =
+  "usage: agent-nexus accounts check [--json]  |  agent-nexus accounts repair [--yes]  |  agent-nexus accounts pin <profile> <e-mail> [--provider <id>] [--replace]";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Name a profile's own account. Only the pin is written: the stored login and
+ * the stamp stay as they are — the account the profile runs under now may be
+ * another one for a while; the next sign-in is judged against the pin.
+ */
+function pinCommand(providerId: ProviderId, positional: string[], flags: Record<string, string | boolean>): void {
+  const [name, email] = positional;
+  if (!name || !email || !EMAIL_RE.test(email)) die(USAGE);
+  if (!profileExists(providerId, name)) die(`no profile ${providerId}/${name}`);
+  let pin;
+  try {
+    pin = pinByUser(profileDir(providerId, name), { email, org: null }, { replace: flags.replace === true });
+  } catch (e) {
+    die((e as Error).message);
+  }
+  logActivity("settings", `${providerId}/${name}`, `own account pinned to ${pin.email}`, "user ran `agent-nexus accounts pin`", true);
+  console.log(`${providerId}/${name} is pinned to ${pin.email}. Its stored login is unchanged; the next sign-in is judged against this account.`);
+}
 
 function printRows(rows: AccountRow[]): void {
   if (rows.length === 0) return void console.log("No profiles.");
@@ -22,7 +46,8 @@ export function printPlan(plan: RepairPlan): void {
   for (const s of plan.signInAgain) console.log(`sign in again: ${loginCommand(s.provider, s.name)}`);
 }
 
-export async function cmdAccounts(sub: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
+export async function cmdAccounts(sub: string | undefined, flags: Record<string, string | boolean>, rest: string[] = [], providerId: ProviderId = "claude"): Promise<void> {
+  if (sub === "pin") return pinCommand(providerId, rest, flags);
   if (sub === "check") {
     const rows = checkAccounts();
     if (flags.json) return void console.log(JSON.stringify({ schema: 1, rows }, null, 2));

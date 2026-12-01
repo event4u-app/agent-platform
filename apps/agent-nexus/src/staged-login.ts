@@ -65,6 +65,8 @@ export interface LoginGateDeps {
   stamp: () => Account;
   /** Whether the profile's stored credential belongs to `stamp`. */
   credentialAgreement: (stamp: Account) => Promise<"agrees" | "disagrees" | "unknown">;
+  /** Another profile pinned to `stamp`'s account, or null. Absent: none is. */
+  pinnedElsewhere?: (stamp: Account) => string | null;
   now?: () => Date;
 }
 
@@ -73,14 +75,18 @@ export type LoginGate =
   /** A rebind involves the profile; `restore` is the profile `rebind --restore` must run on. */
   | { kind: "bound"; restore: string; lentTo: string | null; borrowing: string | null }
   /** Unpinned, and the stored credential belongs to another account than the stamp. */
-  | { kind: "stamp-disputed"; stamp: Account };
+  | { kind: "stamp-disputed"; stamp: Account }
+  /** Unpinned, and the stamp names an account another profile (`owner`) is pinned to. */
+  | { kind: "stamp-claimed"; stamp: Account; owner: string };
 
 /**
  * What a sign-in into the profile at `profileDir` is judged against. The pin
  * decides; while a rebind is live the stamp names the borrowed account, so no
  * sign-in is judged at all. An unpinned profile adopts its stamp once its
  * credential confirms it; an unconfirmed stamp is still the expectation (the
- * old rule), a contradicted one is not.
+ * old rule), a contradicted one is not. A stamp naming another profile's pinned
+ * account is never adopted nor judged against: that profile only runs under
+ * the account for now, and its own one has to be named (`accounts pin`).
  */
 export async function loginGate(profileDir: string, d: LoginGateDeps): Promise<LoginGate> {
   const borrowing = d.borrowing();
@@ -90,6 +96,8 @@ export async function loginGate(profileDir: string, d: LoginGateDeps): Promise<L
   if (pin) return { kind: "judge", expected: pinnedAccount(pin), pin };
   const stamp = d.stamp();
   if (!stamp.email) return { kind: "judge", expected: stamp, pin: null };
+  const owner = d.pinnedElsewhere?.(stamp) ?? null;
+  if (owner) return { kind: "stamp-claimed", stamp, owner };
   const credential = await d.credentialAgreement(stamp);
   if (credential === "disagrees") return { kind: "stamp-disputed", stamp };
   const adopted = adoptPin(profileDir, { stamp, credential, bound: false }, d.now?.());

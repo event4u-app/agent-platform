@@ -305,7 +305,7 @@ async function main(): Promise<void> {
       return cmdTooling(!!flags.json);
     case "doctor": return process.exit(await runDoctor(!!flags.json));
     case "beside-switch": return cmdBesideSwitch(!!flags.json);
-    case "accounts": return cmdAccounts(positional[0], flags);
+    case "accounts": return cmdAccounts(positional[0], flags, positional.slice(1), providerId);
     // Loaded on use: the mail clients pull in tls, net and http, which every other command would pay for at start.
     case "mail": return (await import("./commands/mail.js")).cmdMail(positional[0], positional.slice(1), flags);
     case "auth-status": return cmdAuthStatus(providerExplicit ? providerId : undefined, !!flags.json);

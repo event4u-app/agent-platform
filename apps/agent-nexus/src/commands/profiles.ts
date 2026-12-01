@@ -78,7 +78,7 @@ import {
   shellQuote,
 } from "./shared.js";
 import { Account, LoginGateDeps, Verdict, WRONG_ACCOUNT_EXIT, accountIn, commitStaged, discardStaging, idNamesAccount, judgeSignIn, loginGate, makeStaging, signedInAt, sweepStaleStaging } from "../staged-login.js";
-import { adoptPin, pinSignIn, readPinAt } from "../account-pin.js";
+import { adoptPin, pinSignIn, pinnedElsewhere, readPinAt } from "../account-pin.js";
 import { effectiveAccount, runRefusal } from "../lease.js";
 import { appWindowWrapperScript, signInEscape, useAppWindow } from "../sign-in-window.js";
 
@@ -302,6 +302,12 @@ export async function cmdLogin(providerId: ProviderId, name: string | undefined,
     );
     process.exit(1);
   }
+  if (gate.kind === "stamp-claimed") {
+    console.error(
+      `${providerId}/${n}: it runs under ${gate.stamp.email}, the account ${providerId}/${gate.owner} is pinned to, and has no account of its own on record. Nothing was changed. Name its own account first: agent-nexus accounts pin ${n} <e-mail>${providerId === "claude" ? "" : ` --provider ${providerId}`}`,
+    );
+    process.exit(1);
+  }
   const expected = gate.expected;
   // 6.4: the login mail, read by code, for the account the profile is pinned to; null = today's flow (6.6).
   const mail = mailLink !== false && providerId === "claude" ? await (await import("./mail.js")).prepareMailLink(providerId, n, expected.email, mailLink === "auto", appWindow ? "app" : "seat") : null;
@@ -384,6 +390,7 @@ function loginGateDeps(providerId: ProviderId, n: string): LoginGateDeps {
       const cred = credentials.read(cfg);
       return idNamesAccount(cred ? await resolveAccountViaApi(cred) : null, stamp);
     },
+    pinnedElsewhere: (stamp) => pinnedElsewhere(profileDir(providerId, n), stamp),
   };
 }
 
@@ -393,7 +400,10 @@ function loginGateDeps(providerId: ProviderId, n: string): LoginGateDeps {
 function loginInPlace(p: Provider, n: string, args: string[], env: NodeJS.ProcessEnv): void {
   const stamp = stampedIdentity(p.id, n);
   // agy's identity comes from the token itself, so a readable one confirms it.
-  if (stamp) adoptPin(profileDir(p.id, n), { stamp: { email: stamp, org: null }, credential: "agrees", bound: false });
+  if (stamp) {
+    const account = { email: stamp, org: null };
+    adoptPin(profileDir(p.id, n), { stamp: account, credential: "agrees", bound: false, claimedBy: pinnedElsewhere(profileDir(p.id, n), account) });
+  }
   const before = readPinAt(profileDir(p.id, n))?.email ?? stamp;
   const code = launch(p, n, args, env);
   const after = authStatusFor(p.id, n);

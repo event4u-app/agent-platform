@@ -134,5 +134,6 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus beside-switch [--json]           whether Agent Switch is installed too (one of the two is enough; both may stay)
   agent-nexus accounts check [--json]          which account each profile is, against its pinned account (e-mails only, no secrets)
   agent-nexus accounts repair [--yes]          plan ending recorded rebinds and the sign-ins that untangle the rest; --yes ends the rebinds
+  agent-nexus accounts pin <profile> <e-mail> [--replace]   name a profile's own account; its login stays, the next sign-in is judged against it
   agent-nexus mail status [--json] | add mail-app|imap … | test <id> | remove <id>   login mailboxes (Mail on this Mac, any IMAP); login waits in all of them; only Anthropic's login mail to the account is opened; passwords via stdin, kept in the keychain`);
 }

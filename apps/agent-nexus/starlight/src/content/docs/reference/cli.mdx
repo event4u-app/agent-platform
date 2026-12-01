@@ -52,6 +52,7 @@ Running `agent-nexus` with no command starts the desktop app (same as
 | `auth-status [--json]` | Login state per account: `connected`, `expiring`, `sign-in-needed`, `unknown` or `lent` (another profile serves the account through a rebind; `rebind --restore` ends it). An ended login carries an `ending`: `lent`, `refresh-window-ended`, `cleared-by-provider`, `shares-default-login` or `never-signed-in`. Never prints a token. `--json` prints `{schema, profiles[]}`. |
 | `accounts check [--json]` | Which account each account folder is, against the account it is pinned to: `own`, `lent to X`, `serves X (lease)`, `foreign account, no lease`, `shares an account with X`, `stash ends <date>`, `unpinned` or `unknown`. E-mails only, never a token. See [below](#accounts-check-and-repair). |
 | `accounts repair [--yes]` | Print a plan from `accounts check`; `--yes` ends the recorded live switches in it. Everything else becomes a `login` line. |
+| `accounts pin <profile> <e-mail> [--provider <id>] [--replace]` | Name an account folder's own account. Only the pin is written: the folder may run under another account for a while, its login is not touched, and the next sign-in is judged against the pin. A pin naming another account is only replaced with `--replace`. |
 | `mail status [--json]` · `mail setup --client-id <id> --tenant <t> [--confirm-dedicated]` · `mail forget` | The login mailbox `login --mail-link` reads. Off until set up. `setup` signs in to Microsoft Graph with a device code and asks you to confirm the mailbox receives only login mail; `forget` deletes its sign-in. Never prints a token or a link. <Badge text="macOS" variant="caution" /> See [below](#mail). |
 | `rename <old> <new>` | Rename an account; its tag, colour and folder rules follow. |
 | `label <name> [Work\|Personal\|Other\|none]` | Tag an account. |
@@ -115,6 +116,13 @@ switch, with all of `rebind --restore`'s checks. Every other verdict that is
 not `own` becomes `sign in again: agent-nexus login …`; repair never moves a
 login on a guess. Without `--yes` it changes nothing. Run again after `--yes`,
 it plans no restore.
+
+An account folder without a pin never takes on an account another folder is
+pinned to: its login names that account only for now. `login` then refuses
+and asks for `accounts pin <profile> <e-mail>`, which records the folder's own
+account without touching its login. A folder that took on another folder's
+account before this check existed shows as `shares an account with X`; pin
+its own account with `accounts pin <profile> <e-mail> --replace`.
 
 ### `mail`
 
