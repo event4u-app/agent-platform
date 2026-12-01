@@ -37,6 +37,7 @@ import * as keychain from "./keychain.js";
 import { withProperLock } from "./locks.js";
 import { configDir, ROOT, readRebindKillSwitch, sharesDefaultLogin, writeRebindKillSwitch, type RebindKillSwitch } from "./profiles.js";
 import { freshenToken } from "./token-freshen.js";
+import { clearGuard } from "./guard.js";
 
 /** <10 min to expiry → refuse (2× Claude Code's own 5-min refresh buffer). */
 export const FRESHEN_FLOOR_MS = 10 * 60 * 1000;
@@ -678,6 +679,8 @@ export async function rebind(
   try {
     const result = await performRebind(opts, d);
     if (ks.consecutiveFailures !== 0) d.writeRebindState({ disabled: false, consecutiveFailures: 0 });
+    // Another account is behind the profile now: the protection brake of the old one is off at once.
+    clearGuard(configDir("claude", opts.profile));
     return result;
   } catch (e) {
     // A guard REFUSAL never advances the breaker — nothing was mutated, and a

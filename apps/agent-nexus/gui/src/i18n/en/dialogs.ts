@@ -96,6 +96,11 @@ export const dialogs = {
   "dialogs.sheet.paceRest": "Moving spreads your limits; nothing changes until you choose.",
   "dialogs.sheet.hours": "{n} h",
   "dialogs.sheet.days": "{n} days",
+  // The protection brake (guard.ts), above a paused session's input
+  "dialogs.brake.text": "{account} is at {pct}% of its {window} limit — this session is paused.",
+  "dialogs.brake.resets": "Resets in {resetsIn}.",
+  "dialogs.brake.move": "Continue on another account",
+  "dialogs.brake.hint": "New messages wait until the session runs on another account. Protection is in Settings › Protection.",
   // Take over
   "dialogs.takeover.title": "Take over “{title}”?",
   "dialogs.takeover.kicker": "Take over here",

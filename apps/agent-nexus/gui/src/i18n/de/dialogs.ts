@@ -95,6 +95,11 @@ export const dialogs = {
   "dialogs.sheet.paceRest": "Verschieben verteilt deine Limits; nichts ändert sich, bevor du wählst.",
   "dialogs.sheet.hours": "{n} Std.",
   "dialogs.sheet.days": "{n} Tagen",
+  // The protection brake (guard.ts), above a paused session's input
+  "dialogs.brake.text": "{account} steht bei {pct} % des {window}-Limits — diese Sitzung ist pausiert.",
+  "dialogs.brake.resets": "Setzt in {resetsIn} zurück.",
+  "dialogs.brake.move": "Auf anderem Konto weiter",
+  "dialogs.brake.hint": "Neue Nachrichten warten, bis die Sitzung auf einem anderen Konto läuft. Den Schutz stellst du unter Einstellungen › Protection ein.",
   // Take over
   "dialogs.takeover.title": "„{title}“ übernehmen?",
   "dialogs.takeover.kicker": "Hier übernehmen",

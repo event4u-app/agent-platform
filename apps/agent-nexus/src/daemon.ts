@@ -19,8 +19,8 @@
  * default off): then a Codex account that reached 100 % gets one credit, at
  * most once per reset cycle. Otherwise redeeming stays an explicit user action
  * (`agent-nexus reset`, or the GUI's confirmed button). It also fires the
- * per-profile protection notice (see `protection.ts`): a warning only, nothing
- * is paused or switched.
+ * per-profile protection notice (see `protection.ts`), and on Claude profiles
+ * puts the protection brake on and off (`guard.ts`); nothing is switched.
  *
  * The pure helpers (single-instance, poll-target selection, backoff, state
  * freshness, suggestion decision in `usage.ts`) are exported for unit testing;
@@ -64,6 +64,8 @@ import {
 } from "./notify.js";
 import { readEvents, eventFile } from "./hooks.js";
 import { activeProtectionNotice, autoContinueState, readProtection } from "./protection.js";
+import { guardHooksInstalled, syncGuard, tripped } from "./guard.js";
+import { readSettings } from "./hooks.js";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { appendActivity } from "./activity.js";
 import { CONTINUE_TEXT, typeIntoHosted } from "./commands/continue.js";
@@ -929,11 +931,13 @@ async function pollProvider(
     }
     state.profiles[key] = snapshot;
     polled.push({ name, snapshot });
-    // Session protection (per profile, default on at 98 %): a warning only.
+    // Session protection (per profile, default on at 98 %): the brake on Claude
+    // profiles that carry its hooks (synced for every profile below), else a warning.
     const hostWaits = provider === "claude" ? autoContinueState(configDir(provider, name)) : undefined;
+    const brake = provider === "claude" && guardHooksInstalled(readSettings(configDir(provider, name)));
     // Only for an account something is running on: an idle one cannot run out mid-turn,
     // and its cycle stays unmarked so the warning still comes once a session starts.
-    const pNotice = activeProtectionNotice(isActive(name), key, snapshot, readProtection(provider, name), state.protectionNotified?.[key], hostWaits);
+    const pNotice = activeProtectionNotice(isActive(name), key, snapshot, readProtection(provider, name), state.protectionNotified?.[key], hostWaits, brake);
     if (pNotice) {
       state.protectionNotified = { ...(state.protectionNotified ?? {}), [key]: pNotice.cycle };
       log(`protection: ${pNotice.message}`);
@@ -962,6 +966,17 @@ async function pollProvider(
     for (const name of names) {
       const local = applyRolloutUsage(name, state);
       if (local && !polled.some((p) => p.name === name)) polled.push({ name, snapshot: local });
+    }
+  }
+
+  // The protection brake, for every Claude profile from its latest numbers: a
+  // threshold or switch changed in Settings, or a reset that passed, counts now.
+  if (provider === "claude") {
+    for (const name of names) {
+      const snap = state.profiles[`${provider}/${name}`];
+      const now = Date.now();
+      const change = syncGuard(configDir(provider, name), snap ? tripped(name, snap, readProtection(provider, name), now) : null, now);
+      if (change) log(`protection: claude/${name} brake ${change}`);
     }
   }
 
