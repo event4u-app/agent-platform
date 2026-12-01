@@ -228,3 +228,15 @@ test("agent-config's diff-scoped gates resolve their base first, so a sync-line 
     }
   }
 });
+
+test("an agent-config job that does not check out the repository runs its shell at the workspace root", () => {
+  let checked = 0;
+  for (const file of derivedFiles()) {
+    for (const [id, job] of Object.entries(load(file).jobs)) {
+      if (job.uses || (job.steps ?? []).some((s) => /^actions\/checkout@/.test(s.uses ?? ""))) continue;
+      checked += 1;
+      assert.equal(job.defaults?.run?.["working-directory"], ".", `${file}/${id}: apps/agent-config does not exist without a checkout`);
+    }
+  }
+  assert.ok(checked > 0, "the aggregate jobs (Tests result) are among them");
+});

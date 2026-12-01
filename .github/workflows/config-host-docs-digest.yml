@@ -182,6 +182,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       issues: write
+    defaults:
+      run:
+        working-directory: .
     steps:
       - name: Open or update the tracking issue
         env:
