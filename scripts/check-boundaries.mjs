@@ -5,18 +5,21 @@
 // packages/. Every product in scripts/products.mjs is checked; sources are
 // TypeScript and JavaScript, stylesheets (@import, url()), Rust (include!,
 // include_str!, #[path]) and the package, tsconfig, Tauri and Cargo manifests.
+// A registered product whose folder does not exist yet is skipped with a note.
 //
 //   node scripts/check-boundaries.mjs [--root DIR]
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { PRODUCTS } from "./products.mjs";
+import { PRODUCTS, presentProducts, skippedNote } from "./products.mjs";
 
 const at = process.argv.indexOf("--root");
 const root = at >= 0 ? process.argv[at + 1] : path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const shared = path.join(root, "packages");
-const products = Object.entries(PRODUCTS).map(([module, p]) => ({ module, ...p, home: path.join(root, p.dir) }));
+const { present, missing } = presentProducts(PRODUCTS, root);
+const products = Object.entries(present).map(([module, p]) => ({ module, ...p, home: path.join(root, p.dir) }));
+if (missing.length) console.log(skippedNote(missing, PRODUCTS));
 
 const SKIP = new Set(["node_modules", "dist", "dist-test", "target", ".astro", "agents"]);
 const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs|css|rs)$|(^|\/)(package|tsconfig[^/]*|tauri[^/]*)\.json$|(^|\/)Cargo\.toml$/;

@@ -8,20 +8,22 @@ import { fileURLToPath } from "node:url";
 
 import { CI_JOBS, classify, selectProducts, verdict } from "../scripts/affected-products.mjs";
 import { declaredGraph } from "../scripts/nx-graph.mjs";
-import { PRODUCTS } from "../scripts/products.mjs";
+import { PRODUCTS, presentProducts } from "../scripts/products.mjs";
 import { THIRD } from "./fixtures/third-product.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const ALL = Object.keys(PRODUCTS).sort();
+const { present, missing } = presentProducts(PRODUCTS, ROOT);
+/** What "everything" selects here: every product whose folder exists. */
+const ALL = Object.keys(present).sort();
 const graph = declaredGraph();
-const select = (files, extra = {}) => selectProducts({ files, graph, ...extra }).products;
+const select = (files, extra = {}) => selectProducts({ files, graph, available: ALL, ...extra }).products;
 
 test("a change inside one product selects only that product", () => {
   assert.deepEqual(select(["apps/agent-switch/src/index.ts"]), ["agent-switch"]);
   assert.deepEqual(select(["apps/agent-switch/gui/src/App.tsx", "apps/agent-switch/starlight/src/content/docs/index.md"]), ["agent-switch"]);
   assert.deepEqual(select(["apps/agent-nexus/src/daemon.ts"]), ["agent-nexus"]);
   assert.deepEqual(select(["apps/agent-nexus/relay/src/main.rs"]), ["agent-nexus"]);
-  assert.deepEqual(select(["apps/agent-switch/src/a.ts", "apps/agent-nexus/src/b.ts"]), ALL);
+  assert.deepEqual(select(["apps/agent-switch/src/a.ts", "apps/agent-nexus/src/b.ts"]), ["agent-nexus", "agent-switch"]);
 });
 
 test("a product folder is matched as a folder, not as a name prefix", () => {
@@ -57,7 +59,7 @@ test("root files, lockfile, workspace, Nx, workflows, scripts and root tests sel
 });
 
 test("a path no product owns selects everything", () => {
-  assert.equal(classify("apps/agent-config/src/x.ts", graph), "all");
+  assert.equal(classify("apps/agent-unknown/src/x.ts", graph), "all");
   assert.equal(classify("somewhere/new/file.ts", graph), "all");
   assert.deepEqual(select(["somewhere/new/file.ts"]), ALL);
 });
@@ -85,9 +87,22 @@ test("a package selects the products that depend on it, or everything when none 
   assert.deepEqual(classify("packages/base/x.ts", chained), ["agent-switch"], "edges are followed transitively");
 });
 
+test("a change under apps/agent-config selects agent-config, imported or not", () => {
+  assert.deepEqual(classify("apps/agent-config/src/x.ts", graph), ["agent-config"]);
+  assert.deepEqual(classify("apps/agent-config/agents/evidence/run.json", graph), ["agent-config"]);
+  assert.deepEqual(selectProducts({ files: ["apps/agent-config/package.json"], graph, available: ["agent-switch", "agent-nexus"] }).products, ["agent-config"]);
+});
+
+test("everything means every product whose folder exists", () => {
+  const two = ["agent-nexus", "agent-switch"];
+  assert.deepEqual(selectProducts({ files: ["nx.json"], graph, available: two }).products, two);
+  assert.deepEqual(selectProducts({ files: ["nx.json"], graph }).products, Object.keys(PRODUCTS).sort(), "without a list: the whole registry");
+  for (const name of missing) assert.ok(!ALL.includes(name), `${name} has no folder here`);
+});
+
 test("projects Nx reports affected add their products", () => {
   assert.deepEqual(select(["README.md"], { affectedProjects: ["agent-nexus-gui"] }), ["agent-nexus"]);
-  assert.deepEqual(select([], { affectedProjects: ["agent-switch", "agent-nexus-relay"] }), ALL);
+  assert.deepEqual(select([], { affectedProjects: ["agent-switch", "agent-nexus-relay"] }), ["agent-nexus", "agent-switch"]);
 });
 
 test("a third product joins by its registry entry", () => {
@@ -97,8 +112,9 @@ test("a third product joins by its registry entry", () => {
   assert.deepEqual(selectProducts({ files: ["nx.json"], graph, products }).products, Object.keys(products).sort());
 });
 
-test("every product has a CI job, and ci.yml gates each on the changes job", () => {
-  assert.deepEqual(Object.keys(CI_JOBS).sort(), ALL);
+test("every product here has a CI job, and ci.yml gates each on the changes job", (t) => {
+  if (missing.length) t.diagnostic(`not imported yet, no CI job required: ${missing.join(", ")}`);
+  assert.deepEqual(Object.keys(CI_JOBS).filter((p) => p in present).sort(), ALL);
   const ci = fs.readFileSync(path.join(ROOT, ".github", "workflows", "ci.yml"), "utf8");
   for (const [product, job] of Object.entries(CI_JOBS)) {
     const block = "\n" + (ci.split(`\n  ${job}:\n`)[1]?.split(/\n {2}[a-z-]+:\n/)[0] ?? "");

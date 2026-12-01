@@ -10,6 +10,11 @@
 //   npm          the package name.
 //   bundleId,
 //   productName  Tauri only: the app's identifier and product name.
+//   importedFrom  the repository sync-line imports the product from: its folder
+//                may not exist yet, and the checks skip it until it does. A
+//                product without it must have its folder.
+//   releasedFrom  set while another repository still releases the product: a
+//                release tag here is refused (release-target) until the cutover.
 //   mayNameOthers  files (relative to dir) that may name another product's
 //                package as data, never import it (check-boundaries).
 //   isolation    what scripts/test-isolated.mjs keeps from the installed product:
@@ -18,6 +23,9 @@
 //     socketEnv  variables set to the run's own tmux socket;
 //     services   launchd labels and systemd user units whose real entries must
 //                not change during a run.
+import * as fs from "node:fs";
+import * as path from "node:path";
+
 export const PRODUCTS = {
   "agent-switch": {
     name: "Agent Switch",
@@ -55,4 +63,39 @@ export const PRODUCTS = {
       services: { launchd: [], systemd: [] },
     },
   },
+  "agent-config": {
+    name: "agent-config",
+    kind: "cli",
+    dir: "apps/agent-config",
+    tagPrefix: "config-v",
+    npm: "@event4u/agent-config",
+    // Until the cutover (road-to-agent-config-in-the-platform 6.3) the
+    // event4u-app/agent-config repository writes and publishes it; the copy
+    // here follows by sync-line.
+    importedFrom: "event4u-app/agent-config",
+    releasedFrom: "event4u-app/agent-config",
+    isolation: {
+      stripEnv: ["AGENT_CONFIG"],
+      stateEnv: {},
+      socketEnv: [],
+      services: { launchd: [], systemd: [] },
+    },
+  },
 };
+
+/** The products a check covers below `root`, and the names of imported
+ *  products whose folder has not arrived yet. Any other product counts as
+ *  present, so a missing folder of one still fails its check. */
+export function presentProducts(products, root) {
+  const present = {};
+  const missing = [];
+  for (const [name, p] of Object.entries(products)) {
+    if (p.importedFrom && !fs.existsSync(path.join(root, p.dir))) missing.push(name);
+    else present[name] = p;
+  }
+  return { present, missing };
+}
+
+/** One line naming the products a check skips because their folder does not exist yet. */
+export const skippedNote = (missing, products) =>
+  missing.map((name) => `skipped ${name}: ${products[name].dir} does not exist yet (registered before its import)`).join("\n");

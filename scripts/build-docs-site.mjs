@@ -18,14 +18,17 @@ const ABOUT = {
   "agent-nexus": "Everything Agent Switch does, plus the window program.",
 };
 
+// The products with a Starlight site here; one without (or not imported yet) has none to build.
+const WITH_DOCS = Object.fromEntries(Object.entries(PRODUCTS).filter(([, p]) => fs.existsSync(path.join(ROOT, p.dir, "starlight"))));
+
 fs.rmSync(SITE, { recursive: true, force: true });
-for (const module of Object.keys(PRODUCTS)) {
+for (const module of Object.keys(WITH_DOCS)) {
   const docs = path.join(ROOT, "apps", module, "starlight");
   execFileSync("pnpm", ["run", "build"], { cwd: docs, stdio: "inherit", shell: process.platform === "win32" });
   fs.cpSync(path.join(docs, "dist"), path.join(SITE, module), { recursive: true });
 }
 
-const cards = Object.entries(PRODUCTS)
+const cards = Object.entries(WITH_DOCS)
   .map(([module, p]) => `    <li><a href="./${module}/"><strong>${p.name}</strong></a><br>${ABOUT[module]}<br><code>npm install -g ${p.npm}</code></li>`)
   .join("\n");
 fs.writeFileSync(
@@ -52,4 +55,4 @@ ${cards}
 </html>
 `,
 );
-console.log(`built ${path.relative(ROOT, SITE)}/ with ${Object.keys(PRODUCTS).join(" and ")}`);
+console.log(`built ${path.relative(ROOT, SITE)}/ with ${Object.keys(WITH_DOCS).join(" and ")}`);

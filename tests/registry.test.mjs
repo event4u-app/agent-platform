@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { PRODUCTS } from "../scripts/products.mjs";
+import { PRODUCTS, presentProducts } from "../scripts/products.mjs";
 import { THIRD, plant, rootWithThirdProduct } from "./fixtures/third-product.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -46,12 +46,34 @@ test("no two products share a tag prefix, package name or bundle id", () => {
 test("the real products keep their kinds", () => {
   assert.equal(PRODUCTS["agent-switch"].kind, "tauri");
   assert.equal(PRODUCTS["agent-nexus"].kind, "tauri");
+  assert.equal(PRODUCTS["agent-config"].kind, "cli");
+});
+
+test("an imported product registered before its folder exists is skipped by identity and boundaries, with a note", () => {
+  const root = copyRealIdentity(rootWithThirdProduct());
+  fs.appendFileSync(path.join(root, "scripts", "products.mjs"), 'PRODUCTS["agent-fixture"] = { ...PRODUCTS["agent-fixture"], importedFrom: "event4u-app/agent-fixture" };\n');
+  plant(root, { "apps/agent-switch/src/index.ts": "export {};\n", "apps/agent-nexus/src/index.ts": "export {};\n" });
+  for (const script of ["check-identity.mjs", "check-boundaries.mjs"]) {
+    const r = scriptIn(root, script, "--root", root);
+    assert.equal(r.status, 0, `${script}: ${r.stderr}`);
+    assert.match(r.stdout, /skipped agent-fixture: apps\/agent-fixture does not exist yet/, script);
+    assert.doesNotMatch(r.stdout, /ok: .*agent-fixture/, script);
+  }
+  const named = scriptIn(root, "check-identity.mjs", "agent-fixture", "--root", root);
+  assert.equal(named.status, 1, "a release names its product: a missing folder is an error then");
+  assert.match(named.stderr, /agent-fixture: apps\/agent-fixture does not exist/);
+});
+
+test("agent-config's tag is refused here while its own repository releases it", () => {
+  const r = scriptIn(ROOT, "release-target.mjs", "config-v20.11.0");
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /agent-config is released from event4u-app\/agent-config/);
 });
 
 const scriptIn = (root, name, ...args) => spawnSync(process.execPath, [path.join(root, "scripts", name), ...args], { encoding: "utf8" });
 
 function copyRealIdentity(root) {
-  for (const p of Object.values(PRODUCTS)) {
+  for (const p of Object.values(presentProducts(PRODUCTS, ROOT).present)) {
     for (const file of ["package.json", "gui/src-tauri/tauri.conf.json"]) {
       const to = path.join(root, p.dir, file);
       fs.mkdirSync(path.dirname(to), { recursive: true });

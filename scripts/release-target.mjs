@@ -4,7 +4,8 @@
 //   node scripts/release-target.mjs switch-v1.2.3
 //
 // The tag reaches shell steps through these outputs, so only the exact
-// `<prefix><semver>` form is accepted.
+// `<prefix><semver>` form is accepted. A product another repository still
+// releases (`releasedFrom` in the registry) is refused.
 import { PRODUCTS } from "./products.mjs";
 
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
@@ -17,4 +18,8 @@ if (!hit) {
   process.exit(1);
 }
 const [module, product] = hit;
+if (product.releasedFrom) {
+  console.error(`${tag}: ${module} is released from ${product.releasedFrom}, not from here, until the cutover`);
+  process.exit(1);
+}
 console.log(`tag=${tag}\nmodule=${module}\nproduct=${product.name}\nversion=${tag.slice(product.tagPrefix.length)}`);
