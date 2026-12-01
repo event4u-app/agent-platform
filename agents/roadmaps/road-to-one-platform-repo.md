@@ -182,7 +182,7 @@ Moves and identity only, no behaviour change.
       two package names of 1.5.
       verify: `npm ci` at the root and the consumer smoke are green; no tarball
       holds a `workspace:` reference.
-- [ ] **1.8 Create `event4u-app/agent-platform` and push.** Hard Floor: a new
+- [x] **1.8 Create `event4u-app/agent-platform` and push.** Hard Floor: a new
       public repository publishes this folder's planning files too, so the owner
       reviews the file list and confirms in the turn. Only the new main branch
       and `legacy/` tags are pushed, plus branches listed in 1.1.
@@ -196,7 +196,12 @@ Moves and identity only, no behaviour change.
       run of Switch (run 46384235855, commit `930eb63`): Linux, macOS and
       Windows built, six asset names equal to release 2.14.3; the two the
       publishing steps add (`.app.tar.gz`, portable exe) are not built by a dry
-      run. Open: the cutover date, from the owner.
+      run.
+      Done: **cutover of `dev/v3`: 2026-11-30**, confirmed by the owner on
+      2026-12-01; Nexus is developed here from then on. Checked again on
+      2026-12-01: no release in the new repository, the old repository's two
+      lines hold nothing missing here, `main` green on all three platforms, no
+      `agents/tmp.old/` in the remote tree.
 
 ## Phase 2 — The new repository can release and document
 
