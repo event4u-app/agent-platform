@@ -198,18 +198,25 @@ failed with an invalid API key). Unanimous unless noted.
       `git rev-list <old-tip> --not HEAD` is empty; no imported tag matches a
       workflow tag filter.
       Done 2026-12-01: old tip `b3b4f85ab`, 18,628 AC commits (pack 32.6 → 204.8 MiB); `git log --follow apps/agent-config/package.json` reaches 402 commits back to 2026-04-14; `git rev-list b3b4f85ab --not HEAD` empty; 241 tags `legacy/config/*`, none matches a workflow tag filter here nor a push trigger of the workflows inside the tagged commits. AC's workflow files arrive inert under `apps/agent-config/.github/workflows/` (its gates read them from the package root), not stripped.
-- [ ] **4.5 Workflows** (A5): AC's 36 as `config-*.yml` with prefixed paths and
+- [x] **4.5 Workflows** (A5): AC's 36 as `config-*.yml` with prefixed paths and
       working directory; release and publish run on `workflow_dispatch` with
       `dry_run` only until 6.3; AC's jobs report into `Platform result` when AC
       is affected.
       verify: an AC-only PR starts no Switch/Nexus job and the reverse; AC's
       pipeline green here; no workflow here can publish AC.
+      Done 2026-12-01 (#20, merged as `8b75cc0b1`): 37 `config-*.yml` (4 called
+      through `config-ci.yml` into `Platform result`, 11 active, 22
+      dispatch-only behind `release-gate`). Throwaway #21 changed only AC and
+      started 0 Switch/Nexus jobs. Every check on #20's head `90ce56a1f` green.
+      Join and catch-up PRs pin AC's diff base (`CONFIG_DIFF_BASE`) and the
+      commit range (`CONFIG_COMMIT_BASE`, parents: PR base and AC's old tip).
+      The kernel-ratification step is deferred here until 6.0.
 - [x] **4.6 Two roles, one tree**: AC's development projection and hooks act
       under `apps/agent-config/` only, never at the platform root.
       verify: after AC's sync there is no `.claude/agents` at the root; a push
       touching only Nexus runs no AC hook.
       Done 2026-12-01: `task sync` in `apps/agent-config` changed nothing at the root (no `.claude/agents`, `.augment`, `AGENTS.md` change); `npm run prepare` there says it installs no hook from a subfolder and the shared hooks folder stayed empty; `tests/two-roles.test.mjs` holds that the root tracks no projection.
-- [ ] **4.7 Parity**: `npm pack` in `apps/agent-config` lists the files AC
+- [x] **4.7 Parity**: `npm pack` in `apps/agent-config` lists the files AC
       packs at the imported tip; 3.1's gate list from here: 0 abort, 0 differ,
       0 empty.
       verify: both lists diffed at this step.
@@ -228,6 +235,12 @@ failed with an invalid API key). Unanimous unless noted.
       level. Both are AC root assumptions the scratch-repository gate of 3.1
       cannot see (no origin there); fixes go to the AC repository (D1) and
       arrive by catch-up.
+      Done 2026-12-01: AC #3062 (portability identity from `package.json`,
+      git buffers, layout-aware fixtures, nested-layout gate with origin and
+      filler) and AC #3064 (release-mix `project.json`, lane-history test, two
+      gates set `exitCode` instead of exiting over an unflushed pipe) arrived by
+      catch-up to `310d9fbcd`; every config job on #20 green. The one remaining
+      abort, `check_kernel_edit_ratified`, is deferred to 6.0 by owner decision.
 - [x] **4.8 Catch-up works**: `node scripts/sync-line.mjs` brings the AC
       commits made since 4.4.
       verify: run once in this phase; result noted here.
