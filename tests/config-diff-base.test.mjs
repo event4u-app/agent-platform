@@ -131,7 +131,7 @@ test("--pin points origin/main at the base and keeps it there across a fetch", (
   assert.equal(run.status, 0, run.stderr);
   const base = resolve(f.platform, f.before, head).base;
   assert.equal(git(f.platform, "rev-parse", "origin/main"), base);
-  assert.match(fs.readFileSync(ghEnv, "utf8"), new RegExp(`^CONFIG_DIFF_BASE=${base}\nCONFIG_COMMIT_BASE=[0-9a-f]{40}\n$`));
+  assert.match(fs.readFileSync(ghEnv, "utf8"), new RegExp(`^CONFIG_DIFF_BASE=${base}\nRATCHET_BASE_REF=${base}\nCONFIG_COMMIT_BASE=[0-9a-f]{40}\n$`));
   const shimDir = fs.readFileSync(ghPath, "utf8").trim();
   const fetched = spawnSync("git", ["fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main"], {
     cwd: f.platform,

@@ -225,6 +225,11 @@ test("agent-config's diff-scoped gates resolve their base first, so a sync-line 
       if (at < 0) continue;
       assert.match(steps[at - 1].uses ?? "", /^actions\/checkout@/, `${n}/${id}: right after the checkout`);
       assert.equal(steps[at].run, 'node scripts/config-diff-base.mjs --base "$PR_BASE" --branch "$PR_BRANCH" --fetch --pin');
+      // A push to main after a join (the merge of a join pull request) measures
+      // from the commit before the push, the same way the pull request did.
+      assert.equal(steps[at].if, "github.event_name == 'pull_request' || github.event_name == 'push'", `${n}/${id}`);
+      assert.equal(steps[at].env.PR_BASE, "${{ github.event.pull_request.base.sha || github.event.before }}", `${n}/${id}`);
+      assert.equal(steps[at].env.PR_BRANCH, "${{ github.base_ref || github.ref_name }}", `${n}/${id}`);
     }
   }
 });

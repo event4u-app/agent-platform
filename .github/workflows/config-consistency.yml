@@ -45,11 +45,11 @@ jobs:
           # this workflow documents, so the depth is set once, here.
           fetch-depth: 0
       - name: agent-config diff base (sync-line joins)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         working-directory: .
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_BRANCH: ${{ github.base_ref }}
+          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_BRANCH: ${{ github.base_ref || github.ref_name }}
         run: node scripts/config-diff-base.mjs --base "$PR_BASE" --branch "$PR_BRANCH" --fetch --pin
 
       - name: Set up Node
