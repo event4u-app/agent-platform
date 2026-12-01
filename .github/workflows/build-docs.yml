@@ -30,13 +30,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # lastUpdated reads each page's git history
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: pnpm
       - name: Install docs dependencies
-        run: |
-          npm ci --prefix apps/agent-switch/starlight
-          npm ci --prefix apps/agent-nexus/starlight
+        run: pnpm install --frozen-lockfile --filter "./apps/*/starlight"
       - name: Build both sections
         run: node scripts/build-docs-site.mjs
       - uses: actions/configure-pages@v4
