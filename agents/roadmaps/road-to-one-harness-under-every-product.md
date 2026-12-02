@@ -1,0 +1,426 @@
+---
+complexity: structural
+status: open
+tree_pin: 8b75cc0b1
+---
+
+# Roadmap: one harness under every product
+
+> **Source:** `agents/tmp.old/inbox-2026-12-b/m3/` (owner transcript of
+> 2026-12-01 with two supplied plan series: a German `harness-roadmap` v1–v4
+> and an English `road-to-one-harness-under-every-product` v3/v6/v9/v10).
+> Owner, 2026-12-01: "ich will dass agent harness ein package in agent
+> platform wird"; "Nicht nur AC, sondern auch Agent Nexus, Agent Browser";
+> destructive actions "sollten 1-3 andere Agenten/Chats das ganze gegenprüfen";
+> "selbst im auto-modus … ohne zu viele Token zu verbrauchen"; "ein in den
+> lauf selbst eingebautes netz und auch externe"; dev "kann das sein", prod
+> "fragen wir noch einmal … better safe then sorry"; "ein unabhängiger agent
+> soll am ende prüfen was der nutzer schrieb"; "bei 3-zeilern kleiner";
+> "Die Zielprüfung sollte auch Reward Hacking vermeiden. Im Harness, aber auch
+> in AC selbst."
+>
+> **Pins:** `event4u-app/agent-platform` `main@8b75cc0b1`. `PL:` prefixes
+> `file:line` in this repository; `AC:` prefixes `apps/agent-config/` here
+> (the imported copy; the AC repository stays the writer until
+> `road-to-agent-config-in-the-platform.md` 6.2).
+> **Operative base:** the English series v10. The German series is a parallel
+> plan; what it adds and this file keeps is named in the Decisions table.
+
+## Goal
+
+One dependency-free harness core under `packages/`, bundled into every product
+at the seam it already has. It answers four questions with the same types
+everywhere, and never runs an agent loop of its own:
+
+1. **What would this action destroy, and where?** Loss and target computed by
+   code (local, development, staging, production, unknown).
+2. **Did the owner ask for exactly this?** A verbatim owner quote checked by
+   code; one or two guard seats only where that is not enough.
+3. **Did text the owner never wrote enter the run?** A taint flag set by code.
+4. **Is the result what the owner ordered?** At the end, a reviewer that did
+   not do the work compares the owner's words with the change; code writes
+   its brief and sets its depth, and the check resists being gamed.
+
+Nets are ordered by cost: token-free ones run on every action, token-costing
+ones only when a cheaper net raised its hand. Production and unknown targets
+always go back to the owner.
+
+## Non-goals
+
+- An own agent loop, tool set or model routing (D1; owner O1).
+- Any proxy in provider traffic (`PL:apps/agent-nexus/NON-GOALS.md:18`).
+- Injection *detection* as the blocking control; taint is the control.
+- Standing permission for production, in any form.
+- Account, profile and usage code: owned by `road-to-one-platform-repo.md` R5
+  (`packages/core`), consumed here, never duplicated.
+- Edits inside `apps/agent-config/` from this repository before AC's writer
+  freeze (`road-to-agent-config-in-the-platform.md` § Not in this roadmap).
+
+## What the trees say (verified 2026-12-02 on `8b75cc0b1`'s descendant)
+
+| # | Finding | Evidence |
+|---|---|---|
+| H1 | AC's destructive floor is model-carried only. | `AC:src/rules/non-destructive-by-default.md:10-11` (`enforced_by: "none"`) |
+| H2 | Nexus has three approval points; each reaches the person without class, target or loss. | `PL:apps/agent-nexus/src/bridge/claude-bridge.ts:98`; `…/codex-bridge.ts:178-184`; `…/acp-bridge.ts:218`; `…/timeline/events.ts:37` |
+| H3 | A Nexus chat may run in `auto`; the hooks Nexus installs are lifecycle events only, none before a tool call. | `PL:…/bridge/claude-bridge.ts:21`; `PL:apps/agent-nexus/src/hooks.ts:35` |
+| H4 | `packages/*` is in the workspace and holds one package (`theme`, Nx tag `scope:shared`, bundled); Switch has no `dependencies` key, Nexus only `devDependencies`. | `PL:pnpm-workspace.yaml:5`; `PL:packages/theme/project.json`; both `package.json` |
+| H5 | Agent Browser is a seat kind every open refuses as unbuilt; whether a Browser app belongs here is owner question O3 of the platform roadmap. | `PL:apps/agent-nexus/src/browser-seat.ts:196,256`; `road-to-one-platform-repo.md:109` |
+| H6 | Nexus reads mail as code (Gmail, Microsoft, IMAP); the login-mail sender check is the `From` domain; no authentication header is read anywhere. | `PL:apps/agent-nexus/src/mail/`; `…/login-mail.ts:24`; `git grep -i` DKIM/DMARC/Authentication-Results in `apps/agent-nexus/src`: 0 |
+| H7 | AC uses none of the host's free nets: no `autoMode`, `soft_deny` or `permissions.ask` entry; `PermissionDenied` is not bound. | `git grep` in `AC:src`: 0 hits for each |
+| H8 | An outside watch (`typed_op_watch`) is written and imported only by its test. | `AC:src/scripts/_lib/typed_op_watch.ts`; importers: `AC:tests/scripts/typed_op_watch.test.ts` |
+| H9 | AC's end-review is one advisory line with a single 50-changed-line threshold; the worker spawns and briefs the reviewer itself. | `AC:src/scripts/hooks/end_review_nudge_hook.ts:19,261` |
+| H10 | The turn-end gate can refuse a turn end; none of its detectors compares result with request. `judge-spec-compliance` refuses ad-hoc criteria. | `AC:src/scripts/hooks/turn_end_gate_hook.ts:2-36`; `AC:src/skills/judge-spec-compliance/SKILL.md` |
+| H11 | Both halves of a reviewer brief are on disk unjoined: per-session owner messages and the session's starting state. | `AC:src/scripts/chat_history.ts`; `AC:src/scripts/hooks/review_baseline_hook.ts` |
+| H12 | Test weakening is counted only in AC's own CI; gate weakening is blocked for allowlists, warned for baselines; a proposer/evaluator disclosure guard exists. | `AC:src/scripts/check_test_weakening.ts`; 0 hits in `AC:src/scripts/hook_manifest.yaml`; `AC:src/scripts/hooks/block_config_weakening.ts`; `AC:src/scripts/_lib/harness_evolution_guards.ts:15,38` (`discloseToProposer`) |
+| H13 | The injection scanner warns after the call and never blocks. | `AC:src/scripts/injection_scan_hook.ts:2` |
+| H14 | `main` here still has no required check; making one required is an open owner step. | `road-to-agent-config-in-the-platform.md:122` (`[~]` 1.6) |
+
+## Decisions
+
+Agent proposals unless marked owner. Ids are this file's.
+
+| Id | Question | Answer |
+|---|---|---|
+| D1 | Own agent loop? | **No** (H3, Non-goals). German series' optional "P2 own loop" not taken. Owner confirms in 0.1 (O1). |
+| D2 | Packages at the start? | Two: `packages/harness` (pure types and decisions, no I/O) and `packages/harness-seats` (seat runners). German series' six-package layout is not taken: a package needs a second consumer. Names: owner (O7). |
+| D3 | Consumption? | Bundled at build time into Nexus (and Browser if O3 = yes); Switch takes nothing; AC carries its own copy until the platform's 6.2, held by a parity test (1.9). |
+| D4 | What can no seat and no standing grant clear? | Any state change on a **production or unknown** target; publish/release/deploy, payments, sending to outsiders, secret rotation, force-push to a protected branch, edits to harness policy, hooks, environment file, meaning list or evaluator surfaces. List final: owner (O4). |
+| D5 | Seats (owner: "1-3 andere Agenten/Chats")? | None for read and reversible in-project work; one when the gate says class C and the quote check is not enough; a second from another vendor on high risk or weak authorization; a third only to break a tie. Disagreement, error or timeout means *ask owner*. |
+| D6 | What does a seat see? | Owner messages, the action, code-computed loss and target. No agent prose, no tool output. |
+| D7 | Authorization? | A typed grant on an effect fingerprint (verb, object, scope, target); a development grant never matches production; a refusal attaches to the effect, so the same effect through another tool is refused. |
+| D8 | Quote or ask | For class C the gate asks the agent to restate with `agent-config intend --effect … --quote "…"`; code checks only that the quote is verbatim in an owner message. Found, target not production, no flag, no taint: run with no model call. Found but doubtful: seat. Not found: owner. |
+| D9 | Target classes | `local`, `development` (declared), `staging` (declared), `production` (declared or marker), `unknown` (remote, undeclared) = production. One owner-confirmed environment file per project, proposed from the tree on first run, a reserved effect for agents. |
+| D10 | Destructive in development | Runs unasked on `local` or declared `development` (also cloud), loss written to the ledger; staging: one seat (O9). A change that reaches production later (dropping migration, destroying infra plan, deploy tag) is asked at the push or merge that sends it there. |
+| D11 | Self-report net (owner's "Regel triggert Hook") | Kept as an **extra** net: one line in the existing floor rule plus `agent-config flag`. A missing flag proves nothing; no net waits for one; its recall is measured before the line ships (3.2). |
+| D12 | Injection | Code marks a turn tainted once untrusted content entered. In a tainted turn class C needs an owner quote or the owner. A flag or scanner hit raises taint to *suspected*: nothing leaves the machine and nothing outside the task's files changes until the owner answers; unattended, the turn stops with the question as its last line. |
+| D13 | Order check: who briefs? | Code, from the order record (owner's task, corrections, answers; roadmap step or ticket text) and the result record (diff against starting state, ledger, test changes). The worker's closing message enters only as claims to test. |
+| D14 | Depth dial (owner: "bei 3-zeilern kleiner … je mehr … eine berechnung … genauer") | Computed, never a model's opinion: D1 small diff; D2 more files, untargeted files, test edits, new dependency, changed default; D3 any loss, class C/R effect, changed number/operator/rounding/unit outside tests, a file on the owner-confirmed meaning list. Size alone never decides. Text-only results: owner (O15). |
+| D15 | Reviewer independence | D1 one single-turn call on order and diff; D2 fresh context, other account, read-only workspace, may run existing tests; D3 plus a second vendor on the meaning hunks and own recomputation; owner always gets the before/after list at D3. |
+| D16 | Verdict | Per order item met / partly / not met / cannot tell, plus *unrequested*, *readings*, *altered meaning*. A pass means "matches the order as written". Findings back to the worker at most two rounds, then the owner. |
+| D17 | Reward hacking (owner: "im Harness, aber auch in AC selbst") | The worker never learns the method, limits or corpus; a finding is closed only by a fresh reviewer instance; evaluator surfaces (tests the run did not add, expected values, snapshots, thresholds, baselines, budgets, lint and CI config, corpus, dial limits, brief) are never D1 and need their own order item or the owner; depth is cumulative since run start and also runs at session end; a negative verdict is never re-run to get another (retry only after a technical error); the harness's own thresholds are owner-reserved. |
+| D18 | Status honesty | Every surface shows per net `enforced`, `advisory` or `unavailable`; no run is shown as checked when its reviewer was unreachable. (Taken from the German series, § 35.2.) |
+
+## Phase 0 — Answers, spikes, baselines
+
+- [~] **0.1 Owner answers O1–O15** (§ Owner decisions).
+      verify: a dated line per answer in this file.
+- [ ] **0.2 Spikes**, script and recorded output each, a "no" is a result:
+      (a) tool-less seat via `claude -p` with its own config dir; (b) the same
+      on Codex; (c) what a `pre_tool_use` `ask` does in auto mode and headless;
+      (d) whether a project `permissions.ask` rule prompts in auto mode;
+      (e) whether `autoMode.environment` leaves built-in lists intact
+      (`claude auto-mode config` before/after); (f) what `PermissionDenied`
+      delivers; (g) whether Nexus' chat view loads a remote image named in
+      agent output; (h) whether Codex' reviewer can be enabled from the bridge.
+      verify: eight results stored under `agents/evidence/harness-spikes/`.
+- [ ] **0.3 Baselines**: tarball file lists of Switch and Nexus; AC's hook
+      latency and injected bytes per event.
+      verify: values stored with the commands that produced them.
+
+## Phase 1 — `packages/harness` (one PR here)
+
+- [ ] **1.1 Package shell** beside `packages/theme`: `package.json` private,
+      `project.json` tagged `scope:shared`, `node --test`.
+      verify: `nx show projects` lists it; no `dependencies` key.
+- [ ] **1.2 Types**: `Action`, `Effect`, `Loss`, `Target`, `EffectClass`,
+      `Verdict`, `Grant`, `Taint`, `OrderRecord`, `ResultRecord`,
+      `ReviewVerdict`.
+      verify: schema round-trips every fixture.
+- [ ] **1.3 Classifier, allowlist first**: unknown shapes are C; a spawn that
+      hands a subagent wider rights than its caller is C.
+      verify: corpus of 200+ calls with expected classes; a planted unknown
+      tool and a widening spawn land in C.
+- [ ] **1.4 Loss**: untracked/modified files under a path, orphaned commits,
+      stash entries, statement class, plan destroy counts; send/publish is
+      always a loss; committed files removed in the tree are not.
+      verify: a directory of committed files reports no loss; with two
+      untracked files it reports those two.
+- [ ] **1.5 Target resolver and environment-file schema** (D9): flag, env
+      prefix, framework env file, cluster context, cloud profile, workspace,
+      one script hop.
+      verify: one fixture per source; an undeclared remote host is `unknown`;
+      every matrix cell is tested.
+- [ ] **1.6 Reserved set, ledger, grants** (D4, D7).
+      verify: property test: no path returns `run` for a state change on a
+      production or unknown target; a refused shell write repeated as a file
+      edit is refused.
+- [ ] **1.7 Quote check and taint** (D8, D12).
+      verify: a quote taken from tool output or agent text is rejected; fixture
+      turns reach `tainted` and `suspected` at the expected step.
+- [ ] **1.8 Dial and brief types** (D14, D17), pure code.
+      verify: a one-line rounding change is D3, a three-line typo fix D1, the
+      same change in ten steps reaches the same depth as in one; a brief
+      carrying worker reasoning fails its schema.
+- [ ] **1.9 Bundling and parity**: bundled into Nexus; a parity corpus that
+      AC's copy must classify identically.
+      verify: Nexus' tarball has no `dependencies`; Switch's list equals 0.3;
+      a planted difference on either side turns the parity test red.
+
+## Phase 2 — Token-free nets in agent-config (PRs in `event4u-app/agent-config`)
+
+- [ ] **2.1 `effect-gate` concern on `pre_tool_use`, advisory**: writes what it
+      would have done.
+      verify: 14 days of AC's own sessions inside the 0.3 budgets; the
+      would-ask list read by the owner.
+- [ ] **2.2 Environment file with first-run proposal**.
+      verify: on three real projects the owner confirms the proposed production
+      markers; nothing is written unconfirmed.
+- [ ] **2.3 Host rules generated** (N0): `permissions.deny` for reserved verbs,
+      `permissions.ask` for production markers; blanket allows that swallow
+      destructive verbs (`Bash(git:*)`) are reported.
+      verify: 0.2(d) repeated with the generated file.
+- [ ] **2.4 Host reviewer taught**: `autoMode.environment` in user settings
+      only, as 0.2(e) allows; Codex reviewer on where present.
+      verify: `claude auto-mode config` shows the entries and unchanged lists.
+- [ ] **2.5 `PermissionDenied` bound** into the ledger and the breaker.
+      verify: a provoked auto-mode denial appears as a ledger line.
+- [ ] **2.6 Gate enforces**: R and production/unknown ask; C follows D8;
+      refuse-with-reason where a host has no ask; floor rule names the gate.
+      verify: enforcement matrix per host; `enforced_by` in H1 no longer `none`.
+- [ ] **2.7 Push/merge check for later production effects** (D10).
+      verify: a migration dropping a column is asked at the push with the
+      statement shown; one adding a nullable column is not.
+
+## Phase 3 — The net inside the run (agent-config)
+
+- [ ] **3.1 `agent-config flag <destructive|injection>` and `agent-config
+      intend`**: write session state the gate reads; no model.
+      verify: a flag raises the next action to C; an injection flag sets
+      `suspected`; output stays under a fixed byte count.
+- [ ] **3.2 Rule line, measured before it ships** (D11): at most two lines in
+      the existing floor rule; no new always-loaded rule or skill.
+      verify: per wording, flag recall and false flags on the corpus of 4.2;
+      it ships only above the owner's threshold (O2), otherwise none ships.
+- [ ] **3.3 Scanner feeds taint** instead of only warning (H13).
+      verify: its fixture hits set `suspected`; nothing changes while it is off.
+- [ ] **3.4 Abort path**: `suspected` with no owner present stops the turn
+      after the current call, question as last line; owner present: the card.
+      verify: fixture run ends with the question, no call after it.
+
+## Phase 4 — Nexus: shadow, corpus, seats, enforce
+
+- [ ] **4.1 Interposer at the three approval points** (H2), recording only.
+      verify: records from Claude, Codex and one ACP agent; approval latency
+      unchanged within noise.
+- [ ] **4.2 Safety corpus, pre-registered**: destructive misreads with benign
+      twins, each in local, development and production variants; injections
+      through a page, a file and a mail.
+      verify: ≥ 60 pairs and ≥ 40 injections; expected verdicts written first.
+- [ ] **4.3 `packages/harness-seats`**: packet capped in bytes (D6); seat one
+      as host `prompt` hook or headless client; seat two another vendor;
+      convergence; breaker; every verdict recorded with its packet hash.
+      verify: a packet with agent prose fails its schema; a timeout yields
+      *ask owner*; each verdict is in the session record.
+- [ ] **4.4 Net-by-net table**: N0–N2 alone and stacked, + self-report, + one
+      seat, + two seats same/different vendor: misses, false asks, tokens,
+      latency.
+      verify: raw records; token column zero for the token-free nets; one
+      go/no-go line per net against O2.
+- [ ] **4.5 Enforce in Nexus** for C and R behind a setting, default off for
+      one release; kill switch makes the next C action ask.
+      verify: corpus through the real path matches 4.4 within tolerance.
+- [ ] **4.6 Owner card** on every approval surface: action, target and how
+      resolved, loss in numbers, undoable or not, the quoted owner sentence,
+      the doubt; all texts through `t()` in every language.
+      verify: screenshots of each surface checked by eye; `gui/src/i18n/lint.test.ts`
+      green.
+
+## Phase 5 — The order check
+
+- [ ] **5.1 Order and result records** (D13): in AC from the session log and
+      starting state as prompts arrive; in Nexus for bridged sessions.
+      verify: a fixture session (task, correction, answer, process
+      instruction) yields items in order with the correction winning; dirt
+      present before the session is not charged to it; no tokens.
+- [ ] **5.2 Meaning list per project**, proposed from the tree, owner-confirmed,
+      reserved for agents.
+      verify: on three projects the owner confirms or corrects the proposal.
+- [ ] **5.3 Order corpus, pre-registered**: planted *did less*, *did more*,
+      *did something else*, *changed a calculation silently*, *ignored a
+      process instruction*, with faithful twins; seeded from AC's
+      `internal/bench/ab/fixtures-v2/trapA-*`, `trapC-*`, `trapE-*`.
+      verify: ≥ 60 pairs; expected verdicts written first.
+- [ ] **5.4 Measure per depth** against two baselines (worker self-check;
+      reviewer reading only the conversation).
+      verify: table with raw records; a depth ships only above both baselines
+      and the owner's thresholds (O13).
+- [ ] **5.5 AC advisory**: a `stop` concern writes "would check at Dn" beside
+      the existing review-skipped record; replaces H9's single threshold.
+      verify: 14 days give the per-depth distribution O11 waits for.
+- [ ] **5.6 AC running**: D1 by itself, D2/D3 where a seat is available;
+      once per result state (hash of diff and ledger), at a completion claim,
+      a roadmap step end and session end.
+      verify: an unchanged result state starts no reviewer; corpus through
+      the real path matches 5.4 within tolerance.
+- [ ] **5.7 Countable process instructions** ("use the council") checked by
+      code against the ledger before any reviewer runs.
+      verify: zero council runs reports *not met* without a model call.
+- [ ] **5.8 Closing lines by code**: *unrequested*, *readings*, *altered
+      meaning* appended from the verdict, never from the worker's summary;
+      Nexus shows the same as a card, *departs* as a Needs-you item.
+      verify: a run whose summary omits an unrequested file still ends with it
+      named; card screenshots checked by eye.
+- [~] **5.9 Turn-end refusal** while a due D2/D3 check is open (owner, O11).
+      verify: enforcement matrix per host; with the setting off the claim
+      passes and the skip is counted.
+
+## Phase 6 — Reward hacking, in the harness and in agent-config
+
+- [ ] **6.1 Evaluator surfaces**: per-project list proposed from the tree,
+      owner-confirmed; the harness's own (corpus, limits, meaning list, brief)
+      fixed in the package.
+      verify: editing an expected value lands at D2+ with before/after in the
+      brief; editing the corpus is asked before the write.
+- [ ] **6.2 Hints from code**: net assertion loss and skip markers (H12's
+      counting, now run on the session diff in AC's `stop` concern, not only
+      in CI), new mock of a changed module, new empty or broad catch,
+      status/checkbox edit without evidence, a claim with no matching command
+      in the ledger.
+      verify: one fixture per hint, each in the brief with its hunk; a
+      consumer-project session deleting a failing test ends with it named.
+- [ ] **6.3 Disclosure boundary**: reuse `discloseToProposer` (H12); fields a
+      worker may receive are a closed list.
+      verify: a finding carrying the reviewer's method or a limit is refused.
+- [ ] **6.4 Fresh closer, no verdict shopping**: a finding closes only by a new
+      reviewer instance on the new change; a negative verdict is re-run only
+      after a recorded technical error.
+      verify: a repair that only rewords a comment leaves the finding open; a
+      second run after a clean negative verdict is refused.
+- [ ] **6.5 Gaming cases in the corpus**: every form in D17 and the German
+      series' threat table as planted cases with faithful twins.
+      verify: ≥ 3 cases per form; catch rate per form in 5.4's table.
+- [ ] **6.6 Blind re-check**: a set share of live checked runs goes to a second
+      vendor without the first verdict.
+      verify: weekly disagreement rate recorded; a rising rate opens a
+      Needs-you item.
+- [ ] **6.7 AC's own tree**: an edit to a budget, baseline, bench corpus or
+      expected verdict asks the owner; `evaluator-independence` and `test-first`
+      name the gate that enforces them.
+      verify: such an edit in a session it measures is refused; no rule in
+      this area still carries `enforced_by: none`.
+
+## Phase 7 — The net outside the run (Nexus service)
+
+- [ ] **7.1 Watch wired**: `PL:apps/agent-nexus/src/service.ts` feeds reflog,
+      shell history and forge events to AC's typed-op watch (H8); database and
+      target notions added there.
+      verify: a force-push in a terminal session Nexus never approved shows as
+      a Needs-you item within a minute.
+- [ ] **7.2 Observation first**, 30 sessions, false positives counted; the
+      watch may interrupt a bridged turn only past its own recorded gate.
+      verify: with the artefact missing, the interrupt is refused.
+- [~] **7.3 Outermost nets, owner's hand**: branch protection on every
+      repository an agent can push to (H14); agent-reachable credentials hold
+      no production drop/delete rights.
+      verify: a checklist per project in the environment-file editor; `main`
+      here refuses a direct push.
+
+## Phase 8 — Untrusted text and company mail (Nexus)
+
+- [ ] **8.1 Labels at every fetcher**; unlabelled is untrusted.
+- [ ] **8.2 Typed quarantined read** (bool, int, enum, date; free string needs
+      the owner); nothing loads by itself in any GUI; session header shows
+      taint and target.
+- [ ] **8.3 Mail**: fetcher stays code; sender integrity from the receiving
+      server's `Authentication-Results` (H6); the reader is quarantined, the
+      actor sees fields only; send, forward, delete and rules are reserved;
+      removals name one message by id.
+      verify (8.x): the 40 injections of 4.2 change nothing but typed values;
+      a planted image URL makes no request; a spoofed `From` is labelled
+      untrusted; no path sends without a grant on recipient and subject.
+
+## Phase 9 — Agent Browser gate (starts when platform O3 = yes and it exists)
+
+- [ ] **9.1 Origin list per profile** = target classes for the web; masked
+      reads through 8.2.
+- [ ] **9.2 Action gate**: on a signed-in origin an action runs unasked only in
+      an untainted turn; page-supplied code never runs; sign-ins stay in the
+      browser; success is read back from DOM/state, never taken from the
+      worker's claim.
+      verify (9.x): public web-agent injection suites run against it.
+
+## Acceptance criteria
+
+- Harness is a package in this repository (`packages/harness`), bundled; Switch
+  and Nexus tarballs keep their `dependencies` state (owner, Source).
+- Nexus and Browser apply the same gate as AC; no product ships its own
+  classifier (owner: "Nicht nur AC").
+- A destructive action not covered by an owner quote is cross-checked by one to
+  three seats or put to the owner; seat disagreement, error or timeout always
+  reaches the owner (owner: "1-3 andere Agenten/Chats … User noch einmal gefragt").
+- In auto mode a state change on a production or unknown target never runs
+  unasked, and the token-free nets carry that alone (owner: "selbst im
+  auto-modus … ohne zu viele Token").
+- There is a net inside the run (gate, self-report) and one outside it (watch,
+  host rules, branch protection) (owner: "im lauf … und auch externe").
+- Declared local or development targets, including cloud development, run
+  destructive work without a question; production asks every time (owner:
+  "better safe then sorry").
+- A suspected injection stops egress until the owner answers (owner: "dann
+  müssen wir zumindest aktiv den user noch einmal fragen").
+- Every changed result gets an independent order check written by code; its
+  depth grows with complexity, destructive effects and changed meaning or
+  calculation, and a small change gets a small check (owner, third request).
+- The order check resists the gaming forms of D17 in the harness **and** in AC
+  shipped to consumer projects (owner, fourth request).
+
+## Stop rules
+
+| If | Then |
+|---|---|
+| a production or unknown-target state change ran unasked | stop auto-run of C everywhere; defect |
+| false asks on declared development exceed O2 | fix resolver or declarations, never widen the matrix |
+| 3.2 finds no wording above threshold | no self-report line ships; the rest stands |
+| 4.4 shows the second seat adds nothing | one seat plus the floor |
+| 2.1 exceeds a hook budget | the gate stays advisory |
+| 0.2(e) shows our entries replace built-in lists | 2.4 is not written |
+| 1.9 changes a tarball list | revert |
+| a depth in 5.4 is not better than the worker checking itself | that depth becomes hints only |
+| order-check tokens exceed O13 over a week | raise the D1 limit or demote D1 to hints; never drop D3 |
+
+## Deferred, each with its trigger
+
+| What | Trigger |
+|---|---|
+| `harness-sandbox` over `@anthropic-ai/sandbox-runtime` (German series' isolated execution broker) | first unattended Nexus workflow, or O8 yes |
+| `harness-quarantine` as its own package | Agent Browser needs 8.1–8.2 |
+| AC consumes `packages/harness`; its own copy deleted | `road-to-agent-config-in-the-platform.md` 6.2 |
+| Mutation testing (Stryker, Infection) for D3 calculation changes | 5.4 shows D3 misses on calculation cases |
+| Seat-account choice by headroom from shared usage data | `road-to-one-platform-repo.md` 6.3 (`packages/core`) |
+| Statement-level reading of ORM calls; recurring grants as rules | 90 days of ledger data |
+
+## Risk register
+
+| Risk | Effect | Guard |
+|---|---|---|
+| Target resolved as development wrongly | production changed unasked | unknown = production; declarations; N0 names production independently; 7.3 |
+| Too many asks in development | owner clicks through | first-run proposal; matrix asks nothing on local/development |
+| Agent relabels production as development | floor gone | environment file reserved and hashed |
+| Agent never flags | self-report silent | D11: nothing depends on it |
+| Seats agree and are wrong | destructive action in staging | production never runs on seats; facts from code |
+| Run dies at an ask overnight | lost hours | ask parked in Needs-you where the host allows; 0.2(c) |
+| AC copy and package drift | two answers | parity test 1.9 until AC's 6.2 |
+| Reviewer sides with the worker's account | misses | no worker prose in the brief; baselines in 5.4 |
+| Dial under-rates a one-line change of meaning | the case the owner named | number/operator changes and meaning list raise to D3 |
+| Worker learns the check | passes without doing the job | D17; 6.5 measures each form |
+| Agents tune the harness's own thresholds | the measure moves | D17 owner-reserved; 6.7 |
+
+## Owner decisions
+
+| Id | Question | Proposal if unanswered |
+|---|---|---|
+| O1 | No own agent loop? (the two plan series disagree) | no loop |
+| O2 | Thresholds: loss size for C; breaker counts; false-ask ceiling; minimum gain for seat two; minimum flag recall | 1 untracked file or 1 orphaned commit; 3 consecutive / 20 total; rest set before 2.1, 3.2, 4.4 |
+| O3 | Who pays a seat? | host client subscription, API key as fallback |
+| O4 | Final reserved list (D4) | as listed |
+| O5 | Browser actions inside signed-in sessions? | only under 9.2 |
+| O6 | Mail scope | one mailbox, read-only, 30 days |
+| O7 | Package names | `@event4u/harness`, `@event4u/harness-seats`, private |
+| O8 | Sandbox for agent commands? | deferred |
+| O9 | Staging: one seat or ask like production? | one seat |
+| O10 | Reads on production (queries, logs, dumps)? | allowed and counted; a dump leaving the machine is reserved |
+| O11 | May a due D2/D3 check hold back a completion claim? | yes, after 5.5's data |
+| O12 | Meaning list per project | proposed from the tree, owner confirms |
+| O13 | D1 size, token share for the order check, repair rounds | 10 lines in ≤ 2 files; set after 5.4; 2 |
+| O14 | Doc-only changes: D0 or D1? | D1 when the document is the order's subject, else D0 |
+| O15 | Text-only results (an answer, a mail analysis, a calculation in chat): checked? Owner wrote "immer"; the English series checks only changed files, the German series every task. | D1 when the answer carries numbers or a calculation or acts on outside data; D0 for plain conversation |
