@@ -13,6 +13,7 @@ import { engines } from "./engines.js";
 import { vm } from "./vm.js";
 import { pet } from "./pet.js";
 import { dialogs } from "./dialogs.js";
+import { swarm } from "./swarm.js";
 
 /** All German namespaces, merged; typed so a missing or extra key fails tsc. */
 export const de: { readonly [K in keyof typeof en]: string } = {
@@ -30,4 +31,5 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   ...vm,
   ...pet,
   ...dialogs,
+  ...swarm,
 };

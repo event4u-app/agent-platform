@@ -13,6 +13,7 @@ import { engines } from "./engines.js";
 import { vm } from "./vm.js";
 import { pet } from "./pet.js";
 import { dialogs } from "./dialogs.js";
+import { swarm } from "./swarm.js";
 
 export const en = {
   ...common,
@@ -29,4 +30,5 @@ export const en = {
   ...vm,
   ...pet,
   ...dialogs,
+  ...swarm,
 } as const;
