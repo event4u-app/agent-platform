@@ -4,7 +4,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { cmdSwarm, type Self } from "../src/commands/swarm.js";
+import { cmdSwarm, runSelf, type Self } from "../src/commands/swarm.js";
+import { modelWeight } from "../src/swarm-plan.js";
 import { addSwarm, findSwarm, readSwarms, SWARMS_FILE } from "../src/swarms.js";
 
 /** What the command printed; it must not end the process. */
@@ -54,6 +55,26 @@ const started = () =>
   });
 const answers: Self = (args) => (args[0] === "timeline" ? { ok: true, out: JSON.stringify({ events: [{ t: "message", role: "assistant", text: "Use a write-through cache" }, { t: "turn.end" }] }), err: "" } : { ok: false, out: "", err: "unexpected" });
 
+test("runSelf: runs this CLI again and names the first error line when it fails", () => {
+  // A stand-in for the running CLI: argv[1] is the script runSelf runs again.
+  const script = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "swarm-self-")), "cli.mjs");
+  fs.writeFileSync(script, 'const [a] = process.argv.slice(2); if (a === "ok") console.log("{}"); else { console.error("error: no swarm sw-none\\nmore"); process.exit(1); }');
+  const argv1 = process.argv[1];
+  process.argv[1] = script;
+  try {
+    assert.deepEqual(runSelf(["ok"]), { ok: true, out: "{}\n", err: "exit 0" });
+    const bad = runSelf(["fail"]);
+    assert.equal(bad.ok, false);
+    assert.equal(bad.err, "no swarm sw-none");
+  } finally {
+    process.argv[1] = argv1;
+  }
+});
+
+test("modelWeight: a tool without model tiers weighs the same for every model", () => {
+  assert.equal(modelWeight("antigravity", "anything"), 1);
+});
+
 test("swarm list: says when there are none, and lists the stored ones with --json", async () => {
   fresh();
   assert.equal(await output(() => cmdSwarm("list", undefined, {})), "No swarms yet.");
@@ -78,6 +99,17 @@ test("swarm start --dry-run: prints the placement and starts nothing", async () 
   // This test state has no accounts, so each member says why it would not start.
   assert.match(out.members[0].error, /no claude account/);
   assert.equal(readSwarms().length, 0);
+});
+
+test("swarm start: without tmux it is refused; with it every member starts and the swarm is printed", async () => {
+  fresh();
+  assert.match(await refused(() => cmdSwarm("start", undefined, { cwd: folder, prompt: "go", members: "claude" }, answers, () => false)), /needs tmux/);
+  const self: Self = () => ({ ok: true, out: "{}", err: "" });
+  // No account in this test state: each member is recorded with the reason, none is started.
+  const s = JSON.parse(await output(() => cmdSwarm("start", undefined, { cwd: folder, prompt: "go", members: "claude,codex", json: true }, self, () => true)));
+  assert.deepEqual(s.members.map((m: { state: string }) => m.state), ["failed", "failed"]);
+  assert.equal(readSwarms()[0]!.id, s.id);
+  assert.match(await output(() => cmdSwarm("start", undefined, { cwd: folder, prompt: "go", members: "codex" }, self, () => true)), /^codex on —: no codex account/m);
 });
 
 test("swarm results: Markdown by default, JSON with --json, and an unknown swarm is refused", async () => {

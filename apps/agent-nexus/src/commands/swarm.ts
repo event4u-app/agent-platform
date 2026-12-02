@@ -31,7 +31,7 @@ const USAGE = "usage: agent-nexus swarm start --cwd DIR --members tool[:model][@
 /** Runs this CLI again with `args`; stdout on success, the first error line otherwise. */
 export type Self = (args: string[]) => { ok: boolean; out: string; err: string };
 
-const runSelf: Self = (args) => {
+export const runSelf: Self = (args) => {
   const r = spawnSync(process.execPath, [process.argv[1]!, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const err = (r.stderr || r.error?.message || "").split("\n").map((l) => l.replace(/^error:\s*/, "").trim()).find(Boolean) ?? "";
   return { ok: r.status === 0, out: r.stdout ?? "", err: err || `exit ${r.status}` };
@@ -232,10 +232,10 @@ function hostable(): boolean {
   return hostingMode(process.platform, TmuxHost.available()) === "persistent";
 }
 
-export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, self: Self = runSelf): void {
+export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, self: Self = runSelf, canHost: () => boolean = hostable): void {
   if (sub === "list") {
     const swarms = readSwarms();
-    if (flags.json) return void console.log(JSON.stringify({ hostable: hostable(), swarms }));
+    if (flags.json) return void console.log(JSON.stringify({ hostable: canHost(), swarms }));
     if (!swarms.length) return void console.log("No swarms yet.");
     for (const s of swarms) console.log(`${s.id}  ${s.createdAt}  ${s.members.length} member(s)  ${s.folder}  ${s.prompt.split("\n")[0]!.slice(0, 60)}`);
     return;
@@ -257,7 +257,7 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
       const placed = placeMembers(members, (tool, exclude) => resolveDir(tool, false, folder, exclude));
       return void console.log(JSON.stringify({ members: members.map((m, i) => ({ ...m, account: placed[i]!.account, ...(placed[i]!.error ? { error: placed[i]!.error } : {}) })) }));
     }
-    if (!hostable()) die("a swarm runs hosted in Agent Nexus, which needs tmux (macOS: brew install tmux · Debian/Ubuntu: apt install tmux)");
+    if (!canHost()) die("a swarm runs hosted in Agent Nexus, which needs tmux (macOS: brew install tmux · Debian/Ubuntu: apt install tmux)");
     const s = startSwarm({ folder, prompt, worktree: flags.worktree === true, members }, { self, resolve: resolveDir });
     if (flags.json) return void console.log(JSON.stringify(s));
     for (const m of s.members) console.log(`${m.tool}${m.model ? `:${m.model}` : ""} on ${m.account ?? "—"}: ${m.state === "started" ? m.key : m.error}`);
