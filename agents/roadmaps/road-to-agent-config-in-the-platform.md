@@ -263,6 +263,11 @@ failed with an invalid API key). Unanimous unless noted.
       layout `settings:set` writes (Nexus reads it with a regex), and an
       `EVENT4U_CONFIG_HOME` given as `~/…` or relative, which AC expands and
       Nexus does not.
+- [ ] **5.2 Pin the council layouts Nexus reads**: extend
+      `tests/nexus-reads-ac.test.mjs` with the council `responses/` and
+      `live/` layouts (added 2026-12-02 from
+      `road-to-a-memory-that-travels-with-its-owner.md`).
+      verify: a planted change to either layout on either side turns it red.
 
 ## Phase 6 — Cutover (owner, one confirmation)
 
@@ -315,6 +320,7 @@ Until 6.3 has published, AC keeps releasing from its own repository; its
 | `packages/contracts` for both directions, then cross-product orchestration | 6.2; orchestration gets its own roadmap (D8) |
 | AC's own UI builds its tokens from `packages/theme` (owner: one theme engine for every surface) | 6.2 |
 | AC split into Nx sub-projects | 6.2, then only with declared edges and a 14-day shadow comparison |
+| AC consumes `packages/harness`; AC's own guard copy is deleted (`road-to-one-harness-under-every-product.md`) | 6.2 |
 | Switch `engines >=22.14` | bridge release `X` shipped |
 | `engines >=24` everywhere | 2027-04-30 (Node 22 EOL) |
 
@@ -324,6 +330,8 @@ Until 6.3 has published, AC keeps releasing from its own repository; its
 - Edits inside `apps/agent-config/` from this repository before 6.2: AC's
   repository is the writer; fixes go there and arrive by catch-up.
 - Nx plugins, generators, Nx Cloud, Nx Release, Turborepo, Bun.
+- Any change to ADR-108 (no commercial tier for AC); the platform cites it
+  unchanged (`road-to-paid-that-takes-nothing-back.md`).
 
 ## Risk register
 

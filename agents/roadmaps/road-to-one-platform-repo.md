@@ -106,10 +106,10 @@ moves to `packages/` only where both products run it (R5).
 | R18 | What of `agents/` is committed? | **Pull request #2, merged 2026-11-30:** only ADRs, decisions, overrides, settings, knowledge, memory and active roadmaps. Evidence, maps, archived and parked roadmaps and the dashboard stay on the machine; history keeps the earlier copies, and a catch-up (1.3) leaves them out. A verify line below that names `agents/evidence/` is checked on the working machine, and its result is noted at the step. Scope, 2026-12-01 (arena, `road-to-agent-config-in-the-platform.md` D5): the platform's own `agents/` and those of Switch and Nexus; `apps/agent-config/agents/` stays tracked, since AC's scripts read it. |
 | R19 | How far does either-or go, and in what order? | **Superseded by O7 and R20 (2026-11-30);** what stays: exclusion is promised only between versions that know each other, and a Switch with the bridge ships before a public Nexus. Was: **Council 2026-11-30:** exclusion is promised only between versions that check for the other product, and such a Switch ships before a public Nexus; going back is supported to the first Switch that does. Switch keeps what it does not understand; a later replace refuses when Nexus-only rules in use would behave differently, waits for running sessions, and keeps copies of changed files only, never of credentials. First slice: writers keep unknown data and detection refuses. One of two seats wanted a new package that owns the shared command; not needed for the first slice. |
 | R20 | How do the two products work side by side (O7)? | **Agent's call, 2026-11-30.** (a) Nexus ships the command `agent-nexus` only, so two global installs never collide on a command name. (b) Switch passes every command on to the Nexus CLI it finds (the package beside its own in the same `node_modules`, else `agent-nexus` on PATH; run with the same Node), unchanged, with its exit code. It keeps `version`, `update`, `check-update`, `uninstall` (refuses, it would delete the shared folder) and `nexus-bridge`; `AGENT_SWITCH_BRIDGE=off` keeps every command. (c) Nexus is the one writer: Switch's daemon steps down at start and within 15 s when Nexus appears (also when Nexus sits in another npm prefix than the service's PATH shows), and removes its own service registration by label and path; the shared manifest only while it is still Switch's. Nexus' daemon waits up to 60 s for a Switch daemon holding the lock (not on Windows yet), then fails so the service manager retries. (d) Both apps stay usable: Switch's app opens its window, which works through Nexus, starts no engine of its own and shows a bar that points to Nexus; Nexus' app shows a bar while Switch is installed too. Each bar says one of the two is enough and can be closed (owner, 2026-12-01: "Infobar im Programm"). (e) Nexus recognises a Switch with the bridge by the file `dist/nexus-bridge.js` in the installed package, not by a version number; beside an older Switch its setup commands refuse as before. (f) Hooks and status line are found by their marker and recorded command, so a reinstall from either side replaces the other's entry instead of adding one. Pinned by `tests/side-by-side.test.mjs` and the bridge tests of both modules. |
-| O3 | Does a standalone Agent Browser belong in this platform at all, given T2? | **Open, owner.** Until answered: not in this repo. |
+| O3 | Does a standalone Agent Browser belong in this platform at all, given T2? | **Open, owner.** Until answered: not in this repo. Browser protection (prompt injection, read-back) is planned as Phase 9 of `road-to-one-harness-under-every-product.md` (added 2026-12-02). |
 | O4 | Gate for merging `dev/v3` into `main`. | **Answered, owner 2026-11-30:** "in den main von agent switch? gar nicht." See R12. |
-| O5 | A further product, a software factory. The owner asked, if a product of its own makes sense: "plane dieses vollständig als weiteres Produkt innerhalb des Agent-Platform-Monorepos". | **Open, owner:** whether and when. It would live in `apps/<name>/` with its own roadmap; nothing in this one waits for it. |
-| O6 | Is "no new HTTP listener" a platform-wide rule? Feature proposals ask for a loopback viewer, webhooks and a phone client. | **Open, owner.** Until answered: no listener is added. |
+| O5 | A further product, a software factory. The owner asked, if a product of its own makes sense: "plane dieses vollständig als weiteres Produkt innerhalb des Agent-Platform-Monorepos". | **Open, owner:** whether and when. It would live in `apps/<name>/` with its own roadmap; nothing in this one waits for it. Candidates planned 2026-12-02, each gated on this answer: Agent Space (E1 of `road-to-a-memory-that-travels-with-its-owner.md`) and the software factory (O8 of `road-to-a-solved-task-at-the-bare-price.md`, which keeps the owner's "als weiteres Produkt" over a supplied plan's "not a separate product"). |
+| O6 | Is "no new HTTP listener" a platform-wide rule? Feature proposals ask for a loopback viewer, webhooks and a phone client. | **Open, owner.** Until answered: no listener is added. A hosted sync service (`road-to-paid-that-takes-nothing-back.md`) adds no listener to a product; a webhook-started factory pilot would, and waits for this answer. |
 
 ## Phase 0 — Planning home
 
@@ -411,13 +411,16 @@ now), the other did not, so R17 stands.
 | Publishing `protocol`, `core`, chat or SDK packages to npm | A second consumer outside the repository has a merged change importing it. |
 | Agent Browser app or package in this repo | O3 answered yes; then its own bundle, never inside Switch or Nexus (unanimous in the arena). Its research targets agent-config (T2); `dev/v3` already has browser code (T1). |
 | Startup and tray size work on Switch | A measurement shows a problem. Switch comes from `main` and needs no engine cut (T18). |
+| `packages/protocol` gains the sync-service shapes | Phase 3 of `road-to-paid-that-takes-nothing-back.md` opens. |
 | Toolchain change to Bun | Reproducible build, lockfile, Tauri and publish comparison; never together with an extraction. |
 
 ## Not in this roadmap
 
 - **No merge between the `main` and `dev/v3` lines** (R12).
-- **No Agent Memory**, in any form. The owner stated it is dead and stays dead
-  (transcript, 2026-11-24).
+- **No Agent Memory product inside this roadmap.** The 2026-11-24 ban ("dead
+  and stays dead") was lifted by the owner on 2026-12-02 (E2 of
+  `road-to-a-memory-that-travels-with-its-owner.md`): Space may be the memory
+  Nexus and agent-config use. That work is the Space roadmap's, not this one's.
 - **agent-config's move into this repository.** Changed 2026-12-01 (owner,
   E1 there): it moves in as `apps/agent-config/`; that work and its cutover
   are `road-to-agent-config-in-the-platform.md`. Until its Phase 6, R10 holds.
@@ -425,7 +428,11 @@ now), the other did not, so R17 stands.
   adds no HTTP listener (O6).
 - **No feature work and no further product** (O5). Proposals screened on
   2026-11-30 (`agents/evidence/inbox-screen-2026-11-30.md`) get their own
-  roadmaps if adopted.
+  roadmaps if adopted. Planned 2026-12-02 as their own roadmaps, none of them
+  work of this one: `road-to-one-harness-under-every-product.md`,
+  `road-to-a-memory-that-travels-with-its-owner.md`,
+  `road-to-a-solved-task-at-the-bare-price.md`,
+  `road-to-paid-that-takes-nothing-back.md`.
 - No history rewrite on import, and `agent-switch` is never deleted.
 
 ## Risk register
