@@ -1,0 +1,250 @@
+---
+complexity: structural
+status: open
+tree_pin: 08f5f49c7
+---
+
+# Roadmap: privacy that holds in every product
+
+> **Source:** `agents/tmp.old/inbox-2026-12-c/` (owner transcript of
+> 2026-12-02 with a three-step revision set and two further plans). Owner,
+> 2026-12-02: "Was wichtig ist, Privacy. Mitarbeiter A darf nicht die
+> Passwörter/Tokens von Mitarbeiter B haben oder seine privaten Nachrichten
+> lesen können"; "Agent Platform und die Pakete sollten das Speichern
+> orchestrieren und organisieren"; "strikte Trennungen zwischen privatem,
+> Projekt-, Produkt- & Teamwissen"; Zugangsdaten "sollten geheim bleiben und
+> nicht in das Gedächnis von AC, Space oder sonst was gelangen"
+> (chat.txt:1077).
+>
+> **Pins:** `event4u-app/agent-platform` `main@08f5f49c7`. `PL:` prefixes
+> `file:line` in this repository, `AC:` `apps/agent-config/`, `NX:`
+> `apps/agent-nexus/`, `SW:` `apps/agent-switch/`. Every row of "What the tree
+> says" was re-read at the pin. The supplied plans' outside sources were not
+> re-read; no figure of theirs is used as a fact.
+
+## Goal
+
+Every product of the platform stores data only in places it has declared,
+with a class and an owner, and the platform checks the declarations. No store
+of any product takes a credential: each writer passes one guard that refuses
+on a hit and refuses when the guard is missing. Person A's credentials,
+private notes and messages are unreachable for person B through any product.
+Private, project, product and team knowledge each have their own home; who may
+read is decided by the place, never by a field. What cannot be protected is
+written down, not implied.
+
+Space-specific rules are in `road-to-a-memory-that-travels-with-its-owner.md`
+(D9-D12 there); this roadmap owns what holds for all products.
+
+## Non-goals
+
+- No privacy server, account system, policy engine, daemon or port (O6 of
+  `road-to-one-platform-repo.md`).
+- No password manager and no credential broker; logins stay where each
+  provider keeps them (`NX:NON-GOALS.md:65-72`).
+- No new secret scanner: AC's existing detector is the engine; the harness
+  package owns it once it exists.
+- No model judgment as the gate for secrets or privacy; the gate gives the
+  same answer twice.
+- No claim of secrecy against an agent with a shell in the same OS account, or
+  against root.
+- No edits inside `apps/agent-config/` from this repository before AC's 6.2
+  (`PL:agents/roadmaps/road-to-agent-config-in-the-platform.md:290`); AC steps
+  are filed in AC's roadmaps.
+- No privacy control behind a paid tier (proposal, D6).
+
+## What the tree says (verified at 08f5f49c7)
+
+| # | Finding | Evidence |
+|---|---|---|
+| T1 | AC has one registry of 19 stores, each with a privacy class (`public`, `project`, `personal`, `secret`) and an owner; its own comment says a user-owned store never lives under a committed path; the check validates writers and owner values, not class against path. | `AC:src/config/source-registry.json:2`; `AC:src/scripts/check_source_registry.ts:3-8`, `:31` |
+| T2 | AC holds two secret pattern sets: `secret_detector` (CI gate, chat-history redaction) and the privacy-floor scan used by the user-global observation writer and the retro preference path. | `AC:src/scripts/_lib/secret_detector.ts:1-12`; `AC:src/scripts/check_secret_leak.ts:3-13`; `AC:src/scripts/_lib/knowledge_global_redaction.ts:24-27`; `AC:src/scripts/_lib/user_global_observations.ts:274`; `AC:src/scripts/retro.ts:297` |
+| T3 | AC writers that append to its stores with no scan: `memory_signal.ts`, `_lib/knowledge_events.ts` (via `emit_knowledge_event.ts`), `memory_learn_hook.ts`, `learning_sidecar.ts`. `memory_signal` refuses standing commands and injection phrases only. | `AC:src/scripts/memory_signal.ts:330-335`, `:396`; `AC:src/scripts/_lib/knowledge_events.ts:157`; `AC:src/scripts/memory_learn_hook.ts:215`, `:273-274`; `AC:src/scripts/learning_sidecar.ts:441-442` |
+| T4 | Raw memory intake is ignored, curated memory is tracked; the move between them is the agent-run `/memory promote` command, which has no scan step. | `AC:src/config/gitignore-block.txt:77-81`; `git ls-files AC:agents/memory` (5 files); `AC:src/domains/meta/memory/promote/command.md` (0 hits for secret, redact, credential, scan) |
+| T5 | `api_shape_learned` events store request and response schemas typed `unknown`, observed on a real call; the append validates shape, not content. | `AC:src/scripts/_lib/knowledge_events.ts:13`, `:44-45`, `:150-157` |
+| T6 | AC reads the host's own memory with caps and symlink refusal but no scan. | `AC:src/scripts/_lib/host_memory_reader.ts:8-24` |
+| T7 | AC's installer writes `.claude/settings.local.json`; neither AC's shipped ignore block nor this repository's `.gitignore` names that file. | `AC:src/scripts/install.ts:1962`; `AC:src/config/gitignore-block.txt:62`; `PL:.gitignore:43-46`, `:77` |
+| T8 | Nexus stores no prompt or answer text (allowlist, strings capped at 512); it reads mail and keeps IMAP passwords and OAuth grants in the OS keychain. | `NX:src/store/store.ts:14-16`, `:109`; `NX:src/mail/mailboxes.ts:9-10` |
+| T9 | Switch never writes Claude Code's credential store outside `rebind`; on Linux and Windows the credential is a plaintext file in the profile's config dir; config export carries no credential by construction. | `SW:src/credentials.ts:1-20`; `SW:src/config-transfer.ts:1-25` |
+| T10 | The knowledge-event consolidation clears every intake file on `--commit`, a separate run from the report; events appended in between are lost. The script is in no registry row and scans nothing. | `AC:src/scripts/consolidate_knowledge_events.ts:173-185`; `AC:src/scripts/_lib/knowledge_events.ts:161-169` |
+| T11 | The privacy-floor gate prints the matched snippet in its summary; its denylist loader returns an empty list on a missing or invalid file. | `AC:src/scripts/_lib/knowledge_global_redaction.ts:83-86`, `:96-103` |
+| T12 | The platform registers products in one file and checks boundaries over all of them; no product but AC declares its stores. | `PL:scripts/products.mjs`; `PL:scripts/check-boundaries.mjs` |
+
+## Knowledge classes
+
+| Class | Home | Who reads | Moves on |
+|---|---|---|---|
+| Credential | the provider's store or the OS keychain | whoever the provider lets | never into any row below; a row may name where one lives |
+| Session-derived (one person's sessions, mail, chat) | that person's machine: ignored paths or the user home | that person | only by that person's release, after the guard |
+| Private | that person's personal store (Space `items/`, AC user-global layer) | the OS account | release with a binding |
+| Project | the repository, or a shared store bound to one project | the repository's or the store's readers | as the owning product decides |
+| Product | a shared store bound to a product entry listing its projects | same | same |
+| Team | a team store only (Space team vault) | its members on the Git host | stays |
+
+Machine-derived knowledge (AC's generated files) belongs to Project and never
+carries session-derived text into a tracked file.
+
+## Decisions
+
+| Id | Question | Answer |
+|---|---|---|
+| D1 | Who organises storing (chat.txt:1077)? | **The platform declares, each product enforces.** Every product ships a store manifest in AC's registry row shape (name, path, writer, readers, class, owner, delete path, guard); one platform check reads all manifests. AC's registry is its manifest until 6.2. No central store. |
+| D2 | What separates A from B? | The OS account and the place. Each person's stores live under their home or in ignored paths; shared stores are separate Git repositories whose access the Git host decides. A store owned by `user` or classed `personal` or `secret` under a tracked path fails the check. |
+| D3 | How do credentials stay out? | One guard before every write in every product, failing closed; values not stored where a name, a key or a type suffices; the Git host's push protection as a second net where the plan has it. One fixture corpus read by every product's test. |
+| D4 | One engine or two? | One. AC's two pattern sets (T2) converge on `secret_detector` with the privacy floor's extra classes as rules; the harness package owns it after 6.2. |
+| D5 | What is said about the rest? | Four limits in every product's docs: same-account shell, format-less passwords, pushed means rotated, push protection is plan-dependent and bypassable. |
+| D6 | Paid tiers | [~] **Owner.** Proposal: no privacy control is paid; `road-to-paid-that-takes-nothing-back.md` gets the line. |
+| D7 | A detected credential in a person's note: refuse or placeholder? | [~] **Owner.** Proposal: refuse with a masked preview in a person-facing write; placeholder only where an automated writer cannot refuse (hooks). |
+| D8 | May session-derived text be in a tracked file? | [~] **Owner.** Proposal: no; AC's generator keeps it local (answer to its consent blocker). |
+| D9 | A guard hit on a hook write: silent or told? | [~] **Owner.** Proposal: told once per session, store name only, no value. |
+
+## Phase 0 — Count and contain
+
+- [ ] **0.1 D6-D9 answered by the owner.**
+      verify: date and wording per row.
+- [ ] **0.2 What is in the stores today.** On the maintainer's machine, AC's
+      detector over every AC registry store, tracked `agents/memory` files,
+      `.claude/` of three working repositories, Nexus' data dir and Switch's
+      profile dirs except the credential files themselves.
+      verify: hits per store and confidence in an evidence file, no value and
+      no preview; a high-confidence hit in a tracked path is rotated before
+      any other step; zero hits recorded as such and closes nothing.
+- [ ] **0.3 Store inventory per product:** every path Nexus, Switch, Space
+      (when it exists) and the platform scripts write, with class and owner.
+      verify: one table per product in the evidence file; each path traced to
+      a `file:line` writer.
+- [ ] **0.4 `.claude/settings.local.json` into this repository's
+      `.gitignore` and the managed block**; AC's block via handover (P2.6).
+      verify: `PL:tests/gitignore.test.mjs` asserts the line in root and
+      every app block.
+
+## Phase 1 — One registry check for every product (D1, D2)
+
+- [ ] **1.1 Manifest format** `docs/contracts/store-manifest.md`, AC's row
+      shape plus a `guard` field (name of the guard or a written reason).
+      verify: AC's 19 rows parse unchanged as fixtures.
+- [ ] **1.2 Manifests for Nexus and Switch** from 0.3, beside each product.
+      verify: every path of 0.3 has a row.
+- [ ] **1.3 `scripts/check-stores.mjs`** over all manifests: a `user`,
+      `personal` or `secret` row under a path Git would track fails; a row
+      without a guard or reason fails; a writer in `src` that writes under a
+      declared root without being named fails (AC's existing rule, applied
+      to every product).
+      verify: one fixture row per failure; all products green at the end of
+      Phase 1; a planted unnamed writer in `NX:src` fails CI.
+- [ ] **1.4 Register the check** in the release gate for every product.
+      verify: `PL:scripts/release-gate.mjs` runs it; a red check blocks a
+      release tag.
+
+## Phase 2 — One guard, every writer (D3, D4)
+
+- [ ] **2.1 Shared fixture corpus** `tests/fixtures/secrets/`: provider
+      tokens, PEM headers, DB URLs with user and password, a password as a
+      command argument, a bearer header in a saved command, a split and an
+      encoded value, plus clean look-alikes.
+      verify: AC's detector test reads the same file (handover P2.6); each
+      fixture is found at high confidence or listed by name in the limits
+      file.
+- [ ] **2.2 Nexus writers through the guard:** store events, mail settings,
+      council and live outputs Nexus writes.
+      verify: a planted token in each writer's input is in no file under the
+      Nexus data dir; guard removed → write refused; positive control.
+- [ ] **2.3 Switch writers through the guard** except the provider's own
+      credential path (T9).
+      verify: as 2.2 for Switch's data dirs; `rebind` and import unchanged.
+- [ ] **2.4 Safe errors and logs:** a guard hit or a redaction gate reports
+      category and store, never the matched text (T11).
+      verify: a planted token in an error path appears in no log, toast or
+      telemetry line of any product.
+- [ ] **2.5 Space** meets 2.1-2.4 from its first contract (Space roadmap D9).
+      verify: Space's suite reads the corpus; `check-stores` covers its
+      manifest.
+- [ ] **2.6 AC side, filed in AC's repository until 6.2** as AC roadmap
+      `road-to-no-credential-in-any-store` (name proposed): the guard in front
+      of T3's writers; a scan step in `/memory promote` before a record
+      enters a tracked file (T4), blocking on high and medium; key names and
+      types only for `api_shape_learned` (T5); scan on read of host memory
+      (T6); `.claude/settings.local.json` in the shipped block (T7); one
+      engine (D4); the registry check of Phase 1 applied to AC's own rows;
+      cost of the guard on the hook path.
+      verify: AC's roadmap exists with these steps; after 6.2 the platform
+      check covers AC's manifest and AC's suite carries a planted-token
+      fixture per writer.
+
+## Phase 3 — A cannot reach B
+
+- [ ] **3.1 Two-person test matrix** with two isolated homes and synthetic
+      canaries per person (token, private note, mail subject): every product
+      alone and combined.
+      verify: B's canaries are in no output, file, log, Git object or search
+      result reachable from A's home; each test has a positive control and
+      goes red when its guard is removed.
+- [ ] **3.2 Session-derived text stays with its person** (D8): Nexus mail and
+      chat text, AC's session reader, Space agent notes.
+      verify: a canary line in a session is in no tracked file and no shared
+      store after a full refresh in every product.
+- [ ] **3.3 Profiles stay apart in Switch and Nexus:** two profiles on one
+      machine with the same session id and working directory.
+      verify: neither profile's credential, history or cache is read when the
+      other is active; a switch during a run does not cross state.
+- [ ] **3.4 Shared stores are the host's business:** the pilot guide states
+      who has access (Git host), what a removed member keeps (the clone) and
+      D5's limits.
+      verify: two users on a local Git server: no access, no clone.
+
+## Phase 4 — Visible
+
+- [ ] **4.1 `privacy status`** per product, read from its manifest: stores,
+      class, owner, guard; no content, no paths with user names in shared
+      output.
+      verify: snapshot test per product; with a planted unguarded store the
+      command names it.
+- [ ] **4.2 Nexus shows the classes** of the stores it reads and which
+      session-derived text it holds, every text through `t()`.
+      verify: component test; i18n lint green.
+
+## Acceptance criteria
+
+- A planted credential reaches no store, generated file, log or Git object of
+  any product, each test with a positive control (Phase 2) (chat.txt:1077:
+  "geheim bleiben und nicht in das Gedächnis von AC, Space oder sonst was").
+- B's credentials, private notes and private messages are unreachable from
+  A's account through every product and combination (3.1) ("Mitarbeiter A darf
+  nicht …").
+- Private, project, product and team knowledge each have one home per the
+  class table; no store owned by a user or classed personal or secret sits on
+  a tracked path (1.3) ("strikte Trennungen").
+- Every product declares its stores and the platform checks them (Phase 1)
+  ("Agent Platform und die Pakete sollten das Speichern orchestrieren").
+- The four limits of D5 are in every product's docs.
+
+## Deferred, each with its trigger
+
+| What | Trigger |
+|---|---|
+| A credential broker for agent operations | a named operation the provider's own login cannot scope |
+| OS sandbox or separate OS principal per agent | the harness roadmap's sandbox phase lands |
+| Privacy Center page with delete and export | 4.1 in use and a named deletion request |
+| Placeholders for personal data (names, clients) | AC's `later/road-to-placeholders-on-the-wire.md` leaves `later/` |
+| Encryption at rest of a product's store | a named threat disk encryption and OS accounts do not cover |
+
+## Handovers
+
+| To | What |
+|---|---|
+| AC repository (until 6.2) | new roadmap per 2.6; `road-to-repo-knowledge-generated-not-written`: 3.2 as its consent-blocker answer; `road-to-a-learning-pipeline-that-yields-lessons`: T10 (consolidation drops events appended between report and commit) |
+| `road-to-one-harness-under-every-product.md` | the detector and corpus as a harness part (D4); Phase 8 mail text is session-derived (3.2) |
+| `road-to-a-memory-that-travels-with-its-owner.md` | Space's D9-D12 implement this roadmap's rules (2.5) |
+| `road-to-paid-that-takes-nothing-back.md` | D6 |
+| `road-to-agent-config-in-the-platform.md` | after 6.2, AC's registry becomes its manifest under 1.3 |
+
+## Risk register
+
+| Risk | Effect | Guard |
+|---|---|---|
+| A password without format or keyword passes | a credential in a store | values not stored where a name or type suffices; host push protection; D5 stated; rotation first |
+| The guard refuses honest text | people stop writing | 0.2 counts false positives first; per-line mark by a person; hits named |
+| The guard slows hooks | every session pays | AC's step 2.6 measures; scan moves to consolidation, raw write stays in ignored intake |
+| Two engines drift | one passes what the other stops | D4; one corpus read by every test |
+| Manifests go stale | an undeclared store | 1.3 fails on an unnamed writer |
+| Too much for one maintainer | nothing ships | Phase 0 and 2.6 first; Phases 3-4 after |

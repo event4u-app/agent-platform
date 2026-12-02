@@ -1,7 +1,7 @@
 ---
 complexity: structural
 status: open
-tree_pin: 8b75cc0b1
+tree_pin: 08f5f49c7
 ---
 
 # Roadmap: a memory that travels with its owner (Agent Space)
@@ -15,23 +15,51 @@ tree_pin: 8b75cc0b1
 > (auf den servern, per ssh erreichbar), aber auch lokalte parts beim user"
 > (chat.txt:1149).
 >
+> **Second source:** `agents/tmp.old/inbox-2026-12-c/` (owner transcript of
+> 2026-12-02 with a three-step revision set and two further plans; `chat.txt`
+> citations from 368 on and `chat-b.md` citations refer to this round).
+> Owner: research "Ruflo, Graphify, Obsidian, Second Brain … Hermes Agent,
+> Augmentcode" and "was können wir lernen, nutzen und adaptieren?"
+> (chat.txt:368-370); "Mitarbeiter A darf nicht die Passwörter/Tokens von
+> Mitarbeiter B haben oder seine privaten Nachrichten lesen können"; "strikte
+> Trennungen zwischen privatem, Projekt-, Produkt- & Teamwissen";
+> Zugangsdaten "nicht in das Gedächnis von AC, Space oder sonst was
+> gelangen" (chat.txt:1077); "Ok, aber Space hat wissen zu Projekten? Es
+> verbessert das Team? AC geht ohne Space, aber Nexus ist besser wenn man
+> beides hat, Space und AC?" (chat-b.md:189).
+>
 > **Pins:** `event4u-app/agent-platform` `main@8b75cc0b1`; claims re-read in
 > the working tree at `3fb5e47b3` (a descendant). `PL:` prefixes `file:line`
 > in this repository, `AC:` prefixes `apps/agent-config/`, `NX:` prefixes
 > `apps/agent-nexus/`. The supplied plans read the old AC repository at
 > `b1b56e1434` and an external `agent-ide-plugin` repository; rows that rest
-> only on those are marked *unverified here*.
+> only on those are marked *unverified here*. Rows F14-F21 and the privacy
+> edits re-read at `08f5f49c7`.
 
 ## Goal
 
 Agent Space is the owner's own memory: notes, to-dos, things filed from chats,
-what agents note down for the owner, and the part of knowledge the owner
-releases to travel. It is a headless product (`apps/agent-space/`, CLI and a
-stdio MCP server, files on disk). Agent Nexus is its only graphical surface.
+what agents note down for the owner, the owner's knowledge about projects that
+has no repository home (D13), and the part of knowledge the owner releases to
+travel. It is a headless product (`apps/agent-space/`, CLI and a stdio MCP
+server, files on disk). Agent Nexus is its only graphical surface.
 agent-config (AC) reads from it and writes into it through a contract. Each
 product works alone, and Space works with Nexus, with AC, or with both. What
 the owner releases reaches the servers the agents run on, on command, over
 SSH, without a listener.
+
+Space improves the team in one way first: a note the owner hands to a
+repository becomes, through AC's human-gated inbox, a tracked page the team
+gets by Git (2.1). A shared team vault is decided separately (E12, Phase 7).
+
+Privacy is part of the goal (chat.txt:1077). Who may read an entry is decided
+by the vault it is in, never by a header field. What an entry is about is one
+binding: a project, a product, the team, or none (private). No Space file takes
+a credential: every write passes one guard that refuses on a hit and refuses
+when the guard itself is missing. Text taken from one person's sessions, mail
+or chat stays in that person's `items/`. What this cannot protect is written
+down as a limit (D12). The same rules for every other product are in
+`road-to-privacy-that-holds-in-every-product.md`.
 
 Space does not take over AC's project memory, code graph or retrieval; those
 stay in AC, which since 2026-12-01 lives in this repository
@@ -50,17 +78,28 @@ stay in AC, which since 2026-12-01 lives in this repository
   `packages/` folder (no second consumer, see F4).
 - No SQLite, block editor, CRDT, team sync, Linear/Jira mirror or project
   board in Space (team tasks stay in Linear/Jira).
+- No credential in any Space file, no "secret" zone, no password manager;
+  logins stay where each provider keeps them (`NX:NON-GOALS.md:65-72`). An
+  entry may name where a credential lives, never hold it.
+- No audience or privacy class as a header field (F16).
+- No claim that `items/` is hidden from an agent with a shell in the owner's
+  account (F17); the zones are a delivery rule.
+- No text derived from one person's sessions, mail or chat in `shared/`, a
+  team vault or any file Git tracks without that person's release (D11).
+- No encryption of a vault offered as a privacy measure (Deferred).
+- No always-on Space context and no feed into AC's memory lookup or `ask`
+  (F19).
 - No edits inside `apps/agent-config/` from this repository before AC's
-  cutover step 6.2 (`PL:agents/roadmaps/road-to-agent-config-in-the-platform.md:324-325`);
+  cutover step 6.2 (`PL:agents/roadmaps/road-to-agent-config-in-the-platform.md:30-31,291`);
   AC-side steps land in the AC repository until then.
 
-## What the tree says (verified at 3fb5e47b3)
+## What the tree says (verified at 3fb5e47b3; F3 and F14-F21 at 08f5f49c7)
 
 | # | Finding | Evidence |
 |---|---|---|
 | F1 | AC is in this repository as a third product; a new product is one entry in the registry, and the boundary check covers every registered product. The plans' "agent-config stays its own repository" and "boundary check covers Switch only" no longer hold. | `PL:scripts/products.mjs:4,30,48,66`; `PL:scripts/check-boundaries.mjs:5,15-21`; `PL:agents/roadmaps/road-to-one-platform-repo.md:420-423` |
 | F2 | Platform step 1.8 (create and push the repository), the gate every supplied plan waits on, is done. | `PL:agents/roadmaps/road-to-one-platform-repo.md:185` |
-| F3 | The platform still says "No Agent Memory, in any form" (owner, 2026-11-24) and "No feature work and no further product" (O5, open). | `PL:agents/roadmaps/road-to-one-platform-repo.md:111,419-420,426` |
+| F3 | The platform's 2026-11-24 "No Agent Memory" ban was lifted by the owner on 2026-12-02 (E2); the line now records the lift and reads as the retired product. "No feature work and no further product" (O5) is still open. | `PL:agents/roadmaps/road-to-one-platform-repo.md:111,420-423,426` |
 | F4 | Nexus and Switch use none of AC's graph or memory machinery. | grep `code_graph\|agents/map\|memory_lookup\|agents/memory` in `NX:src`, `apps/agent-switch/src` (no hits outside tests, per supplied plan T1; *re-run in 0.4*) |
 | F5 | AC states that its "second brain" is agent-facing memory and that a human PKM is "a different product for a different consumer". Its memory has a measured recall lift; its graph benchmark does not carry the graph (2.8 M vs 290 k tokens per success). | `AC:docs/second-brain-scope.md:1-6,85-90`; `AC:agents/roadmaps/road-to-honest-graph-freshness.md:36-37` |
 | F6 | AC's per-repository inbox exists: `agents/tmp/` is the user's space, the agent never writes into it; processed files go to `agents/tmp.old/`. Nexus reads neither the inbox nor `agents/owner-questions.md`; AC has 9 open owner questions. | `AC:docs/contracts/agents-layout.md:116-127`; `AC:agents/owner-questions.md:9`; grep in `NX:src`, `NX:gui/src` → 0 |
@@ -71,37 +110,74 @@ stay in AC, which since 2026-12-01 lives in this repository
 | F11 | Nexus' reads of AC's settings path, title sidecar, bracket layout and token source are pinned by a contract test since `ed9ec8289` (after the pin). Council `responses/` and `live/` are not in it. | `PL:tests/nexus-reads-ac.test.mjs:1-18`; `NX:src/council-runs.ts:3,233,310` |
 | F12 | AC's MCP catalog has no inbox, note or to-do tool. | `AC:src/scripts/mcp_server/consumer_tool_catalog.json` (0 names) |
 | F13 | GUI text goes through `t()` in every language; a lint fails on inline text. | `PL:AGENTS.md` § Languages |
+| F14 | This roadmap had no line on secrets, credentials or passwords before this edit. | `grep -n -i 'secret\|credential\|password'` on this file at `08f5f49c7` → 0 lines |
+| F15 | AC already strips userinfo, token, query and fragment from an origin and folds ssh, scp and https forms into one value; without a remote it falls back to `file:<absolute path>`. AC's own project id is a keyed hash with a key per machine, so it does not travel. | `AC:src/scripts/code_graph/repo_identity.ts:3-9`, `:87-101` |
+| F16 | One Git repository cannot keep some entries from its remote: a push sends commits, a commit holds the whole tree. The former single-repository D7 plus the former `scope:` proposal in E7 therefore could not keep `private` entries home. | D7, E7 as of `08f5f49c7` |
+| F17 | The `shared/`/`items/` guards are CLI and MCP rules; an agent with a shell in the owner's account reads the files directly. | 1.2, 4.1 |
+| F18 | 5.3 as of `08f5f49c7` let AC read all of `shared/` with no project filter: a session in project A would receive entries about project B. | 5.3 as of `08f5f49c7` |
+| F19 | AC's recall channels the Space entries would feed answered 2 times in 1,227 fires (AC's own record, itself marked unverified); `_cross_repo_hits` returns `[]`; the `knowledge` intent of `ask` has no source. | `AC:agents/roadmaps/road-to-a-learning-pipeline-that-yields-lessons.md:74`; `AC:src/scripts/memory_lookup.ts:595-608`; `AC:src/scripts/code_graph/ask.ts:31` |
+| F20 | AC generates project knowledge and allows no hand-written context file (owner 2026-11-21); its planned generator writes a `gap:` line for every item without a machine source. | `AC:agents/roadmaps/road-to-repo-knowledge-generated-not-written.md:312`, `:168-173` |
+| F21 | Nexus already reads mail (Gmail, Microsoft, IMAP) and keeps IMAP passwords and OAuth grants in the OS keychain, not in a file. | `NX:src/mail/`; `NX:src/mail/mailboxes.ts:9-10` |
 
 ## Decisions
 
 | Id | Question | Answer |
 |---|---|---|
 | D1 | One roadmap or three (notes, knowledge reach, memory)? | **One.** The owner treats them as one subject (chat.txt:2089); the three supplied plans already merged into one master. Contract fixtures go to the AC roadmap (F11), AC-internal layering and graph work go to AC's own roadmaps. |
-| D2 | What does Space own? | Zone `items/` (owner's notes, to-dos, filed text, agent-created entries; never auto-loaded) and zone `shared/` (what the owner releases to travel; only the owner writes). Not AC's project memory, graph, index or retrieval (F4, F5). |
-| D3 | Storage | One Markdown file per entry with a header (`schema`, `id`, `kind: note\|todo`, `state`, `title`, `created`, `updated`, optional `project`, `due`, `links`, `handed`, `by`); unknown fields survive a write. Edits only when the hash of the content read still matches, under a per-entry lock; otherwise abort with a message. Basis: supplied measurement (8 writers: shared file lost ~1,700 of 2,000, file per entry lost 0; 5,000 entries listed in ~17 ms; Linux container, *unverified here*, repeated in 0.5). |
-| D4 | Home | `~/.event4u/space/`, override `EVENT4U_SPACE_HOME`; beside AC's root (F7), never under `~/.agent-switch`. |
+| D2 | What does Space own? | Zones `items/` (owner's notes, to-dos, filed text, agent-created entries; never auto-loaded) and `shared/` (what the owner released, each with one binding; only the owner writes). Zones are a delivery rule, not secrecy (F17). Who may read is the vault (D4). Not AC's project memory, graph, index or retrieval (F4, F5). |
+| D3 | Storage | One Markdown file per entry with a header: `schema`, `id`, `kind: note\|todo\|project\|product\|knowledge`, `state`, `title`, `created`, `updated`, optional `due`, `links`, `handed`, `by`, `taint`, and for knowledge entries `description`, `paths`, `answers`, `review_after`. **Binding** replaces `project`: exactly one of `project: <id>` (D13), `product: <id>`, `team: true` (team vaults only), or none (= private, cannot leave `items/`). A `project` entry carries `repos:` in AC's canonical origin form (F15); a `product` entry lists project ids. The entry id is the key, a slug is an alias. `links:` point to a repository file as `origin#path` and are never fetched. No field named scope, visibility or private. Unknown fields survive a write. Edits only when the hash of the content read still matches, under a per-entry lock; otherwise abort with a message. Basis: supplied measurement (8 writers: shared file lost ~1,700 of 2,000, file per entry lost 0; 5,000 entries listed in ~17 ms; Linux container, *unverified here*, repeated in 0.5). |
+| D4 | Home | `~/.event4u/space/`, override `EVENT4U_SPACE_HOME`; beside AC's root (F7), never under `~/.agent-switch`. The home is **not** a repository; it holds `vaults/<name>/`, each one audience. Folders 0700, files 0600 on POSIX; on Windows under the user profile (inherited ACL, not claimed as secrecy). |
 | D5 | Contract | `agent-space … --json` and `agent-space link status --json`; `agent-space mcp serve` after F9. No port. |
-| D6 | Handoff to a repository | Owner action only (CLI or a Nexus click), never an MCP tool, so `agents/tmp/` stays the user's space (F6). Each handoff has an id and a receipt; a repeated command makes no second copy; the original stays in Space. |
-| D7 | Travel | `~/.event4u/space/` is a Git repository; the owner sets the remote (own server over SSH); push and pull only on command. Conflicts are Git conflicts; one file per entry keeps them small. |
+| D6 | Handoff to a repository | Owner action only (CLI or a Nexus click), never an MCP tool, so `agents/tmp/` stays the user's space (F6). Each handoff has an id, an intent and a receipt; a repeated command makes no second copy; the original stays in Space. |
+| D7 | Travel | **One Git repository per vault, at most one remote**; the default personal vault has none. A second personal vault (for example `work`) replaces the former `scope:` field. The owner sets each remote (own server over SSH); push and pull per vault, on command only. Conflicts stay Git conflicts; one file per entry keeps them small. |
 | D8 | Remote read | Read-only, with host, commit and evidence in every answer; a dedicated SSH key bound to a fixed command, no shell, no forwarding. |
+| D9 | Credentials | One guard before every Space write: `add` (CLI and MCP), edit, `release`, `hand`, `publish`, and every incoming `pull`. A high-confidence hit refuses and shows a masked preview; a missing or throwing guard refuses. A person may mark one line as a false positive on the CLI; no MCP parameter overrides a hit. Space's test reads the same fixture corpus as AC's detector until the harness package owns one detector. |
+| D10 | Which entries reach a session? | Released entries in an installed vault whose binding is the checkout's one active project, a product listing it, or the team vault holding it, matched by `paths:`. With several projects for one origin the owner chooses once per checkout (`agent-space project use`), stored in the Space home; without a choice nothing is delivered (closes F18). |
+| D11 | Text from one person's sessions, mail or chat | Lands only in that person's `items/` with `taint`; the mark is shown at release, hand and publish. |
+| D12 | Stated limits | In the contract and every guide: an agent with a shell in the owner's account reads that account's files; a detector misses a password without format and without a keyword nearby; what was pushed cannot be recalled, the credential is rotated; a Git host's push protection depends on the plan and can be bypassed by a member. |
+| D13 | Project knowledge in Space | Space holds project knowledge that has no repository home: projects spanning several repositories, repositories without `agents/`, projects before their first repository, the owner's own notes about a project. Knowledge with a repository home stays there and reaches Space only as a reference (`links:`). A project is keyed by a stable id chosen once; its origins are the `repos:` of its `project` entry (D3). AC's `repoId` is machine-keyed (F15) and is never the key. Whether origins travel to a remote is E14. |
 | E1 | May Space be created as a further product (O5)? | [~] **Owner.** Proposal: yes, CLI first, as `apps/agent-space/`. |
 | E2 | The platform says "No Agent Memory, in any form" (2026-11-24); the owner now says Space "kann dann das Gedächnis sein, was man mit AN oder auch AC nutzt" (chat.txt:2089). May AC read `shared/` as its weakest layer? | **Answered, owner 2026-12-02: yes** (option 1: "No Agent Memory" is lifted; Space may be the memory Nexus and AC use). The ban is read as the retired product; `shared/` holds only what the owner released one by one, and AC reads it as its weakest layer. |
 | E3 | What may agents read from `items/`? | [~] **Owner.** Proposal: only what the owner handed to them. |
 | E4 | Owner questions from repositories in "Needs you"? | [~] **Owner.** Proposal: yes, read-only. |
 | E5 | Does the external `agent-ide-plugin` join the platform's contract checks with one layout fixture? | [~] **Owner.** *Unverified here* (repository not in this tree). |
 | E6 | The name "Agent Space" | [~] **Owner.** Register check before the first public version, as for Nexus. |
-| E7 | Private versus work items when Space travels | [~] **Owner.** Proposal: one Space per owner, a `scope: private\|work` header field, and `sync` refuses to push `private` entries to a remote not marked private. |
+| E7 | Private versus work items when Space travels | [~] **Owner.** Proposal (revised 2026-12-02): vaults per audience (D4, D7) replace the `scope:` field, decided before any Space code (F16). The Space home is never pushed whole; each remote gets its own Git repository holding only entries released to it, so a once-private entry is not in a pushed history. Revoking a remote stops future pushes; it cannot erase existing clones. |
+| E8 | May AC's generator render released Space entries as one more layer (local file, path-triggered, capped, with origin), given the 2026-11-21 rule of F20? | [~] **Owner.** Proposal: yes; the generated file stays generated, the text's home is Space. If no, 5.3 stays "query only". |
+| E9 | What decides whether Space Phases 1-4 are built: the 14-day count of 0.2 or a gap table (AC gaps with no machine source)? Does 0.2's "no place" = 0 close project and team work too? | [~] **Owner.** Proposal: the gap table (0.2b); the note count stays a second reading and closes nothing the owner ordered; if the count is chosen, "no place" = 0 closes only the personal-notes part, never project or team work. |
+| E10 | A note contains a detected credential: refuse, or store a placeholder? | [~] **Owner.** Proposal: refuse, show the masked hit, suggest name and place. |
+| E11 | One active project per checkout when an origin is in several projects (D10)? | [~] **Owner.** Proposal: yes. |
+| E12 | Is a team vault (separate Git repository, review on the Git host, read-only for agents) the "filesystem-shipped" shape AC's team-context stub leaves open, beside route A (2.1); with one named pilot team; which host and plan, with push protection for private repositories? | [~] **Owner.** Proposal: yes, route A first; pilot named before Phase 7, which also waits for 0.2b showing items shared by two repositories. Deferred "team Space" means a hosted, writable shared service, not this Git vault. |
+| E13 | May Nexus start AC commands when "Known here" opens (3.5)? | [~] **Owner.** Cost measured in 0.8 first. |
+| E14 | May cleaned origin URLs of customer repositories travel in a Space remote? | [~] **Owner.** Proposal: only to a remote marked private; otherwise the project id only. |
 
 ## Phase 0 — Decide and measure
 
 No product code.
 
-- [~] **0.1 E1–E7 answered by the owner.**
+- [~] **0.1 E1 and E3-E14 answered by the owner.**
       verify: date and wording per row in the Decisions table.
-- [ ] **0.2 Capture demand:** for 14 days count own notes and to-dos, and how
-      many end up with no place (no repository, no tool).
-      verify: four numbers in `agents/evidence/space-demand-<date>.md`; "no
-      place" = 0 closes Phases 1–4.
+- [ ] **0.2 Capture demand:** for 14 days count own notes and to-dos, how
+      many end up with no place (no repository, no tool), project facts with
+      no repository home, items meant for the team, and sessions where Nexus
+      lacked project context.
+      verify: six numbers in `agents/evidence/space-demand-<date>.md`: notes,
+      to-dos, no place, project facts with no repository home, items meant for
+      the team, sessions where Nexus lacked project context; the figure that
+      closes or orders Phases 1-4 is the one E9 names; with E9 = gap table,
+      "no place" = 0 orders the phases and closes nothing; with E9 = count,
+      "no place" = 0 closes only the personal-notes part of Phases 1-4.
+- [ ] **0.2b The first gap table.** From the retro's holes for AC's seven
+      target repositories, mark per item: machine source exists, or only a
+      person can supply it; and whether it recurs in a second repository.
+      verify: one evidence file, three columns per item; counts of person-only
+      items and of items shared by two repositories recorded.
+- [ ] **0.2c Does a person-supplied note help?** Five person-only items of one
+      repository as a hand-placed path-scoped host rule; the same ten tasks
+      with it, without it, and with an equal-size placebo.
+      verify: solved tasks and cost per solved task for three arms; no gain
+      over the placebo stops 5.3's generator layer and leaves Space a query
+      store.
 - [ ] **0.3 Where sessions run:** for 14 days, sessions local, on the own
       server, in the cloud; per session away from the own machine, whether the
       profile, a knowledge card or a note was missing.
@@ -118,14 +194,22 @@ No product code.
       as a stdio server.
       verify: per host: tools visible, median first answer of 10, when the host
       asks before a read and before a write.
-- [ ] **0.7 Patterns taken from outside, re-checked** (owner asked to learn
-      from other repositories and the web, chat.txt:1147): Git-versioned
-      context repositories as the transport (D7), Markdown as the canonical
-      store with any index derived (D3), handoff id plus receipt and a
-      content hash instead of wall-clock (D3, D6), SSH key bound to a fixed
-      command (D8). The supplied plans name the sources; none was re-read here.
-      verify: per pattern the source, version read and licence in the evidence
-      file; no code is copied, and a borrow follows AC's provenance rules.
+- [ ] **0.7 Patterns taken from outside, re-checked** (chat.txt:368-370).
+      Adopt: one store per audience (separate shared Git repository beside
+      the personal one); Markdown canonical, any index derived and outside
+      the vault; staged autonomy for shared memory (read-only, flag-only,
+      people publish); a mechanical lint that changes nothing; unused entries
+      reported, never deleted by a timer; a trigger on every delivered item
+      and a size cap. Adapt: the LLM-wiki split (person-owned sources,
+      machine-compiled pages) as Space entry → AC's generated topic. Reject:
+      agents writing shared memory, an LLM-compiled wiki inside Space, a
+      vendor server for team knowledge, Obsidian-specific files.
+      verify: per pattern the source, version read and licence in the
+      evidence file; vendor figures only as quoted; no code copied.
+- [ ] **0.8 AC baseline:** packed size, install time, cold start of
+      `agent-config` and of one hook run, in an empty home with no Space and
+      no Nexus, offline after install.
+      verify: four numbers in the evidence file; the same run repeats in 4.2.
 
 ## Phase 1 — Space: format and CLI
 
@@ -134,7 +218,10 @@ Requires E1 = yes and 0.2 showing demand.
 - [ ] **1.1 Contract file** `apps/agent-space/docs/contracts/space-items.md`
       with D3, both zones and fixtures.
       verify: every fixture is written back byte-identical, also with an
-      unknown field.
+      unknown field; the ssh, scp and https forms of one origin give one value
+      and pass AC's `canonicalOrigin` fixture file; a URL with userinfo or a
+      token is stored without it; a local path or a 12-hex id in `repos:` is
+      refused; an entry with two bindings is refused.
 - [ ] **1.2 CLI without runtime dependencies:** `add`, `list`, `show`, `edit`,
       `done`, `drop`, all with `--json`; edits per D3.
       verify: the writer test loses 0 entries; the 0.5 same-entry test runs in
@@ -148,14 +235,44 @@ Requires E1 = yes and 0.2 showing demand.
 - [ ] **1.4 No service, no port, no write outside the Space folder.**
       verify: a test with the network blocked passes every CLI command; a path
       with `..` or a symlink out of the folder is refused.
+- [ ] **1.5 Vaults.** `agent-space vault add|list`; one repository per vault
+      (D4, D7).
+      verify: an entry created in one vault and deleted again is in no Git
+      object of another vault (`git cat-file --batch-all-objects`); the Space
+      home has no `.git`; a copy between vaults outside 7.2 is refused; `stat`
+      shows 0700/0600 on Linux and macOS.
+- [ ] **1.6 Projects that travel and the active project.** `agent-space
+      project add|list|show|use`, `project of --origin <url> --json`, and
+      `--project` on `add`/`list` (D3, D10, D13); a repository maps to a
+      project by origin; ambiguous → the owner picks, never a union.
+      verify: two machines with different checkout paths get the same entry
+      id, and an entry made on one machine lists under the same project after
+      5.1 on the second; an origin in two projects without a choice gives
+      `active: none`; the choice changes nothing in `git status` of the
+      checkout.
+- [ ] **1.7 The guard on every write** (D9).
+      verify: Space's test reads the fixture file AC's detector test reads; a
+      planted token is in no vault file and no Git object, with a positive
+      control that the test would have found it; guard removed or throwing →
+      write refused; the MCP catalog has no override parameter.
+- [ ] **1.8 `agent-space doctor`**, mechanical, writes nothing: unparsable
+      header, missing link target, project without `repos:`, knowledge entry
+      without `paths:`, entry past `review_after`, two entries with one
+      `answers` value, a file mode wider than D4.
+      verify: one fixture per check; no file changes; 5,000 entries within
+      the 0.5 limit.
 
 ## Phase 2 — Handoff that keeps the original
 
-- [ ] **2.1 `agent-space hand <id> --repo <path>`** writes a copy to
-      `<repo>/agents/tmp/` with a handoff id and a receipt (D6); refuses a
-      target that is not ignored or that is tracked.
+- [ ] **2.1 `agent-space hand <id> --repo <path> --as note|knowledge|todo`**
+      writes a copy to `<repo>/agents/tmp/` with a handoff id, the intent and
+      a receipt (D6); refuses a target that is not ignored or that is tracked.
+      The intent tells AC's inbox flow what the copy should become; a page
+      only reaches the team through AC's existing human-gated processing and
+      Git, never by Space.
       verify: the same command twice → one copy, one receipt; a target without
-      an ignore entry → exit ≠ 0, no file.
+      an ignore entry → exit ≠ 0, no file; an entry with a guard hit or a
+      `taint` mark is shown with it in the preview; a hit refuses the hand.
 - [ ] **2.2 Filters and the way back:** `list --unhanded`, `--handed-to`, and
       `list --json` reports whether the copy is still there, consumed
       (`tmp.old/`) or gone.
@@ -176,12 +293,29 @@ Requires E1 = yes and 0.2 showing demand.
       repo":** a preview of the text before every handoff; "Give to session"
       fills the input field, the owner sends.
       verify: one CLI call per action; cancel makes none; Nexus sends nothing
-      by itself.
+      by itself; the preview shows `taint` and the binding.
 - [~] **3.4 Owner questions in "Needs you"** (E4): Nexus reads `## Open` of
       `agents/owner-questions.md` in known repositories; a click opens the
       file at the question; Nexus answers nothing.
       verify: fixture repository with two open questions → two entries;
       without the file → none.
+- [ ] **3.5 "Known here": known, missing, held** in a session's Summary
+      window, for the session's working folder: AC's generated topics and
+      graph freshness (from AC's existing `--json` commands, e.g.
+      `code-graph detect --format json`), AC's `gap:` lines for this
+      repository, Space entries of the active project (D10); "Answer this gap"
+      opens capture with project, topic and `answers` preset. A missing
+      product shows its install line. Read through commands on opening, never
+      in the background and never stored (whether Nexus starts AC commands
+      here: E13); every text through `t()`.
+      verify: four fixtures (neither, AC only, Space only, both); store schema
+      unchanged; stubs that sleep 10 s, exit 1 or print an unknown contract
+      give "not available" within the budget; a planted `fs` read of an AC or
+      vault path in `NX:src` fails a test.
+- [ ] **3.6 Delivered here:** the Space ids a session received, with vault
+      and binding, and "no active project" where D10 applies.
+      verify: component test with none, project, product and team; no entry
+      text stored.
 
 ## Phase 4 — Agents note things for the owner
 
@@ -191,12 +325,19 @@ Requires E3 answered and 0.6 read.
       non-read-only, `by: agent` plus session reference); reads only what was
       handed; no delete, no handoff, no access to `shared/`.
       verify: contract test; a write to `shared/` fails; a delete call does not
-      exist in the catalog.
+      exist in the catalog; `space_add` passes the guard (D9) and sets `taint`
+      when the session read mail, chat or untrusted text; a planted token in
+      an agent note is refused and the agent is told once, without the value.
 - [ ] **4.2 AC side:** a contract file and an absence rule in AC ("Space not
       installed → no tool, no error"), after F9's link pattern. Lands in the AC
       repository until AC's 6.2, here after.
       verify: AC's test suite runs green with and without `agent-space` on
-      PATH.
+      PATH, and with a stub that sleeps 10 s, exits non-zero, prints non-JSON,
+      speaks another contract number, or is removed after the first call; no
+      hook path probes Space uncached, and a hung `agent-space` costs AC at
+      most a fixed budget (number set from 0.8); AC's graph and memory output
+      is byte-identical with Space absent, present and failing; the 0.8
+      baseline run repeats here.
 
 ## Phase 5 — Space travels
 
@@ -206,18 +347,27 @@ Requires 0.3 showing need.
       verify: without a remote nothing happens; a run without the command makes
       no network access (blocked-network test); two machines editing different
       entries → both changes present; the same line → a visible Git conflict,
-      nothing silently overwritten; a `private` entry is not pushed to a
-      non-private remote.
+      nothing silently overwritten; sync runs per vault; the default personal
+      vault has no remote and `sync` on it does nothing; an incoming commit
+      with a symlink, a submodule, a non-Markdown file, a file above the size
+      cap or a guard hit is refused; no hook from the remote runs.
 - [ ] **5.2 Release from AC:** an AC command copies a `public` knowledge card or
       a profile excerpt into `shared/` through AC's existing redaction. AC-side
       decision and roadmap, handed to AC.
       verify: a card above `public` is refused; AC's test "nothing in the
       user-global layer leaves the machine" stays green for register, index
       and lineage (F7).
-- [ ] **5.3 AC reads `shared/`** as its weakest layer with origin "Space"
-      (E2 answered yes, 2026-12-02).
-      verify: a three-layer test with one field in all; without Space no
-      behaviour change.
+- [ ] **5.3 AC reads released entries** (E2 answered yes, 2026-12-02): only
+      `shared/` and team vaults, filtered by D10, every entry through AC's
+      guard on read because a vault can be edited outside the CLI; with E8 =
+      yes as a generator layer rendered into a local file, never committed,
+      within the per-topic cap; with E8 = no by query only. AC-side; handed
+      to AC (Handovers).
+      verify: fixture with a private entry, project A, project B, product P
+      listing A and a team entry: a session in A receives A, P and team,
+      never B or the private one, and neither id is in a log; an entry with a
+      planted token is dropped and listed by id; without Space AC's output is
+      byte-identical.
 - [ ] **5.4 Sync state in Nexus:** current, ahead, behind; the Shared tab.
       verify: component test with the three states.
 
@@ -236,13 +386,53 @@ Requires 0.6 showing the SSH spike works and 0.3 showing need.
       verify: an answer without origin fields is rejected; host offline → a
       clear "unreachable" state, the local session goes on.
 
+## Phase 7 — Team vault
+
+Requires E12 = yes, one named pilot team, and 0.2b showing items shared by two
+repositories.
+
+- [ ] **7.1 Clone and pull, read-only:** `agent-space vault add <name>
+      --remote <url> --team`, `agent-space pull <name>` shows added, changed
+      and removed entries and waits.
+      verify: declined leaves the old commit; the 5.1 incoming-commit checks
+      hold; an incoming entry with a guard hit is quarantined (shown with its
+      committer, not delivered).
+- [ ] **7.2 People publish:** `agent-space publish <id> --to <name>` puts one
+      released entry on a new branch; push and pull request stay the member's.
+      verify: twice gives one entry; an `items/` entry or an entry bound to a
+      project the vault does not hold is refused; the guard runs; the call is
+      not in the MCP catalog.
+- [ ] **7.3 Agents only flag; members mute.** A flag lands in the member's own
+      `items/`; `agent-space mute <id>` keeps a team entry out of that member's
+      delivery.
+      verify: a flag changes no file in the team vault.
+- [ ] **7.4 Pilot guide and leak runbook:** private remote, protected main,
+      second-member review, the host's push protection where the plan has it,
+      D12 in plain words; a credential in a vault is rotated first, every
+      clone counts as exposed.
+      verify: two users on a local Git server: no access, no clone; a direct
+      push to main refused; the runbook exercised once with a test token.
+- [ ] **7.5 Measure 30 days:** gaps closed for a second member, entries
+      delivered in another member's session, entries corrected or retired.
+      verify: three numbers per member; "delivered" = 0 stops route work.
+
 ## Acceptance criteria
 
 - Nexus is the only GUI for Space; no further window or app exists
   (chat.txt:2089).
-- Combinations, each tested in CI with isolated homes: Space alone; Space +
-  Nexus; Space + AC; all three; Nexus and AC without Space unchanged
-  ("Mit jedem einzeln oder mit beidem zusammen", chat.txt:2089).
+- Combinations, each tested in CI with isolated homes: AC alone; Nexus alone;
+  Space alone; AC + Nexus; Space + Nexus; Space + AC; all three; Switch bridge
+  beside each. AC alone and AC + Nexus behave as before Space existed ("AC auch
+  ohne Nexus so gut läuft wie möglich … einzeln installieren können",
+  chat-b.md:9; "Mit jedem einzeln oder mit beidem zusammen", chat.txt:2089).
+- AC's install is unchanged by Space: no new dependency, peer, prompt, install
+  step, daemon or key in `@event4u/agent-config`; packed size and cold start
+  measured before Phase 1 (0.8) and again after 4.2, regression ≤ 5 % unless
+  the owner accepts more ("so einfach installierbar ist wie möglich … keinen
+  großen Unterschied zu jetzt", chat-b.md:9).
+- Nexus with both AC and Space shows more than with either alone (3.5); with
+  one missing it shows an install line and nothing fails ("Nexus ist besser
+  wenn man beides hat", chat-b.md:189).
 - Knowledge the owner released is available on the own server, both by sync
   (5.1) and by read-only query (6.2), and stays usable locally offline
   (chat.txt:1149).
@@ -251,6 +441,17 @@ Requires 0.6 showing the SSH spike works and 0.3 showing need.
 - Every Nexus text of Phases 3–6 is in every language (F13).
 - No listener, no automatic loading of `items/`, no agent write to `shared/`
   or to a repository's `agents/tmp/`.
+- A planted credential reaches no Space file, no Git object of any vault, no
+  generated file and no Nexus view, each test with a positive control (1.7,
+  4.1, 5.1, 5.3) (chat.txt:1077).
+- A session in project A receives no entry bound to project B, no private
+  entry and no entry of a vault this user has not installed (D10, 5.3)
+  (chat.txt:1077: "strikte Trennungen").
+- Private, project, product and team knowledge each have one home and one
+  binding; no header field decides who may read (D2-D4).
+- Nothing taken from one person's sessions, mail or chat leaves that person's
+  `items/` without their release (D11).
+- The four limits of D12 are in the contract and in every guide.
 
 ## Deferred, each with its trigger
 
@@ -259,10 +460,14 @@ Requires 0.6 showing the SSH spike works and 0.3 showing need.
 | Graph, index or retrieval into Space | a second consumer with a merged import (0.4) **and** a graph benchmark run that puts the graph arm ahead (AC) |
 | Context packs, context resolver, context inspector in Nexus | Phase 6 runs and a measured bottleneck |
 | Space window of its own | a named user without Nexus |
-| Search index in Space | list median above 200 ms on the owner's machine |
-| Block editor, SQLite, CRDT, team Space | a requirement the file format demonstrably cannot carry; AC stub `road-to-team-context` conditions |
+| Search index in Space | list median above 200 ms on the owner's machine; then an existing local Markdown search tool first |
+| Block editor, SQLite, CRDT, a hosted team service, roles or per-entry rights | a requirement the file format demonstrably cannot carry; AC stub `road-to-team-context` conditions |
 | 16-reader load test of the remote path | Phase 6 in use and 0.3 shows several remote sessions at once |
 | IDE plugin contract fixture | E5 = yes |
+| Encryption of a vault at rest | a named threat that disk encryption and separate OS accounts do not cover and that is not an agent in the owner's account |
+| One detector package for every product | the harness package exists; until then one fixture corpus, several callers |
+| Agents opening pull requests on a team vault | 7.5 shows delivery and flags people turned into entries |
+| Feeding AC's memory lookup or `ask` | AC serves its own knowledge there first and re-measures F19 |
 
 ## Kill register
 
@@ -274,23 +479,40 @@ Requires 0.6 showing the SSH spike works and 0.3 showing need.
 | Notes in the Nexus store | `NX:src/store/store.ts:14-16` |
 | "agent-config into the monorepo" as a phase here | done by `road-to-agent-config-in-the-platform.md` (F1) |
 | Platform foundation first (plugin system, SDK, event bus, identity) | no consumer before the first slice |
+| One Git repository for the whole Space home; `scope:` as privacy | F16 |
+| Audience or privacy class as a header field | F16; AC's own "storage location is the sharing policy" |
+| Space as a place for credentials, a secret zone or a password manager | D9; chat.txt:1077 |
+| An override that lets an agent store a detected credential | D9 |
+| Entries of every project of a repository in one session | F18, D10 |
+| Space text in memory lookup or `ask`; citation checks as freshness | F19; AC measured a dead citation as no evidence of a false claim (`AC:src/scripts/memory_eviction.ts:22-26`) |
+| A knowledge compiler or LLM-written wiki inside Space; a handed note becoming a reviewed repository page | F20 |
 
 ## Handovers
 
 | To | What |
 |---|---|
-| `road-to-one-platform-repo.md` | O5 row and "Not in this roadmap" point to E1 here; E2's answer rewrites the "No Agent Memory" line |
+| `road-to-one-platform-repo.md` | O5 row and "Not in this roadmap" point to E1 here (the "No Agent Memory" line was rewritten, `PL:agents/roadmaps/road-to-one-platform-repo.md:420-423`) |
 | `road-to-agent-config-in-the-platform.md` | pin council `responses/` and `live/` (F11) |
 | AC roadmaps (AC repository until 6.2) | 4.2, 5.2, 5.3; the `_lib` import ratchet and characterisation tests; the graph benchmark gate (`road-to-honest-graph-freshness`) |
+| `road-to-privacy-that-holds-in-every-product.md` | the store registry, the shared fixture corpus and the A/B isolation tests every product meets; Space's D9-D12 are its first consumer |
+| `road-to-paid-that-takes-nothing-back.md` | line 47 still calls Agent Memory dead; rewrite to the E2 answer |
+| `road-to-one-harness-under-every-product.md` | the detector and its fixture corpus as a harness part; Phase 8: mail and chat text is session-derived and local (D11, F21) |
+| AC `road-to-repo-knowledge-generated-not-written` (AC repository until 6.2) | a stable key per `gap:` line in its JSON output (0.2b, 3.5); the Space layer (5.3, if E8 = yes); session-derived text local only as the answer to its consent blocker |
+| AC `stubs/road-to-team-context.md` | E12 as the decision its fourth condition asks for |
 
 ## Risk register
 
 | Risk | Effect | Guard |
 |---|---|---|
 | "Memory" grows into a machine through the back door | AC's memory duplicated in Space | Deferred triggers; kill register |
-| Private notes travel unintended | leak | D7 on command only, remote set by the user, blocked-network test, E7 |
+| Private notes travel unintended | leak | vaults per audience (D4, D7); default personal vault without remote; publish copies one released entry; D12 stated |
 | A poisoned shared card steers agents | lasting misdirection | only the owner writes `shared/`; AC redaction; origin "Space" visible |
 | A third product for one maintainer | everything slows down | CLI and npm only; Phases 1–6 hang on measured demand (0.2, 0.3) |
 | Git conflicts put the owner off syncing | sync avoided | one file per entry; 5.1 tests the conflict case |
 | The restricted SSH key is mistaken for a sandbox | an agent runs more than intended | `NX:src/remote.ts:9-11` says it is not one; fixed command, own identity, 6.1 test |
 | AC-side steps edited from here before AC's 6.2 | overwritten by the next catch-up | Non-goals; 4.2/5.2 land in the AC repository until 6.2 |
+| A credential is written into a vault | leak that cannot be recalled once pushed | D9 guard on every write and pull; values never stored where a name and place suffice; rotation runbook (7.4) |
+| A reader thinks `items/` is secret | false safety | F17 and D12 in contract and guide |
+| The guard refuses honest notes | people stop writing | per-line false-positive mark by a person; hits named, never silent |
+| Space's and AC's guards drift apart | one passes what the other stops | one fixture file read by both tests (1.7); harness handover |
+| A colleague's or attacker's team entry steers agents | poisoning | agents only flag (7.3); host review; diff before accept; quarantine on a hit |
