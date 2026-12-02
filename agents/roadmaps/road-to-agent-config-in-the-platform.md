@@ -321,6 +321,7 @@ Until 6.3 has published, AC keeps releasing from its own repository; its
 | AC's own UI builds its tokens from `packages/theme` (owner: one theme engine for every surface) | 6.2 |
 | AC split into Nx sub-projects | 6.2, then only with declared edges and a 14-day shadow comparison |
 | AC consumes `packages/harness`; AC's own guard copy is deleted (`road-to-one-harness-under-every-product.md`) | 6.2 |
+| AC's store registry becomes its manifest under the platform store check (`road-to-privacy-that-holds-in-every-product.md` 1.3) | 6.2 |
 | Switch `engines >=22.14` | bridge release `X` shipped |
 | `engines >=24` everywhere | 2027-04-30 (Node 22 EOL) |
 

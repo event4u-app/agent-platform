@@ -7,8 +7,8 @@ tree_pin: 8b75cc0b1
 # Roadmap: one harness under every product
 
 > **Source:** `agents/tmp.old/inbox-2026-12-b/m3/` (owner transcript of
-> 2026-12-01 with two supplied plan series: a German `harness-roadmap` v1–v4
-> and an English `road-to-one-harness-under-every-product` v3/v6/v9/v10).
+> 2026-12-01 with two supplied plan series: a German one, `plan-a-r1..r4.md`,
+> and an English one, `plan-b-r1..r4.md` (its own versions v3/v6/v9/v10).
 > Owner, 2026-12-01: "ich will dass agent harness ein package in agent
 > platform wird"; "Nicht nur AC, sondern auch Agent Nexus, Agent Browser";
 > destructive actions "sollten 1-3 andere Agenten/Chats das ganze gegenprüfen";
@@ -384,6 +384,7 @@ Agent proposals unless marked owner. Ids are this file's.
 |---|---|
 | `harness-sandbox` over `@anthropic-ai/sandbox-runtime` (German series' isolated execution broker) | first unattended Nexus workflow, or O8 yes |
 | `harness-quarantine` as its own package | Agent Browser needs 8.1–8.2 |
+| The secret detector and its shared fixture corpus as a harness part; Phase 8 mail text treated as session-derived (`road-to-privacy-that-holds-in-every-product.md` D4, 3.2) | `packages/harness` exists (Phase 1) |
 | AC consumes `packages/harness`; its own copy deleted | `road-to-agent-config-in-the-platform.md` 6.2 |
 | Mutation testing (Stryker, Infection) for D3 calculation changes | 5.4 shows D3 misses on calculation cases |
 | Seat-account choice by headroom from shared usage data | `road-to-one-platform-repo.md` 6.3 (`packages/core`) |

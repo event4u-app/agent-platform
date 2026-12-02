@@ -432,7 +432,8 @@ now), the other did not, so R17 stands.
   work of this one: `road-to-one-harness-under-every-product.md`,
   `road-to-a-memory-that-travels-with-its-owner.md`,
   `road-to-a-solved-task-at-the-bare-price.md`,
-  `road-to-paid-that-takes-nothing-back.md`.
+  `road-to-paid-that-takes-nothing-back.md`, and (same day, later)
+  `road-to-privacy-that-holds-in-every-product.md`.
 - No history rewrite on import, and `agent-switch` is never deleted.
 
 ## Risk register

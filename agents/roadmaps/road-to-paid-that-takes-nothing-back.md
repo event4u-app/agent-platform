@@ -44,8 +44,10 @@ window opens.
   no `premium/` folder in this repository (T6).
 - No consumer telemetry for "active installations" (T3).
 - No own marketplace with checkout, revenue share or payouts.
-- No paid memory or knowledge product: Agent Memory is dead by owner statement
-  (`PL:agents/roadmaps/road-to-one-platform-repo.md:419-420`); Agent Space,
+- No paid memory or knowledge product in this roadmap. The 2026-11-24 "No
+  Agent Memory" ban was lifted on 2026-12-02 (E2 of
+  `road-to-a-memory-that-travels-with-its-owner.md`); a paid line for Space
+  would be a new owner question, not part of this roadmap. Agent Space,
   Agent Harness and Agent Browser do not exist in this tree (`ls PL:apps` →
   `agent-config`, `agent-nexus`, `agent-switch`), and Browser and a further
   product are open owner questions there (O3, O5).
@@ -82,7 +84,7 @@ Agent's calls, reversible; owner-reserved questions are Phase 0.
 |---|---|---|
 | C1 | Plan now or later? (`chat.txt:919`) | Plan now, build after the gate. "Now" is Phase 1 only; the larger "P0" of the supplied V3 plan (entitlement provider, capability resolver, metering schema, manifest commerce block) is not built: none of it has a consumer (T6), and a server-side check needs no client licence code. The owner may override (O11). |
 | C2 | What could be paid? (`chat.txt:6`) | Per product: AC — nothing (T1). Switch, Nexus — nothing local (T5). Platform — M1 hosted sync for Nexus between a user's own devices, end-to-end encrypted, self-hostable server; M2 an organisation contract (hosted org sync, onboarding, response times), per organisation, not per seat. M3 the registry lists, never sells. |
-| C3 | Which supplied plan wins where they differ? | The one consistent with T1–T14. The V3 plan states it did not audit the tree (`agent-platform-commerce-and-monetization-roadmap-v3.md:9`); its paths `packages/{config,harness,plugin-sdk,…}` do not exist. |
+| C3 | Which supplied plan wins where they differ? | The one consistent with T1–T14. The V3 plan states it did not audit the tree (`plan-a.md:9`); its paths `packages/{config,harness,plugin-sdk,…}` do not exist. |
 | C4 | Name of the sync service | Not "relay" (T11). Working name "sync service"; final name with O5's mark check. |
 | C5 | Where do the boundary lines live? | Existing roadmaps where they own the subject (edits below); this file holds only what none of them owns: Phase 0, the gate and the conditional build phases. |
 | C6 | Demand signal | Public signals only, on the T3 pattern; no in-app prompt, no tracking on the page. |
@@ -224,8 +226,9 @@ Starts when O1–O4, O9 and O10 are answered.
 5. No payment page, checkout or invoice exists while O2 or O5 is open.
 6. Any hosted service stores only ciphertext, never logins, and has a
    self-hosted path that works first (T2, 3.2, 3.3).
-7. Agent Memory, Browser and a software factory get no paid line here (owner
-   statements and open owner questions in `road-to-one-platform-repo.md`).
+7. Agent Space, Browser and a software factory get no paid line here (owner
+   statements and open owner questions in `road-to-one-platform-repo.md` and
+   `road-to-a-memory-that-travels-with-its-owner.md`).
 
 ## Stop rules
 
@@ -255,6 +258,8 @@ Starts when O1–O4, O9 and O10 are answered.
 - Prices beyond the O9 range; growth or conversion work.
 - Plugin runtime, harness, Space, Browser; this roadmap adds lines to theirs
   when they exist and builds none of them.
+- Any paid privacy control: whether one may ever exist is D6 of
+  `road-to-privacy-that-holds-in-every-product.md` (owner; proposal: never).
 
 ## Risk register
 
