@@ -141,6 +141,11 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          # A push (only where a host repository calls this workflow from its own
+          # push-triggered CI): the pinned base when one was pinned, else the
+          # commit before the push.
+          PINNED_BASE: ${{ env.RATCHET_BASE_REF }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
           # A merge-queue entry has no `base_ref`; its base is the `main` tip the
@@ -159,6 +164,10 @@ jobs:
             base="$QUEUE_BASE_SHA"
           elif [ -n "$BASE_REF" ]; then
             base="$(git merge-base "origin/$BASE_REF" HEAD)"
+          elif [ "$EVENT_NAME" = "push" ]; then
+            for c in "$PINNED_BASE" "$PUSH_BEFORE"; do
+              if [ -n "$c" ] && git cat-file -e "$c^{commit}" 2>/dev/null; then base="$c"; break; fi
+            done
           fi
           echo "merge_base=$base" >> "$GITHUB_OUTPUT"
           echo "merge-base: ${base:-<none — not a pull request>}"
@@ -302,9 +311,16 @@ jobs:
           # `git archive` is NOT used here, and that is deliberate: it honours
           # `export-ignore`, and `.gitattributes` marks paths this gate needs.
           # `git checkout-index` reads the object graph and knows nothing about it.
-          GIT_INDEX_FILE="$RUNNER_TEMP/payload-base-index" git read-tree "$base"
+          # From the repository root, with this directory's subtree: where the
+          # package sits in a subdirectory of a host repository, `$base` alone
+          # is the host's tree, and both commands limit themselves to the
+          # working directory's prefix. At the package's own root both are the
+          # plain form.
+          top="$(git rev-parse --show-toplevel)"
+          sub="$(git rev-parse --show-prefix)"
+          GIT_INDEX_FILE="$RUNNER_TEMP/payload-base-index" git -C "$top" read-tree "$base:$sub"
           GIT_INDEX_FILE="$RUNNER_TEMP/payload-base-index" \
-            git checkout-index -a --prefix="$out/"
+            git -C "$top" checkout-index -a --prefix="$PWD/$out/"
           rm -f "$RUNNER_TEMP/payload-base-index"
           # BOOTSTRAP: the base ref predates `--repo-root` until this change has
           # merged once. Fall back rather than fail, and say so loudly — a
@@ -349,7 +365,7 @@ jobs:
           def at_base(path):
               if not base:
                   return False
-              return subprocess.run(['git', 'cat-file', '-e', f'{base}:{path}'],
+              return subprocess.run(['git', 'cat-file', '-e', f'{base}:./{path}'],
                                     capture_output=True).returncode == 0
           live = []
           for r in rows:
