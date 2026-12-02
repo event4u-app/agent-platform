@@ -26,8 +26,8 @@
 //
 // Prints kind=… and base=…. With --pin (first-import and catch-up only) it
 // points refs/remotes/origin/<branch> and origin/main at that base, exports
-// CONFIG_DIFF_BASE through $GITHUB_ENV (with CONFIG_COMMIT_BASE, the base
-// for commit-range gates: see commitBase), and puts a git shim first on
+// CONFIG_DIFF_BASE and RATCHET_BASE_REF through $GITHUB_ENV (with
+// CONFIG_COMMIT_BASE, the base for commit-range gates: see commitBase), and puts a git shim first on
 // $GITHUB_PATH that re-pins both refs after any fetch, so a gate's own
 // `git fetch origin main` cannot take the base back. An ordinary pull request
 // changes nothing.
@@ -127,7 +127,9 @@ export function pin(root, base, branch, env = process.env, rangeBase = null) {
     { mode: 0o755 },
   );
   if (env.GITHUB_PATH) fs.appendFileSync(env.GITHUB_PATH, `${dir}\n`);
-  if (env.GITHUB_ENV) fs.appendFileSync(env.GITHUB_ENV, `CONFIG_DIFF_BASE=${base}\n${rangeBase ? `CONFIG_COMMIT_BASE=${rangeBase}\n` : ""}`);
+  // RATCHET_BASE_REF too: on a push of a merge commit AC's base resolver takes
+  // HEAD^1 before origin/main, and only this variable comes ahead of that.
+  if (env.GITHUB_ENV) fs.appendFileSync(env.GITHUB_ENV, `CONFIG_DIFF_BASE=${base}\nRATCHET_BASE_REF=${base}\n${rangeBase ? `CONFIG_COMMIT_BASE=${rangeBase}\n` : ""}`);
   return { refs, shim: path.join(dir, "git") };
 }
 

@@ -24,6 +24,8 @@
 // pull request that carries a sync-line join or catch-up it pins origin/main
 // and the base SHA to the previous import, so the files the import brings do
 // not count as new; the base SHA reaches AC's steps as env.CONFIG_DIFF_BASE.
+// A push to main runs it as well, from the commit before the push, so the merge
+// of such a pull request is measured the way the pull request was.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -108,9 +110,11 @@ const DIFF_SCOPED = /base\.sha|base_ref|base\.ref|origin\/main|merge-base|--base
 function diffBaseStep(doc) {
   return doc.createNode({
     name: DIFF_BASE_STEP,
-    if: "github.event_name == 'pull_request'",
+    // A push runs it too: the merge of a join pull request lands on main as a
+    // join, and measured from the commit before it every imported file is new.
+    if: "github.event_name == 'pull_request' || github.event_name == 'push'",
     "working-directory": ".",
-    env: { PR_BASE: BASE_SHA, PR_BRANCH: "${{ github.base_ref }}" },
+    env: { PR_BASE: "${{ github.event.pull_request.base.sha || github.event.before }}", PR_BRANCH: "${{ github.base_ref || github.ref_name }}" },
     run: 'node scripts/config-diff-base.mjs --base "$PR_BASE" --branch "$PR_BRANCH" --fetch --pin',
   });
 }
