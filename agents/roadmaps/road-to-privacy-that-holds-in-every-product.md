@@ -94,13 +94,13 @@ carries session-derived text into a tracked file.
 | D4 | One engine or two? | One. AC's two pattern sets (T2) converge on `secret_detector` with the privacy floor's extra classes as rules; the harness package owns it after 6.2. |
 | D5 | What is said about the rest? | Four limits in every product's docs: same-account shell, format-less passwords, pushed means rotated, push protection is plan-dependent and bypassable. |
 | D6 | Paid tiers | [~] **Owner.** Proposal: no privacy control is paid; `road-to-paid-that-takes-nothing-back.md` gets the line. |
-| D7 | A detected credential in a person's note: refuse or placeholder? | [~] **Owner.** Proposal: refuse with a masked preview in a person-facing write; placeholder only where an automated writer cannot refuse (hooks). |
+| D7 | A detected credential in a person's note: refuse or placeholder? | **Answered, owner 2026-12-02: refuse** (option 1). A person-facing write refuses and shows a masked preview; a placeholder only where an automated writer cannot refuse (hooks, see D9). Not chosen: always a placeholder (silently changes knowledge), warn only (stores the secret anyway). |
 | D8 | May session-derived text be in a tracked file? | [~] **Owner.** Proposal: no; AC's generator keeps it local (answer to its consent blocker). |
 | D9 | A guard hit on a hook write: silent or told? | [~] **Owner.** Proposal: told once per session, store name only, no value. |
 
 ## Phase 0 — Count and contain
 
-- [ ] **0.1 D6-D9 answered by the owner.**
+- [ ] **0.1 D6-D9 answered by the owner.** D7 answered 2026-12-02 (refuse); D6, D8, D9 open.
       verify: date and wording per row.
 - [ ] **0.2 What is in the stores today.** On the maintainer's machine, AC's
       detector over every AC registry store, tracked `agents/memory` files,
