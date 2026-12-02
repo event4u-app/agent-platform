@@ -259,6 +259,8 @@ export function makeContext(
         'github.event.pull_request.head.ref': facts.headRef,
         'github.event.pull_request.number': facts.prNumber,
         'github.event.merge_group.base_sha': '',
+        // Set on a push only; a mirrored pull-request run has none.
+        'github.event.before': '',
         'runner.os': process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux',
         'runner.temp': facts.runnerTemp,
     };
