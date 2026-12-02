@@ -45,7 +45,7 @@ jobs:
           # the shallow-default single commit.
           fetch-depth: 0
       - name: agent-config diff base (sync-line joins)
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        if: (github.event_name == 'pull_request') && (github.event_name == 'pull_request' || github.event_name == 'push')
         working-directory: .
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

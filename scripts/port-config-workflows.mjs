@@ -107,12 +107,15 @@ const DIFF_SCOPED = /base\.sha|base_ref|base\.ref|origin\/main|merge-base|--base
  * files the import brings do not all count as new. An ordinary pull request
  * changes nothing.
  */
-function diffBaseStep(doc) {
+function diffBaseStep(doc, checkoutIf) {
+  // A push runs it too: the merge of a join pull request lands on main as a
+  // join, and measured from the commit before it every imported file is new.
+  // Never where its checkout did not run: a PR-only checkout leaves a push
+  // run without scripts/ to start.
+  const events = "github.event_name == 'pull_request' || github.event_name == 'push'";
   return doc.createNode({
     name: DIFF_BASE_STEP,
-    // A push runs it too: the merge of a join pull request lands on main as a
-    // join, and measured from the commit before it every imported file is new.
-    if: "github.event_name == 'pull_request' || github.event_name == 'push'",
+    if: checkoutIf == null ? events : `(${unwrap(String(checkoutIf))}) && (${events})`,
     "working-directory": ".",
     env: { PR_BASE: "${{ github.event.pull_request.base.sha || github.event.before }}", PR_BRANCH: "${{ github.base_ref || github.ref_name }}" },
     run: 'node scripts/config-diff-base.mjs --base "$PR_BASE" --branch "$PR_BRANCH" --fetch --pin',
@@ -320,7 +323,7 @@ export function port(name, source) {
     if (cls !== "dispatch" && !job.has("container") && !/windows/.test(String(job.get("runs-on"))) && DIFF_SCOPED.test(YAML.stringify(job))) {
       const seq = job.get("steps", true);
       const at = isSeq(seq) ? seq.items.findIndex((st) => isMap(st) && /^actions\/checkout@/.test(String(st.get("uses") ?? ""))) : -1;
-      if (at >= 0) seq.items.splice(at + 1, 0, diffBaseStep(doc));
+      if (at >= 0) seq.items.splice(at + 1, 0, diffBaseStep(doc, seq.items[at].get("if")));
     }
     if (cls !== "dispatch") continue;
     const needs = job.get("needs");

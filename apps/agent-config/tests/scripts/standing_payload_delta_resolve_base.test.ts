@@ -29,7 +29,10 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 /** Runs the step's script the way the runner would, with the given event context as env. */
-function runResolve(cwd: string, ctx: { event: string; baseRef: string; queueBase: string }): string {
+function runResolve(
+    cwd: string,
+    ctx: { event: string; baseRef: string; queueBase: string; before?: string; pinned?: string },
+): string {
     const step = resolveStep();
     expect(step.run).toBeDefined();
     expect(step.run).not.toMatch(/\$\{\{/);
@@ -39,6 +42,8 @@ function runResolve(cwd: string, ctx: { event: string; baseRef: string; queueBas
         'github.event_name': ctx.event,
         'github.base_ref': ctx.baseRef,
         'github.event.merge_group.base_sha': ctx.queueBase,
+        'github.event.before': ctx.before ?? '',
+        'env.RATCHET_BASE_REF': ctx.pinned ?? '',
     };
     const env: Record<string, string> = { ...process.env, GITHUB_OUTPUT: outFile } as Record<string, string>;
     for (const [name, expr] of Object.entries(step.env ?? {})) {
@@ -73,6 +78,20 @@ describe('standing-payload-delta — Resolve merge-base', () => {
 
     it('resolves the queue base on a merge_group entry, where base_ref is empty', () => {
         expect(runResolve(repo, { event: 'merge_group', baseRef: '', queueBase: mainSha })).toBe(mainSha);
+    });
+
+    // A host repository that calls this workflow from its push-triggered CI.
+    it('resolves the commit before a push', () => {
+        expect(runResolve(repo, { event: 'push', baseRef: '', queueBase: '', before: mainSha })).toBe(mainSha);
+    });
+
+    it('prefers the pinned base on a push that carries one', () => {
+        const pinned = git(repo, 'rev-parse', 'HEAD');
+        expect(runResolve(repo, { event: 'push', baseRef: '', queueBase: '', before: mainSha, pinned })).toBe(pinned);
+    });
+
+    it('stays empty on a push that created the branch', () => {
+        expect(runResolve(repo, { event: 'push', baseRef: '', queueBase: '', before: '0'.repeat(40) })).toBe('');
     });
 
     it('stays empty on a manual dispatch', () => {
