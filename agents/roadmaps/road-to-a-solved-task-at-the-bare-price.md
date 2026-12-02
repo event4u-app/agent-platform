@@ -15,6 +15,12 @@ tree_pin: 8b75cc0b1
 > augment, wie es aussieht". 2026-12-02: "Können wir noch andere Dinge von
 > github.com/augmentcode für uns nutzen?"
 >
+> **Second source:** `agents/tmp.old/inbox-2026-12-c/x/` (2026-12-02): the
+> augmentcode-org scan (`annex-1.md`), the claim-check annex with two corrected
+> rows (`annex-2.md`, supersedes the 2026-12-01 annex in 0.1), and a tool-name
+> proposal (`plan-f.md`) folded into Phase 3. Rechecked at `main@08f5f49c7`; no
+> `AC:` file changed since the pin.
+>
 > **Pins:** `event4u-app/agent-platform` `main@8b75cc0b1`. `PL:` prefixes
 > `file:line` at that pin; `AC:` prefixes paths under `PL:apps/agent-config/`.
 
@@ -47,8 +53,8 @@ Nexus-side and owner-side steps.
 | F9 | Request-level routing, MITM and login brokering are permanent Nexus non-goals. | `PL:apps/agent-nexus/NON-GOALS.md:18`, `:41`, `:65` |
 | F10 | Nexus drives any ACP agent; no remote path starts or ends a session; its engine protocol is one integer. | `PL:apps/agent-nexus/src/agents.ts:7`; `PL:apps/agent-nexus/src/remote.ts:14-15`; `PL:apps/agent-nexus/src/protocol/messages.ts:8` |
 | F11 | Per-turn cost reaches Nexus only from Claude transcripts; Codex and ACP turns carry `costUsd: null`. Nexus' usage engine reads subscription utilisation, not dollars. | `PL:apps/agent-nexus/src/timeline/claude.ts:230`; `PL:apps/agent-nexus/src/timeline/codex.ts:84`; `PL:apps/agent-nexus/src/bridge/acp-bridge.ts:250`; `PL:apps/agent-nexus/src/usage.ts:1-8` |
-| F12 | Hook tool-name sets match exact names and hold Augment's old names and Claude's capitalised ones, not lowercase `edit`/`write`; Augment's dispatcher always exits 0. | `AC:src/scripts/roadmap_progress_hook.ts:189-198`; `AC:src/scripts/minimal_safe_diff_hook.ts:51-62`; `AC:src/scripts/hooks/augment-dispatcher.sh:20` |
-| F13 | `ac-researcher` has no Bash and no MCP tool; the graph is reachable as CLI and as MCP `graph_*` tools. | `AC:src/subagents/ac-researcher.md:9-15`; `AC:src/scripts/mcp_server/graph_tools.ts:244-526` |
+| F12 | Hook tool-name sets match exact names: five sets in four concerns hold Augment's 0.x names (`str-replace-editor`, `save-file`, `launch-process`, …) and Claude's capitalised ones; none holds lowercase `bash`, `edit` or `write`. No shared per-host table exists; the sets are kept in step by comment. Augment binds 16 concerns to `pre_tool_use` and 15 to `post_tool_use`. Augment's trampoline always exits 0. | `AC:src/scripts/before_complete_hook.ts:142-152`, `:416-429`; `AC:src/scripts/roadmap_progress_hook.ts:189-198`; `AC:src/scripts/minimal_safe_diff_hook.ts:52-67`; `AC:src/scripts/pr_url_reminder_hook.ts:39-46`; `AC:src/scripts/hook_manifest.yaml:1842-1843`; `AC:src/scripts/hooks/augment-dispatcher.sh:20`, `:65` |
+| F13 | `ac-researcher` has no Bash and no MCP tool, while the read-only-turn rule names `code-graph ask` as a read-only action. The graph is a CLI verb and MCP `graph_*` tools on the kernel server; the stdio-lite server lists two tools, neither of them the graph. | `AC:src/subagents/ac-researcher.md:9-15`; `AC:src/rules/context-hygiene.md:103`; `AC:src/scripts/mcp_server/graph_tools.ts:244-617`, `AC:src/scripts/mcp_server/tools.ts:59`, `:1204`; `AC:src/cli/mcp/dispatch.ts:10-13` |
 | F14 | rtk is already measured here at 33.3 %. | `AC:internal/bench/rtk-savings/RESULTS.md:28` |
 | F15 | No `packages/context-engine` and no Agent Space exist; `packages/` holds `theme` only. | `ls PL:packages` |
 
@@ -70,14 +76,38 @@ Nexus-side and owner-side steps.
       machine (R18 of `road-to-one-platform-repo.md`): what Augment offers,
       what it does that we do not, what it charges, each row labelled vendor
       claim / verified / unverifiable.
-      verify: `agents/evidence/augment-2026-12/` holds the analysis, the annex
-      and a gap table whose every "we have" row cites a path from the table above.
-- [~] **0.2 The augmentcode-org scan of 2026-12-02** (owner question of that
-      day). The chat names `annex-augmentcode-org-2026-12-02.md` and
-      `road-to-tool-names-the-host-still-uses.md`; neither was supplied.
-      Owner: supply them, or have the scan redone.
-      verify: the annex exists in 0.1's folder; its per-repo licence table is
-      cited by Phase 3.
+      verify: `agents/evidence/augment-2026-12/` holds the analysis, the
+      corrected annex (`agents/tmp.old/inbox-2026-12-c/x/annex-2.md`, not the
+      2026-12-01 version), the org scan (`…/annex-1.md`) and a gap table whose
+      every "we have" row cites a path from the table above.
+- [x] **0.2 The augmentcode-org scan of 2026-12-02**, supplied by the owner in
+      `agents/tmp.old/inbox-2026-12-c/x/annex-1.md`. Answer, per repository, all
+      external and unverifiable offline (licences as the scan reports them, not
+      checked here):
+      - **Nothing reusable as code.** Proprietary: `auggie` (docs and examples,
+        no CLI source). No licence: `context-engine-plugin`, `autoresearch-ads`,
+        `integrations`, `product-health-dashboard`, `usage-analytics`,
+        `augment-repo-wrapped`. MIT but bound to Augment's backend or CLI:
+        `context-connectors`, `augment-agent`, `augment-action`, `review-pr`,
+        `describe-pr`, `auggie-zed-extension`. MIT, no defect here to answer:
+        `code-review-best-practices`; `augment-swebench-agent` (selection is
+        already here: `AC:src/domains/engineering-base/arena/`,
+        `AC:src/domains/engineering-base/judge/bracket/`). Own licence, unread:
+        `augment.vim`.
+      - **Third-party under Augment's name (14):** `elasticsearch`, `rtk`,
+        `DeeperSpeed`, `sandbox-infra`, `SWE-bench`, `environments`,
+        `TransformerEngine`, `flash-attention`, `apex`, `orb-go`,
+        `disposable-email-domains`, `docker-credential-gcr-v2`, `rules_jsonnet`,
+        `go-jsonnet`. Use the original if ever needed.
+      - **Useful as a mirror:** the 1.x guide's tool rename (Phase 3), the
+        plugin's retrieval delivery form (3.6), and the only public factory
+        definition (`autoresearch-ads/experts/`), read as input to O8.
+      verify: done — 30 of 33 repositories answered; the three on the second
+      listing page are 0.3.
+- [ ] **0.3 The three unlisted repositories.** The scan could not load the
+      org's second listing page.
+      verify: their three names, each with licence and a one-line disposition,
+      appended to 0.2; or the owner accepts 30 of 33 (closes AC-4 either way).
 
 ## Phase 1 — Cost as a registered endpoint (AC repository)
 
@@ -112,15 +142,50 @@ Nexus-side and owner-side steps.
 
 ## Phase 3 — Defects the org scan surfaced (AC repository)
 
-- [ ] **3.1 Capture a real Auggie 1.x hook payload** before changing anything
-      (O6 decides whether the host is followed at all).
-      verify: a transcript-backed note naming the tool-name field and its values.
-- [ ] **3.2 Tool-name sets learn the names 3.1 observed**, test first, in every
-      exact-name set of F12.
-      verify: a test feeding the captured payload goes red before, green after; `rg` for the old set lists every file touched.
-- [ ] **3.3 Researcher and graph**: record whether `ac-researcher` should be
-      granted `graph_*` (F13), as input to 2.1's arm design. No grant before 2.2 reads.
-      verify: a line in 2.1's registration naming the delivery form.
+Filed in AC as the third arrival on
+`AC:agents/roadmaps/stubs/road-to-host-capabilities-observed-per-leg-and-slot.md`
+(same gate: a real session on a non-Claude host). O6 is read first; "retire"
+keeps 3.1 as the record of why and drops 3.2–3.5. Source:
+`agents/tmp.old/inbox-2026-12-c/x/plan-f.md`. The rename itself (1.x calls its
+tools `read`, `edit`, `write`, `grep`, `find`, `bash`; matchers keep the old names
+during the preview; the payload name is undocumented; 1.x is the `preview`
+channel) is a vendor-document claim, unverifiable here.
+
+- [ ] **3.1 Capture real Auggie 1.x hook payloads** before changing anything: on
+      `@augmentcode/auggie@preview`, one session that reads, edits, creates a file
+      and runs a shell command with the package's hooks installed; keep the raw
+      `PreToolUse` and `PostToolUse` payloads.
+      verify: a fixture directory with one payload per tool kind and the CLI
+      version in its name, and a note naming the tool-name field, its values, and
+      whether a changed-files field is present (no hook script reads one today:
+      `rg 'changed_files|changedFiles' AC:src/scripts/hooks AC:src/scripts/*_hook.ts` → 0).
+- [ ] **3.2 Failing tests first, for the five sets of F12.** Each test feeds a
+      captured payload and expects the concern to recognise it.
+      verify: red at the pin for every kind whose captured name is not in its
+      set; if all are green, F12's defect is struck with the fixtures as
+      evidence and 3.3–3.5 are dropped.
+- [ ] **3.3 One per-host name table**, only if 3.2 is red. None exists (the
+      only shared name sets are Claude's dispatch names,
+      `AC:src/scripts/hooks/orchestration_record_hook.ts:86`); the five sets read
+      it. No alias row without a captured payload
+      (`AC:src/scripts/hook_manifest.yaml:2048-2051`).
+      verify: 3.2's tests green; each Augment tool name occurs in one source file.
+- [ ] **3.4 Every concern Augment binds, not only four:** the 16 `pre_tool_use`
+      and 15 `post_tool_use` concerns of F12, each with how it reads the tool
+      name, run against the fixtures.
+      verify: a table in the PR — concern, match method, result per fixture — no
+      row "not checked".
+- [ ] **3.5 A version canary** (only if O6 is "follow"): a check that reds when
+      a supported host's CLI reports a major version no fixture covers.
+      verify: red on a stub one major above the newest fixture.
+- [ ] **3.6 Researcher and graph:** record whether `ac-researcher` is shell-less
+      and MCP-less by design with the graph out of reach, or gets a narrow path
+      to `graph_*` (F13), and whether 2.1's graph arm is "the main agent calls the
+      verb" or "a retrieval worker on a lower tier calls it and returns
+      locations" (the vendor plugin's form, per the scan — unverifiable here). No
+      grant before 2.2 reads.
+      verify: one line in 2.1's registration naming the delivery form, and one
+      decision line in the AC roadmap that owns `AC:src/subagents/`.
 
 ## Phase 4 — Nexus side (this repository)
 
@@ -138,13 +203,18 @@ Nexus-side and owner-side steps.
 - [~] **O3** Phase 1 home: here-tracked AC roadmap, or `AC:agents/roadmaps/later/road-to-reach-cost-primary-bench.md`.
 - [~] **O4** Is owning an agent loop on the table at all?
 - [~] **O5** Retrieval gate: more tasks, a third arm, or a council decision.
-- [~] **O6** Augment/Auggie as a host: follow 1.x, freeze at 0.x, or retire (retire drops 3.1–3.2).
+- [~] **O6** Augment/Auggie as a host: follow 1.x, freeze at 0.x with a version
+      ceiling the install reports, or retire (retire keeps 3.1, drops 3.2–3.5).
+      The scan reports the CLI sold to Harness on 2026-10-08 (unverifiable here).
 - [~] **O7** Monetisation: the analysis proposes 0/19/99/299 € tiers and a
       marketplace; the competitor's model is a 40 % fee on model usage, which
       F9 rules out. Whether any price work starts, and when.
 - [~] **O8** Software factory (event-started agents, webhooks): stays with O5
       and O6 of `road-to-one-platform-repo.md`; the analysis' "not a separate
-      product" contradicts the owner's earlier "als weiteres Produkt".
+      product" contradicts the owner's earlier "als weiteres Produkt". Input:
+      the scan's reading of `autoresearch-ads/experts/` — propose / approve /
+      execute as separate units, but approval and write scope only in prompt
+      text, no budget field (`agents/tmp.old/inbox-2026-12-c/x/annex-1.md` § 4).
 - [~] **O9** A source-level audit of Intent's daemon and protocol as its own task.
 
 ## Acceptance criteria
@@ -152,7 +222,7 @@ Nexus-side and owner-side steps.
 - [ ] AC-1: the owner's three questions (what Augment offers, what it can that we cannot, what it charges) are answered in 0.1 with every claim labelled.
 - [ ] AC-2: Intent is nowhere in this roadmap or its evidence filed as an Augment product (E1).
 - [ ] AC-3: the analysis went through three loops and ended in this roadmap; the loops are kept in 0.1.
-- [ ] AC-4: the augmentcode-org question has an answer per repository (0.2).
+- [ ] AC-4: the augmentcode-org question has an answer per repository (0.2: 30 of 33; 0.3: the remaining three or the owner's acceptance).
 - [ ] AC-5: a pre-registered cost reading exists and was read once (1.2/1.3).
 - [ ] AC-6: retrieval and tier each have a verdict that is not GATED or underpowered, or the owner declined their budget.
 - [ ] AC-7: no file under `apps/agent-config/` is changed from this repository before 6.2; AC steps arrive by catch-up.
@@ -162,6 +232,7 @@ Nexus-side and owner-side steps.
 
 - A context-engine package, Agent Space, a model router, a harness fork, a factory, pricing or a marketplace — each is D1–D3 or an owner decision.
 - Any GUI work.
+- Auggie as an Agent Nexus suggestion: all four suggestions carry an open licence (`PL:apps/agent-nexus/src/agents.ts:74-79`), Auggie's is proprietary. Not proposed.
 
 ## Risk register
 
@@ -171,4 +242,4 @@ Nexus-side and owner-side steps.
 | Cutting cost lowers the pass rate | cheap and wrong | D4 |
 | Chasing a vendor number | targets on another corpus | D6 |
 | AC steps written here before the cutover | catch-up conflicts | D5, AC-7 |
-| Auggie changes again under Harness | tool-name fix goes stale | 3.1 captures first; O6 |
+| Auggie changes again under Harness | tool-name fix goes stale | 3.1 captures first; 3.5 canary; O6 |
