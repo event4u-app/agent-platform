@@ -8,10 +8,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils.js";
-import { Activity, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
+import { Activity, Network, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
 import { Button, IconButton } from "../ui/Button.js";
 import { Kbd } from "../ui/Typography.js";
 import type { ActivityEvent, IdentityColor, ToolEntry } from "../vm/types.js";
+import type { SwarmStart } from "./swarm.js";
+import { t } from "../i18n/index.js";
 import { DecisionSheet, EndDialog, NewSessionDialog, thinkingFor, type MoveHow, type NewSessionFacts, type NewSessionPlan, type SheetMove, type SheetSession } from "./dialogs.js";
 import { Shell, useFrame, type PageId } from "./frame.js";
 import { LimitsPopover, LimitsStrip, RoomLeft, type LimitAccount } from "./limits.js";
@@ -137,6 +139,8 @@ export interface V3Slots {
   deliberation?: { global: () => ReactNode; chip: (key: string) => ReactNode };
   /** `onSession`: back to the session the board belongs to (its chat or terminal). */
   board?: (key: string, focus?: string, onSession?: () => void) => ReactNode;
+  /** The Swarms page (owner, 2026-12-02): it reads and compares swarms itself. Absent: no Swarms page and no New swarm view. */
+  swarms?: (nav: { onNew: () => void; open: (key: string) => void; exists: (key: string) => boolean }) => ReactNode;
   /** The 2.11 settings screens v3 keeps, by section. */
   /** `nav.accountsPools` opens Accounts › pools from a settings section. */
   settings: (section: SettingsSection, nav: { accountsPools: () => void }) => ReactNode;
@@ -153,6 +157,8 @@ export type V3Action =
   /** `updates`: the tool-update items in the queue, held by the app (the CLI does not know them). */
   | { type: "needs-later-all"; updates?: { id: string; version: string }[] }
   | { type: "start"; plan: NewSessionPlan }
+  /** New swarm: every member starts hosted with the message. */
+  | { type: "swarm-start"; swarm: SwarmStart }
   /** The New-session dialog changed (null: it closed without starting). */
   | { type: "start-draft"; plan: NewSessionPlan | null }
   | { type: "move"; how: MoveHow; moves: SheetMove[] }
@@ -205,6 +211,13 @@ const PAGE_TAB: Record<PageId | "sessions-table", { label: string; icon: ReactNo
   arenas: { label: "Arenas", icon: <Swords className="size-3.5" /> },
   councils: { label: "Councils", icon: <Users className="size-3.5" /> },
   panels: { label: "Panels", icon: <Gavel className="size-3.5" /> },
+  // Read when drawn, so a language switch reaches the tab too.
+  swarms: {
+    get label() {
+      return t("swarm.stripe");
+    },
+    icon: <Network className="size-3.5" />,
+  },
 };
 const RUN_KIND = { arenas: "arena", councils: "council", panels: "panel" } as const;
 
@@ -296,6 +309,8 @@ export function V3Window({
   const [strip, setStrip] = useState<TabState>(EMPTY_TABS);
   const sessionTabs = strip.order.filter((id) => !isPageTab(id));
   const [active, setActive] = useState<string | null>(null);
+  // Which view the New-session dialog opens on: New swarm from the Swarms page.
+  const [newMode, setNewMode] = useState<"session" | "swarm">("session");
   const [overlay, setOverlay] = useState<null | "palette" | "inbox" | "history" | "new" | "sessions-menu" | { listView: number } | { switcher: number } | { limits: string } | { model: string; x: number; chip: "model" | "thinking"; at?: "limits" } | { decide: string } | { menu: string; at?: Anchor; moved?: BarChipId[] } | { end: string } | { openin: string; at?: Anchor } | { tabMenu: string; x: number; y: number } | { rowMenu: string; x: number; y: number } | { pageMenu: string; x: number; y: number }>(null);
   const [accountsView, setAccountsView] = useState<AccountsView>("accounts");
   // The start dialog opened from an account's New session (owner, 2026-11-26): that account and its tool picked.
@@ -748,6 +763,7 @@ export function V3Window({
     // 8.6: the table in the sidebar's order (its sort), ended sessions after it.
     if (p === "sessions-table") return <AllSessionsPage key={tableTab.n} status={tableTab.status} sessions={data.table} order={sortLive(data.sessions, sortBy, lastActiveOf).map((row) => row.key)} group={tableGroup ?? (groupBy === "project" ? "project" : "none")} onGroup={setTableGroup} nowMs={data.nowMs} onOpen={openSession} batch={batch} />;
     if (p === "tools") return slots.tools;
+    if (p === "swarms") return slots.swarms?.({ onNew: () => (setNewMode("swarm"), setOverlay("new")), open: openSession, exists: (key) => data.sessions.some((r) => r.key === key) }) ?? null;
     if (p === "live") return <LivePage sessions={data.sessions} bar={data.bar} runs={runs} nowMs={data.nowMs} onOpen={openSession} read={slots.conversation} />;
     if (p === "arenas" || p === "councils" || p === "panels") return <RunsPage key={p} kind={RUN_KIND[p]} rows={runs} onOpen={(id, r) => (id.startsWith("board:") ? openBoard?.(id) : openSession(r.sessionKey))} />;
     return (
@@ -1200,7 +1216,16 @@ export function V3Window({
           focusedId={focusedNeed} nowMs={data.nowMs} always={(n) => !!data.chatHere?.(n.subject)} onVerb={(n) => (closeInbox(), onVerb(n))} onAllLater={() => (closeInbox(), act({ type: "needs-later-all", updates: needs.filter((n) => n.kind === "update").map((n) => ({ id: n.id, version: n.version })) }))} />
       </Anchored>
     ) : overlay === "new" ? (
-      <NewSessionDialog key={`${data.newSession.initial.folder}|${startPreset?.account ?? ""}`} initial={startPreset ?? data.newSession.initial} facts={data.newSession.facts} onClose={() => (close(), setStartPreset(null), act({ type: "start-draft", plan: null }))} onChange={(plan) => act({ type: "start-draft", plan })} onStart={(plan) => (close(), setStartPreset(null), act({ type: "start", plan }))} />
+      <NewSessionDialog
+        key={`${data.newSession.initial.folder}|${startPreset?.account ?? ""}`}
+        initial={startPreset ?? data.newSession.initial}
+        facts={data.newSession.facts}
+        initialMode={newMode}
+        onClose={() => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }))}
+        onChange={(plan) => act({ type: "start-draft", plan })}
+        onStart={(plan) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start", plan }))}
+        {...(slots.swarms ? { swarm: { onStart: (swarm: SwarmStart) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), act({ type: "swarm-start", swarm }), openPage("swarms")) } } : {})}
+      />
     ) : decision ? (
       <DecisionSheet {...decision} afterTurnWhy={down ? AFTER_TURN_DOWN_WHY : null} room={<RoomLeft accounts={data.limits.filter((a) => a.tool === (decision.tool ?? data.limits.find((l) => l.name === decision.account)?.tool))} nowMs={data.nowMs} />} onClose={close} onKeep={() => (close(), act({ type: "keep-account", account: decision.account, ...(decision.tool ? { tool: decision.tool } : {}) }))} onDecide={(how, moves) => (close(), act({ type: "move", how, moves }))} />
     ) : overlay && typeof overlay === "object" && "switcher" in overlay ? (
@@ -1360,6 +1385,7 @@ export function V3Window({
       inboxOpen={overlay === "inbox"}
       historyOpen={overlay === "history"}
       running={runningCounts(runs)}
+      swarms={!!slots.swarms}
       working={liveOrder(data.sessions).filter((s) => statusGroup(s) === "Running").length}
       activePage={active?.startsWith("page:") ? active.slice(5) : null}
       onPageMenu={(id, at) => setOverlay({ pageMenu: id, ...shellPoint(at) })}

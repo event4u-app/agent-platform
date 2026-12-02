@@ -15,6 +15,7 @@ import { AppLogo } from "../ui/AppLogo.js";
 import { Button, IconButton } from "../ui/Button.js";
 import { Kbd } from "../ui/Typography.js";
 import { Marker } from "./kit.js";
+import { t } from "../i18n/index.js";
 
 export interface InboxPill {
   count: number;
@@ -183,7 +184,7 @@ export function Stripe({
 }
 
 /** Left stripe: Sessions is the tool window; the rest open as page tabs. */
-export function leftItems(needsYouHidden: boolean, running: Record<RunKind, number> = { arena: 0, council: 0, panel: 0 }, working = 0): StripeItem[] {
+export function leftItems(needsYouHidden: boolean, running: Record<RunKind, number> = { arena: 0, council: 0, panel: 0 }, working = 0, swarms = false): StripeItem[] {
   return [
     { id: "sessions", label: "Sessions  ⌘B", icon: <ListTree />, dot: needsYouHidden },
     { id: "library", label: "Library", icon: <Library /> },
@@ -195,6 +196,8 @@ export function leftItems(needsYouHidden: boolean, running: Record<RunKind, numb
     // Bottom (owner, 2026-11-25): what runs across sessions, each with its running count — Live sessions
     // (owner, 2026-11-30: above Councils, the sessions working now), Councils, Arenas, Panels.
     { id: "live", label: "Live sessions", icon: <Activity />, badge: working, bottom: true },
+    // Swarms (owner, 2026-12-02): above the councils, arenas and panels that compare them.
+    ...(swarms ? [{ id: "swarms", label: t("swarm.stripe"), icon: <Network />, bottom: true }] : []),
     { id: "councils", label: "Councils", icon: <Users />, badge: running.council, bottom: true },
     { id: "arenas", label: "Arenas", icon: <Swords />, badge: running.arena, bottom: true },
     { id: "panels", label: "Panels", icon: <Gavel />, badge: running.panel, bottom: true },
@@ -211,7 +214,7 @@ export function rightItems(blocker: boolean, changesNote: string | null = null):
 }
 
 export type RightWindow = "summary" | "changes" | "children";
-export type PageId = "library" | "accounts" | "tools" | "settings" | "live" | "arenas" | "councils" | "panels";
+export type PageId = "library" | "accounts" | "tools" | "settings" | "live" | "arenas" | "councils" | "panels" | "swarms";
 
 /**
  * Which tool windows are open. The Sessions window shows by default; clicking
@@ -255,6 +258,7 @@ export function Shell({
   historyOpen,
   running,
   working,
+  swarms,
   activePage,
   onPageMenu,
   status,
@@ -281,6 +285,8 @@ export function Shell({
   running?: Record<RunKind, number>;
   /** Sessions working now: the Live sessions badge. */
   working?: number;
+  /** The Swarms page exists: its stripe button shows. */
+  swarms?: boolean;
   /** The page tab in front, so its stripe button reads as pressed. */
   activePage?: string | null;
   /** Right click on a left-stripe page button (or on Settings): Open, Open in new tab. */
@@ -295,7 +301,7 @@ export function Shell({
     <div data-v3-shell className="relative flex h-full min-h-0 flex-col bg-ac-frame">
       <TitleBar health={health} inbox={frame.sessionsShown ? null : inbox} inboxOpen={inboxOpen} notifications={inbox.count} historyOpen={historyOpen} onSettingsMenu={onPageMenu && ((at) => onPageMenu("settings", at))} {...actions} />
       <div className={cn("flex min-h-0 flex-1", !status && "pb-1.5")}>
-        <Stripe side="left" items={leftItems(!frame.sessionsShown && needsYou, running, working)} active={[...(frame.sessionsShown ? ["sessions"] : []), ...(activePage && ["live", "arenas", "councils", "panels"].includes(activePage) ? [activePage] : [])]} onSelect={frame.selectLeft} onMenu={onPageMenu} />
+        <Stripe side="left" items={leftItems(!frame.sessionsShown && needsYou, running, working, swarms)} active={[...(frame.sessionsShown ? ["sessions"] : []), ...(activePage && ["live", "swarms", "arenas", "councils", "panels"].includes(activePage) ? [activePage] : [])]} onSelect={frame.selectLeft} onMenu={onPageMenu} />
         {/* The gap runs between the islands only: the stripes keep their icons as close to them as before. */}
         <div className="flex min-h-0 min-w-0 flex-1 gap-1.5">
           {frame.sessionsShown && <Island>{sessionsWindow}</Island>}

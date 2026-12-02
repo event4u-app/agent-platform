@@ -59,6 +59,22 @@ export function forgetManagedSession(name: string, file: string = TMUX_STATE): v
 
 // ---------- pure argv builders ----------------------------------------------
 
+/**
+ * tmux reads its own command line before the program gets it: an argument that
+ * ends in `;` ends the tmux command there (the `;` is dropped), and `\;` stands
+ * for a literal `;`. So an argument ending in `;` (a prompt with a code snippet)
+ * gets a `\` before that last `;`. Pure.
+ */
+export function tmuxArg(a: string): string {
+  return a.endsWith(";") ? `${a.slice(0, -1)}\\;` : a;
+}
+
+/** tmux expands `#{…}` and `#(…)` (a shell job) in a start directory; `##` is a literal `#`. Pure. */
+export function tmuxDir(dir: string): string {
+  return dir.replace(/#/g, "##");
+}
+
+
 /** `tmux new-session -A -s <name> -e VAR=dir -- <cmd...>` — attach-or-create a
  *  named session with the profile env exported into it. */
 export function newSessionArgs(name: string, envVar: string, dir: string, cmd: string[], extraEnv: Record<string, string> = {}): string[] {
@@ -72,7 +88,7 @@ export function newSessionArgs(name: string, envVar: string, dir: string, cmd: s
  *  pane down when the CLI is the pane's own command. Without `-c` tmux starts
  *  in the pane's original folder, not the one the folder trust was carried for. */
 export function respawnPaneArgs(target: string, cwd: string, envVar: string, dir: string, cmd: string[], extraEnv: Record<string, string> = {}): string[] {
-  return ["respawn-pane", "-k", "-t", target, "-c", cwd, "-e", `${envVar}=${dir}`, ...envPairs(extraEnv), "--", ...cmd];
+  return ["respawn-pane", "-k", "-t", target, "-c", tmuxDir(cwd), "-e", `${envVar}=${dir}`, ...envPairs(extraEnv), "--", ...cmd];
 }
 
 function envPairs(env: Record<string, string>): string[] {

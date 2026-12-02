@@ -2083,6 +2083,57 @@ export interface PoolProposal {
   exists: boolean;
 }
 
+/** One member of a swarm as `swarm list --json` gives it. */
+export interface SwarmMemberJson {
+  tool: "claude" | "codex";
+  model: string;
+  effort: string;
+  account: string | null;
+  state: "planned" | "started" | "failed";
+  key?: string;
+  cwd?: string;
+  error?: string;
+}
+
+export type SwarmMode = "council" | "arena" | "panel";
+
+export interface SwarmJson {
+  id: string;
+  createdAt: string;
+  folder: string;
+  prompt: string;
+  worktree: boolean;
+  members: SwarmMemberJson[];
+  evaluations: { mode: SwarmMode; note: string; at: string; key?: string; error?: string }[];
+}
+
+/** `swarm list --json`: every remembered swarm, newest first, and whether this computer can host one. */
+export async function listSwarms(): Promise<{ hostable: boolean; swarms: SwarmJson[] }> {
+  const o = JSON.parse(await runCli(["swarm", "list", "--json"])) as Partial<{ hostable: boolean; swarms: SwarmJson[] }>;
+  return { hostable: o.hostable !== false, swarms: Array.isArray(o.swarms) ? o.swarms : [] };
+}
+
+/** A member as `--members` takes it: `tool[:model][@effort]`. Pure. */
+export function swarmMemberArg(m: { tool: "claude" | "codex"; model: string; effort: string }): string {
+  return `${m.tool}${m.model ? `:${m.model}` : ""}${m.effort ? `@${m.effort}` : ""}`;
+}
+
+/** `swarm start …`: every member started hosted with the prompt; resolves to the swarm as stored. */
+export async function startSwarm(o: { folder: string; prompt: string; worktree: boolean; members: { tool: "claude" | "codex"; model: string; effort: string }[] }): Promise<SwarmJson> {
+  return JSON.parse(await runCli(["swarm", "start", "--cwd", o.folder, "--members", o.members.map(swarmMemberArg).join(","), "--prompt", o.prompt, ...(o.worktree ? ["--worktree"] : []), "--json"]));
+}
+
+/** `swarm evaluate <id> --mode M [--message TEXT]`: a new session compares the members' results; resolves to its key. */
+export async function evaluateSwarm(id: string, mode: SwarmMode, note: string): Promise<string> {
+  const o = JSON.parse(await runCli(["swarm", "evaluate", id, "--mode", mode, ...(note.trim() ? ["--message", note.trim()] : []), "--json"])) as { key?: unknown };
+  return typeof o.key === "string" ? o.key : "";
+}
+
+/** `swarm remove <id>`: off the list; its sessions and worktrees stay. */
+export async function removeSwarm(id: string): Promise<void> {
+  await runCli(["swarm", "remove", id]);
+}
+
 export async function listPools(): Promise<PoolListRow[]> {
   return JSON.parse(await runCli(["pool", "list", "--json"]));
 }

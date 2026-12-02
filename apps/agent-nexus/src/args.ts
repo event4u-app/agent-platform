@@ -25,6 +25,8 @@ const VALUE_FLAGS = new Set([
   "provider",
   "exclude",
   "prompt",
+  // `swarm start --members claude:opus@high,codex`: the tools and models of a swarm.
+  "members",
   "text",
   "hosted",
   "browser",

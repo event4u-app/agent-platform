@@ -24,7 +24,7 @@ import * as path from "node:path";
 
 import { buildHookEntry, HOOK_EVENTS, relayPath } from "../hooks.js";
 import { programStatusFile } from "../program-status.js";
-import { readTmuxRegistry, type TmuxRegistry } from "../tmux.js";
+import { readTmuxRegistry, tmuxArg, tmuxDir, type TmuxRegistry } from "../tmux.js";
 
 export const HOST_SESSION = "host";
 
@@ -157,11 +157,14 @@ export class TmuxHost {
   static programArgv(o: StartOptions, sessionId: string, settingsFile: string | null): string[] {
     const argv = [o.bin];
     if (o.provider === "claude") {
-      const resuming = (o.args ?? []).includes("--resume");
+      // Only a flag counts: text after `--` (a first prompt) may read "--resume" too.
+      const args = o.args ?? [];
+      const end = args.indexOf("--");
+      const resuming = (end < 0 ? args : args.slice(0, end)).includes("--resume");
       if (!resuming) argv.push("--session-id", sessionId);
       if (settingsFile) argv.push("--settings", settingsFile);
     }
-    const program = [...argv, ...(o.args ?? [])];
+    const program = [...argv, ...(o.args ?? [])].map(tmuxArg);
     return o.envFile ? ["/bin/sh", "-c", WITH_ENV_FILE, "sh", o.envFile, ...program] : program;
   }
 
@@ -202,8 +205,8 @@ export class TmuxHost {
     // server is AS's own, so every window on it wants this.
     const keep = ["set-option", "-g", "-w", "remain-on-exit", "on", ";"];
     const r = exists
-      ? this.tmux([...keep, "new-window", "-d", "-P", "-F", "#{window_id}", "-t", `=${HOST_SESSION}:`, "-n", name, "-c", o.cwd, ...envArgs, "--", ...argv])
-      : this.tmux(["start-server", ";", ...keep, "new-session", "-d", "-P", "-F", "#{window_id}", "-s", HOST_SESSION, "-n", name, "-x", "200", "-y", "50", "-c", o.cwd, ...envArgs, "--", ...argv]);
+      ? this.tmux([...keep, "new-window", "-d", "-P", "-F", "#{window_id}", "-t", `=${HOST_SESSION}:`, "-n", name, "-c", tmuxDir(o.cwd), ...envArgs, "--", ...argv])
+      : this.tmux(["start-server", ";", ...keep, "new-session", "-d", "-P", "-F", "#{window_id}", "-s", HOST_SESSION, "-n", name, "-x", "200", "-y", "50", "-c", tmuxDir(o.cwd), ...envArgs, "--", ...argv]);
     if (!r.ok) throw new Error(`tmux could not start the session: ${r.err}`);
     this.pipeProgramStatus(o.provider, r.out.trim(), sessionId, hookBin);
     const hosted: HostedSession = {
@@ -260,7 +263,7 @@ export class TmuxHost {
     const nextKey = `${cur.provider}/${o.account}/${cur.sessionId}`;
     const settings = cur.provider === "claude" ? this.ensureHookSettings(hookBin) : null;
     const argv = TmuxHost.programArgv({ ...o, provider: cur.provider }, cur.sessionId, settings);
-    const r = this.tmux(["respawn-pane", "-k", "-t", cur.window, "-c", o.cwd, ...TmuxHost.envArgs({ ...o, provider: cur.provider }, nextKey), "--", ...argv]);
+    const r = this.tmux(["respawn-pane", "-k", "-t", cur.window, "-c", tmuxDir(o.cwd), ...TmuxHost.envArgs({ ...o, provider: cur.provider }, nextKey), "--", ...argv]);
     if (!r.ok) throw new Error(`tmux could not restart the session: ${r.err}`);
     this.pipeProgramStatus(cur.provider, cur.window, cur.sessionId, hookBin);
     const next: HostedSession = { ...cur, key: nextKey, account: o.account, cwd: o.cwd };
@@ -280,7 +283,7 @@ export class TmuxHost {
     const reg = this.readRegistry();
     const cur = reg[key];
     if (!cur) throw new Error(`no hosted session ${key}`);
-    const r = this.tmux(["respawn-pane", "-k", "-t", cur.window, "-c", cur.cwd, "-e", `AGENT_SWITCH_HOST_PANE=${key}`, "--", ...argv]);
+    const r = this.tmux(["respawn-pane", "-k", "-t", cur.window, "-c", tmuxDir(cur.cwd), "-e", `AGENT_SWITCH_HOST_PANE=${key}`, "--", ...argv]);
     if (!r.ok) throw new Error(`tmux could not park the session: ${r.err}`);
     // The program is gone from the window; its last report no longer describes anything.
     fs.rmSync(programStatusFile(this.root, cur.sessionId), { force: true });

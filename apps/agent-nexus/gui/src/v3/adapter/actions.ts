@@ -6,6 +6,9 @@ import type { SessionRow } from "../../transforms.js";
 import { accountId, accountIdFromMember, sessionFromRow } from "../../vm/build.js";
 import { splitAccountId, type Actions } from "../../vm/actions.js";
 import { createElement } from "react";
+import { t, tp } from "../../i18n/index.js";
+import type { SwarmJson } from "../../ipc.js";
+import type { SwarmStart } from "../swarm.js";
 import { sessionArgs, type ChangesOpArgs, type CleanupJson, type PrConfirmJson, type PrPlanJson, type StartChoice, type SwitchRequestRow } from "../../ipc.js";
 import { requestKind, requestsForMoves } from "../../vm/switch-requests.js";
 import type { Overlay, TerminalRun, Toast } from "../../vm/store.js";
@@ -32,6 +35,8 @@ export interface DispatchIpc {
   hostStart(provider: ProviderId, cwd: string, profile?: string, choice?: StartChoice): Promise<string | null | void>;
   /** Starts a session in a new window of the user's terminal (`run … --new-window`). */
   startInTerminal(provider: ProviderId, cwd: string, profile?: string, choice?: StartChoice): Promise<void>;
+  /** `swarm start …`: every member hosted with the message; absent: New swarm does nothing. */
+  startSwarm?(o: SwarmStart): Promise<SwarmJson>;
   hostEnd(key: string): Promise<void>;
   hostRespawn(key: string, change: { model?: string; effort?: string }): Promise<void>;
   setLibraryFlag(key: string, flag: "pin" | "archive", on: boolean): Promise<void>;
@@ -437,6 +442,19 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
     }
     case "start-draft":
       return deps.draftStart?.(a.plan);
+    case "swarm-start": {
+      const startSwarm = deps.ipc.startSwarm;
+      if (!startSwarm) return;
+      // A member the CLI could not start is recorded on the swarm; the toast names how many and the first reason.
+      return run(
+        deps,
+        t("swarm.toast.start"),
+        startSwarm(a.swarm).then((s) => {
+          const failed = s.members.filter((m) => m.state === "failed");
+          if (failed.length) deps.toast({ tone: "alert", text: tp("swarm.toast.partial", failed.length, { error: failed[0]!.error ?? "" }) });
+        }),
+      );
+    }
     case "move": {
       const how = a.how;
       const left = how === "brief" ? Promise.resolve([...a.moves]) : handOver(how, a.moves, deps);

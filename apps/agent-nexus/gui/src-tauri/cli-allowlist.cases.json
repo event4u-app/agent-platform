@@ -1,6 +1,17 @@
 {
   "$comment": "Conformance cases for cli-allowlist.json: src/cli.rs and src/cli-allowlist.test.ts must both give these answers.",
   "cases": [
+    { "window": "main", "args": ["swarm", "list", "--json"], "allowed": true },
+    { "window": "tray", "args": ["swarm", "list", "--json"], "allowed": false },
+    { "window": "main", "args": ["swarm", "start", "--cwd", "/repo", "--members", "claude:opus@high,codex,codex:gpt-5@medium", "--prompt", "Analyse this\nrepo", "--worktree", "--json"], "allowed": true },
+    { "window": "main", "args": ["swarm", "start", "--cwd", "/repo", "--members", "claude", "--prompt", "--help", "--json"], "allowed": true },
+    { "window": "main", "args": ["swarm", "start", "--cwd", "/repo", "--members", "antigravity", "--prompt", "x", "--json"], "allowed": false },
+    { "window": "main", "args": ["swarm", "start", "--cwd", "/repo", "--members", "claude;rm", "--prompt", "x", "--json"], "allowed": false },
+    { "window": "main", "args": ["swarm", "start", "--cwd", "/repo", "--members", "claude", "--prompt", "", "--json"], "allowed": false },
+    { "window": "main", "args": ["swarm", "evaluate", "sw-20261202-a1b2c3", "--mode", "arena", "--message", "Prefer the simplest", "--json"], "allowed": true },
+    { "window": "main", "args": ["swarm", "evaluate", "sw-20261202-a1b2c3", "--mode", "vote", "--json"], "allowed": false },
+    { "window": "main", "args": ["swarm", "remove", "sw-20261202-a1b2c3"], "allowed": true },
+    { "window": "main", "args": ["swarm", "remove", "../x"], "allowed": false },
     { "window": "main", "args": ["list", "--json"], "allowed": true },
     { "window": "tray", "args": ["list", "--json"], "allowed": true },
     { "window": "pet", "args": ["list", "--json"], "allowed": false },

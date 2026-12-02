@@ -115,6 +115,7 @@ import {
 } from "./commands/system.js";
 import { cmdHandoff, cmdTakeover } from "./commands/takeover.js";
 import { cmdContinue } from "./commands/continue.js";
+import { cmdSwarm } from "./commands/swarm.js";
 import { cmdLimits, cmdLink, cmdMcpServe, cmdPace, cmdSwitch } from "./commands/link.js";
 import { cmdAuthStatus, cmdAutoswitch, cmdProtection, cmdReset, cmdStatus, cmdUsageHistory } from "./commands/usage.js";
 import { runProgramStatus } from "./program-status.js";
@@ -323,6 +324,7 @@ async function main(): Promise<void> {
     case "pace": return cmdPace(positional[0], !!flags.json);
     case "protection": return cmdProtection(positional[0], positional.slice(1), flags);
     case "pool": case "pools": return cmdPool(positional[0], positional.slice(1), flags);
+    case "swarm": case "swarms": return cmdSwarm(positional[0], positional[1], flags);
     case "gui-settings": return cmdGuiSettings(positional[0], positional.slice(1), flags);
     case "debug-log": return cmdDebugLog(positional[0], positional.slice(1), flags);
     case "help": case "--help": case "-h": return usage();

@@ -21,7 +21,9 @@
     "NAME": "[^\\x00-][^\\x00]*",
     "JSON": "(?:[^\\x00-]|-[0-9])[^\\x00]*",
     "TEXT": "[^\\x00]*",
-    "TEXT1": "[^\\x00]+"
+    "TEXT1": "[^\\x00]+",
+    "SWARM": "sw-[0-9]{8}-[0-9a-f]{6}",
+    "SWARM_MEMBERS": "(?:claude|codex)(?::[A-Za-z0-9][A-Za-z0-9_.:\\[\\]-]{0,127})?(?:@[a-z]{1,16})?(?:,(?:claude|codex)(?::[A-Za-z0-9][A-Za-z0-9_.:\\[\\]-]{0,127})?(?:@[a-z]{1,16})?){0,11}"
   },
   "commands": [
     { "id": "needs", "windows": ["main"], "args": ["needs", "--json"] },
@@ -204,6 +206,10 @@
     { "id": "pool-delete", "windows": ["main"], "args": ["pool", "delete", { "v": "ID" }, "--json"] },
     { "id": "pool-member", "windows": ["main"], "args": ["pool", { "one": ["add", "remove"] }, { "v": "ID" }, { "v": "MEMBER" }, "--json"] },
     { "id": "pool-suggest", "windows": ["main"], "args": ["pool", "suggest", { "opt": ["--confirm"] }, "--json"] },
+    { "id": "swarm-list", "windows": ["main"], "args": ["swarm", "list", "--json"] },
+    { "id": "swarm-start", "windows": ["main"], "args": ["swarm", "start", "--cwd", { "v": "PATH" }, "--members", { "v": "SWARM_MEMBERS" }, "--prompt", { "v": "TEXT1" }, { "opt": ["--worktree"] }, "--json"] },
+    { "id": "swarm-evaluate", "windows": ["main"], "args": ["swarm", "evaluate", { "v": "SWARM" }, "--mode", { "one": ["council", "arena", "panel"] }, { "opt": ["--message", { "v": "TEXT1" }] }, "--json"] },
+    { "id": "swarm-remove", "windows": ["main"], "args": ["swarm", "remove", { "v": "SWARM" }] },
     { "id": "mappings", "windows": ["main"], "args": ["mappings", "--json"] },
     { "id": "map", "windows": ["main"], "args": ["map", { "v": "ID" }, { "v": "PATH" }, "--provider", { "v": "PROVIDER" }] },
     { "id": "map-pause", "windows": ["main"], "args": ["map", { "one": ["--pause", "--resume"] }, { "v": "PATH" }, "--provider", { "v": "PROVIDER" }] },

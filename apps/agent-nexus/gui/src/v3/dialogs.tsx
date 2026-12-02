@@ -21,6 +21,7 @@ import { LimitBar, type LimitAccount } from "./limits.js";
 import { Anchored } from "./menus.js";
 import { useModalFocus } from "./focus.js";
 import { t, tp } from "../i18n/index.js";
+import { SwarmFields, swarmMembers, swarmOptions, swarmReady, type SwarmDraft, type SwarmStart } from "./swarm.js";
 
 export function Modal({ title, kicker, badge, sub, width = 600, children, footer, onClose }: { title: string; kicker?: string; badge?: ReactNode; sub?: ReactNode; width?: number; children: ReactNode; footer: ReactNode; onClose: () => void }) {
   const scrim = useRef<HTMLDivElement>(null);
@@ -125,7 +126,33 @@ export function thinkingFor(levels: string[], current: string): string {
   return levels.includes(current) ? current : levels.includes("high") ? "high" : (levels[levels.length - 1] ?? "");
 }
 
-export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }: { initial: NewSessionPlan; facts: NewSessionFacts; onChange?: (p: NewSessionPlan) => void; onStart: (p: NewSessionPlan) => void; onClose: () => void }) {
+/** The swarm view's opening choices: the plan's tool and model as one agent, its thinking for each tool. Pure. */
+export function initialSwarmDraft(initial: NewSessionPlan, levels: NewSessionFacts["thinkingLevels"]): SwarmDraft {
+  const tool = initial.tool === "codex" ? "codex" : "claude";
+  return { picks: { [`${tool}:${initial.tool === tool ? initial.model : ""}`]: 1 }, thinking: { claude: thinkingFor(levels.claude, initial.thinking), codex: thinkingFor(levels.codex, initial.thinking) }, prompt: "" };
+}
+
+export function NewSessionDialog({
+  initial,
+  facts,
+  onChange,
+  onStart,
+  onClose,
+  swarm,
+  initialMode = "session",
+}: {
+  initial: NewSessionPlan;
+  facts: NewSessionFacts;
+  onChange?: (p: NewSessionPlan) => void;
+  onStart: (p: NewSessionPlan) => void;
+  onClose: () => void;
+  /** Present: the dialog offers New swarm beside New session. */
+  swarm?: { onStart: (s: SwarmStart) => void };
+  initialMode?: "session" | "swarm";
+}) {
+  const [mode, setMode] = useState<"session" | "swarm">(swarm ? initialMode : "session");
+  const [draft, setDraft] = useState<SwarmDraft>(() => initialSwarmDraft(initial, facts.thinkingLevels));
+  const swarmOpts = swarmOptions({ claude: facts.models.claude, codex: facts.models.codex });
   // Without tmux nothing here keeps a hosted session running, so it is not offered.
   const hostable = facts.hosting === "persistent";
   // Read on every render, not once: hosting may be learned after the dialog opened.
@@ -155,10 +182,15 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
   const asks = !!facts.ask;
   // No shell sits between the GUI and the CLI: the `~` stand-in for no folder yet goes out as the home folder.
   const folder = p.folder === "~" ? expandHome(p.folder, facts.home) : p.folder;
-  const ready = (!asks || !!p.account) && !facts.noAccount && folder !== "~";
+  const swarming = mode === "swarm" && !!swarm;
+  const ready = swarming ? swarmReady(draft, hostable, folder) : (!asks || !!p.account) && !facts.noAccount && folder !== "~";
   // ⌘↵ starts right away (the subtitle promises it).
   const start = useRef(() => onStart(p));
-  start.current = () => ready && onStart(folder === p.folder ? p : { ...p, folder });
+  start.current = () => {
+    if (!ready) return;
+    if (swarming) return swarm!.onStart({ folder, worktree: p.worktree, prompt: draft.prompt.trim(), members: swarmMembers(draft, swarmOpts) });
+    onStart(folder === p.folder ? p : { ...p, folder });
+  };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.preventDefault(), start.current());
@@ -181,24 +213,39 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
   };
   return (
     <Modal
-      title={t("dialogs.new.title", { tool: toolName, folder: p.folder })}
-      kicker={t("dialogs.new.kicker")}
-      sub={initial.remembered ? t("dialogs.new.subRemembered") : t("dialogs.new.subFresh")}
+      title={swarming ? t("swarm.dialog.title", { folder: p.folder }) : t("dialogs.new.title", { tool: toolName, folder: p.folder })}
+      kicker={swarming ? t("swarm.dialog.kicker") : t("dialogs.new.kicker")}
+      sub={swarming ? t("swarm.dialog.sub") : initial.remembered ? t("dialogs.new.subRemembered") : t("dialogs.new.subFresh")}
       width={620}
       onClose={onClose}
       footer={
         <>
-          <span className="mr-auto text-[11px] text-ac-muted">{initial.remembered ? t("dialogs.new.remembered") : ""}</span>
+          <span className="mr-auto text-[11px] text-ac-muted">{initial.remembered && !swarming ? t("dialogs.new.remembered") : ""}</span>
           <Button variant="ghost" onClick={onClose}>
             {t("dialogs.cancel")}
           </Button>
           <Button variant="primary" disabled={!ready} onClick={() => start.current()}>
-            <Play /> {p.where === "terminal" ? t("dialogs.new.startIn", { app: facts.terminalApp }) : t("dialogs.new.startHere")} <Kbd>⌘↵</Kbd>
+            <Play /> {swarming ? tp("swarm.dialog.start", swarmMembers(draft, swarmOpts).length) : p.where === "terminal" ? t("dialogs.new.startIn", { app: facts.terminalApp }) : t("dialogs.new.startHere")} <Kbd>⌘↵</Kbd>
           </Button>
         </>
       }
     >
-      <div className="grid grid-cols-2 gap-x-3 gap-y-4">
+      {swarm && (
+        <div className="mb-4">
+          <Segmented
+            label={t("swarm.switch.label")}
+            size="sm"
+            fill
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "session", label: t("swarm.switch.session") },
+              { value: "swarm", label: t("swarm.switch.swarm") },
+            ]}
+          />
+        </div>
+      )}
+      <div className={swarming ? "" : "grid grid-cols-2 gap-x-3 gap-y-4"}>
         <div>
           <Label aside={(facts.gitState !== undefined ? facts.gitState : p.gitState) ?? undefined}>{t("dialogs.new.folder")}</Label>
           <Select
@@ -238,10 +285,12 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
           )}
           <div className="mt-2">
             <CheckBox checked={p.worktree} onChange={() => set({ worktree: !p.worktree })}>
-              {t("dialogs.new.worktree")}
+              {swarming ? t("swarm.dialog.worktree") : t("dialogs.new.worktree")}
             </CheckBox>
           </div>
         </div>
+        {!swarming && (
+          <>
         <div>
           <Label>{t("dialogs.new.tool")}</Label>
           <Segmented label={t("dialogs.new.tool")} size="sm" fill value={p.tool} onChange={(tool) => set({ tool })} options={[{ value: "claude", label: "Claude" }, { value: "codex", label: "Codex" }, { value: "antigravity", label: "Antigravity" }]} />
@@ -263,7 +312,13 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
             </>
           )}
         </div>
+          </>
+        )}
       </div>
+      {swarming ? (
+        <SwarmFields draft={draft} set={setDraft} options={swarmOpts} thinkingLevels={{ claude: facts.thinkingLevels.claude, codex: facts.thinkingLevels.codex }} hostable={hostable} />
+      ) : (
+        <>
       <div className="mt-4">
         <Label
           aside={
@@ -348,6 +403,8 @@ export function NewSessionDialog({ initial, facts, onChange, onStart, onClose }:
         <ChevronRight className={cn("size-3 transition-transform", preview && "rotate-90")} /> {t("dialogs.new.commandPreview")}
       </button>
       {preview && <pre className="mt-1.5 whitespace-pre-wrap rounded-md bg-ac-bg px-2.5 py-2 font-ac-mono text-[11px] text-ac-soft">{facts.command}</pre>}
+        </>
+      )}
     </Modal>
   );
 }
