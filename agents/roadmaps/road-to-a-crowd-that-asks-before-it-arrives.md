@@ -1,0 +1,249 @@
+---
+complexity: structural
+status: open
+tree_pin: 3039c6608
+origin: analyze:inbox
+relates:
+  - slug: road-to-one-harness-under-every-product
+    relation: depends-on
+    note: "Its D19, 1.10–1.12 and 9.7 (effect load, hosts, recognition) are this file's gate."
+  - slug: road-to-a-browser-the-agent-enters-by-its-own-door
+    relation: informs
+    note: "Explorers use its public leg; the crowd needs nothing there."
+  - slug: road-to-paid-that-takes-nothing-back
+    relation: constrains
+    note: "Safety stops and the per-run question are never a paid feature."
+---
+
+# Road to a crowd that asks before it arrives
+
+> **Source:** `agents/tmp.old/inbox-2026-12-d/m2/` — owner transcript of
+> 2026-12-03, second owner turn (`chat.txt:609-611`), two supplied plans and
+> an annex. Owner: "browser swarms in agent config/nexus"; "10 user
+> gleichzeitig oder 20 auf eine seite schicken"; "einen bestimmten bereich zu
+> untersuchen"; "bevor es online geht"; "nicht ungefragt auf produktive
+> instanzen gehen, weil wir kein ddos wollen"; "staging und review systeme,
+> lokale umgebungen, da wäre das eine option"; "Per opt in ist das natürlich
+> auch möglich" (all `chat.txt:609`). <!-- md-language-check: ignore -->
+>
+> **Pins:** `main@3039c6608`. `NX:` = `apps/agent-nexus/`, `AC:` =
+> `apps/agent-config/`, `PL:` = repository root.
+>
+> **Merged:** operative base is the tree-verified plan; from the other plan
+> come shared-record visits with invariants (3.6), the frozen workload (CD14,
+> 3.7) and "safety is not a paid feature" (acceptance).
+
+## Goal
+
+From a chat the owner sends a small crowd of simulated visitors through one
+area of his own site and gets back a ranked list of what broke or slowed down,
+with the evidence for each entry.
+
+Two jobs, kept apart: **explorers** (a few agents with a browser, looking as
+different people; tokens per head) and a **crowd run** (code replays a written
+visit N times at once; no tokens per head; repeatable). Where a crowd may go is
+decided by code from the target's class and the crowd's size. Production and
+undeclared hosts are asked every time; hosts that belong to someone else get no
+crowd.
+
+## Non-goals
+
+- A load generator of our own (CD3).
+- A capacity statement ("handles N users") (CD9; RQ9).
+- Load from several machines, a cloud or proxies.
+- Any crowd on a host the project does not own (CD6).
+- A model call in the timed path (CD2).
+- Light engines for the crowd: they do not measure the user's browser.
+- Standing permission for production, in any form (harness `:53`).
+- Edits inside `AC:` before its writer freeze; Phase 3 is handed over.
+
+## What the tree says (verified at `3039c6608`)
+
+| ID | Defect | Evidence |
+|---|---|---|
+| C1 | "Swarm" means one message to several hosted agents, placed by model cost; nothing is a visitor or a timing. | `NX:src/swarms.ts:1-7`, `:21`; `NX:src/swarm-plan.ts:1-11`; `NX:gui/src/i18n/de/swarm.ts:8` |
+| C2 | A swarm has no size limit and no target. | `NX:src/commands/swarm.ts:46`; only `maxBuffer` `:35`, `--limit` `:166` |
+| C3 | AC has nothing for a site under concurrent use; no load tool named in a skill. | `AC:src/skills/test-performance/SKILL.md:4`, `performance/SKILL.md:4`, `performance-analysis/SKILL.md:4`; grep artillery/lighthouse/k6 run/locust: 0 |
+| C4 | The owner's rule cannot be written: prod reads are "allowed and counted"; no sized effect. | harness `:87` (D4), `:422` (O10) |
+| C5 | Target classes are planned only; no source is a URL host. | harness `:92`, `:138-141` |
+| C6 | Staging is one class; nothing records what it shares with production. | harness `:93`, `:421` |
+| C7 | Written browser visits exist via AC's Playwright skill and are reused for nothing else. | `AC:src/skills/playwright-testing/SKILL.md:4` |
+
+Reused: the swarm for explorers; "unknown means production"; the record
+pattern of `swarms.json`; the harness kill switch (`:220`).
+
+## Decisions (proposals)
+
+| ID | Question | Proposal |
+|---|---|---|
+| CD1 | One thing or two? | Two names: "swarm" stays; replayed visits are a **crowd run** (CQ1). "N users on page X" starts a crowd run; "look at X as different people" starts explorers. |
+| CD2 | Who are the many? | Code. Agents write and review the visit before and read evidence after. |
+| CD3 | Which runner? | The project's installed one; first choice replays existing Playwright specs (CQ5). None bundled. |
+| CD4 | The effect | `load` (harness D19), computed by code from the run's configuration before it starts. |
+| CD5 | Unasked where? | `local` up to the ceiling; declared development/review/staging only with `load: yes` and empty `shares`; production and unknown every run (CQ2). |
+| CD6 | Foreign hosts | Traffic only to hosts the entry lists; others blocked or stubbed; otherwise one visitor. |
+| CD7 | What stops a run | Code: error share, response time over limit for a set time, any "too many" from a host, kill switch, planned end. A stop is a result. |
+| CD8 | Writes | Declared per visit; refused on production; elsewhere named test users whose secrets the runner reads from the project's secret place, never a prompt or record. |
+| CD9 | What a report may say | What was measured, on which class, crowd model, commit; "server side not seen" where no server evidence was read; never a capacity; on `local` it says generator and site shared a machine. |
+| CD10 | What a finding is worth | Each run twice; a difference counts only above the spread between the two. |
+| CD11 | Who checks the visit | The owner sees steps and routes before the first non-local run; afterwards code lists routes hit; missing the requested area fails the run. |
+| CD12 | Explorers | A preset of the existing swarm: role, own temporary browser folder (public leg), the target host as only address, a member ceiling per host. Never counted as load. |
+| CD13 | Where code lives | Types in `packages/harness`; runner wrapper, visit rules and report in AC (handed over); run record, question, live view and stop in Nexus. |
+| CD14 | Frozen workload (merged) | Once a baseline exists, the visit, crowd model, size and pass conditions are hashed; a fix loop cannot change them, and a comparison with a different hash is "inconclusive". |
+
+## Phase 0 — Answers and spikes
+
+- [ ] **0.1 Owner answers CQ1–CQ9.** verify: a dated line per answer.
+- [ ] **0.2 One visit, three runners** at 1, 10, 20 visitors against a local
+      fixture site: generator memory and CPU, per-step reporting, host
+      blocking, stop on condition. verify: table in `agents/evidence/`; picks CQ5.
+- [ ] **0.3 Generator and site on one machine:** how far the site's timings
+      move from the generator alone. verify: numbers; they set CD9's `local` wording.
+- [ ] **0.4 Run-to-run spread:** five runs on `local`, and on one staging
+      system if allowed. verify: spread per measure; sets CD10's floor.
+- [ ] **0.5 An explorer's pace** in requests per minute. verify: recorded.
+- [ ] **0.6 What host hooks see** of a runner command line (harness 0.2).
+      verify: recorded envelopes.
+
+## Phase 1 — Gate (in the harness roadmap)
+
+Steps live there: D19, 1.10 `Load`, 1.11 hosts, 1.12 decision table, 9.7
+recognition, O10 amended. This file checks only that they landed.
+- [ ] **1.1 Harness steps landed.** verify: the four ids `[x]` there.
+
+## Phase 2 — Run record and question (Nexus)
+
+- [ ] **2.1 `crowd-runs.json`** beside `swarms.json`: target host and class,
+      `Load` planned and as run, visit name and hash, commit, runner and
+      version, start, stop reason, evidence location. No bodies, no secrets.
+      verify: shape test; a run that dies half-way shows as started.
+- [ ] **2.2 One run per target host at a time.** verify: two starts.
+- [ ] **2.3 Question card:** target, class, what the entry shares, size in
+      plain words, writes, stop conditions; the harness question component;
+      every language. verify: render test; a production card cannot be
+      answered by a seat.
+- [ ] **2.4 Live view and stop** on the swarm page pattern, own entry under
+      "What to start". verify: stop ends the fixture run within its grace time.
+
+## Phase 3 — Handover to AC (arrival on AC's roadmaps)
+
+- **3.1 Visit contract:** a browser spec plus header: area (routes), `writes`,
+  hosts needed, stubs, test users by reference.
+- **3.2 Command** "N visitors on <url or area>": find or write the visit, show
+  it (CD11), compute `Load`, ask through the gate, start the runner with host
+  blocking and stop conditions, run twice.
+- **3.3 Report** per CD9, ranked; per finding step, route, measures, failed or
+  slow requests, a pointer from `performance-analysis`; a line per kind of
+  evidence: read or not read.
+- **3.4 Skill** carrying the method (closed and open crowd, think time, what a
+  local run proves, what a stop means), as an extension of an existing skill
+  unless a growth claim is recorded.
+- **3.5 Hook side:** the gate's seam for runner command lines (after 0.6).
+- **3.6 Shared-record visits** (merged): several test users on the same
+  records; invariants (no lost update, no duplicate, no cross-tenant read)
+  declared before the run and checked by code after it.
+- **3.7 Comparison** against a baseline only with the same CD14 hash; a fix
+  loop may change code, never the visit, size, conditions or evaluator.
+
+## Phase 4 — Explorers (owned with the swarm roadmap of the same round)
+
+- [ ] **4.1 Member ceiling per host** in the swarm start. verify: above it → refused with the number.
+- [ ] **4.2 Target on the swarm;** class resolved before the first member;
+      production and unknown ask. verify: tests per class.
+- [ ] **4.3 A browser per member** = the public leg with its own folder;
+      offered only once the agent-seat roadmap's 3.1 exists.
+      verify: two members never share a folder.
+- [ ] **4.4 Roles** in an editable list; each member's first message names
+      role and area. verify: record shows each role.
+- [ ] **4.5 Findings → visit** only through 3.2. verify: no path writes a visit without showing it.
+
+## Phase 5 — Production, last and only by answer
+
+- [ ] **5.1 Read-only visits, own lower ceiling, a time window** on the card.
+      verify: writing visit refused; run outside the window refused.
+- [ ] **5.2 Every request carries the run id** in a header.
+      verify: header in the fixture site's log.
+- [ ] **5.3 Hoster note** on the card for a hosted target; owner confirms he
+      read the hoster's test rules. verify: note shown.
+- [ ] **5.4 No re-run from the record** without a new answer. verify: test.
+
+## Acceptance criteria
+
+- "Send 20 visitors to <area>" from a chat ends in a ranked report, a
+  question, or a refusal with its reason (owner: "10 user gleichzeitig oder 20").
+- No crowd reaches production or an undeclared host without the owner's answer
+  for that run, in any mode incl. auto (owner: "nicht ungefragt … kein ddos").
+- Local targets, and declared development, review and staging targets opened
+  with `load: yes`, run without a question up to their ceiling (owner: "da wäre
+  das eine option").
+- Production is possible by answer, read-only, small (owner: "Per opt in").
+- A run that never touched the named area fails (owner: "bestimmten bereich").
+- No crowd request goes to a host the project does not own.
+- The size is on the card before the run and in the record after it.
+- The token cost of a run does not grow with the number of visitors.
+- No report states a capacity or a finding below the run-to-run spread.
+- The per-run question, the stop conditions and the kill switch are in every
+  edition, paid or not.
+
+## Stop rules
+
+| If | Then |
+|---|---|
+| a crowd ran on production or an unknown host unasked | crowd runs off everywhere; defect |
+| 0.2: no runner can block hosts | one visitor for every visit reaching an outside host |
+| 0.3: the generator moves timings more than 0.4's spread | `local` reports carry failures only |
+| 0.6: no hook sees the visitor count | only the platform's own command covered; hand-written loops named as not covered |
+| "too many" from a host not ours | that host blocked for the visit; run void |
+| explorers at the ceiling exceed the CQ3 rate | pause per member or fewer members |
+
+## Deferred, each with its trigger
+
+| What | Trigger |
+|---|---|
+| Many protocol visitors beside a few browser ones (hybrid; a protocol runner's license reviewed first) | a finding 20 browser visitors cannot reproduce, on a target allowing more |
+| Open crowd model as default | CQ4, or 0.4 shows the closed model hides waiting |
+| Reading server traces or APM by the platform | two projects use the same monitoring product and the agent's tools do not reach it |
+| Crowd as a step before a merge | 0.4's spread small enough on one review system for three weeks |
+| Persona and accessibility explorers | the swarm roadmap adopts roles; accessibility through the existing audit skill |
+| Findings kept across projects | the memory roadmap carries a project-scoped class for them |
+| Load from a second machine / capacity | RQ9 option 2; then its own roadmap |
+
+## Risk register
+
+| Risk | Effect | Guard |
+|---|---|---|
+| Staging shares a database or outside account with production | production slows or an account is blocked | `shares` → ask; CD6 |
+| A host declared staging is production | crowd on production | owner-confirmed, hashed environment file; production marker wins |
+| A writing visit sends real mail or orders | people get mail, data polluted | CD8, stubs, test users |
+| A trivial visit finds nothing | false calm | CD11 |
+| A slow machine makes the site look slow | wrong finding | 0.3, CD9, CD10 |
+| Twenty explorers started "as users" | tokens, no load | CD1, 4.1 |
+| An agent writes its own loop | the gate sees nothing | named as not covered; harness self-report |
+| A fix agent shrinks the visit to win | false improvement | CD14, 3.7 |
+| The hoster reads the run as an attack | blocked addresses | 5.2, 5.3, one machine |
+| A protocol runner's copyleft license | distribution duty | external runner only, never bundled; review before Deferred row 1 |
+
+## Owner decisions
+
+| ID | Question | Options | Proposal |
+|---|---|---|---|
+| CQ1 | Names | 1 "swarm" for agents, "crowd run" for replays · 2 one word for both | 1 |
+| CQ2 | Development, review, staging | 1 unasked once `load: yes` is set · 2 asked every run | 1 |
+| CQ3 | Ceilings | 20 visitors / 5 min off production; 5 / 2 min on production; 5 explorers per host | as listed |
+| CQ4 | Crowd model | 1 fixed number at once · 2 arrivals per second | 1 |
+| CQ5 | First runner | the one replaying existing browser tests, if 0.2 confirms | – |
+| CQ6 | Writes on staging | 1 yes, named test users, mail and payment stubbed · 2 never | 1 |
+| CQ7 | What each staging/review system shares with production | needed for harness 1.11; without it every entry asks | – |
+| CQ8 | Production now or later | 1 after a month of runs elsewhere · 2 now | 1 |
+| RQ9 | "Performance und last … verbessern, bevor es online geht": capacity too? | 1 defects under concurrency only (this file) · 2 also capacity, as its own roadmap with more than one machine | 1 |
+
+## Estate reconciliation
+
+- Harness steps are not duplicated here (Phase 1 checks they landed).
+- AC steps are an arrival on AC's roadmaps, not edits from this repository.
+- Explorers (Phase 4) overlap the swarm subject of the same round; whichever
+  swarm roadmap is adopted owns membership and evaluation, this file only the
+  ceiling, target class and browser per member.
+- Not created: a sixth product, a load engine, a "swarm that proves the
+  product" roadmap (its surviving points are 3.6, 3.7, CD14 and the
+  acceptance line on paid editions; the rest are Deferred rows).

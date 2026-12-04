@@ -1,0 +1,330 @@
+---
+complexity: structural
+status: open
+tree_pin: 3039c6608
+origin: analyze:inbox
+---
+
+# Roadmap: one bar for launch, copy, drop and shot
+
+> **Source:** `agents/tmp.old/inbox-2026-12-d/m5/` (owner transcript of
+> 2026-12-03 with three owner turns, six supplied plans in two revision
+> lines). Owner: "Nexus soll mein eigener Clipboard manager werden, so
+> einstellbar und einfach zu nutzen wie paste" (`chat.txt:13`); "Vielleicht
+> sollte Clipboard und Dropzone bei uns ein neues Product werden"
+> (second message, not in `chat.txt`; quoted in the supplied plan
+> `road-to-copy-drop-and-shot-in-one-flow.md:20`); "Raycast ist eines meiner
+> Lieblingstools … Auch das will ich drin haben" (`chat.txt:1518`).
+>
+> **Pins:** `event4u-app/agent-platform` `main@3039c6608`. `NX:` prefixes
+> `file:line` under `apps/agent-nexus/`, `PL:` the repository root.
+> The supplied plans' evidence (pin `956e488c3`) was re-read at this pin.
+> Their decisions, prices and outside claims are proposals, not owner
+> decisions; the full analysis (Paste, Maccy, Dropzone, CleanShot, Raycast,
+> sources read 2026-12-03) stays in the source folder.
+
+## Goal
+
+One shortcut opens one bar from anywhere. It starts apps, finds files, runs
+commands, reaches every Nexus session, and holds whatever the owner took from
+one place — a copied text, a dragged file, a screenshot — in one list that he
+finds again by keyboard in under a second. A taken thing lands where the work
+is: in the app in front, in an agent session, or on another of his machines
+over his own SSH. He can change it on the way (a fixed transform, marks on a
+picture, a model) and sees the result before it lands. Nothing shaped like a
+credential is written to disk or leaves the machine, and the app always says
+whether it is recording. Nexus hosts it and stays in the middle.
+
+## Non-goals
+
+- No clone of Paste, Dropzone, CleanShot or Raycast; their ease is the bar.
+- No account, no cloud sync, no hosted service, no new listener
+  (`PL:agents/roadmaps/road-to-one-platform-repo.md:112`, `NX:NON-GOALS.md:84-95`).
+- No runtime for Raycast extensions; no extension store.
+- No own file index; Spotlight indexing is never switched off.
+- No keystroke watching (no text expansion while typing elsewhere).
+- No screen reading in the background; no capture an agent starts.
+- No screen recording or video editor (O7).
+- No model call while typing; no AI credits; models run on the owner's own
+  accounts, payer shown (`NX:NON-GOALS.md:18-23`).
+- None of this in Agent Switch.
+
+## What the tree says (verified at 3039c6608)
+
+| # | Finding | Evidence |
+|---|---|---|
+| T1 | Nexus only writes the clipboard; there is no reader, no history. | `git grep 'readText\|clipboard.read'` over `NX:src`, `NX:gui/src`: none |
+| T2 | No global-shortcut or clipboard plugin in the shell; Rust MSRV 1.77. | `NX:gui/src-tauri/Cargo.toml:6`, `:15-26` |
+| T3 | Shortcuts work only in the window; `⌘K` palette, `⌘N` new session, `⌘1-9` tabs. | `NX:gui/src/v3/keys.ts:10-23` |
+| T4 | The event store forbids content; clips need their own store. | `NX:src/store/store.ts:14-16` |
+| T5 | Text reaches a hosted session by `tmux send-keys -l` then `Enter`; no bracketed paste, no control-character filter. | `NX:src/host/lease.ts:196`, `:203` |
+| T6 | Nexus never dials another machine; `remote rpc` receives three methods. | `NX:src/remote.ts:84-88` |
+| T7 | The `⌘K` palette knows three kinds (sessions, branches, commands). | `NX:gui/src/v3/overlays.tsx:36-47` |
+| T8 | Apps are found by bundle id through the OS index. | `NX:src/apps.ts:148-150` |
+| T9 | An image editor with annotation exists; four imports tie it to Nexus; marks survive only in memory (12 drafts). | `NX:gui/src/v3/image-editor/ImageEditor.tsx:10-13`, `:210-220` |
+| T10 | Nexus cannot capture the screen; three image commands. | `NX:gui/src-tauri/src/main.rs:233-235` |
+| T11 | Names taken: Shelf and Stash (Changes window). | `NX:src/commands/shelf.ts:1-11` |
+| T12 | A secret pattern helper exists; the platform wants one guard before every store write. | `NX:gui/src/redact.ts:9-14`; `PL:agents/roadmaps/road-to-privacy-that-holds-in-every-product.md:27-31` |
+| T13 | A stdio MCP server with seven tools; no port. | `NX:src/link/mcp.ts:60-136` |
+| T14 | Terminal handles OSC 7771 only. | `NX:gui/src/terminal.ts:25`, `:111` |
+| T15 | A further product is an open owner question; packages only for code both products run. | `PL:agents/roadmaps/road-to-one-platform-repo.md:93`, `:111` |
+| T16 | Positioning addresses people with several AI coding subscriptions. | `NX:docs/positioning.md:1-12` |
+| T17 | `! <command>` lines are found on the terminal screen and in chat with a run menu. | `NX:gui/src/v3/bang-commands.ts`, `NX:gui/src/v3/command-menu.tsx` |
+
+## Decisions
+
+Agent's calls, reversible; owner-reserved questions are Phase 0.
+
+| Id | Question | Answer |
+|---|---|---|
+| C1 | Where does it run first? | Inside Nexus, off until turned on; one window, one menu-bar icon, one owner of hotkeys and permissions. Code kept free of Nexus imports in its own folders so a later standalone host is a host, not an extraction (seam per O1). |
+| C2 | Store | Own state folder, `clips.db` (same SQLite driver as the event store) plus content-addressed blobs; files `0600`, folder `0700`; one writer. Never the event store (T4). Declared `personal` in the privacy registry. |
+| C3 | Capture | The Rust shell watches the pasteboard, checks OS markers before reading content, hands clips to the CLI through a spool; the app stays a client of the CLI contract. |
+| C4 | Credentials | OS markers, app ignore list, pattern guard (seeded from T12, replaced by the platform guard): a hit stays in memory, masked, never written, sent or offered to a model or agent. Stated limit: a formatless password without marker is not recognised. |
+| C5 | Keys | Paste's model: hotkey, arrows, typing searches, Return paste/copy, ⇧Return plain, ⌘1-9 quick, Space preview, ⌘Return "Paste through…", ⌥Return "Send to…", ⌘N new session on this clip, ⌘P star, ⌘T pause. Rebind through the existing table (T3). |
+| C6 | Honest state | Icon and window show capture on, paused or blocked; every stretch without capture is a row ("not recording 14:02–15:10"). |
+| C7 | Into a session | Chat bridge where open; hosted terminal by tmux buffer and bracketed paste under the input lease, control characters stripped, **never Enter** (T5). Images through the attachments module, by path. |
+| C8 | Agents on the same account | A deny rule for the clips folder in hosted sessions' `--settings`; a fence, not a wall; the docs say so. |
+| C9 | Other machine | `agent-nexus clip send <host>` over the owner's `ssh`; receiver `ssh <host> agent-nexus clip receive` into an inbox; off until `remote clips on`. History is not replicated: a "Devices" view asks a paired host live; only collections merge. |
+| C10 | Transforms | Built in, instant, no model: plain, trim, join/split, case, JSON, URL cleanup, shell-quote, path ↔ `@path`. |
+| C11 | Model actions | Named prompts, one-shot on an owner account without tools, clip passed as data; preview shows before/after, account and model; nothing pasted before Return. |
+| C12 | Words | Clips, Collections, Starred, Drop, Targets, Shot, Devices. Not Board, Shelf, Stash, Library, Vault. |
+| C13 | Drop | A floating non-activating holder; drag in and out; survives restart; one list of targets (app, session, host, folder, collection, transform, model action) feeds its tiles and ⌥Return. |
+| C14 | Shot | Step A without new permission: OS screenshots through a watched folder, overlay after capture, the existing editor (T9) with marks stored beside the clip, pin, on-device OCR feeding C4. Own capture engine only per O7. |
+| C15 | The bar | The clip window is the bar. `⌘K` in the Nexus window and the global hotkey open one list from one provider registry with one ranking (exact alias, alias prefix, fuzzy title, keywords, learned frequency). Built-in rows: apps (T8), system commands (destructive ones confirm), calculator and units offline, quicklinks, files by name through the OS index, emoji, Nexus sessions/accounts/branches. Model row only on Tab or ⌘N. |
+| C16 | ⌘Space | A button opens the system keyboard-shortcut settings, notices by round trip when ⌘Space is free and takes it; a second button gives it back and says what to re-enable. Indexing untouched; no silent write to the system's shortcut file unless spike 0.14 finds a supported way. When the button is offered: O3. |
+| C17 | Raycast as neighbour | Script commands calling the CLI put Clips and sessions into Raycast from Phase 3; quicklinks/aliases imported from the owner's export where readable, each listed before adding. No extension runs. |
+| C18 | Which supplied line wins | The Claude line (single product, verified tree) where the two differ; the ChatGPT line's encrypted store, E2EE sync, companions, plugin SDK and team boards are declined or deferred (§ Deferred). |
+
+## Phase 0 — Owner decisions and spikes
+
+Owner decisions; nothing in the phase each gates starts before its answer.
+
+- [~] **O1 Product cut and home.** Options: (a) one product inside Nexus,
+      no `packages/` until a second host exists (fits platform R5);
+      (b) one product inside Nexus, code in `packages/` from the first commit
+      and a standalone installer on a trigger (supplied plan's D1/D29; needs
+      R5 amended); (c) a new product now in `apps/<name>/` (answers platform
+      O5); (d) separate products for clipboard/drop and for capture (supplied
+      CW). Agent's recommendation: (a), moving to (b) when a user without
+      Nexus is named. Gates the seam step 1.1 and Phase 11.
+- [~] **O2 Name.** "Agent Shelf" and "Stash" collide (T11); "Agent Clip"
+      reads as video. Working title in code only; trademark check before
+      anything user-visible.
+- [x] **O3 When the ⌘Space button appears — settled by the owner's own words.**
+      Owner: "auf jeden Fall über einen Shortcut wie CMD + Space". The button
+      is in Settings from the first bar release; the local fall-back counter
+      (openings that end in Raycast/Spotlight) is shown as information only and
+      gates nothing. The supplied plan's two-week gate (D37/O21) is not taken:
+      it would defer an owner demand on a measurement the owner did not ask for.
+      <!-- md-language-check: ignore -->
+- [~] **O4 Paste into the app in front** (Accessibility permission) or copy
+      only; and a credential-shaped copy held 2 minutes masked or dropped.
+- [~] **O5 Beyond own machines over SSH:** Apple Shortcut over SSH only, or
+      a relay (waits for platform listener O6 and paid M1) or a phone app.
+- [~] **O6 Draft into a session on another machine** over SSH (no Enter,
+      lease respected), or inbox only.
+- [~] **O7 Own capture engine and recording.** Own engine with Screen
+      Recording permission after spike 0.9, or OS capture only; recording
+      (video/GIF): no, or its own roadmap.
+- [~] **O8 Agents reading clips:** never (`clip_add` only), or collections
+      marked "agents may read".
+- [~] **O9 Own code:** script commands from one named folder as rows (off by
+      default) — yes or no; shell transforms on clips — yes or no.
+- [~] **O10 Positioning:** one paragraph in `NX:docs/positioning.md` and a
+      line in `NX:NON-GOALS.md` for a clipboard/bar area (T16).
+- [~] **O11 The weekly Raycast list:** which commands and extensions the
+      owner uses each week; this list is the bar the launcher must clear.
+
+Spikes, each ending in a note under `NX:agents/evidence/` with a stop rule:
+
+- [ ] **0.1 Non-activating panel** over a full-screen app keeps the front
+      app's caret. stop: not reachable → focused window, direct paste
+      re-activates the target.
+- [ ] **0.2 Background pasteboard reads** on the owner's macOS: prompts,
+      latency. stop: prompts → capture on demand only.
+- [ ] **0.3 Read path speed:** window shows the newest 50 clips of 50,000
+      within budget. stop: over budget → change the read path before 2.3.
+- [ ] **0.4 Full-text search** in the installed `node:sqlite`.
+- [ ] **0.5 OSC 52 in the Nexus terminal** (red test on T14).
+- [ ] **0.6 Apple Shortcut over SSH** with a restricted key.
+- [ ] **0.7 Deny rule** in `--settings` keeps a hosted session out of the
+      clips folder; residual paths listed.
+- [ ] **0.8 Multi-line into tmux:** red test for T5 (three lines arrive as
+      one paste, nothing submitted).
+- [ ] **0.9 What reading the screen costs** on the owner's macOS (watched
+      folder, system tool, own engine): which permission prompts recur.
+- [ ] **0.10 Drag out of a non-activating window** into Finder, browser,
+      chat, terminal.
+- [ ] **0.11 On-device text recognition** from the shell: time per image.
+- [ ] **0.13 Web view fast enough for the bar:** key-down to focused,
+      filled list vs Raycast on the owner's machine (target ≤ 50 ms warm).
+      stop: missed → Raycast stays the launcher and Phase 5 is struck; the
+      bridge (3.7) stays.
+- [ ] **0.14 Handing over ⌘Space:** which supported ways open the right
+      settings pane and detect the key is free.
+- [ ] **0.15 The owner's Raycast export:** what is readable (quicklinks,
+      aliases, hotkeys, extension list).
+- [ ] **0.16 Apps and files:** all apps with icons < 200 ms cold; a file-name
+      query against the OS index.
+- [ ] **0.17 Global-shortcut plugin MSRV** against `rust-version = "1.77"`
+      (T2): pin a compatible release or raise the MSRV in CI deliberately.
+
+## Phase 1 — Store and commands (macOS and Linux, no GUI)
+
+- [ ] **1.1 Seam** per O1: the clip code imports nothing from the rest of
+      Nexus; a lint fails on such an import.
+- [ ] **1.2 Store** per C2 with retention (30 days default, starred and
+      collected exempt), size caps (text 1 MB, files 20 MB like attachments),
+      one-writer test.
+- [ ] **1.3 Guard** per C4 with the shared fixture corpus. verify: a copy
+      from a password manager fixture is in no file of the store.
+- [ ] **1.4 CLI** `agent-nexus clip add|list|get|search|star|rm` with `--json`.
+
+## Phase 2 — Capture and the window (macOS)
+
+- [ ] **2.1 Design** of the window drawn on the design canvas first; every
+      visible text through `t()` in English and German.
+- [ ] **2.2 Capture** per C3 and spike 0.2; honest state per C6.
+- [ ] **2.3 Window** per C5 behind a global hotkey (registration verified by
+      round trip, conflicts shown) and its own capability file.
+- [ ] **2.4 Paste/copy** per O4.
+
+## Phase 3 — Keep, find, configure
+
+- [ ] **3.1 Starred, collections, aliases.**
+- [ ] **3.2 Search** per 0.4.
+- [ ] **3.3 Settings section** "Clips": on/off, hotkeys, retention, ignore
+      list, limits.
+- [ ] **3.4 Paste in order** (stack consumed by "paste next").
+- [ ] **3.5 Raycast bridge** per C17.
+
+## Phase 4 — Into sessions and across machines
+
+- [ ] **4.1 Send to session (chat)** through the bridge.
+- [ ] **4.2 Send to hosted terminal** per C7 and 0.8.
+- [ ] **4.3 New session on a clip** (⌘N).
+- [ ] **4.4 `clip send|receive`** per C9, against a local `sshd` in tests.
+- [ ] **4.5 Devices view** (live query); collections merged by an operation log.
+- [ ] **4.6 Draft into a remote session** only on O6.
+
+## Phase 5 — The bar (on 0.13)
+
+- [ ] **5.1 Provider registry**; today's three palette kinds (T7) moved first,
+      `⌘K` unchanged for its existing tests.
+- [ ] **5.2 Ranking** as a pure function, fixtures first.
+- [ ] **5.3 Apps, system commands, calculator and units, quicklinks, emoji.**
+- [ ] **5.4 Files** by name via the OS index; with indexing off the row says so.
+- [ ] **5.5 Aliases, row hotkeys, favourites, fallback rows, inline arguments.**
+- [ ] **5.6 Asking a model** on Tab/⌘N per C11.
+- [ ] **5.7 Import** from the Raycast export per 0.15, reviewed before adding.
+- [ ] **5.8 Script commands** only on O9.
+- [ ] **5.9 ⌘Space hand-over and give-back** per C16 and O3.
+
+## Phase 6 — Drop and targets
+
+- [ ] **6.1 Drop window** per C13 and 0.10.
+- [ ] **6.2 Targets** (one definition, two entrances).
+- [ ] **6.3 Watched folders**, screenshot folder offered at first run.
+
+## Phase 7 — Shot, step A (no new permission)
+
+- [ ] **7.1 Editor seam:** the four imports of T9 behind an interface; existing
+      editor tests pass.
+- [ ] **7.2 Marks on disk** beside the clip.
+- [ ] **7.3 Overlay** after a new screenshot, never takes focus.
+- [ ] **7.4 Pin** above windows, click-through.
+- [ ] **7.5 Text in pictures** per 0.11 feeding C4: a picture showing a
+      token asks before any send.
+
+## Phase 8 — Change it on the way out
+
+- [ ] **8.1 Transforms** per C10 with previews.
+- [ ] **8.2 Model actions** per C11, cost shown.
+
+## Phase 9 — Agents
+
+- [ ] **9.1 MCP tools** `clip_add` (and reading only per O8) on the stdio server (T13).
+- [ ] **9.2 Ask the owner for a screenshot** as a "Needs you" item; an agent
+      never starts a capture.
+
+## Phase 10 — Gated
+
+- [ ] **10.1 Own capture engine** only on O7 and 0.9.
+- [ ] **10.2 Standalone host** only on O1 (b)/(c).
+- [ ] **10.3 Phone / relay** only on O5.
+- [ ] **10.4 Windows and Linux desktop** after macOS is in daily use.
+
+## Acceptance criteria
+
+1. Hotkey, three letters, Return: the app or the clip is in front in under a
+   second, hands on the keyboard (owner: "so einfach zu nutzen wie paste").
+2. The bar is visible within the budget measured in 0.13 (owner: "schnelle
+   und zentrale Navigation"); the same three letters give the same first row
+   inside and outside the Nexus window.
+3. ⌘Space is taken only by the owner's click and returned by one button;
+   Spotlight indexing is never changed.
+4. Typing in the bar makes no model call and no network request.
+5. **Privacy:** a copy from a password manager, and a picture showing a
+   token, are in no file of the store and leave the machine only after an
+   explicit confirm; the store is declared `personal` and passes the platform
+   registry check; its writers pass the guard.
+6. **Privacy:** no clip is readable by an agent unless O8 allows it; hosted
+   sessions get the deny rule, its limit is documented.
+7. A screenshot taken with the OS shortcut is marked up and in the input of a
+   session on another machine without anything being submitted.
+8. With the app quit for an hour, the history shows the hour as a gap.
+9. No new listener, port, account or server exists after any phase.
+10. One menu-bar icon and one owner of hotkeys and permissions (owner: "damit
+    wir nicht zu viele haben").
+11. Every visible text exists in English and German.
+
+## Stop rules
+
+1. 0.13 misses its budget → Phase 5 is struck; Raycast stays the launcher.
+2. 0.2 shows recurring prompts → capture only on demand.
+3. A phase without a daily user after four weeks → the next gated phase waits.
+
+## Deferred, each with its trigger
+
+| Item | Trigger |
+|---|---|
+| Project workspaces (one name restores IDE, session, browser, layout) | Bar in daily use and the owner names a restore he does weekly |
+| Window management | Named on the O11 list |
+| Team collections, sharing links | Privacy roadmap's private/team separation in the tree |
+| Plugin interface for rows, signed registry | Platform plugin question answered |
+| Encrypted settings/history sync | Paid roadmap Phase 3 opens |
+| Promote a clip to a Space note | Space has a write path |
+| Third-party upload targets | A named weekly service and a credential home the privacy roadmap accepts |
+
+## Risk register
+
+| Risk | Effect | Guard |
+|---|---|---|
+| Four tools for one maintainer | nothing finished | one window, one store, one guard; Phase 5 and 10 gated; stop rule 3 |
+| The bar is slower than Raycast | owner returns to Raycast, work lost | 0.13 before code; bridge 3.5 keeps Raycast useful |
+| A credential without format is stored | leak at rest | C4 three layers, limit stated; nothing leaves without explicit send |
+| An agent with a shell reads the store | private copies reach a model | C8 fence, O8 default off, area off by default |
+| Pasted content steers a session | unwanted commands | C7: no Enter, control characters stripped |
+| Global hotkeys collide with installed tools | silently dead key | round-trip check, conflicts shown |
+| Package seam erodes | standalone becomes an extraction | 1.1 lint |
+| GPL/AGPL/non-commercial code copied by accident | licence conflict | open-source clipboard managers read for ideas only, per code-provenance |
+| Name collides | rename later | O2 before anything user-visible |
+
+## Estate reconciliation
+
+- **Arrives in** `PL:agents/roadmaps/road-to-privacy-that-holds-in-every-product.md`
+  Phase 1 (clip store row) and Phase 2 (clip writers through the guard).
+- **Candidate line in** `PL:agents/roadmaps/road-to-one-platform-repo.md` O5;
+  this roadmap's O1 answers nothing there by itself.
+- **Not a case for** `PL:agents/roadmaps/road-to-paid-that-takes-nothing-back.md`
+  M1 (history is not replicated).
+- **Cross-link** from `NX:agents/roadmaps/later/road-to-sessions-that-hold-wherever-they-run.md`
+  Phase 2 to step 4.2.
+- **Supersedes** the six supplied plans in the source folder; none is cited
+  as adopted elsewhere.
+- **Relations** (other lanes of the same inbox, no dependency): the browser
+  roadmap (a browser target / capture from a page), the council (model
+  actions could route to it — not here), intent manifests (rows as declared
+  capabilities), swarm (agents asking for a screenshot), voice (dictation
+  declined here), augment/cost (model-action cost shown per C11).

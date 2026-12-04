@@ -1,0 +1,236 @@
+---
+complexity: structural
+status: open
+tree_pin: 3039c6608
+origin: analyze:inbox
+relates:
+  - slug: road-to-swarm-sessions
+    relation: continues
+    note: "Archived; shipped as PR #26 (merge dedce482a). This file hardens and extends it."
+  - slug: road-to-one-harness-under-every-product
+    relation: consumes
+    note: "D12 taint, D13 result record, D15 reviewer independence, D16 verdict, D18 status honesty are taken as given."
+  - slug: road-to-privacy-that-holds-in-every-product
+    relation: repairs
+    note: "T8 (Nexus stores no prompt or answer text) is false since PR #26; 1.1 restores it."
+  - slug: road-to-a-solved-task-at-the-bare-price
+    relation: consumes
+    note: "D4 (dollars per solved task) is the endpoint of 0.3."
+  - slug: road-to-session-orchestration
+    relation: defers-to
+    note: "Capacity reservations and leases stay there (parked)."
+---
+
+# Road to a swarm judged by its work
+
+> **Source:** `agents/tmp.old/inbox-2026-12-d/m6/` — owner transcript `chat.txt` and two
+> assistant roadmaps (one Claude, one ChatGPT) over PR #26. Owner, 2026-12-02: "bewerte
+> den pr und die Idee" (`chat.txt:7`); then, quoted in the Claude draft: "Die Idee mit
+> den unterschiedlichen Swarm Varianten, etc. finde ich gut" and "Loope dort auch wieder
+> 3 mal, bis zur finalen Roadmap".
+> <!-- md-language-check: ignore -->
+>
+> **Arrivals:** 2 — `inbox-2026-12-d/m6` (2026-12-04); earlier the owner chat behind
+> `archive/road-to-swarm-sessions.md` (2026-12-02).
+>
+> `NX:` = `apps/agent-nexus/`, `AC:` = `apps/agent-config/`, `PL:` = repo root.
+> Verified at `3039c6608`; no swarm file changed since `dedce482a`.
+
+## Goal
+
+A swarm's result is what its members changed, not what they said about it. The owner
+sees per member whether it works, waits or is done, starts a comparison only over
+finished work, and gets back a pick that names its reason. The comparison runs through
+agent-config's existing procedures, entered by their documented inputs, with a judge
+that sees labels, not tools. New shapes of a swarm ship only after one registered
+measurement says a swarm buys a solved task a single session did not.
+
+## Constraints (acceptance floor)
+
+- Independent judging, no reward hacking — the owner's own standard (`chat.txt:44`).
+- Nothing Nexus writes holds a task, an answer or a note (Nexus floor, `NX:src/store/store.ts:14-16`).
+- AC stays usable without Nexus; Nexus never imitates an AC procedure it cannot run.
+- No member's approvals are skipped; no winner is merged by Nexus.
+- Safety, privacy and isolation are never a paid feature.
+
+## Non-goals
+
+- A swarm engine, coordinator loop or inter-session messaging in Nexus (D2).
+- A second reviewer design beside the harness order check.
+- Learned routing (AC's standing decision, `AC:dist/agent-src/skills/subagent-orchestration/SKILL.md:95-98`).
+- Capacity reservations (parked in `later/road-to-session-orchestration.md`).
+- Paid tiers.
+
+## What the tree says (verified at 3039c6608)
+
+| ID | Finding | Where |
+|---|---|---|
+| F1 | `swarms.json` stores the full prompt and every comparison note; the store's own floor says no text. | `NX:src/swarms.ts:43`, `:52`; `NX:src/store/store.ts:14-16`; `PL:agents/roadmaps/road-to-privacy-that-holds-in-every-product.md:77` |
+| F2 | A member's result is its last assistant message. | `NX:src/commands/swarm.ts:83-89` |
+| F3 | Three member states; a comparison may start once one member started; the facts for working / needs-you / done exist in the timeline. | `NX:src/swarms.ts:20`; `NX:src/commands/swarm.ts:278`; `NX:src/timeline/events.ts:37`, `:40`, `:47` |
+| F4 | The prompt calls arena a skill; the bracket writes its own lines and has no entry for existing solutions; nothing checks the procedures are installed. | `NX:src/commands/swarm.ts:202-206`; `AC:src/domains/engineering-base/arena/command.md:3`; `AC:dist/agent-src/commands/judge/bracket.md:63-66` |
+| F5 | The judge runs on Claude when a Claude account is free and sees tool, model, account, session, branch; AC's bracket already judges blind. | `NX:src/commands/swarm.ts:190-193`, `:281`; `AC:dist/agent-src/commands/judge/bracket.md:100-108` |
+| F6 | The stored evaluation is mode, note, time, key — no pick. | `NX:src/swarms.ts:40-46` |
+| F7 | A Codex member's thread is guessed (folder + start time, 5 s slack, no upper bound); the SessionStart hook carries the id and the hook env forwards the pane key. | `NX:src/commands/swarm.ts:106-113`; `NX:src/codex-hooks.ts:8-16`; `NX:src/hook-intake.ts:46` |
+| F8 | Host registry read-modify-write has no lock. | `NX:src/host/tmux-host.ts:222-224` |
+| F9 | Worktrees are off by default; same-folder members collide silently. | `NX:gui/src/v3/adapter/data.ts:927` |
+| F10 | `swarm remove` leaves sessions and worktrees; no `end`. | `NX:src/commands/swarm.ts:301-303` |
+| F11 | Newest 50 swarms kept, running ones included. | `NX:src/swarms.ts:18`, `:133` |
+| F12 | Placement weighs by model name only; "ask" takes the first candidate. | `NX:src/swarm-plan.ts:26`, `:58` |
+| F13 | Worktree names carry the tool name. | `NX:src/start-choice.ts:36-38` |
+| F14 | Lineage kinds have no `swarm`. | `NX:src/hooks.ts:233` |
+| F15 | Child starts use a synchronous spawn with no timeout. | `NX:src/commands/swarm.ts:34-35` |
+| F16 | An existing `swarms.json` whose read fails (permission denied, I/O error) reads as empty and the next write replaces it. A file that reads but does not parse is already moved aside (`.broken-<time>`), so the gap is the read failure only. | `NX:src/swarms.ts:113-118` (catch → `[]`), `:125` (parse failure kept aside) |
+| F17 | Which accounts may serve a folder is already decided by mappings and pools. | `NX:src/commands/routing.ts:83`, `:95` |
+
+## Decisions (agent proposals unless marked owner)
+
+| Id | Question | Answer |
+|---|---|---|
+| D1 | What is a member's result? | A bundle written by code: patch against the member's start commit, facts from the timeline, last message as `claims.md` (harness D13). No worktree + >1 member → `change: unavailable`, text-only (harness D18). |
+| D2 | Which shapes? | Compete (today), Split (declared slices), Relay (build → other-family review → repair, ≤2 rounds). Members never talk to each other. Other presets: see O-Q1 and § Deferred. |
+| D3 | Who slices? | The owner picks the shape; slices come from an AC plan file the owner confirms (H2). Nexus never reads a task to size it. |
+| D4 | Who judges, seeing what? | The AC procedure the owner picks, by its documented input; labels A/B/C shuffled; no tool, model, account, session, branch or path; judge session cannot write; prefer a family with no member, else the card says "every family competed". |
+| D5 | How many members? | Placement shown before start; one extra confirmation above the threshold (O-Q4). No number is called better until 0.3. |
+| D6 | Outcome besides a pick? | Merge for text-only swarms (fresh session, then re-judged against the best single member); for code, the pick receives other members' better parts as findings. |
+| D7 | Learning? | One stored fact: which member the owner took. No routing from it. |
+| D8 | Where does state live? | `swarms.json`: ids, shas, labels, choices, owner-typed title (O-Q5). Bundles in the project's ignored runtime folder, gone at `swarm end`. |
+
+## Phase 0 — Answers, spikes, one measurement
+
+- [ ] **0.1 Owner answers O-Q1..O-Q6.** verify: a dated line per answer here.
+- [ ] **0.2 Spikes** (a "no" is a result): (a) hosted Codex SessionStart delivers `session_id` with `AGENT_SWITCH_HOST_PANE`, per approved account; (b) a hosted Claude in plan mode and Codex in read-only sandbox can read a bundle folder and cannot write the project; (c) `/council:default files:` over N labelled results compares per label; (d) `agent-config bracket scan` accepts lines it did not dispatch. verify: four records under `agents/evidence/swarm-spikes/`.
+- [ ] **0.3 One registered measurement**: ≥20 tasks with deterministic pass checks; arms: one session on the strongest model; `/arena --n 4` in one session; a compete swarm of three over two families with a blind pick; endpoint dollars per solved task (cost roadmap D4) and solved share. verify: protocol, margin (O-Q3) and verdict words committed before the first run; "not shown" reads as no.
+
+## Phase 1 — The floor PR #26 stepped off (one PR)
+
+- [ ] **1.1 No text in `swarms.json`** (F1, D8): schema 2 drops `prompt` and `note`, keeps `taskSha`; the card reads the task from a member's transcript. verify: test fails on any `prompt`/`note` key or string over 512 chars; privacy T8 holds again.
+- [ ] **1.2 Host registry under the file lock** (F8). verify: two concurrent `host start` both land in `sessions.json`.
+- [ ] **1.3 Retention keeps what runs** (F11). verify: 51st swarm with the oldest running drops the oldest finished.
+- [ ] **1.4 Unreadable store fails loud** (F16): a read error other than "missing" refuses the write and names the file. verify: an EACCES fixture leaves the file byte-identical.
+- [ ] **1.5 Bounded child start** (F15): a timeout on each `host start`; a hung member is `failed` with the reason. verify: a stub that never exits is failed within the bound, others start.
+- [ ] **1.6 Honest mode labels** (F4, harness D18): `/arena` command; every mode `advisory` until its Phase 4 step. verify: prompt snapshots.
+- [ ] **1.7 Same-folder start says what it means** (F9): >1 member without worktrees names the consequence; in a git folder the box is preselected (O-Q2). verify: GUI test for both states; strings via `t()` in en and de.
+- [ ] **1.8 Placement before start** (F12, D5): the dialog shows `--dry-run` output incl. "routing would ask; first candidate taken". verify: GUI test with each dry-run kind.
+- [ ] **1.9 One real run**, GUI to pick, two members, recorded (the run PR #26 named as not done). verify: recording + text-free `swarms.json` stored as evidence.
+
+## Phase 2 — State that is read, not stored
+
+- [ ] **2.1 `swarm status <id> --json`**: `working`, `needs-you`, `done`, `turn-failed`, `gone` from host list, program report and timeline tail. verify: one fixture per state.
+- [ ] **2.2 Card and Needs-you** show it; a waiting member is a Needs-you item. verify: GUI test; same dots as the session list.
+- [ ] **2.3 Comparison gate**: every started member `done` or `gone`; `--partial` names who is missing. verify: refusal names the working members.
+- [ ] **2.4 Lineage kind `swarm`** (F14) in `docs/lineage-contract.md`. verify: members group under one head.
+- [ ] **2.5 Codex binding from the hook** (F7, after 0.2a): `bound` or `guessed` (with an upper bound, never remembered). verify: two Codex members, one account, one folder: hooks on both bound; off both guessed.
+- [ ] **2.6 `swarm end <id>`** (F10): ends sessions; removes only clean worktrees with no commit beyond start; lists the rest. verify: a worktree with one uncommitted file survives and is named.
+
+## Phase 3 — The result is the work
+
+- [ ] **3.1 Start commit per member.** verify: present for every worktree member.
+- [ ] **3.2 `swarm bundle <id>`** (D1, D4): per label `change.patch`, `facts.json`, `claims.md`; `task.md` once; seeded shuffle; key in `swarms.json`. verify: bundle contains no tool, model, account, session, branch or path (F13); two seeds, two orders.
+- [ ] **3.3 Text-only bundles** say `change: unavailable`. verify: card shows text-only.
+- [ ] **3.4 `swarm results` reads the bundle** — unblinded for the owner, blind for judges. verify: same change on card and in judge folder.
+- [ ] **3.5 Bundles end with the swarm.** verify: no bundle folder after `end`/`remove`; never under a tracked path.
+
+## Phase 4 — Comparison by contract
+
+- [ ] **4.1 Capability probe**: a mode is offered only when the evaluating profile's AC root has its command, else `unavailable` with reason. verify: profile without AC shows three unavailable modes and starts nothing.
+- [ ] **4.2 Council by its input** (after 0.2c). verify: the council run lists labels, not members.
+- [ ] **4.3 Arena over existing lines** (H1); `advisory` until H1 lands. verify: a bracket run whose lines are the labels, none generated, project checks ran on each.
+- [ ] **4.4 Panel by a points file.** verify: tally names labels and keeps dissent.
+- [ ] **4.5 Judge cannot write; not a contestant where avoidable** (after 0.2b). verify: a write attempt is refused; Claude+Codex swarm shows "every family competed".
+- [ ] **4.6 Pick on the card** through the existing bracket/council readers. verify: same run looks the same on Swarms and Arenas/Councils pages.
+- [ ] **4.7 "Take this one"**: stored as member index + time; offers 2.6 for the rest. verify: nothing else stored.
+- [ ] **4.8 Taint handover**: the judge session is registered as tainted when the harness gate reaches Nexus. verify: a line in the harness roadmap's Phase 4.
+
+## Phase 5 — Split and relay (only if 0.3 reads "better")
+
+- [ ] **5.1 `shape` and `swarm start --plan <file>`**; allow-list cases. verify: conformance cases in both allow-list tests; no task text in `swarms.json`.
+- [ ] **5.2 Split** (H2): declared paths, owner confirms, worktrees required; code reports overlaps and out-of-declaration paths; Nexus merges nothing. verify: planted overlap named; start without worktrees refused.
+- [ ] **5.3 Relay**: other-family reviewer, read-only, ≤2 rounds, next stage on the owner's click. verify: one family signed in → review stage says so; third round refused.
+- [ ] **5.4 Shape picker** in New swarm. verify: by eye against New session at the reference widths; en/de strings.
+
+## Phase 6 — Merge and line-ups
+
+- [ ] **6.1 Merge for text-only swarms**, shipped only if a small registered comparison shows it at least level with the best single member. verify: records; a merge losing to a member reports that member.
+- [ ] **6.2 Better parts as findings** for code swarms. verify: findings name labels; no patch applied by Nexus.
+- [ ] **6.3 Saved line-ups**: name, shape, members, comparison mode; no prompts, no roles. verify: file holds no prompt; a gone model is shown as gone.
+
+## Acceptance criteria
+
+1. No file Nexus writes holds a task, an answer or a comparison note.
+2. A comparison over a worktree swarm judges patches under labels; no judge input names a tool, model or account.
+3. Each member shows one of five states, each from a fact named in 2.1.
+4. Every comparison mode shows `enforced`, `advisory` or `unavailable`.
+5. A finished swarm ends without losing uncommitted work.
+6. An unreadable store is never overwritten; a hung child start never hangs the swarm.
+7. Phase 5 has not started unless 0.3 is on record as "better".
+
+## Stop rules
+
+- 0.3 reads "not shown" or "worse": Phases 5-6 do not start.
+- H1 declined in AC: arena leaves the swarm's modes.
+- 0.2b "no" for a host: that host does not judge.
+- A step would write text into `swarms.json`: redesign the step.
+
+## Handovers (AC, as AC roadmap steps)
+
+| Id | What | Needed by |
+|---|---|---|
+| H1 | `agent-config bracket init --lines-from <dir>`: existing solutions as lines, nothing generated, no angles. | 4.3 |
+| H2 | A command writing a slice plan (slice, task, declared paths) for owner confirmation. | 5.2 |
+| H3 | `arena`, `council`, `panel` document a swarm bundle as valid input, with the exact call. | 4.2-4.4 |
+
+## Deferred, each with its trigger
+
+| What | Trigger |
+|---|---|
+| Cooperative / hierarchical / adaptive presets, members messaging each other | Owner picks O-Q1 option 2, or a registered measurement shows a task class compete/split/relay cannot serve |
+| Capacity reservations, leases | `later/road-to-session-orchestration.md` Phase 2 is pulled |
+| Durable event store (SQLite) | measured contention on the JSON store |
+| Sizing or routing from past picks | owner reopens AC's no-learned-routing; ≥50 swarms with a pick |
+| Verified results into Agent Space | Space exists and privacy Phase 1 is green |
+| Roles per member | AC role agents ship |
+| More than 12 members | 0.3 shows gain still rising at the cap |
+
+## Risk register
+
+| Risk | Sign | Answer |
+|---|---|---|
+| Content unblinds a member ("as Codex I…") | judges name tools in reasons | counted in 4.2-4.4; rising share → owner item; no content scrubbing promised |
+| Task unreadable after members are removed | card says "no longer available" | read from any member; owner-typed title (O-Q5) |
+| Plan mode / read-only sandbox blocks bundle reading | 0.2b no | bundle copied into the judge's start folder |
+| H1 changes what a bracket means | AC maintainers object | stop rule 2 |
+| Measurement too small | "not shown" | reads as no; owner may fund a larger one |
+| Members wait on approvals for hours | Needs-you piles up | shown, never bypassed |
+| "Swarm" means two things (agent swarm vs browser load swarm, m2) | mixed vocabulary in GUI | browser runs use their own noun; decided with the browser roadmap |
+
+## Decisions open for the owner
+
+**O-Q1 — How many swarm shapes?** You liked "the variants". One draft keeps three (compete, split, relay) plus a merge outcome; the other proposes ten presets on a shared runtime.
+1. Three shapes now, the rest in § Deferred with triggers.
+2. Three now and commit to cooperative/adaptive after 0.3, regardless of its verdict.
+3. Ten presets as the target architecture.
+Recommendation: 1 — AC already runs the in-session forms (`SKILL.md:95-98`) and the research cited by both drafts finds multi-agent gains often minimal.
+
+**O-Q2 — Worktrees preselected for a swarm in a git folder?** 1. Yes. 2. No, warn only. Recommendation: 1.
+
+**O-Q3 — What gain in solved share justifies what price (0.3)?** Your number, written before the run. 1. ≥10 points solved share at ≤2× dollars per solved task. 2. Any significant gain at ≤1.5×. 3. Your own number. Recommendation: 3, with 1 as the default if you give none.
+
+**O-Q4 — Extra confirmation above how many members?** 1. >4. 2. >2. 3. Never. Recommendation: 1.
+
+**O-Q5 — May `swarms.json` keep a short title you type?** 1. Yes, typed, never derived from the task. 2. No. Recommendation: 1.
+
+**O-Q6 — When every signed-in family competed: blind judge from a competing family, or a metered third seat?** 1. Blind judge; metered seat only when configured. 2. Always require a third family. Recommendation: 1.
+
+(Kept from the Claude draft but not separately asked: arena shown as `advisory` until H1; German shape names Wettbewerb / Aufteilung / Staffel — settled with the i18n tables.)
+
+## Estate reconciliation
+
+- `archive/road-to-swarm-sessions.md`: predecessor, shipped as PR #26; no change.
+- `road-to-privacy-that-holds-in-every-product.md`: T8 annotated broken; 1.2 manifest gains `swarms.json`; this file's 1.1 is the repair.
+- `road-to-one-harness-under-every-product.md`: Phase 4 gains the swarm-judge taint step; D13/D15/D16/D18 consumed, not redefined.
+- `road-to-a-solved-task-at-the-bare-price.md`: 0.3 uses its D4 and bench fixtures; one protocol.
+- `later/road-to-session-orchestration.md`: reservations stay there; Arrivals 5.
+- `road-to-paid-that-takes-nothing-back.md`: tier split for swarms not adopted; Arrivals line.
+- `road-to-a-memory-that-travels-with-its-owner.md`: Space intake deferred behind its own floor.
+- m2 browser swarm (`inbox-2026-12-d/m2`): different object (synthetic users); shares only Nexus run cards and harness authorization; noun collision noted in the risk register.

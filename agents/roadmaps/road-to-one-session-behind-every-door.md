@@ -1,0 +1,285 @@
+---
+complexity: structural
+status: open
+tree_pin: 3039c6608
+origin: analyze:inbox
+---
+
+# Roadmap: one session behind every door
+
+> **Source:** `agents/tmp.old/inbox-2026-12-d/m7/` (owner transcript of
+> 2026-12-04, turns 3 and 4, with two assistants' plans each). Owner:
+> "Ich will, dass Nexus über UI geht, aber auch über cli." (`chat.txt:837`);
+> "Wie claude cli, soll man nexus-cli haben." (`chat.txt:837`);
+> "Da kann man direkt eine session starten, resumen, etc." (`chat.txt:837`);
+> "Wir haben ja eh Agent Core und/oder Agent-SDK vor." (`chat.txt:839`);
+> "Alles in Agent Platform sollte per MCP erreichbar und steuerbar sein."
+> (`chat.txt:1374`); "sollte sein privates Setup unsere Tools nutzen können"
+> (`chat.txt:1374`).
+>
+> **Pins:** `main@3039c6608`; `NX:` = `apps/agent-nexus/`, `SW:` =
+> `apps/agent-switch/`, `AC:` = `apps/agent-config/`. Package layouts, TUI
+> libraries and SDK shapes in the transcript are assistant proposals.
+
+## Goal
+
+A session started from the app, the terminal, Nexus Voice, the SSH door or an
+MCP client is the same session, reached through one session core with one
+written contract. In a terminal Nexus feels like `claude` (start, continue,
+resume, headless). Every product is reachable over MCP from a private setup:
+read by default, propose by default, act only as far as the owner allows. No
+door can widen its own permission.
+
+## Non-goals
+
+- No second CLI product: the front door lives in `@event4u/agent-nexus`.
+- No port, no listener, no hosted service (platform O6 stays open).
+- No Anthropic Agent SDK as the base (ADR-009; archived v3 roadmaps).
+- No new package under `packages/` before a second consumer
+  (`PL:agents/roadmaps/road-to-one-platform-repo.md:411`).
+- No approval, account, uninstall, mail or tier change over MCP (the "never" class).
+- Nothing new for a Switch-only install.
+
+## What the tree says (verified at the pin)
+
+| Id | Finding | Evidence |
+|---|---|---|
+| S1 | The only bin is `agent-nexus`; bare, it opens the GUI. | `NX:package.json:10-12`; `NX:src/index.ts:331-334` |
+| S2 | The app is a thin client of the CLI `--json` contract and calls only allow-listed forms. | `NX:NON-GOALS.md` (~:86); `NX:gui/src-tauri/cli-allowlist.json` |
+| S3 | Start, continue and resume exist as separate commands (`host start --prompt`, `continue --text`, `sessions resume … --yes`, `bridge --new`). | `NX:src/commands/host.ts:31`; `continue.ts:1-7` |
+| S4 | From outside, a chat takes only allow-once/deny. | `NX:src/bridge/inbox.ts:9-12` |
+| S5 | No session contract document exists. | `NX:docs/contracts/` = `browser-seat.md` |
+| S6 | `packages/core` is planned as the **account** layer; session shapes stay in Nexus; SDK publishing is deferred. | `one-platform-repo.md` R5, `:402`, `:411` |
+| S7 | MCP: stdio, no SDK, 7 tools, one on/off switch, protocols up to 2025-06-18; Switch keeps a near-copy. | `NX:src/link/mcp.ts:1-22`; `SW:src/link/mcp.ts` |
+| S8 | `switch_decide` relies on the host asking first (annotation plus description). | `NX:src/link/mcp.ts:12-14`, `:137-139` |
+| S9 | agent-config measured its MCP standing cost (25 tools = 4,603 tokens). | `AC:docs/CLAIMS.md:1084-1091` |
+| S10 | The engine idempotency cache is in memory only. | `NX:src/engine/server.ts:69-70` |
+| S11 | npm `nexus-cli` already ships a bin `nexus` (checked 2026-12-04); "NEXUS" is a prior mark in dev tooling. | npm; `PL:agents/evidence/name-check-agent-nexus-2026-11-25.md:20` |
+
+## Decisions
+
+| Id | Decision | Revisit-if |
+|---|---|---|
+| S-D1 | A second bin name in the same package (name: OQ-S1); bare, it starts a session; `agent-nexus` is unchanged. | OQ-S1 says no short name |
+| S-D2 | A CLI session runs hosted by default (the terminal is a view); without tmux it runs like `run` and says so. | — |
+| S-D3 | The provider's own UI runs in the terminal; Nexus adds a plain line view `chat` over the bridge only (the reference client). | OQ-S2 |
+| S-D4 | Headless runs through the bridge (`text|json|stream-json`); open approvals are denied and reported; never a mode outside the bridge's list. | — |
+| S-D5 | Refs: `last` (this folder), a unique prefix, a title; ambiguous → a list; `last` only at the keyboard. | — |
+| S-D6 | One session core module in Nexus (start, resume, send, answer, interrupt, end, list, stream, "what works now"); CLI, app list, Voice, the SSH door and MCP call it. | a second consumer outside Nexus → a package per R5 naming |
+| S-D7 | Contract before package: `NX:docs/contracts/session.md`, a version field per line, CI replay. | — |
+| S-D8 | `start` takes an idempotency key and answers accepted/started/failed/unknown. | — |
+| S-D9 | MCP: one server per product (`<product> mcp serve`, stdio); a shared convention and conformance test; no aggregate server yet. | two products used together over MCP by one host, measured |
+| S-D10 | Tiers: 0 read, 1 propose, 2 own scope, 3 everywhere, plus a fixed "never" class; the tier is chosen at registration and capped by a setting read on every call. | OQ-S5 |
+| S-D11 | Main tools plus a catalog (`find`, `read`, `propose`, `act`) so every annotation stays true; ≤12 main tools per group; budget per server. | — |
+| S-D12 | MCP never streams a session: `start` returns a handle, `wait` is short-bounded; watching stays on the bridge. | the MCP tasks extension works in two hosts |
+| S-D13 | Session text in MCP answers is marked as foreign and capped; every call leaves an audit line. | — |
+
+## Phase 0 — Evidence and answers (no product code)
+
+- [ ] **0.1 Matrix verb × session kind × MCP tier** for Nexus, Switch and agent-config.
+      verify: every `--json` verb has a kind row and a tier or "never", with a reason.
+- [ ] **0.2 Host matrix** for the owner's hosts (protocol version sent, annotations, lazy tool load, call timeout).
+      verify: one dated row per host.
+- [ ] **0.3 Spikes:** a direct start along the `launch` path without the shell
+      wrapper (bounded by road-to-terminal-sessions-in-sync Phase 3); one
+      headless turn over `bridge --new` timed against `exec -- -p`.
+      verify: findings recorded at the step.
+- [ ] **0.4 Claude's own background sessions** (`claude --bg`, attach) against the tmux host.
+      verify: collision or no collision, recorded.
+- [ ] **0.5 Billing check** for `claude -p` on a subscription, read and dated on the day.
+      verify: a dated quote; headless depends on it.
+- [ ] **0.6 Owner answers** OQ-S1 to OQ-S7.
+
+## Phase 1 — Front door from what exists
+
+- [ ] **1.1 Second bin name**; the program knows the name it was called by.
+      verify: install-time collision check; Switch alone gets nothing.
+- [ ] **1.2 `nexus [prompt]` and `--bg`.**
+      verify: the app shows the session; closing the terminal does not end it;
+      without tmux one line says it ends with the window.
+- [ ] **1.3 `ls`, `attach`, `logs`, `stop`, `end`, `app`** as aliases and compositions.
+      verify: a test shows alias and long form call the same function.
+- [ ] **1.4 Short help** shows only the front door.
+
+## Phase 2 — Continue and resume
+
+- [ ] **2.1 Refs** `last`, prefix and title.
+- [ ] **2.2 `-c`** = the newest session of this folder, across accounts and providers.
+- [ ] **2.3 `-r`** with a numbered picker; the `sessions resume` dry run always shows what does not fit.
+- [ ] **2.4 Already running** → attach, never a second start; a chat-held session is refused with its holder named.
+      verify: C-AC2 below.
+
+## Phase 3 — Session core, `send` and `answer`
+
+- [ ] **3.1 Session core module** (S-D6); existing commands call it; behaviour unchanged.
+      verify: all existing tests are green.
+- [ ] **3.2 Bridge inbox** gains "message" and "answer"; the bridge still decides alone; 120 s expiry; "always allow" stays in the app.
+      verify: a stale answer is refused; the source shows in the chat.
+- [ ] **3.3 `send` and `answer`** for hosted and chat sessions, with
+      `input:{mode:"typed"|"voice"|"remote"|"mcp",seen,…}`.
+      verify: typed messages stay byte-identical.
+- [ ] **3.4 App allow-list** entries for the new verbs.
+
+## Phase 4 — Headless
+
+- [ ] **4.1 `nexus -p`** with `--output-format text|json|stream-json`; stdin as input.
+      verify: Claude and Codex give the same JSON shape, naming the account.
+- [ ] **4.2 Exit codes** (success, error, approval denied, refused by guard), documented.
+- [ ] **4.3 `-p -c` and `-p -r`.**
+- [ ] **4.4 Start idempotency key** (S-D8).
+      verify: a second start with the same key is refused.
+
+## Phase 5 — Contract and line view
+
+- [ ] **5.1 `NX:docs/contracts/session.md`** (operations, events, states, errors, versioning).
+- [ ] **5.2 CI replay** of recorded streams against the schema.
+- [ ] **5.3 `nexus chat`** using only the contract.
+      verify: no import from bridge internals.
+
+## Phase 6 — One MCP convention
+
+- [ ] **6.1 `docs/contracts/mcp.md`** at the root (names `<area>_<verb>`, required true annotations, answer shape, caps, tiers, budgets, protocol versions).
+- [ ] **6.2 Conformance test** run against Nexus, Switch and agent-config servers (handshake, `tools/list`, annotations, stdout only JSON-RPC, budget).
+      verify: a missing annotation turns it red; agent-config tests stay green (after the writer freeze, OQ-S8).
+- [ ] **6.3 Protocol versions** per the 0.2 findings, still without an SDK.
+- [ ] **6.4 Standing cost** of the 7 existing tools per host class, measured with agent-config's method.
+- [ ] **6.5 `switch_decide` audit:** who can call it, what a host does with
+      the annotation (0.2), and whether it needs a trusted confirmation receipt.
+      verify: the finding is recorded; any change keeps agent-config's contract (R10).
+
+## Phase 7 — Tiers, read, propose (Nexus)
+
+- [ ] **7.1 `mcp serve` switches:** tier, groups, read-only, scope; without switches it behaves as today.
+- [ ] **7.2 Cap in settings**, read on every call; enforcement at the call, independent of `tools/list`.
+      verify: lowering the cap acts on a running server without a restart.
+- [ ] **7.3 Read group:** `sessions_list`, `session_get`, `needs_list`, a history page; foreign text marked and capped.
+- [ ] **7.4 Catalog:** `nexus_find`, `nexus_read` over the read verbs of 0.1.
+      verify: no writing verb is reachable through `nexus_read`.
+- [ ] **7.5 Propose:** `nexus_propose` for start and message; it appears under "Needs you"; the caller can poll a receipt.
+      verify: a proposal from another setup does nothing without a decision.
+- [ ] **7.6 Audit line per call** and `mcp status --json`.
+
+## Phase 8 — Act (tiers 2 and 3)
+
+- [ ] **8.1 `session_start|send|wait|stop`** at tier 2: own session and own children only.
+      verify: a handle within 2 s; the same key starts once.
+- [ ] **8.2 Tier 3** behind the cap and only in the registered scope.
+- [ ] **8.3 Origin:** an MCP call counts as not typed by the owner (harness 8.4).
+- [ ] **8.4 `nexus_act`** for the other acting verbs of the matrix.
+      verify: no "never" verb is reachable at any tier.
+
+## Phase 9 — Private setups
+
+- [ ] **9.1 `agent-nexus mcp config --host <h>`** prints the entry with tier and groups; Nexus writes no host configs.
+- [ ] **9.2 agent-config writes the entry** where it is installed.
+- [ ] **9.3 SSH variant** `ssh <host> agent-nexus mcp serve` with its own key and a forced command.
+- [ ] **9.4 One page per host** from the 0.2 matrix.
+      verify: a host without a shell reads sessions over MCP in five minutes, locally and on a server.
+
+## Acceptance criteria
+
+- [ ] **AC1** `nexus` in a project folder starts a session on the folder-rule account; the app shows it.
+- [ ] **AC2** Close the terminal, run `nexus -c` in the same folder: the same session at the same state.
+- [ ] **AC3** A session opens in the app as a chat and continues in the terminal, between turns.
+- [ ] **AC4** `nexus -p … --output-format json` has the same shape for Claude and Codex.
+- [ ] **AC5** `send` reaches a hosted and a chat session; a stale answer is refused.
+- [ ] **AC6** No headless run and no MCP call widens permissions; denied approvals appear in the result.
+- [ ] **AC7** `nexus chat` uses only the contract document.
+- [ ] **AC8** No "never" verb is reachable over MCP; a proposal does nothing without the owner.
+- [ ] **AC9** `agent-nexus` behaves unchanged; a Switch-only install gets no new command; agent-config connects as before.
+- [ ] **AC10** No new package, port, service or runtime dependency; management-command startup regresses ≤10 % or 30 ms.
+
+## Stop rules
+
+- 0.5 shows headless runs are not covered by the subscription → Phase 4 stops; the result names the account path.
+- 6.2 cannot hold all servers to one convention without renaming frozen tools (R10) → stop at the convention and ask.
+
+## Deferred, each with its trigger
+
+| What | Trigger |
+|---|---|
+| Full-screen TUI | OQ-S2 option 2, or two regularly used providers without a usable UI of their own |
+| Live attach across surfaces (bridge outlives its window) | OQ-S4 reopens ADR-009 |
+| ACP agent mode (`agent-nexus acp`) | spike after Phase 5 |
+| Aggregate platform MCP facade | S-D9 trigger |
+| Cloud MCP hosts (claude.ai, ChatGPT, Alexa+) | OQ-S5 and platform O6 |
+| Our own SDK package | a consumer outside Nexus imports the contract |
+| Outbound MCP management | OQ-S6 |
+| MCP prompts, resources, apps | 0.2 shows hosts use them |
+
+## Kill register
+
+A separate "nexus-cli" package or repo · `packages/agent-core` and
+`packages/agent-sdk` as the first step · Anthropic's Agent SDK as the base ·
+bare `agent-nexus` starts a session · one generic `command --json` envelope ·
+a daemon that holds sessions · `-p` over `exec` · headless with an elevated
+mode · `last` for voice or the door · renaming verbs or frozen MCP tools ·
+every CLI verb as its own MCP tool · one generic execute tool · annotations as
+protection · streaming a session over MCP · approvals over MCP · changing the
+tier by tool · the MCP SDK as a dependency.
+
+## Decisions the owner holds (numbered options; recommendation under each)
+
+**OQ-S1 — Short command name.** npm `nexus-cli` already ships a bin `nexus`, and "NEXUS" is a prior mark in dev tooling.
+1. `nexus`, with an install-time collision check.
+2. Another short name (for example `anx`).
+3. No short name; `agent-nexus chat|-c|-r|-p` only.
+Recommendation: 1.
+
+**OQ-S2 — What runs in the terminal.**
+1. The provider's own UI, plus a plain line view `nexus chat` for cases without one.
+2. A Nexus full-screen TUI for every provider.
+Recommendation: 1.
+
+**OQ-S3 — "Agent Core / Agent SDK".** The tree already plans `packages/core` as the account layer and defers publishing an SDK.
+1. Two names: `core` stays accounts; the session core stays a Nexus module until a second consumer; the "SDK" until then is `agent-nexus … --json` plus the contract document.
+2. Rename the account layer and create a session-core package now.
+Recommendation: 1.
+
+**OQ-S4 — Live attach across app and terminal.**
+1. Between turns only (ADR-009 stands).
+2. Reopen ADR-009 so a chat outlives its window.
+Recommendation: 1 now; 2 after Phase 5.
+
+**OQ-S5 — MCP control.** You asked for "alles … steuerbar".
+1. Tiers 0–3 plus a fixed "never" class (approvals, accounts, uninstall, mail, remote and tier settings, repository handover); default for a private setup: tiers 0 and 1; tier 2 per setup; cloud hosts no.
+2. The same, with cloud hosts via a public endpoint (decides O6).
+3. Everything, including the "never" class.
+Recommendation: 1. If a door can turn its own switches, the tiers mean nothing.
+
+**OQ-S6 — Nexus manages your outbound MCP servers** (one registry projected into Claude, Codex, Cursor)?
+1. No; Nexus keeps reading them only.
+2. Yes, as opt-in; needs a NON-GOALS change.
+Recommendation: 1.
+
+**OQ-S7 — "MCP readiness" rule:** every new feature records its MCP tier, or "never", when it is built?
+1. Yes, as a line in the roadmap template.
+2. No.
+Recommendation: 1.
+
+**OQ-S8 — Do agent-config changes wait for the writer freeze?**
+1. Yes.
+Recommendation: 1.
+
+## Risk register
+
+| Risk | Answer |
+|---|---|
+| `claude -p` billing changes | 0.5; the result names the account |
+| The front door grows into a second command list | 1.4; new verbs only with a row in the matrix |
+| Alias and long command drift apart | 1.3 test |
+| The short-name collision | OQ-S1, install check |
+| Tiers are read as a sandbox | a sentence in the contract and help: an agent with a shell can call the CLI |
+| The catalog becomes a back door | 7.4 and 8.4 check the whole matrix; "never" is in code |
+| Hosts ignore annotations | enforcement in the server; 0.2 measures |
+| Standing cost grows | budget test (6.2) |
+| Foreign text in answers steers the caller | marking and caps (7.3) |
+| The contract freezes too early | version field and replay before any outward door (Phase 5 before 6) |
+
+## Estate reconciliation
+
+- **New:** this file at the root (spans Nexus, Switch, agent-config and Space).
+- **Steps added:** harness Phase 8 step 8.4 (origin `mcp`/`remote`/`voice`); privacy Phase 1 step 1.7 (MCP audit log, receipt ledger).
+- **Arrivals lines:** one-platform-repo (O6, R5 naming); nexus-beside-switch Phase 3 (server name, duplicate `mcp.ts`); memory roadmap (`space mcp serve` convention); `road-to-terminal-sessions-in-sync` Phase 3 (launch path); `later/road-to-sessions-that-hold-wherever-they-run` Phase 7 (`send` overlap; not promoted).
+- **Consumed by:** `apps/agent-nexus/agents/roadmaps/road-to-a-voice-that-stops-when-you-do.md` (needs Phase 3).
+- **Recurrence closed:** "Agent Core / Agent SDK" (inbox-2026-11-a, inbox-2026-12-b m3) → OQ-S3; the disposition is recorded here so it is reachable.
