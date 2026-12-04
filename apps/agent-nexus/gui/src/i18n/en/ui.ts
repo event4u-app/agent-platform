@@ -30,4 +30,10 @@ export const ui = {
   "ui.link.openFailed": "Could not open the link: {error}",
   "ui.link.noFolder": "This session has no folder to look into the link from",
   "ui.link.noAccount": "No Claude account to start the new session with",
+  "ui.command.menu": "Command",
+  "ui.command.run": "Run in this session",
+  "ui.command.insert": "Put in the prompt without running",
+  "ui.command.copy": "Copy command",
+  "ui.command.play": "Ask the agent to run this command",
+  "ui.command.promptBusy": "The prompt is not empty, or this is not Claude Code's prompt — send or clear what is typed there, then try again",
 } as const;

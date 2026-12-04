@@ -30,4 +30,10 @@ export const ui: { readonly [K in keyof typeof en]: string } = {
   "ui.link.openFailed": "Der Link ließ sich nicht öffnen: {error}",
   "ui.link.noFolder": "Diese Sitzung hat keinen Ordner, von dem aus der Link untersucht werden kann",
   "ui.link.noAccount": "Kein Claude-Konto, mit dem die neue Sitzung starten kann",
+  "ui.command.menu": "Befehl",
+  "ui.command.run": "In dieser Sitzung ausführen",
+  "ui.command.insert": "In die Eingabe setzen, ohne auszuführen",
+  "ui.command.copy": "Befehl kopieren",
+  "ui.command.play": "Den Agenten bitten, diesen Befehl auszuführen",
+  "ui.command.promptBusy": "Die Eingabe ist nicht leer, oder das ist nicht die Eingabe von Claude Code — schick ab oder leere, was dort steht, und versuch es noch einmal",
 };

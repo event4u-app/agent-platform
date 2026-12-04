@@ -22,6 +22,11 @@ import { ImageEditor } from "./image-editor/ImageEditor.js";
 import { readImagePath, saveEditedImage } from "./image-editor/image-source.js";
 import { TerminalImageStrip, addTerminalImages, type TerminalImage } from "./terminal-images.js";
 import { MenuSection, POPOVER_TRIGGER } from "./menus.js";
+import type { Terminal as XTerm } from "@xterm/xterm";
+import { bindBangLinks } from "./terminal-bang-links.js";
+import { CommandMenu } from "./command-menu.js";
+import { emptyPrompt } from "./bang-commands.js";
+import { t } from "../i18n/index.js";
 
 // ---------- tab strip ----------
 
@@ -815,6 +820,37 @@ export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit,
       (e: unknown) => setSaveError(e instanceof Error ? e.message : String(e)),
     );
   };
+  // `! <command>` on screen: a click or right-click opens its menu; running it types `!` (Claude Code's bash
+  // mode, which a paste does not switch on), then the command, then Return — what the person would type.
+  const termRef = useRef<XTerm | null>(null);
+  const [cmdMenu, setCmdMenu] = useState<{ command: string; at: { x: number; y: number }; anchor: Element } | null>(null);
+  const extend = (term: XTerm, host: HTMLElement) => {
+    termRef.current = term;
+    const links = bindBangLinks(term, host, (command, at) => setCmdMenu({ command, at, anchor: host }));
+    return {
+      dispose() {
+        links.dispose();
+        termRef.current = null;
+      },
+    };
+  };
+  const [cmdNote, setCmdNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!cmdNote) return;
+    const id = setTimeout(() => setCmdNote(null), 4000);
+    return () => clearTimeout(id);
+  }, [cmdNote]);
+  const typeCommand = (command: string, submit: boolean) => {
+    const term = termRef.current;
+    if (!term) return;
+    // Only into an empty prompt: typed onto an unsent draft, Return would send the draft with the command.
+    const b = term.buffer.active;
+    if (!emptyPrompt(b.getLine(b.baseY + b.cursorY)?.translateToString(true) ?? "")) return setCmdNote(t("ui.command.promptBusy"));
+    term.input("!", true);
+    term.paste(command);
+    if (submit) term.input("\r", true);
+    term.focus();
+  };
   return (
     <>
       {/* Its own slot: a strip keyed by the session would share the terminal's key in this fragment, and React
@@ -834,6 +870,11 @@ export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit,
           onSend={(message, png, submit) => hand(png, message, submit)}
         />
       )}
+      {cmdNote && !editing && (
+        <p key="command-note" role="status" className="shrink-0 border-b border-ac-line bg-ac-raise px-4 py-1.5 text-xs text-ac-muted">
+          {cmdNote}
+        </p>
+      )}
       {saveError && !editing && (
         <p key="save-error" role="alert" className="shrink-0 border-b border-ac-line bg-ac-alert-tint px-4 py-1.5 text-xs text-ac-alert-text">
           The edited image could not be saved for the terminal: {saveError}
@@ -841,8 +882,22 @@ export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit,
       )}
       <div key="terminal-drop" ref={zone} data-terminal-drop="" aria-hidden={editing ? true : undefined} className={cn("relative min-h-0 w-full flex-1", editing ? "hidden" : "flex")}>
         {dropOver && <DropOverlay label="Drop to add to the chat" />}
-        <XtermBox key={sessionKey} args={["host", "attach", sessionKey]} backend={backend} onExit={onExit} look={{ theme: xtermTheme(vars, followTheme), ...TERMINAL_LOOK }} onStickyPrompt={promptStrip ? setSticky : undefined} onViewTop={onViewTop} pasteRef={paste} />
+        <XtermBox key={sessionKey} args={["host", "attach", sessionKey]} backend={backend} onExit={onExit} look={{ theme: xtermTheme(vars, followTheme), ...TERMINAL_LOOK }} onStickyPrompt={promptStrip ? setSticky : undefined} onViewTop={onViewTop} pasteRef={paste} extend={extend} />
       </div>
+      {cmdMenu && (
+        <CommandMenu
+          key="command-menu"
+          command={cmdMenu.command}
+          at={cmdMenu.at}
+          anchor={cmdMenu.anchor}
+          onClose={() => setCmdMenu(null)}
+          act={{
+            run: () => typeCommand(cmdMenu.command, true),
+            insert: () => typeCommand(cmdMenu.command, false),
+            copy: () => void navigator.clipboard?.writeText(cmdMenu.command).catch(() => {}),
+          }}
+        />
+      )}
     </>
   );
 }

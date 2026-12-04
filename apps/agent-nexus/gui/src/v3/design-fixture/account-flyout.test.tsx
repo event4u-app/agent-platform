@@ -15,6 +15,9 @@ vi.mock("@xterm/xterm", () => ({
     open() {}
     focus() {}
     onData() {}
+    registerLinkProvider() {
+      return { dispose() {} };
+    }
     onRender() {
       return { dispose() {} };
     }

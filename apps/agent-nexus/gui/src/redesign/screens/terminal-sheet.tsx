@@ -83,7 +83,10 @@ export function XtermBox({
   onStickyPrompt,
   pasteRef,
   onViewTop,
+  extend,
 }: {
+  /** Adds to the terminal once it is open (the hosted terminal's `! <command>` links); undone on unmount. */
+  extend?: (term: XTerm, host: HTMLElement) => { dispose(): void };
   /** Set to a function that types text into the terminal as a paste (a drop's paths), and with `submit` presses
    *  Return after it (an edited image sent with a message); cleared on unmount. */
   pasteRef?: MutableRefObject<((text: string, submit?: boolean) => void) | null>;
@@ -133,6 +136,7 @@ export function XtermBox({
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host);
+    const extension = extend?.(term, host);
     // customGlyphs only draws the rounded box arcs with a GPU renderer; the DOM
     // renderer falls back to the font, which leaves gaps (spec §6.4). Without
     // WebGL the DOM renderer stays.
@@ -219,6 +223,7 @@ export function XtermBox({
       if (pasteRef) pasteRef.current = null;
       stickyWatch?.dispose();
       topWatch?.dispose();
+      extension?.dispose();
       ro.disconnect();
       void ctrl.dispose();
       termRef.current = null;

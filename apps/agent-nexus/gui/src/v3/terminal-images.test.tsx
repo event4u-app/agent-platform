@@ -11,6 +11,9 @@ vi.mock("@xterm/xterm", () => ({
     cols = 80;
     options: Record<string, unknown> = {};
     parser = { registerOscHandler: () => ({ dispose() {} }) };
+    registerLinkProvider() {
+      return { dispose() {} };
+    }
     onRender() {
       return { dispose() {} };
     }

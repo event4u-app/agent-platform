@@ -64,7 +64,7 @@ export function linkMenu(s: { browsers: BrowserList; investigate: boolean; subOp
 
 /** Where a layer at screen point (x, y) goes: in the window shell's own pixels, portalled
  *  into the shell, as its other layers are (kit.tsx `inShell`); fixed where there is no shell. */
-function placeAt(el: Element, x: number, y: number): { shell: HTMLElement | null; left: number; top: number } {
+export function placeAt(el: Element, x: number, y: number): { shell: HTMLElement | null; left: number; top: number } {
   const shell = el.closest("[data-v3-shell]") as HTMLElement | null;
   const box = shell?.getBoundingClientRect();
   if (!shell || !box) return { shell: null, left: x, top: y };

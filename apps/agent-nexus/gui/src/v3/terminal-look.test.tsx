@@ -7,6 +7,9 @@ vi.mock("@xterm/xterm", () => ({
     rows = 24;
     cols = 80;
     options: Record<string, unknown> = {};
+    registerLinkProvider() {
+      return { dispose() {} };
+    }
     onRender() {
       return { dispose() {} };
     }
