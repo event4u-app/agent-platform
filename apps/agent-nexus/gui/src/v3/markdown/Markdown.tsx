@@ -3,15 +3,16 @@
  *  name or an attribute. While a message is live, parsing is coalesced to one
  *  per frame and unchanged blocks keep their identity, so React leaves them alone. */
 
-import { Component, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronRight, Copy } from "lucide-react";
+import { Component, Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Check, ChevronRight, Copy, Play } from "lucide-react";
 
 import { cn } from "../../lib/utils.js";
 import { getChatMarkdown } from "../../settings-store.js";
 import { DiffLines } from "../chat.js";
 import { t, type TKey } from "../../i18n/index.js";
 import { openLinkWith } from "./browsers.js";
-import { LinkMenu } from "./link-menu.js";
+import { bangCommand, shownCommand } from "../bang-commands.js";
+import { LinkMenu, useRunCommand } from "./link-menu.js";
 import { activateLink, copyLink, safeHref, splitLinks, type LinkOutcome } from "./links.js";
 import type { Block, Inline } from "./nodes.js";
 import { parseMarkdown } from "./parse.js";
@@ -218,7 +219,7 @@ function block(b: Block, inert: boolean): ReactNode {
     }
     case "code":
       return (
-        <CodeFrame lang={b.lang} text={b.text}>
+        <CodeFrame lang={b.lang} text={b.text} command={inert ? null : bangCommand(b.text)}>
           <pre className="overflow-x-auto px-3 py-2 font-ac-mono text-[11.5px] leading-[1.55] text-ac-text">
             <code>{b.text}</code>
           </pre>
@@ -248,19 +249,21 @@ function block(b: Block, inert: boolean): ReactNode {
   }
 }
 
-function CodeFrame({ lang, text, children }: { lang: string; text: string; children: ReactNode }) {
+function CodeFrame({ lang, text, command = null, children }: { lang: string; text: string; /** A one-line `! <command>`: it gets a play button. */ command?: string | null; children: ReactNode }) {
+  const play = useRunCommand() && command ? command : null;
   return (
     <div className="my-2 overflow-hidden rounded-[10px] border border-ac-line bg-ac-panel first:mt-0 last:mb-0">
       <div className="flex h-7 items-center gap-2 border-b border-ac-line px-3 text-[11px] text-ac-faint">
         <span className="font-ac-mono">{lang || "text"}</span>
-        <CopyCode text={text} />
+        {play && <PlayCommand command={play} className="ml-auto" />}
+        <CopyCode text={text} className={play ? undefined : "ml-auto"} />
       </div>
       {children}
     </div>
   );
 }
 
-function CopyCode({ text }: { text: string }) {
+function CopyCode({ text, className }: { text: string; className?: string }) {
   const [done, setDone] = useState(false);
   useEffect(() => {
     if (!done) return;
@@ -273,9 +276,28 @@ function CopyCode({ text }: { text: string }) {
       aria-label={done ? "Copied" : "Copy code"}
       title={done ? "Copied" : "Copy code"}
       onClick={() => void navigator.clipboard?.writeText(text).then(() => setDone(true), () => {})}
-      className="ml-auto inline-flex size-5 items-center justify-center rounded text-ac-faint hover:bg-ac-raise hover:text-ac-text [&_svg]:size-3"
+      className={cn("inline-flex size-5 items-center justify-center rounded text-ac-faint hover:bg-ac-raise hover:text-ac-text [&_svg]:size-3", className)}
     >
       {done ? <Check /> : <Copy />}
+    </button>
+  );
+}
+
+/** The play button of a `! <command>` the agent suggested: the chat has no bash mode, so it asks the agent to
+ *  run it (link-menu.tsx `runCommand`), and the agent's own permission prompt follows. None where no chat
+ *  takes the message (a read-only timeline). The command is in the tooltip, so what is asked is read first. */
+function PlayCommand({ command, className }: { command: string; className?: string }) {
+  const run = useRunCommand();
+  if (!run) return null;
+  return (
+    <button
+      type="button"
+      aria-label={t("ui.command.play")}
+      title={`${t("ui.command.play")}\n! ${shownCommand(command)}`}
+      onClick={() => run(command)}
+      className={cn("inline-flex size-5 items-center justify-center rounded align-middle text-ac-brand-text hover:bg-ac-raise [&_svg]:size-3", className)}
+    >
+      <Play />
     </button>
   );
 }
@@ -288,12 +310,22 @@ function inline(x: Inline, key: number, inert: boolean): ReactNode {
   switch (x.t) {
     case "text":
       return x.v;
-    case "code":
-      return (
+    case "code": {
+      const command = inert ? null : bangCommand(x.v);
+      const code = (
         <code key={key} className="rounded bg-ac-raise px-1 py-px font-ac-mono text-[0.9em] text-ac-text">
           {x.v}
         </code>
       );
+      return command ? (
+        <Fragment key={key}>
+          {code}
+          <PlayCommand command={command} className="ml-0.5" />
+        </Fragment>
+      ) : (
+        code
+      );
+    }
     case "strong":
       return (
         <strong key={key} className="font-semibold text-ac-text">
@@ -316,8 +348,9 @@ function inline(x: Inline, key: number, inert: boolean): ReactNode {
           {inlines(x.c, inert)}
         </span>
       ) : (
+        // Its label is inert: a play button inside would be a button in an anchor, and its click would open the link.
         <LinkView key={key} href={x.href}>
-          {inlines(x.c, inert)}
+          {inlines(x.c, true)}
         </LinkView>
       );
   }

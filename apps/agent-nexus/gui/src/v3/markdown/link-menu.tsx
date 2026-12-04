@@ -11,18 +11,26 @@ import { Anchored, Menu, type MenuItem } from "../menus.js";
 import { listBrowsers, type Browser } from "./browsers.js";
 
 /** What a link can do beyond the browser: given by the window (`investigate`) and by the
- *  view that shows one session's chat (`sessionKey`). */
+ *  view that shows one session's chat (`sessionKey`, and `runCommand` where that chat can take a message). */
 interface LinkContextValue {
   investigate?: (url: string, sessionKey: string) => void;
   sessionKey?: string;
+  /** Asks this chat's agent to run a `! <command>` it suggested (the chat's play button). */
+  runCommand?: (command: string) => void;
 }
 
 const LinkContext = createContext<LinkContextValue>({});
 
 /** Adds to what the links inside can do; what it leaves out comes from further up. */
-export function LinkScope({ investigate, sessionKey, children }: LinkContextValue & { children: ReactNode }) {
+export function LinkScope({ investigate, sessionKey, runCommand, children }: LinkContextValue & { children: ReactNode }) {
   const up = useContext(LinkContext);
-  return <LinkContext.Provider value={{ investigate: investigate ?? up.investigate, sessionKey: sessionKey ?? up.sessionKey }}>{children}</LinkContext.Provider>;
+  // runCommand is never inherited: it belongs to the one chat that gave it.
+  return <LinkContext.Provider value={{ investigate: investigate ?? up.investigate, sessionKey: sessionKey ?? up.sessionKey, runCommand }}>{children}</LinkContext.Provider>;
+}
+
+/** The play button's action here, or null where no chat takes the message. */
+export function useRunCommand(): ((command: string) => void) | null {
+  return useContext(LinkContext).runCommand ?? null;
 }
 
 /** The investigate action for a link here, or null where the link is not in a session's chat. */

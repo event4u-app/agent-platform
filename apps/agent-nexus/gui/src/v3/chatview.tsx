@@ -5,6 +5,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 
 import { ChatTimeline, copyRows } from "./chat.js";
 import { LinkScope } from "./markdown/link-menu.js";
+import { runCommandPrompt } from "./bang-commands.js";
 import { useCopySource } from "./copy-source.js";
 import { useTurnStop } from "./turn-stop.js";
 import { BrakeBar, type Brake } from "./brake.js";
@@ -178,7 +179,7 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
         />
       )}
       <div data-chat-body="" aria-hidden={editing ? true : undefined} className={cn("min-h-0 flex-1 flex-col", editing ? "hidden" : "flex")}>
-      <LinkScope sessionKey={b.session?.key ?? sessionKey}>
+      <LinkScope sessionKey={b.session?.key ?? sessionKey} runCommand={b.status === "ready" && !brake ? (command) => send(runCommandPrompt(command), [], []) : undefined}>
       <ChatTimeline
         copyBar={false}
         events={b.events}
