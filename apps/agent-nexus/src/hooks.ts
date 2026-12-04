@@ -399,12 +399,24 @@ const HOST_WAIT_TEXT: Record<string, string> = {
   quota_auto_resume_cancelled: "was waiting for a limit reset; the wait was cancelled",
 };
 
+/** Where an event stands in its session tree — only a main session speaks to the user. */
+export interface NoticeContext {
+  /** Another session started this one (a council seat, an arena entrant, a helper): its parent reports. */
+  child?: boolean;
+  /** The host fired the event inside one of the session's own subagents. */
+  inSubagent?: boolean;
+  /** Subagents of this session still running: a turn that ends now was only woken by one of them. */
+  subagentsRunning?: number;
+}
+
 /** What one hook event should tell the user, or null for events that are only
  *  recorded. Pure, so every branch is tested without a hook process. */
 export function hookNotice(
   rec: HookEventRecord,
   who: { provider: string; profile: string },
+  ctx: NoticeContext = {},
 ): { kind: "info" | "warning"; title: string; message: string } | null {
+  if (ctx.child || ctx.inSubagent) return null;
   const name = `${who.provider}/${who.profile}`;
   const tool = who.provider === "codex" ? "Codex" : "Claude";
   if (rec.event === "StopFailure") {
@@ -418,7 +430,7 @@ export function hookNotice(
     if (wait) return { kind: rec.notificationType === "quota_auto_resume_fired" ? "info" : "warning", title: `${tool} at the limit`, message: `${name} ${wait}.` };
     return { kind: "warning", title: `${tool} is waiting`, message: `${name} needs your input.` };
   }
-  if (rec.event === "Stop") return { kind: "info", title: `${tool} finished`, message: `${name} finished its turn.` };
+  if (rec.event === "Stop" && !ctx.subagentsRunning) return { kind: "info", title: `${tool} finished`, message: `${name} finished its turn.` };
   return null;
 }
 

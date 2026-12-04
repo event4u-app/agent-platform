@@ -34,6 +34,90 @@ const ring = (r: string) => {
 };
 const stop = (id: string) => ({ hook_event_name: "Stop", session_id: id, last_assistant_message: "secret answer" });
 
+const notices = (r: string): { title: string }[] => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(r, "notifications.json"), "utf8"));
+  } catch {
+    return [];
+  }
+};
+
+test("takeInHook: only a main session's finished turn raises a notice", () => {
+  const r = root();
+  const env = { CLAUDE_CONFIG_DIR: cfgOf(r) };
+  const t0 = Date.parse("2026-11-03T08:00:00Z");
+  const at = (s: number) => new Date(t0 + s * 1000);
+  const sub = (event: string, id: string) => ({ hook_event_name: event, session_id: "main", agent_id: id, agent_type: "general-purpose" });
+
+  takeInHook(sub("SubagentStart", "a1"), env, r, at(0));
+  takeInHook(sub("SubagentStart", "a2"), env, r, at(1));
+  takeInHook(sub("SubagentStop", "a1"), env, r, at(2));
+  takeInHook(stop("main"), env, r, at(3)); // woken by a1, a2 still runs
+  assert.equal(notices(r).length, 0, "a turn between two subagents is not finished");
+  takeInHook({ ...stop("main"), agent_id: "a2" }, env, r, at(4)); // an event from inside a subagent
+  assert.equal(notices(r).length, 0, "an event inside a subagent is not the session's");
+  takeInHook(sub("SubagentStop", "a2"), env, r, at(5));
+  takeInHook(stop("main"), env, r, at(6));
+  assert.equal(notices(r).length, 1, "the turn after the last subagent is finished");
+
+  const council = { ...env, AGENT_SWITCH_PARENT_SESSION: "claude/work/main", AGENT_SWITCH_PARENT_KIND: "council" };
+  takeInHook(stop("seat-1"), council, r, at(7));
+  takeInHook({ hook_event_name: "Notification", session_id: "seat-1" }, council, r, at(8));
+  assert.equal(notices(r).length, 1, "a session another session started speaks through its parent");
+  assert.equal(ring(r).filter((l) => l.includes("seat-1")).length, 2, "its events are still recorded");
+
+  const takeover = { ...env, AGENT_SWITCH_PARENT_SESSION: "claude/other/main", AGENT_SWITCH_PARENT_KIND: "continued_from" };
+  takeInHook(stop("main"), takeover, r, at(9));
+  assert.equal(notices(r).length, 2, "a session continued elsewhere is still a main session");
+});
+
+test("takeInHook: an event from inside a subagent raises nothing, even with no subagent recorded as running", () => {
+  const r = root();
+  takeInHook({ hook_event_name: "StopFailure", session_id: "main", agent_id: "a1", error: "rate_limit" }, { CLAUDE_CONFIG_DIR: cfgOf(r) }, r);
+  assert.equal(notices(r).length, 0);
+  takeInHook({ hook_event_name: "StopFailure", session_id: "main", error: "rate_limit" }, { CLAUDE_CONFIG_DIR: cfgOf(r) }, r);
+  assert.equal(notices(r).length, 1, "the same failure of the session itself still speaks");
+});
+
+test("takeInHook: a child stays a child when resumed without the lineage vars", () => {
+  const r = root();
+  const env = { CLAUDE_CONFIG_DIR: cfgOf(r) };
+  const council = { ...env, AGENT_SWITCH_PARENT_SESSION: "claude/work/main", AGENT_SWITCH_PARENT_KIND: "council" };
+  takeInHook({ hook_event_name: "SessionStart", session_id: "seat-1", source: "startup" }, council, r);
+  takeInHook(stop("seat-1"), env, r);
+  assert.equal(notices(r).length, 0);
+});
+
+test("takeInHook: in a hosted window, a session started fresh by its agent is a child; a /clear or resume there is the user's", () => {
+  const r = root();
+  const hosted = { CLAUDE_CONFIG_DIR: cfgOf(r), AGENT_SWITCH_HOST_PANE: "claude/work/window-1" };
+  takeInHook({ hook_event_name: "SessionStart", session_id: "nested-1", source: "startup" }, hosted, r);
+  takeInHook(stop("nested-1"), hosted, r);
+  assert.equal(notices(r).length, 0, "a session the window's agent started");
+  takeInHook({ hook_event_name: "SessionStart", session_id: "cleared-1", source: "clear" }, hosted, r);
+  takeInHook(stop("cleared-1"), hosted, r);
+  takeInHook({ hook_event_name: "SessionStart", session_id: "resumed-1", source: "resume" }, hosted, r);
+  takeInHook(stop("resumed-1"), hosted, r);
+  takeInHook(stop("window-1"), hosted, r);
+  assert.equal(notices(r).length, 3, "a /clear, a resume and the window's own session all speak");
+});
+
+test("takeInHook: a Codex thread that is not the user's own raises nothing", () => {
+  const r = fs.mkdtempSync(path.join(os.tmpdir(), "r-"));
+  const home = path.join(r, "codex", "work", "config");
+  const rollout = (id: string, source: string) => {
+    const f = path.join(home, "sessions", `rollout-${id}.jsonl`);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, JSON.stringify({ type: "session_meta", payload: { id, cwd: "/w", thread_source: source } }) + "\n");
+    return f;
+  };
+  const env = { CODEX_HOME: home };
+  takeInHook({ hook_event_name: "Stop", session_id: "sub", transcript_path: rollout("sub", "subagent") }, env, r);
+  assert.equal(notices(r).length, 0);
+  takeInHook({ hook_event_name: "Stop", session_id: "own", transcript_path: rollout("own", "user") }, env, r);
+  assert.equal(notices(r).length, 1);
+});
+
 test("takeInHook: one ring line for an account here, nothing for a config dir elsewhere", () => {
   const r = root();
   const t = takeInHook(stop("s1"), { CLAUDE_CONFIG_DIR: cfgOf(r) }, r, new Date("2026-11-03T08:00:00Z"));

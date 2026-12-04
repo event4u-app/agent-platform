@@ -19,6 +19,7 @@ import * as path from "node:path";
 
 import {
   appendEvent,
+  childrenOf,
   clearedFrom,
   eventFile,
   hookNotice,
@@ -28,8 +29,10 @@ import {
   readEvents,
   recordFromPayload,
   type HookEventRecord,
+  type NoticeContext,
 } from "./hooks.js";
 import { appendNotification } from "./notifications.js";
+import { codexSessionMeta } from "./sessions.js";
 
 /** The hook environment the relay forwards. Nothing else from the env leaves the hook. */
 export const HOOK_ENV_KEYS = [
@@ -73,6 +76,53 @@ export function hookAccount(payload: unknown, env: Record<string, string | undef
   return null;
 }
 
+/** A subagent whose stop never reached the ring must not silence its session for good. */
+export const SUBAGENT_STALE_MS = 6 * 3600_000;
+
+/** The events that can raise a notice; every other event skips the ring read. */
+const NOTICE_EVENTS = new Set(["Stop", "Notification", "StopFailure"]);
+
+/**
+ * Whether another session started this one. The explicit lineage contract
+ * decides, from the env now or from the session's own SessionStart (a child
+ * resumed without the vars is still a child). A takeover (`continued_from`) is
+ * the same session moved. A session started inside a hosted window counts only
+ * when it began fresh there (`startup`): a `/clear` or a resume in that window
+ * is the user's own session. A Codex thread that is not the user's own
+ * (`thread_source` in its rollout) is a subagent thread.
+ */
+function isChildSession(rec: HookEventRecord, payload: unknown, env: Record<string, string | undefined>, who: { provider: string; profile: string }, start: HookEventRecord | undefined): boolean {
+  const key = rec.sessionId ? `${who.provider}/${who.profile}/${rec.sessionId}` : undefined;
+  if (lineageFromEnv(env, rec.sessionId, key)?.source === "lineage") return true;
+  if (start?.lineage?.source === "lineage") return true;
+  if (start?.lineage?.kind === "started_by" && start.source === "startup") return true;
+  const transcript = (payload as any)?.transcript_path;
+  if (who.provider === "codex" && typeof transcript === "string" && transcript.endsWith(".jsonl")) {
+    const ts = codexSessionMeta(transcript)?.threadSource;
+    if (ts && ts !== "user") return true;
+  }
+  return false;
+}
+
+/** Where this event stands in its session tree (see `NoticeContext`). Reads the ring only for an event that can raise a notice. */
+function noticeContext(
+  rec: HookEventRecord,
+  payload: unknown,
+  env: Record<string, string | undefined>,
+  who: { provider: string; profile: string },
+  file: string,
+  now: Date,
+): NoticeContext {
+  if (!NOTICE_EVENTS.has(rec.event)) return {};
+  if (typeof (payload as any)?.agent_id === "string") return { inSubagent: true };
+  const events = rec.sessionId ? readEvents(file) : [];
+  const start = [...events].reverse().find((e) => e.event === "SessionStart" && e.sessionId === rec.sessionId);
+  if (isChildSession(rec, payload, env, who, start)) return { child: true };
+  if (rec.event !== "Stop" || !rec.sessionId) return {};
+  const cutoff = now.getTime() - SUBAGENT_STALE_MS;
+  return { subagentsRunning: childrenOf(events, rec.sessionId).filter((c) => c.state === "running" && (!c.startedAt || Date.parse(c.startedAt) >= cutoff)).length };
+}
+
 /** Write one hook payload to its account's ring and raise its notice. Null when it belongs to no account here. */
 export function takeInHook(payload: unknown, env: Record<string, string | undefined>, root: string, now = new Date()): TakenIn | null {
   const who = hookAccount(payload, env, root);
@@ -92,7 +142,7 @@ export function takeInHook(payload: unknown, env: Record<string, string | undefi
   appendEvent(file, rec);
   // Session awareness: each turn is a distinct moment, so never deduplicated.
   try {
-    const notice = hookNotice(rec, who);
+    const notice = hookNotice(rec, who, noticeContext(rec, payload, env, who, file, now));
     if (notice) appendNotification(notice, now.getTime(), path.join(root, "notifications.json"), false);
   } catch {
     // the event is stored; a lost notice must not make a caller write it twice

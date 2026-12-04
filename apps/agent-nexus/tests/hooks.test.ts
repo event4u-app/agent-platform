@@ -304,6 +304,20 @@ test("hookNotice maps the host's own wait at the limit, and keeps the old notice
   assert.equal(hookNotice({ event: "SessionStart", at }, who), null);
 });
 
+test("hookNotice speaks for main sessions only: a child session or an event inside a subagent stays quiet", () => {
+  for (const rec of [{ event: "Stop", at }, { event: "Notification", at }, { event: "StopFailure", error: "rate_limit", at }]) {
+    assert.ok(hookNotice(rec, who), `${rec.event} of a main session`);
+    assert.equal(hookNotice(rec, who, { child: true }), null, `${rec.event} of a child session`);
+    assert.equal(hookNotice(rec, who, { inSubagent: true }), null, `${rec.event} inside a subagent`);
+  }
+});
+
+test("hookNotice: a turn that ends while the session's subagents still run is not 'finished'", () => {
+  assert.equal(hookNotice({ event: "Stop", at }, who, { subagentsRunning: 2 }), null);
+  assert.equal(hookNotice({ event: "Stop", at }, who, { subagentsRunning: 0 })!.title, "Claude finished");
+  assert.equal(hookNotice({ event: "Notification", at }, who, { subagentsRunning: 2 })!.title, "Claude is waiting", "a prompt still asks the user");
+});
+
 test("waitingSessions: a StopFailure or a prompt needs you; a limit wait or the idle reminder does not", () => {
   const t = Date.parse(at);
   const events = [
