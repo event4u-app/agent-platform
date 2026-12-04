@@ -89,6 +89,11 @@ desktop apps) behave the same in all three:
 
 `agent-config` is its own repository (R10); each step there is its own change.
 
+> **Arrivals:** 1 — `inbox-2026-12-d/m7` (2026-12-04): MCP groups and tiers
+> proposed in `road-to-one-session-behind-every-door.md` Phases 6–8; works under
+> either server name (3.2 not decided there); the duplicate `src/link/mcp.ts`
+> gets a shared conformance test (that roadmap's 6.2).
+
 - [ ] **3.1 Find `agent-nexus` first, then `agent-switch`** in its detection, its
       MCP wiring and its wizard. The link status of Nexus already names its own
       command (`mcp.command` in `agent-nexus link status --json`).

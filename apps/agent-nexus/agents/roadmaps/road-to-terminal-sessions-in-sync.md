@@ -79,6 +79,10 @@ input from Agent Switch and from an attached terminal.
 
 ## Phase 3 — `agent-switch launch`
 
+> **Arrivals:** 1 — `inbox-2026-12-d/m7` (2026-12-04): the CLI front door
+> `nexus [prompt]` (`PL:agents/roadmaps/road-to-one-session-behind-every-door.md`
+> 1.2) reuses this launch path; what stays open here bounds that step.
+
 - [x] **3.1 Red tests** with a fake host: a hosted plan starts the window with
       the routed account, the shell env file (0600, without the host's own
       variables), and the user's arguments; the view attaches in this terminal;

@@ -21,6 +21,12 @@ relates:
 > öffnen? Und später auch Agent Browser … über das Tray Menü und ein Icon beim
 > Account … So muss man sich auch da nicht mehr umloggen." Designs: the owner
 > asked for them in Claude Design, visible online. <!-- md-language-check: ignore -->
+>
+> **Arrivals:** 2 — `inbox-2026-11-e` (2026-11-29, origin);
+> `inbox-2026-12-d/m2` (2026-12-04): the Agent Browser kind's discovery runs a
+> binary name a third-party tool already ships, and an automated second seat
+> per account is proposed in
+> `road-to-a-browser-the-agent-enters-by-its-own-door.md`.
 
 ## Goal
 
@@ -166,3 +172,10 @@ as an account. Not re-run here; carried as the source's reading.
       url)`, the witness rule. Nothing of Agent Browser is built here.
 
       verify: `docs/contracts/browser-seat.md` (record, seatOf, witness, constraints, Agent Browser v1, not built).
+- [ ] **6.2 The discovery contract after BQ7** of
+      `road-to-a-browser-the-agent-enters-by-its-own-door`: either the v1
+      section is withdrawn (the `agent-browser` kind stays reserved and refused)
+      or it is kept under the command name the owner picks. Nothing runs a
+      binary called `agent-browser` from PATH until then.
+      verify: no `agent-browser --json` line in `docs/`, or the new name in
+      every line; the refusal at `src/browser-seat.ts:257` unchanged.

@@ -21,6 +21,25 @@ tree_pin: 8b75cc0b1
 > proposal (`plan-f.md`) folded into Phase 3. Rechecked at `main@08f5f49c7`; no
 > `AC:` file changed since the pin.
 >
+> **Third source:** `agents/tmp.old/inbox-2026-12-d/m1/` (dropped 2026-12-04):
+> ChatGPT's answer "Revision 4" to the same owner question of 2026-12-02 (chat
+> and its download `agent-platform-augment-roadmap-v4.md`). Its three annexes
+> and Claude's answer re-arrived byte-identical to the second source. New: the
+> names of the three repositories 0.3 lacked, and 15 platform work packages
+> (AUG-00…AUG-14), mapped in D7 and O10, none adopted as a build. No owner
+> text in this source. Rechecked at `main@3039c6608`.
+>
+> **Arrivals:** 5 — 2026-12-01 (v3, `…/inbox-2026-12-b/m1/`), 2026-12-02 (org
+> scan, `…/inbox-2026-12-c/x/`), 2026-12-04 (v4, `…/inbox-2026-12-d/m1/`),
+> 2026-12-04 (`…/inbox-2026-12-d/m4/`: source-level Intent audit at intent
+> `db17fbbe7` / intentd `f11d4adb5` answers O9; Intent's NOTICE reopens E1
+> (O11); ACP `usage_update` stable since 2026-06-05 sharpens 4.1; Nexus-side
+> defects go to
+> `apps/agent-nexus/agents/roadmaps/road-to-parts-that-say-what-they-can-do.md`),
+> 2026-12-04 (`…/inbox-2026-12-d/m6/`: the swarm bench of
+> `apps/agent-nexus/agents/roadmaps/road-to-a-swarm-judged-by-its-work.md` 0.3
+> uses D4 and the Phase 1 fixtures).
+>
 > **Pins:** `event4u-app/agent-platform` `main@8b75cc0b1`. `PL:` prefixes
 > `file:line` at that pin; `AC:` prefixes paths under `PL:apps/agent-config/`.
 
@@ -69,6 +88,7 @@ Nexus-side and owner-side steps.
 | D4 | Cost unit | Dollars per **solved** task, never per token; pass rate read non-inferior in the same protocol. |
 | D5 | Where the work lands | AC steps in the AC repository, linked to the AC roadmap that owns the file; Nexus steps here. |
 | D6 | Vendor numbers | Never a target. The margin is the owner's (O1). |
+| D7 | The third source's work packages (AUG-00…AUG-14) | Mapped, none adopted as a build: AUG-00 → 0.1–0.3; AUG-01 → `road-to-agent-config-in-the-platform.md`; AUG-03 → 1.5; AUG-05 → already here (blind read `AC:src/domains/engineering-base/judge/bracket/command.md:134`; arena never applies a winner, `…/arena/command.md:83`) and D4 extended: a multi-candidate run counts dollars per solved task, single agent stays the default without a reading; AUG-07 → O8; AUG-08 → declined, Space does not own index or retrieval (`road-to-a-memory-that-travels-with-its-owner.md:127`); AUG-10 → `AC:src/skills/experiment-loop/`; AUG-13 → `road-to-paid-that-takes-nothing-back.md:43`, `:85`; AUG-02, -04, -06, -09, -11, -12, -14 → O10. Its fixed targets (≥ 40 % tool-output, ≥ 10 % total cost) are not targets (D6, O1). |
 
 ## Phase 0 — The owner's questions, answered on record
 
@@ -105,9 +125,14 @@ Nexus-side and owner-side steps.
       verify: done — 30 of 33 repositories answered; the three on the second
       listing page are 0.3.
 - [ ] **0.3 The three unlisted repositories.** The scan could not load the
-      org's second listing page.
-      verify: their three names, each with licence and a one-line disposition,
-      appended to 0.2; or the owner accepts 30 of 33 (closes AC-4 either way).
+      org's second listing page; the third source names them
+      (`agents/tmp.old/inbox-2026-12-d/m1/chat.txt:60`, `:66`, `:695-696`):
+      `automatic-pull-request-review` (rule-based PR review action, no model —
+      MIT-or-not unknown), `spark` and `xgboost` (third-party under Augment's
+      name; use the original if ever needed). Licences are not stated by the
+      source and unchecked here.
+      verify: the three rows appended to 0.2 with a licence each; or the owner
+      accepts names without licences (closes AC-4 either way).
 
 ## Phase 1 — Cost as a registered endpoint (AC repository)
 
@@ -121,11 +146,26 @@ Nexus-side and owner-side steps.
       quality protocol's frozen rule; same eight tasks. Home: O3.
       verify: protocol committed in AC before any run; the 1.85 of F5 named as baseline, "not a registered reading".
 - [~] **1.3 Run it after the first cut** that 1.1 points to. Budget: O2.
-      verify: a result file reading BELOW MARGIN, ABOVE MARGIN or INCONCLUSIVE, with its spend.
+      verify: a result file reading BELOW MARGIN, ABOVE MARGIN or INCONCLUSIVE, with its spend; a run that saw account-synced skills, plugins or connectors is marked tainted and excluded (m4 I9).
 - [ ] **1.4 Carry the endpoint into the real-task set**
       (`AC:agents/roadmaps/road-to-a-package-measured-against-no-rules.md` 3.1)
       before that protocol freezes.
       verify: that protocol lists two primaries and their reading order.
+- [ ] **1.5 rtk as an arm, only if 1.1 makes it matter.** The third source
+      proposes rtk with project filters and raw evidence kept (AUG-03). rtk
+      already ships with raw output kept on failure
+      (`AC:src/skills/rtk-output-filtering/SKILL.md:137-144`) and measured
+      33.3 % on one corpus (F14). The open question is cost per solved task,
+      not bytes: if 1.1's tool-result part is ≥ 20 % of the per-run gap, run
+      `package` with rtk on against off on the same tasks with the Phase 1
+      statistic; otherwise record why not. Budget: O2. Filed in AC.
+      (The 20 % threshold is own analysis, a proposal for the owner to change.)
+      verify: a result file reading BELOW MARGIN, ABOVE MARGIN or INCONCLUSIVE
+      with pass rate read non-inferior — or a note quoting 1.1's share.
+
+> The swarm bench (`apps/agent-nexus/agents/roadmaps/road-to-a-swarm-judged-by-its-work.md`
+> 0.3) uses D4 and the same fixtures as this phase: one protocol, three arms
+> (arrival `inbox-2026-12-d/m6`).
 
 ## Phase 2 — Retrieval and tier, one powered verdict each (AC repository)
 
@@ -133,12 +173,12 @@ Nexus-side and owner-side steps.
       dispatches, or a council decision on the gate: O5).
       verify: a registration under `AC:internal/bench/code-graph/` stating its dispatch count.
 - [~] **2.2 Run floor against floor + graph** on dollars per solved task (Phase 1 statistic). Budget: O2.
-      verify: a verdict that is not GATED. Kill rule: TIE or WORSE → D1 final, no delivery work for the graph.
+      verify: a verdict that is not GATED. Kill rule: TIE or WORSE → D1 final, no delivery work for the graph. A run that saw account-synced skills, plugins or connectors is marked tainted and excluded (m4 I9).
 - [ ] **2.3 Optional arm: a minimal third-party harness** with only the graph
       as added tool, through the ACP path (F10). Licence and billing checked first.
       verify: a registration naming harness, pin, licence line and billing mode — or a note why it was dropped.
 - [~] **2.4 Tier downshift with enough pairs**: power note from the runner, extend the corpus, run. Budget: O2.
-      verify: a `verdict-<date>.json` whose `quality` and `cost` are not `underpowered`.
+      verify: a `verdict-<date>.json` whose `quality` and `cost` are not `underpowered`; a run that saw account-synced skills, plugins or connectors is marked tainted and excluded (m4 I9).
 
 ## Phase 3 — Defects the org scan surfaced (AC repository)
 
@@ -191,10 +231,10 @@ channel) is a vendor-document claim, unverifiable here.
 
 - [ ] **4.1 Probe which hosts report cost** (F11): one Claude, one Codex, one
       ACP session; record what `turn.end.costUsd` holds for each.
-      verify: a note with the three values and the transcript line each came from; no UI change.
+      verify: a note with the three values and the transcript line each came from; no UI change; one ACP agent that sends `usage_update` is captured as a raw fixture, with the fields it carried (m4 I-row: ACP updates 2026-06-05).
 - [ ] **4.2 Version handshake probe** (Intent candidate C3): an older GUI
       against a newer engine and the reverse.
-      verify: the two observed behaviours with the message each side showed; a defect becomes a step in the roadmap that owns `PL:apps/agent-nexus/src/protocol/`.
+      verify: the two observed behaviours with the message each side showed; a defect becomes a step in the roadmap that owns `PL:apps/agent-nexus/src/protocol/`. The defects land in `apps/agent-nexus/agents/roadmaps/road-to-parts-that-say-what-they-can-do.md` Phase 1.
 
 ## Phase 5 — Owner decisions
 
@@ -216,6 +256,25 @@ channel) is a vendor-document claim, unverifiable here.
       execute as separate units, but approval and write scope only in prompt
       text, no budget field (`agents/tmp.old/inbox-2026-12-c/x/annex-1.md` § 4).
 - [~] **O9** A source-level audit of Intent's daemon and protocol as its own task.
+      Answered by the audit of `inbox-2026-12-d/m4` (intent `db17fbbe7` /
+      intentd `f11d4adb5`), filed as evidence by step 0.1 of
+      `apps/agent-nexus/agents/roadmaps/road-to-parts-that-say-what-they-can-do.md`
+      (`agents/evidence/intent-2026-12/`); closes when that step lands.
+- [~] **O10** The third source's platform build-out (shared contracts AUG-02,
+      rule metadata AUG-04, execution backend AUG-06/12, projection builder
+      AUG-09, reporting and Wrapped AUG-11, Kubernetes and marketplace AUG-14):
+      1. Park all of it until 1.3 and 2.2 read (D1–D3 hold).
+      2. Pick named packages now, each as its own roadmap with an owner.
+      3. Decline the build-out; keep only the mapping in D7.
+      Recommendation: 1 — none of them has a consumer or a reading yet, and the
+      execution backend has no owner in the estate.
+- [~] **O11 E1 again, on a primary source**: Intent's own NOTICE says it
+      "originated as 'Intent by Augment'", copyright The Intent Authors (m4 I1;
+      same line in annex-2 `:19` of inbox-2026-12-c). Options: (1) reword E1 to
+      "originated at Augment, today Apache-2.0 under The Intent Authors; Auggie
+      is one provider among several" and AC-2 to "not filed as a current Augment
+      product"; (2) keep E1 as written; (3) verify the NOTICE at a fresh pin
+      first, then decide.
 
 ## Acceptance criteria
 
@@ -227,6 +286,7 @@ channel) is a vendor-document claim, unverifiable here.
 - [ ] AC-6: retrieval and tier each have a verdict that is not GATED or underpowered, or the owner declined their budget.
 - [ ] AC-7: no file under `apps/agent-config/` is changed from this repository before 6.2; AC steps arrive by catch-up.
 - [ ] AC-8: no step adds request-level routing, traffic interception or a new listener (F9; O6 of `road-to-one-platform-repo.md`).
+- [ ] AC-9: every work package of the third source is mapped in D7 or put to the owner in O10; none is built from this file.
 
 ## Not in this roadmap
 
@@ -243,3 +303,4 @@ channel) is a vendor-document claim, unverifiable here.
 | Chasing a vendor number | targets on another corpus | D6 |
 | AC steps written here before the cutover | catch-up conflicts | D5, AC-7 |
 | Auggie changes again under Harness | tool-name fix goes stale | 3.1 captures first; 3.5 canary; O6 |
+| A fourth answer to the same question arrives as a plan | build-out by repetition | D7 maps by id; a repeat with no owner text adds an Arrivals entry, not steps |

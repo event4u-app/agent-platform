@@ -28,6 +28,18 @@ tree_pin: e37e279
 > zusammen. Agent Nexus kümmert sich ums wecheln in dem Fall, und Agent Switch
 > ist dann nur eine Art Brücke die Befehle durchreicht." What remains of the
 > side-by-side work is in `road-to-nexus-beside-switch.md`.
+>
+> **Arrivals:** 8 — on O3 (Agent Browser), 6: research outside the repo and
+> `inbox-2026-11-a` (2026-11-24), `inbox-2026-11-e` (2026-11-29),
+> `inbox-2026-12-a` (2026-11-30), `inbox-2026-12-b/m3` (2026-12-01),
+> `inbox-2026-12-d/m2` (2026-12-04). Six arrivals with O3 still open: the
+> question is restated below as options.
+> `inbox-2026-12-d/m4` (2026-12-04): engine capability map (6.2); O6 evidence.
+> `inbox-2026-12-d/m7` (2026-12-04): Alexa (skill and Alexa+ MCP) and cloud MCP
+> hosts (claude.ai, ChatGPT) would need a listener (O6); held in
+> `road-to-one-session-behind-every-door.md` OQ-S5 and the Nexus Voice roadmap
+> OQ-V4; the owner's "Agent Core" (`chat.txt:839`) is not this file's
+> `packages/core` (R5), see OQ-S3.
 
 ## Goal
 
@@ -106,10 +118,10 @@ moves to `packages/` only where both products run it (R5).
 | R18 | What of `agents/` is committed? | **Pull request #2, merged 2026-11-30:** only ADRs, decisions, overrides, settings, knowledge, memory and active roadmaps. Evidence, maps, archived and parked roadmaps and the dashboard stay on the machine; history keeps the earlier copies, and a catch-up (1.3) leaves them out. A verify line below that names `agents/evidence/` is checked on the working machine, and its result is noted at the step. Scope, 2026-12-01 (arena, `road-to-agent-config-in-the-platform.md` D5): the platform's own `agents/` and those of Switch and Nexus; `apps/agent-config/agents/` stays tracked, since AC's scripts read it. |
 | R19 | How far does either-or go, and in what order? | **Superseded by O7 and R20 (2026-11-30);** what stays: exclusion is promised only between versions that know each other, and a Switch with the bridge ships before a public Nexus. Was: **Council 2026-11-30:** exclusion is promised only between versions that check for the other product, and such a Switch ships before a public Nexus; going back is supported to the first Switch that does. Switch keeps what it does not understand; a later replace refuses when Nexus-only rules in use would behave differently, waits for running sessions, and keeps copies of changed files only, never of credentials. First slice: writers keep unknown data and detection refuses. One of two seats wanted a new package that owns the shared command; not needed for the first slice. |
 | R20 | How do the two products work side by side (O7)? | **Agent's call, 2026-11-30.** (a) Nexus ships the command `agent-nexus` only, so two global installs never collide on a command name. (b) Switch passes every command on to the Nexus CLI it finds (the package beside its own in the same `node_modules`, else `agent-nexus` on PATH; run with the same Node), unchanged, with its exit code. It keeps `version`, `update`, `check-update`, `uninstall` (refuses, it would delete the shared folder) and `nexus-bridge`; `AGENT_SWITCH_BRIDGE=off` keeps every command. (c) Nexus is the one writer: Switch's daemon steps down at start and within 15 s when Nexus appears (also when Nexus sits in another npm prefix than the service's PATH shows), and removes its own service registration by label and path; the shared manifest only while it is still Switch's. Nexus' daemon waits up to 60 s for a Switch daemon holding the lock (not on Windows yet), then fails so the service manager retries. (d) Both apps stay usable: Switch's app opens its window, which works through Nexus, starts no engine of its own and shows a bar that points to Nexus; Nexus' app shows a bar while Switch is installed too. Each bar says one of the two is enough and can be closed (owner, 2026-12-01: "Infobar im Programm"). (e) Nexus recognises a Switch with the bridge by the file `dist/nexus-bridge.js` in the installed package, not by a version number; beside an older Switch its setup commands refuse as before. (f) Hooks and status line are found by their marker and recorded command, so a reinstall from either side replaces the other's entry instead of adding one. Pinned by `tests/side-by-side.test.mjs` and the bridge tests of both modules. |
-| O3 | Does a standalone Agent Browser belong in this platform at all, given T2? | **Open, owner.** Until answered: not in this repo. Browser protection (prompt injection, read-back) is planned as Phase 9 of `road-to-one-harness-under-every-product.md` (added 2026-12-02). |
+| O3 | Does a standalone Agent Browser belong in this platform? Options: **1** not now — agents get a second seat per account and a gate on host browser tools (`apps/agent-nexus/agents/roadmaps/road-to-a-browser-the-agent-enters-by-its-own-door.md`); the app keeps named triggers. **2** a person's browser pane inside Nexus (one account per tab, no agent control). **3** an Electron app (per-tab accounts, no store extensions). **4** a Chromium fork (everything incl. extensions; security patches at Chromium's pace on three platforms). | **Open, owner.** Proposal: 1. Browser protection no longer waits on this answer (harness Phase 9 entry changed 2026-12-04). |
 | O4 | Gate for merging `dev/v3` into `main`. | **Answered, owner 2026-11-30:** "in den main von agent switch? gar nicht." See R12. |
-| O5 | A further product, a software factory. The owner asked, if a product of its own makes sense: "plane dieses vollständig als weiteres Produkt innerhalb des Agent-Platform-Monorepos". | **Open, owner:** whether and when. It would live in `apps/<name>/` with its own roadmap; nothing in this one waits for it. Candidates planned 2026-12-02, each gated on this answer: Agent Space (E1 of `road-to-a-memory-that-travels-with-its-owner.md`) and the software factory (O8 of `road-to-a-solved-task-at-the-bare-price.md`, which keeps the owner's "als weiteres Produkt" over a supplied plan's "not a separate product"). |
-| O6 | Is "no new HTTP listener" a platform-wide rule? Feature proposals ask for a loopback viewer, webhooks and a phone client. | **Open, owner.** Until answered: no listener is added. A hosted sync service (`road-to-paid-that-takes-nothing-back.md`) adds no listener to a product; a webhook-started factory pilot would, and waits for this answer. |
+| O5 | A further product, a software factory. The owner asked, if a product of its own makes sense: "plane dieses vollständig als weiteres Produkt innerhalb des Agent-Platform-Monorepos". | **Open, owner:** whether and when. It would live in `apps/<name>/` with its own roadmap; nothing in this one waits for it. Candidates planned 2026-12-02, each gated on this answer: Agent Space (E1 of `road-to-a-memory-that-travels-with-its-owner.md`) and the software factory (O8 of `road-to-a-solved-task-at-the-bare-price.md`, which keeps the owner's "als weiteres Produkt" over a supplied plan's "not a separate product"), and the clipboard/drop/screenshot product with its launcher bar (`apps/agent-nexus/agents/roadmaps/road-to-one-bar-for-launch-copy-drop-and-shot.md` O1), hosted by Nexus until this answer (`inbox-2026-12-d/m5`). |
+| O6 | Is "no new HTTP listener" a platform-wide rule? Feature proposals ask for a loopback viewer, webhooks and a phone client. | **Open, owner.** Until answered: no listener is added. A hosted sync service (`road-to-paid-that-takes-nothing-back.md`) adds no listener to a product; a webhook-started factory pilot would, and waits for this answer. Evidence page from a system that runs a listener: `agents/evidence/intent-2026-12/listener.md` (recommends nothing; `inbox-2026-12-d/m4`). |
 
 ## Phase 0 — Planning home
 
@@ -398,7 +410,9 @@ now), the other did not, so R17 stands.
 - [ ] **6.2 `packages/protocol`**: only the shapes both products use. Chat and
       session shapes stay in Nexus.
       verify: both GUIs import the shared shapes type-only; changing one fails
-      `tsc` in both until handled.
+      `tsc` in both until handled; the engine's capability keys
+      (`apps/agent-nexus/agents/roadmaps/road-to-parts-that-say-what-they-can-do.md`
+      1.2) move with the shapes, with their catalog test.
 - [ ] **6.3 `packages/core`** per R5, module by module in the order of 6.1.
       verify: both builds bundle it; the Switch tarball has no `dependencies`
       key (the optional `playwright` entry stays as it is) and no `workspace:`

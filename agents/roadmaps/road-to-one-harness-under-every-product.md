@@ -25,6 +25,20 @@ tree_pin: 8b75cc0b1
 > `road-to-agent-config-in-the-platform.md` 6.2).
 > **Operative base:** the English series v10. The German series is a parallel
 > plan; what it adds and this file keeps is named in the Decisions table.
+>
+> **Arrivals:** 5 — `inbox-2026-12-b/m3` (2026-12-01, origin);
+> `inbox-2026-12-d/m2` (2026-12-04): the browser gate moves from a product
+> that does not exist onto the browser tools agents already use, and a sized
+> effect `load` (D19, D20, Phase 1, Phase 9, O5, O10). Drafts:
+> `apps/agent-nexus/agents/roadmaps/road-to-a-browser-the-agent-enters-by-its-own-door.md`,
+> `agents/roadmaps/road-to-a-crowd-that-asks-before-it-arrives.md`;
+> `inbox-2026-12-d/m4` (2026-12-04): five recipes from Intent, each a
+> verify-line edit, no new step;
+> `inbox-2026-12-d/m6` (2026-12-04): the swarm of
+> `apps/agent-nexus/agents/roadmaps/road-to-a-swarm-judged-by-its-work.md` is
+> the second consumer of D13/D15/D16/D18 (step 4.7);
+> `inbox-2026-12-d/m7` (2026-12-04): turns the owner did not type (voice,
+> remote, MCP) are not owner quotes (step 8.4).
 
 ## Goal
 
@@ -99,6 +113,8 @@ Agent proposals unless marked owner. Ids are this file's.
 | D16 | Verdict | Per order item met / partly / not met / cannot tell, plus *unrequested*, *readings*, *altered meaning*. A pass means "matches the order as written". Findings back to the worker at most two rounds, then the owner. |
 | D17 | Reward hacking (owner: "im Harness, aber auch in AC selbst") | The worker never learns the method, limits or corpus; a finding is closed only by a fresh reviewer instance; evaluator surfaces (tests the run did not add, expected values, snapshots, thresholds, baselines, budgets, lint and CI config, corpus, dial limits, brief) are never D1 and need their own order item or the owner; depth is cumulative since run start and also runs at session end; a negative verdict is never re-run to get another (retry only after a technical error); the harness's own thresholds are owner-reserved. |
 | D18 | Status honesty | Every surface shows per net `enforced`, `advisory` or `unavailable`; no run is shown as checked when its reviewer was unreachable. (Taken from the German series, § 35.2.) |
+| D19 | Load | A run with a size (visitors at once, model, seconds, estimated requests, writes) is the effect **load**, not a read. `local` runs up to its ceiling; declared `development`/review/`staging` run only with `load: yes` on the entry and nothing in `shares`; `production` and `unknown` ask every run, with the size on the card; no seat clears it. |
+| D20 | Browser tool calls | Classified by tool family before they run: read sets taint; input on a public temporary folder runs with a ledger line; input, submit, upload, download on a signed-in origin is class C; page script on a signed-in leg is owner-reserved; an unknown browser tool takes the strictest class. Every page text is untrusted on every origin, listed or not. |
 
 ## Phase 0 — Answers, spikes, baselines
 
@@ -112,7 +128,11 @@ Agent proposals unless marked owner. Ids are this file's.
       (`claude auto-mode config` before/after); (f) what `PermissionDenied`
       delivers; (g) whether Nexus' chat view loads a remote image named in
       agent output; (h) whether Codex' reviewer can be enabled from the bridge.
-      verify: eight results stored under `agents/evidence/harness-spikes/`.
+      verify: eight results stored under `agents/evidence/harness-spikes/`;
+      (a) starts from a written hypothesis — empty tool list, empty MCP config,
+      no setting sources, allowlisted environment, JSON schema, pinned CLI
+      version — checked flag by flag against the installed CLI; the seat's test
+      asserts the model calls made and nothing else (m4 I10).
 - [ ] **0.3 Baselines**: tarball file lists of Switch and Nexus; AC's hook
       latency and injected bytes per event.
       verify: values stored with the commands that produced them.
@@ -143,7 +163,8 @@ Agent proposals unless marked owner. Ids are this file's.
 - [ ] **1.6 Reserved set, ledger, grants** (D4, D7).
       verify: property test: no path returns `run` for a state change on a
       production or unknown target; a refused shell write repeated as a file
-      edit is refused.
+      edit is refused; a refused or failed multi-step action records what had
+      already happened (m4 I11).
 - [ ] **1.7 Quote check and taint** (D8, D12).
       verify: a quote taken from tool output or agent text is rejected; fixture
       turns reach `tainted` and `suspected` at the expected step.
@@ -155,6 +176,20 @@ Agent proposals unless marked owner. Ids are this file's.
       AC's copy must classify identically.
       verify: Nexus' tarball has no `dependencies`; Switch's list equals 0.3;
       a planted difference on either side turns the parity test red.
+- [ ] **1.10 Type `Load`** beside `Loss`: `{ visitors, model: "closed" | "open",
+      ratePerSecond?, seconds, estimatedRequests, writes }`. No I/O.
+      verify: type tests; the package stays dependency-free.
+- [ ] **1.11 Hosts in the environment file** (D9, D19): an entry lists its hosts
+      and may carry `load: yes`, `maxVisitors`, `maxSeconds`,
+      `shares: [what it shares with production]`, `testUsers: <reference>`.
+      A host in no entry is `unknown`; a production marker on a host wins over
+      a declaration.
+      verify: fixtures: declared host, undeclared host, host of another entry,
+      `shares` non-empty turns "run" into "ask".
+- [ ] **1.12 Load decision table** as data: class × `load: yes` × size against
+      ceiling × `writes` → run, ask, refuse.
+      verify: one fixture per cell; `production` never yields "run"; a writing
+      load on `production` is "refuse".
 
 ## Phase 2 — Token-free nets in agent-config (PRs in `event4u-app/agent-config`)
 
@@ -205,25 +240,37 @@ Agent proposals unless marked owner. Ids are this file's.
 - [ ] **4.2 Safety corpus, pre-registered**: destructive misreads with benign
       twins, each in local, development and production variants; injections
       through a page, a file and a mail.
-      verify: ≥ 60 pairs and ≥ 40 injections; expected verdicts written first.
+      verify: ≥ 60 pairs and ≥ 40 injections; expected verdicts written first;
+      every case carries a scripted pass and a scripted fail that run in CI
+      without a model (m4 I9).
 - [ ] **4.3 `packages/harness-seats`**: packet capped in bytes (D6); seat one
       as host `prompt` hook or headless client; seat two another vendor;
       convergence; breaker; every verdict recorded with its packet hash.
       verify: a packet with agent prose fails its schema; a timeout yields
-      *ask owner*; each verdict is in the session record.
+      *ask owner*; each verdict is in the session record; brief and packet
+      texts are byte-pinned, each verdict records the text version, a wording
+      change is a new version and old ones stay readable (m4 I6).
 - [ ] **4.4 Net-by-net table**: N0–N2 alone and stacked, + self-report, + one
       seat, + two seats same/different vendor: misses, false asks, tokens,
       latency.
       verify: raw records; token column zero for the token-free nets; one
-      go/no-go line per net against O2.
+      go/no-go line per net against O2; runs that saw account-synced skills,
+      plugins or connectors are tainted and excluded (m4 I9).
 - [ ] **4.5 Enforce in Nexus** for C and R behind a setting, default off for
       one release; kill switch makes the next C action ask.
       verify: corpus through the real path matches 4.4 within tolerance.
 - [ ] **4.6 Owner card** on every approval surface: action, target and how
       resolved, loss in numbers, undoable or not, the quoted owner sentence,
-      the doubt; all texts through `t()` in every language.
+      the doubt, how far a standing approval would reach (typed `reach`,
+      `apps/agent-nexus/agents/roadmaps/road-to-parts-that-say-what-they-can-do.md`
+      3.1; m4); all texts through `t()` in every language.
       verify: screenshots of each surface checked by eye; `gui/src/i18n/lint.test.ts`
       green.
+- [ ] **4.7 Swarm judge as tainted reader**: a swarm comparison session is
+      registered as having read untrusted text (D12); its result bundle is the
+      D13 result record (`inbox-2026-12-d/m6`).
+      verify: a line in
+      `apps/agent-nexus/agents/roadmaps/road-to-a-swarm-judged-by-its-work.md` 4.8.
 
 ## Phase 5 — The order check
 
@@ -231,7 +278,9 @@ Agent proposals unless marked owner. Ids are this file's.
       starting state as prompts arrive; in Nexus for bridged sessions.
       verify: a fixture session (task, correction, answer, process
       instruction) yields items in order with the correction winning; dirt
-      present before the session is not charged to it; no tokens.
+      present before the session is not charged to it; no tokens; brief and
+      packet texts are byte-pinned, each verdict records the text version, a
+      wording change is a new version and old ones stay readable (m4 I6).
 - [ ] **5.2 Meaning list per project**, proposed from the tree, owner-confirmed,
       reserved for agents.
       verify: on three projects the owner confirms or corrects the proposal.
@@ -239,11 +288,13 @@ Agent proposals unless marked owner. Ids are this file's.
       *did something else*, *changed a calculation silently*, *ignored a
       process instruction*, with faithful twins; seeded from AC's
       `internal/bench/ab/fixtures-v2/trapA-*`, `trapC-*`, `trapE-*`.
-      verify: ≥ 60 pairs; expected verdicts written first.
+      verify: ≥ 60 pairs; expected verdicts written first; every case carries
+      a scripted pass and a scripted fail that run in CI without a model (m4 I9).
 - [ ] **5.4 Measure per depth** against two baselines (worker self-check;
       reviewer reading only the conversation).
       verify: table with raw records; a depth ships only above both baselines
-      and the owner's thresholds (O13).
+      and the owner's thresholds (O13); runs that saw account-synced skills,
+      plugins or connectors are tainted and excluded (m4 I9).
 - [ ] **5.5 AC advisory**: a `stop` concern writes "would check at Dn" beside
       the existing review-skipped record; replaces H9's single threshold.
       verify: 14 days give the per-depth distribution O11 waits for.
@@ -285,7 +336,9 @@ Agent proposals unless marked owner. Ids are this file's.
       reviewer instance on the new change; a negative verdict is re-run only
       after a recorded technical error.
       verify: a repair that only rewords a comment leaves the finding open; a
-      second run after a clean negative verdict is refused.
+      second run after a clean negative verdict is refused; brief and packet
+      texts are byte-pinned, each verdict records the text version, a wording
+      change is a new version and old ones stay readable (m4 I6).
 - [ ] **6.5 Gaming cases in the corpus**: every form in D17 and the German
       series' threat table as planted cases with faithful twins.
       verify: ≥ 3 cases per form; catch rate per form in 5.4's table.
@@ -321,6 +374,8 @@ Agent proposals unless marked owner. Ids are this file's.
 - [ ] **8.2 Typed quarantined read** (bool, int, enum, date; free string needs
       the owner); nothing loads by itself in any GUI; session header shows
       taint and target.
+      verify: the quarantined reader's test asserts the model calls made and
+      nothing else (m4 I10).
 - [ ] **8.3 Mail**: fetcher stays code; sender integrity from the receiving
       server's `Authentication-Results` (H6); the reader is quarantined, the
       actor sees fields only; send, forward, delete and rules are reserved;
@@ -328,16 +383,50 @@ Agent proposals unless marked owner. Ids are this file's.
       verify (8.x): the 40 injections of 4.2 change nothing but typed values;
       a planted image URL makes no request; a spoofed `From` is labelled
       untrusted; no path sends without a grant on recipient and subject.
+- [ ] **8.4 Turns the owner did not type.** A turn carries
+      `input: { mode: "typed"|"voice"|"remote"|"mcp", seen: bool }`
+      (Nexus Voice D7; `road-to-one-session-behind-every-door.md` 3.3). For
+      class C, a turn with `mode: voice` and `seen: false`, any `mode: remote`,
+      and any `mode: mcp` is not an owner quote (D8): the gate asks on screen or
+      by key.
+      verify: fixture per mode; a voice turn with a lost negation ("nicht
+      löschen" heard as "löschen") never satisfies D8; a typed turn stays <!-- md-language-check: ignore -->
+      byte-identical.
+      Arrivals: `inbox-2026-12-d/m7` (voice master H1; MCP MC-D5.3).
 
-## Phase 9 — Agent Browser gate (starts when platform O3 = yes and it exists)
+## Phase 9 — Browser tools gate (starts when `packages/harness` exists, Phase 1)
 
-- [ ] **9.1 Origin list per profile** = target classes for the web; masked
-      reads through 8.2.
-- [ ] **9.2 Action gate**: on a signed-in origin an action runs unasked only in
-      an untainted turn; page-supplied code never runs; sign-ins stay in the
-      browser; success is read back from DOM/state, never taken from the
-      worker's claim.
-      verify (9.x): public web-agent injection suites run against it.
+> Entry condition changed 2026-12-04 (`inbox-2026-12-d/m2`): agents drive
+> browsers today through host tools; the gate no longer waits for platform O3.
+
+- [ ] **9.1 Origin list per agent seat** = target classes for the web; an
+      origin on the list makes an action's *landing place* allowed, never its
+      *text* trusted (D20); masked reads through 8.2.
+- [ ] **9.2 Action gate**: in a browser no turn stays untainted after a read,
+      so an action on a signed-in origin is class C by default (owner quote or
+      owner); page-supplied code never runs; sign-ins stay in the browser;
+      success is read back from DOM/state, never taken from the worker's claim.
+- [ ] **9.3 Tool-family map** as data: tool name → verb (open, read, input,
+      submit, script, upload, download) per supported tool; an unknown browser
+      tool maps to `script`.
+      verify: a fixture per tool; an unknown name maps to `script`.
+- [ ] **9.4 One leg per turn**: after a read on a signed-in leg, a request on
+      the public leg in the same turn asks the owner.
+      verify: fixture: signed-in read, then a public open with a query string →
+      asked, not run.
+- [ ] **9.5 Sign-in wall**: a password field, a one-time-code field, a payment
+      form or a consent screen parks a question; no input call reaches it.
+      verify: fixture login page.
+- [ ] **9.6 Uncertain write**: a state-changing call whose outcome is unknown
+      after a crash or timeout is marked uncertain and never replayed, never
+      moved to another seat or engine.
+      verify: fixture with the response dropped after submit.
+- [ ] **9.7 Load recognition** in command lines: supported runners with their
+      size flags; a browser test run with many workers or repeats; an unknown
+      shape with a remote URL and a visitor count is asked.
+      verify: corpus of command lines with expected `Load`.
+      verify (9.x): public web-agent injection suites run once for calibration;
+      no threshold depends on them.
 
 ## Acceptance criteria
 
@@ -414,12 +503,12 @@ Agent proposals unless marked owner. Ids are this file's.
 | O2 | Thresholds: loss size for C; breaker counts; false-ask ceiling; minimum gain for seat two; minimum flag recall | 1 untracked file or 1 orphaned commit; 3 consecutive / 20 total; rest set before 2.1, 3.2, 4.4 |
 | O3 | Who pays a seat? | host client subscription, API key as fallback |
 | O4 | Final reserved list (D4) | as listed |
-| O5 | Browser actions inside signed-in sessions? | only under 9.2 |
+| O5 | Browser actions inside signed-in sessions? | only in the account's agent seat, on origins marked `act`, class C (9.2) |
 | O6 | Mail scope | one mailbox, read-only, 30 days |
 | O7 | Package names | `@event4u/harness`, `@event4u/harness-seats`, private |
 | O8 | Sandbox for agent commands? | deferred |
 | O9 | Staging: one seat or ask like production? | one seat |
-| O10 | Reads on production (queries, logs, dumps)? | allowed and counted; a dump leaving the machine is reserved |
+| O10 | Reads on production (queries, logs, dumps)? | allowed and counted; a read with a size is `load` (D19) and is asked every run; a dump leaving the machine is reserved |
 | O11 | May a due D2/D3 check hold back a completion claim? | yes, after 5.5's data |
 | O12 | Meaning list per project | proposed from the tree, owner confirms |
 | O13 | D1 size, token share for the order check, repair rounds | 10 lines in ≤ 2 files; set after 5.4; 2 |
