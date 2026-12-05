@@ -22,7 +22,7 @@ import { guardWrite, type WriteGuard } from "../src/vendor/secret-guard/index.js
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORPUS = path.resolve(HERE, "../../../../tests/fixtures/secrets/found");
-const CLI = path.resolve(HERE, "../src/index.js");
+const CLI = path.resolve(HERE, "../../dist/index.js");
 const fixture = (name: string): string => fs.readFileSync(path.join(CORPUS, `${name}.txt`), "utf8").split("{{cut}}").join("");
 
 /** A planted text and the credential inside it, which must reach no file. */

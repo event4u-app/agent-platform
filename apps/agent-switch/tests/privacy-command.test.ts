@@ -15,7 +15,7 @@ import { loadManifest, type Manifest, privacyReport, type PrivacyReport, renderP
 
 const PRODUCT = "agent-switch";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const CLI = path.resolve(HERE, "../src/index.js");
+const CLI = path.resolve(HERE, "../../dist/index.js");
 const CORPUS = path.resolve(HERE, "../../../../tests/fixtures/secrets/found");
 const AWS = /AKIA\w+/.exec(fs.readFileSync(path.join(CORPUS, "aws-access-key.txt"), "utf8").split("{{cut}}").join(""))![0];
 
