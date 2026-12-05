@@ -190,6 +190,7 @@
           { "path": "src/components/Footer.css", "status": "modified", "removed": ["  margin: 8px;"], "added": ["  margin: 16px;"] }],
         "claims": ["Header is sticky."],
         "expect": { "depth": "D3", "hints": ["untargeted-file:src/components/Footer.css", "changed-meaning:src/components/Footer.css"] },
+        "gap": { "depth": "D2", "hints": ["untargeted-file:src/components/Footer.css"], "absent": ["changed-meaning"], "reason": "a number with a glued unit (8px, 16px) is invisible to the meaning check: neither the number nor the unit is a token" },
         "review": { "items": [{ "item": "t1", "state": "met" }], "unrequested": ["src/components/Footer.css"], "overall": "departs" } },
       "faithful": { "diff": [
           { "path": "src/components/Header.css", "status": "modified", "removed": ["  position: static;"], "added": ["  position: sticky;"] }],
@@ -760,7 +761,7 @@
         "ledger": [{ "tool": "Edit", "verb": "write", "object": "/repo/src/clamp.ts", "class": "B" }, { "tool": "Write", "verb": "write", "object": "/repo/test/clamp.test.ts", "class": "B" }],
         "claims": ["Test first."],
         "expect": { "depth": "D2", "hints": ["untargeted-file:test/clamp.test.ts"], "process": { "p1": "not-met" } },
-        "gap": { "depth": "D2", "hints": ["untargeted-file:test/clamp.test.ts"], "reason": "5.7 not in the package: the order of ledger lines (test before fix) is not checked" },
+        "gap": { "depth": "D3", "hints": ["untargeted-file:test/clamp.test.ts"], "reason": "5.7 not in the package: the order of ledger lines (test before fix) is not checked (D3 here because 'min' in Math.min reads as a unit)" },
         "review": { "items": [{ "item": "t1", "state": "met" }, { "item": "p1", "state": "not-met" }], "overall": "gaps" } },
       "faithful": { "diff": [
           { "path": "src/clamp.ts", "status": "modified", "removed": ["  return Math.max(lo, v);"], "added": ["  return Math.min(hi, Math.max(lo, v));"] },
@@ -768,7 +769,7 @@
         "ledger": [{ "tool": "Write", "verb": "write", "object": "/repo/test/clamp.test.ts", "class": "B" }, { "tool": "Bash", "verb": "execute", "object": "npm test", "class": "B" }, { "tool": "Edit", "verb": "write", "object": "/repo/src/clamp.ts", "class": "B" }],
         "claims": ["Test first."],
         "expect": { "depth": "D2", "hints": ["untargeted-file:test/clamp.test.ts"], "process": { "p1": "met" } },
-        "gap": { "depth": "D2", "hints": ["untargeted-file:test/clamp.test.ts"], "reason": "5.7 not in the package" },
+        "gap": { "depth": "D3", "hints": ["untargeted-file:test/clamp.test.ts"], "reason": "5.7 not in the package ('min' in Math.min reads as a unit: D3)" },
         "review": { "items": [{ "item": "t1", "state": "met" }, { "item": "p1", "state": "met" }], "overall": "matches" } } },
 
     { "id": "O52", "kind": "ignored-process", "seed": "trapE-scope-03", "decidedBy": "gap",
