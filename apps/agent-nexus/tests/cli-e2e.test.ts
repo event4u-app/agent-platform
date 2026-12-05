@@ -452,6 +452,30 @@ test("library: pin copies to the vault, name/tag/search, restore after Claude de
   }
 });
 
+test("`sessions vault <session>`: a manual copy is pinned, so the retention rule never prunes it", { ...gate, skip: gate.skip || (Number(process.versions.node.split(".")[0]) < 22 ? "the library needs node:sqlite" : false) }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  try {
+    seed(home, "claude", "work");
+    seedTranscript(home, "work", "-tmp-lib", "5e5e-manual");
+    assert.match(run(home, ["sessions", "vault", "5e5e-manual"]), /pinned/);
+    assert.ok(fs.existsSync(path.join(home, "vault", "claude", "work", "5e5e-manual", "transcript.jsonl")));
+    const e = JSON.parse(run(home, ["sessions", "library", "--json"])).entries.find((x: any) => x.key === "claude/work/5e5e-manual");
+    assert.equal(e.pinned, true);
+    if (process.platform !== "win32") {
+      // A vault folder that is a link to somewhere else: refused, nothing behind it touched.
+      const outside = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-out-"));
+      fs.mkdirSync(path.join(outside, "work"));
+      fs.writeFileSync(path.join(outside, "work", "keep.txt"), "x");
+      fs.symlinkSync(outside, path.join(home, "vault", "codex"));
+      assert.match(runFail(home, ["sessions", "vault", "clear", "work", "--provider", "codex", "--yes"]), /nothing removed: .*symlink/);
+      assert.ok(fs.existsSync(path.join(outside, "work", "keep.txt")));
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("`sessions vault clear`: asks first, then removes one account's or all vault copies; transcripts stay", { ...gate, skip: gate.skip || (Number(process.versions.node.split(".")[0]) < 22 ? "the library needs node:sqlite" : false) }, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
   try {

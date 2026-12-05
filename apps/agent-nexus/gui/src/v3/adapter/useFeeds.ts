@@ -10,6 +10,7 @@ import type { SessionRow } from "../../transforms.js";
 import type { AwayDigest, NeedItem } from "../needs.js";
 import type { AgentsList, RemoteState, EngineHealth, HistoryRow, HostList, LibraryList, OpenTargetsGlobal } from "./feeds.js";
 import { readSnapshot, saveSnapshot } from "../../vm/snapshot.js";
+import { feedSnapshotsPaused } from "../../vm/view-caches.js";
 
 export const FEEDS_POLL_MS = 10_000;
 /** Library, Open-in, Agents and Remote settings change only through the app: every 6th tick. */
@@ -160,7 +161,7 @@ export function useV3Feeds(deps: FeedDeps = realDeps, snapshotKey?: string): { f
       try {
         const next = await pollFeeds(ref.current, deps, slow, Date.now());
         if (alive) setFeeds(next);
-        if (alive && snapshotKey && Date.now() - savedAt >= SNAPSHOT_EVERY_MS) {
+        if (alive && snapshotKey && !feedSnapshotsPaused() && Date.now() - savedAt >= SNAPSHOT_EVERY_MS) {
           savedAt = Date.now();
           saveSnapshot(snapshotKey, next);
         }

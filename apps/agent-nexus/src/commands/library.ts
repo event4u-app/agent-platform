@@ -15,6 +15,7 @@ import { StoreUnavailable } from "../store/driver.js";
 import {
   cleanupPeriodDays,
   kept,
+  keepOptedOut,
   keptState,
   libraryAll,
   libraryEntry,
@@ -82,9 +83,14 @@ function cmdVaultClear(store: Store, account: string | undefined, flags: Record<
     if (flags.json) return void console.log(JSON.stringify({ wouldRemove: rows.map((r) => r.key), removed: [], released: [], bytes }));
     if (!rows.length) return void console.log(`No copies in ${where}.`);
     for (const r of rows) console.log(`would remove ${r.key} (${r.bytes} bytes)`);
-    return void console.log(`\nRun again with --yes to remove ${rows.length === 1 ? "this copy" : `these ${rows.length} copies`}. The sessions' own transcripts stay; a pinned one is unpinned.`);
+    return void console.log(`\nRun again with --yes to remove ${rows.length === 1 ? "this copy" : `these ${rows.length} copies`}. The sessions' own transcripts stay; a pinned one is unpinned, and an open PR does not keep it again until you pin it.`);
   }
-  const r = vaultClear(store, ROOT, scope);
+  let r: ReturnType<typeof vaultClear>;
+  try {
+    r = vaultClear(store, ROOT, scope);
+  } catch (err: any) {
+    return die(`nothing removed: ${err.message}`);
+  }
   if (flags.json) return void console.log(JSON.stringify({ wouldRemove: [], ...r }));
   console.log(`Removed ${r.removed.length} vault ${r.removed.length === 1 ? "copy" : "copies"} from ${where} (${r.bytes} bytes); the sessions' own transcripts stay.`);
   if (r.released.length) console.log(`Unpinned: ${r.released.join(", ")}.`);
@@ -207,7 +213,9 @@ export async function cmdLibrary(action: string, arg: string | undefined, value:
       }
       if (!fs.existsSync(s.files.transcript)) die(`${s.key} has no transcript to copy`);
       const r = vaultCopy(store, ROOT, s.key, s.files);
-      console.log(`Copied ${s.key} into the vault (${r.bytes} bytes, verified).`);
+      // A copy the person asked for is kept: pinned, so the retention rule never prunes it.
+      updateLibrary(store, s.key, { pinned: true });
+      console.log(`Copied ${s.key} into the vault (${r.bytes} bytes, verified); pinned, so it stays until you unpin it or clear the vault.`);
       return;
     }
     const change: Parameters<typeof updateLibrary>[2] =
@@ -242,7 +250,8 @@ function prsForRow(r: SessionGitRow, cache = readPrCache(prCacheFile(ROOT))) {
 const DAY = 86_400_000;
 
 /**
- * The background round: auto-keep open-PR sessions (and release them when the
+ * The background round: auto-keep open-PR sessions (not one whose copy the
+ * person cleared, until they keep it again; release them when the
  * PR closes), archive sessions whose PR merged more than 24 h ago (once — an
  * unarchive by the user sticks), and copy every kept session whose transcript
  * changed since its vault copy, then prune by the vault's retention rule.
@@ -263,7 +272,7 @@ export async function libraryRound(nowMs = Date.now()): Promise<{ autoKept: numb
       const prs = prsForRow(r, cache);
       const e = libraryEntry(store, r.key);
       const open = prs.some((p) => p.lifecycle === "OPEN" || p.lifecycle === "DRAFT");
-      if (auto && open && !e?.autoKept) (updateLibrary(store, r.key, { autoKept: true }), out.autoKept++);
+      if (auto && open && !e?.autoKept && !keepOptedOut(store, r.key)) (updateLibrary(store, r.key, { autoKept: true }), out.autoKept++);
       if (e?.autoKept && !open && prs.length) (updateLibrary(store, r.key, { autoKept: false }), out.released++);
       const merged = prs.find((p) => p.lifecycle === "MERGED");
       if (merged && nowMs - Date.parse(merged.updatedAt) > DAY && !autoArchived(store, r.key)) {

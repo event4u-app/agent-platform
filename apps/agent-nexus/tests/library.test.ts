@@ -6,7 +6,7 @@ import * as path from "node:path";
 
 import { Store, storeFile } from "../src/store/store.js";
 import { openDriver, StoreUnavailable } from "../src/store/driver.js";
-import { updateLibrary, libraryEntry, libraryAll, searchSessions, keptState, cleanupPeriodDays, vaultCopy, vaultEntry, vaultRestore, vaultDir, vaultBytes, kept, vaultClear, vaultPrune, retentionPlan, vaultRetention, DEFAULT_VAULT_RETENTION } from "../src/library.js";
+import { updateLibrary, libraryEntry, libraryAll, searchSessions, keptState, cleanupPeriodDays, vaultCopy, vaultEntry, vaultRestore, vaultDir, vaultBytes, kept, vaultClear, vaultPrune, retentionPlan, vaultRetention, DEFAULT_VAULT_RETENTION, keepOptedOut } from "../src/library.js";
 
 const skip = await openDriver(":memory:").then(
   (d) => (d.close(), false as const),
@@ -204,6 +204,120 @@ test("vaultClear: one account's copies, or all of them; transcripts stay", { ski
   }
 });
 
+test("vaultClear never deletes through a symlinked vault folder, and never outside the vault", { skip: skip || (process.platform === "win32" ? "symlinks need privileges on Windows" : false) }, async () => {
+  const root = tmp();
+  const store = await Store.open(storeFile(root));
+  try {
+    // The real profile dir, reachable through a planted link at vault/claude.
+    const outside = path.join(root, "real-profile");
+    fs.mkdirSync(path.join(outside, "work", "projects"), { recursive: true });
+    fs.writeFileSync(path.join(outside, "work", "projects", "t.jsonl"), "precious\n");
+    fs.mkdirSync(path.join(root, "vault"), { recursive: true });
+    fs.symlinkSync(outside, path.join(root, "vault", "claude"));
+    assert.throws(() => vaultClear(store, root, { provider: "claude", account: "work" }), /symlink/);
+    assert.ok(fs.existsSync(path.join(outside, "work", "projects", "t.jsonl")), "nothing behind the link is touched");
+    assert.throws(() => vaultClear(store, root, "all"), /symlink/);
+    assert.ok(fs.existsSync(path.join(outside, "work", "projects", "t.jsonl")));
+
+    // The account folder itself a link.
+    fs.unlinkSync(path.join(root, "vault", "claude"));
+    fs.mkdirSync(path.join(root, "vault", "claude"));
+    fs.symlinkSync(path.join(outside, "work"), path.join(root, "vault", "claude", "work"));
+    assert.throws(() => vaultClear(store, root, { provider: "claude", account: "work" }), /symlink/);
+    assert.ok(fs.existsSync(path.join(outside, "work", "projects", "t.jsonl")));
+
+    // The whole vault a link.
+    fs.rmSync(path.join(root, "vault"), { recursive: true });
+    fs.symlinkSync(outside, path.join(root, "vault"));
+    assert.throws(() => vaultClear(store, root, "all"), /symlink/);
+    assert.ok(fs.existsSync(path.join(outside, "work", "projects", "t.jsonl")));
+  } finally {
+    store.close();
+  }
+});
+
+test("vaultClear with no rows removes only folders that are vault copies", { skip }, async () => {
+  const root = tmp();
+  const store = await Store.open(storeFile(root));
+  try {
+    const a = sessionFiles(path.join(root, "cfg"), "3333-a", "a\n");
+    vaultCopy(store, root, "claude/work/3333-a", a);
+    store.db.run("DELETE FROM vault"); // a lost row: the folder carries its manifest
+    const acct = path.join(root, "vault", "claude", "work");
+    fs.mkdirSync(path.join(acct, "notes"));
+    fs.writeFileSync(path.join(acct, "notes", "mine.txt"), "not a vault copy");
+    fs.writeFileSync(path.join(acct, "stray.txt"), "a file");
+    fs.mkdirSync(`${vaultDir(root, "claude/work/3333-a")}.tmp-42`);
+    const r = vaultClear(store, root, { provider: "claude", account: "work" });
+    assert.deepEqual(r.removed, ["claude/work/3333-a"]);
+    assert.ok(!fs.existsSync(vaultDir(root, "claude/work/3333-a")), "the verified copy goes");
+    assert.ok(!fs.existsSync(`${vaultDir(root, "claude/work/3333-a")}.tmp-42`), "an interrupted copy goes");
+    assert.ok(fs.existsSync(path.join(acct, "notes", "mine.txt")) && fs.existsSync(path.join(acct, "stray.txt")), "anything else stays");
+    assert.ok(fs.existsSync(a.transcript));
+  } finally {
+    store.close();
+  }
+});
+
+test("vaultPrune never deletes through a symlinked vault folder", { skip: skip || (process.platform === "win32" ? "symlinks need privileges on Windows" : false) }, async () => {
+  const root = tmp();
+  const store = await Store.open(storeFile(root));
+  try {
+    const f = sessionFiles(path.join(root, "cfg"), "2222-drop", "d\n");
+    vaultCopy(store, root, "claude/work/2222-drop", f);
+    store.db.run("UPDATE vault SET copied_at = ?", "2026-01-01T00:00:00.000Z");
+    // Swap the account folder for a link to a look-alike outside the vault.
+    const outside = path.join(root, "elsewhere");
+    fs.mkdirSync(path.join(outside, "2222-drop"), { recursive: true });
+    fs.writeFileSync(path.join(outside, "2222-drop", "keep.txt"), "x");
+    fs.rmSync(path.join(root, "vault", "claude", "work"), { recursive: true });
+    fs.symlinkSync(outside, path.join(root, "vault", "claude", "work"));
+    const r = vaultPrune(store, root, { maxAgeDays: 90, maxBytes: null }, Date.UTC(2026, 11, 5));
+    assert.deepEqual(r.removed, []);
+    assert.ok(fs.existsSync(path.join(outside, "2222-drop", "keep.txt")));
+  } finally {
+    store.close();
+  }
+});
+
+test("vaultPrune keeps an unkept copy whose original transcript is gone: it may be the last one", { skip }, async () => {
+  const root = tmp();
+  const store = await Store.open(storeFile(root));
+  try {
+    const sole = sessionFiles(path.join(root, "cfg"), "6666-sole", "s\n");
+    const dup = sessionFiles(path.join(root, "cfg"), "7777-dup", "d\n");
+    vaultCopy(store, root, "claude/work/6666-sole", sole);
+    vaultCopy(store, root, "claude/work/7777-dup", dup);
+    store.db.run("UPDATE vault SET copied_at = ?", "2026-01-01T00:00:00.000Z");
+    fs.rmSync(sole.transcript); // Claude's cleanup took the original
+    const r = vaultPrune(store, root, { maxAgeDays: 90, maxBytes: 1 }, Date.UTC(2026, 11, 5));
+    assert.deepEqual(r.removed, ["claude/work/7777-dup"]);
+    assert.ok(vaultEntry(store, "claude/work/6666-sole"));
+    // No manifest to say where it came from: kept as well.
+    fs.rmSync(path.join(vaultDir(root, "claude/work/6666-sole"), "manifest.json"));
+    assert.deepEqual(vaultPrune(store, root, { maxAgeDays: 90, maxBytes: 1 }, Date.UTC(2026, 11, 5)).removed, []);
+  } finally {
+    store.close();
+  }
+});
+
+test("vaultClear records the person's opt-out; a new pin lifts it", { skip }, async () => {
+  const root = tmp();
+  const store = await Store.open(storeFile(root));
+  try {
+    const a = sessionFiles(path.join(root, "cfg"), "3333-a", "a\n");
+    updateLibrary(store, "claude/work/3333-a", { autoKept: true });
+    vaultCopy(store, root, "claude/work/3333-a", a);
+    assert.equal(keepOptedOut(store, "claude/work/3333-a"), false);
+    vaultClear(store, root, { provider: "claude", account: "work" });
+    assert.equal(keepOptedOut(store, "claude/work/3333-a"), true);
+    updateLibrary(store, "claude/work/3333-a", { pinned: true });
+    assert.equal(keepOptedOut(store, "claude/work/3333-a"), false);
+  } finally {
+    store.close();
+  }
+});
+
 test("libraryRound: open PR → auto-kept and vaulted; merged > 24 h → archived once; an unarchive sticks", { skip }, async () => {
   const { execFileSync, spawnSync } = await import("node:child_process");
   const home = fs.realpathSync(tmp());
@@ -243,6 +357,19 @@ test("libraryRound: open PR → auto-kept and vaulted; merged > 24 h → archive
   assert.deepEqual(round(), { autoKept: 1, released: 0, archived: 0, copied: 1, pruned: 0 });
   assert.ok(fs.existsSync(path.join(home, "vault", "claude", "work", "8888-round", "transcript.jsonl")));
   assert.deepEqual(round(), { autoKept: 0, released: 0, archived: 0, copied: 0, pruned: 0 }, "unchanged transcript: nothing to copy");
+
+  // The person clears the copy: the open PR does not auto-keep it again, until they keep it themselves.
+  const sc = await Store.open(storeFile(home));
+  vaultClear(sc, home, { provider: "claude", account: "work" });
+  sc.close();
+  assert.deepEqual(round(), { autoKept: 0, released: 0, archived: 0, copied: 0, pruned: 0 }, "a cleared session stays cleared");
+  assert.equal((await entry())!.autoKept, false);
+  assert.ok(!fs.existsSync(path.join(home, "vault", "claude", "work", "8888-round")));
+  const sp = await Store.open(storeFile(home));
+  updateLibrary(sp, KEY8, { pinned: true });
+  updateLibrary(sp, KEY8, { pinned: false });
+  sp.close();
+  assert.deepEqual(round(), { autoKept: 1, released: 0, archived: 0, copied: 1, pruned: 0 }, "kept again: auto-keep is back");
 
   fs.writeFileSync(path.join(home, "pr-cache.json"), JSON.stringify(pr("MERGED", new Date(Date.now() - 2 * 86_400_000).toISOString())));
   assert.deepEqual(round(), { autoKept: 0, released: 1, archived: 1, copied: 0, pruned: 0 }, "a released copy is younger than the cap");

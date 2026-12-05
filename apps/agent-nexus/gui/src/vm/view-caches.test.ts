@@ -6,7 +6,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { installMemoryStorage } from "../redesign/engines/test-storage.js";
 import { readSnapshot, saveSnapshot } from "./snapshot.js";
 import { cachedDoctor, SHARED_KEY } from "./slow-cache.js";
-import { clearViewCaches } from "./view-caches.js";
+import { clearViewCaches, keepOutOfSnapshots, snapshotOf } from "./view-caches.js";
+import { emptyViewModel } from "./load.js";
+import type { Account, Session, ViewModel } from "./types.js";
 
 beforeEach(() => installMemoryStorage());
 
@@ -47,5 +49,47 @@ describe("clearViewCaches", () => {
       configurable: true,
     });
     expect(() => clearViewCaches()).not.toThrow();
+  });
+});
+
+describe("snapshotOf: a signed-out account's session text is not kept", () => {
+  const acct = (id: string, extra: Partial<Account> = {}) => ({ id, state: "ready", auth: null, ...extra }) as Account;
+  const sess = (accountId: string, title: string) => ({ id: `${accountId}:${title}`, accountId, title, summary: `${title} summary` }) as Session;
+  const vm = (accounts: Account[]): ViewModel => ({
+    ...emptyViewModel(1),
+    accounts,
+    sessions: [sess("claude:out", "secret plan"), sess("claude:in", "kept")],
+    sessionRows: [{ provider: "claude", profile: "out", summary: "secret plan" }, { provider: "claude", profile: "in", summary: "kept" }] as ViewModel["sessionRows"],
+  });
+
+  it("drops the sessions and rows of an account whose state is signed-out", () => {
+    const out = snapshotOf(vm([acct("claude:out", { state: "signed-out" }), acct("claude:in")]));
+    expect(out.sessions.map((s) => s.accountId)).toEqual(["claude:in"]);
+    expect(out.sessionRows!.map((r) => r.profile)).toEqual(["in"]);
+  });
+
+  it("after a sign-out in this run, before its auth reads signed-out; again kept once it reads connected", () => {
+    keepOutOfSnapshots("claude:out");
+    const unknown = snapshotOf(vm([acct("claude:out"), acct("claude:in")]));
+    expect(unknown.sessions.map((s) => s.accountId)).toEqual(["claude:in"]);
+    expect(JSON.stringify(unknown)).not.toContain("secret plan");
+    const back = snapshotOf(vm([acct("claude:out", { auth: { state: "connected" } as Account["auth"] }), acct("claude:in")]));
+    expect(back.sessions.map((s) => s.accountId)).toEqual(["claude:out", "claude:in"]);
+  });
+
+  it("nothing signed out: the same view model", () => {
+    const v = vm([acct("claude:a"), acct("claude:b")]);
+    expect(snapshotOf(v)).toBe(v);
+  });
+});
+
+describe("feed snapshots after a sign-out", () => {
+  it("pause while an account signed out in this run has not read connected again", async () => {
+    const vc = await import("./view-caches.js");
+    expect(vc.feedSnapshotsPaused()).toBe(false);
+    vc.keepOutOfSnapshots("claude:paused-test");
+    expect(vc.feedSnapshotsPaused()).toBe(true);
+    vc.snapshotOf({ accounts: [{ id: "claude:paused-test", auth: { state: "connected" } }], sessions: [] } as never);
+    expect(vc.feedSnapshotsPaused()).toBe(false);
   });
 });
