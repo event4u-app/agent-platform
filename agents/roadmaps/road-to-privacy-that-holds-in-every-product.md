@@ -137,7 +137,7 @@ carries session-derived text into a tracked file.
       verify: one table per product in the evidence file; each path traced to
       a `file:line` writer or to the run that produced it; every file or token
       hit of the run-time sweep is in a table, and an unlisted hit fails.
-- [ ] **0.4 `.claude/settings.local.json` into this repository's
+- [x] **0.4 `.claude/settings.local.json` into this repository's
       `.gitignore` and the managed block**; AC's block via handover (P2.6).
       verify: `PL:tests/gitignore.test.mjs` asserts the line in root and
       every app block.

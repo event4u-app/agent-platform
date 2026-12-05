@@ -44,6 +44,8 @@ _old-site/
 .claude/commands/
 .claude/agents/
 .claude/CLAUDE.md
+# Per-person host permissions written by the installer; never shared.
+.claude/settings.local.json
 .cursor/rules/
 
 # Agent config — consumer bridge marker + per-tool project anchors.
