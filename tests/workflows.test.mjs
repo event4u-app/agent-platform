@@ -267,3 +267,13 @@ test("the kernel-ratification step is deferred here until the cutover, and says 
   assert.match(step.run, /road-to-agent-config-in-the-platform/);
   assert.equal(DEFERRED_STEPS[step.name].length > 0, true);
 });
+
+// Every product declares its stores; a red store check fails CI and refuses a
+// release tag before any installer is built (privacy roadmap 1.4).
+test("the store check runs in the platform job and in the release resolve job before the installers", () => {
+  const ci = fs.readFileSync(path.join(DIR, "ci.yml"), "utf8");
+  assert.ok(ci.includes("      - run: node scripts/check-stores.mjs\n"), "ci.yml platform job runs check-stores");
+  const release = fs.readFileSync(path.join(DIR, "release.yml"), "utf8");
+  const step = release.indexOf("      - run: node scripts/check-stores.mjs ${{ steps.v.outputs.module }}\n");
+  assert.ok(step >= 0 && step < release.indexOf("\n  installers:"), "release.yml resolve job runs check-stores for the tagged module");
+});

@@ -1,0 +1,132 @@
+// Every product declares its stores and the platform checks the declarations
+// (privacy roadmap 1.1, 1.3): one fixture per refusal, agent-config's registry
+// parsing unchanged, and the real tree passing.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { checkManifest, parseManifest, storeWrites } from "../scripts/check-stores.mjs";
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SCRIPT = path.join(ROOT, "scripts", "check-stores.mjs");
+
+const ROW = {
+  name: "notes",
+  path: "notes.json",
+  root: "home",
+  format: "json",
+  writer: ["src/notes.ts"],
+  readers: ["src/notes.ts"],
+  privacy: "personal",
+  owner: "user",
+  delete_path: "delete the file",
+  hosts: "all",
+  status: "active",
+  guard: { reason: "names only, never values" },
+};
+
+/** A product folder in a fresh Git repository; returns [root, home]. */
+function product(files, stores, extra = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "stores-"));
+  spawnSync("git", ["init", "-q"], { cwd: root });
+  const home = path.join(root, "apps", "p");
+  const all = { "src/notes.ts": 'import * as fs from "node:fs";\nexport const save = (t: string) => fs.writeFileSync("notes.json", t);\n', ...files };
+  for (const [file, text] of Object.entries(all)) {
+    fs.mkdirSync(path.dirname(path.join(home, file)), { recursive: true });
+    fs.writeFileSync(path.join(home, file), text);
+  }
+  const manifest = { product: "p", scan_dirs: ["src"], stores, ...extra };
+  fs.writeFileSync(path.join(home, "store-manifest.json"), JSON.stringify(manifest));
+  return [root, home, parseManifest(JSON.stringify(manifest))];
+}
+const kinds = (files, stores, extra) => {
+  const [root, home, m] = product(files, stores, extra);
+  return checkManifest(root, home, m).map((f) => f.kind);
+};
+
+test("agent-config's registry parses as a manifest unchanged", () => {
+  const text = fs.readFileSync(path.join(ROOT, "apps/agent-config/src/config/source-registry.json"), "utf8");
+  const m = parseManifest(text);
+  const raw = JSON.parse(text).stores;
+  assert.equal(m.stores.length, raw.length);
+  assert.ok(m.stores.length >= 19, String(m.stores.length));
+  for (const [i, s] of m.stores.entries()) {
+    for (const [k, v] of Object.entries(raw[i])) assert.deepEqual(s[k], v, `${s.name}.${k}`);
+    assert.equal(s.root, "repo");
+  }
+});
+
+test("a declared, guarded store passes", () => {
+  assert.deepEqual(kinds({}, [ROW]), []);
+});
+
+test("a user-owned store on a path Git would track is refused", () => {
+  assert.deepEqual(kinds({}, [{ ...ROW, root: "repo" }]), ["tracked-private"]);
+});
+
+test("the same store under an ignored path passes", () => {
+  const [root, home, m] = product({ ".gitignore": "notes.json\n" }, [{ ...ROW, root: "repo" }]);
+  assert.deepEqual(checkManifest(root, home, m), []);
+});
+
+test("a personal or secret store on a tracked path is refused whatever its owner", () => {
+  for (const privacy of ["personal", "secret"]) assert.deepEqual(kinds({}, [{ ...ROW, root: "repo", owner: "project", privacy }]), ["tracked-private"], privacy);
+  assert.deepEqual(kinds({}, [{ ...ROW, root: "repo", owner: "project", privacy: "project" }]), []);
+});
+
+test("a written store without a guard or a reason is refused", () => {
+  const { guard: _drop, ...bare } = ROW;
+  assert.deepEqual(kinds({}, [bare]), ["no-guard"]);
+  assert.deepEqual(kinds({}, [{ ...ROW, guard: { reason: " " } }]), ["no-guard"]);
+  assert.deepEqual(kinds({}, [{ ...ROW, read_only: true, guard: undefined }]), []);
+});
+
+test("a named guard the writer never calls is refused; calling it, directly or through one local module, passes", () => {
+  assert.deepEqual(kinds({}, [{ ...ROW, guard: "secret-guard" }]), ["guard-not-wired"]);
+  const direct = { "src/notes.ts": 'import { guardWrite } from "@event4u/secret-guard";\nimport * as fs from "node:fs";\nexport const save = (t: string) => guardWrite("notes", t) && fs.writeFileSync("notes.json", t);\n' };
+  assert.deepEqual(kinds(direct, [{ ...ROW, guard: "secret-guard" }]), []);
+  const hop = {
+    "src/guard.ts": 'export { guardWrite } from "@event4u/secret-guard";\n',
+    "src/notes.ts": 'import { guardWrite } from "./guard.js";\nimport * as fs from "node:fs";\nexport const save = (t: string) => guardWrite("notes", t) && fs.writeFileSync("notes.json", t);\n',
+  };
+  assert.deepEqual(kinds(hop, [{ ...ROW, guard: "secret-guard" }]), []);
+  const vendored = { "src/notes.ts": 'import { guardWrite } from "./vendor/secret-guard/index.js";\nimport * as fs from "node:fs";\nexport const save = (t: string) => guardWrite("notes", t) && fs.writeFileSync("notes.json", t);\n' };
+  assert.deepEqual(kinds(vendored, [{ ...ROW, guard: "secret-guard" }]), []);
+  assert.deepEqual(kinds({}, [{ ...ROW, guard: "home-made" }]), ["bad-row"]);
+});
+
+test("a planted unnamed writer is refused; a reviewed one with a reason passes", () => {
+  const planted = { "src/sneak.ts": 'import * as fs from "node:fs";\nconst FILE = "notes.json";\nexport const s = (t: string) => fs.appendFileSync(FILE, t);\n' };
+  assert.deepEqual(kinds(planted, [ROW]), ["writer-without-row"]);
+  assert.deepEqual(kinds(planted, [ROW], { reviewed_not_writers: [{ file: "src/sneak.ts", root: "notes.json", reason: "test double" }] }), []);
+  assert.deepEqual(kinds(planted, [ROW], { reviewed_not_writers: [{ file: "src/sneak.ts", root: "notes.json", reason: "" }] }), ["bad-row", "writer-without-row"]);
+});
+
+test("a malformed row is refused: missing field, unknown class, dead writer, duplicate name", () => {
+  const { delete_path: _d, ...noDelete } = ROW;
+  assert.deepEqual(kinds({}, [noDelete]), ["bad-row"]);
+  assert.deepEqual(kinds({}, [{ ...ROW, privacy: "private" }]), ["bad-row"]);
+  assert.deepEqual(kinds({}, [{ ...ROW, root: "cloud" }]), ["bad-row"]);
+  assert.deepEqual(kinds({}, [{ ...ROW, writer: ["src/gone.ts"] }]), ["dead-file", "writer-without-row"]);
+  assert.deepEqual(kinds({}, [ROW, ROW]), ["bad-row"]);
+});
+
+test("the writer scan follows a constant one step and ignores comments", () => {
+  assert.deepEqual(storeWrites('const F = "a/notes.json";\nconst G = join(F);\nfs.writeFileSync(G, x);\n', ["notes.json"]), ["notes.json"]);
+  assert.deepEqual(storeWrites('// fs.writeFileSync("notes.json", x)\n', ["notes.json"]), []);
+  assert.deepEqual(storeWrites('fs.readFileSync("notes.json")\n', ["notes.json"]), []);
+});
+
+test("the real tree passes, and agent-config is named as outside", () => {
+  const r = spawnSync(process.execPath, [SCRIPT], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /skipped agent-config: outside until its writer freeze/);
+});
+
+test("an unknown product is a usage error", () => {
+  assert.equal(spawnSync(process.execPath, [SCRIPT, "agent-nope"], { encoding: "utf8" }).status, 2);
+});

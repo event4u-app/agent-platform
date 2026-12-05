@@ -126,7 +126,7 @@ carries session-derived text into a tracked file.
       verify: hits per store and confidence in an evidence file, no value and
       no preview; a high-confidence hit in a tracked path is rotated before
       any other step; zero hits recorded as such and closes nothing.
-- [ ] **0.3 Store inventory per product:** every path Nexus, Switch, Space
+- [x] **0.3 Store inventory per product:** every path Nexus, Switch, Space
       (when it exists) and the platform scripts write, with class and owner.
       Complete means found at run time too, not only in the code (council
       2026-12-02, owner 2026-12-03): per product, a typical run in a fresh
@@ -137,6 +137,18 @@ carries session-derived text into a tracked file.
       verify: one table per product in the evidence file; each path traced to
       a `file:line` writer or to the run that produced it; every file or token
       hit of the run-time sweep is in a table, and an unlisted hit fails.
+      Done 2026-12-05: local evidence `agents/evidence/privacy-store-inventory-2026-12-05.md`
+      (ignored; the manifests of 1.2 are its tracked form). Space does not
+      exist yet. Sweep: every token and file hit maps to a row; one store the
+      sweep cannot show is the short-lived `host/env/<uuid>.sh` (deleted by
+      `NX:src/commands/launch.ts` before the run ends), traced in code.
+      Findings, each carried into a row's note and into Phase 2: Switch keeps
+      notice text unredacted (`SW:src/notifications.ts:56`); `import` copies
+      `~/.claude` whole, settings `env` values included, into the profile;
+      profile, pool and remote names are stored as typed and profile names
+      become folder names; keychain entries, the shell rc line, the autostart
+      plist, webview storage and `.pre-*` backups survive uninstall; Nexus'
+      `vault/` and webview snapshot have no delete path.
 - [x] **0.4 `.claude/settings.local.json` into this repository's
       `.gitignore` and the managed block**; AC's block via handover (P2.6).
       verify: `PL:tests/gitignore.test.mjs` asserts the line in root and
@@ -144,22 +156,36 @@ carries session-derived text into a tracked file.
 
 ## Phase 1 — One registry check for every product (D1, D2)
 
-- [ ] **1.1 Manifest format** `docs/contracts/store-manifest.md`, AC's row
+- [x] **1.1 Manifest format** `docs/contracts/store-manifest.md`, AC's row
       shape plus a `guard` field (name of the guard or a written reason).
       verify: AC's 19 rows parse unchanged as fixtures.
-- [ ] **1.2 Manifests for Nexus and Switch** from 0.3, beside each product.
+      Done 2026-12-05: plus `root` (repo, home, app-data, temp, keychain,
+      none) and `markers`; `tests/check-stores.test.mjs` parses AC's registry
+      field for field.
+- [x] **1.2 Manifests for Nexus and Switch** from 0.3, beside each product.
       Nexus manifest lists `swarms.json` (ids, shas, labels, choices; no text).
       verify: every path of 0.3 has a row.
-- [ ] **1.3 `scripts/check-stores.mjs`** over all manifests: a `user`,
+      Done 2026-12-05: `NX:store-manifest.json` 125 rows, `SW:store-manifest.json`
+      77 rows; two Nexus writers the inventory missed were added
+      (`NX:src/replace.ts`). The `swarms.json` row states today's content
+      (the full prompt, T8) until the swarm roadmap's 1.1 repairs it.
+- [x] **1.3 `scripts/check-stores.mjs`** over all manifests: a `user`,
       `personal` or `secret` row under a path Git would track fails; a row
       without a guard or reason fails; a writer in `src` that writes under a
       declared root without being named fails (AC's existing rule, applied
       to every product).
       verify: one fixture row per failure; Nexus, Switch and Space (when it
       exists) green at the end of Phase 1, AC from 6.2 on (1.5); a planted unnamed writer in `NX:src` fails CI.
-- [ ] **1.4 Register the check** in the release gate for every product.
+      Done 2026-12-05: also refuses a named guard no writer imports
+      (`guard-not-wired`); a planted `NX:src/zz-sneak.ts` writing
+      `pools.json` reported `writer-without-row`. AC is skipped by name.
+- [x] **1.4 Register the check** in the release gate for every product.
       verify: `PL:scripts/release-gate.mjs` runs it; a red check blocks a
       release tag.
+      Done 2026-12-05 where the tag is gated: `release-gate.mjs` only guards
+      AC's dispatch workflows, so the check runs in `release.yml`'s resolve
+      job before any installer is built, and in `ci.yml`'s platform job
+      (`tests/workflows.test.mjs` pins both).
 - [ ] **1.5 AC under the check after its 6.2** (council 2026-12-02, owner
       2026-12-03): until AC's writer freeze (`road-to-agent-config-in-the-platform`
       6.2) AC is outside 1.3 by name, not by silence; right after it, AC's
