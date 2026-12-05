@@ -41,45 +41,53 @@ what the person chose to keep.
 
 ## Phase 1 — Copies no larger than their purpose
 
-- [ ] **1.1 `import` leaves settings `env` behind** (F1), or copies only the
+- [x] **1.1 `import` leaves settings `env` behind** (F1), or copies only the
       keys the profile needs; the person is told which keys stayed.
       verify: an import from a home whose settings carry a planted `env` token
       leaves the token in no file under the new profile; transcripts copied
       unchanged.
+      Done 2026-12-05: import applies `claude-settings`' own `shareable()` rule to the copied `settings.json` (account env values, `AWS_*`, credential-named keys, `apiKeyHelper`, `mcpServers` stay behind) and names what stayed (`--json` `leftBehind`). Other files copy byte for byte by design, so a token a person pasted into a transcript or kept in a `settings.json.bak` still travels.
 
 ## Phase 2 — A way out for every store
 
-- [ ] **2.1 Vault retention** (F3): a cap or age and a command that deletes
+- [x] **2.1 Vault retention** (F3): a cap or age and a command that deletes
       one account's or all vault copies.
       verify: the command removes the copies and the manifest row names it as
       the delete path.
-- [ ] **2.2 Webview snapshot cleared** on sign-out and from the app's settings
+      Done 2026-12-05: `sessions vault clear <account>|--all [--yes]` and `sessions vault retention`; the daemon round prunes copies of sessions no longer kept after 90 days (size cap optional, off by default). Kept (pinned, auto-kept) copies are pruned only by the person, because they can be the last copy once Claude's own cleanup ran.
+- [x] **2.2 Webview snapshot cleared** on sign-out and from the app's settings
       (F3).
       verify: GUI test; every visible text through `t()`.
-- [ ] **2.3 `uninstall` removes what the product created** (F2), with
+      Done 2026-12-05: cleared on sign-out and account removal, and by "Clear now" in Settings › General › Stored data (en, de).
+- [x] **2.3 `uninstall` removes what the product created** (F2), with
       `--keep` naming what stays.
       verify: after `uninstall --force` in a fresh home, a sweep finds none of
       the F2 entries; every row's `delete_path` names the step that removes it.
+      Done 2026-12-05: `uninstall --force` sweeps the shell rc lines, the login item, the managed hooks and status line in `~/.claude/settings.json`, the agy and login-mail keychain entries, the signing search-list entry and the webview folders; `--keep <parts>` keeps what it names. Open: the Windows Run key (the output says so), and `.pre-copy` backups `desktop-settings.ts` may write into Claude Desktop's folder.
 
 ## Phase 3 — Output the product does not write itself
 
-- [ ] **3.1 The daemon's process output passes the guard** (F4): crash traces
+- [x] **3.1 The daemon's process output passes the guard** (F4): crash traces
       and stray prints go through the daemon's cleaned logger, or the redirect
       is replaced by the product's own log file.
       verify: a planted token in a thrown error is in no file under the root.
-- [ ] **3.2 agent-config's stderr tail is cleaned before an app shows it**
+      Done 2026-12-05: `guardProcessOutput` (`src/daemon.ts`), installed by `serviceRun`, cleans every stdout and stderr write of the daemon process and prints crash traces and unhandled rejections through it.
+- [x] **3.2 agent-config's stderr tail is cleaned before an app shows it**
       (F5), in both apps' `ac.rs`, or the tail is dropped.
       verify: a planted token in a fake `ui:serve` stderr is in no spawn error.
+      Done 2026-12-05: `redact_tail` in both `ac.rs` cleans the tail before the 8 KB cut; a smaller Rust check than the product guard, tested against every corpus fixture.
 
 ## Phase 4 — Reads that stay with the active profile
 
-- [ ] **4.1 `sessions preview` prefers the active profile** (F6), and says so
+- [x] **4.1 `sessions preview` prefers the active profile** (F6), and says so
       when the id exists in another.
       verify: the two `todo` tests in `tests/contract/privacy-profiles.test.mjs`
       pass as plain tests.
-- [ ] **4.2 `timeline` redacts like `sessions preview`** (F7).
+      Done 2026-12-05: the active profile is asked first; `alsoIn` in `--json` and a stderr line name other profiles holding the id. The two `todo` tests are plain tests.
+- [x] **4.2 `timeline` redacts like `sessions preview`** (F7).
       verify: a planted token in a transcript is `[redacted]` in
       `timeline --json`.
+      Done 2026-12-05: `timeline` text and `--json` pass the same `redactSecrets` as `sessions preview`; the app's chat view, which reads the timeline, shows a pasted token as `[redacted]` too.
 
 ## Acceptance criteria
 
