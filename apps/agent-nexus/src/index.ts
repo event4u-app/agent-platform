@@ -57,6 +57,8 @@ import { cmdFocus, cmdOpenDefault, cmdOpenTerminal, cmdOpenSession, cmdOpenTarge
 import { findApp } from "./apps.js";
 import { cmdCleanup, cmdLibrary, cmdResume } from "./commands/library.js";
 const LIBRARY_ACTIONS = new Set(["library", "pin", "unpin", "name", "tag", "untag", "archive", "unarchive", "search", "keep", "vault"]);
+/** The library actions whose next word is a session (src/commands/session-ref.ts resolves it). */
+const SESSION_LIBRARY_ACTIONS = new Set(["pin", "unpin", "name", "tag", "untag", "archive", "unarchive", "vault"]);
 import { visibilityFile, writeVisibility } from "./app-visibility.js";
 import { cmdPr } from "./commands/pr.js";
 import { cmdWorktrees } from "./commands/worktrees.js";
@@ -119,6 +121,7 @@ import {
 } from "./commands/system.js";
 import { cmdHandoff, cmdTakeover } from "./commands/takeover.js";
 import { cmdContinue } from "./commands/continue.js";
+import { cmdRunPick, refToId, refToKey } from "./commands/session-ref.js";
 import { cmdSwarm } from "./commands/swarm.js";
 import { cmdLimits, cmdLink, cmdMcpServe, cmdPace, cmdSwitch } from "./commands/link.js";
 import { cmdAuthStatus, cmdAutoswitch, cmdProtection, cmdReset, cmdStatus, cmdUsageHistory } from "./commands/usage.js";
@@ -201,7 +204,7 @@ async function main(): Promise<void> {
     case "update": case "upgrade": return cmdUpdate(positional[0]);
     case "check-update": case "check-updates": return cmdCheckUpdate(!!flags.json);
     // `open <app> [profile]` opens a desktop app on an account; `open <session> [--with …]` opens a session's folder.
-    case "open": return flags.with !== undefined || flags.file !== undefined || (positional[0] && !findApp(positional[0])) ? cmdOpenSession(positional[0], flags) : cmdOpen(positional[0], positional[1]);
+    case "open": return flags.with !== undefined || flags.file !== undefined || (positional[0] && !findApp(positional[0])) ? cmdOpenSession(await refToKey(positional[0]), flags) : cmdOpen(positional[0], positional[1]);
     case "open-targets": return cmdOpenTargets(positional[0], flags);
     case "open-default": return cmdOpenDefault(positional[0], flags);
     case "open-terminal": return cmdOpenTerminal(positional[0]);
@@ -228,9 +231,15 @@ async function main(): Promise<void> {
     case "run": {
       let r: ReturnType<typeof parseRun>;
       try { r = parseRun(rest); } catch (e) { die((e as Error).message); }
+      if (r.pick) return cmdRunPick(r);
       return cmdRun(r.providerId, r.name, r.args, r.cwd, { tmux: r.tmux, force: r.force, model: r.model, effort: r.effort, worktree: r.worktree, noWorktree: r.noWorktree, newWindow: r.newWindow, base: r.base, treeName: r.treeName });
     }
-    case "handoff": return cmdHandoff(providerId, positional[0], positional.slice(1), flags);
+    case "handoff": {
+      if (positional[0] !== "extract") return cmdHandoff(providerId, positional[0], positional.slice(1), flags);
+      const from = typeof flags.from === "string" ? flags.from : undefined;
+      const h = await refToId(positional[1], (c) => (!providerExplicit || c.provider === providerId) && (from === undefined || c.account === from));
+      return cmdHandoff(h.provider ?? providerId, "extract", h.id === undefined ? [] : [h.id, ...positional.slice(2)], from === undefined && h.account ? { ...flags, from: h.account } : flags);
+    }
     case "list": case "ls":
       if ("format" in flags) return printCswapList(flags, false);
       return cmdList(providerExplicit ? providerId : undefined, !!flags.json);
@@ -240,7 +249,7 @@ async function main(): Promise<void> {
     case "current": return cmdCurrent(providerExplicit ? providerId : undefined);
     case "whoami": return cmdWhoami(providerId, positional[0]);
     case "dir": return cmdDir(providerId, !!flags.guard, !!flags.json, !!flags.plain, typeof flags.exclude === "string" ? flags.exclude.split(",").map((x) => x.trim()).filter(Boolean) : [], !!flags.launch);
-    case "continue": return cmdContinue(positional[0], typeof flags.text === "string" ? flags.text : undefined);
+    case "continue": return cmdContinue(await refToKey(positional[0], (c) => c.hosted === true), typeof flags.text === "string" ? flags.text : undefined);
     case "strategy": return cmdStrategy(providerId, positional[0], !!flags.json);
     case "exec": {
       let e: ReturnType<typeof parseExec>;
@@ -255,7 +264,15 @@ async function main(): Promise<void> {
     case "claude-settings": return cmdClaudeSettings(positional[0], positional.slice(1), flags);
     case "sync": return cmdSync(positional[0], positional.slice(1), flags);
     case "config": return cmdConfig(positional[0], positional[1], flags);
-    case "sessions":
+    case "sessions": {
+      if (positional[0] === "preview") {
+        const from = typeof flags.from === "string" ? flags.from : undefined;
+        const p = await refToId(positional[1], (c) => (providerExplicit ? c.provider === providerId : c.provider === "claude" || c.provider === "codex") && (from === undefined || c.account === from));
+        return cmdSessionsPreview(p.provider ?? providerId, providerExplicit || p.provider !== undefined, p.id, from === undefined && p.account ? { ...flags, from: p.account } : flags);
+      }
+      // A session after the action (vault's own words `clear` and `retention` are not one).
+      const named = positional[0] === "resume" || (positional[0] !== undefined && SESSION_LIBRARY_ACTIONS.has(positional[0]) && !(positional[0] === "vault" && (positional[1] === "clear" || positional[1] === "retention")));
+      if (named) positional[1] = await refToKey(positional[1]) as string;
       if (positional[0] === "rm") return cmdSessionsRm(providerId, providerExplicit, positional[1], flags);
       if (positional[0] === "restore") return cmdSessionsRestore(providerId, providerExplicit, positional[1], flags);
       if (positional[0] === "preview") return cmdSessionsPreview(providerId, providerExplicit, positional[1], flags);
@@ -263,6 +280,7 @@ async function main(): Promise<void> {
       if (positional[0] === "cleanup") return cmdCleanup(positional.slice(1), flags);
       if (positional[0] === "resume") return cmdResume(positional[1], flags);
       return cmdSessions(providerId, providerExplicit, positional[0], flags);
+    }
     case "hooks": return cmdHooks(positional[0], positional[1], providerExplicit ? providerId : "claude", positional[2]);
     case "statusline": return cmdStatuslineCli(positional[0], positional[1]);
     case "store": return cmdStore(positional[0], flags);
@@ -290,10 +308,19 @@ async function main(): Promise<void> {
       if (positional[0] === "allow" || positional[0] === "deny") return cmdNeedsAnswer(positional[0], positional[1], positional[2], flags);
       return cmdNeeds(positional[0], positional[1], flags);
     case "remote": return cmdRemote(positional[0], positional[1], positional[2], flags);
-    case "host": return cmdHost(providerId, positional[0], positional[1], flags);
+    case "host": {
+      // attach, end and respawn name a hosted session; adopt one from the user's own terminal.
+      const hostedOnly = positional[0] === "attach" || positional[0] === "end" || positional[0] === "respawn";
+      const arg = hostedOnly || positional[0] === "adopt" ? await refToKey(positional[1], hostedOnly ? (c) => c.hosted === true : () => true) : positional[1];
+      return cmdHost(providerId, positional[0], arg, flags);
+    }
     case "alerts": return cmdAlerts(positional[0], flags);
     case "compact": return cmdCompact(providerId, positional[0], flags);
-    case "takeover": return cmdTakeover(providerId, providerExplicit, positional[0], flags);
+    case "takeover": {
+      const from = typeof flags.from === "string" ? flags.from : undefined;
+      const t = await refToId(positional[0], (c) => (providerExplicit ? c.provider === providerId : c.provider === "claude" || c.provider === "codex") && (from === undefined || c.account === from));
+      return cmdTakeover(t.provider ?? providerId, providerExplicit || t.provider !== undefined, t.id, from === undefined && t.account ? { ...flags, from: t.account } : flags);
+    }
     case "rebind": return cmdRebind(providerId, providerExplicit, positional[0], flags);
     case "web": return cmdWeb(positional[0]);
     case "sign-in-browser": return cmdSignInBrowser(positional[0], flags);

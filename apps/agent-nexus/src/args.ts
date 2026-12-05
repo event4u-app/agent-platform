@@ -10,6 +10,7 @@
  */
 
 import { ProviderId, PROVIDER_IDS, isProviderId } from "./providers.js";
+import { parseContinueFlags, type ContinuePick } from "./session-ref.js";
 
 /** Flags that take a value (the next token), as opposed to boolean switches.
  *  Every flag read as a string in index.ts MUST be listed here, or its value
@@ -221,6 +222,8 @@ export interface RunArgs {
   treeName?: string;
   /** Start in a new window of the user's terminal instead of this one. */
   newWindow?: true;
+  /** `-c` / `-r [ref]` in front of the account name: continue a session of this folder (src/session-ref.ts). */
+  pick?: ContinuePick;
 }
 
 export function parseRun(rest: string[]): RunArgs {
@@ -234,6 +237,7 @@ export function parseRun(rest: string[]): RunArgs {
   };
   let providerId: ProviderId = "claude";
   const pi = own("--provider");
+  const providerNamed = pi >= 0;
   if (pi >= 0) {
     providerId = resolveProviderValue(args[pi + 1]);
     args.splice(pi, 2);
@@ -273,6 +277,16 @@ export function parseRun(rest: string[]): RunArgs {
       switches[key] = true;
       args.splice(i, 1);
     }
+  }
+  const pick = parseContinueFlags(args);
+  if (pick) {
+    if (switches.worktree || switches.noWorktree || switches.newWindow || tree.base !== undefined || tree.treeName !== undefined) {
+      throw new Error("-c and -r continue where the session ran; --worktree, --no-worktree, --base, --name and --new-window do not apply");
+    }
+    if (providerNamed) throw new Error("-c and -r look across accounts and providers; the session decides both, so --provider does not apply");
+    const parsed: RunArgs = { providerId, args: pick.passthrough ?? [], ...(cwd !== undefined ? { cwd } : {}) };
+    const { passthrough: _p, ...own } = pick;
+    return { ...parsed, ...choice, ...switches, pick: own };
   }
   // The separator is ours: the binary would read everything after its own `--`
   // as prompt text, so `run work -- --resume` must reach it as `--resume`.

@@ -40,7 +40,7 @@ import { gitFacts } from "../git-facts.js";
 import { handoffDir } from "../handoff.js";
 import { identity } from "../profiles.js";
 import { codexSessionMeta, readSessionHeader } from "../sessions.js";
-import { codexResumeCommand, preflight, shellLine, type How } from "../resume.js";
+import { codexResumeCommand, preflight, shellLine, type How, type Preflight } from "../resume.js";
 import { cachedUsage } from "./shared.js";
 import { removeDeps } from "./worktrees.js";
 import { removeTree } from "../worktrees.js";
@@ -445,6 +445,31 @@ function resumeCodex(key: string, transcript: string, how: How, flags: Record<st
   if (r.status !== 0) die(`stopped: ${shellLine(command)} exited ${r.status}`);
 }
 
+/** The resume preflight of a Claude session (src/resume.ts): where it last worked, its git state, the account's readiness. */
+export function claudePreflight(s: { key: string; files: SessionFiles; account: string }, how: How, toAccount?: string): Preflight {
+  const id = s.key.split("/")[2]!;
+  const cfg = configDir("claude", s.account);
+  const header = readSessionHeader(s.files.transcript);
+  const events = readEvents(eventFile(ROOT, "claude", s.account));
+  const cwd = lastHookCwd(events, id) ?? header.cwd ?? null;
+  const git = cwd ? gitFacts(cwd) : null;
+  const acct = how === "account" ? (toAccount ?? s.account) : s.account;
+  const usage = cachedUsage("claude", acct).snapshot;
+  const tight = usage?.windows.reduce<number | null>((m, w) => (w.utilization === null ? m : Math.max(m ?? 0, w.utilization)), null) ?? null;
+  return preflight({
+    sessionId: id,
+    account: s.account,
+    cwd,
+    branch: git?.branch ?? null,
+    headSha: git?.headSha ?? null,
+    worktree: git?.worktree ?? false,
+    how,
+    ...(toAccount !== undefined ? { toAccount } : {}),
+    briefPath: path.join(handoffDir(cfg), `${id}.md`),
+    account_ready: { signedIn: identity("claude", acct) !== null, tightestPct: tight },
+  });
+}
+
 /**
  * `agent-nexus sessions resume <session> [--how continue|fork|account|brief]
  * [--to <account>] [--json] [--yes]` — the preflight, the suggestion and the
@@ -457,28 +482,9 @@ export function cmdResume(arg: string | undefined, flags: Record<string, string 
   const s = resolveSession(arg);
   if (s?.key.startsWith("codex/")) return resumeCodex(s.key, s.files.transcript, how, flags);
   if (!s || !fs.existsSync(s.files.transcript)) die(`no Claude session ${arg} with a transcript${s ? "; restore it from the vault first: agent-nexus sessions vault " + s.key + " restore" : ""}`);
-  const id = s.key.split("/")[2];
-  const cfg = configDir("claude", s.account);
-  const header = readSessionHeader(s.files.transcript);
-  const events = readEvents(eventFile(ROOT, "claude", s.account));
-  const cwd = lastHookCwd(events, id) ?? header.cwd ?? null;
-  const git = cwd ? gitFacts(cwd) : null;
   const toAccount = typeof flags.to === "string" ? flags.to : undefined;
-  const acct = how === "account" ? (toAccount ?? die("--how account needs --to <account>")) : s.account;
-  const usage = cachedUsage("claude", acct).snapshot;
-  const tight = usage?.windows.reduce<number | null>((m, w) => (w.utilization === null ? m : Math.max(m ?? 0, w.utilization)), null) ?? null;
-  const p = preflight({
-    sessionId: id,
-    account: s.account,
-    cwd,
-    branch: git?.branch ?? null,
-    headSha: git?.headSha ?? null,
-    worktree: git?.worktree ?? false,
-    how,
-    toAccount,
-    briefPath: path.join(handoffDir(cfg), `${id}.md`),
-    account_ready: { signedIn: identity("claude", acct) !== null, tightestPct: tight },
-  });
+  if (how === "account" && !toAccount) die("--how account needs --to <account>");
+  const p = claudePreflight(s, how, toAccount);
   if (flags.json) {
     console.log(JSON.stringify({ key: s.key, ...p, commandLines: p.commands.map(shellLine) }, null, 2));
     return;

@@ -215,3 +215,17 @@ test("every flag a command reads as a string is a value flag (the class behind -
   }
   assert.deepEqual(missing, []);
 });
+
+test("parseRun reads `-c` and `-r [ref]` in front of the account name as its own (road-to-one-session-behind-every-door 2.2, 2.3)", () => {
+  assert.deepEqual(parseRun(["-c"]), { providerId: "claude", args: [], pick: { mode: "continue" } });
+  assert.deepEqual(parseRun(["--cwd", "/tmp/repo", "-r", "beef"]), { providerId: "claude", args: [], cwd: "/tmp/repo", pick: { mode: "resume", ref: "beef" } });
+  assert.deepEqual(parseRun(["-r", "--", "--verbose"]), { providerId: "claude", args: ["--verbose"], pick: { mode: "resume" } });
+  // After a name, `-c` stays the tool's own flag, as before.
+  assert.deepEqual(parseRun(["work", "-c"]), { providerId: "claude", name: "work", args: ["-c"] });
+  assert.throws(() => parseRun(["-c", "work"]), /-c takes the account of the session/);
+  assert.throws(() => parseRun(["-c", "--worktree"]), /-c and -r continue where the session ran/);
+});
+
+test("parseRun: `-c` with --provider is refused, the session decides the provider", () => {
+  assert.throws(() => parseRun(["--provider", "codex", "-c"]), /--provider does not apply/);
+});
