@@ -77,8 +77,11 @@ door can widen its own permission.
 
 ## Phase 0 — Evidence and answers (no product code)
 
-- [ ] **0.1 Matrix verb × session kind × MCP tier** for Nexus, Switch and agent-config.
+- [x] **0.1 Matrix verb × session kind × MCP tier** for Nexus, Switch and agent-config.
       verify: every `--json` verb has a kind row and a tier or "never", with a reason.
+      done: `NX:docs/contracts/session-matrix.md` (all 8 Nexus, 7 Switch and 40 agent-config
+      MCP tools; every verb of both helps and agent-config's 133 registry verbs). Open for the
+      owner: `switch_decide` as "never, pending 6.5"; "never (+)" proposes irreversible loss for the fixed class.
 - [ ] **0.2 Host matrix** for the owner's hosts (protocol version sent, annotations, lazy tool load, call timeout).
       verify: one dated row per host.
 - [ ] **0.3 Spikes:** a direct start along the `launch` path without the shell
@@ -139,8 +142,12 @@ door can widen its own permission.
 
 ## Phase 5 — Contract and line view
 
-- [ ] **5.1 `NX:docs/contracts/session.md`** (operations, events, states, errors, versioning).
-- [ ] **5.2 CI replay** of recorded streams against the schema.
+- [x] **5.1 `NX:docs/contracts/session.md`** (operations, events, states, errors, versioning).
+      done: today and planned marked per section; its last section lists the gaps.
+- [x] **5.2 CI replay** of recorded streams against the schema.
+      done: `NX:src/contract/session-line.ts` (the line check, no dependency) and
+      `NX:tests/session-contract.test.ts` (Claude 2.1.316 stream, Codex 0.166.0 thread, the ACP
+      fake agent, history pages; a planted line turns it red).
 - [ ] **5.3 `nexus chat`** using only the contract.
       verify: no import from bridge internals.
 - [ ] **5.4 `packages/agent-sdk`:** a typed client over 5.1's contract (start,
