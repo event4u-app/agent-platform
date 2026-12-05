@@ -116,7 +116,7 @@ stay in AC, which since 2026-12-01 lives in this repository
 | F17 | The `shared/`/`items/` guards are CLI and MCP rules; an agent with a shell in the owner's account reads the files directly. | 1.2, 4.1 |
 | F18 | 5.3 as of `08f5f49c7` let AC read all of `shared/` with no project filter: a session in project A would receive entries about project B. | 5.3 as of `08f5f49c7` |
 | F19 | AC's recall channels the Space entries would feed answered 2 times in 1,227 fires (AC's own record, itself marked unverified); `_cross_repo_hits` returns `[]`; the `knowledge` intent of `ask` has no source. | `AC:agents/roadmaps/road-to-a-learning-pipeline-that-yields-lessons.md:74`; `AC:src/scripts/memory_lookup.ts:595-608`; `AC:src/scripts/code_graph/ask.ts:31` |
-| F20 | AC generates project knowledge and allows no hand-written context file (owner 2026-11-21); its planned generator writes a `gap:` line for every item without a machine source. | `AC:agents/roadmaps/road-to-repo-knowledge-generated-not-written.md:312`, `:168-173` |
+| F20 | AC generates machine-derivable project knowledge (owner 2026-11-21); knowledge only a person has is welcome through intake as confirmed, disputable cards beside the generated topics (owner 2026-12-03, AC ADR-306, which revised the 2026-11-21 "no owner-written context" reading). Its planned generator writes a `gap:` line for every item without a machine source. | `AC:agents/roadmaps/road-to-repo-knowledge-generated-not-written.md:312`, `:168-173` |
 | F21 | Nexus already reads mail (Gmail, Microsoft, IMAP) and keeps IMAP passwords and OAuth grants in the OS keychain, not in a file. | `NX:src/mail/`; `NX:src/mail/mailboxes.ts:9-10` |
 
 ## Decisions
@@ -142,14 +142,14 @@ stay in AC, which since 2026-12-01 lives in this repository
 | E4 | Owner questions from repositories in "Needs you"? | [~] **Owner.** Proposal: yes, read-only. |
 | E5 | Does the external `agent-ide-plugin` join the platform's contract checks with one layout fixture? | [~] **Owner.** *Unverified here* (repository not in this tree). |
 | E6 | The name "Agent Space" | [~] **Owner.** Register check before the first public version, as for Nexus. |
-| E7 | Private versus work items when Space travels | [~] **Owner.** Proposal (revised 2026-12-02): vaults per audience (D4, D7) replace the `scope:` field, decided before any Space code (F16). The Space home is never pushed whole; each remote gets its own Git repository holding only entries released to it, so a once-private entry is not in a pushed history. Revoking a remote stops future pushes; it cannot erase existing clones. |
-| E8 | May AC's generator render released Space entries as one more layer (local file, path-triggered, capped, with origin), given the 2026-11-21 rule of F20? | [~] **Owner.** Proposal: yes; the generated file stays generated, the text's home is Space. If no, 5.3 stays "query only". |
-| E9 | What decides whether Space Phases 1-4 are built: the 14-day count of 0.2 or a gap table (AC gaps with no machine source)? Does 0.2's "no place" = 0 close project and team work too? | [~] **Owner.** Proposal: the gap table (0.2b); the note count stays a second reading and closes nothing the owner ordered; if the count is chosen, "no place" = 0 closes only the personal-notes part, never project or team work. |
+| E7 | Private versus work items when Space travels | **Answered, council 2026-12-02: vaults per audience** (D4, D7) replace the `scope:` field, decided before any Space code (F16). The Space home is never pushed whole; each remote gets its own Git repository holding only entries released to it. Scope of the claim: a vault decides which entries go to which repository; it does not protect against the remote's members, its host or a same-account agent (F17). Revoking a remote stops future pushes; it cannot erase existing clones. Moving an entry between vaults needs its own rule. Both members agreed; two providers, local council record of 2026-12-02. |
+| E8 | May AC's generator render released Space entries as one more layer (local file, path-triggered, capped, with origin)? | **Answered, owner 2026-12-03: yes, gated on evidence** (after an arena of ten designs and a council round, AC ADR-306). The 2026-11-21 rule targeted hand copies of machine facts, not person text; the owner withdrew "no owner-written context". Confirmed, released entries may render into a local, never committed, triggered, capped file beside a topic, with origin and the same staleness and dispute rules as repository cards. The rendering, titles included, starts only when 0.2c clears its pre-set threshold (5.3b); the command nudge waits for 0.2d. Not chosen: query only for good (loses the path trigger), ship before measuring (council: permission to test, not to ship). |
+| E9 | What decides whether Space Phases 1-4 are built: the 14-day count of 0.2 or a gap table (AC gaps with no machine source)? Does 0.2's "no place" = 0 close project and team work too? | [~] **Owner.** Proposal: the gap table (0.2b); the note count stays a second reading and closes nothing the owner ordered; if the count is chosen, "no place" = 0 closes only the personal-notes part, never project or team work. Council 2026-12-02 agrees: the gap table orders the work, the count only reads demand for personal notes, and the Phase 1 header still says "0.2" and must follow. Owner-only: is the order for project and team work unconditional, or tied to a minimum of evidence? |
 | E10 | A note contains a detected credential: refuse, or store a placeholder? | **Answered, owner 2026-12-02: refuse** (option 1, same answer as D7 of `road-to-privacy-that-holds-in-every-product.md`). Space refuses the write, shows the masked hit and suggests a name and a place for the secret; D9 stands as written. |
-| E11 | One active project per checkout when an origin is in several projects (D10)? | [~] **Owner.** Proposal: yes. |
-| E12 | Is a team vault (separate Git repository, review on the Git host, read-only for agents) the "filesystem-shipped" shape AC's team-context stub leaves open, beside route A (2.1); with one named pilot team; which host and plan, with push protection for private repositories? | [~] **Owner.** Proposal: yes, route A first; pilot named before Phase 7, which also waits for 0.2b showing items shared by two repositories. Deferred "team Space" means a hosted, writable shared service, not this Git vault. |
-| E13 | May Nexus start AC commands when "Known here" opens (3.5)? | [~] **Owner.** Cost measured in 0.8 first. |
-| E14 | May cleaned origin URLs of customer repositories travel in a Space remote? | [~] **Owner.** Proposal: only to a remote marked private; otherwise the project id only. |
+| E11 | One active project per checkout when an origin is in several projects (D10)? | **Answered, council 2026-12-02: yes.** An explicit "none" state; an ambiguous origin delivers nothing until a project is chosen. The stored choice is keyed on the origin and the set of projects claiming it, and is asked again when that set changes. Both members agreed; two providers, local council record of 2026-12-02. |
+| E12 | Is a team vault (separate Git repository, review on the Git host, read-only for agents) the "filesystem-shipped" shape AC's team-context stub leaves open, beside route A (2.1); with one named pilot team; which host and plan, with push protection for private repositories? | [~] **Owner.** Proposal: yes, route A first; pilot named before Phase 7, which also waits for 0.2b showing items shared by two repositories. Deferred "team Space" means a hosted, writable shared service, not this Git vault. Council 2026-12-02: yes to the shape, route A first; "read-only for agents" is a delivery rule, not enforcement (F17). Owner-only: pilot team, host, plan and cost, and whether members keeping clones is acceptable. |
+| E13 | May Nexus start AC commands when "Known here" opens (3.5)? | [~] **Owner.** Cost measured in 0.8 first. Council 2026-12-02 split: one member says yes, but only for repositories already used with AC, and with an explicit refresh for the rest; the other says no automatic start in the first version, explicit refresh only. Both require a fixed AC binary, a working directory and environment that load nothing from the repository, a timeout and nothing stored. Owner-only: the latency budget, and auto-start or refresh. |
+| E14 | May cleaned origin URLs of customer repositories travel in a Space remote? | [~] **Owner.** Proposal: only to a remote marked private; otherwise the project id only. Council 2026-12-02 is stricter: by default the project id only, the origin map stays local per machine, and an origin travels only on a per-project release to a remote the owner confirms; "marked private" is self-asserted and not a gate. This also means `repos:` (D3, 1.1) does not travel by default, which 1.6 must follow. Owner-only: are customer repository names confidential under client contracts? |
 
 ## Phase 0 — Decide and measure
 
@@ -174,10 +174,26 @@ No product code.
       items and of items shared by two repositories recorded.
 - [ ] **0.2c Does a person-supplied note help?** Five person-only items of one
       repository as a hand-placed path-scoped host rule; the same ten tasks
-      with it, without it, and with an equal-size placebo.
-      verify: solved tasks and cost per solved task for three arms; no gain
-      over the placebo stops 5.3's generator layer and leaves Space a query
-      store.
+      with it, without it, and with an equal-size placebo. Before the first
+      run (council 2026-12-02, owner 2026-12-03), the evidence file states the
+      smallest gain that counts against the placebo (for example 3 of 10 more
+      solved at equal cost), how often each task runs per arm (for example
+      three times) and the resulting number of runs; the decision then follows
+      from that threshold, not from reading the result.
+      A fourth arm shows the five items as titles only (the pointer form of AC
+      ADR-306), so the gain of titles and of full text are measured apart.
+      verify: the threshold and run count are committed before the first run;
+      solved tasks and cost per solved task for four arms; a gain below the
+      threshold stops 5.3b (titles and full text alike) and leaves Space a
+      query store (5.3a).
+- [ ] **0.2d Does a warning before a command help?** Three person-supplied
+      warnings about commands (for example "rebase only, never merge") reach the
+      agent as a nudge before the matching shell command, as nothing, or as an
+      equal-size placebo; the same threshold rule as 0.2c, fixed before the
+      first run. Decides AC's `knowledge.person.ops_nudge` default (ADR-306),
+      which stays off until then.
+      verify: threshold and run count committed before the first run; wrong
+      commands run per arm; below the threshold the nudge stays opt-in.
 - [ ] **0.3 Where sessions run:** for 14 days, sessions local, on the own
       server, in the cloud; per session away from the own machine, whether the
       profile, a knowledge card or a note was missing.
@@ -357,17 +373,27 @@ Requires 0.3 showing need.
       verify: a card above `public` is refused; AC's test "nothing in the
       user-global layer leaves the machine" stays green for register, index
       and lineage (F7).
-- [ ] **5.3 AC reads released entries** (E2 answered yes, 2026-12-02): only
-      `shared/` and team vaults, filtered by D10, every entry through AC's
-      guard on read because a vault can be edited outside the CLI; with E8 =
-      yes as a generator layer rendered into a local file, never committed,
-      within the per-topic cap; with E8 = no by query only. AC-side; handed
-      to AC (Handovers).
+- [ ] **5.3a AC reads released entries by query** (E2 answered yes,
+      2026-12-02; split from 5.3 by council 2026-12-02, owner 2026-12-03):
+      only `shared/` and team vaults, filtered by D10, every entry through
+      AC's guard on read because a vault can be edited outside the CLI. No
+      precondition beyond released entries existing; does not wait for E8.
+      AC-side; handed to AC (Handovers).
       verify: fixture with a private entry, project A, project B, product P
-      listing A and a team entry: a session in A receives A, P and team,
-      never B or the private one, and neither id is in a log; an entry with a
-      planted token is dropped and listed by id; without Space AC's output is
+      listing A and a team entry: a query in A returns A, P and team, never B
+      or the private one, and neither id is in a log; an entry with a planted
+      token is dropped and listed by id; without Space AC's output is
       byte-identical.
+- [ ] **5.3b Generator layer for released entries**, gated: starts only when
+      0.2c clears its pre-set threshold (E8 answered yes, owner 2026-12-03);
+      otherwise ticked as "not built" with the failed condition named. Renders
+      the confirmed entries of 5.3a's filtered set into `<topic>.local.md`, never
+      committed, within the per-topic cap, as titles or full text by 0.2c's
+      result, with origin and AC ADR-306's staleness and dispute rules.
+      AC-side; handed to AC (Handovers).
+      verify: the gate's two conditions cited with their evidence; the
+      fixture of 5.3a gives the same set in the rendered file; the file is
+      ignored by Git and within the cap.
 - [ ] **5.4 Sync state in Nexus:** current, ahead, behind; the Shared tab.
       verify: component test with the three states.
 
@@ -443,9 +469,9 @@ repositories.
   or to a repository's `agents/tmp/`.
 - A planted credential reaches no Space file, no Git object of any vault, no
   generated file and no Nexus view, each test with a positive control (1.7,
-  4.1, 5.1, 5.3) (chat.txt:1077).
+  4.1, 5.1, 5.3a) (chat.txt:1077).
 - A session in project A receives no entry bound to project B, no private
-  entry and no entry of a vault this user has not installed (D10, 5.3)
+  entry and no entry of a vault this user has not installed (D10, 5.3a)
   (chat.txt:1077: "strikte Trennungen").
 - Private, project, product and team knowledge each have one home and one
   binding; no header field decides who may read (D2-D4).
@@ -485,7 +511,7 @@ repositories.
 | An override that lets an agent store a detected credential | D9 |
 | Entries of every project of a repository in one session | F18, D10 |
 | Space text in memory lookup or `ask`; citation checks as freshness | F19; AC measured a dead citation as no evidence of a false claim (`AC:src/scripts/memory_eviction.ts:22-26`) |
-| A knowledge compiler or LLM-written wiki inside Space; a handed note becoming a reviewed repository page | F20 |
+| A knowledge compiler or LLM-written wiki inside Space without per-entry confirmation (a handed note may become a confirmed repository card through AC intake, ADR-306) | F20 |
 
 ## Handovers
 
@@ -493,12 +519,17 @@ repositories.
 |---|---|
 | `road-to-one-platform-repo.md` | O5 row and "Not in this roadmap" point to E1 here (the "No Agent Memory" line was rewritten, `PL:agents/roadmaps/road-to-one-platform-repo.md:420-423`) |
 | `road-to-agent-config-in-the-platform.md` | pin council `responses/` and `live/` (F11) |
-| AC roadmaps (AC repository until 6.2) | 4.2, 5.2, 5.3; the `_lib` import ratchet and characterisation tests; the graph benchmark gate (`road-to-honest-graph-freshness`) |
+| AC roadmaps (AC repository until 6.2) | 4.2, 5.2, 5.3a, 5.3b; the `_lib` import ratchet and characterisation tests; the graph benchmark gate (`road-to-honest-graph-freshness`) |
 | `road-to-privacy-that-holds-in-every-product.md` | the store registry, the shared fixture corpus and the A/B isolation tests every product meets; Space's D9-D12 are its first consumer |
 | `road-to-paid-that-takes-nothing-back.md` | line 47 still calls Agent Memory dead; rewrite to the E2 answer |
 | `road-to-one-harness-under-every-product.md` | the detector and its fixture corpus as a harness part; Phase 8: mail and chat text is session-derived and local (D11, F21) |
-| AC `road-to-repo-knowledge-generated-not-written` (AC repository until 6.2) | a stable key per `gap:` line in its JSON output (0.2b, 3.5); the Space layer (5.3, if E8 = yes); session-derived text local only as the answer to its consent blocker |
+| AC `road-to-repo-knowledge-generated-not-written` (AC repository until 6.2) | a stable key per `gap:` line in its JSON output (0.2b, 3.5); the Space layer (5.3b, if 0.2c clears; E8 answered yes 2026-12-03); person-knowledge intake and delivery per AC ADR-306 (its Phase 7, the ops-nudge default from 0.2d); session-derived text local only as the answer to its consent blocker |
 | AC `stubs/road-to-team-context.md` | E12 as the decision its fourth condition asks for |
+
+> **Arrivals:** 1 — `inbox-2026-12-d/m7` (2026-12-04): voice "remember this"
+> writes only through Space's write path, else offers copy (Nexus Voice H6);
+> `agent-space mcp serve` follows `docs/contracts/mcp.md` from
+> `road-to-one-session-behind-every-door.md` Phase 6.
 
 ## Risk register
 

@@ -64,7 +64,7 @@ whether it is recording. Nexus hosts it and stays in the middle.
 | T9 | An image editor with annotation exists; four imports tie it to Nexus; marks survive only in memory (12 drafts). | `NX:gui/src/v3/image-editor/ImageEditor.tsx:10-13`, `:210-220` |
 | T10 | Nexus cannot capture the screen; three image commands. | `NX:gui/src-tauri/src/main.rs:233-235` |
 | T11 | Names taken: Shelf and Stash (Changes window). | `NX:src/commands/shelf.ts:1-11` |
-| T12 | A secret pattern helper exists; the platform wants one guard before every store write. | `NX:gui/src/redact.ts:9-14`; `PL:agents/roadmaps/road-to-privacy-that-holds-in-every-product.md:27-31` |
+| T12 | A secret pattern helper exists; the platform wants one guard before every store write. | `NX:gui/src/redact.ts:9-14`; `PL:agents/roadmaps/archive/road-to-privacy-that-holds-in-every-product.md:27-31` |
 | T13 | A stdio MCP server with seven tools; no port. | `NX:src/link/mcp.ts:60-136` |
 | T14 | Terminal handles OSC 7771 only. | `NX:gui/src/terminal.ts:25`, `:111` |
 | T15 | A further product is an open owner question; packages only for code both products run. | `PL:agents/roadmaps/road-to-one-platform-repo.md:93`, `:111` |
@@ -313,8 +313,8 @@ Spikes, each ending in a note under `NX:agents/evidence/` with a stop rule:
 
 ## Estate reconciliation
 
-- **Arrives in** `PL:agents/roadmaps/road-to-privacy-that-holds-in-every-product.md`
-  Phase 1 (clip store row) and Phase 2 (clip writers through the guard).
+- **Arrives in** `PL:agents/roadmaps/road-to-privacy-that-holds-in-every-product-carried.md`
+  1.6 (clip store row) and 2.8 (clip writers through the guard).
 - **Candidate line in** `PL:agents/roadmaps/road-to-one-platform-repo.md` O5;
   this roadmap's O1 answers nothing there by itself.
 - **Not a case for** `PL:agents/roadmaps/road-to-paid-that-takes-nothing-back.md`
