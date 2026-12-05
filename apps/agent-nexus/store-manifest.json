@@ -45,6 +45,11 @@
       "file": "src/rebind.ts",
       "root": "quarantine",
       "reason": "writes <credential file>.rebind-quarantine (row claude-credentials-quarantine), whose suffix contains the marker quarantine; never writes the guard's quarantine folder"
+    },
+    {
+      "file": "src/commands/takeover.ts",
+      "root": "handoff",
+      "reason": "the literal is the usage text \"handoff seed --to\" passed to requireProfile; the profile it returns names other files (the codex config trust entries), and briefs are written only through src/handoff.ts writeBrief"
     }
   ],
   "stores": [
