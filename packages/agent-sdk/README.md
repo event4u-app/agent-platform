@@ -40,18 +40,38 @@ if (held.ok) {
 | `start({…, idempotencyKey})` | nothing | `unsupported`, step 4.4 |
 | `resume(key, {mode?, model?})` | holds `bridge <key>` | a `Session` |
 | `history(key, {limit?, before?})` | `timeline <key> --json` | the page, each event read like a stream line |
-| `send(key, text)` (a session not held) | nothing | `unsupported`, steps 3.2 and 3.3 |
+| `send(key, text, {wait?})` (a session not held) | `send <key> - --json [--no-wait]`, the text on stdin | the door's answer: `delivered`, `queued` (`wait: false`), `refused` (exit 1) or `expired` (exit 2), with `via` and the turn's `input` label |
+| `send(key, text, {input})` with a label other than `remote` / unseen | nothing | `unsupported`, Phases 7 and 8 |
 | `answer(key, {approval, decision})` | `needs allow\|deny <key> <id> --json` | the inbox ack: `applied`, `rejected` or `no-bridge` |
-| `answer(key, {question, answers})` | nothing | `unsupported`, step 3.2 |
+| `answer(key, {question, answers})` | nothing | `unsupported`, step 3.2 (`agent-nexus answer` can only skip a question from outside) |
 
 A held `Session` writes the contract's commands to the bridge's stdin: `send`,
 `steer`, `approve` (once; "always allow" stays in the app), `deny`, `answer`,
 `interrupt`, `setMode`, `setModel`, `close`. The bridge decides alone; a refusal
 comes back as a `{bridge:"error"}` line on the stream.
 
+Every message the client sends carries an input label (session.md, "Input
+provenance"): `OUTSIDE_INPUT`, `{mode: "remote", seen: false}`, unless the caller
+declares another outside label (`voice`, `remote` or `mcp` with a boolean
+`seen`). A message is never sent unlabelled and never as `typed`: the bridge reads
+an unlabelled turn as typed by the owner, whose words can confirm a consequential
+action. `seen` is always sent as false, whatever the caller declares: `voice` with
+`seen: true` counts as the owner's words, and any process using the SDK could
+claim it. `inputLabel(input)` is the rule.
+
 Every call answers `Result<T>`: `{ok: true, value}` or `{ok: false, error}`, where
 the error is `unsupported` (with the step that builds it), `failed` (Nexus' exit
-code and sentence) or `malformed` (what Nexus printed).
+code and sentence) or `malformed` (what Nexus printed). A door that ran and said
+no (`send` refused or expired, `answer` rejected) is an answer, not an error.
+
+## Windows
+
+`agent-nexus` installed by npm is a `.cmd` shim, which Node does not spawn
+without a shell. `spawnRunner` looks the program up on PATH itself (`planSpawn`,
+pure): an `.exe` runs directly; the npm shim runs its Node entry point beside it
+(`node_modules/@event4u/agent-nexus/dist/index.js`) with this Node, no shell;
+any other shim goes through `cmd.exe /d /s /c` with every argument quoted and
+caret-escaped, and refuses an argument with a line break (text goes on stdin).
 
 ## Reading lines
 
@@ -68,7 +88,7 @@ its reason. `checkLine` is the strict writer check.
 | `src/contract.ts` | the contract's types, `checkLine` / `checkValue` / `checkEvent`, the field lists; Nexus' `src/contract/session-line.ts` is held to it by `tests/agent-sdk-contract-parity.test.mjs` |
 | `src/reader.ts` | `readLine`, `readValue`, `lineSplitter` |
 | `src/runner.ts` | the `Runner` / `Channel` interfaces and `replayRunner` (recorded output, for tests) |
-| `src/spawn.ts` | `spawnRunner`, the default |
+| `src/spawn.ts` | `spawnRunner`, the default, and `planSpawn`, what it spawns per platform |
 | `src/client.ts` | `createClient` and the `Session` handle |
 | `bin/vendor.mjs` | writes the copy a product bundles (`<product>/src/vendor/agent-sdk`); no product takes it yet, `nexus chat` (5.3) is the first |
 | `examples/chat-once.mjs` | the sample client |

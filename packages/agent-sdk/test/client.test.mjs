@@ -42,13 +42,13 @@ test("resume holds `bridge <key>`, streams every recorded line, and writes comma
   const exit = await s.close();
   assert.deepEqual(exit, { code: 0, stderr: "" });
   assert.deepEqual(runner.written[`bridge ${KEY} --mode plan`].map((l) => JSON.parse(l)), [
-    { cmd: "send", text: "write hello.txt", input: { mode: "voice", seen: true } },
-    { cmd: "send", text: "and then this" },
+    { cmd: "send", text: "write hello.txt", input: { mode: "voice", seen: false } },
+    { cmd: "send", text: "and then this", input: { mode: "remote", seen: false } },
     { cmd: "approve", id: "req_1" },
     { cmd: "answer", id: "q1", answers: { "Commit it?": "no" } },
     { cmd: "deny", id: "req_2", message: "not now" },
     { cmd: "interrupt" },
-    { cmd: "steer", text: "faster" },
+    { cmd: "steer", text: "faster", input: { mode: "remote", seen: false } },
     { cmd: "set-mode", mode: "acceptEdits" },
     { cmd: "set-model", model: "claude-sonnet-4-5" },
     { cmd: "close", reason: "user" },
@@ -136,7 +136,7 @@ test("operations Nexus does not offer yet answer unsupported with their step, an
   const client = createClient({ runner });
   const cases = [
     [client.start({ cwd: "/w", idempotencyKey: "k1" }), "start", "4.4"],
-    [await client.send(KEY, "hi"), "send", "3.2, 3.3"],
+    [await client.send(KEY, "hi", { input: { mode: "voice", seen: true } }), "send", "7, 8"],
     [await client.answer(KEY, { question: "q1", answers: { a: "b" } }), "answer", "3.2"],
   ];
   for (const [r, operation, step] of cases) {
@@ -163,4 +163,55 @@ test("an approval answered from outside goes through `needs allow|deny --json`; 
   const failed = await client.answer(KEY, { approval: "req_3", decision: "deny" });
   assert.equal(failed.ok, false);
   assert.equal(failed.error.kind, "failed");
+});
+
+test("a held session labels every message as outside input; a typed label is never written", () => {
+  const runner = replayRunner({ streams: { [`bridge ${KEY}`]: [] } });
+  const s = createClient({ runner }).resume(KEY).value;
+  s.send("plain");
+  s.steer("plain steer");
+  s.send("claims typed", { input: { mode: "typed", seen: true } });
+  s.send("garbage label", { input: { mode: "keyboard", seen: "yes" } });
+  s.send("from mcp", { input: { mode: "mcp", seen: false, extra: 1 } });
+  s.steer("read aloud", { input: { mode: "voice", seen: true } });
+  const OUT = { mode: "remote", seen: false };
+  assert.deepEqual(runner.written[`bridge ${KEY}`].map((l) => JSON.parse(l)), [
+    { cmd: "send", text: "plain", input: OUT },
+    { cmd: "steer", text: "plain steer", input: OUT },
+    { cmd: "send", text: "claims typed", input: OUT },
+    { cmd: "send", text: "garbage label", input: OUT },
+    { cmd: "send", text: "from mcp", input: { mode: "mcp", seen: false } },
+    { cmd: "steer", text: "read aloud", input: { mode: "voice", seen: false } },
+  ]);
+});
+
+test("send to a session not held runs `send <key> - --json` with the text on stdin; exit 0, 1 and 2 read as the door's answer", async () => {
+  const door = (status, extra = {}) => JSON.stringify({ v: 1, op: "send", key: KEY, via: "chat", status, reason: `r-${status}`, input: { mode: "remote", seen: false }, ...extra }) + "\n";
+  const runner = replayRunner({
+    runs: {
+      [`send ${KEY} - --json`]: { stdout: door("delivered") },
+      [`send ${KEY} - --json --no-wait`]: { stdout: door("queued") },
+      [`send refused/k/1 - --json`]: { code: 1, stdout: JSON.stringify({ v: 1, op: "send", key: "refused/k/1", via: null, status: "refused", code: "not_offered", reason: "host it first" }) + "\n" },
+      [`send expired/k/1 - --json`]: { code: 2, stdout: JSON.stringify({ v: 1, op: "send", key: "expired/k/1", via: "chat", status: "expired", reason: "withdrawn" }) + "\n" },
+      [`send usage/k/1 - --json`]: { code: 1, stderr: "agent-nexus: usage: agent-nexus send <session> <text|->\n" },
+      [`send odd/k/1 - --json`]: { code: 1, stdout: JSON.stringify({ v: 1, op: "send", key: "odd/k/1", via: "chat", status: "delivered", reason: "x" }) + "\n" },
+    },
+  });
+  const client = createClient({ runner });
+  const a = await client.send(KEY, "-n looks like a flag\nand two lines");
+  assert.equal(a.ok, true);
+  assert.equal(a.value.status, "delivered");
+  assert.deepEqual(a.value.input, { mode: "remote", seen: false });
+  assert.deepEqual(runner.stdin[`send ${KEY} - --json`], ["-n looks like a flag\nand two lines"]);
+  assert.equal((await client.send(KEY, "later", { wait: false })).value.status, "queued");
+  const r = await client.send("refused/k/1", "x");
+  assert.deepEqual([r.ok, r.value.status, r.value.code], [true, "refused", "not_offered"]);
+  assert.equal((await client.send("expired/k/1", "x")).value.status, "expired");
+  const u = await client.send("usage/k/1", "x");
+  assert.deepEqual([u.ok, u.error.kind, u.error.code], [false, "failed", 1]);
+  assert.match(u.error.message, /usage/);
+  const o = await client.send("odd/k/1", "x");
+  assert.deepEqual([o.ok, o.error.kind], [false, "malformed"]);
+  // The CLI labels every message remote and unseen; the same label asked for is fine.
+  assert.equal((await client.send(KEY, "y", { input: { mode: "remote", seen: false } })).ok, true);
 });

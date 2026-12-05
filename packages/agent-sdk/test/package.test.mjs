@@ -41,7 +41,8 @@ test("the sources import only each other; only spawn.ts touches node: and proces
     const text = fs.readFileSync(path.join(src, f), "utf8");
     assert.doesNotMatch(text, /require\(|\bfetch\(|\bimport\(/, f);
     const outside = [...text.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]).filter((s) => !s.startsWith("./"));
-    if (f === "spawn.ts") assert.deepEqual(outside, ["node:child_process"]);
+    // spawn.ts spawns, and on Windows finds the program on PATH (fs, path).
+    if (f === "spawn.ts") assert.deepEqual(outside, ["node:child_process", "node:fs", "node:path"]);
     else {
       assert.deepEqual(outside, [], `${f} imports something outside the package`);
       assert.doesNotMatch(text, /\bprocess\./, f);

@@ -31,6 +31,28 @@ export type PermissionMode = "default" | "acceptEdits" | "plan" | "auto";
 /** How a turn's text arrived when the owner did not type it. A typed turn carries none (session.md, "Input provenance"). */
 export type TurnInput = { mode: "voice" | "remote" | "mcp"; seen: boolean };
 
+/**
+ * The label every message from this client carries unless the caller declares
+ * another: the SDK cannot show that a person typed the text, so it is outside
+ * input and never the owner's words for a consequential action. The same label
+ * `agent-nexus send` puts on a message.
+ */
+export const OUTSIDE_INPUT: Readonly<TurnInput> = Object.freeze({ mode: "remote", seen: false });
+
+/**
+ * The label a message is sent with: the caller's mode when it is a valid outside
+ * mode (`voice`, `remote`, `mcp`), else `OUTSIDE_INPUT`; `seen` is always false.
+ * Never absent and never `typed`: an absent label is read as typed by the owner,
+ * and `voice` with `seen: true` counts as the owner's words — any process using
+ * the SDK could claim either. Pure.
+ */
+export function inputLabel(input: unknown): TurnInput {
+  if (isObj(input) && (input.mode === "voice" || input.mode === "remote" || input.mode === "mcp") && typeof input.seen === "boolean") {
+    return { mode: input.mode, seen: false };
+  }
+  return { ...OUTSIDE_INPUT };
+}
+
 /** One row of `sessions --json`. The named fields are the ones every row carries; the rest is passed through as Nexus wrote it. */
 export interface SessionRow {
   provider: string;
@@ -83,6 +105,22 @@ export interface AnswerAck {
   reason: string;
 }
 
+/** `agent-nexus send --json`'s one line (session.md, "From outside the window"). */
+export interface SendAck {
+  v: 1;
+  op: "send";
+  key: string;
+  /** `chat`: through its bridge inbox; `host`: typed through the input lease; null: refused before a route. */
+  via: "chat" | "host" | null;
+  /** Exit 0: `delivered` or `queued` (`wait: false`); exit 1: `refused`; exit 2: `expired`. */
+  status: "delivered" | "queued" | "refused" | "expired";
+  reason: string;
+  code?: "not_offered" | "not_open" | "lease_held" | "bad_command";
+  /** The label on the delivered turn; null through a hosted terminal, which carries none. */
+  input?: TurnInput | null;
+  [field: string]: unknown;
+}
+
 export interface HistoryPage {
   key: string;
   provider: string;
@@ -102,6 +140,7 @@ export interface Session {
   readonly key: string | null;
   /** The bridge's lines, each read as a client reads it (malformed lines included, with why). One reader only. */
   lines(): AsyncIterable<ReadResult>;
+  /** Labelled `OUTSIDE_INPUT` unless `input` declares another outside label; never as typed (see `inputLabel`). */
   send(text: string, options?: { input?: TurnInput }): void;
   steer(text: string, options?: { input?: TurnInput }): void;
   /** Allows once. "Always allow" stays in the app (session.md, "One session, many doors"). */
@@ -122,8 +161,13 @@ export interface Client {
   resume(key: string, options?: ResumeOptions): Result<Session>;
   /** History pages of a session, the same events as the stream (`timeline <key> --json`). */
   history(key: string, options?: { limit?: number; before?: number }): Promise<Result<HistoryPage>>;
-  /** Send to a session this client does not hold. Not offered yet: steps 3.2, 3.3. */
-  send(key: string, text: string, options?: { input?: TurnInput }): Promise<Result<never>>;
+  /**
+   * Send to a session this client does not hold (`send <key> - --json`, the text on stdin): a chat
+   * through its bridge inbox, labelled `OUTSIDE_INPUT`; a hosted session typed through the input lease.
+   * Refused and expired are answers (`status`), not errors. `wait: false` returns once queued.
+   * Another label than `OUTSIDE_INPUT` is not offered yet (Phases 7, 8).
+   */
+  send(key: string, text: string, options?: { input?: TurnInput; wait?: boolean }): Promise<Result<SendAck>>;
   /** Answer from outside the chat window: approvals today (`needs allow|deny`), questions not yet (step 3.2). */
   answer(key: string, answer: OutsideAnswer): Promise<Result<AnswerAck>>;
 }
@@ -162,8 +206,8 @@ function holdSession(channel: Channel, askedKey: string | null): Session {
       })();
       return reading;
     },
-    send: (text, o) => send({ cmd: "send", text, ...(o?.input ? { input: o.input } : {}) }),
-    steer: (text, o) => send({ cmd: "steer", text, ...(o?.input ? { input: o.input } : {}) }),
+    send: (text, o) => send({ cmd: "send", text, input: inputLabel(o?.input) }),
+    steer: (text, o) => send({ cmd: "steer", text, input: inputLabel(o?.input) }),
     approve: (id) => send({ cmd: "approve", id }),
     deny: (id, message) => send({ cmd: "deny", id, ...(message !== undefined ? { message } : {}) }),
     answer: (id, answers) => send({ cmd: "answer", id, answers }),
@@ -243,8 +287,30 @@ export function createClient(options: ClientOptions = {}): Client {
       return { ok: true, value: { ...v, key: v.key, provider: v.provider, events: v.events.map((e) => readValue({ event: e })) } };
     },
 
-    async send() {
-      return unsupported("send", "3.2, 3.3", "send to a session this client does not hold is not offered yet; resume() it to hold its chat, or wait for the bridge inbox");
+    async send(key, text, o = {}) {
+      const label = inputLabel(o.input);
+      if (o.input !== undefined && (label.mode !== OUTSIDE_INPUT.mode || label.seen !== OUTSIDE_INPUT.seen)) {
+        return unsupported("send", "7, 8", "agent-nexus send labels every message remote and unseen; another label from outside the window is not offered yet");
+      }
+      const args = ["send", key, "-", "--json", ...(o.wait === false ? ["--no-wait"] : [])];
+      const r = await runner.run(args, { stdin: text });
+      const said = (r.stderr || r.stdout).trim();
+      const failed = (): { ok: false; error: SdkError } => ({ ok: false, error: { kind: "failed", operation: "send", code: r.code, message: said || `agent-nexus send exited with ${r.code}`, stderr: r.stderr } });
+      // 0 delivered or queued, 1 refused, 2 expired: each prints its line. Anything else is not the door's answer.
+      if (r.code !== 0 && r.code !== 1 && r.code !== 2) return failed();
+      let ack: unknown;
+      try {
+        ack = JSON.parse(r.stdout);
+      } catch {
+        // A usage error dies with a sentence and exit 1, before any line.
+        if (r.code !== 0) return failed();
+        return { ok: false, error: { kind: "malformed", operation: "send", message: "send did not answer JSON", text: r.stdout } };
+      }
+      const exitOf: Record<string, number> = { delivered: 0, queued: 0, refused: 1, expired: 2 };
+      if (!isObj(ack) || ack.op !== "send" || typeof ack.status !== "string" || exitOf[ack.status] !== r.code) {
+        return { ok: false, error: { kind: "malformed", operation: "send", message: `send --json is not a door answer matching exit ${r.code}`, text: r.stdout } };
+      }
+      return { ok: true, value: { ...ack, reason: String(ack.reason ?? "") } as SendAck };
     },
 
     async answer(key, a) {

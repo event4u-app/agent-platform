@@ -27,8 +27,13 @@ export interface Channel {
   exited: Promise<{ code: number | null; stderr: string }>;
 }
 
+export interface RunOptions {
+  /** Written to the process's stdin, which is then closed; absent: no stdin. */
+  stdin?: string;
+}
+
 export interface Runner {
-  run(args: readonly string[]): Promise<RunResult>;
+  run(args: readonly string[], options?: RunOptions): Promise<RunResult>;
   open(args: readonly string[]): Channel;
 }
 
@@ -44,22 +49,27 @@ export interface ReplayRunner extends Runner {
   readonly calls: string[];
   /** Every line written to an opened channel, by its `args.join(" ")`. */
   readonly written: Record<string, string[]>;
+  /** What each run was handed on stdin, by its `args.join(" ")`. */
+  readonly stdin: Record<string, string[]>;
 }
 
 /**
  * A runner that plays recorded output: each run answers its recorded result,
  * each channel plays its recorded lines and then ends with code 0. Writes are
- * kept in `written`, not answered.
+ * kept in `written` and a run's stdin in `stdin`, not answered.
  */
 export function replayRunner(replay: Replay): ReplayRunner {
   const calls: string[] = [];
   const written: Record<string, string[]> = {};
+  const stdin: Record<string, string[]> = {};
   return {
     calls,
     written,
-    async run(args) {
+    stdin,
+    async run(args, options) {
       const k = args.join(" ");
       calls.push(k);
+      if (options?.stdin !== undefined) (stdin[k] ??= []).push(options.stdin);
       const r = replay.runs?.[k];
       if (!r) return { code: 1, stdout: "", stderr: `replay: no recorded run for "${k}"` };
       return { code: r.code ?? 0, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };

@@ -33,7 +33,7 @@ test("the sample client runs a turn on recorded lines, denies the approval, and 
   assert.deepEqual(r.problems, ["malformed: turn.end: ok is missing; turn.end: durationMs is missing; turn.end: costUsd is missing"]);
   assert.deepEqual(printed, ["claude/work/s1 (live)", "I'll create hello.txt."]);
   assert.deepEqual(runner.written[`bridge ${KEY}`].map((l) => JSON.parse(l)), [
-    { cmd: "send", text: "write hello.txt" },
+    { cmd: "send", text: "write hello.txt", input: { mode: "remote", seen: false } },
     { cmd: "deny", id: "req_1", message: "the sample client never allows" },
     { cmd: "close", reason: "user" },
   ]);
