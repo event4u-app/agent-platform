@@ -1,0 +1,14 @@
+{
+  "name": "@event4u/agent-core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The one session core of the event4u agent tools: the pure decisions every door shares (session refs, continue or attach or refuse, the resume preflight). Types and decisions only, no I/O; the host gathers the facts.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

@@ -8,6 +8,10 @@ Code today: `src/bridge/claude-bridge.ts`, `codex-bridge.ts`, `acp-bridge.ts`
 (the bridges), `src/commands/bridge.ts` (the `bridge` command that writes the
 lines), `src/timeline/events.ts` (the event model), `src/bridge/inbox.ts`
 (answers from outside the chat). The line check: `src/contract/session-line.ts`.
+The pure session rules (refs, the continue decision, the resume preflight):
+`packages/agent-core`, vendored as `src/vendor/agent-core`. A typed client over
+this page: `packages/agent-sdk`, whose line check a root test holds identical to
+Nexus'.
 The replay that holds the bridges to this document:
 `tests/session-contract.test.ts`.
 
@@ -50,8 +54,9 @@ and a title resolve to a key; an ambiguous ref answers with a list.
 ## Operations
 
 The session core (S-D6) offers nine operations. Today they are separate commands
-per kind; **planned (3.0, 3.1):** one core in `packages/agent-core` that the CLI,
-the app, Voice, the SSH door and MCP all call, with behaviour unchanged.
+per kind. `packages/agent-core` holds the first pure rules (refs, continue,
+resume preflight); **planned (3.1):** the rest of the core there, called by the CLI,
+the app, Voice, the SSH door and MCP, with behaviour unchanged.
 
 | Operation | Today | Planned |
 |---|---|---|

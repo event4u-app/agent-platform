@@ -47,6 +47,8 @@ separate user account or a virtual machine.
 | `packages/theme/` | design tokens, their generators and the theme contract; both GUIs build from it ([README](packages/theme/README.md)) |
 | `packages/secret-guard/` | the one secret detector, ported from agent-config, and the write guard in front of every store ([README](packages/secret-guard/README.md)); its fixture corpus is `tests/fixtures/secrets/` |
 | `packages/harness/` | the one harness core: effect classes, loss, targets, the gate's decisions, quote and taint, the order check's depth; pure, bundled into Agent Nexus ([README](packages/harness/README.md)) |
+| `packages/agent-core/` | the one session core: the pure decisions every door shares (session refs, continue / attach / refuse, the resume preflight); bundled into Agent Nexus ([README](packages/agent-core/README.md)) |
+| `packages/agent-sdk/` | the typed client over the Agent Nexus session contract (start, resume, send, answer, list, stream) through `agent-nexus … --json` and the bridge's lines; owns the contract's types and line check ([README](packages/agent-sdk/README.md)) |
 | `agents/` | planning for the platform itself |
 | `scripts/`, `tests/` | import, release and repository checks |
 
