@@ -503,7 +503,7 @@
       "markers": [
         "daemon.log"
       ],
-      "note": "Written by the service manager or by the descriptor serviceStart opens, and rotated by service.ts. Since road-to-stores 3.1 every byte the daemon process writes to stdout or stderr passes cleanForStore(\"daemon-log\") through guardProcessOutput (src/daemon.ts), installed by serviceRun (src/service.ts), crash traces and unhandled rejections included; a line the guard cannot check is held in quarantine, not written."
+      "note": "Written by the service manager or by the descriptor serviceStart opens, and rotated by service.ts. Since road-to-stores 3.1 every byte the daemon process writes to stdout or stderr passes cleanForStore(\"daemon-log\") through guardProcessOutput (src/daemon.ts), installed by serviceRun (src/service. Whole lines are checked (buffered per stream to the newline, 64 KiB cap, flushed on exit); while the guard does not work a line is replaced by \"[daemon] output withheld: the credential check is not working\" and held nowhere, the daemon's own lines included (guardDaemonLine), since daemon output has no replay."
     },
     {
       "name": "service-manifest",
@@ -1018,7 +1018,7 @@
       "markers": [
         ".claude"
       ],
-      "note": "road-to-stores-that-leave-with-their-owner 1.1 (F1): import copies ~/.claude unchanged, transcripts included, except settings.json, where the keys and env values that claude-settings keeps out of profiles stay in ~/.claude; import names them (stdout, --json leftBehind). A symlinked settings.json becomes a filtered file; a settings.json that is not a JSON object stays behind."
+      "note": "road-to-stores-that-leave-with-their-owner 1.1 (F1): import copies ~/.claude unchanged, transcripts included, except settings.json, where the keys and env values that claude-settings keeps out of profiles stay in ~/.claude; import names them (stdout, --json leftBehind). A symlinked settings.json becomes a filtered file; a settings.json that is not a JSON object stays behind. The copy skips settings.json; only the filtered value is written into the profile (temp file, then rename), so an interrupted import never leaves the unfiltered file there."
     },
     {
       "name": "claude-json",
@@ -1551,7 +1551,7 @@
       "markers": [
         "agent-switch-ac-spawn-"
       ],
-      "note": "Created owner-only (0600) and fresh (create_new, never through a planted file or link) in the OS temp dir, which Linux shares between users. On Unix a server that started keeps writing into the removed file until it exits. Since road-to-stores 3.2 the tail ac.rs reads into SpawnFailed/StartTimeout passes redact_tail before it is cut to 8 KB (private-key blocks, values after secret-named keys, URL passwords, the word after Bearer or a password flag, known vendor prefixes, letter-and-digit runs of 20+). A smaller check than the product guard, tested against every found/ fixture; the file itself is removed after the start attempt."
+      "note": "Created owner-only (0600) and fresh (create_new, never through a planted file or link) in the OS temp dir, which Linux shares between users. On Unix a server that started keeps writing into the removed file until it exits. Since road-to-stores 3.2 the tail ac.rs reads into SpawnFailed/StartTimeout passes redact_tail before it is cut to 8 KB (private-key blocks, values after secret-named keys (a quoted value whole, to its closing quote or the line's end), URL passwords, the word after Bearer or a password flag, known vendor prefixes, letter-and-digit runs of 20+). A smaller check than the product guard, tested against every found/ fixture; the file itself is removed after the start attempt."
     },
     {
       "name": "guard-hits",
@@ -1706,7 +1706,7 @@
       ],
       "privacy": "public",
       "owner": "user",
-      "delete_path": "the GUI toggle; uninstall --force removes the login item (src/uninstall-sweep.ts sweepAutostart; --keep autostart keeps it)",
+      "delete_path": "the GUI toggle; uninstall --force removes the login item: the LaunchAgent plist (macOS), the autostart .desktop file (Linux), the HKCU Run value and its StartupApproved mirror (Windows), each only when it starts this app (src/uninstall-sweep.ts sweepAutostart; --keep autostart keeps it)",
       "hosts": "all",
       "status": "active",
       "guard": {
@@ -1776,7 +1776,7 @@
       ],
       "privacy": "public",
       "owner": "user",
-      "delete_path": "uninstall --force removes the marker comment and loader line (src/shellenv.ts removeShellIntegration via src/uninstall-sweep.ts; --keep shell keeps it)",
+      "delete_path": "uninstall --force removes the marker comment and the loader line directly under it; a loader line elsewhere stays (src/shellenv.ts removeShellIntegration via src/uninstall-sweep.ts; --keep shell keeps it)",
       "hosts": "all",
       "status": "active",
       "guard": {
