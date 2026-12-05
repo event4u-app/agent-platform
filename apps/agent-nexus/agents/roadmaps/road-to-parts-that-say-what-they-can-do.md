@@ -119,6 +119,32 @@ field. What Intent proves elsewhere goes into the roadmaps that own the work
       that runs one, against `NX:NON-GOALS.md`.
       verify: `agents/evidence/intent-2026-12/listener.md`; recommends nothing.
 
+## Phase 5 — Views read what a provider can do
+
+> From `agents/tmp.old/inbox-2026-12-e/m1/` (a supplied plan, verified at
+> `f88c7479c`): the provider interface carries two capability flags
+> (`hasUsageReadout`, `hasLiveSessionSignal`, `NX:src/providers.ts`); views decide
+> the rest by name: 103 `===`/`!==` comparisons against `"claude"`, `"codex"` or
+> `"antigravity"` in 36 non-test files under `NX:gui/src` (the plan counted 88). A
+> fourth provider over the ACP bridge meets each as "neither".
+> **Arrivals:** 2 — `inbox-2026-12-e/m1` (2026-12-05); earlier `inbox-2026-12-d/m4`.
+
+- [ ] **5.1 Inventory:** each comparison in `NX:gui/src` gets the question it
+      asks (can steer, can review, has a usage readout, which modes, …) or
+      "identity" (icon, name).
+      verify: the table in `NX:agents/evidence/`; every row has a `file:line`.
+- [ ] **5.2 Capabilities in the readouts:** one record per provider with only the
+      fields 5.1 found, filled from `NX:src/providers.ts` and the bridges, carried in
+      the `--json` readouts views already load; an ACP agent fills it from what it
+      reports at `initialize`, never from its name. Same keys as 1.2.
+      verify: snapshot tests; a provider lacking a capability reports false and a
+      view test shows the control absent, not failing.
+- [ ] **5.3 A list that only shrinks:** a lint test in the manner of the i18n one:
+      a provider-name comparison in a `NX:gui/src` file outside the pending list
+      fails; "identity" rows go through one helper; `NX:gui/src/v3/limits.tsx`
+      moves first.
+      verify: the test fails on a new comparison in a clean file.
+
 ## Acceptance criteria
 
 - [ ] A1 every offered "always" has a typed reach; none is offered without.
@@ -190,3 +216,5 @@ field. What Intent proves elsewhere goes into the roadmaps that own the work
 | `agents/roadmaps/road-to-a-memory-that-travels-with-its-owner.md` | none: planted-credential test already there |
 | `apps/agent-nexus/agents/roadmaps/later/road-to-session-orchestration.md` | stays parked; orchestration is not taken here |
 | `apps/agent-config/agents/roadmaps/road-to-a-worktree-that-boots-ready.md` | owns worktree birth (O4) |
+| `apps/agent-nexus/agents/roadmaps/road-to-views-that-are-told.md` | Phase 5 here is its capability half (`inbox-2026-12-e/m1`) |
+| `agents/roadmaps/road-to-a-tree-of-its-own-and-one-step-to-ship.md` | O4 holds: setup stays with boots-ready (its W11) |

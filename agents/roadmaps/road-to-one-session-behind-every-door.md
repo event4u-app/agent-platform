@@ -176,6 +176,45 @@ door can widen its own permission.
 - [ ] **9.4 One page per host** from the 0.2 matrix.
       verify: a host without a shell reads sessions over MCP in five minutes, locally and on a server.
 
+## Phase 10 — A chat no window owns (only when OQ-S4 is answered 2)
+
+> From `agents/tmp.old/inbox-2026-12-e/m1/` (a supplied plan, verified at
+> `f88c7479c`): ADR-009 weighed two owners for a chat's agent process, the window
+> and the engine, and chose the window (`NX:docs/adr/ADR-009-v31-bridge-process-and-write-lock.md`
+> Consequences: "the bridge lives as long as its window"). A third owner, a
+> bridge that is its own process, was not weighed; it keeps ADR-009's reason
+> against the engine (an engine restart would end every chat).
+
+- [ ] **10.1 Spike, fixture agents only:** start a bridge detached, end the
+      starter, attach a second process over a 0600 socket in the Nexus root (a
+      named pipe on Windows), receive events; macOS, Linux, Windows in CI.
+      verify: evidence file with what held (process groups, job objects, logout);
+      a platform that fails stays window-owned.
+- [ ] **10.2 ADR (next free Nexus number)** from the spike: own process, where it
+      listens, attach = one `state` line (open approvals and questions, queue
+      count, turn open, mode, model, the running message so far, held in memory
+      only) then today's event lines; every attached view may write, the input
+      lease stays with the bridge; idle end per OQ-S4; a crash says "ended
+      unexpectedly, last turn's outcome unknown". Supersedes ADR-009's two
+      consequences and nothing else.
+      verify: owner accepts; no code before it.
+- [ ] **10.3 Red tests:** starter exits, agent alive; a new view's first line
+      carries an approval asked before it came; two views see the same events; an
+      answer from either closes the card in both; `bridge end` ends bridge and
+      agent and a later attach is refused with a reason; an idle bridge ends after
+      the set time and resumes like any session.
+      verify: tests fail before 10.4.
+- [ ] **10.4 Implement** `bridge … --detached`, `bridge attach`, `bridge end`; the
+      allow-list shapes `bridge` and `bridge-new` become start-detached and attach
+      with the same validators.
+      verify: 10.3 green; allow-list conformance and the Rust tests green.
+- [ ] **10.5 Every list says what runs unattended:** `needs`, `host list` and the
+      session row show a chat with no view; the no-tmux hosting text says a chat
+      keeps running, a terminal session does not; en and de.
+      verify: component and snapshot tests; i18n lint green.
+- [~] **10.6 Owner check with a real session:** quit the app during a turn,
+      reopen: the turn finished or runs, an approval asked meanwhile is answerable.
+
 ## Acceptance criteria
 
 - [ ] **AC1** `nexus` in a project folder starts a session on the folder-rule account; the app shows it.
@@ -199,7 +238,7 @@ door can widen its own permission.
 | What | Trigger |
 |---|---|
 | Full-screen TUI | OQ-S2 option 2, or two regularly used providers without a usable UI of their own |
-| Live attach across surfaces (bridge outlives its window) | OQ-S4 reopens ADR-009 |
+| Live attach across surfaces (bridge outlives its window) | OQ-S4 reopens ADR-009 → Phase 10 |
 | ACP agent mode (`agent-nexus acp`) | spike after Phase 5 |
 | Aggregate platform MCP facade | S-D9 trigger |
 | Cloud MCP hosts (claude.ai, ChatGPT, Alexa+) | OQ-S5 and platform O6 |
@@ -232,13 +271,21 @@ Recommendation: 1.
 Recommendation: 1.
 
 **OQ-S3 — "Agent Core / Agent SDK".** The tree already plans `packages/core` as the account layer and defers publishing an SDK.
+> **Arrivals:** 4 — `inbox-2026-12-e/m1` (2026-12-05: Core / Runtime / SDK as
+> three layers, an assistant's proposal, not the owner's words); earlier
+> `inbox-2026-12-d/m7`, `inbox-2026-12-b` m3, `inbox-2026-11-a`.
 1. Two names: `core` stays accounts; the session core stays a Nexus module until a second consumer; the "SDK" until then is `agent-nexus … --json` plus the contract document.
 2. Rename the account layer and create a session-core package now.
 Recommendation: 1.
 
 **OQ-S4 — Live attach across app and terminal.**
+> **Arrivals:** 2 — `inbox-2026-12-e/m1` (2026-12-05, a supplied plan that puts
+> it before every unstarted plan because voice and the terminal door lean on it);
+> earlier `inbox-2026-12-d/m7`. The plan is now Phase 10.
 1. Between turns only (ADR-009 stands).
-2. Reopen ADR-009 so a chat outlives its window.
+2. Reopen ADR-009 so a chat outlives its window (Phase 10); a chat with no open
+   turn and no view keeps its agent process for 30 minutes (0 = ends with the
+   last view, as today).
 Recommendation: 1 now; 2 after Phase 5.
 
 **OQ-S5 — MCP control.** You asked for "alles … steuerbar".
@@ -283,3 +330,4 @@ Recommendation: 1.
 - **Arrivals lines:** one-platform-repo (O6, R5 naming); nexus-beside-switch Phase 3 (server name, duplicate `mcp.ts`); memory roadmap (`space mcp serve` convention); `road-to-terminal-sessions-in-sync` Phase 3 (launch path); `later/road-to-sessions-that-hold-wherever-they-run` Phase 7 (`send` overlap; not promoted).
 - **Consumed by:** `apps/agent-nexus/agents/roadmaps/road-to-a-voice-that-stops-when-you-do.md` (needs Phase 3).
 - **Recurrence closed:** "Agent Core / Agent SDK" (inbox-2026-11-a, inbox-2026-12-b m3) → OQ-S3; the disposition is recorded here so it is reachable.
+- **inbox-2026-12-e:** Phase 10 added (from the views plan's attach phase); OQ-S4 and OQ-S3 carry Arrivals; `ship` over MCP is a plan only (`road-to-a-tree-of-its-own-and-one-step-to-ship.md` W12, its 3.6 adds the 0.1 matrix row).

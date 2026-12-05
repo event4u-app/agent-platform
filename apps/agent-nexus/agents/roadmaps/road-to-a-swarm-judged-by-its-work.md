@@ -121,7 +121,7 @@ measurement says a swarm buys a solved task a single session did not.
 - [ ] **2.3 Comparison gate**: every started member `done` or `gone`; `--partial` names who is missing. verify: refusal names the working members.
 - [ ] **2.4 Lineage kind `swarm`** (F14) in `docs/lineage-contract.md`. verify: members group under one head.
 - [ ] **2.5 Codex binding from the hook** (F7, after 0.2a): `bound` or `guessed` (with an upper bound, never remembered). verify: two Codex members, one account, one folder: hooks on both bound; off both guessed.
-- [ ] **2.6 `swarm end <id>`** (F10): ends sessions; removes only clean worktrees with no commit beyond start; lists the rest. verify: a worktree with one uncommitted file survives and is named.
+- [ ] **2.6 `swarm end <id>`** (F10): ends sessions; removes only clean worktrees with no commit beyond start, through the one removal function of `PL:agents/roadmaps/road-to-a-tree-of-its-own-and-one-step-to-ship.md` 4.3 (no rule of its own); lists the rest. verify: a worktree with one uncommitted file survives and is named.
 
 ## Phase 3 — The result is the work
 
@@ -233,4 +233,5 @@ Recommendation: 1 — AC already runs the in-session forms (`SKILL.md:95-98`) an
 - `later/road-to-session-orchestration.md`: reservations stay there; Arrivals 5.
 - `road-to-paid-that-takes-nothing-back.md`: tier split for swarms not adopted; Arrivals line.
 - `road-to-a-memory-that-travels-with-its-owner.md`: Space intake deferred behind its own floor.
+- `PL:agents/roadmaps/road-to-a-tree-of-its-own-and-one-step-to-ship.md` (`inbox-2026-12-e/m1`): owns the worktree shape, names (W5 replaces F13's `<tool>-<timestamp>`) and removal (2.6 calls its 4.3); O-Q2's preselection becomes that roadmap's repository default.
 - m2 browser swarm (`inbox-2026-12-d/m2`): different object (synthetic users); shares only Nexus run cards and harness authorization; noun collision noted in the risk register.

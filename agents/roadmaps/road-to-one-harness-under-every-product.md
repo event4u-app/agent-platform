@@ -271,6 +271,16 @@ Agent proposals unless marked owner. Ids are this file's.
       D13 result record (`inbox-2026-12-d/m6`).
       verify: a line in
       `apps/agent-nexus/agents/roadmaps/road-to-a-swarm-judged-by-its-work.md` 4.8.
+- [ ] **4.8 No member above its starter's mode**: a swarm member, crowd member
+      or delegated session never starts in a permission mode above the session
+      or person that started it; rechecked at start, not trusted from the caller
+      (`inbox-2026-12-e/m1`, t3code's dispatch mode limit as the pattern).
+      verify: a swarm start from a `default`-mode session asking a member in
+      `bypassPermissions` is refused with the reason.
+- [ ] **4.9 `ship` pushes through 2.7 and D4** (`road-to-a-tree-of-its-own-and-one-step-to-ship.md`
+      3.4): the one-step commit, push and PR leaves the machine only past the
+      push check.
+      verify: 2.7's dropping-migration fixture is asked at `agent-nexus ship`.
 
 ## Phase 5 — The order check
 
