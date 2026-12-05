@@ -43,3 +43,20 @@ if ((st.mode & 0o111) === 0) {
 }
 
 console.log(`prepack: ${bin} is a runnable executable (mode ${(st.mode & 0o777).toString(8)}). ✅`);
+
+// `privacy status` reads the store manifest beside dist/ at run time; a tarball
+// without it, or with another product's, ships a command that cannot answer.
+const manifestPath = path.join(root, "store-manifest.json");
+let manifest;
+try {
+  manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+} catch {
+  console.error("prepack: store-manifest.json is missing or not JSON.");
+  process.exit(1);
+}
+const product = pkg.name.split("/").pop();
+if (manifest.product !== product || !(pkg.files ?? []).includes("store-manifest.json")) {
+  console.error(`prepack: store-manifest.json must be ${product}'s and listed in package.json "files".`);
+  process.exit(1);
+}
+console.log(`prepack: store-manifest.json ships with ${manifest.stores.length} stores. ✅`);

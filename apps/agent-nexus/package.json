@@ -11,7 +11,8 @@
     "agent-nexus": "dist/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "store-manifest.json"
   ],
   "publishConfig": {
     "access": "public",

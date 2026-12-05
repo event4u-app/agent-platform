@@ -88,6 +88,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus auth-status [--provider P] [--json]   per-profile login state from the provider's store (no tokens)
   agent-nexus activity [--limit N] [--json]   what agent-nexus itself did, and why
   agent-nexus debug-log [--json] | status | on|off|clear | reveal   the app's last 100 actions and errors, for bug reports (no prompts or file contents)
+  agent-nexus privacy status [--json] | rearm   every store, its privacy class and guard (no content); rearm checks what the quarantine holds
   agent-nexus picks [--limit N] [--json]      which account each wrapped start chose, and why
   agent-nexus limits [--provider P] [--json]  every account's limits from cache: usable or why not, and how fresh
   agent-nexus switch list|show|request|decide … [--json]   switch requests near a limit: raise one, or record your decision (first decision counts)
