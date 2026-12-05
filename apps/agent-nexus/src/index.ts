@@ -179,7 +179,7 @@ async function main(): Promise<void> {
     case "login": return cmdLogin(providerId, positional[0], typeof flags.browser === "string" ? flags.browser : undefined, !!flags.isolated, flags["mail-link"] ? true : flags["no-mail-link"] ? false : "auto", typeof flags.window === "string" ? flags.window : undefined);
     case "browsers": return cmdBrowsers(!!flags.json);
     case "browser": return cmdBrowser(providerId, positional[0], positional.slice(1), flags);
-    case "import": return cmdImport(providerId, positional[0]);
+    case "import": return cmdImport(providerId, positional[0], !!flags.json);
     case "use": return cmdUse(providerId, positional[0]);
     case "deactivate": return cmdDeactivate(providerId);
     case "label": return cmdLabel(providerId, positional[0], positional[1]);
