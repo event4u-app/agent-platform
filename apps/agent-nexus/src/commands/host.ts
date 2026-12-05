@@ -23,12 +23,12 @@ import { stopBetweenTurns } from "./takeover.js";
 import { turnInFlight } from "../telemetry.js";
 import { commandPlan, terminalName } from "../terminals.js";
 import { routedStart } from "./routing.js";
-import { choiceArgs, newWorktree, removeWorktree, type MadeWorktree } from "../start-choice.js";
+import { choiceArgs, madeLine, newWorktree, removeWorktree, treeOptions, type MadeWorktree } from "../start-choice.js";
 import { selfCommand, syncClaudeProfile } from "./shared.js";
 import { promptArgs } from "../swarm-plan.js";
 import { hasClaudeTranscript, resumeArgs } from "./view.js";
 
-const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR] [--model M] [--effort E] [--worktree] [--prompt TEXT] [--remote-control] [--title T] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
+const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR] [--model M] [--effort E] [--worktree [--base fresh|here] [--name N]] [--prompt TEXT] [--remote-control] [--title T] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
 
 const HOST_HELP = `usage: ${HOST_USAGE}
 
@@ -77,6 +77,11 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       // Antigravity is terminal-only: it runs hosted, but AS cannot read its sessions yet.
       if (providerId !== "claude" && providerId !== "codex" && providerId !== "antigravity") die(`hosting supports claude, codex and antigravity`);
       const asked = path.resolve(typeof flags.cwd === "string" ? flags.cwd : process.cwd());
+      try {
+        treeOptions(flags);
+      } catch (e) {
+        die((e as Error).message);
+      }
       // No account named: the same routing, folder rules and guard as a plain start.
       const profile = arg ? requireProfile(providerId, arg, "host start") : routedStart(providerId, asked);
       const bin = readBinaryPath(providerId) ?? provider(providerId).binary;
@@ -94,7 +99,12 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       // The account is routed by the folder asked for; the worktree is made last, and taken back when the start fails.
       let made: MadeWorktree | null = null;
       try {
-        if (flags.worktree === true) made = newWorktree(asked, providerId);
+        if (flags.worktree === true) {
+          // The tree is named after the task: the title asked for, else the first prompt.
+          const task = typeof flags.title === "string" ? flags.title : typeof flags.prompt === "string" ? flags.prompt : undefined;
+          made = newWorktree(asked, providerId, { ...treeOptions(flags), ...(task !== undefined ? { task } : {}) });
+          console.error(madeLine(made));
+        }
       } catch (e) {
         die((e as Error).message);
       }

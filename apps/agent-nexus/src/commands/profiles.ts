@@ -60,7 +60,7 @@ import { serviceInstall, serviceTarget } from "../service.js";
 import { fileURLToPath } from "node:url";
 import { removeLaunchersFor, renameLaunchersFor } from "../launchers.js";
 import { newSessionArgs, recordManagedSession, tmuxAvailable, tmuxSessionName } from "../tmux.js";
-import { choiceArgs, gitToplevel, newWorktree, type StartChoice } from "../start-choice.js";
+import { checkTreeName, choiceArgs, gitToplevel, madeLine, newWorktree, type StartChoice, type TreeBase } from "../start-choice.js";
 import { commandPlan, terminalName } from "../terminals.js";
 import { openSettingsFile, readOpenSettings, realEnv } from "../open-in.js";
 import { routedStart } from "./routing.js";
@@ -647,7 +647,7 @@ export function cmdRun(
   name: string | undefined,
   passthrough: string[],
   cwd?: string,
-  own: { tmux?: boolean; force?: boolean; worktree?: boolean; newWindow?: boolean } & StartChoice = {},
+  own: { tmux?: boolean; force?: boolean; worktree?: boolean; newWindow?: boolean; base?: TreeBase; treeName?: string } & StartChoice = {},
 ): void {
   if (cwd !== undefined) {
     if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) die(`no such folder: ${cwd}`);
@@ -681,13 +681,14 @@ export function cmdRun(
     if (own.worktree) {
       try {
         gitToplevel(process.cwd());
+        if (own.treeName !== undefined) checkTreeName(own.treeName);
       } catch (e) {
         die((e as Error).message);
       }
     }
     const line = [
       selfCommand(),
-      ...["run", n, "--provider", providerId, "--cwd", process.cwd(), ...(own.model !== undefined ? ["--model", own.model] : []), ...(own.effort !== undefined ? ["--effort", own.effort] : []), ...(own.worktree ? ["--worktree"] : []), ...(wantTmux ? ["--tmux"] : []), ...(forced ? ["--force"] : []), ...(extra.length ? ["--", ...extra] : [])].map(shellQuote),
+      ...["run", n, "--provider", providerId, "--cwd", process.cwd(), ...(own.model !== undefined ? ["--model", own.model] : []), ...(own.effort !== undefined ? ["--effort", own.effort] : []), ...(own.worktree ? ["--worktree"] : []), ...(own.worktree && own.base ? ["--base", own.base] : []), ...(own.worktree && own.treeName !== undefined ? ["--name", own.treeName] : []), ...(wantTmux ? ["--tmux"] : []), ...(forced ? ["--force"] : []), ...(extra.length ? ["--", ...extra] : [])].map(shellQuote),
     ].join(" ");
     const c = commandPlan(readOpenSettings(openSettingsFile(ROOT)).terminal, process.cwd(), line, realEnv);
     if (!c || spawnSync(c.plan.program, c.plan.args, { stdio: "ignore" }).status !== 0) die(`no terminal could be opened; run this in yours:\n  ${line}`);
@@ -696,7 +697,11 @@ export function cmdRun(
   }
 
   try {
-    if (own.worktree) process.chdir(newWorktree(process.cwd(), providerId).cwd);
+    if (own.worktree) {
+      const made = newWorktree(process.cwd(), providerId, { ...(own.base ? { base: own.base } : {}), ...(own.treeName !== undefined ? { name: own.treeName } : {}) });
+      console.error(madeLine(made));
+      process.chdir(made.cwd);
+    }
   } catch (e) {
     die((e as Error).message);
   }

@@ -1841,7 +1841,9 @@ test("run --model --effort --worktree: the tool gets the choice, in a new worktr
     assert.equal(r.status, 0, r.stderr);
     const [args, cwd] = fs.readFileSync(path.join(bin, "claude.log"), "utf8").trim().split("|");
     assert.equal(args, "--model opus --effort high --resume");
-    assert.match(cwd!, new RegExp(`^${path.join(root, "app.worktrees", "claude-")}\\d{8}-\\d{6}$`.replace(/\//g, "\\/")));
+    // ADR-012: <repo>/.worktrees/<name>, named after the tool when there is no task, plus four characters.
+    assert.match(cwd!, new RegExp(`^${path.join(repo, ".worktrees", "claude-")}[a-z0-9]{4}$`.replace(/\//g, "\\/")));
+    assert.match(r.stderr, /Tree .* on worktree-claude-[a-z0-9]{4}, from HEAD \(no remote\)\./, "it says where the tree is and what it started from");
     const bad = runLogin(home, bin, ["run", "work", "--provider", "antigravity", "--model", "x"]);
     assert.notEqual(bad.status, 0);
   } finally {
@@ -1880,7 +1882,7 @@ test("run --worktree: a start the single-load guard refuses makes no worktree", 
     fakeTool(bin, "claude");
     const r = runLogin(home, bin, ["run", "work", "--cwd", repo, "--worktree"]);
     assert.equal(r.status, 86, r.stderr);
-    assert.equal(fs.existsSync(path.join(root, "app.worktrees")), false);
+    assert.equal(fs.existsSync(path.join(repo, ".worktrees")), false);
     assert.equal(execFileSync("git", ["-C", repo, "branch", "--list", "agent-switch/*"], { encoding: "utf8" }).trim(), "");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
@@ -1921,16 +1923,16 @@ test("run --new-window: the user's terminal runs the same start; nothing starts 
     // Terminal.app is asked through osascript; this one only writes down what it was asked.
     const osa = path.join(bin, "osascript.log");
     fs.writeFileSync(path.join(bin, "osascript"), `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> "${osa}"; done\nexit 0\n`, { mode: 0o755 });
-    const r = runLogin(home, bin, ["run", "--cwd", repo, "--model", "opus", "--effort", "high", "--worktree", "--new-window"]);
+    const r = runLogin(home, bin, ["run", "--cwd", repo, "--model", "opus", "--effort", "high", "--worktree", "--base", "here", "--name", "nw", "--new-window"]);
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /Terminal/);
     const script = fs.readFileSync(osa, "utf8");
     assert.match(script, /tell application "Terminal"/);
     // The account is named, so the window starts where the dialog said, and the choice travels along.
-    assert.match(script, /'run' 'work' '--provider' 'claude' '--cwd' '[^']*app' '--model' 'opus' '--effort' 'high' '--worktree'/);
+    assert.match(script, /'run' 'work' '--provider' 'claude' '--cwd' '[^']*app' '--model' 'opus' '--effort' 'high' '--worktree' '--base' 'here' '--name' 'nw'/);
     assert.doesNotMatch(script, /--new-window/);
     assert.equal(fs.existsSync(tool), false, "the tool itself did not start here");
-    assert.equal(fs.existsSync(path.join(root, "app.worktrees")), false, "the worktree is made by the start in the terminal");
+    assert.equal(fs.existsSync(path.join(repo, ".worktrees")), false, "the worktree is made by the start in the terminal");
 
     // A worktree outside git fails here, where the caller sees it, not in the new window.
     fs.rmSync(osa, { force: true });
