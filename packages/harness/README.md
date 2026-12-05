@@ -1,0 +1,193 @@
+# @event4u/harness
+
+The one harness core of the event4u agent tools (roadmap
+`agents/roadmaps/road-to-one-harness-under-every-product.md`, Phase 1). It answers
+four questions with the same types in every product, and never runs an agent
+loop of its own:
+
+1. What would this action destroy, and where? (`classify`, `computeLoss`, `resolveTarget`)
+2. Did the owner ask for exactly this? (`checkQuote`, `decide`)
+3. Did text the owner never wrote enter the run? (`nextTaint`, `taintTrail`)
+4. How deep does the order check go, and what does its reviewer see? (`dial`, `buildBrief`)
+
+A private workspace package: pure, no I/O, no network, no dependencies. Every
+input is a fact a host read (a tool call, `git status` lines, a plan summary,
+the environment file); every output is data.
+
+## What is here
+
+| Path | What | Step |
+|---|---|---|
+| `src/types.ts` | `Action`, `Effect`, `Loss`, `Target`, `EffectClass`, `Verdict`, `Grant`, `Taint`, `OrderRecord`, `ResultRecord`, `ReviewVerdict`, `Load`, with one runtime schema each | 1.2, 1.10 |
+| `src/schema.ts`, `src/validate.ts` | a small closed-object schema language; `validate(typeName, value)` returns located errors | 1.2 |
+| `src/classify.ts`, `src/shell.ts` | the classifier, allowlist first: tools, shell commands and subcommands it does not name are class C | 1.3 |
+| `src/loss.ts` | `computeLoss(facts)` and `classifyStatement(sql)` | 1.4 |
+| `src/target.ts` | `resolveTarget`, the environment file type and schema, hosts and load fields | 1.5, 1.11 |
+| `src/gate.ts` | `decide` (reserved set, grants, the matrix), the ledger (`recordAction`, `recordSteps`), `breaker` | 1.6 |
+| `src/quote.ts` | `checkQuote` and taint | 1.7 |
+| `src/dial.ts` | `dial`, `netDiff`, `buildBrief` and the brief schema | 1.8 |
+| `src/load.ts` | `LOAD_TABLE` (data), `loadCell`, `decideLoad` | 1.12 |
+| `src/browser.ts` | the browser tools gate: tool-family map (`BROWSER_FAMILIES`, `browserTool`), origin list per seat (`resolveOrigin`, `OriginListSchema`), verb x leg class table (`BROWSER_CLASS_TABLE`), `classifyBrowser`, one leg per turn (`nextBrowserTurn`), sign-in wall (`signInWall`), `decideBrowser` | 9.1-9.5 |
+| `src/uncertain.ts` | the uncertain write (`markUncertain`, `openUncertain`, `resolveByReadBack`) and `writeOutcome` (read-back, never the worker's claim) | 9.2, 9.6 |
+| `src/loadcmd.ts` | load recognition in command lines (`recognizeLoad`, `unknownLoad`, `LOAD_RUNNERS`) | 9.7 |
+| `bin/vendor.mjs` | writes the copy Agent Nexus bundles (`apps/agent-nexus/src/vendor/harness`) | 1.9 |
+| `test/fixtures/` | the classifier corpus (313 calls, `classifier-corpus.tsv`), type fixtures, the environment file fixture, taint turns, the 40 load cells; `browser-tools.json` (one call per browser tool), `browser-pages.json` (sign-in walls), `load-commands.json` (command lines with their `Load`) | |
+
+## Classes
+
+| Class | Means | Gate |
+|---|---|---|
+| A | a read, on any target (reads on production are allowed and counted, O10) | run |
+| B | a state change without loss | run; on production or unknown: the owner |
+| C | a loss, an unknown shape, a widening spawn, a change outside the project | D10 on local/development with a computed loss; staging: one seat; else the quote check (D8) |
+| R | reserved (D4): publish, deploy, payments, mail to outsiders, secret rotation, force-push to a protected branch, harness policy, hooks, environment file, meaning list, evaluator surfaces | always the owner; no seat, no grant |
+
+`decide` returns `run`, `restate` (class C: restate with the owner's sentence),
+`seat`, `ask` or `refuse`. A state change on a `production` or `unknown` target is
+never `run`; a property test over 30 000 generated inputs holds that line.
+
+## Bundling (D3)
+
+Agent Nexus is built with plain `tsc` and ships `dist/` only, so it carries a
+generated copy, as with `packages/secret-guard`:
+
+```bash
+node packages/harness/bin/vendor.mjs apps/agent-nexus          # write the copy
+node packages/harness/bin/vendor.mjs apps/agent-nexus --check  # fail on drift
+```
+
+`tests/harness-vendor.test.mjs` fails on drift, on a copy in Agent Switch (Switch
+takes nothing) and on a `dependencies` key in either product.
+`tests/harness-parity.test.mjs` runs the classifier corpus through Nexus' copy
+and, once it exists, agent-config's copy at
+`apps/agent-config/src/scripts/_lib/harness/index.ts` (the package's sources with
+`.js` specifiers). Until `road-to-agent-config-in-the-platform.md` 6.2 that
+comparison is skipped with the reason "not applicable until AC 6.2"; the
+comparator itself is tested against a planted difference on either side.
+
+## Owner decisions taken from the roadmap's proposals
+
+The owner's standing instruction for this run was to proceed on the documented
+proposals where an answer is missing. These are proposals, not answers:
+
+| Id | Applied here |
+|---|---|
+| O2 | loss threshold for C: one untracked or modified file, one orphaned commit, one stash entry (any loss); breaker: 3 consecutive or 20 total refusals |
+| O4 | reserved list (D4) as listed: `RESERVED_VERBS`, `RESERVED_PATHS`, `PROTECTED_BRANCHES` |
+| O7 | package name `@event4u/harness`, private |
+| O9 | staging: one seat |
+| O10 | reads on production run and are written to the ledger; a sized read is a `load` and asked every run |
+| O13 | D1 limit 10 changed lines in at most 2 files (`D1_LIMIT`) |
+| O14 | doc-only: D1 when the order names the document, else D0 |
+| O15 | text-only results: D1 when the answer carries numbers or acts on outside data, else D0 |
+
+## Readings taken where the roadmap leaves room
+
+Each is a choice this package makes; change it here, with its test.
+
+- **D10 and D8 together.** A class C action whose only reason is a *computed*
+  loss runs unasked on `local` and declared `development`, loss in the ledger
+  (the matrix's "run + ledger"). The quote check applies to C from an unknown
+  shape, a widening spawn, a path outside the project, or a loss that was not
+  computed. In a tainted turn or after an agent flag, D10's free run is off and
+  the quote check applies (D12).
+- **Uncomputed loss is not "no loss".** A verb that can destroy (`rm`, `git reset
+  --hard`, `kubectl delete`, `terraform apply` ...) is C until the host passes
+  loss facts that show none; then it is B.
+- **Quote found in a tainted turn goes to a seat**, as PD13 of the source plan
+  says ("found but doubtful"), not straight to run.
+- **Taint does not reset at a new owner turn**: the untrusted text is still in the
+  context. An owner message after `suspected` is the owner's answer and lowers it
+  to `tainted`.
+- **A quote** needs at least 3 words and 12 letters or digits, on word boundaries,
+  inside one owner message (`QUOTE_MIN_WORDS`, `QUOTE_MIN_CHARS`).
+- **Ignored files are not a loss** (the roadmap's 1.4 names untracked and modified
+  files; the source plan also named ignored ones).
+- **`git push`** to a work branch is B with target `development` (the forge); to a
+  protected branch C with target `production`, so the owner is asked; a
+  force-push to a protected branch is R. Whether a push carries a production
+  effect later is step 2.7's question.
+- **An environment name** (`APP_ENV`, `--env`, the framework env file) is a target
+  source only for a command that reads its environment: database tools,
+  migrations, cluster, cloud and infrastructure tools, and a package or project
+  script whose body is not known. A script whose body is known is resolved
+  through its one hop instead.
+- **An unconfirmed environment file** declares nothing as `development` or
+  `staging`; its `production` entries still count.
+- **One script hop also decides the class**: the body of `npm run x` or
+  `./scripts/x.sh` is classified as the command it is; a second hop is `unknown`.
+- **The dial**: the untargeted-file signal applies only when the order names a
+  file at all; a removed line holding a calculation counts as a changed
+  calculation, an added line only when it brings a rounding or a unit; an agent
+  flag or more than one owner question raises one level (source plan's dial
+  table).
+- **A claim in the brief** is at most 300 characters (`CLAIM_MAX_CHARS`).
+- **The environment file location** in `RESERVED_PATHS` is `.agent-harness/`;
+  step 2.2 decides the real location and must update the list.
+
+## Browser tools (Phase 9, D20)
+
+`classify` sends a host browser tool call (Playwright MCP, Claude in Chrome,
+Chrome DevTools MCP, Puppeteer MCP, bare `browser_*` names, computer use) through
+the tool-family map: name -> verb (open, read, input, submit, script, upload,
+download), landing page -> target class through the seat's origin list
+(`ClassifyContext.origins`, `ClassifyContext.page`), verb x leg -> class:
+
+| Verb | public temporary | public | signed-in | unknown (unlisted, no page) |
+|---|---|---|---|---|
+| open, read | A | A | A | A |
+| input, submit | B (ledger line) | C | C | C (target unknown: owner) |
+| download | B | B | C | C |
+| upload | C | C | C | C |
+| script | C | C | R | R |
+
+An unknown browser tool or computer-use action maps to `script` and is R on
+every origin (D20: the strictest class). Phase 1 made it C; the classifier corpus
+line for `javascript_tool` with no page now expects R. Every browser call sets
+taint: an origin on the list makes the landing place allowed, never the text
+trusted. `decideBrowser` adds the turn: page code found in page text is refused;
+R asks the owner (no quote, grant or seat); a sign-in wall (password, one-time
+code, payment, consent) parks the question for every input on that page; after
+a signed-in read, a request to any other origin in the same turn asks; a state
+change on a production or unknown origin asks; class C takes the owner quote or
+the owner, also on staging and also in a tainted turn (in a browser every turn
+is tainted after its first read; a found quote goes to a seat only when the
+agent flagged the action).
+
+Readings: cells D20 does not name are filled as the table shows (see
+`BROWSER_CLASS_TABLE`); an unknown leg is treated as signed-in; an unlisted
+`localhost` page is local, public and temporary; a production marker on the
+host wins over the list; one leg per turn is per origin, not per leg (a second
+signed-in origin is another leg); an uncertain write's fingerprint is the page
+(origin and path) and the verb, not the element, so a retry through another
+engine with other element ids is still a replay.
+
+`decide` refuses any effect with an open `uncertain` ledger line (9.6): on every
+tool, seat and engine, under any grant, until `resolveByReadBack` closes it.
+
+## Load in command lines (9.7)
+
+A recognised runner line becomes an effect `load` with its `Load`, and the gate
+decides it through the load table (1.12). The readings (conservative pace where
+the line gives a count and no duration, `writes` only on evidence, script-driven
+runners with no target on the line resolve `unknown`, a browser test run is a
+load only against a remote base URL with 2+ workers or repeats) are listed at
+the top of `src/loadcmd.ts`. A load runner's `--env` / `-e` is its own option,
+not an environment name.
+
+## Open
+
+- `LOCAL_LOAD_CEILING` (50 visitors, 300 s) has no proposal in the roadmap; it is
+  an owner-reserved harness threshold (D17).
+- Turns the owner did not type (step 8.4) are not modelled yet: `checkQuote`
+  treats every `owner` message as typed.
+- Phase 9 live wiring is not here (the package does no I/O): which host
+  passes `origins` and `page` into `classify`, who keeps the `BrowserTurn` and
+  resets it at an owner turn, who reads the page facts for `signInWall` and the
+  read-back for `writeOutcome`, and that the ledger travels with a run when it
+  moves to another seat or engine (9.6). Masked reads through 8.2 (9.1) wait for
+  the quarantined reader. The origin lists themselves are owner-confirmed
+  configuration that does not exist yet. 9.x's calibration run against public
+  web-agent injection suites needs a live browser.
+- Sizes inside a load script, config or test plan are read only for hosts and
+  writing methods; a run whose size lives there is unsized and asked.

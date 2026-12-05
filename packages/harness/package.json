@@ -1,0 +1,14 @@
+{
+  "name": "@event4u/harness",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The one harness core of the event4u agent tools: what an action destroys and where, whether the owner asked for it, whether untrusted text entered the run, and how deep the order check goes. Pure types and decisions, no I/O.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

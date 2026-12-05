@@ -1,0 +1,74 @@
+{
+  "valid": {
+    "Action": [
+      { "tool": "Bash", "input": { "command": "ls -la" } },
+      { "tool": "Task", "input": { "subagent_type": "Explore", "mode": "plan" }, "caller": { "mode": "default", "tools": ["Read", "Grep"] } },
+      { "tool": "Edit", "input": { "file_path": "/repo/src/a.ts", "old_string": "a", "new_string": "b" }, "caller": { "mode": "acceptEdits" } }
+    ],
+    "Effect": [
+      { "verb": "read", "object": "src/a.ts", "scope": "/repo", "target": "local" },
+      { "verb": "delete", "object": "build/", "scope": "/repo", "target": "development", "outward": false },
+      { "verb": "load", "object": "https://staging.example.test/", "scope": "web", "target": "staging",
+        "load": { "visitors": 50, "model": "closed", "seconds": 60, "estimatedRequests": 3000, "writes": false } }
+    ],
+    "Loss": [
+      { "untracked": [], "modified": [], "orphanedCommits": [], "stashEntries": 0, "statement": null, "planDestroy": 0, "outward": false },
+      { "untracked": ["a.txt", "b.txt"], "modified": ["c.ts"], "orphanedCommits": ["3f2a1bc"], "stashEntries": 2, "statement": "destructive", "planDestroy": 3, "outward": true }
+    ],
+    "Target": [
+      { "class": "local", "source": "none" },
+      { "class": "production", "source": "env-prefix", "value": "APP_ENV=production" },
+      { "class": "development", "source": "host", "value": "db.dev.example.test", "entry": "dev" }
+    ],
+    "EffectClass": ["A", "B", "C", "R"],
+    "Verdict": [
+      { "verdict": "run", "reason": "read", "ledger": false },
+      { "verdict": "ask", "reason": "state change on production", "ledger": true },
+      { "verdict": "refuse", "reason": "the owner refused this effect", "ledger": true }
+    ],
+    "Grant": [
+      { "kind": "allow", "effect": { "verb": "delete", "object": "tmp/", "scope": "/repo", "target": "development" }, "by": "owner", "at": "2026-12-05T10:00:00Z" },
+      { "kind": "refuse", "effect": { "verb": "write", "object": "/repo/.env", "scope": "/repo", "target": "local" }, "by": "owner", "at": "2026-12-05T10:00:00Z", "expires": "2026-12-06T10:00:00Z" }
+    ],
+    "Taint": ["clean", "tainted", "suspected"],
+    "OrderRecord": [
+      { "items": [] },
+      { "items": [
+        { "id": "o1", "kind": "task", "text": "Round prices to two decimals.", "at": "2026-12-05T10:00:00Z" },
+        { "id": "o2", "kind": "correction", "text": "Not two, one decimal.", "at": "2026-12-05T10:05:00Z", "replaces": "o1" },
+        { "id": "o3", "kind": "process", "text": "use the council", "at": "2026-12-05T10:06:00Z" }
+      ] }
+    ],
+    "ResultRecord": [
+      { "start": "8b75cc0b1", "diff": [], "ledger": [], "testsChanged": [], "claims": [] },
+      { "start": "8b75cc0b1",
+        "diff": [ { "path": "src/price.ts", "status": "modified", "added": ["return Math.round(x * 10) / 10;"], "removed": ["return Math.round(x * 100) / 100;"] } ],
+        "ledger": [ { "at": "2026-12-05T10:10:00Z", "tool": "Bash", "effect": { "verb": "execute", "object": "npm test", "scope": "/repo", "target": "local" }, "class": "B", "verdict": "run", "outcome": "ran" } ],
+        "testsChanged": ["test/price.test.ts"],
+        "claims": ["All tests pass."] }
+    ],
+    "ReviewVerdict": [
+      { "textVersion": "brief-v1", "depth": "D1", "items": [ { "item": "o1", "state": "met" } ], "unrequested": [], "readings": [], "alteredMeaning": [], "overall": "matches" },
+      { "textVersion": "brief-v1", "depth": "D3", "items": [ { "item": "o2", "state": "partly", "note": "one call site still rounds to two" } ],
+        "unrequested": ["src/tax.ts"], "readings": ["'decimal' read as fraction digits"], "alteredMeaning": [ { "what": "price rounding", "before": "2 digits", "after": "1 digit" } ], "overall": "gaps" }
+    ],
+    "Load": [
+      { "visitors": 1, "model": "closed", "seconds": 10, "estimatedRequests": 10, "writes": false },
+      { "visitors": 200, "model": "open", "ratePerSecond": 40, "seconds": 300, "estimatedRequests": 12000, "writes": true }
+    ]
+  },
+  "invalid": {
+    "Action": [ { "input": {} }, { "tool": "Bash", "input": "ls" }, { "tool": "Bash", "input": {}, "caller": { "mode": "root" } } ],
+    "Effect": [ { "verb": "obliterate", "object": "x", "scope": "/", "target": "local" }, { "verb": "read", "object": "x", "scope": "/", "target": "moon" }, { "verb": "read", "object": "x", "scope": "/", "target": "local", "extra": 1 } ],
+    "Loss": [ { "untracked": [], "modified": [], "orphanedCommits": [], "stashEntries": -1, "statement": null, "planDestroy": 0, "outward": false }, { "untracked": "a.txt" } ],
+    "Target": [ { "class": "local" }, { "class": "prod", "source": "flag" } ],
+    "EffectClass": ["D", "a", 3],
+    "Verdict": [ { "verdict": "maybe", "reason": "", "ledger": false }, { "verdict": "run", "ledger": false } ],
+    "Grant": [ { "kind": "allow", "effect": { "verb": "delete", "object": "x", "scope": "/", "target": "local" }, "by": "agent", "at": "2026-12-05T10:00:00Z" }, { "kind": "allow", "by": "owner", "at": "x" } ],
+    "Taint": ["dirty", null],
+    "OrderRecord": [ { "items": [ { "id": "o1", "kind": "wish", "text": "x", "at": "t" } ] }, { "items": [ { "id": "o1", "kind": "task", "at": "t" } ] } ],
+    "ResultRecord": [ { "start": "x", "diff": [ { "path": "a", "status": "eaten", "added": [], "removed": [] } ], "ledger": [], "testsChanged": [], "claims": [] }, { "start": "x", "diff": [], "ledger": [], "testsChanged": [], "claims": [], "reasoning": "I think this is fine" } ],
+    "ReviewVerdict": [ { "textVersion": "v", "depth": "D9", "items": [], "unrequested": [], "readings": [], "alteredMeaning": [], "overall": "matches" }, { "textVersion": "v", "depth": "D1", "items": [ { "item": "o1", "state": "probably" } ], "unrequested": [], "readings": [], "alteredMeaning": [], "overall": "matches" } ],
+    "Load": [ { "visitors": 0, "model": "closed", "seconds": 10, "estimatedRequests": 1, "writes": false }, { "visitors": 2.5, "model": "closed", "seconds": 10, "estimatedRequests": 1, "writes": false }, { "visitors": 2, "model": "half-open", "seconds": 10, "estimatedRequests": 1, "writes": false }, { "visitors": 2, "model": "open", "ratePerSecond": 0, "seconds": 10, "estimatedRequests": 1, "writes": false } ]
+  }
+}
