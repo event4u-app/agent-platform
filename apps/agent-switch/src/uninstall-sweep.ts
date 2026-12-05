@@ -10,6 +10,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { withLock } from "./claude-settings.js";
 import { withHooksRemoved } from "./hooks.js";
 import { removeShellIntegration } from "./shellenv.js";
 
@@ -17,10 +18,12 @@ import { removeShellIntegration } from "./shellenv.js";
 export const KEEP_PARTS = ["shell", "autostart", "claude", "keychain", "webview"] as const;
 export type KeepPart = (typeof KEEP_PARTS)[number];
 
-/** `--keep a,b`: the named parts; an unknown name is an error naming the known ones. */
+/** `--keep a,b`: the named parts; an unknown name is an error naming the known ones.
+ *  `--keep` given without a list (`true`, or `""` when it was the last word) is an
+ *  error too, never an empty list: that would keep nothing and sweep everything. */
 export function parseKeep(raw: string | boolean | undefined): Set<KeepPart> {
   if (raw === undefined || raw === false) return new Set();
-  if (raw === true) throw new Error(`--keep needs a list: ${KEEP_PARTS.join(",")}`);
+  if (raw === true || raw.trim() === "") throw new Error(`--keep needs a list: ${KEEP_PARTS.join(",")}`);
   const names = raw.split(",").map((s) => s.trim()).filter(Boolean);
   const unknown = names.filter((n) => !(KEEP_PARTS as readonly string[]).includes(n));
   if (unknown.length > 0 || names.length === 0) throw new Error(`--keep takes ${KEEP_PARTS.join(", ")} (comma-separated), not "${unknown.join(",") || raw}"`);
@@ -67,7 +70,39 @@ export function autostartFiles(home: string, app: string, platform: NodeJS.Platf
   return [];
 }
 
-export function sweepAutostart(home: string, app: string, platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string[] {
+/** A tool as the machine runs it; null when it cannot be run or does not answer. */
+export type ToolRunner = (cmd: string, args: string[]) => { status: number; stdout: string } | null;
+
+const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const APPROVED_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
+
+/** The program a Run value starts: the quoted path, else up to `.exe` (the
+ *  autostart plugin writes the path unquoted, so it may hold spaces). */
+function runValueProgram(stdout: string, app: string): string | null {
+  for (const line of stdout.split(/\r?\n/)) {
+    const cols = line.trim().split(/\s{2,}|\t/);
+    if (cols.length < 3 || cols[0].toLowerCase() !== app.toLowerCase() || !/^REG_(EXPAND_)?SZ$/i.test(cols[1])) continue;
+    const data = cols.slice(2).join("  ").trim();
+    return (data.startsWith('"') ? /^"([^"]+)"/.exec(data)?.[1] : /^(.*?\.exe)(?=\s|$)/i.exec(data)?.[1]) ?? null;
+  }
+  return null;
+}
+
+/** On Windows the desktop app's autostart plugin writes a value named for the app
+ *  under HKCU's Run key (and Task Manager's StartupApproved mirror). It goes when
+ *  it starts this app's exe; a value of the same name that starts another program
+ *  stays, and a `reg` that does not answer removes nothing. */
+function sweepRunKey(app: string, run: ToolRunner): string[] {
+  const q = run("reg", ["query", RUN_KEY, "/v", app]);
+  const prog = q && q.status === 0 ? runValueProgram(q.stdout, app) : null;
+  if (!prog || prog.split(/[\\/]/).pop()?.toLowerCase() !== `${app}.exe`) return [];
+  if (run("reg", ["delete", RUN_KEY, "/v", app, "/f"])?.status !== 0) throw new Error(`reg delete ${RUN_KEY} /v ${app} failed`);
+  run("reg", ["delete", APPROVED_KEY, "/v", app, "/f"]); // absent unless Task Manager touched it
+  return [`${RUN_KEY}\\${app}`];
+}
+
+export function sweepAutostart(home: string, app: string, platform: NodeJS.Platform, env: NodeJS.ProcessEnv, run: ToolRunner = () => null): string[] {
+  if (platform === "win32") return sweepRunKey(app, run);
   const files = autostartFiles(home, app, platform, env);
   for (const f of files) fs.rmSync(f, { force: true });
   return files;
@@ -93,25 +128,46 @@ export interface ClaudeSweep {
 export function sweepClaude(claudeHome: string): ClaudeSweep {
   const file = path.join(claudeHome, "settings.json");
   fs.rmSync(path.join(claudeHome, "history.jsonl.agent-switch-merge"), { force: true });
-  let text: string;
+  if (!fs.existsSync(file)) return { file, changed: false };
+  // Under the lock `claude-settings` takes, read and replace in one go: what is
+  // written is what was read the moment before, never an older copy.
+  return withLock(file, () => {
+    let text: string;
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch {
+      return { file, changed: false };
+    }
+    let before: Record<string, any>;
+    try {
+      const parsed = JSON.parse(text);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
+      before = parsed;
+    } catch {
+      return { file, changed: false, error: `${file} does not parse as a JSON object; its hooks were left as they are` };
+    }
+    const after = withHooksRemoved(before);
+    if (JSON.stringify(before) === JSON.stringify(after)) return { file, changed: false };
+    replaceFile(file, JSON.stringify(after, null, 2) + "\n");
+    return { file, changed: true };
+  });
+}
+
+/** Write `text` to a temp file beside `file`'s target and rename it over, with
+ *  the target's mode: a failed write leaves the old file whole, and a linked
+ *  settings file stays a link (its target is what is replaced). */
+function replaceFile(file: string, text: string): void {
+  const real = fs.realpathSync(file);
+  const mode = fs.statSync(real).mode & 0o777;
+  const tmp = path.join(path.dirname(real), `.${path.basename(real)}.${process.pid}.tmp`);
   try {
-    text = fs.readFileSync(file, "utf8");
-  } catch {
-    return { file, changed: false };
+    fs.writeFileSync(tmp, text, { mode });
+    fs.chmodSync(tmp, mode);
+    fs.renameSync(tmp, real);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
   }
-  let before: Record<string, any>;
-  try {
-    const parsed = JSON.parse(text);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
-    before = parsed;
-  } catch {
-    return { file, changed: false, error: `${file} does not parse as a JSON object; its hooks were left as they are` };
-  }
-  const after = withHooksRemoved(before);
-  if (JSON.stringify(before) === JSON.stringify(after)) return { file, changed: false };
-  // writeFileSync follows a symlinked settings file, so the link stays a link.
-  fs.writeFileSync(file, JSON.stringify(after, null, 2) + "\n", { mode: 0o600 });
-  return { file, changed: true };
 }
 
 // ---------- keychain: agy passwords ----------

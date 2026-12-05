@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { agyPasswordService } from "../src/agy-keychain.js";
 import { withoutShellIntegration } from "../src/shellenv.js";
-import { parseKeep, sweepClaude } from "../src/uninstall-sweep.js";
+import { parseKeep, sweepAutostart, sweepClaude } from "../src/uninstall-sweep.js";
 
 // road-to-stores-that-leave-with-their-owner 2.3: `uninstall --force` removes
 // what the product created outside its state folder, and `--keep` keeps exactly
@@ -230,11 +230,12 @@ test("parseKeep takes a comma list of known parts", () => {
   assert.deepEqual([...parseKeep("shell, claude")], ["shell", "claude"]);
   assert.throws(() => parseKeep(true), /needs a list/);
   assert.throws(() => parseKeep("shell,x"), /--keep takes/);
+  assert.throws(() => parseKeep(""), /needs a list/);
 });
 
 test("withoutShellIntegration removes only the installed block and loader lines", () => {
   assert.equal(withoutShellIntegration("a\n\n# agent-switch shell integration\neval \"$(agent-switch shellenv)\"\nb\n"), "a\nb\n");
-  assert.equal(withoutShellIntegration("agent-switch shellenv --shell fish | source\n"), "");
+  assert.equal(withoutShellIntegration("# agent-switch shell integration\nagent-switch shellenv --shell fish | source\n"), "");
   assert.equal(withoutShellIntegration('eval "$(agent-switch shellenv)" # mine, with a comment\n'), null);
   assert.equal(withoutShellIntegration("nothing here\n"), null);
 });
@@ -250,4 +251,88 @@ test("sweepClaude leaves a settings file that does not parse alone", () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// Review findings on the sweep (road-to-stores-that-leave-with-their-owner, cross-model review).
+
+test("`uninstall --force --keep` without a list refuses before deleting anything", gate, () => {
+  const p = plant();
+  try {
+    const zshrc = fs.readFileSync(p.zshrc, "utf8");
+    const r = uninstall(p, "--force", "--keep");
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /--keep needs a list/);
+    assert.equal(fs.existsSync(p.root), true);
+    assert.equal(fs.readFileSync(p.zshrc, "utf8"), zshrc);
+    assert.equal(fs.existsSync(p.autostart), true);
+  } finally {
+    fs.rmSync(p.home, { recursive: true, force: true });
+  }
+});
+
+test("withoutShellIntegration leaves a loader line that is not under the marker, as in a heredoc", () => {
+  const heredoc = "cat > x.sh <<'EOF'\neval \"$(agent-switch shellenv)\"\nEOF\n";
+  assert.equal(withoutShellIntegration(heredoc), null);
+  assert.equal(withoutShellIntegration("agent-switch shellenv --shell fish | source\n"), null);
+  // The block it wrote goes; a second, free-standing copy stays.
+  assert.equal(withoutShellIntegration("a\n\n# agent-switch shell integration\neval \"$(agent-switch shellenv)\"\n" + heredoc), "a\n" + heredoc);
+});
+
+test("sweepClaude replaces the settings file in one rename, keeps its mode and a link stays a link", { skip: process.platform === "win32" ? "POSIX modes and links" : false }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "asw-sweep-"));
+  try {
+    const body = JSON.stringify({ model: "opus", hooks: { Stop: [OUR_HOOK, PERSON_HOOK] } });
+    const file = path.join(dir, "settings.json");
+    fs.writeFileSync(file, body, { mode: 0o644 });
+    fs.chmodSync(file, 0o644);
+    const ino = fs.statSync(file).ino;
+    const r = sweepClaude(dir);
+    assert.equal(r.changed, true);
+    assert.notEqual(fs.statSync(file).ino, ino, "written to a temp file and renamed over, never truncated in place");
+    assert.equal(fs.statSync(file).mode & 0o777, 0o644);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { model: "opus", hooks: { Stop: [PERSON_HOOK] } });
+    assert.deepEqual(fs.readdirSync(dir).sort(), ["settings.json"], "no temp or lock file left");
+
+    // A settings.json that links to a dotfiles copy: the copy changes, the link stays.
+    const dots = path.join(dir, "dotfiles");
+    fs.mkdirSync(dots);
+    fs.rmSync(file);
+    fs.writeFileSync(path.join(dots, "settings.json"), body);
+    fs.symlinkSync(path.join(dots, "settings.json"), file);
+    assert.equal(sweepClaude(dir).changed, true);
+    assert.equal(fs.lstatSync(file).isSymbolicLink(), true);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dots, "settings.json"), "utf8")).hooks, { Stop: [PERSON_HOOK] });
+    assert.deepEqual(fs.readdirSync(dots), ["settings.json"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("sweepAutostart on Windows deletes the desktop app's Run value only when it starts this app", () => {
+  const RUN = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+  const APPROVED = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
+  const machine = (data: string | null) => {
+    const calls: string[][] = [];
+    const run = (cmd: string, args: string[]) => {
+      calls.push([cmd, ...args]);
+      if (args[0] === "query") return data === null ? { status: 1, stdout: "" } : { status: 0, stdout: `\r\n${RUN}\r\n    agent-switch    REG_SZ    ${data}\r\n\r\n` };
+      if (args[0] === "delete") return { status: 0, stdout: "" };
+      return null;
+    };
+    return { calls, run };
+  };
+  const ours = machine("C:\\Users\\me\\AppData\\Local\\agent-switch\\agent-switch.exe ");
+  assert.deepEqual(sweepAutostart("C:\\Users\\me", "agent-switch", "win32", {}, ours.run), [`${RUN}\\agent-switch`]);
+  assert.deepEqual(ours.calls.filter((c) => c[1] === "delete"), [
+    ["reg", "delete", RUN, "/v", "agent-switch", "/f"],
+    ["reg", "delete", APPROVED, "/v", "agent-switch", "/f"],
+  ]);
+  const spaced = machine("C:\\Program Files\\agent-switch\\agent-switch.exe ");
+  assert.equal(sweepAutostart("C:\\Users\\me", "agent-switch", "win32", {}, spaced.run).length, 1);
+  for (const other of [machine("C:\\Tools\\other.exe --agent-switch"), machine(null)]) {
+    assert.deepEqual(sweepAutostart("C:\\Users\\me", "agent-switch", "win32", {}, other.run), []);
+    assert.equal(other.calls.some((c) => c[1] === "delete"), false);
+  }
+  // No tool answering is no evidence: nothing is deleted.
+  assert.deepEqual(sweepAutostart("C:\\Users\\me", "agent-switch", "win32", {}, () => null), []);
 });

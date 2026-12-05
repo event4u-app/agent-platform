@@ -20,7 +20,7 @@ import {
 import { ProviderId, PROVIDER_IDS, provider, isProviderInstalled } from "../providers.js";
 import { detectShell, installShellIntegration, rcFileFor, shellenvScript } from "../shellenv.js";
 import { shellIntegrationCheck } from "../doctor.js";
-import { SWITCH, guardInstall } from "../other-product.js";
+import { SWITCH, guardInstall, machineProbeEnv } from "../other-product.js";
 import {
   TOOL_IDS,
   ToolAction,
@@ -118,7 +118,8 @@ export function cmdProviders(
 export function cmdUninstall(flags: Record<string, string | boolean> = {}): void {
   let keep: Set<KeepPart>;
   try {
-    keep = parseKeep(flags.keep);
+    // `--keep` as the last word parses to no value at all: a usage error, not "keep nothing".
+    keep = parseKeep("keep" in flags ? (flags.keep ?? "") : undefined);
   } catch (e) {
     die((e as Error).message);
   }
@@ -182,7 +183,7 @@ export function cmdUninstall(flags: Record<string, string | boolean> = {}): void
     for (const f of sweepShell(HOME)) outside.push(`the shell integration from ${f}`);
   });
   part("autostart", () => {
-    for (const f of sweepAutostart(HOME, SWITCH.app, process.platform, process.env)) outside.push(`the desktop app's login item ${f}`);
+    for (const f of sweepAutostart(HOME, SWITCH.app, process.platform, process.env, machineProbeEnv().run)) outside.push(`the desktop app's login item ${f}`);
   });
   part("claude", () => {
     const r = sweepClaude(CLAUDE_HOME);

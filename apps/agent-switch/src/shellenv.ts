@@ -291,22 +291,24 @@ export function shellStartupFiles(home: string): string[] {
   ];
 }
 
-/** Pure: `text` without the lines `installShellIntegration` adds — its marker
- *  comment, the blank line before it, and an agent-switch loader line exactly as
- *  the docs give it. Every other line stays. Null when nothing matched. */
+/** Pure: `text` without the block `installShellIntegration` adds — its marker
+ *  comment with the agent-switch loader line directly under it (exactly as the docs
+ *  give it), and the blank line before the marker. A loader line anywhere else
+ *  (one a person typed, or inside a heredoc) and a marker without its loader
+ *  stay, as does every other line. Null when no block matched. */
 export function withoutShellIntegration(text: string): string | null {
   const loaders = new Set(Object.values(SHELLENV_LINE));
   const lines = text.split("\n");
   const out: string[] = [];
   let removed = false;
-  for (const line of lines) {
-    const t = line.trim();
-    if (t === SHELLENV_MARKER || loaders.has(t)) {
-      if (t === SHELLENV_MARKER && out.length > 0 && out[out.length - 1].trim() === "") out.pop();
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim() === SHELLENV_MARKER && i + 1 < lines.length && loaders.has(lines[i + 1].trim())) {
+      if (out.length > 0 && out[out.length - 1].trim() === "") out.pop();
       removed = true;
+      i++;
       continue;
     }
-    out.push(line);
+    out.push(lines[i]);
   }
   return removed ? out.join("\n") : null;
 }
