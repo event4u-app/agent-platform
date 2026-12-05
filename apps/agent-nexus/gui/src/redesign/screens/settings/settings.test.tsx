@@ -58,6 +58,8 @@ const ipcMock = vi.hoisted(() => ({
   getProtectionDefault: vi.fn(),
   setProtectionDefault: vi.fn(),
   setProtectionWaitAll: vi.fn(),
+  privacyStatus: vi.fn(),
+  privacyRearm: vi.fn(),
 }));
 
 vi.mock("../../../ipc.js", async (orig) => ({ ...(await orig<typeof import("../../../ipc.js")>()), ...ipcMock }));
@@ -169,6 +171,7 @@ beforeEach(() => {
   ipcMock.getProtectionDefault.mockResolvedValue({ enabled: true, thresholdPct: 98 });
   ipcMock.setProtectionDefault.mockImplementation(async (patch: object) => ({ enabled: true, thresholdPct: 98, ...patch }));
   ipcMock.setProtectionWaitAll.mockResolvedValue(undefined);
+  ipcMock.privacyStatus.mockResolvedValue({ byClass: {}, sessionText: [], hits: [], quarantine: { total: 0, stores: {} } });
 });
 afterEach(() => {
   cleanup();

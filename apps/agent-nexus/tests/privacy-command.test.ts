@@ -71,6 +71,13 @@ test("guard column: a named guard, or none with the reason", () => {
   assert.deepEqual(r.totals, { stores: 5, written: 4, guarded: 2, unguarded: 2, by_privacy: { secret: 1, personal: 3, public: 1 } });
 });
 
+test("a row's session_text reaches its store line; a row without it is false", () => {
+  const withText: Manifest = { ...FIXTURE, stores: FIXTURE.stores.map((s) => (s.name === "activity" ? { ...s, session_text: true } : s)) };
+  const r = privacyReport(withText, {}, { stores: {}, total: 0 }, PRODUCT);
+  assert.deepEqual(r.stores.filter((s) => s.session_text).map((s) => s.name), ["activity"]);
+  assert.ok(r.stores.every((s) => typeof s.session_text === "boolean"));
+});
+
 test("human output of a small manifest, with hits and a held quarantine (snapshot)", () => {
   const hits = { activity: { count: 3, categories: { "aws-access-key": 2, "github-pat": 1 }, last: "2026-12-05T10:00:00.000Z" }, "hook-events": { count: 1, categories: { jwt: 1 }, last: "" } };
   const r = privacyReport(FIXTURE, hits, { stores: { activity: 2 }, total: 2 }, PRODUCT);

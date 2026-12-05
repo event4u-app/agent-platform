@@ -30,6 +30,7 @@ import { useAS } from "../../../vm/store.js";
 import { ShareButtons } from "../star-ask-banner.js";
 import { openExternal } from "../tools.js";
 import { usePref, useRun } from "./prefs.js";
+import { StoredDataGroup } from "./privacy.js";
 import { WithReason } from "./shared.js";
 
 const IS_DEV = import.meta.env.DEV;
@@ -197,6 +198,8 @@ export function GeneralSettings({ appearance = true }: { appearance?: boolean } 
           />
         </SettingRow>
       </SettingGroup>
+
+      <StoredDataGroup />
 
       <SettingGroup title={t("settings.general.developer")}>
         <SettingRow

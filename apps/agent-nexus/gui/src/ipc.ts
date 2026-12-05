@@ -1832,6 +1832,57 @@ export async function setPaceSuggest(on: boolean): Promise<void> {
   await runCli(["pace", on ? "on" : "off"]);
 }
 
+/** What `privacy status --json` says, cut to what Settings › General shows:
+ *  store counts per class, the stores that keep text out of a session, the
+ *  credential check's hit counts and what the quarantine holds. Store names
+ *  and numbers only — the report has no content and no resolved path. */
+export interface PrivacyStatus {
+  byClass: Record<string, number>;
+  sessionText: { name: string; privacy: string }[];
+  hits: { store: string; count: number }[];
+  quarantine: { total: number; stores: Record<string, number> };
+}
+
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const counts = (v: unknown): Record<string, number> =>
+  v && typeof v === "object" ? Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, n]) => [k, num(n)])) : {};
+
+export function parsePrivacyStatus(o: unknown): PrivacyStatus {
+  const r = (o && typeof o === "object" ? o : {}) as Record<string, unknown>;
+  const stores = Array.isArray(r.stores) ? (r.stores as Record<string, unknown>[]) : [];
+  const totals = (r.totals ?? {}) as Record<string, unknown>;
+  const quarantine = (r.quarantine ?? {}) as Record<string, unknown>;
+  return {
+    byClass: counts(totals.by_privacy),
+    sessionText: stores
+      .filter((s) => s.session_text === true && typeof s.name === "string")
+      .map((s) => ({ name: s.name as string, privacy: typeof s.privacy === "string" ? s.privacy : "" })),
+    hits: (Array.isArray(r.hits) ? (r.hits as Record<string, unknown>[]) : [])
+      .filter((h) => typeof h.store === "string")
+      .map((h) => ({ store: h.store as string, count: num(h.count) })),
+    quarantine: { total: num(quarantine.total), stores: counts(quarantine.stores) },
+  };
+}
+
+export async function privacyStatus(): Promise<PrivacyStatus> {
+  return parsePrivacyStatus(JSON.parse(await runCli(["privacy", "status", "--json"])));
+}
+
+/** `privacy rearm --json`: runs the credential check over what the quarantine
+ *  holds. A check that still fails exits 1 with its answer on stdout, so the
+ *  answer is read before the exit code. */
+export async function privacyRearm(): Promise<{ working: boolean; replayed: number; refused: number; superseded: number; held: number }> {
+  const out = await cli(["privacy", "rearm", "--json"]).execute();
+  let o: Record<string, unknown> | null = null;
+  try {
+    o = JSON.parse(out.stdout.trim().split("\n").pop() ?? "");
+  } catch {
+    o = null;
+  }
+  if (!o || typeof o !== "object") throw new Error(out.stderr || "agent-nexus privacy rearm failed");
+  return { working: o.working === true, replayed: num(o.replayed), refused: num(o.refused), superseded: num(o.superseded), held: num(o.held) };
+}
+
 /** How a start with no folder rule picks its account (`strategy`):
  *  `balance` spreads starts, `fill` uses the preferred account up first,
  *  `default` always takes it, `ask` lets the person choose. */

@@ -921,7 +921,7 @@
       "hosts": "claude-desktop",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Claude Desktop's own data folder, plus its MCP config merged across profiles; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged; whether it covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): Claude Desktop's own data folder, plus its MCP config merged across profiles; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         "claude_desktop_config.json",
@@ -947,7 +947,7 @@
       "hosts": "claude-desktop",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Claude Desktop's session metadata, moved between profiles; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged; whether it covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): Claude Desktop's session metadata, moved between profiles; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         "claude-code-sessions"
@@ -1010,7 +1010,7 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): import copies the provider's whole config dir, .credentials.json included if present; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged; whether it covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): import copies the provider's whole config dir, .credentials.json included if present; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         ".claude"
@@ -1038,7 +1038,7 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Claude Code's account file: email, trusted paths, MCP; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged; whether it covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): Claude Code's account file: email, trusted paths, MCP; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         ".claude.json"
@@ -1160,7 +1160,7 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Claude Code's settings file; Switch writes hook and switch keys and keeps the provider's env values; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged; whether it covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): Claude Code's settings file; Switch writes hook and switch keys and keeps the provider's env values; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         "settings.json"
@@ -1207,7 +1207,7 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): a byte copy of the provider's settings file before the first change; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged; whether it covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): a byte copy of the provider's settings file before the first change; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         ".pre-claude-settings"
@@ -1231,7 +1231,7 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): links into the share source; prompt history and transcripts become shared across accounts; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged; whether it covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): links into the share source; prompt history and transcripts become shared across accounts; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         ".agent-switch-shared.json"
@@ -1254,7 +1254,7 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): the profile's own prompt history moved aside before sharing; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged; whether it covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): the profile's own prompt history moved aside before sharing; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         ".pre-share"
@@ -1323,7 +1323,7 @@
       "hosts": "claude, codex",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): transcripts moved between profiles into the provider's own projects folder; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged; whether it covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): transcripts moved between profiles into the provider's own projects folder; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         "projects"
@@ -1370,7 +1370,7 @@
       "hosts": "codex",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Codex's own config: project trust entries; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged; whether it covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): Codex's own config: project trust entries; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         "config.toml"
@@ -1462,7 +1462,7 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Claude Code's prompt history, merged from every sharing profile; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged; whether it covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): Claude Code's prompt history, merged from every sharing profile; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         "history.jsonl",
@@ -1518,7 +1518,7 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Claude Code's global settings, written only through a profile settings file symlinked to it; writeGlobal (claude-settings.ts:379) has no caller; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged; whether it covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): Claude Code's global settings, written only through a profile settings file symlinked to it; writeGlobal (claude-settings.ts:379) has no caller; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         "settings.json"

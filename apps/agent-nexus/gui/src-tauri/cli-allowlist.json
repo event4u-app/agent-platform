@@ -187,6 +187,8 @@
     { "id": "link-executor", "windows": ["main"], "args": ["link", "executor", { "v": "ID" }] },
     { "id": "pace-status", "windows": ["main"], "args": ["pace", "status", "--json"] },
     { "id": "pace-set", "windows": ["main"], "args": ["pace", { "one": ["on", "off"] }] },
+    { "id": "privacy-status", "windows": ["main"], "args": ["privacy", "status", "--json"] },
+    { "id": "privacy-rearm", "windows": ["main"], "args": ["privacy", "rearm", "--json"] },
     { "id": "strategy-status", "windows": ["main"], "args": ["strategy", "status", "--provider", { "v": "PROVIDER" }, "--json"] },
     { "id": "strategy-set", "windows": ["main"], "args": ["strategy", { "one": ["balance", "fill", "default", "ask"] }, "--provider", { "v": "PROVIDER" }] },
     { "id": "auto-reset-status", "windows": ["main"], "args": ["auto-reset", "status", "--json"] },

@@ -18,6 +18,8 @@ export type ManifestRow = {
   read_only?: boolean;
   writer?: string[];
   guard?: string | { reason: string };
+  /** The store keeps text that came out of a session (prompts, transcripts, titles, summaries, messages). */
+  session_text?: boolean;
 };
 export type Manifest = { product: string; stores: ManifestRow[] };
 export type GuardHits = Record<string, { count: number; categories: Record<string, number>; last: string }>;
@@ -32,6 +34,8 @@ export type StoreLine = {
   /** "secret-guard", or "none: <reason>". */
   guard: string;
   status: string;
+  /** The row's `session_text`: the store keeps text that came out of a session. */
+  session_text: boolean;
 };
 
 export type PrivacyReport = {
@@ -69,7 +73,7 @@ const byClass = (a: { privacy: string; name: string }, b: { privacy: string; nam
 export function privacyReport(manifest: Manifest, hits: GuardHits, quarantine: QuarantineState, cli: string): PrivacyReport {
   const stores: StoreLine[] = manifest.stores.map((r) => {
     const written = isWritten(r);
-    return { name: r.name, path: r.path, privacy: r.privacy, owner: r.owner, root: r.root ?? "repo", written, guard: guardOf(r, written), status: r.status };
+    return { name: r.name, path: r.path, privacy: r.privacy, owner: r.owner, root: r.root ?? "repo", written, guard: guardOf(r, written), status: r.status, session_text: r.session_text === true };
   }).sort(byClass);
   const unguarded = manifest.stores
     .filter((r) => isWritten(r) && typeof r.guard !== "string")

@@ -7,8 +7,8 @@ before a release tag. The platform declares; each product enforces (privacy
 roadmap D1). There is no central store.
 
 The row shape is agent-config's source registry
-(`apps/agent-config/src/config/source-registry.json`) plus three fields:
-`root`, `guard` and `markers`. agent-config's registry parses as a manifest
+(`apps/agent-config/src/config/source-registry.json`) plus four fields:
+`root`, `guard`, `markers` and `session_text`. agent-config's registry parses as a manifest
 unchanged; it stays outside the check by name until agent-config's writer
 freeze (`road-to-agent-config-in-the-platform.md` 6.2, privacy step 1.5).
 
@@ -51,6 +51,7 @@ freeze (`road-to-agent-config-in-the-platform.md` 6.2, privacy step 1.5).
 | `read_only` | no | `true` for a store the product reads and never writes |
 | `guard` | for a written row | the name of the guard every writer passes (`secret-guard`), or `{ "reason": "…" }` saying why none is needed or when it arrives |
 | `markers` | no | string literals that name the store in source code; the writer scan looks for them. Default: the row's `path` |
+| `session_text` | no | `true` for a store that keeps text out of a session at rest: prompts, transcripts, session titles or summaries, tool-call summaries, messages, files dropped into a chat, screenshots. A store that holds only ids, folders, numbers or the product's own fixed text leaves it out. `privacy status --json` carries it on each store; the desktop app lists these stores |
 | `note` | no | anything a reader needs |
 
 ## What the check refuses

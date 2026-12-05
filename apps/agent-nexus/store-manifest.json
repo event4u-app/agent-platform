@@ -252,6 +252,7 @@
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
+      "session_text": true,
       "markers": [
         "swarms.json"
       ],
@@ -276,6 +277,7 @@
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
+      "session_text": true,
       "markers": [
         "notifications.json"
       ],
@@ -1042,6 +1044,7 @@
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
+      "session_text": true,
       "markers": [
         "attention.json"
       ],
@@ -1440,6 +1443,7 @@
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
+      "session_text": true,
       "markers": [
         "pending"
       ],
@@ -1485,6 +1489,7 @@
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
+      "session_text": true,
       "markers": [
         "attachments"
       ],
@@ -1510,6 +1515,7 @@
       "guard": {
         "reason": "none by design: a verbatim copy of the provider's own transcript, session folder and file history (src/library.ts copyTree, checked against the original by SHA-256), in the same OS account that already holds the original. Redacting the copy would break the hash check and corrupt the record a kept session is restored from; manifest.json holds key, hash, size, time and source paths only. The open issue here is retention and the missing delete path (finding 4), not the guard."
       },
+      "session_text": true,
       "markers": [
         "vault",
         "transcript.jsonl"
@@ -1747,6 +1753,7 @@
       "guard": {
         "reason": "a credential by design (browser cookies written by the browser itself): the guard would refuse its purpose; owner-only permissions"
       },
+      "session_text": true,
       "markers": [
         "browser"
       ],
@@ -1867,7 +1874,7 @@
       "hosts": "claude-desktop",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Claude Desktop's own data folder, plus its MCP config merged across profiles; Nexus copies or merges the provider's bytes and authors no text. Whether 2.2 covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): Claude Desktop's own data folder, plus its MCP config merged across profiles; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         "claude_desktop_config.json",
@@ -1893,11 +1900,12 @@
       "hosts": "claude-desktop",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Claude Desktop's session metadata, moved between profiles; Nexus copies or merges the provider's bytes and authors no text. Whether 2.2 covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): Claude Desktop's session metadata, moved between profiles; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         "claude-code-sessions"
-      ]
+      ],
+      "session_text": true
     },
     {
       "name": "import-copy",
@@ -1916,8 +1924,9 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): import copies the provider's whole config dir; import stays unchanged under 2.2/2.3; Nexus copies or merges the provider's bytes and authors no text. Whether 2.2 covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): import copies the provider's whole config dir; import stays unchanged under 2.2/2.3; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
+      "session_text": true,
       "markers": [
         ".claude"
       ],
@@ -1946,7 +1955,7 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Claude Code's account file: email, org, trusted paths; Nexus copies or merges the provider's bytes and authors no text. Whether 2.2 covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): Claude Code's account file: email, org, trusted paths; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         ".claude.json"
@@ -2089,7 +2098,7 @@
       "hosts": "codex",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Codex's own config: project trust entries; Nexus copies or merges the provider's bytes and authors no text. Whether 2.2 covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): Codex's own config: project trust entries; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         "config.toml"
@@ -2141,7 +2150,7 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Claude Code's settings file; Nexus writes hook, statusLine and switch keys and keeps the provider's env values; Nexus copies or merges the provider's bytes and authors no text. Whether 2.2 covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): Claude Code's settings file; Nexus writes hook, statusLine and switch keys and keeps the provider's env values; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         "settings.json"
@@ -2211,7 +2220,7 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): a byte copy of the provider's settings file before the first change; Nexus copies or merges the provider's bytes and authors no text. Whether 2.2 covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): a byte copy of the provider's settings file before the first change; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         ".pre-claude-settings"
@@ -2261,7 +2270,7 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): links into the share source; prompt history and transcripts become shared across accounts; Nexus copies or merges the provider's bytes and authors no text. Whether 2.2 covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): links into the share source; prompt history and transcripts become shared across accounts; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         ".agent-switch-shared.json"
@@ -2284,8 +2293,9 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): the profile's own prompt history moved aside before sharing; Nexus copies or merges the provider's bytes and authors no text. Whether 2.2 covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): the profile's own prompt history moved aside before sharing; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
+      "session_text": true,
       "markers": [
         ".pre-share"
       ]
@@ -2355,6 +2365,7 @@
       "hosts": "claude",
       "status": "active",
       "guard": "secret-guard",
+      "session_text": true,
       "markers": [
         "handoff"
       ],
@@ -2379,6 +2390,7 @@
       "guard": {
         "reason": "none by design: the provider's own transcript and checkpoint folder are moved (renamed) into the trash inside the same provider config folder (src/sessions.ts deleteSession) so restore can move them back unchanged; editing them would corrupt the record. manifest.json holds id, project folder, a flag and a time only."
       },
+      "session_text": true,
       "markers": [
         ".agent-switch-trash"
       ],
@@ -2401,8 +2413,9 @@
       "hosts": "claude, codex",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): transcripts moved between profiles into the provider's own projects folder; Nexus copies or merges the provider's bytes and authors no text. Whether 2.2 covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): transcripts moved between profiles into the provider's own projects folder; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
+      "session_text": true,
       "markers": [
         ".agent-title.json"
       ]
@@ -2480,7 +2493,7 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Claude Code's global settings file; Nexus copies or merges the provider's bytes and authors no text. Whether 2.2 covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): Claude Code's global settings file; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         "settings.json"
@@ -2503,8 +2516,9 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Claude Code's prompt history, merged from every sharing profile; Nexus copies or merges the provider's bytes and authors no text. Whether 2.2 covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): Claude Code's prompt history, merged from every sharing profile; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
+      "session_text": true,
       "markers": [
         "history.jsonl",
         ".agent-switch-merge"
@@ -2530,11 +2544,12 @@
       "hosts": "claude-desktop, macos",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Claude Desktop's own folder as copy or move target; Nexus copies or merges the provider's bytes and authors no text. Whether 2.2 covers moved provider bytes is open"
+        "reason": "the provider's own store (T9): Claude Desktop's own folder as copy or move target; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
       },
       "markers": [
         "claude_desktop_config.mcp.json"
-      ]
+      ],
+      "session_text": true
     },
     {
       "name": "ac-spawn-log",
@@ -2872,6 +2887,7 @@
       "guard": {
         "reason": "none possible: PNG bytes only (gui/src-tauri/src/image_save.rs refuses anything without the PNG signature), named by a hash of the content; the text detector cannot read pixels. Text visible in a marked-up screenshot is not scanned."
       },
+      "session_text": true,
       "markers": [
         "edited-images"
       ],
@@ -2919,6 +2935,7 @@
       "hosts": "macos (webview data dir elsewhere)",
       "status": "active",
       "guard": "secret-guard",
+      "session_text": true,
       "markers": [
         "localStorage"
       ],
@@ -3004,6 +3021,7 @@
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
+      "session_text": true,
       "markers": [
         "inbox.jsonl"
       ],
