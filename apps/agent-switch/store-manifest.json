@@ -1,0 +1,1901 @@
+{
+  "$comment": "Where Agent Switch stores data (docs/contracts/store-manifest.md). Source: privacy store inventory 2026-12-05 (privacy roadmap 0.3); one row per path. Home paths assume the default root ~/.agent-switch, which $AGENT_SWITCH_HOME moves and Agent Nexus shares; <provider>/<name> is a profile, .../config its CLAUDE_CONFIG_DIR / CODEX_HOME. Locks and atomic-write temps beside a file carry its row. Switch writes no per-repository path (inventory SW-F). Writers of free text call secret-guard through src/store-guard.ts (privacy 2.3); a row with a reason says why its writer cannot or need not.",
+  "product": "agent-switch",
+  "scan_dirs": [
+    "src",
+    "gui/src-tauri/src"
+  ],
+  "reviewed_not_writers": [
+    {
+      "file": "src/daemon.ts",
+      "root": "state.json",
+      "reason": "writes daemon-state.json (row daemon-state), whose name contains the marker state.json; never writes the root state.json"
+    },
+    {
+      "file": "src/replace.ts",
+      "root": "daemon.pid",
+      "reason": "reads daemon.pid only (into a local named text); the scan joins that name to the shared write(file, text) primitive at replace.ts:955-959, which replace uses for replace.json, replace-copies, active-cli, owner.json, gui-settings.json, service-manifest.json, the service plist/unit and hook settings, never daemon.pid"
+    },
+    {
+      "file": "src/commands/takeover.ts",
+      "root": "projects",
+      "reason": "writes codex config.toml (row codex-config), whose [projects.<path>] trust tables contain the marker projects; moves no transcript"
+    },
+    {
+      "file": "src/commands/profiles.ts",
+      "root": "browser",
+      "reason": "writes browsers/<id> wrapper scripts (row browser-wrappers), whose literal contains the marker browser; the Playwright profile folder is created by commands/desktop.ts"
+    },
+    {
+      "file": "src/rebind.ts",
+      "root": "quarantine",
+      "reason": "writes <credential>.rebind-quarantine (its own row, whose marker .rebind-quarantine contains the marker quarantine); never writes the guard's quarantine folder"
+    }
+  ],
+  "stores": [
+    {
+      "name": "root",
+      "path": ".agent-switch/",
+      "root": "home",
+      "format": "directory (0700)",
+      "writer": [
+        "src/profiles.ts",
+        "src/service.ts",
+        "src/launchers.ts",
+        "gui/src-tauri/src/pty.rs"
+      ],
+      "readers": [
+        "src/profiles.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a container directory and the GUI terminal's working directory; no free text from a person or a session"
+      },
+      "markers": [],
+      "note": "A container: every file beneath has its own row, so it carries no marker. Shared with Agent Nexus; $AGENT_SWITCH_HOME overrides the location."
+    },
+    {
+      "name": "state",
+      "path": ".agent-switch/state.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/profiles.ts"
+      ],
+      "readers": [
+        "src/profiles.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "active profiles, labels, colours and switches the product sets; no free text from a person or a session"
+      },
+      "markers": [
+        "state.json"
+      ]
+    },
+    {
+      "name": "layout-marker",
+      "path": ".agent-switch/.layout-v2",
+      "root": "home",
+      "format": "text marker",
+      "writer": [
+        "src/profiles.ts"
+      ],
+      "readers": [
+        "src/profiles.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a migration marker; no free text from a person or a session"
+      },
+      "markers": [
+        ".layout-v2"
+      ]
+    },
+    {
+      "name": "mappings",
+      "path": ".agent-switch/mappings.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/mappings.ts"
+      ],
+      "readers": [
+        "src/mappings.ts",
+        "src/replace.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "entries go on profile remove; uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "folder rules: absolute paths and profile ids; Nexus remote bindings are carried through unchanged; no free text from a person or a session"
+      },
+      "markers": [
+        "mappings.json"
+      ],
+      "note": "Carries Nexus's remotes (finding 3 is a Nexus write)."
+    },
+    {
+      "name": "protection",
+      "path": ".agent-switch/protection.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/protection.ts"
+      ],
+      "readers": [
+        "src/protection.ts",
+        "src/replace.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "entries go on profile remove; uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "per-profile limit policy: numbers and switches; no free text from a person or a session"
+      },
+      "markers": [
+        "protection.json"
+      ]
+    },
+    {
+      "name": "pools",
+      "path": ".agent-switch/pools.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/pools.ts"
+      ],
+      "readers": [
+        "src/pools.ts",
+        "src/replace.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "pools.json"
+      ],
+      "note": "Finding 3: names were stored verbatim (sweep: pool name stored as typed). createPool and renamePool refuse a name with a credential (privacy 2.3, D7)."
+    },
+    {
+      "name": "gui-settings",
+      "path": ".agent-switch/gui-settings.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/gui-settings.ts",
+        "src/replace.ts"
+      ],
+      "readers": [
+        "src/gui-settings.ts"
+      ],
+      "privacy": "public",
+      "owner": "user",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "GUI preferences and autostart; no free text from a person or a session"
+      },
+      "markers": [
+        "gui-settings.json"
+      ]
+    },
+    {
+      "name": "telemetry-config",
+      "path": ".agent-switch/telemetry-config.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/notify.ts"
+      ],
+      "readers": [
+        "src/notify.ts"
+      ],
+      "privacy": "public",
+      "owner": "user",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "alert thresholds; no free text from a person or a session"
+      },
+      "markers": [
+        "telemetry-config.json"
+      ]
+    },
+    {
+      "name": "follow",
+      "path": ".agent-switch/follow.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/follow.ts"
+      ],
+      "readers": [
+        "src/follow.ts",
+        "src/replace.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "follow relations and records; no free text from a person or a session"
+      },
+      "markers": [
+        "follow.json"
+      ]
+    },
+    {
+      "name": "rebind-arms",
+      "path": ".agent-switch/rebind-arms.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/rebind-arm.ts"
+      ],
+      "readers": [
+        "src/rebind-arm.ts",
+        "src/replace.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "armed moves: profile ids and times; no free text from a person or a session"
+      },
+      "markers": [
+        "rebind-arms.json"
+      ]
+    },
+    {
+      "name": "rebind-registry",
+      "path": ".agent-switch/.agent-switch-rebind-registry.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/rebind.ts"
+      ],
+      "readers": [
+        "src/rebind.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "which profiles are lent; no free text from a person or a session"
+      },
+      "markers": [
+        ".agent-switch-rebind-registry.json"
+      ]
+    },
+    {
+      "name": "cswap-numbers",
+      "path": ".agent-switch/cswap-numbers.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/cswap-list.ts"
+      ],
+      "readers": [
+        "src/cswap-list.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "account numbers the product assigns; no free text from a person or a session"
+      },
+      "markers": [
+        "cswap-numbers.json"
+      ]
+    },
+    {
+      "name": "active-cli",
+      "path": ".agent-switch/active-cli",
+      "root": "home",
+      "format": "text path",
+      "writer": [
+        "src/commands/profiles.ts",
+        "src/replace.ts"
+      ],
+      "readers": [
+        "src/commands/profiles.ts",
+        "src/replace.ts"
+      ],
+      "privacy": "public",
+      "owner": "user",
+      "delete_path": "src/replace.ts; uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "the active CLI's path; no free text from a person or a session"
+      },
+      "markers": [
+        "active-cli"
+      ]
+    },
+    {
+      "name": "notifications",
+      "path": ".agent-switch/notifications.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/notifications.ts"
+      ],
+      "readers": [
+        "src/notifications.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "ring of 25; uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "notifications.json"
+      ],
+      "note": "Finding 1 closed (privacy 2.3): appendNotification is the one entry for the daemon, hook events and the app's `notify`, none of which can be asked, so title and message pass cleanJson (redacted, D9; held in quarantine while the guard is broken). Every write goes through a 0600 temp and a rename, so a file written earlier with the default umask is tightened on the next write."
+    },
+    {
+      "name": "activity",
+      "path": ".agent-switch/activity.jsonl",
+      "root": "home",
+      "format": "jsonl",
+      "writer": [
+        "src/activity.ts"
+      ],
+      "readers": [
+        "src/activity.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "trimmed to 2000 lines; uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "activity.jsonl"
+      ],
+      "note": "Every entry passes the product's redactSecrets and then cleanJson; an entry held while the guard is broken is appended by the onRearm replay."
+    },
+    {
+      "name": "picks",
+      "path": ".agent-switch/picks.jsonl",
+      "root": "home",
+      "format": "jsonl",
+      "writer": [
+        "src/picks.ts"
+      ],
+      "readers": [
+        "src/picks.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "trimmed to 500 lines; uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "routing decisions: profile ids and folder paths; no free text from a person or a session"
+      },
+      "markers": [
+        "picks.jsonl"
+      ]
+    },
+    {
+      "name": "hook-events",
+      "path": ".agent-switch/events/<provider>-<profile>.jsonl",
+      "root": "home",
+      "format": "jsonl",
+      "writer": [
+        "src/hooks.ts"
+      ],
+      "readers": [
+        "src/hooks.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "ring of 500; outlives profile remove; uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "hook events: ids and event types; no free text from a person or a session"
+      },
+      "markers": [
+        "events"
+      ]
+    },
+    {
+      "name": "daemon-pid",
+      "path": ".agent-switch/daemon.pid",
+      "root": "home",
+      "format": "text pid",
+      "writer": [
+        "src/daemon.ts"
+      ],
+      "readers": [
+        "src/daemon.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "removed by the daemon on exit (src/daemon.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a process id; no free text from a person or a session"
+      },
+      "markers": [
+        "daemon.pid"
+      ]
+    },
+    {
+      "name": "daemon-state",
+      "path": ".agent-switch/daemon-state.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/daemon.ts"
+      ],
+      "readers": [
+        "src/daemon.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "usage and context snapshots and the last error code; no free text from a person or a session"
+      },
+      "markers": [
+        "daemon-state.json"
+      ]
+    },
+    {
+      "name": "daemon-log",
+      "path": ".agent-switch/daemon.log",
+      "root": "home",
+      "format": "text log (+ daemon.log.1)",
+      "writer": [
+        "src/service.ts"
+      ],
+      "readers": [
+        "src/service.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "rotated once at 1 MB (src/service.ts); uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "the daemon's stdout and stderr redirected into the file by the OS: launchd's StandardOutPath/StandardErrorPath in the plist service.ts writes (macOS), and the descriptor `daemon start` opens and hands to the child (service.ts serviceStart); the systemd unit and the Windows task do not redirect into it. No product code writes the file through a call the guard can sit in front of; the daemon's own log lines pass cleanForStore before they reach stdout (src/daemon.ts runDaemon), while a Node crash trace or another module's print reaches the file unguarded"
+      },
+      "markers": [
+        "daemon.log"
+      ],
+      "note": "Written by the service manager or by the descriptor serviceStart opens, and rotated by service.ts."
+    },
+    {
+      "name": "service-manifest",
+      "path": ".agent-switch/service-manifest.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/service.ts",
+        "src/replace.ts"
+      ],
+      "readers": [
+        "src/service.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "service uninstall (src/service.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "the service label and unit paths; no free text from a person or a session"
+      },
+      "markers": [
+        "service-manifest.json"
+      ]
+    },
+    {
+      "name": "launchers-manifest",
+      "path": ".agent-switch/launchers.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/launchers.ts"
+      ],
+      "readers": [
+        "src/launchers.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "launcher paths per profile; no free text from a person or a session"
+      },
+      "markers": [
+        "launchers.json"
+      ]
+    },
+    {
+      "name": "tmux-sessions",
+      "path": ".agent-switch/tmux-sessions.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/tmux.ts"
+      ],
+      "readers": [
+        "src/tmux.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "an entry goes on forget (src/tmux.ts); uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "tmux session names the product generates; no free text from a person or a session"
+      },
+      "markers": [
+        "tmux-sessions.json"
+      ]
+    },
+    {
+      "name": "switch-requests",
+      "path": ".agent-switch/switch-requests/<id>.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/link/requests.ts"
+      ],
+      "readers": [
+        "src/link/requests.ts",
+        "src/link/store.ts",
+        "src/replace.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "after 7 days (src/link/requests.ts); uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "switch-requests"
+      ],
+      "note": "decide refuses a credential in the caller's words (--by, --executed, target; D7); finish redacts the executor's output line in outcome.detail and resume (D9), and while the guard is broken finishes the request with no detail."
+    },
+    {
+      "name": "freshen-stamps",
+      "path": ".agent-switch/freshen/<sha12>",
+      "root": "home",
+      "format": "text timestamp",
+      "writer": [
+        "src/token-freshen.ts"
+      ],
+      "readers": [
+        "src/token-freshen.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "the last refresh time; no free text from a person or a session"
+      },
+      "markers": [
+        "freshen"
+      ]
+    },
+    {
+      "name": "cc-contract-cache",
+      "path": ".agent-switch/.cc-contract-cache.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/cc-contract.ts"
+      ],
+      "readers": [
+        "src/cc-contract.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a binary check cache; no free text from a person or a session"
+      },
+      "markers": [
+        ".cc-contract-cache.json"
+      ]
+    },
+    {
+      "name": "browser-wrappers",
+      "path": ".agent-switch/browsers/<id>",
+      "root": "home",
+      "format": "shell script (0700)",
+      "writer": [
+        "src/commands/profiles.ts"
+      ],
+      "readers": [
+        "src/commands/profiles.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a $BROWSER wrapper script the product generates; no free text from a person or a session"
+      },
+      "markers": [
+        "browsers"
+      ]
+    },
+    {
+      "name": "gui-cache",
+      "path": ".agent-switch/gui/<version>/agent-switch.app",
+      "root": "home",
+      "format": "app bundle (+ app.tar.gz)",
+      "writer": [
+        "src/gui-launch.ts"
+      ],
+      "readers": [
+        "src/gui-launch.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "the current version is replaced (src/gui-launch.ts); old versions never; uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a downloaded program; no free text from a person or a session"
+      },
+      "markers": [
+        "gui"
+      ]
+    },
+    {
+      "name": "owner",
+      "path": ".agent-switch/owner.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/ownership.ts",
+        "src/replace.ts"
+      ],
+      "readers": [
+        "src/ownership.ts",
+        "src/replace.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "which product owns the root; no free text from a person or a session"
+      },
+      "markers": [
+        "owner.json"
+      ]
+    },
+    {
+      "name": "replace-intent",
+      "path": ".agent-switch/replace.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/ownership.ts",
+        "src/replace.ts"
+      ],
+      "readers": [
+        "src/replace.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "src/replace.ts on finish, abort or recover",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a replace intent and file digests; no free text from a person or a session"
+      },
+      "markers": [
+        "replace.json"
+      ]
+    },
+    {
+      "name": "replace-copies",
+      "path": ".agent-switch/replace-copies/<id>/<n>-<base>",
+      "root": "home",
+      "format": "file copies",
+      "writer": [
+        "src/replace.ts"
+      ],
+      "readers": [
+        "src/replace.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "src/replace.ts on finish or abort",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "pre-change copies of hook settings and service files the product itself wrote; no free text from a person or a session"
+      },
+      "markers": [
+        "replace-copies"
+      ]
+    },
+    {
+      "name": "replace-lock",
+      "path": ".agent-switch/replace.lock",
+      "root": "home",
+      "format": "lock",
+      "writer": [
+        "src/replace.ts"
+      ],
+      "readers": [
+        "src/replace.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "src/replace.ts on release",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a lock: pid and time; no free text from a person or a session"
+      },
+      "markers": [
+        "replace.lock"
+      ]
+    },
+    {
+      "name": "profile-dir",
+      "path": ".agent-switch/<provider>/<name>/",
+      "root": "home",
+      "format": "directory",
+      "writer": [
+        "src/profiles.ts",
+        "src/commands/profiles.ts"
+      ],
+      "readers": [
+        "src/profiles.ts",
+        "src/commands/profiles.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "profile remove (src/commands/profiles.ts); uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [],
+      "note": "A container: the files beneath carry their own rows. Finding 3: names were stored verbatim (sweep: name text in the path). add, import and rename refuse a name with a credential before a folder is created or moved (privacy 2.3, D7); the credential seeding of import and rebind is unchanged (T9)."
+    },
+    {
+      "name": "shared-login-marker",
+      "path": ".agent-switch/<provider>/<name>/shares-default-login",
+      "root": "home",
+      "format": "text marker",
+      "writer": [
+        "src/profiles.ts"
+      ],
+      "readers": [
+        "src/profiles.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "profile remove",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a marker; no free text from a person or a session"
+      },
+      "markers": [
+        "shares-default-login"
+      ]
+    },
+    {
+      "name": "usage-history",
+      "path": ".agent-switch/<provider>/<name>/usage-history.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/history.ts",
+        "src/daemon.ts",
+        "src/commands/usage.ts"
+      ],
+      "readers": [
+        "src/history.ts",
+        "src/link/ops.ts",
+        "src/commands/shared.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "profile remove",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "usage samples: numbers and times; no free text from a person or a session"
+      },
+      "markers": [
+        "usage-history.json"
+      ]
+    },
+    {
+      "name": "usage-latest",
+      "path": ".agent-switch/<provider>/<name>/usage-latest.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/history.ts"
+      ],
+      "readers": [
+        "src/history.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "profile remove",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "the last usage sample; no free text from a person or a session"
+      },
+      "markers": [
+        "usage-latest.json"
+      ]
+    },
+    {
+      "name": "browser-profile",
+      "path": ".agent-switch/<provider>/<name>/browser/",
+      "root": "home",
+      "format": "Playwright Chromium profile",
+      "writer": [
+        "src/commands/desktop.ts"
+      ],
+      "readers": [
+        "src/profiles.ts"
+      ],
+      "privacy": "secret",
+      "owner": "machine",
+      "delete_path": "profile remove; uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a credential by design (claude.ai cookies written by the browser itself): the guard would refuse its purpose; owner-only permissions"
+      },
+      "markers": [
+        "browser"
+      ],
+      "note": "Web chat caches can hold session text."
+    },
+    {
+      "name": "desktop-data",
+      "path": ".agent-switch/<provider>/<name>/gui/<appId>/",
+      "root": "home",
+      "format": "Claude Desktop user data + claude_desktop_config*.json (default umask), .pre-follow/.pre-copy backups, extensions",
+      "writer": [
+        "src/commands/desktop.ts",
+        "src/follow.ts",
+        "src/desktop-settings.ts"
+      ],
+      "readers": [
+        "src/apps.ts"
+      ],
+      "privacy": "secret",
+      "owner": "user",
+      "delete_path": "follow undo (src/follow.ts); backups never; profile remove",
+      "hosts": "claude-desktop",
+      "status": "active",
+      "guard": {
+        "reason": "the provider's own store (T9): Claude Desktop's own data folder, plus its MCP config merged across profiles; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
+      },
+      "markers": [
+        "claude_desktop_config.json",
+        ".pre-follow",
+        ".pre-copy"
+      ],
+      "note": "MCP env values can hold credentials; written with the default umask. Backups are never deleted (finding 5)."
+    },
+    {
+      "name": "desktop-session-meta",
+      "path": ".agent-switch/<provider>/<name>/gui/claude-desktop/claude-code-sessions/<...>/local_<id>.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/desktop-sessions.ts"
+      ],
+      "readers": [
+        "src/desktop-sessions.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "the source is removed after the move (src/desktop-sessions.ts)",
+      "hosts": "claude-desktop",
+      "status": "active",
+      "guard": {
+        "reason": "the provider's own store (T9): Claude Desktop's session metadata, moved between profiles; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
+      },
+      "markers": [
+        "claude-code-sessions"
+      ]
+    },
+    {
+      "name": "nexus-host-sessions",
+      "path": ".agent-switch/host/sessions.json",
+      "root": "home",
+      "format": "json",
+      "writer": [],
+      "readers": [
+        "src/replace.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "Agent Nexus's store; Switch never writes it",
+      "hosts": "all",
+      "status": "active",
+      "read_only": true,
+      "markers": [
+        "host"
+      ],
+      "note": "Read only by replace (replace.ts); written by Agent Nexus (its row host-sessions)."
+    },
+    {
+      "name": "nexus-staging",
+      "path": ".agent-switch/staging/",
+      "root": "home",
+      "format": "directory",
+      "writer": [],
+      "readers": [
+        "src/replace.ts"
+      ],
+      "privacy": "secret",
+      "owner": "machine",
+      "delete_path": "Agent Nexus's store; Switch never writes it",
+      "hosts": "all",
+      "status": "active",
+      "read_only": true,
+      "markers": [
+        "staging"
+      ],
+      "note": "Read only by replace to refuse a replace during a staged login; written by Agent Nexus (its row staging)."
+    },
+    {
+      "name": "import-copy",
+      "path": ".agent-switch/<provider>/<name>/config/",
+      "root": "home",
+      "format": "full copy of ~/.claude",
+      "writer": [
+        "src/commands/profiles.ts"
+      ],
+      "readers": [
+        "src/commands/profiles.ts"
+      ],
+      "privacy": "secret",
+      "owner": "user",
+      "delete_path": "profile remove; uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "the provider's own store (T9): import copies the provider's whole config dir, .credentials.json included if present; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
+      },
+      "markers": [
+        ".claude"
+      ],
+      "note": "Finding 2: import copies ~/.claude wholesale, transcripts and settings env secrets included (sweep)."
+    },
+    {
+      "name": "claude-json",
+      "path": ".agent-switch/<provider>/<name>/config/.claude.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/commands/profiles.ts",
+        "src/rebind.ts",
+        "src/commands/takeover.ts"
+      ],
+      "readers": [
+        "src/commands/profiles.ts",
+        "src/rebind.ts",
+        "src/commands/takeover.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "profile remove",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "the provider's own store (T9): Claude Code's account file: email, trusted paths, MCP; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
+      },
+      "markers": [
+        ".claude.json"
+      ]
+    },
+    {
+      "name": "claude-credentials",
+      "path": ".agent-switch/<provider>/<name>/config/.credentials.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/profiles.ts",
+        "src/commands/profiles.ts"
+      ],
+      "readers": [
+        "src/credentials.ts"
+      ],
+      "privacy": "secret",
+      "owner": "user",
+      "delete_path": "profile remove",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "a credential by design (Claude Code's OAuth credential seed; copy of the provider's own credential file, the provider's store (T9)): the guard would refuse its purpose; owner-only permissions"
+      },
+      "markers": [
+        ".credentials.json"
+      ]
+    },
+    {
+      "name": "claude-credentials-moved",
+      "path": ".agent-switch/<provider>/<name>/config/.credentials.json.rebind-lent",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/rebind.ts"
+      ],
+      "readers": [
+        "src/rebind.ts"
+      ],
+      "privacy": "secret",
+      "owner": "machine",
+      "delete_path": "src/rebind.ts on return",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "a credential by design (a credential moved aside while lent): the guard would refuse its purpose; owner-only permissions"
+      },
+      "markers": [
+        ".rebind-lent"
+      ]
+    },
+    {
+      "name": "claude-credentials-quarantine",
+      "path": ".agent-switch/<provider>/<name>/config/.credentials.json.rebind-quarantine",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/rebind.ts"
+      ],
+      "readers": [
+        "src/rebind.ts"
+      ],
+      "privacy": "secret",
+      "owner": "machine",
+      "delete_path": "none today: never deleted (privacy finding 5)",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "a credential by design (a foreign credential found in a profile, set aside): the guard would refuse its purpose; owner-only permissions"
+      },
+      "markers": [
+        ".rebind-quarantine"
+      ],
+      "note": "Finding 5: never deleted, survives uninstall."
+    },
+    {
+      "name": "rebind-marker",
+      "path": ".agent-switch/<provider>/<name>/config/.agent-switch-rebind.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/rebind.ts"
+      ],
+      "readers": [
+        "src/rebind.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "src/rebind.ts on return",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "a rebind marker with the account email; no free text from a person or a session"
+      },
+      "markers": [
+        ".agent-switch-rebind.json"
+      ]
+    },
+    {
+      "name": "claude-settings",
+      "path": ".agent-switch/<provider>/<name>/config/settings.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/claude-settings.ts",
+        "src/hooks.ts",
+        "src/chat-hint.ts",
+        "src/protection.ts",
+        "src/replace.ts",
+        "src/config-transfer.ts"
+      ],
+      "readers": [
+        "src/claude-settings.ts"
+      ],
+      "privacy": "secret",
+      "owner": "user",
+      "delete_path": "profile remove",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "the provider's own store (T9): Claude Code's settings file; Switch writes hook and switch keys and keeps the provider's env values; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
+      },
+      "markers": [
+        "settings.json"
+      ],
+      "note": "Writes follow symlinks. Lock settings.json.agent-switch.lock and temp .agent-switch-<pid>.tmp beside it. The sweep hit was a copied env value (finding 2)."
+    },
+    {
+      "name": "global-settings-snapshot",
+      "path": ".agent-switch/<provider>/<name>/config/.agent-switch-global-settings.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/claude-settings.ts"
+      ],
+      "readers": [
+        "src/claude-settings.ts"
+      ],
+      "privacy": "secret",
+      "owner": "machine",
+      "delete_path": "profile remove",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "which global keys were applied (account-scoped env values are hidden); no free text from a person or a session"
+      },
+      "markers": [
+        ".agent-switch-global-settings.json"
+      ]
+    },
+    {
+      "name": "settings-first-backup",
+      "path": ".agent-switch/<provider>/<name>/config/settings.json.pre-claude-settings",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/claude-settings.ts"
+      ],
+      "readers": [
+        "src/claude-settings.ts"
+      ],
+      "privacy": "secret",
+      "owner": "machine",
+      "delete_path": "none today: never deleted (privacy finding 5)",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "the provider's own store (T9): a byte copy of the provider's settings file before the first change; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
+      },
+      "markers": [
+        ".pre-claude-settings"
+      ],
+      "note": "Finding 5."
+    },
+    {
+      "name": "share-links",
+      "path": ".agent-switch/<provider>/<name>/config/.agent-switch-shared.json",
+      "root": "home",
+      "format": "json + symlinks into the share source",
+      "writer": [
+        "src/share.ts"
+      ],
+      "readers": [
+        "src/share.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "src/share.ts unshare",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "the provider's own store (T9): links into the share source; prompt history and transcripts become shared across accounts; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
+      },
+      "markers": [
+        ".agent-switch-shared.json"
+      ]
+    },
+    {
+      "name": "history-pre-share",
+      "path": ".agent-switch/<provider>/<name>/config/history.jsonl.pre-share",
+      "root": "home",
+      "format": "jsonl (also .pre-share-<ts>)",
+      "writer": [
+        "src/share.ts"
+      ],
+      "readers": [
+        "src/share.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "none today: never deleted (privacy finding 5)",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "the provider's own store (T9): the profile's own prompt history moved aside before sharing; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
+      },
+      "markers": [
+        ".pre-share"
+      ]
+    },
+    {
+      "name": "followed-rules",
+      "path": ".agent-switch/<provider>/<name>/config/rules/",
+      "root": "home",
+      "format": "copied files (+ .pre-follow)",
+      "writer": [
+        "src/follow.ts"
+      ],
+      "readers": [
+        "src/follow.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "follow undo (src/follow.ts); .pre-follow backups never",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "rule files copied from another profile; no session text; no free text from a person or a session"
+      },
+      "markers": [
+        "rules"
+      ]
+    },
+    {
+      "name": "config-import",
+      "path": ".agent-switch/<provider>/<name>/config/<allowlisted>",
+      "root": "home",
+      "format": "settings, CLAUDE.md, skills, commands, agents",
+      "writer": [
+        "src/config-transfer.ts"
+      ],
+      "readers": [
+        "src/config-transfer.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "profile remove",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "files a person imports from their own config export on purpose; config export carries no credential by construction (T9)"
+      },
+      "markers": [
+        "DENY_SET"
+      ]
+    },
+    {
+      "name": "moved-transcripts",
+      "path": ".agent-switch/<provider>/<name>/config/projects/<dir>/<id>.jsonl",
+      "root": "home",
+      "format": "jsonl (+ checkpoints; codex rollout target)",
+      "writer": [
+        "src/sessions.ts"
+      ],
+      "readers": [
+        "src/sessions.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "the source is removed after the move (src/sessions.ts)",
+      "hosts": "claude, codex",
+      "status": "active",
+      "guard": {
+        "reason": "the provider's own store (T9): transcripts moved between profiles into the provider's own projects folder; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
+      },
+      "markers": [
+        "projects"
+      ]
+    },
+    {
+      "name": "session-trash",
+      "path": ".agent-switch/<provider>/<name>/config/.agent-switch-trash/<ts>-<id>/",
+      "root": "home",
+      "format": "transcript copy + manifest.json",
+      "writer": [
+        "src/sessions.ts"
+      ],
+      "readers": [
+        "src/sessions.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "src/sessions.ts 7-day sweep at the next delete; restore; purge",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "a verbatim move of a Claude transcript and its checkpoint folder inside the same profile's config dir (rename, or copy, verify and delete across a device boundary; src/sessions.ts moveInto): the provider already holds these bytes, and editing them would corrupt the record a restore puts back. The one file Switch composes, manifest.json, holds the session id, the encoded project folder name, a flag and a timestamp"
+      },
+      "markers": [
+        ".agent-switch-trash"
+      ],
+      "note": "Session text at rest (sweep), kept 7 days. Only Claude sessions are deleted through the trash (src/commands/sessions.ts)."
+    },
+    {
+      "name": "codex-config",
+      "path": ".agent-switch/<provider>/<name>/config/config.toml",
+      "root": "home",
+      "format": "toml",
+      "writer": [
+        "src/commands/takeover.ts"
+      ],
+      "readers": [
+        "src/commands/takeover.ts"
+      ],
+      "privacy": "project",
+      "owner": "user",
+      "delete_path": "profile remove",
+      "hosts": "codex",
+      "status": "active",
+      "guard": {
+        "reason": "the provider's own store (T9): Codex's own config: project trust entries; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
+      },
+      "markers": [
+        "config.toml"
+      ]
+    },
+    {
+      "name": "codex-auth",
+      "path": ".agent-switch/<provider>/<name>/config/auth.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/commands/profiles.ts"
+      ],
+      "readers": [
+        "src/providers.ts",
+        "src/codex-usage.ts"
+      ],
+      "privacy": "secret",
+      "owner": "user",
+      "delete_path": "profile remove",
+      "hosts": "codex",
+      "status": "active",
+      "guard": {
+        "reason": "a credential by design (the Codex credential; the provider's store (T9)): the guard would refuse its purpose; owner-only permissions"
+      },
+      "markers": [
+        "auth.json"
+      ]
+    },
+    {
+      "name": "handoff-briefs",
+      "path": ".agent-switch/<provider>/<name>/config/.agent-switch/handoff/<sid>.md",
+      "root": "home",
+      "format": "markdown",
+      "writer": [
+        "src/handoff.ts"
+      ],
+      "readers": [
+        "src/handoff.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "src/handoff.ts after 24 h at the next extract (cleanupBrief has no caller)",
+      "hosts": "claude",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "handoff"
+      ],
+      "note": "Session text at rest. writeBrief passes the brief through cleanForStore (D9); while the guard is broken the brief is held in quarantine, nothing is written and `handoff extract` fails saying so."
+    },
+    {
+      "name": "agy-keychain-file",
+      "path": ".agent-switch/<provider>/<name>/Library/Keychains/login.keychain-db",
+      "root": "home",
+      "format": "macOS keychain (+ Library/Preferences/com.apple.security.plist)",
+      "writer": [
+        "src/agy-keychain.ts"
+      ],
+      "readers": [
+        "src/agy-keychain.ts"
+      ],
+      "privacy": "secret",
+      "owner": "machine",
+      "delete_path": "profile remove; uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "antigravity, macos",
+      "status": "active",
+      "guard": {
+        "reason": "a credential by design (a per-profile keychain holding the Antigravity token): the guard would refuse its purpose; owner-only permissions"
+      },
+      "markers": [
+        "login.keychain-db"
+      ]
+    },
+    {
+      "name": "shared-history",
+      "path": ".claude/history.jsonl",
+      "root": "home",
+      "format": "jsonl (+ .agent-switch-merge)",
+      "writer": [
+        "src/share.ts"
+      ],
+      "readers": [
+        "src/share.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "none today: never deleted (privacy finding 5)",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "the provider's own store (T9): Claude Code's prompt history, merged from every sharing profile; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
+      },
+      "markers": [
+        "history.jsonl",
+        ".agent-switch-merge"
+      ],
+      "note": "Finding 5: writes into ~/.claude survive uninstall."
+    },
+    {
+      "name": "locks",
+      "path": ".claude.lock",
+      "root": "home",
+      "format": "lock dirs <target>.lock/ (also ~/.claude.json.lock and beside each store)",
+      "writer": [
+        "src/locks.ts",
+        "src/commands/profiles.ts",
+        "src/claude-settings.ts",
+        "src/follow.ts"
+      ],
+      "readers": [
+        "src/locks.ts",
+        "src/commands/profiles.ts",
+        "src/claude-settings.ts",
+        "src/follow.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "src/locks.ts on release",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "lock directories; no free text from a person or a session"
+      },
+      "markers": [
+        ".lock"
+      ]
+    },
+    {
+      "name": "global-claude-settings",
+      "path": ".claude/settings.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/protection.ts",
+        "src/hooks.ts",
+        "src/chat-hint.ts"
+      ],
+      "readers": [
+        "src/claude-settings.ts"
+      ],
+      "privacy": "secret",
+      "owner": "user",
+      "delete_path": "none today: never deleted",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "the provider's own store (T9): Claude Code's global settings, written only through a profile settings file symlinked to it; writeGlobal (claude-settings.ts:379) has no caller; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
+      },
+      "markers": [
+        "settings.json"
+      ]
+    },
+    {
+      "name": "ac-spawn-log",
+      "path": "agent-switch-ac-spawn-<pid>-<seq>.log",
+      "root": "temp",
+      "format": "text log",
+      "writer": [
+        "gui/src-tauri/src/ac.rs"
+      ],
+      "readers": [
+        "gui/src-tauri/src/ac.rs"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "gui/src-tauri/src/ac.rs after the server starts",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "the stderr of the agent-config server (`agent-config ui:serve`), which the OS writes into a file Switch creates and hands to the child as its stderr; Switch writes no byte of it, so there is no write call to put the guard in front of. Switch reads its last 8 KB only when the server fails to start or times out, into the spawn error the app shows, and removes the file when the start attempt returns"
+      },
+      "markers": [
+        "agent-switch-ac-spawn-"
+      ],
+      "note": "Created owner-only (0600) and fresh (create_new, never through a planted file or link) in the OS temp dir, which Linux shares between users. On Unix a server that started keeps writing into the removed file until it exits."
+    },
+    {
+      "name": "guard-hits",
+      "path": ".agent-switch/guard/hits.json",
+      "root": "home",
+      "format": "json (0600)",
+      "writer": [
+        "src/store-guard.ts"
+      ],
+      "readers": [
+        "src/store-guard.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "rm the file; uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "the guard's own counter: per store a hit count, counts per category and the time of the last hit; no value and no text"
+      },
+      "markers": [
+        "hits.json"
+      ],
+      "note": "Shared with Agent Nexus under the same root; both products' store-guard.ts write it."
+    },
+    {
+      "name": "guard-quarantine",
+      "path": ".agent-switch/guard/quarantine/agent-switch/<store>.jsonl",
+      "root": "home",
+      "format": "jsonl (0600, folder 0700)",
+      "writer": [
+        "src/store-guard.ts"
+      ],
+      "readers": [
+        "src/store-guard.ts"
+      ],
+      "privacy": "secret",
+      "owner": "machine",
+      "delete_path": "rearmGuard (src/store-guard.ts) runs the guard over every held entry and removes the file once the guard works; rm the folder; uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "held text by design (privacy 2.7): an automated write the guard could not check, kept unguarded and local until re-arming runs the guard over it; nothing leaves the folder unchecked"
+      },
+      "markers": [
+        "quarantine"
+      ],
+      "note": "Shared with Agent Nexus under the same root. Switch has no command that calls rearmGuard yet."
+    },
+    {
+      "name": "keepalive-cwd",
+      "path": "(os.tmpdir() as child cwd)",
+      "root": "none",
+      "format": "nothing written by Switch",
+      "writer": [],
+      "readers": [
+        "src/token-freshen.ts",
+        "src/login-keepalive.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "nothing to delete",
+      "hosts": "all",
+      "status": "active",
+      "markers": [
+        "tmpdir"
+      ],
+      "note": "Declared non-store: Switch runs the provider CLI with os.tmpdir() as cwd and writes nothing there; the CLI may write CFG/projects/<encoded tmp>/ (ping text only)."
+    },
+    {
+      "name": "tmux-socket",
+      "path": "tmux-<uid>/default",
+      "root": "temp",
+      "format": "tmux socket (scrollback in memory)",
+      "writer": [
+        "src/tmux.ts"
+      ],
+      "readers": [
+        "src/tmux.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "tmux server exit",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a socket; session text stays in memory; no free text from a person or a session"
+      },
+      "markers": [],
+      "note": "Created by tmux itself, so no write call names it."
+    },
+    {
+      "name": "service-plist",
+      "path": "Library/LaunchAgents/com.event4u.agent-switch.plist",
+      "root": "home",
+      "format": "plist",
+      "writer": [
+        "src/service.ts",
+        "src/replace.ts"
+      ],
+      "readers": [
+        "src/service.ts",
+        "src/replace.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "service uninstall (src/service.ts)",
+      "hosts": "macos",
+      "status": "active",
+      "guard": {
+        "reason": "a service definition the product generates; no free text from a person or a session"
+      },
+      "markers": [
+        ".plist"
+      ]
+    },
+    {
+      "name": "service-unit",
+      "path": ".config/systemd/user/agent-switch.service",
+      "root": "home",
+      "format": "systemd unit (Windows: task com.event4u.agent-switch)",
+      "writer": [
+        "src/service.ts",
+        "src/replace.ts"
+      ],
+      "readers": [
+        "src/service.ts",
+        "src/replace.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "service uninstall (src/service.ts)",
+      "hosts": "linux, windows",
+      "status": "active",
+      "guard": {
+        "reason": "a service definition the product generates; no free text from a person or a session"
+      },
+      "markers": [
+        "agent-switch.service"
+      ]
+    },
+    {
+      "name": "gui-autostart",
+      "path": "Library/LaunchAgents/agent-switch.plist",
+      "root": "home",
+      "format": "plist (inferred); ~/.config/autostart/agent-switch.desktop; HKCU Run",
+      "writer": [
+        "gui/src-tauri/src/main.rs"
+      ],
+      "readers": [
+        "gui/src-tauri/src/main.rs"
+      ],
+      "privacy": "public",
+      "owner": "user",
+      "delete_path": "the GUI toggle; none on uninstall (privacy finding 5)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "launch at login; no free text from a person or a session"
+      },
+      "markers": [
+        "agent-switch.plist"
+      ],
+      "note": "Finding 5: survives uninstall."
+    },
+    {
+      "name": "trashed-app",
+      "path": ".Trash/<App>.app",
+      "root": "home",
+      "format": "app bundle",
+      "writer": [
+        "src/replace.ts"
+      ],
+      "readers": [
+        "src/replace.ts"
+      ],
+      "privacy": "public",
+      "owner": "user",
+      "delete_path": "the person empties the Trash",
+      "hosts": "macos",
+      "status": "active",
+      "guard": {
+        "reason": "the other product's app; no free text from a person or a session"
+      },
+      "markers": [
+        ".Trash"
+      ]
+    },
+    {
+      "name": "launcher-apps",
+      "path": "Applications/Agent Switch/<App> – <profile>.app",
+      "root": "home",
+      "format": "app bundle",
+      "writer": [
+        "src/launchers.ts"
+      ],
+      "readers": [
+        "src/launchers.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "src/launchers.ts remove",
+      "hosts": "macos",
+      "status": "active",
+      "guard": {
+        "reason": "a launcher embedding the profile name and the node path; no free text from a person or a session"
+      },
+      "markers": [
+        "Applications"
+      ]
+    },
+    {
+      "name": "shell-rc",
+      "path": ".zshrc",
+      "root": "home",
+      "format": "shell rc line (also .bash_profile/.bashrc, fish, PowerShell profile)",
+      "writer": [
+        "src/shellenv.ts"
+      ],
+      "readers": [
+        "src/shellenv.ts"
+      ],
+      "privacy": "public",
+      "owner": "user",
+      "delete_path": "none today: manual (privacy finding 5)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "one loader line; no free text from a person or a session"
+      },
+      "markers": [
+        "agent-switch shell integration"
+      ],
+      "note": "Finding 5: survives uninstall."
+    },
+    {
+      "name": "claude-keychain",
+      "path": "Claude Code-credentials-<sha8(CFG)>",
+      "root": "keychain",
+      "format": "keychain item (+ -agent-switch-rebind-own/-target)",
+      "writer": [
+        "src/keychain.ts",
+        "src/rebind.ts"
+      ],
+      "readers": [
+        "src/credentials.ts"
+      ],
+      "privacy": "secret",
+      "owner": "user",
+      "delete_path": "src/credentials.ts via src/keychain.ts; src/rebind.ts",
+      "hosts": "claude, macos",
+      "status": "active",
+      "guard": {
+        "reason": "a credential by design (Claude Code's credential; Switch writes it only in rebind, the provider's store (T9)): the guard would refuse its purpose; owner-only permissions"
+      },
+      "markers": [
+        "Claude Code-credentials"
+      ]
+    },
+    {
+      "name": "agy-keychain-password",
+      "path": "agent-switch.agy.<sha16>",
+      "root": "keychain",
+      "format": "keychain item",
+      "writer": [
+        "src/agy-keychain.ts"
+      ],
+      "readers": [
+        "src/agy-keychain.ts"
+      ],
+      "privacy": "secret",
+      "owner": "machine",
+      "delete_path": "none today: never deleted, not by uninstall (privacy finding 5)",
+      "hosts": "antigravity, macos",
+      "status": "active",
+      "guard": {
+        "reason": "a credential by design (the password of a profile's Antigravity keychain): the guard would refuse its purpose; owner-only permissions"
+      },
+      "markers": [
+        "agent-switch.agy."
+      ],
+      "note": "Finding 5: survives uninstall."
+    },
+    {
+      "name": "npm-prefix",
+      "path": "(global npm prefix)",
+      "root": "none",
+      "format": "package files written by npm",
+      "writer": [],
+      "readers": [
+        "src/updates.ts",
+        "src/replace.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "npm uninstall",
+      "hosts": "all",
+      "status": "active",
+      "markers": [
+        "npm"
+      ],
+      "note": "Declared non-store: updates.ts and replace.ts run npm install -g; npm writes the package, Switch writes no data there."
+    },
+    {
+      "name": "webview-storage",
+      "path": "Library/WebKit/com.event4u.agent-switch/",
+      "root": "home",
+      "format": "WKWebView localStorage (inferred)",
+      "writer": [
+        "gui/src/settings-store.ts",
+        "gui/src/star-ask.ts",
+        "gui/src/theme.ts",
+        "gui/src/usage-cache.ts",
+        "gui/src/redesign/engines/limit-open.ts"
+      ],
+      "readers": [
+        "gui/src/settings-store.ts",
+        "gui/src/star-ask.ts",
+        "gui/src/theme.ts",
+        "gui/src/usage-cache.ts",
+        "gui/src/redesign/engines/limit-open.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "none today: never deleted (privacy finding 5)",
+      "hosts": "macos (webview data dir elsewhere)",
+      "status": "active",
+      "guard": {
+        "reason": "preferences and a usage cache keyed by profile; no free text from a person or a session"
+      },
+      "markers": [
+        "localStorage"
+      ],
+      "note": "Finding 5: no delete path for webview storage."
+    },
+    {
+      "name": "webview-cache",
+      "path": "Library/Caches/com.event4u.agent-switch/",
+      "root": "home",
+      "format": "WKWebView web cache (inferred)",
+      "writer": [],
+      "readers": [],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "manual",
+      "hosts": "macos",
+      "status": "active",
+      "markers": [],
+      "note": "Written by WKWebView itself, not by product code (no writer to name)."
+    }
+  ]
+}

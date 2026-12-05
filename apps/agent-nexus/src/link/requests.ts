@@ -19,6 +19,7 @@ import * as path from "node:path";
 
 import { withFileLockSync } from "../locks.js";
 import type { ProviderId } from "../providers.js";
+import { cleanJson } from "../store-guard.js";
 
 export const REQUEST_SCHEMA = 1;
 const PRUNE_AFTER_MS = 7 * 24 * 3_600_000;
@@ -80,6 +81,8 @@ export type Decision =
   | { kind: "approve"; target: string; how: MoveHow; by: string }
   | { kind: "decline" | "snooze"; by: string };
 
+export const NOT_SAVED = "switch-requests: the credential check is not working, so nothing was saved";
+
 const TERMINAL: ReadonlySet<RequestState> = new Set(["declined", "snoozed", "done", "failed", "expired"]);
 
 /** The host reports one reset with sub-second jitter across polls, sometimes
@@ -130,10 +133,18 @@ export class RequestStore {
     }
   }
 
-  private write(r: SwitchRequest): void {
-    const tmp = `${this.file(r.id)}.${process.pid}.tmp`;
+  /**
+   * An outcome's detail is free text from the executor: it passes the store guard; while it does not
+   * work, nothing is written (held) and this returns false. A transition that was not written did not
+   * happen: callers report it so, never the state they meant to write.
+   */
+  private write(next: SwitchRequest): boolean {
+    const r = cleanJson("switch-requests", next);
+    if (r === null) return false;
+    const tmp = `${this.file(next.id)}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(r, null, 2) + "\n", { mode: 0o600 });
-    fs.renameSync(tmp, this.file(r.id));
+    fs.renameSync(tmp, this.file(next.id));
+    return true;
   }
 
   /** An open request past its expiry is expired, written back so every reader agrees. */
@@ -173,7 +184,8 @@ export class RequestStore {
     });
   }
 
-  raise(input: RaiseInput): { request: SwitchRequest; created: boolean } {
+  /** `held`: the guard did not work, so nothing was saved; the request was not raised (`created` false). */
+  raise(input: RaiseInput): { request: SwitchRequest; created: boolean; held?: true } {
     return this.locked(() => {
       const id = requestId(input.account, input.session, input.reason.window, input.reason.resetsAt, input.reason.kind);
       const existing = this.read(id);
@@ -192,8 +204,8 @@ export class RequestStore {
         expiresAt: new Date(!isNaN(reset) && reset > now ? reset : now + DEFAULT_TTL_MS).toISOString(),
         state: "open",
       };
-      this.write(request);
-      return { request, created: true };
+      // Not saved (guard down): nothing was raised, so nobody is told about it.
+      return this.write(request) ? { request, created: true } : { request, created: false, held: true };
     });
   }
 
@@ -230,24 +242,24 @@ export class RequestStore {
         d.kind === "approve" ? { kind: "approve", target: d.target, how: d.how, by: d.by, at } : { kind: d.kind, by: d.by, at };
       if (d.kind === "approve" && executed !== undefined) {
         const done: SwitchRequest = { ...r, state: "done", decision, outcome: { at, ok: true, detail: executed || `moved to ${d.target}` }, rev: r.rev + 1 };
-        this.write(done);
+        if (!this.write(done)) throw new Error(NOT_SAVED);
         return { request: done, applied: true };
       }
       const state: RequestState = d.kind === "approve" ? "approved" : d.kind === "decline" ? "declined" : "snoozed";
       const next: SwitchRequest = { ...r, state, decision, rev: r.rev + 1 };
-      this.write(next);
+      if (!this.write(next)) throw new Error(NOT_SAVED);
       return { request: next, applied: true };
     });
   }
 
-  /** Hand an approved request to one executor; null when it is not (or no longer) approved. */
+  /** Hand an approved request to one executor; null when it is not (or no longer) approved, or the claim could not be saved. */
   claim(id: string): SwitchRequest | null {
     return this.locked(() => {
       const r = this.read(id);
       if (!r || r.state !== "approved") return null;
       const next: SwitchRequest = { ...r, state: "executing", rev: r.rev + 1 };
-      this.write(next);
-      return next;
+      // A claim that is not saved leaves the request approved: handing it out would let it run twice.
+      return this.write(next) ? next : null;
     });
   }
 
@@ -263,8 +275,7 @@ export class RequestStore {
         ...(o.resume ? { resume: o.resume } : {}),
       };
       const next: SwitchRequest = { ...r, state: o.ok ? "done" : "failed", outcome, rev: r.rev + 1 };
-      this.write(next);
-      return next;
+      return this.write(next) ? next : null;
     });
   }
 

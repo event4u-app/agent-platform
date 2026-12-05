@@ -6,13 +6,16 @@
  * Only agent-nexus's own actions land here (switch, rebind, login, redeem,
  * autostart, guard, update, protection, pool, remove) — never provider traffic.
  * Every string field passes {@link redactSecrets} on the way in, so a token that
- * leaked into an error message never reaches the file.
+ * leaked into an error message never reaches the file, and then the store guard
+ * (privacy 2.2), which catches what the patterns here do not. While the guard
+ * does not work an entry is held in quarantine and appended once it does.
  */
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { ROOT, ensureRoot } from "./profiles.js";
+import { cleanJson, onRearm } from "./store-guard.js";
 
 export const ACTIVITY_FILE = path.join(ROOT, "activity.jsonl");
 export const ACTIVITY_MAX_LINES = 2000;
@@ -66,14 +69,19 @@ export function appendActivity(
   e: Omit<ActivityEntry, "at"> & { at?: string },
   file: string = ACTIVITY_FILE,
 ): ActivityEntry | null {
-  const entry: ActivityEntry = {
+  const entry = cleanJson<ActivityEntry>("activity", {
     at: e.at ?? new Date().toISOString(),
     kind: e.kind,
     target: e.target === null ? null : clean(e.target),
     action: clean(e.action),
     reason: clean(e.reason),
     ok: e.ok,
-  };
+  });
+  if (entry === null) return null; // held in quarantine
+  return writeEntry(entry, file);
+}
+
+function writeEntry(entry: ActivityEntry, file: string): ActivityEntry | null {
   try {
     if (file === ACTIVITY_FILE) ensureRoot();
     fs.appendFileSync(file, JSON.stringify(entry) + "\n", { mode: 0o600 });
@@ -83,6 +91,8 @@ export function appendActivity(
     return null; // the log is a record, never a reason for a command to fail
   }
 }
+
+onRearm("activity", (text) => void writeEntry(JSON.parse(text) as ActivityEntry, ACTIVITY_FILE));
 
 export function trimActivity(file: string): void {
   const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);

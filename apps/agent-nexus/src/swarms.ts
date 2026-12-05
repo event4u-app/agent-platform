@@ -13,6 +13,7 @@ import * as path from "node:path";
 import { withFileLockSync } from "./locks.js";
 import { ROOT, ensureRoot } from "./profiles.js";
 import { isProviderId, type ProviderId } from "./providers.js";
+import { cleanJson } from "./store-guard.js";
 
 export const SWARMS_FILE = path.join(ROOT, "swarms.json");
 export const SWARMS_KEPT = 50;
@@ -126,10 +127,25 @@ function readForWrite(file: string): Swarm[] {
   return [];
 }
 
+/** A swarm write the guard held because it was not working: nothing was saved, and the command says so. */
+export class SwarmNotSaved extends Error {
+  constructor() {
+    super("swarms: the credential check is not working, so nothing was saved");
+    this.name = "SwarmNotSaved";
+  }
+}
+
+/**
+ * The prompt and the notes pass the store guard (privacy 2.2) until the swarm
+ * roadmap's 1.1 stops storing them; while it does not work, nothing is written
+ * (held) and {@link SwarmNotSaved} is thrown, so no caller goes on as if it were.
+ */
 function write(swarms: Swarm[], file: string): void {
+  const doc = cleanJson("swarms", { schema: 1, swarms: swarms.slice(0, SWARMS_KEPT) });
+  if (doc === null) throw new SwarmNotSaved();
   if (file === SWARMS_FILE) ensureRoot();
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ schema: 1, swarms: swarms.slice(0, SWARMS_KEPT) }, null, 2) + "\n", { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify(doc, null, 2) + "\n", { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 

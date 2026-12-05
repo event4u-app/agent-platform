@@ -51,6 +51,7 @@ import { guardInstall } from "../other-product.js";
 import { claimOwner } from "../ownership.js";
 import { serviceInstall, serviceTarget } from "../service.js";
 import { fileURLToPath } from "node:url";
+import { refuseSecrets } from "../store-guard.js";
 import { removeLaunchersFor, renameLaunchersFor } from "../launchers.js";
 import { newSessionArgs, recordManagedSession, tmuxAvailable, tmuxSessionName } from "../tmux.js";
 import {
@@ -64,8 +65,20 @@ import {
   logActivity,
 } from "./shared.js";
 
+/** A profile name becomes a folder name (and, for Claude, a keychain hash
+ *  input): a credential in it refuses before anything is created (privacy D7).
+ *  The message names the store and the category, never the name. */
+function refuseProfileName(name: string): void {
+  try {
+    refuseSecrets("profile-dir", name);
+  } catch (e) {
+    die((e as Error).message);
+  }
+}
+
 export function cmdAdd(providerId: ProviderId, name: string | undefined, browserId?: string): void {
   if (!name) die(`usage: agent-switch add [--provider ${providerId}] <profile> [--browser B]`);
+  refuseProfileName(name);
   if (profileExists(providerId, name)) die(`profile "${name}" already exists for ${providerId}`);
   const p = provider(providerId);
   const env = browserId ? browserEnv(browserId, providerId) : {};
@@ -249,6 +262,7 @@ function importFileProvider(p: Provider, name: string): void {
 
 export async function cmdImport(providerId: ProviderId, name?: string): Promise<void> {
   if (!name) die(`usage: agent-switch import [--provider ${providerId}] <profile>`);
+  refuseProfileName(name);
   if (profileExists(providerId, name)) die(`profile "${name}" already exists for ${providerId}`);
   if (providerId === "claude") return importClaude(name);
   return importFileProvider(provider(providerId), name);
@@ -573,6 +587,7 @@ export function cmdColor(providerId: ProviderId, name?: string, color?: string):
 export function cmdRename(providerId: ProviderId, from?: string, to?: string): void {
   const n = requireProfile(providerId, from, "rename");
   if (!to) die("usage: agent-switch rename <old> <new> [--provider P]");
+  refuseProfileName(to);
   if (!/^[A-Za-z0-9._-]+$/.test(to)) {
     die("new name may contain only letters, numbers, dots, dashes and underscores.");
   }

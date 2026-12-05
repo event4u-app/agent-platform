@@ -44,6 +44,7 @@ import { LATEST_FILE, readHistory, recordHistorySample, writeLatestSnapshot } fr
 import { appendNotification, markOsNotified, Notification } from "./notifications.js";
 import { readOsNotifications, readPaceSuggest } from "./profiles.js";
 import { osNotify } from "./os-notify.js";
+import { cleanForStore } from "./store-guard.js";
 import { SessionRow, listSessions, listCodexSessions, markLive } from "./sessions.js";
 import { readContext } from "./telemetry.js";
 import {
@@ -78,7 +79,7 @@ const FENCE_CHECK_MS = 2_000;
  *  NOTIFY_COOLDOWN_MS. */
 function notify(event: Pick<Notification, "kind" | "title" | "message" | "key">, opts: { os?: boolean } = {}): void {
   const created = appendNotification(event);
-  if (created && opts.os !== false && readOsNotifications() && osNotify(event.title, event.message)) {
+  if (created && opts.os !== false && readOsNotifications() && osNotify(created.title, created.message)) {
     markOsNotified(created.id);
   }
 }
@@ -926,7 +927,14 @@ async function pollOnce(
 
 /** Run the daemon loop. Single-instance; SIGTERM-clean. */
 export async function runDaemon(opts: RunOptions = {}): Promise<void> {
-  const log = opts.log ?? ((l: string) => console.log(`[daemon] ${new Date().toISOString()} ${l}`));
+  // Its stdout is daemon.log (service.ts); a line nobody can be asked about
+  // reaches it redacted, or not at all while the credential check is broken.
+  const log =
+    opts.log ??
+    ((l: string) => {
+      const line = cleanForStore("daemon-log", l);
+      if (line !== null) console.log(`[daemon] ${new Date().toISOString()} ${line}`);
+    });
   const baseInterval = Math.max(opts.intervalMs ?? MIN_INTERVAL_MS, MIN_INTERVAL_MS);
 
   const stepDownNote = "Agent Nexus is installed and does the switching; this daemon steps down.";

@@ -54,7 +54,7 @@ jobs:
         run: pnpm run build
         working-directory: .
       - name: Contract with agent-config
-        run: node --test ../../tests/contract/agent-config-link.test.mjs ../../tests/contract/approved-move.test.mjs ../../tests/contract/one-writer.test.mjs ../../tests/contract/replace-roundtrip.test.mjs
+        run: node --test ../../tests/contract/agent-config-link.test.mjs ../../tests/contract/approved-move.test.mjs ../../tests/contract/one-writer.test.mjs ../../tests/contract/replace-roundtrip.test.mjs ../../tests/contract/privacy-profiles.test.mjs ../../tests/contract/privacy-session-text.test.mjs ../../tests/contract/privacy-two-person.test.mjs
         env:
           CONTRACT_MODULE: ${{ inputs.module }}
 

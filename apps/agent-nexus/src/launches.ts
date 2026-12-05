@@ -21,6 +21,7 @@ import * as path from "node:path";
 
 import { liveSessions } from "./api.js";
 import { logDebug } from "./debug-log.js";
+import { cleanForStore, cleanJson } from "./store-guard.js";
 import { InputLeases, LEASE_TTL_MS } from "./host/lease.js";
 import { openDriverSync, type Driver } from "./store/driver.js";
 import { LAUNCHES_SCHEMA, sessionKey } from "./store/store.js";
@@ -348,7 +349,11 @@ ON CONFLICT (id) DO UPDATE SET
   fail_reason = coalesce(launches.fail_reason, excluded.fail_reason)`;
 
 /** Idempotent and monotone: fills what is empty, moves times forward, never clears. False when skipped. */
-export function writeLaunch(file: string, b: LaunchBase, p: LaunchPatch): boolean {
+export function writeLaunch(file: string, base: LaunchBase, patch: LaunchPatch): boolean {
+  // A working folder, a model and the reasons pass the store guard; held in quarantine = skipped like a lock.
+  const clean = cleanJson("store", { b: base, p: patch });
+  if (clean === null) return false;
+  const { b, p } = clean;
   return (
     bestEffort(file, "write", (db) => {
       db.run(UPSERT, b.id, b.provider, b.account, b.sessionId, b.origin, b.cwd, b.mode ?? null, b.model ?? null, b.startedAt, p.pid ?? null, p.childPid ?? null, p.firstPromptAt ?? null, p.lastAliveAt ?? null, p.endedAt ?? null, p.closedReason ?? null, p.failReason ?? null);
@@ -376,7 +381,10 @@ export function bindSession(file: string, id: string, sessionId: string): boolea
 }
 
 export function recordResumeError(file: string, id: string, message: string, now = new Date()): boolean {
-  return bestEffort(file, "resume error", (db) => db.run("UPDATE launches SET resume_error = ?, resume_error_at = ? WHERE id = ?", message.slice(-1000), now.toISOString(), id).changes > 0) ?? false;
+  // Free error text from the provider's CLI: it passes the store guard first.
+  const text = cleanForStore("store", message.slice(-1000));
+  if (text === null) return false;
+  return bestEffort(file, "resume error", (db) => db.run("UPDATE launches SET resume_error = ?, resume_error_at = ? WHERE id = ?", text, now.toISOString(), id).changes > 0) ?? false;
 }
 
 export function deleteLaunch(file: string, id: string): boolean {

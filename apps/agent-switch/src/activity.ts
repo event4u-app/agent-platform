@@ -5,14 +5,17 @@
  *
  * Only agent-switch's own actions land here (switch, rebind, login, redeem,
  * autostart, guard, update, protection, pool, remove) — never provider traffic.
- * Every string field passes {@link redactSecrets} on the way in, so a token that
- * leaked into an error message never reaches the file.
+ * Every string field passes {@link redactSecrets} and then the store guard on the
+ * way in, so a token that leaked into an error message never reaches the file;
+ * while the guard is broken an entry is held in quarantine and appended once it
+ * works again (privacy 2.3, 2.7).
  */
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { ROOT, ensureRoot } from "./profiles.js";
+import { cleanJson, onRearm } from "./store-guard.js";
 
 export const ACTIVITY_FILE = path.join(ROOT, "activity.jsonl");
 export const ACTIVITY_MAX_LINES = 2000;
@@ -62,22 +65,37 @@ function clean(s: string): string {
   return one.length > MAX_FIELD ? one.slice(0, MAX_FIELD - 1) + "…" : one;
 }
 
+function appendLine(line: string, file: string): void {
+  if (file === ACTIVITY_FILE) ensureRoot();
+  fs.appendFileSync(file, line + "\n", { mode: 0o600 });
+  if (fs.statSync(file).size > TRIM_BYTES) trimActivity(file);
+}
+
+// A held entry is the whole entry as JSON; once the guard passes it again it is
+// appended as it was, at the default file.
+onRearm("activity", (text) => {
+  try {
+    appendLine(text, ACTIVITY_FILE);
+  } catch {
+    // the log is a record; a lost replay is not a reason to fail
+  }
+});
+
 export function appendActivity(
   e: Omit<ActivityEntry, "at"> & { at?: string },
   file: string = ACTIVITY_FILE,
 ): ActivityEntry | null {
-  const entry: ActivityEntry = {
+  const entry = cleanJson<ActivityEntry>("activity", {
     at: e.at ?? new Date().toISOString(),
     kind: e.kind,
     target: e.target === null ? null : clean(e.target),
     action: clean(e.action),
     reason: clean(e.reason),
     ok: e.ok,
-  };
+  });
+  if (entry === null) return null; // held in quarantine; nothing written
   try {
-    if (file === ACTIVITY_FILE) ensureRoot();
-    fs.appendFileSync(file, JSON.stringify(entry) + "\n", { mode: 0o600 });
-    if (fs.statSync(file).size > TRIM_BYTES) trimActivity(file);
+    appendLine(JSON.stringify(entry), file);
     return entry;
   } catch {
     return null; // the log is a record, never a reason for a command to fail

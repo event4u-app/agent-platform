@@ -100,6 +100,7 @@ import {
   cmdQuietHours,
 } from "./commands/settings.js";
 import { cmdDebugLog } from "./commands/debug-log.js";
+import { cmdPrivacy } from "./commands/privacy.js";
 import { cmdConfig, cmdShare } from "./commands/sharing.js";
 import { cmdLaunch } from "./commands/launch.js";
 import {
@@ -327,6 +328,7 @@ async function main(): Promise<void> {
     case "swarm": case "swarms": return cmdSwarm(positional[0], positional[1], flags);
     case "gui-settings": return cmdGuiSettings(positional[0], positional.slice(1), flags);
     case "debug-log": return cmdDebugLog(positional[0], positional.slice(1), flags);
+    case "privacy": return cmdPrivacy(positional[0], flags);
     case "help": case "--help": case "-h": return usage();
     // A bare `agent-nexus` (no command) launches the GUI; an unknown command
     // still prints usage and exits non-zero.

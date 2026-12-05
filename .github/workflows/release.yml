@@ -48,6 +48,9 @@ jobs:
       # Refuses a build whose identifiers belong to the other product, or whose
       # version differs from the tag.
       - run: node scripts/check-identity.mjs ${{ steps.v.outputs.module }} --version ${{ steps.v.outputs.version }}
+      # Refuses a release whose product stores data it has not declared, or
+      # declares a private store on a tracked path (privacy roadmap 1.4).
+      - run: node scripts/check-stores.mjs ${{ steps.v.outputs.module }}
 
   installers:
     name: ${{ matrix.label }}

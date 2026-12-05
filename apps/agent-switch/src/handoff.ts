@@ -26,6 +26,7 @@ import * as path from "node:path";
 import { readSessionHeader, locateSession, locateCodexSession } from "./sessions.js";
 import { readContext } from "./telemetry.js";
 import type { ProviderId } from "./providers.js";
+import { cleanForStore } from "./store-guard.js";
 
 const HANDOFF_DIRNAME = path.join(".agent-switch", "handoff");
 const BRIEF_TTL_MS = 24 * 60 * 60 * 1000;
@@ -131,11 +132,16 @@ export function handoffDir(configDir: string): string {
 }
 
 /** Persist a brief to `<config>/.agent-switch/handoff/<id>.md` mode 0600.
- *  Returns the absolute path. */
-export function writeBrief(configDir: string, sessionId: string, brief: string): string {
+ *  Returns the absolute path, or null when the credential check is not working
+ *  and the brief was held in quarantine instead (nothing written). The brief is
+ *  composed from a session nobody can be asked about, so a credential in it is
+ *  redacted (privacy D9). */
+export function writeBrief(configDir: string, sessionId: string, brief: string): string | null {
+  const text = cleanForStore("handoff-briefs", brief);
+  if (text === null) return null;
   const dir = handoffDir(configDir);
   const file = path.join(dir, `${sessionId}.md`);
-  fs.writeFileSync(file, brief, { mode: 0o600 });
+  fs.writeFileSync(file, text, { mode: 0o600 });
   return file;
 }
 

@@ -1,0 +1,14 @@
+{
+  "name": "@event4u/secret-guard",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The one secret detector of the event4u agent tools, ported from agent-config, and the write guard every product's writers pass.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

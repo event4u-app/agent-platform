@@ -8,6 +8,8 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { cleanJson } from "../store-guard.js";
+
 export interface PendingItem {
   id: string;
   tool: string;
@@ -24,9 +26,12 @@ export interface PendingFile {
 export const pendingDir = (root: string) => path.join(root, "bridge", "pending");
 const fileOf = (root: string, key: string) => path.join(pendingDir(root), crypto.createHash("sha256").update(key).digest("hex").slice(0, 32) + ".json");
 
-export function writePending(root: string, f: PendingFile): void {
-  const file = fileOf(root, f.key);
-  if (!f.items.length) return void fs.rmSync(file, { force: true });
+/** A tool call's summary comes from the session: it passes the store guard; while it does not work, nothing is written (held). */
+export function writePending(root: string, next: PendingFile): void {
+  const file = fileOf(root, next.key);
+  if (!next.items.length) return void fs.rmSync(file, { force: true });
+  const f = cleanJson("bridge-pending", next);
+  if (f === null) return;
   fs.mkdirSync(pendingDir(root), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(f), { mode: 0o600 });

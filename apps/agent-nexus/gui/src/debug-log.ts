@@ -65,14 +65,14 @@ const READ_VERBS = new Set([
   "engine", "changes", "alerts", "auto-reset", "autoswitch", "claude-settings", "keep-signed-in", "launcher", "open-targets",
   "sessions", "timeline", "needs", "status", "usage", "tooling", "providers", "protection", "remote", "quiet-hours", "os-notify",
   "pace", "strategy", "sync", "share", "terminal-sync", "link", "pool", "pr", "diff", "files", "mcp", "host", "activity",
-  "gui-settings", "open-targets", "notifications", "library", "agents", "limits", "doctor", "auth-status", "picks", "switch",
+  "gui-settings", "open-targets", "notifications", "library", "agents", "limits", "doctor", "auth-status", "picks", "switch", "privacy",
 ]);
 const READ_SUBS = new Set(["status", "list", "history", "preview", "suggest", "library", "get"]);
 /** Subcommands the app runs. A word not in here after the verb is a value (a profile or pool name) and is never named. */
 const KNOWN_SUBS = new Set([
   ...READ_SUBS, "add", "adopt", "approve", "attach", "cleanup", "clear", "confirm", "copy", "create", "delete", "end", "executor", "install",
   "keep", "later", "link", "name", "off", "on", "open", "rc", "remove", "rename", "respawn", "restart", "restore", "reveal", "rule", "run",
-  "seen", "set", "ssh", "start", "sync", "uninstall", "unlink", "stage", "unstage", "discard", "commit", "undo", "deny",
+  "seen", "set", "ssh", "start", "sync", "uninstall", "unlink", "stage", "unstage", "discard", "commit", "undo", "deny", "rearm",
 ]);
 
 /** A CLI call as the log names it: its verb and a known subcommand (also after a session key, as in

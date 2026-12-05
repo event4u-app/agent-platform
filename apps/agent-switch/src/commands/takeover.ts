@@ -114,6 +114,7 @@ export function cmdHandoff(
       return;
     }
     const briefPath = writeBrief(cfg, sessionId, brief);
+    if (briefPath === null) die("the credential check is not working, so the handoff brief was held in quarantine and not written");
     if (flags.json) console.log(JSON.stringify({ provider: providerId, profile: srcProfile, sessionId, targetProvider, briefPath }, null, 2));
     else console.log(`Wrote handoff brief: ${briefPath}\nSeed the target with: agent-switch handoff seed --to <profile> --provider ${targetProvider} --brief ${briefPath}`);
     return;

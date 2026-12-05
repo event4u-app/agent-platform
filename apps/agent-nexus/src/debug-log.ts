@@ -16,6 +16,7 @@ import * as path from "node:path";
 import { redactSecrets } from "./activity.js";
 import { withFileLockSync } from "./locks.js";
 import { ROOT, ensureRoot } from "./profiles.js";
+import { cleanJson, onRearm } from "./store-guard.js";
 
 export const DEBUG_LOG_FILE = path.join(ROOT, "debug-log.jsonl");
 const OFF_MARKER = path.join(ROOT, "debug-log.off");
@@ -117,7 +118,11 @@ export function setDebugLog(on: boolean): void {
 /** Append entries (sanitized); the file never holds more than the newest {@link DEBUG_LOG_KEEP}.
  *  Returns how many were written, or null when writing failed. Never throws: logging must not break what it logs. */
 export function appendDebug(entries: readonly unknown[], file = DEBUG_LOG_FILE): number | null {
-  const rows = entries.map((e) => sanitize(e)).filter((e): e is DebugEntry => e !== null);
+  // After sanitize, the store guard (privacy 2.2); a row it holds in quarantine is not written now.
+  const rows = entries
+    .map((e) => sanitize(e))
+    .map((e) => (e === null ? null : cleanJson("debug-log", e)))
+    .filter((e): e is DebugEntry => e !== null);
   if (!rows.length) return 0;
   try {
     return locked(() => {
@@ -138,6 +143,9 @@ export function appendDebug(entries: readonly unknown[], file = DEBUG_LOG_FILE):
     return null;
   }
 }
+
+// A row held while the guard was down is appended once it works again.
+onRearm("debug-log", (text) => void appendDebug([JSON.parse(text)]));
 
 /** One entry from a CLI process (a bridge, a view switch). */
 export function logDebug(e: Omit<DebugEntry, "at" | "src">): void {

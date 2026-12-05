@@ -69,6 +69,7 @@ jobs:
       - run: node --test tests/*.test.mjs
       - run: node scripts/check-identity.mjs
       - run: node scripts/check-boundaries.mjs
+      - run: node scripts/check-stores.mjs
 
   switch:
     needs: changes

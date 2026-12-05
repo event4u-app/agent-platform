@@ -66,6 +66,8 @@ runs on that account. Turn it off with `agent-switch keep-signed-in off`.
 **It stores** usage numbers, your settings, folder rules and a log of its own
 actions (`agent-switch activity`) under `~/.agent-switch`. It never stores a
 token outside the provider's own place for it.
+`agent-switch privacy status` lists every place it stores data, with each store's
+privacy class and whether the credential check guards its writes.
 
 ## Every connection it makes
 
@@ -81,6 +83,26 @@ token outside the provider's own place for it.
 That is the complete list. `agent-switch web` opens claude.ai in a browser
 window, which then talks to claude.ai like any browser. Your prompts, code and conversations never pass
 through Agent Switch.
+
+## What no tool can protect
+
+Some things no local tool can promise, Agent Switch included. They are stated here so
+nothing on this page implies more:
+
+- **Anything running in the same operating-system account as you can read
+  what you can read.** That includes an AI agent with a shell, any other
+  program you run, and an administrator or root. Agent Switch cannot hide your files
+  from them. A separate OS account per person keeps
+  one person's programs out of another's files; root still reads both.
+- **A credential without a recognisable format is not caught.** A checker can
+  find tokens, keys and connection strings by their shape; a password you
+  chose, or an internal token without a recognisable format, looks like any
+  other text. Keep those out of notes and prompts yourself.
+- **A credential that reached a Git remote is leaked: rotate it.** Deleting
+  the file or rewriting history does not take it back from clones, forks and
+  caches.
+- **Your Git host's push protection is a second net, not a guarantee.**
+  Whether it is on depends on your plan, and a person can bypass it.
 
 ## What it refuses to do
 

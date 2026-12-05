@@ -16,7 +16,7 @@ import { readProtection } from "../protection.js";
 import { PROVIDER_IDS, type ProviderId } from "../providers.js";
 import { candidatesFor } from "./candidates.js";
 import { buildLimits, type LimitsReport } from "./limits.js";
-import type { Decision, MoveHow, Raiser, RequestStore, SwitchRequest } from "./requests.js";
+import { NOT_SAVED, type Decision, type MoveHow, type Raiser, type RequestStore, type SwitchRequest } from "./requests.js";
 
 export function readLimits(provider?: ProviderId, now: number = Date.now()): LimitsReport {
   const accounts = listAllProfiles()
@@ -72,7 +72,9 @@ export function requestSwitch(store: RequestStore, a: RequestArgs, now: number =
   const reason = fullest ? { window: fullest.key, fill: fullest.fill, resetsAt: fullest.resetsAt } : { window: "unknown", fill: null, resetsAt: null };
   const candidates = candidatesFor(`${acct.provider}/${acct.name}`, report, accountBusy);
   if (!candidates.length) throw new Error(`no account can take work from ${accountId} now — every other account is full, stale or disabled`);
-  return store.raise({ account: accountId, session, reason, raisedBy: a.raisedBy, candidates });
+  const raised = store.raise({ account: accountId, session, reason, raisedBy: a.raisedBy, candidates });
+  if (raised.held) throw new Error(NOT_SAVED);
+  return { request: raised.request, created: raised.created };
 }
 
 export interface DecideArgs {

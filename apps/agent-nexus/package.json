@@ -11,7 +11,8 @@
     "agent-nexus": "dist/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "store-manifest.json"
   ],
   "publishConfig": {
     "access": "public",
@@ -22,7 +23,7 @@
     "prepare": "npm run build",
     "prepack": "node scripts/prepack-check.mjs",
     "test": "tsc -p tsconfig.test.json && node ../../scripts/test-isolated.mjs --cwd dist-test -- node --import ./tests/isolate-state.js --test",
-    "coverage": "tsc -p tsconfig.test.json && node ../../scripts/test-isolated.mjs --cwd dist-test -- node --import ./tests/isolate-state.js --test --experimental-test-coverage --test-coverage-exclude=\"tests/**\" --test-coverage-lines=69 --test-coverage-branches=72 --test-coverage-functions=68"
+    "coverage": "tsc -p tsconfig.test.json && node ../../scripts/test-isolated.mjs --cwd dist-test -- node --import ./tests/isolate-state.js --test --experimental-test-coverage --test-coverage-exclude=\"tests/**\" --test-coverage-exclude=\"**/vendor/**\" --test-coverage-lines=69 --test-coverage-branches=72 --test-coverage-functions=68"
   },
   "engines": {
     "node": ">=22.17"

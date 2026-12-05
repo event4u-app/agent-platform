@@ -42,6 +42,18 @@ test("every local-only agents path is ignored at the root and in each app", () =
   );
 });
 
+// The installer writes per-person host permissions there; tracked, one person's
+// grants would reach everyone who clones (privacy roadmap T7, 0.4).
+test("Claude Code's personal settings file is ignored at the root and in each app's managed block", () => {
+  for (const file of [".gitignore", ...APPS.map((a) => `apps/${a}/.gitignore`)]) {
+    assert.ok(block(file).split("\n").includes(".claude/settings.local.json"), `${file} block lacks .claude/settings.local.json`);
+  }
+  for (const base of ["", ...APPS.map((a) => `apps/${a}/`)]) {
+    const r = spawnSync("git", ["check-ignore", "--no-index", "-q", `${base}.claude/settings.local.json`], { cwd: ROOT });
+    assert.equal(r.status, 0, `${base}.claude/settings.local.json is not ignored`);
+  }
+});
+
 test("planning that is meant to be shared stays visible", () => {
   for (const base of ["", ...APPS.map((a) => `apps/${a}/`)]) {
     for (const file of ["agents/roadmaps/probe.md", "agents/adrs/probe.md", "agents/decisions/probe.md", "agents/settings/probe.yml"]) {

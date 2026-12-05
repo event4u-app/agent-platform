@@ -20,6 +20,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { cleanJson } from "../store-guard.js";
 import { openDriver, type Driver } from "./driver.js";
 
 export const STORE_SCHEMA_VERSION = 1;
@@ -206,7 +207,18 @@ export class Store {
 
   /** Append one event. Returns false when `(producer, seq)` was already stored. */
   ingest(input: IngestInput): boolean {
-    const c = checkRecord(input);
+    const checked = checkRecord(input);
+    // Every stored string passes the store guard (privacy 2.2): the identity columns and the allowlisted
+    // data (an error, a working folder, a subagent label). Held in quarantine while the guard does not
+    // work: not stored, so the ring import tries again later.
+    const identity = { producer: input.producer, seq: String(input.seq), provider: input.provider, account: input.account, session: checked.session };
+    const guarded = cleanJson("store", { ...identity, data: checked.data });
+    if (guarded === null) throw new Error("not stored: the credential check is not working");
+    // An identity with a credential is refused, not redacted: "[redacted]" in place of an id would
+    // merge unrelated sessions in the projection and collapse distinct producers' (producer, seq) keys.
+    if ((Object.keys(identity) as (keyof typeof identity)[]).some((k) => guarded[k] !== identity[k]))
+      throw new IngestRejected("a credential in the producer, account or session id: the event is not stored");
+    const c = { ...checked, data: guarded.data };
     // One write transaction for the event and its projection: both land or neither,
     // and IMMEDIATE takes the write lock up front through busy_timeout instead of
     // upgrading a read lock mid-way, which SQLite answers with "database is locked".

@@ -286,6 +286,8 @@ const MAIN: (() => unknown)[] = [
   () => ipc.setLinkExecutor("agent-nexus" as never),
   () => ipc.getPaceSuggest(),
   () => ipc.setPaceSuggest(false),
+  () => ipc.privacyStatus(),
+  () => ipc.privacyRearm(),
   () => ipc.getStrategy("claude"),
   () => ipc.setStrategy("codex", "fill"),
   () => ipc.getCodexAutoReset(),

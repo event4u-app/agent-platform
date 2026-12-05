@@ -14,6 +14,7 @@ import * as path from "node:path";
 import { keepUnknown, readStored } from "./keep-unknown.js";
 import { ROOT, ensureRoot, labelFor, listAllProfiles, PROFILE_LABELS } from "./profiles.js";
 import { ProviderId, isProviderId } from "./providers.js";
+import { refuseSecrets } from "./store-guard.js";
 
 export const POOLS_FILE = path.join(ROOT, "pools.json");
 export const POOL_PREFIX = "pool:";
@@ -114,6 +115,8 @@ function mustFind(pools: Pool[], id: string): Pool {
 export function createPool(name: string, file: string = POOLS_FILE, now: Date = new Date()): Pool {
   return withFileLockSync(file, () => {
     const display = name.trim();
+    // A name a person typed: a credential refuses the write (privacy D7).
+    refuseSecrets("pools", display);
     const id = slugify(display);
     if (!id) throw new Error("pool name needs at least one letter or digit");
     const pools = readPools(file);
@@ -130,6 +133,7 @@ export function renamePool(id: string, name: string, file: string = POOLS_FILE):
     const pools = readPools(file);
     const p = mustFind(pools, id);
     if (!name.trim()) throw new Error("pool name must not be empty");
+    refuseSecrets("pools", name.trim());
     p.name = name.trim();
     save(pools, file);
     return p;

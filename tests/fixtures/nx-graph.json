@@ -82,6 +82,13 @@
         "packages-theme"
       ]
     },
+    "packages-secret-guard": {
+      "root": "packages/secret-guard",
+      "tags": [
+        "scope:shared"
+      ],
+      "dependsOn": []
+    },
     "packages-theme": {
       "root": "packages/theme",
       "tags": [
