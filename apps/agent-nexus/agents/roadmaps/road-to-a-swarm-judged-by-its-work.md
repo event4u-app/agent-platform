@@ -65,7 +65,7 @@ measurement says a swarm buys a solved task a single session did not.
 
 | ID | Finding | Where |
 |---|---|---|
-| F1 | `swarms.json` stores the full prompt and every comparison note; the store's own floor says no text. | `NX:src/swarms.ts:43`, `:52`; `NX:src/store/store.ts:14-16`; `PL:agents/roadmaps/road-to-privacy-that-holds-in-every-product.md:77` |
+| F1 | `swarms.json` stores the full prompt and every comparison note; the store's own floor says no text. | `NX:src/swarms.ts:43`, `:52`; `NX:src/store/store.ts:14-16`; `PL:agents/roadmaps/archive/road-to-privacy-that-holds-in-every-product.md:77` |
 | F2 | A member's result is its last assistant message. | `NX:src/commands/swarm.ts:83-89` |
 | F3 | Three member states; a comparison may start once one member started; the facts for working / needs-you / done exist in the timeline. | `NX:src/swarms.ts:20`; `NX:src/commands/swarm.ts:278`; `NX:src/timeline/events.ts:37`, `:40`, `:47` |
 | F4 | The prompt calls arena a skill; the bracket writes its own lines and has no entry for existing solutions; nothing checks the procedures are installed. | `NX:src/commands/swarm.ts:202-206`; `AC:src/domains/engineering-base/arena/command.md:3`; `AC:dist/agent-src/commands/judge/bracket.md:63-66` |
