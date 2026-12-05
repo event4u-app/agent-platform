@@ -107,11 +107,15 @@ door can widen its own permission.
 
 ## Phase 2 — Continue and resume
 
-- [ ] **2.1 Refs** `last`, prefix and title.
-- [ ] **2.2 `-c`** = the newest session of this folder, across accounts and providers.
-- [ ] **2.3 `-r`** with a numbered picker; the `sessions resume` dry run always shows what does not fit.
-- [ ] **2.4 Already running** → attach, never a second start; a chat-held session is refused with its holder named.
+- [x] **2.1 Refs** `last`, prefix and title.
+      done: `NX:src/session-ref.ts` (rules) and `NX:src/commands/session-ref.ts` (one resolver, all accounts and hosted sessions); `last` refused without a keyboard; ambiguity lists and exits 1.
+- [x] **2.2 `-c`** = the newest session of this folder, across accounts and providers.
+      done: on `agent-nexus run -c` (OQ-S1 open, no short bin); `-c` after an account name still goes to Claude.
+- [x] **2.3 `-r`** with a numbered picker; the `sessions resume` dry run always shows what does not fit.
+      done: picker of 20 at the keyboard, list + exit 1 without; preflight shared as `claudePreflight()`.
+- [x] **2.4 Already running** → attach, never a second start; a chat-held session is refused with its holder named.
       verify: C-AC2 below.
+      done: `continueAction()`; chat-held and other-terminal cases end-to-end tested; the keyboard path (picker, AC2) is unit-tested only — a check in a real terminal is still owed.
 
 ## Phase 3 — Session core, `send` and `answer`
 
@@ -158,14 +162,16 @@ door can widen its own permission.
 
 ## Phase 6 — One MCP convention
 
-- [ ] **6.1 `docs/contracts/mcp.md`** at the root (names `<area>_<verb>`, required true annotations, answer shape, caps, tiers, budgets, protocol versions).
-- [ ] **6.2 Conformance test** run against Nexus, Switch and agent-config servers (handshake, `tools/list`, annotations, stdout only JSON-RPC, budget).
+- [x] **6.1 `docs/contracts/mcp.md`** at the root (names `<area>_<verb>`, required true annotations, answer shape, caps, tiers, budgets, protocol versions).
+- [x] **6.2 Conformance test** run against Nexus, Switch and agent-config servers (handshake, `tools/list`, annotations, stdout only JSON-RPC, budget).
       verify: a missing annotation turns it red; agent-config tests stay green (after the writer freeze, OQ-S8).
+      done: `tests/contract/mcp-conformance.test.mjs` with a fixture server planting each fault; agent-config's server skipped with its reason until its writer freeze.
 - [ ] **6.3 Protocol versions** per the 0.2 findings, still without an SDK.
 - [ ] **6.4 Standing cost** of the 7 existing tools per host class, measured with agent-config's method.
-- [ ] **6.5 `switch_decide` audit:** who can call it, what a host does with
+- [x] **6.5 `switch_decide` audit:** who can call it, what a host does with
       the annotation (0.2), and whether it needs a trusted confirmation receipt.
       verify: the finding is recorded; any change keeps agent-config's contract (R10).
+      done: recorded in `docs/contracts/mcp.md` § `switch_decide` audit; no change to the tool.
 
 ## Phase 7 — Tiers, read, propose (Nexus)
 
