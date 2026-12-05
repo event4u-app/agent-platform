@@ -2558,7 +2558,7 @@
       "markers": [
         "agent-switch-ac-spawn-"
       ],
-      "note": "Privacy 2.4 follow-up: the stderr tail travels into AcError and on to the GUI unscanned."
+      "note": "Created owner-only (0600) and fresh (create_new) in the OS temp dir, which Linux shares between users. Privacy 2.4 follow-up: the stderr tail travels into AcError and on to the GUI unscanned."
     },
     {
       "name": "host-tmux-socket",
@@ -3082,7 +3082,7 @@
     },
     {
       "name": "guard-quarantine",
-      "path": ".agent-switch/guard/quarantine/<store>.jsonl",
+      "path": ".agent-switch/guard/quarantine/agent-nexus/<store>.jsonl",
       "root": "home",
       "format": "jsonl",
       "writer": [

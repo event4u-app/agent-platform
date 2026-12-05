@@ -1574,7 +1574,7 @@
     },
     {
       "name": "guard-quarantine",
-      "path": ".agent-switch/guard/quarantine/<store>.jsonl",
+      "path": ".agent-switch/guard/quarantine/agent-switch/<store>.jsonl",
       "root": "home",
       "format": "jsonl (0600, folder 0700)",
       "writer": [

@@ -22,7 +22,8 @@ const PRODUCT = "agent-switch";
 const root = (): string => process.env.AGENT_SWITCH_HOME ?? path.join(process.env.HOME ?? process.env.USERPROFILE ?? ".", ".agent-switch");
 export const guardDir = (): string => path.join(root(), "guard");
 const hitsFile = (): string => path.join(guardDir(), "hits.json");
-const quarantineDir = (): string => path.join(guardDir(), "quarantine");
+// Both products share the root; each holds and replays only its own entries.
+export const quarantineDir = (): string => path.join(guardDir(), "quarantine", PRODUCT);
 
 /** A write a person asked for was refused; the message names store and category only. */
 export class StoreRefused extends Error {

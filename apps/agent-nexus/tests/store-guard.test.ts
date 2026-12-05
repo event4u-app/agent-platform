@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { cleanForStore, cleanJson, guardDir, onRearm, quarantineState, readGuardHits, rearmGuard, refuseSecrets, refuseSecretsIn, setGuardForTests, StoreRefused } from "../src/store-guard.js";
+import { cleanForStore, cleanJson, guardDir, onRearm, quarantineDir, quarantineState, readGuardHits, rearmGuard, refuseSecrets, refuseSecretsIn, setGuardForTests, StoreRefused } from "../src/store-guard.js";
 import { guardWrite } from "../src/vendor/secret-guard/index.js";
 
 const CORPUS = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../../../tests/fixtures/secrets");
@@ -88,8 +88,8 @@ test("a broken guard holds an automated write in quarantine, never writes it, an
   assert.equal(cleanForStore("activity", `token ${found[0]!.text}`), null);
   assert.equal(cleanJson("state", { a: 1 }), null);
   assert.deepEqual(quarantineState(), { stores: { activity: 2, state: 1 }, total: 3 });
-  for (const f of fs.readdirSync(path.join(guardDir(), "quarantine"))) {
-    const mode = fs.statSync(path.join(guardDir(), "quarantine", f)).mode & 0o777;
+  for (const f of fs.readdirSync(quarantineDir())) {
+    const mode = fs.statSync(path.join(quarantineDir(), f)).mode & 0o777;
     if (process.platform !== "win32") assert.equal(mode, 0o600, f);
   }
   assert.deepEqual(rearmGuard(), { working: false, replayed: 0, refused: 0, superseded: 0 });
@@ -103,4 +103,16 @@ test("a broken guard holds an automated write in quarantine, never writes it, an
 test("the positive control: with the guard taken out of the path, the planted value would reach the store", () => {
   setGuardForTests((store) => ({ ok: true, store }));
   assert.equal(cleanForStore("events", found[0]!.text), found[0]!.text);
+});
+
+test("the other product's held entries are neither counted nor replayed nor removed here", () => {
+  const other = path.join(guardDir(), "quarantine", "agent-other");
+  fs.mkdirSync(other, { recursive: true });
+  fs.writeFileSync(path.join(other, "activity.jsonl"), JSON.stringify({ at: "x", store: "activity", text: "theirs" }) + "\n");
+  const replayed: string[] = [];
+  onRearm("activity", (t) => replayed.push(t));
+  assert.equal(quarantineState().total, 0);
+  rearmGuard();
+  assert.deepEqual(replayed, []);
+  assert.ok(fs.existsSync(path.join(other, "activity.jsonl")));
 });
