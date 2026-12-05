@@ -215,7 +215,7 @@ const CASES: Case[] = [
     },
     run: (t) => writeBrief(path.join(ROOT, "claude", "work", "config"), "s1", `# Handoff\n\nThe session used ${t}.\n`),
   },
-  { store: "swarms", kind: "auto", plant: GOOGLE, needle: NEEDLE, run: (t) => addSwarm({ folder: "/w", prompt: `deploy with ${t}`, worktree: false, members: [] }) },
+  { store: "swarms", kind: "auto", plant: GOOGLE, needle: NEEDLE, throwsWhenHeld: true, run: (t) => addSwarm({ folder: "/w", prompt: `deploy with ${t}`, worktree: false, members: [] }) },
   {
     store: "switch-requests",
     kind: "auto",

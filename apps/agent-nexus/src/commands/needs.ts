@@ -278,6 +278,8 @@ function hostedKeys(): Set<string> {
   return TmuxHost.available() ? new Set(new TmuxHost(ROOT).list().filter((s) => s.alive).map((s) => s.key)) : new Set();
 }
 
+const ATTENTION_NOT_SAVED = "attention: the credential check is not working, so nothing was saved";
+
 export function cmdNeeds(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>): void {
   const file = attentionFile(ROOT);
   const state = readAttention(file);
@@ -285,13 +287,13 @@ export function cmdNeeds(sub: string | undefined, arg: string | undefined, flags
   if (sub === "later") {
     const c = candidates.find((x) => itemId(x.kind, x.subject) === arg);
     if (!c) die(`nothing waits under ${arg ?? "(no id)"}; see agent-nexus needs`);
-    writeAttention(file, snooze(state, { id: arg!, version: c.version }));
+    if (!writeAttention(file, snooze(state, { id: arg!, version: c.version }))) die(ATTENTION_NOT_SAVED);
     console.log(`Later: ${c.who} ${c.what}. It comes back when it changes.`);
     return;
   }
   if (sub === "fix") return fixCi(arg, candidates);
   if (sub === "seen") {
-    writeAttention(file, seen(state, new Date().toISOString()));
+    if (!writeAttention(file, seen(state, new Date().toISOString()))) die(ATTENTION_NOT_SAVED);
     if (flags.json) console.log(JSON.stringify({ ok: true }));
     else console.log("The away summary is cleared.");
     return;

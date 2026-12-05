@@ -22,7 +22,7 @@ import { die } from "../profiles.js";
 import { isProviderId, type ProviderId } from "../providers.js";
 import { TmuxHost, hostingMode } from "../host/tmux-host.js";
 import { parseMembers, placeMembers, type SwarmMember } from "../swarm-plan.js";
-import { addSwarm, findSwarm, readSwarms, removeSwarm, updateSwarm, type EvaluationMode, type Swarm, type SwarmMemberRecord } from "../swarms.js";
+import { addSwarm, findSwarm, readSwarms, removeSwarm, SwarmNotSaved, updateSwarm, type EvaluationMode, type Swarm, type SwarmMemberRecord } from "../swarms.js";
 import { resolveDir } from "./routing.js";
 import { selfCommand } from "./shared.js";
 
@@ -266,7 +266,15 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
   if (sub === "results") {
     if (!arg) die(USAGE);
     const s = findSwarm(arg) ?? die(`no swarm ${arg}`);
-    const results = memberResults(s, self, branchOf, (index, thread) => void updateSwarm(s.id, (x) => ({ ...x, members: x.members.map((m, j) => (j === index ? { ...m, thread } : m)) })));
+    const remember = (index: number, thread: string) => {
+      try {
+        updateSwarm(s.id, (x) => ({ ...x, members: x.members.map((m, j) => (j === index ? { ...m, thread } : m)) }));
+      } catch (e) {
+        // The thread is a cache the next `results` finds again; showing the results does not depend on it.
+        if (!(e instanceof SwarmNotSaved)) throw e;
+      }
+    };
+    const results = memberResults(s, self, branchOf, remember);
     if (flags.json) return void console.log(JSON.stringify({ id: s.id, results }));
     return void console.log(resultsMarkdown(s, results));
   }

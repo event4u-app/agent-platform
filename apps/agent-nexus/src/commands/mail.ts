@@ -14,7 +14,7 @@
 import { spawn } from "node:child_process";
 
 import { die } from "../profiles.js";
-import { StoreRefused } from "../store-guard.js";
+import { refuseSecretsIn, StoreRefused } from "../store-guard.js";
 import type { ProviderId } from "../providers.js";
 import { MailAuthError, accessToken, GraphMailSource, startMailLink, validClientId, validTenant, type FetchLike, type LoginMailSource, type MailLinkRun, type NamedSource, type TokenVault } from "../login-mail.js";
 import { GmailMailSource, googleAccessToken, googleLoopbackSignIn } from "../mail/gmail.js";
@@ -128,6 +128,20 @@ async function readSecret(): Promise<string> {
   return buf.split(/\r?\n/)[0] ?? "";
 }
 
+/**
+ * The mailbox passes the guard before its secret touches the keychain: re-adding a stored mailbox
+ * replaces its keychain entry, and a refusal after that would leave the old config with the new secret.
+ */
+function checkMailbox(m: Mailbox, json: boolean, onRefused?: () => void): void {
+  try {
+    refuseSecretsIn("login-mail", m);
+  } catch (e) {
+    if (!(e instanceof StoreRefused)) throw e;
+    onRefused?.();
+    fail(json, e.message);
+  }
+}
+
 function save(m: Mailbox, say: Say, how: string, detail?: string, json = false): void {
   const config = readMailConfig();
   try {
@@ -167,13 +181,15 @@ async function mailAdd(kind: string | undefined, flags: Flags, secretIn?: string
   // A sign-in runs under a temporary keychain entry; once the provider names the address it moves to the
   // mailbox's id — the existing one when that address was set up before (signing in again replaces it).
   const tempId = `${kind ?? "x"}-signing-in-${process.pid}`;
-  const settle = (k: "microsoft" | "google", mailbox: string | null): string => {
+  const settle = (k: "microsoft" | "google", mailbox: string | null, box: (id: string, address: string | null) => Mailbox): Mailbox => {
     const address = mailbox?.toLowerCase() ?? null;
     const id = (address && config.mailboxes.find((m) => m.kind === k && m.address === address)?.id) || newMailboxId(k, address, taken);
+    const m = box(id, address);
     const v = vaultFor(tempId);
+    checkMailbox(m, json, () => v.delete());
     vaultFor(id).set(v.get() ?? "");
     v.delete();
-    return id;
+    return m;
   };
   const openInBrowser = (url: string) => {
     say({ event: "open-url", url }, `Opening the sign-in in your browser. If it does not open: ${url}`);
@@ -193,8 +209,8 @@ async function mailAdd(kind: string | undefined, flags: Flags, secretIn?: string
       vault.delete();
       fail(json, `Microsoft sign-in: ${e instanceof MailAuthError ? e.message : "Microsoft could not be reached"}`);
     }
-    const id = settle("microsoft", mailbox);
-    return save({ id, kind: "microsoft", clientId: app.clientId, tenant: app.tenant, address: mailbox?.toLowerCase() ?? null, addedAt: now }, say, how, undefined, json);
+    const m = settle("microsoft", mailbox, (id, address) => ({ id, kind: "microsoft", clientId: app.clientId, tenant: app.tenant, address, addedAt: now }));
+    return save(m, say, how, undefined, json);
   }
 
   if (kind === "google") {
@@ -208,8 +224,8 @@ async function mailAdd(kind: string | undefined, flags: Flags, secretIn?: string
       vault.delete();
       fail(json, `Google sign-in: ${e instanceof MailAuthError ? e.message : "Google could not be reached"}`);
     }
-    const id = settle("google", mailbox);
-    return save({ id, kind: "google", clientId: app.clientId, address: mailbox?.toLowerCase() ?? null, addedAt: now }, say, how, undefined, json);
+    const m = settle("google", mailbox, (id, address) => ({ id, kind: "google", clientId: app.clientId, address, addedAt: now }));
+    return save(m, say, how, undefined, json);
   }
 
   if (kind === "imap") {
@@ -233,8 +249,10 @@ async function mailAdd(kind: string | undefined, flags: Flags, secretIn?: string
       fail(json, e instanceof MailAuthError ? `${host} refused the sign-in: ${e.message}` : `${host}:${port} could not be reached (${secure ? "TLS" : "plain"}).`);
     }
     const id = config.mailboxes.find((m) => m.kind === "imap" && m.host === host && m.user === user)?.id ?? newMailboxId("imap", address, taken);
+    const m: Mailbox = { id, kind: "imap", host, port, secure, user, address, addedAt: now };
+    checkMailbox(m, json);
     if (!vaultFor(id).set(JSON.stringify({ password }))) fail(json, "The keychain did not take the password (it is kept only there), so nothing was saved.");
-    return save({ id, kind: "imap", host, port, secure, user, address, addedAt: now }, say, how, undefined, json);
+    return save(m, say, how, undefined, json);
   }
 
   fail(json, USAGE);

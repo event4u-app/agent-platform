@@ -59,7 +59,8 @@ export function textOf(bytes: Buffer): string | null {
 }
 
 function stage(dir: string, name: string, bytes: Buffer): string {
-  if (bytes.length > MAX_ATTACHMENT_BYTES) throw new AttachmentRefused(`${name} is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB`);
+  // No refusal quotes a name before the guard checked it: a credential can sit in a file name.
+  if (bytes.length > MAX_ATTACHMENT_BYTES) throw new AttachmentRefused(`the file is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB`);
   try {
     refuseSecrets("attachments", safeName(name));
     const text = textOf(bytes);
@@ -79,17 +80,29 @@ function stage(dir: string, name: string, bytes: Buffer): string {
     if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
     const st = fs.lstatSync(file);
     if (!st.isFile() || crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") !== sha)
-      throw new AttachmentRefused(`${name}: the staging name is taken by something else`);
+      throw new AttachmentRefused(`${safeName(name)}: the staging name is taken by something else`);
   }
   return file;
+}
+
+/** A file-system error names the path, whose name the guard has not checked: the bridge gets the code only. */
+function unquoted<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code) throw new AttachmentRefused(`the file could not be read (${code})`);
+    throw err;
+  }
 }
 
 /** Read a path the user dropped: a regular file only, never through a link, size-capped. */
 function readDropped(p: string): Buffer {
   const st = fs.lstatSync(p);
-  if (st.isSymbolicLink()) throw new AttachmentRefused(`${path.basename(p)} is a link; drop the file itself`);
-  if (!st.isFile()) throw new AttachmentRefused(`${path.basename(p)} is not a file`);
-  if (st.size > MAX_ATTACHMENT_BYTES) throw new AttachmentRefused(`${path.basename(p)} is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB`);
+  // The name is not checked yet (stage() does that): no refusal here quotes it.
+  if (st.isSymbolicLink()) throw new AttachmentRefused("that is a link; drop the file itself");
+  if (!st.isFile()) throw new AttachmentRefused("that is not a file");
+  if (st.size > MAX_ATTACHMENT_BYTES) throw new AttachmentRefused(`the file is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB`);
   const fd = fs.openSync(p, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
   try {
     return fs.readFileSync(fd);
@@ -116,11 +129,11 @@ export function resolveAttachment(a: Incoming, opts: { cwd: string; staging: str
   const abs = path.resolve(opts.cwd, a.path);
   const rel = path.relative(opts.cwd, abs);
   if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
-    const st = fs.lstatSync(abs);
-    if (!st.isFile() || st.isSymbolicLink()) throw new AttachmentRefused(`${rel} is not a file`);
+    const st = unquoted(() => fs.lstatSync(abs));
+    if (!st.isFile() || st.isSymbolicLink()) throw new AttachmentRefused("that is not a file");
     return { kind: "ref", ref: `@${rel.split(path.sep).join("/")}` };
   }
-  const bytes = readDropped(abs);
+  const bytes = unquoted(() => readDropped(abs));
   const type = sniffImage(bytes);
   if (type) return { kind: "image", mediaType: type, data: bytes.toString("base64") };
   return { kind: "ref", ref: `@${stage(opts.staging, path.basename(abs), bytes)}` };
