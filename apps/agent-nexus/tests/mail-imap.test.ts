@@ -176,6 +176,8 @@ async function fakeServer(o: FakeOpts = {}) {
 
 function rawMail(o: { from: string; to?: string; date?: string; body?: string; headers?: string }): string {
   return [
+    // The receiving server's verdict on the sender (8.3).
+    "Authentication-Results: mx.example; dkim=pass header.d=mail.anthropic.com; dmarc=pass header.from=mail.anthropic.com",
     `From: ${o.from}`,
     `To: ${o.to ?? `Owner <${ADDR}>`}`,
     `Date: ${o.date ?? "Sun, 29 Nov 2026 10:01:00 +0000"}`,

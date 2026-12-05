@@ -12,6 +12,8 @@ export interface ParsedMessage {
   to: string[];
   date: Date | null;
   body: MailBody | null;
+  /** Every `Authentication-Results` value, in message order (the receiving server's own is topmost). */
+  authenticationResults: string[];
 }
 
 type Headers = Map<string, string[]>;
@@ -208,5 +210,5 @@ export function parseMessage(raw: string | Buffer): ParsedMessage {
   const html = leaves.find((l) => l.type === "text/html");
   const text = leaves.find((l) => l.type === "text/plain");
   const chosen = html ? { contentType: "html", content: html.content } : text ? { contentType: "text", content: text.content } : null;
-  return { from, to, date: Number.isFinite(at) ? new Date(at) : null, body: chosen };
+  return { from, to, date: Number.isFinite(at) ? new Date(at) : null, body: chosen, authenticationResults: [...(headers.get("authentication-results") ?? [])] };
 }

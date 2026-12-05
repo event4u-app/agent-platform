@@ -29,6 +29,10 @@ import { ROOT } from "./profiles.js";
 import { TAG_PREFIX } from "./updates.js";
 
 import { defaultSignEnv, stabilizeSignature } from "./mac-signing.js";
+import { fetched } from "./provenance.js";
+
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = fetched("GitHub: the desktop app’s releases and their downloads");
 
 /** The repo whose GitHub Releases carry the GUI artifacts. */
 export const UPDATE_REPO = "event4u-app/agent-platform";

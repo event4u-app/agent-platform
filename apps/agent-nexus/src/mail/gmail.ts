@@ -31,6 +31,10 @@ import {
   type WaitOptions,
   sleepUnless,
 } from "../login-mail.js";
+import { fetched } from "../provenance.js";
+
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = fetched("Gmail API: login mail and the sign-in grant");
 
 /** `gmail.modify` is the narrowest scope that can move a message to Trash. */
 export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.modify";
@@ -315,6 +319,8 @@ function collectBodies(p: GmailPart | null | undefined, out: { html: string | nu
 }
 
 const GMAIL_ID = /^[A-Za-z0-9_-]{1,128}$/;
+/** The id Gmail's receiving servers stamp on their own `Authentication-Results` (8.3). */
+export const GMAIL_AUTHSERV = "mx.google.com";
 
 /** The fields {@link pickLoginLink} needs; To and Cc both count as recipients. */
 export function gmailToMailMessage(g: GmailMessage): MailMessage | null {
@@ -332,6 +338,10 @@ export function gmailToMailMessage(g: GmailMessage): MailMessage | null {
     from: from ? { emailAddress: { address: from } } : null,
     toRecipients: recipients.map((address) => ({ emailAddress: { address } })),
     body: bodies.html !== null ? { contentType: "html", content: bodies.html } : bodies.text !== null ? { contentType: "text", content: bodies.text } : null,
+    // The message's own headers in order; only Gmail's (mx.google.com) decides the sender (8.3).
+    authenticationResults: header(g.payload, "authentication-results"),
+    authserv: GMAIL_AUTHSERV,
+    provenance: "untrusted",
   };
 }
 

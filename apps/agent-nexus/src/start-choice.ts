@@ -15,6 +15,10 @@ import { classifyStart } from "./launches.js";
 import type { ProviderId } from "./providers.js";
 import { CODEX_SUBCOMMANDS } from "./terminal-sync.js";
 import { treeDefaultFor } from "./worktree-default.js";
+import { fetched } from "./provenance.js";
+
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = fetched("git remote: the base branch a new worktree starts from");
 
 export interface StartChoice {
   model?: string;

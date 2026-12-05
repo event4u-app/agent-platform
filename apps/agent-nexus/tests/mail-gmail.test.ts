@@ -31,6 +31,8 @@ function gmailMsg(id: string, o: { from?: string; to?: string; internalDate?: st
     payload: {
       mimeType: "multipart/alternative",
       headers: [
+        // Gmail's own verdict on the sender (8.3).
+        { name: "Authentication-Results", value: "mx.google.com; dkim=pass header.i=@mail.anthropic.com; dmarc=pass (p=REJECT) header.from=mail.anthropic.com" },
         { name: "From", value: o.from ?? '"Anthropic" <no-reply@mail.anthropic.com>' },
         { name: "To", value: o.to ?? `Owner <${ADDR}>` },
         { name: "Date", value: "Sun, 29 Nov 2026 10:01:00 +0000" },

@@ -13,6 +13,10 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fetched } from "./provenance.js";
+
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = fetched("GitHub CLI: pull-request facts");
 
 export type Lifecycle = "OPEN" | "DRAFT" | "MERGED" | "CLOSED";
 export type Mergeable = "MERGEABLE" | "CONFLICTING" | "UNKNOWN";

@@ -22,6 +22,10 @@
 import { randomUUID } from "node:crypto";
 import { codexTokenOf } from "./codex-usage.js";
 import { maxUtilization, sameResetCycle, type UsageSnapshot } from "./usage.js";
+import { fetched } from "./provenance.js";
+
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = fetched("ChatGPT backend: Codex rate-limit resets");
 
 const BASE = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
 

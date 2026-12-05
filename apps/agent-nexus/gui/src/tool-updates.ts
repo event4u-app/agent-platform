@@ -16,6 +16,9 @@ import { recordNotification, type ToolingEntry, type ToolingId } from "./ipc.js"
 import { getToolNotifiedVersion, setToolNotifiedVersion } from "./settings-store.js";
 import { noticeEn } from "./redesign/engines/notice-text.js";
 
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = { source: "npm registry: the latest tool versions", provenance: "untrusted" } as const;
+
 /** The public repo whose GitHub Releases are rtk's update source of truth. */
 export const RTK_REPO = "rtk-ai/rtk";
 

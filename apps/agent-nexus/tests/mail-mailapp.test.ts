@@ -12,7 +12,7 @@ const ADDR = "me@example.com";
 const LINK = "https://claude.ai/magic-link#SECRETLINKTOKEN123:b3duZXI=";
 const SINCE = new Date("2026-11-29T10:00:00.000Z");
 const RECEIVED = "2026-11-29T10:01:00.000Z";
-const source = (link = LINK) => ["From: Anthropic <no-reply@mail.anthropic.com>", `To: ${ADDR}`, "Content-Type: text/html; charset=utf-8", "", `<a href="${link}">Sign in</a>`].join("\r\n");
+const source = (link = LINK) => ["Authentication-Results: mx.example; dmarc=pass header.from=mail.anthropic.com", "From: Anthropic <no-reply@mail.anthropic.com>", `To: ${ADDR}`, "Content-Type: text/html; charset=utf-8", "", `<a href="${link}">Sign in</a>`].join("\r\n");
 
 interface Call {
   args: string[];

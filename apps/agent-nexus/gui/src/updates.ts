@@ -13,6 +13,9 @@
 
 import { getVersion } from "@tauri-apps/api/app";
 
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = { source: "GitHub releases and the npm registry: versions and release notes", provenance: "untrusted" } as const;
+
 /** The public repo whose GitHub Releases are the update source of truth. */
 export const UPDATE_REPO = "event4u-app/agent-platform";
 

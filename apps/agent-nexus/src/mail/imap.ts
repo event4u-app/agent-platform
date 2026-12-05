@@ -27,6 +27,10 @@ import {
   sleepUnless,
 } from "../login-mail.js";
 import { parseMessage } from "./mime.js";
+import { fetched } from "../provenance.js";
+
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = fetched("IMAP server: login mail");
 
 export interface ImapConfig {
   host: string;
@@ -52,6 +56,9 @@ export const IMAP_PRESETS = {
   // Outlook.com and Microsoft 365: only where the account or organisation still allows password sign-in for IMAP.
   outlook: { host: "outlook.office365.com", port: 993, secure: true },
 } as const;
+
+/** The receiving server id behind a preset host, where it is known (8.3); elsewhere the topmost header counts. */
+const AUTHSERV_BY_HOST: Readonly<Record<string, string>> = { "imap.gmail.com": "mx.google.com" };
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 /** A login mail is small; anything far larger is not one and is not buffered. */
@@ -425,7 +432,7 @@ async function fetchRaw(s: Session, uid: string): Promise<Buffer | null> {
 
 const messageId = (uidValidity: string, uid: string) => `imap:${uidValidity}:${uid}`;
 
-async function pollOnce(s: Session, address: string, since: Date, now: Date, exclude: readonly string[]): Promise<LoginLink | null> {
+async function pollOnce(s: Session, address: string, since: Date, now: Date, exclude: readonly string[], authserv: string | undefined): Promise<LoginLink | null> {
   const want = address.trim().toLowerCase();
   const excluded = new Set(exclude);
   const headers = await fetchHeaders(s, await searchCandidates(s, since));
@@ -436,12 +443,16 @@ async function pollOnce(s: Session, address: string, since: Date, now: Date, exc
   for (const { h, id, at } of candidates) {
     const raw = await fetchRaw(s, h.uid);
     if (!raw) continue;
+    const parsed = parseMessage(raw);
     const msg: MailMessage = {
       id,
       receivedDateTime: at!.toISOString(),
       from: { emailAddress: { address: h.from } },
       toRecipients: h.to.map((a) => ({ emailAddress: { address: a } })),
-      body: parseMessage(raw).body,
+      body: parsed.body,
+      authenticationResults: parsed.authenticationResults,
+      ...(authserv ? { authserv } : {}),
+      provenance: "untrusted",
     };
     const found = pickLoginLink([msg], { address, since, now, exclude });
     if (found) return found;
@@ -503,7 +514,7 @@ export class ImapMailSource implements LoginMailSource {
     for (;;) {
       if (opts.signal?.aborted) return null;
       try {
-        const found = await withSession(this.o, this.deps, (s) => pollOnce(s, address, since, now(), opts.exclude ?? []), opts.signal);
+        const found = await withSession(this.o, this.deps, (s) => pollOnce(s, address, since, now(), opts.exclude ?? [], AUTHSERV_BY_HOST[this.o.host.toLowerCase()]), opts.signal);
         if (found) return found;
       } catch (e) {
         if (e instanceof MailAuthError) throw e;
