@@ -20,6 +20,7 @@ import { AppServer, CodexBridge } from "../bridge/codex-bridge.js";
 import { AcpBridge, spawnAcp } from "../bridge/acp-bridge.js";
 import { findAcpSession, parseAcpKey, recordAcpSession } from "../acp-sessions.js";
 import { agentSearchPath } from "../agent-path.js";
+import { redactSecrets } from "../activity.js";
 import { CLASS_LABEL, findAgent, type Agent } from "../agents.js";
 import { cleanStaging, MAX_ATTACHMENT_BYTES, sniffImage, stagingDir } from "../bridge/attachments.js";
 import { bridgeApplier, drainInbox } from "../bridge/inbox.js";
@@ -197,6 +198,20 @@ export function readTranscriptImage(file: string, messageId: string, index: numb
   return { mediaType, data };
 }
 
+/** Fields that name or link an event, never text from the transcript. */
+const EVENT_REFS = new Set(["t", "id", "toolId", "parentToolId", "agentId", "kind", "role", "decision", "at", "resetsAt"]);
+
+/** Every text of the events with token-shaped strings masked, as `sessions preview` shows a turn; ids and links untouched. Pure. */
+export function redactEvents(events: readonly AsEvent[]): AsEvent[] {
+  const walk = (v: unknown, key?: string): unknown => {
+    if (typeof v === "string") return key !== undefined && EVENT_REFS.has(key) ? v : redactSecrets(v);
+    if (Array.isArray(v)) return v.map((x) => walk(x));
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k)]));
+    return v;
+  };
+  return events.map((e) => walk(e) as AsEvent);
+}
+
 export async function cmdTimeline(arg: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
   if (!arg) die("usage: agent-nexus timeline <session> [--subagent ID] [--json] [--limit N] [--before N] [--from N] | --image MESSAGE_ID [--index N] --json");
   const t = target(arg);
@@ -233,6 +248,7 @@ export async function cmdTimeline(arg: string | undefined, flags: Record<string,
   }
   const n = (v: string | boolean | undefined) => (typeof v === "string" && /^\d+$/.test(v) ? Number(v) : undefined);
   const p = page(events, n(flags.limit) ?? DEFAULT_PAGE, n(flags.before), n(flags.from));
+  p.events = redactEvents(p.events);
   if (flags.json) return void console.log(JSON.stringify({ key: t.key, provider: t.provider, version, newerThanFixtures, ...(typeof flags.subagent === "string" ? { subagent: flags.subagent, truncated } : {}), ...p }));
   for (const e of p.events) {
     if (e.t === "message") console.log(`${e.role === "user" ? "›" : " "} ${e.text.split("\n")[0]}`);

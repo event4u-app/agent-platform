@@ -925,6 +925,48 @@ async function pollOnce(
   return total;
 }
 
+/**
+ * The daemon process's stdout and stderr are daemon.log as well (launchd's
+ * redirect, the detached start's descriptor), so what the product does not
+ * print itself takes the same path through the guard: another module's print,
+ * and a crash trace, which Node would otherwise write past process.stderr.
+ * Called once by the daemon's entry (service.ts serviceRun), never by a test
+ * process or a command.
+ */
+export function guardProcessOutput(store = "daemon-log"): void {
+  let inside = false;
+  for (const stream of [process.stdout, process.stderr]) {
+    const write = stream.write.bind(stream) as (chunk: unknown, ...rest: unknown[]) => boolean;
+    stream.write = ((chunk: unknown, ...rest: unknown[]) => {
+      // The guard's own notice about a hit is written to stderr from inside the check.
+      if (inside) return write(chunk, ...rest);
+      inside = true;
+      let text: string | null;
+      try {
+        text = cleanForStore(store, typeof chunk === "string" ? chunk : Buffer.from(chunk as Uint8Array).toString("utf8"));
+      } finally {
+        inside = false;
+      }
+      if (text !== null) return write(text, ...rest);
+      // Held in quarantine: nothing reaches the file, the caller's callback still runs.
+      const done = rest.find((r) => typeof r === "function") as (() => void) | undefined;
+      if (done) queueMicrotask(done);
+      return true;
+    }) as typeof stream.write;
+  }
+  const crash = (kind: string) => (err: unknown) => {
+    const trace = err instanceof Error ? (err.stack ?? String(err)) : String(err);
+    try {
+      process.stderr.write(`[daemon] ${new Date().toISOString()} ${kind}: ${trace}\n`);
+    } catch {
+      // stderr closed: the exit below is all that is left
+    }
+    process.exit(1);
+  };
+  process.on("uncaughtException", crash("crashed"));
+  process.on("unhandledRejection", crash("unhandled rejection"));
+}
+
 /** Run the daemon loop. Single-instance; SIGTERM-clean. */
 export async function runDaemon(opts: RunOptions = {}): Promise<void> {
   // Its stdout is daemon.log (service.ts); a line nobody can be asked about

@@ -1185,7 +1185,7 @@ async function libraryRoundLogged(log: (l: string) => void): Promise<void> {
   try {
     const { libraryRound } = await import("./commands/library.js");
     const r = await libraryRound();
-    if (r.autoKept || r.released || r.archived || r.copied) log(`library: ${r.autoKept} auto-kept, ${r.released} released, ${r.archived} archived, ${r.copied} copied to the vault`);
+    if (r.autoKept || r.released || r.archived || r.copied || r.pruned) log(`library: ${r.autoKept} auto-kept, ${r.released} released, ${r.archived} archived, ${r.copied} copied to the vault, ${r.pruned} pruned by its retention`);
   } catch (err: any) {
     log(`library: ${err?.message ?? err}`);
   }
@@ -1217,6 +1217,48 @@ async function acquireOrAwait(wait: RunOptions["awaitLock"], log: (l: string) =>
 export function daemonLog(l: string): void {
   const line = cleanForStore("daemon-log", `[daemon] ${new Date().toISOString()} ${l}`);
   if (line !== null) console.log(line);
+}
+
+/**
+ * The daemon process's stdout and stderr are daemon.log as well (launchd's
+ * redirect, the detached start's descriptor), so what the product does not
+ * print itself takes the same path through the guard: another module's print,
+ * and a crash trace, which Node would otherwise write past process.stderr.
+ * Called once by the daemon's entry (service.ts serviceRun), never by a test
+ * process or a command.
+ */
+export function guardProcessOutput(store = "daemon-log"): void {
+  let inside = false;
+  for (const stream of [process.stdout, process.stderr]) {
+    const write = stream.write.bind(stream) as (chunk: unknown, ...rest: unknown[]) => boolean;
+    stream.write = ((chunk: unknown, ...rest: unknown[]) => {
+      // The guard's own notice about a hit is written to stderr from inside the check.
+      if (inside) return write(chunk, ...rest);
+      inside = true;
+      let text: string | null;
+      try {
+        text = cleanForStore(store, typeof chunk === "string" ? chunk : Buffer.from(chunk as Uint8Array).toString("utf8"));
+      } finally {
+        inside = false;
+      }
+      if (text !== null) return write(text, ...rest);
+      // Held in quarantine: nothing reaches the file, the caller's callback still runs.
+      const done = rest.find((r) => typeof r === "function") as (() => void) | undefined;
+      if (done) queueMicrotask(done);
+      return true;
+    }) as typeof stream.write;
+  }
+  const crash = (kind: string) => (err: unknown) => {
+    const trace = err instanceof Error ? (err.stack ?? String(err)) : String(err);
+    try {
+      process.stderr.write(`[daemon] ${new Date().toISOString()} ${kind}: ${trace}\n`);
+    } catch {
+      // stderr closed: the exit below is all that is left
+    }
+    process.exit(1);
+  };
+  process.on("uncaughtException", crash("crashed"));
+  process.on("unhandledRejection", crash("unhandled rejection"));
 }
 
 /** Run the daemon loop. Single-instance; SIGTERM-clean. */

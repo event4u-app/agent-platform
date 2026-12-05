@@ -494,7 +494,8 @@ fn spawn_server() -> Result<SpawnHandle, AcError> {
 }
 
 fn read_stderr_tail(path: &Path) -> String {
-    let s = fs::read_to_string(path).unwrap_or_default();
+    // Cleaned before it is cut: a token split at the cut would slip past the check.
+    let s = redact_tail(&fs::read_to_string(path).unwrap_or_default());
     let s = s.trim();
     const MAX: usize = 8 * 1024;
     if s.len() <= MAX {
@@ -505,6 +506,170 @@ fn read_stderr_tail(path: &Path) -> String {
         start += 1;
     }
     format!("…{}", &s[start..])
+}
+
+const REDACTED: &str = "[redacted]";
+
+/// agent-config's stderr passes this before the app shows any of it. The
+/// product's guard (src/store-guard.ts) has no Rust port, so this is a
+/// smaller check, tested against the same corpus (tests/fixtures/secrets):
+/// a private-key block, the value after a secret-named key, a URL's
+/// password, the word after `Bearer` or a password flag, a known vendor
+/// prefix and any long run of letters and digits become [redacted].
+fn redact_tail(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_key_block = false;
+    let mut secret_next = false;
+    let mut prev = String::new();
+    for line in s.split_inclusive('\n') {
+        if line.contains("-----BEGIN") && line.contains("PRIVATE") {
+            in_key_block = true;
+        }
+        if in_key_block {
+            if line.contains("-----END") {
+                in_key_block = false;
+            }
+            out.push_str(REDACTED);
+            if line.ends_with('\n') {
+                out.push('\n');
+            }
+            continue;
+        }
+        let mut rest = line;
+        while !rest.is_empty() {
+            let sep = rest.starts_with(is_tail_separator);
+            let end = rest
+                .find(|c: char| is_tail_separator(c) != sep)
+                .unwrap_or(rest.len());
+            let (seg, tail) = rest.split_at(end);
+            rest = tail;
+            if sep {
+                out.push_str(seg);
+                continue;
+            }
+            if secret_next {
+                out.push_str(REDACTED);
+            } else {
+                out.push_str(&redact_word(seg));
+            }
+            let lower = seg.to_ascii_lowercase();
+            secret_next = opens_secret(&lower, &prev);
+            prev = lower;
+        }
+    }
+    out
+}
+
+fn is_tail_separator(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '\'' | '"' | '`' | ',' | ';')
+}
+
+fn secret_named(key: &str) -> bool {
+    const NAMES: &[&str] = &[
+        "token",
+        "secret",
+        "passw",
+        "pwd",
+        "key",
+        "auth",
+        "credential",
+        "session",
+        "cookie",
+        "private",
+    ];
+    let key = key.to_ascii_lowercase();
+    NAMES.iter().any(|n| key.contains(n))
+}
+
+/// Whether the word after `word` (lower-case) is a value to hide.
+fn opens_secret(word: &str, prev: &str) -> bool {
+    matches!(
+        word,
+        "bearer" | "-p" | "-u" | "--password" | "--pass" | "--passwd"
+    ) || ((word.ends_with(':') || word.ends_with('=')) && secret_named(word))
+        || ((word == "=" || word == ":") && secret_named(prev))
+}
+
+fn redact_word(word: &str) -> String {
+    let mut w = word.to_string();
+    // scheme://user:password@host
+    if let Some(i) = w.find("://") {
+        let rest = &w[i + 3..];
+        let authority = &rest[..rest.find('/').unwrap_or(rest.len())];
+        if let Some(at) = authority.rfind('@') {
+            if let Some(colon) = authority[..at].find(':') {
+                w = format!(
+                    "{}{}:{}{}",
+                    &w[..i + 3],
+                    &authority[..colon],
+                    REDACTED,
+                    &rest[at..]
+                );
+            }
+        }
+    }
+    // KEY=value, key:value
+    let delim = w
+        .char_indices()
+        .find(|&(i, c)| c == '=' || (c == ':' && !w[i..].starts_with("://")))
+        .map(|(i, _)| i);
+    if let Some(i) = delim {
+        if i + 1 < w.len() && secret_named(&w[..i]) {
+            w = format!("{}{}", &w[..=i], REDACTED);
+        }
+    }
+    redact_runs(&w)
+}
+
+/// Runs of token characters: one with a known vendor prefix, or 20 or more
+/// long holding both letters and digits, is replaced.
+fn redact_runs(w: &str) -> String {
+    const PREFIXES: &[&str] = &[
+        "ghp_",
+        "gho_",
+        "ghu_",
+        "ghs_",
+        "ghr_",
+        "github_pat_",
+        "glpat-",
+        "sk-",
+        "sk_",
+        "rk_",
+        "xox",
+        "AIza",
+        "AKIA",
+        "ASIA",
+        "ya29.",
+        "hf_",
+        "gsk_",
+        "xai-",
+        "eyJ",
+        "npm_",
+    ];
+    let token_char =
+        |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+' | '=' | '.');
+    let mut out = String::with_capacity(w.len());
+    let mut rest = w;
+    while !rest.is_empty() {
+        let run = rest.starts_with(token_char);
+        let end = rest
+            .find(|c: char| token_char(c) != run)
+            .unwrap_or(rest.len());
+        let (seg, tail) = rest.split_at(end);
+        rest = tail;
+        let vendor = PREFIXES
+            .iter()
+            .any(|p| seg.starts_with(p) && seg.len() >= p.len() + 8);
+        let long = seg.len() >= 20
+            && seg.bytes().any(|b| b.is_ascii_digit())
+            && seg.bytes().any(|b| b.is_ascii_alphabetic());
+        out.push_str(if run && (vendor || long) {
+            REDACTED
+        } else {
+            seg
+        });
+    }
+    out
 }
 
 fn spawn_and_wait(dir: &Path, state: &AcState) -> Result<AcStatus, AcError> {
@@ -1156,5 +1321,83 @@ mod tests {
         // Anything but "light" collapses to dark — the query is a bounded
         // contract, never a free-form passthrough.
         assert!(settings_url(41066, "weird\"><script>", "t").contains("theme=dark"));
+    }
+}
+
+#[cfg(test)]
+mod stderr_tail_tests {
+    use super::*;
+
+    /// The shared secret corpus (tests/fixtures/secrets): each found/ fixture
+    /// assembled, as agent-config could print it on a failed start.
+    fn corpus() -> Vec<(String, String)> {
+        let dir =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/fixtures/secrets/found");
+        let mut out: Vec<(String, String)> = fs::read_dir(&dir)
+            .expect("corpus folder")
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "txt"))
+            .map(|p| {
+                let name = p.file_stem().unwrap().to_string_lossy().to_string();
+                (name, fs::read_to_string(&p).unwrap().replace("{{cut}}", ""))
+            })
+            .collect();
+        out.sort();
+        assert!(out.len() >= 30, "the corpus is read");
+        out
+    }
+
+    /// Lower-case pieces of every fixture's value; none may survive.
+    const NEEDLES: &[&str] = &[
+        "fakefixture",
+        "fixture0pass0word77",
+        "fixture%21pass",
+        "rkfl",
+        "7qm2zr9k",
+        "z2hwx0zb",
+        "eyjzdwi",
+        "eyjhbgci",
+    ];
+
+    fn spawn_error_for(stderr: &str) -> String {
+        let p = std::env::temp_dir().join(format!(
+            "ac-tail-{}-{}.log",
+            std::process::id(),
+            stderr.len()
+        ));
+        fs::write(&p, stderr).unwrap();
+        let err = AcError::SpawnFailed {
+            exit_code: Some(1),
+            stderr: read_stderr_tail(&p),
+        };
+        let _ = fs::remove_file(&p);
+        serde_json::to_string(&err).unwrap()
+    }
+
+    #[test]
+    fn a_credential_in_the_servers_stderr_is_in_no_spawn_error() {
+        for (name, text) in corpus() {
+            let shown = spawn_error_for(&format!(
+                "agent-config: starting ui:serve\n{text}\nError: server exited\n"
+            ))
+            .to_lowercase();
+            for n in NEEDLES {
+                assert!(
+                    !shown.contains(n),
+                    "{name}: `{n}` reached the spawn error: {shown}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_plain_failure_reads_unchanged() {
+        let tail = "Error: listen EADDRINUSE: address already in use 127.0.0.1:38291\n    at Server.setupListenHandle [as _listen2] (node:net:1817:16)\n    at file:///opt/homebrew/lib/node_modules/@event4u/agent-config/dist/cli.js:42:7\nagent-config 2.15.0 (node v26.7.0)";
+        let p = std::env::temp_dir().join(format!("ac-tail-plain-{}.log", std::process::id()));
+        fs::write(&p, tail).unwrap();
+        let got = read_stderr_tail(&p);
+        let _ = fs::remove_file(&p);
+        assert_eq!(got, tail);
     }
 }

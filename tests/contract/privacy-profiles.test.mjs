@@ -135,13 +135,18 @@ for (const module of MODULES) {
     }
   });
 
-  // Finding (reported, not fixed here): a session id that two profiles share is
-  // resolved by profile order, not by the active profile.
-  test(`${module}: a session id both profiles hold, asked without --from, resolves to the active profile`, { todo: "preview without --from takes the first profile holding the id, whatever is active (road-to-privacy 3.3 finding)" }, (t) => {
+  // A session id that two profiles share resolves to the active profile, and
+  // the output says which other profile holds it (road-to-stores 4.1).
+  test(`${module}: a session id both profiles hold, asked without --from, resolves to the active profile`, { timeout: 60_000 }, (t) => {
     const { h, repo, p } = twoProfiles(t, module);
     assert.equal(run(h, module, ["use", "p2"], { cwd: repo }).status, 0);
     const r = run(h, module, ["sessions", "preview", SESSION], { cwd: repo });
+    assert.equal(r.status, 0, r.out);
     assert.ok(!r.out.includes(p.p1.c.note), `with p2 active, preview showed p1's session:\n${r.out}`);
+    assert.ok(r.out.includes(p.p2.c.note), `with p2 active, preview did not show p2's own session:\n${r.out}`);
+    assert.match(r.out, /"profile": "p2"/);
+    assert.match(r.out, /"alsoIn": \[\s*"p1"\s*\]/, `the JSON does not name the other profile holding the id:\n${r.out}`);
+    assert.match(r.out, /also in claude profile p1/, `stderr does not say the id is in another profile:\n${r.out}`);
   });
 
   test(`${module}: a switch during a run does not move the run's state to the new profile`, { timeout: 60_000, skip: posixOnly }, (t) => {
