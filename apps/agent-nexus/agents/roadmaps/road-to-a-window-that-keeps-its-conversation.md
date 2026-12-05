@@ -1,0 +1,243 @@
+---
+complexity: structural
+status: open
+tree_pin: b605113f0
+origin: analyze:inbox
+estate_offset_exempt: "grep -rliF -e cleared -e /clear -e compact over agents/roadmaps and apps/*/agents/roadmaps (incl. later): road-to-a-chat-that-reads-well owns the hint that suggests /clear (6.1, done), nothing owns clearing from the window, a conversation across clears, or carry-over; the other hits mention the words in passing (terminal input, a profile login, a voice licence)."
+---
+
+# Roadmap: a window that keeps its conversation
+
+> **Source:** `agents/tmp.old/inbox-2026-12-f/m1/` (owner transcript of
+> 2026-12-05, two owner turns, two supplied plans). Owner: "Ist es möglich, dass <!-- md-language-check: ignore -->
+> chat fenster eine session haben und diese immer halten, auch mit jedem clear" <!-- md-language-check: ignore -->
+> (`chat.txt:9`); "wir aber eben das mit dem clear optimieren, damit der context <!-- md-language-check: ignore -->
+> nicht zu groß wird" (`chat.txt:9`); "es müsste in diesem fall eine art <!-- md-language-check: ignore -->
+> automatischen handoff geben" (`chat.txt:9`); "am schönsten wäre es, wenn der <!-- md-language-check: ignore -->
+> verlauf im fenster/chat weiter sichtbar bleibt und es für den user wie eine <!-- md-language-check: ignore -->
+> fortlaufende session aussieht" (`chat.txt:9`); "Sollten wir im chat oder beim <!-- md-language-check: ignore -->
+> context-badge einen clear button einbauen?" (`chat.txt:498`); "wie gehen die <!-- md-language-check: ignore -->
+> anderen tools ... damit um? Können wir von denen was lernen?" (`chat.txt:500`). <!-- md-language-check: ignore -->
+>
+> **Pins:** `main@b605113f0`; `NX:` = `apps/agent-nexus/`, `AC:` =
+> `apps/agent-config/`, `PL:` = repo root. Lines on other tools (t3code, Hermes,
+> Orca, context-mode, claude-mem, OpenCode, Roo, Cline) and host facts (Claude
+> Code, Codex app-server) are what the supplied plans read; nothing outside this
+> tree was fetched in this run — Phase 0 probes the host facts.
+> The second plan's thread / context-engine / manifest model and its thresholds
+> are an assistant's proposals, not owner decisions.
+
+## Goal
+
+A chat window holds one conversation for good. Clearing the context starts a new
+provider session underneath, but the tab, the name, the pin and the visible
+history stay; a divider says where the agent's memory starts again and what was
+carried over. Clearing carries a handoff by default. Clearing and compacting are
+one control at the context chip.
+
+## Non-goals
+
+- No thread table or orchestration model above provider sessions
+  (`PL:agents/roadmaps/road-to-a-tree-of-its-own-and-one-step-to-ship.md`,
+  "Not taken"): the conversation is the chain of `cleared` edges the lineage has.
+- No prompt or answer text in the store (`NX:src/store/store.ts:13-16`); history
+  stays the provider's transcripts. No persisted message queue.
+- No summariser of Nexus' own and no prompt rewriting (`NX:NON-GOALS.md`).
+- No chat that outlives its window (doors OQ-S4, owner: never).
+- A clear never changes provider or account; a move to another account or
+  provider stays the existing handoff (ADR-001, lossy by decision).
+
+## What the tree says (verified at the pin)
+
+| Id | Finding | Evidence |
+|---|---|---|
+| F1 | A tab's id is the session key; a `/clear` starts a new session id, so the window stays on the ended session and the continuation becomes a row of its own. | `NX:gui/src/v3/tabs.ts:36-39`; `NX:docs/lineage-contract.md:42-47`; `NX:gui/src/v3/adapter/data.ts:577-583` |
+| F2 | The composer lists the agent's own slash commands; the bridge takes a session announcement only once (`!this.announced`, `if (t.sessionId) return`). A `/clear` picked in the chat goes as text; a second announcement would be dropped. | `NX:gui/src/v3/composer.tsx:135`; `NX:src/bridge/claude-bridge.ts:198-204`; `NX:src/commands/bridge.ts:498-500` |
+| F3 | The window cannot clear: Compact reaches hosted sessions only, in a terminal sheet; `/clear` is left out on purpose; the CLI has it behind `--force` ("discards the whole conversation"). | `NX:gui/src/v3/adapter/data.ts:336-341`; `NX:gui/src/v3/adapter/actions.ts:395-396`; `NX:gui/src/ipc.ts:1472-1474`; `NX:src/commands/sessions.ts:351-354` |
+| F4 | The hint strip tells the user to `/clear` for a new task but offers only a Compact button. | `NX:gui/src/v3/hints.ts:72-73,81-82` |
+| F5 | Context in the session bar is plain text ("ctx N%"); the model next to it is a chip with a popover. | `NX:gui/src/v3/workbench.tsx:570-578` |
+| F6 | The `cleared` edge exists for Claude with a host pid on both sides; `cleared` is not a kind a bridge may record (`LINEAGE_KINDS`); no reader follows it for the open tab. | `NX:src/hooks.ts:233,246-253`; `NX:src/hook-intake.ts:133-138` |
+| F7 | A compaction already reads as one chat (same id, a `compacted` notice); a clear has no notice kind. | `NX:src/timeline/events.ts:51-53`; `NX:docs/lineage-contract.md:42-43` |
+| F8 | Name, pin, tags and archive are stored per session key and lost on a clear. | `NX:src/store/store.ts:75-78`; `NX:gui/src/v3/adapter/data.ts:572` |
+| F9 | The vault copies kept sessions only; earlier parts of a long conversation can vanish with the provider's own cleanup. | `NX:src/library.ts:8-13` |
+| F10 | Nexus' handoff brief is metadata only (cwd, summary, model, context, git facts). | `NX:src/handoff.ts:9-12` |
+| F11 | agent-config makes a handoff without a model call (1200-word cap) and injects it at the next start, including after a clear (pointer form after `clear`). | `AC:src/scripts/_cli/handoff_generate.ts:34`; `AC:src/scripts/handoff_context_hook.ts:160-167,419` |
+| F12 | The guards a clear needs exist for Compact: turn in flight, input lease, a cold-cache cost line. | `NX:src/commands/sessions.ts:356-363`; `NX:src/cache-words.ts:59-62` |
+
+## What other tools do (as the supplied plans read them)
+
+| Tool | Clear / compact | Taken |
+|---|---|---|
+| Orca | Own session id stays, provider id rotates; `/clear` = "Clear context while keeping the session", never queued, waits for a running turn or open question; hides rows above | identity via the root (D1), the wording and guards (3.2); not the hiding |
+| Hermes | One conversation root across rotations; the window repoints only once the new transcript exists; fixed summary sections updated, never rewritten; a summary larger than what it replaces is refused | D1, D3, the note's sections and size check (4.3) |
+| t3code | No clear; `/compact` as a visible turn and "Compact and send" on return, opt-out per send; portable handoff with a bounded history and a thread-reading tool | the send-time offer (5.1); the reading tool → Later |
+| OpenCode | Compaction prepared in the background; recovery after an overflow | not taken: a prepared summary is an unasked model call |
+| context-mode, claude-mem | Clear is a session boundary; state reloaded by hook | confirms the boundary |
+| Roo, Cline, Cursor | configurable thresholds, auto-summaries | not taken: Nexus writes no summary |
+
+## Decisions (agent proposals unless marked owner)
+
+| Id | Decision | Why |
+|---|---|---|
+| D1 | A conversation is the chain of `cleared` edges; its identity is the root key, the running session is the tip. No new table. The chain functions live in the session core (doors 3.0/3.1: `packages/agent-core`). | F6; Orca, Hermes; no thread model in the tree. |
+| D2 | A `cleared` edge is only ever recorded (hook, or the bridge that started the successor), never inferred. A Codex/ACP clear outside Nexus stays two conversations. | ADR-007: no heuristic edge. |
+| D3 | Write before repoint: tab, lease and launch record move when the successor announced itself; a failed successor leaves the window on the old session. Text typed during the clear waits in memory and goes to the successor. | F2; Hermes. |
+| D4 | Earlier parts stay in the window, unchanged, above a divider. | **Owner**: "Verlauf … weiter sichtbar". <!-- md-language-check: ignore --> |
+| D5 | Name, pin, tags, archive, pinned tab belong to the conversation (read and written at the root). | F8; "wie eine fortlaufende session". <!-- md-language-check: ignore --> |
+| D6 | The clear control is the context chip: a chip with a popover like the model chip, offering "Compact" and "Clear context…". No extra button in the message area; `/clear`, `/compact` in the composer and the hint strip run the same action. | **Owner question** answered: at the badge. |
+| D7 | Carry-over is on by default. Source, in order: agent-config's generator where the project has it; else a note the agent writes in one last turn (named in the dialog with its cost); "Clear without carry-over" is one tick. Nexus writes no summary. | **Owner**: "eine art automatischen handoff". <!-- md-language-check: ignore --> |
+| D8 | The words are "Clear context", never "New session". | The window and conversation stay. |
+| D9 | First cut: Claude chats; Codex and ACP after their probes (0.2). | Only Claude's clear is linked today (F6). |
+| D10 | Pinned items: a person can pin a message or requirement; pins are copied verbatim into every carry-over note and shown in the dialog with their token count; an agent never pins on its own. | The supplied plan's best addition that needs no stored text: pins are references into transcripts already on disk. |
+
+## Phase 0 — Probes, change nothing
+
+- [ ] **0.1** Claude over `-p` stream-json: send `/clear`; record whether a
+      second `system/init` arrives with a new id, whether `SessionStart(clear)`
+      reaches the hook with `CLAUDE_PID`, and the lowest Claude Code version.
+      verify: a fixture under `NX:tests/fixtures/timeline`.
+- [ ] **0.2** Codex app-server: `thread/start` beside an idle thread; whether
+      `thread/compact/start` is in the pinned schema. ACP: `session/new` on an
+      open connection. verify: one fixture each.
+- [ ] **0.3** agent-config end to end in a Nexus chat: `agent-config handoff
+      --session <id>`, then a clear; the next turn sees the pointer; two chats in
+      one checkout keep apart (its peer gate).
+- [ ] **0.4** Five real sessions above 60 % context, each three ways: compact,
+      clear with the agent-config handoff, clear with an agent-written note;
+      record next-turn input tokens, cache state, files read again. The result
+      decides Phase 5.
+
+## Phase 1 — The window keeps its conversation
+
+- [ ] **1.1** `conversationOf(key)` and `tipOf(root)` over the lineage projection;
+      `sessions --json` carries `conversation`; `resolveSession` takes any part's
+      key and returns the tip. verify: property test, no cycles, a chain of four.
+- [ ] **1.2** A tab opened on any part shows the tip; persisted tab ids are stored
+      by root and migrate on load. verify: tab tests for open, duplicate, pin, reopen.
+- [ ] **1.3** Library reads and writes go to the root (D5); a kept conversation
+      is copied to the vault with every part (F9). verify: rename, clear, name stays.
+- [ ] **1.4** A `cleared` successor is never a list row of its own, also in "All
+      sessions"; the row's state is the tip's. verify: list snapshot.
+- [ ] **1.5** The bridge announces every `init`; a new id after a clear is a
+      successor; lease, queue and launch record move in the order of D3; both
+      once-only guards (F2) go. verify: bridge tests with a two-init fixture.
+- [ ] **1.6** `cleared` becomes a kind the bridge may record for a successor it
+      started (Codex, ACP after 0.2); `NX:docs/lineage-contract.md` gets the row.
+- [ ] **1.7** A clear keeps the working tree (tree roadmap W6 / 2.3 lists clear
+      as a continuation).
+
+## Phase 2 — One history
+
+- [ ] **2.1** `timeline <key>` reads the chain oldest part first, a notice
+      `kind: "cleared"` between parts; `--before` pages across it. No stored text.
+- [ ] **2.2** The divider: "Context cleared here — the agent does not have what is
+      above" plus what was carried (handoff, note, nothing; pins named).
+- [ ] **2.3** A part whose transcript is gone draws "an earlier part is no longer
+      on disk", never a silent shorter history (F9).
+- [ ] **2.4** Session info shows "Context cleared: n times" beside "Compacted";
+      copy and in-chat search cover the chain. All strings via `t()`, en and de.
+
+## Phase 3 — Clear and compact from the window
+
+- [ ] **3.1** Bridge commands `clear` and `compact` (Claude: the provider's command
+      or a respawn with a minted id, decided by 0.1; Codex: `thread/start`, and
+      `thread/compact/start` if 0.2 finds it).
+- [ ] **3.2** `/clear` and `/compact` typed in the composer run 3.1, never sent as
+      text. Refused with one sentence each: turn running, approval or question
+      open, messages queued, subagents running, input held elsewhere. A clear is
+      never queued.
+- [ ] **3.3** The context chip (D6): share, tokens, cache line; "Compact" and
+      "Clear context…". The dialog names what stays (window, history, name, tree,
+      pins), what goes (the agent's memory of the chat), what is carried (D7)
+      and the cold-cache line (F12).
+- [ ] **3.4** The hint strip offers both actions where its text names both (F4).
+- [ ] **3.5** Hosted terminal sessions get the same two actions through
+      `compact <key> [--clear]`; the dialog's answer replaces `--force`; a session
+      in the user's own terminal stays read-only.
+
+## Phase 4 — What is carried
+
+- [ ] **4.1** The ladder of D7 as one function with a reason per step, shown in the
+      dialog.
+- [ ] **4.2** agent-config path: run its generator for the tip before the clear;
+      its own hook injects. Nexus reads nothing.
+- [ ] **4.3** Note path: one turn asking for a note with fixed sections (goal,
+      the user's constraints verbatim, done, in progress, blocked, decisions,
+      files, pins, what must not be lost), written to the 0600 handoff folder and
+      referenced by path in the first prompt; on a later clear the agent updates
+      the note it was given; a note larger than a fixed share of the replaced
+      context is not used.
+- [ ] **4.4** Pins (D10): pin and unpin from a message's menu; budget shown; over
+      budget the dialog says which pins do not fit, never drops one silently.
+
+## Phase 5 — On return, and on its own (gated by 0.4; owner K2 = offer + global opt-in)
+
+- [ ] **5.1** Cold cache and context above the hint threshold: the send button
+      offers "Clear context and send" or "Compact and send", with "keep
+      everything this time".
+- [ ] **5.2** One **global** setting (not per account; owner, K2): do 5.1 without
+      asking. Default off; never mid-turn, never with something open (3.2); the
+      divider says it was automatic. verify: settings test; a fixture session
+      above the threshold with a cold cache is cleared only with the setting on.
+
+## Acceptance criteria
+
+- [ ] **AC1** After a clear the same tab shows the new part; title and pin unchanged; one list row.
+- [ ] **AC2** Scrolling up crosses the divider into the earlier part; the divider says what was carried.
+- [ ] **AC3** `/clear` in the composer and "Clear context…" on the chip do the same; neither reaches the agent as a prompt.
+- [ ] **AC4** A successor that fails to start leaves the window usable on the old session.
+- [ ] **AC5** No prompt or answer text is added to the store; no new transcript reader outside the timeline.
+- [ ] **AC6** Without agent-config every action works; the dialog says the agent writes the note.
+
+## Not taken, with the reason
+
+| What | Why |
+|---|---|
+| A Nexus-owned copy of the conversation, a persisted queue, a context manifest with stored message refs | store privacy floor; transcripts are on disk |
+| A Nexus summariser, a prepared background summary (OpenCode, Hermes) | non-goal; an unasked model call |
+| A minted thread id, Agent Core "Thread/Context/Handoff engines", context modes (Balanced/Economy/…) | the lineage root does it; modes before numbers are guesses |
+| Hiding the history above the divider (Orca) | the owner wants it visible |
+| Clearing automatically by default; fixed thresholds 40/60/75/85/95 % | lossy; 0.4 measures first; K2 answered: opt-in, global |
+| Automatic provider or account switch inside a clear | NON-GOALS (no automatic running-account change); ADR-001 |
+| Target numbers (95 % recall, 30 % fewer tokens) | unmeasured; 0.4 is the measurement |
+| A context inspector listing what fills the context | providers do not report it |
+
+## Later
+
+- A tool the agent can call to read earlier parts of its conversation ("what did
+  we decide before the clear") over the timeline reader — needs a decision on the
+  reading line of ADR-001/002 first.
+- The same chain for a conversation moved to another account (`continued_from`).
+
+## Owner decisions
+
+**K2 — May a window clear on its own?**
+1. Never; the person clears.
+2. Offer at send time only (5.1).
+3. 5.1 plus an opt-in per account (5.2), after 0.4.
+Recommendation: 3.
+**Answered by the owner 2026-12-05: 3, with the setting global, not per account** ("option 1, aber die einstellung global, nicht je account"). <!-- md-language-check: ignore -->
+
+Settled by the owner's words, not asked: carry-over on by default (D7), history
+unchanged and visible (D4), one row per conversation (D5), the control at the
+badge (D6).
+
+## Risk register
+
+| Risk | Answer |
+|---|---|
+| The headless clear differs per Claude version | 0.1 fixture and a version floor; below it the respawn path |
+| Two chats in one checkout take each other's handoff | 0.3; agent-config's peer gate |
+| An earlier part is cleaned up by the provider | 1.3 for kept conversations; 2.3 says it for the rest |
+| A note leaves out what mattered | fixed sections, the user's constraints and pins verbatim, the history stays readable |
+| Per-key state missed (dismissed hints, needs, PR binding) | 1.1's `conversation` field; a test listing every per-key store |
+| A pin carries injected text into every later context | pins are only what the person pinned; shown before every clear |
+
+## Estate reconciliation
+
+- **New:** this file (Nexus).
+- **Steps added elsewhere:** `PL:agents/roadmaps/road-to-a-tree-of-its-own-and-one-step-to-ship.md`
+  1.5 (`gitFacts` in linked worktrees) and 2.3 (a clear is a continuation);
+  doors Arrivals note on the session core (D1's functions).
+- **Relates:** `road-to-a-chat-that-reads-well.md` 6.1 (the hint text this
+  finishes); `road-to-views-that-are-told.md` (the timeline read path).

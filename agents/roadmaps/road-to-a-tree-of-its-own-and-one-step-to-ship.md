@@ -118,6 +118,14 @@ the platform already has.
       (`nexus`, `nexus-earlier`, `claude`, `agent-config`, `other`); nothing is
       moved or renamed.
       verify: a parse test over a fixture `git worktree list` with all five.
+- [ ] **1.5 Git facts inside a linked tree.** `gitFacts` reads `<cwd>/.git/HEAD`
+      directly (`NX:src/handoff.ts:35-52`); in a linked worktree `.git` is a file,
+      and in a subfolder there is none, so every handoff brief from a tree
+      carries no branch and no head. Resolve through `git rev-parse --git-dir`
+      once (the sanctioned git seam), no transcript read. Found by round
+      `inbox-2026-12-f` (a supplied plan, verified at `b605113f0`).
+      verify: a test in a fixture linked worktree and in a subfolder reports the
+      branch and head.
 
 ## Phase 2 — The default, wherever a session starts
 
@@ -129,8 +137,9 @@ the platform already has.
 - [ ] **2.2 A chat can have one:** `bridge --new … --worktree [--base …]` and its
       allow-list shape; the launch record carries the tree.
       verify: `tests/bridge-command.test.ts`; allow-list conformance cases.
-- [ ] **2.3 A continuation keeps the tree (W6):** handoff, continue, rebind and
-      resume start in the parent's tree; a start where a live session writes
+- [ ] **2.3 A continuation keeps the tree (W6):** handoff, continue, rebind,
+      resume and a context clear (`NX:…/road-to-a-window-that-keeps-its-conversation.md`)
+      start in the parent's tree; a start where a live session writes
       offers attach. verify: lineage fixture tests; no second tree is made.
 - [ ] **2.4 Said at the start (G7):** starting in a checkout where another live
       session works names it and offers a tree; it never refuses.

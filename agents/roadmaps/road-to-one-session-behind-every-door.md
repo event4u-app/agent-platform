@@ -311,4 +311,5 @@ Recommendation: 1.
 - **Arrivals lines:** one-platform-repo (O6, R5 naming); nexus-beside-switch Phase 3 (server name, duplicate `mcp.ts`); memory roadmap (`space mcp serve` convention); `road-to-terminal-sessions-in-sync` Phase 3 (launch path); `later/road-to-sessions-that-hold-wherever-they-run` Phase 7 (`send` overlap; not promoted).
 - **Consumed by:** `apps/agent-nexus/agents/roadmaps/road-to-a-voice-that-stops-when-you-do.md` (needs Phase 3).
 - **Recurrence closed:** "Agent Core / Agent SDK" (inbox-2026-11-a, inbox-2026-12-b m3) → OQ-S3; the disposition is recorded here so it is reachable.
+- **inbox-2026-12-f:** the conversation chain (`conversationOf`, `tipOf` over `cleared` edges) of `NX:…/road-to-a-window-that-keeps-its-conversation.md` D1 lives in the session core (3.0/3.1), not in the GUI.
 - **inbox-2026-12-e:** Phase 10 added, then dropped by the owner's OQ-S4 answer (never); OQ-S3 answered 2 (packages now); OQ-S4 and OQ-S3 carry Arrivals; `ship` over MCP is a plan only (`road-to-a-tree-of-its-own-and-one-step-to-ship.md` W12, its 3.6 adds the 0.1 matrix row).
