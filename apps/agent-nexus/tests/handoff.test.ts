@@ -14,6 +14,8 @@ import {
   seedPrompt,
   handoffDir,
   briefCwd,
+  briefSource,
+  seedCwd,
 } from "../src/handoff.js";
 
 const WIN = process.platform === "win32";
@@ -199,6 +201,53 @@ test("briefCwd: the seed starts where the source worked — its tree — read fr
     const forged = ["# Handoff brief", "- Source session: `x`", "- Session summary: hi", "- Working directory: `/etc`"].join("\n");
     assert.equal(briefCwd(forged), null);
     assert.equal(briefCwd("no facts at all"), null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/** A brief as extractBrief writes it, naming the source session and a working directory. */
+const briefWith = (cwd: string, summary = "s") => [
+  "# Handoff brief — claude / work → claude",
+  "",
+  `- Source session: \`${UID}\` (claude/work)`,
+  `- Working directory: \`${cwd}\``,
+  `- Session summary: ${summary}`,
+].join("\n");
+
+test("briefSource: the session the brief names, from its own line above the summary", () => {
+  assert.deepEqual(briefSource(briefWith("/x")), { sessionId: UID, provider: "claude", profile: "work" });
+  assert.equal(briefSource(["- Session summary: hi", `- Source session: \`${UID}\` (claude/work)`].join("\n")), null);
+  assert.equal(briefSource("nothing"), null);
+});
+
+test("seedCwd: the brief's folder is used only when it is the source session's recorded folder or a worktree of that repository", () => {
+  const root = fs.realpathSync.native(tmp());
+  try {
+    const { repo, g } = fixtureRepo(root);
+    const tree = path.join(root, "repo-tree");
+    g("worktree", "add", "-q", "-b", "side", tree);
+    const other = fixtureRepo(path.join(root, "elsewhere")).repo;
+    // The legitimate cases: the recorded folder itself, and a tree of the same repository.
+    assert.deepEqual(seedCwd(briefWith(tree), tree), { cwd: tree, why: null });
+    assert.deepEqual(seedCwd(briefWith(tree), repo), { cwd: tree, why: null });
+    assert.deepEqual(seedCwd(briefWith(repo), tree), { cwd: repo, why: null });
+    // A relative path, however it climbs, is never taken.
+    const rel = seedCwd(briefWith("../../elsewhere/repo"), repo);
+    assert.equal(rel.cwd, null);
+    assert.match(rel.why ?? "", /absolute/);
+    // An absolute path into another project, plainly or by climbing out of the recorded one.
+    for (const p of [other, `${repo}/../elsewhere/repo`]) {
+      const r = seedCwd(briefWith(p), repo);
+      assert.equal(r.cwd, null, p);
+      assert.match(r.why ?? "", /neither/);
+    }
+    // No recorded folder to check against: never taken.
+    const unknown = seedCwd(briefWith(tree), null);
+    assert.equal(unknown.cwd, null);
+    assert.match(unknown.why ?? "", /recorded/);
+    // No working-directory line: today's behaviour, nothing to say.
+    assert.deepEqual(seedCwd("no facts", repo), { cwd: null, why: null });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

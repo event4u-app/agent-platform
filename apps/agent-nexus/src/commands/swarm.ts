@@ -58,8 +58,9 @@ export interface SwarmEnd {
 /**
  * `swarm end <id>` (road-to-a-swarm-judged-by-its-work 2.6): ends the members'
  * hosted sessions, then removes each member's own tree through the one removal
- * (src/worktrees.ts `removeTree`, ADR-012 9) — a clean tree with no commit
- * beyond what is on another branch goes; the rest stay and are named. Without
+ * (src/worktrees.ts `removeTree`, ADR-012 9) — a clean tree whose tip is on a
+ * remote branch or a merged PR, holding no ignored file that cannot be made
+ * again, goes; the rest stay and are named. Without
  * `yes` it only says what it would do.
  */
 export function endSwarm(s: Swarm, o: { yes: boolean }, deps: { end: (key: string) => void; remove: (dir: string, o: { yes: boolean }) => RemoveResult }): SwarmEnd {

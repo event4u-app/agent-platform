@@ -16,9 +16,21 @@
  * Whether a tree can go is agent-config's answer when it is installed (its
  * `worktree:cleanup inventory --json`, the contract tests/contract pins), and
  * `unknown` otherwise. Removal exists once: with agent-config its `apply` for
- * that one branch; without it one clean tree whose work is on another ref or in
- * a merged PR, by `git worktree remove` without force. Nexus never deletes a
- * branch, never removes a locked tree or the main checkout, never prunes.
+ * that one branch; without it one clean tree by `git worktree remove` without
+ * force, and only when both hold:
+ *   - its tip is reachable from a remote-tracking ref (`refs/remotes/…`) or is
+ *     the head of a merged PR in the PR cache. Another local branch is no
+ *     proof: it is only another name in the same repository.
+ *   - it holds no ignored file that cannot be made again, because `git worktree
+ *     remove` deletes ignored files without asking. An ignored file is fine
+ *     only under a well-known regenerable folder (REGENERABLE: node_modules,
+ *     dist, build, caches, virtualenvs, …) or when it is exactly a
+ *     `.worktreeinclude` copy made at birth: listed there, a regular file, and
+ *     byte for byte the main checkout's file (sha-256, files up to 16 MiB).
+ *     Anything else keeps the tree, and the refusal names the files, never
+ *     their contents.
+ * Nexus never deletes a branch, never removes a locked tree or the main
+ * checkout, never prunes.
  */
 
 import { spawnSync } from "node:child_process";
@@ -205,12 +217,71 @@ const real = (p: string) => {
   }
 };
 
+/** Folders whose ignored contents a build or install makes again; an ignored file under one never keeps a tree. */
+export const REGENERABLE: ReadonlySet<string> = new Set([
+  "node_modules", ".pnpm-store", "bower_components", "vendor",
+  "dist", "build", "out", "target", "coverage", ".nyc_output",
+  ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache", ".vite", ".cache", ".gradle",
+  "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".venv", "venv",
+]);
+const REGENERABLE_FILES: ReadonlySet<string> = new Set([".DS_Store", "Thumbs.db"]);
+const HASH_CAP = 16 * 1024 * 1024;
+
+function lsIgnored(git: GitRunner, cwd: string, extra: string[]): string[] | null {
+  const r = git(cwd, ["ls-files", "-z", "--others", "--ignored", ...extra]);
+  return r.status === 0 ? r.stdout.split("\0").filter(Boolean) : null;
+}
+
+function sha(file: string): string | null {
+  try {
+    const st = fs.lstatSync(file);
+    if (!st.isFile() || st.size > HASH_CAP) return null;
+    return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The ignored files in `tree` that `git worktree remove` would delete and that
+ * cannot be made again (see the header), by name; null when git cannot say,
+ * which keeps the tree too. Never reads a file beyond hashing it.
+ */
+export function unreproducibleIgnored(git: GitRunner, tree: string, main: string): string[] | null {
+  const regenerable = (rel: string) => rel.split("/").filter(Boolean).some((seg) => REGENERABLE.has(seg)) || REGENERABLE_FILES.has(path.posix.basename(rel));
+  const top = lsIgnored(git, tree, ["--exclude-standard", "--directory"]);
+  if (!top) return null;
+  const files: string[] = [];
+  for (const rel of top) {
+    if (regenerable(rel)) continue;
+    if (!rel.endsWith("/")) {
+      files.push(rel);
+      continue;
+    }
+    // A folder git collapsed: its own files decide, so a copied file inside it can still be told apart.
+    const inner = lsIgnored(git, tree, ["--exclude-standard", "--", rel]);
+    if (!inner) return null;
+    files.push(...(inner.length ? inner.filter((f) => !regenerable(f)) : [rel]));
+  }
+  if (!files.length) return [];
+  const list = path.join(main, ".worktreeinclude");
+  const included = fs.existsSync(list) ? new Set(lsIgnored(git, main, [`--exclude-from=${list}`]) ?? []) : new Set<string>();
+  return files.filter((rel) => {
+    if (!included.has(rel)) return true;
+    const mine = sha(path.join(tree, rel));
+    return mine === null || mine !== sha(path.join(main, rel));
+  });
+}
+
+const namesOf = (files: readonly string[], max = 20) => (files.length > max ? `${files.slice(0, max).join(", ")} and ${files.length - max} more` : files.join(", "));
+
 /**
  * Removes one tree, the one removal Nexus has (ADR-012 9). Asks first: without
  * `yes` it only says what it would do. With agent-config, its `apply` for that
  * tree's branch decides (it re-checks and journals itself). Without it, the
- * tree must be a linked, unlocked tree whose tip is on another branch or remote
- * or is the head of a merged PR; then `git worktree remove` without force,
+ * tree must be a linked, unlocked tree whose tip is on a remote-tracking ref or
+ * is the head of a merged PR, holding no ignored file that cannot be made again
+ * (see the header); then `git worktree remove` without force,
  * from the main checkout, so git refuses a dirty tree itself and its refusal is
  * shown as it is. The branch always stays.
  */
@@ -250,8 +321,11 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
     // No answer from agent-config: Nexus's own rule below.
   }
   const tip = row.head;
-  const onAnotherRef = tip ? git(main, ["for-each-ref", "--format=%(refname)", "--contains", tip, "refs/heads", "refs/remotes"]).stdout.split("\n").filter((l) => l && l !== `refs/heads/${row.branch}`).length > 0 : false;
-  if (!onAnotherRef && !(tip && deps.mergedHead?.(tip))) return { ...at, refused: "not merged: its commits are on no other branch or remote, and no merged PR has its head" };
+  const onRemote = tip ? git(main, ["for-each-ref", "--format=%(refname)", "--contains", tip, "refs/remotes"]).stdout.split("\n").some(Boolean) : false;
+  if (!onRemote && !(tip && deps.mergedHead?.(tip))) return { ...at, refused: "not merged: its commits are on no remote branch, and no merged PR has its head (another local branch is no proof)" };
+  const keep = unreproducibleIgnored(git, row.path, main);
+  if (keep === null) return { ...at, refused: "git could not list its ignored files, and git worktree remove would delete them" };
+  if (keep.length) return { ...at, refused: `it holds ignored files that cannot be made again, and git worktree remove would delete them: ${namesOf(keep)}. Move or delete them yourself, then ask again` };
   if (!o.yes) return { ...at, plan };
   const r = git(main, ["worktree", "remove", row.path]);
   if (r.status !== 0) {

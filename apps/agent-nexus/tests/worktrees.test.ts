@@ -144,6 +144,78 @@ test("removeTree: a tree with commits on no other branch, remote or merged PR is
   assert.equal(merged.removed, true, merged.refused ?? "");
 });
 
+test("removeTree: a local branch alone is no proof — only a remote-tracking ref or a merged PR is", () => {
+  const { repo: r, g, gIn } = repo();
+  const t = newWorktree(r, "claude", { name: "local", base: "fresh" });
+  fs.writeFileSync(path.join(t.dir, "new.txt"), "y");
+  gIn(t.dir, "add", ".");
+  gIn(t.dir, "commit", "-qm", "work");
+  const tip = gIn(t.dir, "rev-parse", "HEAD");
+  g("branch", "copy-of-work", tip);
+  const res = removeTree(t.dir, { yes: true }, deps());
+  assert.equal(res.removed, false, "another local branch at the tip does not make it merged");
+  assert.match(res.refused ?? "", /not merged/);
+  assert.ok(fs.existsSync(t.dir));
+  g("push", "-q", "origin", "copy-of-work");
+  const pushed = removeTree(t.dir, { yes: true }, deps());
+  assert.equal(pushed.removed, true, pushed.refused ?? "");
+});
+
+/** A repository whose trunk ignores `.env`, `secrets/` and `node_modules/`. */
+function repoIgnoring(include?: string): ReturnType<typeof repo> {
+  const x = repo();
+  fs.writeFileSync(path.join(x.repo, ".gitignore"), ".env\nsecrets/\nnode_modules/\n");
+  x.g("add", ".gitignore");
+  x.g("commit", "-qm", "ignore");
+  x.g("push", "-q", "origin", "main");
+  if (include !== undefined) {
+    fs.writeFileSync(path.join(x.repo, ".worktreeinclude"), include);
+    fs.writeFileSync(path.join(x.repo, ".env"), "TOKEN=from-main");
+  }
+  return x;
+}
+
+test("removeTree: a tree holding ignored files that are not reproducible is kept, naming them, never their contents", () => {
+  const { repo: r } = repoIgnoring();
+  const t = newWorktree(r, "claude", { name: "keeps", base: "fresh" });
+  fs.writeFileSync(path.join(t.dir, ".env"), "TOKEN=only-here");
+  fs.mkdirSync(path.join(t.dir, "secrets"));
+  fs.writeFileSync(path.join(t.dir, "secrets", "key.pem"), "PRIVATE");
+  const d = deps();
+  const preview = removeTree(t.dir, { yes: false }, d);
+  assert.equal(preview.plan, undefined, "the preview already says it stays");
+  assert.match(preview.refused ?? "", /ignored/);
+  const res = removeTree(t.dir, { yes: true }, d);
+  assert.equal(res.removed, false);
+  assert.match(res.refused ?? "", /\.env/);
+  assert.match(res.refused ?? "", /secrets\/key\.pem/);
+  assert.doesNotMatch(res.refused ?? "", /only-here|PRIVATE/);
+  assert.equal(fs.readFileSync(path.join(t.dir, ".env"), "utf8"), "TOKEN=only-here");
+});
+
+test("removeTree: ignored files under well-known regenerable folders do not keep a tree", () => {
+  const { repo: r } = repoIgnoring();
+  const t = newWorktree(r, "claude", { name: "deps", base: "fresh" });
+  fs.mkdirSync(path.join(t.dir, "node_modules", "pkg"), { recursive: true });
+  fs.writeFileSync(path.join(t.dir, "node_modules", "pkg", "index.js"), "x");
+  const res = removeTree(t.dir, { yes: true }, deps());
+  assert.equal(res.removed, true, res.refused ?? "");
+});
+
+test("removeTree: the .worktreeinclude copies made at birth go when unchanged, and keep the tree once edited", () => {
+  const { repo: r } = repoIgnoring(".env\n");
+  const same = newWorktree(r, "claude", { name: "copy", base: "fresh" });
+  assert.deepEqual(same.copied, [".env"]);
+  const res = removeTree(same.dir, { yes: true }, deps());
+  assert.equal(res.removed, true, res.refused ?? "");
+  const edited = newWorktree(r, "claude", { name: "edited", base: "fresh" });
+  fs.writeFileSync(path.join(edited.dir, ".env"), "TOKEN=changed-in-tree");
+  const kept = removeTree(edited.dir, { yes: true }, deps());
+  assert.equal(kept.removed, false);
+  assert.match(kept.refused ?? "", /\.env/);
+  assert.ok(fs.existsSync(path.join(edited.dir, ".env")));
+});
+
 test("removeTree: never a locked tree, never the main checkout, never with --force, never prune", () => {
   const { repo: r, g } = repo();
   const t = newWorktree(r, "claude", { name: "locked", base: "fresh" });

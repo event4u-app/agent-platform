@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { ROOT, configDir, die, listProfiles, readBinaryPath, readJson, requireProfile } from "../profiles.js";
 import { ProviderId, provider } from "../providers.js";
 import { resolveProviderValue } from "../args.js";
-import { briefCwd, extractBrief, writeBrief, sweepBriefs, seedPrompt } from "../handoff.js";
+import { briefCwd, briefSource, extractBrief, seedCwd, writeBrief, sweepBriefs, seedPrompt } from "../handoff.js";
 import { liveSessions, type LiveSession } from "../api.js";
 import { codexProfilesWithSession } from "../login-keepalive.js";
 import {
@@ -101,6 +101,18 @@ function resumeInPlace(providerId: ProviderId, target: string, resumeArgs: strin
   process.exit(res.status ?? 0);
 }
 
+/** The folder the session a brief names recorded itself (its own session file), or null when it cannot be found. Codex records none a brief could use. */
+function recordedSourceCwd(src: ReturnType<typeof briefSource>): string | null {
+  if (!src || src.provider !== "claude" || !listProfiles("claude").includes(src.profile)) return null;
+  try {
+    assertValidSessionId(src.sessionId);
+  } catch {
+    return null;
+  }
+  const loc = locateSession(configDir("claude", src.profile), src.sessionId);
+  return loc ? readSessionHeader(loc.jsonl).cwd : null;
+}
+
 /**
  * `agent-nexus handoff extract <id> --from <profile> --to <targetProvider> [--print-only] [--json]`
  * — compose a metadata-only brief from the SOURCE session (`--provider`/`--from`)
@@ -152,8 +164,11 @@ export function cmdHandoff(
     if (!fs.existsSync(briefPath)) die(`brief not found: ${briefPath}`);
     const prompt = seedPrompt(briefPath);
     // One task, one tree (ADR-012 6): the seed starts where the source worked — its tree — and makes no tree of its own.
-    const from = briefCwd(fs.readFileSync(briefPath, "utf8"));
-    const cwd = from && fs.existsSync(from) && fs.statSync(from).isDirectory() ? from : undefined;
+    // The brief's folder is a claim: only the source session's own folder or a tree of its repository is taken.
+    const text = fs.readFileSync(briefPath, "utf8");
+    const start = seedCwd(text, recordedSourceCwd(briefSource(text)));
+    if (start.why) console.error(`Not starting in the brief's folder ${JSON.stringify(briefCwd(text))}: ${start.why}; starting where a run starts by default.`);
+    const cwd = start.cwd ?? undefined;
     if (flags["print-only"]) {
       console.log(`agent-nexus run ${target} --provider ${providerId}${cwd ? ` --cwd ${shellQuote(cwd)}` : ""} --no-worktree -- ${JSON.stringify(prompt)}`);
       return;

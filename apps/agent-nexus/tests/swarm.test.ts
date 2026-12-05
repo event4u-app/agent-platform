@@ -277,6 +277,10 @@ test("endSwarm (swarm 2.6): ends the members, removes their clean unused trees t
   fs.writeFileSync(path.join(repo, "f.txt"), "x");
   g("add", ".");
   g("commit", "-qm", "init");
+  // The one removal counts a tip as done only when a remote branch has it (ADR-012 9).
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", path.join(root, "origin.git")]);
+  g("remote", "add", "origin", path.join(root, "origin.git"));
+  g("push", "-q", "origin", "main");
   const clean = newWorktree(repo, "claude", { name: "m1", base: "here" });
   const dirty = newWorktree(repo, "codex", { name: "m2", base: "here" });
   fs.writeFileSync(path.join(dirty.dir, "draft.txt"), "one uncommitted file");

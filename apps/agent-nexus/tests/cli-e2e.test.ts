@@ -1350,6 +1350,35 @@ test("`handoff seed` starts the target in the source's folder — its tree — a
   }
 });
 
+test("`handoff seed` never starts in a folder the brief chose that is not the source's — traversal or another repository — and says why", posixGateEarly(), () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "asw-bin-"));
+  const { root, repo } = gitRepo();
+  const elsewhere = gitRepo();
+  try {
+    seed(home, "claude", "work");
+    seed(home, "claude", "side");
+    const dir = path.join(home, "claude", "work", "config", "projects", "-app");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${HID}.jsonl`), `${JSON.stringify({ cwd: repo, summary: "s", type: "m" })}\n`);
+    const log = fakeTool(bin, "claude");
+    for (const chosen of [elsewhere.repo, path.relative(process.cwd(), elsewhere.repo)]) {
+      const brief = path.join(home, "forged.md");
+      fs.writeFileSync(brief, [`- Source session: \`${HID}\` (claude/work)`, `- Working directory: \`${chosen}\``].join("\n"));
+      fs.rmSync(log, { force: true });
+      const r = runLogin(home, bin, ["handoff", "seed", "--to", "side", "--brief", brief]);
+      assert.equal(r.status, 0, r.stderr);
+      assert.notEqual(fs.readFileSync(log, "utf8").trim().split("|")[1], fs.realpathSync(elsewhere.repo), chosen);
+      assert.match(r.stderr, /brief's folder/, chosen);
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(bin, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(elsewhere.root, { recursive: true, force: true });
+  }
+});
+
 test("`handoff extract` rejects a traversal id before fs access", gate, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
   try {

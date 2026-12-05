@@ -161,6 +161,49 @@ export function briefCwd(text: string): string | null {
   return null;
 }
 
+/** The session a brief names, from its own "Source session" line (above the summary, as for briefCwd). Pure. */
+export function briefSource(text: string): { sessionId: string; provider: string; profile: string } | null {
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith("- Session summary:")) return null;
+    const m = /^- Source session: `([^`]+)` \(([a-z]+)\/([^)/]+)\)$/.exec(line);
+    if (m) return { sessionId: m[1]!, provider: m[2]!, profile: m[3]! };
+  }
+  return null;
+}
+
+const realDir = (p: string): string | null => {
+  try {
+    const r = fs.realpathSync.native(p);
+    return fs.statSync(r).isDirectory() ? r : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Where a seed starts (ADR-012 6). A brief is a file anyone can hand over, so
+ * its working-directory line is a claim, never an authority: it is used only
+ * when it is an absolute path that resolves to the folder the source session
+ * itself recorded (`recorded`, from that session's own record), or to a
+ * worktree of the repository that folder is in, as `git worktree list` there
+ * names it. Otherwise the seed starts where a run starts by default and `why`
+ * says so. No git runs in the folder the brief names.
+ */
+export function seedCwd(text: string, recorded: string | null, run: (c: GitCmd) => GitRun = runGit): { cwd: string | null; why: string | null } {
+  const claimed = briefCwd(text);
+  if (!claimed) return { cwd: null, why: null };
+  if (!path.isAbsolute(claimed)) return { cwd: null, why: "it is not an absolute path" };
+  const at = realDir(claimed);
+  if (!at) return { cwd: null, why: "it does not exist" };
+  const home = recorded ? realDir(recorded) : null;
+  if (!home) return { cwd: null, why: "the source session it names has no recorded folder to check it against" };
+  if (at === home) return { cwd: at, why: null };
+  const list = run({ cwd: home, args: ["worktree", "list", "--porcelain"] });
+  const trees = list && list.status === 0 ? list.stdout.split(/\r?\n/).filter((l) => l.startsWith("worktree ")).map((l) => realDir(l.slice("worktree ".length))) : [];
+  if (trees.includes(at)) return { cwd: at, why: null };
+  return { cwd: null, why: "it is neither the source session's folder nor a worktree of its repository" };
+}
+
 /** Absolute path of a profile's handoff dir (created 0700 on demand). */
 export function handoffDir(configDir: string): string {
   const dir = path.join(configDir, HANDOFF_DIRNAME);
