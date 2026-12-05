@@ -1452,7 +1452,7 @@
       "markers": [
         "pending"
       ],
-      "note": "Finding 4: session text at rest. Privacy 2.2: writePending runs cleanJson on the items (tool-call summaries redacted); while the guard fails nothing is written."
+      "note": "Finding 4: session text at rest. Privacy 2.2: writePending runs cleanJson on the items (tool-call summaries redacted); while the guard fails nothing is written. Pending items carry the harness owner card (harness 4.1, 4.6); they pass cleanJson like the rest of the file."
     },
     {
       "name": "bridge-inbox",
@@ -3225,6 +3225,29 @@
       "markers": [
         "worktree-default.json"
       ]
+    },
+    {
+      "name": "approvals",
+      "path": ".agent-switch/approvals/approvals.jsonl",
+      "root": "home",
+      "format": "jsonl",
+      "writer": [
+        "src/approvals-record.ts"
+      ],
+      "readers": [
+        "src/approvals-record.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT)); rotated at 4 MB to approvals.jsonl.1",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "session_text": true,
+      "markers": [
+        "approvals.jsonl"
+      ],
+      "note": "Harness 4.1: one line per approval request (owner card, counts only, no file names) and one per answer, recording only; each record passes cleanJson; while the guard fails it is held in quarantine and replayed through onRearm."
     }
   ]
 }
