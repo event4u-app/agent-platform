@@ -1,20 +1,21 @@
 /**
  * `agent-nexus ship <session> [--message M] [--rename B] [--no-pr] [--base B] [--title T] [--body TEXT]
  * [--yes --expect-branch B --expect-head SHA --expect-remote R --expect-ref REF --expect-push-url URL
- * --expect-repo OWNER/NAME --expect-content HASH] [--json]` — commit, push and open the PR in one
+ * --expect-repo OWNER/NAME --expect-content HASH --expect-base B --expect-stages commit,push,pr] [--json]` — commit, push and open the PR in one
  * preview and one confirmation (ADR-012 decisions 7, 8 and 10).
  *
  * What ships: in a tree the session owns (a linked worktree it started in, where no other live session
  * works) every changed and new file; anywhere else only the staged set, and the plan says why. The push
  * target, base and title are `pr create`'s own plan (`prPlan`), so the binding is the same — branch,
  * head, remote, destination ref, push URL, PR repository — plus the content of the change set as a
- * hash. Without --yes it only shows the plan. With the plan's --expect-* values, --yes refuses when any
+ * hash (with each file's mode), the PR's base and the stages the person agreed to run. Without --yes it only shows the plan. With the plan's --expect-* values, --yes refuses when any
  * of them changed. Repository hooks run; when a commit hook changed files, the push waits and the new
  * plan is shown.
  *
  * A lost answer is looked up, never repeated: after a failed push the remote ref is read, after a failed
  * `gh pr create` the PRs for the head; each stage is reported `done`, `not done` or `unknown`, and the
- * next run starts at the first stage not done. Every git and gh argument is passed as argv.
+ * next run starts at the first stage not done. A stage still `unknown` (the lookup fails again) is not
+ * run again until it can be read. Every git and gh argument is passed as argv.
  */
 
 import * as crypto from "node:crypto";
@@ -55,6 +56,10 @@ export interface ShipContext {
 export interface ShipConfirmed extends PrConfirmed {
   /** The change set's content as a hash (`ShipPlan.content`). */
   content: string;
+  /** The base the PR goes into. */
+  base: string;
+  /** The stages the confirmation agreed to run, as `shipRuns` writes them (`commit,push,pr`). */
+  stages: string;
 }
 
 export interface ShipFile {
@@ -184,10 +189,13 @@ function blobId(algo: string, buf: Buffer): string {
   return crypto.createHash(algo === "sha256" ? "sha256" : "sha1").update(`blob ${buf.length}\0`).update(buf).digest("hex");
 }
 
-/** Each path in the working tree as git would commit it: `file:<blob>` (clean filters applied), `link:<blob>`, `gone`. */
+/** Each path in the working tree as git would commit it: `file:<mode>:<blob>` (clean filters applied), `link:<blob>`, `gone`. */
 function worktreeStamps(top: string, run: PrRunner, paths: readonly string[]): Map<string, string> {
   const out = new Map<string, string>();
   const algo = line(run("git", top, ["rev-parse", "--show-object-format"]).out) || "sha1";
+  // Like git: the owner's x bit decides 100755, unless core.fileMode is off, when the index's mode stands.
+  const fileMode = line(run("git", top, ["config", "--type=bool", "--get", "core.fileMode"]).out) !== "false";
+  const modes = new Map<string, string>();
   const files: string[] = [];
   for (const p of paths) {
     const abs = path.join(top, p);
@@ -199,18 +207,21 @@ function worktreeStamps(top: string, run: PrRunner, paths: readonly string[]): M
       continue;
     }
     if (st.isSymbolicLink()) out.set(p, `link:${blobId(algo, Buffer.from(fs.readlinkSync(abs)))}`);
-    else if (st.isFile()) files.push(p);
-    else out.set(p, "other");
+    else if (st.isFile()) {
+      files.push(p);
+      if (fileMode) modes.set(p, st.mode & 0o100 ? "100755" : "100644");
+    } else out.set(p, "other");
   }
   if (files.length) {
+    if (!fileMode) for (const [p, s] of indexStamps(top, run, files)) modes.set(p, s.startsWith("file:100755:") ? "100755" : "100644");
     const r = run("git", top, ["hash-object", "--", ...files]);
     const ids = r.ok ? r.out.trim().split("\n") : [];
-    files.forEach((p, i) => out.set(p, ids[i] ? `file:${ids[i]}` : "unread"));
+    files.forEach((p, i) => out.set(p, ids[i] ? `file:${modes.get(p) ?? "100644"}:${ids[i]}` : "unread"));
   }
   return out;
 }
 
-const stampOf = (mode: string, id: string) => (mode === "120000" ? `link:${id}` : mode === "160000" ? `commit:${id}` : `file:${id}`);
+const stampOf = (mode: string, id: string) => (mode === "120000" ? `link:${id}` : mode === "160000" ? `commit:${id}` : `file:${mode}:${id}`);
 
 /** Each path as the index holds it. */
 function indexStamps(top: string, run: PrRunner, paths: readonly string[]): Map<string, string> {
@@ -262,6 +273,15 @@ function remoteSha(top: string, run: PrRunner, url: string, ref: string): string
 }
 
 const todo = (s: StageState) => s === "not done" || s === "unknown";
+
+/** The stages a run would do, in order, comma-separated: what a confirmation agrees to. */
+export const shipRuns = (s: ShipStages): string => (["commit", "push", "pr"] as const).filter((k) => todo(s[k])).join(",");
+
+/** `v` as one word a shell takes literally: POSIX single quotes, or PowerShell's on Windows. Plain words stay bare. */
+export function shellQuote(v: string, platform: NodeJS.Platform = process.platform): string {
+  if (/^[A-Za-z0-9_\/.:@%+=,-]+$/.test(v)) return v;
+  return platform === "win32" ? `'${v.replace(/'/g, "''")}'` : `'${v.replace(/'/g, "'\\''")}'`;
+}
 
 function nextOf(s: ShipStages, existing: boolean): ShipNext {
   const prLeft = todo(s.pr);
@@ -326,13 +346,23 @@ export function shipPlan(ctx: ShipContext, run: PrRunner = runPr, opts: ShipOpti
   if (rename && !refusal && pp.pushUrl && remoteSha(top, run, pp.pushUrl, `refs/heads/${current}`))
     refusal = { message: `${current} is already pushed; a branch is renamed only before its first push`, fix: "ship without --rename" };
   const title = opts.title?.trim() || pp.title || line(opts.message ?? "");
-  const problem = refusal ?? (pp.existing ? null : pp.problem);
+  let problem = refusal ?? (pp.existing ? null : pp.problem);
   let push: StageState = "not done";
   if (!pending && pp.head && pp.ref && pp.pushUrl) {
     const there = remoteSha(top, run, pp.pushUrl, pp.ref);
     push = there === null ? "unknown" : there === pp.head ? "done" : "not done";
   }
-  const stages: ShipStages = { commit: pending ? "not done" : "done", push, pr: opts.noPr ? "skipped" : pp.existing ? "done" : "not done" };
+  // `prPlan` reads a failed PR lookup as "none open"; here it is unknown, so a lost answer is never repeated.
+  let pr: StageState = opts.noPr ? "skipped" : pp.existing ? "done" : "not done";
+  if (pr === "not done" && !problem && pp.repo && pp.ref && openPr(top, run, pp.repo, short(pp.ref)) === undefined) pr = "unknown";
+  // An outward stage whose outcome cannot be read is not run again until it can (ADR-012 decision 8).
+  problem ??=
+    push === "unknown"
+      ? { message: `whether ${short(pp.ref!)} is on ${pp.remote} could not be read (${pp.pushUrl} did not answer)`, fix: "ship again once the remote can be reached; nothing is pushed until then" }
+      : pr === "unknown"
+        ? { message: `whether a PR is open for ${short(pp.ref!)} could not be read (gh pr list failed)`, fix: "ship again once GitHub answers; no PR is opened until then" }
+        : null;
+  const stages: ShipStages = { commit: pending ? "not done" : "done", push, pr };
   return {
     owned: own.owned,
     reason: own.reason,
@@ -362,7 +392,7 @@ export function shipPlan(ctx: ShipContext, run: PrRunner = runPr, opts: ShipOpti
   };
 }
 
-const LABELS: Record<keyof ShipConfirmed, string> = { branch: "the branch", head: "HEAD", remote: "the remote", ref: "the destination", pushUrl: "the push URL", repo: "the PR repository", content: "the changes" };
+const LABELS: Record<keyof ShipConfirmed, string> = { branch: "the branch", head: "HEAD", remote: "the remote", ref: "the destination", pushUrl: "the push URL", repo: "the PR repository", content: "the changes", base: "the base", stages: "the stages" };
 
 /** Check what was confirmed against the plan now, then do each stage not done yet: commit (hooks run), push, PR. */
 export function ship(
@@ -371,11 +401,12 @@ export function ship(
   opts: ShipOptions & { expect?: Partial<ShipConfirmed> } = {},
 ): { stages: ShipStages; url: string | null; commit: string | null; plan: ShipPlan; ran: ("commit" | "push" | "pr")[] } {
   const plan = shipPlan(ctx, run, opts);
-  for (const k of ["branch", "head", "remote", "ref", "pushUrl", "repo", "content"] as const) {
+  const now: Record<keyof ShipConfirmed, string | null> = { branch: plan.branch, head: plan.head, remote: plan.remote, ref: plan.ref, pushUrl: plan.pushUrl, repo: plan.repo, content: plan.content, base: plan.base, stages: shipRuns(plan.stages) };
+  for (const k of ["branch", "head", "remote", "ref", "pushUrl", "repo", "content", "base", "stages"] as const) {
     const was = opts.expect?.[k];
-    if (was === undefined || was === plan[k]) continue;
-    const show = (v: string | null) => (k === "head" && v ? v.slice(0, 7) : (v ?? "none"));
-    throw new ShipRefused(`${LABELS[k]} changed since the preview: was ${show(was)}, now ${show(plan[k])} — look at Ship again`, plan, plan.stages);
+    if (was === undefined || was === now[k]) continue;
+    const show = (v: string | null) => (k === "head" && v ? v.slice(0, 7) : v || "none");
+    throw new ShipRefused(`${LABELS[k]} changed since the preview: was ${show(was)}, now ${show(now[k])} — look at Ship again`, plan, plan.stages);
   }
   if (plan.problem) throw new ShipRefused(`${plan.problem.message} — ${plan.problem.fix}`, plan, plan.stages, plan.existing?.url);
   const stages: ShipStages = { ...plan.stages };
@@ -416,7 +447,8 @@ export function ship(
     }
   }
   if (todo(stages.push)) {
-    const p = run("git", top, ["push", plan.pushUrl!, `${head}:${plan.ref}`]);
+    // Exactly the one shown refspec: config never adds tags (push.followTags) or submodule pushes.
+    const p = run("git", top, ["push", "--no-follow-tags", "--no-recurse-submodules", plan.pushUrl!, `${head}:${plan.ref}`]);
     if (!p.ok) {
       // Lost answer: the remote says whether it arrived.
       const there = remoteSha(top, run, plan.pushUrl!, plan.ref!);
@@ -441,10 +473,12 @@ export function ship(
       url = urlIn(pr.out) ?? pr.out.trim();
     } else {
       // Lost answer: the PRs for the head say whether it was opened.
-      const found = openPr(top, run, plan.repo!, short(plan.ref!)) ?? urlIn(`${pr.err}\n${pr.out}`) ?? null;
+      const listed = openPr(top, run, plan.repo!, short(plan.ref!));
+      const found = listed || urlIn(`${pr.err}\n${pr.out}`) || null;
       if (!found) {
-        stages.pr = "not done";
-        throw new ShipRefused(`gh pr create failed: ${line(pr.err) || "no reason given"}`, undefined, stages);
+        stages.pr = listed === undefined ? "unknown" : "not done";
+        const after = listed === undefined ? "; whether it was opened could not be read — ship again to look it up" : "";
+        throw new ShipRefused(`gh pr create failed: ${line(pr.err) || "no reason given"}${after}`, undefined, stages);
       }
       url = found;
     }
@@ -459,15 +493,17 @@ const urlIn = (s: string) =>
     .map((l) => l.trim())
     .find((l) => /^https?:\/\//.test(l));
 
-/** The open PR's URL for `head` in `repo`, or null. */
-function openPr(top: string, run: PrRunner, repo: string, head: string): string | null {
+/** The open PR's URL for `head` in `repo`, null when there is none, undefined when the lookup failed. */
+function openPr(top: string, run: PrRunner, repo: string, head: string): string | null | undefined {
   const list = run("gh", top, ["pr", "list", "--repo", repo, "--head", head, "--state", "open", "--json", "number,url", "--limit", "1"]);
+  if (!list.ok) return undefined;
   try {
-    const open = list.ok ? (JSON.parse(list.out || "[]") as { url?: unknown }[]) : [];
+    const open = JSON.parse(list.out || "[]") as { url?: unknown }[];
+    if (!Array.isArray(open)) return undefined;
     const u = open.find((p) => typeof p.url === "string")?.url;
     return typeof u === "string" ? u : null;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
@@ -492,8 +528,11 @@ export function shipPreview(p: ShipPlan): string[] {
   else if (p.existing) out.push(`PR #${p.existing.number} is open: ${p.existing.url}.`);
   else out.push(`Would open a PR into ${p.repo} ${p.base}: "${p.title}".`);
   out.push(`Stages: commit ${p.stages.commit} · push ${p.stages.push} · PR ${p.stages.pr}.`);
-  if (p.next !== "view" && p.next !== "nothing")
-    out.push(`Run again with --yes to do it (add --expect-branch ${p.branch} --expect-head ${p.head} --expect-remote ${p.remote} --expect-ref ${p.ref} --expect-push-url ${p.pushUrl} --expect-repo ${p.repo} --expect-content ${p.content} to refuse if any of this changes).`);
+  if (p.next !== "view" && p.next !== "nothing") {
+    const q = (v: string | null) => shellQuote(v ?? "");
+    const flags = [["branch", p.branch], ["head", p.head], ["remote", p.remote], ["ref", p.ref], ["push-url", p.pushUrl], ["repo", p.repo], ["content", p.content], ["base", p.base], ["stages", shipRuns(p.stages)]] as const;
+    out.push(`Run again with --yes to do it (add ${flags.map(([k, v]) => `--expect-${k} ${q(v)}`).join(" ")} to refuse if any of this changes).`);
+  }
   return out;
 }
 
@@ -514,12 +553,12 @@ export function shipPlanFor(key: string, opts: ShipOptions = {}): ShipPlan {
 export function cmdShip(arg: string | undefined, flags: Record<string, string | boolean>): void {
   if (!arg)
     die(
-      "usage: agent-nexus ship <session> [--message M] [--rename B] [--no-pr] [--base B] [--title T] [--body TEXT] [--yes] [--json] [--expect-branch B --expect-head SHA --expect-remote R --expect-ref REF --expect-push-url URL --expect-repo OWNER/NAME --expect-content HASH]",
+      "usage: agent-nexus ship <session> [--message M] [--rename B] [--no-pr] [--base B] [--title T] [--body TEXT] [--yes] [--json] [--expect-branch B --expect-head SHA --expect-remote R --expect-ref REF --expect-push-url URL --expect-repo OWNER/NAME --expect-content HASH --expect-base B --expect-stages commit,push,pr]",
     );
   const ctx = shipContext(target(arg));
   const str = (k: string) => (typeof flags[k] === "string" ? (flags[k] as string) : undefined);
   const opts: ShipOptions = { message: str("message"), rename: str("rename"), noPr: !!flags["no-pr"], base: str("base"), title: str("title"), body: str("body") };
-  const expect: Partial<ShipConfirmed> = { branch: str("expect-branch"), head: str("expect-head"), remote: str("expect-remote"), ref: str("expect-ref"), pushUrl: str("expect-push-url"), repo: str("expect-repo"), content: str("expect-content") };
+  const expect: Partial<ShipConfirmed> = { branch: str("expect-branch"), head: str("expect-head"), remote: str("expect-remote"), ref: str("expect-ref"), pushUrl: str("expect-push-url"), repo: str("expect-repo"), content: str("expect-content"), base: str("expect-base"), stages: str("expect-stages") };
   const json = !!flags.json;
   if (!flags.yes) {
     const p = shipPlan(ctx, runPr, opts);

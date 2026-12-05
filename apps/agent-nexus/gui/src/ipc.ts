@@ -723,6 +723,9 @@ export interface ShipConfirmJson {
   pushUrl: string;
   repo: string;
   content: string;
+  /** The PR's base, and the stages the sheet agreed to run (`commit,push,pr`). */
+  base: string;
+  stages: string;
   message: string;
   title: string;
   body: string;
@@ -761,6 +764,10 @@ export async function ship(key: string, c: ShipConfirmJson): Promise<{ ran: stri
     c.repo,
     "--expect-content",
     c.content,
+    "--expect-base",
+    c.base,
+    "--expect-stages",
+    c.stages,
     "--yes",
     "--json",
   ];
@@ -2333,8 +2340,14 @@ export function swarmMemberArg(m: { tool: "claude" | "codex"; model: string; eff
 }
 
 /** `swarm start …`: every member started hosted with the prompt; resolves to the swarm as stored. */
+/** A flag only when the choice differs from the repository default; an inherited default sends nothing (ADR-012). */
+export function treeFlag(worktree: boolean, treeDefault = false): string[] {
+  if (worktree === treeDefault) return [];
+  return worktree ? ["--worktree"] : ["--no-worktree"];
+}
+
 export async function startSwarm(o: { folder: string; prompt: string; worktree: boolean; treeDefault?: boolean; members: { tool: "claude" | "codex"; model: string; effort: string }[] }): Promise<SwarmJson> {
-  return JSON.parse(await runCli(["swarm", "start", "--cwd", o.folder, "--members", o.members.map(swarmMemberArg).join(","), "--prompt", o.prompt, ...(o.worktree ? ["--worktree"] : o.treeDefault ? ["--no-worktree"] : []), "--json"]));
+  return JSON.parse(await runCli(["swarm", "start", "--cwd", o.folder, "--members", o.members.map(swarmMemberArg).join(","), "--prompt", o.prompt, ...treeFlag(o.worktree, o.treeDefault), "--json"]));
 }
 
 /** `swarm evaluate <id> --mode M [--message TEXT]`: a new session compares the members' results; resolves to its key. */

@@ -305,7 +305,9 @@ async function shipSession(key: string, deps: DispatchDeps, again?: { plan: Ship
     onConfirm: () => {
       const p = state.plan;
       if (shipTodo(p.stages.commit) && !state.message.trim()) return deps.toast({ tone: "alert", text: t("ship.messageNeeded") });
-      const confirmed: ShipConfirmJson = { branch: p.branch!, head: p.head!, remote: p.remote, ref: p.ref!, pushUrl: p.pushUrl!, repo: p.repo!, content: p.content, message: state.message, title: state.title.trim() || p.title, body: state.body };
+      // The base and the stages the sheet showed are bound too: a PR that closed or a moved base refuses.
+      const stages = (["commit", "push", "pr"] as const).filter((s) => shipTodo(p.stages[s])).join(",");
+      const confirmed: ShipConfirmJson = { branch: p.branch!, head: p.head!, remote: p.remote, ref: p.ref!, pushUrl: p.pushUrl!, repo: p.repo!, content: p.content, base: p.base!, stages, message: state.message, title: state.title.trim() || p.title, body: state.body };
       void ship(key, confirmed).then(
         (r) => {
           deps.toast({ tone: "ok", text: r.ran.length ? t("ship.done", { what: r.url ?? r.ran.join(", ") }) : t("ship.doneNothing") });

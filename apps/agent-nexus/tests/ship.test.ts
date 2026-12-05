@@ -10,7 +10,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import type { PrRunner } from "../src/commands/pr-create.js";
-import { ship, shipPlan, shipPreview, ShipRefused, type ShipConfirmed, type ShipContext, type ShipPlan } from "../src/commands/ship.js";
+import { ship, shipPlan, shipPreview, ShipRefused, shellQuote, shipRuns, type ShipConfirmed, type ShipContext, type ShipPlan } from "../src/commands/ship.js";
 
 const git = (r: string, ...a: string[]) => execFileSync("git", ["-C", r, ...a], { encoding: "utf8" }).trim();
 
@@ -62,6 +62,8 @@ interface FakeOpts {
   /** Answer `gh pr create`; `open` records the PR on the fake remote. Default: opens it and prints its URL. */
   create?: (open: () => void) => Res;
   lsRemote?: () => Res | null;
+  /** Answer `gh pr list`; null: the fake remote's PRs. */
+  list?: () => Res | null;
 }
 
 /** Real git for local work; push, ls-remote and gh answered from an in-memory remote. */
@@ -73,6 +75,8 @@ function fake(repo: string, o: FakeOpts = {}) {
     calls.push([cmd, ...args]);
     if (cmd === "gh") {
       if (args[0] === "pr" && args[1] === "list") {
+        const forced = o.list?.();
+        if (forced) return forced;
         const head = args[args.indexOf("--head") + 1];
         return { ok: true, out: JSON.stringify(prs.filter((p) => p.head === head).map(({ number, url }) => ({ number, url }))), err: "" };
       }
@@ -110,12 +114,13 @@ function fake(repo: string, o: FakeOpts = {}) {
     prs,
     commits: () => count((c) => c[0] === "git" && c[1] === "commit"),
     pushes: () => count((c) => c[0] === "git" && c[1] === "push"),
+    lists: () => count((c) => c[0] === "gh" && c[1] === "pr" && c[2] === "list"),
     creates: () => count((c) => c[0] === "gh" && c[1] === "pr" && c[2] === "create"),
     gh: () => count((c) => c[0] === "gh"),
   };
 }
 
-const bound = (p: ShipPlan): Partial<ShipConfirmed> => ({ branch: p.branch!, head: p.head!, remote: p.remote, ref: p.ref!, pushUrl: p.pushUrl!, repo: p.repo!, content: p.content });
+const bound = (p: ShipPlan): Partial<ShipConfirmed> => ({ branch: p.branch!, head: p.head!, remote: p.remote, ref: p.ref!, pushUrl: p.pushUrl!, repo: p.repo!, content: p.content, base: p.base!, stages: shipRuns(p.stages) });
 
 test("a tree the session owns: every changed and new file, the message, branch, push target, base and title", () => {
   const { tree, ctx } = owned();
@@ -191,7 +196,7 @@ test("ship commits every change with the repository's hooks, pushes the commit t
   assert.equal(git(tree, "log", "-1", "--format=%s"), "Fix the login");
   assert.deepEqual(git(tree, "show", "--name-only", "--format=", "HEAD").split("\n").sort(), ["a.txt", "dir/b.txt", "new.txt"]);
   assert.equal(git(tree, "status", "--porcelain"), "");
-  assert.deepEqual(f.calls.find((c) => c[1] === "push"), ["git", "push", "https://github.com/o/r.git", `${head}:refs/heads/worktree-fix-login-ab12`]);
+  assert.deepEqual(f.calls.find((c) => c[1] === "push"), ["git", "push", "--no-follow-tags", "--no-recurse-submodules", "https://github.com/o/r.git", `${head}:refs/heads/worktree-fix-login-ab12`]);
   const create = f.calls.find((c) => c[0] === "gh" && c[2] === "create")!;
   assert.deepEqual(create, ["gh", "pr", "create", "--repo", "o/r", "--head", "worktree-fix-login-ab12", "--base", "main", "--title", "Fix the login", "--fill"]);
   assert.equal(r.url, "https://github.com/o/r/pull/7");
@@ -216,7 +221,7 @@ test("--rename names the branch before the first push; once pushed it is refused
   assert.equal(p.ref, "refs/heads/fix-login");
   ship(ctx, f.run, { message: "m", rename: "fix-login", expect: bound(p) });
   assert.equal(git(tree, "symbolic-ref", "--short", "HEAD"), "fix-login");
-  assert.equal(f.calls.find((c) => c[1] === "push")![3].split(":")[1], "refs/heads/fix-login");
+  assert.equal(f.calls.find((c) => c[1] === "push")!.at(-1)!.split(":")[1], "refs/heads/fix-login");
   const create = f.calls.find((c) => c[0] === "gh" && c[2] === "create")!;
   assert.equal(create[create.indexOf("--head") + 1], "fix-login");
   const again = shipPlan(ctx, fake(tree).run, { rename: "other-name" });
@@ -368,4 +373,122 @@ test("a commit is refused without a message, before anything runs", () => {
   const p = shipPlan(ctx, f.run, {});
   assert.throws(() => ship(ctx, f.run, { expect: bound(p) }), /needs a message/);
   assert.equal(f.commits() + f.pushes(), 0);
+});
+
+test("the confirmation binds the base and the stages it agreed to run: a PR that closed, or a new default base, refuses", () => {
+  const { tree, ctx } = owned();
+  const f = fake(tree);
+  // Committed and an open PR: the person agrees to commit and push only.
+  const p0 = shipPlan(ctx, f.run, { message: "m" });
+  ship(ctx, f.run, { message: "m", expect: bound(p0) });
+  fs.writeFileSync(path.join(tree, "a.txt"), "more\n");
+  const p = shipPlan(ctx, f.run, { message: "more" });
+  assert.equal(shipRuns(p.stages), "commit,push");
+  // The PR closes before the confirmation: the plan now would also open a new one.
+  f.prs.length = 0;
+  const before = { pushes: f.pushes(), creates: f.creates(), head: git(tree, "rev-parse", "HEAD") };
+  assert.throws(() => ship(ctx, f.run, { message: "more", expect: bound(p) }), (e: unknown) => e instanceof ShipRefused && /the stages changed since the preview: was commit,push, now commit,push,pr/.test(e.message));
+  assert.deepEqual({ pushes: f.pushes(), creates: f.creates(), head: git(tree, "rev-parse", "HEAD") }, before, "nothing ran");
+  // The default base moves: the PR would go elsewhere.
+  const q = shipPlan(ctx, f.run, { message: "more" });
+  git(tree, "update-ref", "refs/remotes/origin/develop", "main");
+  git(tree, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop");
+  f.remote.set("refs/heads/develop", git(tree, "rev-parse", "main"));
+  assert.notEqual(shipPlan(ctx, f.run, { message: "more" }).base, q.base, "the test moved the default base");
+  assert.throws(() => ship(ctx, f.run, { message: "more", expect: bound(q) }), (e: unknown) => e instanceof ShipRefused && /the base changed since the preview: was main, now develop/.test(e.message));
+  assert.equal(f.creates(), before.creates);
+});
+
+test("the push sends exactly the one shown refspec: no tags followed, no submodules pushed", () => {
+  const { tree, ctx } = owned();
+  git(tree, "config", "push.followTags", "true");
+  git(tree, "config", "push.recurseSubmodules", "on-demand");
+  git(tree, "tag", "-a", "v1", "-m", "annotated", "HEAD");
+  const f = fake(tree);
+  const p = shipPlan(ctx, f.run, { message: "m", noPr: true });
+  ship(ctx, f.run, { message: "m", noPr: true, expect: bound(p) });
+  const pushes = f.calls.filter((c) => c[1] === "push");
+  assert.equal(pushes.length, 1);
+  assert.deepEqual(pushes[0], ["git", "push", "--no-follow-tags", "--no-recurse-submodules", "https://github.com/o/r.git", `${git(tree, "rev-parse", "HEAD")}:refs/heads/worktree-fix-login-ab12`]);
+  assert.ok(!pushes[0].some((a) => a === "--tags" || a === "--all" || a === "--mirror" || a === "--follow-tags"));
+});
+
+test("the printed --yes command quotes every value, so a branch name cannot run anything when pasted", () => {
+  const { tree, ctx } = owned();
+  const f = fake(tree);
+  const evil = "x;touch${IFS}pwned$(id)`id`'q";
+  assert.equal(spawnSync("git", ["check-ref-format", "--branch", evil]).status, 0, "git allows this name");
+  git(tree, "branch", "-m", "worktree-fix-login-ab12", evil);
+  const p = shipPlan(ctx, f.run, { message: "m" });
+  const cmd = shipPreview(p).find((l) => l.includes("--expect-branch"))!;
+  assert.ok(cmd.includes(`--expect-branch ${shellQuote(evil, "darwin")}`), cmd);
+  assert.ok(cmd.includes(`--expect-ref ${shellQuote(`refs/heads/${evil}`, "darwin")}`), cmd);
+  // What a POSIX shell makes of the printed words: the values come back as they are, nothing runs.
+  const sh = spawnSync("sh", ["-c", `printf '%s\\n' ${cmd.slice(cmd.indexOf("--expect-branch"), cmd.lastIndexOf(" to refuse") - 1)}`], { cwd: tree, encoding: "utf8" });
+  const words = sh.stdout.split("\n");
+  assert.equal(words[words.indexOf("--expect-branch") + 1], evil);
+  assert.equal(fs.existsSync(path.join(tree, "pwned")), false);
+  assert.equal(shellQuote("main", "darwin"), "main");
+  assert.equal(shellQuote("it's", "darwin"), `'it'\\''s'`);
+  assert.equal(shellQuote("a;b", "win32"), "'a;b'");
+  assert.equal(shellQuote("it's", "win32"), "'it''s'");
+});
+
+test("a chmod +x after the preview refuses: the executable bit is part of the change set", { skip: process.platform === "win32" }, () => {
+  const { tree, ctx } = owned();
+  const p = shipPlan(ctx, fake(tree).run, { message: "m" });
+  fs.chmodSync(path.join(tree, "new.txt"), 0o755);
+  const f = fake(tree);
+  assert.throws(() => ship(ctx, f.run, { message: "m", expect: bound(p) }), /the changes changed since the preview/);
+  assert.equal(f.commits(), 0);
+  // A shared checkout binds the index: a staged mode change refuses too.
+  const s = shared();
+  const sp = shipPlan(s.ctx, fake(s.main).run, { message: "m" });
+  fs.chmodSync(path.join(s.main, "a.txt"), 0o755);
+  git(s.main, "add", "a.txt");
+  assert.throws(() => ship(s.ctx, fake(s.main).run, { message: "m", expect: bound(sp) }), /the changes changed since the preview/);
+});
+
+test("an unknown push whose remote still cannot be read stops as unknown and does not push again", () => {
+  // --no-pr: no base check reads the remote first, so only the push's own lookup stands between a retry and a second push.
+  const { tree, ctx } = owned();
+  let down = false;
+  const f = fake(tree, {
+    // The first push times out and the remote goes away; once it is back, a push lands.
+    push: (land) => (f.pushes() === 1 ? ((down = true), { ok: false, out: "", err: "timed out" }) : (land(), { ok: true, out: "", err: "" })),
+    lsRemote: () => (down ? { ok: false, out: "", err: "Could not resolve host" } : null),
+  });
+  const p = shipPlan(ctx, f.run, { message: "m", noPr: true });
+  assert.throws(() => ship(ctx, f.run, { message: "m", noPr: true, expect: bound(p) }), (e: unknown) => e instanceof ShipRefused && e.stages!.push === "unknown");
+  assert.equal(f.pushes(), 1);
+  // Retried while the remote still cannot be read: unknown, refused, no second push.
+  const again = shipPlan(ctx, f.run, { noPr: true });
+  assert.equal(again.stages.push, "unknown");
+  assert.match(again.problem!.message, /could not be read/);
+  assert.throws(() => ship(ctx, f.run, { noPr: true, expect: bound(again) }), (e: unknown) => e instanceof ShipRefused && e.stages!.push === "unknown");
+  assert.equal(f.pushes(), 1, "git push ran once");
+  // Once readable, the lookup decides: it never arrived, so the push runs now, once.
+  down = false;
+  const readable = shipPlan(ctx, f.run, { noPr: true });
+  assert.equal(readable.stages.push, "not done");
+  assert.equal(readable.problem, null);
+  assert.deepEqual(ship(ctx, f.run, { noPr: true, expect: bound(readable) }).ran, ["push"]);
+  assert.equal(f.pushes(), 2);
+});
+
+test("an unknown PR whose lookup still fails stops as unknown and does not run gh pr create again", () => {
+  const { tree, ctx } = owned();
+  let down = false;
+  const f = fake(tree, {
+    create: () => ((down = true), { ok: false, out: "", err: "HTTP 502" }),
+    list: () => (down ? { ok: false, out: "", err: "HTTP 502" } : null),
+  });
+  const p = shipPlan(ctx, f.run, { message: "m" });
+  assert.throws(() => ship(ctx, f.run, { message: "m", expect: bound(p) }), (e: unknown) => e instanceof ShipRefused && e.stages!.pr === "unknown");
+  assert.equal(f.creates(), 1);
+  const again = shipPlan(ctx, f.run, {});
+  assert.equal(again.stages.pr, "unknown");
+  assert.match(again.problem!.message, /could not be read/);
+  assert.throws(() => ship(ctx, f.run, { expect: bound(again) }), (e: unknown) => e instanceof ShipRefused && e.stages!.pr === "unknown");
+  assert.equal(f.creates(), 1, "gh pr create ran once");
 });

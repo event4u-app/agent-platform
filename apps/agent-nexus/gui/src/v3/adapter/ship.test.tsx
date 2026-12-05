@@ -93,6 +93,8 @@ describe("Ship", () => {
       pushUrl: "https://github.com/o/r.git",
       repo: "o/r",
       content: "0123456789abcdef",
+      base: "main",
+      stages: "commit,push,pr",
       message: "Fix the login form",
       title: "Fix the login form",
       body: "",
@@ -109,6 +111,15 @@ describe("Ship", () => {
     const d = deps(plan({ next, stages: { commit: next.startsWith("commit") ? "not done" : "done", push: next === "pr" ? "done" : "not done", pr: next === "commit-push" ? "done" : "not done" } }));
     await dispatchV3({ type: "ship", key: KEY }, d);
     expect(d.open.mock.calls[0]![0].confirm).toBe(label);
+  });
+
+  it("the confirmation binds the base and the stages the sheet showed", async () => {
+    // An open PR: the person agrees to commit and push only; a PR that closes meanwhile makes the CLI refuse.
+    const d = deps(plan({ next: "commit-push", base: "develop", stages: { commit: "not done", push: "not done", pr: "done" }, existing: { number: 7, url: "https://github.com/o/r/pull/7" } }));
+    await dispatchV3({ type: "ship", key: KEY }, d);
+    d.open.mock.calls[0]![0].onConfirm();
+    await flush();
+    expect(d.ipc.ship.mock.calls[0]![1]).toMatchObject({ base: "develop", stages: "commit,push" });
   });
 
   it("an open PR is viewed, not shipped again", async () => {

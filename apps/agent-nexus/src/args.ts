@@ -82,10 +82,13 @@ const VALUE_FLAGS = new Set([
   "expect-ref",
   "expect-push-url",
   "expect-repo",
-  // `ship <session> --rename B --body TEXT --expect-content HASH`: the new branch name, the PR text and the bound change set.
+  // `ship <session> --rename B --body TEXT --expect-content HASH --expect-base B --expect-stages LIST`: the new branch name,
+  // the PR text, the bound change set, and the base and stages the confirmation agreed to.
   "rename",
   "body",
   "expect-content",
+  "expect-base",
+  "expect-stages",
   "subagent",
   // `timeline <session> --image ID --index N`: one image of a user message.
   "image",
