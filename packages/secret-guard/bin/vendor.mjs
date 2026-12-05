@@ -14,8 +14,11 @@ export const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..",
 export const TARGET = path.join("src", "vendor", "secret-guard");
 export const HEADER = "// Generated from packages/secret-guard by its bin/vendor.mjs. Do not edit; change the package and re-run.\n";
 
+/** Git may check files out with CRLF (core.autocrlf on Windows); drift compares content, not line endings. */
+const lf = (text) => text.replace(/\r\n/g, "\n");
+
 /** The vendored text of one source file. */
-export const vendored = (text) => HEADER + text.replace(/(from\s+['"]\.\/[\w.-]+)\.ts(['"])/g, "$1.js$2");
+export const vendored = (text) => HEADER + lf(text).replace(/(from\s+['"]\.\/[\w.-]+)\.ts(['"])/g, "$1.js$2");
 
 /** Every file the copy holds, as [name, expected text]. */
 export const expected = () =>
@@ -30,7 +33,7 @@ export function drift(dir) {
   const out = path.join(dir, TARGET);
   const want = new Map(expected());
   const have = fs.existsSync(out) ? fs.readdirSync(out).filter((f) => f.endsWith(".ts")) : [];
-  const bad = [...want].filter(([f, t]) => !fs.existsSync(path.join(out, f)) || fs.readFileSync(path.join(out, f), "utf8") !== t).map(([f]) => f);
+  const bad = [...want].filter(([f, t]) => !fs.existsSync(path.join(out, f)) || lf(fs.readFileSync(path.join(out, f), "utf8")) !== t).map(([f]) => f);
   return [...bad, ...have.filter((f) => !want.has(f))].sort();
 }
 

@@ -92,10 +92,10 @@ test("a broken guard holds an automated write in quarantine, never writes it, an
     const mode = fs.statSync(path.join(quarantineDir(), f)).mode & 0o777;
     if (process.platform !== "win32") assert.equal(mode, 0o600, f);
   }
-  assert.deepEqual(rearmGuard(), { working: false, replayed: 0, refused: 0, superseded: 0 });
+  assert.deepEqual(rearmGuard(), { working: false, replayed: 0, refused: 0, superseded: 0, kept: 0 });
   assert.equal(quarantineState().total, 3, "still held while the guard fails");
   setGuardForTests(guardWrite);
-  assert.deepEqual(rearmGuard(), { working: true, replayed: 1, refused: 1, superseded: 1 });
+  assert.deepEqual(rearmGuard(), { working: true, replayed: 1, refused: 1, superseded: 1, kept: 0 });
   assert.deepEqual(replayed, ["switched to work"]);
   assert.equal(quarantineState().total, 0);
 });
@@ -115,4 +115,38 @@ test("the other product's held entries are neither counted nor replayed nor remo
   rearmGuard();
   assert.deepEqual(replayed, []);
   assert.ok(fs.existsSync(path.join(other, "activity.jsonl")));
+});
+
+test("an entry held while re-arming runs survives it, and a record the guard fails on again stays held", () => {
+  const replayed: string[] = [];
+  onRearm("activity", (t) => {
+    replayed.push(t);
+    if (t === "first") {
+      setGuardForTests(() => {
+        throw new Error("boom");
+      });
+      cleanForStore("activity", "late");
+      setGuardForTests(guardWrite);
+    }
+  });
+  setGuardForTests(null);
+  cleanForStore("activity", "first");
+  setGuardForTests(guardWrite);
+  rearmGuard();
+  assert.deepEqual(replayed, ["first"]);
+  assert.equal(quarantineState().total, 1, "the entry held during re-arm is still there");
+
+  fs.rmSync(guardDir(), { recursive: true, force: true });
+  setGuardForTests(null);
+  cleanForStore("activity", "flaky");
+  cleanForStore("activity", "fine");
+  setGuardForTests((store, text) => {
+    if (text === "flaky") throw new Error("boom");
+    return guardWrite(store, text);
+  });
+  const r = rearmGuard();
+  assert.equal(r.replayed, 1);
+  assert.equal(r.kept, 1);
+  assert.equal(r.refused, 0);
+  assert.equal(quarantineState().total, 1);
 });

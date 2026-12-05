@@ -48,7 +48,10 @@ const RANK: Readonly<Record<Confidence, number>> = { low: 0, medium: 1, high: 2 
 export function guardWrite(store: string, text: string, opts: GuardOptions = {}): GuardResult {
     const floor = RANK[opts.refuseAt ?? 'high'];
     const scanOpts = opts.path === undefined ? {} : { path: opts.path };
-    const hits = scanText(text, scanOpts).filter((f) => RANK[f.confidence] >= floor);
+    // The detector's `secret-allow` line marker is an audit mark for source
+    // files; in text bound for a store anyone could write it, so it is defused
+    // (same length, so line and column stay true).
+    const hits = scanText(text.replace(/secret-allow/gi, 'secret_allow'), scanOpts).filter((f) => RANK[f.confidence] >= floor);
     if (hits.length === 0) {
         return { ok: true, store };
     }
@@ -79,7 +82,10 @@ export interface Redaction {
     readonly whole: boolean;
 }
 
-const VALUE_END = /[\s"'`,;)}\]>]/;
+// A value ends at whitespace or a quote only: punctuation can sit inside one
+// (a user name with `;` in a connection string), and stopping there left the
+// password behind while the rescan no longer saw the prefix.
+const VALUE_END = /[\s"'`]/;
 
 /**
  * For a writer that cannot refuse (hooks, logs, events; privacy D7/D9): each
@@ -141,9 +147,16 @@ export function requireGuard(guard: WriteGuard | null | undefined): WriteGuard {
         } catch {
             return refusal(store, 'guard-failed');
         }
-        const ok = typeof result === 'object' && result !== null ? (result as { ok?: unknown }).ok : undefined;
-        return ok === true || ok === false ? (result as GuardResult) : refusal(store, 'guard-failed');
+        return isGuardResult(result) ? result : refusal(store, 'guard-failed');
     };
+}
+
+function isGuardResult(r: unknown): r is GuardResult {
+    if (typeof r !== 'object' || r === null) return false;
+    const v = r as { ok?: unknown; store?: unknown; reason?: unknown; findings?: unknown };
+    if (typeof v.store !== 'string') return false;
+    if (v.ok === true) return true;
+    return v.ok === false && typeof v.reason === 'string' && Array.isArray(v.findings);
 }
 
 /** One line safe for logs and error messages: store, reason, categories. */

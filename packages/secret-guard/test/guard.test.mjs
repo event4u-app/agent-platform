@@ -116,3 +116,38 @@ test("a value is cut at its delimiter and the rest of the line stays", () => {
   const pat = ["gh", "p_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("");
   assert.equal(redactForWrite("s", `token="${pat}", next`).text, `token="${REDACTED}", next`);
 });
+
+// Review 2026-12-05: the detector's audited `secret-allow` line marker is for
+// source files; in text bound for a store it must not mute the guard.
+test("a secret-allow marker in stored text does not mute the guard, on its line or in another JSON field", () => {
+  const pat = ["gh", "p_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("");
+  assert.equal(guardWrite("s", `note secret-allow ${pat}`).ok, false);
+  assert.equal(guardWrite("s", JSON.stringify({ a: "secret-allow", b: pat })).ok, false);
+  assert.equal(guardWrite("s", `<!-- secret-allow --> ${pat}`).ok, false);
+  assert.ok(!redactForWrite("s", `x secret-allow ${pat}`).text.includes(pat));
+});
+
+// An oracle independent of the detector: no long run of the fixture's own
+// characters survives redaction, so stripping only the part that made a value
+// recognisable is caught.
+for (const f of corpus.filter((c) => c.expect === "found" && !limits.has(c.name))) {
+  test(`found/${f.name}: no long run of the value survives redaction`, () => {
+    const out = redactForWrite("s", `before ${f.text} after`).text;
+    for (const run of (f.text.match(/[A-Za-z0-9+/=_-]{16,}/g) ?? []).filter((r) => /\d/.test(r) && /[A-Za-z]/.test(r))) assert.ok(!out.includes(run), `a ${run.length}-character run survived`);
+  });
+}
+
+test("a connection string with punctuation in its user name loses its password", () => {
+  const uri = ["postgres", "://us;er:S3cretPassw0rdValue@db.invalid:5432/x"].join("");
+  const out = redactForWrite("s", `x ${uri} y`).text;
+  assert.ok(!out.includes("S3cretPassw0rdValue"), out.replace(/S3cret\w+/, "<pw>"));
+});
+
+test("the fail-closed wrapper refuses a malformed answer: ok without store, ok:false without reason or findings", () => {
+  for (const bad of [{ ok: true }, { ok: true, store: 1 }, { ok: false }, { ok: false, store: "s", reason: "x" }]) {
+    const r = requireGuard(() => bad)("s", "text");
+    assert.equal(r.ok, false, JSON.stringify(bad));
+    assert.equal(r.reason, "guard-failed");
+  }
+  assert.deepEqual(requireGuard(() => ({ ok: true, store: "s" }))("s", "t"), { ok: true, store: "s" });
+});

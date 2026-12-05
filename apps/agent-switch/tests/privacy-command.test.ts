@@ -161,12 +161,12 @@ test("`privacy rearm` replays a held activity entry and refuses a held credentia
 
     const res = run(home, ["privacy", "rearm", "--json"]);
     assert.equal(res.status, 0, res.stderr);
-    assert.deepEqual(JSON.parse(res.stdout), { ok: true, working: true, replayed: 1, refused: 1, superseded: 0, held: 0 });
+    assert.deepEqual(JSON.parse(res.stdout), { ok: true, working: true, replayed: 1, refused: 1, superseded: 0, kept: 0, held: 0 });
     const log = fs.readFileSync(path.join(root, "activity.jsonl"), "utf8");
     assert.ok(log.includes("held-then-replayed"), "the clean entry reached the activity log");
     assert.ok(!log.includes(AWS) && !log.includes("held-with-token"), "the held credential did not");
     assert.ok(!fs.existsSync(path.join(q, "activity.jsonl")), "the quarantine file is gone");
-    assert.match(run(home, ["privacy", "rearm"]).stdout, /^The credential check works\. Quarantine: replayed 0, refused 0, superseded 0\.$/m);
+    assert.match(run(home, ["privacy", "rearm"]).stdout, /^The credential check works\. Quarantine: replayed 0, refused 0, superseded 0, kept 0\.$/m);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

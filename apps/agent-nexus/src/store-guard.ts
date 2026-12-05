@@ -185,16 +185,19 @@ export function quarantineState(): QuarantineState {
   return { stores, total };
 }
 
-export type Rearm = { working: boolean; replayed: number; refused: number; superseded: number };
+export type Rearm = { working: boolean; replayed: number; refused: number; superseded: number; kept: number };
 
 /**
  * Once the guard works again: every held entry passes it. An entry with a
  * credential is dropped (and counted); a clean one is written by its store's
  * replay, or dropped as superseded where the store is rewritten whole on its
- * next write. While the guard still fails, everything stays held.
+ * next write; one the guard fails on again stays held. Each file is renamed
+ * before it is read, so a write held meanwhile lands in a fresh file and is
+ * never removed with the drained one. While the guard still fails, everything
+ * stays held.
  */
 export function rearmGuard(): Rearm {
-  const out: Rearm = { working: false, replayed: 0, refused: 0, superseded: 0 };
+  const out: Rearm = { working: false, replayed: 0, refused: 0, superseded: 0, kept: 0 };
   const probe = guard()("guard.probe", "probe");
   if (!probe.ok) return out;
   out.working = true;
@@ -206,7 +209,13 @@ export function rearmGuard(): Rearm {
   }
   for (const f of files) {
     const file = path.join(quarantineDir(), f);
-    for (const line of fs.readFileSync(file, "utf8").split("\n").filter(Boolean)) {
+    const draining = `${file}.draining-${process.pid}`;
+    try {
+      fs.renameSync(file, draining);
+    } catch {
+      continue;
+    }
+    for (const line of fs.readFileSync(draining, "utf8").split("\n").filter(Boolean)) {
       let held: Held;
       try {
         held = JSON.parse(line) as Held;
@@ -215,8 +224,13 @@ export function rearmGuard(): Rearm {
         continue;
       }
       const r = guard()(held.store, held.text);
+      if (!r.ok && r.reason !== "secret-found") {
+        hold(held.store, held.text);
+        out.kept++;
+        continue;
+      }
       if (!r.ok) {
-        if (r.reason === "secret-found") count(r);
+        count(r);
         out.refused++;
         continue;
       }
@@ -226,7 +240,7 @@ export function rearmGuard(): Rearm {
         out.replayed++;
       } else out.superseded++;
     }
-    fs.rmSync(file, { force: true });
+    fs.rmSync(draining, { force: true });
   }
   return out;
 }

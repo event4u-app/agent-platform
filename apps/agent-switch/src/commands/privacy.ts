@@ -37,7 +37,7 @@ export async function cmdPrivacy(sub: string | undefined, flags: Record<string, 
       const r = rearmGuard();
       const held = quarantineState().total;
       if (flags.json) console.log(JSON.stringify({ ok: r.working, ...r, held }));
-      else if (r.working) console.log(`The credential check works. Quarantine: replayed ${r.replayed}, refused ${r.refused}, superseded ${r.superseded}.`);
+      else if (r.working) console.log(`The credential check works. Quarantine: replayed ${r.replayed}, refused ${r.refused}, superseded ${r.superseded}, kept ${r.kept}.`);
       else console.error(`The credential check still does not work; ${held} held ${held === 1 ? "entry stays" : "entries stay"} in quarantine.`);
       if (!r.working) process.exitCode = 1;
       return;
