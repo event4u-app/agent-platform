@@ -98,7 +98,7 @@ export type RpcResponse = { id: string | number | null; ok: true; result: unknow
 
 export interface RpcDeps {
   needs: () => unknown;
-  answer: (key: string, approvalId: string, decision: "allow" | "deny") => Promise<{ status: "applied" | "rejected" | "no-bridge"; reason: string }>;
+  answer: (key: string, approvalId: string, decision: "allow" | "deny") => Promise<{ status: "applied" | "rejected" | "expired" | "no-bridge"; reason: string }>;
 }
 
 const SESSION_KEY = /^(claude|codex|antigravity|acp)\/[A-Za-z0-9._-]{1,64}\/[A-Za-z0-9._:-]{1,128}$/;

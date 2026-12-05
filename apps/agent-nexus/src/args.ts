@@ -73,6 +73,7 @@ const VALUE_FLAGS = new Set([
   "hunk",
   "file-hash",
   "scope",
+  "tier", "groups", // `mcp serve --tier N --groups link,sessions` (src/link/door.ts)
   "name",
   "binary",
   "agent",

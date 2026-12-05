@@ -12,6 +12,11 @@ export const approvals = {
   "approvals.alwaysTitle": "Adds this rule, as the terminal prompt would: {rule}",
   "approvals.deny": "Deny",
   "approvals.sameRule": "Same rule as the terminal prompt · never bypassed",
+  // chat.tsx — a message that did not come from this window's keyboard
+  "approvals.input.voice": "Spoken",
+  "approvals.input.remote": "Sent from outside this window",
+  "approvals.input.mcp": "Sent through MCP",
+  "approvals.input.notTyped": "Not counted as your typed words",
   // owner-card.tsx — the owner card
   "approvals.card.label": "What this would do",
   "approvals.card.action": "Action",

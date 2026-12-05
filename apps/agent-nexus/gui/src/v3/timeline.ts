@@ -48,7 +48,8 @@ export interface FileDiff {
 }
 
 export type ChatRow =
-  | { k: "user"; id: string; text: string; images: number }
+  /** `via`: the text did not come from this window's keyboard (the turn's `input`; session contract, input provenance). */
+  | { k: "user"; id: string; text: string; images: number; via?: "voice" | "remote" | "mcp" }
   | { k: "assistant"; id: string; text: string; live: boolean }
   | { k: "tool"; id: string; name: string; summary: string; state: "running" | "ok" | "failed"; result: string | null; diffs: FileDiff[] }
   | { k: "subagent"; id: string; type: string; description: string; state: "running" | "ok" | "failed"; agentId: string | null }
@@ -87,6 +88,7 @@ export function fold(events: readonly AsEvent[]): Folded {
   let limits: Folded["limits"] = null;
   let lastTurn: Folded["lastTurn"] = null;
   let n = 0;
+  let via: "voice" | "remote" | "mcp" | null = null;
   const push = (r: ChatRow) => {
     at.set(`${r.k}:${r.id}`, rows.length);
     rows.push(r);
@@ -100,9 +102,13 @@ export function fold(events: readonly AsEvent[]): Folded {
       case "turn":
         running = true;
         live = null;
+        via = e.input && e.input.mode !== "typed" ? e.input.mode : null;
         break;
       case "message":
-        if (e.role === "user") push({ k: "user", id: e.id, text: e.text, images: e.images });
+        if (e.role === "user") {
+          push({ k: "user", id: e.id, text: e.text, images: e.images, ...(via ? { via } : {}) });
+          via = null;
+        }
         else if (live !== null) {
           // The complete message replaces what streamed in for it.
           const r = rows[live] as Extract<ChatRow, { k: "assistant" }>;

@@ -62,9 +62,9 @@ the app, Voice, the SSH door and MCP, with behaviour unchanged.
 |---|---|---|
 | **start** | Hosted: `host start [--prompt T]`. Chat: `bridge --new [profile] --cwd DIR`. Terminal: `run`. Headless: none. | `nexus [prompt]`, `--bg` (1.2); `nexus -p` (4.1); an idempotency key (below; 4.4) |
 | **resume** | `sessions resume <session> [--how continue\|fork\|account\|brief] --yes` (dry run without `--yes`); chat: `bridge <session>` | `-c`, `-r`, refs (2.1–2.3); a running session is attached, never started twice (2.4) |
-| **send** | Chat: the `send` / `steer` command on the bridge's stdin, from its window only. Hosted: `continue <session> --text T` types through the input lease. | `send` for hosted and chat sessions from any door, through the bridge inbox (3.2, 3.3) |
-| **answer** | Chat window: `approve`, `deny`, `answer`. From outside (CLI `needs allow\|deny`, `remote rpc` `approval.allow_once` / `approval.deny`): allow-once and deny only, through the inbox; a request older than 120 s is refused. | Questions answered from outside; "always allow" stays in the app (3.2) |
-| **interrupt** | Chat: `interrupt` on stdin (drops the queue; open approvals: see States) | From any door through the inbox (3.2) |
+| **send** | Chat window: the `send` / `steer` command on the bridge's stdin. From outside: `send <session> <text\|->` (below): a chat through its bridge inbox, between turns only; a hosted session typed through the input lease (`continue` does the same with a fixed text). | The SSH door, Voice and MCP through the same inbox (Phases 7, 8) |
+| **answer** | Chat window: `approve`, `deny`, `answer`. From outside (`answer <session> <id> allow\|deny [--reason]`, `needs allow\|deny`, `remote rpc` `approval.allow_once` / `approval.deny`): allow-once and deny only, through the inbox; a request older than 120 s expires. A question can only be skipped from outside. | Questions answered with their answers from outside; "always allow" stays in the app |
+| **interrupt** | Chat: `interrupt` on stdin (drops the queue; open approvals: see States) | From any door through the inbox (not built with 3.2) |
 | **end** | Hosted: `host end <session> [--yes]`. Chat: `close` on stdin, or closing its window. | `end` in the core (1.3) |
 | **list** | `sessions --json`, `host list --json`, `needs --json`, `launches --json` | One list in the core across kinds (3.1) |
 | **stream** | Chat only: the bridge's stdout lines (below). History: `timeline <session> --json` pages of the same events. | Unchanged; MCP gets a bounded `wait`, never a stream (S-D12) |
@@ -187,10 +187,14 @@ A turn's `input` says how its text arrived when the owner did not type it
   action (`countsAsOwner` in `src/approvals.ts`); `remote`, `mcp` and unseen voice
   never do.
 - **Today** the bridges accept `input` on `send` and `steer` and write it on the
-  `turn`; no door sets it yet. A Codex `steer` into a running turn does not carry
-  it (the agent's `turn/steer` has no field for it).
-- **Planned:** `send` and `answer` from every door set it (3.3); an MCP call
-  always counts as not typed by the owner (8.3).
+  `turn`. `agent-nexus send` into a chat sets `{mode:"remote", seen:false}`: the
+  CLI cannot show that a person typed it (any process with a shell can run it),
+  so it is outside input and never the owner's words, and it never claims the
+  window typed it. A Codex `steer` into a running turn does not carry it (the
+  agent's `turn/steer` has no field for it). Text typed into a **hosted**
+  session reaches a terminal program as keystrokes and carries no `input`.
+- **Planned:** Voice, the SSH door and MCP set their own mode through the same
+  inbox; an MCP call always counts as not typed by the owner (8.3).
 
 ## States
 
@@ -235,10 +239,46 @@ there is no machine code. The situations:
 | An attachment refused | the attachment's own sentence | goes on |
 | An agent-side failure (Codex or ACP JSON-RPC error) | the agent's message | goes on |
 
-An answer from outside the chat gets an acknowledgement in the inbox:
-`applied` (it was still open; now answered) or `rejected` with a reason
-(answered elsewhere, not open, stale after 120 s, or not allowed from outside).
-`needs allow|deny` exits 2 when it was not applied.
+A request from outside the chat gets an acknowledgement in the inbox:
+`applied` (an answer: it was still open, now answered; a message: sent as the
+next turn), `rejected` with a reason (answered elsewhere, not open, or not a
+valid request) or `expired` (older than 120 s before the bridge could take it;
+never applied or delivered late). `needs allow|deny` exits 2 when it was not
+applied.
+
+### From outside the window: `send` and `answer` (3.2, 3.3)
+
+The bridge inbox (`src/bridge/inbox.ts`) holds two kinds: `answer` (allow-once or
+deny an open approval by its id, with an optional deny reason the agent gets) and
+`message` (text for the next turn). The bridge decides alone: an answer applies
+only while its approval is open; a message is sent only between turns, so while a
+turn runs it waits in the inbox, and at 120 s it expires. No field asks for
+"always allow"; a planted one is ignored.
+
+`agent-nexus send <session> <text|->` and `agent-nexus answer <session> <id>
+allow|deny [--reason T]` route by who holds the session: a chat window (its
+bridge's input lease) → the inbox; else a hosted session → `send` types through
+the input lease, `answer` is refused (approvals are answered in its terminal);
+else refused with the command that hosts it. `--json` prints one line:
+
+```ts
+type DoorResult = {
+  v: 1;
+  op: "send" | "answer";
+  key: string;
+  via: "chat" | "host" | null;      // null: refused before a route
+  id?: string;                      // answer: the approval id
+  status: "delivered" | "applied" | "queued" | "refused" | "expired";
+  reason: string;                   // a sentence for a person
+  code?: "not_offered" | "not_open" | "lease_held" | "bad_command";  // the planned codes above
+  input?: TurnInput | null;         // send: the label on the turn; null through a terminal
+};
+```
+
+Exit codes: 0 delivered, applied or queued (`--no-wait`), 1 refused, 2 expired.
+Without `--no-wait`, `send` waits for the chat's acknowledgement; when no bridge
+takes the message within 120 s it is withdrawn from the inbox and reported
+expired.
 
 **Planned:** every `bridge:"error"` gains an optional `code` beside its message
 (`not_found`, `held_elsewhere`, `lease_held`, `not_open`, `not_offered`,
@@ -289,5 +329,8 @@ record (`origin`, `startedAt`); no door takes a key.
 - On interrupt only ACP writes `approval.resolved` for the open approvals;
   Claude and Codex write none.
 - A Codex `steer` into a running turn loses its `input`.
-- `start`, `send` and `answer` from outside the chat window, the idempotency
-  key and "what works now" do not exist yet (Phases 3 and 4).
+- `send` into a hosted session carries no `input` label: a terminal program
+  takes keystrokes, and its transcript records the text as typed.
+- A question cannot be answered with its answers from outside, only skipped.
+- `start` from outside the chat window, the idempotency key and "what works now"
+  do not exist yet (Phases 3 and 4).

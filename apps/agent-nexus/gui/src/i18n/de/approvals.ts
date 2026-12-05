@@ -13,6 +13,11 @@ export const approvals: { readonly [K in keyof typeof en]: string } = {
   "approvals.alwaysTitle": "Fügt diese Regel hinzu, wie es die Abfrage im Terminal tun würde: {rule}",
   "approvals.deny": "Ablehnen",
   "approvals.sameRule": "Dieselbe Regel wie im Terminal · nie umgangen",
+  // chat.tsx — a message that did not come from this window's keyboard
+  "approvals.input.voice": "Gesprochen",
+  "approvals.input.remote": "Von außerhalb dieses Fensters gesendet",
+  "approvals.input.mcp": "Über MCP gesendet",
+  "approvals.input.notTyped": "Zählt nicht als deine getippten Worte",
   // owner-card.tsx – die Karte für dich
   "approvals.card.label": "Was das tun würde",
   "approvals.card.action": "Aktion",

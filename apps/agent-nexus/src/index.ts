@@ -121,6 +121,7 @@ import {
 } from "./commands/system.js";
 import { cmdHandoff, cmdTakeover } from "./commands/takeover.js";
 import { cmdContinue } from "./commands/continue.js";
+import { cmdAnswer, cmdSend } from "./commands/send.js";
 import { cmdRunPick, refToId, refToKey } from "./commands/session-ref.js";
 import { cmdSwarm } from "./commands/swarm.js";
 import { cmdLimits, cmdLink, cmdMcpServe, cmdPace, cmdSwitch } from "./commands/link.js";
@@ -237,7 +238,7 @@ async function main(): Promise<void> {
     case "handoff": {
       if (positional[0] !== "extract") return cmdHandoff(providerId, positional[0], positional.slice(1), flags);
       const from = typeof flags.from === "string" ? flags.from : undefined;
-      const h = await refToId(positional[1], (c) => (!providerExplicit || c.provider === providerId) && (from === undefined || c.account === from));
+      const h = await refToId(positional[1], (c) => (!providerExplicit || c.provider === providerId) && (from === undefined || c.account === from), { provider: providerExplicit ? providerId : undefined, account: from });
       return cmdHandoff(h.provider ?? providerId, "extract", h.id === undefined ? [] : [h.id, ...positional.slice(2)], from === undefined && h.account ? { ...flags, from: h.account } : flags);
     }
     case "list": case "ls":
@@ -250,6 +251,8 @@ async function main(): Promise<void> {
     case "whoami": return cmdWhoami(providerId, positional[0]);
     case "dir": return cmdDir(providerId, !!flags.guard, !!flags.json, !!flags.plain, typeof flags.exclude === "string" ? flags.exclude.split(",").map((x) => x.trim()).filter(Boolean) : [], !!flags.launch);
     case "continue": return cmdContinue(await refToKey(positional[0], (c) => c.hosted === true), typeof flags.text === "string" ? flags.text : undefined);
+    case "send": return cmdSend(await refToKey(positional[0]), positional[1], flags);
+    case "answer": return cmdAnswer(await refToKey(positional[0]), positional[1], positional[2], flags);
     case "strategy": return cmdStrategy(providerId, positional[0], !!flags.json);
     case "exec": {
       let e: ReturnType<typeof parseExec>;
@@ -267,7 +270,7 @@ async function main(): Promise<void> {
     case "sessions": {
       if (positional[0] === "preview") {
         const from = typeof flags.from === "string" ? flags.from : undefined;
-        const p = await refToId(positional[1], (c) => (providerExplicit ? c.provider === providerId : c.provider === "claude" || c.provider === "codex") && (from === undefined || c.account === from));
+        const p = await refToId(positional[1], (c) => (providerExplicit ? c.provider === providerId : c.provider === "claude" || c.provider === "codex") && (from === undefined || c.account === from), { provider: providerExplicit ? providerId : undefined, account: from });
         return cmdSessionsPreview(p.provider ?? providerId, providerExplicit || p.provider !== undefined, p.id, from === undefined && p.account ? { ...flags, from: p.account } : flags);
       }
       // A session after the action (vault's own words `clear` and `retention` are not one).
@@ -302,7 +305,7 @@ async function main(): Promise<void> {
     case "files": return cmdFiles(positional[0], flags);
     case "diff": return cmdDiff(positional[0], positional[1], flags);
     case "view": return cmdView(positional[0], positional[1], flags);
-    case "mcp": return positional[0] === "serve" ? cmdMcpServe() : cmdMcp(positional[0], positional[1], flags);
+    case "mcp": return positional[0] === "serve" ? cmdMcpServe(flags) : cmdMcp(positional[0], positional[1], flags);
     case "engine": return cmdEngine(positional[0], flags);
     case "needs":
       if (positional[0] === "allow" || positional[0] === "deny") return cmdNeedsAnswer(positional[0], positional[1], positional[2], flags);
@@ -318,7 +321,7 @@ async function main(): Promise<void> {
     case "compact": return cmdCompact(providerId, positional[0], flags);
     case "takeover": {
       const from = typeof flags.from === "string" ? flags.from : undefined;
-      const t = await refToId(positional[0], (c) => (providerExplicit ? c.provider === providerId : c.provider === "claude" || c.provider === "codex") && (from === undefined || c.account === from));
+      const t = await refToId(positional[0], (c) => (providerExplicit ? c.provider === providerId : c.provider === "claude" || c.provider === "codex") && (from === undefined || c.account === from), { provider: providerExplicit ? providerId : undefined, account: from });
       return cmdTakeover(t.provider ?? providerId, providerExplicit || t.provider !== undefined, t.id, from === undefined && t.account ? { ...flags, from: t.account } : flags);
     }
     case "rebind": return cmdRebind(providerId, providerExplicit, positional[0], flags);

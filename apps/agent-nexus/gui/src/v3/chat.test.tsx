@@ -26,6 +26,22 @@ describe("ChatTimeline", () => {
     expect(screen.getAllByText("beta").filter((el) => el.tagName === "SPAN")).toHaveLength(1);
   });
 
+  it("a message sent from outside the window says so on its bubble; a typed one carries no mark (session 3.2)", () => {
+    const events: AsEvent[] = [
+      { t: "turn", id: "t1", at: null },
+      { t: "message", id: "u1", role: "user", text: "typed here", images: 0 },
+      { t: "turn.end", ok: true, durationMs: 1, costUsd: null },
+      { t: "turn", id: "t2", at: null, input: { mode: "remote", seen: false } },
+      { t: "message", id: "u2", role: "user", text: "sent from the CLI", images: 0 },
+      { t: "turn.end", ok: true, durationMs: 1, costUsd: null },
+    ];
+    render(<ChatTimeline events={events} />);
+    const marks = screen.getAllByText("Sent from outside this window");
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.closest("[data-row]")?.textContent).toContain("sent from the CLI");
+    expect(marks[0]!.getAttribute("title")).toBe("Not counted as your typed words");
+  });
+
   it("a background task's notification and the compaction are small system rows, not your bubbles (arena r3 03 #1)", () => {
     const events = [
       { t: "turn", id: "u1", at: null },

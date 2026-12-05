@@ -330,4 +330,8 @@ export class AcpBridge {
   get openApprovals(): string[] {
     return [...this.pending.keys()];
   }
+  /** A turn runs or waits in the queue: outside input waits for it (OQ-S4). */
+  get isRunning(): boolean {
+    return this.running || this.queue.length > 0;
+  }
 }

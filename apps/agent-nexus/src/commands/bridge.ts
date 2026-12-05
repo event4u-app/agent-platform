@@ -358,8 +358,9 @@ async function cmdAcpBridge(arg: string | undefined, flags: Record<string, strin
   const server = spawnAcp(t.agent.binary, t.agent.args, t.cwd, searchPath);
   let send: (c: BridgeCommand) => void = () => {};
   let openNow: () => readonly string[] = () => [];
-  // Answers from outside the chat (CLI, SSH): the bridge decides, once (spec §13.5).
-  const inbox = setInterval(() => parseAcpKey(key) && drainInbox(ROOT, key, bridgeApplier(openNow, (c) => send(c))), INBOX_POLL_MS);
+  let acpBusy: () => boolean = () => false;
+  // Answers and messages from outside the chat (CLI, SSH): the bridge decides, once (spec §13.5); messages between turns only.
+  const inbox = setInterval(() => parseAcpKey(key) && drainInbox(ROOT, key, bridgeApplier(openNow, (c) => send(c), () => acpBusy())), INBOX_POLL_MS);
   const finished = new Promise<void>((res) => {
     const b = new AcpBridge({
       key,
@@ -384,6 +385,7 @@ async function cmdAcpBridge(arg: string | undefined, flags: Record<string, strin
     });
     send = (c) => b.command(c);
     openNow = () => b.openApprovals;
+    acpBusy = () => b.isRunning;
     b.start().catch((e: unknown) => {
       out({ bridge: "error", message: e instanceof Error ? e.message : String(e) });
       server.close();
@@ -586,7 +588,7 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
     if (t.sessionId) leases.release(t.key, holder);
   };
 
-  const inbox = setInterval(() => t.sessionId && drainInbox(ROOT, t.key, bridgeApplier(openNow, (c) => send(c))), INBOX_POLL_MS);
+  const inbox = setInterval(() => t.sessionId && drainInbox(ROOT, t.key, bridgeApplier(openNow, (c) => send(c), () => busy())), INBOX_POLL_MS);
   let finished: Promise<void>;
   if (t.provider === "codex") {
     const server = AppServer.spawn(readBinaryPath("codex") ?? providerOf("codex").binary, configDir("codex", t.account));

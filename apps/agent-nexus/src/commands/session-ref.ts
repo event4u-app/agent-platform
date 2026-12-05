@@ -86,11 +86,14 @@ function hostedRows(): { key: string; provider: string; account: string; session
 }
 
 /** Every session a ref can name: Claude and Codex on every account, and the hosted ones before their first turn. */
-export async function gatherCandidates(): Promise<RefCandidate[]> {
+export async function gatherCandidates(scope: RefScope = {}): Promise<RefCandidate[]> {
   const seen = new Map<string, string>();
   const out = new Map<string, RefCandidate>();
   for (const provider of ["claude", "codex"] as const) {
+    if (scope.provider !== undefined && scope.provider !== provider) continue;
     for (const account of listProfiles(provider)) {
+      // A profile the command was not asked about is never opened (privacy profiles).
+      if (scope.account !== undefined && scope.account !== account) continue;
       const cfg = configDir(provider, account);
       // A Codex thread a subagent started is no session a person continues.
       const rows = provider === "claude" ? listSessions(cfg, PER_ACCOUNT) : listCodexSessions(cfg, PER_ACCOUNT).filter((r) => !r.codexThreadSource);
@@ -101,6 +104,7 @@ export async function gatherCandidates(): Promise<RefCandidate[]> {
     }
   }
   for (const h of hostedRows()) {
+    if ((scope.provider !== undefined && scope.provider !== h.provider) || (scope.account !== undefined && scope.account !== h.account)) continue;
     const cur = out.get(h.key);
     if (cur) cur.hosted = true;
     else out.set(h.key, { key: h.key, provider: h.provider, account: h.account, sessionId: h.sessionId, cwd: real(h.cwd, seen), title: null, activeMs: Date.parse(h.startedAt) || 0, hosted: true });
@@ -114,12 +118,22 @@ function context(): RefContext {
   return { folder: hereFolder(), interactive: !!process.stdin.isTTY };
 }
 
+/** Which profiles a lookup may open: the account a command was told with --from, and its provider. */
+export interface RefScope {
+  provider?: ProviderId;
+  account?: string;
+}
+
+// A full session id goes to the command as typed: its own rule picks the profile
+// and names, without reading, the other profiles that hold the same id.
+const FULL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** One ref → one session, or the command stops with the list or the reason. Null: leave the argument as typed. */
-async function resolveOrDie(ref: string, only: (c: RefCandidate) => boolean, ctx: RefContext = context()): Promise<RefCandidate[] | null> {
-  if (isFullKey(ref)) return null;
+async function resolveOrDie(ref: string, only: (c: RefCandidate) => boolean, scope: RefScope = {}, ctx: RefContext = context()): Promise<RefCandidate[] | null> {
+  if (isFullKey(ref) || FULL_ID.test(ref)) return null;
   // Refused before anything is read: the answer does not depend on the sessions.
   const quick = ref === "last" && !ctx.interactive ? resolveRef(ref, [], ctx) : null;
-  const r = quick ?? resolveRef(ref, (await gatherCandidates()).filter(only), ctx);
+  const r = quick ?? resolveRef(ref, (await gatherCandidates(scope)).filter(only), ctx);
   if (r.kind === "pass") return null;
   if (r.kind === "refused" || r.kind === "none") die(r.reason);
   if (r.kind === "ambiguous") die(ambiguousText(ref, r.matches));
@@ -127,9 +141,9 @@ async function resolveOrDie(ref: string, only: (c: RefCandidate) => boolean, ctx
 }
 
 /** For a command that takes a key (or a bare id it looks up itself): the key of the one session `ref` names. */
-export async function refToKey(ref: string | undefined, only: (c: RefCandidate) => boolean = () => true): Promise<string | undefined> {
+export async function refToKey(ref: string | undefined, only: (c: RefCandidate) => boolean = () => true, scope: RefScope = {}): Promise<string | undefined> {
   if (ref === undefined) return undefined;
-  const m = await resolveOrDie(ref, only);
+  const m = await resolveOrDie(ref, only, scope);
   if (!m) return ref;
   // One id in several accounts: a key-taking command needs the account too.
   if (m.length > 1) die(ambiguousText(ref, m));
@@ -137,9 +151,9 @@ export async function refToKey(ref: string | undefined, only: (c: RefCandidate) 
 }
 
 /** For a command that takes a bare id: the id, and the provider and account when only one account holds it. */
-export async function refToId(ref: string | undefined, only: (c: RefCandidate) => boolean = () => true): Promise<{ id: string | undefined; provider?: ProviderId; account?: string }> {
+export async function refToId(ref: string | undefined, only: (c: RefCandidate) => boolean = () => true, scope: RefScope = {}): Promise<{ id: string | undefined; provider?: ProviderId; account?: string }> {
   if (ref === undefined) return { id: undefined };
-  const m = await resolveOrDie(ref, only);
+  const m = await resolveOrDie(ref, only, scope);
   if (!m) return { id: ref };
   const first = m[0]!;
   // Several accounts hold this id: the command's own rule for that applies (it names them).

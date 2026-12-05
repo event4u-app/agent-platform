@@ -48,6 +48,8 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus whoami [--provider P] [name]    show a profile's account identity
   agent-nexus dir [--provider P] [--guard] [--json] [--plain] [--exclude a,b]   resolve profile for CWD (rule > balanced pick > active); --json adds why
   agent-nexus continue <session> [--text "…"]   type one message into a session Agent Nexus hosts (default: "Continue where you left off.")
+  agent-nexus send <session> <text|-> [--no-wait] [--json]   a message from outside the window: a chat takes it between turns (it waits up to 120 s, then expires, never late); a hosted session gets it typed; - reads stdin. Marked as sent from outside, never as typed in the window. Exit 0 delivered or queued, 1 refused, 2 expired
+  agent-nexus answer <session> <pending-id> allow|deny [--reason TEXT] [--json]   answer an open approval of a chat from outside: allow once or deny (the reason goes to the agent); always-allow stays in the app. Exit 0 applied, 1 refused, 2 expired
   agent-nexus strategy [balance|fill|default|ask] [--provider P] [--json]   how a start without a folder rule picks: spread (default), fill the preferred account first, always the preferred account, or ask at the terminal
   agent-nexus exec [--provider P] [--exclude a,b] [--plain] -- <args…>   run the provider's CLI on the account `dir` picks — for scripts and tools that spawn it as a subprocess
   agent-nexus guard [block|warn|off]          one profile, one live session (default warn on new installs)
@@ -104,7 +106,8 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus link [on|off|status] [--json]    let agent-config connect (default on)
   agent-nexus link executor [app|service]      who carries out a move answered in the app (default app)
   agent-nexus pace [on|off|status] [--json]    suggest a switch when accounts run at different paces (default on)
-  agent-nexus mcp serve                        the local MCP server agent-config starts over stdio
+  agent-nexus mcp serve [--tier 0-3] [--groups link,sessions] [--read-only] [--scope <folder>]   the local MCP server agent-config starts over stdio
+  agent-nexus mcp status [--json] | cap [0|1|2|3|off]   the cap on every MCP server (read on each call), recent servers and their audit counts
   agent-nexus rename <old> <new> [--provider P]                               rename a profile (name & keep its tag)
   agent-nexus providers enable|disable|status [--provider P] [--surface cli|ui]   enable/disable a provider (default: Claude + Codex)
   agent-nexus providers link|unlink --provider P [--path <binary>]   use a provider binary that is not on PATH

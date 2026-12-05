@@ -51,6 +51,10 @@ tiers bound what a door offers, not what a process on the machine can do.
 | Nexus, Switch | `switch_request` | write, idempotent | H C T | 1 | Opens a request the owner answers; moves nothing |
 | Nexus, Switch | `switch_decide` | write, idempotent | H C T | never, pending 6.5 | It records the owner's answer, which is the approvals class. agent-config calls it today and its contract is frozen (R10): 6.5 decides whether it stays behind a trusted confirmation receipt. Until then it keeps today's behaviour. |
 | Nexus | `ship_plan` | read | H C | 0 | A plan only (ADR-012 decision 10); shipping itself is never |
+| Nexus | `sessions_list` | read | H C T | 0 (foreign text) | Read group (7.3), `--groups sessions`: the `sessions` list; titles marked foreign |
+| Nexus | `session_get` | read | H C T | 0 (foreign text) | Read group (7.3): one session |
+| Nexus | `needs_list` | read | H C | 0 (foreign text) | Read group (7.3): `needs` without marking anything read |
+| Nexus | `history_list` | read | H C | 0 (foreign text) | Read group (7.3): a `timeline` page without tool input; Claude only for now |
 | agent-config | `chat_history_read`, `conformance_check`, `council_estimate`, `doctor_report`, `graph_area`, `graph_dead`, `graph_estate`, `graph_map_status`, `graph_node`, `graph_path`, `graph_query`, `graph_tests_for`, `lint_skills`, `list_commands`, `list_rules`, `list_skills`, `memory_get`, `memory_lookup`, `memory_status`, `read_resource_body`, `suggest_skill_for_task`, `telemetry_report` | read | — | 0 | `side_effect: ro` |
 | agent-config | `graph_impact` | write (`shell`), idempotent | — | 0 | It runs git read-only over a diff; its annotation says shell. agent-config decides (OQ-S8). |
 | agent-config | `chat_history_append`, `memory_signal` | write, additive | — | 2 | Appends to the project the server runs in |
@@ -84,6 +88,8 @@ command and no new MCP tool (non-goal; AC9).
 | `view <session> chat\|terminal` | yes | — | H ↔ C | never | Switches a window's view; the chat belongs to its window (OQ-S4) |
 | `bridge` | stream | — | C | never as a tool | The chat's own stream; MCP never streams a session (S-D12) |
 | `continue` | — | — | H | 2, 3 | Types one message (the `send` of S-D6 for hosted sessions) |
+| `send` | yes | — | H C | 2, 3 | The `send` of S-D6: a chat takes it through its inbox between turns, a hosted session typed; marked as outside input on a chat's turn |
+| `answer` | yes | — | C | never | Approvals (allow-once or deny); "always allow" stays in the app |
 | `timeline` | yes | — | H C T | 0 (foreign text) | History pages |
 | `workflows` (read) | yes | — | H C | 0 (foreign text) | |
 | `workflows --council … --say/--pause/--resume/--stop`, `--arena … --name/--decision` | — | — | H C | 2 | Speaks into a run the caller started |
@@ -142,7 +148,8 @@ command and no new MCP tool (non-goal; AC9).
 
 | Verb | json | Switch | Kinds | Tier | Reason |
 |---|---|---|---|---|---|
-| `link`, `link executor`, `remote …`, `mcp serve` | yes | link: yes | — | never | Remote and tier settings; `mcp serve` is the server itself |
+| `link`, `link executor`, `remote …`, `mcp serve`, `mcp cap` | yes | link: yes | — | never | Remote and tier settings; `mcp serve` is the server itself |
+| `mcp status` | yes | — | — | 0 | The cap, recent servers and audit counts; no contents |
 | `pace`, `alerts`, `notifications` (read), `notify-mute`, `quiet-hours`, `os-notify`, `keep-signed-in`, `terminal-sync`, `auto-reset`, `prompt-suggestions`, `statusline`, `hooks chat` | yes | most | — | 0 (status), never (set) | Settings change what Nexus does on the owner's behalf; set at the keyboard or in the app |
 | `notify` | yes | yes | — | 2 | Records a notification event |
 | `notifications clear` | yes | yes | — | 3 | |
@@ -183,4 +190,4 @@ not served over MCP today except through its own tools above.
 - Nexus serves 8 tools, Switch 7; no tool reads or starts a session yet (Phase 7, 8).
 - `switch_decide` is the one existing tool in the approvals class; 6.5 decides.
 - There is no headless verb (P) outside `exec`; Phase 4 adds `nexus -p` over the bridge.
-- `send` exists only for hosted sessions (`continue`); a chat takes only allow-once/deny from outside (`needs allow|deny`, `bridge/inbox.ts`). Phase 3.2 adds message and answer.
+- `send` reaches a chat (its inbox, between turns) and a hosted session (typed); a hosted session's text carries no outside-input label. `answer` takes allow-once/deny only; a question is only skipped from outside.

@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { appendActivity, ACTIVITY_FILE, readActivity } from "../src/activity.js";
 import { writeAttention } from "../src/attention.js";
 import { AttachmentRefused, resolveAttachment, stagingDir } from "../src/bridge/attachments.js";
+import { submitAnswer, submitMessage } from "../src/bridge/inbox.js";
 import { writePending } from "../src/bridge/pending.js";
 import { cmdAdd, cmdImport } from "../src/commands/profiles.js";
 import { writeInbox } from "../src/council-runs.js";
@@ -129,6 +130,8 @@ const CASES: Case[] = [
     setup: () => (fs.mkdirSync(path.join(ROOT, "codex", "old", "config"), { recursive: true }), ""),
     run: (t) => renameProfile("codex", "old", t),
   },
+  { store: "bridge-inbox (send)", kind: "person", plant: DB_URL, needle: DB_NEEDLE, run: (t) => submitMessage(ROOT, "claude/work/s1", { text: `use ${t} for the migration`, source: "cli" }) },
+  { store: "bridge-inbox (answer --reason)", kind: "person", plant: PAT, needle: NEEDLE, run: (t) => submitAnswer(ROOT, "claude/work/s1", { approvalId: "a1", decision: "deny", reason: `use ${t} instead`, source: "cli" }) },
   { store: "council-inbox", kind: "person", plant: DB_URL, needle: DB_NEEDLE, setup: councilTable, run: (t, cwd) => writeInbox(cwd, "c-live", { type: "say", text: `use ${t} for the migration` }) },
   { store: "bracket-run-names", kind: "person", plant: PAT, needle: NEEDLE, setup: tmp, run: (t, dir) => writeRunMeta(dir, { v: 1, name: { text: `run ${t}`, by: "user", at: "2026-12-05T00:00:00Z" } }) },
   {
