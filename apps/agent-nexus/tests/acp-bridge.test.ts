@@ -119,7 +119,9 @@ test("a permission request waits for the user; deny picks the agent's reject opt
   assert.deepEqual(open, ["t9"]);
   assert.equal(answer, null, "nothing is answered without the user");
   const req = events(out).find((e) => e.t === "approval.requested");
-  assert.deepEqual(req, { t: "approval.requested", id: "t9", tool: "Bash", summary: "rm -rf build", input: {} });
+  const { card, ...shown } = req as Extract<AsEvent, { t: "approval.requested" }>;
+  assert.deepEqual(shown, { t: "approval.requested", id: "t9", tool: "Bash", summary: "rm -rf build", input: {} });
+  assert.equal(card?.class, "C", "the harness's owner card rides along (harness 4.1, 4.6)");
   b.command({ cmd: "deny", id: "t9" });
   await tick();
   assert.deepEqual(answer!.result, { outcome: { outcome: "selected", optionId: "no" } });

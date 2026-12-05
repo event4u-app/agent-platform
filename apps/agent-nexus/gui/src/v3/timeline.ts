@@ -1,6 +1,8 @@
 /** AS events (the CLI's `timeline --json` / `bridge` output) → the rows the chat
  *  view draws (spec §10.8). Pure, so a whole session can be folded in a test. */
 
+import type { OwnerCard } from "./owner-card.js";
+
 export interface DiffHunk {
   oldStart: number;
   newStart: number;
@@ -15,7 +17,7 @@ export interface Question {
 
 /** Mirrors `src/timeline/events.ts` (the CLI owns the model; the GUI reads it). */
 export type AsEvent =
-  | { t: "turn"; id: string; at: string | null }
+  | { t: "turn"; id: string; at: string | null; input?: { mode: "typed" | "voice" | "remote" | "mcp"; seen: boolean } }
   | { t: "message"; id: string; role: "user" | "assistant"; text: string; images: number }
   | { t: "message.delta"; id: string; text: string }
   | { t: "thinking"; id: string }
@@ -23,7 +25,8 @@ export type AsEvent =
   | { t: "tool.finished"; id: string; ok: boolean; summary: string }
   | { t: "diff"; toolId: string; path: string; added: number; removed: number; hunks: DiffHunk[] }
   | { t: "plan"; id: string; text: string }
-  | { t: "approval.requested"; id: string; tool: string; summary: string; input: Record<string, unknown>; rule?: string }
+  | { t: "approval.requested"; id: string; tool: string; summary: string; input: Record<string, unknown>; rule?: string; card?: OwnerCard }
+  | { t: "approval.card"; id: string; card: OwnerCard }
   | { t: "approval.resolved"; id: string; decision: "allow" | "deny" }
   | { t: "question.requested"; id: string; toolId?: string; questions: Question[] }
   | { t: "question.resolved"; id: string; answers: Record<string, string> | null }
@@ -49,7 +52,8 @@ export type ChatRow =
   | { k: "assistant"; id: string; text: string; live: boolean }
   | { k: "tool"; id: string; name: string; summary: string; state: "running" | "ok" | "failed"; result: string | null; diffs: FileDiff[] }
   | { k: "subagent"; id: string; type: string; description: string; state: "running" | "ok" | "failed"; agentId: string | null }
-  | { k: "approval"; id: string; tool: string; summary: string; rule: string | null; resolved: "allow" | "deny" | null }
+  /** `card`: the harness's owner card (4.6); absent where the request came without one. */
+  | { k: "approval"; id: string; tool: string; summary: string; rule: string | null; resolved: "allow" | "deny" | null; card?: OwnerCard }
   /** `resolved`: null while open; `answers: null` when it was skipped or declined. */
   | { k: "question"; id: string; questions: Question[]; resolved: { answers: Record<string, string> | null } | null }
   | { k: "plan"; id: string; text: string }
@@ -139,8 +143,13 @@ export function fold(events: readonly AsEvent[]): Folded {
         break;
       }
       case "approval.requested":
-        push({ k: "approval", id: e.id, tool: e.tool, summary: e.summary, rule: e.rule ?? null, resolved: null });
+        push({ k: "approval", id: e.id, tool: e.tool, summary: e.summary, rule: e.rule ?? null, resolved: null, ...(e.card ? { card: e.card } : {}) });
         break;
+      case "approval.card": {
+        const r = get("approval", e.id);
+        if (r) rows[at.get(`approval:${e.id}`)!] = { ...r, card: e.card };
+        break;
+      }
       case "approval.resolved": {
         const r = get("approval", e.id);
         if (r) rows[at.get(`approval:${e.id}`)!] = { ...r, resolved: e.decision };

@@ -13,8 +13,10 @@
 import type { ChildProcess, SpawnOptions } from "node:child_process";
 import { spawn as nodeSpawn } from "node:child_process";
 
+import type { TurnInput } from "../approvals.js";
+import { ApprovalInterposer } from "../approvals-record.js";
 import { countHunks, toolSummary, type AsEvent, type DiffHunk } from "../timeline/events.js";
-import type { BridgeCommand, BridgeOutput } from "./claude-bridge.js";
+import { inputField, type BridgeCommand, type BridgeOutput, type OpenApproval } from "./claude-bridge.js";
 import { AppServer } from "./codex-bridge.js";
 
 type Json = Record<string, unknown>;
@@ -154,7 +156,9 @@ export interface AcpBridgeOptions {
   out: (o: BridgeOutput) => void;
   server: AppServer;
   onSession?: (sessionId: string) => void;
-  onApprovals?: (open: { id: string; tool: string; summary: string }[]) => void;
+  onApprovals?: (open: OpenApproval[]) => void;
+  /** The approvals interposer (harness 4.1); default: one that writes the approvals record. null: none (latency tests only). */
+  approvals?: ApprovalInterposer | null;
 }
 
 interface OpenPermission {
@@ -168,14 +172,16 @@ export class AcpBridge {
   private sessionId: string | null;
   private running = false;
   private loaded = false;
-  private readonly queue: string[] = [];
+  private readonly queue: { text: string; input?: TurnInput }[] = [];
   private readonly pending = new Map<string, OpenPermission>();
+  private readonly ix: ApprovalInterposer | null;
   private readonly tools = new Map<string, string>();
   private readonly messages: Messages;
   canLoad = false;
 
   constructor(private readonly o: AcpBridgeOptions) {
     this.sessionId = o.sessionId;
+    this.ix = o.approvals === undefined ? new ApprovalInterposer({ agent: "acp", key: () => (this.sessionId ? `acp/${o.key.split("/")[1] ?? ""}/${this.sessionId}` : o.key), cwd: o.cwd }) : o.approvals;
     this.messages = new Messages((e) => this.emit(e), () => this.loaded);
     o.server.onNotification = (m, p) => this.notify(m, p);
     o.server.onRequest = (id, m, p) => this.request(id, m, p);
@@ -183,6 +189,7 @@ export class AcpBridge {
   }
 
   private emit(e: AsEvent): void {
+    this.ix?.observe(e);
     this.o.out({ event: e });
   }
 
@@ -227,19 +234,27 @@ export class AcpBridge {
     const input = obj(call.rawInput);
     const summary = str(call.title) || toolSummary(tool, input);
     const options = arr(p.options).map((x) => ({ optionId: str(obj(x).optionId), kind: str(obj(x).kind) }));
+    // The card is computed before the request is shown anywhere (4.1). ACP names no reach for allow_always: none is said.
+    const card = this.ix?.request(approvalId, tool, summary, input, null);
     this.pending.set(approvalId, { rpcId: id, tool, summary, options });
     this.approvalsChanged();
-    this.emit({ t: "approval.requested", id: approvalId, tool, summary, input });
+    this.emit({ t: "approval.requested", id: approvalId, tool, summary, input, ...(card ? { card } : {}) });
+    this.ix?.settle(approvalId, (c) => this.pending.has(approvalId) && (this.emit({ t: "approval.card", id: approvalId, card: c }), this.approvalsChanged()));
   }
 
   private approvalsChanged(): void {
-    this.o.onApprovals?.([...this.pending.entries()].map(([id, p]) => ({ id, tool: p.tool, summary: p.summary })));
+    this.o.onApprovals?.(
+      [...this.pending.entries()].map(([id, p]) => {
+        const card = this.ix?.cardOf(id);
+        return { id, tool: p.tool, summary: p.summary, ...(card ? { card } : {}) };
+      }),
+    );
   }
 
-  private async turn(text: string): Promise<void> {
+  private async turn(text: string, input?: TurnInput): Promise<void> {
     this.running = true;
     const id = `local-${Date.now()}`;
-    this.emit({ t: "turn", id, at: new Date().toISOString() });
+    this.emit({ t: "turn", id, at: new Date().toISOString(), ...inputField(input) });
     this.emit({ t: "message", id, role: "user", text, images: 0 });
     const started = Date.now();
     try {
@@ -257,7 +272,7 @@ export class AcpBridge {
     this.running = false;
     const next = this.queue.shift();
     this.o.out({ bridge: "queued", count: this.queue.length });
-    if (next !== undefined) void this.turn(next);
+    if (next !== undefined) void this.turn(next.text, next.input);
   }
 
   /** A turn that ended leaves no permission open. */
@@ -265,6 +280,7 @@ export class AcpBridge {
     for (const [id, p] of this.pending) {
       this.o.server.respond(p.rpcId, { outcome: { outcome: "cancelled" } });
       this.emit({ t: "approval.resolved", id, decision: "deny" });
+      this.ix?.resolved(id, "cancelled");
     }
     if (this.pending.size) (this.pending.clear(), this.approvalsChanged());
   }
@@ -274,9 +290,9 @@ export class AcpBridge {
       case "send":
       case "steer":
         if (this.running) {
-          this.queue.push(c.text);
+          this.queue.push({ text: c.text, ...(c.input ? { input: c.input } : {}) });
           this.o.out({ bridge: "queued", count: this.queue.length });
-        } else void this.turn(c.text);
+        } else void this.turn(c.text, c.input);
         return;
       case "approve":
       case "deny": {
@@ -289,6 +305,7 @@ export class AcpBridge {
         this.approvalsChanged();
         this.o.server.respond(p.rpcId, { outcome: { outcome: "selected", optionId: opt.optionId } });
         this.emit({ t: "approval.resolved", id: c.id, decision: c.cmd === "approve" ? "allow" : "deny" });
+        this.ix?.resolved(c.id, c.cmd === "approve" ? "allow" : "deny", c.cmd === "approve" && opt.kind === "allow_always");
         return;
       }
       case "interrupt":

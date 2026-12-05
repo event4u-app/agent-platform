@@ -9,16 +9,20 @@ import { cn } from "../lib/utils.js";
 import { Button } from "../ui/Button.js";
 import { TextInput } from "../ui/TextInput.js";
 import { SessionStateIcon } from "../ui/SessionStateIcon.js";
+import { t } from "../i18n/index.js";
 import { sessionMarkdown } from "./chat-export.js";
+import { OwnerCardView } from "./owner-card.js";
 import { Act } from "./kit.js";
 import { LinkedText, Markdown } from "./markdown/Markdown.js";
+import { localImage } from "./local-image.js";
 import { fold, type AsEvent, type ChatRow, type DiffHunk } from "./timeline.js";
 import { VirtualList } from "./virtual.js";
 
 /** `shots`: the images' data URLs where this window has them (sent from here, or read from the transcript); a click
  *  opens one. `loading`: they are still being read, so the count of the missing ones is not said yet. */
 export function Bubble({ children, images = 0, shots, onOpen, loading = false }: { children: ReactNode; images?: number; shots?: readonly (string | null)[]; onOpen?: (src: string, n: number) => void; loading?: boolean }) {
-  const seen = (shots ?? []).filter((x): x is string => !!x);
+  // 8.2: only images this window holds; a remote address in a transcript is never drawn (it would make a request).
+  const seen = (shots ?? []).map(localImage).filter((x): x is string => !!x);
   return (
     <div className="ml-auto w-fit max-w-[78%] whitespace-pre-wrap rounded-[10px] bg-ac-raise px-3.5 py-2 text-[13px] text-ac-text">
       {seen.length > 0 && (
@@ -116,12 +120,11 @@ export function ApprovalCard({ row, agent = "Claude", unanswerable = IN_TERMINAL
   if (row.resolved)
     return (
       <div className="flex items-center gap-2 rounded-[10px] border border-ac-line bg-ac-panel px-3 py-1.5 text-xs text-ac-muted">
-        <Hand className="size-3.5" /> {row.tool} {row.resolved === "allow" ? "allowed" : "denied"}
+        <Hand className="size-3.5" /> {row.tool} {row.resolved === "allow" ? t("approvals.resolved.allow") : t("approvals.resolved.deny")}
         <span className="min-w-0 truncate font-ac-mono text-[11px]">{row.summary}</span>
       </div>
     );
-  const verb = row.tool === "Bash" ? "run a command" : row.tool === "Write" || row.tool === "Edit" ? "change a file" : `use ${row.tool}`;
-  const title = `${agent} wants to ${verb}`;
+  const title = row.tool === "Bash" ? t("approvals.ask.run", { agent }) : row.tool === "Write" || row.tool === "Edit" ? t("approvals.ask.change", { agent }) : t("approvals.ask.use", { agent, tool: row.tool });
   return (
     <div
       role="group"
@@ -137,21 +140,22 @@ export function ApprovalCard({ row, agent = "Claude", unanswerable = IN_TERMINAL
         <Hand className="size-4" /> {title}
       </div>
       <div className="mt-2 break-all rounded-md border border-ac-line bg-ac-bg px-2.5 py-1.5 font-ac-mono text-xs text-ac-text">{row.summary || row.tool}</div>
+      {row.card && <OwnerCardView card={row.card} />}
       {onAllow ? (
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {/* The key is printed only while it works: when the card has focus. */}
           <Act kind="accent" kbd={focused ? "↵" : undefined} onClick={onAllow}>
-            <Check /> Allow once
+            <Check /> {t("approvals.allowOnce")}
           </Act>
           {onAlways && row.rule && (
-            <Button size="sm" onClick={onAlways} title={`Adds this rule, as the terminal prompt would: ${row.rule}`}>
-              Always: {row.rule}
+            <Button size="sm" onClick={onAlways} title={t("approvals.alwaysTitle", { rule: row.rule })}>
+              {t("approvals.always", { rule: row.rule })}
             </Button>
           )}
           <Button size="sm" variant="danger" onClick={onDeny}>
-            Deny
+            {t("approvals.deny")}
           </Button>
-          <span className="ml-auto text-[11px] text-ac-muted">Same rule as the terminal prompt · never bypassed</span>
+          <span className="ml-auto text-[11px] text-ac-muted">{t("approvals.sameRule")}</span>
         </div>
       ) : (
         <p className="mt-2 text-[11px] text-ac-muted">{unanswerable}</p>
