@@ -637,6 +637,19 @@ describe("pieces", () => {
     expect(startCommand({ ...p, where: "terminal", worktree: false }, "work")).toBe("agent-nexus run work --provider claude --cwd /r --model opus --effort high --new-window");
   });
 
+  it("startCommand: with the repository default on, an unticked box starts in the folder (--no-worktree); with it off nothing changes (2.1)", () => {
+    const p = { folder: "/r", gitState: null, worktree: false, tool: "claude" as const, model: "", thinking: "", where: "hosted" as const };
+    expect(startCommand({ ...p, treeDefault: true }, null)).toBe("agent-nexus host start --provider claude --cwd /r --no-worktree");
+    expect(startCommand({ ...p, treeDefault: false }, null)).toBe("agent-nexus host start --provider claude --cwd /r");
+    expect(startCommand({ ...p, worktree: true, treeDefault: false }, null)).toBe("agent-nexus host start --provider claude --cwd /r --worktree");
+  });
+
+  it("startCommand: a box left at the repository default sends no flag, so the CLI's own placement applies (an existing tree stays the one)", () => {
+    const p = { folder: "/r/.worktrees/t", gitState: null, worktree: true, tool: "claude" as const, model: "", thinking: "", where: "hosted" as const };
+    expect(startCommand({ ...p, treeDefault: true }, null)).toBe("agent-nexus host start --provider claude --cwd /r/.worktrees/t");
+    expect(startCommand({ ...p, worktree: false, treeDefault: false }, null)).toBe("agent-nexus host start --provider claude --cwd /r/.worktrees/t");
+  });
+
   it("startCommand quotes what needs it; without an account the CLI routes; under ask the account is still to be chosen", () => {
     const p = { folder: "/r/my app", gitState: null, worktree: false, tool: "claude" as const, model: "", thinking: "", where: "hosted" as const };
     expect(startCommand(p, "work")).toBe("agent-nexus host start work --provider claude --cwd '/r/my app'");

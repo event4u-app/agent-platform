@@ -1,0 +1,81 @@
+/**
+ * `agent-nexus worktrees [--json]` and `agent-nexus worktrees remove <path>
+ * [--yes] [--json]` — the trees of the repositories your sessions work in, who
+ * made each one and whether it can go, and the one removal (src/worktrees.ts;
+ * road-to-a-tree-of-its-own-and-one-step-to-ship 1.4, 4.1, 4.3).
+ */
+
+import { spawnSync } from "node:child_process";
+
+import { appendActivity } from "../activity.js";
+import { die, ROOT } from "../profiles.js";
+import { githubRepo, prCacheFile, prsForHead, readPrCache, type PullRequest } from "../pr-facts.js";
+import { sessionsWithGit, type SessionGitRow } from "./pr.js";
+import { acVerdicts, agentConfig, parseWorktreeList, removeTree, treeRows, type AcRunner, type RemoveDeps, type TreeJson } from "../worktrees.js";
+
+const USAGE = "usage: agent-nexus worktrees [--json] | worktrees remove <path> [--yes] [--json]";
+
+export interface RepoTrees {
+  repository: string;
+  /** Who answered `removable`: agent-config's inventory, or nobody (`unknown` on every tree). */
+  verdicts: "agent-config" | "unknown";
+  worktrees: (TreeJson & { pr: { number: number; url: string; lifecycle: string; ci: string } | null })[];
+}
+
+/** The trees of every repository a recent session works in, grouped by the main checkout. */
+export function listTrees(rows: readonly SessionGitRow[] = sessionsWithGit(), ac: AcRunner | null = agentConfig): RepoTrees[] {
+  const byRepo = new Map<string, SessionGitRow[]>();
+  for (const r of rows) {
+    if (!r.git) continue;
+    const key = r.git.repoRoot || r.git.toplevel;
+    byRepo.set(key, [...(byRepo.get(key) ?? []), r]);
+  }
+  const cache = readPrCache(prCacheFile(ROOT));
+  return [...byRepo.entries()].map(([main, sessions]) => {
+    const out = spawnSync("git", ["-C", main, "worktree", "list", "--porcelain"], { encoding: "utf8", timeout: 5000 }).stdout ?? "";
+    const verdicts = acVerdicts(main, ac);
+    const repo = githubRepo(sessions.find((s) => s.git?.remote)?.git?.remote ?? null);
+    const pr = (head: string | null): PullRequest | undefined => (repo ? prsForHead(cache, repo, head)[0] : undefined);
+    return {
+      repository: main,
+      verdicts: verdicts ? "agent-config" : "unknown",
+      worktrees: treeRows(parseWorktreeList(out), main, verdicts, (p) => sessions.filter((s) => s.git!.toplevel === p).map((s) => s.key)).map((t) => {
+        const p = pr(t.head);
+        return { ...t, pr: p ? { number: p.number, url: p.url, lifecycle: p.lifecycle, ci: p.ci } : null };
+      }),
+    };
+  });
+}
+
+/** What `worktrees remove` runs with outside tests: the PR cache proves a squash merge; every outcome goes to the activity log. */
+export function removeDeps(): RemoveDeps {
+  const cache = readPrCache(prCacheFile(ROOT));
+  return {
+    mergedHead: (sha) => Object.values(cache).some((r) => r.prs.some((p) => p.headSha === sha && p.lifecycle === "MERGED")),
+    record: (e) => void appendActivity({ kind: "remove", target: e.path, action: e.action, reason: e.reason, ok: e.ok }),
+  };
+}
+
+export function cmdWorktrees(positional: string[], flags: Record<string, string | boolean>): void {
+  const [sub, arg] = positional;
+  if (sub === "remove") {
+    if (!arg) die(USAGE);
+    const res = removeTree(arg, { yes: flags.yes === true }, removeDeps());
+    // With --json a refusal is an answer, not a failure: `refused` carries git's or agent-config's words.
+    if (flags.json) return void console.log(JSON.stringify(res));
+    if (res.removed) return void console.log(`Removed ${res.path}${res.by === "agent-config" ? " (agent-config)" : ""}. Its branch ${res.branch ?? "(detached)"} stays.`);
+    if (res.plan) return void console.log(`${res.plan}.\nRun again with --yes to remove it.`);
+    die(`kept ${res.path}: ${res.refused}`);
+  }
+  if (sub !== undefined) die(USAGE);
+  const result = listTrees();
+  if (flags.json) return void console.log(JSON.stringify(result, null, 2));
+  if (result.length === 0) console.log("No session works in a git repository.");
+  for (const r of result) {
+    console.log(r.repository);
+    for (const w of r.worktrees) {
+      const can = w.main ? "" : w.removable === true ? "  can go" : w.removable === false ? `  stays: ${w.reasons.join(", ") || "not removable"}` : "";
+      console.log(`  ${w.path}  ${w.branch ?? "(detached)"}  [${w.maker}]${w.locked ? "  locked" : ""}${can}${w.sessions.length ? `  ← ${w.sessions.join(", ")}` : ""}`);
+    }
+  }
+}

@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { ROOT, configDir, die, listProfiles, readBinaryPath, readJson, requireProfile } from "../profiles.js";
 import { ProviderId, provider } from "../providers.js";
 import { resolveProviderValue } from "../args.js";
-import { extractBrief, writeBrief, sweepBriefs, seedPrompt } from "../handoff.js";
+import { briefCwd, briefSource, extractBrief, seedCwd, writeBrief, sweepBriefs, seedPrompt } from "../handoff.js";
 import { liveSessions, type LiveSession } from "../api.js";
 import { codexProfilesWithSession } from "../login-keepalive.js";
 import {
@@ -60,6 +60,12 @@ function spawnNewTerminal(command: string): void {
   console.log(`Open a new terminal and run:\n  ${command}\n(then close the old window).`);
 }
 
+/** Where a hosted window resumes on another account: its own folder, not this
+ *  process's — a session in a tree resumes in that tree (ADR-012 6, W6). Pure. */
+export function windowCwd(rows: readonly { key: string; cwd: string }[], key: string, fallback: string): string {
+  return rows.find((r) => r.key === key)?.cwd ?? fallback;
+}
+
 /**
  * In-place handoff. Inside an agent-switch-MANAGED tmux pane, replace the
  * running CLI with the resume command under the target profile's env (the pane
@@ -75,7 +81,8 @@ function resumeInPlace(providerId: ProviderId, target: string, resumeArgs: strin
     const host = new TmuxHost(ROOT);
     if (host.windowOf(hostedKey)) {
       const p = provider(providerId);
-      const moved = host.respawn(hostedKey, { provider: providerId, account: target, configDir: configDir(providerId, target), cwd: process.cwd(), bin: readBinaryPath(providerId) ?? p.binary, args: resumeArgs, env: { ...sessionAgentConfigEnv(providerId, target), ...env } });
+      const cwd = windowCwd(host.list(), hostedKey, process.cwd());
+      const moved = host.respawn(hostedKey, { provider: providerId, account: target, configDir: configDir(providerId, target), cwd, bin: readBinaryPath(providerId) ?? p.binary, args: resumeArgs, env: { ...sessionAgentConfigEnv(providerId, target), ...env } });
       console.log(`Handed the session over to "${target}" in its hosted window (${moved.key}).`);
       process.exit(0);
     }
@@ -92,6 +99,18 @@ function resumeInPlace(providerId: ProviderId, target: string, resumeArgs: strin
   recordManagedSession(sess, { provider: providerId, profile: target }); // pane now runs the target
   console.log(`Handed the session over to "${target}" in the managed tmux pane "${sess}".`);
   process.exit(res.status ?? 0);
+}
+
+/** The folder the session a brief names recorded itself (its own session file), or null when it cannot be found. Codex records none a brief could use. */
+function recordedSourceCwd(src: ReturnType<typeof briefSource>): string | null {
+  if (!src || src.provider !== "claude" || !listProfiles("claude").includes(src.profile)) return null;
+  try {
+    assertValidSessionId(src.sessionId);
+  } catch {
+    return null;
+  }
+  const loc = locateSession(configDir("claude", src.profile), src.sessionId);
+  return loc ? readSessionHeader(loc.jsonl).cwd : null;
 }
 
 /**
@@ -144,12 +163,18 @@ export function cmdHandoff(
     const briefPath = path.resolve(flags.brief);
     if (!fs.existsSync(briefPath)) die(`brief not found: ${briefPath}`);
     const prompt = seedPrompt(briefPath);
+    // One task, one tree (ADR-012 6): the seed starts where the source worked — its tree — and makes no tree of its own.
+    // The brief's folder is a claim: only the source session's own folder or a tree of its repository is taken.
+    const text = fs.readFileSync(briefPath, "utf8");
+    const start = seedCwd(text, recordedSourceCwd(briefSource(text)));
+    if (start.why) console.error(`Not starting in the brief's folder ${JSON.stringify(briefCwd(text))}: ${start.why}; starting where a run starts by default.`);
+    const cwd = start.cwd ?? undefined;
     if (flags["print-only"]) {
-      console.log(`agent-nexus run ${target} --provider ${providerId} -- ${JSON.stringify(prompt)}`);
+      console.log(`agent-nexus run ${target} --provider ${providerId}${cwd ? ` --cwd ${shellQuote(cwd)}` : ""} --no-worktree -- ${JSON.stringify(prompt)}`);
       return;
     }
     // Interactive launch (auth is interactive — spike h1). Source untouched.
-    cmdRun(providerId, target, [prompt]);
+    cmdRun(providerId, target, [prompt], cwd, { continuation: true });
     return;
   }
 

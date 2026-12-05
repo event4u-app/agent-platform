@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ChatAccountDialog, DecisionSheet, EndDialog, NewSessionDialog, TakeoverDialog, type NewSessionFacts, type NewSessionPlan } from "./dialogs.js";
+import { setLangForTests } from "../i18n/index.js";
 
 afterEach(cleanup);
 const plan: NewSessionPlan = { folder: "~/code/agent-switch", gitState: "main · clean", worktree: false, tool: "claude", model: "Opus 5.5 · last used here", thinking: "High", where: "terminal", remembered: true };
@@ -383,5 +384,59 @@ describe("Take over (from your terminal into Agent Nexus)", () => {
     expect(screen.queryByRole("button", { name: "Take over anyway" })).toBeNull();
     rerender(<TakeoverDialog facts={claude} busy error={null} onTakeOver={onTakeOver} onClose={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Taking over…" }).hasAttribute("disabled")).toBe(true);
+  });
+});
+
+describe("New session — a tree of its own (road-to-a-tree-of-its-own-and-one-step-to-ship 2.1, 2.4)", () => {
+  afterEach(() => setLangForTests("en"));
+  const box = () => screen.getByRole("checkbox", { name: /In a new worktree/ }) as HTMLInputElement;
+  const start = () => fireEvent.click(screen.getByText(/Start in Terminal.app/));
+
+  it("shows the repository default it read, starts with it, and can differ for one start", () => {
+    const onStart = vi.fn();
+    render(<NewSessionDialog initial={plan} facts={facts({ tree: { on: true, source: "repo", git: true } })} onStart={onStart} onClose={vi.fn()} />);
+    expect(box().checked).toBe(true);
+    expect(screen.getByText("This repository's default: on")).toBeTruthy();
+    start();
+    expect(onStart.mock.calls[0][0]).toMatchObject({ worktree: true, treeDefault: true });
+    fireEvent.click(box());
+    expect(box().checked).toBe(false);
+    start();
+    expect(onStart.mock.calls[1][0]).toMatchObject({ worktree: false, treeDefault: true });
+  });
+
+  it("the default for every repository says so; off leaves the box as before", () => {
+    render(<NewSessionDialog initial={plan} facts={facts({ tree: { on: false, source: "install", git: true } })} onStart={vi.fn()} onClose={vi.fn()} />);
+    expect(box().checked).toBe(false);
+    expect(screen.getByText("Default for every repository: off")).toBeTruthy();
+  });
+
+  it("outside git there is no default to show", () => {
+    render(<NewSessionDialog initial={plan} facts={facts({ tree: { on: false, source: "install", git: false } })} onStart={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.queryByText(/default: (on|off)/)).toBeNull();
+  });
+
+  it("two live sessions in one checkout are named and a tree is offered; Start stays on — it never refuses", () => {
+    const onStart = vi.fn();
+    const onJoin = vi.fn();
+    const shared = [{ key: "claude/work/a", title: "Fix login", hosted: false }, { key: "codex/cx/b", title: "Refactor", hosted: true }];
+    render(<NewSessionDialog initial={plan} facts={facts({ tree: { on: false, source: "install", git: true }, shared })} onStart={onStart} onClose={vi.fn()} onJoin={onJoin} />);
+    expect(screen.getByText("Fix login and Refactor already work in this checkout.")).toBeTruthy();
+    expect((screen.getByText(/Start in Terminal.app/).closest("button") as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Open Refactor" }));
+    expect(onJoin).toHaveBeenCalledWith("codex/cx/b");
+    fireEvent.click(screen.getByRole("button", { name: "Use a tree of its own" }));
+    expect(box().checked).toBe(true);
+    expect(screen.queryByRole("button", { name: "Use a tree of its own" })).toBeNull();
+    start();
+    expect(onStart.mock.calls[0][0]).toMatchObject({ worktree: true });
+  });
+
+  it("speaks German when German is chosen", () => {
+    setLangForTests("de");
+    const shared = [{ key: "claude/work/a", title: "Login reparieren", hosted: false }];
+    render(<NewSessionDialog initial={plan} facts={facts({ tree: { on: true, source: "install", git: true }, shared })} onStart={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByText("Standard für jedes Repository: an")).toBeTruthy();
+    expect(screen.getByText("Login reparieren arbeitet schon in diesem Checkout.")).toBeTruthy();
   });
 });

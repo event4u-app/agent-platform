@@ -546,8 +546,16 @@ export function commitStaged(t: Target, message: string): string {
 
 /** Other live sessions working in the same worktree (a conflict risk for stage/discard). */
 export function sharedWorktree(t: Target, others: readonly { key: string; toplevel: string | null; live: boolean }[]): string[] {
-  const top = samePathKey(git(t.cwd, ["rev-parse", "--show-toplevel"]).out.trim());
-  return others.filter((o) => o.live && o.key !== t.key && o.toplevel && samePathKey(o.toplevel) === top).map((o) => o.key);
+  return sharedCheckout(t.cwd, others, t.key);
+}
+
+/** The live sessions working in the checkout `cwd` is in, other than `self`; none outside git. Also what a start
+ *  in that checkout names (road-to-a-tree-of-its-own-and-one-step-to-ship 2.4). */
+export function sharedCheckout(cwd: string, others: readonly { key: string; toplevel: string | null; live: boolean }[], self?: string): string[] {
+  const out = git(cwd, ["rev-parse", "--show-toplevel"]);
+  if (!out.ok || !out.out.trim()) return [];
+  const top = samePathKey(out.out.trim());
+  return others.filter((o) => o.live && o.key !== self && o.toplevel && samePathKey(o.toplevel) === top).map((o) => o.key);
 }
 
 /** One spelling per folder: git writes `C:/Users/…`, Node `C:\Users\…` and 8.3 short names; Windows ignores case. */

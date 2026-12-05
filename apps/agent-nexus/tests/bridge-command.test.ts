@@ -425,3 +425,49 @@ test("bridge: a hosted session before its first turn opens in the chat under its
     spawnSync("tmux", ["-L", socket, "kill-server"]);
   }
 });
+
+// ---------- a chat can have a tree of its own (road-to-a-tree-of-its-own-and-one-step-to-ship 2.2) ----------
+
+/** A repository with one commit, and a fake `claude` that writes down the folder it ran in. */
+function chatRepo(h: string): { repo: string; ranIn: () => string } {
+  const repo = path.join(h, "app");
+  fs.mkdirSync(repo);
+  const g = (...a: string[]) => spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main");
+  g("commit", "-q", "--allow-empty", "-m", "init");
+  const where = path.join(h, "ran-in");
+  const fake = path.join(h, "fake-claude-cwd.mjs");
+  fs.writeFileSync(fake, `#!${process.execPath}\nimport fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(where)}, process.cwd());\nprocess.stdin.on("data", () => {});\nprocess.stdin.on("end", () => process.exit(0));\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(h, "state.json"), JSON.stringify({ active: {}, binaryPaths: { claude: fake } }));
+  return { repo, ranIn: () => fs.readFileSync(where, "utf8") };
+}
+
+const launchesMod = new URL("../src/launches.js", import.meta.url).href;
+const storeMod = new URL("../src/store/store.js", import.meta.url).href;
+
+test("bridge --new --worktree --base here --name: the chat starts in a tree of its own, and its launch record carries the tree", { skip: process.platform === "win32" ? "fake binaries are POSIX scripts with a shebang" : false }, () => {
+  const h = home();
+  const { repo, ranIn } = chatRepo(h);
+  const r = run(h, `const { cmdBridge } = await import(${JSON.stringify(mod)}); await cmdBridge("claude", "work", { new: true, cwd: ${JSON.stringify(repo)}, worktree: true, base: "here", name: "chat-x" });`, "");
+  assert.equal(r.status, 0, r.stderr);
+  const tree = path.join(repo, ".worktrees", "chat-x");
+  assert.equal(fs.realpathSync(ranIn()), fs.realpathSync(tree));
+  assert.match(r.stderr, /Tree .*chat-x on worktree-chat-x, from HEAD\./);
+  const rec = run(h, `const { readLaunchesFrom } = await import(${JSON.stringify(launchesMod)}); const { storeFile } = await import(${JSON.stringify(storeMod)}); console.log(JSON.stringify(readLaunchesFrom(storeFile(process.env.AGENT_SWITCH_HOME))));`);
+  const rows = JSON.parse(rec.stdout) as { origin: string; cwd: string }[];
+  assert.deepEqual(rows.map((x) => [x.origin, fs.realpathSync(x.cwd)]), [["as-chat", fs.realpathSync(tree)]]);
+});
+
+test("bridge --new: the repository default gives a new chat a tree; --no-worktree keeps it in the folder; --base without --worktree is refused", { skip: process.platform === "win32" ? "fake binaries are POSIX scripts with a shebang" : false }, () => {
+  const h = home();
+  const { repo, ranIn } = chatRepo(h);
+  const byDefault = run(h, `const { cmdBridge } = await import(${JSON.stringify(mod)}); await cmdBridge("claude", "work", { new: true, cwd: ${JSON.stringify(repo)} });`, "");
+  assert.equal(byDefault.status, 0, byDefault.stderr);
+  assert.match(fs.realpathSync(ranIn()), /[/\\]\.worktrees[/\\]claude-[a-z0-9]{4}$/, "a new installation: the default is on");
+  const here = run(h, `const { cmdBridge } = await import(${JSON.stringify(mod)}); await cmdBridge("claude", "work", { new: true, cwd: ${JSON.stringify(repo)}, "no-worktree": true });`, "");
+  assert.equal(here.status, 0, here.stderr);
+  assert.equal(fs.realpathSync(ranIn()), fs.realpathSync(repo));
+  const bad = run(h, `const { cmdBridge } = await import(${JSON.stringify(mod)}); await cmdBridge("claude", "work", { new: true, cwd: ${JSON.stringify(repo)}, base: "here" });`, "");
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /--base and --name need --worktree/);
+});

@@ -76,6 +76,38 @@ export function Choice({ on, title, detail, onPick, disabled }: { on?: boolean; 
 
 // ---------- New session (spec §8.1) ----------
 
+/** "A, B and C" in the person's language. Pure. */
+function namesList(names: readonly string[]): string {
+  return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} ${t("dialogs.new.and")} ${names[names.length - 1]}`;
+}
+
+/** Said at the start (G7): the live sessions already working in this checkout, a tree offered, and a hosted one to join. Never a refusal. */
+function SharedCheckout({ shared, inTree, onTree, onJoin }: { shared: NonNullable<NewSessionFacts["shared"]>; inTree: boolean; onTree: () => void; onJoin?: (key: string) => void }) {
+  const title = (s: (typeof shared)[number]) => s.title ?? s.key.split("/").pop() ?? s.key;
+  return (
+    <div role="note" className="mt-2 rounded-md bg-ac-warn-tint px-2.5 py-2 text-[11.5px] text-ac-soft">
+      <p>{tp("dialogs.new.shared", shared.length, { names: namesList(shared.map(title)) })}</p>
+      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+        {inTree ? (
+          <span className="text-ac-muted">{t("dialogs.new.sharedInTree")}</span>
+        ) : (
+          <Button variant="ghost" size="sm" onClick={onTree}>
+            {t("dialogs.new.sharedTree")}
+          </Button>
+        )}
+        {onJoin &&
+          shared
+            .filter((s) => s.hosted)
+            .map((s) => (
+              <Button key={s.key} variant="ghost" size="sm" onClick={() => onJoin(s.key)}>
+                {t("dialogs.new.sharedJoin", { title: title(s) })}
+              </Button>
+            ))}
+      </div>
+    </div>
+  );
+}
+
 export interface NewSessionPlan {
   folder: string;
   gitState: string | null;
@@ -88,6 +120,8 @@ export interface NewSessionPlan {
   account?: string;
   /** The prefill is this project's last start, not a first-start default. */
   remembered?: boolean;
+  /** The repository default the dialog showed when it started (`worktree-default`); `worktree` differs from it for this start only. */
+  treeDefault?: boolean;
 }
 
 export interface NewSessionFacts {
@@ -114,6 +148,10 @@ export interface NewSessionFacts {
   noAccount?: true;
   /** The exact command the start runs, for the preview. */
   command: string;
+  /** Whether a new session in the folder gets a tree of its own (`worktree-default status`); absent until read. */
+  tree?: { on: boolean; source: "repo" | "install"; git: boolean } | null;
+  /** Live sessions already working in the folder's checkout (2.4): named, and a tree offered; the start is never refused. */
+  shared?: { key: string; title: string | null; hosted: boolean }[];
   nowMs: number;
 }
 
@@ -140,6 +178,7 @@ export function NewSessionDialog({
   onClose,
   swarm,
   initialMode = "session",
+  onJoin,
 }: {
   initial: NewSessionPlan;
   facts: NewSessionFacts;
@@ -149,6 +188,8 @@ export function NewSessionDialog({
   /** Present: the dialog offers New swarm beside New session. */
   swarm?: { onStart: (s: SwarmStart) => void };
   initialMode?: "session" | "swarm";
+  /** Opens a session Agent Nexus hosts — joining it instead of starting a second writer in its checkout. */
+  onJoin?: (key: string) => void;
 }) {
   const [mode, setMode] = useState<"session" | "swarm">(swarm ? initialMode : "session");
   const [draft, setDraft] = useState<SwarmDraft>(() => initialSwarmDraft(initial, facts.thinkingLevels));
@@ -164,7 +205,10 @@ export function NewSessionDialog({
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState("");
   const [typedError, setTypedError] = useState<string | null>(null);
+  // The repository default decides the box until the person touches it; a new folder reads its own again.
+  const [treeTouched, setTreeTouched] = useState(false);
   const set = (patch: Partial<NewSessionPlan>) => {
+    if (patch.folder !== undefined && patch.folder !== plan.folder) setTreeTouched(false);
     // From the plan as kept, so a hosted choice survives while hosting is not known yet.
     const next = { ...plan, ...patch };
     if (patch.tool && patch.tool !== p.tool) {
@@ -178,6 +222,9 @@ export function NewSessionDialog({
     setP(next);
     onChange?.(hostable || next.where !== "hosted" ? next : { ...next, where: "terminal" });
   };
+  const treeRead = facts.tree?.git ? facts.tree : null;
+  const worktree = treeTouched || !treeRead ? p.worktree : treeRead.on;
+  const setWorktree = (on: boolean) => (setTreeTouched(true), set({ worktree: on, ...(treeRead ? { treeDefault: treeRead.on } : {}) }));
   const toolName = TOOL_NAME[p.tool];
   const asks = !!facts.ask;
   // No shell sits between the GUI and the CLI: the `~` stand-in for no folder yet goes out as the home folder.
@@ -188,8 +235,9 @@ export function NewSessionDialog({
   const start = useRef(() => onStart(p));
   start.current = () => {
     if (!ready) return;
-    if (swarming) return swarm!.onStart({ folder, worktree: p.worktree, prompt: draft.prompt.trim(), members: swarmMembers(draft, swarmOpts) });
-    onStart(folder === p.folder ? p : { ...p, folder });
+    const placed = { worktree, ...(treeRead ? { treeDefault: treeRead.on } : {}) };
+    if (swarming) return swarm!.onStart({ folder, worktree, ...(treeRead ? { treeDefault: treeRead.on } : {}), prompt: draft.prompt.trim(), members: swarmMembers(draft, swarmOpts) });
+    onStart({ ...p, ...placed, folder });
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -284,10 +332,16 @@ export function NewSessionDialog({
             </>
           )}
           <div className="mt-2">
-            <CheckBox checked={p.worktree} onChange={() => set({ worktree: !p.worktree })}>
+            <CheckBox checked={worktree} onChange={() => setWorktree(!worktree)}>
               {swarming ? t("swarm.dialog.worktree") : t("dialogs.new.worktree")}
             </CheckBox>
+            {treeRead && (
+              <p className="mt-1 text-[11px] text-ac-muted">
+                {t(treeRead.source === "repo" ? "dialogs.new.treeDefaultRepo" : "dialogs.new.treeDefaultAll", { state: t(treeRead.on ? "dialogs.new.treeOn" : "dialogs.new.treeOff") })}
+              </p>
+            )}
           </div>
+          {facts.shared && facts.shared.length > 0 && <SharedCheckout shared={facts.shared} inTree={worktree} onTree={() => setWorktree(true)} onJoin={onJoin} />}
         </div>
         {!swarming && (
           <>

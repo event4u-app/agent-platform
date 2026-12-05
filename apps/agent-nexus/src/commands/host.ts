@@ -17,18 +17,19 @@ import { configDir, die, listProfiles, readBinaryPath, requireProfile, ROOT } fr
 import { provider, type ProviderId } from "../providers.js";
 import { readRemote, remoteControlArgs } from "../remote.js";
 import { adopt, AdoptRefused, withAdoptLock, type AdoptDeps } from "../host/adopt.js";
-import { HostUnavailable, TmuxHost, hostingMode, type HostedSession } from "../host/tmux-host.js";
+import { HostUnavailable, ProgramStarted, TmuxHost, hostingMode, type HostedSession } from "../host/tmux-host.js";
 import { codexSessionMeta, listSessions, locateCodexSession, locateSession, readSessionHeader } from "../sessions.js";
 import { stopBetweenTurns } from "./takeover.js";
 import { turnInFlight } from "../telemetry.js";
 import { commandPlan, terminalName } from "../terminals.js";
 import { routedStart } from "./routing.js";
-import { choiceArgs, newWorktree, removeWorktree, type MadeWorktree } from "../start-choice.js";
+import { askedTree, choiceArgs, madeLine, newWorktree, placeStart, removeWorktree, treeOptions, type MadeWorktree } from "../start-choice.js";
+import { sessionsSharing, sharedLine } from "./worktree-default.js";
 import { selfCommand, syncClaudeProfile } from "./shared.js";
 import { promptArgs } from "../swarm-plan.js";
 import { hasClaudeTranscript, resumeArgs } from "./view.js";
 
-const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR] [--model M] [--effort E] [--worktree] [--prompt TEXT] [--remote-control] [--title T] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
+const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR] [--model M] [--effort E] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--remote-control] [--title T] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
 
 const HOST_HELP = `usage: ${HOST_USAGE}
 
@@ -36,7 +37,8 @@ Sessions hosted in Agent Nexus's own tmux server keep running when the window cl
 
   agent-nexus host start [profile] [--provider P] [--cwd DIR]   start one; without a profile, on the account a plain start picks for the folder
       --model M --effort E    the model and thinking level, as for run
-      --worktree              in a new git worktree of the folder (removed again when the start fails)
+      --worktree              in a new git worktree of the folder (taken back when the start fails before the agent runs and nothing is in it)
+      --no-worktree           in the folder itself; neither flag: the repository's worktree-default decides
       --prompt TEXT           the first prompt, handed to the tool as it starts
       --remote-control        Claude Remote Control for this session; --title T names it
   agent-nexus host list [--json]              the hosted sessions
@@ -77,6 +79,13 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       // Antigravity is terminal-only: it runs hosted, but AS cannot read its sessions yet.
       if (providerId !== "claude" && providerId !== "codex" && providerId !== "antigravity") die(`hosting supports claude, codex and antigravity`);
       const asked = path.resolve(typeof flags.cwd === "string" ? flags.cwd : process.cwd());
+      let wanted: boolean | undefined;
+      try {
+        wanted = askedTree(flags);
+        treeOptions(flags);
+      } catch (e) {
+        die((e as Error).message);
+      }
       // No account named: the same routing, folder rules and guard as a plain start.
       const profile = arg ? requireProfile(providerId, arg, "host start") : routedStart(providerId, asked);
       const bin = readBinaryPath(providerId) ?? provider(providerId).binary;
@@ -93,17 +102,33 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       if (providerId === "claude") syncClaudeProfile(configDir(providerId, profile));
       // The account is routed by the folder asked for; the worktree is made last, and taken back when the start fails.
       let made: MadeWorktree | null = null;
+      // Where it works (ADR-012 3): as asked, else the repository default (src/start-choice.ts `placeStart`).
+      const placed = placeStart(asked, wanted);
       try {
-        if (flags.worktree === true) made = newWorktree(asked, providerId);
+        if (placed.tree) {
+          // The tree is named after the task: the title asked for, else the first prompt.
+          const task = typeof flags.title === "string" ? flags.title : typeof flags.prompt === "string" ? flags.prompt : undefined;
+          made = newWorktree(asked, providerId, { ...treeOptions(flags), ...(task !== undefined ? { task } : {}) });
+          console.error(madeLine(made));
+        }
       } catch (e) {
         die((e as Error).message);
+      }
+      if (!placed.tree && placed.why !== "not-git") {
+        // Said at the start (G7): another live session in this checkout is named, and a tree offered; never refused.
+        const line = sharedLine(sessionsSharing(asked));
+        if (line) console.error(line);
       }
       const cwd = made?.cwd ?? asked;
       let s;
       try {
         s = host.start({ provider: providerId, account: profile, configDir: configDir(providerId, profile), cwd, bin, env: sessionAgentConfigEnv(providerId, profile), ...(args.length ? { args } : {}) }, selfCommand());
       } catch (e) {
-        if (made) removeWorktree(made);
+        // Taken back only when the agent never ran in it and nothing is in it; otherwise it stays, and is named.
+        if (made) {
+          const back = e instanceof ProgramStarted ? { removed: false as const, why: "the agent started in it" } : removeWorktree(made);
+          if (!back.removed) console.error(`Kept the tree ${made.dir} on ${made.branch} (${back.why}).`);
+        }
         throw e;
       }
       if (flags.json) console.log(JSON.stringify(s));

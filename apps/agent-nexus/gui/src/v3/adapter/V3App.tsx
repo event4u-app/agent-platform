@@ -35,6 +35,7 @@ import { applyAppearance, loadAppearance, saveAppearance, themeVars } from "./ap
 import { chatStart, chatStartFrom, hasOpenPr, initialPlan, lastStartFolder, nextTurnReached, NO_TERMINAL_WHY, sessionKey, startKey, toV3Data, worktreeOf, type AdapterEnv, type NextTurn, type SessionTerminal } from "./data.js";
 import { SessionBody, SubagentTranscript, ToolsSlot, settingsSection } from "./slots.js";
 import { SwarmsSlot } from "./swarms.js";
+import { WorktreesSlot } from "./worktrees.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./deliberation.js";
 import { BoardPage } from "../board/BoardPage.js";
 import type { SessionRow } from "../../transforms.js";
@@ -85,6 +86,24 @@ function useRoute(tool: NewSessionPlan["tool"], folder: string): AdapterEnv["rou
     };
   }, [tool, folder]);
   return route;
+}
+
+/** Whether a new session in `folder` gets a tree of its own, and who already works in its checkout
+ *  (`worktree-default status --json`), tagged with the folder; null until read or for no folder. */
+function useTreeDefault(folder: string, again: number): AdapterEnv["tree"] {
+  const [tree, setTree] = useState<AdapterEnv["tree"]>(null);
+  useEffect(() => {
+    if (folder === "~") return;
+    let alive = true;
+    ipc
+      .treeDefault(folder)
+      .then((r) => alive && setTree({ ...r, for: folder }))
+      .catch(() => alive && setTree(null));
+    return () => {
+      alive = false;
+    };
+  }, [folder, again]);
+  return tree;
 }
 
 const terminalAppFor = (platform: string) => (platform === "mac" ? "Terminal.app" : platform === "windows" ? "Windows Terminal" : "your terminal");
@@ -303,6 +322,8 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
   const live = draft ?? plan;
   const terminalApp = terminalAppFor(s.platform);
   const route = useRoute(live.tool, live.folder);
+  // Read again after each start: a start can change who works in the checkout.
+  const tree = useTreeDefault(live.folder, startsMade);
   // A new chat is Claude's: its route is read for Claude, whatever the dialog last showed.
   const chatRoute = useRoute("claude", lastFolder);
 
@@ -360,6 +381,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     engineDownSince: downSince.current,
     plan,
     draft,
+    tree,
     home,
     terminalApp,
     changes,
@@ -430,6 +452,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
       return tab ? (chats.states.get(tab) ?? null) : null;
     },
     takeOver: (key) => setTakeover({ key, busy: false, error: null }),
+    titleOf: (key) => data.sessions.find((x) => x.key === key)?.title ?? byKey.get(key)?.summary ?? null,
     nextTurn: (key, change) => setNextTurn((m) => new Map(m).set(key, { ...m.get(key), ...change })),
   };
   const act = (a: V3Action) => {
@@ -542,7 +565,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     body: (key) => {
       const tab = chats.tabOf(key);
       const chat = tab ? chats.states.get(tab) : undefined;
-      if (tab) return chat ? <ChatView b={chat} sessionKey={key} brake={byKey.get(chat.session?.key ?? key)?.brake ?? null} title={data.sessions.find((x) => x.key === key)?.title ?? titleOf(key)} stopKbd={keyLabel(keys.stopTurn, PLATFORM)} findFiles={(q) => ipc.sessionFiles(chat.session?.key ?? key, q)} worktreeOf={worktreeOf(byKey.get(chat.session?.key ?? key))} /> : <p className="m-auto text-[13px] text-ac-muted">Starting the chat…</p>;
+      if (tab) return chat ? <ChatView b={chat} sessionKey={key} brake={byKey.get(chat.session?.key ?? key)?.brake ?? null} title={data.sessions.find((x) => x.key === key)?.title ?? titleOf(key)} stopKbd={keyLabel(keys.stopTurn, PLATFORM)} findFiles={(q) => ipc.sessionFiles(chat.session?.key ?? key, q)} worktreeOf={worktreeOf(byKey.get(chat.session?.key ?? key))} /> : <p className="m-auto text-[13px] text-ac-muted">{t("ui.chat.starting")}</p>;
       // Last seen in the chat (still parked for it): opening the session brings the chat back — once per
       // opening, and never after the person chose the terminal here.
       const resume = resumesChat({ inChat: false, hosted: hostedKeys.has(key), parked: parkedKeys.has(key) });
@@ -571,6 +594,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     },
     deliberation: { global: () => <DeliberationGlobalSlot />, chip: (key) => <DeliberationChipSlot key={key} sessionKey={key} /> },
     swarms: (nav) => <SwarmsSlot {...nav} openNew={openTab} toast={s.toast} refresh={refresh} />,
+    worktrees: (nav) => <WorktreesSlot {...nav} openUrl={openExternal} toast={s.toast} confirm={(r) => new Promise<boolean>((done) => s.open({ kind: "confirm", title: r.title, body: r.body, confirm: r.ok, danger: true, onConfirm: () => done(true) }))} />,
     conversation: async (key) => (await ipc.sessionTimeline(key, { from: 0 })).events,
     subagent: (parent, agentId) => <SubagentTranscript key={`${parent}#${agentId}`} parent={parent} agentId={agentId} />,
     board: (key, focus, onSession) => {
@@ -608,6 +632,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
           toast={(t) => s.toast({ tone: t.tone, text: t.text })}
           askMessage={(onSubmit) => setPrompt({ title: "Commit message", initial: "", onSubmit })}
           createPr={row && hasOpenPr(row) ? undefined : () => act({ type: "create-pr", key })}
+          ship={() => act({ type: "ship", key })}
           focus={focus}
         />
       );

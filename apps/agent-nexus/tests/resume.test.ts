@@ -45,6 +45,21 @@ test("branch gone but commit reachable, or the checkout dirty: a new worktree at
   assert.ok(lost.checks.some((c) => !c.ok && /commit/.test(c.text)));
 });
 
+test("a session that worked in a tree resumes in that tree, changes and all — no second tree is made (2.3, W6)", async () => {
+  const { freshStart } = await import("../src/start-choice.js");
+  const tree = "/code/app/.worktrees/fix-login-a1b2";
+  for (const over of [{}, { dirty: true }]) {
+    const p = preflight(input({ cwd: tree, branch: "worktree-fix-login-a1b2", worktree: true }), probe(over));
+    assert.equal(p.target, "worktree");
+    assert.equal(p.cwd, tree);
+    assert.ok(!p.commands.some((c) => c.includes("worktree") && c.includes("add")), "no git worktree add");
+    const run = p.commands.find((c) => c[1] === "run")!;
+    assert.deepEqual(run.slice(0, 5), ["agent-nexus", "run", "work", "--cwd", tree]);
+    // The tool's own arguments are a continuation: the repository default never gives it a tree.
+    assert.equal(freshStart("claude", run.slice(run.indexOf("--") + 1)), false);
+  }
+});
+
 test("the four ways: continue, fork, other account, new with brief", () => {
   assert.deepEqual(preflight(input({ how: "fork" }), probe()).commands.at(-1)!.slice(-3), ["--resume", "7f3c2a91-4b1e", "--fork-session"]);
   assert.deepEqual(preflight(input({ how: "account", toAccount: "side" }), probe()).commands, [["agent-nexus", "takeover", "7f3c2a91-4b1e", "--to", "side"]]);

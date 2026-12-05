@@ -8,7 +8,7 @@
  *
  *   1. `extractBrief` — composes a small, human-readable markdown BRIEF from the
  *      already-sanctioned readers only (readSessionHeader: cwd+summary;
- *      telemetry: model + context%; filesystem git facts). It opens NO new
+ *      telemetry: model + context%; git facts via one `rev-parse`). It opens NO new
  *      transcript reader — the transcript-egress boundary is unchanged.
  *   2. `seed` (CLI) — opens the TARGET agent INTERACTIVELY in the embedded pty
  *      (auth is interactive — a headless -p run is "Not logged in", per spike
@@ -20,6 +20,7 @@
  * cleaned up after a successful seed, and TTL-swept when orphaned.
  */
 
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -27,28 +28,48 @@ import { readSessionHeader, locateSession, locateCodexSession } from "./sessions
 import { readContext } from "./telemetry.js";
 import type { ProviderId } from "./providers.js";
 import { cleanForStore } from "./store-guard.js";
+import { GIT_TIMEOUT_MS, type GitCmd, type GitRun } from "./git-facts.js";
 
 const HANDOFF_DIRNAME = path.join(".agent-switch", "handoff");
 const BRIEF_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** Best-effort git facts for a working dir, from the filesystem only (never a
- *  subprocess, never a transcript read): current branch + HEAD short sha. */
-export function gitFacts(cwd: string | null): { branch: string | null; head: string | null } {
-  if (!cwd) return { branch: null, head: null };
+/** The default runner: one git under the same 1 s limit and quiet env as the session git facts. */
+function runGit(c: GitCmd): GitRun {
+  const r = spawnSync("git", ["-C", c.cwd, ...c.args], {
+    encoding: "utf8",
+    timeout: GIT_TIMEOUT_MS,
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" },
+  });
+  return r.error || r.status === null ? null : { status: r.status, stdout: r.stdout };
+}
+
+/** Best-effort git facts for a working dir (never a transcript read): current
+ *  branch + HEAD short sha. One `git rev-parse` finds the git dir, which in a
+ *  linked worktree or a subfolder is not `<cwd>/.git`; HEAD and the branch ref
+ *  are then read from the filesystem. A worktree keeps HEAD in its own git dir
+ *  and the refs in the common one. */
+export function gitFacts(cwd: string | null, run: (c: GitCmd) => GitRun = runGit): { branch: string | null; head: string | null } {
+  const none = { branch: null, head: null };
+  if (!cwd || !fs.existsSync(cwd)) return none;
+  const rp = run({ cwd, args: ["rev-parse", "--absolute-git-dir", "--git-common-dir"] });
+  if (rp?.status !== 0) return none;
+  const [gitDir, commonRaw] = rp.stdout.trim().split("\n");
+  if (!gitDir) return none;
+  const commonDir = path.resolve(cwd, commonRaw || gitDir);
   try {
-    const headRef = fs.readFileSync(path.join(cwd, ".git", "HEAD"), "utf8").trim();
+    const headRef = fs.readFileSync(path.join(gitDir, "HEAD"), "utf8").trim();
     const m = /^ref:\s+(.+)$/.exec(headRef);
     if (!m) return { branch: null, head: headRef.slice(0, 12) }; // detached HEAD = raw sha
     const branch = m[1].replace(/^refs\/heads\//, "");
     let head: string | null = null;
     try {
-      head = fs.readFileSync(path.join(cwd, ".git", m[1]), "utf8").trim().slice(0, 12);
+      head = fs.readFileSync(path.join(commonDir, m[1]), "utf8").trim().slice(0, 12);
     } catch {
       /* packed-refs or unborn branch — branch name alone is fine */
     }
     return { branch, head };
   } catch {
-    return { branch: null, head: null };
+    return none;
   }
 }
 
@@ -122,6 +143,65 @@ export function extractBrief(input: BriefInput): string {
   );
   lines.push("");
   return lines.join("\n");
+}
+
+/**
+ * The folder the source session worked in, from the brief's own
+ * "Working directory" line — so a seed starts in the source's tree
+ * (road-to-a-tree-of-its-own-and-one-step-to-ship 2.3, ADR-012 6). Only a line
+ * above the session summary counts: the summary is session text, and a line
+ * inside it is never taken. Pure.
+ */
+export function briefCwd(text: string): string | null {
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith("- Session summary:")) return null;
+    const m = /^- Working directory: `([^`]+)`$/.exec(line);
+    if (m) return m[1]!;
+  }
+  return null;
+}
+
+/** The session a brief names, from its own "Source session" line (above the summary, as for briefCwd). Pure. */
+export function briefSource(text: string): { sessionId: string; provider: string; profile: string } | null {
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith("- Session summary:")) return null;
+    const m = /^- Source session: `([^`]+)` \(([a-z]+)\/([^)/]+)\)$/.exec(line);
+    if (m) return { sessionId: m[1]!, provider: m[2]!, profile: m[3]! };
+  }
+  return null;
+}
+
+const realDir = (p: string): string | null => {
+  try {
+    const r = fs.realpathSync.native(p);
+    return fs.statSync(r).isDirectory() ? r : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Where a seed starts (ADR-012 6). A brief is a file anyone can hand over, so
+ * its working-directory line is a claim, never an authority: it is used only
+ * when it is an absolute path that resolves to the folder the source session
+ * itself recorded (`recorded`, from that session's own record), or to a
+ * worktree of the repository that folder is in, as `git worktree list` there
+ * names it. Otherwise the seed starts where a run starts by default and `why`
+ * says so. No git runs in the folder the brief names.
+ */
+export function seedCwd(text: string, recorded: string | null, run: (c: GitCmd) => GitRun = runGit): { cwd: string | null; why: string | null } {
+  const claimed = briefCwd(text);
+  if (!claimed) return { cwd: null, why: null };
+  if (!path.isAbsolute(claimed)) return { cwd: null, why: "it is not an absolute path" };
+  const at = realDir(claimed);
+  if (!at) return { cwd: null, why: "it does not exist" };
+  const home = recorded ? realDir(recorded) : null;
+  if (!home) return { cwd: null, why: "the source session it names has no recorded folder to check it against" };
+  if (at === home) return { cwd: at, why: null };
+  const list = run({ cwd: home, args: ["worktree", "list", "--porcelain"] });
+  const trees = list && list.status === 0 ? list.stdout.split(/\r?\n/).filter((l) => l.startsWith("worktree ")).map((l) => realDir(l.slice("worktree ".length))) : [];
+  if (trees.includes(at)) return { cwd: at, why: null };
+  return { cwd: null, why: "it is neither the source session's folder nor a worktree of its repository" };
 }
 
 /** Absolute path of a profile's handoff dir (created 0700 on demand). */

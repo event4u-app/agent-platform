@@ -42,6 +42,8 @@ import { identity } from "../profiles.js";
 import { codexSessionMeta, readSessionHeader } from "../sessions.js";
 import { codexResumeCommand, preflight, shellLine, type How } from "../resume.js";
 import { cachedUsage } from "./shared.js";
+import { removeDeps } from "./worktrees.js";
+import { removeTree } from "../worktrees.js";
 
 /** library.json: the auto-keep switch and the vault's retention rule. */
 const SETTINGS = () => path.join(ROOT, "library.json");
@@ -409,12 +411,10 @@ export function cleanupWorktrees(list: readonly MergedWorktree[], yes: boolean, 
   return res;
 }
 
-/** From the main checkout (a worktree cannot remove itself); no --force: git refuses on its own if anything is left to lose. */
+/** Through the one removal (src/worktrees.ts, ADR-012 9): agent-config's apply when installed, else git without --force; the branch stays. */
 function removeLinkedWorktree(dir: string): string | null {
-  const common = spawnSync("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 1000 }).stdout?.trim();
-  const main = common ? path.dirname(common) : dir;
-  const r = spawnSync("git", ["-C", main, "worktree", "remove", dir], { encoding: "utf8", timeout: 10_000 });
-  return r.status === 0 ? null : (r.stderr || "").trim().split("\n")[0] || `exited ${r.status}`;
+  const r = removeTree(dir, { yes: true }, removeDeps());
+  return r.removed ? null : (r.refused ?? "not removed");
 }
 
 export function cmdCleanup(sessions: readonly string[], flags: Record<string, string | boolean>): void {

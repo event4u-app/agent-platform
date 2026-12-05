@@ -14,6 +14,7 @@ import { forSession, requestSummary, requestView } from "../link/summary.js";
 import { ROOT, die, readLinkAutoConnect, readLinkExecutor, readPaceSuggest, setLinkAutoConnect, setLinkExecutor, setPaceSuggest, type LinkExecutor } from "../profiles.js";
 import { currentVersion } from "../updates.js";
 import { logActivity } from "./shared.js";
+import { shipPlanFor } from "./ship.js";
 import { isProviderId, type ProviderId } from "../providers.js";
 
 export { readLimits } from "../link/ops.js";
@@ -175,6 +176,7 @@ export async function cmdMcpServe(): Promise<void> {
       store: requestStore,
       request: requestSwitch,
       decide: decideSwitch,
+      shipPlan: (session, o) => shipPlanFor(session, o),
     }),
   );
 }

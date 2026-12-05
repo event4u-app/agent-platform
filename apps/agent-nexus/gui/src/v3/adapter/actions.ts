@@ -9,7 +9,7 @@ import { createElement } from "react";
 import { t, tp } from "../../i18n/index.js";
 import type { SwarmJson } from "../../ipc.js";
 import type { SwarmStart } from "../swarm.js";
-import { sessionArgs, type ChangesOpArgs, type CleanupJson, type PrConfirmJson, type PrPlanJson, type StartChoice, type SwitchRequestRow } from "../../ipc.js";
+import { sessionArgs, ShipRefusedError, type ChangesOpArgs, type CleanupJson, type PrConfirmJson, type PrPlanJson, type ShipConfirmJson, type ShipNext, type ShipPlanJson, type StartChoice, type SwitchRequestRow } from "../../ipc.js";
 import { requestKind, requestsForMoves } from "../../vm/switch-requests.js";
 import type { Overlay, TerminalRun, Toast } from "../../vm/store.js";
 import type { ProviderId } from "../../transforms.js";
@@ -21,6 +21,10 @@ import type { MoveHow, NewSessionPlan, SheetMove } from "../dialogs.js";
 import { canFocus, ciPrompt, ciSession, CODEX_RESPAWN_WHY, conflictPrompt, menuFor, NEW_CHAT, nextStep, sessionKey, startChoice, waitsInTerminal } from "./data.js";
 import { parsePr } from "./feeds.js";
 import { PrConfirm, type PrConfirmState } from "./PrConfirm.js";
+import { firstLine, ShipSheet, shipTodo, type ShipSheetState, type ShipSuggest } from "./ShipSheet.js";
+import { askSuggestion } from "./ship-suggest.js";
+import type { AsEvent } from "../timeline.js";
+import type { TKey } from "../../i18n/index.js";
 import { signInQueue } from "../../sign-in-queue.js";
 /** The CLI calls the dispatcher makes (a subset of `ipc.ts`, injectable for tests). */
 export interface DispatchIpc {
@@ -29,6 +33,8 @@ export interface DispatchIpc {
   hostAttachInTerminal(key: string): Promise<void>;
   needsLater(id: string): Promise<void>;
   needsSeen(): Promise<void>;
+  /** `worktree-default on|off --all`: the one-time tree offer's answer. */
+  setTreeDefaultAll?(on: boolean): Promise<void>;
   /** Allow once or deny an approval through the inbox of the chat that holds it. */
   needsAnswer(key: string, approvalId: string, decision: "allow" | "deny"): Promise<void>;
   /** Resolves to the new session's key when the CLI names it. */
@@ -57,6 +63,12 @@ export interface DispatchIpc {
   prCreatePlan(key: string, base?: string): Promise<PrPlanJson>;
   /** Pushes what was confirmed and creates the PR (refused when it changed since); the PR's URL. */
   prCreate(key: string, confirmed: PrConfirmJson): Promise<string>;
+  /** What Ship would commit, push and open, and where each stage stands; absent: there is no Ship. */
+  shipPlan?(key: string): Promise<ShipPlanJson>;
+  /** Ships what was confirmed (refused when it changed since): the stages it ran and the PR's URL. */
+  ship?(key: string, confirmed: ShipConfirmJson): Promise<{ ran: string[]; url: string | null }>;
+  /** A session's latest events: Ship's Suggest reads the agent's answer here. */
+  sessionTimeline?(key: string, at?: { limit?: number }): Promise<{ events: AsEvent[] }>;
   /** The Changes window's Rollback, Shelve, Stash, Snapshot and their undo. */
   changesOp(key: string, op: ChangesOpArgs): Promise<void>;
   engineRestart(): Promise<void>;
@@ -118,6 +130,8 @@ export interface DispatchDeps {
   rememberStart?: (plan: NewSessionPlan) => void;
   /** Open the take-over dialog for a session in the user's own terminal. */
   takeOver?: (key: string) => void;
+  /** The session's title as the window shows it: Ship prefills its commit message from it. */
+  titleOf?: (key: string) => string | null;
   /** A hosted session was restarted on this model or thinking: show it until its next turn reports it. */
   nextTurn?: (key: string, change: { model?: string; effort?: string }) => void;
   /** Settings › Open in: a session's links open in its account's browser (default off). */
@@ -250,6 +264,68 @@ async function createPr(key: string, deps: DispatchDeps): Promise<void> {
     },
   });
 }
+const SHIP_DO: Record<Exclude<ShipNext, "view" | "nothing">, TKey> = {
+  "commit-push-pr": "ship.do.commit-push-pr",
+  "commit-push": "ship.do.commit-push",
+  "push-pr": "ship.do.push-pr",
+  push: "ship.do.push",
+  pr: "ship.do.pr",
+};
+/** Suggest's one turn goes where the app already types: the session's chat here, or the window it hosts. */
+function shipSuggest(key: string, deps: DispatchDeps): ShipSuggest {
+  const chat = deps.chatOf?.(key);
+  const read = deps.ipc.sessionTimeline;
+  if (!read || !(chat?.send || deps.hosted(key))) return null;
+  const send = (text: string) => (chat?.send ? chat.send(text) : deps.ipc.continueSession(key, text));
+  return { account: key.split("/")[1] ?? key, run: () => askSuggestion({ send, read: async () => (await read(key, { limit: 60 })).events }) };
+}
+/** One sheet with the plan and one confirmation (ADR-012 decision 7); the button says what it does as git
+ *  stands. An open PR opens. A refusal that brings a new plan (a commit hook changed files) shows it again. */
+async function shipSession(key: string, deps: DispatchDeps, again?: { plan: ShipPlanJson; message: string }): Promise<void> {
+  const { shipPlan, ship } = deps.ipc;
+  if (!shipPlan || !ship) return;
+  let plan = again?.plan;
+  if (!plan) {
+    try {
+      plan = await shipPlan(key);
+    } catch (e) {
+      return deps.toast({ tone: "alert", text: t("ship.failed", { reason: e instanceof Error ? e.message : String(e) }) });
+    }
+  }
+  if (plan.next === "view" && plan.existing) return void openSessionLink(key, plan.existing.url, deps);
+  if (plan.next === "view" || plan.next === "nothing") return deps.toast({ tone: "info", text: t("ship.nothing") });
+  if (plan.problem) return deps.toast({ tone: "alert", text: t("ship.failed", { reason: `${plan.problem.message} — ${plan.problem.fix}` }) });
+  const message = again?.message ?? deps.titleOf?.(key) ?? deps.rows().get(key)?.summary ?? "";
+  const state: ShipSheetState = { plan, message, title: plan.title || firstLine(message), body: "" };
+  deps.open({
+    kind: "confirm",
+    title: t("ship.title"),
+    body: createElement(ShipSheet, { initial: plan, state, suggest: shipSuggest(key, deps) }),
+    confirm: t(SHIP_DO[plan.next]),
+    onConfirm: () => {
+      const p = state.plan;
+      if (shipTodo(p.stages.commit) && !state.message.trim()) return deps.toast({ tone: "alert", text: t("ship.messageNeeded") });
+      // The base and the stages the sheet showed are bound too: a PR that closed or a moved base refuses.
+      const stages = (["commit", "push", "pr"] as const).filter((s) => shipTodo(p.stages[s])).join(",");
+      const confirmed: ShipConfirmJson = { branch: p.branch!, head: p.head!, remote: p.remote, ref: p.ref!, pushUrl: p.pushUrl!, repo: p.repo!, content: p.content, base: p.base!, stages, message: state.message, title: state.title.trim() || p.title, body: state.body };
+      void ship(key, confirmed).then(
+        (r) => {
+          deps.toast({ tone: "ok", text: r.ran.length ? t("ship.done", { what: r.url ?? r.ran.join(", ") }) : t("ship.doneNothing") });
+          if (r.url && /^https:\/\//.test(r.url)) void openSessionLink(key, r.url, deps);
+          deps.refresh();
+        },
+        (e: unknown) => {
+          deps.refresh();
+          if (e instanceof ShipRefusedError && e.plan) {
+            deps.toast({ tone: "info", text: t("ship.again") });
+            return void shipSession(key, deps, { plan: e.plan, message: state.message });
+          }
+          deps.toast({ tone: "alert", text: t("ship.failed", { reason: e instanceof Error ? e.message : String(e) }) });
+        },
+      );
+    },
+  });
+}
 /** The message a switched session is sent so it carries on. */
 const CONTINUE = "Continue where you left off.";
 /**
@@ -357,6 +433,10 @@ function onNeed(n: NeedItem, deps: DispatchDeps): Promise<void> | void {
     const url = pr?.url || `https://github.com/${m[1]}/pull/${m[2]}`;
     const link = conflict ? url : `${url}/checks`;
     return row ? openSessionLink(sessionKey(row), link, deps) : deps.openUrl(link);
+  }
+  if (n.kind === "update" && n.subject === "worktree-default" && deps.ipc.setTreeDefaultAll) {
+    // The one-time offer (ADR-012 3 as amended): Turn on is the default for every repository; it is not offered again.
+    return run(deps, "Turn on", deps.ipc.setTreeDefaultAll(true).then(() => (deps.toast({ tone: "ok", text: t("worktrees.default.on") }), deps.refresh())));
   }
   if (n.kind === "signin") {
     // A lent login (4.3): the one action that fixes it ends the lease; the borrower is in the item's version.
@@ -532,6 +612,8 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       return blocker(a.key, deps);
     case "create-pr":
       return createPr(a.key, deps);
+    case "ship":
+      return shipSession(a.key, deps);
     case "open-pr": {
       const url = prUrl(deps.rows().get(a.key));
       return url ? openSessionLink(a.key, url, deps) : undefined;

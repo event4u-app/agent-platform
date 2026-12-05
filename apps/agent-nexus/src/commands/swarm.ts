@@ -2,7 +2,7 @@
  * `agent-nexus swarm` — one prompt to several agents at once, and a council,
  * arena or panel over what they produced.
  *
- *   swarm start --cwd DIR --members tool[:model][@effort],… --prompt TEXT [--worktree] [--dry-run] --json
+ *   swarm start --cwd DIR --members tool[:model][@effort],… --prompt TEXT [--worktree [--base fresh|here] [--name N]] [--dry-run] --json
  *   swarm list --json
  *   swarm results <id> [--json]
  *   swarm evaluate <id> --mode council|arena|panel [--message TEXT] [--provider claude|codex] --json
@@ -18,15 +18,18 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { die } from "../profiles.js";
+import { die, ROOT } from "../profiles.js";
 import { isProviderId, type ProviderId } from "../providers.js";
 import { TmuxHost, hostingMode } from "../host/tmux-host.js";
 import { parseMembers, placeMembers, type SwarmMember } from "../swarm-plan.js";
 import { addSwarm, findSwarm, readSwarms, removeSwarm, SwarmNotSaved, updateSwarm, type EvaluationMode, type Swarm, type SwarmMemberRecord } from "../swarms.js";
 import { resolveDir } from "./routing.js";
 import { selfCommand } from "./shared.js";
+import { askedTree, placeStart, treeOptions, type TreeBase } from "../start-choice.js";
+import { removeTree, type RemoveResult } from "../worktrees.js";
+import { removeDeps } from "./worktrees.js";
 
-const USAGE = "usage: agent-nexus swarm start --cwd DIR --members tool[:model][@effort],… --prompt TEXT [--worktree] [--dry-run] --json | list --json | results <id> [--json] | evaluate <id> --mode council|arena|panel [--message TEXT] [--provider claude|codex] --json | remove <id>";
+const USAGE = "usage: agent-nexus swarm start --cwd DIR --members tool[:model][@effort],… --prompt TEXT [--worktree [--base fresh|here] [--name N]] [--dry-run] --json | list --json | results <id> [--json] | evaluate <id> --mode council|arena|panel [--message TEXT] [--provider claude|codex] --json | end <id> [--yes] [--json] | remove <id>";
 
 /** Runs this CLI again with `args`; stdout on success, the first error line otherwise. */
 export type Self = (args: string[]) => { ok: boolean; out: string; err: string };
@@ -38,12 +41,61 @@ export const runSelf: Self = (args) => {
 };
 
 /** The `host start` arguments for one placed member. Pure. */
-export function memberStartArgs(m: SwarmMember, account: string, folder: string, prompt: string, worktree: boolean): string[] {
-  return ["host", "start", account, "--provider", m.tool, "--cwd", folder, ...(m.model ? ["--model", m.model] : []), ...(m.effort ? ["--effort", m.effort] : []), ...(worktree ? ["--worktree"] : []), "--prompt", prompt, "--json"];
+export function memberStartArgs(m: SwarmMember, account: string, folder: string, prompt: string, worktree: boolean, tree: { base?: TreeBase; name?: string } = {}): string[] {
+  // Placed once for the whole swarm: each member is told, so its own start never applies the default on its own.
+  const treeArgs = worktree ? ["--worktree", ...(tree.base ? ["--base", tree.base] : []), ...(tree.name !== undefined ? ["--name", tree.name] : [])] : ["--no-worktree"];
+  return ["host", "start", account, "--provider", m.tool, "--cwd", folder, ...(m.model ? ["--model", m.model] : []), ...(m.effort ? ["--effort", m.effort] : []), ...treeArgs, "--prompt", prompt, "--json"];
+}
+
+export interface SwarmEnd {
+  ended: string[];
+  removed: string[];
+  kept: { path: string; reason: string }[];
+  /** Without `yes`: what it would do. */
+  plan: string[];
+}
+
+/**
+ * `swarm end <id>` (road-to-a-swarm-judged-by-its-work 2.6): ends the members'
+ * hosted sessions, then removes each member's own tree through the one removal
+ * (src/worktrees.ts `removeTree`, ADR-012 9) — a clean tree whose tip is on a
+ * remote branch or a merged PR, holding no ignored file that cannot be made
+ * again, goes; the rest stay and are named. Without
+ * `yes` it only says what it would do.
+ */
+export function endSwarm(s: Swarm, o: { yes: boolean }, deps: { end: (key: string) => void; remove: (dir: string, o: { yes: boolean }) => RemoveResult }): SwarmEnd {
+  const res: SwarmEnd = { ended: [], removed: [], kept: [], plan: [] };
+  const started = s.members.filter((m) => m.state === "started" && m.key);
+  for (const m of started) {
+    if (!o.yes) res.plan.push(`would end ${m.key}`);
+    else {
+      try {
+        deps.end(m.key!);
+        res.ended.push(m.key!);
+      } catch {
+        // Already gone: nothing to end.
+      }
+    }
+  }
+  if (!s.worktree) return res;
+  const trees = new Set<string>();
+  for (const m of started) {
+    if (!m.cwd || !isDir(m.cwd)) continue;
+    const top = spawnSync("git", ["-C", m.cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: 5000 });
+    if (top.status === 0) trees.add(path.resolve(top.stdout.trim()));
+  }
+  for (const dir of trees) {
+    if (path.resolve(dir) === path.resolve(s.folder)) continue;
+    const r = deps.remove(dir, { yes: o.yes });
+    if (r.removed) res.removed.push(r.path);
+    else if (r.plan) res.plan.push(r.plan);
+    else res.kept.push({ path: r.path, reason: r.refused ?? "kept" });
+  }
+  return res;
 }
 
 /** Places and starts every member, writing the swarm before the first start and after each one. */
-export function startSwarm(o: { folder: string; prompt: string; worktree: boolean; members: SwarmMember[] }, deps: { self: Self; resolve: typeof resolveDir; file?: string }): Swarm {
+export function startSwarm(o: { folder: string; prompt: string; worktree: boolean; members: SwarmMember[]; tree?: { base?: TreeBase; name?: string } }, deps: { self: Self; resolve: typeof resolveDir; file?: string }): Swarm {
   const placed = placeMembers(o.members, (tool, exclude) => deps.resolve(tool, false, o.folder, exclude));
   const records: SwarmMemberRecord[] = o.members.map((m, i) => {
     const p = placed[i]!;
@@ -53,7 +105,7 @@ export function startSwarm(o: { folder: string; prompt: string; worktree: boolea
   o.members.forEach((m, i) => {
     const account = placed[i]!.account;
     if (!account) return;
-    const r = deps.self(memberStartArgs(m, account, o.folder, o.prompt, o.worktree));
+    const r = deps.self(memberStartArgs(m, account, o.folder, o.prompt, o.worktree, o.tree));
     let landed: Partial<SwarmMemberRecord> = { state: "failed", error: r.err };
     if (r.ok) {
       try {
@@ -257,8 +309,17 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
       const placed = placeMembers(members, (tool, exclude) => resolveDir(tool, false, folder, exclude));
       return void console.log(JSON.stringify({ members: members.map((m, i) => ({ ...m, account: placed[i]!.account, ...(placed[i]!.error ? { error: placed[i]!.error } : {}) })) }));
     }
+    let tree: { base?: TreeBase; name?: string } = {};
+    let wanted: boolean | undefined;
+    try {
+      wanted = askedTree(flags);
+      tree = treeOptions(flags);
+    } catch (e) {
+      die((e as Error).message);
+    }
     if (!canHost()) die("a swarm runs hosted in Agent Nexus, which needs tmux (macOS: brew install tmux · Debian/Ubuntu: apt install tmux)");
-    const s = startSwarm({ folder, prompt, worktree: flags.worktree === true, members }, { self, resolve: resolveDir });
+    // Where the members work (ADR-012 3): as asked, else the repository default.
+    const s = startSwarm({ folder, prompt, worktree: placeStart(folder, wanted).tree, members, tree }, { self, resolve: resolveDir });
     if (flags.json) return void console.log(JSON.stringify(s));
     for (const m of s.members) console.log(`${m.tool}${m.model ? `:${m.model}` : ""} on ${m.account ?? "—"}: ${m.state === "started" ? m.key : m.error}`);
     return;
@@ -302,6 +363,20 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     if (!key) die(`the comparison did not start: ${r.err}`);
     if (flags.json) return void console.log(JSON.stringify({ key }));
     return void console.log(`Comparing in ${key}.`);
+  }
+  if (sub === "end") {
+    if (!arg) die(USAGE);
+    const s = findSwarm(arg) ?? die(`no swarm ${arg}`);
+    // Each member is ended the way `host end` ends it: through the host, by its key.
+    const host = canHost() ? new TmuxHost(ROOT) : null;
+    const res = endSwarm(s, { yes: flags.yes === true }, { end: (k) => { if (!host) throw new Error("not hosted"); host.end(k); }, remove: (dir, o) => removeTree(dir, o, removeDeps()) });
+    if (flags.json) return void console.log(JSON.stringify(res));
+    for (const l of res.plan) console.log(l);
+    for (const k of res.ended) console.log(`ended ${k}`);
+    for (const p of res.removed) console.log(`removed ${p} (its branch stays)`);
+    for (const k of res.kept) console.log(`kept ${k.path}: ${k.reason}`);
+    if (res.plan.length) console.log("\nRun again with --yes to end the swarm.");
+    return;
   }
   if (sub === "remove") {
     if (!arg) die(USAGE);

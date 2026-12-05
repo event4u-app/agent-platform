@@ -360,14 +360,16 @@ export const CHAT_MODES: readonly ChatMode[] = ["default", "acceptEdits", "plan"
 /** `inherit`: the mode the session last ran in, as the CLI reads it from its transcript (else the account's default). */
 export type BridgeSpec =
   | { key: string; mode: ChatMode | "inherit"; model?: string }
-  | { new: { profile: string; provider: "claude" | "codex"; cwd: string }; mode: ChatMode | "inherit"; model?: string };
+  | { new: { profile: string; provider: "claude" | "codex"; cwd: string; worktree?: boolean; base?: "fresh" | "here"; name?: string }; mode: ChatMode | "inherit"; model?: string };
 
 /** The arguments for a bridge (src-tauri/cli-allowlist.json `bridge`, `bridge-new`). Pure. */
 export function bridgeArgs(spec: BridgeSpec): string[] {
   const model = spec.model ? ["--model", spec.model] : [];
   if ("key" in spec) return ["bridge", spec.key, "--mode", spec.mode, ...model];
   const n = spec.new;
-  return ["bridge", "--new", n.profile, "--provider", n.provider, "--cwd", n.cwd, "--mode", spec.mode, ...model];
+  // A tree of its own (`--worktree`, with `--base` and `--name`), the folder itself (`--no-worktree`), or neither: the repository default.
+  const tree = n.worktree === true ? ["--worktree", ...(n.base ? ["--base", n.base] : []), ...(n.name ? ["--name", n.name] : [])] : n.worktree === false ? ["--no-worktree"] : [];
+  return ["bridge", "--new", n.profile, "--provider", n.provider, "--cwd", n.cwd, "--mode", spec.mode, ...model, ...tree];
 }
 
 export interface BridgeProcess {
@@ -540,15 +542,45 @@ export async function changesOp(key: string, a: ChangesOpArgs): Promise<void> {
   await runCli(["changes", key, a.op, ...text, ...rest]);
 }
 
-/** What a new session starts with beyond its account (CLI `--model`, `--effort`, `--worktree`). */
+/** What a new session starts with beyond its account (CLI `--model`, `--effort`, `--worktree`).
+ *  Neither `worktree` nor `noWorktree`: the repository default decides (`worktree-default`). */
 export interface StartChoice {
   model?: string;
   effort?: string;
   worktree?: boolean;
+  /** `--no-worktree`: the folder itself, where the repository default would give a tree. */
+  noWorktree?: boolean;
 }
 
 export function choiceFlags(c: StartChoice | undefined): string[] {
-  return [...(c?.model ? ["--model", c.model] : []), ...(c?.effort ? ["--effort", c.effort] : []), ...(c?.worktree ? ["--worktree"] : [])];
+  return [...(c?.model ? ["--model", c.model] : []), ...(c?.effort ? ["--effort", c.effort] : []), ...(c?.worktree ? ["--worktree"] : c?.noWorktree ? ["--no-worktree"] : [])];
+}
+
+/** A live session already working in a folder's checkout (`worktree-default status --json`, `shared`). */
+export interface SharedSessionJson {
+  key: string;
+  title: string | null;
+  /** Agent Nexus hosts it: the person can join it instead of starting a second writer. */
+  hosted: boolean;
+}
+
+/** `worktree-default status --cwd DIR --json`: whether a new session there gets a tree of its own, and who already works in its checkout. */
+export interface TreeDefaultJson {
+  on: boolean;
+  source: "repo" | "install";
+  repo: string | null;
+  git: boolean;
+  shared: SharedSessionJson[];
+}
+
+export async function treeDefault(cwd: string): Promise<TreeDefaultJson> {
+  const o = JSON.parse(await runCli(["worktree-default", "status", "--cwd", cwd, "--json"]));
+  return { on: o.on === true, source: o.source === "repo" ? "repo" : "install", repo: typeof o.repo === "string" ? o.repo : null, git: o.git === true, shared: Array.isArray(o.shared) ? o.shared : [] };
+}
+
+/** `worktree-default on|off --all --json`: the default for every repository (the one-time offer's Turn on). */
+export async function setTreeDefaultAll(on: boolean): Promise<void> {
+  await runCli(["worktree-default", on ? "on" : "off", "--all", "--json"]);
 }
 
 /** `host start [profile] --cwd DIR [--model M] [--effort E] [--worktree]`: a hosted session.
@@ -645,6 +677,109 @@ export async function prCreate(key: string, c: PrConfirmJson): Promise<string> {
   }
   if (out.code !== 0 || o.ok === false || !o.url) throw new Error(o.error || out.stderr || "agent-nexus pr create failed");
   return o.url;
+}
+
+export type ShipStage = "done" | "not done" | "unknown" | "skipped";
+export type ShipNext = "commit-push-pr" | "push-pr" | "pr" | "view" | "commit-push" | "push" | "nothing";
+
+/** `ship <session> --json`: what one confirmation would commit, push and open, and where each stage stands. */
+export interface ShipPlanJson {
+  /** A tree the session owns: every change ships. */
+  owned: boolean;
+  /** Why only the staged set ships (null when owned). */
+  shared: "checkout" | "started-elsewhere" | "others" | null;
+  /** The other live sessions in the checkout, when that is why. */
+  others: string[];
+  files: { path: string; status: "A" | "M" | "D" }[];
+  left: number;
+  /** The change set's content, bound by the confirmation. */
+  content: string;
+  branch: string | null;
+  rename: { from: string; to: string } | null;
+  head: string | null;
+  remote: string;
+  ref: string | null;
+  pushUrl: string | null;
+  repo: string | null;
+  base: string | null;
+  title: string;
+  stages: { commit: ShipStage; push: ShipStage; pr: ShipStage };
+  next: ShipNext;
+  existing: { number: number; url: string } | null;
+  problem: { message: string; fix: string } | null;
+}
+
+export async function shipPlan(key: string): Promise<ShipPlanJson> {
+  const p = JSON.parse(await runCli(["ship", key, "--json"])) as ShipPlanJson & { reason?: string | null };
+  return { ...p, shared: p.shared ?? null, others: p.others ?? [] };
+}
+
+/** What a Ship confirmation showed: the CLI refuses when any of it changed since. */
+export interface ShipConfirmJson {
+  branch: string;
+  head: string;
+  remote: string;
+  ref: string;
+  pushUrl: string;
+  repo: string;
+  content: string;
+  /** The PR's base, and the stages the sheet agreed to run (`commit,push,pr`). */
+  base: string;
+  stages: string;
+  message: string;
+  title: string;
+  body: string;
+}
+
+/** A refused ship: the CLI's reason, and the plan to show again when a commit hook changed files. */
+export class ShipRefusedError extends Error {
+  constructor(
+    message: string,
+    readonly plan?: ShipPlanJson,
+  ) {
+    super(message);
+  }
+}
+
+/** `ship <session> --yes --json` bound to what was confirmed: the stages it ran, and the PR's URL when there is one. */
+export async function ship(key: string, c: ShipConfirmJson): Promise<{ ran: string[]; url: string | null }> {
+  const args = [
+    "ship",
+    key,
+    ...(c.message.trim() ? ["--message", c.message] : []),
+    "--title",
+    c.title,
+    ...(c.body.trim() ? ["--body", c.body] : []),
+    "--expect-branch",
+    c.branch,
+    "--expect-head",
+    c.head,
+    "--expect-remote",
+    c.remote,
+    "--expect-ref",
+    c.ref,
+    "--expect-push-url",
+    c.pushUrl,
+    "--expect-repo",
+    c.repo,
+    "--expect-content",
+    c.content,
+    "--expect-base",
+    c.base,
+    "--expect-stages",
+    c.stages,
+    "--yes",
+    "--json",
+  ];
+  const out = await cli(args).execute();
+  let o: { ok?: boolean; error?: string; url?: string | null; ran?: string[]; plan?: ShipPlanJson } = {};
+  try {
+    o = JSON.parse(out.stdout.trim().split("\n").pop() ?? "{}");
+  } catch {
+    /* not JSON: fall through to the exit code */
+  }
+  if (out.code !== 0 || o.ok !== true) throw new ShipRefusedError(o.error || out.stderr || "agent-nexus ship failed", o.plan ? { ...o.plan, shared: o.plan.shared ?? null, others: o.plan.others ?? [] } : undefined);
+  return { ran: Array.isArray(o.ran) ? o.ran : [], url: typeof o.url === "string" ? o.url : null };
 }
 
 /** "Later": hide one item until it changes. */
@@ -2083,6 +2218,41 @@ export async function setProtectionDefault(patch: { enabled?: boolean; threshold
   return JSON.parse(await runCli([...args, "--json"]));
 }
 
+/** One tree as `worktrees --json` lists it (src/worktrees.ts in the CLI). */
+export interface WorktreeJson {
+  path: string;
+  head: string | null;
+  branch: string | null;
+  locked: boolean;
+  main: boolean;
+  maker: "nexus" | "nexus-earlier" | "claude" | "agent-config" | "other";
+  /** agent-config's answer; `unknown` without agent-config. */
+  removable: boolean | "unknown";
+  reasons: string[];
+  sessions: string[];
+  pr: { number: number; url: string; lifecycle: string; ci: string } | null;
+}
+
+export type WorktreesJson = { repository: string; verdicts: "agent-config" | "unknown"; worktrees: WorktreeJson[] }[];
+
+/** `worktrees --json`: the trees of the repositories the sessions work in. */
+export async function listWorktrees(): Promise<WorktreesJson> {
+  return JSON.parse(await runCli(["worktrees", "--json"]));
+}
+
+export interface WorktreeRemoval {
+  path: string;
+  branch: string | null;
+  removed: boolean;
+  by: "git" | "agent-config";
+  refused?: string;
+}
+
+/** `worktrees remove <path> --yes --json`: one tree, never its branch, never with force; `refused` is git's or agent-config's own words. */
+export async function removeWorktree(path: string): Promise<WorktreeRemoval> {
+  return JSON.parse(await runCli(["worktrees", "remove", path, "--yes", "--json"]));
+}
+
 /** `protection wait on|off --all --yes`: Claude Code's auto-continue for every Claude profile. */
 export async function setProtectionWaitAll(on: boolean): Promise<void> {
   await runCli(["protection", "wait", on ? "on" : "off", "--all", "--yes"]);
@@ -2170,8 +2340,14 @@ export function swarmMemberArg(m: { tool: "claude" | "codex"; model: string; eff
 }
 
 /** `swarm start …`: every member started hosted with the prompt; resolves to the swarm as stored. */
-export async function startSwarm(o: { folder: string; prompt: string; worktree: boolean; members: { tool: "claude" | "codex"; model: string; effort: string }[] }): Promise<SwarmJson> {
-  return JSON.parse(await runCli(["swarm", "start", "--cwd", o.folder, "--members", o.members.map(swarmMemberArg).join(","), "--prompt", o.prompt, ...(o.worktree ? ["--worktree"] : []), "--json"]));
+/** A flag only when the choice differs from the repository default; an inherited default sends nothing (ADR-012). */
+export function treeFlag(worktree: boolean, treeDefault = false): string[] {
+  if (worktree === treeDefault) return [];
+  return worktree ? ["--worktree"] : ["--no-worktree"];
+}
+
+export async function startSwarm(o: { folder: string; prompt: string; worktree: boolean; treeDefault?: boolean; members: { tool: "claude" | "codex"; model: string; effort: string }[] }): Promise<SwarmJson> {
+  return JSON.parse(await runCli(["swarm", "start", "--cwd", o.folder, "--members", o.members.map(swarmMemberArg).join(","), "--prompt", o.prompt, ...treeFlag(o.worktree, o.treeDefault), "--json"]));
 }
 
 /** `swarm evaluate <id> --mode M [--message TEXT]`: a new session compares the members' results; resolves to its key. */

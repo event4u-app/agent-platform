@@ -6,7 +6,7 @@
  */
 
 import type { ReactNode } from "react";
-import { CircleX, Download, Gauge, Hand, LogIn, MessageCircleQuestion, TriangleAlert } from "lucide-react";
+import { CircleX, Download, FolderGit2, Gauge, Hand, LogIn, MessageCircleQuestion, TriangleAlert } from "lucide-react";
 import { cn } from "../lib/utils.js";
 import { Act, Marker } from "./kit.js";
 
@@ -70,7 +70,7 @@ export function NeedRow({ n, top, focused, always = true, onVerb, bare }: { n: N
     <div data-need={n.id} tabIndex={focused ? -1 : undefined} className={cn("relative rounded-md px-2 outline-none", open ? "py-1.5" : "py-1", focused ? "bg-ac-raise" : "hover:bg-ac-raise")} title={open ? undefined : n.detail}>
       {focused && <Marker tone="warn" />}
       <div className="flex h-6 items-center gap-2">
-        <span className={cn("shrink-0 [&_svg]:size-3.5", warn(n) ? "text-ac-warn-text" : "text-ac-muted")}>{ICON[n.kind]}</span>
+        <span className={cn("shrink-0 [&_svg]:size-3.5", warn(n) ? "text-ac-warn-text" : "text-ac-muted")}>{n.kind === "update" && n.subject === "worktrees" ? <FolderGit2 /> : ICON[n.kind]}</span>
         <span className="min-w-0 flex-1 truncate text-[12.5px]">
           {bare && n.kind !== "ci" ? <span className="text-ac-soft">{n.what}</span> : <><span className="text-ac-text">{n.who}</span> <span className="text-ac-muted">{n.what}</span></>}
         </span>

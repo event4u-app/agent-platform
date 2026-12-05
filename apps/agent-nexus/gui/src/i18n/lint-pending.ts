@@ -4,7 +4,7 @@
 export const PENDING: Readonly<Record<string, number>> = {
   "v3/adapter/McpHost.tsx": 1,
   "v3/adapter/PrConfirm.tsx": 19,
-  "v3/adapter/V3App.tsx": 14,
+  "v3/adapter/V3App.tsx": 13,
   "v3/adapter/V3TrayApp.tsx": 1,
   "v3/adapter/chats.tsx": 5,
   "v3/adapter/slots.tsx": 7,

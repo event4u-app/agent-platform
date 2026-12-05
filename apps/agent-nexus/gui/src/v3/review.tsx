@@ -16,6 +16,7 @@ import { DiffLines } from "./chat.js";
 import { PageBody } from "./pages.js";
 import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import type { ReviewFileJson, ReviewHunkJson, ReviewScope } from "../ipc.js";
+import { t } from "../i18n/index.js";
 
 export interface ReviewActions {
   setScope: (s: ReviewScope) => void;
@@ -28,6 +29,8 @@ export interface ReviewActions {
   commit: () => void;
   /** Absent when the session already has an open PR. */
   createPr?: () => void;
+  /** Commit, push and PR in one sheet; absent where the app has no Ship. */
+  ship?: () => void;
   /** Codex only: ask the agent for a review of these changes. */
   agentReview?: () => void;
 }
@@ -399,6 +402,11 @@ export function Review({
               </div>
             )}
             <div className="flex items-center gap-2">
+              {on.ship && (
+                <Act onClick={on.ship} disabled={!ready} title={ready ? t("ship.openTip") : READING}>
+                  {t("ship.open")}
+                </Act>
+              )}
               <Act onClick={on.commit} disabled={!!locked || staged === 0} title={locked ?? (staged === 0 ? "Stage changes first" : undefined)}>
                 Commit {staged} staged…
               </Act>

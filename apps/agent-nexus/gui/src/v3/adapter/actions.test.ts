@@ -48,6 +48,7 @@ function deps(needs: NeedItem[] = [need({ id: "n1" }), need({ id: "n2", kind: "l
     continueSession: vi.fn(async () => {}),
     takeoverHosted: vi.fn(async () => {}),
     changesOp: vi.fn(async () => {}),
+    setTreeDefaultAll: vi.fn(async (_on: boolean) => {}),
     endLease: vi.fn(async () => {}),
     browserOpen: vi.fn(async () => {}),
   };
@@ -212,6 +213,13 @@ describe("dispatchV3", () => {
     expect(d.ipc.hostStart).toHaveBeenCalledWith("claude", "/r", undefined, { model: "opus", effort: "max", worktree: true });
     await dispatchV3({ type: "start", plan: { ...plan, where: "terminal", account: "side" } }, d);
     expect(d.ipc.startInTerminal).toHaveBeenCalledWith("claude", "/r", "side", { model: "opus", effort: "max", worktree: true });
+  });
+
+  it("the one-time tree offer's Turn on sets the default for every repository and reads Needs you again (2.1)", async () => {
+    const d = deps();
+    await dispatchV3({ type: "need", item: need({ id: "o", kind: "update", subject: "worktree-default", verb: "Turn on", version: "1" }) }, d);
+    expect(d.ipc.setTreeDefaultAll).toHaveBeenCalledWith(true);
+    await waitFor(() => expect(d.refresh).toHaveBeenCalled());
   });
 
   it("start: a thinking level the tool does not have is not sent; Antigravity gets no model", async () => {

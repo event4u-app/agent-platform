@@ -29,6 +29,7 @@ export const ui = {
   "ui.link.onlyCopied": "This address can only be copied — link copied",
   "ui.link.openFailed": "Could not open the link: {error}",
   "ui.link.noFolder": "This session has no folder to look into the link from",
+  "ui.chat.starting": "Starting the chat…",
   "ui.link.noAccount": "No Claude account to start the new session with",
   "ui.command.menu": "Command",
   "ui.command.run": "Run in this session",

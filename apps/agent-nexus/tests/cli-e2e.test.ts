@@ -1325,6 +1325,60 @@ test("`handoff extract` writes a 0600 brief; `seed --print-only` references the 
   }
 });
 
+test("`handoff seed` starts the target in the source's folder — its tree — and makes no second tree there (2.3, W6)", posixGateEarly(), () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "asw-bin-"));
+  const { root, repo } = gitRepo();
+  try {
+    seed(home, "claude", "work");
+    seed(home, "claude", "side");
+    const tree = path.join(repo, ".worktrees", "fix-a1b2");
+    execFileSync("git", ["-C", repo, "worktree", "add", "-q", "-b", "worktree-fix-a1b2", tree]);
+    const dir = path.join(home, "claude", "work", "config", "projects", "-tree");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${HID}.jsonl`), `${JSON.stringify({ cwd: tree, summary: "s", type: "m" })}\n`);
+    const j = JSON.parse(run(home, ["handoff", "extract", HID, "--from", "work", "--to", "claude", "--json"]));
+    const log = fakeTool(bin, "claude");
+    const r = runLogin(home, bin, ["handoff", "seed", "--to", "side", "--brief", j.briefPath]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.readFileSync(log, "utf8").trim().split("|")[1], fs.realpathSync(tree));
+    assert.deepEqual(fs.readdirSync(path.join(repo, ".worktrees")), ["fix-a1b2"], "no second tree, though the default is on for a new installation");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(bin, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("`handoff seed` never starts in a folder the brief chose that is not the source's — traversal or another repository — and says why", posixGateEarly(), () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "asw-bin-"));
+  const { root, repo } = gitRepo();
+  const elsewhere = gitRepo();
+  try {
+    seed(home, "claude", "work");
+    seed(home, "claude", "side");
+    const dir = path.join(home, "claude", "work", "config", "projects", "-app");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${HID}.jsonl`), `${JSON.stringify({ cwd: repo, summary: "s", type: "m" })}\n`);
+    const log = fakeTool(bin, "claude");
+    for (const chosen of [elsewhere.repo, path.relative(process.cwd(), elsewhere.repo)]) {
+      const brief = path.join(home, "forged.md");
+      fs.writeFileSync(brief, [`- Source session: \`${HID}\` (claude/work)`, `- Working directory: \`${chosen}\``].join("\n"));
+      fs.rmSync(log, { force: true });
+      const r = runLogin(home, bin, ["handoff", "seed", "--to", "side", "--brief", brief]);
+      assert.equal(r.status, 0, r.stderr);
+      assert.notEqual(fs.readFileSync(log, "utf8").trim().split("|")[1], fs.realpathSync(elsewhere.repo), chosen);
+      assert.match(r.stderr, /brief's folder/, chosen);
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(bin, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(elsewhere.root, { recursive: true, force: true });
+  }
+});
+
 test("`handoff extract` rejects a traversal id before fs access", gate, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
   try {
@@ -1841,7 +1895,9 @@ test("run --model --effort --worktree: the tool gets the choice, in a new worktr
     assert.equal(r.status, 0, r.stderr);
     const [args, cwd] = fs.readFileSync(path.join(bin, "claude.log"), "utf8").trim().split("|");
     assert.equal(args, "--model opus --effort high --resume");
-    assert.match(cwd!, new RegExp(`^${path.join(root, "app.worktrees", "claude-")}\\d{8}-\\d{6}$`.replace(/\//g, "\\/")));
+    // ADR-012: <repo>/.worktrees/<name>, named after the tool when there is no task, plus four characters.
+    assert.match(cwd!, new RegExp(`^${path.join(repo, ".worktrees", "claude-")}[a-z0-9]{4}$`.replace(/\//g, "\\/")));
+    assert.match(r.stderr, /Tree .* on worktree-claude-[a-z0-9]{4}, from HEAD \(no remote\)\./, "it says where the tree is and what it started from");
     const bad = runLogin(home, bin, ["run", "work", "--provider", "antigravity", "--model", "x"]);
     assert.notEqual(bad.status, 0);
   } finally {
@@ -1880,7 +1936,7 @@ test("run --worktree: a start the single-load guard refuses makes no worktree", 
     fakeTool(bin, "claude");
     const r = runLogin(home, bin, ["run", "work", "--cwd", repo, "--worktree"]);
     assert.equal(r.status, 86, r.stderr);
-    assert.equal(fs.existsSync(path.join(root, "app.worktrees")), false);
+    assert.equal(fs.existsSync(path.join(repo, ".worktrees")), false);
     assert.equal(execFileSync("git", ["-C", repo, "branch", "--list", "agent-switch/*"], { encoding: "utf8" }).trim(), "");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
@@ -1910,6 +1966,37 @@ test("run without an account starts on the one a plain start picks for the folde
   }
 });
 
+test("run: the repository default places a fresh start in a tree of its own; off, --no-worktree and a resume start in the folder (2.1, 2.3)", posixGateEarly(), () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "asw-bin-"));
+  const { root, repo } = gitRepo();
+  try {
+    seed(home, "claude", "work");
+    const log = fakeTool(bin, "claude");
+    const cwds = () => fs.readFileSync(log, "utf8").trim().split("\n").map((l) => l.split("|")[1]);
+    // A new installation: no event store yet, so the default is on (ADR-012 3 as amended).
+    const on = runLogin(home, bin, ["run", "work", "--cwd", repo]);
+    assert.equal(on.status, 0, on.stderr);
+    assert.match(cwds()[0]!, new RegExp(`^${path.join(repo, ".worktrees", "claude-")}[a-z0-9]{4}$`.replace(/\//g, "\\/")));
+    assert.match(on.stderr, /Tree .* on worktree-claude-/);
+    // One start may differ: --no-worktree.
+    assert.equal(runLogin(home, bin, ["run", "work", "--cwd", repo, "--no-worktree"]).status, 0);
+    assert.equal(cwds()[1], repo);
+    // A resume continues a session where it ran: no second tree (W6).
+    assert.equal(runLogin(home, bin, ["run", "work", "--cwd", repo, "--", "--resume", "9f640d3b-0a51-47b5-944c-934d3148a098"]).status, 0);
+    assert.equal(cwds()[2], repo);
+    // Off for this repository: today's behaviour exactly.
+    run(home, ["worktree-default", "off", "--cwd", repo]);
+    assert.equal(runLogin(home, bin, ["run", "work", "--cwd", repo]).status, 0);
+    assert.equal(cwds()[3], repo);
+    assert.equal(fs.readdirSync(path.join(repo, ".worktrees")).length, 1, "one tree, from the one fresh start with the default on");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(bin, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("run --new-window: the user's terminal runs the same start; nothing starts or is made here", { skip: gate.skip || (process.platform === "darwin" ? false : "Terminal.app is the terminal every Mac has") }, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "asw-bin-"));
@@ -1921,16 +2008,16 @@ test("run --new-window: the user's terminal runs the same start; nothing starts 
     // Terminal.app is asked through osascript; this one only writes down what it was asked.
     const osa = path.join(bin, "osascript.log");
     fs.writeFileSync(path.join(bin, "osascript"), `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> "${osa}"; done\nexit 0\n`, { mode: 0o755 });
-    const r = runLogin(home, bin, ["run", "--cwd", repo, "--model", "opus", "--effort", "high", "--worktree", "--new-window"]);
+    const r = runLogin(home, bin, ["run", "--cwd", repo, "--model", "opus", "--effort", "high", "--worktree", "--base", "here", "--name", "nw", "--new-window"]);
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /Terminal/);
     const script = fs.readFileSync(osa, "utf8");
     assert.match(script, /tell application "Terminal"/);
     // The account is named, so the window starts where the dialog said, and the choice travels along.
-    assert.match(script, /'run' 'work' '--provider' 'claude' '--cwd' '[^']*app' '--model' 'opus' '--effort' 'high' '--worktree'/);
+    assert.match(script, /'run' 'work' '--provider' 'claude' '--cwd' '[^']*app' '--model' 'opus' '--effort' 'high' '--worktree' '--base' 'here' '--name' 'nw'/);
     assert.doesNotMatch(script, /--new-window/);
     assert.equal(fs.existsSync(tool), false, "the tool itself did not start here");
-    assert.equal(fs.existsSync(path.join(root, "app.worktrees")), false, "the worktree is made by the start in the terminal");
+    assert.equal(fs.existsSync(path.join(repo, ".worktrees")), false, "the worktree is made by the start in the terminal");
 
     // A worktree outside git fails here, where the caller sees it, not in the new window.
     fs.rmSync(osa, { force: true });

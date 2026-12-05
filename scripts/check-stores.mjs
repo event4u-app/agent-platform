@@ -21,7 +21,7 @@ export const OUTSIDE = { "agent-config": "outside until its writer freeze (agent
 /** A writer calls a guard by importing it: the package, or the copy its bin/vendor.mjs writes into a product. */
 export const GUARDS = { "secret-guard": /["'`](?:@event4u\/secret-guard|(?:\.{1,2}\/)+(?:[\w-]+\/)*vendor\/secret-guard)(?:\/[^"'`]*)?["'`]/ };
 
-const ROOTS = new Set(["repo", "home", "app-data", "temp", "keychain", "none"]);
+const ROOTS = new Set(["repo", "workspace", "home", "app-data", "temp", "keychain", "none"]);
 const PRIVACY = new Set(["public", "project", "personal", "secret"]);
 const OWNERS = new Set(["user", "project", "team", "machine"]);
 const STATUS = new Set(["active", "parked", "retired"]);

@@ -100,8 +100,10 @@ function defaultBranch(cwd: string, run: PrRunner, remote: string): string | nul
   return null;
 }
 
-/** What `pr create` would do in `cwd`. */
-export function prPlan(cwd: string, run: PrRunner = runPr, opts: { base?: string; title?: string } = {}): PrPlan & { prHead: string | null } {
+/** What `pr create` would do in `cwd`. `ship` adds three things: `pendingCommit` (a commit it makes first, so no
+ *  commit ahead yet is no problem), `pushOnly` (`--no-pr`: the push target alone, no base, GitHub or gh check) and
+ *  `branchAs` (the name the branch gets before its first push). */
+export function prPlan(cwd: string, run: PrRunner = runPr, opts: { base?: string; title?: string; pendingCommit?: boolean; pushOnly?: boolean; branchAs?: string } = {}): PrPlan & { prHead: string | null } {
   const cfg = (key: string) => line(run("git", cwd, ["config", "--get", key]).out);
   const b = run("git", cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
   const branch = b.ok && line(b.out) ? line(b.out) : null;
@@ -113,7 +115,7 @@ export function prPlan(cwd: string, run: PrRunner = runPr, opts: { base?: string
   const remote = (branch && cfg(`branch.${branch}.pushRemote`)) || cfg("remote.pushDefault") || baseRemote;
   const mode = cfg("push.default") || "simple";
   // Like `git push`: "upstream" sends the branch to the ref it tracks; every other mode to its own name.
-  const ref = !branch ? null : (mode === "upstream" || mode === "tracking") && upMerge && remote === upRemote ? upMerge : `refs/heads/${branch}`;
+  const ref = !branch ? null : (mode === "upstream" || mode === "tracking") && upMerge && remote === upRemote ? upMerge : `refs/heads/${opts.branchAs ?? branch}`;
   const name = ref ? short(ref) : null;
   const upstream = upRemote && upMerge ? `${upRemote}/${short(upMerge)}` : null;
   const bases = run("git", cwd, ["for-each-ref", "--format=%(refname)", `refs/remotes/${baseRemote}/`])
@@ -141,12 +143,13 @@ export function prPlan(cwd: string, run: PrRunner = runPr, opts: { base?: string
   const plan = { branch, head, base, baseRemote, bases, remote, ref, pushUrl, repo, upstream, setsUpstream: !upMerge, ahead, title, uncommitted, existing: null as PrPlan["existing"], problem: null as PrPlan["problem"], prHead };
   const problem = (message: string, fix: string) => ({ ...plan, problem: { message, fix } });
   if (!branch) return problem("HEAD is on no branch", "check out a branch first");
-  if (!head) return problem(`${branch} has no commits`, "commit the changes first");
+  if (!head && !opts.pendingCommit) return problem(`${branch} has no commits`, "commit the changes first");
   for (const r of new Set([baseRemote, remote])) if (!run("git", cwd, ["remote", "get-url", r]).ok) return problem(`the repository has no remote ${r}`, `git remote add ${r} <url>`);
+  if (opts.pushOnly) return name === base && remote === baseRemote ? problem(`the session is on ${base}, the main line`, "start a branch for the change first") : plan;
   if (!base) return problem(`no main line was found on ${baseRemote}`, "pass --base <branch>");
   if (name === base && remote === baseRemote) return problem(`the session is on ${base}, the branch a PR would go into`, "start a branch for the change first");
   if (!baseRef) return problem(`${base} is not a branch on ${baseRemote}`, `git fetch ${baseRemote}, or pick another base`);
-  if (ahead === 0) return problem(`there are no commits ahead of ${base}`, "commit the changes first, then create the PR");
+  if (ahead === 0 && !opts.pendingCommit) return problem(`there are no commits ahead of ${base}`, "commit the changes first, then create the PR");
   for (const [r, parsed, url] of [[baseRemote, baseRepo, cfg(`remote.${baseRemote}.url`)], [remote, pushRepo, pushRaw]] as const) if (!parsed) return problem(`the remote ${r} is not on GitHub (${url || "no URL"})`, "Create PR works with GitHub remotes; open the PR on your host's site");
   // The tracking ref can outlive the branch: ask the remote itself, before anything is pushed.
   const there = run("git", cwd, ["ls-remote", "--heads", baseRemote, `refs/heads/${base}`]);

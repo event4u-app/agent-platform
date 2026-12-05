@@ -157,3 +157,8 @@ test("every store of the real manifests names a delete path, none says none toda
     assert.deepEqual(m.stores.filter((s) => !s.delete_path || /none today/i.test(s.delete_path)).map((s) => s.name), [], p);
   }
 });
+
+test("a workspace store lives in the person's repository, so the tracked-path check is not run against this one", () => {
+  assert.deepEqual(kinds({}, [{ ...ROW, root: "workspace" }]), []);
+  assert.deepEqual(kinds({}, [{ ...ROW, root: "repo" }]), ["tracked-private"]);
+});

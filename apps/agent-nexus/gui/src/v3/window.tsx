@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils.js";
-import { Activity, Network, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
+import { Activity, FolderGit2, Network, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
 import { Button, IconButton } from "../ui/Button.js";
 import { Kbd } from "../ui/Typography.js";
 import type { ActivityEvent, IdentityColor, ToolEntry } from "../vm/types.js";
@@ -141,6 +141,8 @@ export interface V3Slots {
   board?: (key: string, focus?: string, onSession?: () => void) => ReactNode;
   /** The Swarms page (owner, 2026-12-02): it reads and compares swarms itself. Absent: no Swarms page and no New swarm view. */
   swarms?: (nav: { onNew: () => void; open: (key: string) => void; exists: (key: string) => boolean }) => ReactNode;
+  /** The Worktrees page (road-to-a-tree-of-its-own-and-one-step-to-ship 4.4): it reads and removes trees itself. Absent: no Worktrees page. */
+  worktrees?: (nav: { open: (key: string) => void }) => ReactNode;
   /** The 2.11 settings screens v3 keeps, by section. */
   /** `nav.accountsPools` opens Accounts › pools from a settings section. */
   settings: (section: SettingsSection, nav: { accountsPools: () => void }) => ReactNode;
@@ -173,7 +175,7 @@ export type V3Action =
   | { type: "set-model"; key: string; model: string }
   | { type: "set-thinking"; key: string; level: string }
   | { type: "blocker"; key: string }
-  | { type: "create-pr" | "open-pr" | "review" | "commit"; key: string }
+  | { type: "create-pr" | "open-pr" | "review" | "commit" | "ship"; key: string }
   /** The Changes window's toolbar, Shelf and Stash (owner, 2026-11-27). */
   | ({ type: "changes"; key: string } & ChangesOp)
   | { type: "account"; op: "add" | "refresh" | "use" | "sign-in" | "terminal" | "more"; key?: string }
@@ -211,6 +213,12 @@ const PAGE_TAB: Record<PageId | "sessions-table", { label: string; icon: ReactNo
   arenas: { label: "Arenas", icon: <Swords className="size-3.5" /> },
   councils: { label: "Councils", icon: <Users className="size-3.5" /> },
   panels: { label: "Panels", icon: <Gavel className="size-3.5" /> },
+  worktrees: {
+    get label() {
+      return t("worktrees.stripe");
+    },
+    icon: <FolderGit2 className="size-3.5" />,
+  },
   // Read when drawn, so a language switch reaches the tab too.
   swarms: {
     get label() {
@@ -678,6 +686,10 @@ export function V3Window({
   };
   const onVerb = (n: NeedItem) => {
     if (n.kind === "limit" || n.kind === "pace") setOverlay({ decide: n.subject });
+    // "N trees can go" (CLI `needs`, subject `worktrees`) opens the Worktrees page; a tool update the Tools page.
+    else if (n.kind === "update" && n.subject === "worktrees" && slots.worktrees) openPage("worktrees");
+    // The one-time offer of a tree of its own for new sessions (CLI `needs`, subject `worktree-default`): Turn on acts.
+    else if (n.kind === "update" && n.subject === "worktree-default") act({ type: "need", item: n });
     else if (n.kind === "update") openPage("tools");
     else if ((n.kind === "approval" || n.kind === "question") && data.bar(n.subject)?.hosted) openSession(n.subject);
     else act({ type: "need", item: n });
@@ -763,6 +775,7 @@ export function V3Window({
     // 8.6: the table in the sidebar's order (its sort), ended sessions after it.
     if (p === "sessions-table") return <AllSessionsPage key={tableTab.n} status={tableTab.status} sessions={data.table} order={sortLive(data.sessions, sortBy, lastActiveOf).map((row) => row.key)} group={tableGroup ?? (groupBy === "project" ? "project" : "none")} onGroup={setTableGroup} nowMs={data.nowMs} onOpen={openSession} batch={batch} />;
     if (p === "tools") return slots.tools;
+    if (p === "worktrees") return slots.worktrees?.({ open: openSession }) ?? null;
     if (p === "swarms") return slots.swarms?.({ onNew: () => (setNewMode("swarm"), setOverlay("new")), open: openSession, exists: (key) => data.sessions.some((r) => r.key === key) }) ?? null;
     if (p === "live") return <LivePage sessions={data.sessions} bar={data.bar} runs={runs} nowMs={data.nowMs} onOpen={openSession} read={slots.conversation} />;
     if (p === "arenas" || p === "councils" || p === "panels") return <RunsPage key={p} kind={RUN_KIND[p]} rows={runs} onOpen={(id, r) => (id.startsWith("board:") ? openBoard?.(id) : openSession(r.sessionKey))} />;
@@ -961,7 +974,7 @@ export function V3Window({
               ) : null
             }
             accountWhy={moveWhy(activeSession)}
-            on={{ view: (view) => act({ type: "view", key: activeSession, view }), account: () => openMove(activeSession), model: (x) => setOverlay((o) => (o && typeof o === "object" && "chip" in o && o.chip === "model" ? null : { model: activeSession, x, chip: "model" })), thinking: (x) => setOverlay((o) => (o && typeof o === "object" && "chip" in o && o.chip === "thinking" ? null : { model: activeSession, x, chip: "thinking" })), menu: (el, moved) => setOverlay((o) => (o && typeof o === "object" && "menu" in o ? null : { menu: activeSession, at: anchorUnder(el), moved })) }}
+            on={{ view: (view) => act({ type: "view", key: activeSession, view }), account: () => openMove(activeSession), model: (x) => setOverlay((o) => (o && typeof o === "object" && "chip" in o && o.chip === "model" ? null : { model: activeSession, x, chip: "model" })), thinking: (x) => setOverlay((o) => (o && typeof o === "object" && "chip" in o && o.chip === "thinking" ? null : { model: activeSession, x, chip: "thinking" })), menu: (el, moved) => setOverlay((o) => (o && typeof o === "object" && "menu" in o ? null : { menu: activeSession, at: anchorUnder(el), moved })), ship: bar.repo ? () => act({ type: "ship", key: activeSession }) : undefined }}
           />
           {engineBanner}
           <HintStrip
@@ -1224,6 +1237,7 @@ export function V3Window({
         onClose={() => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }))}
         onChange={(plan) => act({ type: "start-draft", plan })}
         onStart={(plan) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start", plan }))}
+        onJoin={(key) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), openSession(key))}
         {...(slots.swarms ? { swarm: { onStart: (swarm: SwarmStart) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), act({ type: "swarm-start", swarm }), openPage("swarms")) } } : {})}
       />
     ) : decision ? (
@@ -1386,6 +1400,7 @@ export function V3Window({
       historyOpen={overlay === "history"}
       running={runningCounts(runs)}
       swarms={!!slots.swarms}
+      worktrees={!!slots.worktrees}
       working={liveOrder(data.sessions).filter((s) => statusGroup(s) === "Running").length}
       activePage={active?.startsWith("page:") ? active.slice(5) : null}
       onPageMenu={(id, at) => setOverlay({ pageMenu: id, ...shellPoint(at) })}

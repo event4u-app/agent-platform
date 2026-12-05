@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useState, type ReactNode } from "react";
-import { Activity, Archive, Bell, CalendarCheck, FileDiff, History, Inbox, Layers, Library, ListTree, Network, PanelLeft, Plus, Search, Settings, Swords, TriangleAlert, Users, Gavel, Wrench } from "lucide-react";
+import { Activity, Archive, Bell, CalendarCheck, FileDiff, FolderGit2, History, Inbox, Layers, Library, ListTree, Network, PanelLeft, Plus, Search, Settings, Swords, TriangleAlert, Users, Gavel, Wrench } from "lucide-react";
 import type { RunKind } from "./runs.js";
 import { cn } from "../lib/utils.js";
 import { AppLogo } from "../ui/AppLogo.js";
@@ -184,12 +184,14 @@ export function Stripe({
 }
 
 /** Left stripe: Sessions is the tool window; the rest open as page tabs. */
-export function leftItems(needsYouHidden: boolean, running: Record<RunKind, number> = { arena: 0, council: 0, panel: 0 }, working = 0, swarms = false): StripeItem[] {
+export function leftItems(needsYouHidden: boolean, running: Record<RunKind, number> = { arena: 0, council: 0, panel: 0 }, working = 0, swarms = false, worktrees = false): StripeItem[] {
   return [
     { id: "sessions", label: "Sessions  ⌘B", icon: <ListTree />, dot: needsYouHidden },
     { id: "library", label: "Library", icon: <Library /> },
     { id: "accounts", label: "Accounts", icon: <Layers /> },
     { id: "tools", label: "Tools", icon: <Wrench /> },
+    // The trees of the sessions' repositories (road-to-a-tree-of-its-own-and-one-step-to-ship 4.4).
+    ...(worktrees ? [{ id: "worktrees", label: t("worktrees.stripe"), icon: <FolderGit2 /> }] : []),
     // Ended sessions, one click from anywhere (owner, 2026-11-25): All sessions on that tab; no count.
     { id: "last-7-days", label: "Last 7 days", icon: <CalendarCheck />, gap: true },
     { id: "older", label: "Older", icon: <Archive /> },
@@ -214,7 +216,7 @@ export function rightItems(blocker: boolean, changesNote: string | null = null):
 }
 
 export type RightWindow = "summary" | "changes" | "children";
-export type PageId = "library" | "accounts" | "tools" | "settings" | "live" | "arenas" | "councils" | "panels" | "swarms";
+export type PageId = "library" | "accounts" | "tools" | "settings" | "live" | "arenas" | "councils" | "panels" | "swarms" | "worktrees";
 
 /**
  * Which tool windows are open. The Sessions window shows by default; clicking
@@ -259,6 +261,7 @@ export function Shell({
   running,
   working,
   swarms,
+  worktrees,
   activePage,
   onPageMenu,
   status,
@@ -287,6 +290,8 @@ export function Shell({
   working?: number;
   /** The Swarms page exists: its stripe button shows. */
   swarms?: boolean;
+  /** The Worktrees page exists: its stripe button shows. */
+  worktrees?: boolean;
   /** The page tab in front, so its stripe button reads as pressed. */
   activePage?: string | null;
   /** Right click on a left-stripe page button (or on Settings): Open, Open in new tab. */
@@ -301,7 +306,7 @@ export function Shell({
     <div data-v3-shell className="relative flex h-full min-h-0 flex-col bg-ac-frame">
       <TitleBar health={health} inbox={frame.sessionsShown ? null : inbox} inboxOpen={inboxOpen} notifications={inbox.count} historyOpen={historyOpen} onSettingsMenu={onPageMenu && ((at) => onPageMenu("settings", at))} {...actions} />
       <div className={cn("flex min-h-0 flex-1", !status && "pb-1.5")}>
-        <Stripe side="left" items={leftItems(!frame.sessionsShown && needsYou, running, working, swarms)} active={[...(frame.sessionsShown ? ["sessions"] : []), ...(activePage && ["live", "swarms", "arenas", "councils", "panels"].includes(activePage) ? [activePage] : [])]} onSelect={frame.selectLeft} onMenu={onPageMenu} />
+        <Stripe side="left" items={leftItems(!frame.sessionsShown && needsYou, running, working, swarms, worktrees)} active={[...(frame.sessionsShown ? ["sessions"] : []), ...(activePage && ["live", "swarms", "worktrees", "arenas", "councils", "panels"].includes(activePage) ? [activePage] : [])]} onSelect={frame.selectLeft} onMenu={onPageMenu} />
         {/* The gap runs between the islands only: the stripes keep their icons as close to them as before. */}
         <div className="flex min-h-0 min-w-0 flex-1 gap-1.5">
           {frame.sessionsShown && <Island>{sessionsWindow}</Island>}

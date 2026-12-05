@@ -33,6 +33,8 @@ export interface SwarmMemberPlan {
 export interface SwarmStart {
   folder: string;
   worktree: boolean;
+  /** The repository default the dialog showed: unticked where it is on starts the members in the folder (`--no-worktree`). */
+  treeDefault?: boolean;
   prompt: string;
   members: SwarmMemberPlan[];
 }

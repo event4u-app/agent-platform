@@ -24,7 +24,7 @@ import type { BarSession, ModelChoices } from "../workbench.js";
 import { modelLabel } from "../model-label.js";
 import { t } from "../../i18n/index.js";
 import { shortAge } from "../../ui/format.js";
-import { choiceFlags, type StartChoice } from "../../ipc.js";
+import { choiceFlags, type StartChoice, type TreeDefaultJson } from "../../ipc.js";
 import { type RememberedStart } from "../../settings-store.js";
 import { answeredElsewhere, cliAccount, requestKind } from "../../vm/switch-requests.js";
 import { parsePr, type HistoryRow, type PrFacts } from "./feeds.js";
@@ -62,6 +62,8 @@ export interface AdapterEnv {
   /** Where a plain start in the plan's folder would go and why (`dir --json`); null until read.
    *  `for` names the tool and folder it was read for: a route read for another one is ignored. */
   route?: { profile: string | null; why: string[]; blocked?: string; ask?: string[]; for?: { tool: string; folder: string } } | null;
+  /** `worktree-default status` for the New-session dialog's folder, tagged with that folder; null until read. */
+  tree?: (TreeDefaultJson & { for: string }) | null;
   /** The New-session plan as the dialog has it now; the facts follow it. Absent: `plan`. */
   draft?: NewSessionPlan | null;
   /** The user's home folder, for a typed `~/…` folder; null until read. */
@@ -749,6 +751,8 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     // What the start passes: the account chosen here, else none — the CLI routes, as the box shows.
     command: startCommand(live, live.account ?? (ask ? "ask" : null)),
     nowMs: now,
+    // Read for this folder only: another folder's default never shows here.
+    ...(env.tree && env.tree.for === live.folder ? { tree: { on: env.tree.on, source: env.tree.source, git: env.tree.git }, shared: env.tree.shared } : {}),
   };
 
   const health: V3Data["health"] =
@@ -935,7 +939,9 @@ export function startChoice(p: NewSessionPlan): StartChoice {
   return {
     ...(p.model && p.tool !== "antigravity" ? { model: p.model } : {}),
     ...(THINKING_LEVELS[p.tool].includes(p.thinking) ? { effort: p.thinking } : {}),
-    ...(p.worktree ? { worktree: true } : {}),
+    // Only a choice that differs from the repository default it showed is sent; left at the default, nothing is,
+    // and the CLI places the start itself (a folder that is a tree already stays the one: ADR-012 6).
+    ...(p.treeDefault !== undefined && p.worktree === p.treeDefault ? {} : p.worktree ? { worktree: true } : p.treeDefault ? { noWorktree: true } : {}),
   };
 }
 
