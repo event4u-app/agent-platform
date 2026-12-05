@@ -66,6 +66,60 @@ export function guardWrite(store: string, text: string, opts: GuardOptions = {})
     };
 }
 
+/** What a redacted value is replaced with. */
+export const REDACTED = '[redacted]';
+
+/** The text an automated writer may store, and what was taken out of it. */
+export interface Redaction {
+    readonly store: string;
+    readonly text: string;
+    readonly findings: readonly RefusedFinding[];
+    /** True when value-level redaction left a finding and the whole text was replaced. */
+    readonly whole: boolean;
+}
+
+const VALUE_END = /[\s"'`,;)}\]>]/;
+
+/**
+ * For a writer that cannot refuse (hooks, logs, events; privacy D7/D9): each
+ * finding's value is replaced with {@link REDACTED}, from its column to the
+ * next delimiter, a PEM block through its END line. The result is scanned
+ * again; if anything is still found, the whole text becomes
+ * `[redacted: <store>]`, so the store never receives what the guard found.
+ */
+export function redactForWrite(store: string, text: string, opts: GuardOptions = {}): Redaction {
+    const first = guardWrite(store, text, opts);
+    if (first.ok) {
+        return { store, text, findings: [], whole: false };
+    }
+    const lines = text.split('\n');
+    const order = [...first.findings].sort((a, b) => b.line - a.line || b.column - a.column);
+    for (const f of order) {
+        const i = f.line - 1;
+        const line = lines[i];
+        if (line === undefined) continue;
+        if (/pem|private-key/.test(f.rule) || /pem|private-key/.test(f.kind)) {
+            let end = i;
+            while (end < lines.length - 1 && !/-----END [A-Z ]*-----/.test(lines[end] ?? '')) end++;
+            const head = line.slice(0, Math.max(0, f.column - 1));
+            const last = lines[end] ?? '';
+            const marker = /-----END [A-Z ]*-----/.exec(last);
+            const tail = marker ? last.slice(marker.index + marker[0].length) : '';
+            lines.splice(i, end - i + 1, head + REDACTED + tail);
+            continue;
+        }
+        const start = Math.max(0, f.column - 1);
+        const rest = line.slice(start);
+        const stop = rest.search(VALUE_END);
+        lines[i] = line.slice(0, start) + REDACTED + (stop < 0 ? '' : rest.slice(stop));
+    }
+    const out = lines.join('\n');
+    if (!guardWrite(store, out, opts).ok) {
+        return { store, text: `[redacted: ${store}]`, findings: first.findings, whole: true };
+    }
+    return { store, text: out, findings: first.findings, whole: false };
+}
+
 function refusal(store: string, reason: RefusalReason): GuardRefusal {
     return { ok: false, store, reason, findings: [] };
 }

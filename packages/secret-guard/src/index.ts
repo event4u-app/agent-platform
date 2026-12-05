@@ -9,5 +9,8 @@ export {
     type WriteGuard,
     describeRefusal,
     guardWrite,
+    REDACTED,
+    type Redaction,
+    redactForWrite,
     requireGuard,
 } from './guard.ts';

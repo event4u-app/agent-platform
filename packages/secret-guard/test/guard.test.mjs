@@ -90,3 +90,29 @@ test("describeRefusal names store, reason and categories", () => {
   const leak = corpus.find((f) => f.name === "db-url-postgres").text;
   assert.equal(describeRefusal(guardWrite("mail.settings", leak)), "write to mail.settings refused: secret-found (db-connection-uri)");
 });
+
+// An automated writer stores the redacted text (privacy D7/D9): no fixture the
+// guard refuses leaves anything the guard still finds, and clean text passes
+// unchanged.
+import { REDACTED, redactForWrite } from "../src/index.ts";
+
+for (const f of corpus.filter((c) => c.expect === "found" && !limits.has(c.name))) {
+  test(`found/${f.name}: redacted text passes the guard and keeps its surroundings`, () => {
+    const wrapped = `before ${f.text} after`;
+    const r = redactForWrite("hook.events", wrapped);
+    assert.equal(guardWrite("hook.events", r.text).ok, true, r.text.slice(0, 0));
+    assert.ok(r.findings.length > 0);
+    assert.ok(r.text.includes(REDACTED) || r.whole);
+    if (!r.whole) assert.ok(r.text.startsWith("before ") && r.text.endsWith(" after"));
+    for (const finding of r.findings) assert.equal(finding.masked, "<masked>");
+  });
+}
+
+test("clean text passes redaction unchanged", () => {
+  for (const f of corpus.filter((c) => c.expect === "clean")) assert.deepEqual(redactForWrite("s", f.text), { store: "s", text: f.text, findings: [], whole: false });
+});
+
+test("a value is cut at its delimiter and the rest of the line stays", () => {
+  const pat = ["gh", "p_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("");
+  assert.equal(redactForWrite("s", `token="${pat}", next`).text, `token="${REDACTED}", next`);
+});
