@@ -12,7 +12,7 @@
     "build": "pnpm --filter \"./apps/*\" --filter \"./packages/*\" --if-present run build",
     "build:all": "nx run-many -t build",
     "test": "node --test tests/*.test.mjs && node scripts/test-isolated.mjs -- pnpm --filter \"./apps/*\" --filter \"./packages/*\" --workspace-concurrency=1 --if-present run test",
-    "test:contract": "node scripts/test-isolated.mjs -- node --test tests/contract/agent-config-link.test.mjs tests/contract/approved-move.test.mjs tests/contract/one-writer.test.mjs tests/contract/replace-roundtrip.test.mjs",
+    "test:contract": "node scripts/test-isolated.mjs -- node --test tests/contract/agent-config-link.test.mjs tests/contract/approved-move.test.mjs tests/contract/one-writer.test.mjs tests/contract/replace-roundtrip.test.mjs tests/contract/privacy-profiles.test.mjs tests/contract/privacy-session-text.test.mjs tests/contract/privacy-two-person.test.mjs",
     "nx:graph": "node scripts/nx-graph.mjs --write"
   },
   "devDependencies": {
