@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DAEMON = pathToFileURL(path.resolve(HERE, "../src/daemon.js")).href;
+const GUARD = pathToFileURL(path.resolve(HERE, "../src/store-guard.js")).href;
 const CORPUS = path.resolve(HERE, "../../../../tests/fixtures/secrets");
 const GOOGLE = /AIza\w+/.exec(fs.readFileSync(path.join(CORPUS, "found", "google-api-key.txt"), "utf8").split("{{cut}}").join(""))![0];
 const NEEDLE = "fakefixturenotareal";
@@ -80,4 +81,48 @@ test("daemon output: a stray print on stdout or stderr reaches no file under the
   } finally {
     fs.rmSync(r.root, { recursive: true, force: true });
   }
+});
+
+test("daemon output: a credential split across two writes is redacted as one line; a last line without a newline still arrives", () => {
+  const r = daemonProcess(`process.stdout.write("split " + T.slice(0, 12));\nprocess.stdout.write(T.slice(12) + " end\\n");\nprocess.stderr.write("err " + T.slice(0, 9));\nprocess.stderr.write(T.slice(9) + "\\n");\nprocess.stdout.write("last words");`);
+  try {
+    assert.equal(r.status, 0);
+    assert.match(r.log, /split \[redacted\] end/);
+    assert.match(r.log, /err \[redacted\]/);
+    assert.match(r.log, /last words/, "a buffered line is flushed when the process exits");
+    assert.deepEqual(holding(r.root), []);
+  } finally {
+    fs.rmSync(r.root, { recursive: true, force: true });
+  }
+});
+
+test("daemon output: while the credential check is broken, a line is withheld, not held in quarantine", () => {
+  const r = daemonProcess(`const { setGuardForTests } = await import(${JSON.stringify(GUARD)});\nsetGuardForTests(() => { throw new Error("broken"); });\nconsole.log("stray " + T);\nconsole.error("warn " + T);`);
+  try {
+    assert.equal(r.status, 0);
+    assert.match(r.log, /\[daemon\] output withheld: the credential check is not working/);
+    assert.ok(!r.log.includes("stray"), "the text itself is not written");
+    assert.deepEqual(holding(r.root), [], "the credential is in no file, quarantine included");
+    assert.ok(!fs.existsSync(path.join(r.root, "guard", "quarantine")), "nothing is held: daemon output has no replay");
+  } finally {
+    fs.rmSync(r.root, { recursive: true, force: true });
+  }
+});
+
+test("the daemon's own log lines are withheld, not held in quarantine, while the credential check is broken", async () => {
+  const { guardDaemonLine, DAEMON_OUTPUT_WITHHELD } = await import("../src/daemon.js");
+  const sg = await import("../src/store-guard.js");
+  const { guardWrite } = await import("../src/vendor/secret-guard/index.js");
+  sg.setGuardForTests(() => {
+    throw new Error("boom");
+  });
+  try {
+    assert.equal(guardDaemonLine("switched to work"), DAEMON_OUTPUT_WITHHELD);
+    assert.equal(sg.quarantineState().total, 0);
+  } finally {
+    sg.setGuardForTests(guardWrite);
+  }
+  assert.equal(guardDaemonLine("switched to work"), "switched to work");
+  const pat = ["gh", "p_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("");
+  assert.ok(!guardDaemonLine(`poll ${pat}`).includes(pat));
 });

@@ -545,6 +545,22 @@ fn redact_tail(s: &str) -> String {
             rest = tail;
             if sep {
                 out.push_str(seg);
+                // A quoted value after a secret-named key may hold spaces:
+                // everything up to its closing quote (or the line's end) goes.
+                if secret_next {
+                    if let Some(q) = seg.chars().last().filter(|c| matches!(c, '"' | '\'' | '`')) {
+                        if seg.matches(q).count() % 2 == 1 {
+                            let body = rest.trim_end_matches('\n');
+                            let close = body.find(q).unwrap_or(body.len());
+                            if close > 0 {
+                                out.push_str(REDACTED);
+                            }
+                            rest = &rest[close..];
+                            secret_next = false;
+                            prev.clear();
+                        }
+                    }
+                }
                 continue;
             }
             if secret_next {
@@ -1389,6 +1405,35 @@ mod stderr_tail_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_quoted_value_after_a_secret_named_key_is_masked_whole() {
+        for line in [
+            "password=\"blue bicycle seven\" then",
+            "password='blue bicycle seven' then",
+            "\"password\": \"blue bicycle seven\", then",
+            "api_key = `blue bicycle seven` then",
+            "--password \"blue bicycle seven\" then",
+        ] {
+            let got = redact_tail(line);
+            for word in ["blue", "bicycle", "seven"] {
+                assert!(!got.contains(word), "`{word}` survived in {got}");
+            }
+            assert!(
+                got.ends_with(" then"),
+                "the text after the quoted value stays: {got}"
+            );
+        }
+        let open = redact_tail("token=\"blue bicycle\nnext line\n");
+        assert!(
+            !open.contains("blue") && !open.contains("bicycle"),
+            "{open}"
+        );
+        assert!(
+            open.ends_with("next line\n"),
+            "an unclosed quote masks to the end of its line only: {open}"
+        );
     }
 
     #[test]

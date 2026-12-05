@@ -201,15 +201,19 @@ export function readTranscriptImage(file: string, messageId: string, index: numb
 /** Fields that name or link an event, never text from the transcript. */
 const EVENT_REFS = new Set(["t", "id", "toolId", "parentToolId", "agentId", "kind", "role", "decision", "at", "resetsAt"]);
 
-/** Every text of the events with token-shaped strings masked, as `sessions preview` shows a turn; ids and links untouched. Pure. */
+/**
+ * Every text of the events with token-shaped strings masked, as `sessions preview` shows a turn. Only
+ * the event's own reference fields (its top level) stay untouched; below it, a field named like one
+ * (a tool input's `id`) is transcript text, and so is every object key. Pure.
+ */
 export function redactEvents(events: readonly AsEvent[]): AsEvent[] {
-  const walk = (v: unknown, key?: string): unknown => {
-    if (typeof v === "string") return key !== undefined && EVENT_REFS.has(key) ? v : redactSecrets(v);
-    if (Array.isArray(v)) return v.map((x) => walk(x));
-    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k)]));
+  const walk = (v: unknown): unknown => {
+    if (typeof v === "string") return redactSecrets(v);
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [redactSecrets(k), walk(x)]));
     return v;
   };
-  return events.map((e) => walk(e) as AsEvent);
+  return events.map((e) => Object.fromEntries(Object.entries(e).map(([k, x]) => [k, EVENT_REFS.has(k) && typeof x === "string" ? x : walk(x)])) as AsEvent);
 }
 
 export async function cmdTimeline(arg: string | undefined, flags: Record<string, string | boolean>): Promise<void> {

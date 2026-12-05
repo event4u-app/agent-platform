@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(HERE, "../../dist/index.js");
@@ -41,9 +41,15 @@ function plantHome(): { home: string; fakeHome: string; transcript: string; sett
   return { home, fakeHome, transcript, settings };
 }
 
-function runImport(home: string, fakeHome: string, extra: string[] = []) {
+function runImport(home: string, fakeHome: string, extra: string[] = [], nodeFlags: string[] = []) {
   const env = { ...process.env, AGENT_SWITCH_HOME: home, HOME: fakeHome, USERPROFILE: fakeHome };
-  return spawnSync("node", [CLI, "import", "imp", ...extra], { env, encoding: "utf8" });
+  return spawnSync("node", [...nodeFlags, CLI, "import", "imp", ...extra], { env, encoding: "utf8" });
+}
+
+/** The profile's settings.json, parsed; undefined when the import left none. */
+function profileSettings(home: string): Record<string, unknown> | undefined {
+  const cfg = filesUnder(home).find((f) => f.endsWith(path.join("imp", "config", "settings.json")));
+  return cfg ? JSON.parse(fs.readFileSync(cfg, "utf8")) : undefined;
 }
 
 test("import: a settings env token stays in ~/.claude, transcripts copy unchanged, the left-behind keys are named", gate, () => {
@@ -89,21 +95,55 @@ test("import --json names the left-behind keys, never their values", gate, () =>
   }
 });
 
-test("import: a symlinked ~/.claude/settings.json is not rewritten through the link", gate, () => {
+test("import: a symlinked ~/.claude/settings.json is not rewritten through the link", gate, (t) => {
   const { home, fakeHome, settings } = plantHome();
   const dotfiles = fs.mkdtempSync(path.join(os.tmpdir(), "anx-import-env-dot-"));
   try {
     const real = path.join(dotfiles, "settings.json");
     fs.renameSync(settings, real);
-    fs.symlinkSync(real, settings);
+    try {
+      fs.symlinkSync(real, settings);
+    } catch (err) {
+      // Windows without the symlink privilege (or developer mode) refuses; POSIX always runs this.
+      if (process.platform === "win32" && (err as NodeJS.ErrnoException).code === "EPERM") return t.skip("creating a symlink needs a privilege this Windows account lacks");
+      throw err;
+    }
     const before = fs.readFileSync(real, "utf8");
     const r = runImport(home, fakeHome);
     assert.equal(r.status, 0, r.stderr);
     assert.equal(fs.readFileSync(real, "utf8"), before, "the owner's own settings file is untouched");
     for (const f of filesUnder(home)) assert.ok(!fs.readFileSync(f, "utf8").includes(TOKEN), `token copied into ${f}`);
+    const copied = profileSettings(home);
+    assert.ok(copied, "the profile has its own settings.json, filtered, not dropped");
+    assert.equal(copied!.model, "opus", "ordinary settings travel through the link");
+    assert.deepEqual(copied!.env, { MAX_THINKING_TOKENS: "8000" });
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(fakeHome, { recursive: true, force: true });
     fs.rmSync(dotfiles, { recursive: true, force: true });
+  }
+});
+
+test("import: interrupted right after the copy, the profile holds no plaintext token", gate, () => {
+  const { home, fakeHome } = plantHome();
+  // Stands in for a kill between the copy and anything after it: the process ends as the copy returns.
+  const preload = path.join(home, "interrupt-after-copy.mjs");
+  fs.writeFileSync(
+    preload,
+    `import { createRequire, syncBuiltinESMExports } from "node:module";
+const fs = createRequire(import.meta.url)("node:fs");
+const cp = fs.cpSync;
+fs.cpSync = (...a) => { cp(...a); process.exit(137); };
+syncBuiltinESMExports();
+`,
+  );
+  try {
+    const r = runImport(home, fakeHome, [], ["--import", pathToFileURL(preload).href]);
+    assert.equal(r.status, 137, `the interruption happened (stderr: ${r.stderr})`);
+    assert.ok(filesUnder(home).some((f) => f.endsWith(path.join("projects", "-work-repo", "abc.jsonl"))), "positive control: the copy ran");
+    for (const f of filesUnder(home)) assert.ok(!fs.readFileSync(f, "utf8").includes(TOKEN), `token copied into ${f}`);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(fakeHome, { recursive: true, force: true });
   }
 });

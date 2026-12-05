@@ -89,6 +89,8 @@ interface Case {
   run: (text: string, dir: string) => unknown;
   /** An automated writer whose caller needs the result: with the guard down it throws instead of writing. */
   throwsWhenHeld?: boolean;
+  /** Output with no replay (daemon.log): with the guard down the line is withheld and held nowhere. */
+  withheldWhenDown?: boolean;
 }
 
 function councilTable(): string {
@@ -227,6 +229,7 @@ const CASES: Case[] = [
   {
     store: "daemon-log",
     kind: "auto",
+    withheldWhenDown: true,
     plant: GOOGLE,
     needle: NEEDLE,
     // The service manager redirects the daemon's stdout into daemon.log; here the redirect is a file in a temp folder.
@@ -264,14 +267,15 @@ for (const c of CASES) {
     assert.deepEqual(holding([ROOT, dir].filter(Boolean), c.needle), []);
   });
 
-  test(`${c.store}: with the guard gone the write is ${c.kind === "person" ? "refused" : "held in quarantine"}`, async () => {
+  test(`${c.store}: with the guard gone the write is ${c.kind === "person" ? "refused" : c.withheldWhenDown ? "withheld" : "held in quarantine"}`, async () => {
     const dir = await prepared(c);
     setGuardForTests(null);
     if (c.kind === "person") await assert.rejects(async () => c.run(c.plant, dir), refused(/guard-missing: the credential check is not working, so nothing was saved/, c.needle));
     else if (c.throwsWhenHeld) await assert.rejects(async () => c.run(c.plant, dir), /not working/);
     else await c.run(c.plant, dir);
     assert.deepEqual(holding([ROOT, dir].filter(Boolean), c.needle, true), [], "nothing outside the quarantine");
-    if (c.kind === "auto") assert.ok(quarantineState().total >= 1, "held");
+    if (c.withheldWhenDown) assert.equal(quarantineState().total, 0, "daemon output is withheld, not held");
+    else if (c.kind === "auto") assert.ok(quarantineState().total >= 1, "held");
     else assert.equal(quarantineState().total, 0, "a refused write is not held");
   });
 

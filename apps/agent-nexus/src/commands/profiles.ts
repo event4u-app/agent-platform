@@ -485,34 +485,33 @@ function loginInPlace(p: Provider, n: string, args: string[], env: NodeJS.Proces
 }
 
 /**
- * Takes out of an imported settings.json what `claude-settings status` keeps
- * out of profiles (account-scoped keys and env values: tokens, endpoints, MCP
- * servers), so a profile never holds a copy of a credential the global file
- * keeps for itself. Returns the names left behind, never their values. A
- * symlink is replaced by a file, never written through: its target is the
- * owner's own settings file. A file that is not a JSON object stays behind whole.
+ * Writes the profile's settings.json from the default install's: what
+ * `claude-settings status` keeps out of profiles (account-scoped keys and env
+ * values: tokens, endpoints, MCP servers) stays behind, so a profile never
+ * holds a copy of a credential the global file keeps for itself. The copy
+ * skips the file and this writes only the filtered value, through a temporary
+ * file renamed into place, so an interrupted import never leaves the
+ * unfiltered one in the profile. A symlink is read, never written through: its
+ * target is the owner's own settings file. A file that is not a JSON object
+ * stays behind whole. Returns the names left behind, never their values.
  */
-function leaveAccountSettings(file: string): string[] {
-  let link: boolean;
-  try {
-    link = fs.lstatSync(file).isSymbolicLink();
-  } catch {
-    return [];
-  }
+function writeShareableSettings(src: string, dst: string): string[] {
+  let raw = "";
   let parsed: unknown;
   try {
-    parsed = JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
+    raw = fs.readFileSync(src, "utf8");
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
     parsed = undefined;
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    fs.rmSync(file, { force: true });
-    return ["settings.json"];
-  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return ["settings.json"];
   const { value, withheld } = shareable(parsed as SettingsObj);
-  if (withheld.length === 0 && !link) return [];
-  fs.rmSync(file, { force: true });
-  fs.writeFileSync(file, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
+  const tmp = `${dst}.import-${process.pid}`;
+  fs.rmSync(tmp, { force: true });
+  // Nothing withheld: the owner's file as it was written, formatting and all.
+  fs.writeFileSync(tmp, withheld.length ? JSON.stringify(value, null, 2) + "\n" : raw, { mode: 0o600, flag: "wx" });
+  fs.renameSync(tmp, dst);
   return withheld.sort();
 }
 
@@ -535,8 +534,9 @@ async function importClaude(name: string, json: boolean): Promise<void> {
       fs.mkdirSync(dst, { recursive: true, mode: 0o700 });
       let left: string[] = [];
       if (fs.existsSync(CLAUDE_HOME)) {
-        fs.cpSync(CLAUDE_HOME, dst, { recursive: true });
-        left = leaveAccountSettings(path.join(dst, "settings.json"));
+        const settings = path.join(CLAUDE_HOME, "settings.json");
+        fs.cpSync(CLAUDE_HOME, dst, { recursive: true, filter: (src) => src !== settings });
+        left = writeShareableSettings(settings, path.join(dst, "settings.json"));
       }
 
       const config = (fs.existsSync(CLAUDE_JSON) && readJson(CLAUDE_JSON)) || {};

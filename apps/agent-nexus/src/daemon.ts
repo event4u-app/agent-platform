@@ -30,6 +30,7 @@
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { StringDecoder } from "node:string_decoder";
 
 import { ROOT, activeFor, configDir, isDisabled, labelFor, listProfiles, readAutoSwitch, readBinaryPath, readCodexAutoReset } from "./profiles.js";
 import { ProviderId } from "./providers.js";
@@ -84,7 +85,7 @@ import { projectedAtReset } from "./link/pace.js";
 import { raiseAsks } from "./link/raise.js";
 import { FRESH_USAGE_MS } from "./dir-resolve.js";
 import { fenceRefusal } from "./ownership.js";
-import { cleanForStore } from "./store-guard.js";
+import { cleanForStore, refuseSecrets, StoreRefused } from "./store-guard.js";
 
 const FENCE_CHECK_MS = 2_000;
 import { builtAt, checkoutOf } from "./build-freshness.js";
@@ -1215,8 +1216,29 @@ async function acquireOrAwait(wait: RunOptions["awaitLock"], log: (l: string) =>
  * and while the guard does not work the line is held in quarantine, not printed.
  */
 export function daemonLog(l: string): void {
-  const line = cleanForStore("daemon-log", `[daemon] ${new Date().toISOString()} ${l}`);
-  if (line !== null) console.log(line);
+  console.log(guardDaemonLine(`[daemon] ${new Date().toISOString()} ${l}`));
+}
+
+/** What daemon.log gets in place of a line while the credential check does not work. */
+export const DAEMON_OUTPUT_WITHHELD = "[daemon] output withheld: the credential check is not working";
+/** A line longer than this is checked and written without waiting for its end. */
+const DAEMON_LINE_CAP = 64 * 1024;
+
+/**
+ * One daemon line through the guard. A credential is replaced; while the check
+ * does not work the line is withheld whole and held nowhere: daemon output has
+ * no replay, so a quarantine copy would only move the credential to another file.
+ */
+export function guardDaemonLine(line: string, store = "daemon-log"): string {
+  const withheld = DAEMON_OUTPUT_WITHHELD + (line.endsWith("\n") ? "\n" : "");
+  try {
+    refuseSecrets(store, line);
+    return line;
+  } catch (err) {
+    if (!(err instanceof StoreRefused) || err.refusal.reason !== "secret-found") return withheld;
+    // The guard just answered, so this redacts rather than holds; null is withheld all the same.
+    return cleanForStore(store, line) ?? withheld;
+  }
 }
 
 /**
@@ -1229,25 +1251,54 @@ export function daemonLog(l: string): void {
  */
 export function guardProcessOutput(store = "daemon-log"): void {
   let inside = false;
+  // One line through the guard. A credential is replaced; while the check does
+  // not work the line is withheld whole and held nowhere: daemon output has no
+  // replay, so a quarantine copy would only move the credential to another file.
+  const guarded = (line: string): string => {
+    inside = true;
+    try {
+      return guardDaemonLine(line, store);
+    } finally {
+      inside = false;
+    }
+  };
+  const flushers: Array<() => void> = [];
   for (const stream of [process.stdout, process.stderr]) {
     const write = stream.write.bind(stream) as (chunk: unknown, ...rest: unknown[]) => boolean;
+    // Whole lines are checked, so a credential split across writes is still one value to the guard.
+    const decoder = new StringDecoder("utf8");
+    let pending = "";
+    const take = (text: string, final: boolean): string => {
+      pending += text;
+      let out = "";
+      for (let nl = pending.indexOf("\n"); nl !== -1; nl = pending.indexOf("\n")) {
+        out += guarded(pending.slice(0, nl + 1));
+        pending = pending.slice(nl + 1);
+      }
+      if (pending && (final || pending.length >= DAEMON_LINE_CAP)) {
+        out += guarded(pending);
+        pending = "";
+      }
+      return out;
+    };
     stream.write = ((chunk: unknown, ...rest: unknown[]) => {
       // The guard's own notice about a hit is written to stderr from inside the check.
       if (inside) return write(chunk, ...rest);
-      inside = true;
-      let text: string | null;
-      try {
-        text = cleanForStore(store, typeof chunk === "string" ? chunk : Buffer.from(chunk as Uint8Array).toString("utf8"));
-      } finally {
-        inside = false;
-      }
-      if (text !== null) return write(text, ...rest);
-      // Held in quarantine: nothing reaches the file, the caller's callback still runs.
+      const out = take(typeof chunk === "string" ? chunk : decoder.write(Buffer.from(chunk as Uint8Array)), false);
       const done = rest.find((r) => typeof r === "function") as (() => void) | undefined;
+      if (out) return done ? write(out, done) : write(out);
+      // Buffered until its line ends (or withheld): the caller's callback still runs.
       if (done) queueMicrotask(done);
       return true;
     }) as typeof stream.write;
+    flushers.push(() => {
+      const out = take(decoder.end(), true);
+      if (out) write(out);
+    });
   }
+  process.on("exit", () => {
+    for (const flush of flushers) flush();
+  });
   const crash = (kind: string) => (err: unknown) => {
     const trace = err instanceof Error ? (err.stack ?? String(err)) : String(err);
     try {
