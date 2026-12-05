@@ -45,6 +45,8 @@ import { resolveSession } from "./library.js";
 import { resolveDir } from "./routing.js";
 import { bindSession, defaultLivenessDeps, deleteLaunch, deriveStatus, findLaunch, gatherLiveness, LaunchWriter, recordResumeError, refreshLaunch } from "../launches.js";
 import { launchFile, pruneLaunches, transcriptOf } from "./launches.js";
+import { askedTree, madeLine, newWorktree, placeStart, treeOptions } from "../start-choice.js";
+import { sessionsSharing, sharedLine } from "./worktree-default.js";
 
 export const LEASE_RENEW_MS = 5_000;
 /** A resume that is still alive this long after it started worked; a failure before it is recorded. */
@@ -413,14 +415,39 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
   const model = typeof flags.model === "string" ? flags.model : undefined;
   let t: Target;
   if (flags.new) {
-    const cwd = path.resolve(typeof flags.cwd === "string" ? flags.cwd : process.cwd());
-    const routed = arg ? requireProfile(providerId, arg, "bridge") : resolveDir(providerId, false, cwd).name;
+    const asked = path.resolve(typeof flags.cwd === "string" ? flags.cwd : process.cwd());
+    let tree: ReturnType<typeof treeOptions> = {};
+    let wanted: boolean | undefined;
+    try {
+      wanted = askedTree(flags);
+      tree = treeOptions(flags);
+    } catch (e) {
+      die((e as Error).message);
+    }
+    // The account is routed by the folder asked for, as a plain start there.
+    const routed = arg ? requireProfile(providerId, arg, "bridge") : resolveDir(providerId, false, asked).name;
     if (!routed) die(`no ${providerId} account to start on`);
+    // Where the chat works (ADR-012 3): as asked, else the repository default — the same decision as every start.
+    const placed = placeStart(asked, wanted);
+    let cwd = asked;
+    if (placed.tree) {
+      try {
+        const made = newWorktree(asked, providerId, tree);
+        console.error(madeLine(made));
+        cwd = made.cwd;
+      } catch (e) {
+        die((e as Error).message);
+      }
+    } else if (placed.why !== "not-git") {
+      // stdout is the chat's protocol; the person reads this in the app's debug log, the CLI on stderr.
+      const line = sharedLine(sessionsSharing(asked));
+      if (line) console.error(line);
+    }
     // Claude: AS picks the id, so the session is known (and its lease held) from the start.
     const minted = providerId === "claude" ? crypto.randomUUID() : null;
     t = { key: `${providerId}/${routed}/${minted ?? "new"}`, provider: providerId, account: routed, sessionId: minted, cwd, transcript: null };
   } else {
-    if (!arg) die("usage: agent-nexus bridge <session> [--mode inherit|default|acceptEdits|plan|auto] [--model M] · bridge --new [profile] --cwd DIR");
+    if (!arg) die("usage: agent-nexus bridge <session> [--mode inherit|default|acceptEdits|plan|auto] [--model M] · bridge --new [profile] --cwd DIR [--worktree [--base fresh|here] [--name N] | --no-worktree]");
     const hosted = TmuxHost.available() ? new TmuxHost(ROOT).list() : [];
     const found = resolveSession(arg) ? target(arg) : hostedTarget(arg, hosted);
     if (!found) return refuse(arg, `no Claude or Codex session ${arg}`);

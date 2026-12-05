@@ -360,14 +360,16 @@ export const CHAT_MODES: readonly ChatMode[] = ["default", "acceptEdits", "plan"
 /** `inherit`: the mode the session last ran in, as the CLI reads it from its transcript (else the account's default). */
 export type BridgeSpec =
   | { key: string; mode: ChatMode | "inherit"; model?: string }
-  | { new: { profile: string; provider: "claude" | "codex"; cwd: string }; mode: ChatMode | "inherit"; model?: string };
+  | { new: { profile: string; provider: "claude" | "codex"; cwd: string; worktree?: boolean; base?: "fresh" | "here"; name?: string }; mode: ChatMode | "inherit"; model?: string };
 
 /** The arguments for a bridge (src-tauri/cli-allowlist.json `bridge`, `bridge-new`). Pure. */
 export function bridgeArgs(spec: BridgeSpec): string[] {
   const model = spec.model ? ["--model", spec.model] : [];
   if ("key" in spec) return ["bridge", spec.key, "--mode", spec.mode, ...model];
   const n = spec.new;
-  return ["bridge", "--new", n.profile, "--provider", n.provider, "--cwd", n.cwd, "--mode", spec.mode, ...model];
+  // A tree of its own (`--worktree`, with `--base` and `--name`), the folder itself (`--no-worktree`), or neither: the repository default.
+  const tree = n.worktree === true ? ["--worktree", ...(n.base ? ["--base", n.base] : []), ...(n.name ? ["--name", n.name] : [])] : n.worktree === false ? ["--no-worktree"] : [];
+  return ["bridge", "--new", n.profile, "--provider", n.provider, "--cwd", n.cwd, "--mode", spec.mode, ...model, ...tree];
 }
 
 export interface BridgeProcess {
@@ -540,15 +542,45 @@ export async function changesOp(key: string, a: ChangesOpArgs): Promise<void> {
   await runCli(["changes", key, a.op, ...text, ...rest]);
 }
 
-/** What a new session starts with beyond its account (CLI `--model`, `--effort`, `--worktree`). */
+/** What a new session starts with beyond its account (CLI `--model`, `--effort`, `--worktree`).
+ *  Neither `worktree` nor `noWorktree`: the repository default decides (`worktree-default`). */
 export interface StartChoice {
   model?: string;
   effort?: string;
   worktree?: boolean;
+  /** `--no-worktree`: the folder itself, where the repository default would give a tree. */
+  noWorktree?: boolean;
 }
 
 export function choiceFlags(c: StartChoice | undefined): string[] {
-  return [...(c?.model ? ["--model", c.model] : []), ...(c?.effort ? ["--effort", c.effort] : []), ...(c?.worktree ? ["--worktree"] : [])];
+  return [...(c?.model ? ["--model", c.model] : []), ...(c?.effort ? ["--effort", c.effort] : []), ...(c?.worktree ? ["--worktree"] : c?.noWorktree ? ["--no-worktree"] : [])];
+}
+
+/** A live session already working in a folder's checkout (`worktree-default status --json`, `shared`). */
+export interface SharedSessionJson {
+  key: string;
+  title: string | null;
+  /** Agent Nexus hosts it: the person can join it instead of starting a second writer. */
+  hosted: boolean;
+}
+
+/** `worktree-default status --cwd DIR --json`: whether a new session there gets a tree of its own, and who already works in its checkout. */
+export interface TreeDefaultJson {
+  on: boolean;
+  source: "repo" | "install";
+  repo: string | null;
+  git: boolean;
+  shared: SharedSessionJson[];
+}
+
+export async function treeDefault(cwd: string): Promise<TreeDefaultJson> {
+  const o = JSON.parse(await runCli(["worktree-default", "status", "--cwd", cwd, "--json"]));
+  return { on: o.on === true, source: o.source === "repo" ? "repo" : "install", repo: typeof o.repo === "string" ? o.repo : null, git: o.git === true, shared: Array.isArray(o.shared) ? o.shared : [] };
+}
+
+/** `worktree-default on|off --all --json`: the default for every repository (the one-time offer's Turn on). */
+export async function setTreeDefaultAll(on: boolean): Promise<void> {
+  await runCli(["worktree-default", on ? "on" : "off", "--all", "--json"]);
 }
 
 /** `host start [profile] --cwd DIR [--model M] [--effort E] [--worktree]`: a hosted session.
@@ -2301,8 +2333,8 @@ export function swarmMemberArg(m: { tool: "claude" | "codex"; model: string; eff
 }
 
 /** `swarm start …`: every member started hosted with the prompt; resolves to the swarm as stored. */
-export async function startSwarm(o: { folder: string; prompt: string; worktree: boolean; members: { tool: "claude" | "codex"; model: string; effort: string }[] }): Promise<SwarmJson> {
-  return JSON.parse(await runCli(["swarm", "start", "--cwd", o.folder, "--members", o.members.map(swarmMemberArg).join(","), "--prompt", o.prompt, ...(o.worktree ? ["--worktree"] : []), "--json"]));
+export async function startSwarm(o: { folder: string; prompt: string; worktree: boolean; treeDefault?: boolean; members: { tool: "claude" | "codex"; model: string; effort: string }[] }): Promise<SwarmJson> {
+  return JSON.parse(await runCli(["swarm", "start", "--cwd", o.folder, "--members", o.members.map(swarmMemberArg).join(","), "--prompt", o.prompt, ...(o.worktree ? ["--worktree"] : o.treeDefault ? ["--no-worktree"] : []), "--json"]));
 }
 
 /** `swarm evaluate <id> --mode M [--message TEXT]`: a new session compares the members' results; resolves to its key. */

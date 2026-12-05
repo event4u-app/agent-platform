@@ -119,3 +119,15 @@ test("envScript quotes every value for sh and drops names a shell cannot take", 
   const s = envScript({ A: "x y", B: "$(rm -rf ~)", C: "line1\nline2", "D-E": "no", _: "/usr/bin/env", F: undefined }, new Set());
   assert.equal(s, "export A='x y'\nexport B='$(rm -rf ~)'\nexport C='line1\nline2'\n");
 });
+
+test("a claude typed into a terminal is never moved: with the repository default on, it starts in its own folder, no tree (ADR-012 3, W13)", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { setTreeDefault, repoKey } = await import("../src/worktree-default.js");
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "asw-launch-repo-")));
+  execFileSync("git", ["-C", repo, "init", "-q"]);
+  setTreeDefault("on", { repo: repoKey(repo)! });
+  const { deps, calls } = fake({ cwd: repo });
+  await launch("claude", "/as/claude/work/config", ["fix it"], deps);
+  assert.equal(calls.started[0]!.cwd, repo);
+  assert.equal(fs.existsSync(path.join(repo, ".worktrees")), false);
+});

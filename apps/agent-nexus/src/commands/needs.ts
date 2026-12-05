@@ -36,6 +36,7 @@ import { EXPIRING_MS, type AuthStatus } from "../auth-status.js";
 import { restoreCommand } from "../lease.js";
 import { sessionsWithGit, type SessionGitRow } from "./pr.js";
 import { acVerdicts, agentConfig, treesCanGo, type AcRunner } from "../worktrees.js";
+import { offerCandidate, readTreeDefaults } from "../worktree-default.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache } from "../pr-facts.js";
 import { TmuxHost } from "../host/tmux-host.js";
 import { InputLeases } from "../host/lease.js";
@@ -179,6 +180,7 @@ export function gatherCandidates(): Candidate[] {
   const gitRows = sessionsWithGit();
   out.push(...ciCandidates(gitRows));
   out.push(...treeCandidates(gitRows));
+  out.push(...treeDefaultCandidates());
   out.push(...bridgeCandidates());
   out.push(...paceCandidates());
   return out;
@@ -288,6 +290,22 @@ export function treeCandidates(rows: readonly SessionGitRow[] = sessionsWithGit(
   const keep = [...trees.entries()].filter(([top, main]) => verdicts.get(main)?.get(top.replace(/\\/g, "/"))?.removable !== false).map(([top]) => ({ path: top }));
   const c = treesCanGo(keep);
   return c ? [c] : [];
+}
+
+/**
+ * The one-time offer of "new sessions get a tree of their own" to an
+ * installation that already started sessions (ADR-012 3 as amended), under
+ * Needs you › System. "Turn on" runs `worktree-default on --all`; "Later" hides
+ * it for good (its version never changes). A new installation has the default
+ * on already and is never offered it.
+ */
+export function treeDefaultCandidates(read: () => ReturnType<typeof readTreeDefaults> = () => readTreeDefaults()): Candidate[] {
+  try {
+    const c = offerCandidate(read());
+    return c ? [c] : [];
+  } catch {
+    return [];
+  }
 }
 
 /**

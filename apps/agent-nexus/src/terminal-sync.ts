@@ -32,7 +32,7 @@ export type StartPlan =
 
 const NOT_INTERACTIVE = new Set(["-p", "--print", "--output-format", "--input-format", "-v", "--version", "-h", "--help"]);
 const CLAUDE_SUBCOMMANDS = new Set(["mcp", "config", "doctor", "update", "upgrade", "install", "setup-token", "plugin", "plugins", "migrate-installer", "agents", "remote-control"]);
-const CODEX_SUBCOMMANDS = new Set(["exec", "e", "review", "login", "logout", "mcp", "mcp-server", "app-server", "completion", "sandbox", "debug", "apply", "a", "resume", "fork", "cloud", "features", "help", "proto"]);
+export const CODEX_SUBCOMMANDS = new Set(["exec", "e", "review", "login", "logout", "mcp", "mcp-server", "app-server", "completion", "sandbox", "debug", "apply", "a", "resume", "fork", "cloud", "features", "help", "proto"]);
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The plan for one terminal start. Pure. */

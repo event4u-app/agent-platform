@@ -88,6 +88,24 @@ function useRoute(tool: NewSessionPlan["tool"], folder: string): AdapterEnv["rou
   return route;
 }
 
+/** Whether a new session in `folder` gets a tree of its own, and who already works in its checkout
+ *  (`worktree-default status --json`), tagged with the folder; null until read or for no folder. */
+function useTreeDefault(folder: string, again: number): AdapterEnv["tree"] {
+  const [tree, setTree] = useState<AdapterEnv["tree"]>(null);
+  useEffect(() => {
+    if (folder === "~") return;
+    let alive = true;
+    ipc
+      .treeDefault(folder)
+      .then((r) => alive && setTree({ ...r, for: folder }))
+      .catch(() => alive && setTree(null));
+    return () => {
+      alive = false;
+    };
+  }, [folder, again]);
+  return tree;
+}
+
 const terminalAppFor = (platform: string) => (platform === "mac" ? "Terminal.app" : platform === "windows" ? "Windows Terminal" : "your terminal");
 
 type Prompt = Parameters<DispatchDeps["prompt"]>[0];
@@ -304,6 +322,8 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
   const live = draft ?? plan;
   const terminalApp = terminalAppFor(s.platform);
   const route = useRoute(live.tool, live.folder);
+  // Read again after each start: a start can change who works in the checkout.
+  const tree = useTreeDefault(live.folder, startsMade);
   // A new chat is Claude's: its route is read for Claude, whatever the dialog last showed.
   const chatRoute = useRoute("claude", lastFolder);
 
@@ -361,6 +381,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     engineDownSince: downSince.current,
     plan,
     draft,
+    tree,
     home,
     terminalApp,
     changes,
@@ -544,7 +565,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     body: (key) => {
       const tab = chats.tabOf(key);
       const chat = tab ? chats.states.get(tab) : undefined;
-      if (tab) return chat ? <ChatView b={chat} sessionKey={key} brake={byKey.get(chat.session?.key ?? key)?.brake ?? null} title={data.sessions.find((x) => x.key === key)?.title ?? titleOf(key)} stopKbd={keyLabel(keys.stopTurn, PLATFORM)} findFiles={(q) => ipc.sessionFiles(chat.session?.key ?? key, q)} worktreeOf={worktreeOf(byKey.get(chat.session?.key ?? key))} /> : <p className="m-auto text-[13px] text-ac-muted">Starting the chat…</p>;
+      if (tab) return chat ? <ChatView b={chat} sessionKey={key} brake={byKey.get(chat.session?.key ?? key)?.brake ?? null} title={data.sessions.find((x) => x.key === key)?.title ?? titleOf(key)} stopKbd={keyLabel(keys.stopTurn, PLATFORM)} findFiles={(q) => ipc.sessionFiles(chat.session?.key ?? key, q)} worktreeOf={worktreeOf(byKey.get(chat.session?.key ?? key))} /> : <p className="m-auto text-[13px] text-ac-muted">{t("ui.chat.starting")}</p>;
       // Last seen in the chat (still parked for it): opening the session brings the chat back — once per
       // opening, and never after the person chose the terminal here.
       const resume = resumesChat({ inChat: false, hosted: hostedKeys.has(key), parked: parkedKeys.has(key) });

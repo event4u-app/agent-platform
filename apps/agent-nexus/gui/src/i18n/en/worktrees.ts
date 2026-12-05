@@ -3,6 +3,7 @@
 export const worktrees = {
   "worktrees.stripe": "Worktrees",
   "worktrees.page.title": "Worktrees",
+  "worktrees.default.on": "New sessions get a tree of their own in every repository. Turn it off for one in its New session dialog or with agent-nexus worktree-default off --cwd DIR.",
   "worktrees.page.sub": "The worktrees of the repositories your sessions work in: who made each one, and whether it can go. A tree is removed only after you confirm, never with force, and its branch always stays.",
   "worktrees.page.empty": "No session works in a git repository yet.",
   "worktrees.page.loading": "Reading the worktrees…",

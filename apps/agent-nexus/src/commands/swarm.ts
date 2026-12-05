@@ -25,7 +25,7 @@ import { parseMembers, placeMembers, type SwarmMember } from "../swarm-plan.js";
 import { addSwarm, findSwarm, readSwarms, removeSwarm, SwarmNotSaved, updateSwarm, type EvaluationMode, type Swarm, type SwarmMemberRecord } from "../swarms.js";
 import { resolveDir } from "./routing.js";
 import { selfCommand } from "./shared.js";
-import { treeOptions, type TreeBase } from "../start-choice.js";
+import { askedTree, placeStart, treeOptions, type TreeBase } from "../start-choice.js";
 import { removeTree, type RemoveResult } from "../worktrees.js";
 import { removeDeps } from "./worktrees.js";
 
@@ -42,7 +42,8 @@ export const runSelf: Self = (args) => {
 
 /** The `host start` arguments for one placed member. Pure. */
 export function memberStartArgs(m: SwarmMember, account: string, folder: string, prompt: string, worktree: boolean, tree: { base?: TreeBase; name?: string } = {}): string[] {
-  const treeArgs = worktree ? ["--worktree", ...(tree.base ? ["--base", tree.base] : []), ...(tree.name !== undefined ? ["--name", tree.name] : [])] : [];
+  // Placed once for the whole swarm: each member is told, so its own start never applies the default on its own.
+  const treeArgs = worktree ? ["--worktree", ...(tree.base ? ["--base", tree.base] : []), ...(tree.name !== undefined ? ["--name", tree.name] : [])] : ["--no-worktree"];
   return ["host", "start", account, "--provider", m.tool, "--cwd", folder, ...(m.model ? ["--model", m.model] : []), ...(m.effort ? ["--effort", m.effort] : []), ...treeArgs, "--prompt", prompt, "--json"];
 }
 
@@ -308,13 +309,16 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
       return void console.log(JSON.stringify({ members: members.map((m, i) => ({ ...m, account: placed[i]!.account, ...(placed[i]!.error ? { error: placed[i]!.error } : {}) })) }));
     }
     let tree: { base?: TreeBase; name?: string } = {};
+    let wanted: boolean | undefined;
     try {
+      wanted = askedTree(flags);
       tree = treeOptions(flags);
     } catch (e) {
       die((e as Error).message);
     }
     if (!canHost()) die("a swarm runs hosted in Agent Nexus, which needs tmux (macOS: brew install tmux · Debian/Ubuntu: apt install tmux)");
-    const s = startSwarm({ folder, prompt, worktree: flags.worktree === true, members, tree }, { self, resolve: resolveDir });
+    // Where the members work (ADR-012 3): as asked, else the repository default.
+    const s = startSwarm({ folder, prompt, worktree: placeStart(folder, wanted).tree, members, tree }, { self, resolve: resolveDir });
     if (flags.json) return void console.log(JSON.stringify(s));
     for (const m of s.members) console.log(`${m.tool}${m.model ? `:${m.model}` : ""} on ${m.account ?? "—"}: ${m.state === "started" ? m.key : m.error}`);
     return;

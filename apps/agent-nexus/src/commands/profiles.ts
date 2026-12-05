@@ -60,7 +60,8 @@ import { serviceInstall, serviceTarget } from "../service.js";
 import { fileURLToPath } from "node:url";
 import { removeLaunchersFor, renameLaunchersFor } from "../launchers.js";
 import { newSessionArgs, recordManagedSession, tmuxAvailable, tmuxSessionName } from "../tmux.js";
-import { checkTreeName, choiceArgs, gitToplevel, madeLine, newWorktree, type StartChoice, type TreeBase } from "../start-choice.js";
+import { checkTreeName, choiceArgs, freshStart, gitToplevel, madeLine, newWorktree, placeStart, type StartChoice, type TreeBase } from "../start-choice.js";
+import { sessionsSharing, sharedLine } from "./worktree-default.js";
 import { commandPlan, terminalName } from "../terminals.js";
 import { openSettingsFile, readOpenSettings, realEnv } from "../open-in.js";
 import { routedStart } from "./routing.js";
@@ -647,7 +648,7 @@ export function cmdRun(
   name: string | undefined,
   passthrough: string[],
   cwd?: string,
-  own: { tmux?: boolean; force?: boolean; worktree?: boolean; newWindow?: boolean; base?: TreeBase; treeName?: string } & StartChoice = {},
+  own: { tmux?: boolean; force?: boolean; worktree?: boolean; noWorktree?: boolean; newWindow?: boolean; base?: TreeBase; treeName?: string; continuation?: boolean } & StartChoice = {},
 ): void {
   if (cwd !== undefined) {
     if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) die(`no such folder: ${cwd}`);
@@ -674,11 +675,21 @@ export function cmdRun(
   if (guard.message) console.error(guard.verdict === "refuse" ? `error: ${guard.message}` : guard.message);
   if (guard.verdict === "refuse") process.exit(GUARD_REFUSED_EXIT);
 
+  // Where it works (ADR-012 3, 6): as asked, else the repository default for a
+  // fresh start; a resume or a handoff continues where its session ran.
+  const placed = placeStart(process.cwd(), own.worktree ? true : own.noWorktree ? false : undefined, { continuation: own.continuation === true || !freshStart(providerId, extra) });
+  const tree = placed.tree;
+  if (!tree && placed.why !== "continuation" && placed.why !== "not-git") {
+    // Said at the start (G7): another live session in this checkout is named, and a tree offered; never refused.
+    const line = sharedLine(sessionsSharing(process.cwd()));
+    if (line) console.error(line);
+  }
+
   if (own.newWindow) {
     // The user's terminal runs this same start with the account named, so it
     // lands where it was routed here; the worktree is made by that start —
     // but a folder outside git is refused here, where the caller sees it.
-    if (own.worktree) {
+    if (tree) {
       try {
         gitToplevel(process.cwd());
         if (own.treeName !== undefined) checkTreeName(own.treeName);
@@ -688,7 +699,7 @@ export function cmdRun(
     }
     const line = [
       selfCommand(),
-      ...["run", n, "--provider", providerId, "--cwd", process.cwd(), ...(own.model !== undefined ? ["--model", own.model] : []), ...(own.effort !== undefined ? ["--effort", own.effort] : []), ...(own.worktree ? ["--worktree"] : []), ...(own.worktree && own.base ? ["--base", own.base] : []), ...(own.worktree && own.treeName !== undefined ? ["--name", own.treeName] : []), ...(wantTmux ? ["--tmux"] : []), ...(forced ? ["--force"] : []), ...(extra.length ? ["--", ...extra] : [])].map(shellQuote),
+      ...["run", n, "--provider", providerId, "--cwd", process.cwd(), ...(own.model !== undefined ? ["--model", own.model] : []), ...(own.effort !== undefined ? ["--effort", own.effort] : []), ...(tree ? ["--worktree"] : placed.why === "not-git" ? [] : ["--no-worktree"]), ...(tree && own.base ? ["--base", own.base] : []), ...(tree && own.treeName !== undefined ? ["--name", own.treeName] : []), ...(wantTmux ? ["--tmux"] : []), ...(forced ? ["--force"] : []), ...(extra.length ? ["--", ...extra] : [])].map(shellQuote),
     ].join(" ");
     const c = commandPlan(readOpenSettings(openSettingsFile(ROOT)).terminal, process.cwd(), line, realEnv);
     if (!c || spawnSync(c.plan.program, c.plan.args, { stdio: "ignore" }).status !== 0) die(`no terminal could be opened; run this in yours:\n  ${line}`);
@@ -697,7 +708,7 @@ export function cmdRun(
   }
 
   try {
-    if (own.worktree) {
+    if (tree) {
       const made = newWorktree(process.cwd(), providerId, { ...(own.base ? { base: own.base } : {}), ...(own.treeName !== undefined ? { name: own.treeName } : {}) });
       console.error(madeLine(made));
       process.chdir(made.cwd);

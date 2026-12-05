@@ -688,6 +688,8 @@ export function V3Window({
     if (n.kind === "limit" || n.kind === "pace") setOverlay({ decide: n.subject });
     // "N trees can go" (CLI `needs`, subject `worktrees`) opens the Worktrees page; a tool update the Tools page.
     else if (n.kind === "update" && n.subject === "worktrees" && slots.worktrees) openPage("worktrees");
+    // The one-time offer of a tree of its own for new sessions (CLI `needs`, subject `worktree-default`): Turn on acts.
+    else if (n.kind === "update" && n.subject === "worktree-default") act({ type: "need", item: n });
     else if (n.kind === "update") openPage("tools");
     else if ((n.kind === "approval" || n.kind === "question") && data.bar(n.subject)?.hosted) openSession(n.subject);
     else act({ type: "need", item: n });
@@ -1235,6 +1237,7 @@ export function V3Window({
         onClose={() => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }))}
         onChange={(plan) => act({ type: "start-draft", plan })}
         onStart={(plan) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start", plan }))}
+        onJoin={(key) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), openSession(key))}
         {...(slots.swarms ? { swarm: { onStart: (swarm: SwarmStart) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), act({ type: "swarm-start", swarm }), openPage("swarms")) } } : {})}
       />
     ) : decision ? (

@@ -23,12 +23,13 @@ import { stopBetweenTurns } from "./takeover.js";
 import { turnInFlight } from "../telemetry.js";
 import { commandPlan, terminalName } from "../terminals.js";
 import { routedStart } from "./routing.js";
-import { choiceArgs, madeLine, newWorktree, removeWorktree, treeOptions, type MadeWorktree } from "../start-choice.js";
+import { askedTree, choiceArgs, madeLine, newWorktree, placeStart, removeWorktree, treeOptions, type MadeWorktree } from "../start-choice.js";
+import { sessionsSharing, sharedLine } from "./worktree-default.js";
 import { selfCommand, syncClaudeProfile } from "./shared.js";
 import { promptArgs } from "../swarm-plan.js";
 import { hasClaudeTranscript, resumeArgs } from "./view.js";
 
-const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR] [--model M] [--effort E] [--worktree [--base fresh|here] [--name N]] [--prompt TEXT] [--remote-control] [--title T] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
+const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR] [--model M] [--effort E] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--remote-control] [--title T] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
 
 const HOST_HELP = `usage: ${HOST_USAGE}
 
@@ -37,6 +38,7 @@ Sessions hosted in Agent Nexus's own tmux server keep running when the window cl
   agent-nexus host start [profile] [--provider P] [--cwd DIR]   start one; without a profile, on the account a plain start picks for the folder
       --model M --effort E    the model and thinking level, as for run
       --worktree              in a new git worktree of the folder (removed again when the start fails)
+      --no-worktree           in the folder itself; neither flag: the repository's worktree-default decides
       --prompt TEXT           the first prompt, handed to the tool as it starts
       --remote-control        Claude Remote Control for this session; --title T names it
   agent-nexus host list [--json]              the hosted sessions
@@ -77,7 +79,9 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       // Antigravity is terminal-only: it runs hosted, but AS cannot read its sessions yet.
       if (providerId !== "claude" && providerId !== "codex" && providerId !== "antigravity") die(`hosting supports claude, codex and antigravity`);
       const asked = path.resolve(typeof flags.cwd === "string" ? flags.cwd : process.cwd());
+      let wanted: boolean | undefined;
       try {
+        wanted = askedTree(flags);
         treeOptions(flags);
       } catch (e) {
         die((e as Error).message);
@@ -98,8 +102,10 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       if (providerId === "claude") syncClaudeProfile(configDir(providerId, profile));
       // The account is routed by the folder asked for; the worktree is made last, and taken back when the start fails.
       let made: MadeWorktree | null = null;
+      // Where it works (ADR-012 3): as asked, else the repository default (src/start-choice.ts `placeStart`).
+      const placed = placeStart(asked, wanted);
       try {
-        if (flags.worktree === true) {
+        if (placed.tree) {
           // The tree is named after the task: the title asked for, else the first prompt.
           const task = typeof flags.title === "string" ? flags.title : typeof flags.prompt === "string" ? flags.prompt : undefined;
           made = newWorktree(asked, providerId, { ...treeOptions(flags), ...(task !== undefined ? { task } : {}) });
@@ -107,6 +113,11 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
         }
       } catch (e) {
         die((e as Error).message);
+      }
+      if (!placed.tree && placed.why !== "not-git") {
+        // Said at the start (G7): another live session in this checkout is named, and a tree offered; never refused.
+        const line = sharedLine(sessionsSharing(asked));
+        if (line) console.error(line);
       }
       const cwd = made?.cwd ?? asked;
       let s;

@@ -1325,6 +1325,31 @@ test("`handoff extract` writes a 0600 brief; `seed --print-only` references the 
   }
 });
 
+test("`handoff seed` starts the target in the source's folder — its tree — and makes no second tree there (2.3, W6)", posixGateEarly(), () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "asw-bin-"));
+  const { root, repo } = gitRepo();
+  try {
+    seed(home, "claude", "work");
+    seed(home, "claude", "side");
+    const tree = path.join(repo, ".worktrees", "fix-a1b2");
+    execFileSync("git", ["-C", repo, "worktree", "add", "-q", "-b", "worktree-fix-a1b2", tree]);
+    const dir = path.join(home, "claude", "work", "config", "projects", "-tree");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${HID}.jsonl`), `${JSON.stringify({ cwd: tree, summary: "s", type: "m" })}\n`);
+    const j = JSON.parse(run(home, ["handoff", "extract", HID, "--from", "work", "--to", "claude", "--json"]));
+    const log = fakeTool(bin, "claude");
+    const r = runLogin(home, bin, ["handoff", "seed", "--to", "side", "--brief", j.briefPath]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.readFileSync(log, "utf8").trim().split("|")[1], fs.realpathSync(tree));
+    assert.deepEqual(fs.readdirSync(path.join(repo, ".worktrees")), ["fix-a1b2"], "no second tree, though the default is on for a new installation");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(bin, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("`handoff extract` rejects a traversal id before fs access", gate, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
   try {
@@ -1905,6 +1930,37 @@ test("run without an account starts on the one a plain start picks for the folde
     // A fresh interactive start gets its session id from Agent Nexus (src/launches.ts).
     assert.match(args!, /^--session-id [0-9a-f-]{36} --model opus$/);
     assert.match(config!, /claude[/\\]work[/\\]config$/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(bin, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("run: the repository default places a fresh start in a tree of its own; off, --no-worktree and a resume start in the folder (2.1, 2.3)", posixGateEarly(), () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "asw-bin-"));
+  const { root, repo } = gitRepo();
+  try {
+    seed(home, "claude", "work");
+    const log = fakeTool(bin, "claude");
+    const cwds = () => fs.readFileSync(log, "utf8").trim().split("\n").map((l) => l.split("|")[1]);
+    // A new installation: no event store yet, so the default is on (ADR-012 3 as amended).
+    const on = runLogin(home, bin, ["run", "work", "--cwd", repo]);
+    assert.equal(on.status, 0, on.stderr);
+    assert.match(cwds()[0]!, new RegExp(`^${path.join(repo, ".worktrees", "claude-")}[a-z0-9]{4}$`.replace(/\//g, "\\/")));
+    assert.match(on.stderr, /Tree .* on worktree-claude-/);
+    // One start may differ: --no-worktree.
+    assert.equal(runLogin(home, bin, ["run", "work", "--cwd", repo, "--no-worktree"]).status, 0);
+    assert.equal(cwds()[1], repo);
+    // A resume continues a session where it ran: no second tree (W6).
+    assert.equal(runLogin(home, bin, ["run", "work", "--cwd", repo, "--", "--resume", "9f640d3b-0a51-47b5-944c-934d3148a098"]).status, 0);
+    assert.equal(cwds()[2], repo);
+    // Off for this repository: today's behaviour exactly.
+    run(home, ["worktree-default", "off", "--cwd", repo]);
+    assert.equal(runLogin(home, bin, ["run", "work", "--cwd", repo]).status, 0);
+    assert.equal(cwds()[3], repo);
+    assert.equal(fs.readdirSync(path.join(repo, ".worktrees")).length, 1, "one tree, from the one fresh start with the default on");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(bin, { recursive: true, force: true });

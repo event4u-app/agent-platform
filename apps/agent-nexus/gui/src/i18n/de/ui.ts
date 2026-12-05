@@ -29,6 +29,7 @@ export const ui: { readonly [K in keyof typeof en]: string } = {
   "ui.link.onlyCopied": "Diese Adresse lässt sich nur kopieren — Link kopiert",
   "ui.link.openFailed": "Der Link ließ sich nicht öffnen: {error}",
   "ui.link.noFolder": "Diese Sitzung hat keinen Ordner, von dem aus der Link untersucht werden kann",
+  "ui.chat.starting": "Der Chat startet …",
   "ui.link.noAccount": "Kein Claude-Konto, mit dem die neue Sitzung starten kann",
   "ui.command.menu": "Befehl",
   "ui.command.run": "In dieser Sitzung ausführen",

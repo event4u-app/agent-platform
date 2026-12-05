@@ -33,6 +33,8 @@ export interface DispatchIpc {
   hostAttachInTerminal(key: string): Promise<void>;
   needsLater(id: string): Promise<void>;
   needsSeen(): Promise<void>;
+  /** `worktree-default on|off --all`: the one-time tree offer's answer. */
+  setTreeDefaultAll?(on: boolean): Promise<void>;
   /** Allow once or deny an approval through the inbox of the chat that holds it. */
   needsAnswer(key: string, approvalId: string, decision: "allow" | "deny"): Promise<void>;
   /** Resolves to the new session's key when the CLI names it. */
@@ -429,6 +431,10 @@ function onNeed(n: NeedItem, deps: DispatchDeps): Promise<void> | void {
     const url = pr?.url || `https://github.com/${m[1]}/pull/${m[2]}`;
     const link = conflict ? url : `${url}/checks`;
     return row ? openSessionLink(sessionKey(row), link, deps) : deps.openUrl(link);
+  }
+  if (n.kind === "update" && n.subject === "worktree-default" && deps.ipc.setTreeDefaultAll) {
+    // The one-time offer (ADR-012 3 as amended): Turn on is the default for every repository; it is not offered again.
+    return run(deps, "Turn on", deps.ipc.setTreeDefaultAll(true).then(() => (deps.toast({ tone: "ok", text: t("worktrees.default.on") }), deps.refresh())));
   }
   if (n.kind === "signin") {
     // A lent login (4.3): the one action that fixes it ends the lease; the borrower is in the item's version.

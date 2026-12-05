@@ -93,7 +93,8 @@ export function preflight(i: PreflightInput, git: GitProbe = realGit): Preflight
 
   let suggestion = "Resume where it ran.";
   const commands: string[][] = [];
-  if (folder && i.headSha && commitOk && (!branchOk || dirty)) {
+  // A session's own tree keeps its changes: they are its work, so it resumes there and no second tree is made (ADR-012 6).
+  if (folder && !i.worktree && i.headSha && commitOk && (!branchOk || dirty)) {
     target = "new_worktree";
     base = path.join(path.dirname(cwd!), `${path.basename(cwd!)}-resume-${i.sessionId.slice(0, 8)}`);
     suggestion = "A new worktree at the session's last commit, so your open changes stay untouched.";

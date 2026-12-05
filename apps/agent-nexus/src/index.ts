@@ -60,6 +60,7 @@ const LIBRARY_ACTIONS = new Set(["library", "pin", "unpin", "name", "tag", "unta
 import { visibilityFile, writeVisibility } from "./app-visibility.js";
 import { cmdPr } from "./commands/pr.js";
 import { cmdWorktrees } from "./commands/worktrees.js";
+import { cmdWorktreeDefault } from "./commands/worktree-default.js";
 import { cmdPrCreate } from "./commands/pr-create.js";
 import { cmdShip } from "./commands/ship.js";
 import { cmdChanges } from "./commands/changes.js";
@@ -227,7 +228,7 @@ async function main(): Promise<void> {
     case "run": {
       let r: ReturnType<typeof parseRun>;
       try { r = parseRun(rest); } catch (e) { die((e as Error).message); }
-      return cmdRun(r.providerId, r.name, r.args, r.cwd, { tmux: r.tmux, force: r.force, model: r.model, effort: r.effort, worktree: r.worktree, newWindow: r.newWindow, base: r.base, treeName: r.treeName });
+      return cmdRun(r.providerId, r.name, r.args, r.cwd, { tmux: r.tmux, force: r.force, model: r.model, effort: r.effort, worktree: r.worktree, noWorktree: r.noWorktree, newWindow: r.newWindow, base: r.base, treeName: r.treeName });
     }
     case "handoff": return cmdHandoff(providerId, positional[0], positional.slice(1), flags);
     case "list": case "ls":
@@ -271,6 +272,7 @@ async function main(): Promise<void> {
     case "pr": return positional[0] === "create" ? cmdPrCreate(positional[1], flags) : cmdPr(positional[0], flags);
     case "ship": return cmdShip(positional[0], flags);
     case "worktrees": return cmdWorktrees(positional, flags);
+    case "worktree-default": return cmdWorktreeDefault(positional, flags);
     case "changes": return cmdChanges(positional, flags);
     case "timeline": return cmdTimeline(positional[0], flags);
     case "workflows": return cmdWorkflows(positional[0], flags);

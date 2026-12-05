@@ -97,10 +97,10 @@ test("parseArgs: --members and --prompt take values, so a prompt is never read a
 
 test("memberStartArgs: a hosted start on the placed account with the member's choices and the prompt", () => {
   assert.deepEqual(memberStartArgs(m("codex", "gpt-5", "high"), "work", "/r", "go", true), ["host", "start", "work", "--provider", "codex", "--cwd", "/r", "--model", "gpt-5", "--effort", "high", "--worktree", "--prompt", "go", "--json"]);
-  assert.deepEqual(memberStartArgs(m("claude"), "me", "/r", "go", false), ["host", "start", "me", "--provider", "claude", "--cwd", "/r", "--prompt", "go", "--json"]);
+  assert.deepEqual(memberStartArgs(m("claude"), "me", "/r", "go", false), ["host", "start", "me", "--provider", "claude", "--cwd", "/r", "--no-worktree", "--prompt", "go", "--json"], "placed once for the swarm: a member never applies the default on its own");
   // A tree's starting point and name travel with --worktree to every member's start.
   assert.deepEqual(memberStartArgs(m("claude"), "me", "/r", "go", true, { base: "here", name: "cmp" }), ["host", "start", "me", "--provider", "claude", "--cwd", "/r", "--worktree", "--base", "here", "--name", "cmp", "--prompt", "go", "--json"]);
-  assert.deepEqual(memberStartArgs(m("claude"), "me", "/r", "go", false, { base: "here" }), ["host", "start", "me", "--provider", "claude", "--cwd", "/r", "--prompt", "go", "--json"]);
+  assert.deepEqual(memberStartArgs(m("claude"), "me", "/r", "go", false, { base: "here" }), ["host", "start", "me", "--provider", "claude", "--cwd", "/r", "--no-worktree", "--prompt", "go", "--json"]);
 });
 
 test("startSwarm: written before the first start; a failing member does not stop the others", () => {

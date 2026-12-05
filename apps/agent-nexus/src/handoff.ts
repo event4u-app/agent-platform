@@ -145,6 +145,22 @@ export function extractBrief(input: BriefInput): string {
   return lines.join("\n");
 }
 
+/**
+ * The folder the source session worked in, from the brief's own
+ * "Working directory" line — so a seed starts in the source's tree
+ * (road-to-a-tree-of-its-own-and-one-step-to-ship 2.3, ADR-012 6). Only a line
+ * above the session summary counts: the summary is session text, and a line
+ * inside it is never taken. Pure.
+ */
+export function briefCwd(text: string): string | null {
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith("- Session summary:")) return null;
+    const m = /^- Working directory: `([^`]+)`$/.exec(line);
+    if (m) return m[1]!;
+  }
+  return null;
+}
+
 /** Absolute path of a profile's handoff dir (created 0700 on demand). */
 export function handoffDir(configDir: string): string {
   const dir = path.join(configDir, HANDOFF_DIRNAME);

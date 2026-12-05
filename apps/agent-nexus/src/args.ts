@@ -208,6 +208,8 @@ export interface RunArgs {
   effort?: string;
   /** Start in a new worktree of the folder (src/start-choice.ts). */
   worktree?: true;
+  /** `--no-worktree`: this start works in the folder itself, whatever the repository default says. */
+  noWorktree?: true;
   /** `--base fresh|here`: where the tree starts (with --worktree). */
   base?: "fresh" | "here";
   /** `--name N`: the tree's name (with --worktree). */
@@ -259,8 +261,8 @@ export function parseRun(rest: string[]): RunArgs {
     } else tree.treeName = v;
     args.splice(i, 2);
   }
-  const switches: Pick<RunArgs, "tmux" | "force" | "worktree" | "newWindow"> = {};
-  for (const [flag, key] of [["--tmux", "tmux"], ["--force", "force"], ["--worktree", "worktree"], ["--new-window", "newWindow"]] as const) {
+  const switches: Pick<RunArgs, "tmux" | "force" | "worktree" | "noWorktree" | "newWindow"> = {};
+  for (const [flag, key] of [["--tmux", "tmux"], ["--force", "force"], ["--worktree", "worktree"], ["--no-worktree", "noWorktree"], ["--new-window", "newWindow"]] as const) {
     const i = own(flag);
     if (i >= 0) {
       switches[key] = true;
@@ -273,6 +275,7 @@ export function parseRun(rest: string[]): RunArgs {
   if (end >= 0) args.splice(end, 1);
   const name = args.shift();
   if ((tree.base !== undefined || tree.treeName !== undefined) && !switches.worktree) throw new Error("--base and --name need --worktree");
+  if (switches.worktree && switches.noWorktree) throw new Error("--worktree and --no-worktree cannot both be given");
   const parsed: RunArgs = cwd === undefined ? { providerId, name, args } : { providerId, name, args, cwd };
   return { ...parsed, ...choice, ...tree, ...switches };
 }

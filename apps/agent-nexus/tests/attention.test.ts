@@ -159,6 +159,17 @@ test("treeCandidates: a merged session's clean tree that can go is one System it
   assert.deepEqual(buildQueue(none, later), []);
 });
 
+test("treeDefaultCandidates: an existing installation is offered the tree default once, as one System item; Later hides it for good", async () => {
+  const { treeDefaultCandidates } = await import("../src/commands/needs.js");
+  const pending = { install: "off" as const, installBy: "existing-installation" as const, offer: "pending" as const, repos: {} };
+  const items = treeDefaultCandidates(() => pending);
+  assert.deepEqual(items.map((i) => [i.kind, i.subject, i.verb]), [["update", "worktree-default", "Turn on"]]);
+  const later = snooze(emptyState(), { id: itemId(items[0]!.kind, items[0]!.subject), version: items[0]!.version });
+  assert.deepEqual(buildQueue(treeDefaultCandidates(() => pending), later), [], "the same offer, read again, stays hidden");
+  assert.deepEqual(treeDefaultCandidates(() => ({ ...pending, offer: "answered" })), []);
+  assert.deepEqual(treeDefaultCandidates(() => { throw new Error("unreadable"); }), [], "a store that cannot be read offers nothing");
+});
+
 test("ciRequest: fixed instruction text naming the PR only; no check name reaches the agent", async () => {
   const { ciRequest } = await import("../src/commands/needs.js");
   const conflict = ciRequest("o/r", 7, { state: "conflict" });

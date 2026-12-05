@@ -11,7 +11,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { logDebug } from "./debug-log.js";
+import { classifyStart } from "./launches.js";
 import type { ProviderId } from "./providers.js";
+import { CODEX_SUBCOMMANDS } from "./terminal-sync.js";
+import { treeDefaultFor } from "./worktree-default.js";
 
 export interface StartChoice {
   model?: string;
@@ -110,6 +113,55 @@ export function treeOptions(flags: Record<string, string | boolean>): Pick<TreeO
   if (base !== undefined && base !== "fresh" && base !== "here") throw new Error("--base is fresh or here");
   if (name !== undefined && typeof name !== "string") throw new Error("--name needs a value");
   return { ...(base !== undefined ? { base } : {}), ...(name !== undefined ? { name: checkTreeName(name) } : {}) };
+}
+
+/** Why a start works where it does (ADR-012 3, 6). */
+export type PlacementWhy = "asked" | "asked-off" | "default" | "default-off" | "not-git" | "in-tree" | "continuation";
+
+export interface Placement {
+  tree: boolean;
+  why: PlacementWhy;
+}
+
+/**
+ * Where a new session works — the one decision point every start shares
+ * (`run`, `host start`, `bridge --new`, a swarm): `--worktree` or
+ * `--no-worktree` as asked; neither, the repository default
+ * (src/worktree-default.ts) — but only for a fresh start in a git checkout that
+ * is not a tree already, so a continuation (resume, continue, fork, a handoff)
+ * stays in its parent's folder and no second tree is made (ADR-012 6). A
+ * `claude` typed into a terminal never comes here (src/commands/launch.ts).
+ */
+export function placeStart(cwd: string, asked: boolean | undefined, o: { continuation?: boolean; read?: (cwd: string) => { on: boolean } } = {}): Placement {
+  if (asked === true) return { tree: true, why: "asked" };
+  if (asked === false) return { tree: false, why: "asked-off" };
+  if (o.continuation) return { tree: false, why: "continuation" };
+  const dirs = spawnSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], { encoding: "utf8", timeout: 10_000 });
+  if (dirs.status !== 0) return { tree: false, why: "not-git" };
+  const [gitDir, common] = dirs.stdout.trim().split(/\r?\n/);
+  if (gitDir && common && path.resolve(gitDir) !== path.resolve(common)) return { tree: false, why: "in-tree" };
+  return (o.read ?? treeDefaultFor)(cwd).on ? { tree: true, why: "default" } : { tree: false, why: "default-off" };
+}
+
+/** `--worktree` (true), `--no-worktree` (false) or neither, from parsed flags. Throws on both. */
+export function askedTree(flags: Record<string, string | boolean>): boolean | undefined {
+  if (flags.worktree === true && flags["no-worktree"] === true) throw new Error("--worktree and --no-worktree cannot both be given");
+  return flags.worktree === true ? true : flags["no-worktree"] === true ? false : undefined;
+}
+
+/**
+ * Whether the tool's arguments start a new session, not continue one: a resume,
+ * `--continue`, a fork or a subcommand is not fresh and never gets a tree from
+ * the default. Claude's are read by the launch record's own allow-list, so an
+ * unknown flag counts as not fresh. Pure.
+ */
+export function freshStart(providerId: ProviderId, args: readonly string[]): boolean {
+  if (providerId === "claude") {
+    const k = classifyStart(args);
+    return k.interactive && !k.resumes && !args.includes("--fork-session");
+  }
+  if (providerId === "codex") return args.length === 0 || !CODEX_SUBCOMMANDS.has(args[0]!);
+  return args.length === 0;
 }
 
 /** The top of the git checkout `cwd` is in; throws when it is in none, as a worktree start does. */
