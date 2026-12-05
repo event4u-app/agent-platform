@@ -61,15 +61,22 @@ export interface Target {
   transcript: string | null;
 }
 
-/** A session id or key → where it lives and runs. */
-export function target(arg: string): Target {
+/** A session id or key → where it lives and runs; why not, for a caller that must not exit (the MCP server). */
+export function findTarget(arg: string): Target | { error: string } {
   const s = resolveSession(arg);
-  if (!s) die(`no Claude or Codex session ${arg}`);
+  if (!s) return { error: `no Claude or Codex session ${arg}` };
   const [provider, account, sessionId] = s.key.split("/") as [ProviderId, string, string];
   const events = provider === "claude" ? readEvents(eventFile(ROOT, provider, account)) : [];
   const cwd = lastHookCwd(events, sessionId) ?? readSessionHeader(s.files.transcript).cwd;
-  if (!cwd) die(`${s.key} names no folder`);
+  if (!cwd) return { error: `${s.key} names no folder` };
   return { key: s.key, provider, account, sessionId, cwd, transcript: s.files.transcript };
+}
+
+/** A session id or key → where it lives and runs. */
+export function target(arg: string): Target {
+  const t = findTarget(arg);
+  if ("error" in t) die(t.error);
+  return t;
 }
 
 /** A hosted Claude session before its first turn has no transcript yet; the host registry knows its account and folder. Pure. */

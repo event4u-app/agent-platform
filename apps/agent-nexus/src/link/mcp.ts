@@ -30,6 +30,8 @@ export interface McpDeps {
   store: () => RequestStore;
   request: (store: RequestStore, a: RequestArgs) => { request: SwitchRequest; created: boolean };
   decide: (store: RequestStore, a: DecideArgs) => { request: SwitchRequest; applied: boolean };
+  /** `ship`'s plan for a session (ADR-012 decision 10): read only; nothing over MCP commits, pushes or opens a PR. */
+  shipPlan?: (session: string, opts: { noPr?: boolean }) => unknown;
   now?: () => number;
 }
 
@@ -55,7 +57,27 @@ function tools(d: McpDeps): Tool[] {
   };
   const opt = (args: Json, k: string): string | undefined => (typeof args[k] === "string" && args[k] ? (args[k] as string) : undefined);
   const now = d.now ?? Date.now;
+  const shipPlan = d.shipPlan;
+  // Over MCP `ship` is a plan only (ADR-012 decision 10): the read tier shows it, no verb here carries it out.
+  const ship: Tool[] = shipPlan
+    ? [
+        {
+          name: "ship_plan",
+          title: "Ship plan",
+          description:
+            "What `agent-nexus ship` would do for a session: the files the commit takes (in a tree the session owns every change, in a shared checkout only the staged set, with the reason), where the push goes, the PR, each stage (commit, push, pr: done, not done, unknown or skipped) and what one confirmation would do next. A plan only: nothing here commits, pushes or opens a PR — the person ships from the Agent Nexus app or the CLI, behind its confirmation. Omit session for this session.",
+          inputSchema: obj({ session: str("provider/account/sessionId"), no_pr: { type: "boolean", description: "Plan commit and push without a PR." } }),
+          annotations: READ,
+          call: (a) => {
+            const session = opt(a, "session") ?? d.whoami().session;
+            if (!session) throw new Error("this session is unknown — pass session");
+            return shipPlan(session, { noPr: a.no_pr === true });
+          },
+        },
+      ]
+    : [];
   return [
+    ...ship,
     {
       name: "link_status",
       title: "Link status",

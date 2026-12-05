@@ -82,6 +82,9 @@ for (const module of MODULES) {
     const r = run(["mcp", "serve"], input.map((m) => JSON.stringify(m)).join("\n") + "\n");
     const answers = r.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l));
     const tools = answers.find((a) => a.id === 2)?.result?.tools ?? [];
-    assert.deepEqual(tools.map((t) => t.name).sort(), TOOLS);
+    // The contract's tools, exactly; a product may add read-only tools of its own (Nexus: `ship_plan`, ADR-012 decision 10).
+    assert.deepEqual(tools.filter((t) => TOOLS.includes(t.name)).map((t) => t.name).sort(), TOOLS);
+    const extra = tools.filter((t) => !TOOLS.includes(t.name));
+    assert.deepEqual(extra.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name), [], "an added tool is read-only");
   });
 }
