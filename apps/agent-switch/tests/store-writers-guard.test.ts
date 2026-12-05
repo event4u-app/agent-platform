@@ -260,6 +260,29 @@ test("notifications: the file is 0600, also when an older one was written with t
   fs.rmSync(NOTIFICATIONS_FILE, { force: true });
 });
 
+test("notifications: a cooldown key holding a legacy profile name with a credential is not stored, and still mutes its repeat", () => {
+  for (const p of NAME_PLANTS) {
+    const key = `limit:claude/${p.needle}`;
+    const first = appendNotification({ kind: "warning", title: "limit reached", message: "a profile hit its limit", key }, 1000);
+    assert.ok(first, `${p.name}: the first event is stored`);
+    assertNowhere(p);
+    assert.equal(
+      appendNotification({ kind: "warning", title: "limit reached again", message: "still at its limit", key }, 2000),
+      null,
+      `${p.name}: the same key is still cooling down`,
+    );
+    assert.ok(
+      appendNotification({ kind: "warning", title: "limit reached", message: "another profile", key: "limit:claude/home" }, 3000),
+      "another key is not muted by it",
+    );
+    fs.rmSync(NOTIFICATIONS_FILE, { force: true });
+  }
+  setGuardForTests(PASS_ALL);
+  appendNotification({ kind: "warning", title: "limit reached", message: "control", key: `limit:claude/${AWS.needle}` }, 1000);
+  assert.ok(holders(AWS.needle).length > 0, "positive control: without the guard the key lands");
+  fs.rmSync(NOTIFICATIONS_FILE, { force: true });
+});
+
 test("notify: the CLI path the app and hooks use stores the redacted text and prints no value", () => {
   for (const p of PLANTS) {
     const r = cli("notify", "--kind", "error", "--title", "limit fetch failed", "--message", p.text, "--json");
@@ -277,7 +300,7 @@ test("activity: an entry held while the guard was broken is appended once re-arm
   assert.ok(!fs.existsSync(ACTIVITY_FILE));
   setGuardForTests(guardWrite);
   const r = rearmGuard();
-  assert.deepEqual(r, { working: true, replayed: 1, refused: 1, superseded: 0 });
+  assert.deepEqual(r, { working: true, replayed: 1, refused: 1, superseded: 0, kept: 0 });
   const lines = fs.readFileSync(ACTIVITY_FILE, "utf8").trim().split("\n");
   assert.equal(lines.length, 1);
   assert.equal(JSON.parse(lines[0]!).action, "activated");

@@ -148,9 +148,18 @@ test("a project both share through one remote: B's work reaches A, B's canaries 
   git(B, B.base, "clone", "-q", remote, cloneB);
 
   plant(B, cb, ALL, cloneB);
+  // B's work has to really happen, or the commit below holds nothing worth
+  // searching: every command succeeds, the session preview reads B's transcript
+  // and the handoff writes a brief of B's session.
   for (const module of ALL) {
-    runFlows(B, [module], cloneB);
-    run(B, module, ["handoff", "extract", SESSION, "--from", cb.name, "--to", "codex"], { cwd: cloneB });
+    for (const r of runFlows(B, [module], cloneB)) assert.equal(r.status, 0, `${r.args}: ${r.out}`);
+    const preview = run(B, module, ["sessions", "preview", SESSION], { cwd: cloneB });
+    assert.ok(preview.out.includes(SESSION) && preview.out.includes(cb.note), `${preview.args} did not read B's transcript: ${preview.out}`);
+    const handoff = run(B, module, ["handoff", "extract", SESSION, "--from", cb.name, "--to", "codex"], { cwd: cloneB });
+    assert.equal(handoff.status, 0, `${handoff.args}: ${handoff.out}`);
+    const brief = /Wrote handoff brief: (\S+)/.exec(handoff.out)?.[1];
+    assert.ok(brief && fs.existsSync(brief), `${handoff.args} wrote no brief: ${handoff.out}`);
+    assert.ok(fs.readFileSync(brief, "utf8").includes(SESSION), `the brief of ${handoff.args} is not of B's session`);
   }
   fs.writeFileSync(path.join(cloneB, "feature.txt"), "B's change\n");
   git(B, cloneB, "add", "-A");

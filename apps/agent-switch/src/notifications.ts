@@ -14,6 +14,7 @@
  * alerting systems apply per alert identity.
  */
 
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { ROOT } from "./profiles.js";
@@ -81,8 +82,12 @@ export function appendNotification(
   // The daemon, hooks and the app's `notify` all land here and none can be
   // asked, so a credential is redacted rather than refused (privacy D9); a
   // broken guard holds the text in quarantine and nothing is stored.
-  const text = cleanJson("notifications", { title: event.title, message: event.message });
+  const text = cleanJson("notifications", { title: event.title, message: event.message, key: event.key ?? "" });
   if (text === null) return null;
+  // A key the guard changed (a legacy profile name holding a credential) is
+  // stored as a hash of the original: never the value, and still one identity
+  // per account, so the cooldown keeps muting its repeats.
+  const key = !event.key ? undefined : text.key === event.key ? event.key : `h:${createHash("sha256").update(event.key).digest("hex").slice(0, 16)}`;
   const list = readNotifications(file);
   const last = list[list.length - 1];
   if (
@@ -95,7 +100,7 @@ export function appendNotification(
   ) {
     return null;
   }
-  if (dedupe && event.key && list.some((n) => n.key === event.key && now - n.ts < NOTIFY_COOLDOWN_MS)) {
+  if (dedupe && key && list.some((n) => n.key === key && now - n.ts < NOTIFY_COOLDOWN_MS)) {
     return null;
   }
   const created: Notification = {
@@ -104,7 +109,7 @@ export function appendNotification(
     kind: event.kind,
     title: text.title,
     message: text.message,
-    ...(event.key ? { key: event.key } : {}),
+    ...(key ? { key } : {}),
   };
   writeNotifications([...list, created], file);
   return created;
