@@ -184,13 +184,18 @@ carries session-derived text into a tracked file.
 
 ## Phase 2 — One guard, every writer (D3, D4)
 
-- [ ] **2.1 Shared fixture corpus** `tests/fixtures/secrets/`: provider
+- [x] **2.1 Shared fixture corpus** `tests/fixtures/secrets/`: provider
       tokens, PEM headers, DB URLs with user and password, a password as a
       command argument, a bearer header in a saved command, a split and an
       encoded value, plus clean look-alikes.
       verify: AC's detector test reads the same file (handover P2.6); each
       fixture is found at high confidence or listed by name in the limits
       file.
+      Done 2026-12-05: `tests/fixtures/secrets/` (33 found, 15 clean, `limits.txt`);
+      `packages/secret-guard` is a verbatim port of AC's detector (council
+      2026-12-05, one seat: option 1), held equal to AC's copy by
+      `tests/secret-guard-parity.test.mjs` until AC's 6.2, when AC reads the
+      package and the corpus itself (2.6).
 - [ ] **2.2 Nexus writers through the guard:** store events, mail settings,
       council and live outputs Nexus writes.
       verify: a planted token in each writer's input is in no file under the
