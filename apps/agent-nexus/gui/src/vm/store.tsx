@@ -11,6 +11,7 @@ import type { Session, ViewModel } from "./types.js";
 import type { StartChoice } from "../ipc.js";
 import { recordDebug } from "../debug-log.js";
 import { readSnapshot, saveSnapshot } from "./snapshot.js";
+import { snapshotOf } from "./view-caches.js";
 
 export type Screen = "home" | "sessions" | "accounts" | "tools" | "activity" | "health" | "settings";
 export type SettingsTab =
@@ -189,7 +190,7 @@ export function ASProvider({
       if (latest()) {
         setVm(next);
         setFromSnapshot(false);
-        if (snapshotKey && !next.error) saveSnapshot(snapshotKey, next);
+        if (snapshotKey && !next.error) saveSnapshot(snapshotKey, snapshotOf(next));
       }
     } catch (e) {
       if (latest()) setVm((prev) => ({ ...prev, error: e instanceof Error ? e.message : String(e) }));

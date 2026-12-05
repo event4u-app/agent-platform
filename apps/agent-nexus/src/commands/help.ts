@@ -67,6 +67,8 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus sessions preview <session-id> [--provider claude|codex] [--from <profile>]   the first turns of one session (Claude; JSON)
   agent-nexus sessions rm <session-id> --yes [--from <profile>] [--purge] [--json]   move one session to the trash (--purge deletes it for good)
   agent-nexus sessions restore <trash-id|session-id> [--from <profile>]   bring a removed session back
+  agent-nexus sessions vault clear <account> [--provider claude|codex] | --all [--yes] [--json]   delete one account's or all vault copies (the sessions' own transcripts stay)
+  agent-nexus sessions vault retention [--days N|off] [--max-mb N|off] [--json]   when vault copies of sessions no longer kept are pruned (default: after 90 days)
   agent-nexus hooks install|uninstall|status [profile] [--provider codex]   manage lifecycle push hooks (Claude settings.json, Codex hooks.json)
   agent-nexus statusline on|off|status [profile]   usage from Claude Code's status line instead of polling (opt-in; leaves your own status line alone)
   agent-nexus hooks chat on|off|status [profile]   tell the conversation about a switch request for it (opt-in; silent when agent-config is wired)
@@ -129,7 +131,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus auto-reset [on|off|status] [--json]   at 100 % the service redeems one banked Codex reset by itself, once per cycle (default off)
   agent-nexus prompt-suggestions [on|off|status] [--json]   a chat in the app asks claude for a predicted next prompt after each turn, greyed in the input (default on)
   agent-nexus launches [list|dismiss|undismiss] [id] [--json]   sessions the app started; a dismissed one leaves the Paused group, its transcript stays
-  agent-nexus uninstall [--force]             remove all agent-nexus data + daemon
+  agent-nexus uninstall [--force] [--keep <parts>]   remove all agent-nexus data + daemon and what it added outside it (parts to keep: shell,autostart,claude,keychain,signing,webview)
   agent-nexus replace [--plan] [--yes] [--recover|--abort] [--json]   take over from Agent Switch, keeping every account (run it as \`npx @event4u/agent-nexus replace\`)
   agent-nexus usage history [--provider P] [--profile <name>] [--json]   daemon-recorded usage samples per profile
   agent-nexus tooling [--json]                ecosystem tool readout (agent-config, rtk, provider CLIs)

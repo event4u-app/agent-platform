@@ -17,6 +17,8 @@ import { ProviderId, PROVIDER_IDS, isProviderId } from "./providers.js";
  *  (the bug behind `notify`/`providers --surface` silently losing their args). */
 const VALUE_FLAGS = new Set([
   "provider",
+  // `uninstall --force --keep shell,claude`: the parts outside the state folder that stay.
+  "keep",
   "exclude",
   "prompt",
   "browser",

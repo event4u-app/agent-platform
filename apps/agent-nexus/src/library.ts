@@ -11,6 +11,16 @@
  * move; a kept session whose transcript is gone shows "transcript gone" and can
  * be restored from the vault. Sessions that are neither pinned nor auto-kept are
  * never copied.
+ *
+ * Retention: a copy whose session is no longer kept (unpinned, or auto-keep
+ * released) is pruned once it is older than the age cap (90 days by default)
+ * or, oldest first, while the vault is over the size cap (off by default). A
+ * kept session's copy, and any copy whose original transcript is gone, is never
+ * pruned by the rule: it may be the only copy left, and `sessions vault clear`
+ * is the person's own way to remove it. A cleared session is not auto-kept
+ * again until the person keeps it (a pin). Pruning and clearing remove vault
+ * folders only, never the provider's transcript, and never through a symlink
+ * or outside the vault.
  */
 
 import * as crypto from "node:crypto";
@@ -46,6 +56,7 @@ export function libraryAll(store: Store): LibraryEntry[] {
 
 /** Change one entry. Names are trimmed to 120 characters; tags to 20 of 40 characters each. */
 export function updateLibrary(store: Store, key: string, change: Partial<Pick<LibraryEntry, "name" | "pinned" | "archived" | "autoKept">> & { addTag?: string; removeTag?: string }): LibraryEntry {
+  if (change.pinned === true) setKeepOptOut(store, key, false);
   const cur = libraryEntry(store, key) ?? { key, name: null, tags: [], pinned: false, archived: false, autoKept: false, updatedAt: now() };
   const tags = new Set(cur.tags);
   if (change.addTag) {
@@ -77,6 +88,21 @@ export function updateLibrary(store: Store, key: string, change: Partial<Pick<Li
 }
 
 export const kept = (e: LibraryEntry | null) => !!e && (e.pinned || e.autoKept);
+
+// The person cleared this session's copy: auto-keep leaves it alone until they keep it again.
+// Created here, not in the store schema, so an older store file gains it on first use.
+const OPT_OUT_TABLE = "CREATE TABLE IF NOT EXISTS library_keep_cleared (key TEXT PRIMARY KEY, at TEXT NOT NULL)";
+
+export function keepOptedOut(store: Store, key: string): boolean {
+  store.db.exec(OPT_OUT_TABLE);
+  return !!store.db.get("SELECT 1 AS x FROM library_keep_cleared WHERE key = ?", key);
+}
+
+function setKeepOptOut(store: Store, key: string, on: boolean): void {
+  store.db.exec(OPT_OUT_TABLE);
+  if (on) store.db.run("INSERT OR REPLACE INTO library_keep_cleared (key, at) VALUES (?, ?)", key, now());
+  else store.db.run("DELETE FROM library_keep_cleared WHERE key = ?", key);
+}
 
 export interface Searchable {
   key: string;
@@ -210,4 +236,197 @@ export function vaultRestore(store: Store, key: string, files: SessionFiles): vo
   copyTree(src, files.transcript);
   if (fs.existsSync(path.join(v.path, "session")) && !fs.existsSync(files.sessionDir)) copyTree(path.join(v.path, "session"), files.sessionDir);
   if (fs.existsSync(path.join(v.path, "file-history")) && !fs.existsSync(files.fileHistory)) copyTree(path.join(v.path, "file-history"), files.fileHistory);
+}
+
+// ---------- retention and deletion ----------
+
+export interface VaultRetention {
+  /** Prune an unkept copy older than this many days; null: no age cap. */
+  maxAgeDays: number | null;
+  /** Prune unkept copies, oldest first, while the vault is larger; null: no size cap. */
+  maxBytes: number | null;
+}
+
+export const DEFAULT_VAULT_RETENTION: VaultRetention = { maxAgeDays: 90, maxBytes: null };
+
+/** The retention rule from library.json's `vaultMaxAgeDays` / `vaultMaxBytes`: a positive number, null for off, else the default. Pure. */
+export function vaultRetention(settings: Record<string, unknown>): VaultRetention {
+  const pick = (v: unknown, d: number | null) => (v === null ? null : typeof v === "number" && Number.isFinite(v) && v > 0 ? v : d);
+  return { maxAgeDays: pick(settings.vaultMaxAgeDays, DEFAULT_VAULT_RETENTION.maxAgeDays), maxBytes: pick(settings.vaultMaxBytes, DEFAULT_VAULT_RETENTION.maxBytes) };
+}
+
+export interface VaultRow {
+  key: string;
+  bytes: number;
+  copiedAt: string;
+}
+
+/** The keys the retention rule prunes: unkept copies past the age cap, then the oldest unkept ones while over the size cap. Pure. */
+export function retentionPlan(rows: readonly VaultRow[], keptKeys: ReadonlySet<string>, rule: VaultRetention, nowMs: number): string[] {
+  const oldest = [...rows].sort((a, b) => Date.parse(a.copiedAt) - Date.parse(b.copiedAt));
+  const out: string[] = [];
+  let total = rows.reduce((n, r) => n + r.bytes, 0);
+  for (const r of oldest) {
+    if (keptKeys.has(r.key)) continue;
+    const tooOld = rule.maxAgeDays !== null && nowMs - Date.parse(r.copiedAt) > rule.maxAgeDays * 86_400_000;
+    const tooBig = rule.maxBytes !== null && total > rule.maxBytes;
+    if (!tooOld && !tooBig) continue;
+    out.push(r.key);
+    total -= r.bytes;
+  }
+  return out;
+}
+
+function vaultRows(store: Store): VaultRow[] {
+  return store.db.all<any>("SELECT key, bytes, copied_at FROM vault").map((r) => ({ key: r.key, bytes: Number(r.bytes), copiedAt: r.copied_at }));
+}
+
+/**
+ * `<root>/vault/<parts…>` for deleting: neither the vault folder nor any folder
+ * on the way may be a symlink (or junction), and it must resolve inside the
+ * vault. null when it is not there. Throws otherwise.
+ */
+function vaultTarget(root: string, parts: readonly string[]): string | null {
+  const base = path.join(root, "vault");
+  let cur = base;
+  for (const p of ["", ...parts]) {
+    if (p) cur = path.join(cur, p);
+    let st: fs.Stats;
+    try {
+      st = fs.lstatSync(cur);
+    } catch (err: any) {
+      if (err?.code === "ENOENT") return null;
+      throw err;
+    }
+    if (st.isSymbolicLink()) throw new Error(`${cur} is a symlink; the vault never deletes through one`);
+  }
+  const realBase = fs.realpathSync(base);
+  const real = fs.realpathSync(cur);
+  if (real !== realBase && !real.startsWith(realBase + path.sep)) throw new Error(`${cur} is outside the vault; not deleting it`);
+  return cur;
+}
+
+/** Where a copy's transcript came from, per its manifest; null when the manifest does not say. */
+function copySource(dir: string): { key: string | null; transcript: string | null } {
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
+    return { key: typeof m?.key === "string" ? m.key : null, transcript: typeof m?.source?.transcript === "string" ? m.source.transcript : null };
+  } catch {
+    return { key: null, transcript: null };
+  }
+}
+
+/** Remove one copy: its folder (recomputed from the key, never the stored path) and its row. False: refused (a link on the way). */
+function vaultDelete(store: Store, root: string, key: string): boolean {
+  let dir: string | null;
+  try {
+    vaultDir(root, key); // checks the key's parts
+    dir = vaultTarget(root, key.split("/"));
+  } catch {
+    return false;
+  }
+  if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  store.db.run("DELETE FROM vault WHERE key = ?", key);
+  return true;
+}
+
+/** Apply the retention rule: prune what `retentionPlan` names, never a kept copy or one whose original is gone. */
+export function vaultPrune(store: Store, root: string, rule: VaultRetention, nowMs = Date.now()): { removed: string[]; bytes: number } {
+  const rows = vaultRows(store);
+  const keep = new Set(libraryAll(store).filter(kept).map((e) => e.key));
+  for (const r of rows) {
+    const src = copySource(vaultDir(root, r.key)).transcript;
+    if (!src || !fs.existsSync(src)) keep.add(r.key); // may be the last copy left
+  }
+  const removed: string[] = [];
+  let bytes = 0;
+  for (const key of retentionPlan(rows, keep, rule, nowMs)) {
+    if (!vaultDelete(store, root, key)) continue;
+    removed.push(key);
+    bytes += rows.find((r) => r.key === key)?.bytes ?? 0;
+  }
+  return { removed, bytes };
+}
+
+export type VaultScope = "all" | { provider: string; account: string };
+
+const safePart = (p: string) => !!p && p !== "." && p !== ".." && !p.includes("/") && !p.includes(path.sep);
+
+/** The copies `vaultClear` would remove, with their size. */
+export function vaultScope(store: Store, scope: VaultScope): VaultRow[] {
+  if (scope !== "all" && (!safePart(scope.provider) || !safePart(scope.account))) throw new Error(`bad account ${scope.provider}/${scope.account}`);
+  const prefix = scope === "all" ? null : `${scope.provider}/${scope.account}/`;
+  return vaultRows(store).filter((r) => !prefix || r.key.startsWith(prefix));
+}
+
+/**
+ * The folders under one account's vault folder that are verifiably vault
+ * copies: a copy the store knows, one whose manifest names its own key, or an
+ * interrupted copy (`<id>.tmp-<pid>`). Anything else, and any link, stays.
+ */
+function accountCopies(root: string, provider: string, account: string, known: ReadonlySet<string>): { dir: string | null; folders: string[]; keys: string[] } {
+  const dir = vaultTarget(root, [provider, account]);
+  const out = { dir, folders: [] as string[], keys: [] as string[] };
+  if (!dir) return out;
+  for (const name of fs.readdirSync(dir)) {
+    const full = path.join(dir, name);
+    const st = fs.lstatSync(full);
+    const tmp = /^([A-Za-z0-9-]{4,64})\.tmp-\d+$/.exec(name);
+    const key = `${provider}/${account}/${tmp ? tmp[1] : name}`;
+    if (st.isSymbolicLink() && !tmp && known.has(key)) throw new Error(`${full} is a symlink; the vault never deletes through one`);
+    if (!st.isDirectory()) continue;
+    if (tmp) out.folders.push(full);
+    else if (known.has(key) || copySource(full).key === key) (out.folders.push(full), out.keys.push(key));
+  }
+  return out;
+}
+
+function rmdirIfEmpty(dir: string | null): void {
+  if (!dir) return;
+  try {
+    fs.rmdirSync(dir);
+  } catch {
+    // not empty, or already gone
+  }
+}
+
+/**
+ * Remove one account's vault copies, or all of them: each verified copy folder
+ * (with any interrupted copy) and the rows; anything else in the vault stays,
+ * and nothing is deleted through a symlink. Every folder is checked before
+ * anything changes. A cleared session that was kept is released (unpinned,
+ * auto-keep off), and every cleared session is opted out of auto-keep until
+ * the person keeps it again, so the background round does not copy it back.
+ * The provider's transcripts are not touched.
+ */
+export function vaultClear(store: Store, root: string, scope: VaultScope): { removed: string[]; released: string[]; bytes: number } {
+  const rows = vaultScope(store, scope);
+  const known = new Set(rows.map((r) => r.key));
+  const accounts: [string, string][] = [];
+  if (scope === "all") {
+    const base = vaultTarget(root, []);
+    for (const p of base ? fs.readdirSync(base) : []) {
+      const pdir = vaultTarget(root, [p]);
+      if (pdir && fs.lstatSync(pdir).isDirectory()) for (const a of fs.readdirSync(pdir)) accounts.push([p, a]);
+    }
+  } else accounts.push([scope.provider, scope.account]);
+  const plans = accounts.map(([p, a]) => ({ p, ...accountCopies(root, p, a, known) }));
+
+  const removed = [...new Set([...rows.map((r) => r.key), ...plans.flatMap((x) => x.keys)])];
+  const released: string[] = [];
+  for (const key of removed) {
+    if (kept(libraryEntry(store, key))) {
+      updateLibrary(store, key, { pinned: false, autoKept: false });
+      released.push(key);
+    }
+    setKeepOptOut(store, key, true);
+  }
+  for (const plan of plans) {
+    for (const f of plan.folders) fs.rmSync(f, { recursive: true, force: true });
+    rmdirIfEmpty(plan.dir);
+    if (plan.dir) rmdirIfEmpty(path.dirname(plan.dir));
+  }
+  if (scope === "all") rmdirIfEmpty(path.join(root, "vault"));
+  for (const r of rows) store.db.run("DELETE FROM vault WHERE key = ?", r.key);
+  return { removed, released, bytes: rows.reduce((n, r) => n + r.bytes, 0) };
 }

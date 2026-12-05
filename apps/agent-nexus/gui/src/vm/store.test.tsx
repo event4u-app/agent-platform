@@ -174,6 +174,16 @@ describe("store — opens with the last data read, swaps in fresh data when it i
     expect(readSnapshot<ViewModel>("vm")?.now).toBe(222);
   });
 
+  it("the saved snapshot leaves out a signed-out account's sessions; the window still shows them", async () => {
+    const d = deferred<ViewModel>();
+    const s = harness({ load: () => d.promise, snapshotKey: "vm" });
+    const read = { ...vmWith(333), accounts: [{ id: "claude:out", state: "signed-out", auth: null }], sessions: [{ id: "claude:s1", accountId: "claude:out", title: "secret plan", summary: null }] } as unknown as ViewModel;
+    await act(async () => (d.resolve(read), await flush()));
+    expect(s().sessions).toHaveLength(1);
+    expect(readSnapshot<ViewModel>("vm")?.now).toBe(333);
+    expect(readSnapshot<ViewModel>("vm")?.sessions).toEqual([]);
+  });
+
   it("without a snapshot it starts from `initial`; a failed read keeps what is shown and saves nothing", async () => {
     const d = deferred<ViewModel>();
     const s = harness({ load: () => d.promise, snapshotKey: "vm" });

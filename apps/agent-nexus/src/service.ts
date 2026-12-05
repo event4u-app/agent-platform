@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 
 import { ROOT, die } from "./profiles.js";
 import { PIDFILE, readDaemonState, readPid, processAlive } from "./daemon.js";
-import { runDaemon } from "./daemon.js";
+import { guardProcessOutput, runDaemon } from "./daemon.js";
 import { OTHER, SELF, findProduct, guardInstall } from "./other-product.js";
 import { fenceRefusal } from "./ownership.js";
 
@@ -258,6 +258,7 @@ export function rotateLog(logFile: string = LOG, capBytes: number = LOG_CAP_BYTE
 
 export function serviceRun(): void {
   rotateLog();
+  guardProcessOutput();
   void runDaemon({ awaitLock: { heldByStepper: () => switchHoldsDaemonLock() } });
 }
 

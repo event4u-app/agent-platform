@@ -23,6 +23,8 @@ const VALUE_FLAGS = new Set([
   "arena",
   "decision",
   "provider",
+  // `uninstall --force --keep shell,claude`: the parts outside the state folder that stay.
+  "keep",
   "exclude",
   "prompt",
   // `swarm start --members claude:opus@high,codex`: the tools and models of a swarm.
@@ -94,6 +96,9 @@ const VALUE_FLAGS = new Set([
   "user",
   "address",
   "dir",
+  // `sessions vault retention --days N|off --max-mb N|off`: the vault's retention rule.
+  "days",
+  "max-mb",
 ]);
 
 export interface ParsedArgs {

@@ -1,5 +1,6 @@
 /**
  * `agent-nexus sessions pin|unpin|name|tag|untag|archive|unarchive|search|keep|vault`
+ * (`vault clear` and `vault retention`: road-to-stores-that-leave-with-their-owner 2.1)
  * and the daemon's library round (road-to-agent-switch-v3-central Phase 4).
  */
 
@@ -14,13 +15,18 @@ import { StoreUnavailable } from "../store/driver.js";
 import {
   cleanupPeriodDays,
   kept,
+  keepOptedOut,
   keptState,
   libraryAll,
   libraryEntry,
   searchSessions,
   updateLibrary,
   vaultBytes,
+  vaultClear,
   vaultCopy,
+  vaultPrune,
+  vaultRetention,
+  vaultScope,
   vaultDir,
   vaultEntry,
   vaultRestore,
@@ -37,14 +43,77 @@ import { codexSessionMeta, readSessionHeader } from "../sessions.js";
 import { codexResumeCommand, preflight, shellLine, type How } from "../resume.js";
 import { cachedUsage } from "./shared.js";
 
-/** Auto-keep sessions with an open PR (spec §10.3): on unless the user turned it off. */
+/** library.json: the auto-keep switch and the vault's retention rule. */
 const SETTINGS = () => path.join(ROOT, "library.json");
-export function autoKeepOn(): boolean {
+function readSettings(): Record<string, unknown> {
   try {
-    return JSON.parse(fs.readFileSync(SETTINGS(), "utf8")).autoKeepOpenPr !== false;
+    const v = JSON.parse(fs.readFileSync(SETTINGS(), "utf8"));
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
   } catch {
-    return true;
+    return {};
   }
+}
+function writeSettings(change: Record<string, unknown>): void {
+  fs.writeFileSync(SETTINGS(), JSON.stringify({ ...readSettings(), ...change }) + "\n", { mode: 0o600 });
+}
+
+/** Auto-keep sessions with an open PR (spec §10.3): on unless the user turned it off. */
+export function autoKeepOn(): boolean {
+  return readSettings().autoKeepOpenPr !== false;
+}
+
+const MB = 1024 * 1024;
+const VAULT_CLEAR_USAGE = "usage: agent-nexus sessions vault clear <account> [--provider claude|codex] | --all  [--yes] [--json]";
+
+/** `sessions vault clear …`: without --yes it only names what would go. */
+function cmdVaultClear(store: Store, account: string | undefined, flags: Record<string, string | boolean>): void {
+  if (flags.all ? account : !account) die(VAULT_CLEAR_USAGE);
+  const provider = typeof flags.provider === "string" ? flags.provider : "claude";
+  if (!flags.all && provider !== "claude" && provider !== "codex") die("--provider is claude or codex");
+  const scope = flags.all ? ("all" as const) : { provider, account: account! };
+  let rows;
+  try {
+    rows = vaultScope(store, scope);
+  } catch (err: any) {
+    die(err.message);
+  }
+  const where = scope === "all" ? "the vault" : `the vault of ${provider}/${account}`;
+  if (!flags.yes) {
+    const bytes = rows.reduce((n, r) => n + r.bytes, 0);
+    if (flags.json) return void console.log(JSON.stringify({ wouldRemove: rows.map((r) => r.key), removed: [], released: [], bytes }));
+    if (!rows.length) return void console.log(`No copies in ${where}.`);
+    for (const r of rows) console.log(`would remove ${r.key} (${r.bytes} bytes)`);
+    return void console.log(`\nRun again with --yes to remove ${rows.length === 1 ? "this copy" : `these ${rows.length} copies`}. The sessions' own transcripts stay; a pinned one is unpinned, and an open PR does not keep it again until you pin it.`);
+  }
+  let r: ReturnType<typeof vaultClear>;
+  try {
+    r = vaultClear(store, ROOT, scope);
+  } catch (err: any) {
+    return die(`nothing removed: ${err.message}`);
+  }
+  if (flags.json) return void console.log(JSON.stringify({ wouldRemove: [], ...r }));
+  console.log(`Removed ${r.removed.length} vault ${r.removed.length === 1 ? "copy" : "copies"} from ${where} (${r.bytes} bytes); the sessions' own transcripts stay.`);
+  if (r.released.length) console.log(`Unpinned: ${r.released.join(", ")}.`);
+}
+
+/** `sessions vault retention [--days N|off] [--max-mb N|off] [--json]`: show or set the rule. */
+function cmdVaultRetention(flags: Record<string, string | boolean>): void {
+  const num = (flag: "days" | "max-mb", v: string | boolean): number | null => {
+    if (v === "off") return null;
+    const n = typeof v === "string" ? Number(v) : NaN;
+    if (!Number.isFinite(n) || n <= 0) die(`--${flag} is a ${flag === "days" ? "number of days" : "size in MB"} or off`);
+    return n;
+  };
+  const change: Record<string, unknown> = {};
+  if (flags.days !== undefined) change.vaultMaxAgeDays = num("days", flags.days);
+  if (flags["max-mb"] !== undefined) {
+    const mb = num("max-mb", flags["max-mb"]);
+    change.vaultMaxBytes = mb === null ? null : Math.round(mb * MB);
+  }
+  if (Object.keys(change).length) writeSettings(change);
+  const rule = vaultRetention(readSettings());
+  if (flags.json) return void console.log(JSON.stringify(rule));
+  console.log(`Vault retention: copies of sessions no longer kept go after ${rule.maxAgeDays === null ? "no age limit" : `${rule.maxAgeDays} days`}; size cap ${rule.maxBytes === null ? "off" : `${Math.round(rule.maxBytes / MB)} MB`} (oldest unkept copies first). A kept session's copy stays until you clear it.`);
 }
 
 async function openStore(): Promise<Store> {
@@ -127,10 +196,12 @@ export async function cmdLibrary(action: string, arg: string | undefined, value:
     if (action === "keep") {
       // `sessions keep auto on|off`: the Library's "Auto-keep sessions with an open PR".
       if (arg !== "auto" || (value !== "on" && value !== "off")) die("usage: agent-nexus sessions keep auto on|off");
-      fs.writeFileSync(SETTINGS(), JSON.stringify({ autoKeepOpenPr: value === "on" }) + "\n", { mode: 0o600 });
+      writeSettings({ autoKeepOpenPr: value === "on" });
       console.log(`Auto-keep sessions with an open PR: ${value}.`);
       return;
     }
+    if (action === "vault" && arg === "clear") return cmdVaultClear(store, value, flags);
+    if (action === "vault" && arg === "retention") return cmdVaultRetention(flags);
     if (!arg) die(`usage: agent-nexus sessions ${action} <session>${["name", "tag", "untag"].includes(action) ? " <value>" : ""}`);
     const s = resolveSession(arg);
     if (!s) die(`no Claude session ${arg}`);
@@ -142,7 +213,9 @@ export async function cmdLibrary(action: string, arg: string | undefined, value:
       }
       if (!fs.existsSync(s.files.transcript)) die(`${s.key} has no transcript to copy`);
       const r = vaultCopy(store, ROOT, s.key, s.files);
-      console.log(`Copied ${s.key} into the vault (${r.bytes} bytes, verified).`);
+      // A copy the person asked for is kept: pinned, so the retention rule never prunes it.
+      updateLibrary(store, s.key, { pinned: true });
+      console.log(`Copied ${s.key} into the vault (${r.bytes} bytes, verified); pinned, so it stays until you unpin it or clear the vault.`);
       return;
     }
     const change: Parameters<typeof updateLibrary>[2] =
@@ -177,13 +250,15 @@ function prsForRow(r: SessionGitRow, cache = readPrCache(prCacheFile(ROOT))) {
 const DAY = 86_400_000;
 
 /**
- * The background round: auto-keep open-PR sessions (and release them when the
+ * The background round: auto-keep open-PR sessions (not one whose copy the
+ * person cleared, until they keep it again; release them when the
  * PR closes), archive sessions whose PR merged more than 24 h ago (once — an
  * unarchive by the user sticks), and copy every kept session whose transcript
- * changed since its vault copy. Returns what it did, for the log.
+ * changed since its vault copy, then prune by the vault's retention rule.
+ * Returns what it did, for the log.
  */
-export async function libraryRound(nowMs = Date.now()): Promise<{ autoKept: number; released: number; archived: number; copied: number }> {
-  const out = { autoKept: 0, released: 0, archived: 0, copied: 0 };
+export async function libraryRound(nowMs = Date.now()): Promise<{ autoKept: number; released: number; archived: number; copied: number; pruned: number }> {
+  const out = { autoKept: 0, released: 0, archived: 0, copied: 0, pruned: 0 };
   let store: Store;
   try {
     store = await Store.open(storeFile(ROOT));
@@ -197,7 +272,7 @@ export async function libraryRound(nowMs = Date.now()): Promise<{ autoKept: numb
       const prs = prsForRow(r, cache);
       const e = libraryEntry(store, r.key);
       const open = prs.some((p) => p.lifecycle === "OPEN" || p.lifecycle === "DRAFT");
-      if (auto && open && !e?.autoKept) (updateLibrary(store, r.key, { autoKept: true }), out.autoKept++);
+      if (auto && open && !e?.autoKept && !keepOptedOut(store, r.key)) (updateLibrary(store, r.key, { autoKept: true }), out.autoKept++);
       if (e?.autoKept && !open && prs.length) (updateLibrary(store, r.key, { autoKept: false }), out.released++);
       const merged = prs.find((p) => p.lifecycle === "MERGED");
       if (merged && nowMs - Date.parse(merged.updatedAt) > DAY && !autoArchived(store, r.key)) {
@@ -218,6 +293,7 @@ export async function libraryRound(nowMs = Date.now()): Promise<{ autoKept: numb
         // a transcript being written right now: the next round copies it
       }
     }
+    out.pruned = vaultPrune(store, ROOT, vaultRetention(readSettings()), nowMs).removed.length;
   } finally {
     store.close();
   }

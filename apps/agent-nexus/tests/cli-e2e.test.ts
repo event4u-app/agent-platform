@@ -452,6 +452,74 @@ test("library: pin copies to the vault, name/tag/search, restore after Claude de
   }
 });
 
+test("`sessions vault <session>`: a manual copy is pinned, so the retention rule never prunes it", { ...gate, skip: gate.skip || (Number(process.versions.node.split(".")[0]) < 22 ? "the library needs node:sqlite" : false) }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  try {
+    seed(home, "claude", "work");
+    seedTranscript(home, "work", "-tmp-lib", "5e5e-manual");
+    assert.match(run(home, ["sessions", "vault", "5e5e-manual"]), /pinned/);
+    assert.ok(fs.existsSync(path.join(home, "vault", "claude", "work", "5e5e-manual", "transcript.jsonl")));
+    const e = JSON.parse(run(home, ["sessions", "library", "--json"])).entries.find((x: any) => x.key === "claude/work/5e5e-manual");
+    assert.equal(e.pinned, true);
+    if (process.platform !== "win32") {
+      // A vault folder that is a link to somewhere else: refused, nothing behind it touched.
+      const outside = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-out-"));
+      fs.mkdirSync(path.join(outside, "work"));
+      fs.writeFileSync(path.join(outside, "work", "keep.txt"), "x");
+      fs.symlinkSync(outside, path.join(home, "vault", "codex"));
+      assert.match(runFail(home, ["sessions", "vault", "clear", "work", "--provider", "codex", "--yes"]), /nothing removed: .*symlink/);
+      assert.ok(fs.existsSync(path.join(outside, "work", "keep.txt")));
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("`sessions vault clear`: asks first, then removes one account's or all vault copies; transcripts stay", { ...gate, skip: gate.skip || (Number(process.versions.node.split(".")[0]) < 22 ? "the library needs node:sqlite" : false) }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  try {
+    seed(home, "claude", "work");
+    seed(home, "claude", "home");
+    const a = seedTranscript(home, "work", "-tmp-lib", "6a6a-vault-a");
+    const b = seedTranscript(home, "home", "-tmp-lib", "6b6b-vault-b");
+    run(home, ["sessions", "pin", "6a6a-vault-a"]);
+    run(home, ["sessions", "pin", "6b6b-vault-b"]);
+    const vault = (acct: string, id: string) => path.join(home, "vault", "claude", acct, id, "transcript.jsonl");
+    assert.ok(fs.existsSync(vault("work", "6a6a-vault-a")) && fs.existsSync(vault("home", "6b6b-vault-b")));
+
+    // Without --yes it only says what would go.
+    const dry = JSON.parse(run(home, ["sessions", "vault", "clear", "work", "--json"]));
+    assert.deepEqual([dry.wouldRemove, dry.removed], [["claude/work/6a6a-vault-a"], []]);
+    assert.ok(fs.existsSync(vault("work", "6a6a-vault-a")));
+
+    const one = JSON.parse(run(home, ["sessions", "vault", "clear", "work", "--yes", "--json"]));
+    assert.deepEqual([one.removed, one.released], [["claude/work/6a6a-vault-a"], ["claude/work/6a6a-vault-a"]], "a cleared pin is released, so the next round does not copy it back");
+    assert.ok(!fs.existsSync(path.join(home, "vault", "claude", "work")));
+    assert.ok(fs.existsSync(vault("home", "6b6b-vault-b")), "the other account keeps its copy");
+    assert.ok(fs.existsSync(a), "the provider's transcript stays");
+    assert.equal(JSON.parse(run(home, ["sessions", "library", "--json"])).entries.find((e: any) => e.key === "claude/work/6a6a-vault-a").kept.state, "at-risk", "no copy: Claude's cleanup can take it again");
+    assert.equal(JSON.parse(run(home, ["sessions", "library", "--json"])).entries.find((e: any) => e.key === "claude/work/6a6a-vault-a").pinned, false);
+
+    assert.match(runFail(home, ["sessions", "vault", "clear"]), /usage: agent-nexus sessions vault clear/);
+    assert.match(run(home, ["sessions", "vault", "clear", "--all", "--yes"]), /Removed 1 vault cop/);
+    assert.ok(!fs.existsSync(path.join(home, "vault")));
+    assert.ok(fs.existsSync(b));
+
+    // The retention rule: shown, set, turned off.
+    assert.deepEqual(JSON.parse(run(home, ["sessions", "vault", "retention", "--json"])), { maxAgeDays: 90, maxBytes: null });
+    run(home, ["sessions", "vault", "retention", "--days", "30", "--max-mb", "500"]);
+    assert.deepEqual(JSON.parse(run(home, ["sessions", "vault", "retention", "--json"])), { maxAgeDays: 30, maxBytes: 500 * 1024 * 1024 });
+    run(home, ["sessions", "vault", "retention", "--days", "off"]);
+    assert.equal(JSON.parse(run(home, ["sessions", "vault", "retention", "--json"])).maxAgeDays, null);
+    run(home, ["sessions", "keep", "auto", "off"]);
+    assert.equal(JSON.parse(run(home, ["sessions", "vault", "retention", "--json"])).maxBytes, 500 * 1024 * 1024, "the auto-keep switch leaves the retention alone");
+    assert.match(runFail(home, ["sessions", "vault", "retention", "--days", "-1"]), /--days is a number of days or off/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("`sessions resume`: a dirty checkout gets a new worktree at the session's last commit, with the commands", gate, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
   try {

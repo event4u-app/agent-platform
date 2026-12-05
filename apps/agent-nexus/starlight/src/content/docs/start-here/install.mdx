@@ -212,13 +212,21 @@ version is installed. See
    - every profile Agent Nexus created, including its stored login (for
      Claude on macOS, the profile's keychain entry);
    - folder rules, settings and the background service;
-   - the app launchers in `~/Applications/Agent Switch` <Badge text="macOS" variant="caution" />.
+   - the app launchers in `~/Applications/Agent Switch` <Badge text="macOS" variant="caution" />;
+   - the `agent-nexus shellenv` line it added to your shell's startup file;
+   - the desktop app's login item and its stored data (the data on macOS);
+   - its hooks and status line in `~/.claude/settings.json`; your own settings and prompt
+     history stay;
+   - its Antigravity and login-mail passwords in the keychain <Badge text="macOS" variant="caution" />;
+   - its signing keychain on your keychain search list <Badge text="macOS" variant="caution" />;
 
-   Your default Claude Code, Codex and Antigravity installs are not touched.
+   To keep some of these, name them: `agent-nexus uninstall --force --keep shell,claude`
+   (see the [CLI reference](/agent-platform/agent-nexus/reference/cli/)).
+   Your default Claude Code, Codex and Antigravity installs, their logins and
+   transcripts are not touched.
 
-2. **Remove the shell line.** Delete the `agent-nexus shellenv` line from your
-   shell's startup file (`~/.zshrc`, `~/.bashrc` or `~/.bash_profile`,
-   `~/.config/fish/config.fish`, or `$PROFILE`).
+2. **Check the shell line.** A loader line you wrote differently, or one in a
+   PowerShell `$PROFILE` outside `Documents`, stays: delete it yourself.
 
 3. **Remove the CLI.**
 

@@ -33,7 +33,8 @@ tree_pin: 08f5f49c7
 > (branch `feat/road-to-privacy-that-holds-in-every-product`); the seven
 > `[~]` steps wait on named triggers (AC's 6.2, Space, the clip, voice and MCP
 > stores, a change in the AC repository). Findings that change retention
-> rather than the guard moved to `road-to-stores-that-leave-with-their-owner.md`.
+> rather than the guard moved to `road-to-stores-that-leave-with-their-owner.md`,
+> done and archived the same day.
 
 ## Goal
 

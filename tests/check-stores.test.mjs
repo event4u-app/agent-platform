@@ -149,3 +149,11 @@ test("the real tree passes, and agent-config is named as outside", () => {
 test("an unknown product is a usage error", () => {
   assert.equal(spawnSync(process.execPath, [SCRIPT, "agent-nope"], { encoding: "utf8" }).status, 2);
 });
+
+// road-to-stores-that-leave-with-their-owner, acceptance: every store has a way out.
+test("every store of the real manifests names a delete path, none says none today", () => {
+  for (const p of ["agent-nexus", "agent-switch"]) {
+    const m = parseManifest(fs.readFileSync(path.join(ROOT, "apps", p, "store-manifest.json"), "utf8"));
+    assert.deepEqual(m.stores.filter((s) => !s.delete_path || /none today/i.test(s.delete_path)).map((s) => s.name), [], p);
+  }
+});

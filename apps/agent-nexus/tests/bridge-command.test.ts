@@ -40,6 +40,56 @@ test("timeline --json: the fixture transcript's last page, with its version", ()
   assert.ok(o.hidden.attachment > 0, "but they are counted");
 });
 
+test("timeline: a token-shaped string in a transcript is [redacted], as sessions preview shows it", () => {
+  const h = home();
+  const token = "sk-ant-oat01-" + "Q".repeat(60);
+  const id = "11111111-2222-4333-8444-555555555555";
+  const lines = [
+    { type: "user", uuid: "u1", sessionId: id, cwd: "/work/fx", timestamp: "2026-12-05T00:00:00Z", message: { role: "user", content: [{ type: "text", text: `use ${token} for the call` }] } },
+    {
+      type: "assistant",
+      uuid: "a1",
+      sessionId: id,
+      timestamp: "2026-12-05T00:00:01Z",
+      message: { id: "msg_1", role: "assistant", content: [{ type: "text", text: `Set ANTHROPIC_API_KEY=${token} and retry` }, { type: "tool_use", id: "toolu_1", name: "Bash", input: { command: `curl -H 'x-api-key: ${token}' https://api.invalid/` } }] },
+    },
+  ];
+  fs.writeFileSync(path.join(h, "claude", "work", "config", "projects", "-work-fx", `${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  for (const json of [true, false]) {
+    const r = run(h, `const { cmdTimeline } = await import(${JSON.stringify(mod)}); await cmdTimeline(${JSON.stringify(id)}, ${JSON.stringify(json ? { json: true } : {})});`);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(!r.stdout.includes("QQQQQQQQ"), `the token reached timeline${json ? " --json" : ""}:\n${r.stdout}`);
+    assert.match(r.stdout, /use \[redacted\] for the call/);
+    if (json) {
+      const o = JSON.parse(r.stdout);
+      assert.ok(o.events.some((e: { t: string; text?: string }) => e.t === "message" && e.text === "Set ANTHROPIC_API_KEY=[redacted] and retry"));
+      const tool = o.events.find((e: { t: string }) => e.t === "tool.started");
+      assert.equal(tool.id, "toolu_1", "ids stay as they are");
+      assert.match(JSON.stringify(tool.input), /\[redacted\]/);
+    }
+  }
+});
+
+test("timeline: reference fields pass only at an event's top level; a nested id, and an object key, are redacted", () => {
+  const token = "sk-ant-oat01-" + "Q".repeat(60);
+  const code = `const { redactEvents } = await import(${JSON.stringify(mod)});
+const token = ${JSON.stringify(token)};
+const events = [
+  { t: "tool.started", id: "toolu_1", name: "Http", summary: "call", input: { id: token, kind: token, nested: [{ toolId: token }] }, parentToolId: null },
+  { t: "question.resolved", id: "q1", answers: { [token]: "yes" } },
+];
+console.log(JSON.stringify(redactEvents(events)));`;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", timeout: 20_000 });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!r.stdout.includes("QQQQQQQQ"), `a credential passed the redaction:\n${r.stdout}`);
+  const [tool, answer] = JSON.parse(r.stdout);
+  assert.equal(tool.id, "toolu_1", "the event's own id stays");
+  assert.equal(tool.t, "tool.started");
+  assert.equal(tool.input.id, "[redacted]");
+  assert.equal(answer.id, "q1");
+  assert.deepEqual(Object.values(answer.answers), ["yes"]);
+});
+
 test("bridge: a second writer is refused while the lease is held; the holder's bridge starts and releases it", () => {
   const h = home();
   const key = "claude/work/9f640d3b-0a51-47b5-944c-934d3148a098";

@@ -67,7 +67,12 @@ browser itself; the link it prints works in any browser.
 ### `import` and shared logins
 
 `import` copies your current setup into a new account, so you do not sign in
-again. The catch: the new account and your default install now **share one
+again. Transcripts and everything else copy as they are, except the settings
+that belong to one login: account-scoped keys (MCP servers, key helpers, login
+settings) and `env` values that pick an endpoint or carry a credential, such as
+`GITHUB_TOKEN`, stay in `~/.claude/settings.json`. `import` names
+what it left behind (names only, never values; `--json` lists them as
+`leftBehind`). The catch: the new account and your default install now **share one
 login**. Whichever side refreshes the login first signs the other out.
 
 So agent-switch marks such an account, and then:
@@ -258,7 +263,7 @@ suggested. The background service must be running.
 | Command | What it does |
 | --- | --- |
 | `sessions [profile] [--recent N]` | Recent and running sessions per account, with context %. Claude and Codex. |
-| `sessions preview <session-id> [--from <profile>]` | The first turns of one session. |
+| `sessions preview <session-id> [--from <profile>]` | The first turns of one session. Without `--from`, the active profile is read first; when another profile holds the same id, stderr says so and the JSON names it in `alsoIn`. |
 | `sessions rm <session-id> --yes [--from <profile>] [--purge]` | Move a session to the trash; `--purge` deletes it for good. |
 | `sessions restore <trash-id\|session-id> [--from <profile>]` | Bring a removed session back. |
 | `takeover <session-id> --to <profile>` | Move a session to another account and resume it there. Claude and Codex. See [below](#takeover). |
@@ -375,7 +380,7 @@ of your enabled Claude and Codex accounts about every 5 minutes.
 | `tooling install\|upgrade <tool>` | Install or upgrade one of them. Refused for `agy`. |
 | `tooling notes [<tool>] [--latest]` | Release notes newer than your version (fetched from GitHub). |
 | `list --format cswap-v1` / `--list --json` | Claude accounts in the format CodexBar and ccdeck read. See [CodexBar & ccdeck](/agent-platform/agent-switch/guides/codexbar-ccdeck/). |
-| `uninstall [--force]` | Remove all agent-switch data, keychain entries and the service. Your tools' own installs are untouched. |
+| `uninstall [--force] [--keep <parts>]` | Remove all agent-switch data, keychain entries and the service, and what Agent Switch added outside its folder: `shell` (the `agent-switch shellenv` line in your shell startup files), `autostart` (the desktop app's login item), `claude` (its hooks in `~/.claude/settings.json`; your own settings and prompt history stay), `keychain` (its Antigravity passwords) and `webview` (the desktop app's stored data, macOS). `--keep` names the parts that stay, comma-separated: `--keep shell,claude`. Your tools' own installs, logins and transcripts are untouched. |
 | `replace [--plan] [--yes] [--recover\|--abort] [--json]` | Optional: take over from Agent Nexus completely. Both may stay installed side by side; a replace moves Nexus's service, login item and managed hooks to Agent Switch and uninstalls Nexus's npm package with its `agent-nexus` command; it stays in Agent Switch, also beside Agent Nexus; accounts, usage history and routing stay. Run it as `npx @event4u/agent-switch replace`. `--recover` finishes an interrupted replace, `--abort` undoes one that has not finished. |
 | `version` / `--version` | Print the installed version. |
 | `help` / `--help` / `-h` | Print the command list. |

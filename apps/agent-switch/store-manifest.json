@@ -30,6 +30,11 @@
       "file": "src/rebind.ts",
       "root": "quarantine",
       "reason": "writes <credential>.rebind-quarantine (its own row, whose marker .rebind-quarantine contains the marker quarantine); never writes the guard's quarantine folder"
+    },
+    {
+      "file": "src/service.ts",
+      "root": "daemon.log",
+      "reason": "writes the launchd plist that names daemon.log as the redirect target, opens it as the detached start's stdio and rotates it; writes no line into it (row daemon-log, writer src/daemon.ts)"
     }
   ],
   "stores": [
@@ -484,7 +489,7 @@
       "root": "home",
       "format": "text log (+ daemon.log.1)",
       "writer": [
-        "src/service.ts"
+        "src/daemon.ts"
       ],
       "readers": [
         "src/service.ts"
@@ -494,13 +499,11 @@
       "delete_path": "rotated once at 1 MB (src/service.ts); uninstall --force removes the whole root (src/commands/system.ts)",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "the daemon's stdout and stderr redirected into the file by the OS: launchd's StandardOutPath/StandardErrorPath in the plist service.ts writes (macOS), and the descriptor `daemon start` opens and hands to the child (service.ts serviceStart); the systemd unit and the Windows task do not redirect into it. No product code writes the file through a call the guard can sit in front of; the daemon's own log lines pass cleanForStore before they reach stdout (src/daemon.ts runDaemon), while a Node crash trace or another module's print reaches the file unguarded"
-      },
+      "guard": "secret-guard",
       "markers": [
         "daemon.log"
       ],
-      "note": "Written by the service manager or by the descriptor serviceStart opens, and rotated by service.ts."
+      "note": "Written by the service manager or by the descriptor serviceStart opens, and rotated by service.ts. Since road-to-stores 3.1 every byte the daemon process writes to stdout or stderr passes cleanForStore(\"daemon-log\") through guardProcessOutput (src/daemon.ts), installed by serviceRun (src/service. Whole lines are checked (buffered per stream to the newline, 64 KiB cap, flushed on exit); while the guard does not work a line is replaced by \"[daemon] output withheld: the credential check is not working\" and held nowhere, the daemon's own lines included (guardDaemonLine), since daemon output has no replay."
     },
     {
       "name": "service-manifest",
@@ -997,7 +1000,7 @@
       "name": "import-copy",
       "path": ".agent-switch/<provider>/<name>/config/",
       "root": "home",
-      "format": "full copy of ~/.claude",
+      "format": "copy of ~/.claude without the account-scoped settings (claude-settings shareable())",
       "writer": [
         "src/commands/profiles.ts"
       ],
@@ -1010,12 +1013,12 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): import copies the provider's whole config dir, .credentials.json included if present; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
+        "reason": "the provider's own store (T9): import copies the provider's whole config dir, .credentials.json included if present; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. settings env secrets stay behind since road-to-stores 1.1"
       },
       "markers": [
         ".claude"
       ],
-      "note": "Finding 2: import copies ~/.claude wholesale, transcripts and settings env secrets included (sweep)."
+      "note": "road-to-stores-that-leave-with-their-owner 1.1 (F1): import copies ~/.claude unchanged, transcripts included, except settings.json, where the keys and env values that claude-settings keeps out of profiles stay in ~/.claude; import names them (stdout, --json leftBehind). A symlinked settings.json becomes a filtered file; a settings.json that is not a JSON object stays behind. The copy skips settings.json; only the filtered value is written into the profile (temp file, then rename), so an interrupted import never leaves the unfiltered file there."
     },
     {
       "name": "claude-json",
@@ -1104,7 +1107,7 @@
       ],
       "privacy": "secret",
       "owner": "machine",
-      "delete_path": "none today: never deleted (privacy finding 5)",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "claude",
       "status": "active",
       "guard": {
@@ -1149,7 +1152,8 @@
         "src/chat-hint.ts",
         "src/protection.ts",
         "src/replace.ts",
-        "src/config-transfer.ts"
+        "src/config-transfer.ts",
+        "src/commands/profiles.ts"
       ],
       "readers": [
         "src/claude-settings.ts"
@@ -1160,12 +1164,12 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Claude Code's settings file; Switch writes hook and switch keys and keeps the provider's env values; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
+        "reason": "the provider's own store (T9): Claude Code's settings file; Switch writes hook and switch keys and keeps the provider's env values; Switch copies or merges the provider's bytes and authors no text. 2.3 keeps the provider's own credential path and import unchanged. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. import leaves the account-scoped env values behind (road-to-stores 1.1)"
       },
       "markers": [
         "settings.json"
       ],
-      "note": "Writes follow symlinks. Lock settings.json.agent-switch.lock and temp .agent-switch-<pid>.tmp beside it. The sweep hit was a copied env value (finding 2)."
+      "note": "Writes follow symlinks. Lock settings.json.agent-switch.lock and temp .agent-switch-<pid>.tmp beside it. Import no longer copies account-scoped env values (road-to-stores 1.1)."
     },
     {
       "name": "global-settings-snapshot",
@@ -1203,7 +1207,7 @@
       ],
       "privacy": "secret",
       "owner": "machine",
-      "delete_path": "none today: never deleted (privacy finding 5)",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "claude",
       "status": "active",
       "guard": {
@@ -1250,7 +1254,7 @@
       ],
       "privacy": "personal",
       "owner": "machine",
-      "delete_path": "none today: never deleted (privacy finding 5)",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "claude",
       "status": "active",
       "guard": {
@@ -1458,7 +1462,7 @@
       ],
       "privacy": "personal",
       "owner": "user",
-      "delete_path": "none today: never deleted (privacy finding 5)",
+      "delete_path": "the person's prompt history, kept by uninstall (provider's store); uninstall --force removes only a leftover .agent-switch-merge temp file (src/uninstall-sweep.ts sweepClaude)",
       "hosts": "claude",
       "status": "active",
       "guard": {
@@ -1507,14 +1511,15 @@
       "writer": [
         "src/protection.ts",
         "src/hooks.ts",
-        "src/chat-hint.ts"
+        "src/chat-hint.ts",
+        "src/uninstall-sweep.ts"
       ],
       "readers": [
         "src/claude-settings.ts"
       ],
       "privacy": "secret",
       "owner": "user",
-      "delete_path": "none today: never deleted",
+      "delete_path": "uninstall --force removes the product's managed hooks (src/uninstall-sweep.ts sweepClaude; --keep claude keeps them); the file and the person's own keys stay (provider's store)",
       "hosts": "claude",
       "status": "active",
       "guard": {
@@ -1546,7 +1551,7 @@
       "markers": [
         "agent-switch-ac-spawn-"
       ],
-      "note": "Created owner-only (0600) and fresh (create_new, never through a planted file or link) in the OS temp dir, which Linux shares between users. On Unix a server that started keeps writing into the removed file until it exits."
+      "note": "Created owner-only (0600) and fresh (create_new, never through a planted file or link) in the OS temp dir, which Linux shares between users. On Unix a server that started keeps writing into the removed file until it exits. Since road-to-stores 3.2 the tail ac.rs reads into SpawnFailed/StartTimeout passes redact_tail before it is cut to 8 KB (private-key blocks, values after secret-named keys (a quoted value whole, to its closing quote or the line's end), URL passwords, the word after Bearer or a password flag, known vendor prefixes, letter-and-digit runs of 20+). A smaller check than the product guard, tested against every found/ fixture; the file itself is removed after the start attempt."
     },
     {
       "name": "guard-hits",
@@ -1701,7 +1706,7 @@
       ],
       "privacy": "public",
       "owner": "user",
-      "delete_path": "the GUI toggle; none on uninstall (privacy finding 5)",
+      "delete_path": "the GUI toggle; uninstall --force removes the login item: the LaunchAgent plist (macOS), the autostart .desktop file (Linux), the HKCU Run value and its StartupApproved mirror (Windows), each only when it starts this app (src/uninstall-sweep.ts sweepAutostart; --keep autostart keeps it)",
       "hosts": "all",
       "status": "active",
       "guard": {
@@ -1771,7 +1776,7 @@
       ],
       "privacy": "public",
       "owner": "user",
-      "delete_path": "none today: manual (privacy finding 5)",
+      "delete_path": "uninstall --force removes the marker comment and the loader line directly under it; a loader line elsewhere stays (src/shellenv.ts removeShellIntegration via src/uninstall-sweep.ts; --keep shell keeps it)",
       "hosts": "all",
       "status": "active",
       "guard": {
@@ -1819,7 +1824,7 @@
       ],
       "privacy": "secret",
       "owner": "machine",
-      "delete_path": "none today: never deleted, not by uninstall (privacy finding 5)",
+      "delete_path": "uninstall --force deletes every agent-switch.agy.* entry (src/uninstall-sweep.ts sweepKeychain; --keep keychain keeps them)",
       "hosts": "antigravity, macos",
       "status": "active",
       "guard": {
@@ -1871,7 +1876,7 @@
       ],
       "privacy": "personal",
       "owner": "user",
-      "delete_path": "none today: never deleted (privacy finding 5)",
+      "delete_path": "uninstall --force removes Library/WebKit/com.event4u.agent-switch/ (src/uninstall-sweep.ts sweepWebview; --keep webview keeps it)",
       "hosts": "macos (webview data dir elsewhere)",
       "status": "active",
       "guard": {
@@ -1891,7 +1896,7 @@
       "readers": [],
       "privacy": "public",
       "owner": "machine",
-      "delete_path": "manual",
+      "delete_path": "uninstall --force removes Library/Caches/com.event4u.agent-switch/ (src/uninstall-sweep.ts sweepWebview; --keep webview keeps it)",
       "hosts": "macos",
       "status": "active",
       "markers": [],

@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
-import { configDir, die, listProfiles, readLinkAutoConnect, readPaceSuggest, requireProfile, readBinaryPath, ROOT } from "../profiles.js";
+import { activeFor, configDir, die, listProfiles, readLinkAutoConnect, readPaceSuggest, requireProfile, readBinaryPath, ROOT } from "../profiles.js";
 import { acLinkWired, chatHint, chatHookInstalled, setChatHook } from "../chat-hint.js";
 import { guardHook, guardHooksInstalled, readGuard } from "../guard.js";
 import { requestStore } from "../link/store.js";
@@ -760,17 +760,20 @@ export function cmdSessionsPreview(
   }
 
   const empty: SessionPreview = { messages: [], truncated: false };
-  const emit = (preview: SessionPreview, profile: string | null) =>
-    console.log(JSON.stringify({ provider: providerId, profile, sessionId, ...preview }, null, 2));
+  const emit = (preview: SessionPreview, profile: string | null, alsoIn: string[] = []) =>
+    console.log(JSON.stringify({ provider: providerId, profile, sessionId, ...(alsoIn.length > 0 ? { alsoIn } : {}), ...preview }, null, 2));
 
   if (providerId === "codex") {
     emit(empty, null); // deferred: opaque, often .zst-compressed rollout blob (ADR-002)
     return;
   }
 
+  // Without --from the active profile is asked first: an id two profiles share
+  // is the active one's, and the other holders are named, never read.
+  const active = activeFor("claude");
   const candidates = typeof flags.from === "string"
     ? [requireProfile("claude", flags.from, "sessions preview --from")]
-    : listProfiles("claude");
+    : listProfiles("claude").sort((a, b) => Number(b === active) - Number(a === active));
   const hits = candidates
     .map((p) => ({ profile: p, loc: locateSession(configDir("claude", p), sessionId) }))
     .filter((h) => h.loc !== null);
@@ -779,7 +782,11 @@ export function cmdSessionsPreview(
     return;
   }
   const { profile, loc } = hits[0] as { profile: string; loc: NonNullable<ReturnType<typeof locateSession>> };
-  emit(readPreview("claude", loc.jsonl) ?? empty, profile);
+  const alsoIn = hits.slice(1).map((h) => h.profile);
+  if (alsoIn.length > 0) {
+    console.error(`session ${sessionId} is also in claude profile ${alsoIn.join(", ")}; showing ${profile}. Pick another with --from <profile>.`);
+  }
+  emit(readPreview("claude", loc.jsonl) ?? empty, profile, alsoIn);
 }
 
 /**

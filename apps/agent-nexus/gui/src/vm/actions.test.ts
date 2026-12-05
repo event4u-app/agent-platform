@@ -6,6 +6,8 @@ const ipc = vi.hoisted(() => ({
   CONTINUE_TEXT: "Continue where you left off.",
   extractHandoffBrief: vi.fn(async () => ({ brief: "b", briefPath: "/p" })),
   deleteSession: vi.fn(async () => ({ trashId: "t1" })),
+  logoutProfile: vi.fn(async () => {}),
+  removeProfile: vi.fn(async () => {}),
 }));
 const desktop = vi.hoisted(() => ({ clearDesktopNotifications: vi.fn(async () => {}), requestDesktopPermission: vi.fn() }));
 vi.mock("../ipc.js", () => ipc);
@@ -13,6 +15,43 @@ vi.mock("../notifications.js", () => desktop);
 
 import { createActions } from "./actions.js";
 import { emptyViewModel } from "./load.js";
+import { installMemoryStorage } from "../redesign/engines/test-storage.js";
+import { readSnapshot, saveSnapshot } from "./snapshot.js";
+import { snapshotOf } from "./view-caches.js";
+import type { ViewModel } from "./types.js";
+
+describe("sign-out and removing an account clear the view caches (stores 2.2)", () => {
+  for (const act of ["logoutAccount", "removeAccount"] as const) {
+    it(`${act}: the snapshot is gone before the reload writes a fresh one`, async () => {
+      installMemoryStorage();
+      saveSnapshot("vm", { sessions: ["a title"] }, Date.now());
+      let atReload: unknown = "not reloaded";
+      const reload = vi.fn(async () => void (atReload = readSnapshot("vm")));
+      await createActions(() => emptyViewModel(1), reload)[act]!("claude:work");
+      expect(ipc[act === "logoutAccount" ? "logoutProfile" : "removeProfile"]).toHaveBeenCalledWith("claude", "work");
+      expect(atReload).toBeNull();
+      expect(readSnapshot("vm")).toBeNull();
+    });
+  }
+
+  it("logoutAccount: the reload's fresh snapshot no longer holds the signed-out account's sessions", async () => {
+    installMemoryStorage();
+    const read = { ...emptyViewModel(1), accounts: [{ id: "claude:gone", state: "ready", auth: null }], sessions: [{ id: "claude:s1", accountId: "claude:gone", title: "secret plan", summary: null }] } as unknown as ViewModel;
+    // What the store's reload does with a successful read.
+    const reload = vi.fn(async () => saveSnapshot("vm", snapshotOf(read)));
+    await createActions(() => emptyViewModel(1), reload).logoutAccount!("claude:gone");
+    expect(reload).toHaveBeenCalled();
+    expect(JSON.stringify(readSnapshot("vm"))).not.toContain("secret plan");
+  });
+
+  it("a failed sign-out keeps the caches", async () => {
+    installMemoryStorage();
+    saveSnapshot("vm", { sessions: ["a title"] }, Date.now());
+    ipc.logoutProfile.mockRejectedValueOnce(new Error("refused while sessions run"));
+    await expect(createActions(() => emptyViewModel(1), async () => {}).logoutAccount!("claude:work")).rejects.toThrow(/refused/);
+    expect(readSnapshot("vm")).not.toBeNull();
+  });
+});
 
 describe("clear notifications", () => {
   it("empties the log AND the OS notification centre, like the classic window", async () => {
