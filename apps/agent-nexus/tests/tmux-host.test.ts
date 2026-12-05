@@ -417,3 +417,35 @@ test("a view never shows tmux's dots and a window follows the views that show it
   assert.ok(calls.some((c) => c.join(" ") === "set-option -g -w aggressive-resize on"));
   assert.ok(attach.includes("attach-session"));
 });
+
+test("a start that fails after the window is up says the program started, so its worktree is never taken back", { skip: process.platform === "win32" ? "the recording tmux stand-in is a shell script" : false }, () => {
+  const root = tmp();
+  const t = recordingTmux(root);
+  // The registry cannot be written: a folder stands where its file goes.
+  fs.mkdirSync(path.join(root, "host", "sessions.json", "x"), { recursive: true });
+  const host = new TmuxHost(root, { socket: "rec", tmux: t.bin });
+  let err: unknown;
+  try {
+    host.start({ provider: "claude", account: "work", configDir: "/cfg", cwd: root, bin: "claude" }, "agent-nexus");
+  } catch (e) {
+    err = e;
+  }
+  assert.ok(err instanceof Error, "the start fails");
+  assert.equal((err as Error & { started?: boolean }).started, true, String(err));
+  assert.match((err as Error & { key?: string }).key ?? "", /^claude\/work\//);
+});
+
+test("a start tmux refuses is not a started program", { skip: process.platform === "win32" ? "the stand-in is a shell script" : false }, () => {
+  const root = tmp();
+  const bin = path.join(root, "failing-tmux");
+  fs.writeFileSync(bin, "#!/bin/sh\necho refused >&2\nexit 1\n", { mode: 0o755 });
+  const host = new TmuxHost(root, { socket: "rec", tmux: bin });
+  let err: unknown;
+  try {
+    host.start({ provider: "claude", account: "work", configDir: "/cfg", cwd: root, bin: "claude" }, "agent-nexus");
+  } catch (e) {
+    err = e;
+  }
+  assert.ok(err instanceof Error);
+  assert.notEqual((err as Error & { started?: boolean }).started, true);
+});

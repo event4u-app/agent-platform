@@ -939,8 +939,9 @@ export function startChoice(p: NewSessionPlan): StartChoice {
   return {
     ...(p.model && p.tool !== "antigravity" ? { model: p.model } : {}),
     ...(THINKING_LEVELS[p.tool].includes(p.thinking) ? { effort: p.thinking } : {}),
-    // Ticked: a tree; unticked where the repository default is on: the folder itself, for this start; else as before.
-    ...(p.worktree ? { worktree: true } : p.treeDefault ? { noWorktree: true } : {}),
+    // Only a choice that differs from the repository default it showed is sent; left at the default, nothing is,
+    // and the CLI places the start itself (a folder that is a tree already stays the one: ADR-012 6).
+    ...(p.treeDefault !== undefined && p.worktree === p.treeDefault ? {} : p.worktree ? { worktree: true } : p.treeDefault ? { noWorktree: true } : {}),
   };
 }
 

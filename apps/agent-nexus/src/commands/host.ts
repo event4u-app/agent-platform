@@ -17,7 +17,7 @@ import { configDir, die, listProfiles, readBinaryPath, requireProfile, ROOT } fr
 import { provider, type ProviderId } from "../providers.js";
 import { readRemote, remoteControlArgs } from "../remote.js";
 import { adopt, AdoptRefused, withAdoptLock, type AdoptDeps } from "../host/adopt.js";
-import { HostUnavailable, TmuxHost, hostingMode, type HostedSession } from "../host/tmux-host.js";
+import { HostUnavailable, ProgramStarted, TmuxHost, hostingMode, type HostedSession } from "../host/tmux-host.js";
 import { codexSessionMeta, listSessions, locateCodexSession, locateSession, readSessionHeader } from "../sessions.js";
 import { stopBetweenTurns } from "./takeover.js";
 import { turnInFlight } from "../telemetry.js";
@@ -37,7 +37,7 @@ Sessions hosted in Agent Nexus's own tmux server keep running when the window cl
 
   agent-nexus host start [profile] [--provider P] [--cwd DIR]   start one; without a profile, on the account a plain start picks for the folder
       --model M --effort E    the model and thinking level, as for run
-      --worktree              in a new git worktree of the folder (removed again when the start fails)
+      --worktree              in a new git worktree of the folder (taken back when the start fails before the agent runs and nothing is in it)
       --no-worktree           in the folder itself; neither flag: the repository's worktree-default decides
       --prompt TEXT           the first prompt, handed to the tool as it starts
       --remote-control        Claude Remote Control for this session; --title T names it
@@ -124,7 +124,11 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       try {
         s = host.start({ provider: providerId, account: profile, configDir: configDir(providerId, profile), cwd, bin, env: sessionAgentConfigEnv(providerId, profile), ...(args.length ? { args } : {}) }, selfCommand());
       } catch (e) {
-        if (made) removeWorktree(made);
+        // Taken back only when the agent never ran in it and nothing is in it; otherwise it stays, and is named.
+        if (made) {
+          const back = e instanceof ProgramStarted ? { removed: false as const, why: "the agent started in it" } : removeWorktree(made);
+          if (!back.removed) console.error(`Kept the tree ${made.dir} on ${made.branch} (${back.why}).`);
+        }
         throw e;
       }
       if (flags.json) console.log(JSON.stringify(s));

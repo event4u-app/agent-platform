@@ -153,6 +153,15 @@ test("newWorktree: fresh starts from the remote's default branch, fetched, and s
   assert.equal(spawnSync("git", ["-C", made.dir, "config", "--get", `branch.${made.branch}.merge`], { encoding: "utf8" }).stdout.trim(), "");
 });
 
+test("newWorktree: fresh fetches the default branch itself, also when the remote's refspec does not map it", () => {
+  const { repo, g, remoteHead } = remoteFixture();
+  g("config", "--replace-all", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/other");
+  const made = newWorktree(repo, "claude", { name: "mapped", base: "fresh" });
+  assert.equal(head(made.dir), remoteHead, "the commit just fetched, never the stale cached one");
+  assert.equal(made.base.how, "fetched");
+  assert.equal(made.base.commit, remoteHead);
+});
+
 test("newWorktree: fresh is the default", () => {
   const { repo, remoteHead } = remoteFixture();
   assert.equal(head(newWorktree(repo, "claude", { name: "d" }).dir), remoteHead);
@@ -190,11 +199,25 @@ test("newWorktree: fresh without a remote starts from HEAD and says so", () => {
   assert.match(made.base.note, /no remote/);
 });
 
-test("newWorktree: a symlinked .worktrees or tree path is refused", () => {
+/** A directory symlink, or false after skipping the test where the OS refuses one (Windows without the privilege). */
+function trySymlink(t: { skip: (m: string) => void }, target: string, at: string): boolean {
+  try {
+    fs.symlinkSync(target, at, "dir");
+    return true;
+  } catch (e) {
+    if (process.platform === "win32" && (e as NodeJS.ErrnoException).code === "EPERM") {
+      t.skip("creating a symbolic link needs a privilege this Windows account lacks");
+      return false;
+    }
+    throw e;
+  }
+}
+
+test("newWorktree: a symlinked .worktrees or tree path is refused", (t) => {
   const { root, repo } = repoFixture();
   const elsewhere = path.join(root, "elsewhere");
   fs.mkdirSync(elsewhere);
-  fs.symlinkSync(elsewhere, path.join(repo, ".worktrees"), "dir");
+  if (!trySymlink(t, elsewhere, path.join(repo, ".worktrees"))) return;
   assert.throws(() => newWorktree(repo, "claude", { name: "x" }), /symbolic link/);
   assert.deepEqual(fs.readdirSync(elsewhere), [], "nothing was made behind the link");
   fs.unlinkSync(path.join(repo, ".worktrees"));
@@ -267,12 +290,78 @@ test(".worktreeinclude: without the file nothing is copied", () => {
   assert.deepEqual(newWorktree(repo, "claude", { name: "none", base: "here" }).copied, []);
 });
 
-test("removeWorktree: takes back the checkout and its branch", () => {
+test("removeWorktree: takes back a pristine checkout and its branch", () => {
   const { repo, g } = repoFixture();
   const made = newWorktree(repo, "claude", { name: "back" });
-  removeWorktree(made);
+  assert.deepEqual(removeWorktree(made), { removed: true });
   assert.equal(fs.existsSync(made.dir), false);
   assert.equal(g("branch", "--list", made.branch), "");
+});
+
+test("removeWorktree: a tree with a change, an untracked file or a commit is kept with its branch, never forced", () => {
+  const { repo, g } = repoFixture();
+  const edited = newWorktree(repo, "claude", { name: "edited", base: "here" });
+  fs.writeFileSync(path.join(edited.dir, "sub", "f.txt"), "work in progress");
+  const untracked = newWorktree(repo, "claude", { name: "untracked", base: "here" });
+  fs.writeFileSync(path.join(untracked.dir, "new.txt"), "new work");
+  const committed = newWorktree(repo, "claude", { name: "committed", base: "here" });
+  fs.writeFileSync(path.join(committed.dir, "c.txt"), "c");
+  execFileSync("git", ["-C", committed.dir, "-c", "user.name=t", "-c", "user.email=t@t", "add", "c.txt"]);
+  execFileSync("git", ["-C", committed.dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "work"]);
+  for (const m of [edited, untracked, committed]) {
+    const r = removeWorktree(m);
+    assert.equal(r.removed, false, m.name);
+    assert.match(r.why ?? "", /./, m.name);
+    assert.ok(fs.existsSync(m.dir), `${m.name}: the checkout stays`);
+    assert.equal(g("branch", "--list", m.branch).replace(/^[*+ ]+/, ""), m.branch, `${m.name}: the branch stays`);
+  }
+  assert.equal(fs.readFileSync(path.join(edited.dir, "sub", "f.txt"), "utf8"), "work in progress");
+});
+
+test(".worktreeinclude: a file the new tree does not ignore is not copied, and its name is reported", () => {
+  const { repo, g } = repoFixture();
+  fs.writeFileSync(path.join(repo, ".gitignore"), "build/\n");
+  fs.writeFileSync(path.join(repo, ".worktreeinclude"), "local.secret\n");
+  g("add", ".gitignore", ".worktreeinclude");
+  g("commit", "-qm", "include");
+  // Ignored in this checkout only: an edit to .gitignore the tree's base does not have.
+  fs.appendFileSync(path.join(repo, ".gitignore"), "local.secret\n");
+  fs.writeFileSync(path.join(repo, "local.secret"), "s");
+  const made = newWorktree(repo, "claude", { name: "skip", base: "here" });
+  assert.deepEqual(made.copied, []);
+  assert.deepEqual(made.skipped, ["local.secret"]);
+  assert.equal(fs.existsSync(path.join(made.dir, "local.secret")), false, "it would be an ordinary untracked file there, and ship would take it");
+  assert.match(madeLine(made), /local\.secret/);
+});
+
+test(".worktreeinclude: a destination under a symlinked folder of the new tree is refused; nothing lands outside", (t) => {
+  const f = repoFixture();
+  fs.writeFileSync(path.join(f.repo, ".gitignore"), "config/app.json\n");
+  fs.writeFileSync(path.join(f.repo, ".worktreeinclude"), "config/app.json\n");
+  f.g("add", ".gitignore", ".worktreeinclude");
+  f.g("commit", "-qm", "include");
+  const bare = path.join(f.root, "origin.git");
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+  f.g("remote", "add", "origin", bare);
+  f.g("push", "-q", "origin", "main");
+  f.g("remote", "set-head", "origin", "main");
+  // The remote's main tracks `config` as a link to a folder outside the repository.
+  const outside = path.join(f.root, "outside");
+  fs.mkdirSync(outside);
+  const other = path.join(f.root, "other");
+  execFileSync("git", ["clone", "-q", bare, other]);
+  if (!trySymlink(t, outside, path.join(other, "config"))) return;
+  const o = (...a: string[]) => execFileSync("git", ["-C", other, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" });
+  o("add", "config");
+  o("commit", "-qm", "link");
+  o("push", "-q", "origin", "main");
+  fs.mkdirSync(path.join(f.repo, "config"));
+  fs.writeFileSync(path.join(f.repo, "config", "app.json"), "{}");
+  const made = newWorktree(f.repo, "claude", { name: "linked", base: "fresh" });
+  assert.equal(made.base.how, "fetched");
+  assert.deepEqual(fs.readdirSync(outside), [], "nothing was written through the link");
+  assert.deepEqual(made.copied, []);
+  assert.deepEqual(made.skipped, ["config/app.json"]);
 });
 
 test("newWorktree: outside a git repository it says so", () => {

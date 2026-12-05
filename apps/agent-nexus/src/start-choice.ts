@@ -88,10 +88,12 @@ export interface MadeWorktree {
   branch: string;
   /** The tree's name: its folder under `.worktrees` and its branch after `worktree-`. */
   name: string;
-  /** What it started from, and how that was found. */
-  base: { asked: TreeBase; ref: string; how: "fetched" | "cached" | "head"; note: string };
+  /** What it started from, and how that was found. `commit`: the commit the tree was made at. */
+  base: { asked: TreeBase; ref: string; commit: string; how: "fetched" | "cached" | "head"; note: string };
   /** The files `.worktreeinclude` copied in, by name. */
   copied: string[];
+  /** Files `.worktreeinclude` listed that were not copied, by name: the new tree does not ignore them, or a folder on their way is a link. */
+  skipped: string[];
 }
 
 export interface TreeOptions {
@@ -131,6 +133,10 @@ export interface Placement {
  * is not a tree already, so a continuation (resume, continue, fork, a handoff)
  * stays in its parent's folder and no second tree is made (ADR-012 6). A
  * `claude` typed into a terminal never comes here (src/commands/launch.ts).
+ * An explicit `--worktree` from inside a tree is a new tree on purpose: it is
+ * made beside it in the main checkout's `.worktrees` (never nested), from the
+ * base asked for. A surface that only shows the default (the GUI's box left as
+ * it was) sends neither flag, so the `in-tree` rule keeps the tree it is in.
  */
 export function placeStart(cwd: string, asked: boolean | undefined, o: { continuation?: boolean; read?: (cwd: string) => { on: boolean } } = {}): Placement {
   if (asked === true) return { tree: true, why: "asked" };
@@ -180,8 +186,12 @@ const GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
  */
 export function resolveBase(cwd: string, asked: TreeBase, timeoutMs = FETCH_TIMEOUT_MS): MadeWorktree["base"] {
   const git = (...a: string[]) => spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8", timeout: 30_000, env: GIT_ENV });
-  const head = (why: string): MadeWorktree["base"] => ({ asked, ref: "HEAD", how: "head", note: `from HEAD (${why})` });
-  if (asked === "here") return { asked, ref: "HEAD", how: "head", note: "from HEAD" };
+  const sha = (rev: string) => {
+    const r = git("rev-parse", "--verify", "--quiet", `${rev}^{commit}`);
+    return r.status === 0 ? r.stdout.trim() : "";
+  };
+  const head = (why: string): MadeWorktree["base"] => ({ asked, ref: "HEAD", commit: sha("HEAD"), how: "head", note: `from HEAD (${why})` });
+  if (asked === "here") return { asked, ref: "HEAD", commit: sha("HEAD"), how: "head", note: "from HEAD" };
   const remotes = git("remote").stdout.split("\n").map((l) => l.trim()).filter(Boolean);
   const remote = remotes.includes("origin") ? "origin" : remotes[0];
   if (!remote) return head("no remote");
@@ -190,10 +200,13 @@ export function resolveBase(cwd: string, asked: TreeBase, timeoutMs = FETCH_TIME
   const branch = sym.status === 0 ? sym.stdout.trim().replace(`refs/remotes/${remote}/`, "") : ["main", "master"].find(has);
   if (!branch) return head(`the default branch of ${remote} is not known; git remote set-head ${remote} --auto sets it`);
   const ref = `${remote}/${branch}`;
-  const fetched = spawnSync("git", ["-C", cwd, "fetch", "--quiet", "--no-tags", remote, branch], { encoding: "utf8", timeout: timeoutMs, env: GIT_ENV });
-  if (fetched.status === 0 && has(branch)) return { asked, ref, how: "fetched", note: `from ${ref}, fetched just now` };
+  // An explicit refspec: the remote's configured one may not map this branch, and then the tracking ref would stay stale.
+  const fetched = spawnSync("git", ["-C", cwd, "fetch", "--quiet", "--no-tags", remote, `+refs/heads/${branch}:refs/remotes/${ref}`], { encoding: "utf8", timeout: timeoutMs, env: GIT_ENV });
+  // `fetched` only when the commit used is the one this fetch brought.
+  const got = fetched.status === 0 ? sha("FETCH_HEAD") : "";
+  if (got && got === sha(`refs/remotes/${ref}`)) return { asked, ref, commit: got, how: "fetched", note: `from ${ref}, fetched just now` };
   const why = fetched.error ? `the fetch took longer than ${Math.round(timeoutMs / 1000)} s` : "the fetch failed";
-  if (has(branch)) return { asked, ref, how: "cached", note: `from the cached ${ref} (${why})` };
+  if (has(branch)) return { asked, ref, commit: sha(`refs/remotes/${ref}`), how: "cached", note: `from the cached ${ref} (${why})` };
   return head(`${why} and there is no cached ${ref}`);
 }
 
@@ -258,8 +271,8 @@ export function newWorktree(cwd: string, providerId: ProviderId, o: TreeOptions 
     fs.mkdirSync(root, { recursive: true });
     excludeTrees(main);
     // --no-track: a tree's branch never pushes to the trunk it started from by itself.
-    const add = git("worktree", "add", "-q", "--no-track", "-b", branch, dir, from.ref);
-    if (add.status === 0) return { cwd: nearestIn(dir, prefix), dir, branch, name, base: from, copied: copyIncluded(top, dir) };
+    const add = git("worktree", "add", "-q", "--no-track", "-b", branch, dir, from.commit || from.ref);
+    if (add.status === 0) return { cwd: nearestIn(dir, prefix), dir, branch, name, base: from, ...copyIncluded(top, dir) };
     // Another start took this name between the check and the add: try the next one.
     if (lexists(dir) || git("show-ref", "--verify", "--quiet", `refs/heads/${branch}`).status === 0) continue;
     throw new Error(`could not make a worktree: ${(add.stderr || add.stdout).trim()}`);
@@ -269,7 +282,7 @@ export function newWorktree(cwd: string, providerId: ProviderId, o: TreeOptions 
 
 /** One line for the person about a tree a start made: where, which branch, from what, and the names of copied files. */
 export function madeLine(m: MadeWorktree): string {
-  return `Tree ${m.dir} on ${m.branch}, ${m.base.note}.${m.copied.length ? ` Copied from .worktreeinclude: ${m.copied.join(", ")}.` : ""}`;
+  return `Tree ${m.dir} on ${m.branch}, ${m.base.note}.${m.copied.length ? ` Copied from .worktreeinclude: ${m.copied.join(", ")}.` : ""}${m.skipped.length ? ` Not copied (the new tree does not ignore them, or a folder on the way is a link): ${m.skipped.join(", ")}.` : ""}`;
 }
 
 function lexists(p: string): boolean {
@@ -287,21 +300,59 @@ function lsFiles(cwd: string, args: string[]): string[] {
   return r.status === 0 ? r.stdout.split("\0").filter(Boolean) : [];
 }
 
+/** Whether `dst`'s parent folders inside `dir` are real folders, none of them a link out of it. */
+function parentsInside(dir: string, rel: string): boolean {
+  const realDir = fs.realpathSync.native(dir);
+  let at = dir;
+  for (const part of rel.split("/").slice(0, -1)) {
+    at = path.join(at, part);
+    let st: fs.Stats;
+    try {
+      st = fs.lstatSync(at);
+    } catch {
+      // Not there yet: made as a real folder below; nothing further down can be a link.
+      return true;
+    }
+    if (st.isSymbolicLink() || !st.isDirectory()) return false;
+    const real = fs.realpathSync.native(at);
+    if (real !== realDir && !real.startsWith(realDir + path.sep)) return false;
+  }
+  return true;
+}
+
+/** The ones of `rels` git ignores in the checkout `dir` (a tracked path is not ignored). */
+function ignoredIn(dir: string, rels: string[]): Set<string> {
+  if (!rels.length) return new Set();
+  const r = spawnSync("git", ["-C", dir, "check-ignore", "-z", "--stdin"], { input: rels.join("\0") + "\0", encoding: "utf8", timeout: 30_000, maxBuffer: 64 * 1024 * 1024 });
+  // 0: some ignored, 1: none; anything else is an error, and then nothing counts as ignored.
+  return r.status === 0 ? new Set(r.stdout.split("\0").filter(Boolean)) : new Set();
+}
+
 /**
  * Copies into the new tree what `.worktreeinclude` (gitignore syntax) in the
- * checkout `from` lists — only files that are listed AND ignored, so a tracked
- * or merely untracked file never travels — and returns their names. The names
- * go to the debug log; a file's contents are never read into this process
- * beyond the copy, never printed and never stored (ADR-012 2, W10).
+ * checkout `from` lists — only files that are listed AND ignored there AND
+ * ignored in the new tree too, so a tracked or merely untracked file never
+ * travels and a copy never shows up as a change the tree's ship would take —
+ * and never through a folder of the new tree that is a link. Returns the names
+ * copied and the names skipped. The names go to the debug log; a file's
+ * contents are never read into this process beyond the copy, never printed and
+ * never stored (ADR-012 2, W10).
  */
-export function copyIncluded(from: string, dir: string): string[] {
+export function copyIncluded(from: string, dir: string): { copied: string[]; skipped: string[] } {
   const list = path.join(from, ".worktreeinclude");
-  if (!fs.existsSync(list)) return [];
+  if (!fs.existsSync(list)) return { copied: [], skipped: [] };
   const ignored = new Set(lsFiles(from, ["--others", "--ignored", "--exclude-standard"]));
-  const listed = lsFiles(from, ["--others", "--ignored", `--exclude-from=${list}`]);
+  const listed = lsFiles(from, ["--others", "--ignored", `--exclude-from=${list}`]).filter((rel) => ignored.has(rel) && rel.split("/")[0] !== TREES_DIR);
+  const skipped: string[] = [];
+  const safe: string[] = [];
+  for (const rel of listed) (parentsInside(dir, rel) ? safe : skipped).push(rel);
+  const ignoredThere = ignoredIn(dir, safe);
   const copied: string[] = [];
-  for (const rel of listed) {
-    if (!ignored.has(rel) || rel.split("/")[0] === TREES_DIR) continue;
+  for (const rel of safe) {
+    if (!ignoredThere.has(rel)) {
+      skipped.push(rel);
+      continue;
+    }
     const src = path.join(from, rel);
     const dst = path.join(dir, rel);
     try {
@@ -309,6 +360,11 @@ export function copyIncluded(from: string, dir: string): string[] {
       // A regular file only: a link could point anywhere.
       if (!st.isFile() || lexists(dst)) continue;
       fs.mkdirSync(path.dirname(dst), { recursive: true });
+      // Checked again after the folders exist: nothing on the way may have become a link.
+      if (!parentsInside(dir, rel)) {
+        skipped.push(rel);
+        continue;
+      }
       fs.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL);
       fs.chmodSync(dst, st.mode & 0o777);
       copied.push(rel);
@@ -316,8 +372,8 @@ export function copyIncluded(from: string, dir: string): string[] {
       // One file that cannot be copied does not stop the start; it is simply not there.
     }
   }
-  if (copied.length) logDebug({ kind: "action", what: "worktree-include", ok: true, detail: { files: copied.length, names: copied.join(" ") } });
-  return copied;
+  if (copied.length || skipped.length) logDebug({ kind: "action", what: "worktree-include", ok: true, detail: { files: copied.length, names: copied.join(" "), skipped: skipped.join(" ") } });
+  return { copied, skipped: skipped.sort() };
 }
 
 /** `prefix` inside the checkout `dir`, or the nearest folder above it that exists there. */
@@ -339,10 +395,25 @@ function mainCheckout(cwd: string): string | null {
   return path.basename(common) === ".git" ? path.dirname(common) : null;
 }
 
-/** Takes back a worktree a start made and could not use: the checkout, then its
- *  branch. Best effort — a start that failed reports its own reason. */
-export function removeWorktree(w: MadeWorktree): void {
+/**
+ * Takes back a worktree a start made and could not use — only while it is
+ * pristine: nothing changed or added in it and its branch still at the commit it
+ * was made at. Never forced: `git worktree remove` without `--force`, and the
+ * branch deleted only if it still points at that commit. Otherwise the tree and
+ * its branch stay, and `why` says what is in it.
+ */
+export function removeWorktree(w: MadeWorktree): { removed: true } | { removed: false; why: string } {
   const main = mainCheckout(w.dir);
-  spawnSync("git", ["-C", main ?? path.dirname(w.dir), "worktree", "remove", "--force", w.dir], { encoding: "utf8", timeout: 30_000 });
-  if (main) spawnSync("git", ["-C", main, "branch", "-D", w.branch], { encoding: "utf8", timeout: 30_000 });
+  const git = (cwd: string, ...a: string[]) => spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8", timeout: 30_000 });
+  if (!main) return { removed: false, why: "its main checkout was not found" };
+  const status = git(w.dir, "status", "--porcelain", "--untracked-files=all");
+  if (status.status !== 0) return { removed: false, why: "its state could not be read" };
+  if (status.stdout.trim()) return { removed: false, why: "it has changes" };
+  const tip = git(main, "rev-parse", "--verify", "--quiet", `refs/heads/${w.branch}`).stdout.trim();
+  if (!w.base.commit || tip !== w.base.commit) return { removed: false, why: `${w.branch} has commits of its own` };
+  const rm = git(main, "worktree", "remove", w.dir);
+  if (rm.status !== 0) return { removed: false, why: (rm.stderr || rm.stdout).trim() || "git refused to remove it" };
+  // Compare-and-delete: only while the branch is still at the commit the tree was made at.
+  git(main, "update-ref", "-d", `refs/heads/${w.branch}`, w.base.commit);
+  return { removed: true };
 }

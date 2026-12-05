@@ -83,6 +83,14 @@ const ENV_FOR: Record<string, string> = { claude: "CLAUDE_CONFIG_DIR", codex: "C
 
 export class HostUnavailable extends Error {}
 
+/** A start that failed after its window was up: the program runs, so what it works in must stay. */
+export class ProgramStarted extends Error {
+  readonly started = true;
+  constructor(readonly key: string, readonly window: string, cause: unknown) {
+    super(`${key} started in window ${window}, but it could not be recorded: ${(cause as Error)?.message ?? String(cause)}`, { cause });
+  }
+}
+
 /**
  * What "Host in Agent Nexus" can promise on this machine. `persistent`: tmux
  * keeps the session when the window closes. `ephemeral`: no tmux (Windows, until
@@ -208,13 +216,21 @@ export class TmuxHost {
       ? this.tmux([...keep, "new-window", "-d", "-P", "-F", "#{window_id}", "-t", `=${HOST_SESSION}:`, "-n", name, "-c", tmuxDir(o.cwd), ...envArgs, "--", ...argv])
       : this.tmux(["start-server", ";", ...keep, "new-session", "-d", "-P", "-F", "#{window_id}", "-s", HOST_SESSION, "-n", name, "-x", "200", "-y", "50", "-c", tmuxDir(o.cwd), ...envArgs, "--", ...argv]);
     if (!r.ok) throw new Error(`tmux could not start the session: ${r.err}`);
-    this.pipeProgramStatus(o.provider, r.out.trim(), sessionId, hookBin);
+    try {
+      return this.recordStart(o, key, sessionId, r.out.trim(), startedAt, hookBin);
+    } catch (e) {
+      throw new ProgramStarted(key, r.out.trim(), e);
+    }
+  }
+
+  private recordStart(o: StartOptions, key: string, sessionId: string, window: string, startedAt: string, hookBin: string): HostedSession {
+    this.pipeProgramStatus(o.provider, window, sessionId, hookBin);
     const hosted: HostedSession = {
       key,
       provider: o.provider,
       account: o.account,
       sessionId,
-      window: r.out.trim(),
+      window,
       cwd: o.cwd,
       startedAt,
       ...(o.args?.includes("--remote-control") ? { remoteControl: o.args[o.args.indexOf("--remote-control") + 1] } : {}),
