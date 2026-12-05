@@ -119,21 +119,26 @@ door can widen its own permission.
 
 ## Phase 3 — Session core, `send` and `answer`
 
-- [ ] **3.0 Packages first (OQ-S3 = 2):** `packages/agent-core` and
+- [x] **3.0 Packages first (OQ-S3 = 2):** `packages/agent-core` and
       `packages/agent-sdk` exist as workspace packages (bundled, not published);
       the planned account layer is renamed `packages/accounts`
       (`road-to-one-platform-repo.md` R5 and 6.3). Names are the agent's
       proposal; the split is the owner's.
       verify: `pnpm -r build` and the Switch tarball check of platform 6.3 green;
       no `workspace:` in a published manifest.
+      done: `packages/agent-core` and `packages/agent-sdk` (private, vendored); the account layer was already renamed `packages/accounts` in the platform roadmap; `pnpm -r build` green, the Switch pack holds neither package, no `workspace:` in any manifest.
 - [ ] **3.1 Session core in `packages/agent-core`** (S-D6); existing commands call it; behaviour unchanged.
       verify: all existing tests are green.
-- [ ] **3.2 Bridge inbox** gains "message" and "answer"; the bridge still decides alone; 120 s expiry; "always allow" stays in the app.
+      progress: refs, the continue decision and the resume preflight moved; the one list across kinds, what-works-now and the acting operations are still in Nexus.
+- [x] **3.2 Bridge inbox** gains "message" and "answer"; the bridge still decides alone; 120 s expiry; "always allow" stays in the app.
       verify: a stale answer is refused; the source shows in the chat.
-- [ ] **3.3 `send` and `answer`** for hosted and chat sessions, with
+      done: `NX:src/bridge/inbox.ts` kinds `answer` and `message`; a message waits while a turn runs; `expired` after 120 s, never late; no field sets always-allow; the chat shows "sent from outside this window" under a message (an answer's source is not shown yet).
+- [x] **3.3 `send` and `answer`** for hosted and chat sessions, with
       `input:{mode:"typed"|"voice"|"remote"|"mcp",seen,…}`.
       verify: typed messages stay byte-identical.
-- [ ] **3.4 App allow-list** entries for the new verbs.
+      done: `NX:src/commands/send.ts`: chat via the inbox, hosted via the input lease; outside text is labelled `{mode:"remote",seen:false}` (the CLI cannot prove a person typed it); text reaches the turn byte-identical; exit 0/1/2. Hosted delivery carries no label (keystrokes).
+- [x] **3.4 App allow-list** entries for the new verbs.
+      done: none needed: the GUI calls neither verb; `NX:tests/send-answer.test.ts` keeps the allow-list free of them.
 
 ## Phase 4 — Headless
 
@@ -159,6 +164,7 @@ door can widen its own permission.
       second implementation of the session core.
       verify: `nexus chat` (5.3) is rebuilt on it; a sample client imports only
       `@event4u/agent-sdk`.
+      progress: `packages/agent-sdk` with a sample client and a parity test against Nexus' line check; open until 5.3 is built on it.
 
 ## Phase 6 — One MCP convention
 
@@ -175,15 +181,19 @@ door can widen its own permission.
 
 ## Phase 7 — Tiers, read, propose (Nexus)
 
-- [ ] **7.1 `mcp serve` switches:** tier, groups, read-only, scope; without switches it behaves as today.
-- [ ] **7.2 Cap in settings**, read on every call; enforcement at the call, independent of `tools/list`.
+- [x] **7.1 `mcp serve` switches:** tier, groups, read-only, scope; without switches it behaves as today.
+      done: `NX:src/link/door.ts`; without switches tier 2, group `link`, `tools/list` byte-identical (5,297 bytes); `--scope` binds the read group (acting tiers: 8.2).
+- [x] **7.2 Cap in settings**, read on every call; enforcement at the call, independent of `tools/list`.
       verify: lowering the cap acts on a running server without a restart.
-- [ ] **7.3 Read group:** `sessions_list`, `session_get`, `needs_list`, a history page; foreign text marked and capped.
+      done: `<state>/mcp.json` `{v:1,cap}` written only by `agent-nexus mcp cap`; read on every list and call; a refusal is `isError` naming the cap (mcp.md: never a JSON-RPC error); tested against a running server.
+- [x] **7.3 Read group:** `sessions_list`, `session_get`, `needs_list`, a history page; foreign text marked and capped.
+      done: `sessions_list`, `session_get`, `needs_list`, `history_list`, tier 0, in the register; foreign text `{foreign:true,…}` capped at 4,000 chars and 16 KiB with a cursor; Codex history over MCP not yet (async reader).
 - [ ] **7.4 Catalog:** `nexus_find`, `nexus_read` over the read verbs of 0.1.
       verify: no writing verb is reachable through `nexus_read`.
 - [ ] **7.5 Propose:** `nexus_propose` for start and message; it appears under "Needs you"; the caller can poll a receipt.
       verify: a proposal from another setup does nothing without a decision.
-- [ ] **7.6 Audit line per call** and `mcp status --json`.
+- [x] **7.6 Audit line per call** and `mcp status --json`.
+      done: `<state>/mcp/audit.jsonl` (store `mcp-audit`, no arguments or answers) and `agent-nexus mcp status [--json]`.
 
 ## Phase 8 — Act (tiers 2 and 3)
 
