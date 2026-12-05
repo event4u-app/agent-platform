@@ -66,7 +66,7 @@ always go back to the owner.
 - Injection *detection* as the blocking control; taint is the control.
 - Standing permission for production, in any form.
 - Account, profile and usage code: owned by `road-to-one-platform-repo.md` R5
-  (`packages/core`), consumed here, never duplicated.
+  (`packages/accounts`, formerly `packages/core`), consumed here, never duplicated.
 - Edits inside `apps/agent-config/` from this repository before AC's writer
   freeze (`road-to-agent-config-in-the-platform.md` § Not in this roadmap).
 
@@ -486,7 +486,7 @@ Agent proposals unless marked owner. Ids are this file's.
 | The secret detector and its shared fixture corpus as a harness part; Phase 8 mail text treated as session-derived (`road-to-privacy-that-holds-in-every-product.md` D4, 3.2) | `packages/harness` exists (Phase 1) |
 | AC consumes `packages/harness`; its own copy deleted | `road-to-agent-config-in-the-platform.md` 6.2 |
 | Mutation testing (Stryker, Infection) for D3 calculation changes | 5.4 shows D3 misses on calculation cases |
-| Seat-account choice by headroom from shared usage data | `road-to-one-platform-repo.md` 6.3 (`packages/core`) |
+| Seat-account choice by headroom from shared usage data | `road-to-one-platform-repo.md` 6.3 (`packages/accounts`, formerly `packages/core`) |
 | Statement-level reading of ORM calls; recurring grants as rules | 90 days of ledger data |
 
 ## Risk register

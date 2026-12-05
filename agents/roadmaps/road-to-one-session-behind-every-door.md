@@ -36,7 +36,8 @@ door can widen its own permission.
 - No port, no listener, no hosted service (platform O6 stays open).
 - No Anthropic Agent SDK as the base (ADR-009; archived v3 roadmaps).
 - No new package under `packages/` before a second consumer
-  (`PL:agents/roadmaps/road-to-one-platform-repo.md:411`).
+  (`PL:agents/roadmaps/road-to-one-platform-repo.md:411`), except `packages/agent-core`
+  and `packages/agent-sdk`, which the owner ordered now (OQ-S3, answered 2).
 - No approval, account, uninstall, mail or tier change over MCP (the "never" class).
 - Nothing new for a Switch-only install.
 
@@ -65,7 +66,7 @@ door can widen its own permission.
 | S-D3 | The provider's own UI runs in the terminal; Nexus adds a plain line view `chat` over the bridge only (the reference client). | OQ-S2 |
 | S-D4 | Headless runs through the bridge (`text|json|stream-json`); open approvals are denied and reported; never a mode outside the bridge's list. | — |
 | S-D5 | Refs: `last` (this folder), a unique prefix, a title; ambiguous → a list; `last` only at the keyboard. | — |
-| S-D6 | One session core module in Nexus (start, resume, send, answer, interrupt, end, list, stream, "what works now"); CLI, app list, Voice, the SSH door and MCP call it. | a second consumer outside Nexus → a package per R5 naming |
+| S-D6 | One session core in `packages/agent-core` (start, resume, send, answer, interrupt, end, list, stream, "what works now"); CLI, app list, Voice, the SSH door and MCP call it. Bundled at build time, not published. | owner, OQ-S3 answered 2 (2026-12-05) |
 | S-D7 | Contract before package: `NX:docs/contracts/session.md`, a version field per line, CI replay. | — |
 | S-D8 | `start` takes an idempotency key and answers accepted/started/failed/unknown. | — |
 | S-D9 | MCP: one server per product (`<product> mcp serve`, stdio); a shared convention and conformance test; no aggregate server yet. | two products used together over MCP by one host, measured |
@@ -111,7 +112,14 @@ door can widen its own permission.
 
 ## Phase 3 — Session core, `send` and `answer`
 
-- [ ] **3.1 Session core module** (S-D6); existing commands call it; behaviour unchanged.
+- [ ] **3.0 Packages first (OQ-S3 = 2):** `packages/agent-core` and
+      `packages/agent-sdk` exist as workspace packages (bundled, not published);
+      the planned account layer is renamed `packages/accounts`
+      (`road-to-one-platform-repo.md` R5 and 6.3). Names are the agent's
+      proposal; the split is the owner's.
+      verify: `pnpm -r build` and the Switch tarball check of platform 6.3 green;
+      no `workspace:` in a published manifest.
+- [ ] **3.1 Session core in `packages/agent-core`** (S-D6); existing commands call it; behaviour unchanged.
       verify: all existing tests are green.
 - [ ] **3.2 Bridge inbox** gains "message" and "answer"; the bridge still decides alone; 120 s expiry; "always allow" stays in the app.
       verify: a stale answer is refused; the source shows in the chat.
@@ -135,6 +143,11 @@ door can widen its own permission.
 - [ ] **5.2 CI replay** of recorded streams against the schema.
 - [ ] **5.3 `nexus chat`** using only the contract.
       verify: no import from bridge internals.
+- [ ] **5.4 `packages/agent-sdk`:** a typed client over 5.1's contract (start,
+      resume, send, answer, list, stream), talking to `agent-nexus … --json`; no
+      second implementation of the session core.
+      verify: `nexus chat` (5.3) is rebuilt on it; a sample client imports only
+      `@event4u/agent-sdk`.
 
 ## Phase 6 — One MCP convention
 
@@ -176,44 +189,11 @@ door can widen its own permission.
 - [ ] **9.4 One page per host** from the 0.2 matrix.
       verify: a host without a shell reads sessions over MCP in five minutes, locally and on a server.
 
-## Phase 10 — A chat no window owns (only when OQ-S4 is answered 2)
+## Phase 10 — dropped
 
-> From `agents/tmp.old/inbox-2026-12-e/m1/` (a supplied plan, verified at
-> `f88c7479c`): ADR-009 weighed two owners for a chat's agent process, the window
-> and the engine, and chose the window (`NX:docs/adr/ADR-009-v31-bridge-process-and-write-lock.md`
-> Consequences: "the bridge lives as long as its window"). A third owner, a
-> bridge that is its own process, was not weighed; it keeps ADR-009's reason
-> against the engine (an engine restart would end every chat).
-
-- [ ] **10.1 Spike, fixture agents only:** start a bridge detached, end the
-      starter, attach a second process over a 0600 socket in the Nexus root (a
-      named pipe on Windows), receive events; macOS, Linux, Windows in CI.
-      verify: evidence file with what held (process groups, job objects, logout);
-      a platform that fails stays window-owned.
-- [ ] **10.2 ADR (next free Nexus number)** from the spike: own process, where it
-      listens, attach = one `state` line (open approvals and questions, queue
-      count, turn open, mode, model, the running message so far, held in memory
-      only) then today's event lines; every attached view may write, the input
-      lease stays with the bridge; idle end per OQ-S4; a crash says "ended
-      unexpectedly, last turn's outcome unknown". Supersedes ADR-009's two
-      consequences and nothing else.
-      verify: owner accepts; no code before it.
-- [ ] **10.3 Red tests:** starter exits, agent alive; a new view's first line
-      carries an approval asked before it came; two views see the same events; an
-      answer from either closes the card in both; `bridge end` ends bridge and
-      agent and a later attach is refused with a reason; an idle bridge ends after
-      the set time and resumes like any session.
-      verify: tests fail before 10.4.
-- [ ] **10.4 Implement** `bridge … --detached`, `bridge attach`, `bridge end`; the
-      allow-list shapes `bridge` and `bridge-new` become start-detached and attach
-      with the same validators.
-      verify: 10.3 green; allow-list conformance and the Rust tests green.
-- [ ] **10.5 Every list says what runs unattended:** `needs`, `host list` and the
-      session row show a chat with no view; the no-tmux hosting text says a chat
-      keeps running, a terminal session does not; en and de.
-      verify: component and snapshot tests; i18n lint green.
-- [~] **10.6 Owner check with a real session:** quit the app during a turn,
-      reopen: the turn finished or runs, an approval asked meanwhile is answerable.
+The owner answered OQ-S4 "never" (2026-12-05): a chat stays owned by its window
+(ADR-009 stands). The detached-bridge plan from `inbox-2026-12-e/m1` is in the Kill
+register; terminal attach stays between turns (2.4, AC3).
 
 ## Acceptance criteria
 
@@ -226,7 +206,7 @@ door can widen its own permission.
 - [ ] **AC7** `nexus chat` uses only the contract document.
 - [ ] **AC8** No "never" verb is reachable over MCP; a proposal does nothing without the owner.
 - [ ] **AC9** `agent-nexus` behaves unchanged; a Switch-only install gets no new command; agent-config connects as before.
-- [ ] **AC10** No new package, port, service or runtime dependency; management-command startup regresses ≤10 % or 30 ms.
+- [ ] **AC10** No new package beyond `agent-core`, `agent-sdk` and the `accounts` rename (OQ-S3), no port, service or runtime dependency; management-command startup regresses ≤10 % or 30 ms.
 
 ## Stop rules
 
@@ -238,7 +218,6 @@ door can widen its own permission.
 | What | Trigger |
 |---|---|
 | Full-screen TUI | OQ-S2 option 2, or two regularly used providers without a usable UI of their own |
-| Live attach across surfaces (bridge outlives its window) | OQ-S4 reopens ADR-009 → Phase 10 |
 | ACP agent mode (`agent-nexus acp`) | spike after Phase 5 |
 | Aggregate platform MCP facade | S-D9 trigger |
 | Cloud MCP hosts (claude.ai, ChatGPT, Alexa+) | OQ-S5 and platform O6 |
@@ -248,8 +227,8 @@ door can widen its own permission.
 
 ## Kill register
 
-A separate "nexus-cli" package or repo · `packages/agent-core` and
-`packages/agent-sdk` as the first step · Anthropic's Agent SDK as the base ·
+A separate "nexus-cli" package or repo · a bridge that outlives its window
+(OQ-S4 answered never) · Anthropic's Agent SDK as the base ·
 bare `agent-nexus` starts a session · one generic `command --json` envelope ·
 a daemon that holds sessions · `-p` over `exec` · headless with an elevated
 mode · `last` for voice or the door · renaming verbs or frozen MCP tools ·
@@ -277,16 +256,18 @@ Recommendation: 1.
 1. Two names: `core` stays accounts; the session core stays a Nexus module until a second consumer; the "SDK" until then is `agent-nexus … --json` plus the contract document.
 2. Rename the account layer and create a session-core package now.
 Recommendation: 1.
+**Answered by the owner 2026-12-05: 2** ("Jetzt umbenennen + Pakete") — Phase 3.0, 3.1, 5.4; platform R5 and 6.3 follow. <!-- md-language-check: ignore -->
 
 **OQ-S4 — Live attach across app and terminal.**
 > **Arrivals:** 2 — `inbox-2026-12-e/m1` (2026-12-05, a supplied plan that puts
 > it before every unstarted plan because voice and the terminal door lean on it);
-> earlier `inbox-2026-12-d/m7`. The plan is now Phase 10.
+> earlier `inbox-2026-12-d/m7`. Its plan was Phase 10, dropped by the answer below.
 1. Between turns only (ADR-009 stands).
 2. Reopen ADR-009 so a chat outlives its window (Phase 10); a chat with no open
    turn and no view keeps its agent process for 30 minutes (0 = ends with the
    last view, as today).
 Recommendation: 1 now; 2 after Phase 5.
+**Answered by the owner 2026-12-05: never** — a chat belongs to its window for good; attach between turns only; Phase 10 is dropped (Kill register). A later arrival of this subject meets this answer, not an open question.
 
 **OQ-S5 — MCP control.** You asked for "alles … steuerbar".
 1. Tiers 0–3 plus a fixed "never" class (approvals, accounts, uninstall, mail, remote and tier settings, repository handover); default for a private setup: tiers 0 and 1; tier 2 per setup; cloud hosts no.
@@ -330,4 +311,4 @@ Recommendation: 1.
 - **Arrivals lines:** one-platform-repo (O6, R5 naming); nexus-beside-switch Phase 3 (server name, duplicate `mcp.ts`); memory roadmap (`space mcp serve` convention); `road-to-terminal-sessions-in-sync` Phase 3 (launch path); `later/road-to-sessions-that-hold-wherever-they-run` Phase 7 (`send` overlap; not promoted).
 - **Consumed by:** `apps/agent-nexus/agents/roadmaps/road-to-a-voice-that-stops-when-you-do.md` (needs Phase 3).
 - **Recurrence closed:** "Agent Core / Agent SDK" (inbox-2026-11-a, inbox-2026-12-b m3) → OQ-S3; the disposition is recorded here so it is reachable.
-- **inbox-2026-12-e:** Phase 10 added (from the views plan's attach phase); OQ-S4 and OQ-S3 carry Arrivals; `ship` over MCP is a plan only (`road-to-a-tree-of-its-own-and-one-step-to-ship.md` W12, its 3.6 adds the 0.1 matrix row).
+- **inbox-2026-12-e:** Phase 10 added, then dropped by the owner's OQ-S4 answer (never); OQ-S3 answered 2 (packages now); OQ-S4 and OQ-S3 carry Arrivals; `ship` over MCP is a plan only (`road-to-a-tree-of-its-own-and-one-step-to-ship.md` W12, its 3.6 adds the 0.1 matrix row).

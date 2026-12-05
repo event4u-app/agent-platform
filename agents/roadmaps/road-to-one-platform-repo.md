@@ -39,7 +39,11 @@ tree_pin: e37e279
 > hosts (claude.ai, ChatGPT) would need a listener (O6); held in
 > `road-to-one-session-behind-every-door.md` OQ-S5 and the Nexus Voice roadmap
 > OQ-V4; the owner's "Agent Core" (`chat.txt:839`) is not this file's
-> `packages/core` (R5), see OQ-S3.
+> account package (R5), see OQ-S3.
+>
+> **R5 amended by the owner 2026-12-05 (OQ-S3 answered 2):** the account layer is
+> `packages/accounts`; `packages/agent-core` (session core) and `packages/agent-sdk`
+> (typed client) are created now, ahead of a second consumer; bundled, not published.
 
 ## Goal
 
@@ -102,7 +106,7 @@ moves to `packages/` only where both products run it (R5).
 | O7 | May both be installed? | **Decided by owner 2026-11-30, replaces either/or of O1:** three ways. **Switch alone:** the `agent-switch` commands. **Nexus alone:** the `agent-nexus` command, with Nexus' own commands and every Switch command under that name; no `agent-switch` command. **Both:** Nexus does the switching; Switch is a bridge that passes its commands on. Shape of the bridge: R20. |
 | O2 | Name of the window program: **Agent Nexus** (owner, 2026-11-25). npm `@event4u/agent-nexus` (unscoped `agent-nexus` is taken; scope matches `@event4u/agent-switch`, 404 on 2026-11-25), bundle id `com.event4u.agent-nexus`, app dir `apps/agent-nexus/`. | **Decided, owner.** Kept against the check in `agents/evidence/name-check-agent-nexus-2026-11-25.md` (name in use by four AI-agent products, unscoped npm and both obvious domains taken); 30-candidate screen in the same file was declined. Residual: register search DPMA/EUIPO/WIPO classes 9/42 before the first public Nexus release (risk register). |
 | R4 | Which product keeps today's identity (T5: bundle id, npm name, update repo, `~/.agent-switch`)? | **Agent's call, unanimous in the arena:** Switch keeps it. Nexus gets a new bundle id and npm name **before anything builds a release from it** (T20). |
-| R5 | What becomes a shared package? | **Agent's call:** only code both products run: `packages/protocol` (shared shapes) and `packages/core` (accounts, profiles, routing, usage, keychain, rebind, link). The two modules start with their own, diverged copies (T3); extraction unifies one module at a time, and until then a fix both need is made in both. `core` is bundled at build time, not published, so Switch keeps zero runtime dependencies. |
+| R5 | What becomes a shared package? | **Agent's call:** only code both products run: `packages/protocol` (shared shapes) and `packages/core` (accounts, profiles, routing, usage, keychain, rebind, link; renamed `packages/accounts` by the owner on 2026-12-05, see the amendment under the header). The two modules start with their own, diverged copies (T3); extraction unifies one module at a time, and until then a fix both need is made in both. `core` is bundled at build time, not published, so Switch keeps zero runtime dependencies. |
 | R6 | Withdrawn. | Replaced by R12: nothing is merged, so the window program cannot reach Switch users through `main`. |
 | R7 | How do people find each product? | **Owner 2026-11-30** (own packages, own docs or docs areas); shape is the **agent's call:** npm `@event4u/agent-switch` and `@event4u/agent-nexus`, each with its own README as npm page; one docs site with a section per product (`event4u-app.github.io/agent-platform/agent-switch/`, `…/agent-nexus/`); release titles name the product; the root README opens with both. |
 | R8 | How do installed clients move over? | **Agent's call:** one bridge release `X` from the Switch line (`main`) in the old repository points all three places of T11 at `agent-platform`, reading only tags `switch-v*`. `X` stays the old repository's latest release for good, so a client that updates a year late still finds it. |
@@ -413,7 +417,9 @@ now), the other did not, so R17 stands.
       `tsc` in both until handled; the engine's capability keys
       (`apps/agent-nexus/agents/roadmaps/road-to-parts-that-say-what-they-can-do.md`
       1.2) move with the shapes, with their catalog test.
-- [ ] **6.3 `packages/core`** per R5, module by module in the order of 6.1.
+- [ ] **6.3 `packages/accounts`** (was `packages/core`; renamed by the owner's OQ-S3
+      answer of 2026-12-05, `road-to-one-session-behind-every-door.md`) per R5,
+      module by module in the order of 6.1.
       verify: both builds bundle it; the Switch tarball has no `dependencies`
       key (the optional `playwright` entry stays as it is) and no `workspace:`
       reference; both modules' tests stay green after each module.

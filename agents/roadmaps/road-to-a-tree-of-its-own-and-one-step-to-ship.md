@@ -67,7 +67,7 @@ the platform already has.
 |---|---|---|
 | W1 | One shape: `.claude/worktrees/<name>`, branch `worktree-<name>`; kept out of `git status` through `.git/info/exclude`, never `.gitignore`. Trees of the old shape stay where they are and are listed as `nexus-earlier`. | The one folder Claude Code sweeps and resumes in (`CC:`) and already a standard root for AC's cleanup (G1 closes without registration). *Revisit-if:* probe 0.1 shows `--worktree` unusable with Nexus's flags, or a second provider gets a native folder of its own. |
 | W2 | The provider makes the tree where it can (`claude --worktree <name>`); otherwise Nexus makes the same shape and copies what `.worktreeinclude` lists. Which of three variants holds is chosen by probe 0.1. | Only the provider's own maker gives its isolation and include copy (G4). |
-| W3 | Where a session works is decided at its start, by the person or by the default the person set for the repository; an agent never opens a parallel tree unasked. How far this reaches into agent-config is owner question OT1. | Separates placement (wanted) from the spawning ADR-229 measured as harmful. |
+| W3 | Where a session works is decided at its start, by the person or by the default the person set for the repository; an agent never opens a parallel tree unasked. Owner, OT1 = 2: the repository default also applies to agent-config's implementation commands (one task, one tree; reasoning-only commands never). | Separates placement (wanted) from the spawning ADR-229 measured as harmful. |
 | W4 | Two starting points: `fresh` (the remote's default branch, fetched with a time limit, falling back to the cached ref, then `HEAD`, saying which) is the default; `here` (current `HEAD`) is today's behaviour. | A tree from a stale local `HEAD` ships stale bases. |
 | W5 | The name comes from the task: session title or first prompt words, slugged, plus four characters; no model call; renamable in the ship preview before the first push. Replaces `<tool>-<timestamp>` (swarm F13). | A branch named after a tool says nothing in a PR list. |
 | W6 | One task, one tree: a session started from another (handoff, continue, rebind, resume in another account or provider) opens its parent's tree; a start in a tree where a live session writes offers to attach (doors 2.4), never a second writer. | The supplied plans' strongest shared point: a provider or account switch must not cost a second checkout. |
@@ -98,7 +98,7 @@ the platform already has.
       cleanup `inventory` on the owner's repositories: how many old-shape trees,
       and how AC classes them.
       verify: counts in the evidence file; they size 1.4 and Phase 4.
-- [ ] **0.4 Owner answers** OT1 and OT2.
+- [x] **0.4 Owner answers** OT1 and OT2 (2026-12-05: OT1 = 2, OT2 = 3).
 
 ## Phase 1 — One shape
 
@@ -162,8 +162,10 @@ the platform already has.
       verify: harness 2.7's migration fixture is asked at `ship` too.
 - [ ] **3.5 One button:** "Ship…" on the Review page and the session bar opens one
       sheet with the plan and one confirmation; the label follows W7; Commit and
-      Create PR stay for those who want the steps; message per OT2; both
-      languages, `t()` only.
+      Create PR stay for those who want the steps; the message is prefilled from
+      the session title, and a "Suggest" control asks the session's own agent for
+      message and PR text (one turn on that account, said before it runs; OT2 = 3);
+      both languages, `t()` only.
       verify: component tests; acts counted against 0.2's table in the evidence file.
 - [ ] **3.6 `ship` over MCP is a plan only (W12):** the read tier returns the
       preview; no MCP verb executes it.
@@ -224,7 +226,6 @@ the platform already has.
 
 - 0.1 shows no variant keeps Nexus's session id and hooks → W2 falls to "Nexus
   makes, no flag"; G4's isolation is recorded as open, Phase 1 continues.
-- OT1 answered "AC unchanged" → Phase 5.2 files only the G6 fix and the folder.
 
 ## Deferred, each with its trigger
 
@@ -232,7 +233,6 @@ the platform already has.
 |---|---|
 | A shared worktree module in `packages/` | AC joins the workspace (`road-to-agent-config-in-the-platform` 6.5) and Nexus imports AC's classifier |
 | A small stable number per tree for ports and databases | boots-ready's recipe asks for one |
-| Commit and PR text written by a model | OT2 option 2 or 3 |
 | Remote and multi-repository tasks | platform O6 and a measured need |
 | Worktrunk interoperability | a user of both asks |
 
@@ -241,7 +241,7 @@ the platform already has.
 | What | Why |
 |---|---|
 | A task / workspace / binding / operation-receipt data model and a "workspace-core" executor | no defect in the tree needs them; lineage (G10) and `pr create`'s binding carry what W6–W8 need |
-| A logical thread above provider sessions, Core/Runtime/SDK layers | doors OQ-S3 owns the naming; ADR-001 keeps handoff a lossy bridge |
+| A logical thread above provider sessions | ADR-001 keeps handoff a lossy bridge; the session core is `packages/agent-core` (doors OQ-S3 = 2), not a new runtime |
 | Worktree per thread as opt-in (the first ChatGPT plan, P4) | the owner made the tree the base |
 | Checkpoint manifests and rollback, fork-and-merge-back | agents bring their own rewind; a fork is a new session on the branch |
 | A tree folder outside the repository, model-written branch names, copy-on-write caches, setup scripts from the repo | W1, W5, boots-ready 1.1 measures first, non-goal |
@@ -275,12 +275,14 @@ friction of asking each time.
 3. agent-config's `worktrees.mode` setting returns with default `on`.
 Recommendation: 2. It is "native" in the sense you asked for, and W6 removes the
 duplicate work ADR-229 measured.
+**Answered by the owner 2026-12-05: 2.** → boots-ready 6.3, 6.4 (agent-config repository).
 
 **OT2 — Where does the ship message come from?**
 1. Typed, prefilled from the session title (no model call).
 2. Proposed by the session's own agent (one more turn on that account per ship).
 3. 1 by default, with a "suggest" control that does 2 on demand.
 Recommendation: 3.
+**Answered by the owner 2026-12-05: 3.** → 3.5.
 
 ## Estate reconciliation
 

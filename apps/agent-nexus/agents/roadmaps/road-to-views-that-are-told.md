@@ -34,8 +34,8 @@ surface a change has to reach.
 - No prompt or answer text stored anywhere (`NX:src/store/store.ts:14-16`).
 - No event-sourced orchestrator, projections of thread content or persisted
   message queue.
-- The chat that outlives its window is doors OQ-S4 (`PL:agents/roadmaps/road-to-one-session-behind-every-door.md`
-  Phase 10); provider capabilities for views are
+- A chat that outlives its window: refused by the owner (doors OQ-S4 answered
+  "never", 2026-12-05). Provider capabilities for views are
   `road-to-parts-that-say-what-they-can-do.md` Phase 5.
 
 ## What the tree says (verified at the pin)
@@ -145,7 +145,7 @@ How many CLI processes an idle minute costs is measured nowhere; 0.1 measures it
 ## Estate reconciliation
 
 - **New:** this file (Nexus).
-- **Steps added elsewhere:** doors Phase 10 (a chat no window owns, behind OQ-S4);
-  parts Phase 5 (views read capabilities, not provider names).
+- **Steps added elsewhere:** parts Phase 5 (views read capabilities, not provider
+  names). Doors Phase 10 was added and then dropped by the owner's OQ-S4 answer.
 - **Arrivals line:** `later/road-to-sessions-that-hold-wherever-they-run.md` G11
   (the polling gap now has this owner; that proposal stays parked).
