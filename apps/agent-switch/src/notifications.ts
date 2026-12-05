@@ -17,6 +17,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { ROOT } from "./profiles.js";
+import { cleanJson } from "./store-guard.js";
 
 export type NotificationKind = "success" | "error" | "warning" | "info";
 
@@ -51,16 +52,21 @@ export function readNotifications(file: string = NOTIFICATIONS_FILE): Notificati
   }
 }
 
+/** Whole-file rewrite through a 0600 temp, so an older file written with the
+ *  default umask is tightened on the next write. */
 function writeNotifications(list: Notification[], file: string): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(list.slice(-MAX_NOTIFICATIONS)));
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(list.slice(-MAX_NOTIFICATIONS)), { mode: 0o600 });
+  fs.renameSync(tmp, file);
 }
 
 /**
  * Append an event (kept newest-last). Deduplicates a byte-identical
  * kind+title+message against the most recent entry within DEDUP_WINDOW_MS.
- * Returns the created notification, or `null` when it was deduplicated or its
- * `key` is still cooling down (any entry with that key within NOTIFY_COOLDOWN_MS).
+ * Returns the created notification, or `null` when it was deduplicated, its
+ * `key` is still cooling down (any entry with that key within NOTIFY_COOLDOWN_MS),
+ * or the credential check is not working and the event was held in quarantine.
  *
  * `dedupe: false` skips both — for session-awareness events (Claude
  * finished / is waiting) where each occurrence is a distinct moment the user
@@ -72,14 +78,19 @@ export function appendNotification(
   file: string = NOTIFICATIONS_FILE,
   dedupe = true,
 ): Notification | null {
+  // The daemon, hooks and the app's `notify` all land here and none can be
+  // asked, so a credential is redacted rather than refused (privacy D9); a
+  // broken guard holds the text in quarantine and nothing is stored.
+  const text = cleanJson("notifications", { title: event.title, message: event.message });
+  if (text === null) return null;
   const list = readNotifications(file);
   const last = list[list.length - 1];
   if (
     dedupe &&
     last &&
     last.kind === event.kind &&
-    last.title === event.title &&
-    last.message === event.message &&
+    last.title === text.title &&
+    last.message === text.message &&
     now - last.ts < DEDUP_WINDOW_MS
   ) {
     return null;
@@ -91,8 +102,8 @@ export function appendNotification(
     id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
     ts: now,
     kind: event.kind,
-    title: event.title,
-    message: event.message,
+    title: text.title,
+    message: text.message,
     ...(event.key ? { key: event.key } : {}),
   };
   writeNotifications([...list, created], file);

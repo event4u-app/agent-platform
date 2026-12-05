@@ -10,6 +10,7 @@ import { CredentialStore, credentialStore } from "./credentials.js";
 import { forget, keepUnknown, readStored } from "./keep-unknown.js";
 import { DEFAULT_GUARD_POLICY, FRESH_INSTALL_GUARD_POLICY, GuardPolicy, isGuardPolicy } from "./single-load.js";
 import { START_STRATEGIES, type StartStrategy } from "./start-strategy.js";
+import { refuseSecrets } from "./store-guard.js";
 
 export const HOME = os.homedir();
 export const ROOT = process.env.AGENT_SWITCH_HOME ?? path.join(HOME, ".agent-switch");
@@ -603,6 +604,8 @@ export function setColor(providerId: ProviderId, name: string, color: ProfileCol
  * keychain ops are no-ops, so the re-seed is a harmless same-content rewrite.
  */
 export function renameProfile(providerId: ProviderId, from: string, to: string, store: CredentialStore = credentialStore()): void {
+  // The new name becomes a folder name a person typed: a credential refuses it.
+  refuseSecrets("profile-dir", to);
   return withFileLockSync(STATE_FILE, () => {
     if (!profileExists(providerId, from)) throw new Error(`profile "${from}" does not exist`);
     if (profileExists(providerId, to)) throw new Error(`profile "${to}" already exists`);

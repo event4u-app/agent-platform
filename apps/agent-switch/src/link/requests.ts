@@ -19,6 +19,7 @@ import * as path from "node:path";
 
 import { withFileLockSync } from "../locks.js";
 import type { ProviderId } from "../providers.js";
+import { cleanJson, refuseSecretsIn } from "../store-guard.js";
 
 export const REQUEST_SCHEMA = 1;
 const PRUNE_AFTER_MS = 7 * 24 * 3_600_000;
@@ -215,6 +216,10 @@ export class RequestStore {
    * `done` in the same write, so the service can never run it a second time.
    */
   decide(id: string, d: Decision, executed?: string): { request: SwitchRequest; applied: boolean } {
+    // Who decided and what the deciding tool says it did are a caller's words
+    // (`switch decide --by/--executed`, the app, an MCP client): a credential
+    // refuses the decision and nothing is written (privacy D7).
+    refuseSecretsIn("switch-requests", { by: d.by, executed: executed ?? "", target: d.kind === "approve" ? d.target : "" });
     return this.locked(() => {
       const found = this.read(id);
       if (!found) throw new Error(`no switch request ${id}`);
@@ -255,12 +260,16 @@ export class RequestStore {
     return this.locked(() => {
       const r = this.read(id);
       if (!r || r.state !== "executing") return null;
+      // The detail is the executor's last output line, which nobody can be asked
+      // about: redacted (privacy D9). While the guard is broken the text is held
+      // in quarantine and the request still finishes, with no detail.
+      const text = cleanJson("switch-requests", { detail: o.detail, resume: o.resume ?? "" }) ?? { detail: "", resume: "" };
       const outcome = {
         at: new Date(this.now()).toISOString(),
         ok: o.ok,
-        detail: o.detail,
+        detail: text.detail,
         ...(o.newSession ? { newSession: o.newSession } : {}),
-        ...(o.resume ? { resume: o.resume } : {}),
+        ...(text.resume ? { resume: text.resume } : {}),
       };
       const next: SwitchRequest = { ...r, state: o.ok ? "done" : "failed", outcome, rev: r.rev + 1 };
       this.write(next);

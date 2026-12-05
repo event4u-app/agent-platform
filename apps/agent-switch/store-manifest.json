@@ -1,5 +1,5 @@
 {
-  "$comment": "Where Agent Switch stores data (docs/contracts/store-manifest.md). Source: privacy store inventory 2026-12-05 (privacy roadmap 0.3); one row per path. Home paths assume the default root ~/.agent-switch, which $AGENT_SWITCH_HOME moves and Agent Nexus shares; <provider>/<name> is a profile, .../config its CLAUDE_CONFIG_DIR / CODEX_HOME. Locks and atomic-write temps beside a file carry its row. Switch writes no per-repository path (inventory SW-F). No writer calls secret-guard yet: the rows whose guard reason says 'pending privacy 2.3' are the wiring list.",
+  "$comment": "Where Agent Switch stores data (docs/contracts/store-manifest.md). Source: privacy store inventory 2026-12-05 (privacy roadmap 0.3); one row per path. Home paths assume the default root ~/.agent-switch, which $AGENT_SWITCH_HOME moves and Agent Nexus shares; <provider>/<name> is a profile, .../config its CLAUDE_CONFIG_DIR / CODEX_HOME. Locks and atomic-write temps beside a file carry its row. Switch writes no per-repository path (inventory SW-F). Writers of free text call secret-guard through src/store-guard.ts (privacy 2.3); a row with a reason says why its writer cannot or need not.",
   "product": "agent-switch",
   "scan_dirs": [
     "src",
@@ -25,6 +25,11 @@
       "file": "src/commands/profiles.ts",
       "root": "browser",
       "reason": "writes browsers/<id> wrapper scripts (row browser-wrappers), whose literal contains the marker browser; the Playwright profile folder is created by commands/desktop.ts"
+    },
+    {
+      "file": "src/rebind.ts",
+      "root": "quarantine",
+      "reason": "writes <credential>.rebind-quarantine (its own row, whose marker .rebind-quarantine contains the marker quarantine); never writes the guard's quarantine folder"
     }
   ],
   "stores": [
@@ -165,13 +170,11 @@
       "delete_path": "uninstall --force removes the whole root (src/commands/system.ts)",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.3: holds free text (pool display names a person types, stored verbatim)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "pools.json"
       ],
-      "note": "Finding 3: names stored verbatim (sweep: pool name stored as typed)."
+      "note": "Finding 3: names were stored verbatim (sweep: pool name stored as typed). createPool and renamePool refuse a name with a credential (privacy 2.3, D7)."
     },
     {
       "name": "gui-settings",
@@ -355,13 +358,11 @@
       "delete_path": "ring of 25; uninstall --force removes the whole root (src/commands/system.ts)",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.3: holds free text (notice titles and messages from `notify --title/--message`, stored verbatim with no redaction)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "notifications.json"
       ],
-      "note": "Finding 1: Switch notifications are unredacted (notifications.ts:56) and written with the default umask; the sweep's planted token landed verbatim. Nexus redacts the same store."
+      "note": "Finding 1 closed (privacy 2.3): appendNotification is the one entry for the daemon, hook events and the app's `notify`, none of which can be asked, so title and message pass cleanJson (redacted, D9; held in quarantine while the guard is broken). Every write goes through a 0600 temp and a rename, so a file written earlier with the default umask is tightened on the next write."
     },
     {
       "name": "activity",
@@ -379,12 +380,11 @@
       "delete_path": "trimmed to 2000 lines; uninstall --force removes the whole root (src/commands/system.ts)",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.3: holds free text (action log entries; redacted today by the product's own redaction, not by secret-guard)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "activity.jsonl"
-      ]
+      ],
+      "note": "Every entry passes the product's redactSecrets and then cleanJson; an entry held while the guard is broken is appended by the onRearm replay."
     },
     {
       "name": "picks",
@@ -495,12 +495,12 @@
       "hosts": "all",
       "status": "active",
       "guard": {
-        "reason": "pending privacy 2.3: holds free text (daemon stdout and stderr, free-form error text)"
+        "reason": "the daemon's stdout and stderr redirected into the file by the OS: launchd's StandardOutPath/StandardErrorPath in the plist service.ts writes (macOS), and the descriptor `daemon start` opens and hands to the child (service.ts serviceStart); the systemd unit and the Windows task do not redirect into it. No product code writes the file through a call the guard can sit in front of; the daemon's own log lines pass cleanForStore before they reach stdout (src/daemon.ts runDaemon), while a Node crash trace or another module's print reaches the file unguarded"
       },
       "markers": [
         "daemon.log"
       ],
-      "note": "Written by the service manager from the plist/unit the product writes, and rotated by service.ts."
+      "note": "Written by the service manager or by the descriptor serviceStart opens, and rotated by service.ts."
     },
     {
       "name": "service-manifest",
@@ -590,12 +590,11 @@
       "delete_path": "after 7 days (src/link/requests.ts); uninstall --force removes the whole root (src/commands/system.ts)",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.3: holds free text (a switch request's free-text detail)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "switch-requests"
-      ]
+      ],
+      "note": "decide refuses a credential in the caller's words (--by, --executed, target; D7); finish redacts the executor's output line in outcome.detail and resume (D9), and while the guard is broken finishes the request with no detail."
     },
     {
       "name": "freshen-stamps",
@@ -802,11 +801,9 @@
       "delete_path": "profile remove (src/commands/profiles.ts); uninstall --force removes the whole root (src/commands/system.ts)",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.3: holds free text (the profile name a person types becomes a directory name and a keychain hash input)"
-      },
+      "guard": "secret-guard",
       "markers": [],
-      "note": "A container: the files beneath carry their own rows. Finding 3: names stored verbatim (sweep: name text in the path)."
+      "note": "A container: the files beneath carry their own rows. Finding 3: names were stored verbatim (sweep: name text in the path). add, import and rename refuse a name with a credential before a folder is created or moved (privacy 2.3, D7); the credential seeding of import and rebind is unchanged (T9)."
     },
     {
       "name": "shared-login-marker",
@@ -1346,15 +1343,15 @@
       "privacy": "personal",
       "owner": "machine",
       "delete_path": "src/sessions.ts 7-day sweep at the next delete; restore; purge",
-      "hosts": "claude, codex",
+      "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "pending privacy 2.3: holds free text (trashed transcripts kept outside the provider's store for 7 days)"
+        "reason": "a verbatim move of a Claude transcript and its checkpoint folder inside the same profile's config dir (rename, or copy, verify and delete across a device boundary; src/sessions.ts moveInto): the provider already holds these bytes, and editing them would corrupt the record a restore puts back. The one file Switch composes, manifest.json, holds the session id, the encoded project folder name, a flag and a timestamp"
       },
       "markers": [
         ".agent-switch-trash"
       ],
-      "note": "Session text at rest (sweep)."
+      "note": "Session text at rest (sweep), kept 7 days. Only Claude sessions are deleted through the trash (src/commands/sessions.ts)."
     },
     {
       "name": "codex-config",
@@ -1419,13 +1416,11 @@
       "delete_path": "src/handoff.ts after 24 h at the next extract (cleanupBrief has no caller)",
       "hosts": "claude",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.3: holds free text (a handoff brief with a session summary)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "handoff"
       ],
-      "note": "Session text at rest."
+      "note": "Session text at rest. writeBrief passes the brief through cleanForStore (D9); while the guard is broken the brief is held in quarantine, nothing is written and `handoff extract` fails saying so."
     },
     {
       "name": "agy-keychain-file",
@@ -1546,11 +1541,60 @@
       "hosts": "all",
       "status": "active",
       "guard": {
-        "reason": "pending privacy 2.3: holds free text (agent-config server stderr, free-form)"
+        "reason": "the stderr of the agent-config server (`agent-config ui:serve`), which the OS writes into a file Switch creates and hands to the child as its stderr; Switch writes no byte of it, so there is no write call to put the guard in front of. Switch reads its last 8 KB only when the server fails to start or times out, into the spawn error the app shows, and removes the file when the start attempt returns"
       },
       "markers": [
         "agent-switch-ac-spawn-"
-      ]
+      ],
+      "note": "Created with File::create (default permissions under the umask) in the OS temp dir. On Unix a server that started keeps writing into the removed file until it exits."
+    },
+    {
+      "name": "guard-hits",
+      "path": ".agent-switch/guard/hits.json",
+      "root": "home",
+      "format": "json (0600)",
+      "writer": [
+        "src/store-guard.ts"
+      ],
+      "readers": [
+        "src/store-guard.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "rm the file; uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "the guard's own counter: per store a hit count, counts per category and the time of the last hit; no value and no text"
+      },
+      "markers": [
+        "hits.json"
+      ],
+      "note": "Shared with Agent Nexus under the same root; both products' store-guard.ts write it."
+    },
+    {
+      "name": "guard-quarantine",
+      "path": ".agent-switch/guard/quarantine/<store>.jsonl",
+      "root": "home",
+      "format": "jsonl (0600, folder 0700)",
+      "writer": [
+        "src/store-guard.ts"
+      ],
+      "readers": [
+        "src/store-guard.ts"
+      ],
+      "privacy": "secret",
+      "owner": "machine",
+      "delete_path": "rearmGuard (src/store-guard.ts) runs the guard over every held entry and removes the file once the guard works; rm the folder; uninstall --force removes the whole root (src/commands/system.ts)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "held text by design (privacy 2.7): an automated write the guard could not check, kept unguarded and local until re-arming runs the guard over it; nothing leaves the folder unchecked"
+      },
+      "markers": [
+        "quarantine"
+      ],
+      "note": "Shared with Agent Nexus under the same root. Switch has no command that calls rearmGuard yet."
     },
     {
       "name": "keepalive-cwd",
