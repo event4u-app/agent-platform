@@ -1,0 +1,124 @@
+/**
+ * The Worktrees page (road-to-a-tree-of-its-own-and-one-step-to-ship 4.4):
+ * every tree of the repositories the sessions work in, with its session,
+ * branch, PR and CI when the PR cache has them, who made it and whether it can
+ * go. Opening goes through the actions the app already has (a session, its
+ * folder in the editor or a terminal, a PR); removal is one tree per
+ * confirmation through `worktrees remove`. Data and actions come in as props.
+ */
+
+import { ExternalLink, FolderGit2, GitPullRequest, Lock, SquareTerminal, Trash2, Code2 } from "lucide-react";
+
+import { cn } from "../lib/utils.js";
+import { IconButton } from "../ui/Button.js";
+import { t, tp, type TKey } from "../i18n/index.js";
+import type { WorktreeJson, WorktreesJson } from "../ipc.js";
+import { PageBody } from "./pages.js";
+
+export interface WorktreesActions {
+  openSession: (key: string) => void;
+  openEditor: (key: string) => void;
+  openTerminal: (key: string) => void;
+  openPr: (url: string) => void;
+  remove: (path: string) => void;
+}
+
+const makerLabel = (m: WorktreeJson["maker"]) => t(`worktrees.maker.${m}` as TKey);
+const prState = (s: string) => t(`worktrees.prState.${s}` as TKey);
+const ciLabel = (s: string) => t(`worktrees.ci.${s}` as TKey);
+
+/** What a tree's verdict says: can go, stays (with agent-config's reasons), or unknown. Pure. */
+export function verdictText(w: Pick<WorktreeJson, "removable" | "reasons">): string {
+  if (w.removable === true) return t("worktrees.canGo");
+  if (w.removable === false) return w.reasons.length ? `${t("worktrees.stays")} · ${w.reasons.join(", ")}` : t("worktrees.stays");
+  return t("worktrees.unknown");
+}
+
+export function WorktreesPage({ repos, error, on }: { repos: WorktreesJson | null; error: string | null; on: WorktreesActions }) {
+  return (
+    <PageBody title={t("worktrees.page.title")} sub={t("worktrees.page.sub")}>
+      {error && <p className="mb-3 rounded-md border border-ac-line bg-ac-panel px-3 py-2 text-xs text-ac-alert-text">{error}</p>}
+      {repos === null && !error && <p className="py-8 text-center text-xs text-ac-muted">{t("worktrees.page.loading")}</p>}
+      {repos?.length === 0 && <p className="py-8 text-center text-xs text-ac-muted">{t("worktrees.page.empty")}</p>}
+      <div className="flex flex-col gap-3">
+        {repos?.map((r) => {
+          const main = r.worktrees.find((w) => w.main);
+          const trees = r.worktrees.filter((w) => !w.main);
+          return (
+            <section key={r.repository} aria-label={r.repository} className="rounded-[10px] border border-ac-line bg-ac-panel">
+              <header className="flex items-center gap-2 border-b border-ac-line px-4 py-2.5">
+                <FolderGit2 aria-hidden className="size-4 shrink-0 text-ac-brand-text" />
+                <span className="min-w-0 flex-1 truncate font-ac-mono text-[12px] text-ac-text">{r.repository}</span>
+                <span className="shrink-0 text-[11px] text-ac-muted">
+                  {t("worktrees.page.main")}
+                  {main?.branch ? ` · ${main.branch}` : ""}
+                </span>
+              </header>
+              {r.verdicts === "unknown" && trees.length > 0 && <p className="border-b border-ac-line px-4 py-1.5 text-[11px] text-ac-muted">{t("worktrees.page.verdictsUnknown")}</p>}
+              {trees.length === 0 ? (
+                <p className="px-4 py-3 text-[11.5px] text-ac-muted">{t("worktrees.page.noTrees")}</p>
+              ) : (
+                <ul className="divide-y divide-ac-line">
+                  {trees.map((w) => (
+                    <TreeRow key={w.path} w={w} on={on} />
+                  ))}
+                </ul>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </PageBody>
+  );
+}
+
+function TreeRow({ w, on }: { w: WorktreeJson; on: WorktreesActions }) {
+  const session = w.sessions[0];
+  const off = session ? undefined : t("worktrees.action.needsSession");
+  return (
+    <li data-tree={w.path} className="flex items-center gap-3 px-4 py-2 text-xs">
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-ac-mono text-[12px] text-ac-text" title={w.path}>
+            {w.branch ?? t("worktrees.detached")}
+          </span>
+          <span className="shrink-0 rounded border border-ac-line px-1.5 text-[10.5px] text-ac-soft">{makerLabel(w.maker)}</span>
+          {w.locked && (
+            <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] text-ac-muted">
+              <Lock aria-hidden className="size-3" />
+              {t("worktrees.locked")}
+            </span>
+          )}
+        </div>
+        <p className="mt-0.5 truncate text-[11px] text-ac-muted">
+          <span className="font-ac-mono">{w.path}</span>
+          {" · "}
+          {w.sessions.length ? tp("worktrees.session", w.sessions.length) : t("worktrees.noSession")}
+          {w.pr ? ` · ${t("worktrees.pr", { number: w.pr.number, state: prState(w.pr.lifecycle) })} · ${ciLabel(w.pr.ci)}` : ""}
+          {" · "}
+          <span className={cn(w.removable === true ? "text-ac-ok" : w.removable === false ? "text-ac-soft" : "text-ac-muted")}>{verdictText(w)}</span>
+        </p>
+      </div>
+      <IconButton label={t("worktrees.action.session")} title={off ?? t("worktrees.action.session")} disabled={!session} onClick={() => session && on.openSession(session)}>
+        <ExternalLink />
+      </IconButton>
+      <IconButton label={t("worktrees.action.editor")} title={off ?? t("worktrees.action.editor")} disabled={!session} onClick={() => session && on.openEditor(session)}>
+        <Code2 />
+      </IconButton>
+      <IconButton label={t("worktrees.action.terminal")} title={off ?? t("worktrees.action.terminal")} disabled={!session} onClick={() => session && on.openTerminal(session)}>
+        <SquareTerminal />
+      </IconButton>
+      {w.pr && (
+        <IconButton label={t("worktrees.action.pr", { number: w.pr.number })} onClick={() => on.openPr(w.pr!.url)}>
+          <GitPullRequest />
+        </IconButton>
+      )}
+      {/* Unknown (no agent-config): offered too — Nexus's own rule decides at removal and says why it keeps one. */}
+      {w.removable !== false && !w.locked && (
+        <IconButton label={t("worktrees.action.remove")} onClick={() => on.remove(w.path)}>
+          <Trash2 />
+        </IconButton>
+      )}
+    </li>
+  );
+}

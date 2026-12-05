@@ -98,6 +98,9 @@ test("parseArgs: --members and --prompt take values, so a prompt is never read a
 test("memberStartArgs: a hosted start on the placed account with the member's choices and the prompt", () => {
   assert.deepEqual(memberStartArgs(m("codex", "gpt-5", "high"), "work", "/r", "go", true), ["host", "start", "work", "--provider", "codex", "--cwd", "/r", "--model", "gpt-5", "--effort", "high", "--worktree", "--prompt", "go", "--json"]);
   assert.deepEqual(memberStartArgs(m("claude"), "me", "/r", "go", false), ["host", "start", "me", "--provider", "claude", "--cwd", "/r", "--prompt", "go", "--json"]);
+  // A tree's starting point and name travel with --worktree to every member's start.
+  assert.deepEqual(memberStartArgs(m("claude"), "me", "/r", "go", true, { base: "here", name: "cmp" }), ["host", "start", "me", "--provider", "claude", "--cwd", "/r", "--worktree", "--base", "here", "--name", "cmp", "--prompt", "go", "--json"]);
+  assert.deepEqual(memberStartArgs(m("claude"), "me", "/r", "go", false, { base: "here" }), ["host", "start", "me", "--provider", "claude", "--cwd", "/r", "--prompt", "go", "--json"]);
 });
 
 test("startSwarm: written before the first start; a failing member does not stop the others", () => {
@@ -259,4 +262,42 @@ test("store: entries it cannot read are dropped, not thrown on", () => {
   assert.equal(s!.members.length, 1);
   assert.equal(s!.members[0]!.state, "failed");
   assert.equal(s!.evaluations.length, 0);
+});
+
+test("endSwarm (swarm 2.6): ends the members, removes their clean unused trees through the one removal, and names the rest", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { endSwarm } = await import("../src/commands/swarm.js");
+  const { newWorktree } = await import("../src/start-choice.js");
+  const { removeTree } = await import("../src/worktrees.js");
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-swend-")));
+  const repo = path.join(root, "app");
+  fs.mkdirSync(repo);
+  const g = (...a: string[]) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(repo, "f.txt"), "x");
+  g("add", ".");
+  g("commit", "-qm", "init");
+  const clean = newWorktree(repo, "claude", { name: "m1", base: "here" });
+  const dirty = newWorktree(repo, "codex", { name: "m2", base: "here" });
+  fs.writeFileSync(path.join(dirty.dir, "draft.txt"), "one uncommitted file");
+  const swarm = { id: "s1", createdAt: "t", folder: repo, prompt: "p", worktree: true, evaluations: [], members: [
+    { tool: "claude", model: "", effort: "", account: "a", state: "started", key: "claude/a/1", cwd: clean.cwd },
+    { tool: "codex", model: "", effort: "", account: "x", state: "started", key: "codex/x/2", cwd: dirty.cwd },
+    { tool: "claude", model: "", effort: "", account: null, state: "failed", error: "no account" },
+  ] } as Swarm;
+  const ended: string[] = [];
+  const removed: string[] = [];
+  const res = endSwarm(swarm, { yes: true }, { end: (k) => void ended.push(k), remove: (dir, o) => (removed.push(dir), removeTree(dir, o, { ac: null })) });
+  assert.deepEqual(ended, ["claude/a/1", "codex/x/2"]);
+  assert.deepEqual(removed, [clean.dir, dirty.dir], "every member tree goes through the 4.3 function");
+  assert.equal(fs.existsSync(clean.dir), false);
+  assert.ok(fs.existsSync(path.join(dirty.dir, "draft.txt")), "the tree with an uncommitted file survives");
+  assert.deepEqual(res.removed, [clean.dir]);
+  assert.equal(res.kept.length, 1);
+  assert.equal(res.kept[0]!.path, dirty.dir);
+  assert.match(res.kept[0]!.reason, /modified or untracked/);
+  // Without --yes nothing is ended or removed.
+  const dry: string[] = [];
+  endSwarm(swarm, { yes: false }, { end: (k) => void dry.push(k), remove: (dir, o) => removeTree(dir, o, { ac: null }) });
+  assert.deepEqual(dry, []);
 });

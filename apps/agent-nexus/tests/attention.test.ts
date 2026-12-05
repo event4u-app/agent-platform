@@ -133,6 +133,32 @@ test("ciCandidates: a conflict keeps its subtype, and each item names the sessio
   assert.deepEqual(ciCandidates([row("claude/w/a", "a"), row("claude/w/b", "b")], cache as any, new Set()).map((c) => [c.session, c.verb]), [["claude/w/a", "Focus terminal"], ["claude/w/a", "Focus terminal"]]);
 });
 
+test("treeCandidates: a merged session's clean tree that can go is one System item; agent-config's no keeps it out; snoozed like any item", async () => {
+  const { treeCandidates } = await import("../src/commands/needs.js");
+  const pr = (headSha: string, lifecycle: string) => ({ repo: "o/r", number: 1, url: "", headRepo: "o/r", headSha, lifecycle, mergeable: "MERGEABLE", review: "NONE", ci: "SUCCESS", failingChecks: [], updatedAt: "2026-11-02T10:00:00Z" });
+  const cache = { "o/r": { fetchedAt: "t", rateRemaining: null, rateLimit: null, prs: [pr("m1", "MERGED"), pr("m2", "MERGED"), pr("m3", "MERGED"), pr("open", "OPEN")] } };
+  const row = (key: string, top: string, headSha: string, over: object = {}) => ({ key, row: { live: false } as any, git: { remote: "git@github.com:o/r.git", headSha, toplevel: top, repoRoot: "/r", worktree: true, dirty: false, ...over } as any });
+  const rows = [
+    row("claude/w/a", "/r/.worktrees/a", "m1"),
+    row("claude/w/b", "/r/.worktrees/b", "m2", { dirty: true }),
+    row("claude/w/c", "/r/.worktrees/c", "open"),
+    row("claude/w/d", "/r/.worktrees/d", "m3"),
+    { ...row("claude/w/live", "/r/.worktrees/d", "x"), row: { live: true } as any },
+    row("claude/w/main", "/r", "m1", { worktree: false }),
+  ];
+  // Without agent-config: merged, clean, nobody working in it — only a.
+  const none = treeCandidates(rows, cache as any, null);
+  assert.equal(none.length, 1);
+  assert.deepEqual([none[0]!.kind, none[0]!.subject, none[0]!.what, none[0]!.session], ["update", "worktrees", "1 tree can go", undefined]);
+  // agent-config says a stays (its reasons win); nothing left, no item.
+  const ac = () => ({ status: 0, stdout: JSON.stringify({ rows: [{ path: "/r/.worktrees/a", classification: "review", reasons: ["local-only ignored file"] }] }) });
+  assert.deepEqual(treeCandidates(rows, cache as any, ac), []);
+  // Snoozed like any item: Later holds until the set changes.
+  const item = none[0]!;
+  const later = snooze(emptyState(), { id: itemId(item.kind, item.subject), version: item.version });
+  assert.deepEqual(buildQueue(none, later), []);
+});
+
 test("ciRequest: fixed instruction text naming the PR only; no check name reaches the agent", async () => {
   const { ciRequest } = await import("../src/commands/needs.js");
   const conflict = ciRequest("o/r", 7, { state: "conflict" });

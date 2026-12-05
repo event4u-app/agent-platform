@@ -34,7 +34,8 @@ import { proseQuestion } from "../prose-question.js";
 import { authStatusFor, cachedUsage } from "./shared.js";
 import { EXPIRING_MS, type AuthStatus } from "../auth-status.js";
 import { restoreCommand } from "../lease.js";
-import { sessionsWithGit } from "./pr.js";
+import { sessionsWithGit, type SessionGitRow } from "./pr.js";
+import { acVerdicts, agentConfig, treesCanGo, type AcRunner } from "../worktrees.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache } from "../pr-facts.js";
 import { TmuxHost } from "../host/tmux-host.js";
 import { InputLeases } from "../host/lease.js";
@@ -175,7 +176,9 @@ export function gatherCandidates(): Candidate[] {
       if (limit) out.push(limit);
     }
   }
-  out.push(...ciCandidates());
+  const gitRows = sessionsWithGit();
+  out.push(...ciCandidates(gitRows));
+  out.push(...treeCandidates(gitRows));
   out.push(...bridgeCandidates());
   out.push(...paceCandidates());
   return out;
@@ -261,6 +264,30 @@ export function ciCandidates(rows = sessionsWithGit(), cache = readPrCache(prCac
     }
   }
   return out;
+}
+
+/**
+ * "N trees can go" (road-to-a-tree-of-its-own-and-one-step-to-ship 4.2): the
+ * linked trees of sessions whose PR is merged, clean, with no live session in
+ * them, as one item under Needs you › System (no new kind). When agent-config
+ * is installed its inventory (offline: no forge call on a poll) has the last
+ * word; it is asked only when there is a candidate at all.
+ */
+export function treeCandidates(rows: readonly SessionGitRow[] = sessionsWithGit(), cache = readPrCache(prCacheFile(ROOT)), ac: AcRunner | null = agentConfig): Candidate[] {
+  const trees = new Map<string, string>();
+  for (const r of rows) {
+    if (!r.git?.worktree || r.git.dirty) continue;
+    const repo = githubRepo(r.git.remote ?? null);
+    if (!repo || !prsForHead(cache, repo, r.git.headSha ?? null).some((p) => p.lifecycle === "MERGED")) continue;
+    if (rows.some((o) => o.row.live && o.git?.toplevel === r.git!.toplevel)) continue;
+    trees.set(r.git.toplevel, r.git.repoRoot);
+  }
+  if (!trees.size) return [];
+  const verdicts = new Map<string, ReturnType<typeof acVerdicts>>();
+  for (const main of new Set(trees.values())) verdicts.set(main, acVerdicts(main, ac, true));
+  const keep = [...trees.entries()].filter(([top, main]) => verdicts.get(main)?.get(top.replace(/\\/g, "/"))?.removable !== false).map(([top]) => ({ path: top }));
+  const c = treesCanGo(keep);
+  return c ? [c] : [];
 }
 
 /**

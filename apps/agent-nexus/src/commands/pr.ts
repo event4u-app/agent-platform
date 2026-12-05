@@ -1,13 +1,10 @@
 /**
- * `agent-nexus pr status [--json] [--refresh]` and `agent-nexus worktrees
- * [--json]` — the PR and worktree side of the sessions (road-to-agent-switch-v3-
- * central Phase 3). `pr status` refreshes what is due (all of it with
+ * `agent-nexus pr status [--json] [--refresh]` — the PR side of the sessions
+ * (road-to-agent-switch-v3-central Phase 3; `worktrees` is src/commands/worktrees.ts). `pr status` refreshes what is due (all of it with
  * `--refresh`) through `gh`, one GraphQL call per repository; `sessions --json`
  * and the queue read the cache it leaves. Without gh, or signed out, it says so
  * in one line with the fix — Agent Nexus never asks for or stores a token.
  */
-
-import { spawnSync } from "node:child_process";
 
 import { eventFile, readEvents } from "../hooks.js";
 import { configDir, die, listProfiles, ROOT } from "../profiles.js";
@@ -84,44 +81,4 @@ export function cmdPr(sub: string | undefined, flags: Record<string, string | bo
 function describe(p: PullRequest): string {
   const ci = p.ci === "FAILURE" ? `CI failing: ${p.failingChecks.join(", ") || "checks"}` : `CI ${p.ci.toLowerCase()}`;
   return `#${p.number} ${p.lifecycle.toLowerCase()} · ${p.mergeable === "CONFLICTING" ? "conflict" : p.mergeable.toLowerCase()} · review ${p.review.toLowerCase().replace(/_/g, " ")} · ${ci}`;
-}
-
-/** `git worktree list --porcelain` for one repository. Pure parse. */
-export function parseWorktrees(out: string): { path: string; head: string | null; branch: string | null }[] {
-  return out
-    .split("\n\n")
-    .map((block) => {
-      const get = (k: string) => block.split("\n").find((l) => l.startsWith(`${k} `))?.slice(k.length + 1) ?? null;
-      const branch = get("branch");
-      return { path: get("worktree")!, head: get("HEAD"), branch: branch ? branch.replace(/^refs\/heads\//, "") : null };
-    })
-    .filter((w) => w.path);
-}
-
-export function cmdWorktrees(flags: Record<string, string | boolean>): void {
-  const rows = sessionsWithGit();
-  const byRepo = new Map<string, SessionGitRow[]>();
-  for (const r of rows) {
-    if (!r.git) continue;
-    // Linked worktrees share one repository: group by the main checkout.
-    const main = spawnSync("git", ["-C", r.git.toplevel, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 1000 }).stdout?.trim();
-    const key = main || r.git.toplevel;
-    byRepo.set(key, [...(byRepo.get(key) ?? []), r]);
-  }
-  const result = [...byRepo.entries()].map(([common, sessions]) => {
-    const out = spawnSync("git", ["-C", sessions[0].git!.toplevel, "worktree", "list", "--porcelain"], { encoding: "utf8", timeout: 1000 }).stdout ?? "";
-    return {
-      repository: common.replace(/\/\.git$/, ""),
-      worktrees: parseWorktrees(out).map((w) => ({ ...w, sessions: sessions.filter((s) => s.git!.toplevel === w.path).map((s) => s.key) })),
-    };
-  });
-  if (flags.json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
-  if (result.length === 0) console.log("No session works in a git repository.");
-  for (const r of result) {
-    console.log(r.repository);
-    for (const w of r.worktrees) console.log(`  ${w.path}  ${w.branch ?? "(detached)"}${w.sessions.length ? `  ← ${w.sessions.join(", ")}` : ""}`);
-  }
 }
