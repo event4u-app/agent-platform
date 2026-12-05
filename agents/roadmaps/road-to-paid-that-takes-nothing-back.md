@@ -20,6 +20,12 @@ tree_pin: 8b75cc0b1
 > revenue streams, package layouts) is an assistant proposal, not an owner
 > decision. No legal or tax statement in this file is advice; every one of them
 > is a reason for an owner decision with professional review (O2, O5).
+>
+> **Arrivals:** 2 — `inbox-2026-12-d/m5` (2026-12-04): clip history sync
+> between devices is no case for M1 (§ Not in this roadmap);
+> `inbox-2026-12-d/m6` (2026-12-04): a swarm tier split proposed (its
+> `chat.txt:518-527`), not adopted; constraint carried: safety, privacy and
+> isolation are never paid.
 
 ## Goal
 
@@ -258,8 +264,14 @@ Starts when O1–O4, O9 and O10 are answered.
 - Prices beyond the O9 range; growth or conversion work.
 - Plugin runtime, harness, Space, Browser; this roadmap adds lines to theirs
   when they exist and builds none of them.
-- Any paid privacy control: whether one may ever exist is D6 of
-  `road-to-privacy-that-holds-in-every-product.md` (owner; proposal: never).
+- Any paid privacy control: never (owner 2026-12-03, D6 of
+  `road-to-privacy-that-holds-in-every-product.md`). A privacy control is store
+  separation between people, credential refusal and errors that leak no secret;
+  a hosted service with its own running cost is not one and may be priced here.
+- Clip history sync between devices: the clip roadmap
+  (`apps/agent-nexus/agents/roadmaps/road-to-one-bar-for-launch-copy-drop-and-shot.md`)
+  queries a paired host live over the owner's SSH and replicates only curated
+  collections; it adds no case for M1.
 
 ## Risk register
 
