@@ -65,8 +65,7 @@ export function parseWorktreeList(out: string): TreeRow[] {
     .map((lines, i) => {
       const get = (k: string) => lines.find((l) => l === k || l.startsWith(`${k} `))?.slice(k.length + 1) ?? null;
       const branch = get("branch");
-      // git prints forward slashes on Windows; the native form is what every caller compares and journals.
-      return { path: path.resolve(get("worktree")!), head: get("HEAD"), branch: branch ? branch.replace(/^refs\/heads\//, "") : null, locked: lines.some((l) => l === "locked" || l.startsWith("locked ")), main: i === 0 };
+      return { path: get("worktree")!, head: get("HEAD"), branch: branch ? branch.replace(/^refs\/heads\//, "") : null, locked: lines.some((l) => l === "locked" || l.startsWith("locked ")), main: i === 0 };
     });
 }
 
@@ -296,7 +295,9 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
   const rows = parseWorktreeList(git(main, ["worktree", "list", "--porcelain"]).stdout);
   const row = rows.find((r) => real(r.path) === asked);
   if (!row) return { ...base, refused: `not a worktree of ${main}: ${dir}` };
-  const at = { ...base, path: row.path, branch: row.branch };
+  // git prints forward slashes on Windows; what is reported and journalled is the native path.
+  const native = path.resolve(row.path);
+  const at = { ...base, path: native, branch: row.branch };
   if (row.main) return { ...at, refused: "the main checkout is never removed" };
   if (row.locked) return { ...at, refused: "it is locked (git worktree lock); a locked tree is never removed" };
   const plan = `would remove ${row.path}; its branch ${row.branch ?? "(detached)"} stays`;
@@ -314,7 +315,7 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
       }
       const mine = outcomes.find((x) => typeof x.path === "string" && real(x.path) === asked);
       if (mine?.removed === true) {
-        deps.record?.({ path: row.path, branch: row.branch, action: "worktree removed", reason: "agent-config's proven set, asked in Agent Nexus", ok: true });
+        deps.record?.({ path: native, branch: row.branch, action: "worktree removed", reason: "agent-config's proven set, asked in Agent Nexus", ok: true });
         return { ...at, by: "agent-config", removed: true };
       }
       return { ...at, by: "agent-config", refused: typeof mine?.error === "string" && mine.error ? `agent-config kept it: ${mine.error}` : "agent-config kept it: it is not in its proven set (merged, clean, unused); worktrees --json says why" };
@@ -331,9 +332,9 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
   const r = git(main, ["worktree", "remove", row.path]);
   if (r.status !== 0) {
     const said = (r.stderr || r.stdout).trim() || `git exited ${r.status}`;
-    deps.record?.({ path: row.path, branch: row.branch, action: "worktree kept", reason: said, ok: false });
+    deps.record?.({ path: native, branch: row.branch, action: "worktree kept", reason: said, ok: false });
     return { ...at, refused: said };
   }
-  deps.record?.({ path: row.path, branch: row.branch, action: "worktree removed", reason: "clean and merged, asked in Agent Nexus", ok: true });
+  deps.record?.({ path: native, branch: row.branch, action: "worktree removed", reason: "clean and merged, asked in Agent Nexus", ok: true });
   return { ...at, removed: true };
 }
