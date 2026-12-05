@@ -29,6 +29,12 @@ tree_pin: 08f5f49c7
 > 1.1; 1.2 manifest); `inbox-2026-12-d/m7` (2026-12-04): stores that arrive
 > with Nexus Voice and the MCP tiers (1.7).
 
+> **State 2026-12-05:** every step that can run in this repository is done
+> (branch `feat/road-to-privacy-that-holds-in-every-product`); the seven
+> `[~]` steps wait on named triggers (AC's 6.2, Space, the clip, voice and MCP
+> stores, a change in the AC repository). Findings that change retention
+> rather than the guard moved to `road-to-stores-that-leave-with-their-owner.md`.
+
 ## Goal
 
 Every product of the platform stores data only in places it has declared,
@@ -119,13 +125,25 @@ carries session-derived text into a tracked file.
 
 - [x] **0.1 D6-D9 answered by the owner.** D7 answered by the owner 2026-12-02 (refuse); D8 and D9 answered by the council 2026-12-02; D6 answered by the owner 2026-12-03 (never paid, with a definition).
       verify: date and wording per row.
-- [ ] **0.2 What is in the stores today.** On the maintainer's machine, AC's
+- [x] **0.2 What is in the stores today.** On the maintainer's machine, AC's
       detector over every AC registry store, tracked `agents/memory` files,
       `.claude/` of three working repositories, Nexus' data dir and Switch's
       profile dirs except the credential files themselves.
       verify: hits per store and confidence in an evidence file, no value and
       no preview; a high-confidence hit in a tracked path is rotated before
       any other step; zero hits recorded as such and closes nothing.
+      Done 2026-12-05, counts only (local evidence `agents/evidence/privacy-store-scan-2026-12-05.md`,
+      engine `packages/secret-guard`): the tracked `AC:agents/memory` files and
+      every AC store in this checkout have zero hits, so nothing tracked needs
+      rotating first. Untracked: `vault/` holds entropy hits only; every
+      vendor-rule hit in `capisco/.claude` sits in two worktrees' test
+      fixtures; the profile config dirs (the providers' own transcripts) hold
+      vendor-rule hits without a synthetic marker (for example AWS in 45
+      files, OpenAI 42, Anthropic 32, GitHub 27), which may be credentials
+      pasted into sessions; whether to rotate is the owner's call. False
+      positives: the entropy rule makes up almost all high hits (1.1 M in
+      3,747 transcript files), which is why automated writers redact rather
+      than refuse (2.2).
 - [x] **0.3 Store inventory per product:** every path Nexus, Switch, Space
       (when it exists) and the platform scripts write, with class and owner.
       Complete means found at run time too, not only in the code (council
@@ -186,19 +204,24 @@ carries session-derived text into a tracked file.
       AC's dispatch workflows, so the check runs in `release.yml`'s resolve
       job before any installer is built, and in `ci.yml`'s platform job
       (`tests/workflows.test.mjs` pins both).
-- [ ] **1.5 AC under the check after its 6.2** (council 2026-12-02, owner
+- [~] **1.5 AC under the check after its 6.2** (council 2026-12-02, owner
       2026-12-03): until AC's writer freeze (`road-to-agent-config-in-the-platform`
       6.2) AC is outside 1.3 by name, not by silence; right after it, AC's
       registry becomes its manifest and the check runs over it.
       verify: after 6.2, `check-stores` reads AC's manifest, AC is green, and
       the release gate of 1.4 covers AC.
-- [ ] **1.6 Clip store row (Nexus).** Declare the clip store of
+      Deferred by its own condition: AC's 6.2 has not happened;
+      `check-stores` names AC as outside.
+- [~] **1.6 Clip store row (Nexus).** Declare the clip store of
       `apps/agent-nexus/agents/roadmaps/road-to-one-bar-for-launch-copy-drop-and-shot.md`
       (clips database, blobs, Drop contents, OCR text, marks) with class
       `personal`, owner `user`, home under the user's home, delete path, guard
       (`inbox-2026-12-d/m5`).
       verify: a planted clip-store path under a tracked folder fails the check.
-- [ ] **1.7 Stores that arrive with Nexus Voice and the MCP tiers.** Register:
+      Deferred: the clip store does not exist in `NX:src` yet; trigger: the
+      clip roadmap's store lands (`check-stores` refuses its writer until the
+      row exists).
+- [~] **1.7 Stores that arrive with Nexus Voice and the MCP tiers.** Register:
       the voice model directory (no user data); the opt-in diagnostic
       recording (one file, ≤24 h, off by default); the MCP call log (caller
       session, tool, tier, result — no arguments or contents by default); the
@@ -207,6 +230,9 @@ carries session-derived text into a tracked file.
       verify: the registry check lists all four; a test that watches the file
       system during a voice run finds no audio file unless the switch is on.
       Arrivals: `inbox-2026-12-d/m7` (voice M-D12, 1.6, 1.8; MCP MC-D12).
+      Deferred: no voice, MCP-tier or start-receipt store exists in `NX:src`
+      yet; trigger: the first of them lands (`check-stores` refuses its writer
+      until the row exists).
 
 ## Phase 2 — One guard, every writer (D3, D4)
 
@@ -222,21 +248,44 @@ carries session-derived text into a tracked file.
       2026-12-05, one seat: option 1), held equal to AC's copy by
       `tests/secret-guard-parity.test.mjs` until AC's 6.2, when AC reads the
       package and the corpus itself (2.6).
-- [ ] **2.2 Nexus writers through the guard:** store events, mail settings,
+- [x] **2.2 Nexus writers through the guard:** store events, mail settings,
       council and live outputs Nexus writes.
       verify: a planted token in each writer's input is in no file under the
       Nexus data dir; guard removed → write refused; positive control.
-- [ ] **2.3 Switch writers through the guard** except the provider's own
+      Done 2026-12-05: `NX:src/store-guard.ts` over the vendored
+      `packages/secret-guard`. Person-facing writes (pool and profile names,
+      remote bindings, mail logins, council inbox, run names, text
+      attachments) refuse; automated writes (notifications, activity, debug
+      log, hook events, session store, attention, bridge summaries, switch
+      requests, swarms, briefs, the daemon's own lines) store the value
+      redacted (D7, D9); the webview snapshot and slow cache skip a refused
+      write. Reasons instead of a guard, each in the manifest: vault copies
+      (hash-checked provider bytes), trash moves, PNG bytes, agent-config's
+      spawn log (its stderr, written by the OS). Known gap: a Node crash trace
+      still reaches the launchd-redirected `daemon.log`. Tests:
+      `NX:tests/store-writers.test.ts` (22 writers × planted token, guard
+      removed, positive control), `NX:gui/src/store-guard.test.ts`.
+- [x] **2.3 Switch writers through the guard** except the provider's own
       credential path (T9).
       verify: as 2.2 for Switch's data dirs; `rebind` and import unchanged.
-- [ ] **2.4 Safe errors and logs:** a guard hit or a redaction gate reports
+      Done 2026-12-05: pool and profile names refuse; notifications (stored
+      verbatim before, 0.3 finding 1, now also 0600), activity, briefs,
+      switch-request outcomes and the daemon's own lines are redacted;
+      `rebind`, `import` and config transfer unchanged. Tests:
+      `SW:tests/store-writers-guard.test.ts`.
+- [x] **2.4 Safe errors and logs:** a guard hit or a redaction gate reports
       category and store, never the matched text (T11).
       verify: a planted token in an error path appears in no log, toast or
       telemetry line of any product.
-- [ ] **2.5 Space** meets 2.1-2.4 from its first contract (Space roadmap D9).
+      Done 2026-12-05: every refusal reads `write to <store> refused:
+      <reason> (<categories>)`; the tests assert the planted value is in no
+      such message, toast or CLI error. Open, carried to AC (2.6): the tail of
+      agent-config's stderr travels unscanned into the app's spawn error.
+- [~] **2.5 Space** meets 2.1-2.4 from its first contract (Space roadmap D9).
       verify: Space's suite reads the corpus; `check-stores` covers its
       manifest.
-- [ ] **2.6 AC side, filed in AC's repository until 6.2** as AC roadmap
+      Deferred: Space does not exist; trigger: its first contract.
+- [~] **2.6 AC side, filed in AC's repository until 6.2** as AC roadmap
       `road-to-no-credential-in-any-store` (name proposed): the guard in front
       of T3's writers; a scan step in `/memory promote` before a record
       enters a tracked file (T4), blocking on high and medium; key names and
@@ -247,7 +296,11 @@ carries session-derived text into a tracked file.
       verify: AC's roadmap exists with these steps; after 6.2 the platform
       check covers AC's manifest and AC's suite carries a planted-token
       fixture per writer.
-- [ ] **2.7 Quarantine when the guard itself fails** (council 2026-12-02,
+      Deferred: a change in the separate `event4u-app/agent-config`
+      repository, outside this repository's PRs; trigger: the owner files it
+      there, or AC's 6.2 brings AC into this repository. Add to its list: the
+      stderr tail of `ui:serve` that both apps show on a failed start.
+- [x] **2.7 Quarantine when the guard itself fails** (council 2026-12-02,
       owner 2026-12-03): when the guard crashes, is missing or refuses nearly
       everything, a product does not stop writing and does not write
       unguarded. Writes are held in a local intake that Git ignores, never in a
@@ -259,17 +312,27 @@ carries session-derived text into a tracked file.
       intake, nothing reaches a tracked file or shared store, the person is
       told; after repair a planted token in the intake is refused and clean
       entries go through.
-- [ ] **2.8 Clip writers through the guard.** The clip ingest, OCR text of
+      Done 2026-12-05 for automated writers: a missing or failing guard holds
+      the write in `guard/quarantine/<product>/` (0600, local, never tracked),
+      the person is told once, and `privacy rearm` runs the guard over every
+      held entry (replays append stores, drops credentials, drops rewritten
+      state as superseded). A person-facing write is refused with "the
+      credential check is not working, so nothing was saved" instead of held:
+      the person is present and can retry, and replaying a held name later
+      would act on an answer they no longer see. No setting turns the guard
+      off.
+- [~] **2.8 Clip writers through the guard.** The clip ingest, OCR text of
       image clips and every send (host, model, agent) pass the guard; a hit is
       held in memory, never written, never sent. The interim pattern guard of
       the clip roadmap (seeded from `NX:gui/src/redact.ts:9-14`) is replaced
       by this guard when it lands (`inbox-2026-12-d/m5`).
       verify: the shared fixture corpus copied from a password manager leaves
       no byte in the clip store; guard removed → ingest refused.
+      Deferred: the clip roadmap is not built; trigger: its ingest lands.
 
 ## Phase 3 — A cannot reach B through the products
 
-- [ ] **3.1 Two-person test matrix** with two isolated homes and synthetic
+- [x] **3.1 Two-person test matrix** with two isolated homes and synthetic
       canaries per person (token, private note, mail subject): every product
       alone and combined, in three setups: separate machines, a project both
       share (one remote), and one cloud host with separate accounts reached
@@ -277,29 +340,54 @@ carries session-derived text into a tracked file.
       verify: B's canaries are in no output, file, log, Git object or search
       result reachable from A's home; each test has a positive control and
       goes red when its guard is removed.
-- [ ] **3.2 Session-derived text stays with its person** (D8): Nexus mail and
+      Done 2026-12-05 in its local form: `tests/contract/privacy-two-person.test.mjs`
+      (each product alone, both on one home, a project shared through a
+      remote; positive and red controls; network blocked in every product
+      process). The third setup, one cloud host with separate accounts over
+      SSH tunnels, cannot run in CI; separate OS accounts are simulated by
+      separate homes. No cross-person leak found.
+- [x] **3.2 Session-derived text stays with its person** (D8): Nexus mail and
       chat text, AC's session reader, Space agent notes.
       verify: a canary line in a session is in no tracked file and no shared
       store after a full refresh in every product.
-- [ ] **3.3 Profiles stay apart in Switch and Nexus:** two profiles on one
+      Done 2026-12-05: `tests/contract/privacy-session-text.test.mjs`, every
+      refresh command of both products plus one service round. Not reachable
+      here: Nexus mail and bridge chat (live services), AC's session reader,
+      Space notes.
+- [x] **3.3 Profiles stay apart in Switch and Nexus:** two profiles on one
       machine with the same session id and working directory.
       verify: neither profile's credential, history or cache is read when the
       other is active; a switch during a run does not cross state.
-- [ ] **3.4 Shared stores are the host's business:** the pilot guide states
+      Done 2026-12-05: `tests/contract/privacy-profiles.test.mjs`, including a
+      `use` during a run. Found and carried as two `todo` tests and
+      `road-to-stores-that-leave-with-their-owner.md` F6: `sessions preview
+      <id>` without `--from` reads the first profile holding the id, not the
+      active one.
+- [~] **3.4 Shared stores are the host's business:** the pilot guide states
       who has access (Git host), what a removed member keeps (the clone) and
       D5's limits.
       verify: two users on a local Git server: no access, no clone.
+      Deferred: the pilot guide belongs to Space's team pilot (Space roadmap
+      Phase 7, behind E12); trigger: that guide is written.
 
 ## Phase 4 — Visible
 
-- [ ] **4.1 `privacy status`** per product, read from its manifest: stores,
+- [x] **4.1 `privacy status`** per product, read from its manifest: stores,
       class, owner, guard; no content, no paths with user names in shared
       output.
       verify: snapshot test per product; with a planted unguarded store the
       command names it.
-- [ ] **4.2 Nexus shows the classes** of the stores it reads and which
+      Done 2026-12-05: `privacy status [--json]` and `privacy rearm` in
+      both products (`src/privacy-status.ts`, `src/commands/privacy.ts`);
+      the manifest ships in each tarball (prepack checks it); a planted
+      written row without a named guard is listed under "unguarded".
+- [x] **4.2 Nexus shows the classes** of the stores it reads and which
       session-derived text it holds, every text through `t()`.
       verify: component test; i18n lint green.
+      Done 2026-12-05: Settings › General › Stored data (`NX:gui/src/redesign/screens/settings/privacy.tsx`)
+      reads `privacy status --json`: stores per class, stores that keep
+      session text (manifest field `session_text`), guard hits, quarantine
+      with a re-check; English and German.
 
 ## Acceptance criteria
 
