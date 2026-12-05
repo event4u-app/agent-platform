@@ -427,6 +427,20 @@ fn server_command() -> Command {
     c
 }
 
+/// The temp directory is shared on Linux: the capture file is owner-only, and
+/// created fresh so a file or link someone else planted under the name is
+/// never written through.
+fn create_private(path: &Path) -> std::io::Result<fs::File> {
+    let mut o = fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    o.open(path)
+}
+
 fn spawn_server() -> Result<SpawnHandle, AcError> {
     // stderr goes to a temp file, not a pipe: the server outlives this call,
     // and holding a pipe read-end would EPIPE its logging once dropped; the
@@ -436,7 +450,7 @@ fn spawn_server() -> Result<SpawnHandle, AcError> {
         std::process::id(),
         STDERR_SEQ.fetch_add(1, Ordering::Relaxed)
     ));
-    let stderr = fs::File::create(&stderr_path).map_err(|e| AcError::Request {
+    let stderr = create_private(&stderr_path).map_err(|e| AcError::Request {
         message: format!("stderr capture file: {e}"),
     })?;
 
@@ -831,6 +845,21 @@ pub async fn ac_open_in_browser(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_spawn_capture_file_is_owner_only_and_never_reused() {
+        let p = std::env::temp_dir().join(format!("ac-private-{}-{}.log", std::process::id(), line!()));
+        let _ = fs::remove_file(&p);
+        super::create_private(&p).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        assert!(super::create_private(&p).is_err(), "an existing file under the name is refused");
+        fs::remove_file(&p).unwrap();
+    }
+
     use super::*;
     use std::io::{Read as _, Write as _};
     use std::net::TcpListener;

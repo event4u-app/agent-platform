@@ -1546,7 +1546,7 @@
       "markers": [
         "agent-switch-ac-spawn-"
       ],
-      "note": "Created with File::create (default permissions under the umask) in the OS temp dir. On Unix a server that started keeps writing into the removed file until it exits."
+      "note": "Created owner-only (0600) and fresh (create_new, never through a planted file or link) in the OS temp dir, which Linux shares between users. On Unix a server that started keeps writing into the removed file until it exits."
     },
     {
       "name": "guard-hits",
