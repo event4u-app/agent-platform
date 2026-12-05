@@ -388,7 +388,9 @@ test("the real status probe reads names git would quote, and ignored files under
   const recs: ApprovalRecord[] = [];
   const ix = new ApprovalInterposer({ agent: "claude", key: () => "k", cwd: repo, write: (r) => recs.push(r) });
   ix.request("r1", "Bash", "rm -rf build", { command: "rm -rf build" }, null);
-  await new Promise<void>((res) => ix.settle("r1", () => res()));
+  ix.settle("r1", () => {});
+  // The record is written once the card is final, whether the probe changed it or it was final at once.
+  for (let i = 0; i < 500 && requested(recs).length === 0; i++) await new Promise((res) => setTimeout(res, 10));
   const [r] = requested(recs);
   assert.equal(r?.lossState, "computed");
   assert.equal(r?.loss?.untracked, 2, "the quoted name and the ignored file");
