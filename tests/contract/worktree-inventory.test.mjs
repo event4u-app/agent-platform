@@ -19,7 +19,9 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
 const AC = path.join(ROOT, "apps", "agent-config", "src", "scripts");
 const skip = process.env.CONTRACT_MODULE && process.env.CONTRACT_MODULE !== "agent-nexus" ? "Agent Switch reads no worktree inventory" : false;
 
-const source = () => fs.readFileSync(path.join(AC, "worktree_cleanup_check.ts"), "utf8");
+// A Windows checkout may carry CRLF; the shapes pinned below are read with LF.
+const read = (file) => fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+const source = () => read(path.join(AC, "worktree_cleanup_check.ts"));
 /** The body of one exported interface. */
 const iface = (text, name) => {
   const m = new RegExp(`export interface ${name} \\{([\\s\\S]*?)\\n\\}`).exec(text);
@@ -28,8 +30,8 @@ const iface = (text, name) => {
 };
 
 test("agent-config: the route Nexus calls exists", { skip }, () => {
-  assert.match(fs.readFileSync(path.join(AC, "_dispatch.bash"), "utf8"), /cmd_worktree_cleanup\(\) \{\n\s+exec_ts "\$PACKAGE_ROOT\/src\/scripts\/worktree_cleanup_check\.ts" "\$@"/);
-  assert.match(fs.readFileSync(path.join(ROOT, "apps", "agent-config", "src", "cli", "registry.ts"), "utf8"), /name: 'worktree:cleanup'/);
+  assert.match(read(path.join(AC, "_dispatch.bash")), /cmd_worktree_cleanup\(\) \{\n\s+exec_ts "\$PACKAGE_ROOT\/src\/scripts\/worktree_cleanup_check\.ts" "\$@"/);
+  assert.match(read(path.join(ROOT, "apps", "agent-config", "src", "cli", "registry.ts")), /name: 'worktree:cleanup'/);
   const text = source();
   assert.match(text, /mode === 'inventory'/);
   assert.match(text, /mode === 'apply'/);
