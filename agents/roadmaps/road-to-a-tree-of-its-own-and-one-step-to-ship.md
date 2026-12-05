@@ -152,22 +152,26 @@ the platform already has.
 
 ## Phase 2 — The default, wherever a session starts
 
-- [ ] **2.1 A default per repository:** "new sessions get their own tree", on
+- [x] **2.1 A default per repository:** "new sessions get their own tree", on
       for a git repository, off restores today; the start dialog shows it and can
       differ for one start; `agent-nexus worktree-default on|off|status [--cwd]
       [--json]`; typed `claude` untouched (W13).
       verify: state and command tests; a component test shows the read value.
-- [ ] **2.2 A chat can have one:** `bridge --new … --worktree [--base …]` and its
+      Done 2026-12-05: `worktree-default on|off|status [--cwd] [--all]` (`NX:src/worktree-default.ts`); a new installation (no launch or session in the store at first read) starts on, an existing one off with a one-time System offer; one decision point `placeStart` in `start-choice.ts` for `run`, `host start`, `bridge --new` and swarms; a typed `claude` never reaches it.
+- [x] **2.2 A chat can have one:** `bridge --new … --worktree [--base …]` and its
       allow-list shape; the launch record carries the tree.
       verify: `tests/bridge-command.test.ts`; allow-list conformance cases.
-- [ ] **2.3 A continuation keeps the tree (W6):** handoff, continue, rebind,
+      Done 2026-12-05: `bridge --new … --worktree|--no-worktree [--base] [--name]`; the launch record's `cwd` is the tree.
+- [x] **2.3 A continuation keeps the tree (W6):** handoff, continue, rebind,
       resume and a context clear (`NX:…/road-to-a-window-that-keeps-its-conversation.md`)
       start in the parent's tree; a start where a live session writes
       offers attach. verify: lineage fixture tests; no second tree is made.
-- [ ] **2.4 Said at the start (G7):** starting in a checkout where another live
+      Done 2026-12-05 for handoff seed (the brief's working directory), takeover and rebind of a hosted session (their respawn used the app's folder and lost the tree — fixed), resume (no second `-resume` tree) and continue; an attach is offered for a hosted session. Open: a context clear from the chat window waits for `NX:…/road-to-a-window-that-keeps-its-conversation.md` 1.7; attaching to a session in a foreign terminal waits for doors 2.4.
+- [x] **2.4 Said at the start (G7):** starting in a checkout where another live
       session works names it and offers a tree; it never refuses.
       verify: a dialog test with two fixture sessions in one checkout; strings in
       en and de.
+      Done 2026-12-05: `sharedCheckout` (shared with the Review page); `run`, `host start`, `bridge --new` and the start dialog name the other live sessions and offer a tree; nothing refuses.
 
 ## Phase 3 — Ship
 

@@ -3194,6 +3194,32 @@
         "quarantine"
       ],
       "note": "Shared with Agent Switch (same root). No command calls rearmGuard yet, and the `privacy status` command the stderr notice names does not exist in Agent Nexus yet."
+    },
+    {
+      "name": "worktree-default",
+      "path": ".agent-switch/worktree-default.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/worktree-default.ts"
+      ],
+      "readers": [
+        "src/worktree-default.ts",
+        "src/commands/worktree-default.ts",
+        "src/start-choice.ts",
+        "src/commands/needs.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT)); worktree-default off --all restores today's behaviour",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "repository paths and on/off only; no free text from a person or a session"
+      },
+      "markers": [
+        "worktree-default.json"
+      ]
     }
   ]
 }
