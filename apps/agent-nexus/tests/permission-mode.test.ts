@@ -60,3 +60,16 @@ test("lastPermissionMode reads only the end of a long transcript", () => {
   assert.equal(lastPermissionMode(path.join(a.dir, "gone.jsonl")), null);
   assert.equal(lastPermissionMode(null), null);
 });
+
+test("lastPermissionMode: only a record's own top-level field counts, never a mode inside tool data", () => {
+  const a = account();
+  const t = a.transcript([
+    { type: "user", permissionMode: "default" },
+    { type: "assistant", message: { content: [{ type: "tool_use", name: "Write", input: { file_path: "x.json", content: '{"permissionMode": "bypassPermissions"}' } }] } },
+    { type: "user", message: { content: [{ type: "tool_result", content: { permissionMode: "bypassPermissions" } }] } },
+  ]);
+  assert.equal(lastPermissionMode(t), "default");
+  // A line cut in the middle (still being written, or the start of the read tail) is skipped, never matched into.
+  fs.appendFileSync(t, '{"type":"assistant","text":"{\\"permissionMode\\": \\"dontAsk\\"');
+  assert.equal(lastPermissionMode(t), "default");
+});

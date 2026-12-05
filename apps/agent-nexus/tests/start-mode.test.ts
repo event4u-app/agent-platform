@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { MODE_ORDER, ModeAboveStarter, modeRank, normalMode, sessionModeFromDisk, starterCeiling, starterFromEnv, startModeArgs } from "../src/start-mode.js";
+import { codexConfigMode, codexModeArgs, MODE_ORDER, ModeAboveStarter, modeRank, NO_FACTS, normalMode, processFacts, sessionModeFromDisk, startersFrom, starterCeiling, strictestCeiling, startModeArgs } from "../src/start-mode.js";
 import { cmdSwarm, memberStartArgs, type Self } from "../src/commands/swarm.js";
 import { configDir } from "../src/profiles.js";
 import { readSwarms, SWARMS_FILE } from "../src/swarms.js";
@@ -20,14 +20,54 @@ test("the mode order: plan < default < acceptEdits < auto < dontAsk < bypassPerm
   assert.ok(modeRank(undefined) > modeRank("bypassPermissions"));
 });
 
-test("starterFromEnv: a hosted window or a lineage parent names the session; inside an agent without one it is an unnamed session; else the person", () => {
-  assert.deepEqual(starterFromEnv({ AGENT_SWITCH_HOST_PANE: "claude/work/1111-2222" }), { kind: "session", key: "claude/work/1111-2222" });
-  assert.deepEqual(starterFromEnv({ AGENT_SWITCH_PARENT_SESSION: "claude/work/3333-4444", AGENT_SWITCH_HOST_PANE: "claude/work/1111-2222" }), { kind: "session", key: "claude/work/3333-4444" });
-  assert.deepEqual(starterFromEnv({ CLAUDECODE: "1" }), { kind: "session", key: null });
-  assert.deepEqual(starterFromEnv({ CODEX_THREAD_ID: "t1" }), { kind: "session", key: null });
+test("startersFrom: every session the env or the host names is a candidate; none at all is the person", () => {
+  assert.deepEqual(startersFrom({ AGENT_SWITCH_HOST_PANE: "claude/work/1111-2222" }, NO_FACTS), [{ kind: "session", key: "claude/work/1111-2222" }]);
+  assert.deepEqual(startersFrom({ CLAUDECODE: "1" }, NO_FACTS), [{ kind: "session", key: null }]);
+  assert.deepEqual(startersFrom({ CODEX_THREAD_ID: "t1" }, NO_FACTS), [{ kind: "session", key: null }]);
   // A malformed key is not trusted as a name, but the process is still inside a session.
-  assert.deepEqual(starterFromEnv({ AGENT_SWITCH_HOST_PANE: "../../etc" }), { kind: "session", key: null });
-  assert.deepEqual(starterFromEnv({}), { kind: "person" });
+  assert.deepEqual(startersFrom({ AGENT_SWITCH_HOST_PANE: "../../etc" }, NO_FACTS), [{ kind: "session", key: null }]);
+  assert.deepEqual(startersFrom({}, NO_FACTS), []);
+});
+
+test("startersFrom: a hosted child that dropped every inherited marker is still its pane's session (host facts, not env)", () => {
+  assert.deepEqual(startersFrom({}, { hostedKey: "claude/work/1111-2222", inPane: true, underAgent: true }), [{ kind: "session", key: "claude/work/1111-2222" }]);
+  // Without a pane the host knows, an agent above counts as an unnamed session next to any name the env offers:
+  // a name the caller sets can only lower the ceiling, never lift it.
+  assert.deepEqual(startersFrom({ AGENT_SWITCH_PARENT_SESSION: "claude/w/bbbb-2222" }, { hostedKey: null, inPane: false, underAgent: true }), [{ kind: "session", key: "claude/w/bbbb-2222" }, { kind: "session", key: null }]);
+  // Inside a Nexus pane whose registry entry is unknown, or under a claude/codex process: still a session.
+  assert.deepEqual(startersFrom({}, { hostedKey: null, inPane: true, underAgent: false }), [{ kind: "session", key: null }]);
+  assert.deepEqual(startersFrom({}, { hostedKey: null, inPane: false, underAgent: true }), [{ kind: "session", key: null }]);
+});
+
+test("strictestCeiling: a caller-supplied parent never raises the ceiling above the hosted session's own mode", () => {
+  const modes: Record<string, string> = { "claude/w/aaaa-1111": "plan", "claude/w/bbbb-2222": "bypassPermissions" };
+  const read = (k: string) => modes[k] ?? null;
+  const env = { AGENT_SWITCH_PARENT_SESSION: "claude/w/bbbb-2222" };
+  const c = strictestCeiling(startersFrom(env, { hostedKey: "claude/w/aaaa-1111", inPane: true, underAgent: true }), read);
+  assert.equal(c.mode, "plan");
+  assert.match(c.why, /aaaa-1111/);
+  // The env pane names a looser session than the pane the process really runs in: the stricter wins too.
+  assert.equal(strictestCeiling(startersFrom({ AGENT_SWITCH_HOST_PANE: "claude/w/bbbb-2222" }, { hostedKey: "claude/w/aaaa-1111", inPane: true, underAgent: false }), read).mode, "plan");
+  assert.equal(strictestCeiling([], read).mode, null);
+});
+
+test("processFacts: the pane a process runs in is found by walking its parents to Agent Nexus's tmux server", () => {
+  const table = new Map([
+    [500, { ppid: 400, args: "/bin/zsh -c node agent-nexus host start" }],
+    [400, { ppid: 300, args: "env -i /bin/sh" }],
+    [300, { ppid: 200, args: "claude --session-id aaaa-1111" }],
+    [200, { ppid: 1, args: "tmux -L as-501 -f /dev/null start-server ; new-session -e AGENT_SWITCH_HOST_PANE=claude/w/zzzz-9999 -- claude" }],
+  ]);
+  const asked: string[] = [];
+  const f = processFacts(table, 500, (socket, panePid) => (asked.push(`${socket} ${panePid}`), panePid === 300 ? "claude/w/aaaa-1111" : null));
+  assert.deepEqual(f, { hostedKey: "claude/w/aaaa-1111", inPane: true, underAgent: true });
+  assert.deepEqual(asked, ["as-501 300"], "the pane is the server's direct child; the server's own args are never read for a key");
+  // The person's own terminal: no Nexus server, no agent above.
+  const own = new Map([[10, { ppid: 9, args: "node agent-nexus host start" }], [9, { ppid: 1, args: "-zsh" }]]);
+  assert.deepEqual(processFacts(own, 10, () => "claude/w/x"), NO_FACTS);
+  // The user's own tmux (not -L as-…) is not a Nexus pane; a node-run Claude Code is an agent.
+  const user = new Map([[10, { ppid: 9, args: "sh" }], [9, { ppid: 8, args: "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js" }], [8, { ppid: 1, args: "tmux new -s mine" }]]);
+  assert.deepEqual(processFacts(user, 10, () => "claude/w/x"), { hostedKey: null, inPane: false, underAgent: true });
 });
 
 test("starterCeiling: read from the starter's own record, never from the caller; an unreadable session is `default`", () => {
@@ -55,7 +95,7 @@ test("startModeArgs: at or below the starter's mode it runs as asked; the person
   assert.deepEqual(startModeArgs("claude", "plan", fromDefault, () => null), ["--permission-mode", "plan"]);
   assert.deepEqual(startModeArgs("claude", "manual", fromDefault, () => null), ["--permission-mode", "default"]);
   assert.deepEqual(startModeArgs("claude", "bypassPermissions", { mode: null, why: "the person" }, () => null), ["--permission-mode", "bypassPermissions"]);
-  assert.deepEqual(startModeArgs("claude", undefined, fromDefault, () => "default"), []);
+  assert.deepEqual(startModeArgs("claude", undefined, fromDefault, () => "default"), ["--permission-mode", "default"]);
   assert.deepEqual(startModeArgs("claude", undefined, { mode: null, why: "the person" }, () => "bypassPermissions"), []);
 });
 
@@ -65,9 +105,47 @@ test("startModeArgs: a member whose account would start it above the starter's m
   assert.deepEqual(startModeArgs("claude", undefined, fromDefault, () => "a-mode-from-the-future"), ["--permission-mode", "default"]);
 });
 
-test("startModeArgs: a mode is only offered for Claude members", () => {
+test("startModeArgs: under a ceiling a Claude start is always pinned, so settings synced or read later cannot lift it", () => {
+  // The account's own default at or below the ceiling is kept, but stated on the command line.
+  assert.deepEqual(startModeArgs("claude", undefined, fromDefault, () => "plan"), ["--permission-mode", "plan"]);
+  assert.deepEqual(startModeArgs("claude", undefined, fromDefault, () => null), ["--permission-mode", "default"]);
+  assert.deepEqual(startModeArgs("claude", undefined, { mode: "auto", why: "x" }, () => "acceptEdits"), ["--permission-mode", "acceptEdits"]);
+});
+
+test("startModeArgs: a mode is only asked for Claude members; a Codex member under a ceiling is pinned to the same order", () => {
   assert.throws(() => startModeArgs("codex", "acceptEdits", { mode: null, why: "the person" }, () => null), /only for Claude/);
-  assert.deepEqual(startModeArgs("codex", undefined, fromDefault, () => null), []);
+  assert.deepEqual(startModeArgs("codex", undefined, { mode: null, why: "the person" }, () => "bypassPermissions"), []);
+  // A plan-mode session cannot start a Codex account set to run without approvals.
+  assert.deepEqual(startModeArgs("codex", undefined, { mode: "plan", why: "x" }, () => "bypassPermissions"), codexModeArgs("plan"));
+  assert.deepEqual(startModeArgs("codex", undefined, fromDefault, () => null), codexModeArgs("default"), "an account whose mode cannot be read is held to the ceiling");
+  assert.deepEqual(startModeArgs("codex", undefined, { mode: "dontAsk", why: "x" }, () => "default"), codexModeArgs("default"), "a stricter account keeps its own mode");
+  assert.throws(() => startModeArgs("antigravity", undefined, fromDefault, () => null), (e: unknown) => e instanceof ModeAboveStarter && /antigravity/.test((e as Error).message) && /default/.test((e as Error).message));
+  assert.deepEqual(startModeArgs("antigravity", undefined, { mode: null, why: "the person" }, () => null), []);
+});
+
+test("codexModeArgs: never above the mode it stands for", () => {
+  assert.deepEqual(codexModeArgs("plan"), ["--sandbox", "read-only", "--ask-for-approval", "never"]);
+  assert.deepEqual(codexModeArgs("default"), ["--sandbox", "read-only", "--ask-for-approval", "on-request"]);
+  assert.deepEqual(codexModeArgs("acceptEdits"), codexModeArgs("default"), "Codex cannot free edits but ask for commands, so it gets the stricter one");
+  assert.deepEqual(codexModeArgs("auto"), ["--sandbox", "workspace-write", "--ask-for-approval", "on-request"]);
+  assert.deepEqual(codexModeArgs("dontAsk"), ["--sandbox", "workspace-write", "--ask-for-approval", "never"]);
+  assert.deepEqual(codexModeArgs("bypassPermissions"), ["--dangerously-bypass-approvals-and-sandbox"]);
+});
+
+test("codexConfigMode: the account's config.toml mapped onto the order; anything it cannot be sure of is null", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cx-mode-"));
+  const cfg = (s: string) => (fs.writeFileSync(path.join(dir, "config.toml"), s), codexConfigMode(dir));
+  assert.equal(cfg('approval_policy = "never"\nsandbox_mode = "danger-full-access"\n'), "bypassPermissions");
+  assert.equal(cfg('approval_policy = "on-request"\nsandbox_mode = "danger-full-access"\n'), "bypassPermissions");
+  assert.equal(cfg('approval_policy = "never"\nsandbox_mode = "workspace-write"\n'), "dontAsk");
+  assert.equal(cfg('approval_policy = "on-request"\nsandbox_mode = "workspace-write"\n'), "auto");
+  assert.equal(cfg('approval_policy = "untrusted"\nsandbox_mode = "read-only"\n'), "default");
+  assert.equal(cfg('approval_policy = "never"\nsandbox_mode = "read-only"\n'), "plan");
+  assert.equal(cfg('model = "gpt-5"\n'), null, "not set: Codex decides by folder trust");
+  assert.equal(cfg('profile = "fast"\napproval_policy = "on-request"\nsandbox_mode = "read-only"\n'), null, "a profile may override it");
+  assert.equal(cfg('[profiles.x]\napproval_policy = "never"\nsandbox_mode = "read-only"\n'), null, "only top-level keys count");
+  fs.rmSync(path.join(dir, "config.toml"));
+  assert.equal(codexConfigMode(dir), null);
 });
 
 test("sessionModeFromDisk: the newest transcript line's mode, else the account's default mode", () => {

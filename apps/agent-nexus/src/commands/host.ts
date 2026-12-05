@@ -28,7 +28,7 @@ import { sessionsSharing, sharedLine } from "./worktree-default.js";
 import { selfCommand, syncClaudeProfile } from "./shared.js";
 import { promptArgs } from "../swarm-plan.js";
 import { hasClaudeTranscript, resumeArgs } from "./view.js";
-import { ceilingHere, startModeArgs } from "../start-mode.js";
+import { ceilingHere, codexConfigMode, startModeArgs } from "../start-mode.js";
 import { settingsDefaultMode } from "../bridge/permission-mode.js";
 
 const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR] [--model M] [--effort E] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--remote-control] [--title T] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
@@ -43,7 +43,11 @@ Sessions hosted in Agent Nexus's own tmux server keep running when the window cl
       --no-worktree           in the folder itself; neither flag: the repository's worktree-default decides
       --prompt TEXT           the first prompt, handed to the tool as it starts
       --permission-mode M     Claude's permission mode (plan, default, acceptEdits, auto, dontAsk, bypassPermissions);
-                              never above the mode of the session that runs this start, read from that session itself
+                              never above the mode of the session that runs this start, read from that session itself.
+                              That session is found from the Nexus pane the start runs in, or a claude/codex process
+                              above it; under it a Claude or Codex start is always pinned at or below that mode.
+                              A process that strips its environment and runs outside every pane and agent process
+                              cannot be told from the person, and gets no limit
       --remote-control        Claude Remote Control for this session; --title T names it
   agent-nexus host list [--json]              the hosted sessions
   agent-nexus host attach <session>           join it in this terminal; detaching leaves it running
@@ -99,10 +103,14 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       } catch (e) {
         die((e as Error).message);
       }
+      // The followed profile's settings are copied in before the mode is read, so the check sees what the start would get.
+      if (providerId === "claude") syncClaudeProfile(configDir(providerId, profile));
       // 4.8: never above the starter's mode, rechecked here from the starter's own record (src/start-mode.ts).
+      // Under a ceiling the mode is pinned on the command line, so no settings file can lift it afterwards.
       let modeArgs: string[] = [];
       try {
-        modeArgs = startModeArgs(providerId, typeof flags["permission-mode"] === "string" ? flags["permission-mode"] : undefined, ceilingHere(), () => settingsDefaultMode(configDir(providerId, profile)));
+        const own = () => (providerId === "codex" ? codexConfigMode(configDir(providerId, profile)) : providerId === "claude" ? settingsDefaultMode(configDir(providerId, profile)) : null);
+        modeArgs = startModeArgs(providerId, typeof flags["permission-mode"] === "string" ? flags["permission-mode"] : undefined, ceilingHere(), own);
       } catch (e) {
         die((e as Error).message);
       }
@@ -110,7 +118,6 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       // A first prompt (a swarm's task) goes last, as the tool's positional prompt.
       const first = typeof flags.prompt === "string" ? promptArgs(flags.prompt) : [];
       const args = [...remoteControlArgs(providerId, profile, flags["remote-control"] === true, typeof flags.title === "string" ? flags.title : path.basename(asked), readRemote()), ...choice, ...modeArgs, ...first];
-      if (providerId === "claude") syncClaudeProfile(configDir(providerId, profile));
       // The account is routed by the folder asked for; the worktree is made last, and taken back when the start fails.
       let made: MadeWorktree | null = null;
       // Where it works (ADR-012 3): as asked, else the repository default (src/start-choice.ts `placeStart`).
