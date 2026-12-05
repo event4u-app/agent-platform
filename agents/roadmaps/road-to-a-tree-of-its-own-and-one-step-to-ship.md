@@ -65,9 +65,9 @@ the platform already has.
 
 | ID | Decision | Why |
 |---|---|---|
-| W1 | One shape: `.claude/worktrees/<name>`, branch `worktree-<name>`; kept out of `git status` through `.git/info/exclude`, never `.gitignore`. Trees of the old shape stay where they are and are listed as `nexus-earlier`. | The one folder Claude Code sweeps and resumes in (`CC:`) and already a standard root for AC's cleanup (G1 closes without registration). *Revisit-if:* probe 0.1 shows `--worktree` unusable with Nexus's flags, or a second provider gets a native folder of its own. |
+| W1 | One shape: `.worktrees/<name>` (amended by the council 2026-12-05, ADR-012: not `.claude/worktrees` until a probe shows Claude Code never removes a tree it did not make), branch `worktree-<name>`; kept out of `git status` through `.git/info/exclude`, never `.gitignore`. Trees of the old shape stay where they are and are listed as `nexus-earlier`. | The one folder Claude Code sweeps and resumes in (`CC:`) and already a standard root for AC's cleanup (G1 closes without registration). *Revisit-if:* probe 0.1 shows `--worktree` unusable with Nexus's flags, or a second provider gets a native folder of its own. |
 | W2 | The provider makes the tree where it can (`claude --worktree <name>`); otherwise Nexus makes the same shape and copies what `.worktreeinclude` lists. Which of three variants holds is chosen by probe 0.1. | Only the provider's own maker gives its isolation and include copy (G4). |
-| W3 | Where a session works is decided at its start, by the person or by the default the person set for the repository; an agent never opens a parallel tree unasked. Owner, OT1 = 2: the repository default also applies to agent-config's implementation commands (one task, one tree; reasoning-only commands never). | Separates placement (wanted) from the spawning ADR-229 measured as harmful. |
+| W3 | Where a session works is decided at its start, by the person or by the default the person set for the repository (amended by the council 2026-12-05, ADR-012: on for a new installation; an installation that already started sessions keeps today's behaviour and is offered the default once); an agent never opens a parallel tree unasked. Owner, OT1 = 2: the repository default also applies to agent-config's implementation commands (one task, one tree; reasoning-only commands never). | Separates placement (wanted) from the spawning ADR-229 measured as harmful. |
 | W4 | Two starting points: `fresh` (the remote's default branch, fetched with a time limit, falling back to the cached ref, then `HEAD`, saying which) is the default; `here` (current `HEAD`) is today's behaviour. | A tree from a stale local `HEAD` ships stale bases. |
 | W5 | The name comes from the task: session title or first prompt words, slugged, plus four characters; no model call; renamable in the ship preview before the first push. Replaces `<tool>-<timestamp>` (swarm F13). | A branch named after a tool says nothing in a PR list. |
 | W6 | One task, one tree: a session started from another (handoff, continue, rebind, resume in another account or provider) opens its parent's tree; a start in a tree where a live session writes offers to attach (doors 2.4), never a second writer. | The supplied plans' strongest shared point: a provider or account switch must not cost a second checkout. |
@@ -203,9 +203,12 @@ the platform already has.
 
 ## Phase 5 — Written down
 
-- [ ] **5.1 Nexus ADR (next free number):** shape, maker, default, starting
+- [x] **5.1 Nexus ADR (next free number):** shape, maker, default, starting
       points, one task one tree, what ship binds, what Nexus never removes.
       verify: owner accepts; Phase 1 code starts after it.
+      Done 2026-12-05: `NX:docs/adr/ADR-012-a-tree-of-its-own-and-one-step-to-ship.md`,
+      accepted with two amendments by the AI council under the owner's
+      delegation for this run (one seat answered).
 - [ ] **5.2 agent-config side lands in its own repository** as steps on
       `AC:agents/roadmaps/road-to-a-worktree-that-boots-ready.md` Phase 6 (G6
       restorable rule, skill default folder, ADR-229 amendment per OT1).
