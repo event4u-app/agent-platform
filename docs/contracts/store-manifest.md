@@ -39,7 +39,7 @@ freeze (`road-to-agent-config-in-the-platform.md` 6.2, privacy step 1.5).
 |---|---|---|
 | `name` | yes | unique within the manifest |
 | `path` | yes | where the store lives, relative to its `root` |
-| `root` | no, default `repo` | `repo` (inside the working repository), `home` (the user's home), `app-data` (the OS application-data folder), `temp`, `keychain` (the OS credential store), `none` (a declared non-store: nothing is written, the row says why) |
+| `root` | no, default `repo` | `repo` (inside this repository), `workspace` (inside the repository the person works in, which this check cannot inspect; the row says how the store stays untracked there), `home` (the user's home), `app-data` (the OS application-data folder), `temp`, `keychain` (the OS credential store), `none` (a declared non-store: nothing is written, the row says why) |
 | `format` | yes | what the bytes are |
 | `writer` | yes | product files that write it, relative to the product |
 | `readers` | yes | product files that read it |

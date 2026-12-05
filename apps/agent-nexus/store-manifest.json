@@ -3077,6 +3077,77 @@
       ]
     },
     {
+      "name": "session-worktrees",
+      "path": ".worktrees/<name>",
+      "root": "workspace",
+      "format": "git linked worktrees (branch worktree-<name>), one per session that changes code",
+      "writer": [
+        "src/start-choice.ts",
+        "src/worktrees.ts"
+      ],
+      "readers": [
+        "src/worktrees.ts",
+        "src/commands/worktrees.ts"
+      ],
+      "privacy": "project",
+      "owner": "project",
+      "delete_path": "agent-nexus worktrees remove <path> --yes (src/worktrees.ts removeTree: agent-config's proven set when installed, else git worktree remove without force for a clean merged tree; never a branch, never a locked tree, never prune); swarm end removes members the same way",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a checkout of the person's own repository made by git worktree add; the files are their code, and the guard would corrupt it"
+      },
+      "markers": [
+        ".worktrees"
+      ],
+      "note": "ADR-012: excluded from git status through .git/info/exclude, never .gitignore; tree roadmap 1.1-1.4, 4.3 Untracked in the person's repository through .git/info/exclude."
+    },
+    {
+      "name": "worktree-exclude-line",
+      "path": "<git-common-dir>/info/exclude",
+      "root": "workspace",
+      "format": "one line, /.worktrees/",
+      "writer": [
+        "src/start-choice.ts"
+      ],
+      "readers": [
+        "src/start-choice.ts"
+      ],
+      "privacy": "public",
+      "owner": "project",
+      "delete_path": "remove the /.worktrees/ line by hand; git keeps it local to the clone",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a fixed path line, no free text"
+      },
+      "markers": [
+        "info/exclude"
+      ]
+    },
+    {
+      "name": "worktree-include-copies",
+      "path": ".worktrees/<name>/<files .worktreeinclude lists>",
+      "root": "workspace",
+      "format": "byte-for-byte copies of ignored files the person listed in .worktreeinclude (often environment files)",
+      "writer": [
+        "src/start-choice.ts"
+      ],
+      "readers": [],
+      "privacy": "secret",
+      "owner": "user",
+      "delete_path": "go with the tree (src/worktrees.ts removeTree)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "copies of files the person listed and keeps in their own checkout; copied byte for byte so the tree works, never read, logged or sent (names only in the debug log)"
+      },
+      "markers": [
+        ".worktreeinclude"
+      ],
+      "note": "Copied only when git ignores them, so they stay ignored in the tree and never reach a commit. Untracked in the person's repository: the tree folder is in .git/info/exclude and each copy is one git already ignores."
+    },
+    {
       "name": "guard-hits",
       "path": ".agent-switch/guard/hits.json",
       "root": "home",
