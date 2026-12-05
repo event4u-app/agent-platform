@@ -8,7 +8,7 @@ import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { PassThrough } from "node:stream";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawn, type ChildProcess } from "node:child_process";
 
 import { appendApproval, ApprovalInterposer, approvalsFile, readApprovals, type ApprovalRecord, type RequestedRecord, type ResolvedRecord, type StatusReader } from "../src/approvals-record.js";
@@ -382,7 +382,8 @@ test("the real status probe reads names git would quote, and ignored files under
   }
   fs.mkdirSync(path.join(repo, "build"));
   fs.writeFileSync(path.join(repo, ".gitignore"), "build/*.secret\n");
-  fs.writeFileSync(path.join(repo, "build", "caf\u00e9 \"q\".txt"), "x");
+  // Windows forbids a double quote in a file name; the non-ASCII letter alone still makes git quote it.
+  fs.writeFileSync(path.join(repo, "build", process.platform === "win32" ? "caf\u00e9 q.txt" : "caf\u00e9 \"q\".txt"), "x");
   fs.writeFileSync(path.join(repo, "build", "a.secret"), "x");
   const recs: ApprovalRecord[] = [];
   const ix = new ApprovalInterposer({ agent: "claude", key: () => "k", cwd: repo, write: (r) => recs.push(r) });
@@ -405,7 +406,7 @@ test("two processes writing past the rotation size never discard the rotated his
     new Promise<number | null>((res) => {
       // After every append the writer looks at the rotated file: a rotation over a just-rotated file shows as a small one.
       const code = `const fs = await import("node:fs");
-const { appendApproval, approvalsFile } = await import(${JSON.stringify(mod)});
+const { appendApproval, approvalsFile } = await import(${JSON.stringify(pathToFileURL(mod).href)});
 const rotated = approvalsFile(${JSON.stringify(root)}) + ".1";
 for (let i = 0; i < ${N}; i++) {
   appendApproval({ v: 2, kind: "resolved", at: new Date().toISOString(), key: "${w}", agent: "claude", id: "${w}-" + i, decision: "allow", always: false, waitedMs: 1 }, ${JSON.stringify(root)}, ${MAX});
