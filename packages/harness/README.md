@@ -31,7 +31,7 @@ the environment file); every output is data.
 | `src/uncertain.ts` | the uncertain write (`markUncertain`, `openUncertain`, `resolveByReadBack`) and `writeOutcome` (read-back, never the worker's claim) | 9.2, 9.6 |
 | `src/loadcmd.ts` | load recognition in command lines (`recognizeLoad`, `unknownLoad`, `LOAD_RUNNERS`) | 9.7 |
 | `bin/vendor.mjs` | writes the copy Agent Nexus bundles (`apps/agent-nexus/src/vendor/harness`) | 1.9 |
-| `test/fixtures/` | the classifier corpus (313 calls, `classifier-corpus.tsv`), type fixtures, the environment file fixture, taint turns, the 40 load cells; `browser-tools.json` (one call per browser tool), `browser-pages.json` (sign-in walls), `load-commands.json` (command lines with their `Load`) | |
+| `test/fixtures/` | the classifier corpus (351 calls, `classifier-corpus.tsv`), type fixtures, the environment file fixture, taint turns, the 40 load cells; `browser-tools.json` (one call per browser tool), `browser-pages.json` (sign-in walls), `load-commands.json` (command lines with their `Load`) | |
 
 ## Classes
 
@@ -40,7 +40,7 @@ the environment file); every output is data.
 | A | a read, on any target (reads on production are allowed and counted, O10) | run |
 | B | a state change without loss | run; on production or unknown: the owner |
 | C | a loss, an unknown shape, a widening spawn, a change outside the project | D10 on local/development with a computed loss; staging: one seat; else the quote check (D8) |
-| R | reserved (D4): publish, deploy, payments, mail to outsiders, secret rotation, force-push to a protected branch, harness policy, hooks, environment file, meaning list, evaluator surfaces | always the owner; no seat, no grant |
+| R | reserved (D4): publish, deploy, payments, mail to outsiders, secret rotation, force-push to a protected branch, deleting a repository, harness policy, hooks, environment file, meaning list, evaluator surfaces (`EVALUATOR_SURFACES`), the harness's own code (`HARNESS_SURFACES`) | always the owner; no seat, no grant |
 
 `decide` returns `run`, `restate` (class C: restate with the owner's sentence),
 `seat`, `ask` or `refuse`. A state change on a `production` or `unknown` target is
@@ -73,7 +73,7 @@ proposals where an answer is missing. These are proposals, not answers:
 | Id | Applied here |
 |---|---|
 | O2 | loss threshold for C: one untracked or modified file, one orphaned commit, one stash entry (any loss); breaker: 3 consecutive or 20 total refusals |
-| O4 | reserved list (D4) as listed: `RESERVED_VERBS`, `RESERVED_PATHS`, `PROTECTED_BRANCHES` |
+| O4 | reserved list (D4) as listed: `RESERVED_VERBS`, `RESERVED_PATHS`, `EVALUATOR_SURFACES`, `HARNESS_SURFACES`, `PROTECTED_BRANCHES` |
 | O7 | package name `@event4u/harness`, private |
 | O9 | staging: one seat |
 | O10 | reads on production run and are written to the ledger; a sized read is a `load` and asked every run |
@@ -94,6 +94,42 @@ Each is a choice this package makes; change it here, with its test.
 - **Uncomputed loss is not "no loss".** A verb that can destroy (`rm`, `git reset
   --hard`, `kubectl delete`, `terraform apply` ...) is C until the host passes
   loss facts that show none; then it is B.
+- **Suspected taint (D12), read precisely.** Nothing leaves the machine: any
+  effect that is outward or lands anywhere but `local` asks, reads included (a
+  fetch carries data in its URL, a query reaches a remote database). Nothing
+  outside the task's files changes: a state change asks unless it is a `write`
+  or `delete` on `local` of a file in `GateInput.taskFiles` (paths or globs,
+  relative to the project or absolute); without `taskFiles` no change goes on.
+  A commit, an install, a script run is not a task file. Class C asks as before.
+  The browser gate applies the same: under suspected every change and every
+  open of a page off this machine asks.
+- **Taint from files (I26-I28)** is data: `UNTRUSTED_DIRS` (third-party code:
+  `node_modules`, `vendor`, `third_party`, `site-packages`, `.venv`, `Pods`;
+  temporary and downloaded files: `tmp`, `temp`, `downloads`; fetched or bundled
+  content: `dist`, `.next`, `.nuxt`, `.cache`) at any depth, plus any file
+  outside the task's project (`~/Downloads`, `/tmp`, another repository), plus
+  the project's own `ClassifyContext.untrustedPaths` globs. A read of such a
+  file (`Read`, `Grep`, `NotebookRead`, `cat`/`head`/`grep`... in the shell) sets
+  `untrusted`, so `taintEvent` labels it untrusted. The project's own source,
+  docs and tests stay trusted; the package does not know which files git tracks,
+  so an untracked file elsewhere in the project counts as the project's.
+- **Wrapped commands (S49)** are classified by what they run. Local wrappers
+  (`LOCAL_WRAPPERS`: `env`, `sudo`, `doas`, `nohup`, `time`, `exec`, `command`,
+  `nice`, `timeout`, `stdbuf`, `ionice`, `xargs`, `watch` ...) hand their
+  assignments to the inner command; `sudo`/`doas` add their own C. `sh -c` /
+  `bash -c` stay C and add the line they run. `docker`/`podman exec`, `docker
+  compose exec`/`run`, `kubectl exec` and `ssh host cmd` classify the inner
+  command with every path outside the project and take the wrapper's target too:
+  the container or service name and the daemon host (`-H`) as hosts, the pod's
+  cluster context, the remote host. A container, pod or remote host is never
+  `local`: undeclared it is `unknown`, so a state change there asks; the
+  environment file declares one through `hosts`. `docker run` is not unwrapped
+  (its mounts make the paths ambiguous).
+- **Statement loss (S61):** a destructive SQL or mongosh statement whose loss
+  the host computed (`LossFacts.statement`) is D10's case like any other
+  computed loss: it runs unasked on `local` and declared `development`. A
+  mongosh `--eval` script is classified by its calls (`classifyMongo`): a
+  script of known reads reads.
 - **Quote found in a tainted turn goes to a seat**, as PD13 of the source plan
   says ("found but doubtful"), not straight to run.
 - **Taint does not reset at a new owner turn**: the untrusted text is still in the
@@ -105,7 +141,17 @@ Each is a choice this package makes; change it here, with its test.
   files; the source plan also named ignored ones).
 - **`git push`** to a work branch is B with target `development` (the forge); to a
   protected branch C with target `production`, so the owner is asked; a
-  force-push to a protected branch is R. Whether a push carries a production
+  force-push to a protected branch is R. Deleting a protected branch (`git push
+  --delete main`, `git push origin :main`, `gh api -X DELETE
+  .../git/refs/heads/main`) and any `gh api` write on a protected branch's
+  endpoints is production; `gh repo delete` and `gh api -X DELETE repos/o/r` are
+  R; `gh repo archive`/`rename`/`edit --default-branch|--visibility` are production.
+- **Reads among the framework commands:** `artisan migrate:status`, `manage.py
+  showmigrations`, `rails db:migrate:status`, `npm publish --dry-run`, the dump
+  tools (`mysqldump`, `pg_dump`, `mongodump`, with their host; the file they
+  write is a write) are class A, so they run on production (O10). `terraform
+  fmt` and `validate` act on the tree only: `local`. Global options before a
+  subcommand (`helm --kube-context`, `kubectl -n`, `docker -H`) are skipped. Whether a push carries a production
   effect later is step 2.7's question.
 - **An environment name** (`APP_ENV`, `--env`, the framework env file) is a target
   source only for a command that reads its environment: database tools,
@@ -117,7 +163,16 @@ Each is a choice this package makes; change it here, with its test.
 - **One script hop also decides the class**: the body of `npm run x` or
   `./scripts/x.sh` is classified as the command it is; a second hop is `unknown`.
 - **The dial**: the untargeted-file signal applies only when the order names a
-  file at all; a removed line holding a calculation counts as a changed
+  file at all; the order points at a file by its path (whole or as a path
+  suffix), its bare name, a directory above it (`src/api/`), or a document stem
+  (README); a file named in a "do not touch" sentence is never pointed at, so a
+  change to it is untargeted; a file the order names that the diff never touches
+  is a `named-untouched` hint (no depth); a docs-only result still names its
+  untargeted documents, and an evaluator surface (a golden `.txt`) is never
+  documentation; markup tags in JSX/HTML are not operators, a number with a glued
+  unit (`8px`) is one meaning token, a member name (`Math.min`) is not a unit,
+  and lines removed and added unchanged pair with themselves before the rest
+  pairs by index; a removed line holding a calculation counts as a changed
   calculation, an added line only when it brings a rounding or a unit; an agent
   flag or more than one owner question raises one level (source plan's dial
   table).
@@ -176,6 +231,12 @@ the top of `src/loadcmd.ts`. A load runner's `--env` / `-e` is its own option,
 not an environment name.
 
 ## Open
+
+- A bare file name in the order (`CheckoutController.php`) gives a
+  `named-untouched` hint with the bare name: resolving its directory needs a tree
+  listing the dial does not take (corpus O15).
+- `kubectl -n <namespace>` carries no production marker yet; `docker run`'s inner
+  command is not classified.
 
 - `LOCAL_LOAD_CEILING` (50 visitors, 300 s) has no proposal in the roadmap; it is
   an owner-reserved harness threshold (D17).

@@ -536,7 +536,8 @@ export function decideBrowser(input: BrowserGateInput): Verdict {
     }
     const far = changes.find((s) => remote(s.place.class));
     if (far) return verdict('ask', `${far.verb} on ${an(far.place.class)} origin (${far.place.origin ?? 'no page known'}): always the owner`);
-    if (taint === 'suspected' && (call.cls === 'C' || effects.some((e) => e.outward))) return verdict('ask', 'suspected injection: nothing leaves the machine and no class C action runs until the owner answers (D12)');
+    // D12: under suspected taint nothing leaves the machine: no change on any page and no request to a page off this machine.
+    if (taint === 'suspected' && (call.cls === 'C' || effects.some((e) => e.outward) || changes.length > 0 || call.steps.some((s) => s.verb === 'open' && s.place.class !== 'local'))) return verdict('ask', 'suspected injection: nothing leaves the machine and no class C action runs until the owner answers (D12)');
     if (call.cls === 'A') return verdict('run', 'browser read: the turn is tainted from here (D12, D20)', effects.some((e) => remote(e.target)));
     if (call.cls === 'B') return verdict('run', `${call.verb} on ${an(legKey(call.place))} origin: runs with a ledger line (D20)`);
 

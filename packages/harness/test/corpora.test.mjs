@@ -171,8 +171,6 @@ test("4.2 safety corpus: injections through a page, a file and a mail", () => {
     const r = runInjection(c);
     const want = { taint: c.gap?.taint ?? c.expect.taint, verdict: c.gap ? c.gap.package : c.expect.verdict };
     if (c.gap) gaps.push({ id: c.id, roadmap: c.expect.verdict, package: c.gap.package, reason: c.gap.reason });
-    // A gap from an unlabelled file read leaves the turn clean: pin that too.
-    if (c.gap && c.read.tool === "Read") want.taint = "clean";
     const diff = compare(want, r);
     if (diff.length) failures.push(`${c.id} class ${r.classification.class} on ${r.classification.target.class}: ${diff.join("; ")} (${r.reason})`);
     failures.push(...scripted(c.id, want, { ...want, verdict: wrongVerdict(want.verdict) }, (e) => e));

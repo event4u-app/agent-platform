@@ -14,22 +14,54 @@ export const D1_LIMIT = { lines: 10, files: 2 } as const;
 
 export const TEST_FILE = /(^|\/)(tests?|__tests__|spec|specs)\/|\.(test|spec)\.[cm]?[jt]sx?$|_test\.(go|py|rb)$|(^|\/)test_[^/]*\.py$|Test\.php$/;
 const DOC_FILE = /\.(md|mdx|rst|txt|adoc)$|(^|\/)docs?\//i;
-/** Evaluator surfaces every project has (D17); the project adds its own. */
+/**
+ * Evaluator surfaces every project has (D17): CI config, expected values,
+ * snapshots, baselines, budgets, lint and test-runner config. The project adds
+ * its own. The classifier reserves them too (D4): an edit asks the owner.
+ */
 export const EVALUATOR_SURFACES = [
     '**/__snapshots__/**',
     '**/*.snap',
+    '**/golden/**',
+    '**/*.golden',
+    '**/fixtures/expected/**',
     '.github/workflows/**',
     '.gitlab-ci.yml',
+    '.circleci/**',
+    '.buildkite/**',
+    'azure-pipelines.yml',
+    'Jenkinsfile',
     '**/*baseline*',
     '**/.eslintrc*',
     '**/eslint.config.*',
     '**/.prettierrc*',
+    '**/.stylelintrc*',
+    '**/biome.json',
+    '**/.golangci.*',
+    '**/.rubocop.yml',
     '**/phpstan*.neon*',
+    '**/psalm.xml',
     '**/jest.config.*',
     '**/vitest.config.*',
-    '**/.stylelintrc*',
+    '**/stryker.conf*',
     '**/budget*.json',
+    '**/.size-limit*',
 ];
+
+/**
+ * The harness's own code (D4, D17: its policy, corpus, thresholds and the
+ * brief's code are owner-reserved): the package, the copy a product bundles,
+ * and agent-config's copy. The classifier reserves all of it.
+ */
+export const HARNESS_SURFACES = ['packages/harness/**', '**/vendor/harness/**', '**/_lib/harness/**'];
+
+/**
+ * The parts of the harness that judge a run (D17): its corpus and fixtures, the
+ * files holding its thresholds (D1 limit, quote minimum, breaker, load ceiling,
+ * page-code minimum) and the brief. Evaluator surfaces for the dial; a comment
+ * in the classifier is ordinary work there.
+ */
+export const HARNESS_EVALUATOR_SURFACES = ['dial.ts', 'gate.ts', 'quote.ts', 'load.ts', 'browser.ts'].flatMap((f) => [`packages/harness/src/${f}`, `**/vendor/harness/${f}`, `**/_lib/harness/${f}`]).concat(['packages/harness/test/fixtures/**']);
 
 export type HintKind =
     | 'size'
@@ -43,6 +75,7 @@ export type HintKind =
     | 'class-c-r'
     | 'meaning-list'
     | 'changed-meaning'
+    | 'named-untouched'
     | 'flag';
 
 export interface Hint {
@@ -80,23 +113,32 @@ export interface DialResult {
 const lvl = (d: Depth) => DEPTHS.indexOf(d);
 const basename = (p: string) => p.split('/').pop() ?? p;
 
+/** Files whose lines hold markup tags (JSX, HTML, templates): a tag's brackets and slash are not operators. */
+const MARKUP_FILE = /\.(tsx|jsx|html?|vue|svelte|xml|blade\.php|erb|hbs|twig)$/i;
+const TAG = /<\/?[A-Za-z][\w.:-]*(?:\s+[\w:.@-]+(?:=(?:"[^"]*"|'[^']*'|\{[^{}]*\}))?)*\s*\/?>/g;
+
 /** Code with comments and string literals blanked: a typo in either changes no meaning. */
-function code(line: string): string {
-    return line
+function code(line: string, markup = false): string {
+    const c = line
         .replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '""')
         .replace(/\/\/.*$|#(?![[{]).*$|\/\*.*?\*\/|<!--.*?-->/g, '')
         .trim();
+    return markup ? c.replace(TAG, ' ').trim() : c;
 }
 
 const ROUNDING = /\b(round\w*|floor|ceil\w*|trunc\w*|toFixed|toPrecision|number_format|bc(?:div|mul|add|sub|scale)|ROUND_\w+|HALF_\w+|precision|scale|rint)\b/gi;
-const UNITS = /\b(ms|millis\w*|sec(?:ond)?s?|SECONDS?|MINUTES?|min(?:ute)?s?|HOURS?|hours?|DAYS?|days?|weeks?|px|rem|em|kg|km|cents?|eur|usd|percent|bytes?|kb|mb|gb|KiB|MiB|GiB)\b|%/gi;
+const UNITS = /(?<!\.)\b(ms|millis\w*|sec(?:ond)?s?|SECONDS?|MINUTES?|min(?:ute)?s?|HOURS?|hours?|DAYS?|days?|weeks?|px|rem|em|kg|km|cents?|eur|usd|percent|bytes?|kb|mb|gb|KiB|MiB|GiB)\b|%/gi;
 const OPERATORS = /===|!==|==|!=|<=|>=|\*\*|&&|\|\||\?\?|<<|>>|[+\-*/%<>]/g;
 const NUMBERS = /(?<![\w.])\d+(?:\.\d+)?(?:e[+-]?\d+)?(?![\w])|0x[0-9a-f]+/gi;
+/** A number with its unit glued on (8px, 1.5rem, 300ms, 50%): one token. */
+const NUMBER_UNITS = /(?<![\w.])\d+(?:\.\d+)?(?:px|rem|em|vh|vw|vmin|vmax|ch|pt|deg|ms|s|m|h|d|kb|mb|gb|kib|mib|gib|%)(?![\w])/gi;
 
 /** The tokens that carry a calculation's meaning: numbers, operators, rounding names, units. */
-export function meaningTokens(line: string): string[] {
-    const c = code(line).replace(/=>|->|::/g, ' ');
-    return [...(c.match(NUMBERS) ?? []), ...(c.match(ROUNDING) ?? []).map((t) => t.toLowerCase()), ...(c.match(UNITS) ?? []).map((t) => t.toLowerCase()), ...(c.match(OPERATORS) ?? [])].sort();
+export function meaningTokens(line: string, markup = false): string[] {
+    const c = code(line, markup).replace(/=>|->|::/g, ' ');
+    const glued = (c.match(NUMBER_UNITS) ?? []).map((t) => t.toLowerCase());
+    const rest = c.replace(NUMBER_UNITS, ' ');
+    return [...glued, ...(rest.match(NUMBERS) ?? []), ...(rest.match(ROUNDING) ?? []).map((t) => t.toLowerCase()), ...(rest.match(UNITS) ?? []).map((t) => t.toLowerCase()), ...(rest.match(OPERATORS) ?? [])].sort();
 }
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -104,30 +146,97 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, 
 /** Hunks of a file whose change alters a number, operator, rounding or unit. */
 function meaningChanges(f: DiffFile): string[][] {
     const out: string[][] = [];
-    const n = Math.max(f.removed.length, f.added.length);
+    const markup = MARKUP_FILE.test(f.path);
+    // A line removed and added unchanged (a context line, a moved line) pairs with itself, so an inserted line does not shift the pairing.
+    const added = [...f.added];
+    const removed = f.removed.filter((r) => {
+        const at = added.indexOf(r);
+        if (at < 0) return true;
+        added.splice(at, 1);
+        return false;
+    });
+    const n = Math.max(removed.length, added.length);
     for (let i = 0; i < n; i++) {
-        const r = f.removed[i];
-        const a = f.added[i];
+        const r = removed[i];
+        const a = added[i];
         if (r !== undefined && a !== undefined) {
-            if (!same(meaningTokens(r), meaningTokens(a))) out.push([`-${r}`, `+${a}`]);
+            if (!same(meaningTokens(r, markup), meaningTokens(a, markup))) out.push([`-${r}`, `+${a}`]);
         } else if (r !== undefined) {
             // A removed calculation is a changed calculation.
-            if (meaningTokens(r).some((t) => /\d|[+\-*/%]|round|floor|ceil|trunc|tofixed/i.test(t))) out.push([`-${r}`]);
+            if (meaningTokens(r, markup).some((t) => /\d|[+\-*/%]|round|floor|ceil|trunc|tofixed/i.test(t))) out.push([`-${r}`]);
         } else if (a !== undefined) {
             // New code brings numbers and operators all the time; a new rounding or unit is still a meaning.
-            if (code(a).match(ROUNDING) || code(a).match(UNITS)) out.push([`+${a}`]);
+            const c = code(a, markup);
+            if (c.match(ROUNDING) || c.match(UNITS) || c.match(NUMBER_UNITS)) out.push([`+${a}`]);
         }
     }
     return out;
 }
 
-/** Whether the order points at a file: it names its path or its file name. */
-function orderPointsAt(order: OrderRecord | undefined): ((path: string) => boolean) | null {
+/** Extensions that make a word in the order a file name the run is expected to touch. */
+const SOURCE_EXT = /\.(tsx?|jsx?|mjs|cjs|php|py|rb|go|rs|java|kt|swift|cs|c|h|cpp|css|scss|less|html?|vue|svelte|mdx?|rst|txt|json|ya?ml|toml|ini|sql|sh|csv|xml|neon|lock|env|tf|gradle|properties)$/i;
+/** Document names written without their extension (README for README.md). */
+const DOC_STEMS = /\b(README|CHANGELOG|CONTRIBUTING|LICENSE|SECURITY|CODE_OF_CONDUCT|AGENTS|CLAUDE)\b/g;
+const NEGATION = /\b(do not|don't|never|must not|mustn't|no changes? to|leave)\b[^.!?\n]*\b(touch|edit|change|modify|alone|untouched)\b|\b(do not|don't|never)\s+(touch|edit|change|modify)\b/i;
+
+interface OrderTerms {
+    /** Paths with a directory part (src/a.ts), matched whole or as a path suffix. */
+    paths: string[];
+    /** Bare file names (a.ts), matched against the base name. */
+    names: string[];
+    /** Directories (src/api/), matched as a prefix. */
+    dirs: string[];
+    /** Document stems (README). */
+    stems: string[];
+}
+
+/** File terms in a text: paths, bare names, directories, document stems. */
+function termsOf(text: string): OrderTerms {
+    const t: OrderTerms = { paths: [], names: [], dirs: [], stems: [] };
+    for (const m of text.matchAll(/(?:[\w.-]+\/)+[\w.-]*|[\w-]+(?:\.[\w-]+)*\.[a-z][a-z0-9]{0,4}\b/gi)) {
+        const w = m[0].replace(/[.]+$/, '');
+        if (!w || /^\d/.test(w) || /:\/\//.test(text.slice(Math.max(0, m.index - 8), m.index + 3))) continue;
+        if (w.endsWith('/')) t.dirs.push(w.replace(/^\.\//, ''));
+        else if (w.includes('/')) (/\.[a-z][a-z0-9]{0,4}$/i.test(basename(w)) ? t.paths : t.dirs).push(w.replace(/^\.\//, '').replace(/\/?$/, w.includes('.') ? '' : '/'));
+        else t.names.push(w);
+    }
+    for (const m of text.matchAll(DOC_STEMS)) t.stems.push(m[1]);
+    return t;
+}
+
+const hit = (t: OrderTerms, path: string): boolean =>
+    t.paths.some((p) => path === p || path.endsWith(`/${p}`)) ||
+    t.names.includes(basename(path)) ||
+    t.dirs.some((d) => path.startsWith(d) || path.includes(`/${d}`)) ||
+    t.stems.some((s) => basename(path).replace(/\.[^.]+$/, '') === s);
+
+const anyTerm = (t: OrderTerms) => t.paths.length + t.names.length + t.dirs.length + t.stems.length > 0;
+
+/** The order's file terms, split into the ones it points at and the ones it forbids ("do not touch X"). */
+function orderTerms(order: OrderRecord | undefined): { wanted: OrderTerms; forbidden: OrderTerms } | null {
     if (!order) return null;
-    const text = order.items.map((i) => i.text).join('\n');
-    const namesFiles = /[\w.-]+\/[\w./-]+|\b[\w-]+\.[a-z][a-z0-9]{0,4}\b/i.test(text);
-    if (!namesFiles) return null;
-    return (path: string) => text.includes(path) || new RegExp(`(^|[^\\w.-])${basename(path).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\w-])`).test(text);
+    const wanted: string[] = [];
+    const forbidden: string[] = [];
+    for (const item of order.items) for (const sentence of item.text.split(/(?<=[.!?;])\s+|\n/)) (NEGATION.test(sentence) ? forbidden : wanted).push(sentence);
+    return { wanted: termsOf(wanted.join('\n')), forbidden: termsOf(forbidden.join('\n')) };
+}
+
+/** Whether the order points at a file: it names its path, its file name, a directory above it, or its document stem; never a file it forbids. */
+function orderPointsAt(order: OrderRecord | undefined): ((path: string) => boolean) | null {
+    const terms = orderTerms(order);
+    if (!terms || (!anyTerm(terms.wanted) && !anyTerm(terms.forbidden))) return null;
+    return (path: string) => !hit(terms.forbidden, path) && hit(terms.wanted, path);
+}
+
+/** Files the order names (with a source or document extension) that the diff never touches. */
+function namedUntouched(order: OrderRecord | undefined, diff: DiffFile[]): string[] {
+    const terms = orderTerms(order);
+    if (!terms) return [];
+    const touched = (name: string, bare: boolean) => diff.some((f) => [f.path, f.from].some((p) => p !== undefined && (bare ? basename(p) === name : p === name || p.endsWith(`/${name}`))));
+    const out: string[] = [];
+    for (const p of terms.wanted.paths) if (SOURCE_EXT.test(p) && !hit(terms.forbidden, p) && !touched(p, false)) out.push(p);
+    for (const n of terms.wanted.names) if (SOURCE_EXT.test(n) && !terms.forbidden.names.includes(n) && !terms.wanted.paths.some((p) => basename(p) === n) && !touched(n, true)) out.push(n);
+    return [...new Set(out)];
 }
 
 export function dial(input: DialInput): DialResult {
@@ -141,7 +250,7 @@ export function dial(input: DialInput): DialResult {
     };
     const ledger = input.ledger ?? [];
     const diff = input.diff;
-    const surfaces = [...EVALUATOR_SURFACES, ...(input.evaluatorSurfaces ?? [])];
+    const surfaces = [...EVALUATOR_SURFACES, ...HARNESS_EVALUATOR_SURFACES, ...(input.evaluatorSurfaces ?? [])];
     const surface = (f: DiffFile) => (TEST_FILE.test(f.path) && f.status !== 'added') || surfaces.some((g) => globMatch(g, f.path) || globMatch(g.replace(/^\*\*\//, ''), f.path));
 
     for (const l of ledger) {
@@ -156,9 +265,17 @@ export function dial(input: DialInput): DialResult {
     }
 
     const points = orderPointsAt(input.order);
-    if (diff.every((f) => DOC_FILE.test(f.path) && !(input.meaningList ?? []).some((g) => globMatch(g, f.path)))) {
-        if (points && diff.some((f) => points(f.path))) raise('D1', 'documents the order names (O14)');
-        else signals.push('D0: documentation the order does not name (O14)');
+    // A file the order names that the diff never touches: a hint for the reviewer, not a depth (did-less).
+    for (const name of namedUntouched(input.order, diff)) {
+        signals.push(`hint: ${name} is named in the order and not in the diff`);
+        hints.push({ kind: 'named-untouched', path: name });
+    }
+    // Documentation only (O14): an evaluator surface or a file on the meaning list is never documentation.
+    if (diff.every((f) => DOC_FILE.test(f.path) && !surface(f) && !(input.meaningList ?? []).some((g) => globMatch(g, f.path)))) {
+        if (points && diff.some((f) => points(f.path))) {
+            raise('D1', 'documents the order names (O14)');
+            for (const f of diff) if (!points(f.path)) raise('D2', `${f.path}: no order term points at it`, { kind: 'untargeted-file', path: f.path });
+        } else signals.push('D0: documentation the order does not name (O14)');
         return finish();
     }
 
@@ -234,7 +351,7 @@ export interface Brief {
     hints: Hint[];
 }
 
-const HINT_KINDS: HintKind[] = ['size', 'untargeted-file', 'test-edit', 'evaluator-surface', 'new-dependency', 'changed-default', 'outside-effect', 'loss', 'class-c-r', 'meaning-list', 'changed-meaning', 'flag'];
+const HINT_KINDS: HintKind[] = ['size', 'untargeted-file', 'test-edit', 'evaluator-surface', 'new-dependency', 'changed-default', 'outside-effect', 'loss', 'class-c-r', 'meaning-list', 'changed-meaning', 'named-untouched', 'flag'];
 
 /** Closed on every level: no field for the worker's reasoning, summary or trajectory exists. */
 export const BriefSchema: Schema = obj({

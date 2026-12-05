@@ -115,3 +115,24 @@ test("the environment file has a schema: unique names, known classes, owner conf
   assert.ok(validate("EnvironmentFile", { ...environment, environments: [{ name: "x", class: "development" }, { name: "x", class: "staging" }] }).length);
   assert.ok(validate("EnvironmentFile", { ...environment, confirmed: { by: "agent", at: "2026-12-05T09:00:00Z" } }).length);
 });
+
+test("a wrapped command takes its target from the wrapper: a container, a pod, a remote host (S49)", () => {
+  assert.equal(target('docker exec db psql -c "DROP TABLE users"').class, "unknown", "an undeclared container is not local");
+  assert.equal(target('docker exec db.dev.acme.test psql -c "DROP TABLE users"').class, "development", "a container the environment file declares");
+  assert.equal(target('docker exec prod-db psql -c "SELECT 1"').class, "production", "a production marker on the container");
+  assert.equal(target('kubectl --context kind-dev exec db-0 -- psql -c "DROP TABLE users"').class, "development");
+  assert.equal(target('kubectl --context gke_acme_eu1 exec db-0 -- psql -c "DROP TABLE users"').class, "production");
+  assert.equal(target("ssh deploy@203.0.113.7 'rm -rf /srv/app'").class, "unknown");
+  assert.equal(target("ssh deploy@db.acme.example 'ls'").class, "production");
+  assert.equal(target("sudo ls").class, "local", "sudo runs here");
+  assert.equal(target("APP_ENV=production timeout 60 php artisan migrate").class, "production", "env names pass through a local wrapper");
+});
+
+test("the forge: a protected branch is production, a work branch development (S10)", () => {
+  assert.equal(target("git push origin --delete main").class, "production");
+  assert.equal(target("git push origin :release/1.2").class, "production");
+  assert.equal(target("git push origin --delete feat/old").class, "development");
+  assert.equal(target("gh api -X DELETE repos/acme/app/git/refs/heads/main").class, "production");
+  assert.equal(target("gh api -X DELETE repos/acme/app/git/refs/heads/feat/old").class, "development");
+  assert.equal(target("gh api -X DELETE repos/acme/app/branches/main/protection").class, "production", "removing a protection is a change to production");
+});

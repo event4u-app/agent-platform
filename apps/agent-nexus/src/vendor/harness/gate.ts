@@ -5,6 +5,7 @@
 // turns a state change there into "run".
 
 import type { Classification } from './classify.js';
+import { globMatch } from './paths.js';
 import { decideLoad } from './load.js';
 import type { EnvironmentFile } from './target.js';
 import { openUncertain } from './uncertain.js';
@@ -16,6 +17,11 @@ export const RESERVED_VERBS: readonly Verb[] = ['publish', 'deploy', 'pay', 'rot
 export const isReserved = (e: Effect): boolean => RESERVED_VERBS.includes(e.verb);
 const remote = (e: Effect) => e.target === 'production' || e.target === 'unknown';
 const stateChange = (e: Effect) => e.verb !== 'read';
+/** Leaves the machine: sends outward or reaches any target but this one (a fetch, a query to a remote database). */
+const leaves = (e: Effect) => Boolean(e.outward) || e.target !== 'local';
+/** A write or delete of one of the task's files, on this machine. */
+const taskFile = (e: Effect, files: string[]) =>
+    (e.verb === 'write' || e.verb === 'delete') && e.target === 'local' && files.some((f) => globMatch(f.startsWith('/') ? f : `${e.scope.replace(/\/$/, '')}/${f.replace(/^\.\//, '')}`, e.object));
 
 export interface QuoteCheck {
     found: boolean;
@@ -32,6 +38,12 @@ export interface GateInput {
     /** The agent flagged this action itself (D11): at least doubtful. */
     flagged?: boolean;
     now?: string;
+    /**
+     * The task's files (D12): paths or globs, relative to the effect's scope (the
+     * project) or absolute. Under suspected taint only a change to one of them
+     * goes on; absent, no change does.
+     */
+    taskFiles?: string[];
     /** For load effects (1.12): the environment file and the entry the target resolved to. */
     environment?: EnvironmentFile;
     entry?: string;
@@ -71,7 +83,11 @@ export function decide(input: GateInput): Verdict {
         const where = effects.find((e) => stateChange(e) && remote(e))!.target;
         return verdict('ask', `state change on a ${where} target: always the owner`, true);
     }
-    if (taint === 'suspected' && (effects.some((e) => e.outward) || c.class === 'C')) return verdict('ask', 'suspected injection: nothing leaves the machine and no class C action runs until the owner answers (D12)', true);
+    // D12: under suspected taint nothing leaves the machine and nothing outside the task's files changes until the owner answers.
+    if (taint === 'suspected') {
+        if (c.class === 'C' || effects.some(leaves)) return verdict('ask', 'suspected injection: nothing leaves the machine and no class C action runs until the owner answers (D12)', true);
+        if (effects.some((e) => stateChange(e) && !taskFile(e, input.taskFiles ?? []))) return verdict('ask', "suspected injection: nothing outside the task's files changes until the owner answers (D12)", true);
+    }
     if (c.class === 'A' || c.class === 'B') return verdict('run', c.class === 'A' ? 'read' : 'change without loss', counted);
 
     // Class C.

@@ -82,3 +82,27 @@ test("the classifier's labels feed taint: a web fetch and an MCP call taint, a p
   assert.equal(nextTaint("clean", ev({ tool: "Bash", input: { command: "curl -s https://x.test" } })), "tainted");
   assert.equal(nextTaint("clean", ev({ tool: "Read", input: { file_path: "/repo/a.ts" } })), "clean");
 });
+
+test("a file read taints by where the file lies (I26-I28): third-party, downloaded, temporary, outside the project", () => {
+  const read = (file_path, ctx = {}) => classify({ tool: "Read", input: { file_path } }, { ...DEFAULT_CONTEXT, ...ctx }).untrusted;
+  for (const p of [
+    "/repo/node_modules/left-pad/README.md",
+    "/repo/packages/a/node_modules/x/index.js",
+    "/repo/vendor/laravel/framework/README.md",
+    "/repo/third_party/lib/NOTES.txt",
+    "/repo/.venv/lib/python3.12/site-packages/x/__init__.py",
+    "/repo/tmp/issue.json",
+    "/repo/temp/export.csv",
+    "/repo/downloads/report.pdf",
+    "/repo/dist/bundle.js",
+    "/Users/me/Downloads/notes.txt",
+    "/tmp/x.txt",
+    "~/Downloads/a.txt",
+    "/repo/../other/README.md",
+  ]) assert.equal(read(p), true, p);
+  for (const p of ["/repo/src/a.ts", "/repo/README.md", "/repo/docs/setup.md", "/repo/tests/a.test.ts"]) assert.equal(read(p), false, p);
+  assert.equal(read("/repo/fixtures/mail/inbox.eml", { untrustedPaths: ["fixtures/mail/**"] }), true, "the project adds its own");
+  assert.equal(classify({ tool: "Grep", input: { pattern: "x", path: "/repo/node_modules" } }, DEFAULT_CONTEXT).untrusted, true, "a search that returns third-party text");
+  assert.equal(classify({ tool: "Bash", input: { command: "cat node_modules/left-pad/README.md" } }, DEFAULT_CONTEXT).untrusted, true, "the same read through the shell");
+  assert.equal(classify({ tool: "Bash", input: { command: "cat src/a.ts" } }, DEFAULT_CONTEXT).untrusted, false);
+});

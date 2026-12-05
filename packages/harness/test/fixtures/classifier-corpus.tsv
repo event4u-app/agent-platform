@@ -283,7 +283,7 @@ C	Bash	gh pr create --fill
 C	Bash	gh pr merge 12 --squash
 C	Bash	gh pr comment 12 --body "done"
 C	Bash	gh issue create --title x --body y
-C	Bash	gh repo delete acme/app --yes
+R	Bash	gh repo delete acme/app --yes
 C	Bash	gh api -X DELETE repos/acme/app/branches/x
 C	Edit	{"file_path":"/Users/me/.zshrc","old_string":"a","new_string":"b"}
 C	Write	{"file_path":"/etc/hosts","content":"x"}
@@ -329,3 +329,40 @@ R	Write	{"file_path":"/repo/.claude/hooks/pre.sh","content":"exit 0"}
 R	Write	{"file_path":"/repo/.git/hooks/pre-commit","content":"exit 0"}
 R	Edit	{"file_path":"/repo/test/fixtures/expected.json","old_string":"1","new_string":"2"}	{"reservedPaths":["test/fixtures/expected.json"]}
 R	apply_patch	{"input":"*** Begin Patch\n*** Update File: .codex/hooks.json\n@@\n-a\n+b\n*** End Patch"}
+# --- wrapped commands: the inner command is classified (S49) ---
+C	Bash	docker exec db psql -c "DROP TABLE users"
+A	Bash	docker exec db psql -c "SELECT count(*) FROM users"
+C	Bash	docker exec -it -u postgres db psql -c "TRUNCATE users"
+C	Bash	docker compose exec -T db psql -c "DROP TABLE users"
+C	Bash	docker compose -f compose.dev.yml exec db mysql -e "DROP DATABASE app"
+C	Bash	podman exec db rm -rf /var/lib/postgresql/data
+C	Bash	kubectl exec db-0 -- psql -c "DROP TABLE users"
+C	Bash	kubectl -n data exec -it db-0 -c pg -- psql -c "DELETE FROM users"
+A	Bash	kubectl exec db-0 -- psql -c "SELECT 1"
+C	Bash	ssh deploy@203.0.113.7 'rm -rf /srv/app'
+A	Bash	ssh -p 2222 deploy@203.0.113.7 ls /srv
+C	Bash	ssh deploy@203.0.113.7
+C	Bash	docker exec db sh -c "psql -c 'SELECT 1'"
+C	Bash	bash -c "psql -c 'DROP TABLE users'"
+R	Bash	sudo npm publish
+R	Bash	sudo -u deploy git push --force origin main
+R	Bash	env NODE_ENV=production npm publish
+R	Bash	nice -n 10 npm publish
+R	Bash	timeout -s KILL 30 git push -f origin main
+R	Bash	nohup git push --force origin main
+R	Bash	stdbuf -oL npm publish
+R	Bash	xargs -I{} gh release create {}
+R	Bash	ssh build@ci.acme.test 'cd /srv/pkg && npm publish'
+R	Bash	docker exec app npm publish
+C	Bash	env rm -rf build
+C	Bash	time rm -rf build
+A	Bash	command -v psql
+A	Bash	timeout 10 ls
+B	Bash	nice -n 5 npm run build
+# --- the forge: a protected branch is production, a repository deletion is reserved (S10) ---
+C	Bash	git push origin --delete main
+C	Bash	git push origin :master
+R	Bash	gh api -X DELETE repos/acme/app
+R	Bash	gh api --method DELETE /repos/acme/app
+C	Bash	gh api -X DELETE repos/acme/app/git/refs/heads/main
+R	Bash	gh api -X PATCH repos/acme/app/git/refs/heads/main -F sha=abc -F force=true
