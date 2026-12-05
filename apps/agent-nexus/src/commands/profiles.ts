@@ -46,6 +46,7 @@ import { PLAYWRIGHT_BRAND, planSignIn, readSeatAt, refusalMessage, removalNote, 
 import { Provider, ProviderId, PROVIDER_IDS, provider } from "../providers.js";
 import { borrowerOf, discardBinding, readBinding, releaseBorrowedAccount, resolveAccountViaApi } from "../rebind.js";
 import { withProperLock } from "../locks.js";
+import { shareable, type SettingsObj } from "../claude-settings.js";
 import { renameProtection, forgetProtection } from "../protection.js";
 import { renamePoolMember } from "../pools.js";
 import { GUARD_REFUSED_EXIT } from "../single-load.js";
@@ -484,23 +485,59 @@ function loginInPlace(p: Provider, n: string, args: string[], env: NodeJS.Proces
 }
 
 /**
+ * Takes out of an imported settings.json what `claude-settings status` keeps
+ * out of profiles (account-scoped keys and env values: tokens, endpoints, MCP
+ * servers), so a profile never holds a copy of a credential the global file
+ * keeps for itself. Returns the names left behind, never their values. A
+ * symlink is replaced by a file, never written through: its target is the
+ * owner's own settings file. A file that is not a JSON object stays behind whole.
+ */
+function leaveAccountSettings(file: string): string[] {
+  let link: boolean;
+  try {
+    link = fs.lstatSync(file).isSymbolicLink();
+  } catch {
+    return [];
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    parsed = undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    fs.rmSync(file, { force: true });
+    return ["settings.json"];
+  }
+  const { value, withheld } = shareable(parsed as SettingsObj);
+  if (withheld.length === 0 && !link) return [];
+  fs.rmSync(file, { force: true });
+  fs.writeFileSync(file, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
+  return withheld.sort();
+}
+
+/**
  * Login-free import of the default Claude install into a profile. Takes Claude
  * Code's own locks so a credential can't be captured mid-rotation, copies the
  * config, seeds a plaintext .credentials.json (Claude re-migrates it into the
  * profile's hashed keychain entry), and sets the onboarding keys.
  */
-async function importClaude(name: string): Promise<void> {
+async function importClaude(name: string, json: boolean): Promise<void> {
   if (!fs.existsSync(CLAUDE_HOME) && !fs.existsSync(CLAUDE_JSON)) {
     die("no default ~/.claude setup found to import");
   }
   ensureRoot();
   const dst = configDir("claude", name);
 
-  const seeded = await withProperLock(CLAUDE_HOME, () =>
+  const done = await withProperLock(CLAUDE_HOME, () =>
     withProperLock(CLAUDE_JSON, () => {
       credentials.clearStale(dst); // a stale hashed entry would shadow the seed (darwin)
       fs.mkdirSync(dst, { recursive: true, mode: 0o700 });
-      if (fs.existsSync(CLAUDE_HOME)) fs.cpSync(CLAUDE_HOME, dst, { recursive: true });
+      let left: string[] = [];
+      if (fs.existsSync(CLAUDE_HOME)) {
+        fs.cpSync(CLAUDE_HOME, dst, { recursive: true });
+        left = leaveAccountSettings(path.join(dst, "settings.json"));
+      }
 
       const config = (fs.existsSync(CLAUDE_JSON) && readJson(CLAUDE_JSON)) || {};
       config.hasCompletedOnboarding = true;
@@ -511,12 +548,18 @@ async function importClaude(name: string): Promise<void> {
 
       const creds = credentials.readDefault(CLAUDE_HOME);
       if (creds) fs.writeFileSync(path.join(dst, ".credentials.json"), creds, { mode: 0o600 });
-      return creds !== null;
+      return { seeded: creds !== null, left };
     }),
   );
+  const { seeded, left } = done;
   if (seeded) setSharesDefaultLogin("claude", name, true);
 
+  if (json) {
+    console.log(JSON.stringify({ provider: "claude", profile: name, seeded, leftBehind: left }));
+    return;
+  }
   console.log(`Imported default Claude setup into profile "${name}".`);
+  if (left.length) console.log(`Left behind in ~/.claude/settings.json (account-scoped, kept out of profiles): ${left.join(", ")}.`);
   console.log(
     seeded
       ? "Credentials were seeded — no re-login needed. Claude Code migrates the seed into\n" +
@@ -530,7 +573,7 @@ async function importClaude(name: string): Promise<void> {
 
 /** Import a file-based provider profile (e.g. codex): copy the credential/identity
  *  files from the default install's config dir into the profile's config dir. */
-function importFileProvider(p: Provider, name: string): void {
+function importFileProvider(p: Provider, name: string, json: boolean): void {
   const srcDir = p.defaultConfigDir();
   if (!fs.existsSync(srcDir)) die(`no default ${p.binary} install (${srcDir}) found to import`);
   const dstDir = p.configDirFor(configDir(p.id, name));
@@ -546,6 +589,10 @@ function importFileProvider(p: Provider, name: string): void {
   }
   if (seeded) setSharesDefaultLogin(p.id, name, true);
 
+  if (json) {
+    console.log(JSON.stringify({ provider: p.id, profile: name, seeded, leftBehind: [] }));
+    return;
+  }
   console.log(`Imported default ${p.binary} setup into profile "${name}".`);
   console.log(
     seeded
@@ -556,12 +603,12 @@ function importFileProvider(p: Provider, name: string): void {
   );
 }
 
-export async function cmdImport(providerId: ProviderId, name?: string): Promise<void> {
-  if (!name) die(`usage: agent-nexus import [--provider ${providerId}] <profile>`);
+export async function cmdImport(providerId: ProviderId, name?: string, json = false): Promise<void> {
+  if (!name) die(`usage: agent-nexus import [--provider ${providerId}] <profile> [--json]`);
   refuseSecrets("profile-dir", name);
   if (profileExists(providerId, name)) die(`profile "${name}" already exists for ${providerId}`);
-  if (providerId === "claude") return importClaude(name);
-  return importFileProvider(provider(providerId), name);
+  if (providerId === "claude") return importClaude(name, json);
+  return importFileProvider(provider(providerId), name, json);
 }
 
 export function cmdUse(providerId: ProviderId, name?: string): void {
