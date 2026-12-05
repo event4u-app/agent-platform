@@ -1,0 +1,298 @@
+---
+complexity: structural
+status: open
+tree_pin: f88c7479c
+origin: analyze:inbox
+estate_offset_exempt: "grep -rliF -e worktreeinclude -e 'pr create' -e 'one button' -e commit_push over agents/roadmaps (incl. later, stubs) and apps/*/agents/roadmaps (incl. later) returned no roadmap that owns a worktree default or a ship step; the hits on 'worktree' (swarm F9/F13/2.6, parts O4, workbench-second-pass 2.1/3.4, AC boots-ready) own one slice each and are reconciled below."
+---
+
+# Roadmap: a tree of its own, and one step to ship
+
+> **Source:** `agents/tmp.old/inbox-2026-12-e/m1/` (owner transcript of
+> 2026-12-05 with two owner turns and four supplied plans, two per turn).
+> Owner: "T3 optimiert Git workflows, workingtrees, etc." (`chat.txt:250`); <!-- md-language-check: ignore -->
+> "1 Button für comitten, pushen, etc." (`chat.txt:250`); <!-- md-language-check: ignore -->
+> "Platform und das neue AC sollten Workingtrees als eine Basis nutzen." <!-- md-language-check: ignore -->
+> (`chat.txt:250`); "Es soll native werden und wir müssen den Umgang damit <!-- md-language-check: ignore -->
+> erleichtern und optimieren." (`chat.txt:250`). <!-- md-language-check: ignore -->
+>
+> **Pins:** `main@f88c7479c` (code identical to `3039c6608`, the plans' pin).
+> `NX:` = `apps/agent-nexus/`, `AC:` = `apps/agent-config/`, `PL:` = repo root.
+> `T3:` lines and `CC:` lines (Claude Code's own documentation) are what the
+> supplied plans read at their pins; nothing outside this tree was fetched in
+> this run, so each one is a claim until Phase 0 probes it.
+> The supplied plans' "Workspace Core", task entity and operation-receipt store
+> are assistant proposals, not owner decisions.
+
+## Goal
+
+A session that changes code works in a git worktree of its own, made in one
+shape whoever starts it (app, terminal door, swarm, agent-config). A session
+that continues another stays in that tree. Finishing is one preview and one
+confirmation for commit, push and pull request; a lost answer is reported, never
+repeated. The tree leaves once its work is on the trunk, by the one removal rule
+the platform already has.
+
+## Non-goals
+
+- No new git engine, git client, daemon or package; git and `gh` stay the source
+  of truth (`PL:agents/roadmaps/road-to-one-platform-repo.md` R5: shared code
+  only for a second consumer).
+- No agent starting parallel work in a tree nobody asked for (ADR-229 stands for
+  that case).
+- No automatic merge, force push, branch deletion or `git worktree prune`.
+- No repository-declared setup commands (`t3.json`-style); what a tree needs at
+  birth stays with `AC:agents/roadmaps/road-to-a-worktree-that-boots-ready.md`.
+- No hidden checkpoint refs; discarding a session's work is removing its tree.
+- No ports, databases or containers per tree from Nexus (W8).
+
+## What the tree says (verified at the pin)
+
+| # | Finding | Evidence |
+|---|---|---|
+| G1 | Three makers, three shapes. Nexus puts trees beside the repo, `<repo>.worktrees/<tool>-<timestamp>`, branch `agent-switch/<name>`, from local `HEAD`; the AC skill uses `.worktrees/<branch>`; Claude Code uses `.claude/worktrees/` (`CC:`). AC's cleanup knows only `.claude/worktrees` and `.worktrees`; a Nexus tree is "non-standard location" and never removable. | `NX:src/start-choice.ts:37-40,49-52`; `AC:src/skills/using-git-worktrees/SKILL.md:99`; `AC:src/scripts/worktree_cleanup_check.ts:234,722` |
+| G2 | A Nexus tree has no end: the only removal takes back a failed start (with `--force`); `agent-nexus worktrees` lists and removes nothing; a merged PR is only counted in the away digest. | `NX:src/start-choice.ts:111-114`; `NX:src/commands/pr.ts:106-125`; `NX:src/attention.ts:145` |
+| G3 | A tree of its own is a checkbox; a chat cannot have one. The allow-list carries `--worktree` for `host-start`, `run-new-window`, `swarm-start`, not for `bridge`/`bridge-new`; `bridge.ts` has no worktree path. | `NX:gui/src/v3/dialogs.tsx:287`; `NX:gui/src-tauri/cli-allowlist.json:95,96,210,226-227`; `grep -c worktree NX:src/commands/bridge.ts` → 0 |
+| G4 | Born bare: nothing in `NX:src`, `NX:gui/src` or `AC:src` names `.worktreeinclude`; Nexus makes the tree with git and starts the agent in it, so Claude Code's own isolation and include-copy do not apply (`CC:`). | `grep -rlF worktreeinclude` → none; `NX:src/start-choice.ts:52` |
+| G5 | From "done" to a PR is several acts: commit takes the staged set with a typed message; push only happens inside `pr create`, a second preview. The PR confirmation is already bound to branch, head, remote, ref, push URL and repository. | `NX:src/commands/diff.ts:537`; `NX:src/commands/pr-create.ts:1-13,42-60` |
+| G6 | A copied `.env` keeps a tree forever: any ignored name matching `.env`, `secret`, `local` … is never restorable, so the proven-set removal keeps the tree. | `AC:src/scripts/_lib/worktree_ignored.ts:46-47` |
+| G7 | Nexus knows when another live session works in the same checkout, but says so only on the Review page. | `NX:src/commands/diff.ts:547-550,573` |
+| G8 | ADR-229: "the agent must never create a worktree it was not asked for"; its review trigger is a report that asking each time is the cost. | `AC:docs/decisions/ADR-229-worktrees-are-instruction-only.md:10-17,41-42` |
+| G9 | AC is not in the pnpm workspace yet, so a shared worktree module cannot be imported by Nexus. | `PL:pnpm-workspace.yaml:6-9` |
+| G10 | A session already knows its parent (handoff, continuation) through `lineage`. | `NX:src/store/store.ts:61-74` |
+
+## Decisions (agent proposals unless marked owner)
+
+| ID | Decision | Why |
+|---|---|---|
+| W1 | One shape: `.claude/worktrees/<name>`, branch `worktree-<name>`; kept out of `git status` through `.git/info/exclude`, never `.gitignore`. Trees of the old shape stay where they are and are listed as `nexus-earlier`. | The one folder Claude Code sweeps and resumes in (`CC:`) and already a standard root for AC's cleanup (G1 closes without registration). *Revisit-if:* probe 0.1 shows `--worktree` unusable with Nexus's flags, or a second provider gets a native folder of its own. |
+| W2 | The provider makes the tree where it can (`claude --worktree <name>`); otherwise Nexus makes the same shape and copies what `.worktreeinclude` lists. Which of three variants holds is chosen by probe 0.1. | Only the provider's own maker gives its isolation and include copy (G4). |
+| W3 | Where a session works is decided at its start, by the person or by the default the person set for the repository; an agent never opens a parallel tree unasked. How far this reaches into agent-config is owner question OT1. | Separates placement (wanted) from the spawning ADR-229 measured as harmful. |
+| W4 | Two starting points: `fresh` (the remote's default branch, fetched with a time limit, falling back to the cached ref, then `HEAD`, saying which) is the default; `here` (current `HEAD`) is today's behaviour. | A tree from a stale local `HEAD` ships stale bases. |
+| W5 | The name comes from the task: session title or first prompt words, slugged, plus four characters; no model call; renamable in the ship preview before the first push. Replaces `<tool>-<timestamp>` (swarm F13). | A branch named after a tool says nothing in a PR list. |
+| W6 | One task, one tree: a session started from another (handoff, continue, rebind, resume in another account or provider) opens its parent's tree; a start in a tree where a live session writes offers to attach (doors 2.4), never a second writer. | The supplied plans' strongest shared point: a provider or account switch must not cost a second checkout. |
+| W7 | Ship is one preview and one confirmation. In a tree the session owns it takes every change; in a shared checkout only the staged set, and says why. The confirmation binds what the preview showed (today's `pr create` binding plus the tree content). The primary button follows git state: changes → commit, push and PR; committed → push and PR; pushed → open PR; open PR → view it. | G5; one button without a second git layer. |
+| W8 | A lost answer is looked up, never repeated: after a failed or timed-out push or `gh` call Nexus reads the remote ref and the PRs for the head and reports each stage `done`, `not done` or `unknown`; a later run resumes from the first stage not done. Hooks run as today; if a commit hook rewrote files, the preview is shown again before the push. | A repeated push or PR is an outward effect the person did not confirm twice. |
+| W9 | Removal logic exists once: agent-config's proven set (ADR-295). With AC installed Nexus asks it; without AC Nexus removes one clean, merged tree per confirmation with `git worktree remove` without force; never a branch, never a locked tree. | No third removal rule (swarm 2.6 routes here). |
+| W10 | `.worktreeinclude` is a list the person wrote, copied by the host; the agent never reads the files and no value enters a conversation or a log. | The condition boots-ready sets for env files (its 3.1). |
+| W11 | Ports, databases and containers stay with AC's recipe (boots-ready 1.4); Nexus adds no variable until that recipe asks for one. | Worktrees isolate files only. |
+| W12 | Over MCP `ship` is a plan (read tier); executing it stays in the app and the CLI behind the confirmation. | Doors OQ-S5: no door widens its own permission. |
+| W13 | A `claude` typed into a terminal is not moved into a tree. | It was started in that folder to work in that folder. |
+
+## Phase 0 — Probes and counts (no product code)
+
+- [~] **0.1 What Claude Code does with `--worktree` (owner runs it, a few
+      minutes, no prompt sent).** A script prints the commands for a throwaway
+      repository and records: where `claude --worktree <n>` with Nexus's own
+      flags (`--session-id`, `--settings`) puts the tree, branch and base; the
+      SessionStart hook's `cwd`; where the transcript lies; whether a tree Nexus
+      made first at that path is opened, reset or refused; whether
+      `.worktreeinclude` is copied; what stays after `/exit`; whether `-p` leaves
+      a lock.
+      verify: `NX:agents/evidence/worktree-native-<claude-version>.md`; gate: the
+      W2 variant is named there.
+- [ ] **0.2 Today's acts, counted.** From the Review page and PR sheet fixtures:
+      every act between "turn ended" and "PR open".
+      verify: a table in `NX:agents/evidence/`; 3.5 is measured against it.
+- [~] **0.3 The estate (owner runs it).** `agent-nexus worktrees --json` and AC's
+      cleanup `inventory` on the owner's repositories: how many old-shape trees,
+      and how AC classes them.
+      verify: counts in the evidence file; they size 1.4 and Phase 4.
+- [ ] **0.4 Owner answers** OT1 and OT2.
+
+## Phase 1 — One shape
+
+- [ ] **1.1 Red tests for the new shape:** path and branch (W1); the exclude
+      line only when the folder is not ignored yet; `fresh` and `here` with
+      their fallbacks (W4); the name (W5); a symlinked `.claude` or tree path
+      refused; a folder inside another repository refused with the reason.
+      verify: `NX:tests/start-choice.test.ts` extended; the new cases fail.
+- [ ] **1.2 Implement** in `NX:src/start-choice.ts`; `--base fresh|here` and
+      `--name` on `run`, `host start`, `swarm start`; help and CLI snapshots.
+      verify: 1.1 green; `tests/cli-snapshot.test.ts` updated.
+- [ ] **1.3 `.worktreeinclude` when Nexus is the maker (W10):** gitignore syntax;
+      copied only if listed and ignored; names logged, contents never.
+      verify: fixture repo: a listed ignored `.env` is copied, a tracked file and
+      an unlisted ignored file are not; no copied byte in stdout, debug log or store.
+- [ ] **1.4 Old trees stay readable:** `worktrees --json` gains `maker` per row
+      (`nexus`, `nexus-earlier`, `claude`, `agent-config`, `other`); nothing is
+      moved or renamed.
+      verify: a parse test over a fixture `git worktree list` with all five.
+
+## Phase 2 — The default, wherever a session starts
+
+- [ ] **2.1 A default per repository:** "new sessions get their own tree", on
+      for a git repository, off restores today; the start dialog shows it and can
+      differ for one start; `agent-nexus worktree-default on|off|status [--cwd]
+      [--json]`; typed `claude` untouched (W13).
+      verify: state and command tests; a component test shows the read value.
+- [ ] **2.2 A chat can have one:** `bridge --new … --worktree [--base …]` and its
+      allow-list shape; the launch record carries the tree.
+      verify: `tests/bridge-command.test.ts`; allow-list conformance cases.
+- [ ] **2.3 A continuation keeps the tree (W6):** handoff, continue, rebind and
+      resume start in the parent's tree; a start where a live session writes
+      offers attach. verify: lineage fixture tests; no second tree is made.
+- [ ] **2.4 Said at the start (G7):** starting in a checkout where another live
+      session works names it and offers a tree; it never refuses.
+      verify: a dialog test with two fixture sessions in one checkout; strings in
+      en and de.
+
+## Phase 3 — Ship
+
+- [ ] **3.1 Red tests for `ship` as a plan:** session-owned tree → every
+      changed and new file, message, branch and optional new name, push target
+      as `pr create` shows it, base and title; shared checkout → staged only, with
+      the reason; `--no-pr` → commit and push. `--yes` with the preview's values
+      refuses when tree content, branch, head, remote, ref, push URL or repository
+      changed; a hook that rewrote files after the commit re-shows the preview.
+      verify: tests fail before 3.2.
+- [ ] **3.2 Implement** `agent-nexus ship <session> [--message M] [--rename B]
+      [--no-pr] [--yes --expect-…] [--json]` on the functions of
+      `NX:src/commands/diff.ts` and `NX:src/commands/pr-create.ts`; repository
+      hooks run.
+      verify: 3.1 green; `tests/pr-create.test.ts`, `tests/diff-review.test.ts`
+      unchanged and green.
+- [ ] **3.3 A lost answer (W8):** with the injected runner (`PrRunner`): push
+      "fails" after the ref moved → reported pushed; `gh` "fails" with an
+      existing PR → its URL; a second `ship` resumes from the first stage not
+      done; nothing runs twice.
+      verify: the three cases as tests.
+- [ ] **3.4 The push passes the harness:** when `packages/harness` has its seam,
+      `ship`'s push goes through harness step 2.7 and the D4 floor.
+      verify: harness 2.7's migration fixture is asked at `ship` too.
+- [ ] **3.5 One button:** "Ship…" on the Review page and the session bar opens one
+      sheet with the plan and one confirmation; the label follows W7; Commit and
+      Create PR stay for those who want the steps; message per OT2; both
+      languages, `t()` only.
+      verify: component tests; acts counted against 0.2's table in the evidence file.
+- [ ] **3.6 `ship` over MCP is a plan only (W12):** the read tier returns the
+      preview; no MCP verb executes it.
+      verify: doors 0.1 matrix row; a conformance case.
+
+## Phase 4 — An end
+
+- [ ] **4.1 What can go:** `worktrees --json` gains `removable` and `reasons`
+      per tree from AC's `inventory` when installed (its JSON is the contract, a
+      contract test pins the fields read), `unknown` otherwise.
+      verify: `tests/contract/` pins the shape; tests with and without AC.
+- [ ] **4.2 Told once:** a merged session's removable tree becomes one item under
+      Needs you › System ("3 trees can go"); no new attention kind.
+      verify: attention tests; snoozed like any item.
+- [ ] **4.3 Removal (W9):** with AC its `apply` under its own setting (default
+      `notify`); without AC one tree per confirmation, no force, git's refusal
+      shown as it is.
+      verify: fake-git tests: dirty → refused and shown; clean and merged →
+      removed and journalled; a branch is never deleted.
+- [ ] **4.4 A list that eases the handling:** the Worktrees view lists each tree
+      with session, branch, PR and CI state, maker and `removable`; open in
+      editor, terminal, session or PR. Swarm `end` (swarm 2.6) removes through
+      4.3, not its own rule.
+      verify: component test over a fixture with five makers; swarm 2.6 test
+      calls the 4.3 function.
+
+## Phase 5 — Written down
+
+- [ ] **5.1 Nexus ADR (next free number):** shape, maker, default, starting
+      points, one task one tree, what ship binds, what Nexus never removes.
+      verify: owner accepts; Phase 1 code starts after it.
+- [ ] **5.2 agent-config side lands in its own repository** as steps on
+      `AC:agents/roadmaps/road-to-a-worktree-that-boots-ready.md` Phase 6 (G6
+      restorable rule, skill default folder, ADR-229 amendment per OT1).
+      verify: the steps exist there; ratified by AC's own process.
+
+## Acceptance criteria
+
+- [ ] **AC1** A session started in the app, the terminal door or a swarm in a git
+      repository works in the W1 folder (or the old shape when the default is
+      off); the files `.worktreeinclude` lists are there and no value of them
+      appears in a log or conversation.
+- [ ] **AC2** A handoff, continue, rebind or resume keeps the tree; no
+      provider or account switch makes a second one.
+- [ ] **AC3** From "turn ended" to "PR open" is one preview and one
+      confirmation in a session-owned tree; a change after the preview refuses; a
+      lost answer is reported as `unknown` and nothing runs twice.
+- [ ] **AC4** `worktrees --json` names every tree's maker and whether it can go;
+      AC's inventory classes a Nexus tree like any other.
+- [ ] **AC5** A merged session's tree is offered once and removed only by the
+      proven set or one confirmation; no force, no branch deleted.
+- [ ] **AC6** agent-config works without Nexus installed and Nexus without AC
+      (the owner's "Platform und das neue AC" both use the same shape). <!-- md-language-check: ignore -->
+- [ ] **AC7** No new package, daemon or runtime dependency; no test starts a
+      real agent, a push or a PR.
+
+## Stop rules
+
+- 0.1 shows no variant keeps Nexus's session id and hooks → W2 falls to "Nexus
+  makes, no flag"; G4's isolation is recorded as open, Phase 1 continues.
+- OT1 answered "AC unchanged" → Phase 5.2 files only the G6 fix and the folder.
+
+## Deferred, each with its trigger
+
+| What | Trigger |
+|---|---|
+| A shared worktree module in `packages/` | AC joins the workspace (`road-to-agent-config-in-the-platform` 6.5) and Nexus imports AC's classifier |
+| A small stable number per tree for ports and databases | boots-ready's recipe asks for one |
+| Commit and PR text written by a model | OT2 option 2 or 3 |
+| Remote and multi-repository tasks | platform O6 and a measured need |
+| Worktrunk interoperability | a user of both asks |
+
+## Not taken, with the reason
+
+| What | Why |
+|---|---|
+| A task / workspace / binding / operation-receipt data model and a "workspace-core" executor | no defect in the tree needs them; lineage (G10) and `pr create`'s binding carry what W6–W8 need |
+| A logical thread above provider sessions, Core/Runtime/SDK layers | doors OQ-S3 owns the naming; ADR-001 keeps handoff a lossy bridge |
+| Worktree per thread as opt-in (the first ChatGPT plan, P4) | the owner made the tree the base |
+| Checkpoint manifests and rollback, fork-and-merge-back | agents bring their own rewind; a fork is a new session on the branch |
+| A tree folder outside the repository, model-written branch names, copy-on-write caches, setup scripts from the repo | W1, W5, boots-ready 1.1 measures first, non-goal |
+| Moving a running session's uncommitted work into a tree | Claude Code has its own tool; a second way to lose files |
+| Resource allocator, secret broker, trust levels per repository | boots-ready owns birth; the harness owns trust |
+
+## Risk register
+
+| Risk | Answer |
+|---|---|
+| A worktree is read as a sandbox | stated in the ADR and help: shared object store, refs, hooks and credentials; containment is the harness's |
+| Claude Code's worktree behaviour changes between versions | 0.1 records the version; W2 re-probed on a version jump |
+| Trees fill the disk | Phase 4; 0.3 sizes the estate |
+| Duplicate work (ADR-229's measured failure) | W3 and W6: one task one tree, attach before a second writer |
+| A copied `.env` keeps every tree | G6 fix in AC (5.2) |
+| A push or PR repeats after a lost answer | W8, 3.3 |
+| A hook rewrites files between preview and push | W8: preview again |
+| Two removal rules drift | W9; swarm 2.6 routes to 4.3 |
+
+## Owner decisions
+
+**OT1 — How far is "worktrees as the base" for agent-config?** ADR-229 says the
+agent never creates a tree it was not asked for; its review trigger names the
+friction of asking each time.
+1. Only the start decides (app, door, repository default); an AC agent never
+   opens one itself — ADR-229 amended narrowly.
+2. The repository default also applies to agent-config: with it on, every AC
+   implementation task (`/implement-ticket`, `/work`, `roadmap:process-*`)
+   starts in its own tree without asking, one task one tree; reasoning-only
+   commands never.
+3. agent-config's `worktrees.mode` setting returns with default `on`.
+Recommendation: 2. It is "native" in the sense you asked for, and W6 removes the
+duplicate work ADR-229 measured.
+
+**OT2 — Where does the ship message come from?**
+1. Typed, prefilled from the session title (no model call).
+2. Proposed by the session's own agent (one more turn on that account per ship).
+3. 1 by default, with a "suggest" control that does 2 on demand.
+Recommendation: 3.
+
+## Estate reconciliation
+
+- **New:** this file at the root (spans Nexus, agent-config, swarms and the harness).
+- **Search:** see `estate_offset_exempt`; no owner of a worktree default or a ship step.
+- **Steps added elsewhere:** `AC:…/road-to-a-worktree-that-boots-ready.md`
+  Phase 6 (in the agent-config repository, writer rule); harness 4.x (no member
+  above its starter's mode).
+- **Lines added:** `NX:…/road-to-a-swarm-judged-by-its-work.md` (F13 names and
+  2.6 removal route here); `NX:…/later/road-to-the-workbench-second-pass.md` 3.4
+  (branch deletion conflicts with W9; not promoted).
+- **Consumes:** boots-ready (birth), ADR-295 (removal), doors 2.4 (attach) and
+  OQ-S5 (tiers), harness 2.7 and D4 (push).
+- **Recurrence:** first arrival of this subject in an inbox round; the AC side
+  has history (ADR-005, ADR-229, ADR-295, two archived cleanup roadmaps).
