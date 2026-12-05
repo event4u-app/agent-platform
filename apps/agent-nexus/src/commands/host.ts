@@ -28,8 +28,10 @@ import { sessionsSharing, sharedLine } from "./worktree-default.js";
 import { selfCommand, syncClaudeProfile } from "./shared.js";
 import { promptArgs } from "../swarm-plan.js";
 import { hasClaudeTranscript, resumeArgs } from "./view.js";
+import { ceilingHere, startModeArgs } from "../start-mode.js";
+import { settingsDefaultMode } from "../bridge/permission-mode.js";
 
-const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR] [--model M] [--effort E] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--remote-control] [--title T] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
+const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR] [--model M] [--effort E] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--remote-control] [--title T] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
 
 const HOST_HELP = `usage: ${HOST_USAGE}
 
@@ -40,6 +42,8 @@ Sessions hosted in Agent Nexus's own tmux server keep running when the window cl
       --worktree              in a new git worktree of the folder (taken back when the start fails before the agent runs and nothing is in it)
       --no-worktree           in the folder itself; neither flag: the repository's worktree-default decides
       --prompt TEXT           the first prompt, handed to the tool as it starts
+      --permission-mode M     Claude's permission mode (plan, default, acceptEdits, auto, dontAsk, bypassPermissions);
+                              never above the mode of the session that runs this start, read from that session itself
       --remote-control        Claude Remote Control for this session; --title T names it
   agent-nexus host list [--json]              the hosted sessions
   agent-nexus host attach <session>           join it in this terminal; detaching leaves it running
@@ -95,10 +99,17 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       } catch (e) {
         die((e as Error).message);
       }
+      // 4.8: never above the starter's mode, rechecked here from the starter's own record (src/start-mode.ts).
+      let modeArgs: string[] = [];
+      try {
+        modeArgs = startModeArgs(providerId, typeof flags["permission-mode"] === "string" ? flags["permission-mode"] : undefined, ceilingHere(), () => settingsDefaultMode(configDir(providerId, profile)));
+      } catch (e) {
+        die((e as Error).message);
+      }
       // R1: Claude Remote Control when asked for this session or on for the account (off by default).
       // A first prompt (a swarm's task) goes last, as the tool's positional prompt.
       const first = typeof flags.prompt === "string" ? promptArgs(flags.prompt) : [];
-      const args = [...remoteControlArgs(providerId, profile, flags["remote-control"] === true, typeof flags.title === "string" ? flags.title : path.basename(asked), readRemote()), ...choice, ...first];
+      const args = [...remoteControlArgs(providerId, profile, flags["remote-control"] === true, typeof flags.title === "string" ? flags.title : path.basename(asked), readRemote()), ...choice, ...modeArgs, ...first];
       if (providerId === "claude") syncClaudeProfile(configDir(providerId, profile));
       // The account is routed by the folder asked for; the worktree is made last, and taken back when the start fails.
       let made: MadeWorktree | null = null;

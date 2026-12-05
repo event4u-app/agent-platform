@@ -60,6 +60,8 @@ const VALUE_FLAGS = new Set([
   "with",
   "effort",
   "model",
+  // `host start|swarm start --permission-mode M`: never above the starter's mode (src/start-mode.ts).
+  "permission-mode",
   "file",
   "line",
   "repo",
