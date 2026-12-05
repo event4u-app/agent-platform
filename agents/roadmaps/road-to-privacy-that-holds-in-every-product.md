@@ -21,6 +21,13 @@ tree_pin: 08f5f49c7
 > `apps/agent-nexus/`, `SW:` `apps/agent-switch/`. Every row of "What the tree
 > says" was re-read at the pin. The supplied plans' outside sources were not
 > re-read; no figure of theirs is used as a fact.
+>
+> **Arrivals:** 3 — `inbox-2026-12-d/m5` (2026-12-04): the clip store of
+> `apps/agent-nexus/agents/roadmaps/road-to-one-bar-for-launch-copy-drop-and-shot.md`
+> (1.6, 2.8); `inbox-2026-12-d/m6` (2026-12-04): the swarm store breaks T8
+> (repair in `apps/agent-nexus/agents/roadmaps/road-to-a-swarm-judged-by-its-work.md`
+> 1.1; 1.2 manifest); `inbox-2026-12-d/m7` (2026-12-04): stores that arrive
+> with Nexus Voice and the MCP tiers (1.7).
 
 ## Goal
 
@@ -28,7 +35,11 @@ Every product of the platform stores data only in places it has declared,
 with a class and an owner, and the platform checks the declarations. No store
 of any product takes a credential: each writer passes one guard that refuses
 on a hit and refuses when the guard is missing. Person A's credentials,
-private notes and messages are unreachable for person B through any product.
+private notes and messages are unreachable for person B through any product,
+whether A and B work on separate machines, share a project, or share a cloud
+host with separate accounts, each reaching it through their own SSH tunnel.
+One operating-system account shared by both is out of scope: nothing a
+product does can separate two people who are the same account.
 Private, project, product and team knowledge each have their own home; who may
 read is decided by the place, never by a field. What cannot be protected is
 written down, not implied.
@@ -48,10 +59,16 @@ Space-specific rules are in `road-to-a-memory-that-travels-with-its-owner.md`
   same answer twice.
 - No claim of secrecy against an agent with a shell in the same OS account, or
   against root.
+- No claim to catch a credential without a recognisable format (a chosen
+  password, an internal token with no pattern); the person stays responsible
+  for those (council 2026-12-02, owner 2026-12-03).
 - No edits inside `apps/agent-config/` from this repository before AC's 6.2
   (`PL:agents/roadmaps/road-to-agent-config-in-the-platform.md:290`); AC steps
   are filed in AC's roadmaps.
-- No privacy control behind a paid tier (proposal, D6).
+- No privacy control behind a paid tier (owner 2026-12-03, D6). A privacy
+  control is store separation between people, credential refusal and errors
+  that leak no secret; a later hosted service with its own running cost is not
+  one and may be paid.
 
 ## What the tree says (verified at 08f5f49c7)
 
@@ -64,7 +81,7 @@ Space-specific rules are in `road-to-a-memory-that-travels-with-its-owner.md`
 | T5 | `api_shape_learned` events store request and response schemas typed `unknown`, observed on a real call; the append validates shape, not content. | `AC:src/scripts/_lib/knowledge_events.ts:13`, `:44-45`, `:150-157` |
 | T6 | AC reads the host's own memory with caps and symlink refusal but no scan. | `AC:src/scripts/_lib/host_memory_reader.ts:8-24` |
 | T7 | AC's installer writes `.claude/settings.local.json`; neither AC's shipped ignore block nor this repository's `.gitignore` names that file. | `AC:src/scripts/install.ts:1962`; `AC:src/config/gitignore-block.txt:62`; `PL:.gitignore:43-46`, `:77` |
-| T8 | Nexus stores no prompt or answer text (allowlist, strings capped at 512); it reads mail and keeps IMAP passwords and OAuth grants in the OS keychain. | `NX:src/store/store.ts:14-16`, `:109`; `NX:src/mail/mailboxes.ts:9-10` |
+| T8 | Nexus stores no prompt or answer text (allowlist, strings capped at 512); it reads mail and keeps IMAP passwords and OAuth grants in the OS keychain. **Broken by PR #26:** `NX:src/swarms.ts:52` stores the full prompt, `:43` every comparison note (verified at `3039c6608`); repaired by `apps/agent-nexus/agents/roadmaps/road-to-a-swarm-judged-by-its-work.md` 1.1. | `NX:src/store/store.ts:14-16`, `:109`; `NX:src/mail/mailboxes.ts:9-10` |
 | T9 | Switch never writes Claude Code's credential store outside `rebind`; on Linux and Windows the credential is a plaintext file in the profile's config dir; config export carries no credential by construction. | `SW:src/credentials.ts:1-20`; `SW:src/config-transfer.ts:1-25` |
 | T10 | The knowledge-event consolidation clears every intake file on `--commit`, a separate run from the report; events appended in between are lost. The script is in no registry row and scans nothing. | `AC:src/scripts/consolidate_knowledge_events.ts:173-185`; `AC:src/scripts/_lib/knowledge_events.ts:161-169` |
 | T11 | The privacy-floor gate prints the matched snippet in its summary; its denylist loader returns an empty list on a missing or invalid file. | `AC:src/scripts/_lib/knowledge_global_redaction.ts:83-86`, `:96-103` |
@@ -93,14 +110,14 @@ carries session-derived text into a tracked file.
 | D3 | How do credentials stay out? | One guard before every write in every product, failing closed; values not stored where a name, a key or a type suffices; the Git host's push protection as a second net where the plan has it. One fixture corpus read by every product's test. |
 | D4 | One engine or two? | One. AC's two pattern sets (T2) converge on `secret_detector` with the privacy floor's extra classes as rules; the harness package owns it after 6.2. |
 | D5 | What is said about the rest? | Four limits in every product's docs: same-account shell, format-less passwords, pushed means rotated, push protection is plan-dependent and bypassable. |
-| D6 | Paid tiers | [~] **Owner.** Proposal: no privacy control is paid; `road-to-paid-that-takes-nothing-back.md` gets the line. |
+| D6 | Paid tiers | **Answered, owner 2026-12-03: never paid, with a definition** (option 1). A privacy control is store separation between people, credential refusal and errors that leak no secret; each stays free in every tier. A later hosted service with its own running cost is not a privacy control and may be paid. `road-to-paid-that-takes-nothing-back.md` carries the line. Not chosen: free without a definition (binds every later hosted service), left open. Council 2026-12-02 proposed the definition. |
 | D7 | A detected credential in a person's note: refuse or placeholder? | **Answered, owner 2026-12-02: refuse** (option 1). A person-facing write refuses and shows a masked preview; a placeholder only where an automated writer cannot refuse (hooks, see D9). Not chosen: always a placeholder (silently changes knowledge), warn only (stores the secret anyway). |
-| D8 | May session-derived text be in a tracked file? | [~] **Owner.** Proposal: no; AC's generator keeps it local (answer to its consent blocker). |
-| D9 | A guard hit on a hook write: silent or told? | [~] **Owner.** Proposal: told once per session, store name only, no value. |
+| D8 | May session-derived text be in a tracked file? | **Answered, council 2026-12-02: no automatic path.** Session-derived text reaches a tracked file only through that person's release after the guard, with a provenance mark; AC's generator, which has no release step, keeps it local. A plain "no" would contradict the class table. Both members agreed; two providers, local council record of 2026-12-02. |
+| D9 | A guard hit on a hook write: silent or told? | **Answered, council 2026-12-02: told.** Once per session, store and category only, never the value, on a channel that reaches the person and not only the agent; a local counter keeps repeated hits visible. First check which channel AC's hook output reaches; if it reaches only the agent, a local status notice replaces it. Both members agreed; two providers, local council record of 2026-12-02. |
 
 ## Phase 0 — Count and contain
 
-- [ ] **0.1 D6-D9 answered by the owner.** D7 answered 2026-12-02 (refuse); D6, D8, D9 open.
+- [x] **0.1 D6-D9 answered by the owner.** D7 answered by the owner 2026-12-02 (refuse); D8 and D9 answered by the council 2026-12-02; D6 answered by the owner 2026-12-03 (never paid, with a definition).
       verify: date and wording per row.
 - [ ] **0.2 What is in the stores today.** On the maintainer's machine, AC's
       detector over every AC registry store, tracked `agents/memory` files,
@@ -111,8 +128,15 @@ carries session-derived text into a tracked file.
       any other step; zero hits recorded as such and closes nothing.
 - [ ] **0.3 Store inventory per product:** every path Nexus, Switch, Space
       (when it exists) and the platform scripts write, with class and owner.
+      Complete means found at run time too, not only in the code (council
+      2026-12-02, owner 2026-12-03): per product, a typical run in a fresh
+      home with a planted token, then the whole home and the temp directory
+      searched for the token and for new files; this catches subprocesses
+      (git, an agent CLI, an editor), libraries with their own cache or log,
+      and run-time paths (temp, Electron profile, crash dumps).
       verify: one table per product in the evidence file; each path traced to
-      a `file:line` writer.
+      a `file:line` writer or to the run that produced it; every file or token
+      hit of the run-time sweep is in a table, and an unlisted hit fails.
 - [ ] **0.4 `.claude/settings.local.json` into this repository's
       `.gitignore` and the managed block**; AC's block via handover (P2.6).
       verify: `PL:tests/gitignore.test.mjs` asserts the line in root and
@@ -124,17 +148,39 @@ carries session-derived text into a tracked file.
       shape plus a `guard` field (name of the guard or a written reason).
       verify: AC's 19 rows parse unchanged as fixtures.
 - [ ] **1.2 Manifests for Nexus and Switch** from 0.3, beside each product.
+      Nexus manifest lists `swarms.json` (ids, shas, labels, choices; no text).
       verify: every path of 0.3 has a row.
 - [ ] **1.3 `scripts/check-stores.mjs`** over all manifests: a `user`,
       `personal` or `secret` row under a path Git would track fails; a row
       without a guard or reason fails; a writer in `src` that writes under a
       declared root without being named fails (AC's existing rule, applied
       to every product).
-      verify: one fixture row per failure; all products green at the end of
-      Phase 1; a planted unnamed writer in `NX:src` fails CI.
+      verify: one fixture row per failure; Nexus, Switch and Space (when it
+      exists) green at the end of Phase 1, AC from 6.2 on (1.5); a planted unnamed writer in `NX:src` fails CI.
 - [ ] **1.4 Register the check** in the release gate for every product.
       verify: `PL:scripts/release-gate.mjs` runs it; a red check blocks a
       release tag.
+- [ ] **1.5 AC under the check after its 6.2** (council 2026-12-02, owner
+      2026-12-03): until AC's writer freeze (`road-to-agent-config-in-the-platform`
+      6.2) AC is outside 1.3 by name, not by silence; right after it, AC's
+      registry becomes its manifest and the check runs over it.
+      verify: after 6.2, `check-stores` reads AC's manifest, AC is green, and
+      the release gate of 1.4 covers AC.
+- [ ] **1.6 Clip store row (Nexus).** Declare the clip store of
+      `apps/agent-nexus/agents/roadmaps/road-to-one-bar-for-launch-copy-drop-and-shot.md`
+      (clips database, blobs, Drop contents, OCR text, marks) with class
+      `personal`, owner `user`, home under the user's home, delete path, guard
+      (`inbox-2026-12-d/m5`).
+      verify: a planted clip-store path under a tracked folder fails the check.
+- [ ] **1.7 Stores that arrive with Nexus Voice and the MCP tiers.** Register:
+      the voice model directory (no user data); the opt-in diagnostic
+      recording (one file, ≤24 h, off by default); the MCP call log (caller
+      session, tool, tier, result — no arguments or contents by default); the
+      start-receipt ledger. Raw audio is a declared non-store: the text secret
+      guard does not claim to clean audio.
+      verify: the registry check lists all four; a test that watches the file
+      system during a voice run finds no audio file unless the switch is on.
+      Arrivals: `inbox-2026-12-d/m7` (voice M-D12, 1.6, 1.8; MCP MC-D12).
 
 ## Phase 2 — One guard, every writer (D3, D4)
 
@@ -170,12 +216,33 @@ carries session-derived text into a tracked file.
       verify: AC's roadmap exists with these steps; after 6.2 the platform
       check covers AC's manifest and AC's suite carries a planted-token
       fixture per writer.
+- [ ] **2.7 Quarantine when the guard itself fails** (council 2026-12-02,
+      owner 2026-12-03): when the guard crashes, is missing or refuses nearly
+      everything, a product does not stop writing and does not write
+      unguarded. Writes are held in a local intake that Git ignores, never in a
+      tracked file or a shared store; the person sees that quarantine is on;
+      re-arming the guard runs it over every held entry before anything leaves
+      the intake. No setting switches the guard off. Applies to every product,
+      Space included.
+      verify: with the guard broken on purpose, a write lands only in the
+      intake, nothing reaches a tracked file or shared store, the person is
+      told; after repair a planted token in the intake is refused and clean
+      entries go through.
+- [ ] **2.8 Clip writers through the guard.** The clip ingest, OCR text of
+      image clips and every send (host, model, agent) pass the guard; a hit is
+      held in memory, never written, never sent. The interim pattern guard of
+      the clip roadmap (seeded from `NX:gui/src/redact.ts:9-14`) is replaced
+      by this guard when it lands (`inbox-2026-12-d/m5`).
+      verify: the shared fixture corpus copied from a password manager leaves
+      no byte in the clip store; guard removed → ingest refused.
 
-## Phase 3 — A cannot reach B
+## Phase 3 — A cannot reach B through the products
 
 - [ ] **3.1 Two-person test matrix** with two isolated homes and synthetic
       canaries per person (token, private note, mail subject): every product
-      alone and combined.
+      alone and combined, in three setups: separate machines, a project both
+      share (one remote), and one cloud host with separate accounts reached
+      through each person's own SSH tunnel.
       verify: B's canaries are in no output, file, log, Git object or search
       result reachable from A's home; each test has a positive control and
       goes red when its guard is removed.
@@ -205,11 +272,13 @@ carries session-derived text into a tracked file.
 
 ## Acceptance criteria
 
-- A planted credential reaches no store, generated file, log or Git object of
-  any product, each test with a positive control (Phase 2) (chat.txt:1077:
+- A planted credential in a format the detector recognises (the corpus of
+  2.1) reaches no store, generated file, log or Git object of any product, each test with a positive control (Phase 2) (chat.txt:1077:
   "geheim bleiben und nicht in das Gedächnis von AC, Space oder sonst was").
 - B's credentials, private notes and private messages are unreachable from
-  A's account through every product and combination (3.1) ("Mitarbeiter A darf
+  A's account through the products' interfaces, in every product, combination
+  and setup of 3.1 (separate machines, shared project, shared cloud host with
+  separate accounts); one shared operating-system account is out of scope (3.1) ("Mitarbeiter A darf
   nicht …").
 - Private, project, product and team knowledge each have one home per the
   class table; no store owned by a user or classed personal or secret sits on
@@ -236,7 +305,7 @@ carries session-derived text into a tracked file.
 | `road-to-one-harness-under-every-product.md` | the detector and corpus as a harness part (D4); Phase 8 mail text is session-derived (3.2) |
 | `road-to-a-memory-that-travels-with-its-owner.md` | Space's D9-D12 implement this roadmap's rules (2.5) |
 | `road-to-paid-that-takes-nothing-back.md` | D6 |
-| `road-to-agent-config-in-the-platform.md` | after 6.2, AC's registry becomes its manifest under 1.3 |
+| `road-to-agent-config-in-the-platform.md` | after 6.2, AC's registry becomes its manifest under 1.3 (step 1.5) |
 
 ## Risk register
 
@@ -244,6 +313,7 @@ carries session-derived text into a tracked file.
 |---|---|---|
 | A password without format or keyword passes | a credential in a store | values not stored where a name or type suffices; host push protection; D5 stated; rotation first |
 | The guard refuses honest text | people stop writing | 0.2 counts false positives first; per-line mark by a person; hits named |
+| The guard itself breaks | every write stops, or someone switches it off | quarantine to a local ignored intake, re-check on re-arm, no off switch (2.7) |
 | The guard slows hooks | every session pays | AC's step 2.6 measures; scan moves to consolidation, raw write stays in ignored intake |
 | Two engines drift | one passes what the other stops | D4; one corpus read by every test |
 | Manifests go stale | an undeclared store | 1.3 fails on an unnamed writer |
