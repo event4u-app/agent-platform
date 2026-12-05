@@ -117,7 +117,8 @@ function classOf(kind: Kind, value: string, source: TargetSource, file?: Environ
     const prodEntry = entries.find((e) => e.class === 'production');
     if (prodEntry) return { class: 'production', source, value, entry: prodEntry.name };
     if (isMarker(v, file)) return { class: 'production', source, value };
-    if (kind === 'host' && LOCAL_HOST.test(v)) return { class: 'local', source, value };
+    // A socket directory (`psql -h /var/run/postgresql`) is this machine.
+    if (kind === 'host' && (LOCAL_HOST.test(v) || v.startsWith('/'))) return { class: 'local', source, value };
     if (kind === 'name' && LOCAL_NAMES.has(v.toLowerCase())) return { class: 'local', source, value };
     if (entries.length) {
         const worst = entries.reduce((w, e) => (worstTarget([w.class, e.class]) === e.class ? e : w));
@@ -131,6 +132,41 @@ const hostOf = (value: string): string | null => {
     if (url) return url[1];
     return /^[\w.-]+$/.test(value) && value.includes('.') ? value : value === 'localhost' ? value : null;
 };
+
+/**
+ * The hosts a PostgreSQL connection string names: a URI (every host of a
+ * multi-host list, `?host=` / `?hostaddr=`, `?service=`) or a conninfo string
+ * (`host=`, `hostaddr=`, `service=`). A service is returned as `service=<name>`
+ * and a value holding a variable as itself: neither is resolvable from the
+ * line, so both resolve to `unknown` unless declared or marked production.
+ * No host named: the local socket (an empty list).
+ */
+export function postgresHosts(v: string): string[] {
+    if (v.includes('$')) return [v];
+    const hosts: string[] = [];
+    const uri = /^postgres(?:ql)?:\/\/(?:[^@/]*@)?([^/?#]*)[^?#]*(?:\?([^#]*))?/i.exec(v);
+    if (uri) {
+        for (const h of uri[1].split(',')) if (h) hosts.push(h.replace(/:\d+$/, ''));
+        for (const kv of (uri[2] ?? '').split('&')) {
+            const [k, val = ''] = kv.split('=');
+            let decoded = val;
+            try {
+                decoded = decodeURIComponent(val);
+            } catch {
+                // A broken escape stays as written: still a host, still unresolved.
+            }
+            if ((k === 'host' || k === 'hostaddr') && decoded) hosts.push(...decoded.split(','));
+            if (k === 'service' && decoded) hosts.push(`service=${decoded}`);
+        }
+        return hosts.filter(Boolean);
+    }
+    for (const m of v.matchAll(/(\w+)\s*=\s*('(?:[^'\\]|\\.)*'|\S*)/g)) {
+        const val = m[2].replace(/^'(.*)'$/, '$1');
+        if ((m[1] === 'host' || m[1] === 'hostaddr') && val) hosts.push(...val.split(','));
+        if (m[1] === 'service' && val) hosts.push(`service=${val}`);
+    }
+    return hosts.filter(Boolean);
+}
 
 /** NAME=value lines of an env file. */
 export function parseEnvFile(text: string): Record<string, string> {
@@ -146,15 +182,23 @@ function fromEnv(vars: Record<string, string>, source: TargetSource, file?: Envi
     const out: Candidate[] = [];
     for (const k of ENV_NAME_VARS) if (vars[k]) out.push(classOf('name', vars[k], source, file));
     for (const k of HOST_VARS) {
-        const h = vars[k] && hostOf(vars[k]);
-        if (h) out.push(classOf('host', h, source, file));
+        const v = vars[k];
+        if (!v) continue;
+        // A postgres URI or conninfo names its hosts (and a service) in more places than a plain URL; a variable is unresolved.
+        const hosts = /^postgres(ql)?:\/\//i.test(v) || /^\s*\w+\s*=/.test(v) || v.includes('$') ? postgresHosts(v) : [hostOf(v)].filter((h): h is string => Boolean(h));
+        for (const h of hosts) out.push(classOf('host', h, source, file));
     }
+    if (vars.PGSERVICE) out.push(classOf('host', `service=${vars.PGSERVICE}`, source, file));
+    if (vars.PGHOSTADDR) out.push(classOf('host', vars.PGHOSTADDR, source, file));
     if (vars.AWS_PROFILE) out.push(classOf('profile', vars.AWS_PROFILE, 'cloud-profile', file));
     if (vars.CLOUDSDK_CORE_PROJECT) out.push(classOf('profile', vars.CLOUDSDK_CORE_PROJECT, 'cloud-profile', file));
     if (vars.TF_WORKSPACE) out.push(classOf('workspace', vars.TF_WORKSPACE, 'workspace', file));
     if (vars.KUBE_CONTEXT) out.push(classOf('context', vars.KUBE_CONTEXT, 'cluster-context', file));
     return out;
 }
+
+/** The default kubeconfig: the one whose current context the host reads into `TargetFacts.clusterContext`. */
+export const isDefaultKubeconfig = (p: string): boolean => /^(~|\$HOME|\$\{HOME\})\/\.kube\/config$/.test(p);
 
 const pick = (group: Candidate[]): Candidate | null => (group.length ? group.reduce((w, c) => (worstTarget([w.class, c.class]) === c.class && c.class !== w.class ? c : w)) : null);
 
@@ -167,6 +211,9 @@ export function resolveTarget(signals: TargetSignals, file?: EnvironmentFile, fa
     const explicit: Candidate[] = [];
     for (const h of signals.hosts ?? []) explicit.push(classOf('host', h, 'host', file));
     if (signals.clusterContext) explicit.push(classOf('context', signals.clusterContext, 'cluster-context', file));
+    // A kubeconfig in front of a cluster command replaces the one the current context came from (as `--kubeconfig` does).
+    const kubeconfig = signals.cluster ? signals.env?.KUBECONFIG : undefined;
+    if (kubeconfig && !isDefaultKubeconfig(kubeconfig)) explicit.push(classOf('host', `kubeconfig=${kubeconfig}`, 'host', file));
     if (signals.cloudProfile) explicit.push(classOf('profile', signals.cloudProfile, 'cloud-profile', file));
     if (signals.workspace) explicit.push(classOf('workspace', signals.workspace, 'workspace', file));
     if (signals.envFlag && sensitive) explicit.push(classOf('name', signals.envFlag, 'flag', file));
@@ -175,7 +222,11 @@ export function resolveTarget(signals: TargetSignals, file?: EnvironmentFile, fa
         const text = facts.files?.[signals.envFileArg.replace(/^\.\//, '')];
         const inner = text === undefined ? [] : fromEnv(parseEnvFile(text), 'env-file', file);
         const suffix = /\.env\.([\w-]+)$/.exec(signals.envFileArg)?.[1];
-        explicit.push(named.class !== 'unknown' ? named : inner.length ? pick(inner)! : suffix ? classOf('name', suffix, 'env-file', file) : named);
+        // The file's contents are what the command reads: they count beside its declared name, the
+        // stricter wins (a production host inside a file declared development is production).
+        if (named.class !== 'unknown') explicit.push(named);
+        explicit.push(...inner);
+        if (named.class === 'unknown' && !inner.length) explicit.push(suffix ? classOf('name', suffix, 'env-file', file) : named);
     }
 
     const prefixed = sensitive ? fromEnv(signals.env ?? {}, 'env-prefix', file) : [];

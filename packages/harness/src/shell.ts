@@ -68,6 +68,11 @@ export function lex(command: string): Lexed {
             continue;
         }
         if (c === '\\') {
+            // A backslash-newline is a line continuation: bash removes both and joins the word.
+            if (next === '\n') {
+                i++;
+                continue;
+            }
             word += next ?? '';
             inWord = true;
             i++;
@@ -85,6 +90,10 @@ export function lex(command: string): Lexed {
             let j = i + 1;
             for (; j < command.length && command[j] !== '"'; j++) {
                 if (command[j] === '\\') {
+                    if (command[j + 1] === '\n') {
+                        j++;
+                        continue;
+                    }
                     word += command[++j] ?? '';
                     continue;
                 }

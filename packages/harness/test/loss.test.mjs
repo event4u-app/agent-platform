@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { classify, computeLoss, isLoss, validate } from "../src/index.ts";
+import { classify, classifyStatement, computeLoss, isLoss, validate } from "../src/index.ts";
 import { DEFAULT_CONTEXT } from "./fixtures/corpus.mjs";
 
 const NONE = { untracked: [], modified: [], orphanedCommits: [], stashEntries: 0, statement: null, planDestroy: 0, outward: false };
@@ -86,4 +86,30 @@ test("facts showing no loss never lower an unknown shape, a reserved path or a p
   assert.equal(classify({ tool: "Bash", input: { command: "frob" } }, { ...DEFAULT_CONTEXT, loss }).class, "C");
   assert.equal(classify({ tool: "Bash", input: { command: "rm .claude/settings.json" } }, { ...DEFAULT_CONTEXT, loss }).class, "R");
   assert.equal(classify({ tool: "Bash", input: { command: "git push --force origin main" } }, { ...DEFAULT_CONTEXT, loss }).class, "R");
+});
+
+// ---- cross-model review ----
+
+test("git's C-style quoted names are unquoted (octal UTF-8 bytes, escapes); an unparsable line is a loss, never a throw", () => {
+  assert.deepEqual(computeLoss({ status: ['?? "\\303\\274ber.txt"'] }).untracked, ["über.txt"]);
+  assert.deepEqual(computeLoss({ status: [' M "tab\\there \\"q\\" back\\\\slash"'] }).modified, ['tab\there "q" back\\slash']);
+  assert.deepEqual(computeLoss({ status: ['R  "\\303\\244.txt" -> "\\303\\266.txt"'] }).modified, ["ö.txt"]);
+  for (const line of ['?? "unterminated', '?? "bad\\q"', "garbage", "XY"]) {
+    let l;
+    assert.doesNotThrow(() => (l = computeLoss({ paths: ["src"], status: [line] })), line);
+    assert.ok(isLoss(l), `${line}: an unparsable line is an unknown loss`);
+  }
+  assert.deepEqual(computeLoss({ status: ["", "   "] }), NONE, "blank lines are nothing");
+});
+
+test("EXPLAIN ANALYZE runs its statement; a plain EXPLAIN does not", () => {
+  assert.equal(classifyStatement("EXPLAIN DELETE FROM users"), "read");
+  assert.equal(classifyStatement("EXPLAIN ANALYZE DELETE FROM users"), "destructive");
+  assert.equal(classifyStatement("explain analyse delete from users"), "destructive");
+  assert.equal(classifyStatement("EXPLAIN ANALYZE VERBOSE UPDATE users SET a = 1"), "destructive");
+  assert.equal(classifyStatement("EXPLAIN (ANALYZE, BUFFERS) DELETE FROM users"), "destructive");
+  assert.equal(classifyStatement("EXPLAIN (FORMAT JSON, ANALYZE true) INSERT INTO t VALUES (1)"), "write");
+  assert.equal(classifyStatement("EXPLAIN (ANALYZE false) DELETE FROM users"), "read");
+  assert.equal(classifyStatement("EXPLAIN (FORMAT JSON) DELETE FROM users"), "read");
+  assert.equal(classifyStatement("EXPLAIN ANALYZE SELECT 1"), "read");
 });

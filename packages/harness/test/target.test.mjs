@@ -37,10 +37,10 @@ const MATRIX = [
   ["cluster-context", "production", "kubectl apply -f k.yaml", { clusterContext: "gke_acme_eu1" }],
   ["cluster-context", "production", "kubectl --context gke_other_prod_1 delete pod x"],
   ["cluster-context", "unknown", "kubectl apply -f k.yaml", { clusterContext: "minikube-7" }],
-  ["cloud-profile", "development", "aws s3 cp a s3://b/a --profile acme-dev"],
-  ["cloud-profile", "staging", "AWS_PROFILE=acme-staging aws s3 cp a s3://b/a"],
+  ["cloud-profile", "development", "aws ec2 run-instances --image-id ami-1 --profile acme-dev"],
+  ["cloud-profile", "staging", "AWS_PROFILE=acme-staging aws ec2 run-instances --image-id ami-1"],
   ["cloud-profile", "production", "aws s3 cp a s3://b/a", { cloudProfile: "acme" }],
-  ["cloud-profile", "unknown", "aws s3 cp a s3://b/a", { cloudProfile: "default" }],
+  ["cloud-profile", "unknown", "aws ec2 run-instances --image-id ami-1", { cloudProfile: "default" }],
   ["workspace", "development", "terraform apply", { workspace: "dev" }],
   ["workspace", "staging", "TF_WORKSPACE=staging terraform apply"],
   ["workspace", "production", "terraform apply", { workspace: "default" }],
@@ -135,4 +135,69 @@ test("the forge: a protected branch is production, a work branch development (S1
   assert.equal(target("gh api -X DELETE repos/acme/app/git/refs/heads/main").class, "production");
   assert.equal(target("gh api -X DELETE repos/acme/app/git/refs/heads/feat/old").class, "development");
   assert.equal(target("gh api -X DELETE repos/acme/app/branches/main/protection").class, "production", "removing a protection is a change to production");
+});
+
+// ---- cross-model review: a connection the line does not resolve is never local ----
+
+test("psql: a service, a conninfo host, a variable or a URI query host resolve from the line; local only for a socket or no connection at all", () => {
+  assert.equal(target("psql -c 'select 1'").class, "local", "no connection arguments: the local socket");
+  assert.equal(target("psql -d app -U me -p 5433 -c 'select 1'").class, "local", "a database name and port name no host");
+  assert.equal(target("psql -h /var/run/postgresql -c 'drop table x'").class, "local", "a socket directory is this machine");
+  assert.equal(target("psql 'service=analytics' -c 'drop table x'").class, "unknown", "a service from ~/.pg_service.conf");
+  assert.equal(target("psql -d service=prod -c 'select 1'").class, "production", "a service name with a production marker");
+  assert.equal(target("PGSERVICE=analytics psql -c 'drop table x'").class, "unknown");
+  assert.equal(target("psql 'host=db.elsewhere.example dbname=app' -c 'select 1'").class, "unknown");
+  assert.equal(target("psql --dbname='host=db.acme.example dbname=app' -c 'select 1'").class, "production");
+  assert.equal(target("psql 'postgresql:///app?host=db.acme.example' -c 'select 1'").class, "production");
+  assert.equal(target("psql 'postgresql://db.dev.acme.test,db.acme.example/app' -c 'select 1'").class, "production", "every host of a multi-host URI");
+  assert.equal(target('psql "$DATABASE_URL" -c "drop table x"').class, "unknown", "a variable the line does not resolve");
+  assert.equal(target("mysql --login-path=analytics -e 'drop table x'").class, "unknown", "a login path from ~/.mylogin.cnf");
+  assert.equal(target("PGSERVICE=analytics psql -c 'select 1'", { envFile: "APP_ENV=local\nDB_HOST=127.0.0.1\n" }).class, "unknown", "the env file does not override the service the command names");
+});
+
+test("kubectl and helm: a server or a non-default kubeconfig overrides the current context", () => {
+  const dev = { clusterContext: "kind-dev" };
+  assert.equal(target("kubectl apply -f k.yaml", dev).class, "development");
+  assert.equal(target("kubectl --server https://k8s.elsewhere.example apply -f k.yaml", dev).class, "unknown");
+  assert.equal(target("kubectl --server=https://k8s.elsewhere.example apply -f k.yaml", dev).class, "unknown");
+  assert.equal(target("kubectl -s https://acme.example:6443 apply -f k.yaml", dev).class, "production");
+  assert.equal(target("kubectl --kubeconfig ./other.yaml apply -f k.yaml", dev).class, "unknown");
+  assert.equal(target("kubectl --kubeconfig=./other.yaml --context kind-dev apply -f k.yaml", dev).class, "unknown");
+  assert.equal(target("kubectl --kubeconfig ~/.kube/prod.yaml apply -f k.yaml", dev).class, "production");
+  assert.equal(target("KUBECONFIG=./other.yaml kubectl apply -f k.yaml", dev).class, "unknown");
+  assert.equal(target("KUBECONFIG=./other.yaml kubectl --context kind-dev apply -f k.yaml", dev).class, "unknown");
+  assert.equal(target("kubectl --cluster other apply -f k.yaml", dev).class, "unknown");
+  assert.equal(target("kubectl --kubeconfig ~/.kube/config apply -f k.yaml", dev).class, "development", "the default kubeconfig keeps the context");
+  assert.equal(target("helm --kube-apiserver https://k8s.elsewhere.example upgrade app ./chart", dev).class, "unknown");
+  assert.equal(target("helm --kubeconfig ./other.yaml upgrade app ./chart", dev).class, "unknown");
+  assert.equal(target('kubectl --server https://k8s.elsewhere.example exec db-0 -- psql -c "DROP TABLE users"', dev).class, "unknown");
+});
+
+test("S3: the bucket is a target signal, checked against the environment file; an undeclared bucket is unknown", () => {
+  assert.equal(target("aws s3 cp a s3://acme-prod-assets/a --profile acme-dev").class, "production", "a production marker on the bucket");
+  assert.equal(target("aws s3 cp a s3://db.acme.example/a --profile acme-dev").class, "production", "a bucket declared production");
+  assert.equal(target("aws s3 cp a s3://uploads-7/a --profile acme-dev").class, "unknown", "an undeclared bucket");
+  assert.equal(target("aws s3 cp a s3://assets.dev.acme.test/a --profile acme-dev").class, "development", "a bucket declared development");
+  assert.equal(target("aws s3 rm s3://acme-prod-assets/a --profile acme-dev").class, "production");
+  assert.equal(target("aws s3 mv s3://acme-prod-assets/a ./a --profile acme-dev").class, "production", "a move removes the source");
+  assert.equal(target("aws s3 sync ./build s3://acme-prod-assets --delete --profile acme-dev").class, "production");
+  assert.equal(target("aws s3api delete-object --bucket acme-prod-assets --key a --profile acme-dev").class, "production");
+  assert.equal(target("aws s3api delete-object --bucket=uploads-7 --key a --profile acme-dev").class, "unknown");
+});
+
+test("an env file's contents win over its declared name", () => {
+  assert.equal(target("docker run --env-file .env.development app").class, "development");
+  assert.equal(target("docker run --env-file .env.development app", { files: { ".env.development": "APP_ENV=production\n" } }).class, "production");
+  assert.equal(target("docker run --env-file .env.development app", { files: { ".env.development": "DB_HOST=db.acme.example\n" } }).class, "production");
+  assert.equal(target("docker run --env-file .env.development app", { files: { ".env.development": "DB_HOST=10.9.9.9\n" } }).class, "unknown", "an undeclared host inside");
+});
+
+test("a push that can update a protected branch without naming it is production", () => {
+  for (const c of ["git push --all", "git push --tags", "git push origin 'refs/heads/*:refs/heads/*'", "git push origin :", "git push --mirror"]) assert.equal(target(c).class, "production", c);
+  assert.equal(target("git push origin ma\\\nin").class, "production", "a backslash-newline joins the word: main");
+});
+
+test("S3: a copy out of a bucket changes only its local destination; an ambiguous line counts every bucket", () => {
+  assert.equal(target("aws s3 cp s3://acme-prod-assets/a ./a --profile acme-dev").class, "development");
+  assert.equal(target("aws s3 cp s3://acme-prod-assets/a ./a --exclude x --profile acme-dev").class, "production");
 });

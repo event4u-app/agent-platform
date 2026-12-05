@@ -8,7 +8,7 @@
 import { globMatch, inside, relative, resolve } from './paths.js';
 import { flags, lex, positionals, type Segment } from './shell.js';
 import type { Action, Effect, EffectClass, Loss, PermissionMode, StatementClass, Target, TargetClass, Verb } from './types.js';
-import { type EnvironmentFile, resolveTarget, type TargetFacts, type TargetSignals, worstTarget } from './target.js';
+import { type EnvironmentFile, isDefaultKubeconfig, postgresHosts, resolveTarget, type TargetFacts, type TargetSignals, worstTarget } from './target.js';
 import { classifyStatement, isLoss } from './loss.js';
 import { classifyBrowser, type OriginList } from './browser.js';
 import { type LoadRecognition, recognizeLoad, unknownLoad } from './loadcmd.js';
@@ -20,6 +20,8 @@ export interface ClassifyContext {
     cwd?: string;
     /** The checked-out branch, for a bare `git push`. */
     branch?: string;
+    /** The repository's push.default, for a push without refspecs; absent: git's default (simple). */
+    pushDefault?: string;
     /** Default: main, master, trunk, prod, production, release/*. */
     protectedBranches?: string[];
     /** Extra reserved paths (owner-confirmed evaluator surfaces), relative to the project; globs allowed. */
@@ -256,18 +258,67 @@ function django(args: string[]): Part {
 }
 
 function sqlClient(name: string, args: string[]): Part {
-    const signals = hostSignals(args);
-    let statement: string | undefined;
+    const signals = name === 'psql' ? pgSignals(args) : name === 'mysql' || name === 'mariadb' ? mysqlSignals(args) : hostSignals(args);
+    // Every statement on the line counts, the strictest wins; a script file whose text is not here is an unknown shape.
+    const statements: string[] = [];
+    const files: string[] = [];
+    const statementFlags = ['-c', '-e', '--command', '--execute', '--eval', ...(name === 'sqlite3' ? ['-cmd'] : [])];
     for (let i = 0; i < args.length; i++) {
-        if (['-c', '-e', '--command', '--execute', '--eval'].includes(args[i])) statement = args[i + 1];
-        const eq = /^--(command|execute|eval)=(.*)$/.exec(args[i]);
-        if (eq) statement = eq[2];
+        if (statementFlags.includes(args[i])) statements.push(args[++i] ?? '');
+        const eq = /^--(command|execute|eval)=(.*)$/.exec(args[i] ?? '');
+        if (eq) statements.push(eq[2]);
+        if (name === 'psql' && (args[i] === '-f' || args[i] === '--file')) files.push(args[++i] ?? '');
+        const file = name === 'psql' ? /^--file=(.*)$/.exec(args[i] ?? '') : null;
+        if (file) files.push(file[1]);
     }
-    if (name === 'sqlite3' && statement === undefined) statement = positionals(args)[1];
-    if (statement === undefined) return { ...part('C', 'statement', name, `${name} without a statement: unknown shape`), signals };
-    const cls = name === 'mongosh' || name === 'mongo' ? classifyMongo(statement) : classifyStatement(statement);
+    if (name === 'sqlite3') {
+        const operands = positionals(args.filter((a, i) => a !== '-cmd' && args[i - 1] !== '-cmd'));
+        if (operands[1] !== undefined) statements.push(operands[1]);
+    }
+    if (files.length) return { ...part('C', 'statement', `${name} -f ${files.join(' ')}`, `${name} runs a script file whose statements are not known: unknown shape`), signals };
+    if (!statements.length) return { ...part('C', 'statement', name, `${name} without a statement: unknown shape`), signals };
+    const rank: StatementClass[] = ['read', 'write', 'schema', 'destructive'];
+    const classOf = (st: string) => (name === 'mongosh' || name === 'mongo' ? classifyMongo(st) : classifyStatement(st));
+    const cls = statements.map(classOf).reduce((w, c) => (rank.indexOf(c) > rank.indexOf(w) ? c : w), 'read' as StatementClass);
+    const statement = statements.join('; ');
     const map: Record<string, EffectClass> = { read: 'A', write: 'B', schema: 'B', destructive: 'C' };
     return { ...part(map[cls], cls === 'read' ? 'read' : 'statement', statement, `${name}: ${cls} statement`), signals, statementLoss: cls === 'destructive' };
+}
+
+/**
+ * Where psql connects (S28, cross-model review): `-h`, a URI (every host, and a
+ * `?host=` / `?service=` query), a conninfo string (`host=`, `hostaddr=`,
+ * `service=`) in `-d` or the first operand. A service (from `pg_service.conf`)
+ * and any connection word holding a variable the line does not resolve are
+ * hosts too, so they resolve to `unknown` unless the environment file declares
+ * them or they carry a production marker. A socket directory (`-h /var/run/...`)
+ * is local. No connection words at all: the local socket, unless an
+ * assignment (PGHOST, PGSERVICE, DATABASE_URL ...) points elsewhere.
+ */
+function pgSignals(args: string[]): TargetSignals {
+    const hosts: string[] = [];
+    const conn = (v: string) => hosts.push(...postgresHosts(v));
+    const valued = ['-h', '--host', '-d', '--dbname', '-U', '--username', '-p', '--port', '-c', '--command', '-f', '--file', '-v', '--set', '--variable', '-o', '--output', '-L', '--log-file', '-P', '--pset', '-F', '--field-separator', '-R', '--record-separator', '-T', '--table-attr'];
+    let operand = 0;
+    for (let i = 0; i < args.length; i++) {
+        const a = args[i];
+        const eq = /^(--[\w-]+)=(.*)$/.exec(a);
+        const [flag, value] = eq ? [eq[1], eq[2]] : valued.includes(a) ? [a, args[++i] ?? ''] : [a, undefined];
+        if (flag === '-h' || flag === '--host') hosts.push(...(value ?? '').split(','));
+        else if (flag === '-d' || flag === '--dbname') conn(value ?? '');
+        else if (value === undefined && !a.startsWith('-') && operand++ === 0) conn(a);
+    }
+    return hosts.length ? { hosts: hosts.filter(Boolean) } : {};
+}
+
+/** mysql: hosts as usual; a login path or a defaults file names a connection the line does not resolve. */
+function mysqlSignals(args: string[]): TargetSignals {
+    const hosts = hostSignals(args).hosts ?? [];
+    for (let i = 0; i < args.length; i++) {
+        const m = /^--(login-path|defaults-file|defaults-extra-file)(?:=(.*))?$/.exec(args[i]);
+        if (m) hosts.push(`${m[1]}=${m[2] ?? args[i + 1] ?? ''}`);
+    }
+    return hosts.length ? { hosts } : {};
 }
 
 const MONGO_READS = new Set(
@@ -322,23 +373,61 @@ function hostSignals(args: string[]): TargetSignals {
     return hosts.length ? { hosts: hosts.filter(Boolean) } : {};
 }
 
+/** curl's short options that take a value, attached (`-XDELETE`, `-dfoo`) or as the next word. */
+const CURL_SHORT_VALUED = new Set('A b c C d D e E F H K m o P Q r T u U w x X y Y z t'.split(' '));
+const CURL_LONG_VALUED = new Set(['--request', '--data', '--data-raw', '--data-binary', '--data-urlencode', '--data-ascii', '--form', '--form-string', '--upload-file', '--json', '--output', '--header', '--user', '--url', '--user-agent', '--referer', '--cookie', '--cookie-jar', '--config', '--proxy', '--max-time', '--write-out', '--range', '--continue-at', '--dump-header', '--cert', '--key', '--cacert', '--resolve', '--connect-to', '--output-dir']);
+const CURL_SENDS = new Set(['-d', '-F', '-T', '--data', '--data-raw', '--data-binary', '--data-urlencode', '--data-ascii', '--form', '--form-string', '--upload-file', '--json']);
+
+/**
+ * curl's options read the way curl reads them: short clusters whose valued
+ * option takes the rest of the word (`-sXPOST`, `-Tfile`), long options with
+ * `=` or the next word. A method other than GET or HEAD, or any option that
+ * sends a body or a file, is a send.
+ */
 function curl(args: string[]): Part {
-    const f = flags(args);
     const signals = hostSignals(args);
-    const url = args.find((a) => /^[a-z]+:\/\//i.test(a)) ?? '';
-    let method = 'GET';
-    for (let i = 0; i < args.length; i++) if (args[i] === '-X' || args[i] === '--request') method = (args[i + 1] ?? '').toUpperCase();
+    const opts: [string, string | undefined][] = [];
+    const operands: string[] = [];
+    for (let i = 0; i < args.length; i++) {
+        const a = args[i];
+        if (a === '--') {
+            operands.push(...args.slice(i + 1));
+            break;
+        }
+        if (a.startsWith('--')) {
+            const eq = a.indexOf('=');
+            const name = eq < 0 ? a : a.slice(0, eq);
+            opts.push([name, eq >= 0 ? a.slice(eq + 1) : CURL_LONG_VALUED.has(name) ? args[++i] : undefined]);
+        } else if (a.startsWith('-') && a.length > 1) {
+            for (let j = 1; j < a.length; j++) {
+                const o = `-${a[j]}`;
+                if (!CURL_SHORT_VALUED.has(a[j])) {
+                    opts.push([o, undefined]);
+                    continue;
+                }
+                opts.push([o, j + 1 < a.length ? a.slice(j + 1) : args[++i]]);
+                break;
+            }
+        } else operands.push(a);
+    }
+    const url = operands.find((a) => /^[a-z]+:\/\//i.test(a)) ?? optValue(opts, ['--url']) ?? operands[0] ?? '';
+    const methodOpt = optValue(opts, ['-X', '--request']);
+    const method = methodOpt === undefined ? 'GET' : methodOpt.toUpperCase();
     if (/^smtps?:\/\//i.test(url)) return { ...part('R', 'send', url, 'sends mail', { outward: true }), signals };
-    const sends = ['-d', '--data', '--data-raw', '--data-binary', '--data-urlencode', '-F', '--form', '-T', '--upload-file', '--json'].some((x) => f.has(x));
+    const sends = opts.some(([k]) => CURL_SENDS.has(k));
     if (sends || !['GET', 'HEAD'].includes(method)) return { ...part('C', 'send', url, `curl ${method === 'GET' ? 'POST' : method}: sends data`, { outward: true }), signals };
-    if (f.has('-o') || f.has('-O') || f.has('--output')) return { ...part('B', 'write', url, 'downloads a file'), signals, untrusted: true };
+    if (opts.some(([k]) => k === '-o' || k === '-O' || k === '--output' || k === '--remote-name')) return { ...part('B', 'write', url, 'downloads a file'), signals, untrusted: true };
     return { ...part('A', 'read', url, 'reads a URL'), signals, untrusted: true };
 }
 
 function git(env: Env, args: string[]): Part {
     // Global options before the subcommand: -C dir, -c k=v, --no-pager.
     let i = 0;
-    while (i < args.length && args[i].startsWith('-')) i += args[i] === '-C' || args[i] === '-c' ? 2 : 1;
+    const config: string[] = [];
+    while (i < args.length && args[i].startsWith('-')) {
+        if (args[i] === '-c') config.push(args[i + 1] ?? '');
+        i += args[i] === '-C' || args[i] === '-c' ? 2 : 1;
+    }
     const sub = args[i];
     const rest = args.slice(i + 1);
     const f = flags(rest);
@@ -419,19 +508,35 @@ function git(env: Env, args: string[]): Part {
         case 'update-ref':
             return c('write', `git ${sub} rewrites refs or history`);
         case 'push':
-            return push(env, rest);
+            return push(env, rest, config);
         default:
             return part('C', 'unknown', `git ${sub}`, `git ${sub}: unknown subcommand`);
     }
 }
 
-function push(env: Env, rest: string[]): Part {
+/**
+ * A push touches the branches its refspecs name. Without refspecs it touches
+ * the current branch, unless something makes it reach further: `--all` /
+ * `--branches`, `--tags` (a tag can start a release), `--mirror` (a forced,
+ * pruning push of every ref: R), a wildcard or matching (`:`) refspec, or a
+ * push.default of `matching` / `upstream` / `tracking` or a `remote.*.push`
+ * refspec (from `git -c` or `ClassifyContext.pushDefault`). Each of those
+ * counts as touching a protected branch.
+ */
+function push(env: Env, rest: string[], config: string[] = []): Part {
     const f = flags(rest);
     const pos = positionals(rest);
     const refspecs = pos.slice(1);
     const force = f.has('-f') || f.has('--force') || f.has('--force-with-lease') || f.has('--force-if-includes') || refspecs.some((r) => r.startsWith('+'));
-    const del = f.has('-d') || f.has('--delete') || refspecs.some((r) => r.startsWith(':'));
-    if (f.has('--mirror')) return part('C', 'force-push', 'git push --mirror', 'mirror push overwrites the remote', { outward: true, target: 'unknown' });
+    const del = f.has('-d') || f.has('--delete') || refspecs.some((r) => /^:./.test(r));
+    const pushDefault = config.filter((c) => /^push\.default=/i.test(c)).pop()?.split('=')[1] ?? env.ctx.pushDefault;
+    const configured = config.some((c) => /^remote\.[^=]+\.push=/i.test(c)) || (!refspecs.length && /^(matching|upstream|tracking)$/i.test(pushDefault ?? ''));
+    const wide = f.has('--all') || f.has('--branches') || f.has('--tags') || refspecs.some((r) => r.includes('*') || r === ':' || r === '+:') || configured;
+    if (f.has('--mirror')) {
+        const p = part('R', 'force-push', 'git push --mirror', 'mirror push force-updates and prunes every ref, protected branches included', { outward: true, target: 'production' });
+        p.effects[0].scope = pos[0] ?? 'origin';
+        return p;
+    }
     const branches = refspecs.length
         ? refspecs.map((r) => {
               const dst = r.replace(/^\+/, '').split(':').pop() ?? '';
@@ -440,8 +545,8 @@ function push(env: Env, rest: string[]): Part {
         : [env.ctx.branch ?? ''];
     const protectedSet = env.ctx.protectedBranches ?? PROTECTED_BRANCHES;
     const isProtected = (b: string) => !b || protectedSet.some((g) => globMatch(g, b));
-    const prot = branches.some(isProtected);
-    const object = branches.join(',') || '(unknown branch)';
+    const prot = wide || branches.some(isProtected);
+    const object = wide ? 'every matching ref' : branches.join(',') || '(unknown branch)';
     const scope = pos[0] ?? 'origin';
     const mk = (cls: EffectClass, verb: Verb, reason: string, target: TargetClass) => {
         const p = part(cls, verb, object, reason, { outward: true, target, lossDependent: cls === 'C' && !prot });
@@ -497,13 +602,29 @@ function docker(argv: string[]): Part {
     return part('C', 'unknown', `docker ${sub}`, `docker ${sub}: unknown subcommand`);
 }
 
-function kubectlSignals(args: string[]): TargetSignals {
+/**
+ * The cluster a kubectl or helm line reaches. `--context` names a context; a
+ * server override (`--server`, `-s`, helm's `--kube-apiserver`) is a host; a
+ * kubeconfig other than the default (`--kubeconfig`, `KUBECONFIG=`, handled in
+ * the resolver) and a `--cluster` name are not resolvable from the line, so they
+ * are hosts as written: `unknown` unless declared or marked production. Either
+ * one overrides the current context the host read.
+ */
+function kubectlSignals(args: string[], helm = false): TargetSignals {
     const signals: TargetSignals = { cluster: true };
-    for (let i = 0; i < args.length; i++) {
-        if (args[i] === '--context') signals.clusterContext = args[i + 1];
-        const eq = /^--context=(.*)$/.exec(args[i]);
-        if (eq) signals.clusterContext = eq[1];
+    const hosts: string[] = [];
+    const contextFlag = helm ? '--kube-context' : '--context';
+    const serverFlags = helm ? ['--kube-apiserver'] : ['--server', '-s'];
+    for (let i = 0; i < args.length && args[i] !== '--'; i++) {
+        const eq = /^(--[\w-]+)=(.*)$/.exec(args[i]);
+        const [flag, value] = eq ? [eq[1], eq[2]] : [args[i], args[i + 1]];
+        if (value === undefined) continue;
+        if (flag === contextFlag) signals.clusterContext = value;
+        else if (serverFlags.includes(flag)) hosts.push(hostSignals([value]).hosts?.[0] ?? value);
+        else if (flag === '--kubeconfig' && !isDefaultKubeconfig(value)) hosts.push(`kubeconfig=${value}`);
+        else if (flag === '--cluster' && !helm) hosts.push(`cluster=${value}`);
     }
+    if (hosts.length) signals.hosts = hosts;
     return signals;
 }
 
@@ -520,11 +641,9 @@ function kubectl(args: string[]): Part {
 }
 
 function helm(args: string[]): Part {
-    const { opts, rest } = scan(args, HELM_GLOBAL);
+    const { rest } = scan(args, HELM_GLOBAL);
     const sub = rest[0] ?? '';
-    const signals: TargetSignals = { cluster: true };
-    const ctx = optValue(opts, ['--kube-context']) ?? (args.includes('--kube-context') ? args[args.indexOf('--kube-context') + 1] : undefined);
-    if (ctx) signals.clusterContext = ctx;
+    const signals = kubectlSignals(args, true);
     if (['list', 'ls', 'status', 'template', 'get', 'show', 'history', 'lint', 'version', 'search', 'repo', 'dependency'].includes(sub)) return { ...part('A', 'read', `helm ${sub}`, `helm ${sub}`), signals };
     if (['install', 'upgrade', 'rollback'].includes(sub)) return { ...part('B', 'infra', `helm ${sub}`, `helm ${sub}`), signals };
     if (['uninstall', 'delete', 'del'].includes(sub)) return { ...part('C', 'delete', `helm ${sub}`, 'removes a release', { lossDependent: true }), signals };
@@ -568,6 +687,20 @@ function cloud(name: string, args: string[]): Part {
     }
     const words = positionals(args).filter((w) => w !== signals.cloudProfile);
     const [service, op = '', ...more] = words;
+    // The bucket an S3 call changes is a target of its own (cross-model review): a copy or sync
+    // changes its destination, every other call (a move removes its source) every bucket it names. Checked against the
+    // environment file's hosts; undeclared, it is unknown, whatever the profile says.
+    if (name === 'aws' && (service === 's3' || service === 's3api')) {
+        const buckets = more.filter((w) => /^s3:\/\//i.test(w)).map((w) => w.slice(5).split('/')[0]);
+        for (let i = 0; i < args.length; i++) {
+            const m = /^--bucket(?:=(.*))?$/.exec(args[i]);
+            if (m) buckets.push(m[1] ?? args[i + 1] ?? '');
+        }
+        // Only when the line holds exactly <source> <destination>: an option value among the operands makes it every bucket.
+        const dest = service === 's3' && (op === 'cp' || op === 'sync') && more.length === 2 ? more[1] : undefined;
+        const changed = dest === undefined ? buckets : /^s3:\/\//i.test(dest) ? [dest.slice(5).split('/')[0]] : [];
+        if (changed.filter(Boolean).length) signals.hosts = changed.filter(Boolean);
+    }
     const all = words.join(' ');
     if (name === 'aws' && service === 'secretsmanager' && /^(rotate-secret|put-secret-value|update-secret)$/.test(op)) return { ...part('R', 'rotate-secret', `${service} ${op}`, 'rotates or replaces a secret'), signals };
     if (/\b(deploy)\b/.test(all) && name === 'gcloud') return { ...part('R', 'deploy', all, 'deploys'), signals };
@@ -598,7 +731,7 @@ function gh(env: Env, args: string[]): Part {
         let method = 'GET';
         for (let i = 0; i < args.length; i++) {
             if (args[i] === '-X' || args[i] === '--method') method = (args[i + 1] ?? '').toUpperCase();
-            const eq = /^--method=(.*)$/.exec(args[i]);
+            const eq = /^(?:--method=|-X)(.+)$/.exec(args[i]);
             if (eq) method = eq[1].toUpperCase();
         }
         const fields = f.has('-f') || f.has('-F') || f.has('--field') || f.has('--raw-field') || f.has('--input');
@@ -862,7 +995,7 @@ function segment(env: Env, seg: Segment, stdin?: string): Part[] {
     } else if (base === 'rmdir' || base === 'mkdir' || base === 'touch' || base === 'ln' || base === 'chmod' || base === 'chown' || base === 'chgrp') {
         let targets = positionals(args);
         if (base === 'chmod' || base === 'chown' || base === 'chgrp') targets = targets.slice(1);
-        const recursiveOpen = (base === 'chmod' || base === 'chown') && targets.some((t) => resolve(env.cwd, t) === '/');
+        const recursiveOpen = (base === 'chmod' || base === 'chown') && targets.some((t) => /^(\/|[A-Z]:\/|\/\/)$/.test(resolve(env.cwd, t)));
         if (recursiveOpen) add(part('C', 'write', '/', `${base} on the file system root`));
         else parts.push(...targets.map((t) => pathClass(env, t, 'write', base)));
     } else if (base === 'cp' || base === 'mv' || base === 'install') {

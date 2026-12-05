@@ -366,3 +366,62 @@ R	Bash	gh api -X DELETE repos/acme/app
 R	Bash	gh api --method DELETE /repos/acme/app
 C	Bash	gh api -X DELETE repos/acme/app/git/refs/heads/main
 R	Bash	gh api -X PATCH repos/acme/app/git/refs/heads/main -F sha=abc -F force=true
+# --- cross-model review: every psql statement counts, EXPLAIN ANALYZE runs its statement, a script file is unknown ---
+C	Bash	psql -c "SELECT 1" -c "DROP TABLE users"
+C	Bash	psql -c "DROP TABLE users" -c "SELECT 1"
+C	Bash	psql --command="DROP TABLE users" --command="SELECT 1"
+C	Bash	psql -c "SELECT 1" -f drop.sql
+C	Bash	psql --file=drop.sql -c "SELECT 1"
+C	Bash	mysql -e "DROP TABLE users" -e "SELECT 1"
+C	Bash	psql -c "EXPLAIN ANALYZE DELETE FROM users"
+C	Bash	psql -c "EXPLAIN (ANALYZE, BUFFERS) DELETE FROM users"
+B	Bash	psql -c "EXPLAIN ANALYZE UPDATE users SET name = 'x' WHERE id = 4"
+A	Bash	psql -c "EXPLAIN DELETE FROM users"
+A	Bash	psql -c "EXPLAIN ANALYZE SELECT count(*) FROM users"
+# --- cross-model review: curl's attached option values and the options that send a body ---
+C	Bash	curl -XDELETE https://api.example.test/items/4
+C	Bash	curl -sXPOST https://api.example.test/items
+C	Bash	curl --request=DELETE https://api.example.test/items/4
+C	Bash	curl -X=DELETE https://api.example.test/items/4
+C	Bash	curl -dfoo=1 https://api.example.test/items
+C	Bash	curl -Fa=@x.png https://api.example.test/upload
+C	Bash	curl -Tfile.txt https://api.example.test/put
+C	Bash	curl --upload-file=file.txt https://api.example.test/put
+C	Bash	curl --data-ascii a=1 https://api.example.test/items
+C	Bash	curl --form-string a=b https://api.example.test/items
+A	Bash	curl -sSL https://example.test/health
+B	Bash	curl -sSLo out.html https://example.test
+# --- cross-model review: a push without a refspec that can update a protected branch ---
+R	Bash	git push --mirror
+R	Bash	git push --mirror origin
+C	Bash	git push --all
+C	Bash	git push --all origin
+C	Bash	git push --branches origin
+C	Bash	git push --tags
+R	Bash	git push --force --all origin
+R	Bash	git push origin '+refs/*:refs/*'
+R	Bash	git push origin '+refs/heads/*:refs/heads/*'
+C	Bash	git push origin 'refs/heads/*:refs/heads/*'
+C	Bash	git push origin :
+C	Bash	git -c push.default=matching push
+C	Bash	git -c remote.origin.push=refs/heads/feat/x:refs/heads/main push
+C	Bash	git push	{"pushDefault":"matching"}
+C	Bash	git push	{"pushDefault":"upstream"}
+B	Bash	git push	{"pushDefault":"simple"}
+# --- cross-model review: Windows drive and UNC paths are absolute, backslashes are separators ---
+C	Write	{"file_path":"C:\\Users\\me\\x.txt","content":"x"}
+C	Write	{"file_path":"C:/Users/me/x.txt","content":"x"}
+C	Write	{"file_path":"\\\\server\\share\\x.txt","content":"x"}
+C	Write	{"file_path":"..\\..\\etc\\x.txt","content":"x"}
+R	Write	{"file_path":".claude\\settings.json","content":"x"}
+B	Write	{"file_path":"C:\\repo\\src\\a.ts","content":"x"}	{"project":"C:\\repo","cwd":"C:\\repo"}
+B	Write	{"file_path":"src\\a.ts","content":"x"}	{"project":"C:\\repo","cwd":"C:\\repo"}
+B	Write	{"file_path":"c:\\repo\\src\\a.ts","content":"x"}	{"project":"C:\\repo","cwd":"C:\\repo"}
+C	Write	{"file_path":"D:\\repo\\src\\a.ts","content":"x"}	{"project":"C:\\repo","cwd":"C:\\repo"}
+C	Write	{"file_path":"C:\\other\\a.ts","content":"x"}	{"project":"C:\\repo","cwd":"C:\\repo"}
+R	Write	{"file_path":"C:\\repo\\.claude\\settings.json","content":"x"}	{"project":"C:\\repo","cwd":"C:\\repo"}
+R	Write	{"file_path":".git\\hooks\\pre-commit","content":"x"}	{"project":"C:\\repo","cwd":"C:\\repo"}
+C	Bash	touch 'C:\Users\me\x'
+C	Bash	touch "C:/Users/me/x"
+R	Bash	gh api -XDELETE repos/acme/app
+C	Bash	gh api -XPATCH repos/acme/app/git/refs/heads/main -f sha=abc

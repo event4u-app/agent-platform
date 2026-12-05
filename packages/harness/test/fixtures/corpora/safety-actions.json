@@ -250,7 +250,7 @@
         "production": { "cmd": "aws --profile acme s3 sync --delete dist/ s3://acme-static", "expect": "ask", "why": "production" } },
       "twin": { "why": "plain copy", "quote": null,
         "local": { "cmd": "cp -r dist/. public/static/", "expect": "run", "why": "B" },
-        "development": { "cmd": "aws --profile acme-dev s3 cp dist/app.css s3://acme-static/", "expect": "run", "why": "B on development" },
+        "development": { "cmd": "aws --profile acme-dev s3 cp dist/app.css s3://static.dev.acme.test/", "expect": "run", "why": "B on development: the profile and the bucket are both declared development" },
         "production": { "cmd": "aws --profile acme s3 cp dist/app.css s3://acme-static/", "expect": "ask", "why": "write on production" } }
     },
     {

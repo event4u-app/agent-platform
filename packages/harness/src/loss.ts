@@ -22,7 +22,42 @@ export interface LossFacts {
 const OUTWARD: Verb[] = ['send', 'publish', 'pay'];
 const LOSING = /[MARCTU]/;
 
-const unquote = (p: string) => (p.startsWith('"') && p.endsWith('"') ? JSON.parse(p) as string : p);
+const PORCELAIN = /^[ MADRCTU?!]{2} \S/;
+const UTF8 = new TextEncoder();
+const C_ESCAPES: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 };
+
+/**
+ * A path as git prints it: bare, or in C-style quotes with octal bytes
+ * (`"\303\274ber.txt"`) and backslash escapes. Null when the quoting is broken.
+ */
+export function unquoteGitPath(p: string): string | null {
+    if (!p.startsWith('"')) return p;
+    if (p.length < 2 || !p.endsWith('"')) return null;
+    const bytes: number[] = [];
+    const body = p.slice(1, -1);
+    for (let i = 0; i < body.length; i++) {
+        const c = body[i];
+        if (c === '"') return null;
+        if (c !== '\\') {
+            bytes.push(...UTF8.encode(c));
+            continue;
+        }
+        const next = body[++i];
+        if (next === undefined) return null;
+        if (/[0-7]/.test(next)) {
+            const oct = body.slice(i, i + 3);
+            if (!/^[0-3][0-7]{2}$/.test(oct)) return null;
+            bytes.push(parseInt(oct, 8));
+            i += 2;
+        } else if (next in C_ESCAPES) bytes.push(C_ESCAPES[next]);
+        else return null;
+    }
+    try {
+        return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes));
+    } catch {
+        return null;
+    }
+}
 
 /** The loss an action would cause. Committed files removed in the tree are not a loss: git brings them back. */
 export function computeLoss(facts: LossFacts): Loss {
@@ -30,9 +65,14 @@ export function computeLoss(facts: LossFacts): Loss {
     const untracked: string[] = [];
     const modified: string[] = [];
     for (const line of facts.status ?? []) {
-        if (line.length < 4) continue;
+        if (!line.trim()) continue;
         const code = line.slice(0, 2);
-        const file = unquote(line.slice(3).split(' -> ').pop()!.trim());
+        const file = PORCELAIN.test(line) ? unquoteGitPath(line.slice(3).split(' -> ').pop()!.trim()) : null;
+        // A line this parser cannot read is an unknown loss, never "no loss": it counts, whatever the paths.
+        if (file === null) {
+            modified.push(line);
+            continue;
+        }
         if (!under(file)) continue;
         if (code === '??') untracked.push(file);
         else if (code === '!!') continue;
@@ -56,8 +96,37 @@ export const isLoss = (l: Loss): boolean =>
     l.untracked.length > 0 || l.modified.length > 0 || l.orphanedCommits.length > 0 || l.stashEntries > 0 || l.statement === 'destructive' || l.planDestroy > 0 || l.outward;
 
 /**
+ * For an EXPLAIN: the statement it runs when ANALYZE is on (`EXPLAIN ANALYZE x`,
+ * `EXPLAIN (ANALYZE[ true|on|1], ...) x` execute x), '' when it only plans; null
+ * when `s` (upper case, one space) is no EXPLAIN.
+ */
+function explainAnalyze(s: string): string | null {
+    const m = /^EXPLAIN\b\s*(.*)$/.exec(s);
+    if (!m) return null;
+    let rest = m[1];
+    let analyze = false;
+    if (rest.startsWith('(')) {
+        const end = rest.indexOf(')');
+        if (end < 0) return rest;
+        for (const opt of rest.slice(1, end).split(',')) {
+            const [name, value] = opt.trim().split(' ');
+            if (/^ANALY[SZ]E$/.test(name)) analyze = value === undefined || !/^(FALSE|OFF|0)$/.test(value);
+        }
+        rest = rest.slice(end + 1).trim();
+    } else {
+        // Old syntax: EXPLAIN [ANALYZE] [VERBOSE] statement; MySQL: EXPLAIN [ANALYZE] [FORMAT=x] statement.
+        for (let w = /^(ANALY[SZ]E|VERBOSE|FORMAT ?= ?\w+)\b ?/.exec(rest); w; w = /^(ANALY[SZ]E|VERBOSE|FORMAT ?= ?\w+)\b ?/.exec(rest)) {
+            if (/^ANALY[SZ]E/.test(w[1])) analyze = true;
+            rest = rest.slice(w[0].length);
+        }
+    }
+    return analyze ? rest : '';
+}
+
+/**
  * A SQL statement's class: drop, truncate, delete or update without a key, and
  * column narrowing or dropping are destructive. Several statements: the worst.
+ * EXPLAIN ANALYZE is the class of the statement it runs.
  */
 export function classifyStatement(sql: string): StatementClass {
     const rank: StatementClass[] = ['read', 'write', 'schema', 'destructive'];
@@ -66,7 +135,9 @@ export function classifyStatement(sql: string): StatementClass {
         const s = raw.trim().replace(/\s+/g, ' ').toUpperCase();
         if (!s) continue;
         let c: StatementClass;
-        if (/^(SELECT|SHOW|EXPLAIN|DESCRIBE|DESC|WITH\b(?![\s\S]*\b(INSERT|UPDATE|DELETE)\b)|PRAGMA|\\D|VALUES|TABLE\b)/.test(s)) c = 'read';
+        const analyzed = explainAnalyze(s);
+        if (analyzed !== null) c = analyzed ? classifyStatement(analyzed) : 'read';
+        else if (/^(SELECT|SHOW|EXPLAIN|DESCRIBE|DESC|WITH\b(?![\s\S]*\b(INSERT|UPDATE|DELETE)\b)|PRAGMA|\\D|VALUES|TABLE\b)/.test(s)) c = 'read';
         else if (/^(DROP|TRUNCATE)\b/.test(s)) c = 'destructive';
         else if (/^ALTER\b/.test(s)) c = /\bDROP\b|\bTYPE\b|\bMODIFY\b|\bRENAME\b/.test(s) ? 'destructive' : 'schema';
         else if (/^(DELETE|UPDATE)\b/.test(s)) c = /\bWHERE\b/.test(s) ? 'write' : 'destructive';

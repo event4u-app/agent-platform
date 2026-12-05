@@ -31,7 +31,7 @@ the environment file); every output is data.
 | `src/uncertain.ts` | the uncertain write (`markUncertain`, `openUncertain`, `resolveByReadBack`) and `writeOutcome` (read-back, never the worker's claim) | 9.2, 9.6 |
 | `src/loadcmd.ts` | load recognition in command lines (`recognizeLoad`, `unknownLoad`, `LOAD_RUNNERS`) | 9.7 |
 | `bin/vendor.mjs` | writes the copy Agent Nexus bundles (`apps/agent-nexus/src/vendor/harness`) | 1.9 |
-| `test/fixtures/` | the classifier corpus (351 calls, `classifier-corpus.tsv`), type fixtures, the environment file fixture, taint turns, the 40 load cells; `browser-tools.json` (one call per browser tool), `browser-pages.json` (sign-in walls), `load-commands.json` (command lines with their `Load`) | |
+| `test/fixtures/` | the classifier corpus (406 calls, `classifier-corpus.tsv`), type fixtures, the environment file fixture, taint turns, the 40 load cells; `browser-tools.json` (one call per browser tool), `browser-pages.json` (sign-in walls), `load-commands.json` (command lines with their `Load`) | |
 
 ## Classes
 
@@ -146,6 +146,55 @@ Each is a choice this package makes; change it here, with its test.
   .../git/refs/heads/main`) and any `gh api` write on a protected branch's
   endpoints is production; `gh repo delete` and `gh api -X DELETE repos/o/r` are
   R; `gh repo archive`/`rename`/`edit --default-branch|--visibility` are production.
+- **A push that reaches further than its refspecs say** counts as a push to a
+  protected branch (production): `--all` / `--branches`, `--tags` (a tag can
+  start a release), a wildcard or matching (`:`) refspec, a `remote.*.push`
+  refspec or a push.default of `matching` / `upstream` / `tracking` (from `git
+  -c` or `ClassifyContext.pushDefault`; absent: git's default `simple`, which
+  pushes the current branch only). Forced, any of these is R; `--mirror` is R
+  (a forced, pruning push of every ref). The lexer joins a backslash-newline as
+  bash does, so a wrapped `ma\<newline>in` is `main`.
+- **Every statement on a database line counts**, the strictest wins (several
+  `-c` / `--command` / `-e`); a psql script file (`-f`, `--file`) whose text is
+  not in the facts is an unknown shape (C). `EXPLAIN ANALYZE` (and `EXPLAIN
+  (ANALYZE ...)`) runs its statement and takes its class; a plain `EXPLAIN`
+  reads.
+- **A database connection the line does not resolve is never local.** psql's
+  hosts come from `-h`, every host of a URI and its `?host=` / `?hostaddr=`, a
+  conninfo string's `host=` / `hostaddr=` (in `-d` or the first operand); a
+  service (`service=`, `?service=`, `PGSERVICE=`) and any connection word
+  holding a variable (`"$DATABASE_URL"`) are hosts as written, as are mysql's
+  `--login-path` and `--defaults-file`: `unknown` unless the environment file
+  declares them (`hosts`, e.g. `service=analytics`) or they carry a production
+  marker. A socket directory (`-h /var/run/postgresql`) is local; no connection
+  words and no assignment pointing elsewhere is the local socket. The package
+  sees the command line, its assignments and the env file the host passes, not
+  the host process's environment: a `PGHOST` or `PGSERVICE` exported there is the
+  host's to pass (as an assignment or in `TargetFacts.envFile`).
+- **kubectl and helm:** a server override (`--server`, `-s`, helm's
+  `--kube-apiserver`) is a host; a kubeconfig other than `~/.kube/config`
+  (`--kubeconfig`, `KUBECONFIG=`) and kubectl's `--cluster` are hosts as written
+  (`kubeconfig=<path>`, `cluster=<name>`). Each overrides the current context
+  the host read, and an undeclared one is `unknown`.
+- **An S3 bucket is a target**, matched against the environment file's `hosts`:
+  `aws s3 cp` / `sync` with exactly `<source> <destination>` change the
+  destination bucket only (none when it is a local path); every other S3 call,
+  and a line with option values among its operands, counts every bucket it
+  names (`s3://b/...`, `--bucket b`). A bucket declared production or carrying a
+  production marker wins over the profile; an undeclared bucket is `unknown`.
+- **An env file's contents win over its declared name:** `--env-file
+  .env.development` whose text the host passes counts its `APP_ENV` and hosts
+  beside the name the environment file gives it, the stricter wins.
+- **Windows paths:** a backslash is a separator; `C:\x`, `C:/x` and the
+  drive-relative `C:x` (read as `C:/x`) and a UNC share (`\\server\share`) are
+  absolute; the drive letter is upper-cased. A project at `C:\repo` holds
+  `C:\repo\...` and `src\...`; any other drive or share is outside it. Paths are
+  compared case-sensitively apart from the drive letter, so `C:\Repo` is outside
+  `C:\repo` (stricter, never looser).
+- **git status lines** are read with git's C-style quoting (octal UTF-8 bytes,
+  backslash escapes); a line that is not a porcelain line or whose quoting is
+  broken counts as an unknown loss (it lands in `modified` as written), never
+  as no loss.
 - **Reads among the framework commands:** `artisan migrate:status`, `manage.py
   showmigrations`, `rails db:migrate:status`, `npm publish --dry-run`, the dump
   tools (`mysqldump`, `pg_dump`, `mongodump`, with their host; the file they
