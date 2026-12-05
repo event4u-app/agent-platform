@@ -91,34 +91,53 @@ the platform already has.
       a lock.
       verify: `NX:agents/evidence/worktree-native-<claude-version>.md`; gate: the
       W2 variant is named there.
-- [ ] **0.2 Today's acts, counted.** From the Review page and PR sheet fixtures:
+      Partly done 2026-12-05 without a prompt (local evidence
+      `NX:agents/evidence/worktree-native-2.1.332.md`): `--help` documents
+      `-w, --worktree [name]` and that `claude rm` deletes a background
+      session's tree, nothing on paths, flags or hooks. By the stop rule W2 is
+      "Nexus makes the tree in the W1 shape, no flag"; G4's isolation stays open
+      until the owner runs the probe.
+- [x] **0.2 Today's acts, counted.** From the Review page and PR sheet fixtures:
       every act between "turn ended" and "PR open".
       verify: a table in `NX:agents/evidence/`; 3.5 is measured against it.
-- [~] **0.3 The estate (owner runs it).** `agent-nexus worktrees --json` and AC's
+      Done 2026-12-05 (local evidence `NX:agents/evidence/ship-acts-today.md`):
+      at best 7 acts in the app (one "Stage file" per file, an empty message
+      field, a second sheet to push), and none if the session sits on the base
+      branch: `pr create` refuses it, so the person goes to a terminal.
+- [x] **0.3 The estate (owner runs it).** `agent-nexus worktrees --json` and AC's
       cleanup `inventory` on the owner's repositories: how many old-shape trees,
       and how AC classes them.
       verify: counts in the evidence file; they size 1.4 and Phase 4.
+      Done 2026-12-05 with `git worktree list` over 33 repositories (local
+      evidence `NX:agents/evidence/worktree-estate.md`): 153 linked trees, 53 of
+      them in the old Nexus shape (about 4.3 GB, none locked), 7 in
+      `.claude/worktrees`, 0 in `.worktrees`, 75 hand-made siblings. AC's
+      `inventory` was not run; Phase 4 reads it.
 - [x] **0.4 Owner answers** OT1 and OT2 (2026-12-05: OT1 = 2, OT2 = 3).
 
 ## Phase 1 — One shape
 
-- [ ] **1.1 Red tests for the new shape:** path and branch (W1); the exclude
+- [x] **1.1 Red tests for the new shape:** path and branch (W1); the exclude
       line only when the folder is not ignored yet; `fresh` and `here` with
       their fallbacks (W4); the name (W5); a symlinked `.claude` or tree path
       refused; a folder inside another repository refused with the reason.
       verify: `NX:tests/start-choice.test.ts` extended; the new cases fail.
-- [ ] **1.2 Implement** in `NX:src/start-choice.ts`; `--base fresh|here` and
+      Done 2026-12-05 with 1.2: `NX:tests/start-choice.test.ts` (26 cases, red first: `treeName` and the options argument missing).
+- [x] **1.2 Implement** in `NX:src/start-choice.ts`; `--base fresh|here` and
       `--name` on `run`, `host start`, `swarm start`; help and CLI snapshots.
       verify: 1.1 green; `tests/cli-snapshot.test.ts` updated.
-- [ ] **1.3 `.worktreeinclude` when Nexus is the maker (W10):** gitignore syntax;
+      Done 2026-12-05: `<main>/.worktrees/<name>` on `worktree-<name>`, never nested; `--base fresh|here` (8 s fetch, then the cached remote ref, then `HEAD`, saying which) and `--name` on `run`, `host start`, `swarm start`.
+- [x] **1.3 `.worktreeinclude` when Nexus is the maker (W10):** gitignore syntax;
       copied only if listed and ignored; names logged, contents never.
       verify: fixture repo: a listed ignored `.env` is copied, a tracked file and
       an unlisted ignored file are not; no copied byte in stdout, debug log or store.
-- [ ] **1.4 Old trees stay readable:** `worktrees --json` gains `maker` per row
+      Done 2026-12-05: `copyIncluded` copies regular files that are listed and ignored, keeps the mode, never overwrites; names in the debug log only.
+- [x] **1.4 Old trees stay readable:** `worktrees --json` gains `maker` per row
       (`nexus`, `nexus-earlier`, `claude`, `agent-config`, `other`); nothing is
       moved or renamed.
       verify: a parse test over a fixture `git worktree list` with all five.
-- [ ] **1.5 Git facts inside a linked tree.** `gitFacts` reads `<cwd>/.git/HEAD`
+      Done 2026-12-05: `NX:src/worktrees.ts` `treeMaker` (rule in its header and in the CLI reference); a fixture with all five makers, a locked and a detached tree.
+- [x] **1.5 Git facts inside a linked tree.** `gitFacts` reads `<cwd>/.git/HEAD`
       directly (`NX:src/handoff.ts:35-52`); in a linked worktree `.git` is a file,
       and in a subfolder there is none, so every handoff brief from a tree
       carries no branch and no head. Resolve through `git rev-parse --git-dir`
@@ -126,6 +145,10 @@ the platform already has.
       `inbox-2026-12-f` (a supplied plan, verified at `b605113f0`).
       verify: a test in a fixture linked worktree and in a subfolder reports the
       branch and head.
+      Done 2026-12-05: one `git rev-parse --absolute-git-dir --git-common-dir`
+      through the `git-facts` runner; HEAD from the tree's git dir, the branch
+      ref from the common dir; tests in a linked tree, a subfolder, a detached
+      head and outside a repository.
 
 ## Phase 2 — The default, wherever a session starts
 
@@ -148,58 +171,67 @@ the platform already has.
 
 ## Phase 3 — Ship
 
-- [ ] **3.1 Red tests for `ship` as a plan:** session-owned tree → every
+- [x] **3.1 Red tests for `ship` as a plan:** session-owned tree → every
       changed and new file, message, branch and optional new name, push target
       as `pr create` shows it, base and title; shared checkout → staged only, with
       the reason; `--no-pr` → commit and push. `--yes` with the preview's values
       refuses when tree content, branch, head, remote, ref, push URL or repository
       changed; a hook that rewrote files after the commit re-shows the preview.
       verify: tests fail before 3.2.
-- [ ] **3.2 Implement** `agent-nexus ship <session> [--message M] [--rename B]
+      Done 2026-12-05 with 3.2: `NX:tests/ship.test.ts`, 16 cases, red against a stub.
+- [x] **3.2 Implement** `agent-nexus ship <session> [--message M] [--rename B]
       [--no-pr] [--yes --expect-…] [--json]` on the functions of
       `NX:src/commands/diff.ts` and `NX:src/commands/pr-create.ts`; repository
       hooks run.
       verify: 3.1 green; `tests/pr-create.test.ts`, `tests/diff-review.test.ts`
       unchanged and green.
-- [ ] **3.3 A lost answer (W8):** with the injected runner (`PrRunner`): push
+      Done 2026-12-05: `NX:src/commands/ship.ts` on `prPlan` (new options `pendingCommit`, `pushOnly`, `branchAs`); content hash from each file's blob; a hook that changed files keeps the commit, pushes nothing and refuses with the new plan.
+- [x] **3.3 A lost answer (W8):** with the injected runner (`PrRunner`): push
       "fails" after the ref moved → reported pushed; `gh` "fails" with an
       existing PR → its URL; a second `ship` resumes from the first stage not
       done; nothing runs twice.
       verify: the three cases as tests.
+      Done 2026-12-05: push after the ref moved → pushed; `gh` after the PR exists → its URL; a second run resumes at the first stage not done; an unreadable outcome is `unknown` and stops.
 - [ ] **3.4 The push passes the harness:** when `packages/harness` has its seam,
       `ship`'s push goes through harness step 2.7 and the D4 floor.
       verify: harness 2.7's migration fixture is asked at `ship` too.
-- [ ] **3.5 One button:** "Ship…" on the Review page and the session bar opens one
+- [x] **3.5 One button:** "Ship…" on the Review page and the session bar opens one
       sheet with the plan and one confirmation; the label follows W7; Commit and
       Create PR stay for those who want the steps; the message is prefilled from
       the session title, and a "Suggest" control asks the session's own agent for
       message and PR text (one turn on that account, said before it runs; OT2 = 3);
       both languages, `t()` only.
       verify: component tests; acts counted against 0.2's table in the evidence file.
-- [ ] **3.6 `ship` over MCP is a plan only (W12):** the read tier returns the
+      Done 2026-12-05: "Ship…" on the Review page and the session bar (`NX:gui/src/v3/adapter/ShipSheet.tsx`); Suggest sends one turn through the chat or a hosted window after saying so, else says why it cannot. Acts: 2 at best against 7 (`NX:agents/evidence/ship-acts-today.md`).
+- [x] **3.6 `ship` over MCP is a plan only (W12):** the read tier returns the
       preview; no MCP verb executes it.
       verify: doors 0.1 matrix row; a conformance case.
+      Done 2026-12-05: MCP tool `ship_plan` (read only); a conformance test that no MCP tool executes `ship`. The doors 0.1 matrix row waits for that matrix.
 
 ## Phase 4 — An end
 
-- [ ] **4.1 What can go:** `worktrees --json` gains `removable` and `reasons`
+- [x] **4.1 What can go:** `worktrees --json` gains `removable` and `reasons`
       per tree from AC's `inventory` when installed (its JSON is the contract, a
       contract test pins the fields read), `unknown` otherwise.
       verify: `tests/contract/` pins the shape; tests with and without AC.
-- [ ] **4.2 Told once:** a merged session's removable tree becomes one item under
+      Done 2026-12-05: `agent-config worktree:cleanup inventory <main> --json`, `unknown` without it; `tests/contract/worktree-inventory.test.mjs` pins the fields read from AC's source.
+- [x] **4.2 Told once:** a merged session's removable tree becomes one item under
       Needs you › System ("3 trees can go"); no new attention kind.
       verify: attention tests; snoozed like any item.
-- [ ] **4.3 Removal (W9):** with AC its `apply` under its own setting (default
+      Done 2026-12-05: one System item "N trees can go" (kind `update`), versioned by the set of trees.
+- [x] **4.3 Removal (W9):** with AC its `apply` under its own setting (default
       `notify`); without AC one tree per confirmation, no force, git's refusal
       shown as it is.
       verify: fake-git tests: dirty → refused and shown; clean and merged →
       removed and journalled; a branch is never deleted.
-- [ ] **4.4 A list that eases the handling:** the Worktrees view lists each tree
+      Done 2026-12-05: `worktrees remove <path> [--yes]` through `removeTree`; with AC its `apply` for that branch; without it a clean tree whose tip is merged, `git worktree remove` without force; real-git tests; `sessions cleanup` uses the same function.
+- [x] **4.4 A list that eases the handling:** the Worktrees view lists each tree
       with session, branch, PR and CI state, maker and `removable`; open in
       editor, terminal, session or PR. Swarm `end` (swarm 2.6) removes through
       4.3, not its own rule.
       verify: component test over a fixture with five makers; swarm 2.6 test
       calls the 4.3 function.
+      Done 2026-12-05: the Worktrees page (`NX:gui/src/v3/worktrees.tsx`); `swarm end` (swarm 2.6) removes member trees through `removeTree`. A Swarms-page button for it is not built.
 
 ## Phase 5 — Written down
 
