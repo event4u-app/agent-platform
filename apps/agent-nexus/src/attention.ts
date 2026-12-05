@@ -15,6 +15,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import type { AuthEnding } from "./auth-status.js";
+import { cleanJson } from "./store-guard.js";
 
 export const KINDS = ["approval", "question", "limit", "ci", "signin", "pace", "update"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -163,7 +164,10 @@ export function readAttention(file: string): AttentionState {
   }
 }
 
-export function writeAttention(file: string, state: AttentionState): void {
+/** Session titles in the queue history pass the store guard; while it does not work, nothing is written (held). */
+export function writeAttention(file: string, next: AttentionState): void {
+  const state = cleanJson("attention", next);
+  if (state === null) return;
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + "\n", { mode: 0o600 });

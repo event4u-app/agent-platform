@@ -15,6 +15,7 @@ import * as path from "node:path";
 
 import { ensureRoot } from "../profiles.js";
 import * as keychain from "../keychain.js";
+import { refuseSecretsIn } from "../store-guard.js";
 import { MAIL_SETTINGS_FILE, MAIL_TOKEN_SERVICE, validClientId, validTenant, type TokenVault } from "../login-mail.js";
 
 export type MailboxKind = "mail-app" | "microsoft" | "google" | "imap";
@@ -94,7 +95,15 @@ export function readMailConfig(file: string = MAIL_SETTINGS_FILE): MailConfig {
   return { v: 3, mailboxes };
 }
 
+/**
+ * Writes the mailbox list. A mailbox not stored before is what a person typed
+ * (address, IMAP host and user): a credential in it refuses the whole write
+ * (StoreRefused) and nothing is saved. Mailboxes already stored pass as they are,
+ * so removing one is never blocked by another.
+ */
 export function writeMailConfig(next: MailConfig, file: string = MAIL_SETTINGS_FILE): void {
+  const stored = new Set(readMailConfig(file).mailboxes.map((m) => JSON.stringify(m)));
+  refuseSecretsIn("login-mail", next.mailboxes.filter((m) => !stored.has(JSON.stringify(m))));
   if (file === MAIL_SETTINGS_FILE) ensureRoot();
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;

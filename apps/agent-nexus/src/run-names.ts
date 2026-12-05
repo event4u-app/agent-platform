@@ -13,6 +13,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { refuseSecretsIn } from "./store-guard.js";
+
 export const NAME_MAX = 120;
 export const DECISION_MAX = 160;
 export const META_FILE = "name.json";
@@ -111,6 +113,8 @@ export function resolveNames(
 
 /** Write `name.json` atomically (temp file, then rename), readable by its owner only. */
 export function writeRunMeta(dir: string, meta: RunMeta): void {
+  // A name or decision is typed by a person or an agent for a file in the repository: a credential refuses it.
+  refuseSecretsIn("bracket-run-names", [meta.name?.text, meta.decision?.text].filter((t): t is string => !!t));
   const file = path.join(dir, META_FILE);
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(meta, null, 2) + "\n", { mode: 0o600 });

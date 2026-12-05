@@ -14,6 +14,7 @@ import * as path from "node:path";
 import { keepUnknown, readStored } from "./keep-unknown.js";
 import { ROOT, ensureRoot, labelFor, listAllProfiles, PROFILE_LABELS } from "./profiles.js";
 import { ProviderId, isProviderId } from "./providers.js";
+import { refuseSecrets } from "./store-guard.js";
 
 export const POOLS_FILE = path.join(ROOT, "pools.json");
 export const POOL_PREFIX = "pool:";
@@ -116,6 +117,7 @@ export function createPool(name: string, file: string = POOLS_FILE, now: Date = 
     const display = name.trim();
     const id = slugify(display);
     if (!id) throw new Error("pool name needs at least one letter or digit");
+    refuseSecrets("pools", display);
     const pools = readPools(file);
     if (pools.some((p) => p.id === id)) throw new Error(`a pool "${id}" already exists`);
     const pool: Pool = { id, name: display, members: [], createdAt: now.toISOString() };
@@ -130,6 +132,7 @@ export function renamePool(id: string, name: string, file: string = POOLS_FILE):
     const pools = readPools(file);
     const p = mustFind(pools, id);
     if (!name.trim()) throw new Error("pool name must not be empty");
+    refuseSecrets("pools", name.trim());
     p.name = name.trim();
     save(pools, file);
     return p;

@@ -19,6 +19,8 @@
  * window's next load", and the run they cause is shared like any other.
  */
 
+import { guardedSetItem } from "../store-guard.js";
+
 export const FOCUS_RESWEEP_MS = 60_000;
 export const LATEST_TTL_MS = 3_600_000;
 /** "Check now" asks again for a latest version older than this (a failed one always). */
@@ -55,7 +57,8 @@ function writeShared(change: (s: Shared) => void): void {
   try {
     const s = readShared();
     change(s);
-    localStorage.setItem(SHARED_KEY, JSON.stringify(s));
+    // Doctor and tooling output can quote a path or an error: it passes the credential check first.
+    guardedSetItem("webview-storage", SHARED_KEY, JSON.stringify(s));
   } catch {
     /* this window keeps its own copy */
   }

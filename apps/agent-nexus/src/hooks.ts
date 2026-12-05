@@ -22,6 +22,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { guardHooksInstalled, withGuardHooks } from "./guard.js";
+import { cleanJson, onRearm } from "./store-guard.js";
 import type { ResumeFacts } from "./telemetry.js";
 
 /** The hook events we install. `source`/matcher values confirmed in spikes/t6
@@ -503,15 +504,23 @@ const PINNED_EVENTS = new Set(["Notification", "StopFailure"]);
  * dropped, each session whose last event in it is a Notification or StopFailure
  * keeps that line in `.pin`, so a burst of other events cannot hide that a
  * session needs you.
+ *
+ * Every record passes the store guard first (privacy 2.2): a credential in a
+ * field is replaced, and while the guard does not work the record is held in
+ * quarantine and replayed into its file once it does. Returns the line written
+ * (without its line break), or null when nothing was written.
  */
-export function appendEvent(file: string, rec: HookEventRecord, opts: { rotateBytes?: number } = {}): void {
+export function appendEvent(file: string, rec: HookEventRecord, opts: { rotateBytes?: number } = {}): string | null {
+  const held = cleanJson("hook-events", { file, rec });
+  if (held === null) return null;
+  const record = JSON.stringify(held.rec);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   let size = 0;
   let fd: number;
   try {
     fd = fs.openSync(file, "a+", 0o600); // a+: append-only writes, and the last byte is readable
   } catch {
-    return;
+    return null;
   }
   try {
     size = fs.fstatSync(fd).size;
@@ -522,14 +531,21 @@ export function appendEvent(file: string, rec: HookEventRecord, opts: { rotateBy
       fs.readSync(fd, last, 0, 1, size - 1);
       if (last[0] !== 0x0a) lead = "\n";
     }
-    const line = lead + JSON.stringify(rec) + "\n";
+    const line = lead + record + "\n";
     fs.writeSync(fd, line);
     size += Buffer.byteLength(line);
   } finally {
     fs.closeSync(fd);
   }
   if (size >= (opts.rotateBytes ?? ROTATE_BYTES)) rotate(file, opts.rotateBytes ?? ROTATE_BYTES);
+  return record;
 }
+
+// A record held while the guard was down goes to the file it was meant for.
+onRearm("hook-events", (text) => {
+  const { file, rec } = JSON.parse(text) as { file: string; rec: HookEventRecord };
+  appendEvent(file, rec);
+});
 
 function takeLock(lock: string): boolean {
   for (let attempt = 0; attempt < 2; attempt++) {

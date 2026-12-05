@@ -20,6 +20,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { cleanJson } from "../store-guard.js";
 import { openDriver, type Driver } from "./driver.js";
 
 export const STORE_SCHEMA_VERSION = 1;
@@ -206,7 +207,12 @@ export class Store {
 
   /** Append one event. Returns false when `(producer, seq)` was already stored. */
   ingest(input: IngestInput): boolean {
-    const c = checkRecord(input);
+    const checked = checkRecord(input);
+    // The allowlisted strings (an error, a working folder, a subagent label) pass the store guard (privacy 2.2).
+    // Held in quarantine while the guard does not work: not stored, so the ring import tries again later.
+    const data = cleanJson("store", checked.data);
+    if (data === null) throw new Error("not stored: the credential check is not working");
+    const c = { ...checked, data };
     // One write transaction for the event and its projection: both land or neither,
     // and IMMEDIATE takes the write lock up front through busy_timeout instead of
     // upgrading a read lock mid-way, which SQLite answers with "database is locked".

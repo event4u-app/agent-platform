@@ -1,5 +1,5 @@
 {
-  "$comment": "Where Agent Nexus stores data (docs/contracts/store-manifest.md). Source: privacy store inventory 2026-12-05 (privacy roadmap 0.3); one row per path. Home paths assume the default root ~/.agent-switch, which $AGENT_SWITCH_HOME moves and Agent Switch shares; <provider>/<name> is a profile, .../config its CLAUDE_CONFIG_DIR / CODEX_HOME. Locks (<file>.lock/) and atomic-write temps (<file>.<pid>.tmp) beside a file carry its row. No writer calls secret-guard yet: the rows whose guard reason says 'pending privacy 2.2' are the wiring list.",
+  "$comment": "Where Agent Nexus stores data (docs/contracts/store-manifest.md). Source: privacy store inventory 2026-12-05 (privacy roadmap 0.3); one row per path. Home paths assume the default root ~/.agent-switch, which $AGENT_SWITCH_HOME moves and Agent Switch shares; <provider>/<name> is a profile, .../config its CLAUDE_CONFIG_DIR / CODEX_HOME. Locks (<file>.lock/) and atomic-write temps (<file>.<pid>.tmp) beside a file carry its row. Privacy 2.2 (2026-12-05): every row of the former wiring list is wired to secret-guard or carries the reason it is not.",
   "product": "agent-nexus",
   "scan_dirs": [
     "src",
@@ -35,6 +35,16 @@
       "file": "src/acp-sessions.ts",
       "root": "sessions.json",
       "reason": "writes acp-sessions.json (row acp-sessions), whose name contains the marker sessions.json of host/sessions.json"
+    },
+    {
+      "file": "src/service.ts",
+      "root": "daemon.log",
+      "reason": "writes the launchd plist that names daemon.log as the redirect target, opens it as the detached start's stdio and rotates it (rename to daemon.log.1); writes no line into it (row daemon-log, writer src/daemon.ts)"
+    },
+    {
+      "file": "src/rebind.ts",
+      "root": "quarantine",
+      "reason": "writes <credential file>.rebind-quarantine (row claude-credentials-quarantine), whose suffix contains the marker quarantine; never writes the guard's quarantine folder"
     }
   ],
   "stores": [
@@ -126,13 +136,11 @@
       "delete_path": "entries go on profile remove; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (remote bindings host/owner/repo as the person typed them, stored verbatim)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "mappings.json"
       ],
-      "note": "Finding 3: names stored verbatim (sweep: remote-binding text stored as typed). Also absolute repository paths."
+      "note": "Finding 3: names stored verbatim (sweep: remote-binding text stored as typed). Also absolute repository paths. Privacy 2.2: setRemoteMapping refuses a credential in the stored binding key or profile name (StoreRefused, nothing written); folder rules store normalized paths and are not checked."
     },
     {
       "name": "pools",
@@ -151,13 +159,11 @@
       "delete_path": "uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (pool display names a person types, stored verbatim)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "pools.json"
       ],
-      "note": "Finding 3: names stored verbatim (sweep: pool name stored as typed)."
+      "note": "Finding 3: names stored verbatim (sweep: pool name stored as typed). Privacy 2.2: createPool and renamePool refuse a credential in the display name (StoreRefused)."
     },
     {
       "name": "protection",
@@ -245,13 +251,11 @@
       "delete_path": "trimmed to the last 50; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (the full swarm prompt and every comparison note)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "swarms.json"
       ],
-      "note": "T8 broken by PR #26: stores the prompt (swarms.ts Swarm.prompt) and evaluation notes; repaired by road-to-a-swarm-judged-by-its-work 1.1, after which the row holds ids, shas, labels and choices only. A damaged file is moved aside as swarms.json.broken-<time>."
+      "note": "T8 broken by PR #26: stores the prompt (swarms.ts Swarm.prompt) and evaluation notes; repaired by road-to-a-swarm-judged-by-its-work 1.1, after which the row holds ids, shas, labels and choices only. A damaged file is moved aside as swarms.json.broken-<time>. Privacy 2.2: every write passes cleanJson (prompt and notes redacted; held in quarantine while the guard fails). Removing the text is road-to-a-swarm-judged-by-its-work 1.1."
     },
     {
       "name": "notifications",
@@ -271,13 +275,11 @@
       "delete_path": "ring of 25; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (notice titles and messages; redacted today by notifications.ts redactSecrets, not by secret-guard)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "notifications.json"
       ],
-      "note": "Sweep: the planted token landed as [redacted]."
+      "note": "Sweep: the planted token landed as [redacted]. Privacy 2.2: appendNotification runs cleanJson on each new notice after redactSecrets (kept: it also drops 40+ character opaque runs the detector does not report); hook-intake cleans the hook notice before handing it on."
     },
     {
       "name": "notice-mutes",
@@ -318,12 +320,11 @@
       "delete_path": "trimmed to 2000 lines; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (action log entries; redacted today by the product's own redaction, not by secret-guard)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "activity.jsonl"
-      ]
+      ],
+      "note": "Privacy 2.2: each entry passes cleanJson after redactSecrets (kept, same reason as notifications); a held entry is appended on rearm (onRearm)."
     },
     {
       "name": "picks",
@@ -365,12 +366,11 @@
       "delete_path": "src/debug-log.ts clear, `agent-nexus debug-log clear` (src/commands/debug-log.ts); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (app action records; cleaned of paths and quotes by debug-log.ts, not by secret-guard)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "debug-log.jsonl"
-      ]
+      ],
+      "note": "Privacy 2.2: each sanitized row passes cleanJson; a held row is appended on rearm (onRearm)."
     },
     {
       "name": "debug-log-off",
@@ -447,7 +447,7 @@
       "root": "home",
       "format": "text log (+ daemon.log.1)",
       "writer": [
-        "src/service.ts"
+        "src/daemon.ts"
       ],
       "readers": [
         "src/service.ts"
@@ -457,13 +457,11 @@
       "delete_path": "rotated once at 1 MB (src/service.ts); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (daemon stdout and stderr, free-form error text)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "daemon.log"
       ],
-      "note": "Written by the service manager from the plist/unit the product writes, and rotated by service.ts."
+      "note": "The bytes reach the file through a redirect: launchd's StandardOutPath/StandardErrorPath in the plist src/service.ts writes, or the detached start's stdio (src/service.ts serviceStart); under systemd the unit sets no output path and the lines go to the journal. src/service.ts rotates the file (rename to daemon.log.1) and writes no line into it. Privacy 2.2: every line the product writes itself goes through src/daemon.ts daemonLog, which runs cleanForStore (held in quarantine while the guard fails). Not covered: anything else on the daemon process's stdout or stderr, such as a Node crash trace or a console line from a module the daemon calls, reaches the file unguarded through the redirect."
     },
     {
       "name": "service-manifest",
@@ -554,13 +552,11 @@
       "delete_path": "launch rows pruned (src/launches.ts); rebuild (src/store/store.ts); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (store events: subagent labels up to 80 chars and error strings)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "agent-switch.db"
       ],
-      "note": "T8: an allowlist with strings capped at 512; 2.2 names store events first."
+      "note": "T8: an allowlist with strings capped at 512; 2.2 names store events first. Privacy 2.2: Store.ingest runs cleanJson over the allowlisted fields and throws while the guard fails (the ring import retries); launches.ts writeLaunch and recordResumeError pass cwd, model, reasons and the resume error through the guard."
     },
     {
       "name": "launches-pruned",
@@ -602,12 +598,11 @@
       "delete_path": "rotation (src/hooks.ts); outlives profile remove; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (hook events with error strings and working folders)"
-      },
+      "guard": "secret-guard",
       "markers": [
         ".pin"
-      ]
+      ],
+      "note": "Privacy 2.2: appendEvent runs cleanJson on each record and returns the line written (the store's import key); a held record is appended to its own file on rearm (onRearm)."
     },
     {
       "name": "hook-relay",
@@ -1046,13 +1041,11 @@
       "delete_path": "uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (snoozes and queue history with session titles)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "attention.json"
       ],
-      "note": "Finding 4: session text at rest."
+      "note": "Finding 4: session text at rest. Privacy 2.2: writeAttention runs cleanJson on the whole state (session titles redacted); while the guard fails nothing is written and the state is rewritten whole at the next write."
     },
     {
       "name": "pr-cache",
@@ -1191,13 +1184,11 @@
       "delete_path": "uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (mailbox settings a person types: addresses, IMAP host and user, OAuth client ids)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "login-mail.json"
       ],
-      "note": "Mail bodies are never persisted; passwords and grants live in the keychain row login-mail-keychain. 2.2 names mail settings."
+      "note": "Mail bodies are never persisted; passwords and grants live in the keychain row login-mail-keychain. 2.2 names mail settings. Privacy 2.2: writeMailConfig refuses a credential in any mailbox not stored before (address, IMAP host and user, client id); `mail add` reports the StoreRefused message and removes the new mailbox's keychain entry."
     },
     {
       "name": "resume-requests",
@@ -1286,12 +1277,11 @@
       "delete_path": "after 7 days (src/link/requests.ts); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (a switch request's free-text detail)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "switch-requests"
-      ]
+      ],
+      "note": "Privacy 2.2: RequestStore.write runs cleanJson on the request (an outcome's free-text detail redacted); while the guard fails nothing is written."
     },
     {
       "name": "host-sessions",
@@ -1449,13 +1439,11 @@
       "delete_path": "src/bridge/pending.ts on answer or expiry",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (open approvals with a tool-call summary from the session)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "pending"
       ],
-      "note": "Finding 4: session text at rest."
+      "note": "Finding 4: session text at rest. Privacy 2.2: writePending runs cleanJson on the items (tool-call summaries redacted); while the guard fails nothing is written."
     },
     {
       "name": "bridge-inbox",
@@ -1496,13 +1484,11 @@
       "delete_path": "src/bridge/attachments.ts after 7 days",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (files a person drops into chat, byte for byte)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "attachments"
       ],
-      "note": "Finding 4: session text at rest."
+      "note": "Finding 4: session text at rest. Privacy 2.2: a staged copy is refused (AttachmentRefused carrying the StoreRefused message) when its file name or, for a text file (UTF-8 without a NUL byte), its content holds a credential. A binary file is not scanned and is staged byte for byte; an image becomes a content block and is never staged here."
     },
     {
       "name": "vault",
@@ -1522,7 +1508,7 @@
       "hosts": "all",
       "status": "active",
       "guard": {
-        "reason": "pending privacy 2.2: holds free text (full transcript copies of kept sessions)"
+        "reason": "none by design: a verbatim copy of the provider's own transcript, session folder and file history (src/library.ts copyTree, checked against the original by SHA-256), in the same OS account that already holds the original. Redacting the copy would break the hash check and corrupt the record a kept session is restored from; manifest.json holds key, hash, size, time and source paths only. The open issue here is retention and the missing delete path (finding 4), not the guard."
       },
       "markers": [
         "vault",
@@ -1643,11 +1629,9 @@
       "delete_path": "profile remove (src/commands/profiles.ts); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (the profile name a person types becomes a directory name and a keychain hash input)"
-      },
+      "guard": "secret-guard",
       "markers": [],
-      "note": "A container: the files beneath carry their own rows. Finding 3: names stored verbatim (sweep: name text in the path)."
+      "note": "A container: the files beneath carry their own rows. Finding 3: names stored verbatim (sweep: name text in the path). Privacy 2.2: add, import and rename refuse a credential in the new name before anything is written or started (StoreRefused); an existing profile stays reachable whatever its name."
     },
     {
       "name": "shared-login-marker",
@@ -2370,13 +2354,11 @@
       "delete_path": "src/handoff.ts after 24 h at the next extract",
       "hosts": "claude",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (a handoff brief with a session summary, working folder, git state and model)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "handoff"
       ],
-      "note": "Finding 4: session text at rest."
+      "note": "Finding 4: session text at rest. Privacy 2.2: writeBrief runs cleanForStore on the brief; while the guard fails it throws, so no seed points at a brief that was never written."
     },
     {
       "name": "session-trash",
@@ -2395,7 +2377,7 @@
       "hosts": "claude, codex",
       "status": "active",
       "guard": {
-        "reason": "pending privacy 2.2: holds free text (trashed transcripts kept outside the provider's store for 7 days)"
+        "reason": "none by design: the provider's own transcript and checkpoint folder are moved (renamed) into the trash inside the same provider config folder (src/sessions.ts deleteSession) so restore can move them back unchanged; editing them would corrupt the record. manifest.json holds id, project folder, a flag and a time only."
       },
       "markers": [
         ".agent-switch-trash"
@@ -2571,11 +2553,12 @@
       "hosts": "all",
       "status": "active",
       "guard": {
-        "reason": "pending privacy 2.2: holds free text (agent-config server stderr, free-form)"
+        "reason": "none in this product: the file is the OS-level stderr redirect of the spawned `agent-config ui:serve --no-open` (gui/src-tauri/src/ac.rs spawn_server: File::create, then Command::stderr); Agent Nexus writes no byte into it. ac.rs reads its last 8 KB into the SpawnFailed/StartTimeout error when the server exits or never becomes discoverable, and removes the file after the spawn wait either way (on Unix the server keeps writing to the unlinked file until it exits). The guard for that text belongs in agent-config's own logging (privacy 2.6)."
       },
       "markers": [
         "agent-switch-ac-spawn-"
-      ]
+      ],
+      "note": "Privacy 2.4 follow-up: the stderr tail travels into AcError and on to the GUI unscanned."
     },
     {
       "name": "host-tmux-socket",
@@ -2887,7 +2870,7 @@
       "hosts": "macos (app cache dir elsewhere)",
       "status": "active",
       "guard": {
-        "reason": "pending privacy 2.2: holds free text (marked-up screenshots from a session)"
+        "reason": "none possible: PNG bytes only (gui/src-tauri/src/image_save.rs refuses anything without the PNG signature), named by a hash of the content; the text detector cannot read pixels. Text visible in a marked-up screenshot is not scanned."
       },
       "markers": [
         "edited-images"
@@ -2923,13 +2906,41 @@
       "root": "home",
       "format": "WKWebView localStorage (inferred)",
       "writer": [
+        "gui/src/vm/snapshot.ts",
+        "gui/src/vm/slow-cache.ts"
+      ],
+      "readers": [
+        "gui/src/vm/snapshot.ts",
+        "gui/src/vm/slow-cache.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "none today: never deleted (privacy finding 5)",
+      "hosts": "macos (webview data dir elsewhere)",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "localStorage"
+      ],
+      "note": "Finding 4 and 5: session text at rest; no delete path for webview storage. Privacy 2.2: the two caches that hold text from the product's reads (ViewModel snapshots with session titles and summaries; doctor and tooling output) write through gui/src/store-guard.ts guardedSetItem, which runs the vendored secret-guard and, when it refuses or fails, skips the write and removes the older copy (a cache is never a source of truth; there is no quarantine in the webview). The writers of fixed values are the row webview-settings."
+    },
+    {
+      "name": "webview-settings",
+      "path": "Library/WebKit/com.event4u.agent-nexus/",
+      "root": "home",
+      "format": "WKWebView localStorage (inferred): flags, numbers, enum choices, ids",
+      "writer": [
         "gui/src/settings-store.ts",
         "gui/src/theme.ts",
         "gui/src/star-ask.ts",
         "gui/src/debug-log.ts",
         "gui/src/usage-cache.ts",
-        "gui/src/vm/slow-cache.ts",
-        "gui/src/vm/snapshot.ts"
+        "gui/src/v3/appearance.ts",
+        "gui/src/v3/layout.ts",
+        "gui/src/v3/update-later.ts",
+        "gui/src/v3/adapter/V3App.tsx",
+        "gui/src/v3/image-editor/bars.tsx",
+        "gui/src/v3/adapter/limit-auto.ts"
       ],
       "readers": [
         "gui/src/settings-store.ts",
@@ -2937,8 +2948,12 @@
         "gui/src/star-ask.ts",
         "gui/src/debug-log.ts",
         "gui/src/usage-cache.ts",
-        "gui/src/vm/slow-cache.ts",
-        "gui/src/vm/snapshot.ts"
+        "gui/src/v3/appearance.ts",
+        "gui/src/v3/layout.ts",
+        "gui/src/v3/update-later.ts",
+        "gui/src/v3/adapter/V3App.tsx",
+        "gui/src/v3/image-editor/bars.tsx",
+        "gui/src/v3/adapter/limit-auto.ts"
       ],
       "privacy": "personal",
       "owner": "machine",
@@ -2946,12 +2961,12 @@
       "hosts": "macos (webview data dir elsewhere)",
       "status": "active",
       "guard": {
-        "reason": "pending privacy 2.2: holds free text (ViewModel snapshots with session summaries and needs items)"
+        "reason": "no free text: on/off flags, numbers, enum choices, versions, layout and window positions, usage numbers keyed by provider/profile, and ids (limit marks, held update ids, own-view session keys); no writer stores text a person or a session wrote"
       },
       "markers": [
         "localStorage"
       ],
-      "note": "Finding 4 and 5: session text at rest; no delete path for webview storage. More writers under gui/src/v3/."
+      "note": "Finding 5: no delete path for webview storage. Split from webview-storage 2026-12-05 (privacy 2.2)."
     },
     {
       "name": "signin-webview",
@@ -2988,13 +3003,11 @@
       "delete_path": "none today: agent-config owns the file",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (a person's say messages to a live council)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "inbox.jsonl"
       ],
-      "note": "Per repository; agents/runtime/ is ignored by agent-config's managed block. Finding 4. 2.2 names council and live outputs."
+      "note": "Per repository; agents/runtime/ is ignored by agent-config's managed block. Finding 4. 2.2 names council and live outputs. Privacy 2.2: writeInbox refuses a credential in a say message (StoreRefused, nothing appended)."
     },
     {
       "name": "bracket-run-names",
@@ -3012,12 +3025,11 @@
       "delete_path": "none today",
       "hosts": "all",
       "status": "active",
-      "guard": {
-        "reason": "pending privacy 2.2: holds free text (an arena run name and title a person types)"
-      },
+      "guard": "secret-guard",
       "markers": [
         "name.json"
-      ]
+      ],
+      "note": "Privacy 2.2: writeRunMeta refuses a credential in a name or decision, whoever set it (setRunName returns the StoreRefused message as its error)."
     },
     {
       "name": "repo-working-tree",
@@ -3043,6 +3055,54 @@
       "markers": [
         "(working tree)"
       ]
+    },
+    {
+      "name": "guard-hits",
+      "path": ".agent-switch/guard/hits.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/store-guard.ts"
+      ],
+      "readers": [
+        "src/store-guard.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "rm the file; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "counts only: per store a hit count, a count per finding category and the time of the last hit, written by the guard itself after it has run; no value, no text"
+      },
+      "markers": [
+        "hits.json"
+      ],
+      "note": "Shared with Agent Switch (same root, same file shape). Privacy 2.2/D9: the local counter that keeps repeated hits visible."
+    },
+    {
+      "name": "guard-quarantine",
+      "path": ".agent-switch/guard/quarantine/<store>.jsonl",
+      "root": "home",
+      "format": "jsonl",
+      "writer": [
+        "src/store-guard.ts"
+      ],
+      "readers": [
+        "src/store-guard.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "rearmGuard empties it (each held entry is checked, then replayed, dropped as superseded or refused); or rm the folder; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "holds unguarded text by design (privacy 2.7): an entry lands here only when the guard itself is missing or failing, so the text could not be checked. Files 0600 in a 0700 folder under the home root, never in a repository or a shared store; rearmGuard runs the guard over every entry before anything leaves."
+      },
+      "markers": [
+        "quarantine"
+      ],
+      "note": "Shared with Agent Switch (same root). No command calls rearmGuard yet, and the `privacy status` command the stderr notice names does not exist in Agent Nexus yet."
     }
   ]
 }

@@ -19,6 +19,7 @@ import * as path from "node:path";
 
 import { withFileLockSync } from "../locks.js";
 import type { ProviderId } from "../providers.js";
+import { cleanJson } from "../store-guard.js";
 
 export const REQUEST_SCHEMA = 1;
 const PRUNE_AFTER_MS = 7 * 24 * 3_600_000;
@@ -130,10 +131,13 @@ export class RequestStore {
     }
   }
 
-  private write(r: SwitchRequest): void {
-    const tmp = `${this.file(r.id)}.${process.pid}.tmp`;
+  /** An outcome's detail is free text from the executor: it passes the store guard; while it does not work, nothing is written (held). */
+  private write(next: SwitchRequest): void {
+    const r = cleanJson("switch-requests", next);
+    if (r === null) return;
+    const tmp = `${this.file(next.id)}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(r, null, 2) + "\n", { mode: 0o600 });
-    fs.renameSync(tmp, this.file(r.id));
+    fs.renameSync(tmp, this.file(next.id));
   }
 
   /** An open request past its expiry is expired, written back so every reader agrees. */

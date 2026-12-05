@@ -14,6 +14,7 @@
 import { spawn } from "node:child_process";
 
 import { die } from "../profiles.js";
+import { StoreRefused } from "../store-guard.js";
 import type { ProviderId } from "../providers.js";
 import { MailAuthError, accessToken, GraphMailSource, startMailLink, validClientId, validTenant, type FetchLike, type LoginMailSource, type MailLinkRun, type NamedSource, type TokenVault } from "../login-mail.js";
 import { GmailMailSource, googleAccessToken, googleLoopbackSignIn } from "../mail/gmail.js";
@@ -127,9 +128,16 @@ async function readSecret(): Promise<string> {
   return buf.split(/\r?\n/)[0] ?? "";
 }
 
-function save(m: Mailbox, say: Say, how: string, detail?: string): void {
+function save(m: Mailbox, say: Say, how: string, detail?: string, json = false): void {
   const config = readMailConfig();
-  writeMailConfig({ v: 3, mailboxes: [...config.mailboxes.filter((x) => x.id !== m.id), m] });
+  try {
+    writeMailConfig({ v: 3, mailboxes: [...config.mailboxes.filter((x) => x.id !== m.id), m] });
+  } catch (e) {
+    if (!(e instanceof StoreRefused)) throw e;
+    // A mailbox that was never saved keeps no secret in the keychain either.
+    if (m.kind !== "mail-app" && !config.mailboxes.some((x) => x.id === m.id)) vaultFor(m.id).delete();
+    fail(json, e.message);
+  }
   logActivity("settings", null, `login mailbox added (${m.kind})`, how);
   say({ event: "done", mailbox: mailboxJson(m, true) }, `Login mail is on for ${mailboxName(m)}${detail ? ` (${detail})` : ""}. \`login\` now opens the login mail's link by itself.`);
 }
@@ -153,7 +161,7 @@ async function mailAdd(kind: string | undefined, flags: Flags, secretIn?: string
       fail(json, e instanceof MailAuthError ? e.message : "Mail did not answer. Open Mail once and try again.");
     }
     if (!accounts.length) fail(json, "Mail has no account yet. Add your mail accounts in System Settings › Internet Accounts (with Mail ticked), then try again.");
-    return save({ id: MAIL_APP_ID, kind: "mail-app", address: null, addedAt: now }, say, how, `accounts ${accounts.join(", ")}`);
+    return save({ id: MAIL_APP_ID, kind: "mail-app", address: null, addedAt: now }, say, how, `accounts ${accounts.join(", ")}`, json);
   }
 
   // A sign-in runs under a temporary keychain entry; once the provider names the address it moves to the
@@ -186,7 +194,7 @@ async function mailAdd(kind: string | undefined, flags: Flags, secretIn?: string
       fail(json, `Microsoft sign-in: ${e instanceof MailAuthError ? e.message : "Microsoft could not be reached"}`);
     }
     const id = settle("microsoft", mailbox);
-    return save({ id, kind: "microsoft", clientId: app.clientId, tenant: app.tenant, address: mailbox?.toLowerCase() ?? null, addedAt: now }, say, how);
+    return save({ id, kind: "microsoft", clientId: app.clientId, tenant: app.tenant, address: mailbox?.toLowerCase() ?? null, addedAt: now }, say, how, undefined, json);
   }
 
   if (kind === "google") {
@@ -201,7 +209,7 @@ async function mailAdd(kind: string | undefined, flags: Flags, secretIn?: string
       fail(json, `Google sign-in: ${e instanceof MailAuthError ? e.message : "Google could not be reached"}`);
     }
     const id = settle("google", mailbox);
-    return save({ id, kind: "google", clientId: app.clientId, address: mailbox?.toLowerCase() ?? null, addedAt: now }, say, how);
+    return save({ id, kind: "google", clientId: app.clientId, address: mailbox?.toLowerCase() ?? null, addedAt: now }, say, how, undefined, json);
   }
 
   if (kind === "imap") {
@@ -226,7 +234,7 @@ async function mailAdd(kind: string | undefined, flags: Flags, secretIn?: string
     }
     const id = config.mailboxes.find((m) => m.kind === "imap" && m.host === host && m.user === user)?.id ?? newMailboxId("imap", address, taken);
     if (!vaultFor(id).set(JSON.stringify({ password }))) fail(json, "The keychain did not take the password (it is kept only there), so nothing was saved.");
-    return save({ id, kind: "imap", host, port, secure, user, address, addedAt: now }, say, how);
+    return save({ id, kind: "imap", host, port, secure, user, address, addedAt: now }, say, how, undefined, json);
   }
 
   fail(json, USAGE);

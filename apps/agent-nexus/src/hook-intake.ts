@@ -33,6 +33,7 @@ import {
 } from "./hooks.js";
 import { appendNotification } from "./notifications.js";
 import { codexSessionMeta } from "./sessions.js";
+import { cleanJson } from "./store-guard.js";
 
 /** The hook environment the relay forwards. Nothing else from the env leaves the hook. */
 export const HOOK_ENV_KEYS = [
@@ -139,13 +140,16 @@ export function takeInHook(payload: unknown, env: Record<string, string | undefi
       : lineageFromEnv(env, rec.sessionId, rec.sessionId ? `${who.provider}/${who.profile}/${rec.sessionId}` : undefined);
     if (lineage) rec.lineage = lineage;
   }
-  appendEvent(file, rec);
+  const line = appendEvent(file, rec);
   // Session awareness: each turn is a distinct moment, so never deduplicated.
   try {
-    const notice = hookNotice(rec, who, noticeContext(rec, payload, env, who, file, now));
+    // A notice carries a session's title: checked here, and again by appendNotification.
+    const notice = cleanJson("notifications", hookNotice(rec, who, noticeContext(rec, payload, env, who, file, now)));
     if (notice) appendNotification(notice, now.getTime(), path.join(root, "notifications.json"), false);
   } catch {
     // the event is stored; a lost notice must not make a caller write it twice
   }
-  return { provider: who.provider, account: who.profile, record: rec, line: JSON.stringify(rec) };
+  // The record as written (the guard may have redacted a field); a held record keeps its own line for the import key.
+  const stored = line === null ? rec : (JSON.parse(line) as HookEventRecord);
+  return { provider: who.provider, account: who.profile, record: stored, line: line ?? JSON.stringify(rec) };
 }

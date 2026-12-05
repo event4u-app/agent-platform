@@ -8,6 +8,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { agentConfigRootFor, sessionAgentConfigEnv, setOwnAgentConfigRoot } from "../agent-config-root.js";
+import { refuseSecrets } from "../store-guard.js";
 import {
   HOME,
   browserDir,
@@ -85,6 +86,7 @@ import { APP_BUNDLE_ID, cancelRequest, createRequest, exitCodeFor, readRequest, 
 
 export function cmdAdd(providerId: ProviderId, name: string | undefined, browserId?: string, isolated = false, window?: string): void {
   if (!name) die(`usage: agent-nexus add [--provider ${providerId}] <profile> [--browser B] [--isolated]`);
+  refuseSecrets("profile-dir", name);
   if (profileExists(providerId, name)) die(`profile "${name}" already exists for ${providerId}`);
   const p = provider(providerId);
   if (window !== undefined && window !== "app" && window !== "browser") die("--window takes app or browser.");
@@ -556,6 +558,7 @@ function importFileProvider(p: Provider, name: string): void {
 
 export async function cmdImport(providerId: ProviderId, name?: string): Promise<void> {
   if (!name) die(`usage: agent-nexus import [--provider ${providerId}] <profile>`);
+  refuseSecrets("profile-dir", name);
   if (profileExists(providerId, name)) die(`profile "${name}" already exists for ${providerId}`);
   if (providerId === "claude") return importClaude(name);
   return importFileProvider(provider(providerId), name);
@@ -993,6 +996,7 @@ export function cmdRename(providerId: ProviderId, from?: string, to?: string): v
     die("new name may contain only letters, numbers, dots, dashes and underscores.");
   }
   if (to === n) return; // no-op
+  refuseSecrets("profile-dir", to);
   if (profileExists(providerId, to)) die(`profile "${to}" already exists for ${providerId}.`);
   if (providerId === "claude") {
     const pids = liveSessionPids(configDir("claude", n));

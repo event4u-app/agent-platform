@@ -29,6 +29,7 @@ import * as path from "node:path";
 import { keepUnknown, readStored } from "./keep-unknown.js";
 import { ROOT, ensureRoot } from "./profiles.js";
 import { ProviderId } from "./providers.js";
+import { refuseSecretsIn } from "./store-guard.js";
 
 const MAPPINGS_FILE = path.join(ROOT, "mappings.json");
 
@@ -167,6 +168,8 @@ function repoRemote(dir: string): { root: string; segs: string[] } | null {
 export function setRemoteMapping(remote: string, providerId: ProviderId, name: string): string {
   const key = normalizeRemoteKey(remote);
   if (!key) throw new Error(`"${remote}" is not host/owner[/repo] or a remote URL`);
+  // The binding is stored as typed (a URL's user part is already dropped by the key).
+  refuseSecretsIn("mappings", { [key]: name });
   const remotes = loadRemotes();
   remotes[key] = { ...remotes[key], [providerId]: name };
   save(loadMappings(), loadPaused(), remotes);

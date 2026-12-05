@@ -84,6 +84,7 @@ import { projectedAtReset } from "./link/pace.js";
 import { raiseAsks } from "./link/raise.js";
 import { FRESH_USAGE_MS } from "./dir-resolve.js";
 import { fenceRefusal } from "./ownership.js";
+import { cleanForStore } from "./store-guard.js";
 
 const FENCE_CHECK_MS = 2_000;
 import { builtAt, checkoutOf } from "./build-freshness.js";
@@ -1207,9 +1208,20 @@ async function acquireOrAwait(wait: RunOptions["awaitLock"], log: (l: string) =>
   return false;
 }
 
+/**
+ * One daemon line on stdout, which the service manager writes into daemon.log
+ * (launchd, the detached start) or the journal (systemd). It passes the store
+ * guard first: a credential quoted in an error or a child's output is replaced,
+ * and while the guard does not work the line is held in quarantine, not printed.
+ */
+export function daemonLog(l: string): void {
+  const line = cleanForStore("daemon-log", `[daemon] ${new Date().toISOString()} ${l}`);
+  if (line !== null) console.log(line);
+}
+
 /** Run the daemon loop. Single-instance; SIGTERM-clean. */
 export async function runDaemon(opts: RunOptions = {}): Promise<void> {
-  const log = opts.log ?? ((l: string) => console.log(`[daemon] ${new Date().toISOString()} ${l}`));
+  const log = opts.log ?? daemonLog;
   const baseInterval = Math.max(opts.intervalMs ?? MIN_INTERVAL_MS, MIN_INTERVAL_MS);
 
   // Asked again once the lock is held: a replace can commit between the two.

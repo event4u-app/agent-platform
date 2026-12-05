@@ -6,12 +6,17 @@
  *
  * The staging folder belongs to Agent Nexus: files are written exclusively
  * (never through an existing name or link), named by their SHA-256, size-capped
- * and removed after STAGING_TTL_MS.
+ * and removed after STAGING_TTL_MS. A text file (UTF-8, no NUL byte) and every
+ * file name pass the credential check before the copy; one holding a credential
+ * is refused and nothing is staged. A binary file is not scanned: the detector
+ * reads text, and a binary's bytes are not a text a person typed.
  */
 
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+
+import { refuseSecrets, StoreRefused } from "../store-guard.js";
 
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 export const STAGING_TTL_MS = 7 * 24 * 3600 * 1000;
@@ -43,8 +48,27 @@ export function stagingDir(root: string, sessionKey: string): string {
 
 const safeName = (n: string) => path.basename(n).replace(/[^A-Za-z0-9._-]+/g, "_").slice(-80) || "file";
 
+/** The bytes as text when they are text (valid UTF-8 without a NUL byte); null for a binary file. Pure. */
+export function textOf(bytes: Buffer): string | null {
+  if (bytes.includes(0)) return null;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
 function stage(dir: string, name: string, bytes: Buffer): string {
   if (bytes.length > MAX_ATTACHMENT_BYTES) throw new AttachmentRefused(`${name} is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB`);
+  try {
+    refuseSecrets("attachments", safeName(name));
+    const text = textOf(bytes);
+    if (text !== null) refuseSecrets("attachments", text);
+  } catch (err) {
+    // The bridge tells the person; the message names the store and the category, never the value.
+    if (err instanceof StoreRefused) throw new AttachmentRefused(err.message);
+    throw err;
+  }
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const sha = crypto.createHash("sha256").update(bytes).digest("hex");
   const file = path.join(dir, `${sha.slice(0, 16)}-${safeName(name)}`);

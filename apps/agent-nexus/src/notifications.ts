@@ -19,6 +19,7 @@ import * as path from "node:path";
 import { ROOT } from "./profiles.js";
 import { redactSecrets } from "./activity.js";
 import { DEFAULT_MUTED_NOTICES, parseMutedNotices, type NoticeCategory } from "./notice-category.js";
+import { cleanJson } from "./store-guard.js";
 
 export type NotificationKind = "success" | "error" | "warning" | "info";
 
@@ -114,7 +115,8 @@ export function appendNotification(
   if (dedupe && event.key && list.some((n) => n.key === event.key && now - n.ts < NOTIFY_COOLDOWN_MS)) {
     return null;
   }
-  const created: Notification = {
+  // redactSecrets catches long opaque runs the detector does not; the guard catches what redactSecrets misses.
+  const created = cleanJson<Notification>("notifications", {
     id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
     ts: now,
     kind: event.kind,
@@ -122,7 +124,9 @@ export function appendNotification(
     message: redactSecrets(event.message),
     ...(event.key ? { key: event.key } : {}),
     ...(event.category ? { category: event.category } : {}),
-  };
+  });
+  // null: the guard is not working and the notice is held in quarantine, not written.
+  if (created === null) return null;
   writeNotifications([...list, created], file);
   return created;
 }

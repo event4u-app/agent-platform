@@ -15,6 +15,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { readConfined } from "./lineage.js";
+import { refuseSecrets } from "./store-guard.js";
 
 const NAME = /^[A-Za-z0-9._-]{1,120}$/;
 const FILE_BYTES = 4 * 1024 * 1024;
@@ -485,5 +486,7 @@ export function writeInbox(cwd: string, stem: string, msg: InboxMessage, session
   if (!st.isFile() || st.isSymbolicLink() || !fs.realpathSync(inbox).startsWith(root + path.sep)) throw new Error(`the inbox of ${stem} is not the council's own file`);
   const line = msg.type === "say" ? { type: "say", text: msg.text.trim().slice(0, SAY_MAX), at: new Date().toISOString() } : { type: msg.type, at: new Date().toISOString() };
   if (msg.type === "say" && !line.text) throw new Error("nothing to say");
+  // What a person says goes into a file in the repository the council reads: a credential refuses it.
+  if (line.text) refuseSecrets("council-inbox", line.text);
   fs.appendFileSync(inbox, JSON.stringify(line) + "\n", { flag: "a" });
 }
