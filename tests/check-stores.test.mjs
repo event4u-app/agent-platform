@@ -99,6 +99,25 @@ test("a named guard the writer never calls is refused; calling it, directly or t
   assert.deepEqual(kinds({}, [{ ...ROW, guard: "home-made" }]), ["bad-row"]);
 });
 
+test("a guard named only in a comment or imported but never called does not count as wired", () => {
+  const comment = { "src/notes.ts": '// uses "@event4u/secret-guard" some day\nimport * as fs from "node:fs";\nexport const save = (t: string) => fs.writeFileSync("notes.json", t);\n' };
+  assert.deepEqual(kinds(comment, [{ ...ROW, guard: "secret-guard" }]), ["guard-not-wired"]);
+  const unused = { "src/notes.ts": 'import { guardWrite } from "@event4u/secret-guard";\nimport * as fs from "node:fs";\nexport const save = (t: string) => fs.writeFileSync("notes.json", t);\n' };
+  assert.deepEqual(kinds(unused, [{ ...ROW, guard: "secret-guard" }]), ["guard-not-wired"]);
+});
+
+test("a private store Git already tracks is refused even when an ignore rule now names it", () => {
+  const [root, home, m] = product({ ".gitignore": "notes.json\n", "notes.json": "{}\n" }, [{ ...ROW, root: "repo" }]);
+  spawnSync("git", ["add", "-f", "apps/p/notes.json"], { cwd: root });
+  assert.deepEqual(checkManifest(root, home, m).map((f) => f.kind), ["tracked-private"]);
+});
+
+test("a Git failure on the tracked-path question is a finding, never a pass", () => {
+  const [, home, m] = product({}, [{ ...ROW, root: "repo" }]);
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "stores-nogit-"));
+  assert.deepEqual(checkManifest(outside, home, m).map((f) => f.kind), ["git-failed"]);
+});
+
 test("a planted unnamed writer is refused; a reviewed one with a reason passes", () => {
   const planted = { "src/sneak.ts": 'import * as fs from "node:fs";\nconst FILE = "notes.json";\nexport const s = (t: string) => fs.appendFileSync(FILE, t);\n' };
   assert.deepEqual(kinds(planted, [ROW]), ["writer-without-row"]);

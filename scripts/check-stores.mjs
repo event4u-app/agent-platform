@@ -82,9 +82,15 @@ export function storeWrites(text, markers) {
   return [...out].sort();
 }
 
+/** true when Git would track `rel` or already does; null when Git could not answer. */
 function tracked(root, rel) {
-  const r = spawnSync("git", ["check-ignore", "--no-index", "-q", rel], { cwd: root });
-  return r.status === 1;
+  const listed = spawnSync("git", ["ls-files", "--", rel], { cwd: root, encoding: "utf8" });
+  if (listed.status !== 0) return null;
+  if (listed.stdout.trim()) return true;
+  const file = spawnSync("git", ["check-ignore", "--no-index", "-q", rel], { cwd: root });
+  const inside = spawnSync("git", ["check-ignore", "--no-index", "-q", `${rel}/probe`], { cwd: root });
+  if (![0, 1].includes(file.status) || ![0, 1].includes(inside.status)) return null;
+  return file.status === 1 && inside.status === 1;
 }
 
 /** Findings for one product's manifest; `home` is the product folder. */
@@ -108,7 +114,9 @@ export function checkManifest(root, home, manifest) {
     const privateRow = s.owner === "user" || s.privacy === "personal" || s.privacy === "secret";
     if (privateRow && s.root === "repo" && s.path) {
       const rel = path.relative(root, path.join(home, s.path)).split(path.sep).join("/");
-      if (tracked(root, rel) && tracked(root, `${rel}/probe`)) add("tracked-private", `${id}: ${s.owner === "user" ? "user-owned" : s.privacy} store under ${rel}, a path Git would track`);
+      const t = tracked(root, rel);
+      if (t === null) add("git-failed", `${id}: Git could not say whether ${rel} is tracked`);
+      else if (t) add("tracked-private", `${id}: ${s.owner === "user" ? "user-owned" : s.privacy} store under ${rel}, a path Git would track`);
     }
     const written = s.status === "active" && !s.read_only && (s.writer ?? []).length > 0;
     if (!written) continue;
@@ -121,7 +129,7 @@ export function checkManifest(root, home, manifest) {
         const pkg = GUARDS[g];
         for (const w of s.writer) {
           const file = path.join(home, w);
-          if (fs.existsSync(file) && !pkg.test(fs.readFileSync(file, "utf8")) && !guardViaImport(home, file, pkg)) add("guard-not-wired", `${id}: ${w} does not call ${g}`);
+          if (fs.existsSync(file) && !callsGuard(home, file, pkg)) add("guard-not-wired", `${id}: ${w} does not call ${g}`);
         }
       }
     }
@@ -141,13 +149,39 @@ export function checkManifest(root, home, manifest) {
   return findings;
 }
 
-/** One hop: a writer may call the guard through a local module that imports it. */
-function guardViaImport(home, file, pkg) {
-  const text = fs.readFileSync(file, "utf8");
+/** Source text without comments, so a guard named only in a comment does not count. */
+const code = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+
+/** The names a file imports from a specifier matching `spec`. */
+function importsFrom(text, spec) {
+  const names = [];
+  for (const m of text.matchAll(/(?:import|export)\s+(?:type\s+)?(\{[^}]*\}|\*\s+as\s+\w+|\w+)\s+from\s+(["'`][^"'`]+["'`])/g)) {
+    if (!spec.test(m[2])) continue;
+    if (m[1].startsWith("{")) for (const part of m[1].slice(1, -1).split(",")) {
+      const n = part.trim().replace(/^type\s+/, "").split(/\s+as\s+/).pop();
+      if (n) names.push(n);
+    } else names.push(m[1].replace(/^\*\s+as\s+/, ""));
+  }
+  return names;
+}
+
+const used = (text, name) => new RegExp(`\\b${escape(name)}\\b`, "g").test(text.replace(/(?:import|export)[^;\n]*from\s+["'`][^"'`]+["'`];?/g, ""));
+
+/**
+ * A writer calls the guard when it imports from the guard and uses an imported
+ * name outside the import, or does so through one local module that imports
+ * the guard (its store-guard module).
+ */
+function callsGuard(home, file, pkg) {
+  const text = code(fs.readFileSync(file, "utf8"));
+  if (importsFrom(text, pkg).some((n) => used(text, n))) return true;
   for (const m of text.matchAll(/from\s+["'](\.{1,2}\/[^"']+)["']/g)) {
     const base = path.resolve(path.dirname(file), m[1]);
     for (const cand of [base, base.replace(/\.js$/, ".ts"), `${base}.ts`, path.join(base, "index.ts")]) {
-      if (cand.startsWith(home) && fs.existsSync(cand) && fs.statSync(cand).isFile() && pkg.test(fs.readFileSync(cand, "utf8"))) return true;
+      if (!cand.startsWith(home) || !fs.existsSync(cand) || !fs.statSync(cand).isFile()) continue;
+      if (!pkg.test(code(fs.readFileSync(cand, "utf8")))) continue;
+      const local = new RegExp(`^["']${escape(m[1])}["']$`);
+      if (importsFrom(text, local).some((n) => used(text, n))) return true;
     }
   }
   return false;
