@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { appendActivity, ACTIVITY_FILE, readActivity } from "../src/activity.js";
 import { writeAttention } from "../src/attention.js";
@@ -33,7 +34,7 @@ import { Store, storeFile } from "../src/store/store.js";
 import { addSwarm } from "../src/swarms.js";
 import { guardWrite } from "../src/vendor/secret-guard/index.js";
 
-const CORPUS = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../../../tests/fixtures/secrets");
+const CORPUS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../tests/fixtures/secrets");
 const fixture = (name: string) => fs.readFileSync(path.join(CORPUS, "found", `${name}.txt`), "utf8").split("{{cut}}").join("").trim();
 
 // From the corpus: a bare token (fits a name), and whole lines as a person would paste them.

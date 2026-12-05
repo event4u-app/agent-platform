@@ -7,6 +7,7 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
 
 import { AttachmentRefused, MAX_ATTACHMENT_BYTES, resolveAttachment, stagingDir } from "../src/bridge/attachments.js";
@@ -21,7 +22,7 @@ import { IngestRejected, Store, storeFile } from "../src/store/store.js";
 import { addSwarm, readSwarms } from "../src/swarms.js";
 import { guardWrite } from "../src/vendor/secret-guard/index.js";
 
-const CORPUS = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../../../tests/fixtures/secrets");
+const CORPUS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../tests/fixtures/secrets");
 const fixture = (name: string) => fs.readFileSync(path.join(CORPUS, "found", `${name}.txt`), "utf8").split("{{cut}}").join("").trim();
 const PAT = fixture("github-fine-grained-pat").split("=")[1]!;
 const GOOGLE = /AIza\w+/.exec(fixture("google-api-key"))![0];

@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import net from "node:net";
+import { fileURLToPath } from "node:url";
 
 const LOG = process.env.PRIVACY_FS_LOG;
 const NET_LOG = process.env.PRIVACY_NET_LOG;
@@ -17,7 +18,7 @@ const note = (file) => {
   if (!LOG || busy || typeof file !== "string" && !(file instanceof URL)) return;
   busy = true;
   try {
-    own.appendFileSync(LOG, `${String(file instanceof URL ? file.pathname : file)}\n`);
+    own.appendFileSync(LOG, `${String(file instanceof URL ? fileURLToPath(file) : file)}\n`);
   } catch {
     /* the log is best effort */
   } finally {

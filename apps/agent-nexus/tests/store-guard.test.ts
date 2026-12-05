@@ -6,11 +6,12 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { cleanForStore, cleanJson, guardDir, onRearm, quarantineDir, quarantineState, readGuardHits, rearmGuard, refuseSecrets, refuseSecretsIn, setGuardForTests, StoreRefused } from "../src/store-guard.js";
 import { guardWrite } from "../src/vendor/secret-guard/index.js";
 
-const CORPUS = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../../../tests/fixtures/secrets");
+const CORPUS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../tests/fixtures/secrets");
 const limits = new Set(fs.readFileSync(path.join(CORPUS, "limits.txt"), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")));
 const read = (dir: string) =>
   fs.readdirSync(path.join(CORPUS, dir)).filter((f) => f.endsWith(".txt")).map((f) => ({ name: f.slice(0, -4), text: fs.readFileSync(path.join(CORPUS, dir, f), "utf8").split("{{cut}}").join("") }));
