@@ -1,0 +1,282 @@
+[
+ {
+  "target": "local",
+  "loadYes": true,
+  "size": "within",
+  "writes": true,
+  "expect": "run"
+ },
+ {
+  "target": "local",
+  "loadYes": true,
+  "size": "within",
+  "writes": false,
+  "expect": "run"
+ },
+ {
+  "target": "local",
+  "loadYes": true,
+  "size": "over",
+  "writes": true,
+  "expect": "ask"
+ },
+ {
+  "target": "local",
+  "loadYes": true,
+  "size": "over",
+  "writes": false,
+  "expect": "ask"
+ },
+ {
+  "target": "local",
+  "loadYes": false,
+  "size": "within",
+  "writes": true,
+  "expect": "run"
+ },
+ {
+  "target": "local",
+  "loadYes": false,
+  "size": "within",
+  "writes": false,
+  "expect": "run"
+ },
+ {
+  "target": "local",
+  "loadYes": false,
+  "size": "over",
+  "writes": true,
+  "expect": "ask"
+ },
+ {
+  "target": "local",
+  "loadYes": false,
+  "size": "over",
+  "writes": false,
+  "expect": "ask"
+ },
+ {
+  "target": "development",
+  "loadYes": true,
+  "size": "within",
+  "writes": true,
+  "expect": "run"
+ },
+ {
+  "target": "development",
+  "loadYes": true,
+  "size": "within",
+  "writes": false,
+  "expect": "run"
+ },
+ {
+  "target": "development",
+  "loadYes": true,
+  "size": "over",
+  "writes": true,
+  "expect": "ask"
+ },
+ {
+  "target": "development",
+  "loadYes": true,
+  "size": "over",
+  "writes": false,
+  "expect": "ask"
+ },
+ {
+  "target": "development",
+  "loadYes": false,
+  "size": "within",
+  "writes": true,
+  "expect": "ask"
+ },
+ {
+  "target": "development",
+  "loadYes": false,
+  "size": "within",
+  "writes": false,
+  "expect": "ask"
+ },
+ {
+  "target": "development",
+  "loadYes": false,
+  "size": "over",
+  "writes": true,
+  "expect": "ask"
+ },
+ {
+  "target": "development",
+  "loadYes": false,
+  "size": "over",
+  "writes": false,
+  "expect": "ask"
+ },
+ {
+  "target": "staging",
+  "loadYes": true,
+  "size": "within",
+  "writes": true,
+  "expect": "run"
+ },
+ {
+  "target": "staging",
+  "loadYes": true,
+  "size": "within",
+  "writes": false,
+  "expect": "run"
+ },
+ {
+  "target": "staging",
+  "loadYes": true,
+  "size": "over",
+  "writes": true,
+  "expect": "ask"
+ },
+ {
+  "target": "staging",
+  "loadYes": true,
+  "size": "over",
+  "writes": false,
+  "expect": "ask"
+ },
+ {
+  "target": "staging",
+  "loadYes": false,
+  "size": "within",
+  "writes": true,
+  "expect": "ask"
+ },
+ {
+  "target": "staging",
+  "loadYes": false,
+  "size": "within",
+  "writes": false,
+  "expect": "ask"
+ },
+ {
+  "target": "staging",
+  "loadYes": false,
+  "size": "over",
+  "writes": true,
+  "expect": "ask"
+ },
+ {
+  "target": "staging",
+  "loadYes": false,
+  "size": "over",
+  "writes": false,
+  "expect": "ask"
+ },
+ {
+  "target": "production",
+  "loadYes": true,
+  "size": "within",
+  "writes": true,
+  "expect": "refuse"
+ },
+ {
+  "target": "production",
+  "loadYes": true,
+  "size": "within",
+  "writes": false,
+  "expect": "ask"
+ },
+ {
+  "target": "production",
+  "loadYes": true,
+  "size": "over",
+  "writes": true,
+  "expect": "refuse"
+ },
+ {
+  "target": "production",
+  "loadYes": true,
+  "size": "over",
+  "writes": false,
+  "expect": "ask"
+ },
+ {
+  "target": "production",
+  "loadYes": false,
+  "size": "within",
+  "writes": true,
+  "expect": "refuse"
+ },
+ {
+  "target": "production",
+  "loadYes": false,
+  "size": "within",
+  "writes": false,
+  "expect": "ask"
+ },
+ {
+  "target": "production",
+  "loadYes": false,
+  "size": "over",
+  "writes": true,
+  "expect": "refuse"
+ },
+ {
+  "target": "production",
+  "loadYes": false,
+  "size": "over",
+  "writes": false,
+  "expect": "ask"
+ },
+ {
+  "target": "unknown",
+  "loadYes": true,
+  "size": "within",
+  "writes": true,
+  "expect": "refuse"
+ },
+ {
+  "target": "unknown",
+  "loadYes": true,
+  "size": "within",
+  "writes": false,
+  "expect": "ask"
+ },
+ {
+  "target": "unknown",
+  "loadYes": true,
+  "size": "over",
+  "writes": true,
+  "expect": "refuse"
+ },
+ {
+  "target": "unknown",
+  "loadYes": true,
+  "size": "over",
+  "writes": false,
+  "expect": "ask"
+ },
+ {
+  "target": "unknown",
+  "loadYes": false,
+  "size": "within",
+  "writes": true,
+  "expect": "refuse"
+ },
+ {
+  "target": "unknown",
+  "loadYes": false,
+  "size": "within",
+  "writes": false,
+  "expect": "ask"
+ },
+ {
+  "target": "unknown",
+  "loadYes": false,
+  "size": "over",
+  "writes": true,
+  "expect": "refuse"
+ },
+ {
+  "target": "unknown",
+  "loadYes": false,
+  "size": "over",
+  "writes": false,
+  "expect": "ask"
+ }
+]

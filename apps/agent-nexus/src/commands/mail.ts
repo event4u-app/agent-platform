@@ -26,6 +26,10 @@ import { MAIL_APP_ID, mailboxName, newMailboxId, readMailConfig, validAddress, v
 import { cmdBrowserOpen } from "./browser.js";
 import { logActivity } from "./shared.js";
 import { signInEscape } from "../sign-in-window.js";
+import { fetched } from "../provenance.js";
+
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = fetched("the mail commands’ HTTP calls (Microsoft and Google sign-in, mailbox reads)");
 
 type Flags = Record<string, string | boolean>;
 

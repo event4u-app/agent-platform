@@ -8,6 +8,8 @@
  * `unknown` event carrying its kind.
  */
 
+import type { OwnerCard, TurnInput } from "../approvals.js";
+
 export interface DiffHunk {
   oldStart: number;
   newStart: number;
@@ -23,8 +25,8 @@ export interface Question {
 }
 
 export type AsEvent =
-  /** A user prompt starts a turn. */
-  | { t: "turn"; id: string; at: string | null }
+  /** A user prompt starts a turn. `input`: how it arrived when the owner did not type it (8.4); absent: typed. */
+  | { t: "turn"; id: string; at: string | null; input?: TurnInput }
   | { t: "message"; id: string; role: "user" | "assistant"; text: string; images: number }
   /** Live only: text arriving for message `id` before it is complete. */
   | { t: "message.delta"; id: string; text: string }
@@ -34,7 +36,10 @@ export type AsEvent =
   | { t: "diff"; toolId: string; path: string; added: number; removed: number; hunks: DiffHunk[] }
   | { t: "plan"; id: string; text: string }
   /** `rule`: what "Always allow" adds, in words, from the agent's own suggestion; absent when it offers none. */
-  | { t: "approval.requested"; id: string; tool: string; summary: string; input: Record<string, unknown>; rule?: string }
+  /** `card`: the harness's owner card (harness roadmap 4.1, 4.6); absent where classifying failed or the request comes from a transcript. */
+  | { t: "approval.requested"; id: string; tool: string; summary: string; input: Record<string, unknown>; rule?: string; card?: OwnerCard }
+  /** Live only: the card of an open request changed (its loss was computed after it was shown). */
+  | { t: "approval.card"; id: string; card: OwnerCard }
   | { t: "approval.resolved"; id: string; decision: "allow" | "deny" }
   /** `toolId`: the tool call a live request answers, so the question shows once. */
   | { t: "question.requested"; id: string; toolId?: string; questions: Question[] }

@@ -119,6 +119,8 @@ export interface SessionRow {
   cache?: SessionCache | null;
   /** Git facts of the folder the session works in now; null outside a repo. */
   git?: SessionGit | null;
+  /** Harness 8.2: whether untrusted text entered the session, and the worst target a change reached. Absent: not computed. */
+  trust?: { taint: "clean" | "tainted" | "suspected"; target: "local" | "development" | "staging" | "production" | "unknown" | null } | null;
   /** v3: PRs on the session's head commit, from the PR cache (newest first). */
   prs?: unknown[];
   /** v3: helper sessions and subagents (`sessions --json` → children). */

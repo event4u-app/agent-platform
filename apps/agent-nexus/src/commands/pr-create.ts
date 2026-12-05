@@ -16,6 +16,10 @@ import { spawnSync } from "node:child_process";
 
 import { die } from "../profiles.js";
 import { target } from "./bridge.js";
+import { fetched } from "../provenance.js";
+
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = fetched("GitHub CLI and git remote: open pull requests and the base branch");
 
 export type PrRunner = (cmd: "git" | "gh", cwd: string, args: string[]) => { ok: boolean; out: string; err: string; missing?: boolean };
 

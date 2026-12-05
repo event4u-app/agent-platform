@@ -15,6 +15,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { fetched } from "./provenance.js";
+
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = fetched("GitHub releases: versions and release notes");
 
 /** The published npm package + the repo whose GitHub Releases are the update source. */
 export const PACKAGE_NAME = "@event4u/agent-nexus";

@@ -17,10 +17,11 @@ import * as path from "node:path";
 import type { AuthEnding } from "./auth-status.js";
 import { cleanJson } from "./store-guard.js";
 
-export const KINDS = ["approval", "question", "limit", "ci", "signin", "pace", "update"] as const;
+/** `order`: a run's result departs from what the owner ordered (road-to-one-harness-under-every-product 5.8). */
+export const KINDS = ["approval", "question", "order", "limit", "ci", "signin", "pace", "update"] as const;
 export type Kind = (typeof KINDS)[number];
 
-const VERB: Record<Kind, string> = { approval: "Allow", question: "Reply", limit: "Decide", ci: "Fix", signin: "Sign in", pace: "Decide", update: "Update" };
+const VERB: Record<Kind, string> = { approval: "Allow", question: "Reply", order: "Review", limit: "Decide", ci: "Fix", signin: "Sign in", pace: "Decide", update: "Update" };
 
 export interface Candidate {
   kind: Kind;

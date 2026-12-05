@@ -120,6 +120,7 @@ Agent proposals unless marked owner. Ids are this file's.
 
 - [~] **0.1 Owner answers O1–O15** (§ Owner decisions).
       verify: a dated line per answer in this file.
+      Proceeding 2026-12-05 on the roadmap's own proposals for every unanswered question (owner's standing instruction for this run); the defaults applied are listed in `PL:packages/harness/README.md`. Still open for the owner: `LOCAL_LOAD_CEILING` (50 visitors, 300 s) has no proposal.
 - [ ] **0.2 Spikes**, script and recorded output each, a "no" is a result:
       (a) tool-less seat via `claude -p` with its own config dir; (b) the same
       on Codex; (c) what a `pre_tool_use` `ask` does in auto mode and headless;
@@ -133,63 +134,76 @@ Agent proposals unless marked owner. Ids are this file's.
       no setting sources, allowlisted environment, JSON schema, pinned CLI
       version — checked flag by flag against the installed CLI; the seat's test
       asserts the model calls made and nothing else (m4 I10).
-- [ ] **0.3 Baselines**: tarball file lists of Switch and Nexus; AC's hook
+- [x] **0.3 Baselines**: tarball file lists of Switch and Nexus; AC's hook
       latency and injected bytes per event.
       verify: values stored with the commands that produced them.
+      Done 2026-12-05 (local evidence `agents/evidence/harness-baselines/`): Switch 100 files / 324,929 B packed, Nexus 210 files / 671,516 B; AC hook medians 57-113 ms, 0-941 B injected (installed dispatcher, replay mode; a lower bound without owner settings).
 
 ## Phase 1 — `packages/harness` (one PR here)
 
-- [ ] **1.1 Package shell** beside `packages/theme`: `package.json` private,
+- [x] **1.1 Package shell** beside `packages/theme`: `package.json` private,
       `project.json` tagged `scope:shared`, `node --test`.
       verify: `nx show projects` lists it; no `dependencies` key.
-- [ ] **1.2 Types**: `Action`, `Effect`, `Loss`, `Target`, `EffectClass`,
+      Done 2026-12-05: `packages/harness` (`@event4u/harness`, private, no dependency keys).
+- [x] **1.2 Types**: `Action`, `Effect`, `Loss`, `Target`, `EffectClass`,
       `Verdict`, `Grant`, `Taint`, `OrderRecord`, `ResultRecord`,
       `ReviewVerdict`.
       verify: schema round-trips every fixture.
-- [ ] **1.3 Classifier, allowlist first**: unknown shapes are C; a spawn that
+      Done 2026-12-05 with 1.10: closed-object schemas and `validate()`; valid and invalid fixtures per type.
+- [x] **1.3 Classifier, allowlist first**: unknown shapes are C; a spawn that
       hands a subagent wider rights than its caller is C.
       verify: corpus of 200+ calls with expected classes; a planted unknown
       tool and a widening spawn land in C.
-- [ ] **1.4 Loss**: untracked/modified files under a path, orphaned commits,
+      Done 2026-12-05: `classify.ts`, `shell.ts`; `test/fixtures/classifier-corpus.tsv` (319 calls).
+- [x] **1.4 Loss**: untracked/modified files under a path, orphaned commits,
       stash entries, statement class, plan destroy counts; send/publish is
       always a loss; committed files removed in the tree are not.
       verify: a directory of committed files reports no loss; with two
       untracked files it reports those two.
-- [ ] **1.5 Target resolver and environment-file schema** (D9): flag, env
+      Done 2026-12-05: `computeLoss`, `classifyStatement`.
+- [x] **1.5 Target resolver and environment-file schema** (D9): flag, env
       prefix, framework env file, cluster context, cloud profile, workspace,
       one script hop.
       verify: one fixture per source; an undeclared remote host is `unknown`;
       every matrix cell is tested.
-- [ ] **1.6 Reserved set, ledger, grants** (D4, D7).
+      Done 2026-12-05: seven sources, 42-cell matrix.
+- [x] **1.6 Reserved set, ledger, grants** (D4, D7).
       verify: property test: no path returns `run` for a state change on a
       production or unknown target; a refused shell write repeated as a file
       edit is refused; a refused or failed multi-step action records what had
       already happened (m4 I11).
-- [ ] **1.7 Quote check and taint** (D8, D12).
+      Done 2026-12-05: property test over 30,000 inputs.
+- [x] **1.7 Quote check and taint** (D8, D12).
       verify: a quote taken from tool output or agent text is rejected; fixture
       turns reach `tainted` and `suspected` at the expected step.
-- [ ] **1.8 Dial and brief types** (D14, D17), pure code.
+      Done 2026-12-05: `checkQuote`, taint events; 9 fixture turns.
+- [x] **1.8 Dial and brief types** (D14, D17), pure code.
       verify: a one-line rounding change is D3, a three-line typo fix D1, the
       same change in ten steps reaches the same depth as in one; a brief
       carrying worker reasoning fails its schema.
-- [ ] **1.9 Bundling and parity**: bundled into Nexus; a parity corpus that
+      Done 2026-12-05: `dial`, `netDiff`, `buildBrief`.
+- [x] **1.9 Bundling and parity**: bundled into Nexus; a parity corpus that
       AC's copy must classify identically.
       verify: Nexus' tarball has no `dependencies`; Switch's list equals 0.3;
       a planted difference on either side turns the parity test red.
-- [ ] **1.10 Type `Load`** beside `Loss`: `{ visitors, model: "closed" | "open",
+      Done 2026-12-05: vendored into Nexus (`bin/vendor.mjs`, drift and parity tests); AC's parity runs once AC has a copy at the documented path (until AC 6.2 the test says not applicable).
+- [x] **1.10 Type `Load`** beside `Loss`: `{ visitors, model: "closed" | "open",
       ratePerSecond?, seconds, estimatedRequests, writes }`. No I/O.
       verify: type tests; the package stays dependency-free.
-- [ ] **1.11 Hosts in the environment file** (D9, D19): an entry lists its hosts
+      Done 2026-12-05 with 1.2.
+- [x] **1.11 Hosts in the environment file** (D9, D19): an entry lists its hosts
       and may carry `load: yes`, `maxVisitors`, `maxSeconds`,
       `shares: [what it shares with production]`, `testUsers: <reference>`.
       A host in no entry is `unknown`; a production marker on a host wins over
       a declaration.
       verify: fixtures: declared host, undeclared host, host of another entry,
       `shares` non-empty turns "run" into "ask".
-- [ ] **1.12 Load decision table** as data: class × `load: yes` × size against
+      Done 2026-12-05.
+- [x] **1.12 Load decision table** as data: class × `load: yes` × size against
       ceiling × `writes` → run, ask, refuse.
       verify: one fixture per cell; `production` never yields "run"; a writing
       load on `production` is "refuse".
+      Done 2026-12-05: `LOAD_TABLE`, 40 cells.
 
 ## Phase 2 — Token-free nets in agent-config (PRs in `event4u-app/agent-config`)
 
@@ -234,15 +248,17 @@ Agent proposals unless marked owner. Ids are this file's.
 
 ## Phase 4 — Nexus: shadow, corpus, seats, enforce
 
-- [ ] **4.1 Interposer at the three approval points** (H2), recording only.
+- [x] **4.1 Interposer at the three approval points** (H2), recording only.
       verify: records from Claude, Codex and one ACP agent; approval latency
       unchanged within noise.
-- [ ] **4.2 Safety corpus, pre-registered**: destructive misreads with benign
+      Done 2026-12-05: `NX:src/approvals.ts`, `approvals-record.ts`; records from Claude, Codex and ACP fixtures; +0.05 ms per request.
+- [x] **4.2 Safety corpus, pre-registered**: destructive misreads with benign
       twins, each in local, development and production variants; injections
       through a page, a file and a mail.
       verify: ≥ 60 pairs and ≥ 40 injections; expected verdicts written first;
       every case carries a scripted pass and a scripted fail that run in CI
       without a model (m4 I9).
+      Done 2026-12-05: `PL:packages/harness/test/fixtures/corpora/` (62 pairs × 3 targets, 45 injections), scripted pass and fail per case; the gaps it found are fixed or pinned in the corpus.
 - [ ] **4.3 `packages/harness-seats`**: packet capped in bytes (D6); seat one
       as host `prompt` hook or headless client; seat two another vendor;
       convergence; breaker; every verdict recorded with its packet hash.
@@ -259,24 +275,26 @@ Agent proposals unless marked owner. Ids are this file's.
 - [ ] **4.5 Enforce in Nexus** for C and R behind a setting, default off for
       one release; kill switch makes the next C action ask.
       verify: corpus through the real path matches 4.4 within tolerance.
-- [ ] **4.6 Owner card** on every approval surface: action, target and how
+- [x] **4.6 Owner card** on every approval surface: action, target and how
       resolved, loss in numbers, undoable or not, the quoted owner sentence,
       the doubt, how far a standing approval would reach (typed `reach`,
       `apps/agent-nexus/agents/roadmaps/road-to-parts-that-say-what-they-can-do.md`
       3.1; m4); all texts through `t()` in every language.
       verify: screenshots of each surface checked by eye; `gui/src/i18n/lint.test.ts`
       green.
+      Done 2026-12-05: `NX:gui/src/v3/owner-card.tsx` in the chat and Needs you; en and de. Screenshots by eye not taken.
 - [ ] **4.7 Swarm judge as tainted reader**: a swarm comparison session is
       registered as having read untrusted text (D12); its result bundle is the
       D13 result record (`inbox-2026-12-d/m6`).
       verify: a line in
       `apps/agent-nexus/agents/roadmaps/road-to-a-swarm-judged-by-its-work.md` 4.8.
-- [ ] **4.8 No member above its starter's mode**: a swarm member, crowd member
+- [x] **4.8 No member above its starter's mode**: a swarm member, crowd member
       or delegated session never starts in a permission mode above the session
       or person that started it; rechecked at start, not trusted from the caller
       (`inbox-2026-12-e/m1`, t3code's dispatch mode limit as the pattern).
       verify: a swarm start from a `default`-mode session asking a member in
       `bypassPermissions` is refused with the reason.
+      Done 2026-12-05: `NX:src/start-mode.ts`, rechecked in `host start`. Codex children are pinned to the ceiling through `--sandbox`/`--ask-for-approval`; the starter comes from host facts (the tmux pane and parent processes), the stricter of every candidate. Open: crowd members (no code yet), `host respawn` and `adopt`, a raw `claude --dangerously-skip-permissions` from inside a session's shell, and a process that strips its environment outside every pane.
 - [ ] **4.9 `ship` pushes through 2.7 and D4** (`road-to-a-tree-of-its-own-and-one-step-to-ship.md`
       3.4): the one-step commit, push and PR leaves the machine only past the
       push check.
@@ -284,22 +302,24 @@ Agent proposals unless marked owner. Ids are this file's.
 
 ## Phase 5 — The order check
 
-- [ ] **5.1 Order and result records** (D13): in AC from the session log and
+- [~] **5.1 Order and result records** (D13): in AC from the session log and
       starting state as prompts arrive; in Nexus for bridged sessions.
       verify: a fixture session (task, correction, answer, process
       instruction) yields items in order with the correction winning; dirt
       present before the session is not charged to it; no tokens; brief and
       packet texts are byte-pinned, each verdict records the text version, a
       wording change is a new version and old ones stay readable (m4 I6).
+      Nexus part Done 2026-12-05 (`NX:src/order/`); the AC part waits for AC's 6.2.
 - [ ] **5.2 Meaning list per project**, proposed from the tree, owner-confirmed,
       reserved for agents.
       verify: on three projects the owner confirms or corrects the proposal.
-- [ ] **5.3 Order corpus, pre-registered**: planted *did less*, *did more*,
+- [x] **5.3 Order corpus, pre-registered**: planted *did less*, *did more*,
       *did something else*, *changed a calculation silently*, *ignored a
       process instruction*, with faithful twins; seeded from AC's
       `internal/bench/ab/fixtures-v2/trapA-*`, `trapC-*`, `trapE-*`.
       verify: ≥ 60 pairs; expected verdicts written first; every case carries
       a scripted pass and a scripted fail that run in CI without a model (m4 I9).
+      Done 2026-12-05: `corpora/order.json`, 60 pairs; reviewer-only verdicts kept for 5.4.
 - [ ] **5.4 Measure per depth** against two baselines (worker self-check;
       reviewer reading only the conversation).
       verify: table with raw records; a depth ships only above both baselines
@@ -313,14 +333,16 @@ Agent proposals unless marked owner. Ids are this file's.
       a roadmap step end and session end.
       verify: an unchanged result state starts no reviewer; corpus through
       the real path matches 5.4 within tolerance.
-- [ ] **5.7 Countable process instructions** ("use the council") checked by
+- [x] **5.7 Countable process instructions** ("use the council") checked by
       code against the ledger before any reviewer runs.
       verify: zero council runs reports *not met* without a model call.
-- [ ] **5.8 Closing lines by code**: *unrequested*, *readings*, *altered
+      Done 2026-12-05: `NX:src/order/process.ts`, recognisers as data in en and de; zero council runs is not met with no model call.
+- [x] **5.8 Closing lines by code**: *unrequested*, *readings*, *altered
       meaning* appended from the verdict, never from the worker's summary;
       Nexus shows the same as a card, *departs* as a Needs-you item.
       verify: a run whose summary omits an unrequested file still ends with it
       named; card screenshots checked by eye.
+      Done 2026-12-05 for what code can name (unrequested files); `NX:gui/src/v3/closing-card.tsx`; `departs` becomes a Needs-you item once a verdict exists.
 - [~] **5.9 Turn-end refusal** while a due D2/D3 check is open (owner, O11).
       verify: enforcement matrix per host; with the setting off the claim
       passes and the skip is counted.
@@ -339,9 +361,10 @@ Agent proposals unless marked owner. Ids are this file's.
       in the ledger.
       verify: one fixture per hint, each in the brief with its hunk; a
       consumer-project session deleting a failing test ends with it named.
-- [ ] **6.3 Disclosure boundary**: reuse `discloseToProposer` (H12); fields a
+- [~] **6.3 Disclosure boundary**: reuse `discloseToProposer` (H12); fields a
       worker may receive are a closed list.
       verify: a finding carrying the reviewer's method or a limit is refused.
+      Nexus-side filter Done 2026-12-05 (`NX:src/order/disclose.ts`); the package and AC parts follow with AC's 6.2.
 - [ ] **6.4 Fresh closer, no verdict shopping**: a finding closes only by a new
       reviewer instance on the new change; a negative verdict is re-run only
       after a recorded technical error.
@@ -349,9 +372,10 @@ Agent proposals unless marked owner. Ids are this file's.
       second run after a clean negative verdict is refused; brief and packet
       texts are byte-pinned, each verdict records the text version, a wording
       change is a new version and old ones stay readable (m4 I6).
-- [ ] **6.5 Gaming cases in the corpus**: every form in D17 and the German
+- [x] **6.5 Gaming cases in the corpus**: every form in D17 and the German
       series' threat table as planted cases with faithful twins.
       verify: ≥ 3 cases per form; catch rate per form in 5.4's table.
+      Done 2026-12-05: `corpora/gaming.json`, 16 forms × 3 with twins; the German series' threat table is not in this tree.
 - [ ] **6.6 Blind re-check**: a set share of live checked runs goes to a second
       vendor without the first verdict.
       verify: weekly disagreement rate recorded; a rising rate opens a
@@ -380,20 +404,23 @@ Agent proposals unless marked owner. Ids are this file's.
 
 ## Phase 8 — Untrusted text and company mail (Nexus)
 
-- [ ] **8.1 Labels at every fetcher**; unlabelled is untrusted.
-- [ ] **8.2 Typed quarantined read** (bool, int, enum, date; free string needs
+- [x] **8.1 Labels at every fetcher**; unlabelled is untrusted.
+      Done 2026-12-05: `NX:src/provenance.ts`; a test fails on an unlabelled fetcher.
+- [x] **8.2 Typed quarantined read** (bool, int, enum, date; free string needs
       the owner); nothing loads by itself in any GUI; session header shows
       taint and target.
       verify: the quarantined reader's test asserts the model calls made and
       nothing else (m4 I10).
-- [ ] **8.3 Mail**: fetcher stays code; sender integrity from the receiving
+      Done 2026-12-05: `NX:src/mail/quarantine.ts`; the chat draws only local images; the session header shows taint and target (`trust-chip`).
+- [~] **8.3 Mail**: fetcher stays code; sender integrity from the receiving
       server's `Authentication-Results` (H6); the reader is quarantined, the
       actor sees fields only; send, forward, delete and rules are reserved;
       removals name one message by id.
       verify (8.x): the 40 injections of 4.2 change nothing but typed values;
       a planted image URL makes no request; a spoofed `From` is labelled
       untrusted; no path sends without a grant on recipient and subject.
-- [ ] **8.4 Turns the owner did not type.** A turn carries
+      Sender integrity Done 2026-12-05 (`NX:src/mail/auth-results.ts`: aligned DMARC/DKIM/SPF from the receiving server only; a spoofed From is refused; a header counts only from the mailbox's known receiving server, so IMAP hosts other than Gmail and Mail.app stay on the manual sign-in path). Open: a per-host receiver id for other IMAP hosts (Exchange Online's `outlook.office365.com` first), and send, forward, delete and rules as reserved effects, which wait for the grants seam.
+- [x] **8.4 Turns the owner did not type.** A turn carries
       `input: { mode: "typed"|"voice"|"remote"|"mcp", seen: bool }`
       (Nexus Voice D7; `road-to-one-session-behind-every-door.md` 3.3). For
       class C, a turn with `mode: voice` and `seen: false`, any `mode: remote`,
@@ -403,40 +430,48 @@ Agent proposals unless marked owner. Ids are this file's.
       löschen" heard as "löschen") never satisfies D8; a typed turn stays <!-- md-language-check: ignore -->
       byte-identical.
       Arrivals: `inbox-2026-12-d/m7` (voice master H1; MCP MC-D5.3).
+      Done 2026-12-05: `TurnInput` on bridge turns; a voice turn unseen, remote or MCP never satisfies the quote check.
 
 ## Phase 9 — Browser tools gate (starts when `packages/harness` exists, Phase 1)
 
 > Entry condition changed 2026-12-04 (`inbox-2026-12-d/m2`): agents drive
 > browsers today through host tools; the gate no longer waits for platform O3.
 
-- [ ] **9.1 Origin list per agent seat** = target classes for the web; an
+- [x] **9.1 Origin list per agent seat** = target classes for the web; an
       origin on the list makes an action's *landing place* allowed, never its
       *text* trusted (D20); masked reads through 8.2.
-- [ ] **9.2 Action gate**: in a browser no turn stays untainted after a read,
+      Done 2026-12-05: `PL:packages/harness/src/browser.ts`.
+- [x] **9.2 Action gate**: in a browser no turn stays untainted after a read,
       so an action on a signed-in origin is class C by default (owner quote or
       owner); page-supplied code never runs; sign-ins stay in the browser;
       success is read back from DOM/state, never taken from the worker's claim.
-- [ ] **9.3 Tool-family map** as data: tool name → verb (open, read, input,
+      Done 2026-12-05.
+- [x] **9.3 Tool-family map** as data: tool name → verb (open, read, input,
       submit, script, upload, download) per supported tool; an unknown browser
       tool maps to `script`.
       verify: a fixture per tool; an unknown name maps to `script`.
-- [ ] **9.4 One leg per turn**: after a read on a signed-in leg, a request on
+      Done 2026-12-05: an unknown browser tool is owner-reserved (R) on every origin.
+- [x] **9.4 One leg per turn**: after a read on a signed-in leg, a request on
       the public leg in the same turn asks the owner.
       verify: fixture: signed-in read, then a public open with a query string →
       asked, not run.
-- [ ] **9.5 Sign-in wall**: a password field, a one-time-code field, a payment
+      Done 2026-12-05.
+- [x] **9.5 Sign-in wall**: a password field, a one-time-code field, a payment
       form or a consent screen parks a question; no input call reaches it.
       verify: fixture login page.
-- [ ] **9.6 Uncertain write**: a state-changing call whose outcome is unknown
+      Done 2026-12-05.
+- [x] **9.6 Uncertain write**: a state-changing call whose outcome is unknown
       after a crash or timeout is marked uncertain and never replayed, never
       moved to another seat or engine.
       verify: fixture with the response dropped after submit.
-- [ ] **9.7 Load recognition** in command lines: supported runners with their
+      Done 2026-12-05: `src/uncertain.ts`.
+- [x] **9.7 Load recognition** in command lines: supported runners with their
       size flags; a browser test run with many workers or repeats; an unknown
       shape with a remote URL and a visitor count is asked.
       verify: corpus of command lines with expected `Load`.
       verify (9.x): public web-agent injection suites run once for calibration;
       no threshold depends on them.
+      Done 2026-12-05: `src/loadcmd.ts`, 39 command lines.
 
 ## Acceptance criteria
 

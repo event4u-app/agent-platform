@@ -11,9 +11,11 @@
 import type { ChildProcess, SpawnOptions } from "node:child_process";
 import { spawn as nodeSpawn } from "node:child_process";
 
+import type { TurnInput } from "../approvals.js";
+import { ApprovalInterposer } from "../approvals-record.js";
 import { fromCodexItem, fromCodexThread } from "../timeline/codex.js";
 import type { AsEvent } from "../timeline/events.js";
-import type { BridgeCommand, BridgeOutput } from "./claude-bridge.js";
+import { inputField, type BridgeCommand, type BridgeOutput, type OpenApproval } from "./claude-bridge.js";
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : {});
@@ -104,7 +106,9 @@ export interface CodexBridgeOptions {
   out: (o: BridgeOutput) => void;
   server: AppServer;
   onSession?: (threadId: string) => void;
-  onApprovals?: (open: { id: string; tool: string; summary: string }[]) => void;
+  onApprovals?: (open: OpenApproval[]) => void;
+  /** The approvals interposer (harness 4.1); default: one that writes the approvals record. null: none (latency tests only). */
+  approvals?: ApprovalInterposer | null;
 }
 
 /** Approval decisions per request method. */
@@ -116,21 +120,29 @@ const ACCEPT: Record<string, { once: string; always: string; deny: string }> = {
 export class CodexBridge {
   private threadId: string | null;
   private turnId: string | null = null;
-  private readonly queue: string[] = [];
+  private readonly queue: { text: string; input?: TurnInput }[] = [];
   private readonly pending = new Map<string, { rpcId: number | string; method: string; tool: string; summary: string }>();
+  private readonly ix: ApprovalInterposer | null;
 
   private approvalsChanged(): void {
-    this.o.onApprovals?.([...this.pending.entries()].map(([id, p]) => ({ id, tool: p.tool, summary: p.summary })));
+    this.o.onApprovals?.(
+      [...this.pending.entries()].map(([id, p]) => {
+        const card = this.ix?.cardOf(id);
+        return { id, tool: p.tool, summary: p.summary, ...(card ? { card } : {}) };
+      }),
+    );
   }
 
   constructor(private readonly o: CodexBridgeOptions) {
     this.threadId = o.threadId;
+    this.ix = o.approvals === undefined ? new ApprovalInterposer({ agent: "codex", key: () => (this.threadId ? `${o.key.split("/").slice(0, 2).join("/")}/${this.threadId}` : o.key), cwd: o.cwd, echoes: true }) : o.approvals;
     o.server.onNotification = (m, p) => this.notify(m, p);
     o.server.onRequest = (id, m, p) => this.request(id, m, p);
     o.server.onExit = (code) => o.out({ bridge: "exit", code });
   }
 
   private emit(e: AsEvent): void {
+    this.ix?.observe(e);
     this.o.out({ event: e });
   }
 
@@ -163,7 +175,7 @@ export class CodexBridge {
       this.emit({ t: "turn.end", ok: status === "completed", durationMs: null, costUsd: null });
       this.turnId = null;
       const next = this.queue.shift();
-      if (next !== undefined) void this.startTurn(next);
+      if (next !== undefined) void this.startTurn(next.text, next.input);
       this.o.out({ bridge: "queued", count: this.queue.length });
     } else if (method === "error") this.emit({ t: "error", message: str(obj(p.error).message) || "codex error" });
   }
@@ -177,16 +189,23 @@ export class CodexBridge {
     }
     const approvalId = str(p.approvalId) || str(p.itemId) || String(id);
     const command = str(p.command);
-    this.pending.set(approvalId, { rpcId: id, method, tool: method.includes("fileChange") ? "Edit" : "Bash", summary: command || str(p.reason) });
+    const tool = method.includes("fileChange") ? "Edit" : "Bash";
+    const input = command ? { command } : {};
+    // The card is computed before the request is shown anywhere (4.1). "Always" is acceptForSession: its reach is the session.
+    const card = this.ix?.request(approvalId, tool, command || str(p.reason), input, "session");
+    this.pending.set(approvalId, { rpcId: id, method, tool, summary: command || str(p.reason) });
     this.approvalsChanged();
     // "Always" answers acceptForSession: this command (or file changes) without asking again until the session ends.
     const rule = method.includes("fileChange") ? "allow file changes for this session" : command ? `allow “${command}” for this session` : "allow this command for this session";
-    this.emit({ t: "approval.requested", id: approvalId, tool: method.includes("fileChange") ? "Edit" : "Bash", summary: command || str(p.reason), input: command ? { command } : {}, rule });
+    this.emit({ t: "approval.requested", id: approvalId, tool, summary: command || str(p.reason), input, rule, ...(card ? { card } : {}) });
+    this.ix?.settle(approvalId, (c) => this.pending.has(approvalId) && (this.emit({ t: "approval.card", id: approvalId, card: c }), this.approvalsChanged()));
   }
 
-  private async startTurn(text: string): Promise<void> {
+  private async startTurn(text: string, input?: TurnInput): Promise<void> {
     const id = `local-${Date.now()}`;
-    this.emit({ t: "turn", id, at: new Date().toISOString() });
+    // Recorded at send time: only this turn counts as the owner's; the provider's echo or a replay does not (8.4).
+    this.ix?.sent(id, input);
+    this.emit({ t: "turn", id, at: new Date().toISOString(), ...inputField(input) });
     this.emit({ t: "message", id, role: "user", text, images: 0 });
     try {
       const r = await this.o.server.call("turn/start", { threadId: this.threadId, input: [{ type: "text", text }] });
@@ -200,11 +219,11 @@ export class CodexBridge {
     switch (c.cmd) {
       case "send":
         if (this.turnId) {
-          this.queue.push(c.text);
+          this.queue.push({ text: c.text, ...(c.input ? { input: c.input } : {}) });
           this.o.out({ bridge: "queued", count: this.queue.length });
         } else {
           this.turnId = "starting";
-          void this.startTurn(c.text);
+          void this.startTurn(c.text, c.input);
         }
         return;
       case "approve":
@@ -216,10 +235,11 @@ export class CodexBridge {
         const d = ACCEPT[p.method];
         this.o.server.respond(p.rpcId, { decision: c.cmd === "deny" ? d.deny : c.always ? d.always : d.once });
         this.emit({ t: "approval.resolved", id: c.id, decision: c.cmd === "approve" ? "allow" : "deny" });
+        this.ix?.resolved(c.id, c.cmd === "approve" ? "allow" : "deny", c.cmd === "approve" && !!c.always);
         return;
       }
       case "steer":
-        return this.steer(c.text);
+        return this.steer(c.text, c.input);
       case "review": {
         if (!this.threadId) return this.o.out({ bridge: "error", message: "the thread has not started yet" });
         const target = c.target === "uncommitted" ? { type: "uncommittedChanges" } : { type: "baseBranch", branch: c.target.baseBranch };
@@ -244,8 +264,8 @@ export class CodexBridge {
   }
 
   /** Codex steering: add `text` to the running turn instead of queueing it. */
-  steer(text: string): void {
-    if (!this.threadId || !this.turnId || this.turnId === "starting") return this.command({ cmd: "send", text });
+  steer(text: string, input?: TurnInput): void {
+    if (!this.threadId || !this.turnId || this.turnId === "starting") return this.command({ cmd: "send", text, ...(input ? { input } : {}) });
     void this.o.server.call("turn/steer", { threadId: this.threadId, expectedTurnId: this.turnId, input: [{ type: "text", text }] }).catch((e: unknown) =>
       this.o.out({ bridge: "error", message: e instanceof Error ? e.message : String(e) }),
     );

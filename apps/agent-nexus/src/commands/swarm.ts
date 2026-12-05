@@ -2,7 +2,7 @@
  * `agent-nexus swarm` — one prompt to several agents at once, and a council,
  * arena or panel over what they produced.
  *
- *   swarm start --cwd DIR --members tool[:model][@effort],… --prompt TEXT [--worktree [--base fresh|here] [--name N]] [--dry-run] --json
+ *   swarm start --cwd DIR --members tool[:model][@effort],… --prompt TEXT [--worktree [--base fresh|here] [--name N]] [--permission-mode M] [--dry-run] --json
  *   swarm list --json
  *   swarm results <id> [--json]
  *   swarm evaluate <id> --mode council|arena|panel [--message TEXT] [--provider claude|codex] --json
@@ -12,6 +12,10 @@
  * CLI, so one member's refusal never stops the others), on the account
  * `placeMembers` gives it. A swarm needs hosting: only a hosted session names
  * its key and folder, which the comparison reads afterwards.
+ *
+ * `--permission-mode` (Claude members): never above the mode of what started
+ * the swarm (src/start-mode.ts). Checked here before anything starts, and again
+ * by each member's own `host start`, which does not take this check on trust.
  */
 
 import { spawnSync } from "node:child_process";
@@ -28,8 +32,9 @@ import { selfCommand } from "./shared.js";
 import { askedTree, placeStart, treeOptions, type TreeBase } from "../start-choice.js";
 import { removeTree, type RemoveResult } from "../worktrees.js";
 import { removeDeps } from "./worktrees.js";
+import { ceilingHere, startModeArgs } from "../start-mode.js";
 
-const USAGE = "usage: agent-nexus swarm start --cwd DIR --members tool[:model][@effort],… --prompt TEXT [--worktree [--base fresh|here] [--name N]] [--dry-run] --json | list --json | results <id> [--json] | evaluate <id> --mode council|arena|panel [--message TEXT] [--provider claude|codex] --json | end <id> [--yes] [--json] | remove <id>";
+const USAGE = "usage: agent-nexus swarm start --cwd DIR --members tool[:model][@effort],… --prompt TEXT [--worktree [--base fresh|here] [--name N]] [--permission-mode M] [--dry-run] --json | list --json | results <id> [--json] | evaluate <id> --mode council|arena|panel [--message TEXT] [--provider claude|codex] --json | end <id> [--yes] [--json] | remove <id>";
 
 /** Runs this CLI again with `args`; stdout on success, the first error line otherwise. */
 export type Self = (args: string[]) => { ok: boolean; out: string; err: string };
@@ -41,10 +46,10 @@ export const runSelf: Self = (args) => {
 };
 
 /** The `host start` arguments for one placed member. Pure. */
-export function memberStartArgs(m: SwarmMember, account: string, folder: string, prompt: string, worktree: boolean, tree: { base?: TreeBase; name?: string } = {}): string[] {
+export function memberStartArgs(m: SwarmMember, account: string, folder: string, prompt: string, worktree: boolean, tree: { base?: TreeBase; name?: string } = {}, mode?: string): string[] {
   // Placed once for the whole swarm: each member is told, so its own start never applies the default on its own.
   const treeArgs = worktree ? ["--worktree", ...(tree.base ? ["--base", tree.base] : []), ...(tree.name !== undefined ? ["--name", tree.name] : [])] : ["--no-worktree"];
-  return ["host", "start", account, "--provider", m.tool, "--cwd", folder, ...(m.model ? ["--model", m.model] : []), ...(m.effort ? ["--effort", m.effort] : []), ...treeArgs, "--prompt", prompt, "--json"];
+  return ["host", "start", account, "--provider", m.tool, "--cwd", folder, ...(m.model ? ["--model", m.model] : []), ...(m.effort ? ["--effort", m.effort] : []), ...(mode ? ["--permission-mode", mode] : []), ...treeArgs, "--prompt", prompt, "--json"];
 }
 
 export interface SwarmEnd {
@@ -95,7 +100,7 @@ export function endSwarm(s: Swarm, o: { yes: boolean }, deps: { end: (key: strin
 }
 
 /** Places and starts every member, writing the swarm before the first start and after each one. */
-export function startSwarm(o: { folder: string; prompt: string; worktree: boolean; members: SwarmMember[]; tree?: { base?: TreeBase; name?: string } }, deps: { self: Self; resolve: typeof resolveDir; file?: string }): Swarm {
+export function startSwarm(o: { folder: string; prompt: string; worktree: boolean; members: SwarmMember[]; tree?: { base?: TreeBase; name?: string }; mode?: string }, deps: { self: Self; resolve: typeof resolveDir; file?: string }): Swarm {
   const placed = placeMembers(o.members, (tool, exclude) => deps.resolve(tool, false, o.folder, exclude));
   const records: SwarmMemberRecord[] = o.members.map((m, i) => {
     const p = placed[i]!;
@@ -105,7 +110,7 @@ export function startSwarm(o: { folder: string; prompt: string; worktree: boolea
   o.members.forEach((m, i) => {
     const account = placed[i]!.account;
     if (!account) return;
-    const r = deps.self(memberStartArgs(m, account, o.folder, o.prompt, o.worktree, o.tree));
+    const r = deps.self(memberStartArgs(m, account, o.folder, o.prompt, o.worktree, o.tree, o.mode));
     let landed: Partial<SwarmMemberRecord> = { state: "failed", error: r.err };
     if (r.ok) {
       try {
@@ -305,6 +310,18 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     } catch (e) {
       die((e as Error).message);
     }
+    const mode = typeof flags["permission-mode"] === "string" ? flags["permission-mode"] : undefined;
+    if (mode !== undefined) {
+      // Refused before anything is written or started; each member's own start checks again.
+      const ceiling = ceilingHere();
+      for (const m of members) {
+        try {
+          startModeArgs(m.tool, mode, ceiling, () => null);
+        } catch (e) {
+          die((e as Error).message);
+        }
+      }
+    }
     if (flags["dry-run"]) {
       const placed = placeMembers(members, (tool, exclude) => resolveDir(tool, false, folder, exclude));
       return void console.log(JSON.stringify({ members: members.map((m, i) => ({ ...m, account: placed[i]!.account, ...(placed[i]!.error ? { error: placed[i]!.error } : {}) })) }));
@@ -319,7 +336,7 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     }
     if (!canHost()) die("a swarm runs hosted in Agent Nexus, which needs tmux (macOS: brew install tmux · Debian/Ubuntu: apt install tmux)");
     // Where the members work (ADR-012 3): as asked, else the repository default.
-    const s = startSwarm({ folder, prompt, worktree: placeStart(folder, wanted).tree, members, tree }, { self, resolve: resolveDir });
+    const s = startSwarm({ folder, prompt, worktree: placeStart(folder, wanted).tree, members, tree, ...(mode !== undefined ? { mode } : {}) }, { self, resolve: resolveDir });
     if (flags.json) return void console.log(JSON.stringify(s));
     for (const m of s.members) console.log(`${m.tool}${m.model ? `:${m.model}` : ""} on ${m.account ?? "—"}: ${m.state === "started" ? m.key : m.error}`);
     return;

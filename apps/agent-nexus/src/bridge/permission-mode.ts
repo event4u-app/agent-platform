@@ -19,7 +19,13 @@ export function chatMode(raw: unknown): PermissionMode | null {
 /** How much of a transcript's end is read for its mode: the newest line carries it. */
 const TAIL_BYTES = 512 * 1024;
 
-/** The permission mode the session's newest transcript line records, or null. */
+/**
+ * The permission mode the session's newest transcript record carries in its own
+ * top-level `permissionMode` field, or null. Each line is parsed as a record:
+ * the same text inside tool input or output (nested, or escaped in a string)
+ * never counts, and a line that does not parse (cut at the tail's start, or
+ * still being written) is skipped.
+ */
 export function lastPermissionMode(transcript: string | null): string | null {
   if (!transcript) return null;
   let fd: number | null = null;
@@ -29,8 +35,23 @@ export function lastPermissionMode(transcript: string | null): string | null {
     const len = Math.min(size, TAIL_BYTES);
     const buf = Buffer.alloc(len);
     fs.readSync(fd, buf, 0, len, size - len);
-    const all = [...buf.toString("utf8").matchAll(/"permissionMode":\s*"([A-Za-z]+)"/g)];
-    return all.at(-1)?.[1] ?? null;
+    const lines = buf.toString("utf8").split("\n");
+    if (len < size) lines.shift();
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i]!;
+      if (!line.includes('"permissionMode"')) continue;
+      let rec: unknown;
+      try {
+        rec = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (rec && typeof rec === "object" && !Array.isArray(rec)) {
+        const mode = (rec as { permissionMode?: unknown }).permissionMode;
+        if (typeof mode === "string") return mode;
+      }
+    }
+    return null;
   } catch {
     return null;
   } finally {

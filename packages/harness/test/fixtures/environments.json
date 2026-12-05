@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "confirmed": { "by": "owner", "at": "2026-12-05T09:00:00Z" },
+  "environments": [
+    { "name": "dev", "class": "development", "names": ["dev", "development"], "hosts": ["db.dev.acme.test", "*.dev.acme.test", "10.0.5.7"],
+      "clusterContexts": ["kind-dev", "gke_acme_dev"], "cloudProfiles": ["acme-dev"], "workspaces": ["dev"], "envFiles": [".env.development"] },
+    { "name": "review", "class": "staging", "names": ["staging", "review"], "hosts": ["staging.acme.test"],
+      "clusterContexts": ["gke_acme_staging"], "cloudProfiles": ["acme-staging"], "workspaces": ["staging"], "envFiles": [".env.staging"] },
+    { "name": "live", "class": "production", "names": ["main-site"], "hosts": ["acme.example", "db.acme.example"],
+      "clusterContexts": ["gke_acme_eu1"], "cloudProfiles": ["acme"], "workspaces": ["default"], "envFiles": [".env"] }
+  ]
+}

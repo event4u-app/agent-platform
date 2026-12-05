@@ -10,7 +10,10 @@
  * allow-list and a link-host allow-list; mail content is untrusted data, never
  * evaluated, never fetched (the link is handed to the account's browser only),
  * never logged. Only an allow-listed sender's mail to the account is opened, and
- * only that one message is moved to the trash when the sign-in ends (DP4).
+ * only that one message is moved to the trash when the sign-in ends (DP4). The
+ * From domain alone proves nothing: a mail is a login mail only when the
+ * receiving server's `Authentication-Results` vouch for its sender
+ * (`src/mail/auth-results.ts`, road-to-one-harness-under-every-product 8.3).
  * Constraint 7: off until a mailbox is added. Constraint 8: a mailbox's grant or
  * password lives only in the OS keychain (`src/mail/mailboxes.ts` vaultFor).
  *
@@ -19,7 +22,12 @@
 
 import * as path from "node:path";
 
+import { EXCHANGE_ONLINE, senderIntegrity } from "./mail/auth-results.js";
 import { ROOT } from "./profiles.js";
+import { fetched, type Provenance } from "./provenance.js";
+
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = fetched("Microsoft Graph: login mail (headers, body) and the sign-in grant");
 
 /** Sender domains a login mail may come from (exact domain of the From address). */
 export const LOGIN_MAIL_SENDER_DOMAINS = ["anthropic.com", "mail.anthropic.com"] as const;
@@ -51,6 +59,12 @@ export interface MailMessage {
   toRecipients?: Address[] | null;
   subject?: string | null;
   body?: MailBody | null;
+  /** The message's `Authentication-Results` values, topmost (the receiving server's) first. */
+  authenticationResults?: string[] | null;
+  /** The receiving server's id when the reader knows it (Gmail: `mx.google.com`; Graph: `EXCHANGE_ONLINE`); absent, no header is trusted. */
+  authserv?: string;
+  /** Fetched mail is untrusted content (src/provenance.ts); readers say so on every message. */
+  provenance?: Provenance;
 }
 export interface MailBody {
   contentType?: string | null;
@@ -71,6 +85,18 @@ function fromAllowedSender(m: MailMessage): boolean {
   const at = addr.lastIndexOf("@");
   if (at <= 0) return false;
   return (LOGIN_MAIL_SENDER_DOMAINS as readonly string[]).includes(addr.slice(at + 1));
+}
+
+/** The receiving server vouches for the From domain (8.3); a spoofed From does not pass. */
+function senderVerified(m: MailMessage): boolean {
+  return senderIntegrity(m.from?.emailAddress?.address, m.authenticationResults, m.authserv ? { authservId: m.authserv } : {}).verified;
+}
+
+/** The `Authentication-Results` values of a Graph message's `internetMessageHeaders`, in order. Pure. */
+export function graphAuthResults(headers: unknown): string[] {
+  return (Array.isArray(headers) ? headers : [])
+    .filter((h): h is { name: string; value: string } => !!h && typeof h.name === "string" && typeof h.value === "string" && h.name.toLowerCase() === "authentication-results")
+    .map((h) => h.value);
 }
 
 function addressedTo(m: MailMessage, address: string): boolean {
@@ -128,9 +154,10 @@ export interface PickOptions {
 }
 
 /**
- * The login link for `address`: a mail from an allow-listed Anthropic domain,
- * addressed to `address`, received at or after `since`, newest first, whose
- * body holds an allow-listed sign-in link. Null when none qualifies.
+ * The login link for `address`: a mail from an allow-listed Anthropic domain
+ * whose sender the receiving server vouches for, addressed to `address`,
+ * received at or after `since`, newest first, whose body holds an allow-listed
+ * sign-in link. Null when none qualifies.
  */
 export function pickLoginLink(messages: readonly MailMessage[], o: PickOptions): LoginLink | null {
   const since = o.since.getTime();
@@ -139,7 +166,8 @@ export function pickLoginLink(messages: readonly MailMessage[], o: PickOptions):
   const dated = messages
     .filter((m) => m && typeof m.id === "string" && m.id && !excluded.has(m.id))
     .map((m) => ({ m, at: Date.parse(m.receivedDateTime ?? "") }))
-    .filter(({ m, at }) => Number.isFinite(at) && at >= since && at <= latest && fromAllowedSender(m) && addressedTo(m, o.address))
+    // A message no reader labelled (8.1) is not one a reader handed over: never picked.
+    .filter(({ m, at }) => m.provenance === "untrusted" && Number.isFinite(at) && at >= since && at <= latest && fromAllowedSender(m) && senderVerified(m) && addressedTo(m, o.address))
     .sort((a, b) => b.at - a.at);
   for (const { m } of dated) {
     const url = extractLoginLink(m.body);
@@ -241,10 +269,12 @@ export class GraphMailSource implements LoginMailSource {
         const full: MailMessage[] = [];
         for (const m of heads) {
           if (opts.exclude?.includes(m.id)) continue;
-          const b = await this.get(`${GRAPH}/me/messages/${encodeURIComponent(m.id)}?$select=body`).catch(() => null);
+          // The headers ride along with the body: the receiving server's Authentication-Results decide the sender (8.3).
+          const b = await this.get(`${GRAPH}/me/messages/${encodeURIComponent(m.id)}?$select=body,internetMessageHeaders`).catch(() => null);
           if (b && (b.status === 401 || b.status === 403)) throw new MailAuthError(`the mailbox refused the read (${await errorCode(b)}). Sign in again: Settings › Login mail`);
-          const body = b?.ok ? (((await b.json().catch(() => null)) ?? {}) as { body?: MailBody }).body : undefined;
-          full.push({ ...m, body: body ?? null });
+          const one = b?.ok ? (((await b.json().catch(() => null)) ?? {}) as { body?: MailBody; internetMessageHeaders?: unknown }) : {};
+          // Set here, after the listing's fields: a receiver id or label in the server's JSON never counts.
+          full.push({ ...m, body: one.body ?? null, authenticationResults: graphAuthResults(one.internetMessageHeaders), authserv: EXCHANGE_ONLINE, provenance: "untrusted" });
         }
         const found = pickLoginLink(full, { address, since, now: now(), exclude: opts.exclude });
         if (found) return found;

@@ -28,6 +28,10 @@ import {
   type WaitOptions,
   sleepUnless,
 } from "../login-mail.js";
+import { fetched } from "../provenance.js";
+
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = fetched("Apple Mail: the source of a login mail");
 
 export const MAIL_APP_ID_PREFIX = "mailapp:";
 /** Mail fetches new mail on its own schedule; a login asks it to fetch this often. */
@@ -191,13 +195,17 @@ export class MailApp {
       const to = Array.isArray(m.to) ? m.to.filter((x): x is string => typeof x === "string") : [];
       const received = typeof m.received === "string" ? Date.parse(m.received) : NaN;
       if (!Number.isFinite(received)) continue;
+      const parsed = parseMessage(m.source);
       out.push({
         // The arrival time rides along: Mail finds a message by it quickly, by its Message-ID alone it does not.
         id: `${MAIL_APP_ID_PREFIX}${received}:${m.id}`,
         receivedDateTime: new Date(received).toISOString(),
         from: { emailAddress: { address: typeof m.from === "string" ? m.from : null } },
         toRecipients: to.map((a) => ({ emailAddress: { address: a } })),
-        body: parseMessage(m.source).body,
+        body: parsed.body,
+        // Mail keeps the receiving server's Authentication-Results in the source (8.3).
+        authenticationResults: parsed.authenticationResults,
+        provenance: "untrusted",
       });
     }
     return out;

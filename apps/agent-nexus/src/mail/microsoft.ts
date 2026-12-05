@@ -10,6 +10,10 @@ import * as crypto from "node:crypto";
 
 import { GRAPH, LOGIN, MAIL_SCOPES, MailAuthError, errorCode, storeToken, type FetchLike, type TokenVault } from "../login-mail.js";
 import { DEFAULT_SIGN_IN_TIMEOUT_MS, httpLoopbackListen, type LoopbackHandler, type LoopbackListen } from "./gmail.js";
+import { fetched } from "../provenance.js";
+
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = fetched("Microsoft sign-in and Graph: the mailbox address");
 
 /** Every account kind; refreshes go to the same endpoint. */
 export const COMMON_TENANT = "common";

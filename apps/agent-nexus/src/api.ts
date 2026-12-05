@@ -17,6 +17,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { credentialStore } from "./credentials.js";
+import { fetched } from "./provenance.js";
+
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = fetched("Anthropic API: the account’s usage and profile");
 
 const BETA_HEADER = "oauth-2025-04-20";
 

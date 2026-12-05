@@ -82,6 +82,13 @@
         "packages-theme"
       ]
     },
+    "packages-harness": {
+      "root": "packages/harness",
+      "tags": [
+        "scope:shared"
+      ],
+      "dependsOn": []
+    },
     "packages-secret-guard": {
       "root": "packages/secret-guard",
       "tags": [

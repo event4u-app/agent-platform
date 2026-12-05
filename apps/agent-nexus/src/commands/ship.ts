@@ -30,6 +30,10 @@ import { sharedWorktree } from "./diff.js";
 import { launchFile } from "./launches.js";
 import { prPlan, runPr, type PrConfirmed, type PrRunner } from "./pr-create.js";
 import { sessionsWithGit } from "./pr.js";
+import { fetched } from "../provenance.js";
+
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = fetched("GitHub CLI and git remote: open pull requests and remote refs");
 
 export type StageState = "done" | "not done" | "unknown" | "skipped";
 

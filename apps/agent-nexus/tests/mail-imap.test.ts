@@ -10,6 +10,7 @@ process.env.AGENT_SWITCH_HOME = home;
 const { MailAuthError } = await import("../src/login-mail.js");
 const { ImapMailSource, verifyImapLogin, IMAP_PRESETS, imapDate } = await import("../src/mail/imap.js");
 const { parseMessage, parseAddressList } = await import("../src/mail/mime.js");
+type ImapConfig = import("../src/mail/imap.js").ImapConfig;
 
 const NOW = new Date("2026-11-29T10:05:00.000Z");
 const SINCE = new Date("2026-11-29T10:00:00.000Z");
@@ -174,8 +175,10 @@ async function fakeServer(o: FakeOpts = {}) {
   };
 }
 
-function rawMail(o: { from: string; to?: string; date?: string; body?: string; headers?: string }): string {
+function rawMail(o: { from: string; to?: string; date?: string; body?: string; headers?: string; authserv?: string }): string {
   return [
+    // The receiving server's verdict on the sender (8.3).
+    `Authentication-Results: ${o.authserv ?? "mx.google.com"}; dkim=pass header.d=mail.anthropic.com; dmarc=pass header.from=mail.anthropic.com`,
     `From: ${o.from}`,
     `To: ${o.to ?? `Owner <${ADDR}>`}`,
     `Date: ${o.date ?? "Sun, 29 Nov 2026 10:01:00 +0000"}`,
@@ -187,11 +190,14 @@ function rawMail(o: { from: string; to?: string; date?: string; body?: string; h
   ].join("\r\n");
 }
 
-const login = (uid: number, over: Partial<{ from: string; to: string; internal: string; body: string }> = {}): FakeMsg => ({
+const login = (uid: number, over: Partial<{ from: string; to: string; internal: string; body: string; authserv: string }> = {}): FakeMsg => ({
   uid,
   internal: over.internal ?? "29-Nov-2026 10:01:00 +0000",
-  raw: rawMail({ from: over.from ?? "Anthropic <no-reply@mail.anthropic.com>", to: over.to, body: over.body }),
+  raw: rawMail({ from: over.from ?? "Anthropic <no-reply@mail.anthropic.com>", to: over.to, body: over.body, authserv: over.authserv }),
 });
+
+/** The fake server reached as Gmail's IMAP host, whose receiving server id is known (mx.google.com). */
+const asGmail = (srv: { port: number; config: () => ImapConfig }): [ImapConfig, { connect: () => net.Socket }] => [{ ...srv.config(), host: "imap.gmail.com" }, { connect: () => net.connect({ host: "127.0.0.1", port: srv.port }) }];
 
 const fakeClock = () => {
   let t = NOW.getTime();
@@ -219,7 +225,7 @@ test("a login mail from an allow-listed sender to the address yields its link; o
   });
   try {
     const clock = fakeClock();
-    const src = new ImapMailSource(srv.config());
+    const src = new ImapMailSource(...asGmail(srv));
     const found = await src.waitForLink(ADDR, SINCE, { now: clock.now, sleep: clock.sleep });
     assert.deepEqual(found, { url: LINK, messageId: "imap:42:4" });
     const bodyFetches = srv.seen.filter((c) => /BODY\.PEEK\[\]$/.test(c));
@@ -230,6 +236,25 @@ test("a login mail from an allow-listed sender to the address yields its link; o
     assert.deepEqual(clock.sleeps, []);
   } finally {
     await srv.close();
+  }
+});
+
+test("8.3: a server whose receiving id is not known verifies no sender, so its login mail is not picked automatically", async () => {
+  // A server that keeps the sender's own Authentication-Results and adds none: the topmost header is the sender's.
+  const srv = await fakeServer({ messages: [login(4, { authserv: "mx.example" })] });
+  try {
+    const clock = fakeClock();
+    assert.equal(await new ImapMailSource(srv.config()).waitForLink(ADDR, SINCE, { now: clock.now, sleep: clock.sleep, timeoutMs: 0 }), null);
+  } finally {
+    await srv.close();
+  }
+  // As Gmail, a header carrying another id is not Gmail's.
+  const g = await fakeServer({ messages: [login(4, { authserv: "mx.example" })] });
+  try {
+    const clock = fakeClock();
+    assert.equal(await new ImapMailSource(...asGmail(g)).waitForLink(ADDR, SINCE, { now: clock.now, sleep: clock.sleep, timeoutMs: 0 }), null);
+  } finally {
+    await g.close();
   }
 });
 

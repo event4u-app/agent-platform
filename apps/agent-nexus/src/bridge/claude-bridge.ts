@@ -12,6 +12,8 @@ import type { ChildProcess, SpawnOptions } from "node:child_process";
 import { spawn as nodeSpawn } from "node:child_process";
 import * as crypto from "node:crypto";
 
+import { claudeReach, type OwnerCard, type TurnInput } from "../approvals.js";
+import { ApprovalInterposer } from "../approvals-record.js";
 import { AttachmentRefused, resolveAttachment, type Incoming } from "./attachments.js";
 import { claudeState, fromClaudeLine } from "../timeline/claude.js";
 import { toolSummary } from "../timeline/events.js";
@@ -25,9 +27,10 @@ export type { Incoming as Attachment } from "./attachments.js";
 
 /** What the window sends; one JSON object per stdin line. */
 export type BridgeCommand =
-  | { cmd: "send"; text: string; attachments?: Incoming[] }
+  /** `input`: how the text reached the window when the owner did not type it (voice, remote, MCP; harness 8.4). */
+  | { cmd: "send"; text: string; attachments?: Incoming[]; input?: TurnInput }
   /** Add to the running turn where the agent supports it (Codex); queued otherwise. */
-  | { cmd: "steer"; text: string }
+  | { cmd: "steer"; text: string; input?: TurnInput }
   | { cmd: "approve"; id: string; always?: boolean }
   | { cmd: "deny"; id: string; message?: string }
   /** Answers to an open question, by question text. */
@@ -72,7 +75,9 @@ export interface ClaudeBridgeOptions {
   /** Told the session id once the agent names it (a new session has none before). */
   onSession?: (sessionId: string) => void;
   /** Told whenever the open approvals change, so the Needs-you queue can show them. */
-  onApprovals?: (open: { id: string; tool: string; summary: string }[]) => void;
+  onApprovals?: (open: OpenApproval[]) => void;
+  /** The approvals interposer (harness 4.1); default: one that writes the approvals record. null: none (latency tests only). */
+  approvals?: ApprovalInterposer | null;
   /** Told the agent's pid right after each spawn (undefined: the spawn failed). */
   onSpawn?: (pid: number | undefined) => void;
   /**
@@ -86,6 +91,17 @@ export interface ClaudeBridgeOptions {
 }
 
 type Json = Record<string, unknown>;
+
+/** One open approval as the Needs-you queue gets it; `card`: the harness's owner card (4.6). */
+export interface OpenApproval {
+  id: string;
+  tool: string;
+  summary: string;
+  card?: OwnerCard;
+}
+
+/** A turn's input field, only when the owner did not type it: a typed turn stays byte-identical (8.4). */
+export const inputField = (input: TurnInput | undefined): { input?: TurnInput } => (input && input.mode !== "typed" ? { input } : {});
 
 export function claudeArgs(o: Pick<ClaudeBridgeOptions, "sessionId" | "fresh" | "mode" | "model" | "suggestions">): string[] {
   if (!PERMISSION_MODES.includes(o.mode)) throw new Error(`permission mode ${String(o.mode)} is not offered in the client`);
@@ -118,9 +134,19 @@ export class ClaudeBridge {
   private closing = false;
   private errTail = "";
   private stderrEnded: Promise<void> = Promise.resolve();
+  private readonly ix: ApprovalInterposer | null;
+  /** The input of each queued message, by message. */
+  private readonly inputs = new WeakMap<Json, TurnInput>();
 
   constructor(private o: ClaudeBridgeOptions) {
     this.mode = o.mode;
+    this.ix = o.approvals === undefined ? new ApprovalInterposer({ agent: "claude", key: () => this.o.key, cwd: o.cwd }) : o.approvals;
+  }
+
+  /** Every event goes out through here, so the interposer sees the timeline. */
+  private emit(ev: AsEvent): void {
+    this.ix?.observe(ev);
+    this.o.out({ event: ev });
   }
 
   start(): void {
@@ -187,7 +213,15 @@ export class ClaudeBridge {
         this.o.out({ event: { t: "unknown", kind: "unparsable" } });
         continue;
       }
-      if (e.type === "control_request" && (e.request as Json | undefined)?.subtype === "can_use_tool") {
+      const ask = e.type === "control_request" && (e.request as Json | undefined)?.subtype === "can_use_tool";
+      if (ask) {
+        const r = e.request as Json;
+        const tool = String(r.tool_name ?? "");
+        // The card is computed before the request is shown anywhere (4.1); a question gets none.
+        if (tool !== "AskUserQuestion" && this.ix) {
+          const input = (r.input ?? {}) as Record<string, unknown>;
+          this.ix.request(String(e.request_id), tool, toolSummary(tool, input), input, claudeReach(r.permission_suggestions));
+        }
         this.pending.set(String(e.request_id), e);
         this.approvalsChanged();
       }
@@ -206,8 +240,13 @@ export class ClaudeBridge {
       for (const ev of fromClaudeLine(e, this.st)) {
         // Live, the question is asked by the control request that follows; the tool call's copy cannot be answered.
         if (e.type === "assistant" && ev.t === "question.requested") continue;
-        this.o.out({ event: ev });
+        const card = ask && ev.t === "approval.requested" ? this.ix?.cardOf(ev.id) : undefined;
+        this.emit(card && ev.t === "approval.requested" ? { ...ev, card } : ev);
         if (ev.t === "turn.end") this.turnEnded();
+      }
+      if (ask) {
+        const id = String(e.request_id);
+        this.ix?.settle(id, (card) => this.pending.has(id) && (this.emit({ t: "approval.card", id, card }), this.approvalsChanged()));
       }
     }
   }
@@ -217,7 +256,8 @@ export class ClaudeBridge {
       [...this.pending.entries()].map(([id, e]) => {
         const r = (e.request ?? {}) as Json;
         const tool = String(r.tool_name ?? "");
-        return { id, tool, summary: toolSummary(tool, (r.input ?? {}) as Record<string, unknown>) };
+        const card = this.ix?.cardOf(id);
+        return { id, tool, summary: toolSummary(tool, (r.input ?? {}) as Record<string, unknown>), ...(card ? { card } : {}) };
       }),
     );
   }
@@ -238,8 +278,8 @@ export class ClaudeBridge {
     const blocks = Array.isArray(content) ? (content as Json[]) : [];
     const id = `local-${crypto.randomUUID()}`;
     const text = typeof content === "string" ? content : blocks.filter((b) => b.type === "text").map((b) => String(b.text)).join("\n");
-    this.o.out({ event: { t: "turn", id, at: new Date().toISOString() } });
-    this.o.out({ event: { t: "message", id, role: "user", text, images: blocks.filter((b) => b.type === "image").length } });
+    this.emit({ t: "turn", id, at: new Date().toISOString(), ...inputField(this.inputs.get(msg)) });
+    this.emit({ t: "message", id, role: "user", text, images: blocks.filter((b) => b.type === "image").length });
   }
 
   /** Content for a user message: images as blocks, files as `@` references in the text. */
@@ -263,6 +303,7 @@ export class ClaudeBridge {
           throw err;
         }
         const msg = { type: "user", message: { role: "user", content } };
+        if (c.input) this.inputs.set(msg, c.input);
         if (this.running) {
           this.queue.push(msg);
           this.o.out({ bridge: "queued", count: this.queue.length });
@@ -287,8 +328,11 @@ export class ClaudeBridge {
             : { behavior: "deny", message: c.message || "Denied in Agent Nexus" };
         this.write({ type: "control_response", response: { subtype: "success", request_id: c.id, response } });
         // Denying a question skips it: the agent goes on without an answer.
-        if (r.tool_name === "AskUserQuestion") this.o.out({ event: { t: "question.resolved", id: c.id, answers: null } });
-        else this.o.out({ event: { t: "approval.resolved", id: c.id, decision: c.cmd === "approve" ? "allow" : "deny" } });
+        if (r.tool_name === "AskUserQuestion") this.emit({ t: "question.resolved", id: c.id, answers: null });
+        else {
+          this.emit({ t: "approval.resolved", id: c.id, decision: c.cmd === "approve" ? "allow" : "deny" });
+          this.ix?.resolved(c.id, c.cmd === "approve" ? "allow" : "deny", c.cmd === "approve" && !!c.always);
+        }
         return;
       }
       case "answer": {
@@ -298,13 +342,14 @@ export class ClaudeBridge {
         this.approvalsChanged();
         const input = ((req.request ?? {}) as Json).input ?? {};
         this.write({ type: "control_response", response: { subtype: "success", request_id: c.id, response: { behavior: "allow", updatedInput: { ...(input as Json), answers: c.answers } } } });
-        this.o.out({ event: { t: "question.resolved", id: c.id, answers: c.answers } });
+        this.emit({ t: "question.resolved", id: c.id, answers: c.answers });
         return;
       }
       case "interrupt":
         this.queue.length = 0;
         this.write({ type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "interrupt" } });
         if (this.pending.size) {
+          for (const [id, e] of this.pending) if (((e.request ?? {}) as Json).tool_name !== "AskUserQuestion") this.ix?.resolved(id, "cancelled");
           this.pending.clear();
           this.approvalsChanged();
         }

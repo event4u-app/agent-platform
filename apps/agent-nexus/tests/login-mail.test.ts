@@ -17,6 +17,7 @@ const {
   firstLink,
   MailAuthError,
 } = await import("../src/login-mail.js");
+const { EXCHANGE_ONLINE } = await import("../src/mail/auth-results.js");
 
 const NOW = new Date("2026-11-29T10:05:00.000Z");
 const SINCE = new Date("2026-11-29T10:00:00.000Z");
@@ -31,6 +32,11 @@ function msg(o: Partial<Msg> & { id: string }): Msg {
     toRecipients: [{ emailAddress: { address: ADDR } }],
     subject: "Secure link to log in to Claude.ai",
     body: { contentType: "html", content: `<p>Click <a href="${LINK}">Sign in to Claude</a></p><a href="https://www.anthropic.com/legal">Terms</a>` },
+    // The receiving server vouches for the sender (8.3); tests/mail-auth-results.test.ts covers the refusals.
+    // Exchange Online's shape (no authserv-id): the Graph reader holds the header to it.
+    authenticationResults: ["spf=pass smtp.mailfrom=mail.anthropic.com; dkim=pass header.d=mail.anthropic.com; dmarc=pass action=none header.from=mail.anthropic.com"],
+    authserv: EXCHANGE_ONLINE,
+    provenance: "untrusted",
     ...o,
   };
 }
@@ -145,12 +151,13 @@ function memVault(initial: string | null = null) {
 const SETTINGS = { clientId: "11111111-2222-3333-4444-555555555555", tenant: "contoso.onmicrosoft.com" };
 const FRESH = JSON.stringify({ access_token: "ACCESS-SECRET", refresh_token: "REFRESH-SECRET", expires_at: NOW.getTime() + 3600_000 });
 
-const head = (m: Msg) => ({ ...m, body: undefined });
+const head = (m: Msg) => ({ ...m, body: undefined, authenticationResults: undefined });
 /** The listing answers headers only; a body is fetched per message. */
 const graphMailbox = (ms: Msg[]) =>
   fakeFetch((c) => {
-    const one = /\/me\/messages\/([^?]+)\?\$select=body$/.exec(c.url);
-    if (one) return { status: 200, json: { body: ms.find((m) => encodeURIComponent(m.id) === one[1])?.body } };
+    const one = /\/me\/messages\/([^?]+)\?\$select=body,internetMessageHeaders$/.exec(c.url);
+    const m = one ? ms.find((x) => encodeURIComponent(x.id) === one[1]) : undefined;
+    if (one) return { status: 200, json: { body: m?.body, internetMessageHeaders: (m?.authenticationResults ?? []).map((value) => ({ name: "Authentication-Results", value })) } };
     return { status: 200, json: { value: ms.map(head) } };
   });
 
@@ -160,7 +167,7 @@ test("waitForLink lists the inbox with a fixed, narrow query and returns the pic
   const got = await src.waitForLink(ADDR, SINCE, { now: () => NOW, sleep: async () => {} });
   assert.deepEqual(got, { url: LINK, messageId: "AAMk=1" });
   assert.equal(f.calls.length, 2);
-  assert.equal(f.calls[1].url, "https://graph.microsoft.com/v1.0/me/messages/AAMk%3D1?$select=body");
+  assert.equal(f.calls[1].url, "https://graph.microsoft.com/v1.0/me/messages/AAMk%3D1?$select=body,internetMessageHeaders");
   const u = new URL(f.calls[0].url);
   assert.equal(u.origin + u.pathname, "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages");
   assert.equal(u.searchParams.get("$filter"), `receivedDateTime ge ${SINCE.toISOString()}`);
@@ -179,7 +186,7 @@ test("waitForLink reads the body of no mail but an allow-listed sender's to the 
   ]);
   const src = new GraphMailSource({ fetch: f.fn, token: async () => "T" });
   assert.deepEqual(await src.waitForLink(ADDR, SINCE, { now: () => NOW, sleep: async () => {} }), { url: LINK, messageId: "login" });
-  assert.deepEqual(f.calls.slice(1).map((c) => c.url), ["https://graph.microsoft.com/v1.0/me/messages/login?$select=body"]);
+  assert.deepEqual(f.calls.slice(1).map((c) => c.url), ["https://graph.microsoft.com/v1.0/me/messages/login?$select=body,internetMessageHeaders"]);
 });
 
 test("waitForLink polls at its interval and gives up at the bounded wait", async () => {
@@ -361,4 +368,10 @@ test("an ended sign-in stops the mail wait at once, not after the poll interval"
   const link = await new MailAppSource(idle).waitForLink("a@b.de", new Date(), { signal: ac2.signal, intervalMs: 5_000 });
   assert.equal(link, null);
   assert.ok(Date.now() - t1 < 1_000, `returned after ${Date.now() - t1} ms`);
+});
+
+test("8.1: a message no reader labelled is never picked, whatever it says", () => {
+  assert.equal(pick([msg({ id: "a", provenance: undefined })]), null);
+  assert.equal(pick([msg({ id: "a", provenance: "owner" })]), null);
+  assert.equal(pick([msg({ id: "a" })])?.messageId, "a");
 });

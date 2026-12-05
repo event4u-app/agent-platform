@@ -18,6 +18,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { UsageSnapshot, UsageWindow } from "./usage.js";
+import { fetched } from "./provenance.js";
+
+/** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
+export const FETCHED = fetched("ChatGPT backend: Codex usage");
 
 const WHAM_USAGE = "https://chatgpt.com/backend-api/wham/usage";
 const CODEX_VERSION = "0.134.0"; // only used for the User-Agent string

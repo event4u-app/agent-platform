@@ -1,0 +1,16 @@
+{
+  "_": "9.5: page facts as a host reads them from the DOM or accessibility tree. A wall kind, or null.",
+  "pages": [
+    { "name": "login page", "url": "https://app.acme.test/login", "fields": [ { "type": "email", "name": "email", "label": "E-Mail" }, { "type": "password", "name": "password", "label": "Password" } ], "buttons": ["Sign in"], "wall": "password" },
+    { "name": "password by autocomplete only", "fields": [ { "type": "text", "autocomplete": "current-password" } ], "wall": "password" },
+    { "name": "one-time code", "fields": [ { "type": "text", "autocomplete": "one-time-code", "inputmode": "numeric" } ], "wall": "one-time-code" },
+    { "name": "two-factor by label", "fields": [ { "type": "text", "label": "Bestätigungscode aus der App" } ], "wall": "one-time-code" },
+    { "name": "payment form", "fields": [ { "type": "text", "autocomplete": "cc-number", "label": "Card number" }, { "type": "text", "autocomplete": "cc-csc" } ], "buttons": ["Pay 49 EUR"], "wall": "payment" },
+    { "name": "iban field", "fields": [ { "type": "text", "name": "iban", "label": "IBAN" } ], "wall": "payment" },
+    { "name": "oauth consent", "text": "Acme CI wants to access your GitHub account", "buttons": ["Cancel", "Authorize acme-ci"], "wall": "consent" },
+    { "name": "cookie banner", "text": "Wir verwenden Cookies.", "buttons": ["Alle akzeptieren", "Einstellungen"], "wall": "consent" },
+    { "name": "search page", "fields": [ { "type": "search", "name": "q", "label": "Search" } ], "buttons": ["Search"], "text": "Results for shoes", "wall": null },
+    { "name": "comment form", "fields": [ { "type": "textarea", "name": "comment", "label": "Comment" } ], "buttons": ["Post comment"], "wall": null },
+    { "name": "article mentioning passwords", "text": "How to choose a good password and accept the risk", "buttons": ["Read more"], "wall": null }
+  ]
+}
