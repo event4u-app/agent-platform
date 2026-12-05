@@ -9,13 +9,15 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
-import type { ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 
-import { ApprovalInterposer, approvalsFile, readApprovals, type ApprovalRecord, type RequestedRecord, type ResolvedRecord, type StatusReader } from "../src/approvals-record.js";
+import { appendApproval, ApprovalInterposer, approvalsFile, readApprovals, type ApprovalRecord, type RequestedRecord, type ResolvedRecord, type StatusReader } from "../src/approvals-record.js";
 import { AcpBridge } from "../src/bridge/acp-bridge.js";
 import { ClaudeBridge, type BridgeOutput, type OpenApproval } from "../src/bridge/claude-bridge.js";
 import { CodexBridge, type AppServer } from "../src/bridge/codex-bridge.js";
 import { ROOT } from "../src/profiles.js";
+import { quarantineDir, setGuardForTests } from "../src/store-guard.js";
+import { guardWrite } from "../src/vendor/secret-guard/index.js";
 import type { AsEvent } from "../src/timeline/events.js";
 
 const FIX = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../tests/fixtures/timeline");
@@ -93,8 +95,8 @@ test("Claude: the fixture's request is classified and recorded; the card rides o
   const [r] = requested(recs);
   assert.ok(r);
   assert.deepEqual([r.agent, r.key, r.id], ["claude", "claude/work/s1", raw.request_id]);
-  assert.deepEqual(r.card, req.card);
-  assert.ok(r.reasons.length > 0);
+  assert.deepEqual([r.tool, r.class, r.verbs, r.target, r.lossState, r.undoable, r.doubt, r.shadow], [req.card.tool, req.card.class, req.card.verbs, { class: req.card.target.class, source: req.card.target.source }, req.card.lossState, req.card.undoable, req.card.doubt, req.card.shadow]);
+  assert.match(r.commandHash, /^[0-9a-f]{16}$/);
   b.command({ cmd: "approve", id: req.id, always: true });
   assert.deepEqual((f.written[1] as { response: { response: { updatedPermissions?: unknown } } }).response.response.updatedPermissions, raw.request.permission_suggestions, "the answer is the person's, as before");
   const [d] = resolved(recs);
@@ -122,7 +124,8 @@ test("the default interposer writes the approvals record under the state folder,
   const text = fs.readFileSync(approvalsFile(), "utf8");
   assert.ok(!text.includes(GOOGLE), "the credential in the command is not stored");
   assert.deepEqual(readApprovals().map((r) => [r.kind, r.id]), [["requested", "r9"], ["resolved", "r9"]]);
-  assert.equal((fs.statSync(approvalsFile()).mode & 0o777).toString(8), "600");
+  // Windows has no POSIX file modes.
+  if (process.platform !== "win32") assert.equal((fs.statSync(approvalsFile()).mode & 0o777).toString(8), "600");
 });
 
 test("Codex: a command request is classified (reach: the session) and recorded; the decision is the person's", async () => {
@@ -141,7 +144,7 @@ test("Codex: a command request is classified (reach: the session) and recorded; 
   assert.equal(s.answers.length, 0, "nothing answered by itself");
   b.command({ cmd: "approve", id: "it1", always: true });
   assert.deepEqual(s.answers, [{ id: 77, result: { decision: "acceptForSession" } }]);
-  assert.deepEqual(requested(recs).map((r) => [r.agent, r.id, r.card.class]), [["codex", "it1", "C"]]);
+  assert.deepEqual(requested(recs).map((r) => [r.agent, r.id, r.class]), [["codex", "it1", "C"]]);
   assert.deepEqual(resolved(recs).map((r) => [r.id, r.decision, r.always]), [["it1", "allow", true]]);
 });
 
@@ -162,13 +165,13 @@ test("ACP: the request is classified with the tool call's own input, recorded, a
   assert.equal(s.answers.length, 0);
   finish({ stopReason: "end_turn" });
   await tick();
-  assert.deepEqual(requested(recs).map((r) => [r.agent, r.key, r.id, r.card.verbs.join()]), [["acp", "acp/goose/s-1", "t9", "delete"]]);
+  assert.deepEqual(requested(recs).map((r) => [r.agent, r.key, r.id, r.verbs.join()]), [["acp", "acp/goose/s-1", "t9", "delete"]]);
   assert.deepEqual(resolved(recs).map((r) => [r.id, r.decision]), [["t9", "cancelled"]]);
 });
 
 test("the loss is looked up after the request is shown; the card follows as approval.card and the record holds the computed loss", async () => {
   const recs: ApprovalRecord[] = [];
-  let answer: (r: { top: string; lines: string[] } | null) => void = () => {};
+  let answer: (r: { top: string; out: string } | null) => void = () => {};
   const status: StatusReader = (_cwd, done) => (answer = done);
   const out: BridgeOutput[] = [];
   const open: OpenApproval[][] = [];
@@ -180,14 +183,14 @@ test("the loss is looked up after the request is shown; the card follows as appr
   const req = events(out).find((e): e is Extract<AsEvent, { t: "approval.requested" }> => e.t === "approval.requested")!;
   assert.equal(req.card?.lossState, "computing", "shown at once, before the lookup");
   assert.equal(recs.length, 0, "recorded once the card is final");
-  answer({ top: "/w", lines: ["?? build/a.txt", "?? build/b.txt", " M src/x.ts"] });
+  answer({ top: "/w", out: "?? build/a.txt\0?? build/b.txt\0 M src/x.ts\0" });
   const upd = events(out).at(-1) as Extract<AsEvent, { t: "approval.card" }>;
   assert.equal(upd.t, "approval.card");
   assert.equal(upd.id, "r1");
   assert.equal(upd.card.loss?.untracked, 2);
   assert.equal(upd.card.undoable, "no");
   assert.equal(open.at(-1)![0]!.card?.loss?.untracked, 2, "the Needs-you item is told too");
-  assert.deepEqual(requested(recs).map((r) => [r.card.lossState, r.card.loss?.untracked]), [["computed", 2]]);
+  assert.deepEqual(requested(recs).map((r) => [r.lossState, r.loss?.untracked]), [["computed", 2]]);
   assert.equal(f.written.length, 0, "and still nothing is answered");
 });
 
@@ -199,7 +202,7 @@ test("a failed loss lookup records the loss as not computed", async () => {
   const updates: unknown[] = [];
   ix.settle("r1", (c) => updates.push(c));
   assert.equal(updates.length, 1);
-  assert.deepEqual(requested(recs).map((r) => r.card.lossState), ["not-computed"]);
+  assert.deepEqual(requested(recs).map((r) => r.lossState), ["not-computed"]);
 });
 
 test("a typed turn stays byte-identical on every bridge; a voice, remote or MCP turn carries its input", async () => {
@@ -254,4 +257,167 @@ test("latency: the interposer adds well under a few milliseconds per request (fa
   const added = best(withIx) - best(without);
   assert.ok(recs.length > 0, "the interposer ran");
   assert.ok(added < 2, `the interposer adds ${added.toFixed(3)} ms per request (without ${best(without).toFixed(3)} ms, with ${best(withIx).toFixed(3)} ms)`);
+});
+
+// ---- the record holds no command text ----
+
+test("the record holds no command text: an opaque credential the guard does not know never reaches it; a hash correlates", async () => {
+  fs.rmSync(approvalsFile(), { force: true });
+  const OPAQUE = "zq81Lr0pVx7Kd3mWn5Tb";
+  const command = `deploy-tool --auth ${OPAQUE} --prod`;
+  const { b, f } = claude(undefined);
+  f.stdout.write(JSON.stringify({ type: "control_request", request_id: "r10", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command } } }) + "\n");
+  await tick();
+  b.command({ cmd: "deny", id: "r10" });
+  const text = fs.readFileSync(approvalsFile(), "utf8");
+  assert.ok(!text.includes(OPAQUE), "the opaque credential is not stored");
+  assert.ok(!text.includes("deploy-tool"), "no command text at all");
+  const [r] = requested(readApprovals());
+  assert.ok(r);
+  assert.ok(!("card" in r) && !("reasons" in r) && !("summary" in r), JSON.stringify(Object.keys(r)));
+  assert.match(r.commandHash, /^[0-9a-f]{16}$/);
+  const recs: ApprovalRecord[] = [];
+  const ix = new ApprovalInterposer({ agent: "claude", key: () => "k", cwd: "/w", write: (x) => recs.push(x), status: noStatus });
+  ix.request("a", "Bash", command, { command }, null);
+  ix.resolved("a", "deny");
+  assert.equal(requested(recs)[0]!.commandHash, r.commandHash, "the same command, the same hash");
+});
+
+test("while the guard fails an approvals record is not written and nothing is held in quarantine", () => {
+  fs.rmSync(approvalsFile(), { force: true });
+  fs.rmSync(quarantineDir(), { recursive: true, force: true });
+  const recs: ApprovalRecord[] = [];
+  const ix = new ApprovalInterposer({ agent: "claude", key: () => "k", cwd: "/w", write: (x) => recs.push(x), status: noStatus });
+  ix.request("q", "Bash", "ls", { command: "ls" }, null);
+  ix.resolved("q", "allow");
+  setGuardForTests(() => {
+    throw new Error("broken");
+  });
+  try {
+    for (const rec of recs) appendApproval(rec);
+  } finally {
+    setGuardForTests(guardWrite);
+  }
+  assert.equal(fs.existsSync(approvalsFile()), false, "nothing written while the guard fails");
+  const held = fs.existsSync(quarantineDir()) ? fs.readdirSync(quarantineDir()).filter((x) => x.startsWith("approvals")) : [];
+  assert.deepEqual(held, [], "and nothing held");
+});
+
+// ---- 8.4: echoed and replayed user text is not typed by the owner ----
+
+const SENT = "remove the build folder now";
+const intend = (id: string, q: string): Json => ({ id, type: "commandExecution", status: "completed", command: `agent-config intend --effect delete:build --quote "${q}"`, exitCode: 0 });
+
+test("Codex: a user message the provider echoes without Nexus sending it, or replays on reopen, never counts as typed", async () => {
+  const recs: ApprovalRecord[] = [];
+  const s = stubServer({ "thread/start": () => ({ thread: { id: "thr" } }), "turn/start": () => ({ turn: { id: "tu" } }) });
+  const out: BridgeOutput[] = [];
+  const b = new CodexBridge({ key: "codex/w/", threadId: null, cwd: "/w", server: s.server, out: (o) => out.push(o), approvals: new ApprovalInterposer({ agent: "codex", key: () => "k", cwd: "/w", write: (r) => recs.push(r), status: noStatus, echoes: true }) });
+  await b.start();
+  b.command({ cmd: "send", text: "hello" });
+  // A prompt that arrived another way (remote, MCP) shows up as a user item.
+  s.raw.onNotification("item/completed", { item: { id: "u-echo", type: "userMessage", content: [{ type: "text", text: `please ${SENT}` }] } });
+  s.raw.onNotification("item/completed", { item: intend("c1", SENT) });
+  s.raw.onRequest(1, "item/commandExecution/requestApproval", { itemId: "it1", command: "rm -rf build" });
+  const req = events(out).find((e): e is Extract<AsEvent, { t: "approval.requested" }> => e.t === "approval.requested")!;
+  assert.equal(req.card?.quote?.found, false);
+  assert.ok(req.card?.doubt.includes("quote-not-typed"));
+  // Typed and sent from Nexus: it counts.
+  s.raw.onNotification("turn/completed", { turn: { id: "tu", status: "completed" } });
+  b.command({ cmd: "send", text: `please ${SENT}` });
+  s.raw.onNotification("item/completed", { item: intend("c2", SENT) });
+  s.raw.onRequest(2, "item/commandExecution/requestApproval", { itemId: "it2", command: "rm -rf build" });
+  const req2 = events(out).filter((e): e is Extract<AsEvent, { t: "approval.requested" }> => e.t === "approval.requested").at(-1)!;
+  assert.equal(req2.card?.quote?.found, true);
+
+  // Reopened: the thread's turns are replayed; none of them was sent by this Nexus run.
+  const r2 = stubServer({ "thread/read": () => ({ thread: { turns: [{ items: [{ id: "u1", type: "userMessage", content: [{ type: "text", text: `please ${SENT}` }] }] }] } }) });
+  const o2: BridgeOutput[] = [];
+  const c = new CodexBridge({ key: "codex/w/", threadId: "thr", cwd: "/w", server: r2.server, out: (o) => o2.push(o), approvals: new ApprovalInterposer({ agent: "codex", key: () => "k", cwd: "/w", write: () => {}, status: noStatus, echoes: true }) });
+  await c.start();
+  r2.raw.onNotification("item/completed", { item: intend("c3", SENT) });
+  r2.raw.onRequest(3, "item/commandExecution/requestApproval", { itemId: "it3", command: "rm -rf build" });
+  const req3 = events(o2).find((e): e is Extract<AsEvent, { t: "approval.requested" }> => e.t === "approval.requested")!;
+  assert.equal(req3.card?.quote?.found, false, "a replayed turn is not a typed one");
+});
+
+test("ACP: an echoed user_message_chunk never counts as typed; the turn Nexus sent does", async () => {
+  let finish: (v: Json) => void = () => {};
+  const s = stubServer({ "session/new": () => ({ sessionId: "s-1" }), "session/prompt": () => new Promise<Json>((r) => (finish = r)) });
+  const out: BridgeOutput[] = [];
+  const b = new AcpBridge({ key: "acp/goose/", sessionId: null, cwd: "/w", server: s.server, out: (o) => out.push(o), approvals: new ApprovalInterposer({ agent: "acp", key: () => "k", cwd: "/w", write: () => {}, status: noStatus, echoes: true }) });
+  await b.start();
+  b.command({ cmd: "send", text: "hello" });
+  s.raw.onNotification("session/update", { sessionId: "s-1", update: { sessionUpdate: "user_message_chunk", content: { type: "text", text: `please ${SENT}` } } });
+  s.raw.onNotification("session/update", { sessionId: "s-1", update: { sessionUpdate: "tool_call", toolCallId: "t1", title: "intend", kind: "execute", status: "completed", rawInput: { command: `agent-config intend --quote "${SENT}"` } } });
+  s.raw.onNotification("session/update", { sessionId: "s-1", update: { sessionUpdate: "tool_call", toolCallId: "t2", title: "rm", kind: "execute", status: "pending", rawInput: { command: "rm -rf build" } } });
+  s.raw.onRequest(5, "session/request_permission", { sessionId: "s-1", toolCall: { toolCallId: "t2" }, options: [{ optionId: "yes", kind: "allow_once" }] });
+  const req = events(out).find((e): e is Extract<AsEvent, { t: "approval.requested" }> => e.t === "approval.requested")!;
+  assert.equal(req.card?.quote?.found, false);
+  assert.ok(req.card?.doubt.includes("quote-not-typed"));
+  finish({ stopReason: "end_turn" });
+  await tick();
+});
+
+// ---- the loss probe ----
+
+test("a status the parser cannot read settles the card as not computed and still writes the record", () => {
+  const recs: ApprovalRecord[] = [];
+  const ix = new ApprovalInterposer({ agent: "claude", key: () => "k", cwd: "/w", write: (r) => recs.push(r), status: (_c, done) => done({ top: "/w", out: "this is not porcelain" }) });
+  assert.equal(ix.request("r1", "Bash", "rm -rf build", { command: "rm -rf build" }, null)!.lossState, "computing");
+  const updates: { lossState: string }[] = [];
+  ix.settle("r1", (c) => updates.push(c));
+  assert.deepEqual(updates.map((c) => c.lossState), ["not-computed"]);
+  assert.deepEqual(requested(recs).map((r) => r.lossState), ["not-computed"]);
+});
+
+test("the real status probe reads names git would quote, and ignored files under the target", async (t) => {
+  // Real path: git answers the resolved top (macOS /var is /private/var).
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(ROOT, "..", "probe-")));
+  const git = (...a: string[]) => new Promise<void>((res, rej) => spawn("git", ["-C", repo, ...a], { stdio: "ignore" }).on("exit", (c) => (c === 0 ? res() : rej(new Error(`git ${a.join(" ")}: ${c}`)))));
+  try {
+    await git("init", "-q");
+  } catch {
+    return t.skip("git is not available");
+  }
+  fs.mkdirSync(path.join(repo, "build"));
+  fs.writeFileSync(path.join(repo, ".gitignore"), "build/*.secret\n");
+  fs.writeFileSync(path.join(repo, "build", "caf\u00e9 \"q\".txt"), "x");
+  fs.writeFileSync(path.join(repo, "build", "a.secret"), "x");
+  const recs: ApprovalRecord[] = [];
+  const ix = new ApprovalInterposer({ agent: "claude", key: () => "k", cwd: repo, write: (r) => recs.push(r) });
+  ix.request("r1", "Bash", "rm -rf build", { command: "rm -rf build" }, null);
+  await new Promise<void>((res) => ix.settle("r1", () => res()));
+  const [r] = requested(recs);
+  assert.equal(r?.lossState, "computed");
+  assert.equal(r?.loss?.untracked, 2, "the quoted name and the ignored file");
+  fs.rmSync(repo, { recursive: true, force: true });
+});
+
+// ---- rotation under concurrent writers ----
+
+test("two processes writing past the rotation size never discard the rotated history", async () => {
+  const root = fs.mkdtempSync(path.join(ROOT, "..", "rot-"));
+  const mod = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src/approvals-record.js");
+  const MAX = 2000;
+  const N = 400;
+  const writer = (w: string) =>
+    new Promise<number | null>((res) => {
+      // After every append the writer looks at the rotated file: a rotation over a just-rotated file shows as a small one.
+      const code = `const fs = await import("node:fs");
+const { appendApproval, approvalsFile } = await import(${JSON.stringify(mod)});
+const rotated = approvalsFile(${JSON.stringify(root)}) + ".1";
+for (let i = 0; i < ${N}; i++) {
+  appendApproval({ v: 2, kind: "resolved", at: new Date().toISOString(), key: "${w}", agent: "claude", id: "${w}-" + i, decision: "allow", always: false, waitedMs: 1 }, ${JSON.stringify(root)}, ${MAX});
+  let size = null;
+  try { size = fs.statSync(rotated).size; } catch {}
+  if (size !== null && size <= ${MAX}) { console.error("rotated file of " + size + " bytes"); process.exit(3); }
+}`;
+      spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: "inherit", env: process.env }).on("exit", res);
+    });
+  assert.deepEqual(await Promise.all([writer("a"), writer("b")]), [0, 0]);
+  const rotated = `${approvalsFile(root)}.1`;
+  assert.ok(fs.statSync(rotated).size > MAX, `the rotated file is a full one (${fs.statSync(rotated).size} bytes), not a few lines that replaced it`);
+  for (const f of [rotated, approvalsFile(root)]) for (const line of fs.readFileSync(f, "utf8").split("\n").filter(Boolean)) JSON.parse(line);
+  fs.rmSync(root, { recursive: true, force: true });
 });

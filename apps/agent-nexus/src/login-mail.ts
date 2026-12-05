@@ -22,7 +22,7 @@
 
 import * as path from "node:path";
 
-import { senderIntegrity } from "./mail/auth-results.js";
+import { EXCHANGE_ONLINE, senderIntegrity } from "./mail/auth-results.js";
 import { ROOT } from "./profiles.js";
 import { fetched, type Provenance } from "./provenance.js";
 
@@ -61,7 +61,7 @@ export interface MailMessage {
   body?: MailBody | null;
   /** The message's `Authentication-Results` values, topmost (the receiving server's) first. */
   authenticationResults?: string[] | null;
-  /** The receiving server's id when the reader knows it (Gmail: `mx.google.com`); else the topmost header counts. */
+  /** The receiving server's id when the reader knows it (Gmail: `mx.google.com`; Graph: `EXCHANGE_ONLINE`); absent, no header is trusted. */
   authserv?: string;
   /** Fetched mail is untrusted content (src/provenance.ts); readers say so on every message. */
   provenance?: Provenance;
@@ -166,7 +166,8 @@ export function pickLoginLink(messages: readonly MailMessage[], o: PickOptions):
   const dated = messages
     .filter((m) => m && typeof m.id === "string" && m.id && !excluded.has(m.id))
     .map((m) => ({ m, at: Date.parse(m.receivedDateTime ?? "") }))
-    .filter(({ m, at }) => Number.isFinite(at) && at >= since && at <= latest && fromAllowedSender(m) && senderVerified(m) && addressedTo(m, o.address))
+    // A message no reader labelled (8.1) is not one a reader handed over: never picked.
+    .filter(({ m, at }) => m.provenance === "untrusted" && Number.isFinite(at) && at >= since && at <= latest && fromAllowedSender(m) && senderVerified(m) && addressedTo(m, o.address))
     .sort((a, b) => b.at - a.at);
   for (const { m } of dated) {
     const url = extractLoginLink(m.body);
@@ -272,7 +273,8 @@ export class GraphMailSource implements LoginMailSource {
           const b = await this.get(`${GRAPH}/me/messages/${encodeURIComponent(m.id)}?$select=body,internetMessageHeaders`).catch(() => null);
           if (b && (b.status === 401 || b.status === 403)) throw new MailAuthError(`the mailbox refused the read (${await errorCode(b)}). Sign in again: Settings › Login mail`);
           const one = b?.ok ? (((await b.json().catch(() => null)) ?? {}) as { body?: MailBody; internetMessageHeaders?: unknown }) : {};
-          full.push({ ...m, body: one.body ?? null, authenticationResults: graphAuthResults(one.internetMessageHeaders), provenance: "untrusted" });
+          // Set here, after the listing's fields: a receiver id or label in the server's JSON never counts.
+          full.push({ ...m, body: one.body ?? null, authenticationResults: graphAuthResults(one.internetMessageHeaders), authserv: EXCHANGE_ONLINE, provenance: "untrusted" });
         }
         const found = pickLoginLink(full, { address, since, now: now(), exclude: opts.exclude });
         if (found) return found;

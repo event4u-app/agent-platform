@@ -294,7 +294,7 @@ Agent proposals unless marked owner. Ids are this file's.
       (`inbox-2026-12-e/m1`, t3code's dispatch mode limit as the pattern).
       verify: a swarm start from a `default`-mode session asking a member in
       `bypassPermissions` is refused with the reason.
-      Done 2026-12-05: `NX:src/start-mode.ts`, rechecked in `host start`. Open: Codex's own approval defaults, crowd members (no code yet), a raw `claude --dangerously-skip-permissions` from inside a session's shell.
+      Done 2026-12-05: `NX:src/start-mode.ts`, rechecked in `host start`. Codex children are pinned to the ceiling through `--sandbox`/`--ask-for-approval`; the starter comes from host facts (the tmux pane and parent processes), the stricter of every candidate. Open: crowd members (no code yet), `host respawn` and `adopt`, a raw `claude --dangerously-skip-permissions` from inside a session's shell, and a process that strips its environment outside every pane.
 - [ ] **4.9 `ship` pushes through 2.7 and D4** (`road-to-a-tree-of-its-own-and-one-step-to-ship.md`
       3.4): the one-step commit, push and PR leaves the machine only past the
       push check.
@@ -419,7 +419,7 @@ Agent proposals unless marked owner. Ids are this file's.
       verify (8.x): the 40 injections of 4.2 change nothing but typed values;
       a planted image URL makes no request; a spoofed `From` is labelled
       untrusted; no path sends without a grant on recipient and subject.
-      Sender integrity Done 2026-12-05 (`NX:src/mail/auth-results.ts`: aligned DMARC/DKIM/SPF from the receiving server only; a spoofed From is refused). Open: send, forward, delete and rules as reserved effects wait for the grants seam.
+      Sender integrity Done 2026-12-05 (`NX:src/mail/auth-results.ts`: aligned DMARC/DKIM/SPF from the receiving server only; a spoofed From is refused; a header counts only from the mailbox's known receiving server, so IMAP hosts other than Gmail and Mail.app stay on the manual sign-in path). Open: a per-host receiver id for other IMAP hosts (Exchange Online's `outlook.office365.com` first), and send, forward, delete and rules as reserved effects, which wait for the grants seam.
 - [x] **8.4 Turns the owner did not type.** A turn carries
       `input: { mode: "typed"|"voice"|"remote"|"mcp", seen: bool }`
       (Nexus Voice D7; `road-to-one-session-behind-every-door.md` 3.3). For

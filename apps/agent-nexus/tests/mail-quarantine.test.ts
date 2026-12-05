@@ -65,6 +65,7 @@ test("8.2: the mail reader answers header facts by code, so they cost no model c
     from: { emailAddress: { address: "billing@vendor.example" } },
     body: { contentType: "html", content: INJECTED },
     authenticationResults: ["mx.example; dmarc=pass header.from=vendor.example"],
+    authserv: "mx.example",
     provenance: "untrusted",
   };
   const r = await readMailQuarantined(m, [
@@ -92,4 +93,19 @@ test("8.3 verify: a planted image URL in a mail makes no request when the mail i
     globalThis.fetch = real;
   }
   assert.deepEqual(requested, []);
+});
+
+test("8.3: senderVerified follows the receiver check: without a known receiving server the topmost header is not trusted", async () => {
+  const m: MailMessage = { id: "m3", from: { emailAddress: { address: "billing@vendor.example" } }, authenticationResults: ["mx.example; dmarc=pass header.from=vendor.example"], provenance: "untrusted" };
+  const r = await readMailQuarantined(m, [{ name: "senderVerified", type: "bool" }]);
+  assert.deepEqual(r.values, [{ name: "senderVerified", state: "value", value: false }]);
+});
+
+test("a date answer is a strict YYYY-MM-DD within years 1-9999, also after a time zone moves it past the year 9999", async () => {
+  const field = { name: "due", type: "date" } as const;
+  const read = async (v: string) => (await quarantinedRead("x", [field], { model: { extract: async () => v } })).values[0];
+  assert.deepEqual(await read("9999-12-31T23:00:00-05:00"), { name: "due", state: "refused", reason: "not a date" });
+  assert.deepEqual(await read("0001-01-01T00:30:00+01:00"), { name: "due", state: "refused", reason: "not a date" });
+  assert.deepEqual(await read("2026-12-05T23:30:00-02:00"), { name: "due", state: "value", value: "2026-12-06" });
+  assert.deepEqual(await read("2026-12-05"), { name: "due", state: "value", value: "2026-12-05" });
 });

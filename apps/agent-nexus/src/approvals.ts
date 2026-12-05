@@ -14,6 +14,7 @@ import {
   classify,
   computeLoss,
   decide,
+  inside,
   type Classification,
   type EffectClass,
   type Loss,
@@ -47,6 +48,8 @@ export interface TurnInput {
 export interface OwnerTurn {
   text: string;
   input?: TurnInput;
+  /** User text the agent echoed or replayed that Agent Nexus did not send in this run: never the owner's typed words. */
+  echoed?: true;
 }
 
 /** What makes the card doubtful; each is shown in words on the card. */
@@ -74,6 +77,8 @@ export interface CardQuote {
   reason?: string;
   /** The way the turn holding it arrived, when that is why it does not count. */
   mode?: InputMode;
+  /** The turn holding it was echoed or replayed by the agent, not sent from Agent Nexus. */
+  echoed?: true;
 }
 
 export interface OwnerCard {
@@ -122,7 +127,11 @@ export function countsAsOwner(input: TurnInput | undefined, cls: EffectClass): b
 export interface OwnerQuoteResult extends QuoteResult {
   /** Set when the text stands in a turn that does not count (voice unseen, remote, MCP). */
   mode?: InputMode;
+  /** Set when the text stands only in a turn the agent echoed or replayed. */
+  echoed?: true;
 }
+
+const counts = (t: OwnerTurn, cls: EffectClass): boolean => (cls !== "C" && cls !== "R") || (!t.echoed && countsAsOwner(t.input, cls));
 
 /**
  * The harness quote check over owner turns, with the turns the owner did not
@@ -131,13 +140,15 @@ export interface OwnerQuoteResult extends QuoteResult {
  * every owner message as typed, so the filter runs here before it.
  */
 export function checkOwnerQuote(quote: string, turns: readonly OwnerTurn[], cls: EffectClass): OwnerQuoteResult {
-  const counted = turns.filter((t) => countsAsOwner(t.input, cls));
+  const counted = turns.filter((t) => counts(t, cls));
   const r = checkQuote(quote, counted.map((t) => ({ role: "owner" as const, text: t.text })));
   if (r.found || counted.length === turns.length) return r.found ? { ...r, message: turns.indexOf(counted[r.message!]!) } : r;
-  const left = turns.filter((t) => !countsAsOwner(t.input, cls));
+  const left = turns.filter((t) => !counts(t, cls));
   const other = checkQuote(quote, left.map((t) => ({ role: "owner" as const, text: t.text })));
   if (!other.found) return r;
-  const mode = left[other.message!]!.input!.mode;
+  const hit = left[other.message!]!;
+  if (hit.echoed) return { found: false, source: null, echoed: true, reason: "the sentence was not sent from Agent Nexus: the agent echoed or replayed it" };
+  const mode = hit.input!.mode;
   return { found: false, source: null, mode, reason: mode === "voice" ? "the sentence was spoken and not seen on screen" : `the sentence arrived by ${mode}, not typed by the owner` };
 }
 
@@ -211,7 +222,7 @@ export function ownerCard(i: CardInput): OwnerCard {
   let quoteResult: OwnerQuoteResult | undefined;
   if (i.quote) {
     quoteResult = checkOwnerQuote(i.quote, i.turns ?? [], c.class);
-    quote = { text: i.quote, found: quoteResult.found, ...(quoteResult.reason && !quoteResult.found ? { reason: quoteResult.reason } : {}), ...(quoteResult.mode ? { mode: quoteResult.mode } : {}) };
+    quote = { text: i.quote, found: quoteResult.found, ...(quoteResult.reason && !quoteResult.found ? { reason: quoteResult.reason } : {}), ...(quoteResult.mode ? { mode: quoteResult.mode } : {}), ...(quoteResult.echoed ? { echoed: true as const } : {}) };
   }
   const remote = c.effects.some((e) => e.verb !== "read" && (e.target === "production" || e.target === "unknown"));
   const outward = c.effects.some((e) => e.outward);
@@ -226,7 +237,7 @@ export function ownerCard(i: CardInput): OwnerCard {
   if (c.reasons.some((r) => /unknown/.test(r))) doubt.push("unknown-shape");
   if (c.class === "C" && !c.lossOnly) {
     if (!quote) doubt.push("no-quote");
-    else if (!quote.found) doubt.push(quote.mode ? "quote-not-typed" : "quote-not-owner");
+    else if (!quote.found) doubt.push(quote.mode || quote.echoed ? "quote-not-typed" : "quote-not-owner");
   }
   const shadow = decide({ classification: c, taint, ...(quoteResult ? { quote: { found: quoteResult.found, reason: quoteResult.reason } } : {}) }).verdict;
   return {
@@ -245,8 +256,59 @@ export function ownerCard(i: CardInput): OwnerCard {
   };
 }
 
-/** The loss of a status-tellable action from `git status --porcelain=v1 --untracked-files=all` lines. Pure. */
-export const lossFromStatus = (paths: string[], status: string[]): Loss => computeLoss({ ...(paths.length ? { paths } : {}), status });
+/** One entry of `git status --porcelain=v1 -z`: the two status letters and the path, unquoted. */
+export interface StatusEntry {
+  code: string;
+  path: string;
+}
+
+const STATUS_CODE = /^[ MTADRCU?!]{2}$/;
+
+/**
+ * `git status --porcelain=v1 -z` output: NUL-separated, names never quoted; a
+ * rename or copy is followed by its origin, which is skipped. Throws on
+ * anything else, so a caller never reads a half-understood status as "no loss". Pure.
+ */
+export function parseStatusZ(out: string): StatusEntry[] {
+  const parts = out.split("\0");
+  if (parts.at(-1) === "") parts.pop();
+  const entries: StatusEntry[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]!;
+    const code = p.slice(0, 2);
+    if (p.length < 4 || p[2] !== " " || !STATUS_CODE.test(code)) throw new Error("git status: an entry that does not parse");
+    entries.push({ code, path: p.slice(3) });
+    if (/[RC]/.test(code)) {
+      if (i + 1 >= parts.length) throw new Error("git status: a rename without its origin");
+      i++;
+    }
+  }
+  return entries;
+}
+
+const LOSING = /[MARCTU]/;
+
+/**
+ * The loss of a status-tellable action from `git status --porcelain=v1 -z
+ * --untracked-files=all --ignored` output. An ignored file under the target is
+ * a loss like an untracked one: git cannot bring it back. Throws when the
+ * output does not parse. Pure.
+ */
+export function lossFromStatus(paths: string[], out: string): Loss {
+  const dirs = paths.map((d) => d.replace(/^\.\/|\/$/g, ""));
+  const under = (p: string) => !dirs.length || dirs.some((d) => d === "." || inside(p, d));
+  // An ignored folder listed whole (`build/`) holding the target: the target's files are ignored too.
+  const holds = (p: string) => p.endsWith("/") && dirs.some((d) => d !== "." && inside(d, p.slice(0, -1)));
+  const untracked: string[] = [];
+  const modified: string[] = [];
+  for (const e of parseStatusZ(out)) {
+    const file = e.path.replace(/\/$/, "");
+    if (e.code === "??" || e.code === "!!") {
+      if (under(file) || (e.code === "!!" && holds(e.path))) untracked.push(file);
+    } else if (under(file) && (LOSING.test(e.code[0]!) || /[MTU]/.test(e.code[1]!))) modified.push(file);
+  }
+  return { ...computeLoss({}), untracked, modified };
+}
 
 /** The sentence of the last `agent-config intend … --quote "…"` in a shell command, if any. Pure. */
 export function intendQuote(command: string): string | null {

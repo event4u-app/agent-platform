@@ -45,6 +45,18 @@ export interface QuarantinedRead {
 }
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A calendar day `YYYY-MM-DD` in years 1-9999 that exists. Pure. */
+function realDay(v: string): boolean {
+  const m = DAY.exec(v);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (y < 1) return false;
+  const day = new Date(0);
+  day.setUTCFullYear(y, mo - 1, d);
+  return day.getUTCFullYear() === y && day.getUTCMonth() === mo - 1 && day.getUTCDate() === d;
+}
 
 /** A raw answer as the field's type, or null when it does not fit. Pure. */
 export function asTyped(field: Exclude<TypedField, { type: "string" }>, raw: unknown): TypedValue | null {
@@ -57,13 +69,13 @@ export function asTyped(field: Exclude<TypedField, { type: "string" }>, raw: unk
       return typeof raw === "string" && field.values.includes(raw) ? raw : null;
     case "date": {
       if (typeof raw !== "string") return null;
-      const m = DATE.exec(raw);
-      if (!m) return null;
-      const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
-      const day = new Date(Date.UTC(y, mo - 1, d));
-      if (day.getUTCFullYear() !== y || day.getUTCMonth() !== mo - 1 || day.getUTCDate() !== d) return null;
-      if (raw.length > 10 && Number.isNaN(Date.parse(raw))) return null;
-      return raw.length > 10 ? new Date(raw).toISOString().slice(0, 10) : raw;
+      if (!DATE.test(raw) || !realDay(raw.slice(0, 10))) return null;
+      if (raw.length === 10) return raw;
+      const at = Date.parse(raw);
+      if (Number.isNaN(at)) return null;
+      // The UTC day of a timestamp near the ends of the range can leave four-digit years (+010000-01-01): checked again.
+      const out = new Date(at).toISOString().slice(0, 10);
+      return realDay(out) ? out : null;
     }
   }
 }

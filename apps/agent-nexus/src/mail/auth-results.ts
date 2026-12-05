@@ -7,11 +7,13 @@
  * for a domain aligned with it (RFC 7489 relaxed alignment). Anything else —
  * no header, a fail, a pass for another domain — leaves the sender untrusted.
  *
- * Only the receiving server's own header is read: the topmost one, or with a
- * known server id (Gmail: `mx.google.com`) the topmost carrying that id. A
- * sender can plant an `Authentication-Results` of its own lower in the message;
- * it is never read. A server that adds no header at all leaves every sender
- * untrusted, which keeps the login mail on the manual path.
+ * Only the receiving server's own header is read, and only when that server is
+ * known for the mailbox: with its id (Gmail: `mx.google.com`) the topmost
+ * header carrying that id; for Exchange Online, which stamps no id, its own
+ * topmost header without one. A sender can plant an `Authentication-Results`
+ * of its own; a server that keeps incoming headers and adds none would leave
+ * that planted one on top, so with no known receiver no header is read at all
+ * and every sender stays untrusted, which keeps the login mail on the manual path.
  *
  * Code, no model: a fixed parser, nothing evaluated, nothing fetched.
  */
@@ -95,6 +97,9 @@ export function parseAuthenticationResults(value: string): Header {
   return { authservId, results: parts.map(parseResult).filter((r): r is Result => r !== null) };
 }
 
+/** The receiver "id" of Exchange Online (Microsoft 365, Outlook.com over Graph): its own header carries no authserv-id. */
+export const EXCHANGE_ONLINE = "exchange-online";
+
 const domainOf = (s: string | undefined): string => {
   const v = (s ?? "").trim().toLowerCase().replace(/\.$/, "");
   return v.includes("@") ? v.slice(v.lastIndexOf("@") + 1) : v;
@@ -116,15 +121,18 @@ export function aligned(a: string, b: string): boolean {
 /**
  * Whether the mail's From is vouched for by the receiving server. `headers`
  * are the message's `Authentication-Results` values in message order (topmost
- * first). `authservId`: the server id to hold the header to, when known. Pure.
+ * first). `authservId`: the receiving server of the mailbox — its id, or
+ * {@link EXCHANGE_ONLINE}; absent, no header is trusted. Pure.
  */
 export function senderIntegrity(fromAddress: string | null | undefined, headers: readonly string[] | null | undefined, o: { authservId?: string } = {}): SenderCheck {
   const from = domainOf(fromAddress ?? "");
   if (!from || !fromAddress?.includes("@")) return { verified: false, reason: "the mail names no From address" };
   const parsed = (headers ?? []).map(parseAuthenticationResults);
-  const want = o.authservId?.toLowerCase();
-  const own = want ? parsed.find((h) => h.authservId === want) : parsed[0];
-  if (!own) return { verified: false, reason: want ? `no Authentication-Results from ${want}` : "no Authentication-Results from the receiving server" };
+  if (!parsed.length) return { verified: false, reason: "no Authentication-Results from the receiving server" };
+  const want = o.authservId?.trim().toLowerCase();
+  if (!want) return { verified: false, reason: "the receiving server of this mailbox is not known, so no Authentication-Results header is trusted" };
+  const own = want === EXCHANGE_ONLINE ? (parsed[0]!.authservId === null ? parsed[0] : undefined) : parsed.find((h) => h.authservId === want);
+  if (!own) return { verified: false, reason: want === EXCHANGE_ONLINE ? "no Authentication-Results from Exchange Online on top" : `no Authentication-Results from ${want}` };
   const dmarc = own.results.filter((r) => r.method === "dmarc");
   if (dmarc.some((r) => r.result !== "pass")) return { verified: false, reason: `dmarc=${dmarc.find((r) => r.result !== "pass")!.result} for the From domain` };
   if (dmarc.some((r) => r.props.get("header.from") === from)) return { verified: true, method: "dmarc", reason: `dmarc=pass for ${from}` };

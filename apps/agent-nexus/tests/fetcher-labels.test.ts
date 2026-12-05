@@ -97,3 +97,86 @@ test("unlabelled is untrusted; only the owner's own typed text is `owner`, and a
   assert.deepEqual(fetched("GitHub releases"), { source: "GitHub releases", provenance: "untrusted" });
   assert.throws(() => fetched(""), /names its source/);
 });
+
+// ---- what the mail readers return carries the label, not only the module ----
+
+const LINK = "https://claude.ai/magic-link#SECRETLINKTOKEN123:b3duZXI=";
+const ADDR = "owner@example.com";
+const SINCE = new Date("2026-11-29T10:00:00.000Z");
+const NOW = new Date("2026-11-29T10:05:00.000Z");
+const FROM = "no-reply@mail.anthropic.com";
+
+test("8.1: every mail reader's returned message carries provenance untrusted (Mail.app, Gmail, IMAP, Microsoft Graph)", async () => {
+  const { MailApp } = await import("../src/mail/mailapp.js");
+  const { gmailToMailMessage } = await import("../src/mail/gmail.js");
+  const { ImapMailSource } = await import("../src/mail/imap.js");
+  const { GraphMailSource } = await import("../src/login-mail.js");
+
+  // Mail.app: the messages check() returns.
+  const source = ["Authentication-Results: mx.example; dmarc=pass header.from=mail.anthropic.com", `From: ${FROM}`, `To: ${ADDR}`, "Content-Type: text/html", "", `<a href="${LINK}">x</a>`].join("\r\n");
+  const mail = new MailApp({ run: async (args) => ({ code: 0, stdout: args[3]!.includes(".running()") && !args[3]!.includes("function run") ? "true\n" : JSON.stringify([{ id: "a@b", from: FROM, to: [ADDR], received: "2026-11-29T10:01:00Z", source }]), stderr: "" }), launch: async () => {}, sleep: async () => {} });
+  const fromMail = await mail.check(ADDR, SINCE, true);
+  assert.equal(fromMail.length, 1);
+  assert.ok(fromMail.every((m) => m.provenance === "untrusted"), "Mail.app");
+
+  // Gmail: the converted message.
+  const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64url");
+  const g = gmailToMailMessage({ id: "g", internalDate: String(Date.parse("2026-11-29T10:01:00Z")), payload: { mimeType: "text/html", headers: [{ name: "From", value: FROM }, { name: "To", value: ADDR }], body: { data: b64("x") } } });
+  assert.equal(g?.provenance, "untrusted", "Gmail");
+
+  // Graph and IMAP hand their messages straight to the selection, which picks only a labelled one:
+  // a link coming back means the message carried the label.
+  const ms = "spf=pass smtp.mailfrom=mail.anthropic.com; dkim=pass header.d=mail.anthropic.com; dmarc=pass action=none header.from=mail.anthropic.com";
+  const graph = async (url: string) => ({
+    status: 200,
+    ok: true,
+    json: async () =>
+      /\/me\/messages\/[^?]+\?/.test(url)
+        ? { body: { contentType: "html", content: `<a href="${LINK}">x</a>` }, internetMessageHeaders: [{ name: "Authentication-Results", value: ms }] }
+        : { value: [{ id: "m1", receivedDateTime: "2026-11-29T10:01:00Z", from: { emailAddress: { address: FROM } }, toRecipients: [{ emailAddress: { address: ADDR } }] }] },
+  });
+  assert.equal((await new GraphMailSource({ fetch: graph, token: async () => "T" }).waitForLink(ADDR, SINCE, { now: () => NOW, sleep: async () => {}, timeoutMs: 0 }))?.messageId, "m1", "Microsoft Graph");
+
+  const net = await import("node:net");
+  const raw = Buffer.from(["Authentication-Results: mx.google.com; dmarc=pass header.from=mail.anthropic.com", `From: ${FROM}`, `To: ${ADDR}`, "Date: Sun, 29 Nov 2026 10:01:00 +0000", "Content-Type: text/html", "", `<a href="${LINK}">x</a>`].join("\r\n"), "latin1");
+  const headers = Buffer.from(`From: ${FROM}\r\nTo: ${ADDR}\r\nDate: Sun, 29 Nov 2026 10:01:00 +0000\r\n\r\n`, "latin1");
+  const server = net.createServer((sock) => {
+    sock.write("* OK ready\r\n");
+    let buf = "";
+    sock.on("data", (d) => {
+      buf += d.toString("latin1");
+      let i;
+      while ((i = buf.indexOf("\r\n")) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        const [tag, ...rest] = line.split(" ");
+        const cmd = rest.join(" ").toUpperCase();
+        if (cmd.startsWith("CAPABILITY")) sock.write(`* CAPABILITY IMAP4rev1\r\n${tag} OK\r\n`);
+        else if (cmd.startsWith("LOGIN")) sock.write(`${tag} OK\r\n`);
+        else if (cmd === "SELECT INBOX") sock.write(`* 1 EXISTS\r\n* OK [UIDVALIDITY 7] x\r\n${tag} OK\r\n`);
+        else if (cmd.startsWith("UID SEARCH")) sock.write(`* SEARCH 1\r\n${tag} OK\r\n`);
+        else if (cmd.includes("HEADER.FIELDS")) {
+          sock.write(`* 1 FETCH (UID 1 INTERNALDATE "29-Nov-2026 10:01:00 +0000" BODY[HEADER.FIELDS (FROM TO CC DATE)] {${headers.length}}\r\n`);
+          sock.write(headers);
+          sock.write(`)\r\n${tag} OK\r\n`);
+        } else if (cmd.includes("BODY.PEEK[]")) {
+          sock.write(`* 1 FETCH (UID 1 BODY[] {${raw.length}}\r\n`);
+          sock.write(raw);
+          sock.write(`)\r\n${tag} OK\r\n`);
+        } else if (cmd === "LOGOUT") {
+          sock.write(`* BYE\r\n${tag} OK\r\n`);
+          sock.end();
+        } else sock.write(`${tag} BAD\r\n`);
+      }
+    });
+    sock.on("error", () => undefined);
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as import("node:net").AddressInfo).port;
+  try {
+    const src = new ImapMailSource({ host: "imap.gmail.com", port, secure: false, user: "u", auth: { kind: "password", password: () => "p" } }, { connect: () => net.connect({ host: "127.0.0.1", port }) });
+    assert.equal((await src.waitForLink(ADDR, SINCE, { now: () => NOW, sleep: async () => {}, timeoutMs: 0 }))?.messageId, "imap:7:1", "IMAP");
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});

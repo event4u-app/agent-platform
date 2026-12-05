@@ -135,7 +135,7 @@ export class CodexBridge {
 
   constructor(private readonly o: CodexBridgeOptions) {
     this.threadId = o.threadId;
-    this.ix = o.approvals === undefined ? new ApprovalInterposer({ agent: "codex", key: () => (this.threadId ? `${o.key.split("/").slice(0, 2).join("/")}/${this.threadId}` : o.key), cwd: o.cwd }) : o.approvals;
+    this.ix = o.approvals === undefined ? new ApprovalInterposer({ agent: "codex", key: () => (this.threadId ? `${o.key.split("/").slice(0, 2).join("/")}/${this.threadId}` : o.key), cwd: o.cwd, echoes: true }) : o.approvals;
     o.server.onNotification = (m, p) => this.notify(m, p);
     o.server.onRequest = (id, m, p) => this.request(id, m, p);
     o.server.onExit = (code) => o.out({ bridge: "exit", code });
@@ -203,6 +203,8 @@ export class CodexBridge {
 
   private async startTurn(text: string, input?: TurnInput): Promise<void> {
     const id = `local-${Date.now()}`;
+    // Recorded at send time: only this turn counts as the owner's; the provider's echo or a replay does not (8.4).
+    this.ix?.sent(id, input);
     this.emit({ t: "turn", id, at: new Date().toISOString(), ...inputField(input) });
     this.emit({ t: "message", id, role: "user", text, images: 0 });
     try {

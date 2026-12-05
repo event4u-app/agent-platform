@@ -48,8 +48,12 @@ test("check passes only a validated address, the time and the allow-listed domai
   assert.equal(msgs.length, 1);
   assert.equal(msgs[0]!.id, `mailapp:${Date.parse(RECEIVED)}:abc@mail.anthropic.com`);
 
-  const link = await new MailAppSource(f.mail).waitForLink(ADDR, SINCE, { now: () => new Date("2026-11-29T10:02:00Z") });
-  assert.equal(link?.url, LINK);
+  assert.equal(msgs[0]!.provenance, "untrusted", "every message Mail hands over is labelled untrusted");
+  assert.equal(msgs[0]!.authserv, undefined, "Mail names no receiving server");
+
+  // 8.3: without a known receiving server no Authentication-Results counts, so the sender stays unverified and no link is picked automatically.
+  const link = await new MailAppSource(f.mail).waitForLink(ADDR, SINCE, { now: () => new Date("2026-11-29T10:02:00Z"), sleep: async () => {}, timeoutMs: 0 });
+  assert.equal(link, null);
 
   const none = fakeMail(() => ({ stdout: "[]" }));
   assert.deepEqual(await none.mail.check('x"; do shell script "rm -rf ~"; "', SINCE, false), [], "an address that does not validate never reaches the script");
@@ -79,9 +83,10 @@ test("a slow or busy Mail keeps the wait going until its deadline", async () => 
   let n = 0;
   const f = fakeMail(() => (++n < 3 ? { code: 1, stderr: "AppleEvent timed out (-1712)" } : { stdout: JSON.stringify([{ id: "abc@x", from: "no-reply@mail.anthropic.com", to: [ADDR], received: RECEIVED, source: source() }]) }));
   let t = new Date("2026-11-29T10:02:00Z").getTime();
-  const link = await new MailAppSource(f.mail).waitForLink(ADDR, SINCE, { now: () => new Date(t), sleep: async (ms) => void (t += ms) });
-  assert.equal(link?.url, LINK);
-  assert.equal(n, 3);
+  const link = await new MailAppSource(f.mail).waitForLink(ADDR, SINCE, { now: () => new Date(t), sleep: async (ms) => void (t += ms), timeoutMs: 60_000 });
+  // The wait outlasts the timeouts; the mail it then reads has no verified sender (8.3), so the wait ends at its deadline.
+  assert.equal(link, null);
+  assert.ok(n > 3, `Mail was asked ${n} times`);
 });
 
 test("remove finds exactly that message by its arrival time and Message-ID; an account that erases deleted mail keeps it", async () => {

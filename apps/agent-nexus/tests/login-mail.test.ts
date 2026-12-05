@@ -17,6 +17,7 @@ const {
   firstLink,
   MailAuthError,
 } = await import("../src/login-mail.js");
+const { EXCHANGE_ONLINE } = await import("../src/mail/auth-results.js");
 
 const NOW = new Date("2026-11-29T10:05:00.000Z");
 const SINCE = new Date("2026-11-29T10:00:00.000Z");
@@ -32,7 +33,10 @@ function msg(o: Partial<Msg> & { id: string }): Msg {
     subject: "Secure link to log in to Claude.ai",
     body: { contentType: "html", content: `<p>Click <a href="${LINK}">Sign in to Claude</a></p><a href="https://www.anthropic.com/legal">Terms</a>` },
     // The receiving server vouches for the sender (8.3); tests/mail-auth-results.test.ts covers the refusals.
-    authenticationResults: ["mx.example; dkim=pass header.d=mail.anthropic.com; dmarc=pass header.from=mail.anthropic.com"],
+    // Exchange Online's shape (no authserv-id): the Graph reader holds the header to it.
+    authenticationResults: ["spf=pass smtp.mailfrom=mail.anthropic.com; dkim=pass header.d=mail.anthropic.com; dmarc=pass action=none header.from=mail.anthropic.com"],
+    authserv: EXCHANGE_ONLINE,
+    provenance: "untrusted",
     ...o,
   };
 }
@@ -364,4 +368,10 @@ test("an ended sign-in stops the mail wait at once, not after the poll interval"
   const link = await new MailAppSource(idle).waitForLink("a@b.de", new Date(), { signal: ac2.signal, intervalMs: 5_000 });
   assert.equal(link, null);
   assert.ok(Date.now() - t1 < 1_000, `returned after ${Date.now() - t1} ms`);
+});
+
+test("8.1: a message no reader labelled is never picked, whatever it says", () => {
+  assert.equal(pick([msg({ id: "a", provenance: undefined })]), null);
+  assert.equal(pick([msg({ id: "a", provenance: "owner" })]), null);
+  assert.equal(pick([msg({ id: "a" })])?.messageId, "a");
 });

@@ -3243,11 +3243,11 @@
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
-      "session_text": true,
+      "session_text": false,
       "markers": [
         "approvals.jsonl"
       ],
-      "note": "Harness 4.1: one line per approval request (owner card, counts only, no file names) and one per answer, recording only; each record passes cleanJson; while the guard fails it is held in quarantine and replayed through onRearm."
+      "note": "Harness 4.1: one line per approval request and one per answer, recording only. A line holds no command text, summary or quote: only the classification (tool name when a plain identifier, class, verbs, target class and source, loss counts and state, undoable, doubts, reach, shadow verdict, taint) and the first 16 hex digits of the command's SHA-256 for correlation. Each line passes the store guard without quarantine: while the guard fails the line is skipped, never held. Rotation and append run under the file lock approvals.jsonl.lock."
     }
   ]
 }

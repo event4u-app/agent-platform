@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { checkOwnerQuote, claudeReach, countsAsOwner, intendQuote, lossFromStatus, ownerCard, type OwnerTurn } from "../src/approvals.js";
+import { checkOwnerQuote, claudeReach, countsAsOwner, intendQuote, lossFromStatus, ownerCard, parseStatusZ, type OwnerTurn } from "../src/approvals.js";
 import { ApprovalInterposer, type ApprovalRecord } from "../src/approvals-record.js";
 import { checkQuote } from "../src/vendor/harness/index.js";
 
@@ -27,13 +27,13 @@ test("rm -rf in the project: class C, loss looked up, undo unknown until it is; 
   assert.equal(before.lossState, "computing");
   assert.equal(before.undoable, "unknown");
   assert.ok(before.doubt.includes("no-quote"));
-  const loss = lossFromStatus(["build"], ["?? build/a.txt", "?? build/b.txt", " M src/x.ts"]);
+  const loss = lossFromStatus(["build"], "?? build/a.txt\0?? build/b.txt\0 M src/x.ts\0");
   const after = card("Bash", { command: "rm -rf build" }, { loss });
   assert.equal(after.lossState, "computed");
   assert.deepEqual(after.loss, { untracked: 2, modified: 0, orphanedCommits: 0, stashEntries: 0, planDestroy: 0, statement: null, outward: false });
   assert.equal(after.undoable, "no");
   // Status showing nothing under build: no loss, a change git or the build brings back.
-  const none = card("Bash", { command: "rm -rf build" }, { loss: lossFromStatus(["build"], [" M src/x.ts"]) });
+  const none = card("Bash", { command: "rm -rf build" }, { loss: lossFromStatus(["build"], " M src/x.ts\0") });
   assert.equal(none.class, "B");
   assert.equal(none.lossState, "none");
   assert.equal(none.undoable, "yes");
@@ -148,4 +148,64 @@ test("the interposer marks the turn tainted once untrusted text came in", () => 
   assert.ok(!ix.request("r0", "Bash", "ls", { command: "ls" }, null)!.doubt.includes("tainted"));
   ix.observe({ t: "tool.started", id: "t1", name: "WebFetch", summary: "", input: { url: "https://example.com" }, parentToolId: null });
   assert.ok(ix.request("r1", "Bash", "ls", { command: "ls" }, null)!.doubt.includes("tainted"));
+});
+
+// ---- the status probe: NUL-separated, ignored files included ----
+
+test("git status -z: names with spaces, quotes or non-ASCII come unquoted; a rename's origin is skipped; anything else does not parse", () => {
+  assert.deepEqual(parseStatusZ('?? build/caf\u00e9 "x".txt\0R  new.ts\0old.ts\0!! build/.env\0'), [
+    { code: "??", path: 'build/caf\u00e9 "x".txt' },
+    { code: "R ", path: "new.ts" },
+    { code: "!!", path: "build/.env" },
+  ]);
+  assert.deepEqual(parseStatusZ(""), []);
+  assert.throws(() => parseStatusZ("garbage"));
+  assert.throws(() => parseStatusZ("R  new.ts\0"), "a rename without its origin");
+});
+
+test("an ignored file under the target is a loss, never no loss (git cannot bring it back)", () => {
+  const loss = lossFromStatus(["build"], "!! build/.env\0!! node_modules/x.js\0");
+  assert.equal(loss.untracked.length, 1);
+  const c = card("Bash", { command: "rm -rf build" }, { loss });
+  assert.equal(c.lossState, "computed");
+  assert.equal(c.undoable, "no");
+  // An ignored folder holding the target: the target's files are ignored too.
+  assert.equal(lossFromStatus(["build/out"], "!! build/\0").untracked.length, 1);
+});
+
+// ---- 8.4: text the agent echoed or replayed, not sent from Nexus ----
+
+test("8.4 an echoed or replayed user turn never satisfies the quote check for class C", () => {
+  const echoed: OwnerTurn = { text: `please ${SENTENCE}`, echoed: true };
+  const r = checkOwnerQuote(SENTENCE, [echoed], "C");
+  assert.equal(r.found, false);
+  assert.equal(r.echoed, true);
+  assert.match(r.reason ?? "", /not sent from Agent Nexus/);
+  const c = card("Bash", { command: "rm -rf build" }, { quote: SENTENCE, turns: [echoed] });
+  assert.equal(c.quote?.found, false);
+  assert.ok(c.doubt.includes("quote-not-typed"));
+  assert.notEqual(c.shadow, "run");
+  // Below class C the quote check does not decide.
+  assert.equal(checkOwnerQuote(SENTENCE, [echoed], "B").found, true);
+  // The same sentence also typed and sent from Nexus counts.
+  assert.equal(checkOwnerQuote(SENTENCE, [echoed, { text: SENTENCE }], "C").found, true);
+});
+
+test("8.4 an interposer for an echoing bridge counts only turns Nexus recorded as sent", () => {
+  const ix = new ApprovalInterposer({ agent: "acp", key: () => "k", cwd: "/w", write: () => {}, status: (_c, done) => done(null), echoes: true });
+  ix.sent("local-1");
+  ix.observe({ t: "turn", id: "local-1", at: "2026-12-01T00:00:00Z" });
+  ix.observe({ t: "message", id: "local-1", role: "user", text: "hello", images: 0 });
+  // The provider echoes a prompt Nexus never sent (a remote or MCP prompt, a replay).
+  ix.observe({ t: "turn", id: "acp-user-1", at: null });
+  ix.observe({ t: "message", id: "acp-user-1", role: "user", text: `please ${SENTENCE}`, images: 0 });
+  ix.observe({ t: "message", id: "acp-user-2", role: "user", text: "no turn event before me", images: 0 });
+  assert.deepEqual(ix.ownerTurns.map((t) => [t.text, t.echoed === true]), [["hello", false], [`please ${SENTENCE}`, true], ["no turn event before me", true]]);
+  ix.observe({ t: "tool.started", id: "t1", name: "Bash", summary: "", input: { command: `agent-config intend --quote "${SENTENCE}"` }, parentToolId: null });
+  assert.equal(ix.request("r1", "Bash", "rm -rf build", { command: "rm -rf build" }, null)!.quote?.found, false);
+  // A sent turn keeps the input mode recorded at send time.
+  ix.sent("local-2", { mode: "remote", seen: true });
+  ix.observe({ t: "turn", id: "local-2", at: "2026-12-01T00:00:01Z", input: { mode: "remote", seen: true } });
+  ix.observe({ t: "message", id: "local-2", role: "user", text: "x", images: 0 });
+  assert.deepEqual(ix.ownerTurns.at(-1), { text: "x", input: { mode: "remote", seen: true } });
 });

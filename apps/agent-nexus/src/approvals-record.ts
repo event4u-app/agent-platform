@@ -6,20 +6,25 @@
  * before and only the person answers it.
  *
  * The record (`<root>/approvals/approvals.jsonl`, store `approvals`): one line
- * per request once its card is final, one per answer. Every line passes the
- * store guard (`cleanJson`); while the guard does not work, the line is held in
- * its quarantine and replayed here once it works again.
+ * per request once its card is final, one per answer. A line holds no command
+ * text, no summary and no quote: only the classification (class, verbs, target
+ * class and source, loss counts, doubts) and a hash of the command to correlate
+ * requests. Every line still passes the store guard; while the guard does not
+ * work the line is not written and not held anywhere, like daemon output: a
+ * quarantine copy would keep text this record never stores.
  */
 
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { intendQuote, lossFromStatus, ownerCard, statusPaths, classifyRequest, type OwnerCard, type OwnerTurn, type Reach, type TurnInput } from "./approvals.js";
+import { intendQuote, lossFromStatus, ownerCard, statusPaths, classifyRequest, type Doubt, type LossCount, type LossState, type OwnerCard, type OwnerTurn, type Reach, type TurnInput } from "./approvals.js";
+import { withFileLockSync } from "./locks.js";
 import { ROOT } from "./profiles.js";
-import { cleanJson, onRearm } from "./store-guard.js";
+import { cleanJson, refuseSecrets, StoreRefused } from "./store-guard.js";
 import type { AsEvent } from "./timeline/events.js";
-import { nextTaint, taintEvent, classify, type Taint } from "./vendor/harness/index.js";
+import { nextTaint, taintEvent, classify, type EffectClass, type Taint, type TargetClass, type TargetSource, type VerdictKind, type Verb } from "./vendor/harness/index.js";
 
 export const APPROVALS_STORE = "approvals";
 /** The record is rotated to `approvals.jsonl.1` past this size; one older file is kept. */
@@ -29,22 +34,35 @@ export const approvalsFile = (root: string = ROOT) => path.join(root, "approvals
 
 export type BridgeAgent = "claude" | "codex" | "acp";
 
+/** A request as recorded: the card's classification without any text from the command or the turn. */
 export interface RequestedRecord {
-  v: 1;
+  v: 2;
   kind: "requested";
   at: string;
   key: string;
   agent: BridgeAgent;
   id: string;
-  card: OwnerCard;
-  reasons: string[];
+  /** The tool's name when it is a plain identifier; anything else (an ACP title) is `other`. */
+  tool: string;
+  /** The first 16 hex digits of the command's SHA-256, to correlate requests; never the command. */
+  commandHash: string;
+  class: EffectClass;
+  verbs: Verb[];
+  target: { class: TargetClass; source: TargetSource };
+  loss: LossCount | null;
+  lossState: LossState;
+  undoable: OwnerCard["undoable"];
+  quote: { found: boolean; mode?: NonNullable<OwnerCard["quote"]>["mode"]; echoed?: true } | null;
+  doubt: Doubt[];
+  reach: Reach | null;
+  shadow: VerdictKind;
   taint: Taint;
   /** How long classifying took, in milliseconds (4.1: the interposer adds no noticeable latency). */
   classifyMs: number;
 }
 
 export interface ResolvedRecord {
-  v: 1;
+  v: 2;
   kind: "resolved";
   at: string;
   key: string;
@@ -58,31 +76,71 @@ export interface ResolvedRecord {
 
 export type ApprovalRecord = RequestedRecord | ResolvedRecord;
 
-function appendLine(file: string, line: string): void {
+/** The command a request is about, for its hash: the shell line, or the input as JSON. */
+const commandText = (input: Record<string, unknown>, summary: string): string =>
+  typeof input.command === "string" ? input.command : Array.isArray(input.command) ? JSON.stringify(input.command) : Object.keys(input).length ? JSON.stringify(input) : summary;
+
+export const commandHash = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
+
+const TOOL_NAME = /^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/;
+
+/** The record of a request: the card's classification, no text from the command, the summary or the quote. Pure. */
+export function requestedRecord(o: { at: string; key: string; agent: BridgeAgent; id: string; card: OwnerCard; command: string; taint: Taint; classifyMs: number }): RequestedRecord {
+  const c = o.card;
+  return {
+    v: 2,
+    kind: "requested",
+    at: o.at,
+    key: o.key,
+    agent: o.agent,
+    id: o.id,
+    tool: TOOL_NAME.test(c.tool) ? c.tool : "other",
+    commandHash: commandHash(o.command),
+    class: c.class,
+    verbs: c.verbs,
+    target: { class: c.target.class, source: c.target.source },
+    loss: c.loss,
+    lossState: c.lossState,
+    undoable: c.undoable,
+    quote: c.quote ? { found: c.quote.found, ...(c.quote.mode ? { mode: c.quote.mode } : {}), ...(c.quote.echoed ? { echoed: true as const } : {}) } : null,
+    doubt: c.doubt,
+    reach: c.reach,
+    shadow: c.shadow,
+    taint: o.taint,
+    classifyMs: o.classifyMs,
+  };
+}
+
+/** One line appended, the rotation and the append under one lock, so two writers never rotate twice over one file. */
+function appendLine(file: string, line: string, maxBytes: number): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  try {
-    if (fs.statSync(file).size > APPROVALS_MAX_BYTES) fs.renameSync(file, `${file}.1`);
-  } catch {
-    // no file yet
-  }
-  fs.appendFileSync(file, line + "\n", { mode: 0o600 });
+  withFileLockSync(file, () => {
+    try {
+      if (fs.statSync(file).size > maxBytes) fs.renameSync(file, `${file}.1`);
+    } catch {
+      // no file yet
+    }
+    fs.appendFileSync(file, line + "\n", { mode: 0o600 });
+  });
 }
 
-/** Append one record through the store guard; while the guard fails, it is held (nothing written here). */
-export function appendApproval(rec: ApprovalRecord, root: string = ROOT): void {
-  const clean = cleanJson(APPROVALS_STORE, rec);
-  if (clean === null) return;
-  appendLine(approvalsFile(root), JSON.stringify(clean));
-}
-
-// A held record is the JSON text of the whole record; it passed the guard again before this runs.
-onRearm(APPROVALS_STORE, (text) => {
+/**
+ * Append one record through the store guard. The guard is asked without a
+ * quarantine: while it does not work the record is skipped, never held.
+ */
+export function appendApproval(rec: ApprovalRecord, root: string = ROOT, maxBytes: number = APPROVALS_MAX_BYTES): void {
+  let text = JSON.stringify(rec);
   try {
-    appendLine(approvalsFile(), text);
-  } catch {
-    // the record is a log; a replay that cannot write is dropped
+    refuseSecrets(APPROVALS_STORE, text);
+  } catch (err) {
+    if (!(err instanceof StoreRefused) || err.refusal.reason !== "secret-found") return;
+    // The guard just answered, so this redacts rather than holds; null is skipped all the same.
+    const clean = cleanJson(APPROVALS_STORE, rec);
+    if (clean === null) return;
+    text = JSON.stringify(clean);
   }
-});
+  appendLine(approvalsFile(root), text, maxBytes);
+}
 
 /** Every record, oldest first (the rotated file, then the current one); unreadable lines are skipped. */
 export function readApprovals(root: string = ROOT): ApprovalRecord[] {
@@ -106,16 +164,20 @@ export function readApprovals(root: string = ROOT): ApprovalRecord[] {
   return out;
 }
 
-/** `git status` of a folder: its repository root and the porcelain lines, or null when it is not a repository. */
-export type StatusReader = (cwd: string, done: (r: { top: string; lines: string[] } | null) => void) => void;
+/**
+ * `git status` of a folder: its repository root and the NUL-separated porcelain
+ * output (`-z`: names unquoted; `--ignored`: ignored files listed too), or null
+ * when it is not a repository or git failed.
+ */
+export type StatusReader = (cwd: string, done: (r: { top: string; out: string } | null) => void) => void;
 
 export const gitStatus: StatusReader = (cwd, done) => {
   if (!fs.existsSync(cwd)) return done(null);
   execFile("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { timeout: 5000 }, (err, top) => {
     if (err) return done(null);
-    execFile("git", ["-C", cwd, "status", "--porcelain=v1", "--untracked-files=all"], { timeout: 10_000, maxBuffer: 8 * 1024 * 1024 }, (err2, out) => {
+    execFile("git", ["-C", cwd, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored"], { timeout: 10_000, maxBuffer: 8 * 1024 * 1024 }, (err2, out) => {
       if (err2) return done(null);
-      done({ top: top.trim(), lines: out.split("\n").filter(Boolean) });
+      done({ top: top.trim(), out });
     });
   });
 };
@@ -129,6 +191,12 @@ export interface InterposerOptions {
   write?: (rec: ApprovalRecord) => void;
   status?: StatusReader;
   now?: () => number;
+  /**
+   * The provider echoes or replays user text (Codex items, ACP chunks, a
+   * reopened thread): only turns the bridge recorded with {@link ApprovalInterposer.sent}
+   * count as the owner's; every other user message is echoed.
+   */
+  echoes?: boolean;
 }
 
 interface Open {
@@ -139,7 +207,6 @@ interface Open {
   reach: Reach | null;
   quote?: string;
   at: number;
-  reasons: string[];
   classifyMs: number;
   recorded: boolean;
 }
@@ -152,6 +219,8 @@ interface Open {
 export class ApprovalInterposer {
   private readonly turns: OwnerTurn[] = [];
   private nextInput: TurnInput | undefined;
+  /** Turns the bridge sent in this run, by turn id, with how they arrived. */
+  private readonly sentTurns = new Map<string, TurnInput | undefined>();
   private taint: Taint = "clean";
   private quote: string | undefined;
   private readonly inputs = new Map<string, Record<string, unknown>>();
@@ -171,6 +240,11 @@ export class ApprovalInterposer {
     return this.turns;
   }
 
+  /** The bridge sends a turn with this id (before it emits it); `input` absent: typed. */
+  sent(id: string, input?: TurnInput): void {
+    this.sentTurns.set(id, input && input.mode !== "typed" ? input : undefined);
+  }
+
   /** Every event the bridge emits passes here (before it is written out); it is returned as it came. */
   observe(e: AsEvent): void {
     try {
@@ -178,7 +252,12 @@ export class ApprovalInterposer {
         this.nextInput = e.input;
         this.quote = undefined;
       } else if (e.t === "message" && e.role === "user") {
-        this.turns.push({ text: e.text, ...(this.nextInput ? { input: this.nextInput } : {}) });
+        if (this.o.echoes) {
+          const own = this.sentTurns.has(e.id);
+          const input = this.sentTurns.get(e.id);
+          this.sentTurns.delete(e.id);
+          this.turns.push(own ? { text: e.text, ...(input ? { input } : {}) } : { text: e.text, echoed: true });
+        } else this.turns.push({ text: e.text, ...(this.nextInput ? { input: this.nextInput } : {}) });
         this.nextInput = undefined;
         this.taint = nextTaint(this.taint, { kind: "owner" });
       } else if (e.t === "tool.started") {
@@ -204,9 +283,8 @@ export class ApprovalInterposer {
       const started = performance.now();
       const used = Object.keys(input).length ? input : (this.inputs.get(id) ?? input);
       const card = ownerCard({ tool, summary, input: used, cwd: this.o.cwd, reach, taint: this.taint, ...(this.quote ? { quote: this.quote } : {}), turns: this.turns });
-      const reasons = classifyRequest({ tool, input: used, cwd: this.o.cwd }).reasons;
       const classifyMs = performance.now() - started;
-      this.open.set(id, { card, tool, input: used, summary, reach, ...(this.quote ? { quote: this.quote } : {}), at: this.now(), reasons, classifyMs, recorded: false });
+      this.open.set(id, { card, tool, input: used, summary, reach, ...(this.quote ? { quote: this.quote } : {}), at: this.now(), classifyMs, recorded: false });
       return card;
     } catch {
       return null;
@@ -229,13 +307,19 @@ export class ApprovalInterposer {
         const c = classifyRequest({ tool: cur.tool, input: cur.input, cwd: this.o.cwd });
         const paths = st ? statusPaths(c, st.top) : null;
         const base = { tool: cur.tool, summary: cur.summary, input: cur.input, cwd: this.o.cwd, reach: cur.reach, taint: this.taint, ...(cur.quote ? { quote: cur.quote } : {}), turns: this.turns };
-        const card = st && paths ? ownerCard({ ...base, loss: lossFromStatus(paths, st.lines) }) : ownerCard({ ...base, lossFailed: true });
+        let card: OwnerCard;
+        try {
+          card = st && paths ? ownerCard({ ...base, loss: lossFromStatus(paths, st.out) }) : ownerCard({ ...base, lossFailed: true });
+        } catch {
+          // A status that does not parse is no fact: said as not computed, never left computing.
+          card = ownerCard({ ...base, lossFailed: true });
+        }
         cur.card = card;
         if (!cur.recorded) update(card);
-        this.record(id);
       } catch {
-        // the record is a log; the person already has the request
+        // the person already has the request; the record below is still written
       }
+      this.record(id);
     });
   }
 
@@ -244,7 +328,7 @@ export class ApprovalInterposer {
     if (!op || op.recorded) return;
     op.recorded = true;
     try {
-      this.write({ v: 1, kind: "requested", at: new Date(op.at).toISOString(), key: this.o.key(), agent: this.o.agent, id, card: op.card, reasons: op.reasons, taint: this.taint, classifyMs: Math.round(op.classifyMs * 1000) / 1000 });
+      this.write(requestedRecord({ at: new Date(op.at).toISOString(), key: this.o.key(), agent: this.o.agent, id, card: op.card, command: commandText(op.input, op.summary), taint: this.taint, classifyMs: Math.round(op.classifyMs * 1000) / 1000 }));
     } catch {
       // a full disk never blocks an approval
     }
@@ -260,7 +344,7 @@ export class ApprovalInterposer {
       this.open.delete(id);
     }
     try {
-      this.write({ v: 1, kind: "resolved", at: new Date(this.now()).toISOString(), key: this.o.key(), agent: this.o.agent, id, decision, always, waitedMs: op ? this.now() - op.at : null });
+      this.write({ v: 2, kind: "resolved", at: new Date(this.now()).toISOString(), key: this.o.key(), agent: this.o.agent, id, decision, always, waitedMs: op ? this.now() - op.at : null });
     } catch {
       // as above
     }
