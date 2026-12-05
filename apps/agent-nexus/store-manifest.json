@@ -463,7 +463,7 @@
       "markers": [
         "daemon.log"
       ],
-      "note": "The bytes reach the file through a redirect: launchd's StandardOutPath/StandardErrorPath in the plist src/service.ts writes, or the detached start's stdio (src/service.ts serviceStart); under systemd the unit sets no output path and the lines go to the journal. src/service.ts rotates the file (rename to daemon.log.1) and writes no line into it. Privacy 2.2: every line the product writes itself goes through src/daemon.ts daemonLog, which runs cleanForStore (held in quarantine while the guard fails). Not covered: anything else on the daemon process's stdout or stderr, such as a Node crash trace or a console line from a module the daemon calls, reaches the file unguarded through the redirect."
+      "note": "The bytes reach the file through a redirect: launchd's StandardOutPath/StandardErrorPath in the plist src/service.ts writes, or the detached start's stdio (src/service.ts serviceStart); under systemd the unit sets no output path and the lines go to the journal. src/service.ts rotates the file (rename to daemon.log.1) and writes no line into it. Privacy 2.2: every line the product writes itself goes through src/daemon.ts daemonLog, which runs cleanForStore (held in quarantine while the guard fails). Not covered: anything else on the daemon process's stdout or stderr, such as a Node crash trace or a console line from a module the daemon calls, reaches the file unguarded through the redirect. Finding F4 closed (road-to-stores 3.1): besides daemonLog, guardProcessOutput (src/daemon.ts, installed by serviceRun in src/service.ts) passes every stdout/stderr write of the daemon process through cleanForStore(\"daemon-log\"), and uncaught exceptions and unhandled rejections are printed through it before the process exits 1."
     },
     {
       "name": "service-manifest",
@@ -1229,7 +1229,7 @@
       ],
       "privacy": "personal",
       "owner": "machine",
-      "delete_path": "none today: only uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
       "guard": {
@@ -1252,7 +1252,7 @@
       ],
       "privacy": "public",
       "owner": "machine",
-      "delete_path": "none today: only uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
       "guard": {
@@ -1509,7 +1509,7 @@
       ],
       "privacy": "personal",
       "owner": "user",
-      "delete_path": "none today: only uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT)) (privacy finding 4)",
+      "delete_path": "`agent-nexus sessions vault clear <account> [--provider claude|codex] --yes` or `--all --yes` (src/library.ts vaultClear; a cleared kept session is unpinned so the round does not copy it back); the daemon's library round prunes copies of sessions no longer kept after 90 days and oldest first over an optional size cap (src/library.ts vaultPrune, rule set with `sessions vault retention`); uninstall --force removes the whole root",
       "hosts": "all",
       "status": "active",
       "guard": {
@@ -1520,7 +1520,7 @@
         "vault",
         "transcript.jsonl"
       ],
-      "note": "Finding 4: session text at rest outside the agent's own store; no delete path for the vault."
+      "note": ""
     },
     {
       "name": "undo",
@@ -1911,7 +1911,7 @@
       "name": "import-copy",
       "path": ".agent-switch/<provider>/<name>/config/",
       "root": "home",
-      "format": "full copy of ~/.claude",
+      "format": "copy of ~/.claude without the account-scoped settings (claude-settings shareable())",
       "writer": [
         "src/commands/profiles.ts"
       ],
@@ -1924,13 +1924,13 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): import copies the provider's whole config dir; import stays unchanged under 2.2/2.3; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
+        "reason": "the provider's own store (T9): import copies the provider's whole config dir; import stays unchanged under 2.2/2.3; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. settings env secrets stay behind since road-to-stores 1.1"
       },
       "session_text": true,
       "markers": [
         ".claude"
       ],
-      "note": "Finding 2: import copies ~/.claude wholesale, transcripts and settings env secrets included (sweep: transcript and settings token in every imported profile)."
+      "note": "road-to-stores-that-leave-with-their-owner 1.1 (F1): import copies ~/.claude unchanged, transcripts included, except settings.json, where the keys and env values that claude-settings keeps out of profiles stay in ~/.claude; import names them (stdout, --json leftBehind). A symlinked settings.json becomes a filtered file; a settings.json that is not a JSON object stays behind."
     },
     {
       "name": "claude-json",
@@ -2022,7 +2022,7 @@
       ],
       "privacy": "secret",
       "owner": "machine",
-      "delete_path": "none today: never deleted (privacy finding 5)",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "claude",
       "status": "active",
       "guard": {
@@ -2094,7 +2094,7 @@
       ],
       "privacy": "personal",
       "owner": "user",
-      "delete_path": "none today: never deleted",
+      "delete_path": "profile remove; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "codex",
       "status": "active",
       "guard": {
@@ -2139,7 +2139,8 @@
         "src/chat-hint.ts",
         "src/statusline.ts",
         "src/claude-settings.ts",
-        "src/replace.ts"
+        "src/replace.ts",
+        "src/commands/profiles.ts"
       ],
       "readers": [
         "src/claude-settings.ts"
@@ -2150,12 +2151,12 @@
       "hosts": "claude",
       "status": "active",
       "guard": {
-        "reason": "the provider's own store (T9): Claude Code's settings file; Nexus writes hook, statusLine and switch keys and keeps the provider's env values; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. What import copies beyond its purpose is road-to-stores-that-leave-with-their-owner F1"
+        "reason": "the provider's own store (T9): Claude Code's settings file; Nexus writes hook, statusLine and switch keys and keeps the provider's env values; Nexus copies or merges the provider's bytes and authors no text. Decided 2026-12-05: a verbatim copy or move of the provider's bytes is not guarded; the provider holds them in the same OS account and editing them would corrupt the record. import leaves the account-scoped env values behind (road-to-stores 1.1)"
       },
       "markers": [
         "settings.json"
       ],
-      "note": "Writes follow symlinks into the share source. The sweep hit was a copied env value (finding 2)."
+      "note": "Writes follow symlinks into the share source. Import no longer copies account-scoped env values (road-to-stores 1.1)."
     },
     {
       "name": "claude-settings-lock",
@@ -2216,7 +2217,7 @@
       ],
       "privacy": "secret",
       "owner": "user",
-      "delete_path": "none today: never deleted (privacy finding 5)",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "claude",
       "status": "active",
       "guard": {
@@ -2289,7 +2290,7 @@
       ],
       "privacy": "personal",
       "owner": "user",
-      "delete_path": "none today: never deleted (privacy finding 5)",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "claude",
       "status": "active",
       "guard": {
@@ -2481,7 +2482,8 @@
       "format": "json",
       "writer": [
         "src/claude-settings.ts",
-        "src/commands/claude-settings.ts"
+        "src/commands/claude-settings.ts",
+        "src/uninstall-sweep.ts"
       ],
       "readers": [
         "src/claude-settings.ts",
@@ -2489,7 +2491,7 @@
       ],
       "privacy": "personal",
       "owner": "user",
-      "delete_path": "none today: never deleted (privacy finding 5)",
+      "delete_path": "uninstall --force removes the product's managed hooks and status line (src/uninstall-sweep.ts sweepClaude; --keep claude keeps them); the file and the person's own keys stay (provider's store)",
       "hosts": "claude",
       "status": "active",
       "guard": {
@@ -2512,7 +2514,7 @@
       ],
       "privacy": "personal",
       "owner": "user",
-      "delete_path": "none today: never deleted (privacy finding 5)",
+      "delete_path": "the person's prompt history, kept by uninstall (provider's store); uninstall --force removes only a leftover .agent-switch-merge temp file (src/uninstall-sweep.ts sweepClaude)",
       "hosts": "claude",
       "status": "active",
       "guard": {
@@ -2540,7 +2542,7 @@
       ],
       "privacy": "personal",
       "owner": "user",
-      "delete_path": "none today: never deleted",
+      "delete_path": "the provider's own folder (Claude Desktop): Nexus never deletes it, the person removes it with Claude Desktop; what Nexus copied into a profile goes with the root on uninstall --force",
       "hosts": "claude-desktop, macos",
       "status": "active",
       "guard": {
@@ -2573,7 +2575,7 @@
       "markers": [
         "agent-switch-ac-spawn-"
       ],
-      "note": "Created owner-only (0600) and fresh (create_new) in the OS temp dir, which Linux shares between users. Privacy 2.4 follow-up: the stderr tail travels into AcError and on to the GUI unscanned."
+      "note": "Created owner-only (0600) and fresh (create_new) in the OS temp dir, which Linux shares between users. Privacy 2.4 follow-up: the stderr tail travels into AcError and on to the GUI unscanned. Since road-to-stores 3.2 the tail ac.rs reads into SpawnFailed/StartTimeout passes redact_tail before it is cut to 8 KB (private-key blocks, values after secret-named keys, URL passwords, the word after Bearer or a password flag, known vendor prefixes, letter-and-digit runs of 20+). A smaller check than the product guard, tested against every found/ fixture; the file itself is removed after the start attempt."
     },
     {
       "name": "host-tmux-socket",
@@ -2612,7 +2614,7 @@
       ],
       "privacy": "personal",
       "owner": "machine",
-      "delete_path": "none today: never deleted (hidden in lists)",
+      "delete_path": "uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "claude",
       "status": "active",
       "guard": {
@@ -2685,7 +2687,7 @@
       ],
       "privacy": "public",
       "owner": "user",
-      "delete_path": "the GUI toggle; none on uninstall (privacy finding 5)",
+      "delete_path": "the GUI toggle; uninstall --force removes the login item (src/uninstall-sweep.ts sweepAutostart; --keep autostart keeps it)",
       "hosts": "macos",
       "status": "active",
       "guard": {
@@ -2755,7 +2757,7 @@
       ],
       "privacy": "public",
       "owner": "user",
-      "delete_path": "none today: manual (privacy finding 5)",
+      "delete_path": "uninstall --force removes the marker comment and loader line (src/shellenv.ts removeShellIntegration via src/uninstall-sweep.ts; --keep shell keeps it)",
       "hosts": "all",
       "status": "active",
       "guard": {
@@ -2803,7 +2805,7 @@
       ],
       "privacy": "secret",
       "owner": "machine",
-      "delete_path": "none today: never deleted, not by uninstall (privacy finding 5)",
+      "delete_path": "uninstall --force deletes every agent-switch.agy.* entry (src/uninstall-sweep.ts sweepKeychain; --keep keychain keeps them)",
       "hosts": "antigravity, macos",
       "status": "active",
       "guard": {
@@ -2833,7 +2835,7 @@
       ],
       "privacy": "secret",
       "owner": "user",
-      "delete_path": "`mail remove` (src/mail/mailboxes.ts); not by uninstall (privacy finding 5)",
+      "delete_path": "`mail remove` (src/mail/mailboxes.ts); uninstall --force deletes every agent-switch.login-mail.* entry (src/uninstall-sweep.ts sweepKeychain; --keep keychain keeps them)",
       "hosts": "macos",
       "status": "active",
       "guard": {
@@ -2857,7 +2859,7 @@
       ],
       "privacy": "public",
       "owner": "machine",
-      "delete_path": "none today: never removed (privacy finding 5)",
+      "delete_path": "uninstall --force takes the signing keychain off the search list (src/mac-signing.ts removeFromSearchList; --keep signing keeps it); the keychain file goes with the root",
       "hosts": "macos",
       "status": "active",
       "guard": {
@@ -2881,7 +2883,7 @@
       ],
       "privacy": "personal",
       "owner": "user",
-      "delete_path": "gui/src-tauri/src/image_save.rs after 7 days at the next save",
+      "delete_path": "gui/src-tauri/src/image_save.rs after 7 days at the next save; uninstall --force removes Library/Caches/com.event4u.agent-nexus/ (src/uninstall-sweep.ts sweepWebview)",
       "hosts": "macos (app cache dir elsewhere)",
       "status": "active",
       "guard": {
@@ -2931,7 +2933,7 @@
       ],
       "privacy": "personal",
       "owner": "machine",
-      "delete_path": "none today: never deleted (privacy finding 5)",
+      "delete_path": "cleared on sign-out and on removing an account (gui/src/vm/actions.ts → gui/src/vm/view-caches.ts clearViewCaches), from Settings › General › Stored data › Clear now, and by uninstall --force (src/uninstall-sweep.ts sweepWebview; --keep webview keeps it); snapshots also expire unread after 7 days",
       "hosts": "macos (webview data dir elsewhere)",
       "status": "active",
       "guard": "secret-guard",
@@ -2939,7 +2941,7 @@
       "markers": [
         "localStorage"
       ],
-      "note": "Finding 4 and 5: session text at rest; no delete path for webview storage. Privacy 2.2: the two caches that hold text from the product's reads (ViewModel snapshots with session titles and summaries; doctor and tooling output) write through gui/src/store-guard.ts guardedSetItem, which runs the vendored secret-guard and, when it refuses or fails, skips the write and removes the older copy (a cache is never a source of truth; there is no quarantine in the webview). The writers of fixed values are the row webview-settings."
+      "note": "Privacy 2.2: the two caches that hold text from the product's reads (ViewModel snapshots with session titles and summaries; doctor and tooling output) write through gui/src/store-guard.ts guardedSetItem, which runs the vendored secret-guard and, when it refuses or fails, skips the write and removes the older copy (a cache is never a source of truth; there is no quarantine in the webview). The writers of fixed values are the row webview-settings."
     },
     {
       "name": "webview-settings",
@@ -2974,7 +2976,7 @@
       ],
       "privacy": "personal",
       "owner": "machine",
-      "delete_path": "none today: never deleted (privacy finding 5)",
+      "delete_path": "uninstall --force removes Library/WebKit/com.event4u.agent-nexus/ and Library/Caches/com.event4u.agent-nexus/ (src/uninstall-sweep.ts sweepWebview; --keep webview keeps them)",
       "hosts": "macos (webview data dir elsewhere)",
       "status": "active",
       "guard": {
@@ -3017,7 +3019,7 @@
       ],
       "privacy": "personal",
       "owner": "project",
-      "delete_path": "none today: agent-config owns the file",
+      "delete_path": "deleted with its run folder: rm -r agents/runtime/council/live/<run> in the repository (git-ignored; agent-config owns the run folders)",
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
@@ -3040,7 +3042,7 @@
       ],
       "privacy": "project",
       "owner": "project",
-      "delete_path": "none today",
+      "delete_path": "deleted with its run folder: rm -r agents/runtime/bracket/<run> in the repository (git-ignored; agent-config owns the run folders)",
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
