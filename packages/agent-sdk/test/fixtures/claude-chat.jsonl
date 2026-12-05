@@ -1,0 +1,23 @@
+{"bridge":"ready","key":"claude/work/0b6f3c1e-2d4a-4e8f-9a51-7c2d1e0f4a11","mode":"default"}
+{"event":{"t":"turn","id":"u1","at":"2026-12-05T10:00:00.000Z","input":{"mode":"voice","seen":true}}}
+{"event":{"t":"message","id":"u1","role":"user","text":"write hello.txt","images":0}}
+{"bridge":"queued","count":1}
+{"bridge":"session","key":"claude/work/0b6f3c1e-2d4a-4e8f-9a51-7c2d1e0f4a11","model":"claude-opus-4-5","mode":"default","commands":["compact","review"]}
+{"event":{"t":"thinking","id":"a1"}}
+{"event":{"t":"message.delta","id":"a2","text":"I'll create "}}
+{"event":{"t":"message","id":"a2","role":"assistant","text":"I'll create hello.txt.","images":0}}
+{"event":{"t":"usage","id":"a2","input":12,"output":30,"cacheRead":4100,"cacheWrite":0}}
+{"event":{"t":"tool.started","id":"toolu_1","name":"Write","summary":"hello.txt","input":{"file_path":"/work/hello.txt","content":"hello\n"},"parentToolId":null}}
+{"event":{"t":"approval.requested","id":"req_1","tool":"Write","summary":"hello.txt","input":{"file_path":"/work/hello.txt","content":"hello\n"},"rule":"Write in /work"}}
+{"event":{"t":"approval.resolved","id":"req_1","decision":"allow"}}
+{"event":{"t":"diff","toolId":"toolu_1","path":"/work/hello.txt","added":1,"removed":0,"hunks":[{"oldStart":0,"newStart":1,"lines":["+hello"]}]}}
+{"event":{"t":"tool.finished","id":"toolu_1","ok":true,"summary":"wrote hello.txt"}}
+{"event":{"t":"question.requested","id":"q1","toolId":"toolu_2","questions":[{"question":"Commit it?","options":["yes","no"]}]}}
+{"event":{"t":"question.resolved","id":"q1","answers":{"Commit it?":"no"}}}
+{"event":{"t":"turn.end","ok":true,"durationMs":4210,"costUsd":0.0123}}
+{"bridge":"queued","count":0}
+{"event":{"t":"turn","id":"u2","at":"2026-12-05T10:00:05.000Z"}}
+{"event":{"t":"message","id":"u2","role":"user","text":"and then this","images":0}}
+{"event":{"t":"turn.end","ok":true,"durationMs":900,"costUsd":null}}
+{"bridge":"suggestion","text":"run the tests"}
+{"bridge":"exit","code":0}

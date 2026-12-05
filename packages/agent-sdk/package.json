@@ -1,0 +1,14 @@
+{
+  "name": "@event4u/agent-sdk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The typed client over the Agent Nexus session contract: start, resume, send, answer, list and stream a session through `agent-nexus … --json` and the bridge's lines. Owns the contract's types and line check; no second session core.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}
