@@ -2,7 +2,7 @@
 // A minimal stdio MCP server that plants one fault, so the conformance check can
 // be shown to fail on it (docs/contracts/mcp.md § Conformance test).
 //
-//   node mcp-fixture-server.mjs <ok|missing-hint|ro-destructive|bad-name|stray-stdout>
+//   node mcp-fixture-server.mjs <ok|missing-hint|ro-destructive|bad-name|stray-stdout|foreign-uncapped>
 import { createInterface } from "node:readline";
 
 const fault = process.argv[2] ?? "ok";
@@ -29,6 +29,9 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     if (fault === "stray-stdout") process.stdout.write("fixture: booted\n");
     send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "fixture", version: "0" } } });
   } else if (msg.method === "tools/list") send({ jsonrpc: "2.0", id: msg.id, result: { tools } });
-  else if (msg.method === "tools/call") send({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: "{}" }], structuredContent: {}, isError: false } });
+  else if (msg.method === "tools/call") {
+    const structuredContent = fault === "foreign-uncapped" ? { title: { foreign: true, source: "session:claude/a/b", text: "x".repeat(5000), truncated: false } } : {};
+    send({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: JSON.stringify(structuredContent) }], structuredContent, isError: false } });
+  }
   else send({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "method not found" } });
 }

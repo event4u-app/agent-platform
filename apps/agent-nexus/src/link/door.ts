@@ -1,0 +1,126 @@
+/**
+ * The MCP door's switches and the cap (road-to-one-session-behind-every-door
+ * 7.1, 7.2; docs/contracts/mcp.md § Tiers).
+ *
+ * The switches are chosen at registration (`mcp serve --tier N --groups a,b
+ * --read-only --scope <path>`) and fixed for the server's life. The cap is the
+ * person's setting in `<root>/mcp.json`, read on every request, so lowering it
+ * acts on a running server without a restart. No MCP tool writes the cap: tier
+ * settings are in the never class (OQ-S5) — `agent-nexus mcp cap` is its only
+ * writer.
+ */
+
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { withFileLockSync } from "../locks.js";
+import { ROOT } from "../profiles.js";
+
+export type Tier = 0 | 1 | 2 | 3;
+export const GROUPS = ["link", "sessions"] as const;
+export type Group = (typeof GROUPS)[number];
+
+export interface Door {
+  tier: Tier;
+  groups: Group[];
+  readOnly: boolean;
+  /** An absolute folder: the read group sees only sessions whose folder is inside it. */
+  scope: string | null;
+}
+
+/**
+ * No switches: what `mcp serve` offered before the switches existed. agent-config's
+ * link entry (`mcp serve`, link contract 1) counts as the per-setup choice of
+ * tier 2 for `switch_decide` (mcp.md § switch_decide audit, recommendation 2).
+ */
+export const DEFAULT_DOOR: Door = Object.freeze({ tier: 2, groups: ["link"], readOnly: false, scope: null }) as Door;
+
+const isTier = (n: unknown): n is Tier => n === 0 || n === 1 || n === 2 || n === 3;
+
+/** The door from `mcp serve`'s flags; throws a sentence naming the bad switch. */
+export function parseDoor(flags: Record<string, string | boolean | undefined>): Door {
+  let tier = DEFAULT_DOOR.tier;
+  if (flags.tier !== undefined) {
+    const n = typeof flags.tier === "string" && /^\d$/.test(flags.tier) ? Number(flags.tier) : NaN;
+    if (!isTier(n)) throw new Error("--tier takes 0, 1, 2 or 3");
+    tier = n;
+  }
+  let groups = [...DEFAULT_DOOR.groups];
+  if (flags.groups !== undefined) {
+    const names = typeof flags.groups === "string" ? flags.groups.split(",").map((g) => g.trim()).filter(Boolean) : [];
+    if (!names.length || names.some((g) => !(GROUPS as readonly string[]).includes(g))) throw new Error(`--groups takes a comma list of ${GROUPS.join(", ")}`);
+    groups = GROUPS.filter((g) => names.includes(g));
+  }
+  let scope: string | null = null;
+  if (flags.scope !== undefined) {
+    if (typeof flags.scope !== "string" || !flags.scope) throw new Error("--scope takes a folder");
+    try {
+      scope = fs.realpathSync(path.resolve(flags.scope));
+      if (!fs.statSync(scope).isDirectory()) throw new Error("not a folder");
+    } catch {
+      throw new Error(`--scope: ${flags.scope} is not a folder`);
+    }
+  }
+  return { tier, groups, readOnly: flags["read-only"] === true, scope };
+}
+
+/** The highest tier a call may reach now: the door's tier, 0 when read-only, and the cap. */
+export function effectiveTier(door: Door, cap: Tier | null): Tier {
+  const t = Math.min(door.tier, door.readOnly ? 0 : 3, cap ?? 3);
+  return t as Tier;
+}
+
+const inside = (scope: string, dir: string): boolean => {
+  const rel = path.relative(scope, dir);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+};
+
+/**
+ * Whether `cwd` lies inside `scope`; without a scope everything does, without a
+ * folder nothing scoped does. The scope is a real path (parseDoor), so a folder
+ * recorded through a link (macOS `/var` → `/private/var`) is also asked by its real path.
+ */
+export function inScope(scope: string | null, cwd: string | null): boolean {
+  if (scope === null) return true;
+  if (!cwd) return false;
+  if (inside(scope, path.resolve(cwd))) return true;
+  try {
+    return inside(scope, fs.realpathSync(cwd));
+  } catch {
+    return false;
+  }
+}
+
+export const mcpSettingsFile = (root: string = ROOT): string => path.join(root, "mcp.json");
+
+/** The cap: null when no file (no cap); 0 when the file cannot be read as a cap — it fails closed. */
+export function readCap(root: string = ROOT): Tier | null {
+  let text: string;
+  try {
+    text = fs.readFileSync(mcpSettingsFile(root), "utf8");
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ENOENT" ? null : 0;
+  }
+  try {
+    const o = JSON.parse(text) as { cap?: unknown };
+    if (o && typeof o === "object" && o.cap === null) return null;
+    return isTier(o?.cap) ? o.cap : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** The person's setting, from the CLI or the app only; null removes the cap. */
+export function writeCap(cap: Tier | null, root: string = ROOT): void {
+  const file = mcpSettingsFile(root);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  withFileLockSync(file, () => {
+    if (cap === null) {
+      fs.rmSync(file, { force: true });
+      return;
+    }
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ v: 1, cap }) + "\n", { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  });
+}

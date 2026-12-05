@@ -95,8 +95,43 @@ registration. Tier 3 is not on by default anywhere. Cloud hosts (claude.ai,
 ChatGPT, others reached through a public endpoint) get no MCP door (deferred
 until OQ-S5 and platform O6 change). The tier is chosen at registration and
 capped by a setting read on every call (S-D10); lowering the cap acts on a
-running server without a restart (step 7.2). Until steps 7.1 and 7.2 land, the
-servers have no tier switch: see Known deviations.
+running server without a restart (step 7.2). Agent Switch has no tier switch
+yet: see Known deviations.
+
+### Switches and cap (Agent Nexus)
+
+`agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions] [--read-only] [--scope <folder>]`
+(steps 7.1, 7.2). The switches are chosen at registration and fixed for the
+server's life:
+
+- **`--tier N`** — the highest tier the server offers. Without it the server
+  runs at tier 2: agent-config's link entry (`mcp serve`, link contract 1)
+  counts as the per-setup choice of tier 2 for `switch_decide` (audit below,
+  recommendation 2), so a server without switches offers exactly what it
+  offered before the switches existed. A new entry (step 9.1) names its tier.
+- **`--groups`** — `link` (the link contract's tools and `ship_plan`; the
+  default) and `sessions` (the read group, step 7.3).
+- **`--read-only`** — only tools with `readOnlyHint: true`.
+- **`--scope <folder>`** — the read group sees only sessions whose folder lies
+  inside it; a session with no known folder is outside.
+
+**The cap** is the person's setting in `<state folder>/mcp.json`
+(`{ "v": 1, "cap": N }`), written only by `agent-nexus mcp cap 0|1|2|3|off`.
+The server reads it on every `tools/list` and every `tools/call`; no file means
+no cap, and a file that cannot be read as a cap counts as cap 0. No MCP tool
+writes it (the never class).
+
+**At the call** — a host may call a tool it never saw listed, so every
+`tools/call` is checked again, in this order: the tool's group is served, the
+server is not `--read-only` (or the tool is read-only), the tier the call needs
+is within `--tier`, and within the cap. A refusal is `isError: true` with one
+sentence naming the switch or the cap (`switch_request needs tier 1; the MCP cap
+in Agent Nexus is 0 (agent-nexus mcp cap).`). `switch_decide` needs tier 2 to
+approve and tier 1 to decline or snooze, so it is listed from tier 1.
+
+`agent-nexus mcp status [--json]` shows the cap, the switches of the servers
+that called in the last 24 hours (read from their audit lines; a server with
+no call yet is not seen) and that day's counts.
 
 ### Tool register *(read by the test)*
 
@@ -113,6 +148,10 @@ Every tool a product server offers has a row; a served tool without a row, or a
 | `ship_plan` | 0 | nexus | ADR-012 decision 10: a plan only |
 | `switch_request` | 1 | nexus, switch | link contract 1; opens a request, moves nothing |
 | `switch_decide` | 2 | nexus, switch | link contract 1; an approval makes the product move the session (see the audit below) |
+| `sessions_list` | 0 | nexus | read group (7.3); titles are foreign |
+| `session_get` | 0 | nexus | read group (7.3); title is foreign |
+| `needs_list` | 0 | nexus | read group (7.3); who, what, detail are foreign; reading marks nothing read |
+| `history_list` | 0 | nexus | read group (7.3); a page of history, all text foreign, no tool input |
 | `approval_answer` | never | — | answering an agent's permission prompt |
 | `account_add` | never | — | accounts |
 | `account_remove` | never | — | accounts |
@@ -155,22 +194,34 @@ instructions. In an MCP answer it travels only inside a marked field:
   `truncated: true` says so.
 - One answer holds at most 16 KiB of foreign text; a page that would hold more
   ends and returns a cursor.
-- Every call leaves one audit line (tool, client name, tier, outcome — no
-  arguments that carry session text) in the product's log.
+- `source` is `session:<provider>/<account>/<id>`; a queue item about no
+  session (a limit, a sign-in) uses `needs:<kind>`. Secrets are masked before
+  the cut.
+- Every call leaves one audit line in the product's store — Agent Nexus:
+  `<state folder>/mcp/audit.jsonl` (store `mcp-audit`): the time, the server's
+  pid, `clientInfo.name`, the tool (or `other`), its tier, `allowed` or
+  `refused` and by what (`unknown`, `link-off`, `group`, `read-only`, `tier`,
+  `cap`), whether the answer was an error, the duration, the cap and the
+  server's switches (a folder scope only as `scoped: true`). Never the
+  arguments, never the answer. Each line passes the store guard; while the
+  guard fails the line is skipped, never held. Rotated at 1 MB, one older file
+  kept.
 
-No tool returns session text today. The rule binds from step 7.3 (the read
-group); the conformance test gains the check with it.
+Agent Nexus's read group is the only place session text leaves a product
+server; the conformance test checks every foreign field it finds in a tier-0
+answer (marked, a string of at most 4,000 characters, `truncated` a boolean)
+and the 16 KiB per answer.
 
 ## Budgets
 
 | Budget | Limit | Today |
 |---|---|---|
-| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | one group per server: Nexus 8, Switch 7 |
-| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes, Switch 4,419 bytes |
-| `initialize` instructions | ≤ 1,024 bytes | Nexus 505, Switch 508 bytes |
+| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4; Switch 7 (one group) |
+| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 7,807 (`--groups link,sessions`); Switch 4,419 bytes |
+| `initialize` instructions | ≤ 1,024 bytes | Nexus 505 (no switches), 635 (with `sessions`); Switch 508 bytes |
 
-Until groups exist (step 7.1) a server is one group, so its whole `tools/list`
-counts against the 12. The token figures are bytes ÷ 4; step 6.4 replaces them
+The test asks Nexus once with no switches and once with every group, so the
+whole `tools/list` of the widest door counts against the 12 and the bytes. The token figures are bytes ÷ 4; step 6.4 replaces them
 with agent-config's measuring method per host class.
 
 ## Protocol versions *(read by the test)*
@@ -193,10 +244,14 @@ the module CI contract step. For each server it checks: the handshake
 for an unknown requested version), `tools/list`, every name against the name
 rule and the verb list, all four annotations present and consistent with the
 register's tier, no `never` tool served, the answer shape of every tier-0
-tool, stdout carrying only JSON-RPC, no network connection, and the budgets.
-A fixture server (`tests/contract/fixtures/mcp-fixture-server.mjs`) plants
-each fault once — a missing hint, a read-only destructive tool, a bad name,
-a log line on stdout — and the test requires the check to fail on each.
+tool, every foreign field in those answers, stdout carrying only JSON-RPC, no
+network connection, and the budgets. Nexus is asked twice: without switches
+and with `--groups link,sessions`, over a state folder holding one seeded
+session whose title and answer are longer than a field may hold. A fixture
+server (`tests/contract/fixtures/mcp-fixture-server.mjs`) plants each fault
+once — a missing hint, a read-only destructive tool, a bad name, a log line on
+stdout, an uncapped foreign field — and the test requires the check to fail on
+each.
 
 agent-config's server is skipped with its reason: it runs only under its own
 install (`tsx`, `@modelcontextprotocol/sdk`) or as the built bundle
@@ -207,11 +262,14 @@ changing it waits for agent-config's writer freeze (OQ-S8).
 
 | Deviation | Where | Fixed by |
 |---|---|---|
-| No tier switch and no cap setting: every server offers all its tools, so `switch_decide` (tier 2) is served in a setup that chose no tier 2 | Nexus, Switch | steps 7.1, 7.2; for `switch_decide` see the audit's recommendation |
-| No audit line per call (S-D13) | Nexus, Switch | step 7.3 |
+| No tier switch and no cap setting: the server offers all its tools, so `switch_decide` (tier 2) is served in a setup that chose no tier 2 | Switch | not planned: Phase 7 is Nexus only (a Switch-only install gets no new MCP surface, AC9) |
+| No audit line per call (S-D13) | Switch | as above |
 | agent-config's 40 tools mostly put the verb first (`list_skills`, `run_tests`, `suggest_skill_for_task`), and are more than 12 main tools in one group | agent-config | after the writer freeze (OQ-S8). Renaming them renames published tools (R10): per the roadmap's stop rule this needs the owner's answer before any step plans it |
 | agent-config's server is not run by the conformance test | agent-config | after the writer freeze (OQ-S8) |
 | agent-config recognises only `command: "agent-switch"` as its link entry (`isLinkEntry` in `src/scripts/_lib/mcp_bridge.ts`), so a Nexus entry under the same key is written but never removed on `disabled` | agent-config | after the writer freeze (OQ-S8) |
+
+Fixed in Nexus by steps 7.1, 7.2 and 7.6: the switches, the cap and the audit
+line (§ Switches and cap, § Caps and foreign text).
 
 Fixed with this page: the read-only tools of Nexus and Switch carried only
 `readOnlyHint` and `openWorldHint`; they now carry `destructiveHint: false` and
@@ -268,7 +326,8 @@ control between "the agent decided" and "the person decided". `decline` and
 2. With steps 7.1 and 7.2, agent-config's link registration counts as the
    per-setup choice of tier 2 for this one tool; a setup capped at tier 1
    answers `approve` with `isError: true` and the request stays open for the
-   app, while `decline` and `snooze` still work.
+   app, while `decline` and `snooze` still work. *(Built in Nexus: § Switches
+   and cap.)*
 3. Add a receipt for `approve` in a later step: the person-facing surface (the
    app, the CLI prompt, or a host's elicitation once 0.2 shows one supports it)
    mints a one-time code bound to the request id and target; `approve` with a

@@ -12,6 +12,9 @@ import * as path from "node:path";
 
 import { configDir, die, listProfiles } from "../profiles.js";
 import { plan, realEnv } from "../open-in.js";
+import { readCap, writeCap, type Tier } from "../link/door.js";
+import { mcpStatus, statusText } from "../link/status.js";
+import { logActivity } from "./shared.js";
 
 export interface McpServer {
   name: string;
@@ -92,7 +95,32 @@ export function readAll(): McpAccount[] {
   return out;
 }
 
+/**
+ * `agent-nexus mcp status [--json]` — the cap, the switches recent servers ran
+ * with, and the last day's audit counts (src/link/status.ts).
+ * `agent-nexus mcp cap [0|1|2|3|off] [--json]` — the person's cap on every
+ * Agent Nexus MCP server, read on each call. No MCP tool can change it.
+ */
+function cmdMcpControl(sub: "status" | "cap", arg: string | undefined, flags: Record<string, string | boolean>): void {
+  if (sub === "cap" && arg !== undefined) {
+    if (!/^[0-3]$/.test(arg) && arg !== "off") die("usage: agent-nexus mcp cap [0|1|2|3|off] [--json]");
+    const cap = arg === "off" ? null : (Number(arg) as Tier);
+    if (readCap() !== cap) {
+      writeCap(cap);
+      logActivity("settings", null, cap === null ? "MCP cap removed" : `MCP cap set to tier ${cap}`, "user changed it");
+    }
+  }
+  const s = mcpStatus();
+  if (sub === "cap") {
+    if (flags.json) return void console.log(JSON.stringify({ cap: s.cap }));
+    return void console.log(s.cap === null ? "No MCP cap: each server's --tier applies." : `MCP cap: tier ${s.cap}. Running servers apply it on their next call.`);
+  }
+  if (flags.json) return void console.log(JSON.stringify(s, null, 2));
+  console.log(statusText(s));
+}
+
 export function cmdMcp(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>): void {
+  if (sub === "status" || sub === "cap") return cmdMcpControl(sub, arg, flags);
   const all = readAll();
   if (sub === "open") {
     const a = all.find((x) => x.key === arg);
@@ -104,7 +132,7 @@ export function cmdMcp(sub: string | undefined, arg: string | undefined, flags: 
     if (!flags.json) console.log(`Revealed ${a.configFile}.`);
     return;
   }
-  if (sub) die("usage: agent-nexus mcp [--json] · mcp open <provider/account> · mcp serve");
+  if (sub) die("usage: agent-nexus mcp [--json] · mcp open <provider/account> · mcp serve · mcp status · mcp cap");
   if (flags.json) return void console.log(JSON.stringify(all));
   for (const a of all) {
     console.log(`${a.key}  ${a.configFile}`);
