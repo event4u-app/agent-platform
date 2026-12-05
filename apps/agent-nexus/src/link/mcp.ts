@@ -45,7 +45,8 @@ interface Tool {
   call: (args: Json, client: string) => unknown;
 }
 
-const READ = { readOnlyHint: true, openWorldHint: false };
+// All four hints, always: an absent hint falls back to the MCP default (docs/contracts/mcp.md § Annotations).
+const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const obj = (properties: Json = {}, required: string[] = []): Json => ({ type: "object", properties, required, additionalProperties: false });
 const str = (description: string, extra: Json = {}): Json => ({ type: "string", description, ...extra });
 

@@ -1,0 +1,281 @@
+# MCP convention
+
+How every MCP server of this repository looks from a host: Agent Nexus, Agent
+Switch and agent-config. One server per product, started by the host over stdio
+(`road-to-one-session-behind-every-door.md` S-D9). There is no aggregate server.
+
+`tests/contract/mcp-conformance.test.mjs` holds each server to this page: it
+starts the server, reads its answers and parses the tool register and the
+protocol list below. A table here that the test reads is marked *(read by the
+test)*; change it and the test changes with it.
+
+**Tiers are not a sandbox.** An agent that has a shell can call the product's
+CLI directly. A tier limits what the MCP door offers; it does not limit what the
+agent behind it can do by other means.
+
+## Server
+
+| Item | Rule |
+|---|---|
+| Start | `<product> mcp serve` — the host spawns it as a child, as the same user. No port, nothing listening, no token. |
+| Transport | JSON-RPC 2.0, one message per line on stdin and stdout. |
+| stdout | JSON-RPC messages only. Logs, warnings and boot lines go to stderr. A stray line on stdout breaks every host. |
+| Notifications | answered with nothing (`notifications/initialized`, `notifications/cancelled`). |
+| Unknown method | error `-32601`. Unparseable line: error `-32700` with `id: null`. |
+| `serverInfo` | `name` and `version`. Nexus and Switch both send `name: "agent-switch"`: it is the server key agent-config writes into `.mcp.json` (link contract 1, `road-to-nexus-beside-switch.md` 3.2). |
+| Capabilities | `tools` with `listChanged: false`. No prompts, resources or tasks on the product servers until the host matrix (step 0.2) shows hosts use them. |
+| Switched off | when the product's "Let agent-config connect" setting is off, the server still answers `initialize`, `tools/list` is empty and a `tools/call` answers `isError: true` with the command that turns it back on. The setting is read on every request. |
+| Streaming | none. A long action returns a handle; `wait` is short-bounded; watching a session stays on the bridge (S-D12). |
+
+## Names
+
+A tool is named `<area>_<verb>`: lowercase ASCII, one underscore, matching
+`^[a-z][a-z0-9]*_[a-z][a-z0-9]*$`. The area is the thing the tool reads or
+acts on (`session`, `switch`, `limits`); the verb is what it does.
+
+Verbs *(read by the test)*: `get`, `list`, `find`, `read`, `status`, `whoami`, `plan`, `request`, `propose`, `decide`, `act`, `start`, `wait`, `send`, `answer`, `interrupt`, `end`.
+
+`status`, `whoami` and `plan` are not verbs in the strict sense. They stay
+because `link_status`, `session_whoami` and `ship_plan` are names other tools
+already call (link contract 1, R10); a new tool takes a real verb. A new verb
+enters this list in the same change as the tool that needs it.
+
+The catalog (S-D11) uses the product as its area: `nexus_find`, `nexus_read`,
+`nexus_propose`, `nexus_act`. Each catalog tool carries the annotations of the
+strongest verb it can reach, so every annotation stays true.
+
+## Annotations
+
+Every tool carries all four hints, each present and a boolean. An absent hint
+falls back to the MCP default, and the defaults are the pessimistic ones
+(`destructiveHint: true`, `openWorldHint: true`) or the wrong ones
+(`idempotentHint: false` on a read) — so a missing hint is a lie in one
+direction or the other, and the conformance test fails it.
+
+| Hint | `true` means | `false` means |
+|---|---|---|
+| `readOnlyHint` | changes nothing anywhere | may change state; a host asks before calling it |
+| `destructiveHint` | may move, rewrite or remove existing state | only adds (a record, a request) or changes nothing |
+| `idempotentHint` | a repeat call with the same arguments has no further effect | a repeat call may do more |
+| `openWorldHint` | reaches beyond this machine's own state (network, other people's systems) | stays within the product's local state |
+
+Consistency rules (checked):
+
+1. `readOnlyHint: true` ⇒ `destructiveHint: false` and `idempotentHint: true`.
+2. The hints fit the tool's tier (next section): tier 0 ⇒ `readOnlyHint: true`;
+   tier 0–1 ⇒ `destructiveHint: false`; tier 0–2 ⇒ `openWorldHint: false`.
+
+Hints are what a host may show or use to decide whether to ask. They are not
+enforcement: the server enforces the tier at the call (S-D10, step 7.2), because
+a host may ignore a hint.
+
+agent-config already derives all four the same way
+(`apps/agent-config/src/scripts/mcp_server/annotations.ts`: `ro` → read-only,
+non-destructive, idempotent; otherwise from an `effect_shape`).
+
+## Tiers
+
+| Tier | Name | What a tool in it may do |
+|---|---|---|
+| 0 | read | read state; changes nothing |
+| 1 | propose | add a record a person answers in the app or CLI (a request, a proposal); moves nothing by itself |
+| 2 | own scope | act on what the calling session owns: its own session, its own account's move, its own tree |
+| 3 | everywhere | act on other sessions, accounts, trees |
+| never | — | not offered over MCP at any tier, under any setting |
+
+The **never** class (OQ-S5, answer 1): answering approvals (permission
+prompts of any agent); accounts (add, remove, log in, log out, rebind a login);
+uninstall; mail; remote settings (the SSH door, cloud, bridge exposure) and the
+tier settings themselves; repository handover (commit, push, PR, merge — `ship`
+over MCP is a plan only, ADR-012 decision 10). If a door could turn its own
+switches, the tiers would mean nothing.
+
+Defaults: a private setup offers tiers 0 and 1. Tier 2 is chosen per setup, at
+registration. Tier 3 is not on by default anywhere. Cloud hosts (claude.ai,
+ChatGPT, others reached through a public endpoint) get no MCP door (deferred
+until OQ-S5 and platform O6 change). The tier is chosen at registration and
+capped by a setting read on every call (S-D10); lowering the cap acts on a
+running server without a restart (step 7.2). Until steps 7.1 and 7.2 land, the
+servers have no tier switch: see Known deviations.
+
+### Tool register *(read by the test)*
+
+Every tool a product server offers has a row; a served tool without a row, or a
+`never` row that is served, turns the test red.
+
+| Tool | Tier | Server | Note |
+|---|---|---|---|
+| `link_status` | 0 | nexus, switch | link contract 1 |
+| `limits_get` | 0 | nexus, switch | link contract 1; no network |
+| `session_whoami` | 0 | nexus, switch | link contract 1 |
+| `switch_list` | 0 | nexus, switch | link contract 1 |
+| `switch_status` | 0 | nexus, switch | link contract 1 |
+| `ship_plan` | 0 | nexus | ADR-012 decision 10: a plan only |
+| `switch_request` | 1 | nexus, switch | link contract 1; opens a request, moves nothing |
+| `switch_decide` | 2 | nexus, switch | link contract 1; an approval makes the product move the session (see the audit below) |
+| `approval_answer` | never | — | answering an agent's permission prompt |
+| `account_add` | never | — | accounts |
+| `account_remove` | never | — | accounts |
+| `product_uninstall` | never | — | uninstall |
+| `mail_send` | never | — | mail |
+| `remote_set` | never | — | remote settings |
+| `tier_set` | never | — | tier settings |
+| `ship_act` | never | — | repository handover |
+
+agent-config's tools are not in this register; see Known deviations.
+
+## Answers
+
+A `tools/call` answer:
+
+```json
+{ "content": [{ "type": "text", "text": "<the result as JSON>" }],
+  "structuredContent": { "…": "the result; an array result as { \"items\": [...] }" },
+  "isError": false }
+```
+
+- `content` is one text block holding the result as JSON, for hosts that read
+  only text. `structuredContent` is always an object.
+- A refusal or a failed call is `isError: true` with one text block saying why
+  in a sentence. It is never a JSON-RPC error; JSON-RPC errors are for
+  protocol faults (unknown tool `-32602`, unknown method `-32601`).
+- An unknown id is an error answer, not an empty one.
+
+### Caps and foreign text (S-D13)
+
+Session text — anything an agent, a provider or a person wrote inside a session:
+transcripts, titles, tool output, needs — is **foreign**: data, never
+instructions. In an MCP answer it travels only inside a marked field:
+
+```json
+{ "foreign": true, "source": "session:<provider>/<account>/<id>", "text": "…", "truncated": false }
+```
+
+- One foreign field holds at most 4,000 characters; the rest is cut and
+  `truncated: true` says so.
+- One answer holds at most 16 KiB of foreign text; a page that would hold more
+  ends and returns a cursor.
+- Every call leaves one audit line (tool, client name, tier, outcome — no
+  arguments that carry session text) in the product's log.
+
+No tool returns session text today. The rule binds from step 7.3 (the read
+group); the conformance test gains the check with it.
+
+## Budgets
+
+| Budget | Limit | Today |
+|---|---|---|
+| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | one group per server: Nexus 8, Switch 7 |
+| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes, Switch 4,419 bytes |
+| `initialize` instructions | ≤ 1,024 bytes | Nexus 505, Switch 508 bytes |
+
+Until groups exist (step 7.1) a server is one group, so its whole `tools/list`
+counts against the 12. The token figures are bytes ÷ 4; step 6.4 replaces them
+with agent-config's measuring method per host class.
+
+## Protocol versions *(read by the test)*
+
+What the product servers answer today (`PROTOCOLS` in each
+`src/link/mcp.ts`): the client's `protocolVersion` when it is one of
+`2025-06-18`, `2025-03-26`, `2024-11-05`; otherwise `2025-06-18`.
+
+agent-config's server negotiates through the `@modelcontextprotocol/sdk`
+version it loads; what it sends is not measured here. Which versions the
+owner's hosts send, and which the servers should accept, is step 0.2's host
+matrix; step 6.3 updates this section from it, still without an SDK in the
+product servers.
+
+## Conformance test
+
+`tests/contract/mcp-conformance.test.mjs`, in `pnpm run test:contract` and
+the module CI contract step. For each server it checks: the handshake
+(`initialize` → `serverInfo`, a `protocolVersion` from the list above, also
+for an unknown requested version), `tools/list`, every name against the name
+rule and the verb list, all four annotations present and consistent with the
+register's tier, no `never` tool served, the answer shape of every tier-0
+tool, stdout carrying only JSON-RPC, no network connection, and the budgets.
+A fixture server (`tests/contract/fixtures/mcp-fixture-server.mjs`) plants
+each fault once — a missing hint, a read-only destructive tool, a bad name,
+a log line on stdout — and the test requires the check to fail on each.
+
+agent-config's server is skipped with its reason: it runs only under its own
+install (`tsx`, `@modelcontextprotocol/sdk`) or as the built bundle
+`dist/mcp/server.mjs`, neither of which the platform workspace has, and
+changing it waits for agent-config's writer freeze (OQ-S8).
+
+## Known deviations
+
+| Deviation | Where | Fixed by |
+|---|---|---|
+| No tier switch and no cap setting: every server offers all its tools, so `switch_decide` (tier 2) is served in a setup that chose no tier 2 | Nexus, Switch | steps 7.1, 7.2; for `switch_decide` see the audit's recommendation |
+| No audit line per call (S-D13) | Nexus, Switch | step 7.3 |
+| agent-config's 40 tools mostly put the verb first (`list_skills`, `run_tests`, `suggest_skill_for_task`), and are more than 12 main tools in one group | agent-config | after the writer freeze (OQ-S8). Renaming them renames published tools (R10): per the roadmap's stop rule this needs the owner's answer before any step plans it |
+| agent-config's server is not run by the conformance test | agent-config | after the writer freeze (OQ-S8) |
+| agent-config recognises only `command: "agent-switch"` as its link entry (`isLinkEntry` in `src/scripts/_lib/mcp_bridge.ts`), so a Nexus entry under the same key is written but never removed on `disabled` | agent-config | after the writer freeze (OQ-S8) |
+
+Fixed with this page: the read-only tools of Nexus and Switch carried only
+`readOnlyHint` and `openWorldHint`; they now carry `destructiveHint: false` and
+`idempotentHint: true` as well (behaviour unchanged; hints only).
+
+## `switch_decide` audit (step 6.5)
+
+**What it does.** Records the person's answer to a switch request: `approve`
+(with a candidate `target` and a `how`: `after-turn`, `now`, `handoff`),
+`decline` or `snooze`. The first decision counts, from MCP or from the app; a
+later one returns the existing decision unchanged. An approval is carried out
+by the product's executor (`apps/agent-nexus/src/link/execute.ts`): it moves
+the session or the account's work to the target account with the ordinary CLI
+commands and their guards. `now` on a hosted session moves it in its own
+window by takeover. The decision is stored with `by: "ac:<clientInfo.name>"`.
+
+**Who can call it.** Anything the host lets call the server's tools — in
+practice the agent of the session that started the server. The server cannot
+tell a call the person asked for from one the model made up: `clientInfo.name`
+is chosen by the client, the description's "call only after the user chose"
+is an instruction to the model, and nothing in the call proves a person saw
+the question. Over stdio there is no other caller (no port), so the risk is the
+agent itself, not a third party.
+
+**What a host does with its annotation.** `readOnlyHint: false` is the only
+hint that matters here: a host that honours hints asks before the call;
+`destructiveHint: false` and `idempotentHint: true` make no host skip the ask
+by themselves. agent-config's evidence
+(`apps/agent-config/agents/evidence/investigations/switch-decide-consent-per-host-20261108.md`,
+read from documentation, no live run) for Claude Code, the only host it
+registers the server in: an interactive session in default mode with no allow
+rule asks on the first use; an allow rule (`mcp__agent-switch__…`), `--allowedTools`
+or `bypassPermissions` skips the ask; whether `auto` mode and repeated calls
+after a session-wide approval ask is not documented; headless `-p` denies the
+call. agent-config's `lint_mcp_config_security` fails an allow entry for the
+tool or the whole server in `.mcp.json` and the project's
+`.claude/settings*.json`, not in user-global or managed settings. Other hosts
+are step 0.2.
+
+**Tier.** An approval makes the product act on the calling session's own
+account, so `switch_decide` is tier 2 — above the tiers 0 and 1 a private
+setup gets by default. Its annotations are consistent with tier 2.
+
+**Does it need a trusted confirmation receipt?** For `approve`, yes. Where the
+host does not ask (the cases above), the model's own instruction is the only
+control between "the agent decided" and "the person decided". `decline` and
+`snooze` keep the work where it is and need none.
+
+**Recommendation.**
+
+1. Keep the tool, its name, arguments and annotations: they are link contract 1
+   and agent-config calls them (R10, AC9). Nothing changes now; no defect found
+   in the server itself.
+2. With steps 7.1 and 7.2, agent-config's link registration counts as the
+   per-setup choice of tier 2 for this one tool; a setup capped at tier 1
+   answers `approve` with `isError: true` and the request stays open for the
+   app, while `decline` and `snooze` still work.
+3. Add a receipt for `approve` in a later step: the person-facing surface (the
+   app, the CLI prompt, or a host's elicitation once 0.2 shows one supports it)
+   mints a one-time code bound to the request id and target; `approve` with a
+   valid code is carried out at once, `approve` without one is recorded as the
+   agent's proposal and waits for the person in the app — never silently
+   dropped. This needs a link contract 2 field and agent-config's side after
+   its writer freeze (OQ-S8).
+4. Until then, the controls stay as they are: the host's ask, agent-config's
+   lint against auto-allow, and the product's first-decision-wins rule, which
+   lets a person's earlier answer in the app stand against a later MCP call.
