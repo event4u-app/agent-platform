@@ -34,7 +34,7 @@ export function serviceNameFor(configDir: string): string {
 
 function security(args: string[]): string | null {
   try {
-    return execFileSync("security", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    return execFileSync("security", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
   } catch {
     return null;
   }
@@ -45,6 +45,18 @@ export function getPassword(service: string): string | null {
   if (!isMac()) return null;
   const out = security(["find-generic-password", "-a", os.userInfo().username, "-w", "-s", service]);
   return out === null ? null : out.replace(/\n$/, "");
+}
+
+/** Services of the generic passwords in the keychain search list whose name
+ *  starts with `prefix`. `dump-keychain` without `-d` prints attributes only, so
+ *  no secret is read and no prompt appears. Empty off macOS or when it fails. */
+export function listServices(prefix: string): string[] {
+  if (!isMac()) return [];
+  const out = security(["dump-keychain"]);
+  if (out === null) return [];
+  const found = new Set<string>();
+  for (const m of out.matchAll(/"svce"<blob>="([^"]*)"/g)) if (m[1].startsWith(prefix)) found.add(m[1]);
+  return [...found];
 }
 
 /** Best-effort delete of a generic password entry. */

@@ -20,7 +20,7 @@ import {
 import { ProviderId, PROVIDER_IDS, provider, isProviderInstalled } from "../providers.js";
 import { detectShell, installShellIntegration, rcFileFor, shellenvScript } from "../shellenv.js";
 import { shellIntegrationCheck } from "../doctor.js";
-import { guardInstall } from "../other-product.js";
+import { SWITCH, guardInstall } from "../other-product.js";
 import {
   TOOL_IDS,
   ToolAction,
@@ -38,7 +38,10 @@ import { checkForUpdate, fetchReleases, releasesNewerThan, selfUpdate, type Rele
 import { readPid, PIDFILE, processAlive } from "../daemon.js";
 import { nexusInstalled, serviceAfterUpdate, serviceInstallFromDisk, serviceTarget, serviceUninstall } from "../service.js";
 import { removeAllLaunchers } from "../launchers.js";
-import { confirmAction, credentials, logActivity } from "./shared.js";
+import { CLAUDE_HOME, confirmAction, credentials, logActivity } from "./shared.js";
+import * as keychain from "../keychain.js";
+import { agyPasswordService } from "../agy-keychain.js";
+import { parseKeep, sweepAutostart, sweepClaude, sweepKeychain, sweepShell, sweepWebview, type KeepPart } from "../uninstall-sweep.js";
 
 /**
  * Enable/disable a provider's surfaces (cli / ui), or show the current setting.
@@ -104,11 +107,21 @@ export function cmdProviders(
 
 /**
  * Remove agent-switch's own footprint. Deletes every profile (incl. Claude
- * keychain entries), the state/mappings, and stops+uninstalls the daemon. Does
- * NOT touch the provider CLIs' own default installs, nor `npm`/shell setup —
- * those are surfaced as manual follow-ups. Destructive → requires confirmation.
+ * keychain entries), the state/mappings, and stops+uninstalls the daemon; then
+ * what it created outside the state folder (uninstall-sweep.ts): the shell rc
+ * line, the desktop app's login item, its hooks in ~/.claude/settings.json, the
+ * agy keychain passwords and the desktop app's webview storage. `--keep` names
+ * the parts that stay. Does NOT touch the provider CLIs' own default installs,
+ * their credentials or transcripts, nor the npm package — that one is surfaced
+ * as a manual follow-up. Destructive → requires confirmation.
  */
 export function cmdUninstall(flags: Record<string, string | boolean> = {}): void {
+  let keep: Set<KeepPart>;
+  try {
+    keep = parseKeep(flags.keep);
+  } catch (e) {
+    die((e as Error).message);
+  }
   const claudeProfiles = listProfiles("claude");
   const allProfiles = listAllProfiles();
   if (!flags.force && !flags.yes) {
@@ -117,8 +130,14 @@ export function cmdUninstall(flags: Record<string, string | boolean> = {}): void
     console.log(`  - ${claudeProfiles.length} Claude keychain credential entr(y/ies) (macOS)`);
     console.log("  - directory mappings, active-profile state, and the background daemon/service");
     console.log("  - app launchers it created in ~/Applications/Agent Switch");
-    console.log("It does NOT touch your default claude/codex/antigravity installs.");
-    console.log("\nRe-run with --force to proceed:  agent-switch uninstall --force");
+    console.log("and what it created outside that folder (keep any with --keep a,b):");
+    console.log("  - shell      the `agent-switch shellenv` line in your shell startup files");
+    console.log("  - autostart  the desktop app's login item");
+    console.log("  - claude     its hooks in ~/.claude/settings.json (your own settings stay)");
+    console.log("  - keychain   its Antigravity passwords (macOS)");
+    console.log("  - webview    the desktop app's stored data (macOS)");
+    console.log("It does NOT touch your default claude/codex/antigravity installs, their logins or transcripts.");
+    console.log("\nRe-run with --force to proceed:  agent-switch uninstall --force [--keep shell,claude]");
     return;
   }
 
@@ -142,17 +161,51 @@ export function cmdUninstall(flags: Record<string, string | boolean> = {}): void
   for (const n of claudeProfiles) {
     if (credentials.removeEntry(configDir("claude", n))) removedEntries++;
   }
+  // Read from the state folder before it goes: the passwords' names.
+  const keychainKnown = keep.has("keychain") ? [] : listProfiles("antigravity").map((n) => agyPasswordService(configDir("antigravity", n)));
 
   // Launchers live in ~/Applications, outside ROOT, and are listed in its manifest.
   const removedLaunchers = removeAllLaunchers();
   fs.rmSync(ROOT, { recursive: true, force: true });
 
+  const outside: string[] = [];
+  const problems: string[] = [];
+  const part = (name: KeepPart, fn: () => void) => {
+    if (keep.has(name)) return;
+    try {
+      fn();
+    } catch (e) {
+      problems.push(`${name}: ${(e as Error).message}`);
+    }
+  };
+  part("shell", () => {
+    for (const f of sweepShell(HOME)) outside.push(`the shell integration from ${f}`);
+  });
+  part("autostart", () => {
+    for (const f of sweepAutostart(HOME, SWITCH.app, process.platform, process.env)) outside.push(`the desktop app's login item ${f}`);
+  });
+  part("claude", () => {
+    const r = sweepClaude(CLAUDE_HOME);
+    if (r.error) problems.push(`claude: ${r.error}`);
+    if (r.changed) outside.push(`its hooks from ${r.file}`);
+  });
+  part("keychain", () => {
+    const gone = sweepKeychain(keychainKnown, ["agent-switch.agy."], keychain);
+    if (gone.length > 0) outside.push(`${gone.length} Antigravity keychain password(s)`);
+  });
+  part("webview", () => {
+    for (const d of sweepWebview(HOME, SWITCH.bundleId, process.platform)) outside.push(`the desktop app's data ${d}`);
+  });
+
   console.log(`Removed ${allProfiles.length} profile(s) and all agent-switch data under ${ROOT}.`);
   if (removedLaunchers > 0) console.log(`Removed ${removedLaunchers} app launcher(s) from ~/Applications/Agent Switch.`);
   if (removedEntries > 0) console.log(`Removed ${removedEntries} Claude keychain entr(y/ies).`);
+  for (const o of outside) console.log(`Removed ${o}.`);
+  if (keep.size > 0) console.log(`Kept, as asked: ${[...keep].join(", ")}.`);
+  for (const p of problems) console.error(`warning: could not remove ${p}`);
   console.log("Follow-ups (manual, if you set them up):");
   console.log("  - `npm uninstall -g @event4u/agent-switch`  (or `npm unlink -g @event4u/agent-switch` for a source checkout)");
-  console.log("  - remove the `agent-switch shellenv` line from your shell rc");
+  console.log("  - quit and delete the desktop app; started again, it sets up its login item anew");
 }
 
 /** Launch a registered GUI app on a profile, isolated (macOS). Profile: an

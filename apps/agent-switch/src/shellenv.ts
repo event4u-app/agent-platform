@@ -263,6 +263,9 @@ export interface ShellenvInstall {
   alreadyInstalled: boolean;
 }
 
+/** The comment `shellenv install` writes above its loader line. */
+const SHELLENV_MARKER = "# agent-switch shell integration";
+
 /** Append the loader line to the shell's startup file, once. `present` says
  *  whether any known startup file already loads it (the doctor check). */
 export function installShellIntegration(shell: Shell, home: string, present: boolean): ShellenvInstall {
@@ -271,6 +274,57 @@ export function installShellIntegration(shell: Shell, home: string, present: boo
   const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
   const sep = before === "" || before.endsWith("\n") ? "" : "\n";
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${before}${sep}\n# agent-switch shell integration\n${SHELLENV_LINE[shell]}\n`);
+  fs.writeFileSync(file, `${before}${sep}\n${SHELLENV_MARKER}\n${SHELLENV_LINE[shell]}\n`);
   return { shell, file, alreadyInstalled: false };
+}
+
+/** The startup files the integration can be loaded from (the doctor checks the same). */
+export function shellStartupFiles(home: string): string[] {
+  return [
+    path.join(home, ".zshrc"),
+    path.join(home, ".bashrc"),
+    path.join(home, ".bash_profile"),
+    path.join(home, ".profile"),
+    path.join(home, ".config", "fish", "config.fish"),
+    path.join(home, "Documents", "PowerShell", "Microsoft.PowerShell_profile.ps1"),
+    path.join(home, "Documents", "WindowsPowerShell", "Microsoft.PowerShell_profile.ps1"),
+  ];
+}
+
+/** Pure: `text` without the lines `installShellIntegration` adds — its marker
+ *  comment, the blank line before it, and an agent-switch loader line exactly as
+ *  the docs give it. Every other line stays. Null when nothing matched. */
+export function withoutShellIntegration(text: string): string | null {
+  const loaders = new Set(Object.values(SHELLENV_LINE));
+  const lines = text.split("\n");
+  const out: string[] = [];
+  let removed = false;
+  for (const line of lines) {
+    const t = line.trim();
+    if (t === SHELLENV_MARKER || loaders.has(t)) {
+      if (t === SHELLENV_MARKER && out.length > 0 && out[out.length - 1].trim() === "") out.pop();
+      removed = true;
+      continue;
+    }
+    out.push(line);
+  }
+  return removed ? out.join("\n") : null;
+}
+
+/** Remove the integration from every startup file that loads it; returns the files changed. */
+export function removeShellIntegration(home: string): string[] {
+  const changed: string[] = [];
+  for (const file of shellStartupFiles(home)) {
+    let text: string;
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+    const next = withoutShellIntegration(text);
+    if (next === null) continue;
+    fs.writeFileSync(file, next);
+    changed.push(file);
+  }
+  return changed;
 }

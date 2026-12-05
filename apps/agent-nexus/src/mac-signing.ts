@@ -174,6 +174,36 @@ function setAside(keychain: string): void {
   fs.renameSync(keychain, `${keychain}.unusable-${Date.now()}`);
 }
 
+/** The search list without the signing keychains under `root` (the current one
+ *  and any set aside), every other entry kept in order; null when none is on it. */
+export function searchListWithout(existing: readonly string[], root: string): string[] | null {
+  const roots = new Set([path.resolve(root)]);
+  try {
+    roots.add(fs.realpathSync(root));
+  } catch {
+    // already gone: compare the path as given
+  }
+  const ours = (e: string) => roots.has(path.dirname(path.resolve(e))) && path.basename(e).startsWith("agent-switch-signing.keychain-db");
+  const next = existing.filter((e) => !ours(e));
+  return next.length === existing.length ? null : next;
+}
+
+/** Take the signing keychain off the user's keychain search list (uninstall).
+ *  Never throws; true when it was on the list and the list was written. A list
+ *  that would end up empty is left as it is rather than cleared. */
+export function removeFromSearchList(env: Pick<SignEnv, "platform" | "root" | "run">): boolean {
+  if (env.platform !== "darwin") return false;
+  try {
+    const r = env.run(SECURITY, ["list-keychains", "-d", "user"]);
+    if (r.status !== 0) return false;
+    const next = searchListWithout(parseKeychainList(r.stdout), env.root);
+    if (next === null || next.length === 0) return false;
+    return env.run(SECURITY, ["list-keychains", "-d", "user", "-s", ...next]).status === 0;
+  } catch {
+    return false;
+  }
+}
+
 function ensureSearchList(env: SignEnv, keychain: string): void {
   const now = parseKeychainList(must(env, "reading the keychain search list", SECURITY, ["list-keychains", "-d", "user"]).stdout);
   const next = mergeSearchList(now, keychain);

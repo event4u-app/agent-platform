@@ -183,9 +183,10 @@ lists every command.
 `agent-nexus update` installs the latest version through npm. The desktop app
 updates itself. What changed in each version is in the
 [release notes](https://github.com/event4u-app/agent-platform/releases). `agent-nexus uninstall` removes its profiles, their stored
-logins, the background service and the app launchers. Your default Claude Code,
-Codex and Antigravity installs are untouched. Remove the `shellenv` line from
-your shell's startup file yourself.
+logins, the background service and the app launchers, and what it added outside
+its folder: the `shellenv` line, the login item, its hooks in
+`~/.claude/settings.json` and its keychain passwords (`--keep` names what
+stays). Your default Claude Code, Codex and Antigravity installs are untouched.
 [Details →](https://event4u-app.github.io/agent-platform/agent-nexus/start-here/install/#uninstall)
 
 ## Contributing
