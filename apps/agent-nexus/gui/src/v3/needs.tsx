@@ -6,14 +6,15 @@
  */
 
 import type { ReactNode } from "react";
-import { CircleX, Download, FolderGit2, Gauge, Hand, LogIn, MessageCircleQuestion, TriangleAlert } from "lucide-react";
+import { CircleX, ClipboardX, Download, FolderGit2, Gauge, Hand, LogIn, MessageCircleQuestion, TriangleAlert } from "lucide-react";
 import { cn } from "../lib/utils.js";
 import { Act, Marker } from "./kit.js";
+import { OwnerCardView, type OwnerCard } from "./owner-card.js";
 
 /** One item as `needs --json` gives it (src/attention.ts). */
 export interface NeedItem {
   id: string;
-  kind: "approval" | "question" | "limit" | "ci" | "signin" | "pace" | "update";
+  kind: "approval" | "question" | "order" | "limit" | "ci" | "signin" | "pace" | "update";
   subject: string;
   who: string;
   what: string;
@@ -27,6 +28,8 @@ export interface NeedItem {
   ci?: { state: "failing" | "conflict"; checks: string[] };
   /** A sign-in item from the login state: why it waits (`lent`, `expiring`, a typed ending). */
   ending?: string;
+  /** An approval's owner card (harness 4.6), from the bridge's open approvals. */
+  card?: OwnerCard;
 }
 
 export interface AwayDigest {
@@ -40,6 +43,7 @@ export interface AwayDigest {
 const ICON: Record<NeedItem["kind"], ReactNode> = {
   approval: <Hand />,
   question: <MessageCircleQuestion />,
+  order: <ClipboardX />,
   limit: <TriangleAlert />,
   ci: <CircleX />,
   signin: <LogIn />,
@@ -82,6 +86,11 @@ export function NeedRow({ n, top, focused, always = true, onVerb, bare }: { n: N
         </Act>
       </div>
       {open && n.detail && <div className="truncate pl-[22px] font-ac-mono text-[11px] text-ac-muted">{n.detail}</div>}
+      {open && n.kind === "approval" && n.card && (
+        <div className="pl-[22px]">
+          <OwnerCardView card={n.card} compact />
+        </div>
+      )}
       {focused && <div className="mt-0.5 pl-[22px] text-[10.5px] text-ac-muted">{keysFor(n, always)}</div>}
     </div>
   );

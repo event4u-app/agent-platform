@@ -692,6 +692,8 @@ export function V3Window({
     else if (n.kind === "update" && n.subject === "worktree-default") act({ type: "need", item: n });
     else if (n.kind === "update") openPage("tools");
     else if ((n.kind === "approval" || n.kind === "question") && data.bar(n.subject)?.hosted) openSession(n.subject);
+    // A result that departs from the order (harness 5.8): its session holds the closing card.
+    else if (n.kind === "order" && data.bar(n.subject)) openSession(n.subject);
     else act({ type: "need", item: n });
   };
 

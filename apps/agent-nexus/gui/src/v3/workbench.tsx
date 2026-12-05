@@ -27,6 +27,7 @@ import { bindBangLinks } from "./terminal-bang-links.js";
 import { CommandMenu } from "./command-menu.js";
 import { emptyPrompt } from "./bang-commands.js";
 import { t, t as tr } from "../i18n/index.js";
+import { TrustChip, type SessionTrustView } from "./trust-chip.js";
 
 // ---------- tab strip ----------
 
@@ -306,6 +307,8 @@ export interface BarSession {
   repo?: string | null;
   /** Where the agent works, for the status bar under the chat (owner, 2026-11-26). */
   place?: SessionPlace | null;
+  /** Taint and target (harness 8.2), when the CLI computed them; absent: no chip. */
+  trust?: SessionTrustView | null;
 }
 
 export interface SessionPlace {
@@ -575,6 +578,11 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
       {s.contextPct != null && (
         <span data-bar-chip="ctx" {...away(isMoved("ctx"))} className="ml-1 shrink-0 whitespace-nowrap font-ac-mono text-[11px] text-ac-muted" title="Context used">
           ctx {Math.round(s.contextPct)}%
+        </span>
+      )}
+      {s.trust && (
+        <span className="ml-2 inline-flex shrink-0">
+          <TrustChip trust={s.trust} />
         </span>
       )}
       {/* Where it runs, always visible; the hint gives way first when the bar is narrow. */}

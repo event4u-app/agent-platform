@@ -814,6 +814,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
         ...(r.provider === "codex" && (hosted.has(key) || !!env.chats?.has(key)) ? { respawnWhy: CODEX_RESPAWN_WHY } : {}),
         // v3.1: chat and terminal share one conversation for Claude and Codex.
         chatAvailable: r.provider === "claude" || r.provider === "codex",
+        ...(r.trust ? { trust: r.trust } : {}),
         view: env.chats?.has(key) ? "chat" : hosted.has(key) ? "terminal" : (env.ownViews?.get(key) ?? "chat"),
         account: { name: r.profile, color: colorOf(r), fiveH: fiveH(a), protect: a?.threshold ?? 98 },
         model: modelLabel(runsOn(r, env).modelId),
