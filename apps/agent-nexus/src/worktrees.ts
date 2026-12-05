@@ -65,7 +65,8 @@ export function parseWorktreeList(out: string): TreeRow[] {
     .map((lines, i) => {
       const get = (k: string) => lines.find((l) => l === k || l.startsWith(`${k} `))?.slice(k.length + 1) ?? null;
       const branch = get("branch");
-      return { path: get("worktree")!, head: get("HEAD"), branch: branch ? branch.replace(/^refs\/heads\//, "") : null, locked: lines.some((l) => l === "locked" || l.startsWith("locked ")), main: i === 0 };
+      // git prints forward slashes on Windows; the native form is what every caller compares and journals.
+      return { path: path.resolve(get("worktree")!), head: get("HEAD"), branch: branch ? branch.replace(/^refs\/heads\//, "") : null, locked: lines.some((l) => l === "locked" || l.startsWith("locked ")), main: i === 0 };
     });
 }
 

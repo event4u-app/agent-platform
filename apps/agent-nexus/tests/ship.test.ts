@@ -413,7 +413,7 @@ test("the push sends exactly the one shown refspec: no tags followed, no submodu
   assert.ok(!pushes[0].some((a) => a === "--tags" || a === "--all" || a === "--mirror" || a === "--follow-tags"));
 });
 
-test("the printed --yes command quotes every value, so a branch name cannot run anything when pasted", () => {
+test("the printed --yes command quotes every value, so a branch name cannot run anything when pasted", { skip: process.platform === "win32" ? "the preview prints PowerShell quoting there; its form is unit-tested, a POSIX sh is not the shell" : false }, () => {
   const { tree, ctx } = owned();
   const f = fake(tree);
   const evil = "x;touch${IFS}pwned$(id)`id`'q";
