@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -27,16 +28,84 @@ function seedClaude(cfg: string, enc: string, id: string, header: object): void 
   fs.writeFileSync(path.join(dir, `${id}.jsonl`), `${JSON.stringify(header)}\n{"opaque":1}\n`);
 }
 
-test("gitFacts reads branch + short HEAD from the filesystem (no subprocess)", () => {
+function fixtureRepo(root: string): { repo: string; sha: string; g: (...a: string[]) => string } {
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(path.join(repo, "sub", "deeper"), { recursive: true });
+  const g = (...a: string[]) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "feat/x");
+  fs.writeFileSync(path.join(repo, "sub", "deeper", "f.txt"), "x\n");
+  g("add", ".");
+  g("commit", "-q", "-m", "init");
+  return { repo, sha: g("rev-parse", "HEAD").trim(), g };
+}
+
+test("gitFacts reads branch + short HEAD at the root of a main checkout", () => {
   const root = tmp();
   try {
-    const repo = path.join(root, "repo");
-    fs.mkdirSync(path.join(repo, ".git", "refs", "heads", "feat"), { recursive: true });
-    fs.writeFileSync(path.join(repo, ".git", "HEAD"), "ref: refs/heads/feat/x\n");
-    fs.writeFileSync(path.join(repo, ".git", "refs", "heads", "feat", "x"), "abcdef1234567890\n");
-    assert.deepEqual(gitFacts(repo), { branch: "feat/x", head: "abcdef123456" });
+    const { repo, sha } = fixtureRepo(root);
+    assert.deepEqual(gitFacts(repo), { branch: "feat/x", head: sha.slice(0, 12) });
     assert.deepEqual(gitFacts(null), { branch: null, head: null });
     assert.deepEqual(gitFacts(path.join(root, "nope")), { branch: null, head: null });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("gitFacts reports branch + head from a subfolder, where there is no .git", () => {
+  const root = tmp();
+  try {
+    const { repo, sha } = fixtureRepo(root);
+    assert.deepEqual(gitFacts(path.join(repo, "sub", "deeper")), { branch: "feat/x", head: sha.slice(0, 12) });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("gitFacts reports the tree's own branch + head inside a linked worktree (.git is a file)", () => {
+  const root = tmp();
+  try {
+    const { repo, g } = fixtureRepo(root);
+    const tree = path.join(root, "tree");
+    g("worktree", "add", "-q", "-b", "worktree-task", tree);
+    fs.writeFileSync(path.join(tree, "t.txt"), "t\n");
+    execFileSync("git", ["-C", tree, "-c", "user.name=t", "-c", "user.email=t@t", "add", "."]);
+    execFileSync("git", ["-C", tree, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "tree"]);
+    const treeSha = execFileSync("git", ["-C", tree, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    assert.ok(fs.statSync(path.join(tree, ".git")).isFile());
+    assert.deepEqual(gitFacts(tree), { branch: "worktree-task", head: treeSha.slice(0, 12) });
+    assert.deepEqual(gitFacts(path.join(tree, "sub", "deeper")), { branch: "worktree-task", head: treeSha.slice(0, 12) });
+    // the main checkout keeps its own answer
+    assert.equal(gitFacts(repo).branch, "feat/x");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("gitFacts on a detached HEAD gives the short sha and no branch", () => {
+  const root = tmp();
+  try {
+    const { repo, sha, g } = fixtureRepo(root);
+    g("checkout", "-q", "--detach");
+    assert.deepEqual(gitFacts(repo), { branch: null, head: sha.slice(0, 12) });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("gitFacts in a folder outside any repository gives no facts and no error", () => {
+  const root = tmp();
+  try {
+    const plain = path.join(root, "plain");
+    fs.mkdirSync(plain);
+    // GIT_CEILING_DIRECTORIES keeps git from walking up into a repository above the temp dir.
+    const prev = process.env.GIT_CEILING_DIRECTORIES;
+    process.env.GIT_CEILING_DIRECTORIES = root;
+    try {
+      assert.deepEqual(gitFacts(plain), { branch: null, head: null });
+    } finally {
+      if (prev === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+      else process.env.GIT_CEILING_DIRECTORIES = prev;
+    }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

@@ -8,7 +8,7 @@
  *
  *   1. `extractBrief` — composes a small, human-readable markdown BRIEF from the
  *      already-sanctioned readers only (readSessionHeader: cwd+summary;
- *      telemetry: model + context%; filesystem git facts). It opens NO new
+ *      telemetry: model + context%; git facts via one `rev-parse`). It opens NO new
  *      transcript reader — the transcript-egress boundary is unchanged.
  *   2. `seed` (CLI) — opens the TARGET agent INTERACTIVELY in the embedded pty
  *      (auth is interactive — a headless -p run is "Not logged in", per spike
@@ -20,6 +20,7 @@
  * cleaned up after a successful seed, and TTL-swept when orphaned.
  */
 
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -27,28 +28,48 @@ import { readSessionHeader, locateSession, locateCodexSession } from "./sessions
 import { readContext } from "./telemetry.js";
 import type { ProviderId } from "./providers.js";
 import { cleanForStore } from "./store-guard.js";
+import { GIT_TIMEOUT_MS, type GitCmd, type GitRun } from "./git-facts.js";
 
 const HANDOFF_DIRNAME = path.join(".agent-switch", "handoff");
 const BRIEF_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** Best-effort git facts for a working dir, from the filesystem only (never a
- *  subprocess, never a transcript read): current branch + HEAD short sha. */
-export function gitFacts(cwd: string | null): { branch: string | null; head: string | null } {
-  if (!cwd) return { branch: null, head: null };
+/** The default runner: one git under the same 1 s limit and quiet env as the session git facts. */
+function runGit(c: GitCmd): GitRun {
+  const r = spawnSync("git", ["-C", c.cwd, ...c.args], {
+    encoding: "utf8",
+    timeout: GIT_TIMEOUT_MS,
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" },
+  });
+  return r.error || r.status === null ? null : { status: r.status, stdout: r.stdout };
+}
+
+/** Best-effort git facts for a working dir (never a transcript read): current
+ *  branch + HEAD short sha. One `git rev-parse` finds the git dir, which in a
+ *  linked worktree or a subfolder is not `<cwd>/.git`; HEAD and the branch ref
+ *  are then read from the filesystem. A worktree keeps HEAD in its own git dir
+ *  and the refs in the common one. */
+export function gitFacts(cwd: string | null, run: (c: GitCmd) => GitRun = runGit): { branch: string | null; head: string | null } {
+  const none = { branch: null, head: null };
+  if (!cwd || !fs.existsSync(cwd)) return none;
+  const rp = run({ cwd, args: ["rev-parse", "--absolute-git-dir", "--git-common-dir"] });
+  if (rp?.status !== 0) return none;
+  const [gitDir, commonRaw] = rp.stdout.trim().split("\n");
+  if (!gitDir) return none;
+  const commonDir = path.resolve(cwd, commonRaw || gitDir);
   try {
-    const headRef = fs.readFileSync(path.join(cwd, ".git", "HEAD"), "utf8").trim();
+    const headRef = fs.readFileSync(path.join(gitDir, "HEAD"), "utf8").trim();
     const m = /^ref:\s+(.+)$/.exec(headRef);
     if (!m) return { branch: null, head: headRef.slice(0, 12) }; // detached HEAD = raw sha
     const branch = m[1].replace(/^refs\/heads\//, "");
     let head: string | null = null;
     try {
-      head = fs.readFileSync(path.join(cwd, ".git", m[1]), "utf8").trim().slice(0, 12);
+      head = fs.readFileSync(path.join(commonDir, m[1]), "utf8").trim().slice(0, 12);
     } catch {
       /* packed-refs or unborn branch — branch name alone is fine */
     }
     return { branch, head };
   } catch {
-    return { branch: null, head: null };
+    return none;
   }
 }
 
