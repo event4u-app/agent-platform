@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { intendQuote, lossFromStatus, ownerCard, statusPaths, classifyRequest, type Doubt, type LossCount, type LossState, type OwnerCard, type OwnerTurn, type Reach, type TurnInput } from "./approvals.js";
+import { intendQuote, lossFromStatus, ownerCard, realFolder, statusPaths, classifyRequest, type Doubt, type LossCount, type LossState, type OwnerCard, type OwnerTurn, type Reach, type TurnInput } from "./approvals.js";
 import { withFileLockSync } from "./locks.js";
 import { ROOT } from "./profiles.js";
 import { cleanJson, refuseSecrets, StoreRefused } from "./store-guard.js";
@@ -304,9 +304,11 @@ export class ApprovalInterposer {
       try {
         const cur = this.open.get(id);
         if (!cur) return;
-        const c = classifyRequest({ tool: cur.tool, input: cur.input, cwd: this.o.cwd });
-        const paths = st ? statusPaths(c, st.top) : null;
-        const base = { tool: cur.tool, summary: cur.summary, input: cur.input, cwd: this.o.cwd, reach: cur.reach, taint: this.taint, ...(cur.quote ? { quote: cur.quote } : {}), turns: this.turns };
+        // git prints the real path; a short name or a symlinked cwd is resolved so the two compare.
+        const cwd = realFolder(this.o.cwd, fs.realpathSync.native);
+        const c = classifyRequest({ tool: cur.tool, input: cur.input, cwd });
+        const paths = st ? statusPaths(c, realFolder(st.top, fs.realpathSync.native)) : null;
+        const base = { tool: cur.tool, summary: cur.summary, input: cur.input, cwd, reach: cur.reach, taint: this.taint, ...(cur.quote ? { quote: cur.quote } : {}), turns: this.turns };
         let card: OwnerCard;
         try {
           card = st && paths ? ownerCard({ ...base, loss: lossFromStatus(paths, st.out) }) : ownerCard({ ...base, lossFailed: true });

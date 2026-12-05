@@ -209,3 +209,11 @@ test("8.4 an interposer for an echoing bridge counts only turns Nexus recorded a
   ix.observe({ t: "message", id: "local-2", role: "user", text: "x", images: 0 });
   assert.deepEqual(ix.ownerTurns.at(-1), { text: "x", input: { mode: "remote", seen: true } });
 });
+
+test("statusPaths compares a Windows drive path and a short-name or symlinked folder by one spelling", async () => {
+  const { canonicalPath, realFolder } = await import("../src/approvals.js");
+  assert.equal(canonicalPath("c:\\Users\\me\\repo\\"), "C:/Users/me/repo");
+  assert.equal(canonicalPath("/var/x/"), "/var/x");
+  assert.equal(realFolder("C:\\Users\\RUNNER~1\\repo", () => "C:\\Users\\runneradmin\\repo"), "C:/Users/runneradmin/repo");
+  assert.equal(realFolder("/nope", () => { throw new Error("ENOENT"); }), "/nope");
+});

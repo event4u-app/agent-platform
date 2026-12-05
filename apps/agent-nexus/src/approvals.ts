@@ -185,14 +185,36 @@ const count = (l: Loss): LossCount => ({
 const STATUS_GIT = new Set(["git reset", "git clean", "git checkout", "git restore", "git switch", "git rm"]);
 
 /** The repo-relative paths whose status tells the loss of `c`; null when status cannot tell it; [] for the whole tree. */
+/**
+ * One spelling for a path on every platform: forward slashes and an upper-case
+ * drive letter. A Windows short name (RUNNER~1) or a symlinked folder (/var on
+ * macOS) is resolved first by the caller ({@link realFolder}); here only the
+ * spelling is made comparable with what git prints.
+ */
+export function canonicalPath(p: string): string {
+  const s = p.replace(/\\/g, "/").replace(/^([a-z]):/, (_m, d: string) => `${d.toUpperCase()}:`);
+  return s.length > 1 ? s.replace(/\/+$/, "") : s;
+}
+
+/** The real folder behind a short name or a symlink, as git sees it; the input when it cannot be resolved. */
+export function realFolder(p: string, realpath: (p: string) => string): string {
+  try {
+    return canonicalPath(realpath(p));
+  } catch {
+    return canonicalPath(p);
+  }
+}
+
 export function statusPaths(c: Pick<Classification, "effects" | "reasons" | "class">, top: string): string[] | null {
   if (c.class !== "C" || !c.reasons.some((r) => /not computed$/.test(r))) return null;
   const out: string[] = [];
   for (const e of c.effects) {
     if (e.verb !== "delete") continue;
     if (STATUS_GIT.has(e.object)) return [];
-    if (!e.object.startsWith("/")) return null;
-    const rel = e.object === top ? "." : e.object.startsWith(`${top}/`) ? e.object.slice(top.length + 1) : null;
+    const obj = canonicalPath(e.object);
+    const root = canonicalPath(top);
+    if (!/^(?:[A-Z]:)?\//.test(obj)) return null;
+    const rel = obj === root ? "." : obj.startsWith(`${root}/`) ? obj.slice(root.length + 1) : null;
     if (rel === null) return null;
     out.push(rel);
   }
