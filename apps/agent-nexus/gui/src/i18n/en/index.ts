@@ -14,6 +14,8 @@ import { vm } from "./vm.js";
 import { pet } from "./pet.js";
 import { dialogs } from "./dialogs.js";
 import { swarm } from "./swarm.js";
+import { ship } from "./ship.js";
+import { worktrees } from "./worktrees.js";
 
 export const en = {
   ...common,
@@ -31,4 +33,6 @@ export const en = {
   ...pet,
   ...dialogs,
   ...swarm,
+  ...ship,
+  ...worktrees,
 } as const;

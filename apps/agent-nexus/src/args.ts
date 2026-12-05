@@ -82,6 +82,10 @@ const VALUE_FLAGS = new Set([
   "expect-ref",
   "expect-push-url",
   "expect-repo",
+  // `ship <session> --rename B --body TEXT --expect-content HASH`: the new branch name, the PR text and the bound change set.
+  "rename",
+  "body",
+  "expect-content",
   "subagent",
   // `timeline <session> --image ID --index N`: one image of a user message.
   "image",
@@ -204,6 +208,10 @@ export interface RunArgs {
   effort?: string;
   /** Start in a new worktree of the folder (src/start-choice.ts). */
   worktree?: true;
+  /** `--base fresh|here`: where the tree starts (with --worktree). */
+  base?: "fresh" | "here";
+  /** `--name N`: the tree's name (with --worktree). */
+  treeName?: string;
   /** Start in a new window of the user's terminal instead of this one. */
   newWindow?: true;
 }
@@ -239,6 +247,18 @@ export function parseRun(rest: string[]): RunArgs {
     choice[flag === "--model" ? "model" : "effort"] = v;
     args.splice(i, 2);
   }
+  const tree: Pick<RunArgs, "base" | "treeName"> = {};
+  for (const flag of ["--base", "--name"] as const) {
+    const i = own(flag);
+    if (i < 0) continue;
+    const v = args[i + 1];
+    if (!v || v === "--") throw new Error(`${flag} needs a value`);
+    if (flag === "--base") {
+      if (v !== "fresh" && v !== "here") throw new Error("--base is fresh or here");
+      tree.base = v;
+    } else tree.treeName = v;
+    args.splice(i, 2);
+  }
   const switches: Pick<RunArgs, "tmux" | "force" | "worktree" | "newWindow"> = {};
   for (const [flag, key] of [["--tmux", "tmux"], ["--force", "force"], ["--worktree", "worktree"], ["--new-window", "newWindow"]] as const) {
     const i = own(flag);
@@ -252,6 +272,7 @@ export function parseRun(rest: string[]): RunArgs {
   const end = args.indexOf("--");
   if (end >= 0) args.splice(end, 1);
   const name = args.shift();
+  if ((tree.base !== undefined || tree.treeName !== undefined) && !switches.worktree) throw new Error("--base and --name need --worktree");
   const parsed: RunArgs = cwd === undefined ? { providerId, name, args } : { providerId, name, args, cwd };
-  return { ...parsed, ...choice, ...switches };
+  return { ...parsed, ...choice, ...tree, ...switches };
 }

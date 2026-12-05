@@ -161,6 +161,11 @@ const MAIN: (() => unknown)[] = [
   () => ipc.prCreatePlan(KEY, "main"),
   () =>
     ipc.prCreate(KEY, { base: "main", title: "Fix: the parser", branch: "fix/parser", head: "abc123", remote: "origin", ref: "refs/heads/fix/parser", pushUrl: "git@github.com:o/r.git", repo: "o/r" }),
+  () => ipc.shipPlan(KEY),
+  () =>
+    ipc.ship(KEY, { branch: "worktree-fix", head: "abc123", remote: "origin", ref: "refs/heads/worktree-fix", pushUrl: "https://github.com/o/r.git", repo: "o/r", content: "0123456789abcdef", message: "Fix the login", title: "Fix the login", body: "" }),
+  () =>
+    ipc.ship(KEY, { branch: "worktree-fix", head: "abc123", remote: "origin", ref: "refs/heads/worktree-fix", pushUrl: "https://github.com/o/r.git", repo: "o/r", content: "0123456789abcdef", message: "", title: "", body: "Why it changed" }),
   () => ipc.needsLater("need-1"),
   () => ipc.needsAnswer(KEY, "appr-1", "allow"),
   () => ipc.needsAnswer(KEY, "appr-1", "deny"),
@@ -309,6 +314,8 @@ const MAIN: (() => unknown)[] = [
   () => ipc.evaluateSwarm("sw-20261202-abc123", "arena", "cheapest first"),
   () => ipc.evaluateSwarm("sw-20261202-abc123", "council", ""),
   () => ipc.removeSwarm("sw-20261202-abc123"),
+  () => ipc.listWorktrees(),
+  () => ipc.removeWorktree("/code/app/.worktrees/event-store-k3x9"),
   () => ipc.listPools(),
   () => ipc.createPool("Team A"),
   () => ipc.renamePool("pool-1", "Team B"),

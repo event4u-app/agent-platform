@@ -35,6 +35,7 @@ import { applyAppearance, loadAppearance, saveAppearance, themeVars } from "./ap
 import { chatStart, chatStartFrom, hasOpenPr, initialPlan, lastStartFolder, nextTurnReached, NO_TERMINAL_WHY, sessionKey, startKey, toV3Data, worktreeOf, type AdapterEnv, type NextTurn, type SessionTerminal } from "./data.js";
 import { SessionBody, SubagentTranscript, ToolsSlot, settingsSection } from "./slots.js";
 import { SwarmsSlot } from "./swarms.js";
+import { WorktreesSlot } from "./worktrees.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./deliberation.js";
 import { BoardPage } from "../board/BoardPage.js";
 import type { SessionRow } from "../../transforms.js";
@@ -430,6 +431,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
       return tab ? (chats.states.get(tab) ?? null) : null;
     },
     takeOver: (key) => setTakeover({ key, busy: false, error: null }),
+    titleOf: (key) => data.sessions.find((x) => x.key === key)?.title ?? byKey.get(key)?.summary ?? null,
     nextTurn: (key, change) => setNextTurn((m) => new Map(m).set(key, { ...m.get(key), ...change })),
   };
   const act = (a: V3Action) => {
@@ -571,6 +573,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     },
     deliberation: { global: () => <DeliberationGlobalSlot />, chip: (key) => <DeliberationChipSlot key={key} sessionKey={key} /> },
     swarms: (nav) => <SwarmsSlot {...nav} openNew={openTab} toast={s.toast} refresh={refresh} />,
+    worktrees: (nav) => <WorktreesSlot {...nav} openUrl={openExternal} toast={s.toast} confirm={(r) => new Promise<boolean>((done) => s.open({ kind: "confirm", title: r.title, body: r.body, confirm: r.ok, danger: true, onConfirm: () => done(true) }))} />,
     conversation: async (key) => (await ipc.sessionTimeline(key, { from: 0 })).events,
     subagent: (parent, agentId) => <SubagentTranscript key={`${parent}#${agentId}`} parent={parent} agentId={agentId} />,
     board: (key, focus, onSession) => {
@@ -608,6 +611,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
           toast={(t) => s.toast({ tone: t.tone, text: t.text })}
           askMessage={(onSubmit) => setPrompt({ title: "Commit message", initial: "", onSubmit })}
           createPr={row && hasOpenPr(row) ? undefined : () => act({ type: "create-pr", key })}
+          ship={() => act({ type: "ship", key })}
           focus={focus}
         />
       );

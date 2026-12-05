@@ -26,7 +26,7 @@ import type { Terminal as XTerm } from "@xterm/xterm";
 import { bindBangLinks } from "./terminal-bang-links.js";
 import { CommandMenu } from "./command-menu.js";
 import { emptyPrompt } from "./bang-commands.js";
-import { t } from "../i18n/index.js";
+import { t, t as tr } from "../i18n/index.js";
 
 // ---------- tab strip ----------
 
@@ -500,7 +500,7 @@ function fitChips(box: HTMLElement): BarChipId[] {
   return moved;
 }
 
-export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { s: BarSession; openIn: ReactNode; chipOpen?: "model" | "thinking" | null; menuOpen?: boolean; /** Why the account chip cannot open the decision sheet now; absent: it can. */ accountWhy?: string | null; on: { view: (v: "terminal" | "chat") => void; account: () => void; model: (x: number) => void; /** Unused since model and thinking share one chip; kept so callers need not change. */ thinking?: (x: number) => void; /** `moved`: the chips that left the bar, so ⋯ offers them. */ menu: (trigger: HTMLElement, moved: BarChipId[]) => void; /** End… one click away (owner, 2026-11-25): a red ✕ beside ⋯; absent: none. */ end?: () => void } }) {
+export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { s: BarSession; openIn: ReactNode; chipOpen?: "model" | "thinking" | null; menuOpen?: boolean; /** Why the account chip cannot open the decision sheet now; absent: it can. */ accountWhy?: string | null; on: { view: (v: "terminal" | "chat") => void; account: () => void; model: (x: number) => void; /** Unused since model and thinking share one chip; kept so callers need not change. */ thinking?: (x: number) => void; /** `moved`: the chips that left the bar, so ⋯ offers them. */ menu: (trigger: HTMLElement, moved: BarChipId[]) => void; /** End… one click away (owner, 2026-11-25): a red ✕ beside ⋯; absent: none. */ end?: () => void; /** Ship…: commit, push and PR in one sheet; absent: none. */ ship?: () => void } }) {
   const t = tone(s.account.fiveH, s.account.protect);
   // 8.6: a chip that does not fit leaves the bar and moves into ⋯, never clipped.
   const clip = useRef<HTMLDivElement>(null);
@@ -600,6 +600,12 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
         </>
       )}
       </div>
+      {on.ship && (
+        <button type="button" title={tr("ship.openTip")} onClick={on.ship} className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-ac-line bg-ac-bg px-2 text-xs text-ac-soft hover:bg-ac-raise">
+          <GitBranch className="size-3.5" />
+          {tr("ship.open")}
+        </button>
+      )}
       {openIn}
       <IconButton {...POPOVER_TRIGGER} label="Session actions" aria-haspopup="menu" aria-expanded={!!menuOpen} className="size-7" onClick={(e) => on.menu(e.currentTarget, moved)}>
         <Ellipsis />

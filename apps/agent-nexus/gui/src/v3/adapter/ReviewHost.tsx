@@ -21,12 +21,14 @@ export interface ReviewHostProps {
   askMessage: (onSubmit: (message: string) => void) => void;
   /** Absent when the session already has an open PR. */
   createPr?: () => void;
+  /** Opens the one Ship sheet (commit, push and PR). */
+  ship?: () => void;
   /** The latest open of the review (and the file it was opened at); each new one goes back to Uncommitted. */
   focus?: ReviewFocus;
   io?: Pick<typeof ipc, "sessionReview" | "reviewAct" | "reviewUndo" | "reviewCommit">;
 }
 
-export function ReviewHost({ sessionKey, title, running, comment, agentReview, toast, askMessage, createPr, focus, io = ipc }: ReviewHostProps) {
+export function ReviewHost({ sessionKey, title, running, comment, agentReview, toast, askMessage, createPr, ship, focus, io = ipc }: ReviewHostProps) {
   const [scope, setScope] = useState<ipc.ReviewScope>("uncommitted");
   /** What was read, and for which session and scope: shown, and acted on, only while both still match. */
   const [data, setData] = useState<{ key: string; scope: ipc.ReviewScope; files: ipc.ReviewFileJson[]; shared: string[]; compare: ReviewCompare | undefined } | null>(null);
@@ -136,6 +138,7 @@ export function ReviewHost({ sessionKey, title, running, comment, agentReview, t
         comment: comment && guard(comment),
         commit: guard(() => askMessage((message) => void run(io.reviewCommit(sessionKey, message).then((sha) => `committed ${sha}`)))),
         createPr: createPr && guard(createPr),
+        ship: ship && guard(ship),
         agentReview: agentReview && guard(agentReview),
       }}
     />

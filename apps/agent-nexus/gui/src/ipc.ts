@@ -647,6 +647,102 @@ export async function prCreate(key: string, c: PrConfirmJson): Promise<string> {
   return o.url;
 }
 
+export type ShipStage = "done" | "not done" | "unknown" | "skipped";
+export type ShipNext = "commit-push-pr" | "push-pr" | "pr" | "view" | "commit-push" | "push" | "nothing";
+
+/** `ship <session> --json`: what one confirmation would commit, push and open, and where each stage stands. */
+export interface ShipPlanJson {
+  /** A tree the session owns: every change ships. */
+  owned: boolean;
+  /** Why only the staged set ships (null when owned). */
+  shared: "checkout" | "started-elsewhere" | "others" | null;
+  /** The other live sessions in the checkout, when that is why. */
+  others: string[];
+  files: { path: string; status: "A" | "M" | "D" }[];
+  left: number;
+  /** The change set's content, bound by the confirmation. */
+  content: string;
+  branch: string | null;
+  rename: { from: string; to: string } | null;
+  head: string | null;
+  remote: string;
+  ref: string | null;
+  pushUrl: string | null;
+  repo: string | null;
+  base: string | null;
+  title: string;
+  stages: { commit: ShipStage; push: ShipStage; pr: ShipStage };
+  next: ShipNext;
+  existing: { number: number; url: string } | null;
+  problem: { message: string; fix: string } | null;
+}
+
+export async function shipPlan(key: string): Promise<ShipPlanJson> {
+  const p = JSON.parse(await runCli(["ship", key, "--json"])) as ShipPlanJson & { reason?: string | null };
+  return { ...p, shared: p.shared ?? null, others: p.others ?? [] };
+}
+
+/** What a Ship confirmation showed: the CLI refuses when any of it changed since. */
+export interface ShipConfirmJson {
+  branch: string;
+  head: string;
+  remote: string;
+  ref: string;
+  pushUrl: string;
+  repo: string;
+  content: string;
+  message: string;
+  title: string;
+  body: string;
+}
+
+/** A refused ship: the CLI's reason, and the plan to show again when a commit hook changed files. */
+export class ShipRefusedError extends Error {
+  constructor(
+    message: string,
+    readonly plan?: ShipPlanJson,
+  ) {
+    super(message);
+  }
+}
+
+/** `ship <session> --yes --json` bound to what was confirmed: the stages it ran, and the PR's URL when there is one. */
+export async function ship(key: string, c: ShipConfirmJson): Promise<{ ran: string[]; url: string | null }> {
+  const args = [
+    "ship",
+    key,
+    ...(c.message.trim() ? ["--message", c.message] : []),
+    "--title",
+    c.title,
+    ...(c.body.trim() ? ["--body", c.body] : []),
+    "--expect-branch",
+    c.branch,
+    "--expect-head",
+    c.head,
+    "--expect-remote",
+    c.remote,
+    "--expect-ref",
+    c.ref,
+    "--expect-push-url",
+    c.pushUrl,
+    "--expect-repo",
+    c.repo,
+    "--expect-content",
+    c.content,
+    "--yes",
+    "--json",
+  ];
+  const out = await cli(args).execute();
+  let o: { ok?: boolean; error?: string; url?: string | null; ran?: string[]; plan?: ShipPlanJson } = {};
+  try {
+    o = JSON.parse(out.stdout.trim().split("\n").pop() ?? "{}");
+  } catch {
+    /* not JSON: fall through to the exit code */
+  }
+  if (out.code !== 0 || o.ok !== true) throw new ShipRefusedError(o.error || out.stderr || "agent-nexus ship failed", o.plan ? { ...o.plan, shared: o.plan.shared ?? null, others: o.plan.others ?? [] } : undefined);
+  return { ran: Array.isArray(o.ran) ? o.ran : [], url: typeof o.url === "string" ? o.url : null };
+}
+
 /** "Later": hide one item until it changes. */
 export async function needsLater(id: string): Promise<void> {
   await runCli(["needs", "later", id]);
@@ -2081,6 +2177,41 @@ export async function setProtectionDefault(patch: { enabled?: boolean; threshold
   }
   if (args.length === 2) throw new Error("Nothing to change.");
   return JSON.parse(await runCli([...args, "--json"]));
+}
+
+/** One tree as `worktrees --json` lists it (src/worktrees.ts in the CLI). */
+export interface WorktreeJson {
+  path: string;
+  head: string | null;
+  branch: string | null;
+  locked: boolean;
+  main: boolean;
+  maker: "nexus" | "nexus-earlier" | "claude" | "agent-config" | "other";
+  /** agent-config's answer; `unknown` without agent-config. */
+  removable: boolean | "unknown";
+  reasons: string[];
+  sessions: string[];
+  pr: { number: number; url: string; lifecycle: string; ci: string } | null;
+}
+
+export type WorktreesJson = { repository: string; verdicts: "agent-config" | "unknown"; worktrees: WorktreeJson[] }[];
+
+/** `worktrees --json`: the trees of the repositories the sessions work in. */
+export async function listWorktrees(): Promise<WorktreesJson> {
+  return JSON.parse(await runCli(["worktrees", "--json"]));
+}
+
+export interface WorktreeRemoval {
+  path: string;
+  branch: string | null;
+  removed: boolean;
+  by: "git" | "agent-config";
+  refused?: string;
+}
+
+/** `worktrees remove <path> --yes --json`: one tree, never its branch, never with force; `refused` is git's or agent-config's own words. */
+export async function removeWorktree(path: string): Promise<WorktreeRemoval> {
+  return JSON.parse(await runCli(["worktrees", "remove", path, "--yes", "--json"]));
 }
 
 /** `protection wait on|off --all --yes`: Claude Code's auto-continue for every Claude profile. */
