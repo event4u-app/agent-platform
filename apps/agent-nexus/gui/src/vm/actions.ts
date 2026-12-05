@@ -17,6 +17,7 @@ import type { ProfileLabel, ProviderId, ProviderSurface } from "../transforms.js
 import { checkForUpdate, withdrawnReason, type ReleaseInfo, type UpdateCheck } from "../updates.js";
 import { dropUsageSnapshot } from "../usage-cache.js";
 import { forceDoctorOnNextLoad, forceToolsOnNextLoad, recheckLatestOnNextLoad } from "./slow-cache.js";
+import { clearViewCaches } from "./view-caches.js";
 import { forceUsageFor, forceUsageOnNextLoad, restartUsageCountdown } from "./usage-loader.js";
 import type { IdentityColor, Session, ViewModel } from "./types.js";
 
@@ -112,8 +113,16 @@ export function createActions(getVm: () => ViewModel, reload: () => Promise<void
   return {
     setDefault: thenReload((id: string) => ipc.switchProfile(...splitAccountId(id))),
     deactivate: thenReload((tool: ProviderId) => ipc.deactivateProfile(tool)),
-    removeAccount: thenReload((id: string) => ipc.removeProfile(...splitAccountId(id))),
-    logoutAccount: thenReload((id: string) => ipc.logoutProfile(...splitAccountId(id))),
+    // The snapshots hold the account's session titles and summaries: they go
+    // with it, before the reload writes fresh ones (stores roadmap 2.2).
+    removeAccount: thenReload(async (id: string) => {
+      await ipc.removeProfile(...splitAccountId(id));
+      clearViewCaches();
+    }),
+    logoutAccount: thenReload(async (id: string) => {
+      await ipc.logoutProfile(...splitAccountId(id));
+      clearViewCaches();
+    }),
     updateAccount: thenReload(async (id: string, patch: { name?: string; label?: ProfileLabel | null; color?: IdentityColor }) => {
       const [provider, name] = splitAccountId(id);
       if (patch.label !== undefined) await ipc.setProfileLabel(provider, name, patch.label);

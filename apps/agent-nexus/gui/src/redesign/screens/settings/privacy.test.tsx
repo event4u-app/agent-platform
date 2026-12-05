@@ -9,6 +9,8 @@ import { AcRoot } from "../../../ui/AcRoot.js";
 import { emptyViewModel } from "../../../vm/load.js";
 import { ASProvider, useAS } from "../../../vm/store.js";
 import { StoredDataGroup } from "./privacy.js";
+import { installMemoryStorage } from "../../engines/test-storage.js";
+import { readSnapshot, saveSnapshot } from "../../../vm/snapshot.js";
 
 const ipcMock = vi.hoisted(() => ({ privacyStatus: vi.fn(), privacyRearm: vi.fn() }));
 vi.mock("../../../ipc.js", async (orig) => ({ ...(await orig<typeof import("../../../ipc.js")>()), ...ipcMock }));
@@ -129,7 +131,28 @@ describe("Stored data", () => {
     ipcMock.privacyStatus.mockRejectedValue(new Error("no cli"));
     mount();
     expect(await screen.findByText("The list of stores could not be read.")).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+  });
+
+  it("clears the window's cached snapshots now, leaves the settings, and says how many went", async () => {
+    installMemoryStorage();
+    saveSnapshot("vm", { sessions: ["Release notes"] }, Date.now());
+    localStorage.setItem("agent-switch.theme", "dark");
+    mount();
+    expect(await screen.findByText("Cached view of the last read")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear now" }));
+    expect(await screen.findByText("Cleared 1 cached entry. The app fills it again from what it reads next.")).toBeTruthy();
+    expect(readSnapshot("vm")).toBeNull();
+    expect(localStorage.getItem("agent-switch.theme")).toBe("dark");
+    fireEvent.click(screen.getByRole("button", { name: "Clear now" }));
+    expect(await screen.findByText("Nothing cached to clear.")).toBeTruthy();
+  });
+
+  it("offers the clear even when the list of stores could not be read", async () => {
+    ipcMock.privacyStatus.mockRejectedValue(new Error("no cli"));
+    mount();
+    expect(await screen.findByText("The list of stores could not be read.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Clear now" })).toBeTruthy();
   });
 
   it("speaks German when German is chosen", async () => {
@@ -139,5 +162,8 @@ describe("Stored data", () => {
     expect(screen.getByText("Gespeicherte Daten")).toBeTruthy();
     expect(screen.getByText("Speicher mit Sitzungstext")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Erneut prüfen" })).toBeTruthy();
+    expect(screen.getByText("Zwischengespeicherte Ansicht")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Jetzt leeren" }));
+    expect(await screen.findByText("Nichts zwischengespeichert, das geleert werden könnte.")).toBeTruthy();
   });
 });

@@ -11,6 +11,13 @@
  * move; a kept session whose transcript is gone shows "transcript gone" and can
  * be restored from the vault. Sessions that are neither pinned nor auto-kept are
  * never copied.
+ *
+ * Retention: a copy whose session is no longer kept (unpinned, or auto-keep
+ * released) is pruned once it is older than the age cap (90 days by default)
+ * or, oldest first, while the vault is over the size cap (off by default). A
+ * kept session's copy is never pruned by the rule: it may be the only copy left,
+ * and `sessions vault clear` is the person's own way to remove it. Pruning and
+ * clearing remove vault folders only, never the provider's transcript.
  */
 
 import * as crypto from "node:crypto";
@@ -210,4 +217,102 @@ export function vaultRestore(store: Store, key: string, files: SessionFiles): vo
   copyTree(src, files.transcript);
   if (fs.existsSync(path.join(v.path, "session")) && !fs.existsSync(files.sessionDir)) copyTree(path.join(v.path, "session"), files.sessionDir);
   if (fs.existsSync(path.join(v.path, "file-history")) && !fs.existsSync(files.fileHistory)) copyTree(path.join(v.path, "file-history"), files.fileHistory);
+}
+
+// ---------- retention and deletion ----------
+
+export interface VaultRetention {
+  /** Prune an unkept copy older than this many days; null: no age cap. */
+  maxAgeDays: number | null;
+  /** Prune unkept copies, oldest first, while the vault is larger; null: no size cap. */
+  maxBytes: number | null;
+}
+
+export const DEFAULT_VAULT_RETENTION: VaultRetention = { maxAgeDays: 90, maxBytes: null };
+
+/** The retention rule from library.json's `vaultMaxAgeDays` / `vaultMaxBytes`: a positive number, null for off, else the default. Pure. */
+export function vaultRetention(settings: Record<string, unknown>): VaultRetention {
+  const pick = (v: unknown, d: number | null) => (v === null ? null : typeof v === "number" && Number.isFinite(v) && v > 0 ? v : d);
+  return { maxAgeDays: pick(settings.vaultMaxAgeDays, DEFAULT_VAULT_RETENTION.maxAgeDays), maxBytes: pick(settings.vaultMaxBytes, DEFAULT_VAULT_RETENTION.maxBytes) };
+}
+
+export interface VaultRow {
+  key: string;
+  bytes: number;
+  copiedAt: string;
+}
+
+/** The keys the retention rule prunes: unkept copies past the age cap, then the oldest unkept ones while over the size cap. Pure. */
+export function retentionPlan(rows: readonly VaultRow[], keptKeys: ReadonlySet<string>, rule: VaultRetention, nowMs: number): string[] {
+  const oldest = [...rows].sort((a, b) => Date.parse(a.copiedAt) - Date.parse(b.copiedAt));
+  const out: string[] = [];
+  let total = rows.reduce((n, r) => n + r.bytes, 0);
+  for (const r of oldest) {
+    if (keptKeys.has(r.key)) continue;
+    const tooOld = rule.maxAgeDays !== null && nowMs - Date.parse(r.copiedAt) > rule.maxAgeDays * 86_400_000;
+    const tooBig = rule.maxBytes !== null && total > rule.maxBytes;
+    if (!tooOld && !tooBig) continue;
+    out.push(r.key);
+    total -= r.bytes;
+  }
+  return out;
+}
+
+function vaultRows(store: Store): VaultRow[] {
+  return store.db.all<any>("SELECT key, bytes, copied_at FROM vault").map((r) => ({ key: r.key, bytes: Number(r.bytes), copiedAt: r.copied_at }));
+}
+
+/** Remove one copy: its folder (recomputed from the key, never the stored path) and its row. */
+function vaultDelete(store: Store, root: string, key: string): void {
+  fs.rmSync(vaultDir(root, key), { recursive: true, force: true });
+  store.db.run("DELETE FROM vault WHERE key = ?", key);
+}
+
+/** Apply the retention rule: prune what `retentionPlan` names. */
+export function vaultPrune(store: Store, root: string, rule: VaultRetention, nowMs = Date.now()): { removed: string[]; bytes: number } {
+  const rows = vaultRows(store);
+  const keptKeys = new Set(libraryAll(store).filter(kept).map((e) => e.key));
+  const removed = retentionPlan(rows, keptKeys, rule, nowMs);
+  let bytes = 0;
+  for (const key of removed) {
+    bytes += rows.find((r) => r.key === key)?.bytes ?? 0;
+    vaultDelete(store, root, key);
+  }
+  return { removed, bytes };
+}
+
+export type VaultScope = "all" | { provider: string; account: string };
+
+const safePart = (p: string) => !!p && p !== "." && p !== ".." && !p.includes("/") && !p.includes(path.sep);
+
+/** The copies `vaultClear` would remove, with their size. */
+export function vaultScope(store: Store, scope: VaultScope): VaultRow[] {
+  if (scope !== "all" && (!safePart(scope.provider) || !safePart(scope.account))) throw new Error(`bad account ${scope.provider}/${scope.account}`);
+  const prefix = scope === "all" ? null : `${scope.provider}/${scope.account}/`;
+  return vaultRows(store).filter((r) => !prefix || r.key.startsWith(prefix));
+}
+
+/**
+ * Remove one account's vault copies, or all of them: the folder (with any
+ * interrupted copy left in it) and the rows. A cleared session that was kept is
+ * released (unpinned, auto-keep off), so the background round does not copy it
+ * back. The provider's transcripts are not touched.
+ */
+export function vaultClear(store: Store, root: string, scope: VaultScope): { removed: string[]; released: string[]; bytes: number } {
+  const rows = vaultScope(store, scope);
+  const released: string[] = [];
+  for (const r of rows) {
+    if (kept(libraryEntry(store, r.key))) {
+      updateLibrary(store, r.key, { pinned: false, autoKept: false });
+      released.push(r.key);
+    }
+  }
+  if (scope === "all") {
+    fs.rmSync(path.join(root, "vault"), { recursive: true, force: true });
+    store.db.run("DELETE FROM vault");
+  } else {
+    fs.rmSync(path.join(root, "vault", scope.provider, scope.account), { recursive: true, force: true });
+    for (const r of rows) store.db.run("DELETE FROM vault WHERE key = ?", r.key);
+  }
+  return { removed: rows.map((r) => r.key), released, bytes: rows.reduce((n, r) => n + r.bytes, 0) };
 }

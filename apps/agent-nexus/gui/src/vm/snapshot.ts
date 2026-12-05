@@ -38,3 +38,18 @@ export function saveSnapshot(key: string, data: unknown, now = Date.now()): void
     /* full or blocked storage: the next start is empty, nothing else changes */
   }
 }
+
+/** Remove every snapshot (sign-out, Settings › Stored data). Returns how many went; a blocked storage removes none. */
+export function clearSnapshots(): number {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k?.startsWith(PREFIX)) keys.push(k);
+    }
+    for (const k of keys) localStorage.removeItem(k);
+    return keys.length;
+  } catch {
+    return 0;
+  }
+}

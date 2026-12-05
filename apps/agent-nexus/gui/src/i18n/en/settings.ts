@@ -73,6 +73,12 @@ export const settings = {
   "settings.privacy.rearmDone": "The credential check works: {replayed} written, {refused} refused, {superseded} no longer needed.",
   "settings.privacy.rearmFailed_one": "The credential check still does not work; {count} entry stays held.",
   "settings.privacy.rearmFailed_other": "The credential check still does not work; {count} entries stay held.",
+  "settings.privacy.cache": "Cached view of the last read",
+  "settings.privacy.cacheDetail": "Session titles, summaries and check results the window keeps so it opens with something. Cleared when an account is signed out or removed.",
+  "settings.privacy.cacheClear": "Clear now",
+  "settings.privacy.cacheCleared_one": "Cleared {count} cached entry. The app fills it again from what it reads next.",
+  "settings.privacy.cacheCleared_other": "Cleared {count} cached entries. The app fills them again from what it reads next.",
+  "settings.privacy.cacheEmpty": "Nothing cached to clear.",
   "settings.general.developer": "Developer",
   "settings.general.devMode": "Developer mode",
   "settings.general.devModeDetail":

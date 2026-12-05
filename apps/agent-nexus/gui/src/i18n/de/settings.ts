@@ -77,6 +77,12 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.privacy.rearmDone": "Die Zugangsdatenprüfung läuft: {replayed} geschrieben, {refused} abgelehnt, {superseded} nicht mehr nötig.",
   "settings.privacy.rearmFailed_one": "Die Zugangsdatenprüfung läuft noch nicht; {count} Eintrag bleibt zurückgehalten.",
   "settings.privacy.rearmFailed_other": "Die Zugangsdatenprüfung läuft noch nicht; {count} Einträge bleiben zurückgehalten.",
+  "settings.privacy.cache": "Zwischengespeicherte Ansicht",
+  "settings.privacy.cacheDetail": "Sitzungstitel, Zusammenfassungen und Prüfergebnisse, die das Fenster behält, damit es nicht leer startet. Wird geleert, wenn du ein Konto abmeldest oder entfernst.",
+  "settings.privacy.cacheClear": "Jetzt leeren",
+  "settings.privacy.cacheCleared_one": "{count} zwischengespeicherter Eintrag geleert. Die App füllt ihn wieder mit dem, was sie als Nächstes liest.",
+  "settings.privacy.cacheCleared_other": "{count} zwischengespeicherte Einträge geleert. Die App füllt sie wieder mit dem, was sie als Nächstes liest.",
+  "settings.privacy.cacheEmpty": "Nichts zwischengespeichert, das geleert werden könnte.",
   "settings.general.developer": "Entwickler",
   "settings.general.devMode": "Entwicklermodus",
   "settings.general.devModeDetail":

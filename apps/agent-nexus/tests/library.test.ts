@@ -6,7 +6,7 @@ import * as path from "node:path";
 
 import { Store, storeFile } from "../src/store/store.js";
 import { openDriver, StoreUnavailable } from "../src/store/driver.js";
-import { updateLibrary, libraryEntry, libraryAll, searchSessions, keptState, cleanupPeriodDays, vaultCopy, vaultEntry, vaultRestore, vaultDir, vaultBytes, kept } from "../src/library.js";
+import { updateLibrary, libraryEntry, libraryAll, searchSessions, keptState, cleanupPeriodDays, vaultCopy, vaultEntry, vaultRestore, vaultDir, vaultBytes, kept, vaultClear, vaultPrune, retentionPlan, vaultRetention, DEFAULT_VAULT_RETENTION } from "../src/library.js";
 
 const skip = await openDriver(":memory:").then(
   (d) => (d.close(), false as const),
@@ -110,6 +110,100 @@ test("vault: verified copy of transcript, session folder and file history; resto
   }
 });
 
+/** A session on disk under `cfg` with a transcript of `body`. */
+function sessionFiles(cfg: string, id: string, body: string) {
+  const files = {
+    transcript: path.join(cfg, "projects", "-repo", `${id}.jsonl`),
+    sessionDir: path.join(cfg, "projects", "-repo", id),
+    fileHistory: path.join(cfg, "file-history", id),
+  };
+  fs.mkdirSync(path.dirname(files.transcript), { recursive: true });
+  fs.writeFileSync(files.transcript, body);
+  return files;
+}
+
+test("retentionPlan: unkept copies past the age go, then the oldest unkept until the size fits; kept copies never", () => {
+  const now = Date.UTC(2026, 11, 5);
+  const day = 86_400_000;
+  const rows = [
+    { key: "claude/a/old-unkept", bytes: 100, copiedAt: new Date(now - 120 * day).toISOString() },
+    { key: "claude/a/old-pinned", bytes: 100, copiedAt: new Date(now - 200 * day).toISOString() },
+    { key: "claude/a/mid-unkept", bytes: 100, copiedAt: new Date(now - 20 * day).toISOString() },
+    { key: "claude/a/new-unkept", bytes: 100, copiedAt: new Date(now - 1 * day).toISOString() },
+  ];
+  const keptKeys = new Set(["claude/a/old-pinned"]);
+  assert.deepEqual(retentionPlan(rows, keptKeys, { maxAgeDays: 90, maxBytes: null }, now), ["claude/a/old-unkept"]);
+  assert.deepEqual(retentionPlan(rows, keptKeys, { maxAgeDays: 90, maxBytes: 200 }, now), ["claude/a/old-unkept", "claude/a/mid-unkept"], "oldest first until 200 bytes fit");
+  assert.deepEqual(retentionPlan(rows, keptKeys, { maxAgeDays: null, maxBytes: 50 }, now), ["claude/a/old-unkept", "claude/a/mid-unkept", "claude/a/new-unkept"], "a kept copy stays even over the cap");
+  assert.deepEqual(retentionPlan(rows, keptKeys, { maxAgeDays: null, maxBytes: null }, now), []);
+});
+
+test("vaultRetention: library.json's numbers, off as null, else the default", () => {
+  assert.deepEqual(DEFAULT_VAULT_RETENTION, { maxAgeDays: 90, maxBytes: null });
+  assert.deepEqual(vaultRetention({}), DEFAULT_VAULT_RETENTION);
+  assert.deepEqual(vaultRetention({ vaultMaxAgeDays: 30, vaultMaxBytes: 1_000_000 }), { maxAgeDays: 30, maxBytes: 1_000_000 });
+  assert.deepEqual(vaultRetention({ vaultMaxAgeDays: null, vaultMaxBytes: null }), { maxAgeDays: null, maxBytes: null });
+  assert.deepEqual(vaultRetention({ vaultMaxAgeDays: -3, vaultMaxBytes: "x" }), DEFAULT_VAULT_RETENTION, "a bad value falls back");
+});
+
+test("vaultPrune removes the planned copies only; the originals stay; a kept copy still restores", { skip }, async () => {
+  const root = tmp();
+  const cfg = path.join(root, "cfg");
+  const store = await Store.open(storeFile(root));
+  try {
+    const keep = sessionFiles(cfg, "1111-keep", '{"type":"user","n":1}\n');
+    const drop = sessionFiles(cfg, "2222-drop", '{"type":"user","n":2}\n');
+    vaultCopy(store, root, "claude/work/1111-keep", keep);
+    vaultCopy(store, root, "claude/work/2222-drop", drop);
+    store.db.run("UPDATE vault SET copied_at = ? WHERE key = ?", "2026-01-01T00:00:00.000Z", "claude/work/2222-drop");
+    store.db.run("UPDATE vault SET copied_at = ? WHERE key = ?", "2026-01-01T00:00:00.000Z", "claude/work/1111-keep");
+    updateLibrary(store, "claude/work/1111-keep", { pinned: true });
+    const r = vaultPrune(store, root, { maxAgeDays: 90, maxBytes: null }, Date.UTC(2026, 11, 5));
+    assert.deepEqual(r.removed, ["claude/work/2222-drop"]);
+    assert.ok(r.bytes > 0);
+    assert.equal(vaultEntry(store, "claude/work/2222-drop"), null);
+    assert.ok(!fs.existsSync(vaultDir(root, "claude/work/2222-drop")), "the copy's folder is gone");
+    assert.ok(fs.existsSync(drop.transcript), "the provider's own transcript is never touched");
+    // The kept copy still restores, its hash intact.
+    fs.rmSync(keep.transcript);
+    vaultRestore(store, "claude/work/1111-keep", keep);
+    assert.equal(fs.readFileSync(keep.transcript, "utf8"), '{"type":"user","n":1}\n');
+  } finally {
+    store.close();
+  }
+});
+
+test("vaultClear: one account's copies, or all of them; transcripts stay", { skip }, async () => {
+  const root = tmp();
+  const store = await Store.open(storeFile(root));
+  try {
+    const a = sessionFiles(path.join(root, "cfg-work"), "3333-a", "a\n");
+    const b = sessionFiles(path.join(root, "cfg-home"), "4444-b", "b\n");
+    const c = sessionFiles(path.join(root, "cfg-cx"), "5555-c", "c\n");
+    vaultCopy(store, root, "claude/work/3333-a", a);
+    vaultCopy(store, root, "claude/home/4444-b", b);
+    vaultCopy(store, root, "codex/work/5555-c", c);
+    // An interrupted copy left behind under the account is removed with it.
+    fs.mkdirSync(`${vaultDir(root, "claude/work/3333-a")}.tmp-99`, { recursive: true });
+
+    const one = vaultClear(store, root, { provider: "claude", account: "work" });
+    assert.deepEqual(one.removed, ["claude/work/3333-a"]);
+    assert.ok(!fs.existsSync(path.join(root, "vault", "claude", "work")), "the account's vault folder is gone");
+    assert.ok(vaultEntry(store, "claude/home/4444-b") && vaultEntry(store, "codex/work/5555-c"), "other accounts and providers keep theirs");
+    assert.ok(fs.existsSync(a.transcript));
+    assert.throws(() => vaultClear(store, root, { provider: "claude", account: "../x" }), /bad account/);
+
+    const all = vaultClear(store, root, "all");
+    assert.deepEqual(all.removed.sort(), ["claude/home/4444-b", "codex/work/5555-c"]);
+    assert.equal(vaultBytes(store), 0);
+    assert.ok(!fs.existsSync(path.join(root, "vault")));
+    assert.ok(fs.existsSync(b.transcript) && fs.existsSync(c.transcript));
+    assert.deepEqual(vaultClear(store, root, "all").removed, [], "nothing left: a no-op");
+  } finally {
+    store.close();
+  }
+});
+
 test("libraryRound: open PR → auto-kept and vaulted; merged > 24 h → archived once; an unarchive sticks", { skip }, async () => {
   const { execFileSync, spawnSync } = await import("node:child_process");
   const home = fs.realpathSync(tmp());
@@ -146,12 +240,12 @@ test("libraryRound: open PR → auto-kept and vaulted; merged > 24 h → archive
   };
 
   fs.writeFileSync(path.join(home, "pr-cache.json"), JSON.stringify(pr("OPEN", new Date().toISOString())));
-  assert.deepEqual(round(), { autoKept: 1, released: 0, archived: 0, copied: 1 });
+  assert.deepEqual(round(), { autoKept: 1, released: 0, archived: 0, copied: 1, pruned: 0 });
   assert.ok(fs.existsSync(path.join(home, "vault", "claude", "work", "8888-round", "transcript.jsonl")));
-  assert.deepEqual(round(), { autoKept: 0, released: 0, archived: 0, copied: 0 }, "unchanged transcript: nothing to copy");
+  assert.deepEqual(round(), { autoKept: 0, released: 0, archived: 0, copied: 0, pruned: 0 }, "unchanged transcript: nothing to copy");
 
   fs.writeFileSync(path.join(home, "pr-cache.json"), JSON.stringify(pr("MERGED", new Date(Date.now() - 2 * 86_400_000).toISOString())));
-  assert.deepEqual(round(), { autoKept: 0, released: 1, archived: 1, copied: 0 });
+  assert.deepEqual(round(), { autoKept: 0, released: 1, archived: 1, copied: 0, pruned: 0 }, "a released copy is younger than the cap");
   assert.equal((await entry())!.archived, true);
 
   const st = await Store.open(storeFile(home));
@@ -175,6 +269,14 @@ test("libraryRound: open PR → auto-kept and vaulted; merged > 24 h → archive
   assert.deepEqual(e.pr, { number: 7, lifecycle: "MERGED" });
   assert.equal(e.kept.state, "kept");
   assert.equal(e.cwd, repo);
+
+  // Released and older than the cap: the round prunes the copy; the transcript stays.
+  const st2 = await Store.open(storeFile(home));
+  st2.db.run("UPDATE vault SET copied_at = ? WHERE key = ?", new Date(Date.now() - 100 * 86_400_000).toISOString(), KEY8);
+  st2.close();
+  assert.equal(round().pruned, 1);
+  assert.ok(!fs.existsSync(path.join(home, "vault", "claude", "work", "8888-round")));
+  assert.ok(fs.existsSync(path.join(cfg, "projects", "-repo", "8888-round.jsonl")));
 });
 
 // A pinned session older than the 50 newest of its account keeps its own summary and folder (audit #70).

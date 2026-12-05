@@ -4,6 +4,7 @@ import * as ipc from "../../../ipc.js";
 import { Button } from "../../../ui/Button.js";
 import { SettingGroup, SettingRow } from "../../../ui/Setting.js";
 import { useAS } from "../../../vm/store.js";
+import { clearViewCaches } from "../../../vm/view-caches.js";
 import { useRun } from "./prefs.js";
 
 /** The manifest's privacy classes, most private first (privacy roadmap, class table). */
@@ -17,6 +18,23 @@ const CLASSES: { id: string; key: TKey }[] = [
 /** "activity 3, hook-events 1": store names stay as the manifest names them. */
 function perStore(entries: [string, number][]): string {
   return entries.map(([name, count]) => t("settings.privacy.storeCount", { name, count })).join(", ");
+}
+
+/** The window's own cache of what it last read (snapshots, slow cache): cleared
+ *  here on demand, and on sign-out (stores roadmap 2.2). */
+function CachedViewRow() {
+  const s = useAS();
+  function clear() {
+    const n = clearViewCaches();
+    s.toast({ text: n > 0 ? tp("settings.privacy.cacheCleared", n) : t("settings.privacy.cacheEmpty"), tone: "ok" });
+  }
+  return (
+    <SettingRow title={t("settings.privacy.cache")} detail={t("settings.privacy.cacheDetail")}>
+      <Button size="sm" onClick={clear}>
+        {t("settings.privacy.cacheClear")}
+      </Button>
+    </SettingRow>
+  );
 }
 
 /** Settings › General › Stored data (privacy roadmap 4.2): what `privacy status`
@@ -54,6 +72,7 @@ export function StoredDataGroup() {
     return (
       <SettingGroup title={t("settings.privacy.title")} detail={t("settings.privacy.detail")}>
         <SettingRow title={t("settings.privacy.classes")} detail={status === null ? t("settings.privacy.reading") : t("settings.privacy.notRead")} />
+        <CachedViewRow />
       </SettingGroup>
     );
   }
@@ -103,6 +122,7 @@ export function StoredDataGroup() {
           </Button>
         )}
       </SettingRow>
+      <CachedViewRow />
     </SettingGroup>
   );
 }

@@ -143,7 +143,19 @@ export async function cachedLatest(id: string, lookup: () => Promise<string | nu
   return value;
 }
 
-/** Tests only. */
+/** Drop the cache, this window's copy and the shared entry (sign-out, Settings › Stored data). True when a shared entry was there. */
+export function clearSlowCache(): boolean {
+  let had = false;
+  try {
+    had = localStorage.getItem(SHARED_KEY) !== null;
+  } catch {
+    /* no storage */
+  }
+  resetSlowCache();
+  return had;
+}
+
+/** Tests, and clearSlowCache. */
 export function resetSlowCache(): void {
   tooling = null;
   doctor = null;
