@@ -277,6 +277,13 @@ Requires E1 = yes and 0.2 showing demand.
       `answers` value, a file mode wider than D4.
       verify: one fixture per check; no file changes; 5,000 entries within
       the 0.5 limit.
+- [ ] **1.9 A start that asks before it files** (round `-h`): `agent-space init
+      --interview` prints the questions an agent asks before it proposes zones and an
+      index file for a new Space (who, what work, which projects), and writes nothing
+      until the person confirms the proposal; the index file is the first thing an agent
+      reads, so it does not search the whole Space.
+      verify: a fixture interview yields the proposed tree and index as text; nothing is
+      written before the confirmation; `doctor` (1.8) passes on the result.
 
 ## Phase 2 — Handoff that keeps the original
 
@@ -494,6 +501,7 @@ repositories.
 | One detector package for every product | the harness package exists; until then one fixture corpus, several callers |
 | Agents opening pull requests on a team vault | 7.5 shows delivery and flags people turned into entries |
 | Feeding AC's memory lookup or `ask` | AC serves its own knowledge there first and re-measures F19 |
+| A read-only morning briefing in Nexus over mail, calendar and open sessions (round `-h`) | the owner asks for it; mail text stays under D11 (the person's own `items/`, tainted) |
 
 ## Kill register
 
