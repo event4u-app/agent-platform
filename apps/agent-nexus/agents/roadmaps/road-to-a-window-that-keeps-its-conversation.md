@@ -206,7 +206,10 @@ one control at the context chip.
 
 - A tool the agent can call to read earlier parts of its conversation ("what did
   we decide before the clear") over the timeline reader — needs a decision on the
-  reading line of ADR-001/002 first.
+  reading line of ADR-001/002 first. *Second pointer (round `-h`):* a public proxy
+  that lets the model compress old turns and fetch them back is the same idea from the
+  outside; its proxy shape (it reads all traffic, some hosts need its own certificate)
+  is not taken — the reading tool over the window's own transcript stays the form.
 - The same chain for a conversation moved to another account (`continued_from`).
 
 ## Owner decisions
