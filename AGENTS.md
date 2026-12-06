@@ -29,6 +29,23 @@ leave it lower. `tests/i18n.test.mjs` keeps every app with a GUI on this setup.
 What the lint cannot see is text built in a `.ts` file; that part of the rule is
 on the author.
 
+## External sources
+
+A tracked file never carries a readable link to an external source that an
+idea came from (a reference repository, a competitor's organisation). Where the
+link has to stay, store it as an `ENC1:` token:
+
+```bash
+printf '%s' '<link>' | node scripts/link-crypto.mjs encrypt
+node scripts/link-crypto.mjs decrypt --value '<token>'
+```
+
+The key is `secrets.link_encryption_key`, read from the gitignored
+`.agent-settings.yml` of the project, then `~/.event4u/agent-config/agent-settings.yml`
+(no leading dot), then `EVENT4U_LINK_KEY`. The script runs on plain Node and
+reads and writes the same tokens as agent-config's `link_crypto.ts`, which needs
+`tsx` and does not run from this root.
+
 ## Git
 
 - Commit and push only when asked, in the turn it is asked.
