@@ -18,6 +18,8 @@ import type { RequestStore, SwitchRequest } from "./requests.js";
 import type { DecideArgs, RequestArgs } from "./ops.js";
 import type { MoveHow } from "./requests.js";
 import { forSession, requestView } from "./summary.js";
+import { redactSecrets } from "../activity.js";
+import { redactForWrite } from "../vendor/secret-guard/index.js";
 
 export const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
 
@@ -31,6 +33,41 @@ export interface McpDeps {
   request: (store: RequestStore, a: RequestArgs) => { request: SwitchRequest; created: boolean };
   decide: (store: RequestStore, a: DecideArgs) => { request: SwitchRequest; applied: boolean };
   now?: () => number;
+}
+
+/** The longest `outcome.detail` that leaves over MCP. */
+export const DETAIL_MAX_CHARS = 4000;
+const WITHHELD = "[withheld: the credential check is not working]";
+
+/**
+ * A request as it leaves over MCP: an outcome's detail can hold a child
+ * command's output (and an older build stored it unredacted), so every
+ * credential is masked — the activity log's patterns and the store guard's —
+ * and it is cut to {@link DETAIL_MAX_CHARS}. It stays a string (link contract 1).
+ * When the guard itself fails the detail is withheld, never sent unchecked.
+ */
+function capped<T extends Pick<SwitchRequest, "outcome">>(r: T): T {
+  if (!r.outcome) return r;
+  let clean: string;
+  try {
+    clean = redactForWrite("mcp-answer", redactSecrets(r.outcome.detail)).text;
+  } catch {
+    clean = WITHHELD;
+  }
+  return { ...r, outcome: { ...r.outcome, detail: clean.length > DETAIL_MAX_CHARS ? clean.slice(0, DETAIL_MAX_CHARS) : clean } };
+}
+
+/**
+ * Why the calling session may not decide `r`, or null when it may: a request
+ * is the caller's own when it is on the caller's account and, when it names a
+ * session and the caller's session is known, on that session. An unknown
+ * caller owns nothing. The rest stays for the person in the app.
+ */
+export function notMine(r: Pick<SwitchRequest, "id" | "account" | "session">, me: { account: string | null; session: string | null }): string | null {
+  if (!me.account) return `switch request ${r.id}: this session's account is unknown, so it decides no request here; the person decides in Agent Switch.`;
+  if (r.account !== me.account) return `switch request ${r.id} is not this account's (${r.account}); the person decides it in Agent Switch.`;
+  if (r.session && me.session && r.session !== me.session) return `switch request ${r.id} is not this session's (${r.session}); the person decides it in Agent Switch.`;
+  return null;
 }
 
 type Json = Record<string, unknown>;
@@ -96,10 +133,10 @@ function tools(d: McpDeps): Tool[] {
         const session = opt(a, "session");
         return d
           .store()
-          .list()
+          .peekAll()
           .filter((r) => a.all === true || ["open", "approved", "executing"].includes(r.state))
           .filter(session ? forSession(session) : () => true)
-          .map((r) => requestView(r, now()));
+          .map((r) => capped(requestView(r, now())));
       },
     },
     {
@@ -109,9 +146,9 @@ function tools(d: McpDeps): Tool[] {
       inputSchema: obj({ id: str("The request id.") }, ["id"]),
       annotations: READ,
       call: (a) => {
-        const r = d.store().get(need(a, "id"));
-        if (!r) throw new Error(`no switch request ${String(a.id)}`);
-        return requestView(r, now());
+        const r = d.store().peek(need(a, "id"));
+        if (!r) throw new Error(`no switch request ${String(a.id).slice(0, 64)}`);
+        return capped(requestView(r, now()));
       },
     },
     {
@@ -130,7 +167,8 @@ function tools(d: McpDeps): Tool[] {
           account = me.account ?? undefined;
           if (!account) throw new Error("this session's account is unknown — pass session or account");
         }
-        return d.request(d.store(), { session, account, raisedBy: "ac" });
+        const out = d.request(d.store(), { session, account, raisedBy: "ac" });
+        return { ...out, request: capped(out.request) };
       },
     },
     {
@@ -148,14 +186,21 @@ function tools(d: McpDeps): Tool[] {
         ["id", "decision"],
       ),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-      call: (a, client) =>
-        d.decide(d.store(), {
-          id: need(a, "id"),
+      call: (a, client) => {
+        const id = need(a, "id");
+        const r = d.store().peek(id);
+        if (!r) throw new Error(`no switch request ${id.slice(0, 64)}`);
+        const no = notMine(r, d.whoami());
+        if (no) throw new Error(no);
+        const out = d.decide(d.store(), {
+          id,
           decision: need(a, "decision") as DecideArgs["decision"],
           target: opt(a, "target"),
           how: opt(a, "how") as MoveHow | undefined,
           by: `ac:${client}`,
-        }),
+        });
+        return { ...out, request: capped(out.request) };
+      },
     },
   ];
 }
