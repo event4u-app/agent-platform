@@ -281,7 +281,8 @@ the platform already has.
 |---|---|
 | A shared worktree module in `packages/` | AC joins the workspace (`road-to-agent-config-in-the-platform` 6.5) and Nexus imports AC's classifier |
 | A small stable number per tree for ports and databases | boots-ready's recipe asks for one |
-| Remote and multi-repository tasks | platform O6 and a measured need |
+| Remote tasks | platform O6 and a measured need |
+| ~~Multi-repository tasks~~ — **moved 2026-12-06** to [`road-to-projects-that-know-their-repositories`](road-to-projects-that-know-their-repositories.md) J8 (one tree per reached repository, this file's shape), J9 and J11 (Git and Ship per checkout); ADR-012 unchanged | the owner asked for it (round `inbox-2026-12-g`) |
 | Worktrunk interoperability | a user of both asks |
 
 ## Not taken, with the reason
@@ -346,3 +347,8 @@ Recommendation: 3.
   OQ-S5 (tiers), harness 2.7 and D4 (push).
 - **Recurrence:** first arrival of this subject in an inbox round; the AC side
   has history (ADR-005, ADR-229, ADR-295, two archived cleanup roadmaps).
+- **Handed on (2026-12-06, round `inbox-2026-12-g`):** the multi-repository half of the
+  Deferred row → `road-to-projects-that-know-their-repositories` (tree sets J8, per-checkout
+  Git J9, multi-repository Ship J11 — same shape, same ADR-012 decisions applied per
+  repository). This file's open steps are unchanged; that roadmap's multi-repository Ship (its 4.3)
+  waits for 3.4 here (the push passes the harness), so the gate applies per repository.
