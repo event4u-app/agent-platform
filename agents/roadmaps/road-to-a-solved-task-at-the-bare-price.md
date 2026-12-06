@@ -13,7 +13,10 @@ tree_pin: 8b75cc0b1
 > können? … Was lassen die sich bezahlen?"; "Loope dort auch wieder 3 mal, bis
 > zur finalen Roadmap"; "das erwähnte intent repo … gehört aber nicht zu
 > augment, wie es aussieht". 2026-12-02: "Können wir noch andere Dinge von
-> github.com/augmentcode für uns nutzen?"
+> [link¹] für uns nutzen?"
+>
+> ¹ `ENC1:K2QbFjmx+kNH0p+wGNfC+t+n+zhPxRDF0/8oH+EMKP1BB/o6WWR1/VyFWTDoGjX62ckKgUFIgh1FTwI82GU/podJhgURBHxqG0EDc9GeCXV2bXeW/QreruKdHS6vtA==`
+> — read with `node scripts/link-crypto.mjs decrypt --value '<token>'`.
 >
 > **Second source:** `agents/tmp.old/inbox-2026-12-c/x/` (2026-12-02): the
 > augmentcode-org scan (`annex-1.md`), the claim-check annex with two corrected
