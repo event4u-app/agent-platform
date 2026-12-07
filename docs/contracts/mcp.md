@@ -100,7 +100,7 @@ yet: see Known deviations.
 
 ### Switches and cap (Agent Nexus)
 
-`agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions] [--read-only] [--scope <folder>]`
+`agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions,catalog] [--read-only] [--scope <folder>]`
 (steps 7.1, 7.2). The switches are chosen at registration and fixed for the
 server's life:
 
@@ -110,10 +110,13 @@ server's life:
   recommendation 2), so a server without switches offers exactly what it
   offered before the switches existed. A new entry (step 9.1) names its tier.
 - **`--groups`** — `link` (the link contract's tools and `ship_plan`; the
-  default) and `sessions` (the read group, step 7.3).
+  default), `sessions` (the read group, step 7.3) and `catalog` (§ Catalog and
+  proposals, steps 7.4 and 7.5).
 - **`--read-only`** — only tools with `readOnlyHint: true`.
 - **`--scope <folder>`** — the read group sees only sessions whose folder lies
-  inside it; a session with no known folder is outside.
+  inside it; a session with no known folder is outside. Both sides are compared
+  by their real paths (links and junctions resolved; without case on Windows),
+  so a folder inside by name that links out is outside.
 
 **The cap** is the person's setting in `<state folder>/mcp.json`
 (`{ "v": 1, "cap": N }`), written only by `agent-nexus mcp cap 0|1|2|3|off`.
@@ -129,37 +132,102 @@ sentence naming the switch or the cap (`switch_request needs tier 1; the MCP cap
 in Agent Nexus is 0 (agent-nexus mcp cap).`). `switch_decide` needs tier 2 to
 approve and tier 1 to decline or snooze, so it is listed from tier 1.
 
+**Own scope.** `switch_decide` decides only the calling session's own
+requests: on its account (`session_whoami`) and, when the request names a
+session and the caller's is known, on that session. Any other request — and
+every request when the caller's account is unknown — is refused with
+`isError: true` and stays for the person in the app.
+
+**Reads change nothing.** A tier-0 tool writes no store: an expired switch
+request is answered as expired without being rewritten, and `needs_list` leaves
+a dead chat's pending file for the CLI and the app to sweep.
+
+**What leaves.** `ship_plan` strips `user:token@` and any query or fragment
+from every URL in its answer. A switch request's `outcome.detail` (a child
+command's last line) stays a string (link contract 1) but is masked and cut to
+4,000 characters like a foreign field; every foreign field is masked with the
+store guard's patterns, and withheld when the guard does not work.
+
+**Agent Switch too.** Agent Switch has no switches and no cap, but its
+`switch_decide`, `switch_list`, `switch_status` and `switch_request` follow
+the three paragraphs above: own scope only, reads that write nothing, and
+`outcome.detail` masked and cut to 4,000 characters. In both products a request
+id names a file in the requests folder only (`[A-Za-z0-9_-]`, at most 64
+characters); any other id is answered as an unknown request.
+
 `agent-nexus mcp status [--json]` shows the cap, the switches of the servers
 that called in the last 24 hours (read from their audit lines; a server with
 no call yet is not seen) and that day's counts.
 
+### Catalog and proposals (Agent Nexus)
+
+**Catalog (7.4).** `nexus_find` searches the read verbs by words and returns
+each one's name, tier, one line and argument schema; `nexus_read` calls one by
+its exact name with its arguments and answers `{ name, result }`, the result as
+the tool itself returns it (foreign fields stay marked). Its dispatch table is
+built only from tools at tier 0 with `readOnlyHint: true` and
+`destructiveHint: false`, looked up by the exact name — no case folding, no
+trimming — so no writing, acting or never-class tool is reachable through it by
+any spelling. It never widens the door: a verb of a group the server does not
+serve is refused, and the read tools apply `--scope` themselves. Besides the
+main read tools the catalog holds `mcp_status` (the cap, recent servers and
+counts; no arguments or answers), which is not a main tool.
+
+**Proposals (7.5).** `nexus_propose` (tier 1) records a proposal and does
+nothing else: `kind: "start"` with `cwd` (an absolute folder inside `--scope`),
+`account` (optional, `provider/name`) and `prompt`, or `kind: "message"` with
+`session` (a session inside `--scope`) and `text`. The text is the caller's:
+at most 4,000 characters (refused, never cut), no control characters, and a
+credential refuses the proposal (the store guard). At most 20 wait at once. It
+appears under "Needs you" (`needs`, `needs --json`: kind `proposal`, `origin:
+"mcp"`, `client` = the caller's `clientInfo.name`, which the client chooses —
+never proof of who it is; `proposal` carries the id and what is proposed: a
+start's `cwd`, `account` (null: the default) and `text`, a message's `session`
+and `text`). The person decides in the app (the item's Accept or Decline under
+"Needs you", which runs `needs accept|decline <id> --json`; no "always") or in
+the CLI (`agent-nexus needs accept|decline <id>`); accept runs the ordinary path once — a start as `host
+start` with the prompt, a message as `send` (a chat's turn is labelled input
+mode `mcp`; a hosted terminal carries no label, as with `send`) — and records
+the outcome; decline runs nothing. No MCP tool decides a proposal
+(`proposal_decide` is in the never class). The caller polls `proposal_get`:
+`pending`, `accepted` (with `outcome`), `declined` or `expired` — a proposal
+nobody answered in 24 hours expires and is never carried out. Store: Agent
+Nexus `<state folder>/mcp/proposals/<id>.json` (store `mcp-proposals`), pruned
+seven days after it was answered or expired.
+
 ### Tool register *(read by the test)*
 
 Every tool a product server offers has a row; a served tool without a row, or a
-`never` row that is served, turns the test red.
+`never` row that is served, turns the test red. The group is the one a tool is
+counted in for the 12-tool budget (§ Budgets).
 
-| Tool | Tier | Server | Note |
-|---|---|---|---|
-| `link_status` | 0 | nexus, switch | link contract 1 |
-| `limits_get` | 0 | nexus, switch | link contract 1; no network |
-| `session_whoami` | 0 | nexus, switch | link contract 1 |
-| `switch_list` | 0 | nexus, switch | link contract 1 |
-| `switch_status` | 0 | nexus, switch | link contract 1 |
-| `ship_plan` | 0 | nexus | ADR-012 decision 10: a plan only |
-| `switch_request` | 1 | nexus, switch | link contract 1; opens a request, moves nothing |
-| `switch_decide` | 2 | nexus, switch | link contract 1; an approval makes the product move the session (see the audit below) |
-| `sessions_list` | 0 | nexus | read group (7.3); titles are foreign |
-| `session_get` | 0 | nexus | read group (7.3); title is foreign |
-| `needs_list` | 0 | nexus | read group (7.3); who, what, detail are foreign; reading marks nothing read |
-| `history_list` | 0 | nexus | read group (7.3); a page of history, all text foreign, no tool input |
-| `approval_answer` | never | — | answering an agent's permission prompt |
-| `account_add` | never | — | accounts |
-| `account_remove` | never | — | accounts |
-| `product_uninstall` | never | — | uninstall |
-| `mail_send` | never | — | mail |
-| `remote_set` | never | — | remote settings |
-| `tier_set` | never | — | tier settings |
-| `ship_act` | never | — | repository handover |
+| Tool | Tier | Group | Server | Note |
+|---|---|---|---|---|
+| `link_status` | 0 | `link` | nexus, switch | link contract 1 |
+| `limits_get` | 0 | `link` | nexus, switch | link contract 1; no network |
+| `session_whoami` | 0 | `link` | nexus, switch | link contract 1 |
+| `switch_list` | 0 | `link` | nexus, switch | link contract 1 |
+| `switch_status` | 0 | `link` | nexus, switch | link contract 1 |
+| `ship_plan` | 0 | `link` | nexus | ADR-012 decision 10: a plan only |
+| `switch_request` | 1 | `link` | nexus, switch | link contract 1; opens a request, moves nothing |
+| `switch_decide` | 2 | `link` | nexus, switch | link contract 1; an approval makes the product move the session (see the audit below); both decide only the caller's own requests |
+| `sessions_list` | 0 | `sessions` | nexus | read group (7.3); titles are foreign |
+| `session_get` | 0 | `sessions` | nexus | read group (7.3); title is foreign |
+| `needs_list` | 0 | `sessions` | nexus | read group (7.3); who, what, detail are foreign; reading marks nothing read |
+| `history_list` | 0 | `sessions` | nexus | read group (7.3); a page of history, all text foreign, no tool input |
+| `nexus_find` | 0 | `catalog` | nexus | catalog (7.4): searches the read verbs `nexus_read` calls |
+| `nexus_read` | 0 | `catalog` | nexus | catalog (7.4): calls one read verb by its exact name; reaches no writing tool |
+| `nexus_propose` | 1 | `catalog` | nexus | proposals (7.5): records a start or a message the person accepts or declines; moves nothing |
+| `proposal_get` | 0 | `catalog` | nexus | proposals (7.5): the receipt |
+| `approval_answer` | never | — | — | answering an agent's permission prompt |
+| `account_add` | never | — | — | accounts |
+| `account_remove` | never | — | — | accounts |
+| `product_uninstall` | never | — | — | uninstall |
+| `mail_send` | never | — | — | mail |
+| `remote_set` | never | — | — | remote settings |
+| `tier_set` | never | — | — | tier settings |
+| `ship_act` | never | — | — | repository handover |
+| `proposal_decide` | never | — | — | deciding a proposal is the person's (7.5) |
 
 agent-config's tools are not in this register; see Known deviations.
 
@@ -216,12 +284,13 @@ and the 16 KiB per answer.
 
 | Budget | Limit | Today |
 |---|---|---|
-| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4; Switch 7 (one group) |
-| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 7,807 (`--groups link,sessions`); Switch 4,419 bytes |
-| `initialize` instructions | ≤ 1,024 bytes | Nexus 505 (no switches), 635 (with `sessions`); Switch 508 bytes |
+| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4, catalog 4; Switch 7 (one group) |
+| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 9,952 (`--groups link,sessions,catalog`); Switch 4,419 bytes |
+| `initialize` instructions | ≤ 1,024 bytes | Nexus 505 (no switches), 809 (every group); Switch 508 bytes |
 
-The test asks Nexus once with no switches and once with every group, so the
-whole `tools/list` of the widest door counts against the 12 and the bytes. The token figures are bytes ÷ 4; step 6.4 replaces them
+The test asks Nexus once with no switches and once with every group: each
+group of the widest door counts against the 12 (by the register's Group
+column) and its whole `tools/list` against the bytes. The token figures are bytes ÷ 4; step 6.4 replaces them
 with agent-config's measuring method per host class.
 
 ## Protocol versions *(read by the test)*
@@ -246,11 +315,11 @@ rule and the verb list, all four annotations present and consistent with the
 register's tier, no `never` tool served, the answer shape of every tier-0
 tool, every foreign field in those answers, stdout carrying only JSON-RPC, no
 network connection, and the budgets. Nexus is asked twice: without switches
-and with `--groups link,sessions`, over a state folder holding one seeded
+and with `--groups link,sessions,catalog`, over a state folder holding one seeded
 session whose title and answer are longer than a field may hold. A fixture
 server (`tests/contract/fixtures/mcp-fixture-server.mjs`) plants each fault
 once — a missing hint, a read-only destructive tool, a bad name, a log line on
-stdout, an uncapped foreign field — and the test requires the check to fail on
+stdout, an uncapped foreign field, 13 tools in one group — and the test requires the check to fail on
 each.
 
 agent-config's server is skipped with its reason: it runs only under its own
@@ -264,12 +333,18 @@ changing it waits for agent-config's writer freeze (OQ-S8).
 |---|---|---|
 | No tier switch and no cap setting: the server offers all its tools, so `switch_decide` (tier 2) is served in a setup that chose no tier 2 | Switch | not planned: Phase 7 is Nexus only (a Switch-only install gets no new MCP surface, AC9) |
 | No audit line per call (S-D13) | Switch | as above |
+| `ship_plan` is not served | Switch | as above |
 | agent-config's 40 tools mostly put the verb first (`list_skills`, `run_tests`, `suggest_skill_for_task`), and are more than 12 main tools in one group | agent-config | after the writer freeze (OQ-S8). Renaming them renames published tools (R10): per the roadmap's stop rule this needs the owner's answer before any step plans it |
 | agent-config's server is not run by the conformance test | agent-config | after the writer freeze (OQ-S8) |
 | agent-config recognises only `command: "agent-switch"` as its link entry (`isLinkEntry` in `src/scripts/_lib/mcp_bridge.ts`), so a Nexus entry under the same key is written but never removed on `disabled` | agent-config | after the writer freeze (OQ-S8) |
 
 Fixed in Nexus by steps 7.1, 7.2 and 7.6: the switches, the cap and the audit
 line (§ Switches and cap, § Caps and foreign text).
+
+Fixed in Switch after the review of the MCP door: `switch_decide` decided any
+request, `switch_list`/`switch_status` rewrote expired requests on read and
+returned `outcome.detail` unmasked, and a request id could name a file outside
+the requests folder (§ Switches and cap, "Agent Switch too").
 
 Fixed with this page: the read-only tools of Nexus and Switch carried only
 `readOnlyHint` and `openWorldHint`; they now carry `destructiveHint: false` and

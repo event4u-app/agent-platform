@@ -19,7 +19,7 @@ the enforcement and test it against this table (7.4, 8.4).
 | **H** hosted | A session Agent Nexus hosts in tmux; the terminal is a view, closing it does not end the session | `host start`, terminal-sync of a typed `claude` | a tmux pane Nexus owns |
 | **C** chat | The app's chat view over `agent-nexus bridge` (ADR-009); ends with its window (OQ-S4: never otherwise) | `bridge --new`, `bridge <session>`, `view <session> chat` | a child of the bridge process |
 | **T** terminal-typed | The provider's own UI in a terminal Nexus does not host | `run` (without `--tmux`), a `claude`/`codex` typed with terminal-sync off | the person's terminal |
-| **P** headless | One prompt, no UI, a result on stdout | no Nexus verb today; `exec -- -p` passes through and is in the Kill register for this purpose | planned: `nexus -p` over the bridge (S-D4, Phase 4) |
+| **P** headless | One prompt, no UI, a result on stdout | `run -p <prompt\|-> [account] [-c\|-r <session>] [--output-format text\|json\|stream-json] [--idempotency-key K]` (Phase 4; session.md § Headless) | the short name waits for OQ-S1 |
 | — | The verb acts on no session (accounts, settings, the app) | | |
 
 ## Tiers
@@ -55,6 +55,11 @@ tiers bound what a door offers, not what a process on the machine can do.
 | Nexus | `session_get` | read | H C T | 0 (foreign text) | Read group (7.3): one session |
 | Nexus | `needs_list` | read | H C | 0 (foreign text) | Read group (7.3): `needs` without marking anything read |
 | Nexus | `history_list` | read | H C | 0 (foreign text) | Read group (7.3): a `timeline` page without tool input; Claude only for now |
+| Nexus | `nexus_find` | read | — | 0 | Catalog (7.4): searches the read verbs `nexus_read` calls |
+| Nexus | `nexus_read` | read | H C T | 0 (foreign text) | Catalog (7.4): calls one tier-0 read verb by its exact name; its table holds no writing tool |
+| Nexus | `mcp_status` (catalog only) | read | — | 0 | Catalog (7.4): `mcp status`, not a main tool |
+| Nexus | `nexus_propose` | write, additive | H C | 1 | Proposals (7.5): records a start or a message; nothing happens until the owner accepts |
+| Nexus | `proposal_get` | read | — | 0 | Proposals (7.5): the receipt (pending, accepted, declined, expired) |
 | agent-config | `chat_history_read`, `conformance_check`, `council_estimate`, `doctor_report`, `graph_area`, `graph_dead`, `graph_estate`, `graph_map_status`, `graph_node`, `graph_path`, `graph_query`, `graph_tests_for`, `lint_skills`, `list_commands`, `list_rules`, `list_skills`, `memory_get`, `memory_lookup`, `memory_status`, `read_resource_body`, `suggest_skill_for_task`, `telemetry_report` | read | — | 0 | `side_effect: ro` |
 | agent-config | `graph_impact` | write (`shell`), idempotent | — | 0 | It runs git read-only over a diff; its annotation says shell. agent-config decides (OQ-S8). |
 | agent-config | `chat_history_append`, `memory_signal` | write, additive | — | 2 | Appends to the project the server runs in |
@@ -79,6 +84,7 @@ command and no new MCP tool (non-goal; AC9).
 |---|---|---|---|---|---|
 | `run` | — | yes | T, H with `--tmux` | 2 (own children), 3 | Starts a session; over MCP only as `session_start` (8.1), never as a raw `run` |
 | `run -c\|-r [<session>]` (Phase 2, in progress) | — | — | T, H with `--tmux` | 1 propose, 2, 3 | The resume of S-D6; `last` and `-c` only at the keyboard (S-D5), never for voice, the door or MCP |
+| `run -p <prompt\|-> [-c\|-r <session>]` (Phase 4) | yes (`--output-format json\|stream-json`) | — | P | 1 propose, 2, 3 | One headless turn; approvals denied and reported; `-c` only at the keyboard (S-D5); over MCP only as `session_start` (8.1) |
 | `host start` | — | — | H | 1 propose, 2, 3 | The start path over MCP: propose by default (7.5), act at 2 for children (8.1) |
 | `host list` | yes | — | H | 0 | |
 | `host attach` | — | — | H | never | Opens a terminal window: a desktop action, no MCP meaning |
@@ -107,6 +113,7 @@ command and no new MCP tool (non-goal; AC9).
 | `ship` (without `--yes`) | yes | — | H C | 0 | Exists as `ship_plan` |
 | `needs` | yes | — | H C | 0 | |
 | `needs later\|seen` | — | — | H C | 3 | The owner's queue view; harmless but not the caller's |
+| `needs accept\|decline` | yes | — | H C | never | The owner's decision on a proposal (7.5); over MCP a caller only proposes |
 | `needs allow\|deny` | — | — | H C | never | Approvals |
 | `sessions` | yes | yes | H C T | 0 | |
 | `sessions preview` | yes | yes | H C T | 0 (foreign text) | |
@@ -187,7 +194,7 @@ not served over MCP today except through its own tools above.
 
 ## Gaps this table shows
 
-- Nexus serves 8 tools, Switch 7; no tool reads or starts a session yet (Phase 7, 8).
+- Nexus serves 8 tools by default and 16 with every group (link, sessions, catalog); no tool starts a session itself — `nexus_propose` asks the owner (Phase 8 acts).
 - `switch_decide` is the one existing tool in the approvals class; 6.5 decides.
-- There is no headless verb (P) outside `exec`; Phase 4 adds `nexus -p` over the bridge.
+- The headless verb (P) is `run -p`; it runs the tool's own headless mode (`claude -p`, `codex exec --json`) and maps its lines to the contract, not through `bridge`.
 - `send` reaches a chat (its inbox, between turns) and a hosted session (typed); a hosted session's text carries no outside-input label. `answer` takes allow-once/deny only; a question is only skipped from outside.

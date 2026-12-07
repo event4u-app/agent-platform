@@ -60,8 +60,8 @@ the app, Voice, the SSH door and MCP, with behaviour unchanged.
 
 | Operation | Today | Planned |
 |---|---|---|
-| **start** | Hosted: `host start [--prompt T]`. Chat: `bridge --new [profile] --cwd DIR`. Terminal: `run`. Headless: none. | `nexus [prompt]`, `--bg` (1.2); `nexus -p` (4.1); an idempotency key (below; 4.4) |
-| **resume** | `sessions resume <session> [--how continue\|fork\|account\|brief] --yes` (dry run without `--yes`); chat: `bridge <session>` | `-c`, `-r`, refs (2.1–2.3); a running session is attached, never started twice (2.4) |
+| **start** | Hosted: `host start [--prompt T]`. Chat: `bridge --new [profile] --cwd DIR`. Terminal: `run`. Headless: `run -p <prompt\|-> [account] [--idempotency-key K]` (below). | `nexus [prompt]`, `--bg` (1.2); the short name for `-p` waits for OQ-S1; the four-answer key for MCP (8.1) |
+| **resume** | `sessions resume <session> [--how continue\|fork\|account\|brief] --yes` (dry run without `--yes`); chat: `bridge <session>`; terminal: `run -c`, `run -r [<session>]`; headless: `run -p <prompt> -r <session>` (below) | `-c`, `-r`, refs (2.1–2.3); a running session is attached, never started twice (2.4) |
 | **send** | Chat window: the `send` / `steer` command on the bridge's stdin. From outside: `send <session> <text\|->` (below): a chat through its bridge inbox, between turns only; a hosted session typed through the input lease (`continue` does the same with a fixed text). | The SSH door, Voice and MCP through the same inbox (Phases 7, 8) |
 | **answer** | Chat window: `approve`, `deny`, `answer`. From outside (`answer <session> <id> allow\|deny [--reason]`, `needs allow\|deny`, `remote rpc` `approval.allow_once` / `approval.deny`): allow-once and deny only, through the inbox; a request older than 120 s expires. A question can only be skipped from outside. | Questions answered with their answers from outside; "always allow" stays in the app |
 | **interrupt** | Chat: `interrupt` on stdin (drops the queue; open approvals: see States) | From any door through the inbox (not built with 3.2) |
@@ -92,6 +92,76 @@ What the bridges offer today, which this answer will report:
 | `review` | refused | `review/start` | refused |
 | `set-model` | `set_model` | taken by the next turn | refused |
 | `set-mode` | `set_permission_mode`, the four modes only | taken by the next turn | refused |
+
+## Headless (`run -p`; 4.1–4.4)
+
+`agent-nexus run -p <prompt|-> [account] [-c | -r <session>] [--output-format text|json|stream-json] [--idempotency-key K] [--provider claude|codex] [--cwd DIR] [--model M] [--effort E] [--force]`
+runs one turn without a window. Code: `src/commands/headless.ts` (the command),
+`src/headless.ts` (the turn's lines, the result, the key store's rules).
+
+- **Read only in front of an account name.** `run work -p …` hands `-p` to
+  Claude as before; `run -p …` is this. `-p` takes the next word as the prompt
+  unless it is a flag (`run -p -c "go on"`); `-` reads the prompt from stdin.
+- **What runs.** Claude: `claude -p --output-format stream-json --verbose`
+  with `--session-id <minted uuid>` (a start, so the key is known before the
+  first line) or `--resume <id>`. Codex: `codex exec --json [resume <id>] -`.
+  The prompt goes in on stdin, never on the command line. The account is the one
+  named, else the one a plain start picks for the folder (its folder rules and
+  pick record). The tool keeps its default permission mode: `-p` takes no tool
+  flags after `--`, and no switch picks a mode (S-D4).
+- **Approvals.** Nobody can be asked: Claude denies every tool that needs an
+  approval and lists it in its result (`permission_denials`). Each becomes
+  `approval.requested` + `approval.resolved` `deny` on the stream and a row in
+  `denied`; the run ends `denied`. `codex exec` asks for none.
+- **Continue.** `-r <session>` (a ref, an id or a key) continues that session
+  in the folder it ran in, on its own account and tool; there is no picker, so
+  `-r` without a session is refused. `-c` is `last`, so it works at the keyboard
+  only (S-D5) and is refused from a script or with `-` as the prompt. A full key
+  opens its own profile and no other; an account after `-r` scopes the lookup.
+  A session that already runs (hosted, or in its chat window) is refused,
+  naming `send`; it is never started twice.
+
+### Output
+
+- `text`: the final answer only, on stdout; a refusal, a denial or a failure
+  also says why on stderr.
+- `json`: one object, every field always present, the same for Claude and Codex:
+
+```ts
+type PrintResult = {
+  v: 1;
+  op: "print";
+  provider: "claude" | "codex";
+  account: string | null;
+  key: string | null;                  // provider/account/sessionId
+  status: "done" | "failed" | "denied" | "refused";
+  answer: string | null;               // the final answer
+  denied: { tool: string; summary: string }[];
+  reason: string | null;               // a sentence for a person
+  code: "approval_denied" | "agent_failed" | "guard" | "duplicate_start" | "held_elsewhere" | null;
+  durationMs: number | null;
+  costUsd: number | null;              // Codex: null
+};
+```
+
+- `stream-json`: contract lines, each with `"v":1`: `bridge:"ready"` (the key;
+  a new Codex thread is `codex/<account>/new` until it is named), the prompt as
+  `turn` (`input:{mode:"remote",seen:false}`, as `send` labels outside text) and
+  a user `message`, `bridge:"session"` for a new session, the events, and
+  `bridge:"exit"` with the tool's exit code last. A refusal is one
+  `bridge:"error"` line.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | done |
+| 1 | an error: a bad argument, no such session or account, the tool failed or exited without a result |
+| 4 | done, but an approval was denied (the answer may be partial) |
+| 86 | refused before anything ran: the single-load guard, a folder rule that refuses starts, a lent account, a used idempotency key, a session held elsewhere (the single-load guard's own code) |
+
+An argument or lookup error prints `error: …` on stderr and exits 1 in every
+format; everything after the target is known answers in the chosen format.
 
 ## Commands (stdin of `agent-nexus bridge`)
 
@@ -190,9 +260,20 @@ A turn's `input` says how its text arrived when the owner did not type it
   `turn`. `agent-nexus send` into a chat sets `{mode:"remote", seen:false}`: the
   CLI cannot show that a person typed it (any process with a shell can run it),
   so it is outside input and never the owner's words, and it never claims the
-  window typed it. A Codex `steer` into a running turn does not carry it (the
+  window typed it. `packages/agent-sdk` labels every message it sends the same
+  way unless its caller declares another outside label; it never sends one
+  unlabelled. A Codex `steer` into a running turn does not carry it (the
   agent's `turn/steer` has no field for it). Text typed into a **hosted**
   session reaches a terminal program as keystrokes and carries no `input`.
+- **Live only.** The label exists on the bridge's stream and nowhere else: the
+  agent's transcript records every message the bridge sent as an ordinary user
+  prompt, and Nexus keeps no record of its own (the approvals record holds no
+  turn). History (`timeline --json`, a reopened chat) is rebuilt from the
+  transcript, so a message sent from outside reads as typed there and loses the
+  "sent from outside" mark it had live. The quote check is not weakened by it:
+  it reads only the bridge's own stream, where a Claude bridge writes no history
+  and a Codex or ACP bridge counts a replayed turn it did not send in this run as
+  echoed, never as the owner's words.
 - **Planned:** Voice, the SSH door and MCP set their own mode through the same
   inbox; an MCP call always counts as not typed by the owner (8.3).
 
@@ -286,7 +367,7 @@ expired.
 person's text; a client branches on `code` only. Until then a client shows the
 message and does not parse it.
 
-## Start idempotency (S-D8; planned, 4.4 and 8.1)
+## Start idempotency (S-D8; headless today, 4.4; MCP planned, 8.1)
 
 `start` takes an **idempotency key** chosen by the caller. The same key always
 gets the answer of its first start, never a second session.
@@ -299,9 +380,19 @@ gets the answer of its first start, never a second session.
 | `unknown` | The key is recorded but its outcome is lost (a crash between the record and the result) | lists sessions before anything else; never retries blindly |
 
 The record survives a restart of the process that answered: the engine's
-idempotency cache is in memory only (S10) and is not enough. **Today** the
-nearest thing is the minted Claude session id of a new chat and its launch
-record (`origin`, `startedAt`); no door takes a key.
+idempotency cache is in memory only (S10) and is not enough.
+
+**Today** `run -p --idempotency-key K` takes a key on a headless start (not
+with `-c`/`-r`, which start nothing new). The store is
+`<state>/headless/starts.json` (`{v:1, starts:[{hash, key, status, at}]}`,
+written under its lock): a salted SHA-256 of the key, the session key, the
+answer above (`accepted` before the tool runs, then `started` or `failed`) and
+the time. Never the key itself, never prompt text. A key answers for 24 hours.
+A second start with a recorded key starts nothing: it is refused (exit 86,
+`code:"duplicate_start"`) and its result carries the first session's key and,
+in `reason`, that start's answer and time. An `accepted` row that never settled
+is the table's `unknown`. **Planned (8.1):** MCP `session_start` answers the four
+words of the table instead of a refusal.
 
 ## Versioning
 
@@ -329,8 +420,12 @@ record (`origin`, `startedAt`); no door takes a key.
 - On interrupt only ACP writes `approval.resolved` for the open approvals;
   Claude and Codex write none.
 - A Codex `steer` into a running turn loses its `input`.
+- `input` is not in history: a reopened chat shows a message sent from outside
+  as typed (above, "Live only").
 - `send` into a hosted session carries no `input` label: a terminal program
   takes keystrokes, and its transcript records the text as typed.
 - A question cannot be answered with its answers from outside, only skipped.
-- `start` from outside the chat window, the idempotency key and "what works now"
-  do not exist yet (Phases 3 and 4).
+- `start` from outside the chat window over MCP and "what works now" do not
+  exist yet (Phases 3 and 8); the idempotency key exists for `run -p` only.
+- `run -p` with Codex reports no denied approvals (`codex exec` asks for none),
+  and its `costUsd` is null.
