@@ -21,6 +21,7 @@ import { LimitBar, type LimitAccount } from "./limits.js";
 import { Anchored } from "./menus.js";
 import { useModalFocus } from "./focus.js";
 import { t, tp } from "../i18n/index.js";
+import type { ProjectStartDefaults } from "../ipc.js";
 import { SwarmFields, swarmMembers, swarmOptions, swarmReady, usePlacement, type PlaceSwarm, type SwarmDraft, type SwarmStart } from "./swarm.js";
 
 export function Modal({ title, kicker, badge, sub, width = 600, children, footer, onClose }: { title: string; kicker?: string; badge?: ReactNode; sub?: ReactNode; width?: number; children: ReactNode; footer: ReactNode; onClose: () => void }) {
@@ -122,6 +123,26 @@ export interface NewSessionPlan {
   remembered?: boolean;
   /** The repository default the dialog showed when it started (`worktree-default`); `worktree` differs from it for this start only. */
   treeDefault?: boolean;
+  /** A start in a stored project (road-to-projects-that-know-their-repositories J4): where it lands is resolved at the
+   *  start (`project resolve`), never guessed here; `folder` shows the member it is on. */
+  project?: { id: string; name: string };
+  /** The member picked instead of the main one; absent: the main repository (or its start folder). */
+  repo?: string;
+  /** Prefilled from the project's start defaults (`startDefaults`), not from a last pick. */
+  fromDefault?: true;
+  /** The worktree box was set by a choice (a stored default), not by the repository default. */
+  treeChosen?: true;
+}
+
+/** A stored project as the New-session dialog offers it: its members, main first. */
+export interface ProjectChoice {
+  id: string;
+  name: string;
+  /** The revision "Set as default" writes against (a changed project refuses: stale-revision). */
+  revision: number;
+  members: { path: string; name: string; main: boolean; present: boolean }[];
+  /** What the dialog preselects (`project set-default`); absent: nothing stored. */
+  defaults?: ProjectStartDefaults;
 }
 
 export interface NewSessionFacts {
@@ -152,11 +173,39 @@ export interface NewSessionFacts {
   tree?: { on: boolean; source: "repo" | "install"; git: boolean } | null;
   /** Live sessions already working in the folder's checkout (2.4): named, and a tree offered; the start is never refused. */
   shared?: { key: string; title: string | null; hosted: boolean }[];
+  /** The stored projects (`project list --json`); absent or empty: the dialog offers folders only, as before (J2). */
+  projects?: ProjectChoice[];
   nowMs: number;
 }
 
 const TOOL_NAME: Record<NewSessionPlan["tool"], string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 const TYPED = "\u0000typed";
+const NO_PROJECT = "\u0000none";
+
+/** A project's main member (the first marked, else the first). Pure. */
+export function mainMember(p: Pick<ProjectChoice, "members">): ProjectChoice["members"][number] | null {
+  return p.members.find((m) => m.main) ?? p.members[0] ?? null;
+}
+
+/** The plan on a stored project: its main repository, or the member `repo`. With `defaults`, the project's start
+ *  defaults preselect the repository (when none is named), tool, place and that tool's choices (2.1). Pure. */
+export function planInProject(plan: NewSessionPlan, p: ProjectChoice, repo?: string, defaults = true): NewSessionPlan {
+  const main = mainMember(p);
+  const d = defaults ? p.defaults : undefined;
+  const wanted = repo ?? (d?.repo && p.members.some((m) => m.path === d.repo) ? d.repo : undefined);
+  const at = wanted && wanted !== main?.path ? p.members.find((m) => m.path === wanted) : undefined;
+  const { repo: _r, fromDefault: _f, treeChosen: _c, ...rest } = plan;
+  const placed: NewSessionPlan = { ...rest, project: { id: p.id, name: p.name }, ...(at ? { repo: at.path } : {}), folder: at?.path ?? main?.path ?? plan.folder, gitState: null };
+  if (!d || (!d.tool && !d.where && !d.repo && !Object.keys(d.tools).length)) return placed;
+  const tool = d.tool ?? placed.tool;
+  const c = d.tools[tool] ?? {};
+  const out: NewSessionPlan = { ...placed, tool, model: c.model ?? (tool === placed.tool ? placed.model : ""), thinking: c.effort ?? placed.thinking, where: d.where ?? placed.where, fromDefault: true };
+  if (c.account) out.account = c.account;
+  else if (tool !== placed.tool) delete out.account;
+  // A stored tree choice is a choice: it is sent even where the repository default says the same (startChoice).
+  if (c.tree !== undefined) Object.assign(out, { worktree: c.tree, treeDefault: !c.tree, treeChosen: true });
+  return out;
+}
 
 /** The thinking level a plan keeps when its tool changes: the same level when the
  *  new tool has it, else high, else the tool's highest. Pure. */
@@ -179,6 +228,7 @@ export function NewSessionDialog({
   swarm,
   initialMode = "session",
   onJoin,
+  onSetDefault,
 }: {
   initial: NewSessionPlan;
   facts: NewSessionFacts;
@@ -190,6 +240,8 @@ export function NewSessionDialog({
   initialMode?: "session" | "swarm";
   /** Opens a session Agent Nexus hosts — joining it instead of starting a second writer in its checkout. */
   onJoin?: (key: string) => void;
+  /** "Set as default": the plan as shown becomes the project's start default (`project set-default`); never on its own. */
+  onSetDefault?: (p: NewSessionPlan) => void;
 }) {
   const [mode, setMode] = useState<"session" | "swarm">(swarm ? initialMode : "session");
   const [draft, setDraft] = useState<SwarmDraft>(() => initialSwarmDraft(initial, facts.thinkingLevels));
@@ -206,7 +258,7 @@ export function NewSessionDialog({
   const [typed, setTyped] = useState("");
   const [typedError, setTypedError] = useState<string | null>(null);
   // The repository default decides the box until the person touches it; a new folder reads its own again.
-  const [treeTouched, setTreeTouched] = useState(false);
+  const [treeTouched, setTreeTouched] = useState(initial.treeChosen === true);
   const set = (patch: Partial<NewSessionPlan>) => {
     if (patch.folder !== undefined && patch.folder !== plan.folder) setTreeTouched(false);
     // From the plan as kept, so a hosted choice survives while hosting is not known yet.
@@ -222,6 +274,12 @@ export function NewSessionDialog({
     setP(next);
     onChange?.(hostable || next.where !== "hosted" ? next : { ...next, where: "terminal" });
   };
+  /** A whole plan (a project or repository picked): the folder changes with it, so the tree default is read again. */
+  const setPlan = (next: NewSessionPlan) => {
+    if (next.folder !== plan.folder || next.treeChosen !== plan.treeChosen) setTreeTouched(next.treeChosen === true);
+    setP(next);
+    onChange?.(hostable || next.where !== "hosted" ? next : { ...next, where: "terminal" });
+  };
   const treeRead = facts.tree?.git ? facts.tree : null;
   const worktree = treeTouched || !treeRead ? p.worktree : treeRead.on;
   const setWorktree = (on: boolean) => (setTreeTouched(true), set({ worktree: on, ...(treeRead ? { treeDefault: treeRead.on } : {}) }));
@@ -231,7 +289,11 @@ export function NewSessionDialog({
   const folder = p.folder === "~" ? expandHome(p.folder, facts.home) : p.folder;
   const swarming = mode === "swarm" && !!swarm;
   const placement = usePlacement(swarming ? swarm!.place : undefined, folder, swarmMembers(draft, swarmOpts));
-  const ready = swarming ? swarmReady(draft, hostable, folder) : (!asks || !!p.account) && !facts.noAccount && folder !== "~";
+  // A start in a stored project (J4): the member it lands in must be there — a main repository that is gone blocks, never falls through.
+  const project = !swarming && p.project ? (facts.projects ?? []).find((x) => x.id === p.project!.id) ?? null : null;
+  const landing = project ? (p.repo ? project.members.find((m) => m.path === p.repo) : mainMember(project)) ?? null : null;
+  const blocked = project ? (!landing ? t("projects.error.no-member") : landing.present ? null : landing.main ? t("projects.error.missing-main") : t("projects.dialog.memberMissing")) : null;
+  const ready = swarming ? swarmReady(draft, hostable, folder) : (!asks || !!p.account) && !facts.noAccount && folder !== "~" && !blocked;
   // ⌘↵ starts right away (the subtitle promises it).
   const start = useRef(() => onStart(p));
   start.current = () => {
@@ -264,12 +326,22 @@ export function NewSessionDialog({
     <Modal
       title={swarming ? t("swarm.dialog.title", { folder: p.folder }) : t("dialogs.new.title", { tool: toolName, folder: p.folder })}
       kicker={swarming ? t("swarm.dialog.kicker") : t("dialogs.new.kicker")}
-      sub={swarming ? t("swarm.dialog.sub") : initial.remembered ? t("dialogs.new.subRemembered") : t("dialogs.new.subFresh")}
+      sub={swarming ? t("swarm.dialog.sub") : initial.fromDefault && initial.project ? t("projects.dialog.subDefault") : initial.remembered ? t("dialogs.new.subRemembered") : t("dialogs.new.subFresh")}
       width={620}
       onClose={onClose}
       footer={
         <>
-          <span className="mr-auto text-[11px] text-ac-muted">{initial.remembered && !swarming ? t("dialogs.new.remembered") : ""}</span>
+          <span className="mr-auto text-[11px] text-ac-muted">
+            {project && onSetDefault ? (
+              <Button variant="ghost" size="sm" title={t("projects.dialog.setDefaultWhy", { name: project.name })} onClick={() => onSetDefault({ ...p, worktree, ...(treeRead ? { treeDefault: treeRead.on } : {}) })}>
+                {t("projects.dialog.setDefault")}
+              </Button>
+            ) : initial.remembered && !swarming ? (
+              t("dialogs.new.remembered")
+            ) : (
+              ""
+            )}
+          </span>
           <Button variant="ghost" onClick={onClose}>
             {t("dialogs.cancel")}
           </Button>
@@ -296,6 +368,46 @@ export function NewSessionDialog({
       )}
       <div className={swarming ? "" : "grid grid-cols-2 gap-x-3 gap-y-4"}>
         <div>
+          {!swarming && facts.projects && facts.projects.length > 0 && (
+            <div className="mb-3">
+              <Label>{t("projects.dialog.project")}</Label>
+              <Select
+                ariaLabel={t("projects.dialog.project")}
+                value={p.project?.id ?? NO_PROJECT}
+                onChange={(v) => {
+                  const x = facts.projects!.find((y) => y.id === v);
+                  if (x) return setPlan(planInProject(p, x));
+                  const { project: _p, repo: _r, ...rest } = p;
+                  setPlan(rest);
+                }}
+                options={[...facts.projects.map((x) => ({ value: x.id, label: x.name })), { value: NO_PROJECT, label: t("projects.dialog.noProject") }]}
+              />
+            </div>
+          )}
+          {project ? (
+            <>
+              <Label aside={(facts.gitState !== undefined ? facts.gitState : p.gitState) ?? undefined}>{t("projects.dialog.repository")}</Label>
+              <Select
+                ariaLabel={t("projects.dialog.repository")}
+                mono
+                value={landing?.path ?? ""}
+                onChange={(v) => setPlan(planInProject(p, project, v, false))}
+                options={[...project.members.filter((m) => m.main), ...project.members.filter((m) => !m.main)].map((m) => ({
+                  value: m.path,
+                  label: m.name,
+                  hint: !m.present ? t("projects.dialog.notThere") : m.main ? t("projects.dialog.main") : undefined,
+                }))}
+              />
+              {blocked ? (
+                <p role="alert" className="mt-1 text-[11px] text-ac-alert-text">
+                  {blocked}
+                </p>
+              ) : (
+                <p className="mt-1 text-[11px] text-ac-muted">{t("projects.dialog.reach", { name: landing?.name ?? "" })}</p>
+              )}
+            </>
+          ) : (
+            <>
           <Label aside={(facts.gitState !== undefined ? facts.gitState : p.gitState) ?? undefined}>{t("dialogs.new.folder")}</Label>
           <Select
             ariaLabel={t("dialogs.new.folder")}
@@ -330,6 +442,8 @@ export function NewSessionDialog({
                   {typedError}
                 </p>
               )}
+            </>
+          )}
             </>
           )}
           <div className="mt-2">

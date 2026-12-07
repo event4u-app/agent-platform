@@ -109,6 +109,8 @@ export interface CodexBridgeOptions {
   onApprovals?: (open: OpenApproval[]) => void;
   /** The approvals interposer (harness 4.1); default: one that writes the approvals record. null: none (latency tests only). */
   approvals?: ApprovalInterposer | null;
+  /** The other checkouts the session reaches (projects 2.4): the approval card counts them as inside. */
+  roots?: readonly string[];
 }
 
 /** Approval decisions per request method. */
@@ -135,7 +137,7 @@ export class CodexBridge {
 
   constructor(private readonly o: CodexBridgeOptions) {
     this.threadId = o.threadId;
-    this.ix = o.approvals === undefined ? new ApprovalInterposer({ agent: "codex", key: () => (this.threadId ? `${o.key.split("/").slice(0, 2).join("/")}/${this.threadId}` : o.key), cwd: o.cwd, echoes: true }) : o.approvals;
+    this.ix = o.approvals === undefined ? new ApprovalInterposer({ agent: "codex", key: () => (this.threadId ? `${o.key.split("/").slice(0, 2).join("/")}/${this.threadId}` : o.key), cwd: o.cwd, ...(o.roots?.length ? { roots: o.roots } : {}), echoes: true }) : o.approvals;
     o.server.onNotification = (m, p) => this.notify(m, p);
     o.server.onRequest = (id, m, p) => this.request(id, m, p);
     o.server.onExit = (code) => o.out({ bridge: "exit", code });

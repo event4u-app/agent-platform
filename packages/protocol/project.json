@@ -1,0 +1,19 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "packages-protocol",
+  "root": "packages/protocol",
+  "projectType": "library",
+  "tags": [
+    "scope:shared"
+  ],
+  "implicitDependencies": [],
+  "targets": {
+    "test": {
+      "executor": "nx:run-script",
+      "options": {
+        "script": "test"
+      },
+      "cache": false
+    }
+  }
+}

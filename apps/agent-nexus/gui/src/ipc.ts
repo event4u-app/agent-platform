@@ -48,6 +48,8 @@ import {
   type AutostartStatus,
 } from "./autostart.js";
 import { claimPetWelcome as claimPetWelcomeWith } from "./pet/welcome.js";
+import type { AcApiResponse, AcError, AcStatus, ActivityEntry, ActivityEntryKind, DesktopInstanceRow, DoctorCheckRow, FollowStatus, FollowTarget, GuardPolicy, GuardStatus, LauncherRow, NotifyConfig, PoolListRow, PoolProposal, PoolRow } from "./vendor/protocol/index.js";
+export type { AcApiResponse, AcError, AcStatus, ActivityEntry, ActivityEntryKind, DesktopInstanceRow, DoctorCheckRow, FollowStatus, FollowTarget, GuardPolicy, GuardStatus, LauncherRow, NotifyConfig, PoolListRow, PoolProposal, PoolRow } from "./vendor/protocol/index.js";
 
 function currentLabel(): string {
   try {
@@ -208,20 +210,6 @@ export async function setClaudeRules(list: "allow" | "deny" | "ask", rules: stri
 /** `claude-settings sync`: apply the file to every Claude account now. */
 export async function syncClaudeSettings(): Promise<void> {
   await runCli(["claude-settings", "sync"]);
-}
-
-/** One profile as `agent-nexus sync status --json` reports it (src/follow.ts). */
-export interface FollowTarget {
-  key: string;
-  source: string;
-  state: "applied" | "pending-app-running" | "pending-approval" | "differs" | "failed" | "off" | "unsynced";
-  detail: string;
-}
-
-export interface FollowStatus {
-  ran: boolean;
-  confirmNew: boolean;
-  targets: FollowTarget[];
 }
 
 /** Every profile follows its source: settings, plugins, rules, Desktop extensions. */
@@ -622,6 +610,216 @@ export async function importProjectIde(id: string, version: string): Promise<voi
   await runCli(["project", "import-ide", id, "--expect", version, "--json"]);
 }
 
+/** One member of a stored project as `project list|show --json` names it (docs/contracts/project.md). */
+export interface ProjectMemberJson {
+  kind: "repo" | "folder";
+  path: string;
+  remote: string | null;
+  main: boolean;
+  startFolder?: string;
+  /** The folder is there now. */
+  present: boolean;
+}
+
+/** What the New-session dialog preselects in a project (docs/contracts/project.md § startDefaults); written only by `project set-default`. */
+export interface ProjectStartDefaults {
+  repo?: string;
+  tool?: ProviderId;
+  where?: "terminal" | "hosted";
+  tools: Partial<Record<ProviderId, { model?: string; effort?: string; account?: string; tree?: boolean }>>;
+}
+
+/** A stored project (`projects.json`, road-to-projects-that-know-their-repositories J1). */
+export interface ProjectJson {
+  id: string;
+  name: string;
+  revision: number;
+  members: ProjectMemberJson[];
+  pinned: boolean;
+  archived: boolean;
+  order: number;
+  startDefaults?: ProjectStartDefaults;
+}
+
+const TOOL_IDS: readonly string[] = ["claude", "codex", "antigravity"];
+
+function startDefaultsOf(v: unknown): ProjectStartDefaults | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const d = v as Record<string, unknown>;
+  const tools: ProjectStartDefaults["tools"] = {};
+  if (d.tools && typeof d.tools === "object")
+    for (const [k, x] of Object.entries(d.tools as Record<string, unknown>)) {
+      if (!TOOL_IDS.includes(k) || !x || typeof x !== "object") continue;
+      const c = x as Record<string, unknown>;
+      tools[k as ProviderId] = { ...(typeof c.model === "string" ? { model: c.model } : {}), ...(typeof c.effort === "string" ? { effort: c.effort } : {}), ...(typeof c.account === "string" ? { account: c.account } : {}), ...(typeof c.tree === "boolean" ? { tree: c.tree } : {}) };
+    }
+  return {
+    ...(typeof d.repo === "string" ? { repo: d.repo } : {}),
+    ...(typeof d.tool === "string" && TOOL_IDS.includes(d.tool) ? { tool: d.tool as ProviderId } : {}),
+    ...(d.where === "terminal" || d.where === "hosted" ? { where: d.where } : {}),
+    tools,
+  };
+}
+
+/** What "Set as default" writes: the dialog's choice for the project (`project set-default`). */
+export interface ProjectDefaultChoice {
+  repo?: string;
+  tool?: ProviderId;
+  model?: string;
+  effort?: string;
+  account?: string;
+  tree?: boolean;
+  where?: "terminal" | "hosted";
+  clear?: boolean;
+}
+
+/** `project set-default <id> --revision N [...] --json`: the project's start defaults, written explicitly (2.1). A stale revision refuses (`stale-revision`). */
+export async function setProjectDefault(id: string, revision: number, c: ProjectDefaultChoice): Promise<ProjectJson | null> {
+  const args = [
+    "project",
+    "set-default",
+    id,
+    "--revision",
+    String(revision),
+    ...(c.repo ? ["--repo", c.repo] : []),
+    ...(c.tool ? ["--tool", c.tool] : []),
+    ...(c.tool && c.model ? ["--model", c.model] : []),
+    ...(c.tool && c.effort ? ["--effort", c.effort] : []),
+    ...(c.tool && c.account ? ["--account", c.account] : []),
+    ...(c.tool && c.tree !== undefined ? ["--tree", c.tree ? "on" : "off"] : []),
+    ...(c.where ? ["--where", c.where] : []),
+    ...(c.clear ? ["--clear"] : []),
+    "--json",
+  ];
+  return projectOf((await runProjectCli(args)).project);
+}
+
+/** A `project` command refused (`{ok:false,error,message}` with `--json`): `missing-main`, `ambiguous-project`, `root-unavailable`, `no-member`, `not-found`, … */
+export class ProjectCliError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ProjectCliError";
+  }
+}
+
+/** Runs a `project … --json` command: its answer, or its typed refusal as a {@link ProjectCliError} (exit 1, JSON on stdout). */
+async function runProjectCli(args: string[]): Promise<Record<string, unknown>> {
+  const out = await cli(args).execute();
+  let v: unknown = null;
+  try {
+    v = JSON.parse(out.stdout || "null");
+  } catch {
+    v = null;
+  }
+  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+  if (o && o.ok === false) throw new ProjectCliError(typeof o.error === "string" ? o.error : "failed", typeof o.message === "string" ? o.message : "");
+  if (out.code !== 0 || !o) {
+    if (!out.stderr?.trim() && USAGE_TEXT.test((out.stdout ?? "").trimStart())) throw new CliLacksCommand(args.filter((a) => !a.startsWith("-")).join(" "));
+    throw new Error(out.stderr || `agent-nexus ${args.join(" ")} failed`);
+  }
+  return o;
+}
+
+function projectOf(v: unknown): ProjectJson | null {
+  if (!v || typeof v !== "object") return null;
+  const p = v as Record<string, unknown>;
+  if (typeof p.id !== "string" || typeof p.name !== "string" || !Array.isArray(p.members)) return null;
+  const members = p.members.flatMap((m): ProjectMemberJson[] => {
+    if (!m || typeof m !== "object") return [];
+    const x = m as Record<string, unknown>;
+    if (typeof x.path !== "string") return [];
+    return [{ kind: x.kind === "folder" ? "folder" : "repo", path: x.path, remote: typeof x.remote === "string" ? x.remote : null, main: x.main === true, ...(typeof x.startFolder === "string" ? { startFolder: x.startFolder } : {}), present: x.present !== false }];
+  });
+  const startDefaults = startDefaultsOf(p.startDefaults);
+  return { id: p.id, name: p.name, revision: typeof p.revision === "number" ? p.revision : 1, members, pinned: p.pinned === true, archived: p.archived === true, order: typeof p.order === "number" ? p.order : 0, ...(startDefaults ? { startDefaults } : {}) };
+}
+
+/** `project list --json`: the stored projects, pinned first, archived left out. An unreadable file reads as none. */
+export async function listProjects(): Promise<ProjectJson[]> {
+  const o = await runProjectCli(["project", "list", "--json"]);
+  return Array.isArray(o.projects) ? o.projects.map(projectOf).filter((p): p is ProjectJson => !!p) : [];
+}
+
+/** `project show <id> --json`: one project, each member with `present`. */
+export async function showProject(id: string): Promise<ProjectJson> {
+  const p = projectOf((await runProjectCli(["project", "show", id, "--json"])).project);
+  if (!p) throw new ProjectCliError("not-found", id);
+  return p;
+}
+
+/** `project resolve [<dir>] --project <id> --json`: where a start in the project lands — its main member (or
+ *  start folder), or the member `dir`. A main that is gone refuses (`missing-main`), never falls through (J4). */
+export async function resolveProjectStart(id: string, dir?: string): Promise<{ cwd: string; project: { id: string; name: string; revision: number } | null }> {
+  const o = await runProjectCli(["project", "resolve", ...(dir ? [dir] : []), "--project", id, "--json"]);
+  if (typeof o.cwd !== "string" || !o.cwd) throw new ProjectCliError("root-unavailable", "");
+  const p = o.project as { id?: unknown; name?: unknown; revision?: unknown } | null;
+  return { cwd: o.cwd, project: p && typeof p.id === "string" ? { id: p.id, name: typeof p.name === "string" ? p.name : p.id, revision: typeof p.revision === "number" ? p.revision : 1 } : null };
+}
+
+/** One member in `project git --json` (docs/contracts/project.md § The project's Git). */
+export interface ProjectGitMemberJson {
+  path: string;
+  name: string;
+  kind: "repo" | "folder";
+  main: boolean;
+  /** `unknown`: git did not answer (see `reason`) — never shown as clean. */
+  state: "ok" | "unknown" | "no-git";
+  reason?: string;
+  branch: string | null;
+  headSha: string | null;
+  upstream: string | null;
+  ahead: number | null;
+  behind: number | null;
+  dirty: boolean | null;
+  changed: number | null;
+  lastCommit: { sha: string; subject: string; at: string } | null;
+}
+
+export interface ProjectGitJson {
+  readAt: string | null;
+  members: ProjectGitMemberJson[];
+  fetched: { member: string; ok: boolean; error?: string } | null;
+}
+
+const numOrNull = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const strOrNull = (v: unknown) => (typeof v === "string" ? v : null);
+
+/** `project git <id> [--fetch <member>] --json`: every member's Git, read now; `fetch` runs `git fetch` in that one member first. */
+export async function projectGit(id: string, fetch?: string): Promise<ProjectGitJson> {
+  const o = await runProjectCli(["project", "git", id, ...(fetch ? ["--fetch", fetch] : []), "--json"]);
+  const members = (Array.isArray(o.members) ? o.members : []).flatMap((m): ProjectGitMemberJson[] => {
+    if (!m || typeof m !== "object") return [];
+    const x = m as Record<string, unknown>;
+    if (typeof x.path !== "string") return [];
+    const state = x.state === "ok" || x.state === "no-git" ? x.state : "unknown";
+    const lc = x.lastCommit as Record<string, unknown> | null;
+    return [
+      {
+        path: x.path,
+        name: typeof x.name === "string" ? x.name : x.path,
+        kind: x.kind === "folder" ? "folder" : "repo",
+        main: x.main === true,
+        state,
+        ...(typeof x.reason === "string" ? { reason: x.reason } : {}),
+        branch: strOrNull(x.branch),
+        headSha: strOrNull(x.headSha),
+        upstream: strOrNull(x.upstream),
+        ahead: numOrNull(x.ahead),
+        behind: numOrNull(x.behind),
+        // Only git saying so makes a member clean: anything but a boolean from an `ok` row is unknown.
+        dirty: state === "ok" && typeof x.dirty === "boolean" ? x.dirty : null,
+        changed: state === "ok" ? numOrNull(x.changed) : null,
+        lastCommit: lc && typeof lc.sha === "string" ? { sha: lc.sha, subject: typeof lc.subject === "string" ? lc.subject : "", at: typeof lc.at === "string" ? lc.at : "" } : null,
+      },
+    ];
+  });
+  const f = o.fetched as Record<string, unknown> | undefined;
+  return { readAt: strOrNull(o.readAt), members, fetched: f && typeof f.member === "string" ? { member: f.member, ok: f.ok === true, ...(typeof f.error === "string" ? { error: f.error } : {}) } : null };
+}
+
 /** `host start [profile] --cwd DIR [--model M] [--effort E] [--worktree]`: a hosted session.
  *  Resolves to the new session's key, null when the CLI names none. */
 export async function hostStart(provider: ProviderId, cwd: string, profile?: string, choice?: StartChoice): Promise<string | null> {
@@ -746,11 +944,45 @@ export interface ShipPlanJson {
   next: ShipNext;
   existing: { number: number; url: string } | null;
   problem: { message: string; fix: string } | null;
+  /** What the push carries that changes later in production (harness 2.7), each with the statements to show. */
+  later: ShipLaterJson[];
+  /** The push through the D4 floor: `run`, or what the owner must answer; `code` is what the app shows (translated), `reason` the CLI's English. */
+  floor: ShipFloorJson;
+  /** `later` and `floor` as the hash the confirmation binds; "" when nothing needs the owner. */
+  effects: string;
 }
 
+export type ShipFloorCode = "none" | "run" | "unknown" | "production" | "protected" | "reserved" | "unclassified" | "other";
+export type ShipTargetClass = "local" | "development" | "staging" | "production" | "unknown";
+
+export interface ShipFloorJson {
+  verdict: string;
+  reason: string;
+  code: ShipFloorCode;
+  /** Where the push lands (D9); null host: a path on this machine. */
+  target: { class: ShipTargetClass; host: string | null } | null;
+}
+
+export interface ShipLaterJson {
+  kind: "migration" | "infra" | "deploy-tag" | "unreadable";
+  file: string;
+  show: string[];
+  reason: string;
+}
+
+/** A plan from a CLI that predates a field reads as having none; the CLI itself still refuses an unacknowledged set. */
+const shipPlanOf = (p: ShipPlanJson): ShipPlanJson => ({
+  ...p,
+  shared: p.shared ?? null,
+  others: p.others ?? [],
+  later: p.later ?? [],
+  // A floor without a code is shown as the generic ask, never as the CLI's English.
+  floor: { verdict: p.floor?.verdict ?? "run", reason: p.floor?.reason ?? "", code: p.floor?.code ?? (p.floor && p.floor.verdict !== "run" ? "other" : "run"), target: p.floor?.target ?? null },
+  effects: p.effects ?? "",
+});
+
 export async function shipPlan(key: string): Promise<ShipPlanJson> {
-  const p = JSON.parse(await runCli(["ship", key, "--json"])) as ShipPlanJson & { reason?: string | null };
-  return { ...p, shared: p.shared ?? null, others: p.others ?? [] };
+  return shipPlanOf(JSON.parse(await runCli(["ship", key, "--json"])) as ShipPlanJson);
 }
 
 /** What a Ship confirmation showed: the CLI refuses when any of it changed since. */
@@ -768,6 +1000,8 @@ export interface ShipConfirmJson {
   message: string;
   title: string;
   body: string;
+  /** The acknowledged `ShipPlanJson.effects`; "" when there was nothing to acknowledge. */
+  effects: string;
 }
 
 /** A refused ship: the CLI's reason, and the plan to show again when a commit hook changed files. */
@@ -807,6 +1041,7 @@ export async function ship(key: string, c: ShipConfirmJson): Promise<{ ran: stri
     c.base,
     "--expect-stages",
     c.stages,
+    ...(c.effects ? ["--expect-effects", c.effects] : []),
     "--yes",
     "--json",
   ];
@@ -817,7 +1052,7 @@ export async function ship(key: string, c: ShipConfirmJson): Promise<{ ran: stri
   } catch {
     /* not JSON: fall through to the exit code */
   }
-  if (out.code !== 0 || o.ok !== true) throw new ShipRefusedError(o.error || out.stderr || "agent-nexus ship failed", o.plan ? { ...o.plan, shared: o.plan.shared ?? null, others: o.plan.others ?? [] } : undefined);
+  if (out.code !== 0 || o.ok !== true) throw new ShipRefusedError(o.error || out.stderr || "agent-nexus ship failed", o.plan ? shipPlanOf(o.plan) : undefined);
   return { ran: Array.isArray(o.ran) ? o.ran : [], url: typeof o.url === "string" ? o.url : null };
 }
 
@@ -918,29 +1153,6 @@ export async function agentConfigVersion(): Promise<string | null> {
 // All AC API traffic goes through Rust: a Rust request sends no Origin header,
 // so AC's browser-origin allow-list is skipped by design; a fetch() from this
 // webview (Origin tauri://localhost) would be 403'd. The webview only renders.
-
-/** Discovery status of the agent-config local server (mirrors Rust `AcStatus`). */
-export type AcStatus =
-  | { status: "notInstalled" }
-  | { status: "notRunning" }
-  | { status: "live"; port: number; pid: number; version: string | null }
-  | { status: "wedged"; pid: number; port: number };
-
-/** Typed error union (mirrors Rust `AcError`); `invoke` rejects with one of these. */
-export type AcError =
-  | { kind: "notInstalled" }
-  | { kind: "notRunning" }
-  | { kind: "wedged"; pid: number }
-  | { kind: "spawnFailed"; exitCode: number | null; stderr: string }
-  | { kind: "startTimeout"; waitedMs: number; exitCode: number | null; stderr: string }
-  | { kind: "tokenRotated" }
-  | { kind: "tokenUnreadable"; message: string }
-  | { kind: "request"; message: string };
-
-export interface AcApiResponse {
-  status: number;
-  body: string;
-}
 
 /** Read-only discovery: discovery file + pid liveness + authed ping. */
 export async function acDiscover(): Promise<AcStatus> {
@@ -1536,14 +1748,6 @@ export async function openApp(appId: string, name: string): Promise<void> {
   await runCli(["open", appId, name]);
 }
 
-export interface LauncherRow {
-  app: string;
-  provider: ProviderId;
-  profile: string;
-  path: string;
-  exists: boolean;
-}
-
 /** Managed Dock/Spotlight launchers (`launcher list --json`); [] when unknown. */
 export async function listLaunchers(): Promise<LauncherRow[]> {
   try {
@@ -1684,15 +1888,6 @@ export function takeoverArgs(sessionId: string, to: string, keepSource = false, 
  *  a line. `/clear` is intentionally not exposed here (destructive). Pure. */
 export function compactArgs(profile: string): string[] {
   return ["compact", profile];
-}
-
-/** Context-alert config (`alerts status --json`). `contextThresholds` are the
- *  context-fill percentages that record a crossing into the notification log.
- *  (The CLI command is `alerts`, distinct from `notify` which records a raw
- *  notification event.) */
-export interface NotifyConfig {
-  notify: boolean;
-  contextThresholds: number[];
 }
 
 export async function getNotifyConfig(): Promise<NotifyConfig> {
@@ -2361,29 +2556,6 @@ export async function setProtection(
   return JSON.parse(await runCli([...args, "--json"]));
 }
 
-/** A pool as `pool --json` reports it. */
-export interface PoolRow {
-  id: string;
-  name: string;
-  /** `provider/name` keys, insertion order. */
-  members: string[];
-  createdAt: string;
-}
-
-/** `pool list --json` adds the folder rules that point at each pool. */
-export interface PoolListRow extends PoolRow {
-  /** `<path> (<provider>)` per rule. */
-  rules: string[];
-}
-
-export interface PoolProposal {
-  id: string;
-  name: string;
-  members: string[];
-  /** A pool with this id exists already — confirming skips it. */
-  exists: boolean;
-}
-
 /** One member of a swarm as `swarm list --json` gives it. */
 export interface SwarmMemberJson {
   tool: "claude" | "codex";
@@ -2640,15 +2812,6 @@ export interface DirResolution {
   ask?: string[];
 }
 
-/** One Claude Desktop instance from `desktop --json`: the accounts that ran
- *  sessions in it; `profile` null = the regular app. */
-export interface DesktopInstanceRow {
-  profile: string | null;
-  dir: string;
-  accounts: { accountUuid: string; profile: string | null }[];
-  mismatch: boolean;
-}
-
 export async function desktopInstances(): Promise<DesktopInstanceRow[]> {
   return JSON.parse(await runCli(["desktop", "--json"]));
 }
@@ -2687,14 +2850,6 @@ export async function authStatus(provider?: ProviderId): Promise<AuthStatusRow[]
   return Array.isArray(out) ? out : (out.profiles ?? []);
 }
 
-export interface DoctorCheckRow {
-  id: string;
-  status: "ok" | "warn" | "error" | "info";
-  title: string;
-  detail: string;
-  fix?: string;
-}
-
 export interface DoctorReport {
   /** The shape version (when absent: older-cli.ts). */
   schema?: number;
@@ -2716,42 +2871,10 @@ export async function doctor(): Promise<DoctorReport> {
   throw new Error(out.stderr || "agent-nexus doctor failed");
 }
 
-export type ActivityEntryKind =
-  | "switch"
-  | "rebind"
-  | "login"
-  | "redeem"
-  | "autostart"
-  | "guard"
-  | "update"
-  | "protection"
-  | "pool"
-  | "remove"
-  | "launcher"
-  | "settings";
-
-export interface ActivityEntry {
-  at: string;
-  kind: ActivityEntryKind;
-  /** `provider/name`, a pool id, or null. */
-  target: string | null;
-  action: string;
-  reason: string;
-  ok: boolean;
-}
-
 export async function listActivity(limit?: number): Promise<ActivityEntry[]> {
   const args = ["activity", ...(limit !== undefined ? ["--limit", String(limit)] : []), "--json"];
   const out = JSON.parse(await runCli(args)) as { entries?: ActivityEntry[] };
   return out.entries ?? [];
-}
-
-export type GuardPolicy = "block" | "warn" | "off";
-
-export interface GuardStatus {
-  policy: GuardPolicy;
-  /** Profiles loaded by a live session right now (sessions > 1 = doubled). */
-  loaded: { provider: ProviderId; name: string; sessions: number }[];
 }
 
 export async function getGuard(): Promise<GuardStatus> {

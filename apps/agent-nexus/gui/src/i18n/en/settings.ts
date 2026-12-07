@@ -185,7 +185,7 @@ export const settings = {
   "settings.distribution.accountsAndPools": "Accounts and pools",
   "settings.distribution.accountsAndPoolsDetail":
     "Tags describe an account (Work, Personal, Other). Pools say which accounts a project may use; one account can be in several pools. Pools never add up provider limits.",
-  "settings.distribution.projectsAndPools": "Projects & pools",
+  "settings.distribution.projectsAndPools": "Folder rules & pools",
   "settings.distribution.suggested": "Suggested",
   "settings.distribution.createFromTag": "Create pool “{tag}” from your {tag} accounts",
   "settings.distribution.onlySuggestion": "Only a suggestion — nothing changes until you create it.",

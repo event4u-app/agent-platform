@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { intendQuote, lossFromStatus, ownerCard, realFolder, statusPaths, classifyRequest, type Doubt, type LossCount, type LossState, type OwnerCard, type OwnerTurn, type Reach, type TurnInput } from "./approvals.js";
+import { intendQuote, lossFolder, lossFromStatus, ownerCard, realFolder, statusPaths, classifyRequest, type Doubt, type LossCount, type LossState, type OwnerCard, type OwnerTurn, type Reach, type TurnInput } from "./approvals.js";
 import { withFileLockSync } from "./locks.js";
 import { ROOT } from "./profiles.js";
 import { cleanJson, refuseSecrets, StoreRefused } from "./store-guard.js";
@@ -111,22 +111,88 @@ export function requestedRecord(o: { at: string; key: string; agent: BridgeAgent
   };
 }
 
-/** One line appended, the rotation and the append under one lock, so two writers never rotate twice over one file. */
-function appendLine(file: string, line: string, maxBytes: number): void {
+/** A line waiting for its write: already through the store guard. */
+interface Pending {
+  line: string;
+  maxBytes: number;
+}
+
+/** Past this many lines for one file the batch is written at once, so a loop that never yields holds little. */
+const PENDING_CAP = 256;
+const pending = new Map<string, Pending[]>();
+let flushScheduled = false;
+let exitHooked = false;
+
+/**
+ * Lines appended to one file under one lock: the rotation is checked before
+ * every line from a size counted along (`> maxBytes`: the file moves to `.1`,
+ * one older file is kept), and each run of lines between two rotations is one
+ * append of whole lines. Under the lock two writers never rotate twice over
+ * one file nor interleave half lines.
+ */
+function appendLines(file: string, lines: readonly Pending[]): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   withFileLockSync(file, () => {
+    let size = 0;
     try {
-      if (fs.statSync(file).size > maxBytes) fs.renameSync(file, `${file}.1`);
+      size = fs.statSync(file).size;
     } catch {
       // no file yet
     }
-    fs.appendFileSync(file, line + "\n", { mode: 0o600 });
+    let chunk = "";
+    for (const p of lines) {
+      if (size > p.maxBytes) {
+        if (chunk) fs.appendFileSync(file, chunk, { mode: 0o600 });
+        chunk = "";
+        fs.renameSync(file, `${file}.1`);
+        size = 0;
+      }
+      const text = p.line + "\n";
+      chunk += text;
+      size += Buffer.byteLength(text);
+    }
+    if (chunk) fs.appendFileSync(file, chunk, { mode: 0o600 });
   });
 }
 
 /**
- * Append one record through the store guard. The guard is asked without a
- * quarantine: while it does not work the record is skipped, never held.
+ * Write every line still waiting. Runs once the tick that appended them is
+ * over, before any read of the record and when the process exits. A batch that
+ * cannot be written (a full disk, a lock that never frees) is dropped, as a
+ * single line was before: an approval is never held up by its record.
+ */
+export function flushApprovals(): void {
+  flushScheduled = false;
+  for (const [file, lines] of [...pending]) {
+    pending.delete(file);
+    try {
+      appendLines(file, lines);
+    } catch {
+      // as above
+    }
+  }
+}
+
+function queueLine(file: string, line: string, maxBytes: number): void {
+  const lines = pending.get(file) ?? [];
+  lines.push({ line, maxBytes });
+  pending.set(file, lines);
+  if (!exitHooked) {
+    exitHooked = true;
+    process.on("exit", flushApprovals);
+  }
+  if (lines.length >= PENDING_CAP) return flushApprovals();
+  if (!flushScheduled) {
+    flushScheduled = true;
+    setImmediate(flushApprovals);
+  }
+}
+
+/**
+ * Append one record through the store guard. The guard is asked at once and
+ * without a quarantine: while it does not work the record is skipped, never
+ * held. What passes waits for the end of the tick and is written with the other
+ * lines of that tick (file lock, rotation, append), off the request's path.
  */
 export function appendApproval(rec: ApprovalRecord, root: string = ROOT, maxBytes: number = APPROVALS_MAX_BYTES): void {
   let text = JSON.stringify(rec);
@@ -139,11 +205,12 @@ export function appendApproval(rec: ApprovalRecord, root: string = ROOT, maxByte
     if (clean === null) return;
     text = JSON.stringify(clean);
   }
-  appendLine(approvalsFile(root), text, maxBytes);
+  queueLine(approvalsFile(root), text, maxBytes);
 }
 
-/** Every record, oldest first (the rotated file, then the current one); unreadable lines are skipped. */
+/** Every record, oldest first (the rotated file, then the current one); lines still waiting are written first; unreadable lines are skipped. */
 export function readApprovals(root: string = ROOT): ApprovalRecord[] {
+  flushApprovals();
   const out: ApprovalRecord[] = [];
   for (const f of [`${approvalsFile(root)}.1`, approvalsFile(root)]) {
     let text = "";
@@ -187,6 +254,8 @@ export interface InterposerOptions {
   /** The session key; read at each record, since a new session learns its id later. */
   key: () => string;
   cwd: string;
+  /** The other checkouts the session reaches (projects 2.4): its launch record's reach without `cwd`. */
+  roots?: readonly string[];
   /** Where records go; default: the approvals record under the state folder. */
   write?: (rec: ApprovalRecord) => void;
   status?: StatusReader;
@@ -265,7 +334,7 @@ export class ApprovalInterposer {
         const command = typeof e.input.command === "string" ? e.input.command : "";
         const q = command ? intendQuote(command) : null;
         if (q) this.quote = q;
-        this.taint = nextTaint(this.taint, taintEvent(classify({ tool: e.name, input: e.input }, { project: this.o.cwd, cwd: this.o.cwd })));
+        this.taint = nextTaint(this.taint, taintEvent(classify({ tool: e.name, input: e.input }, { project: this.o.cwd, cwd: this.o.cwd, ...(this.o.roots?.length ? { roots: [...this.o.roots] } : {}) })));
       }
     } catch {
       // watching never breaks the stream
@@ -282,7 +351,7 @@ export class ApprovalInterposer {
     try {
       const started = performance.now();
       const used = Object.keys(input).length ? input : (this.inputs.get(id) ?? input);
-      const card = ownerCard({ tool, summary, input: used, cwd: this.o.cwd, reach, taint: this.taint, ...(this.quote ? { quote: this.quote } : {}), turns: this.turns });
+      const card = ownerCard({ tool, summary, input: used, cwd: this.o.cwd, ...(this.o.roots?.length ? { roots: this.o.roots } : {}), reach, taint: this.taint, ...(this.quote ? { quote: this.quote } : {}), turns: this.turns });
       const classifyMs = performance.now() - started;
       this.open.set(id, { card, tool, input: used, summary, reach, ...(this.quote ? { quote: this.quote } : {}), at: this.now(), classifyMs, recorded: false });
       return card;
@@ -300,15 +369,20 @@ export class ApprovalInterposer {
     const op = this.open.get(id);
     if (!op) return;
     if (op.card.lossState !== "computing") return this.record(id);
-    this.status(this.o.cwd, (st) => {
+    // J7: the lookup runs in the checkout the delete lands in, which a reached root may be.
+    const roots = this.o.roots ?? [];
+    const target = lossFolder(classifyRequest({ tool: op.tool, input: op.input, cwd: this.o.cwd, roots }), this.o.cwd, roots) ?? this.o.cwd;
+    this.status(target, (st) => {
       try {
         const cur = this.open.get(id);
         if (!cur) return;
         // git prints the real path; a short name or a symlinked cwd is resolved so the two compare.
-        const cwd = realFolder(this.o.cwd, fs.realpathSync.native);
-        const c = classifyRequest({ tool: cur.tool, input: cur.input, cwd });
-        const paths = st ? statusPaths(c, realFolder(st.top, fs.realpathSync.native)) : null;
-        const base = { tool: cur.tool, summary: cur.summary, input: cur.input, cwd, reach: cur.reach, taint: this.taint, ...(cur.quote ? { quote: cur.quote } : {}), turns: this.turns };
+        const real = (p: string) => realFolder(p, fs.realpathSync.native);
+        const cwd = real(this.o.cwd);
+        const realRoots = roots.map(real);
+        const c = classifyRequest({ tool: cur.tool, input: cur.input, cwd, roots: realRoots });
+        const paths = st ? statusPaths(c, real(st.top)) : null;
+        const base = { tool: cur.tool, summary: cur.summary, input: cur.input, cwd, roots: realRoots, reach: cur.reach, taint: this.taint, ...(cur.quote ? { quote: cur.quote } : {}), turns: this.turns };
         let card: OwnerCard;
         try {
           card = st && paths ? ownerCard({ ...base, loss: lossFromStatus(paths, st.out) }) : ownerCard({ ...base, lossFailed: true });

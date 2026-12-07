@@ -12,6 +12,7 @@ import { findTarget } from "../commands/bridge.js";
 import { gatherCandidates } from "../commands/needs.js";
 import { configDir, listProfiles, ROOT } from "../profiles.js";
 import { awaitingAnswer, lastEventMs, listCodexSessions, listSessions, readSessionHeader, type SessionRow } from "../sessions.js";
+import { loadProjects } from "../projects.js";
 import { readClaudeTranscript } from "../timeline/claude.js";
 import type { ReadDeps, ReadSession } from "./read.js";
 
@@ -63,6 +64,7 @@ export const readSources: ReadDeps = {
     };
   },
   needs: () => buildQueue(gatherCandidates({ readOnly: true }), readAttention(attentionFile(ROOT))),
+  projects: () => loadProjects(),
   history: (key) => {
     const t = findTarget(key);
     if ("error" in t) return { error: t.error };

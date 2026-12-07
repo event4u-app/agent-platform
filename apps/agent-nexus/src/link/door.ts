@@ -17,7 +17,7 @@ import { withFileLockSync } from "../locks.js";
 import { ROOT } from "../profiles.js";
 
 export type Tier = 0 | 1 | 2 | 3;
-export const GROUPS = ["link", "sessions", "catalog"] as const;
+export const GROUPS = ["link", "sessions", "catalog", "act"] as const;
 export type Group = (typeof GROUPS)[number];
 
 export interface Door {
@@ -50,12 +50,14 @@ export function parseDoor(flags: Record<string, string | boolean | undefined>): 
     const names = typeof flags.groups === "string" ? flags.groups.split(",").map((g) => g.trim()).filter(Boolean) : [];
     if (!names.length || names.some((g) => !(GROUPS as readonly string[]).includes(g))) throw new Error(`--groups takes a comma list of ${GROUPS.join(", ")}`);
     groups = GROUPS.filter((g) => names.includes(g));
+    // tools/list stays inside its per-server byte budget (docs/contracts/mcp.md § Budgets): link,act is the widest door with act.
+    if (groups.includes("act") && groups.length > 2) throw new Error("--groups: act is served beside at most one other group, so the tool list stays inside its budget (docs/contracts/mcp.md § Budgets); register a second server for the rest");
   }
   let scope: string | null = null;
   if (flags.scope !== undefined) {
     if (typeof flags.scope !== "string" || !flags.scope) throw new Error("--scope takes a folder");
     try {
-      scope = fs.realpathSync.native(path.resolve(flags.scope));
+      scope = fs.realpathSync.native(path.isAbsolute(flags.scope) ? flags.scope : `${process.cwd()}${path.sep}${flags.scope}`);
       if (!fs.statSync(scope).isDirectory()) throw new Error("not a folder");
     } catch {
       throw new Error(`--scope: ${flags.scope} is not a folder`);
@@ -81,10 +83,12 @@ const inside = (scope: string, dir: string): boolean => {
 /**
  * The real path of `p`, every link and junction resolved: of the folder itself,
  * or — when it is gone — of its nearest existing parent with the rest appended,
- * so a missing folder under a link is judged where the link points.
+ * so a missing folder under a link is judged where the link points. `..` is
+ * never collapsed by name first: `link/..` is the parent of where the link
+ * points, as the file system walks it.
  */
 export function canonical(p: string): string {
-  const abs = path.resolve(p);
+  const abs = path.isAbsolute(p) ? p : `${process.cwd()}${path.sep}${p}`;
   const rest: string[] = [];
   let at = abs;
   for (;;) {
@@ -92,7 +96,7 @@ export function canonical(p: string): string {
       return path.join(fs.realpathSync.native(at), ...rest.reverse());
     } catch {
       const up = path.dirname(at);
-      if (up === at) return abs;
+      if (up === at) return path.resolve(abs);
       rest.push(path.basename(at));
       at = up;
     }

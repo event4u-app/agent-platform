@@ -1,7 +1,7 @@
 /**
  * `agent-nexus ship <session> [--message M] [--rename B] [--no-pr] [--base B] [--title T] [--body TEXT]
  * [--yes --expect-branch B --expect-head SHA --expect-remote R --expect-ref REF --expect-push-url URL
- * --expect-repo OWNER/NAME --expect-content HASH --expect-base B --expect-stages commit,push,pr] [--json]` — commit, push and open the PR in one
+ * --expect-repo OWNER/NAME --expect-content HASH --expect-base B --expect-stages commit,push,pr --expect-effects HASH] [--json]` — commit, push and open the PR in one
  * preview and one confirmation (ADR-012 decisions 7, 8 and 10).
  *
  * What ships: in a tree the session owns (a linked worktree it started in, where no other live session
@@ -11,6 +11,18 @@
  * hash (with each file's mode), the PR's base and the stages the person agreed to run. Without --yes it only shows the plan. With the plan's --expect-* values, --yes refuses when any
  * of them changed. Repository hooks run; when a commit hook changed files, the push waits and the new
  * plan is shown.
+ *
+ * What the push sends that reaches production later (road-to-one-harness-under-every-product 2.7 and
+ * 4.9, D10) — a migration that drops, renames or truncates, a removed infrastructure resource, a tag — is
+ * read from the outgoing change (every commit the push destination does not have, plus the blobs the commit
+ * takes) by the harness's `laterEffects`; the push itself passes the harness's D4 floor (`classify` +
+ * `decide`), its target resolved from the remote's host (D9: undeclared is unknown, which is production).
+ * When either says the owner must answer, the plan shows each statement and the target, and the push
+ * needs `--expect-effects` bound to exactly that set on top of the other values; a reserved push (a force
+ * push to a protected branch) is refused outright. Such a push runs only when this process is the
+ * owner's (`shipProvenance`): from inside an agent's session it is refused even with the right values
+ * (the agent cannot answer its own ask), and where that cannot be established (no process table, as on
+ * Windows) it is refused too. A change that cannot be read counts as an effect, never as none.
  *
  * A lost answer is looked up, never repeated: after a failed push the remote ref is read, after a failed
  * `gh pr create` the PRs for the head; each stage is reported `done`, `not done` or `unknown`, and the
@@ -31,6 +43,21 @@ import { launchFile } from "./launches.js";
 import { prPlan, runPr, type PrConfirmed, type PrRunner } from "./pr-create.js";
 import { sessionsWithGit } from "./pr.js";
 import { fetched } from "../provenance.js";
+import { NO_FACTS, readHostFacts, startersFrom, type HostFacts } from "../start-mode.js";
+import {
+  classify,
+  decide,
+  laterEffects,
+  parseDiff,
+  printable,
+  resolveTarget,
+  worstTarget,
+  type ChangedFile,
+  type EnvironmentFile,
+  type LaterEffect,
+  type TargetClass,
+  type VerdictKind,
+} from "../vendor/harness/index.js";
 
 /** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
 export const FETCHED = fetched("GitHub CLI and git remote: open pull requests and remote refs");
@@ -64,6 +91,8 @@ export interface ShipConfirmed extends PrConfirmed {
   base: string;
   /** The stages the confirmation agreed to run, as `shipRuns` writes them (`commit,push,pr`). */
   stages: string;
+  /** What the owner acknowledged the push carries (`ShipPlan.effects`); needed only when that is not "". */
+  effects: string;
 }
 
 export interface ShipFile {
@@ -109,9 +138,34 @@ export interface ShipPlan {
   next: ShipNext;
   existing: { number: number; url: string } | null;
   problem: { message: string; fix: string } | null;
+  /** What the push carries that reaches production later (harness 2.7); empty when nothing is pushed. */
+  later: LaterEffect[];
+  /** The push through the D4 floor: `run`, or what the owner must answer, with why as a code an app translates and where it goes. */
+  floor: ShipFloor;
+  /** `later` and `floor` as a hash the confirmation binds (`--expect-effects`); "" when the owner has nothing to answer. */
+  effects: string;
+}
+
+/** Why the push passes the floor or not, as a word an app translates (`ShipFloor.reason` is the CLI's English). */
+export type FloorCode = "none" | "run" | "unknown" | "production" | "protected" | "reserved" | "unclassified" | "other";
+
+export interface ShipFloor {
+  verdict: VerdictKind;
+  reason: string;
+  code: FloorCode;
+  /** Where the push lands (D9): the remote's host resolved against the environment file; null host: a path on this machine. */
+  target: { class: TargetClass; host: string | null };
+}
+
+/** Who runs this `ship --yes`: the owner, an agent's session, or not establishable here (no process table). */
+export interface ShipProvenance {
+  by: "owner" | "agent" | "unknown";
+  why: string;
 }
 
 export interface ShipOptions {
+  /** The project's environment file (D9). Not read from disk until the harness's step 2.2 fixes its place: without it every remote host is undeclared, so unknown, so production. */
+  environment?: EnvironmentFile;
   message?: string;
   rename?: string;
   noPr?: boolean;
@@ -193,8 +247,11 @@ function blobId(algo: string, buf: Buffer): string {
   return crypto.createHash(algo === "sha256" ? "sha256" : "sha1").update(`blob ${buf.length}\0`).update(buf).digest("hex");
 }
 
-/** Each path in the working tree as git would commit it: `file:<mode>:<blob>` (clean filters applied), `link:<blob>`, `gone`. */
-function worktreeStamps(top: string, run: PrRunner, paths: readonly string[]): Map<string, string> {
+/**
+ * Each path in the working tree as git would commit it: `file:<mode>:<blob>` (clean filters applied), `link:<blob>`, `gone`.
+ * With `write` the file blobs are written to the object store (as `git add` would), so the effects are read from exactly them.
+ */
+function worktreeStamps(top: string, run: PrRunner, paths: readonly string[], write = false): Map<string, string> {
   const out = new Map<string, string>();
   const algo = line(run("git", top, ["rev-parse", "--show-object-format"]).out) || "sha1";
   // Like git: the owner's x bit decides 100755, unless core.fileMode is off, when the index's mode stands.
@@ -218,7 +275,7 @@ function worktreeStamps(top: string, run: PrRunner, paths: readonly string[]): M
   }
   if (files.length) {
     if (!fileMode) for (const [p, s] of indexStamps(top, run, files)) modes.set(p, s.startsWith("file:100755:") ? "100755" : "100644");
-    const r = run("git", top, ["hash-object", "--", ...files]);
+    const r = run("git", top, ["hash-object", ...(write ? ["-w"] : []), "--", ...files]);
     const ids = r.ok ? r.out.trim().split("\n") : [];
     files.forEach((p, i) => out.set(p, ids[i] ? `file:${modes.get(p) ?? "100644"}:${ids[i]}` : "unread"));
   }
@@ -322,7 +379,168 @@ function emptyPlan(problem: ShipPlan["problem"], opts: ShipOptions): ShipPlan {
     next: "nothing",
     existing: null,
     problem,
+    later: [],
+    floor: NOTHING_PUSHED,
+    effects: "",
   };
+}
+
+const NOTHING_PUSHED: ShipFloor = { verdict: "run", reason: "nothing is pushed", code: "none", target: { class: "local", host: null } };
+
+/** The host a git remote URL names: `scheme://[user@]host`, scp-like `[user@]host:path`; null for a path on this machine (`/…`, `./…`, `C:\…`, `file://`, a bare name). Anything else is its own unresolvable value. */
+function remoteHost(url: string): string | null {
+  if (/^file:\/\//i.test(url) || /^[A-Za-z]:[\\/]/.test(url) || /^[\\/.~]/.test(url)) return null;
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?(\[[^\]]+\]|[^/:?#]+)/i.exec(url);
+  if (scheme) return scheme[1].toLowerCase();
+  const scp = /^(?:[^@/:]*@)?(\[[^\]]+\]|[^/:@]+):/.exec(url);
+  if (scp) return scp[1].toLowerCase();
+  return url.includes(":") ? url : null;
+}
+
+/** Where a push to `url` lands (D9), through the harness's target resolver: undeclared is `unknown`, which counts as production. */
+export function pushTarget(url: string, environment?: EnvironmentFile): ShipFloor["target"] {
+  const host = remoteHost(url);
+  return { class: resolveTarget(host === null ? {} : { hosts: [host] }, environment).class, host };
+}
+
+const TARGET_WORDS: Record<TargetClass, string> = {
+  local: "this machine",
+  development: "a declared development target",
+  staging: "a declared staging target",
+  production: "a production target",
+  unknown: "no environment file declares it, so it counts as production",
+};
+const targetWords = (t: ShipFloor["target"]) => `${t.host ?? "a path on this machine"} (${TARGET_WORDS[t.class]})`;
+
+/**
+ * The push through the harness's D4 floor: classified as the command it is; each effect lands where the
+ * remote's host resolves (D9, the stricter of that and the classifier's own target); then the gate's
+ * verdict. A reserved push is `refuse`; a state change on a production or unknown target is the owner's.
+ */
+export function pushFloor(top: string, branch: string | null, args: readonly string[], environment?: EnvironmentFile): ShipFloor {
+  const url = args.slice(args.indexOf("push") + 1).find((a) => !a.startsWith("-")) ?? "";
+  const target = pushTarget(url, environment);
+  try {
+    const c = classify({ tool: "Bash", input: { command: ["git", ...args].map((a) => shellQuote(a, "darwin")).join(" ") } }, { project: top, cwd: top, ...(branch ? { branch } : {}) });
+    if (c.class === "R") return { verdict: "refuse", reason: `${c.reasons.join("; ")} — reserved (D4): ship never does it`, code: "reserved", target };
+    const protectedBranch = c.effects.some((e) => e.target === "production" || e.target === "unknown");
+    const effects = c.effects.map((e) => ({ ...e, target: worstTarget([e.target, target.class]) }));
+    const v = decide({ classification: { ...c, effects } });
+    const where = `the push goes to ${targetWords(target)}`;
+    if (v.verdict === "run") return { verdict: "run", reason: `${c.reasons.join("; ")}; ${where}`, code: "run", target };
+    const code: FloorCode = target.class === "unknown" || target.class === "production" ? target.class : protectedBranch ? "protected" : "other";
+    return { verdict: v.verdict, reason: `${c.reasons.join("; ")}; ${where} — ${v.reason}`, code, target };
+  } catch (e) {
+    return { verdict: "ask", reason: `the push could not be classified (${e instanceof Error ? e.message : String(e)}): the owner answers`, code: "unclassified", target };
+  }
+}
+
+const DIFF = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0"];
+const READ_WHOLE = 4 << 20;
+/**
+ * An untracked file as an all-added change, read from the blob git commits for it (its stamp from
+ * `worktreeStamps(…, true)`: clean filters applied), never from the working tree. Binary or too big to
+ * read whole is said so; a blob that cannot be read is null.
+ */
+function newFile(top: string, run: PrRunner, p: string, stamp: string | undefined): ChangedFile | null {
+  if (stamp?.startsWith("link:")) return { path: p, status: "A", added: [], removed: [] };
+  const id = stamp?.startsWith("file:") ? stamp.split(":")[2] : undefined;
+  if (!id) return null;
+  const size = Number(line(run("git", top, ["cat-file", "-s", id]).out));
+  if (!Number.isFinite(size) || size < 0) return null;
+  if (size > READ_WHOLE) return { path: p, status: "A", added: [], removed: [], truncated: true };
+  const r = run("git", top, ["cat-file", "blob", id]);
+  if (!r.ok) return null;
+  const binary = r.out.slice(0, 8000).includes("\0");
+  const text = binary ? "" : r.out;
+  return { path: p, status: "A", added: text ? text.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n") : [], removed: [], ...(binary ? { binary } : {}) };
+}
+
+/** More tips than this are not passed on one command line (Windows' limit); the remote's tracking refs stand in. */
+const MAX_TIPS = 200;
+
+/**
+ * What the push destination already has, as `git log` arguments that leave it out: the commits its
+ * branches and tags point at (`ls-remote` of the push URL, the remote itself), else the remote's own
+ * tracking refs when it fetches from where it pushes. Null when neither can be read.
+ */
+function onDestination(top: string, run: PrRunner, remote: string, pushUrl: string): string[] | null {
+  const ls = run("git", top, ["ls-remote", "--heads", "--tags", pushUrl]);
+  if (ls.ok) {
+    const tips = [...new Set(ls.out.split("\n").map((l) => l.split("\t")[0]?.trim() ?? ""))].filter((x) => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(x));
+    if (tips.length <= MAX_TIPS) return ["--ignore-missing", "--not", ...tips];
+  }
+  const fetchUrl = line(run("git", top, ["remote", "get-url", remote]).out);
+  const tracking = run("git", top, ["for-each-ref", "--format=%(refname)", `refs/remotes/${remote}/`]);
+  if (fetchUrl === pushUrl && tracking.ok && line(tracking.out)) return ["--not", `--remotes=${remote}`];
+  return null;
+}
+
+/**
+ * The outgoing change as files: every commit on HEAD the push destination does not have yet (merges by
+ * their first parent, so nothing a merge brings is hidden), and what the commit takes (the tree's
+ * changes in a tree the session owns, the index elsewhere). Throws when git cannot answer or what the
+ * destination has cannot be read; the caller counts that as an effect.
+ */
+function outgoing(
+  top: string,
+  run: PrRunner,
+  head: string | null,
+  exclude: string[] | null,
+  pending: readonly ShipFile[],
+  owned: boolean,
+  stamps: Map<string, string>,
+): { files: ChangedFile[]; unreadable: string[] } {
+  const files: ChangedFile[] = [];
+  const unreadable: string[] = [];
+  const take = (r: ReturnType<PrRunner>, what: string) => {
+    if (!r.ok) throw new Error(`${what}: ${line(r.err) || "git failed"}`);
+    const d = parseDiff(r.out);
+    files.push(...d.files);
+    unreadable.push(...d.unreadable);
+  };
+  if (head) {
+    if (!exclude) throw new Error("what the push destination already has could not be read (neither the remote nor a tracking ref of it)");
+    take(run("git", top, ["log", "-p", "--format=", "--diff-merges=first-parent", ...DIFF, head, ...exclude]), "the commits the destination does not have");
+  }
+  if (pending.length) {
+    const paths = pending.map((f) => f.path);
+    const args = owned ? (head ? ["diff", ...DIFF, head] : null) : ["diff", "--cached", ...DIFF];
+    if (args) take(run("git", top, ["--literal-pathspecs", ...args, "--", ...paths]), "the changes the commit takes");
+    if (owned) {
+      const seen = new Set(files.map((f) => f.path));
+      for (const f of pending) {
+        if (f.status !== "A" || seen.has(f.path)) continue;
+        const nf = newFile(top, run, f.path, stamps.get(f.path));
+        if (nf) files.push(nf);
+        else unreadable.push(`${printable(f.path)}: the blob git would commit could not be read`);
+      }
+    }
+  }
+  return { files, unreadable };
+}
+
+/** `later` and `floor` (verdict, why and where) as the value a confirmation binds; "" when nothing needs the owner. */
+function effectsHash(later: readonly LaterEffect[], floor: ShipFloor): string {
+  if (!later.length && floor.verdict === "run") return "";
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify({ later: later.map((e) => [e.kind, e.file, e.show]), floor: [floor.verdict, floor.code, floor.target.class, floor.target.host] }))
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/**
+ * Who runs this `ship`: an agent's session (start-mode's host facts and the agent programs' markers), the
+ * owner (the process table was read and shows neither), or unknown — where the process table cannot be read
+ * (Windows, no `ps`), nothing tells the owner's terminal or the app from an agent that dropped its markers,
+ * so nobody counts as the owner there. The app's own call is the owner's by the same test: its process has
+ * no agent above it, which an agent's shell cannot change by copying the preview's values.
+ */
+export function shipProvenance(env: Record<string, string | undefined> = process.env, facts: HostFacts | null = readHostFacts()): ShipProvenance {
+  if (startersFrom(env, facts ?? NO_FACTS).length > 0) return { by: "agent", why: "it runs inside an agent's session" };
+  if (facts === null) return { by: "unknown", why: process.platform === "win32" ? "on Windows the process ancestry cannot be read" : "the process table could not be read" };
+  return { by: "owner", why: "no agent session is among its parents" };
 }
 
 /** What `ship` would do for the session in `ctx`, and where each stage stands. Changes nothing. */
@@ -333,7 +551,8 @@ export function shipPlan(ctx: ShipContext, run: PrRunner = runPr, opts: ShipOpti
   const own = ownership(ctx, top, run);
   const set = own.owned ? { files: treeChanges(top, run), left: 0 } : stagedChanges(top, run);
   const paths = set.files.map((f) => f.path);
-  const content = hashStamps(own.owned ? worktreeStamps(top, run, paths) : indexStamps(top, run, paths));
+  const stamps = own.owned ? worktreeStamps(top, run, paths, true) : indexStamps(top, run, paths);
+  const content = hashStamps(stamps);
   const pending = paths.length > 0;
   const b = run("git", top, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
   const current = b.ok ? line(b.out) : "";
@@ -367,6 +586,19 @@ export function shipPlan(ctx: ShipContext, run: PrRunner = runPr, opts: ShipOpti
         ? { message: `whether a PR is open for ${short(pp.ref!)} could not be read (gh pr list failed)`, fix: "ship again once GitHub answers; no PR is opened until then" }
         : null;
   const stages: ShipStages = { commit: pending ? "not done" : "done", push, pr };
+  // What the push sends: computed only when one is to run; any failure is an effect, never none.
+  let later: LaterEffect[] = [];
+  let floor: ShipFloor = NOTHING_PUSHED;
+  if (todo(push) && pp.ref && pp.pushUrl) {
+    try {
+      const out = outgoing(top, run, pp.head, pp.head ? onDestination(top, run, pp.remote, pp.pushUrl) : [], set.files, own.owned, stamps);
+      later = laterEffects({ files: out.files, unreadable: out.unreadable, tags: pp.ref.startsWith("refs/tags/") ? [pp.ref] : [] });
+    } catch (e) {
+      later = [{ kind: "unreadable", file: "", show: [], reason: printable(`the outgoing change could not be read (${e instanceof Error ? e.message : String(e)})`) }];
+    }
+    floor = pushFloor(top, rename?.to ?? current ?? null, ["push", "--no-follow-tags", "--no-recurse-submodules", pp.pushUrl, `HEAD:${pp.ref}`], opts.environment);
+    if (floor.verdict === "refuse") problem ??= { message: `the push is refused: ${floor.reason}`, fix: "push it yourself if it is really meant" };
+  }
   return {
     owned: own.owned,
     reason: own.reason,
@@ -393,19 +625,26 @@ export function shipPlan(ctx: ShipContext, run: PrRunner = runPr, opts: ShipOpti
     next: nextOf(stages, !!pp.existing),
     existing: pp.existing,
     problem,
+    later,
+    floor,
+    effects: effectsHash(later, floor),
   };
 }
 
-const LABELS: Record<keyof ShipConfirmed, string> = { branch: "the branch", head: "HEAD", remote: "the remote", ref: "the destination", pushUrl: "the push URL", repo: "the PR repository", content: "the changes", base: "the base", stages: "the stages" };
+const LABELS: Record<keyof ShipConfirmed, string> = { branch: "the branch", head: "HEAD", remote: "the remote", ref: "the destination", pushUrl: "the push URL", repo: "the PR repository", content: "the changes", base: "the base", stages: "the stages", effects: "what the push carries" };
 
 /** Check what was confirmed against the plan now, then do each stage not done yet: commit (hooks run), push, PR. */
 export function ship(
   ctx: ShipContext,
   run: PrRunner = runPr,
-  opts: ShipOptions & { expect?: Partial<ShipConfirmed> } = {},
+  opts: ShipOptions & {
+    expect?: Partial<ShipConfirmed>;
+    /** Who runs it (`shipProvenance`, read from this process when absent): what needs the owner runs only for the owner. */
+    by?: ShipProvenance["by"] | ShipProvenance;
+  } = {},
 ): { stages: ShipStages; url: string | null; commit: string | null; plan: ShipPlan; ran: ("commit" | "push" | "pr")[] } {
   const plan = shipPlan(ctx, run, opts);
-  const now: Record<keyof ShipConfirmed, string | null> = { branch: plan.branch, head: plan.head, remote: plan.remote, ref: plan.ref, pushUrl: plan.pushUrl, repo: plan.repo, content: plan.content, base: plan.base, stages: shipRuns(plan.stages) };
+  const now: Record<Exclude<keyof ShipConfirmed, "effects">, string | null> = { branch: plan.branch, head: plan.head, remote: plan.remote, ref: plan.ref, pushUrl: plan.pushUrl, repo: plan.repo, content: plan.content, base: plan.base, stages: shipRuns(plan.stages) };
   for (const k of ["branch", "head", "remote", "ref", "pushUrl", "repo", "content", "base", "stages"] as const) {
     const was = opts.expect?.[k];
     if (was === undefined || was === now[k]) continue;
@@ -413,6 +652,21 @@ export function ship(
     throw new ShipRefused(`${LABELS[k]} changed since the preview: was ${show(was)}, now ${show(now[k])} — look at Ship again`, plan, plan.stages);
   }
   if (plan.problem) throw new ShipRefused(`${plan.problem.message} — ${plan.problem.fix}`, plan, plan.stages, plan.existing?.url);
+  // D10 and D4: what the owner must answer is answered by the owner, bound to exactly this set.
+  const said = opts.expect?.effects;
+  if (plan.effects) {
+    const what = laterSummary(plan);
+    const who: ShipProvenance = typeof opts.by === "string" ? { by: opts.by, why: "it was not established" } : (opts.by ?? shipProvenance());
+    if (who.by === "agent") throw new ShipRefused(`this push needs the owner (${what}): a command from inside an agent's session cannot confirm it — ship it from the Agent Nexus app or your own terminal`, plan, plan.stages);
+    if (who.by !== "owner")
+      throw new ShipRefused(
+        `this push needs the owner (${what}), and whether this command comes from the owner or from an agent's session cannot be established here (${who.why}), so it is refused; on this machine the Agent Nexus app cannot confirm it either — push it yourself from your own terminal: git push ${shellQuote(plan.pushUrl ?? "")} ${shellQuote(`HEAD:${plan.ref ?? ""}`)}`,
+        plan,
+        plan.stages,
+      );
+    if (said === undefined || said === "") throw new ShipRefused(`this push carries what changes later in production or needs the owner (${what}) — look at the plan and confirm it with --expect-effects`, plan, plan.stages);
+    if (said !== plan.effects) throw new ShipRefused(`what the push carries changed since the preview (${what}) — look at Ship again`, plan, plan.stages);
+  } else if (said) throw new ShipRefused("what the push carries changed since the preview: nothing needs the owner now — look at Ship again", plan, plan.stages);
   const stages: ShipStages = { ...plan.stages };
   const ran: ("commit" | "push" | "pr")[] = [];
   const top = line(run("git", ctx.cwd, ["rev-parse", "--show-toplevel"]).out);
@@ -491,6 +745,19 @@ export function ship(
   return { stages, url, commit, plan, ran };
 }
 
+/** The owner's ask in a few words: the effects by kind, and the floor's verdict. */
+function laterSummary(p: ShipPlan): string {
+  const n = (k: LaterEffect["kind"]) => p.later.filter((e) => e.kind === k).length;
+  const parts = [
+    n("migration") && `${n("migration")} destroying migration step(s)`,
+    n("infra") && `${n("infra")} destroyed infrastructure resource(s)`,
+    n("deploy-tag") && `${n("deploy-tag")} tag(s)`,
+    n("unreadable") && `${n("unreadable")} part(s) that could not be read`,
+    p.floor.verdict !== "run" && `the push itself: ${p.floor.reason}`,
+  ].filter(Boolean);
+  return parts.join(", ");
+}
+
 const urlIn = (s: string) =>
   s
     .split("\n")
@@ -511,8 +778,15 @@ function openPr(top: string, run: PrRunner, repo: string, head: string): string 
   }
 }
 
-/** The plan, in words. */
+/** Repository-supplied text (file and branch names, messages, git's own output) as it may reach a terminal: control, bidi and line characters shown as `\\uXXXX`. */
+const terminalSafe = (s: string) => printable(s, Number.MAX_SAFE_INTEGER);
+
+/** The plan, in words; every line terminal-safe. */
 export function shipPreview(p: ShipPlan): string[] {
+  return planLines(p).map(terminalSafe);
+}
+
+function planLines(p: ShipPlan): string[] {
   const out: string[] = [];
   const n = p.files.length;
   const names = p.files
@@ -526,15 +800,26 @@ export function shipPreview(p: ShipPlan): string[] {
   } else out.push(p.owned || !p.reason ? "Nothing left to commit." : `Nothing staged to commit — ${p.reason}.`);
   if (p.left) out.push(`${p.left} other changed ${p.left === 1 ? "file stays" : "files stay"} out of it.`);
   if (p.rename) out.push(`Renames ${p.rename.from} to ${p.rename.to} before the push.`);
-  if (todo(p.stages.push)) out.push(`Would push ${p.rename?.to ?? p.branch} to ${p.remote} (${p.pushUrl}) as ${p.ref}${p.setsUpstream ? ", setting it as the upstream" : ""}${p.stages.push === "unknown" ? " (whether an earlier push arrived could not be read)" : ""}.`);
+  if (todo(p.stages.push)) {
+    out.push(`Would push ${p.rename?.to ?? p.branch} to ${p.remote} (${p.pushUrl}) as ${p.ref}${p.setsUpstream ? ", setting it as the upstream" : ""}${p.stages.push === "unknown" ? " (whether an earlier push arrived could not be read)" : ""}.`);
+    if (p.floor.code !== "none") out.push(`Target: ${targetWords(p.floor.target)}.`);
+  }
   else out.push(`${p.remote} already has ${p.head?.slice(0, 7)} as ${p.ref}.`);
   if (p.noPr) out.push("No PR (--no-pr).");
   else if (p.existing) out.push(`PR #${p.existing.number} is open: ${p.existing.url}.`);
   else out.push(`Would open a PR into ${p.repo} ${p.base}: "${p.title}".`);
+  if (p.floor.verdict !== "run") out.push(`The push needs the owner (D4): ${printable(p.floor.reason)}.`);
+  if (p.later.length) {
+    out.push("What this push carries that changes later in production:");
+    for (const e of p.later) {
+      const lines = e.show;
+      out.push(`  ${e.kind}${e.file ? ` in ${e.file}` : ""}: ${e.reason}${lines.length ? "" : "."}`, ...lines.map((l) => `    ${l}`));
+    }
+  }
   out.push(`Stages: commit ${p.stages.commit} · push ${p.stages.push} · PR ${p.stages.pr}.`);
   if (p.next !== "view" && p.next !== "nothing") {
     const q = (v: string | null) => shellQuote(v ?? "");
-    const flags = [["branch", p.branch], ["head", p.head], ["remote", p.remote], ["ref", p.ref], ["push-url", p.pushUrl], ["repo", p.repo], ["content", p.content], ["base", p.base], ["stages", shipRuns(p.stages)]] as const;
+    const flags = [["branch", p.branch], ["head", p.head], ["remote", p.remote], ["ref", p.ref], ["push-url", p.pushUrl], ["repo", p.repo], ["content", p.content], ["base", p.base], ["stages", shipRuns(p.stages)], ...(p.effects ? ([["effects", p.effects]] as const) : [])] as const;
     out.push(`Run again with --yes to do it (add ${flags.map(([k, v]) => `--expect-${k} ${q(v)}`).join(" ")} to refuse if any of this changes).`);
   }
   return out;
@@ -557,23 +842,23 @@ export function shipPlanFor(key: string, opts: ShipOptions = {}): ShipPlan {
 export function cmdShip(arg: string | undefined, flags: Record<string, string | boolean>): void {
   if (!arg)
     die(
-      "usage: agent-nexus ship <session> [--message M] [--rename B] [--no-pr] [--base B] [--title T] [--body TEXT] [--yes] [--json] [--expect-branch B --expect-head SHA --expect-remote R --expect-ref REF --expect-push-url URL --expect-repo OWNER/NAME --expect-content HASH --expect-base B --expect-stages commit,push,pr]",
+      "usage: agent-nexus ship <session> [--message M] [--rename B] [--no-pr] [--base B] [--title T] [--body TEXT] [--yes] [--json] [--expect-branch B --expect-head SHA --expect-remote R --expect-ref REF --expect-push-url URL --expect-repo OWNER/NAME --expect-content HASH --expect-base B --expect-stages commit,push,pr --expect-effects HASH]",
     );
   const ctx = shipContext(target(arg));
   const str = (k: string) => (typeof flags[k] === "string" ? (flags[k] as string) : undefined);
   const opts: ShipOptions = { message: str("message"), rename: str("rename"), noPr: !!flags["no-pr"], base: str("base"), title: str("title"), body: str("body") };
-  const expect: Partial<ShipConfirmed> = { branch: str("expect-branch"), head: str("expect-head"), remote: str("expect-remote"), ref: str("expect-ref"), pushUrl: str("expect-push-url"), repo: str("expect-repo"), content: str("expect-content"), base: str("expect-base"), stages: str("expect-stages") };
+  const expect: Partial<ShipConfirmed> = { branch: str("expect-branch"), head: str("expect-head"), remote: str("expect-remote"), ref: str("expect-ref"), pushUrl: str("expect-push-url"), repo: str("expect-repo"), content: str("expect-content"), base: str("expect-base"), stages: str("expect-stages"), effects: str("expect-effects") };
   const json = !!flags.json;
   if (!flags.yes) {
     const p = shipPlan(ctx, runPr, opts);
     if (json) return void console.log(JSON.stringify(p));
-    if (p.problem) die(`${p.problem.message}. Fix: ${p.problem.fix}`);
+    if (p.problem) die(terminalSafe(`${p.problem.message}. Fix: ${p.problem.fix}`));
     return void console.log(shipPreview(p).join("\n"));
   }
   try {
-    const r = ship(ctx, runPr, { ...opts, expect });
+    const r = ship(ctx, runPr, { ...opts, expect, by: shipProvenance() });
     const done = r.ran.length === 0 ? (r.url ? `Nothing left to do; the PR is ${r.url}` : "Nothing left to do") : `Did ${r.ran.join(", ")}${r.url ? `: ${r.url}` : ""}`;
-    console.log(json ? JSON.stringify({ ok: true, stages: r.stages, ran: r.ran, commit: r.commit, url: r.url, done }) : done);
+    console.log(json ? JSON.stringify({ ok: true, stages: r.stages, ran: r.ran, commit: r.commit, url: r.url, done }) : terminalSafe(done));
   } catch (err) {
     if (!(err instanceof ShipRefused)) throw err;
     if (json) {
@@ -581,7 +866,7 @@ export function cmdShip(arg: string | undefined, flags: Record<string, string | 
       process.exitCode = 2;
       return;
     }
-    if (err.plan && /commit hook/.test(err.message)) console.error(shipPreview(err.plan).join("\n"));
-    die(err.message);
+    if (err.plan && /commit hook|later in production|needs the owner|push carries/.test(err.message)) console.error(shipPreview(err.plan).join("\n"));
+    die(terminalSafe(err.message));
   }
 }

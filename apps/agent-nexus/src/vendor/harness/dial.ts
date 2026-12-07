@@ -54,7 +54,7 @@ export const EVALUATOR_SURFACES = [
  * brief's code are owner-reserved): the package, the copy a product bundles,
  * and agent-config's copy. The classifier reserves all of it.
  */
-export const HARNESS_SURFACES = ['packages/harness/**', '**/vendor/harness/**', '**/_lib/harness/**'];
+export const HARNESS_SURFACES = ['packages/harness/**', 'packages/harness-seats/**', '**/vendor/harness/**', '**/_lib/harness/**'];
 
 /**
  * The parts of the harness that judge a run (D17): its corpus and fixtures, the
@@ -62,7 +62,7 @@ export const HARNESS_SURFACES = ['packages/harness/**', '**/vendor/harness/**', 
  * page-code minimum) and the brief. Evaluator surfaces for the dial; a comment
  * in the classifier is ordinary work there.
  */
-export const HARNESS_EVALUATOR_SURFACES = ['dial.ts', 'gate.ts', 'quote.ts', 'load.ts', 'browser.ts'].flatMap((f) => [`packages/harness/src/${f}`, `**/vendor/harness/${f}`, `**/_lib/harness/${f}`]).concat(['packages/harness/test/fixtures/**']);
+export const HARNESS_EVALUATOR_SURFACES = ['dial.ts', 'gate.ts', 'quote.ts', 'load.ts', 'browser.ts'].flatMap((f) => [`packages/harness/src/${f}`, `**/vendor/harness/${f}`, `**/_lib/harness/${f}`]).concat(['packages/harness/test/fixtures/**', 'packages/harness-seats/src/texts.ts', 'packages/harness-seats/src/converge.ts']);
 
 export type HintKind =
     | 'size'
@@ -340,9 +340,20 @@ export function netDiff(steps: DiffFile[][]): DiffFile[] {
 // ---- the brief ----
 
 /** Byte-pinned text version of the brief (m4 I6): a wording change is a new version. */
-export const BRIEF_TEXT_VERSION = 'brief-v1';
+export const BRIEF_TEXT_VERSION = 'brief-v2';
 /** A claim is a statement to test, not an argument. */
 export const CLAIM_MAX_CHARS = 300;
+
+/** What `hints()` (src/hints.ts) looks for in the session diff, the ledger and the claims (6.2). */
+export const CODE_HINT_KINDS = ['assertion-loss', 'skip-marker', 'new-mock', 'broad-catch', 'status-without-evidence', 'claim-without-command'] as const;
+export type CodeHintKind = (typeof CODE_HINT_KINDS)[number];
+
+/** Kind, file and the exact lines (`-` removed, `+` added; a claim as written) and nothing else: for the reviewer only (D17). */
+export interface CodeHint {
+    kind: CodeHintKind;
+    file: string;
+    hunk: string[];
+}
 
 export interface Brief {
     textVersion: string;
@@ -350,6 +361,8 @@ export interface Brief {
     order: OrderRecord;
     result: ResultRecord;
     hints: Hint[];
+    /** Present only when code hints were passed. */
+    codeHints?: CodeHint[];
 }
 
 const HINT_KINDS: HintKind[] = ['size', 'untargeted-file', 'test-edit', 'evaluator-surface', 'new-dependency', 'changed-default', 'outside-effect', 'loss', 'class-c-r', 'meaning-list', 'changed-meaning', 'named-untouched', 'flag'];
@@ -367,9 +380,10 @@ export const BriefSchema: Schema = obj({
         claims: arr((v, at) => (typeof v !== 'string' ? [`${at}: expected a string`] : v.length > CLAIM_MAX_CHARS ? [`${at}: a claim over ${CLAIM_MAX_CHARS} characters is an argument, not a claim`] : [])),
     }),
     hints: arr(obj({ kind: oneOf(HINT_KINDS), path: opt(str()), hunk: opt(arr(str())) })),
+    codeHints: opt(arr(obj({ kind: oneOf(CODE_HINT_KINDS), file: str(), hunk: arr(str()) }))),
 });
 
 /** The brief, written by code from the order and result records; the worker neither writes nor sees it. */
-export function buildBrief(r: { order: OrderRecord; result: ResultRecord; dial: DialResult; textVersion?: string }): Brief {
-    return { textVersion: r.textVersion ?? BRIEF_TEXT_VERSION, depth: r.dial.depth, order: r.order, result: r.result, hints: r.dial.hints };
+export function buildBrief(r: { order: OrderRecord; result: ResultRecord; dial: DialResult; textVersion?: string; codeHints?: CodeHint[] }): Brief {
+    return { textVersion: r.textVersion ?? BRIEF_TEXT_VERSION, depth: r.dial.depth, order: r.order, result: r.result, hints: r.dial.hints, ...(r.codeHints ? { codeHints: r.codeHints } : {}) };
 }

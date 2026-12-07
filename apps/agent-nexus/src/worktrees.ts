@@ -41,6 +41,8 @@ import * as path from "node:path";
 import type { Candidate } from "./attention.js";
 import { resolveBinary } from "./providers.js";
 import { TREE_BRANCH_PREFIX, TREES_DIR } from "./start-choice.js";
+import { githubRepo, prsForHead, type Cache as PrCache } from "./pr-facts.js";
+import type { SessionGitRow } from "./commands/pr.js";
 
 export type TreeMaker = "nexus" | "nexus-earlier" | "claude" | "agent-config" | "other";
 export const TREE_MAKERS: readonly TreeMaker[] = ["nexus", "nexus-earlier", "claude", "agent-config", "other"];
@@ -169,6 +171,56 @@ export function treesCanGo(trees: readonly { path: string }[]): Candidate | null
     version: crypto.createHash("sha256").update(paths.join("\0")).digest("hex").slice(0, 12),
     verb: "Show trees",
   };
+}
+
+// ---------- an archived session's tree (4.5) ----------
+
+/** A tree path as agent-config's verdicts are keyed (`inventoryVerdicts`). */
+export const treeKey = norm;
+
+/** Why a session's linked tree is not one 4.2 offers, from git and the PR cache alone; null when it is. Pure. */
+export function treeStays(r: SessionGitRow, rows: readonly SessionGitRow[], cache: PrCache): string | null {
+  if (r.git!.dirty) return "uncommitted changes";
+  const repo = githubRepo(r.git!.remote ?? null);
+  if (!repo || !prsForHead(cache, repo, r.git!.headSha ?? null).some((p) => p.lifecycle === "MERGED")) return "branch not merged";
+  if (rows.some((o) => o.row.live && o.git?.toplevel === r.git!.toplevel)) return "a live session works in it";
+  return null;
+}
+
+/** An archived session's own linked tree: offered (it is in 4.2's item) or named with why it stays. */
+export interface ArchivedTree {
+  path: string;
+  offered: boolean;
+  reason?: string;
+}
+
+/**
+ * What archiving session `key` does with its own linked tree (road-to-a-tree-
+ * of-its-own-and-one-step-to-ship 4.5, t3code's "settle"): offered when it is
+ * one `treeCandidates` (src/commands/needs.ts) puts in the "N trees can go"
+ * item (the same rule, so nothing new is offered and nothing is removed here —
+ * removal stays 4.3's `removeTree`); otherwise named with the reason. Null when the session has no
+ * linked tree of its own (or is not among `rows`).
+ */
+export function archivedTree(
+  key: string,
+  rows: readonly SessionGitRow[],
+  cache: PrCache,
+  ac: AcRunner | null = agentConfig,
+  o: { watched?: ReadonlySet<string>; verdicts?: Map<string, ReturnType<typeof acVerdicts>> } = {},
+): ArchivedTree | null {
+  const r = rows.find((x) => x.key === key);
+  if (!r?.git?.worktree) return null;
+  const dir = r.git.toplevel;
+  const stays = treeStays(r, rows, cache);
+  if (stays) return { path: dir, offered: false, reason: stays };
+  const main = r.git.repoRoot;
+  if (o.verdicts && !o.verdicts.has(main)) o.verdicts.set(main, acVerdicts(main, ac, true));
+  const v = (o.verdicts ? o.verdicts.get(main) : acVerdicts(main, ac, true))?.get(treeKey(dir));
+  if (v?.removable === false) return { path: dir, offered: false, reason: `agent-config keeps it${v.reasons.length ? `: ${v.reasons.join(", ")}` : ""}` };
+  // 4.2's item reads only the sessions Needs you watches; past them the tree is not offered there.
+  if (o.watched && !o.watched.has(key)) return { path: dir, offered: false, reason: `its session is older than the ones Needs you watches; \`agent-nexus worktrees remove ${dir}\` removes it` };
+  return { path: dir, offered: true };
 }
 
 // ---------- removal (4.3) ----------

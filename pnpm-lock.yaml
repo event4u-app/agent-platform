@@ -312,11 +312,17 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  packages/accounts: {}
+
   packages/agent-core: {}
 
   packages/agent-sdk: {}
 
   packages/harness: {}
+
+  packages/harness-seats: {}
+
+  packages/protocol: {}
 
   packages/secret-guard: {}
 

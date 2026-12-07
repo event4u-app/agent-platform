@@ -30,6 +30,9 @@ the environment file); every output is data.
 | `src/browser.ts` | the browser tools gate: tool-family map (`BROWSER_FAMILIES`, `browserTool`), origin list per seat (`resolveOrigin`, `OriginListSchema`), verb x leg class table (`BROWSER_CLASS_TABLE`), `classifyBrowser`, one leg per turn (`nextBrowserTurn`), sign-in wall (`signInWall`), `decideBrowser` | 9.1-9.5 |
 | `src/uncertain.ts` | the uncertain write (`markUncertain`, `openUncertain`, `resolveByReadBack`) and `writeOutcome` (read-back, never the worker's claim) | 9.2, 9.6 |
 | `src/loadcmd.ts` | load recognition in command lines (`recognizeLoad`, `unknownLoad`, `LOAD_RUNNERS`) | 9.7 |
+| `src/later.ts` | later production effects in an outgoing change (`laterEffects`, `parseDiff`): dropping/renaming migrations (raw SQL incl. MySQL executable comments, Laravel, Rails, Django, Alembic, knex/TypeORM), destroying Terraform changes (removed `resource`/`module` keyed by module directory, `count = 0`, empty `for_each`), deploy tags; anything it cannot read is an `unreadable` effect, never silence | 2.7 |
+| `src/hostrules.ts` | host permission rules generated from the reserved set and the environment file (`hostRules`: `deny` and `ask`, never `allow`; `blanketAllows` reports allow entries that swallow a destructive verb); every command form is proven class R by the classifier; not wired into any session until spike 0.2(d) | 2.3 |
+| `src/hints.ts` | hints from code for the reviewer brief (`hints`): net assertion loss, skip markers, a new mock of a changed module, empty or broad catch, a status edit without evidence, a claim with no matching command; evidence is recognised by the executable run, never by text | 6.2 |
 | `bin/vendor.mjs` | writes the copy Agent Nexus bundles (`apps/agent-nexus/src/vendor/harness`) | 1.9 |
 | `test/fixtures/` | the classifier corpus (406 calls, `classifier-corpus.tsv`), type fixtures, the environment file fixture, taint turns, the 40 load cells; `browser-tools.json` (one call per browser tool), `browser-pages.json` (sign-in walls), `load-commands.json` (command lines with their `Load`) | |
 
@@ -40,7 +43,7 @@ the environment file); every output is data.
 | A | a read, on any target (reads on production are allowed and counted, O10) | run |
 | B | a state change without loss | run; on production or unknown: the owner |
 | C | a loss, an unknown shape, a widening spawn, a change outside the project | D10 on local/development with a computed loss; staging: one seat; else the quote check (D8) |
-| R | reserved (D4): publish, deploy, payments, mail to outsiders, secret rotation, force-push to a protected branch, deleting a repository, harness policy, hooks, environment file, meaning list, evaluator surfaces (`EVALUATOR_SURFACES`), the harness's own code (`HARNESS_SURFACES`) | always the owner; no seat, no grant |
+| R | reserved (D4): publish, deploy, payments, mail to outsiders, secret rotation, force-push to a protected branch, deleting a repository, harness policy, hooks, environment file, meaning list, evaluator surfaces (`EVALUATOR_SURFACES`), the harness's own code, `packages/harness-seats` included (`HARNESS_SURFACES`) | always the owner; no seat, no grant |
 
 `decide` returns `run`, `restate` (class C: restate with the owner's sentence),
 `seat`, `ask` or `refuse`. A state change on a `production` or `unknown` target is
@@ -91,6 +94,16 @@ Each is a choice this package makes; change it here, with its test.
   shape, a widening spawn, a path outside the project, or a loss that was not
   computed. In a tainted turn or after an agent flag, D10's free run is off and
   the quote check applies (D12).
+- **Further roots (`ClassifyContext.roots`).** A session that reaches more
+  than one checkout passes the others as roots: a path inside one counts as
+  inside, exactly as in `project` (reserved paths, `.git`, untrusted folders and
+  loss rules apply per root); every other path stays outside, so a member the
+  session does not reach is still class C, and a call with effects on both
+  sides takes the strictest class. A root counts only when it is absolute and
+  below a filesystem root; a relative, `~`, `/`, drive or share root is ignored,
+  never read as "everything". The host passes the reach recorded for the
+  session, never a project's whole member list. Paths are compared as text:
+  a host that wants symlinks resolved resolves them before it calls.
 - **Uncomputed loss is not "no loss".** A verb that can destroy (`rm`, `git reset
   --hard`, `kubectl delete`, `terraform apply` ...) is C until the host passes
   loss facts that show none; then it is B.

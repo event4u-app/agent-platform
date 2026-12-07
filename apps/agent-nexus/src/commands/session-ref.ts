@@ -33,7 +33,7 @@ import {
   type RefContext,
   type RunningFacts,
 } from "../session-ref.js";
-import { matchHostedRows } from "../program-status.js";
+import { hostedAliveFor, linkHosted, listAcross, type ListRow } from "../vendor/agent-core/index.js";
 import { codexSessionMeta, listCodexSessions, listSessions, locateCodexSession, locateSession, readSessionHeader } from "../sessions.js";
 import { Store, storeFile } from "../store/store.js";
 import { claudePreflight, resolveSession } from "./library.js";
@@ -89,37 +89,14 @@ interface HostRow {
 }
 
 /** A session a ref can name; `hostKey`: the window that runs it, when the host keys it under another id (Codex picks its own thread id). */
-export type Candidate = RefCandidate & { hostKey?: string };
+export type Candidate = ListRow;
 
 /**
- * Join the host's windows to the gathered sessions. A Codex window is keyed by
- * the id the host chose, its rollout by the thread id Codex chose: the two are
- * joined as the sessions list joins them (matchHostedRows), so `run -r` on the
- * rollout attaches to its running window. Only a live window claims a rollout by
- * folder. A window not joined to any session stays a candidate of its own.
+ * Join the host's windows to the gathered sessions, and whether the window that
+ * runs a candidate is alive: the session core's one list across kinds
+ * (packages/agent-core list.ts, step 3.1), kept under this path for its callers.
  */
-export function linkHosted(out: Map<string, Candidate>, hosted: readonly HostRow[], codexRows: readonly { sessionId: string; profile: string; cwd: string | null; birthtimeMs: number }[], realOf: (dir: string) => string): void {
-  const joined = new Set<HostRow>();
-  for (const [row, h] of matchHostedRows(codexRows, hosted.filter((x) => x.provider === "codex" && x.alive))) {
-    const c = out.get(`codex/${row.profile}/${row.sessionId}`);
-    if (!c) continue;
-    c.hosted = true;
-    if (h.key !== c.key) c.hostKey = h.key;
-    joined.add(h);
-  }
-  for (const h of hosted) {
-    if (joined.has(h)) continue;
-    const cur = out.get(h.key);
-    if (cur) cur.hosted = true;
-    else out.set(h.key, { key: h.key, provider: h.provider, account: h.account, sessionId: h.sessionId, cwd: realOf(h.cwd), title: null, activeMs: Date.parse(h.startedAt) || 0, hosted: true });
-  }
-}
-
-/** The window that runs `c` is alive. Pure. */
-export function hostedAliveFor(c: Candidate, hosted: readonly HostRow[]): boolean {
-  const k = c.hostKey ?? c.key;
-  return hosted.some((h) => h.key === k && h.alive);
-}
+export { hostedAliveFor, linkHosted };
 
 function hostedRows(): HostRow[] {
   if (!TmuxHost.available()) return [];
@@ -176,7 +153,7 @@ export interface GatherFor {
 /** Every session a ref can name: Claude and Codex on every account, and the hosted ones before their first turn. */
 export async function gatherCandidates(scope: RefScope = {}, want: GatherFor = {}): Promise<Candidate[]> {
   const seen = new Map<string, string>();
-  const out = new Map<string, Candidate>();
+  const sessions: Candidate[] = [];
   const codexRows: { sessionId: string; profile: string; cwd: string | null; birthtimeMs: number }[] = [];
   const byKey = want.key !== undefined && isFullKey(want.key) ? want.key.split("/") : null;
   if (byKey) scope = { provider: byKey[0] as ProviderId, account: byKey[1] };
@@ -193,16 +170,16 @@ export async function gatherCandidates(scope: RefScope = {}, want: GatherFor = {
       const rows = provider === "claude" ? all : all.filter((r) => !r.codexThreadSource);
       for (const r of rows) {
         const key = `${provider}/${account}/${r.sessionId}`;
-        out.set(key, { key, provider, account, sessionId: r.sessionId, cwd: r.cwd ? real(r.cwd, seen) : null, title: r.summary, activeMs: r.mtimeMs });
+        sessions.push({ key, provider, account, sessionId: r.sessionId, cwd: r.cwd ? real(r.cwd, seen) : null, title: r.summary, activeMs: r.mtimeMs });
         if (provider === "codex") codexRows.push({ sessionId: r.sessionId, profile: account, cwd: r.cwd, birthtimeMs: r.birthtimeMs });
       }
     }
   }
   const hosted = hostedRows().filter((h) => (scope.provider === undefined || scope.provider === h.provider) && (scope.account === undefined || scope.account === h.account));
-  linkHosted(out, hosted, codexRows, (d) => real(d, seen));
+  const out = listAcross(sessions, hosted, codexRows, (d) => real(d, seen));
   const names = await libraryNames();
-  for (const c of out.values()) c.title = names.get(c.key) ?? c.title;
-  return [...out.values()];
+  for (const c of out) c.title = names.get(c.key) ?? c.title;
+  return out;
 }
 
 function context(): RefContext {

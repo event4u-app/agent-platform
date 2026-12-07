@@ -1,8 +1,9 @@
 /**
  * The project tree and the viewer wired to the CLI's file service (road-to-a-project-tree-that-keeps-its-references
- * 1.2–1.5, 2.2, 2.3). The roots (R1, R2): from a session, the checkout it works in; else the main checkouts of the
- * repositories the sessions work in (`worktrees --json`, which also knows sessions that are not running) and the
- * plain folders of the sessions the window lists. No project store exists yet; nothing here invents one.
+ * 1.2–1.5, 2.2, 2.3). The roots (R1, R2): from a session, the checkout it works in; in a stored project
+ * (road-to-projects-that-know-their-repositories J1), its members — main first, then the project's order, a member
+ * whose folder is gone shown as missing; in none (J2), as before: the main checkouts of the repositories the sessions
+ * work in (`worktrees --json`, which also knows sessions that are not running) and the sessions' plain folders.
  */
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -10,6 +11,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import * as ipc from "../../ipc.js";
 import { t } from "../../i18n/index.js";
 import { FilesWindow, refusalText, type FilesApi, type FilesNav } from "../files-tree.js";
+import { projectErrorText } from "../project-errors.js";
 import { FileView } from "../file-view.js";
 import type { OpenTarget } from "../settings.js";
 
@@ -43,6 +45,13 @@ export function projectRoots(repositories: readonly string[], folders: readonly 
   return [...seen.values()].sort((a, b) => (collator ? collator.compare(name(a), name(b)) : name(a).localeCompare(name(b))) || a.localeCompare(b));
 }
 
+/** A stored project's roots (R1): the main member first, then the rest in the project's order. Pure. */
+export function storedRoots(p: Pick<ipc.ProjectJson, "members">): { roots: string[]; missing: string[] } {
+  const main = p.members.filter((m) => m.main).slice(0, 1);
+  const ordered = [...main, ...p.members.filter((m) => !main.includes(m))];
+  return { roots: ordered.map((m) => m.path), missing: ordered.filter((m) => !m.present).map((m) => m.path) };
+}
+
 export async function copyText(text: string, toast: Toast): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
@@ -56,6 +65,7 @@ export function FilesSlot({
   scope,
   onScope,
   folders,
+  project = null,
   targets,
   openFile,
   newSessionHere,
@@ -63,14 +73,20 @@ export function FilesSlot({
   confirm,
   api = FILES_API,
   repositories = ipc.listWorktrees,
+  resolve = ipc.resolveProjectStart,
 }: FilesNav & {
   toast: Toast;
   confirm: (req: { title: string; body: ReactNode; ok: string; danger?: boolean }) => Promise<boolean>;
   api?: FilesApi;
   repositories?: () => Promise<ipc.WorktreesJson>;
+  /** `project resolve --project <id> [<dir>] --json` (J4, J14): a start in a stored project goes through it. */
+  resolve?: typeof ipc.resolveProjectStart;
 }) {
   const [repos, setRepos] = useState<string[] | null>(null);
+  const stored = project && scope.kind === "project" ? storedRoots(project) : null;
   useEffect(() => {
+    // A stored project names its roots itself: the derived ones are not read.
+    if (stored) return;
     let live = true;
     repositories().then(
       (r) => live && setRepos(r.map((x) => x.repository)),
@@ -78,17 +94,27 @@ export function FilesSlot({
       () => live && setRepos([]),
     );
     return () => void (live = false);
-  }, [repositories]);
+  }, [repositories, !!stored]); // eslint-disable-line react-hooks/exhaustive-deps
   const folderKey = folders.join("\n");
-  const roots = useMemo(() => (scope.kind === "session" ? [scope.cwd] : repos === null ? null : projectRoots(repos, folders)), [scope.kind === "session" ? scope.cwd : null, repos, folderKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const storedKey = stored ? `${stored.roots.join("\n")}\u0000${stored.missing.join("\n")}` : null;
+  const roots = useMemo(() => (scope.kind === "session" ? [scope.cwd] : stored ? stored.roots : repos === null ? null : projectRoots(repos, folders)), [scope.kind === "session" ? scope.cwd : null, repos, folderKey, storedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // In a stored project a start goes through its resolution; a refusal (a member gone, not a member) says why and starts nothing.
+  const startHere = (folder: string) => {
+    if (!project) return newSessionHere(folder);
+    resolve(project.id, folder).then(
+      (r) => newSessionHere(folder, { id: project.id, name: project.name, repo: r.cwd }),
+      (e: unknown) => toast({ tone: "alert", text: t("files.start.blocked", { reason: projectErrorText(e) }) }),
+    );
+  };
   return (
     <FilesWindow
       roots={roots}
-      scope={scope.kind === "session" ? { kind: "session", title: scope.title } : { kind: "project" }}
+      missing={stored?.missing ?? []}
+      scope={scope.kind === "session" ? { kind: "session", title: scope.title } : project ? { kind: "project", name: project.name } : { kind: "project" }}
       onScope={onScope}
       api={api}
       targets={targets}
-      on={{ openFile, newSessionHere, copy: (text) => void copyText(text, toast), confirm, toast }}
+      on={{ openFile, newSessionHere: startHere, copy: (text) => void copyText(text, toast), confirm, toast }}
     />
   );
 }

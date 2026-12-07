@@ -7,6 +7,7 @@
  * the queue over MCP does not mark it read for the person.
  */
 
+import type { Project } from "../projects.js";
 import type { AsEvent } from "../timeline/events.js";
 import { inScope, type Door } from "./door.js";
 import { ForeignBudget, type Foreign } from "./foreign.js";
@@ -44,6 +45,8 @@ export interface ReadDeps {
   needs: () => ReadNeed[];
   /** Every event of the session's history, oldest first. */
   history: (key: string) => { events: AsEvent[] } | { error: string };
+  /** The stored projects (projects 3.5); absent: `projects_list` is not offered. */
+  projects?: () => readonly Project[];
 }
 
 export const SESSIONS_MAX = 50;

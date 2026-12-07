@@ -156,7 +156,8 @@ export interface Session {
 }
 
 export interface Client {
-  list(options?: { provider?: Provider }): Promise<Result<SessionList>>;
+  /** `limit`: rows per account (`sessions --recent N`); without it Nexus's own default of 10 applies. */
+  list(options?: { provider?: Provider; limit?: number }): Promise<Result<SessionList>>;
   start(options: StartOptions): Result<Session>;
   resume(key: string, options?: ResumeOptions): Result<Session>;
   /** History pages of a session, the same events as the stream (`timeline <key> --json`). */
@@ -241,7 +242,7 @@ export function createClient(options: ClientOptions = {}): Client {
 
   return {
     async list(o = {}) {
-      const r = await json("list", ["sessions", ...(o.provider ? ["--provider", o.provider] : []), "--json"]);
+      const r = await json("list", ["sessions", ...(o.provider ? ["--provider", o.provider] : []), ...(o.limit !== undefined ? ["--recent", String(o.limit)] : []), "--json"]);
       if (!r.ok) return r;
       if (!Array.isArray(r.value)) return { ok: false, error: { kind: "malformed", operation: "list", message: "sessions --json is not a list", text: JSON.stringify(r.value) } };
       const sessions: SessionRow[] = [];

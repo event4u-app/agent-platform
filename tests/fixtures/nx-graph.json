@@ -87,6 +87,13 @@
         "packages-theme"
       ]
     },
+    "packages-accounts": {
+      "root": "packages/accounts",
+      "tags": [
+        "scope:shared"
+      ],
+      "dependsOn": []
+    },
     "packages-agent-core": {
       "root": "packages/agent-core",
       "tags": [
@@ -103,6 +110,22 @@
     },
     "packages-harness": {
       "root": "packages/harness",
+      "tags": [
+        "scope:shared"
+      ],
+      "dependsOn": []
+    },
+    "packages-harness-seats": {
+      "root": "packages/harness-seats",
+      "tags": [
+        "scope:shared"
+      ],
+      "dependsOn": [
+        "packages-harness"
+      ]
+    },
+    "packages-protocol": {
+      "root": "packages/protocol",
       "tags": [
         "scope:shared"
       ],

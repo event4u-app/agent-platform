@@ -12,6 +12,7 @@
 
 import { inScope, type Door } from "./door.js";
 import { parseProposal, receipt, type ProposalStore } from "./proposals.js";
+import { ForeignBudget } from "./foreign.js";
 import type { ReadDeps } from "./read.js";
 import { obj, READ, str, type Json, type Tool } from "./tool.js";
 
@@ -64,6 +65,33 @@ export function catalogTools(others: Tool[], d: CatalogDeps): Tool[] {
         }),
       ]
     : [];
+  // Projects (3.5): read through the catalog only, in the sessions group; the members' paths and nothing outside them.
+  if (d.read?.projects) {
+    const projects = d.read.projects;
+    catalogOnly.push({
+      ...own({
+        name: "projects_list",
+        title: "Projects",
+        description:
+          "The stored projects: id, name (marked foreign), pinned, and each member's folder, kind and whether it is the main repository. Archived projects, remotes and settings are left out; with --scope only members inside it.",
+        inputSchema: obj(),
+        call: () => {
+          const b = new ForeignBudget();
+          const out: Json[] = [];
+          for (const p of projects()) {
+            if (p.archived) continue;
+            const members = p.members.filter((m) => inScope(d.door.scope, m.path)).map((m) => ({ path: m.path, kind: m.kind, main: m.main }));
+            if (!members.length) continue;
+            const f = b.row({ name: p.name }, `project:${p.id}`);
+            if (!f) break;
+            out.push({ id: p.id, name: f.name, pinned: p.pinned, members });
+          }
+          return { projects: out };
+        },
+      }),
+      group: "sessions",
+    });
+  }
   const entries = [...others, ...extras, ...catalogOnly].filter(isReadEntry);
   const table = new Map(entries.map((t) => [t.name, t]));
   const served = (t: Tool) => t.group === "catalog" || d.door.groups.includes(t.group);

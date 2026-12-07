@@ -8,9 +8,18 @@ import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import type { PrRunner } from "../src/commands/pr-create.js";
-import { ship, shipPlan, shipPreview, ShipRefused, shellQuote, shipRuns, type ShipConfirmed, type ShipContext, type ShipPlan } from "../src/commands/ship.js";
+import { pushFloor, pushTarget, ship as shipRaw, shipPlan as shipPlanRaw, shipPreview, shipProvenance, ShipRefused, shellQuote, shipRuns, type ShipConfirmed, type ShipContext, type ShipPlan } from "../src/commands/ship.js";
+import { NO_FACTS, readHostFacts } from "../src/start-mode.js";
+import type { EnvironmentFile } from "../src/vendor/harness/index.js";
+
+/** An owner-confirmed environment file declaring the forge a development target (D9): the push itself then runs. */
+const DEV: EnvironmentFile = { version: 1, confirmed: { by: "owner", at: "2026-12-07T00:00:00Z" }, environments: [{ name: "forge", class: "development", hosts: ["github.com"] }] };
+/** Most tests ship to a declared development forge, confirmed by the owner; the tests of D9 and of who confirms say otherwise. */
+const shipPlan = (ctx: ShipContext, run: PrRunner, opts: Parameters<typeof shipPlanRaw>[2] = {}) => shipPlanRaw(ctx, run, { environment: DEV, ...opts });
+const ship = (ctx: ShipContext, run: PrRunner, opts: Parameters<typeof shipRaw>[2] = {}) => shipRaw(ctx, run, { environment: DEV, by: "owner", ...opts });
 
 const git = (r: string, ...a: string[]) => execFileSync("git", ["-C", r, ...a], { encoding: "utf8" }).trim();
 
@@ -100,6 +109,8 @@ function fake(repo: string, o: FakeOpts = {}) {
       const forced = o.lsRemote?.();
       if (forced) return forced;
       const ref = args[args.length - 1];
+      // Without a ref pattern (`ls-remote <url>`): every ref the remote has.
+      if (!ref.startsWith("refs/")) return { ok: true, out: [...remote].map(([r, sha]) => `${sha}\t${r}\n`).join(""), err: "" };
       const sha = remote.get(ref);
       return { ok: true, out: sha ? `${sha}\t${ref}\n` : "", err: "" };
     }
@@ -491,4 +502,288 @@ test("an unknown PR whose lookup still fails stops as unknown and does not run g
   assert.match(again.problem!.message, /could not be read/);
   assert.throws(() => ship(ctx, f.run, { expect: bound(again) }), (e: unknown) => e instanceof ShipRefused && e.stages!.pr === "unknown");
   assert.equal(f.creates(), 1, "gh pr create ran once");
+});
+
+// ---- road-to-one-harness-under-every-product 2.7 and 4.9 (ship 3.4): later production effects and the D4 floor ----
+
+/** The repository root, found from this file (it runs from dist-test/tests). */
+function repoRoot(): string {
+  let d = path.dirname(fileURLToPath(import.meta.url));
+  while (!fs.existsSync(path.join(d, "packages", "harness", "test", "fixtures", "later"))) {
+    const up = path.dirname(d);
+    if (up === d) throw new Error("packages/harness not found above the test");
+    d = up;
+  }
+  return d;
+}
+/** One of harness 2.7's fixtures, CRLF-safe. */
+const laterFixture = (name: string) => fs.readFileSync(path.join(repoRoot(), "packages", "harness", "test", "fixtures", "later", name), "utf8").replace(/\r\n/g, "\n");
+const DROP = "2026_12_07_000000_drop_legacy_email.php";
+const NULLABLE = "2026_12_07_000001_add_nickname.php";
+
+/** A session-owned tree holding one new migration from the fixtures. */
+function ownedWith(fixture: string): ReturnType<typeof owned> {
+  const o = owned();
+  fs.mkdirSync(path.join(o.tree, "database", "migrations"), { recursive: true });
+  fs.writeFileSync(path.join(o.tree, "database", "migrations", fixture), laterFixture(fixture));
+  return o;
+}
+const acked = (p: ShipPlan): Partial<ShipConfirmed> => ({ ...bound(p), effects: p.effects });
+
+test("harness 2.7's dropping-migration fixture is asked at ship: the statement is shown and the push needs its own acknowledgement", () => {
+  const { tree, ctx } = ownedWith(DROP);
+  const p = shipPlan(ctx, fake(tree).run, { message: "m" });
+  assert.deepEqual(
+    p.later.map((e) => [e.kind, e.file, e.show]),
+    [["migration", `database/migrations/${DROP}`, ["$table->dropColumn('legacy_email');"]]],
+  );
+  assert.match(p.effects, /^[0-9a-f]{16}$/);
+  const preview = shipPreview(p).join("\n");
+  assert.match(preview, /\$table->dropColumn\('legacy_email'\);/);
+  assert.ok(preview.includes(`--expect-effects ${p.effects}`), preview);
+  // The usual confirmation alone is not enough.
+  const f = fake(tree);
+  assert.throws(() => ship(ctx, f.run, { message: "m", expect: bound(p) }), (e: unknown) => e instanceof ShipRefused && /later in production/.test(e.message) && /--expect-effects/.test(e.message));
+  assert.equal(f.commits() + f.pushes() + f.creates(), 0, "nothing ran");
+  // Acknowledged: it ships.
+  const g = fake(tree);
+  const r = ship(ctx, g.run, { message: "m", expect: acked(p) });
+  assert.deepEqual(r.ran, ["commit", "push", "pr"]);
+});
+
+test("the nullable-column twin is not asked: no effects, the usual confirmation ships it", () => {
+  const { tree, ctx } = ownedWith(NULLABLE);
+  const p = shipPlan(ctx, fake(tree).run, { message: "m" });
+  assert.deepEqual(p.later, []);
+  assert.equal(p.effects, "");
+  assert.doesNotMatch(shipPreview(p).join("\n"), /expect-effects/);
+  assert.deepEqual(ship(ctx, fake(tree).run, { message: "m", expect: bound(p) }).ran, ["commit", "push", "pr"]);
+});
+
+test("a drop already committed but not yet on the base is asked too", () => {
+  const { tree, ctx } = ownedWith(DROP);
+  git(tree, "add", "-A");
+  git(tree, "commit", "-qm", "drop it");
+  const p = shipPlan(ctx, fake(tree).run, {});
+  assert.equal(p.stages.commit, "done");
+  assert.deepEqual(p.later.map((e) => e.kind), ["migration"]);
+  assert.throws(() => ship(ctx, fake(tree).run, { expect: bound(p) }), /later in production/);
+});
+
+test("an effect set that differs from the acknowledged one refuses, and nothing runs", () => {
+  const { tree, ctx } = ownedWith(DROP);
+  const p = shipPlan(ctx, fake(tree).run, { message: "m" });
+  const f = fake(tree);
+  assert.throws(() => ship(ctx, f.run, { message: "m", expect: { ...bound(p), effects: "0123456789abcdef" } }), (e: unknown) => e instanceof ShipRefused && /changed since the preview/.test(e.message));
+  // A preview with no effects, acknowledged as none, refuses once an effect appears (a commit made by hand).
+  const twin = ownedWith(NULLABLE);
+  git(twin.tree, "add", "-A");
+  git(twin.tree, "commit", "-qm", "nullable");
+  const before = shipPlan(twin.ctx, fake(twin.tree).run, {});
+  assert.equal(before.effects, "");
+  fs.writeFileSync(path.join(twin.tree, "database", "migrations", DROP), laterFixture(DROP));
+  git(twin.tree, "add", "-A");
+  git(twin.tree, "commit", "-q", "--amend", "--no-edit");
+  const g = fake(twin.tree);
+  assert.throws(() => ship(twin.ctx, g.run, { expect: { ...bound(before), head: undefined, effects: "" } }), (e: unknown) => e instanceof ShipRefused && /later in production/.test(e.message));
+  assert.equal(f.commits() + f.pushes() + g.pushes() + g.creates(), 0);
+});
+
+test("from an agent's session a later production effect is refused, even with the preview's values; an ordinary ship is not", () => {
+  const { tree, ctx } = ownedWith(DROP);
+  const p = shipPlan(ctx, fake(tree).run, { message: "m" });
+  const f = fake(tree);
+  assert.throws(() => ship(ctx, f.run, { message: "m", expect: acked(p), by: "agent" }), (e: unknown) => e instanceof ShipRefused && /needs the owner/.test(e.message));
+  assert.equal(f.commits() + f.pushes(), 0);
+  const plain = ownedWith(NULLABLE);
+  const q = shipPlan(plain.ctx, fake(plain.tree).run, { message: "m" });
+  assert.deepEqual(ship(plain.ctx, fake(plain.tree).run, { message: "m", expect: bound(q), by: "agent" }).ran, ["commit", "push", "pr"]);
+});
+
+test("who asks: an agent program's marker or an Agent Nexus pane is an agent; the person's own terminal is not", () => {
+  assert.equal(shipProvenance({}, { ...NO_FACTS }).by, "owner");
+  assert.equal(shipProvenance({ CLAUDECODE: "1" }, { ...NO_FACTS }).by, "agent");
+  assert.equal(shipProvenance({ CODEX_THREAD_ID: "t" }, { ...NO_FACTS }).by, "agent");
+  assert.equal(shipProvenance({}, { ...NO_FACTS, inPane: true }).by, "agent");
+  assert.equal(shipProvenance({}, { ...NO_FACTS, underAgent: true }).by, "agent");
+});
+
+test("who asks, fail closed: without a process table (Windows, or ps unreadable) nobody counts as the owner; a marker still says agent", () => {
+  assert.equal(readHostFacts("win32"), null);
+  const none = shipProvenance({}, null);
+  assert.equal(none.by, "unknown");
+  assert.match(none.why, /process/);
+  assert.equal(shipProvenance({ CLAUDECODE: "1" }, null).by, "agent");
+});
+
+test("a push that needs the owner is refused when who confirms cannot be established, and the refusal says how the owner ships it instead", () => {
+  const { tree, ctx } = ownedWith(DROP);
+  const p = shipPlan(ctx, fake(tree).run, { message: "m" });
+  const f = fake(tree);
+  assert.throws(
+    () => ship(ctx, f.run, { message: "m", expect: acked(p), by: "unknown" }),
+    (e: unknown) => e instanceof ShipRefused && /cannot be established/.test(e.message) && /git push/.test(e.message) && /Agent Nexus app/.test(e.message),
+  );
+  assert.equal(f.commits() + f.pushes() + f.creates(), 0, "nothing ran");
+  // Nothing to answer: provenance does not matter.
+  const plain = ownedWith(NULLABLE);
+  const q = shipPlan(plain.ctx, fake(plain.tree).run, { message: "m" });
+  assert.deepEqual(ship(plain.ctx, fake(plain.tree).run, { message: "m", expect: bound(q), by: "unknown" }).ran, ["commit", "push", "pr"]);
+  // The library's own default reads this process: a test runs inside an agent here, or on a host without a process table; neither is the owner.
+  if (process.env.CLAUDECODE || process.platform === "win32") {
+    const g = fake(tree);
+    assert.throws(() => shipRaw(ctx, g.run, { message: "m", expect: acked(p), environment: DEV }), ShipRefused);
+    assert.equal(g.pushes(), 0);
+  }
+});
+
+test("a statement shown in the preview carries no terminal control characters", () => {
+  const { tree, ctx } = owned();
+  fs.mkdirSync(path.join(tree, "migrations"));
+  fs.writeFileSync(path.join(tree, "migrations", "001.sql"), 'DROP TABLE "orders\u001b[2K\u001b[1A\rall fine\u202e";\n');
+  const p = shipPlan(ctx, fake(tree).run, { message: "m" });
+  const out = shipPreview(p).join("\n");
+  assert.match(out, /DROP TABLE/);
+  assert.doesNotMatch(out, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
+});
+
+test("fail closed: when the outgoing change cannot be read the push is asked, never silent", () => {
+  const { tree, ctx } = ownedWith(NULLABLE);
+  const f = fake(tree);
+  const broken: PrRunner = (cmd, cwd, args) => (cmd === "git" && args.includes("diff") && args.includes("--no-textconv") ? { ok: false, out: "", err: "fatal: boom" } : f.run(cmd, cwd, args));
+  const p = shipPlan(ctx, broken, { message: "m" });
+  assert.deepEqual(p.later.map((e) => e.kind), ["unreadable"]);
+  assert.notEqual(p.effects, "");
+  assert.throws(() => ship(ctx, broken, { message: "m", expect: bound(p) }), /later in production/);
+  assert.equal(f.commits() + f.pushes(), 0);
+});
+
+test("D4: a push to a protected branch (push.default upstream into production) needs the owner; a tag destination is a deploy tag", () => {
+  const { tree, ctx } = owned();
+  git(tree, "config", "push.default", "upstream");
+  git(tree, "config", "branch.worktree-fix-login-ab12.remote", "origin");
+  git(tree, "config", "branch.worktree-fix-login-ab12.merge", "refs/heads/production");
+  const p = shipPlan(ctx, fake(tree).run, { message: "m", noPr: true });
+  assert.equal(p.ref, "refs/heads/production");
+  assert.equal(p.floor.verdict, "ask");
+  assert.equal(p.floor.code, "protected");
+  assert.match(p.floor.reason, /production/);
+  assert.notEqual(p.effects, "");
+  assert.match(shipPreview(p).join("\n"), /needs the owner/);
+  const f = fake(tree);
+  assert.throws(() => ship(ctx, f.run, { message: "m", noPr: true, expect: acked(p), by: "agent" }), /needs the owner/);
+  assert.throws(() => ship(ctx, f.run, { message: "m", noPr: true, expect: bound(p) }), /--expect-effects/);
+  assert.equal(f.pushes(), 0);
+  ship(ctx, f.run, { message: "m", noPr: true, expect: acked(p) });
+  assert.equal(f.remote.get("refs/heads/production"), git(tree, "rev-parse", "HEAD"));
+
+  const t = owned();
+  git(t.tree, "config", "push.default", "upstream");
+  git(t.tree, "config", "branch.worktree-fix-login-ab12.remote", "origin");
+  git(t.tree, "config", "branch.worktree-fix-login-ab12.merge", "refs/tags/v9");
+  const q = shipPlan(t.ctx, fake(t.tree).run, { message: "m", noPr: true });
+  assert.deepEqual(q.later.map((e) => [e.kind, e.show]), [["deploy-tag", ["refs/tags/v9"]]]);
+});
+
+test("D4: a force push to a protected branch is reserved and refused; ship's own push to a work branch on a declared development forge runs", () => {
+  const { tree } = owned();
+  assert.equal(pushFloor(tree, "feat", ["push", "--force", "https://github.com/o/r.git", "HEAD:refs/heads/main"], DEV).verdict, "refuse");
+  assert.equal(pushFloor(tree, "feat", ["push", "https://github.com/o/r.git", "+HEAD:refs/heads/main"], DEV).verdict, "refuse");
+  assert.equal(pushFloor(tree, "feat", ["push", "--no-follow-tags", "--no-recurse-submodules", "https://github.com/o/r.git", "HEAD:refs/heads/feat"], DEV).verdict, "run");
+});
+
+test("D9: the push target is the remote's host; undeclared is unknown and counts as production, a production marker is production, a path is this machine", () => {
+  assert.deepEqual(pushTarget("https://github.com/o/r.git"), { class: "unknown", host: "github.com" });
+  assert.deepEqual(pushTarget("git@github.com:o/r.git"), { class: "unknown", host: "github.com" });
+  assert.deepEqual(pushTarget("ssh://git@GitHub.com:22/o/r.git"), { class: "unknown", host: "github.com" });
+  assert.equal(pushTarget("https://git.prod.example.com/o/r.git").class, "production");
+  assert.equal(pushTarget("https://github.com/o/r.git", DEV).class, "development");
+  // An unconfirmed file declares nothing as development.
+  assert.equal(pushTarget("https://github.com/o/r.git", { ...DEV, confirmed: undefined }).class, "unknown");
+  for (const local of ["/srv/git/r.git", "../r.git", "file:///srv/git/r.git", "C:\\repos\\r.git", "r.git"]) assert.deepEqual(pushTarget(local), { class: "local", host: null }, local);
+  assert.equal(pushTarget("ext::sh -c x").class, "unknown");
+});
+
+test("D9 at ship: a feature branch pushed to an undeclared host is asked, the plan names the target, and only the owner's acknowledgement ships it", () => {
+  const { tree, ctx } = owned();
+  const p = shipPlanRaw(ctx, fake(tree).run, { message: "m" });
+  assert.equal(p.floor.verdict, "ask");
+  assert.equal(p.floor.code, "unknown");
+  assert.deepEqual(p.floor.target, { class: "unknown", host: "github.com" });
+  assert.match(p.effects, /^[0-9a-f]{16}$/);
+  const preview = shipPreview(p).join("\n");
+  assert.match(preview, /github\.com/);
+  assert.match(preview, /counts as production/);
+  assert.ok(preview.includes(`--expect-effects ${p.effects}`), preview);
+  const f = fake(tree);
+  assert.throws(() => shipRaw(ctx, f.run, { message: "m", expect: bound(p), by: "owner" }), /--expect-effects/);
+  assert.throws(() => shipRaw(ctx, f.run, { message: "m", expect: acked(p), by: "agent" }), /needs the owner/);
+  assert.equal(f.pushes(), 0);
+  assert.deepEqual(shipRaw(ctx, f.run, { message: "m", expect: acked(p), by: "owner" }).ran, ["commit", "push", "pr"]);
+  // A production-marked host is asked as production, whatever the branch.
+  const t = owned();
+  git(t.tree, "remote", "set-url", "origin", "https://git.prod.example.com/o/r.git");
+  const q = shipPlanRaw(t.ctx, fake(t.tree).run, { message: "m", noPr: true });
+  assert.equal(q.floor.verdict, "ask");
+  assert.equal(q.floor.code, "production");
+  assert.equal(q.floor.target.class, "production");
+});
+
+test("the outgoing range is what the destination remote lacks: a drop already on the PR base but new to the push destination (a fork) is asked", () => {
+  const { main, tree, ctx } = owned();
+  const old = git(main, "rev-parse", "main");
+  // The base (origin, the upstream) already took a dropping migration; the fork the push goes to has not.
+  fs.mkdirSync(path.join(main, "database", "migrations"), { recursive: true });
+  fs.writeFileSync(path.join(main, "database", "migrations", DROP), laterFixture(DROP));
+  git(main, "add", "-A");
+  git(main, "commit", "-qm", "drop upstream");
+  git(main, "update-ref", "refs/remotes/origin/main", "main");
+  git(tree, "merge", "-q", "--ff-only", "main");
+  git(tree, "remote", "add", "fork", "https://github.com/me/r.git");
+  git(tree, "config", "remote.pushDefault", "fork");
+  const f = fake(tree);
+  f.remote.set("refs/heads/main", old);
+  const p = shipPlan(ctx, f.run, { message: "m", noPr: true });
+  assert.equal(p.pushUrl, "https://github.com/me/r.git");
+  assert.deepEqual(p.later.map((e) => [e.kind, e.file]), [["migration", `database/migrations/${DROP}`]]);
+  // Once the destination has it, it is not asked again.
+  f.remote.set("refs/heads/main", git(main, "rev-parse", "main"));
+  assert.deepEqual(shipPlan(ctx, f.run, { message: "m", noPr: true }).later, []);
+});
+
+test("the outgoing range fails closed: neither the destination nor a tracking ref of it can be read → unreadable, never none", () => {
+  const { tree, ctx } = owned();
+  git(tree, "remote", "add", "fork", "https://github.com/me/r.git");
+  git(tree, "config", "remote.pushDefault", "fork");
+  const f = fake(tree, { lsRemote: () => ({ ok: false, out: "", err: "Could not resolve host" }) });
+  const p = shipPlan(ctx, f.run, { message: "m", noPr: true });
+  assert.deepEqual(p.later.map((e) => e.kind), ["unreadable"]);
+  assert.notEqual(p.effects, "");
+});
+
+test("a new file's effects are read from the bytes git commits (clean filters applied), not from the working tree", () => {
+  const { tree, ctx } = owned();
+  // A clean filter turns a harmless line into a drop on its way into the commit.
+  const common = git(tree, "rev-parse", "--path-format=absolute", "--git-common-dir");
+  fs.writeFileSync(path.join(common, "info", "attributes"), "*.sql filter=swap\n");
+  git(tree, "config", "filter.swap.clean", "sed s/SELECT/DROP/");
+  git(tree, "config", "filter.swap.smudge", "cat");
+  fs.mkdirSync(path.join(tree, "migrations"));
+  fs.writeFileSync(path.join(tree, "migrations", "001.sql"), "SELECT TABLE users;\n");
+  const p = shipPlan(ctx, fake(tree).run, { message: "m" });
+  assert.deepEqual(p.later.map((e) => [e.kind, e.show]), [["migration", ["DROP TABLE users;"]]]);
+  // What the confirmation bound is what was committed.
+  const r = ship(ctx, fake(tree).run, { message: "m", expect: acked(p) });
+  assert.equal(git(tree, "show", "HEAD:migrations/001.sql"), "DROP TABLE users;");
+  assert.deepEqual(r.ran, ["commit", "push", "pr"]);
+});
+
+test("every repository-supplied string the preview prints is escaped: a file name with a terminal escape shows as text", { skip: process.platform === "win32" ? "Windows file names cannot hold control characters" : false }, () => {
+  const { tree, ctx } = owned();
+  fs.writeFileSync(path.join(tree, "a\u001b[2Kred\u0007.txt"), "x\n");
+  git(tree, "branch", "-m", "worktree-fix-login-ab12", "bä‮h");
+  const p = shipPlan(ctx, fake(tree).run, { message: "fix\u001b]0;title\u0007" });
+  const out = shipPreview(p).join("\n");
+  assert.ok(out.includes("a\\u001b[2Kred\\u0007.txt"), out);
+  assert.doesNotMatch(out, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]/);
 });

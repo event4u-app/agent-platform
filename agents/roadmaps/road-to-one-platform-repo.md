@@ -118,7 +118,7 @@ moves to `packages/` only where both products run it (R5).
 | R14 | Where do the old clone's ignored `agents/` files go? | **Council 2026-11-30, 2 of 2:** nowhere. The drops span several products and were never assigned; they stay in the old clone, which 3.7 may not release before the owner saved or dismissed them. `agents/evidence/council-2026-11-30.md` |
 | R15 | Do cutover dates keep 1.3 open? | **Council 2026-11-30, 2 of 2:** no. The script and its checks close 1.3; each date moved verbatim to the step where it happens (1.8, 3.2). |
 | R16 | Does the missing CI keep 1.6 open? | **Council 2026-11-30, 2 of 2:** no, once a local macOS build shows the last release's names; the dry run on all three platforms moved to 1.8. |
-| R17 | When does Phase 6 run? | **Council 2026-11-30, 2 of 2:** after both cutovers. While both old lines are still developed, moving or unifying files turns every catch-up into merge work, and unifying diverged modules changes the released product at the same time as the migration. 6.2 and 6.3 therefore depend on 1.8 and 3.2. |
+| R17 | When does Phase 6 run? | **Council 2026-11-30, 2 of 2:** after both cutovers. While both old lines are still developed, moving or unifying files turns every catch-up into merge work, and unifying diverged modules changes the released product at the same time as the migration. 6.2 and 6.3 therefore depend on 1.8 and 3.2. **Amended by council 2026-12-07, 2 of 2 (option B):** the first reason has shrunk (old `main` unchanged at `527de08` since 2026-11-30, Switch developed here, the 3.2 patch touches a known file list), the second holds. Now allowed: shapes identical in both GUIs (6.2) and account modules identical in code with closed imports (6.3), behaviour unchanged, never a file of the 3.2 patch. Diverged modules still wait: "Nexus wins" (6.1) is a per-module product decision Switch's owner accepts, after 3.2 is caught up. Revisit-if: old `main` gets another commit, the 3.2 patch grows into the account layer, or a moved file appears in its file list (it is written against old `main` and already does not apply here as-is, 2026-12-07; the catch-up of 1.3 carries it). Record: `agents/runtime/council/responses/r17-reopen.md` (machine-local). |
 | R18 | What of `agents/` is committed? | **Pull request #2, merged 2026-11-30:** only ADRs, decisions, overrides, settings, knowledge, memory and active roadmaps. Evidence, maps, archived and parked roadmaps and the dashboard stay on the machine; history keeps the earlier copies, and a catch-up (1.3) leaves them out. A verify line below that names `agents/evidence/` is checked on the working machine, and its result is noted at the step. Scope, 2026-12-01 (arena, `road-to-agent-config-in-the-platform.md` D5): the platform's own `agents/` and those of Switch and Nexus; `apps/agent-config/agents/` stays tracked, since AC's scripts read it. |
 | R19 | How far does either-or go, and in what order? | **Superseded by O7 and R20 (2026-11-30);** what stays: exclusion is promised only between versions that know each other, and a Switch with the bridge ships before a public Nexus. Was: **Council 2026-11-30:** exclusion is promised only between versions that check for the other product, and such a Switch ships before a public Nexus; going back is supported to the first Switch that does. Switch keeps what it does not understand; a later replace refuses when Nexus-only rules in use would behave differently, waits for running sessions, and keeps copies of changed files only, never of credentials. First slice: writers keep unknown data and detection refuses. One of two seats wanted a new package that owns the shared command; not needed for the first slice. |
 | R20 | How do the two products work side by side (O7)? | **Agent's call, 2026-11-30.** (a) Nexus ships the command `agent-nexus` only, so two global installs never collide on a command name. (b) Switch passes every command on to the Nexus CLI it finds (the package beside its own in the same `node_modules`, else `agent-nexus` on PATH; run with the same Node), unchanged, with its exit code. It keeps `version`, `update`, `check-update`, `uninstall` (refuses, it would delete the shared folder) and `nexus-bridge`; `AGENT_SWITCH_BRIDGE=off` keeps every command. (c) Nexus is the one writer: Switch's daemon steps down at start and within 15 s when Nexus appears (also when Nexus sits in another npm prefix than the service's PATH shows), and removes its own service registration by label and path; the shared manifest only while it is still Switch's. Nexus' daemon waits up to 60 s for a Switch daemon holding the lock (not on Windows yet), then fails so the service manager retries. (d) Both apps stay usable: Switch's app opens its window, which works through Nexus, starts no engine of its own and shows a bar that points to Nexus; Nexus' app shows a bar while Switch is installed too. Each bar says one of the two is enough and can be closed (owner, 2026-12-01: "Infobar im Programm"). (e) Nexus recognises a Switch with the bridge by the file `dist/nexus-bridge.js` in the installed package, not by a version number; beside an older Switch its setup commands refuse as before. (f) Hooks and status line are found by their marker and recorded command, so a reinstall from either side replaces the other's entry instead of adding one. Pinned by `tests/side-by-side.test.mjs` and the bridge tests of both modules. |
@@ -244,6 +244,8 @@ Moves and identity only, no behaviour change.
       State 2026-11-30: the site builds with both sections and the redirect list
       exists. Open: GitHub Pages is not switched on for the new repository, and
       publishing is the owner's confirmation (`Build docs`, run by hand).
+      blocked: publishing is outward (owner switches on GitHub Pages for the
+      new repository and confirms the `Build docs` run); screened again 2026-12-07.
 
 ## Phase 3 — Hand over the Switch users, retire the old repository
 
@@ -254,6 +256,7 @@ old repository is archived last.
       from the bridge commit, without publishing to npm.
       verify: the release lists all platform assets; their sha256 match the
       bridge build.
+      blocked: outward release, owner confirms in the turn; needs the bridge build of 3.2.
 - [ ] **3.2 Ship bridge release `X` from the old repository** (R8): npm and
       GitHub release, changing only the update source, the tag reading and the
       links, including the app's allowed link list (`tauri.conf.json`
@@ -275,10 +278,12 @@ old repository is archived last.
       only `agent-platform` afterwards, keeps accounts, settings and the macOS
       privacy grant. **Stop rule:** a case that fails is fixed with a later
       bridge release before 3.4; nothing is archived.
+      blocked: real installs on three platforms after `X` exists (3.2).
 - [ ] **3.4 Move npm Trusted Publishing** to `event4u-app/agent-platform`
       (owner, on npmjs.com), for both package names.
       verify: the next `switch-v*` release publishes from the new repository
       with provenance.
+      blocked: owner, on npmjs.com.
 - [ ] **3.5 Redirect the old docs**: the old Pages site is deployed one last
       time with a redirect page per URL from 2.3.
       verify: a sample of old URLs, including README links on npm for older
@@ -292,6 +297,7 @@ old repository is archived last.
       verify: `git grep -n 'event4u-app/agent-switch' -- src README.md docs`
       in `agent-config` is empty or lists only history; detection and the link
       still work against Switch `X`.
+      blocked: another repository's change and release; needs `X` (3.2).
 - [ ] **3.7 Retire `agent-switch`**: README replaced by the pointer, repository
       archived. Never deleted, no later release there. Hard Floor.
       verify: before archiving, a catch-up (1.3) shows no commit of either line
@@ -299,6 +305,7 @@ old repository is archived last.
       the old clone (R14); the repository is archived; `releases/latest` still returns
       `X`;
       a fresh 2.14.3 install still reaches `X` and then the new source.
+      blocked: Hard Floor, owner; after 3.3–3.6.
 
 ## Phase 4 — Nexus is the superset, each product stands alone
 
@@ -401,7 +408,9 @@ and removed the preinstall refusal, by owner decision
 
 ## Phase 6 — Shared code
 
-Starts after both cutovers (R17). Each step removes one duplicate. 6.1 is done;
+Starts after both cutovers (R17); since the amendment of 2026-12-07 the identical
+shapes and account modules may move before 3.2, diverged modules may not. Each
+step removes one duplicate. 6.1 is done;
 rerun `scripts/divergence.mjs` before 6.2.
 2026-11-30: asked whether to start earlier now that the old repository's work is
 here; one council seat answered (only the shared types and byte-identical files
@@ -417,12 +426,32 @@ now), the other did not, so R17 stands.
       `tsc` in both until handled; the engine's capability keys
       (`apps/agent-nexus/agents/roadmaps/road-to-parts-that-say-what-they-can-do.md`
       1.2) move with the shapes, with their catalog test.
+      progress (2026-12-07): `packages/protocol` holds 17 shapes of both
+      `gui/src/ipc.ts` (and `ProviderId` of `transforms.ts`), types only,
+      vendored to `gui/src/vendor/protocol` and re-exported type-only, so no
+      importer changed; both GUI bundles are byte-identical before and after;
+      changing `ActivityEntry.ok` failed `tsc` in both GUIs. Tests:
+      `packages/protocol/test/shapes.test.mjs`, `tests/protocol-vendor.test.mjs`.
+      Open: seven more identical shapes (`Tooling*`, `UsageHistory*`,
+      `SwitchRequestRow`, `SelfUpdateResult` — the last waits for 3.2);
+      `AutoSwitch*` needs `ProfileLabel`, which is derived from a runtime const.
+      Open question: the capability keys have one consumer (Switch has no
+      engine, T18), so moving them contradicts this step's first sentence;
+      they stay in Nexus until the owner says which half wins.
 - [ ] **6.3 `packages/accounts`** (was `packages/core`; renamed by the owner's OQ-S3
       answer of 2026-12-05, `road-to-one-session-behind-every-door.md`) per R5,
       module by module in the order of 6.1.
       verify: both builds bundle it; the Switch tarball has no `dependencies`
       key (the optional `playwright` entry stays as it is) and no `workspace:`
       reference; both modules' tests stay green after each module.
+      progress (2026-12-07): `keychain`, `agy-keychain`, `credentials` and
+      `locks` (identical code, closed imports) live in `packages/accounts`,
+      vendored to `src/vendor/accounts`; each app's file re-exports the copy.
+      Switch pack: no `dependencies` key, no `workspace:`. Tests:
+      `packages/accounts/test/` (30), `tests/accounts-vendor.test.mjs`; Switch
+      1121 and Nexus 2824 tests pass, as before.
+      blocked: the other modules are diverged; R17 as amended keeps them until
+      3.2 is caught up and Switch's owner accepts each module's winner.
 
 ## Deferred, each with its trigger
 

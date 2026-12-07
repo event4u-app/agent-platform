@@ -1,0 +1,29 @@
+diff --git a/database/migrations/2026_12_07_000000_drop_legacy_email.php b/database/migrations/2026_12_07_000000_drop_legacy_email.php
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/database/migrations/2026_12_07_000000_drop_legacy_email.php
+@@ -0,0 +1,15 @@
++<?php
++
++use Illuminate\Database\Migrations\Migration;
++use Illuminate\Database\Schema\Blueprint;
++use Illuminate\Support\Facades\Schema;
++
++return new class extends Migration
++{
++    public function up(): void
++    {
++        Schema::table('users', function (Blueprint $table) {
++            $table->dropColumn('legacy_email');
++        });
++    }
++};
+diff --git a/README.md b/README.md
+index 2222222..3333333 100644
+--- a/README.md
++++ b/README.md
+@@ -1,2 +1,2 @@
+ # App
+-Old line
++New line
