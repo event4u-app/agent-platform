@@ -209,6 +209,7 @@ background service stops checking its usage.
 | `unmap --remote <host/owner[/repo]>` | Remove a remote binding. |
 | `mappings` | List folder rules and remote bindings. |
 | `pool …` | Groups of accounts a folder rule can point at. See [below](#pool). |
+| `project …` | Projects you name: repositories and folders, one of them main. See [below](#project). |
 | `guard [block\|warn\|off]` | One account, one running session: read or set the policy. See [below](#guard). |
 | `terminal-sync [on\|off\|status] [--json]` | Whether a `claude` or `codex` typed in your terminal runs in Agent Nexus, so you can type into the same session there and in the app (default on). See [below](#terminal-starts-run-in-agent-nexus). |
 | `shellenv [--shell S]` | Print the shell integration. |
@@ -406,6 +407,37 @@ value wins over the one for every repository.
   second tree. A `claude` typed into a terminal is never moved.
 - Stored in `worktree-default.json` in the state folder: repository paths and
   on/off, nothing else.
+
+### `project`
+
+`project …` (also `projects`) names a project: a set of repositories, and plain
+folders, one of them the **main** one. A repository in no project is its own
+project, exactly as before; nothing has to be set up. Stored in
+`projects.json` in the state folder: an id, a name, a revision, the members
+(a repository by its main checkout and its remote without credentials, or a
+folder), which one is main, pin, archive and order. The format is
+`docs/contracts/project.md`.
+
+| Command | What it does |
+|---|---|
+| `project list [--all] [--json]` | The projects, pinned first; `--all` includes archived ones. `--json` gives `{ schema, state, projects }`, `state` one of `absent`, `ok`, `newer`, `unreadable`. |
+| `project show <project> [--json]` | Members (main first marked, `present` when the folder is there), moved members with the clones of their remote found nearby (`relink`), and folders the members' IDE files link that are not members (`ide`). |
+| `project add <dir> [--name N] [--main DIR] [--one\|--separate] [--json]` | A repository or a folder becomes a project. A folder with repositories below it is scanned (depth 3, at most 100, dependency folders and linked worktrees passed over) and offered: nothing is written until `--one` (one project, `--main` picks the main repository) or `--separate` (one per repository). |
+| `project rename <project> <name>` · `project set-main <project> <dir> [--start-folder D]` · `project add-repo\|add-folder\|remove-member <project> <dir>` · `project pin\|archive <project> [--off]` | Change one project. `<project>` is its id or its name. Every write takes `--revision N`, the revision you read, and refuses with `stale-revision` when the project changed since. The main repository cannot be removed while others remain. |
+| `project relink <project> <member> <dir>` · `project relink <project> --auto --expect V` | Point a member whose folder is gone at a clone of the same remote. `--auto` takes every member with exactly one clone found, as the offer under Needs you › System showed it (`--expect` is its version); two clones of one remote are never picked between. |
+| `project import-ide <project> --expect V` | Add the folders the members' IDE files (`.idea/modules.xml`, `.idea/vcs.xml`, `*.code-workspace`) link that the project does not hold — only at the version the offer showed. Nothing is added from IDE files unasked. |
+| `project resolve [<dir>] [--project P] [--start] [--json]` | Which project a folder belongs to: `stored`, `derived` (in none; its own) or `ambiguous` (in several). With `--project` or `--start`, where a start lands: the main repository or its start folder, or `<dir>` when it is a member. An ambiguous folder without `--project`, a main repository that is gone and a start folder that is gone are typed errors (`ambiguous-project`, `missing-main`, `root-unavailable`). |
+| `project remove <project>` | Removes the record. No folder is touched. |
+
+- A repository may be in several projects. A folder in exactly one resolves
+  to it; in several, a start asks which (`--project`), and a `claude` typed in
+  a terminal stays unassigned.
+- `sessions --json` names the stored project a row is in (`project: { id,
+  name, member }`), or the projects it could be in (`project: { ambiguous:
+  [...] }`); a row in no stored project carries no `project` field.
+- A `projects.json` that cannot be read is reported and never written over;
+  one written by a newer Agent Nexus is read for what this one knows and not
+  changed.
 
 ### `guard`
 
