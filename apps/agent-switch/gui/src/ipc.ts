@@ -23,8 +23,8 @@ import {
   type AutostartStatus,
 } from "./autostart.js";
 import { claimPetWelcome as claimPetWelcomeWith } from "./pet/welcome.js";
-import type { AcApiResponse, AcError, AcStatus, ActivityEntry, ActivityEntryKind, DesktopInstanceRow, DoctorCheckRow, FollowStatus, FollowTarget, GuardPolicy, GuardStatus, LauncherRow, NotifyConfig, PoolListRow, PoolProposal, PoolRow } from "./vendor/protocol/index.js";
-export type { AcApiResponse, AcError, AcStatus, ActivityEntry, ActivityEntryKind, DesktopInstanceRow, DoctorCheckRow, FollowStatus, FollowTarget, GuardPolicy, GuardStatus, LauncherRow, NotifyConfig, PoolListRow, PoolProposal, PoolRow } from "./vendor/protocol/index.js";
+import type { AcApiResponse, AcError, AcStatus, ActivityEntry, ActivityEntryKind, DesktopInstanceRow, DoctorCheckRow, FollowStatus, FollowTarget, GuardPolicy, GuardStatus, LauncherRow, NotifyConfig, PoolListRow, PoolProposal, PoolRow, SwitchRequestRow, ToolingEntry, ToolingId, ToolingIdentity, UsageHistoryProfile, UsageHistorySample } from "./vendor/protocol/index.js";
+export type { AcApiResponse, AcError, AcStatus, ActivityEntry, ActivityEntryKind, DesktopInstanceRow, DoctorCheckRow, FollowStatus, FollowTarget, GuardPolicy, GuardStatus, LauncherRow, NotifyConfig, PoolListRow, PoolProposal, PoolRow, SwitchRequestRow, ToolingEntry, ToolingId, ToolingIdentity, UsageHistoryProfile, UsageHistorySample } from "./vendor/protocol/index.js";
 
 /** The read-only calls the tray popover makes, each under its own shell-scope
  *  name with its exact arguments (src-tauri/capabilities/tray.json — the tray
@@ -184,23 +184,6 @@ export async function shareSync(source = "default"): Promise<void> {
 // ---- tooling readout (`agent-switch tooling --json`): the Tooling section's
 // ONLY data channel. Detection lives in the CLI (src/tooling.ts) — the GUI
 // renders the readout and never shells out to probe binaries on its own. ----
-
-export type ToolingId = "agent-config" | "rtk" | "claude" | "codex" | "agy";
-export type ToolingIdentity = "token-killer" | "unknown-rtk" | "unverified";
-
-/** Mirrors the CLI's ToolStatus (src/tooling.ts) exactly. Absence is encoded as
- *  `present: false`; `identity` appears only for tools with a name-collision
- *  risk (today: rtk). */
-export interface ToolingEntry {
-  id: ToolingId;
-  present: boolean;
-  version: string | null;
-  path: string | null;
-  healthy: boolean;
-  identity?: ToolingIdentity;
-  /** One actionable sentence when unhealthy; empty string when healthy. */
-  hint: string;
-}
 
 /** Full detection sweep, run by the CLI (measured ≈850 ms cold — the caller
  *  caches the result and shows its age rather than re-sweeping per render). */
@@ -371,18 +354,6 @@ export async function profileUsage(provider: ProviderId, name: string): Promise<
   } catch {
     return null;
   }
-}
-
-/** One stored usage-history sample (written hourly by the background service). */
-export interface UsageHistorySample {
-  at: string;
-  windows: { key: string; utilization: number | null }[];
-}
-
-/** One profile's usage-history series from `usage history --provider <p> --json`. */
-export interface UsageHistoryProfile {
-  profile: string;
-  samples: UsageHistorySample[];
 }
 
 /** Per-profile usage history for the Usage section's 30-day chart. Read-only —
@@ -833,24 +804,6 @@ export async function setKeepSignedIn(on: boolean): Promise<void> {
 }
 
 /** A switch request as `switch list --json` reports it (road-to-the-agent-config-link). */
-export interface SwitchRequestRow {
-  id: string;
-  rev: number;
-  /** `provider/account/sessionId`, or null for whatever runs on the account. */
-  session: string | null;
-  /** `provider/name`. */
-  account: string;
-  /** `pace` carries `etaFull` (hours until full) and `burnPerHour`. Absent kind = limit. */
-  reason: { kind?: "limit" | "pace"; window: string; fill: number | null; resetsAt: string | null; etaFull?: number; burnPerHour?: number };
-  raisedBy: string;
-  raisedAt: string;
-  expiresAt: string;
-  state: string;
-  /** Pace: `spareAtReset` = the % of that account's room that would expire unused. */
-  candidates: { target: string; provider: string; fill: number | null; resetsAt: string | null; how: string[]; spareAtReset?: number }[];
-  decision?: { kind: string; target?: string; how?: string; by: string; at: string };
-  outcome?: { at: string; ok: boolean; detail: string; newSession?: string; resume?: string };
-}
 
 /** Every switch request still on disk (open, decided and finished). */
 export async function listSwitchRequests(): Promise<SwitchRequestRow[]> {
