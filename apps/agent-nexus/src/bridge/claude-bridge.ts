@@ -317,13 +317,15 @@ export class ClaudeBridge {
         this.pending.delete(c.id);
         this.approvalsChanged();
         const r = (req.request ?? {}) as Json;
+        // "Always allow" adds the very rule the terminal prompt would have offered — only when its reach can be read;
+        // a suggestion of unknown target or shape is answered once (3.2).
+        const always = c.cmd === "approve" && !!c.always && Array.isArray(r.permission_suggestions) && claudeReach(r.permission_suggestions) !== null;
         const response =
           c.cmd === "approve"
             ? {
                 behavior: "allow",
                 updatedInput: r.input ?? {},
-                // "Always allow" adds the very rule the terminal prompt would have offered.
-                ...(c.always && Array.isArray(r.permission_suggestions) ? { updatedPermissions: r.permission_suggestions } : {}),
+                ...(always ? { updatedPermissions: r.permission_suggestions } : {}),
               }
             : { behavior: "deny", message: c.message || "Denied in Agent Nexus" };
         this.write({ type: "control_response", response: { subtype: "success", request_id: c.id, response } });
@@ -331,7 +333,7 @@ export class ClaudeBridge {
         if (r.tool_name === "AskUserQuestion") this.emit({ t: "question.resolved", id: c.id, answers: null });
         else {
           this.emit({ t: "approval.resolved", id: c.id, decision: c.cmd === "approve" ? "allow" : "deny" });
-          this.ix?.resolved(c.id, c.cmd === "approve" ? "allow" : "deny", c.cmd === "approve" && !!c.always);
+          this.ix?.resolved(c.id, c.cmd === "approve" ? "allow" : "deny", c.cmd === "approve" && always);
         }
         return;
       }

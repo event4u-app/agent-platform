@@ -90,7 +90,7 @@ export class AppServer {
   }
 
   async initialize(): Promise<void> {
-    await this.call("initialize", { clientInfo: { name: "agent-switch", version: "3.1" } });
+    await this.call("initialize", { clientInfo: (await import("../client-info.js")).clientInfo() });
     this.send({ method: "initialized" });
   }
 
@@ -197,7 +197,7 @@ export class CodexBridge {
     this.approvalsChanged();
     // "Always" answers acceptForSession: this command (or file changes) without asking again until the session ends.
     const rule = method.includes("fileChange") ? "allow file changes for this session" : command ? `allow “${command}” for this session` : "allow this command for this session";
-    this.emit({ t: "approval.requested", id: approvalId, tool, summary: command || str(p.reason), input, rule, ...(card ? { card } : {}) });
+    this.emit({ t: "approval.requested", id: approvalId, tool, summary: command || str(p.reason), input, rule, reach: "session", ...(card ? { card } : {}) });
     this.ix?.settle(approvalId, (c) => this.pending.has(approvalId) && (this.emit({ t: "approval.card", id: approvalId, card: c }), this.approvalsChanged()));
   }
 

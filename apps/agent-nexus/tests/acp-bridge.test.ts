@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { ChildProcess } from "node:child_process";
 
 import { AcpBridge, textDiff, toolName } from "../src/bridge/acp-bridge.js";
@@ -232,4 +235,96 @@ test("a message sent during a turn is queued and runs after it", async () => {
   assert.ok(out.some((o) => "bridge" in o && o.bridge === "queued" && o.count === 1));
   await tick(60);
   assert.equal(prompts, 2);
+});
+
+// ---- road-to-parts-that-say-what-they-can-do 2.1, 2.2 ----
+
+const USAGE = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../tests/fixtures/acp/usage-update.json"), "utf8")) as Record<string, { updates: Json[]; response: Json }>;
+
+/** One turn of a scripted agent that streams `updates` and answers `response`. */
+async function oneTurn(turns: { updates: Json[]; response: Json }[], extra: Partial<ConstructorParameters<typeof AcpBridge>[0]> = {}): Promise<AsEvent[][]> {
+  let n = 0;
+  const { server } = fakeAgent({
+    initialize: (_m, io) => io.reply(INIT),
+    "session/new": (_m, io) => io.reply({ sessionId: "s-1" }),
+    "session/prompt": (_m, io) => {
+      const t = turns[n++]!;
+      for (const u of t.updates) io.notify(u);
+      setTimeout(() => io.reply(t.response), 5);
+    },
+  });
+  const out: BridgeOutput[] = [];
+  const b = new AcpBridge({ key: "acp/gemini/", sessionId: null, cwd: "/w", server, out: (o) => out.push(o), approvals: null, ...extra });
+  await b.start();
+  const per: AsEvent[][] = [];
+  for (let i = 0; i < turns.length; i++) {
+    const from = events(out).length;
+    b.command({ cmd: "send", text: `turn ${i}` });
+    await tick(40);
+    per.push(events(out).slice(from));
+  }
+  return per;
+}
+
+test("usage_update (fixture): the turn's reported tokens become usage, a USD cost the host states becomes costUsd", async () => {
+  const [ev] = await oneTurn([USAGE.withCost!]);
+  assert.ok(!ev!.some((e) => e.t === "unknown"), "usage_update is understood, not unknown");
+  const usage = ev!.filter((e) => e.t === "usage");
+  assert.equal(usage.length, 1);
+  const { id, ...counts } = usage[0] as Extract<AsEvent, { t: "usage" }>;
+  assert.equal(typeof id, "string");
+  assert.deepEqual(counts, { t: "usage", input: 17400, output: 850, cacheRead: 12000, cacheWrite: 300 });
+  assert.equal((ev!.at(-1) as Extract<AsEvent, { t: "turn.end" }>).costUsd, 0.0412);
+});
+
+test("usage_update: no cost, or a cost in another currency, ends with costUsd null and nothing estimated", async () => {
+  const [eur, none] = await oneTurn([USAGE.otherCurrency!, USAGE.noCost!]);
+  for (const ev of [eur!, none!]) {
+    assert.ok(!ev.some((e) => e.t === "usage"), "no tokens reported, no usage invented");
+    assert.ok(!ev.some((e) => e.t === "unknown"));
+    assert.equal((ev.at(-1) as Extract<AsEvent, { t: "turn.end" }>).costUsd, null);
+  }
+});
+
+test("a cost stated in one turn is not carried into the next turn", async () => {
+  const [, second] = await oneTurn([USAGE.withCost!, { updates: [], response: { stopReason: "end_turn" } }]);
+  assert.equal((second!.at(-1) as Extract<AsEvent, { t: "turn.end" }>).costUsd, null);
+  assert.ok(!second!.some((e) => e.t === "usage"));
+});
+
+test("unknown acp kinds are counted per turn and handed on as counts only", async () => {
+  const told: Record<string, number>[] = [];
+  await oneTurn(
+    [{ updates: [{ sessionUpdate: "something_new", secret: "do not keep" }, { sessionUpdate: "something_new" }, { sessionUpdate: "config_thing" }], response: { stopReason: "end_turn" } }],
+    { onUnknown: (c) => told.push(c) },
+  );
+  assert.deepEqual(told, [{ "acp:something_new": 2, "acp:config_thing": 1 }]);
+});
+
+test("an ACP 'always' that would fall back to allow-once is refused with its reason; the request stays open (3.2)", async () => {
+  let answer: Json | null = null;
+  const { server } = fakeAgent({
+    initialize: (_m, io) => io.reply(INIT),
+    "session/new": (_m, io) => io.reply({ sessionId: "s-1" }),
+    "session/prompt": async (_m, io) => {
+      answer = await io.ask("session/request_permission", { sessionId: "s-1", toolCall: { toolCallId: "t1", title: "ls" }, options: [{ optionId: "once", kind: "allow_once" }, { optionId: "no", kind: "reject_once" }] });
+      io.reply({ stopReason: "end_turn" });
+    },
+  });
+  const out: BridgeOutput[] = [];
+  const b = new AcpBridge({ key: "acp/x/", sessionId: null, cwd: "/w", server, out: (o) => out.push(o), approvals: null });
+  await b.start();
+  b.command({ cmd: "send", text: "go" });
+  await tick();
+  b.command({ cmd: "approve", id: "t1", always: true });
+  await tick();
+  assert.equal(answer, null, "not answered once in place of always");
+  assert.deepEqual(b.openApprovals, ["t1"]);
+  const err = out.find((o): o is Extract<BridgeOutput, { bridge: "error" }> => "bridge" in o && o.bridge === "error");
+  assert.match(err!.message, /no allow_always option.*allow once/);
+  const req = events(out).find((e) => e.t === "approval.requested")!;
+  assert.ok(!("reach" in req), "ACP names no reach for allow_always");
+  b.command({ cmd: "approve", id: "t1" });
+  await tick();
+  assert.equal(answer!.result.outcome.optionId, "once");
 });

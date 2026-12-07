@@ -373,7 +373,7 @@ describe("the v3 keyboard (spec §12)", () => {
     expect(act).toHaveBeenCalledWith(expect.objectContaining({ type: "need", item: expect.objectContaining({ id: "b" }) }));
   });
 
-  const chatApproval = { id: "a", kind: "approval" as const, subject: "claude/work/s1", who: "Bash · npm test", what: "wants your approval in the chat", verb: "Open chat", since: new Date().toISOString(), version: "toolu_1" };
+  const chatApproval = { id: "a", kind: "approval" as const, subject: "claude/work/s1", who: "Bash · npm test", what: "wants your approval in the chat", verb: "Open chat", since: new Date().toISOString(), version: "toolu_1", card: { tool: "Bash", summary: "npm test", verbs: ["run"], class: "A" as const, target: { class: "local" as const, source: "none" }, loss: null, lossState: "none" as const, undoable: "yes" as const, quote: null, doubt: [], reach: "project" as const, shadow: "allow" } };
   const answers = (act: ReturnType<typeof vi.fn>) => act.mock.calls.map(([a]) => a).filter((a) => a.type === "need-answer").map((a) => a.decision);
 
   it("a focused approval in this window's chat: Y once, ⇧↵ always, ⌫ deny, each with the item", () => {
@@ -401,6 +401,15 @@ describe("the v3 keyboard (spec §12)", () => {
     press("j");
     fireEvent.keyDown(window, { key: "Backspace" });
     expect(answers(act)).toEqual(["allow", "deny"]);
+  });
+
+  it("an approval without a reach in this window's chat: ⇧↵ does nothing and is not offered (3.2)", () => {
+    const { card: _card, ...noReach } = chatApproval;
+    const act = mountMac({ needs: [noReach], chatHere: () => true });
+    press("j");
+    expect(screen.getByText("↵ open chat · Y once · ⌫ deny · L later")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Enter", shiftKey: true });
+    expect(answers(act)).toEqual([]);
   });
 
   it("approval keys stay out of text fields, and other items and terminal approvals ignore them", () => {

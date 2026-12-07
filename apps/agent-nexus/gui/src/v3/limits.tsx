@@ -15,6 +15,7 @@ import { AppWindow } from "lucide-react";
 import { CopyButton } from "../ui/CopyButton.js";
 import { AccountMark, Chip, Marker, checkedAgo, duration, pct } from "./kit.js";
 import { WebButton } from "./web-seat.js";
+import { byProvider, providerName } from "../provider-identity.js";
 
 export interface LimitWindow {
   /** "5h", "week", "week · Opus" */
@@ -173,7 +174,7 @@ export function LimitRow({ a, nowMs, open, current, toolShown, onOpen, onSignIn 
         <AccountMark color={a.color} />
         <span className={cn("shrink-0", current && "font-semibold")}>{a.name}</span>
         <span className="min-w-0 truncate text-[11px] text-ac-muted">
-          {!toolShown && (a.tool === "codex" ? "Codex" : "Claude")}
+          {!toolShown && providerName(a.tool)}
           {w && w.label !== "5h" && `${toolShown ? "" : " · "}${w.label.replace("week · ", "week ")}`}
         </span>
         {a.next && (
@@ -228,7 +229,7 @@ export function LimitsStrip({ accounts, nowMs, openKey, currentKey, onOpen, onSi
   const currentTool = accounts.find((a) => a.key === currentKey)?.tool;
   const [picked, setPicked] = useState<"claude" | "codex" | null>(null);
   const tab = picked && tools.includes(picked) ? picked : currentTool && tools.includes(currentTool) ? currentTool : (tools[0] ?? "claude");
-  const shown = tools.length > 1 ? accounts.filter((a) => a.tool === tab) : [...accounts.filter((a) => a.tool === "claude"), ...accounts.filter((a) => a.tool === "codex")];
+  const shown = tools.length > 1 ? accounts.filter((a) => a.tool === tab) : byProvider(accounts, (a) => a.tool);
   // Picking another session follows its account (owner, 2026-11-25): the switch goes back to that
   // session's tool, and the box scrolls just far enough to show its row.
   useEffect(() => setPicked(null), [currentKey]);
@@ -256,7 +257,7 @@ export function LimitsStrip({ accounts, nowMs, openKey, currentKey, onOpen, onSi
               value: t,
               label: (
                 <>
-                  {t === "claude" ? "Claude" : "Codex"}
+                  {providerName(t)}
                   <span className="ml-1.5 font-ac-mono text-[10.5px] font-normal text-ac-muted">{accounts.filter((a) => a.tool === t).length}</span>
                 </>
               ),
@@ -271,7 +272,7 @@ export function LimitsStrip({ accounts, nowMs, openKey, currentKey, onOpen, onSi
         </span>
         <span className="col-span-3 justify-self-end text-ac-muted">resets</span>
       </div>
-      <div ref={box} data-limit-rows="" role="region" aria-label={tools.length > 1 ? `${tab === "claude" ? "Claude" : "Codex"} limits` : undefined} className="mx-1 h-[106px] overflow-y-auto rounded-md border border-ac-line bg-ac-bg p-1">
+      <div ref={box} data-limit-rows="" role="region" aria-label={tools.length > 1 ? `${providerName(tab)} limits` : undefined} className="mx-1 h-[106px] overflow-y-auto rounded-md border border-ac-line bg-ac-bg p-1">
         {loading && accounts.length === 0 && <LimitSkeleton />}
         {shown.map((a) => (
           <LimitRow key={a.key} a={a} nowMs={nowMs} open={a.key === openKey} current={a.key === currentKey} toolShown={tools.length > 1} onOpen={onOpen} onSignIn={onSignIn} />
@@ -315,7 +316,7 @@ export function LimitsPopover({ a, nowMs, moveWhy, onMove, onAccounts, onEndLeas
       <div className="mb-2 flex items-center gap-2">
         <AccountMark color={a.color} />
         <span className="text-[13px] font-medium text-ac-text">
-          {a.tool === "claude" ? "Claude" : "Codex"} · {a.name}
+          {providerName(a.tool)} · {a.name}
         </span>
         {word && (
           <Chip kind="status" tone="warn">

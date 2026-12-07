@@ -147,7 +147,8 @@ export function ApprovalCard({ row, agent = "Claude", unanswerable = IN_TERMINAL
           <Act kind="accent" kbd={focused ? "↵" : undefined} onClick={onAllow}>
             <Check /> {t("approvals.allowOnce")}
           </Act>
-          {onAlways && row.rule && (
+          {/* "Always" only with a typed reach: a rule whose reach cannot be read is answered once (3.2). */}
+          {onAlways && row.rule && row.reach && (
             <Button size="sm" onClick={onAlways} title={t("approvals.alwaysTitle", { rule: row.rule })}>
               {t("approvals.always", { rule: row.rule })}
             </Button>
@@ -155,6 +156,7 @@ export function ApprovalCard({ row, agent = "Claude", unanswerable = IN_TERMINAL
           <Button size="sm" variant="danger" onClick={onDeny}>
             {t("approvals.deny")}
           </Button>
+          {onAlways && row.rule && !row.reach && <span className="text-[11px] text-ac-muted">{t("approvals.noReach")}</span>}
           <span className="ml-auto text-[11px] text-ac-muted">{t("approvals.sameRule")}</span>
         </div>
       ) : (

@@ -118,3 +118,21 @@ test("an approval answered from outside the chat: needs deny, then remote rpc ov
   assert.deepEqual(res[1].error.code, "not_implemented");
   assert.deepEqual(JSON.parse(run("remote", "--json").stdout), { remoteControlAccounts: [], ssh: true });
 });
+
+test("capabilities in the readouts (5.2): built-ins from their provider, an ACP agent from its initialize answer", gate, async () => {
+  const { work, env, run } = setup();
+  const status = JSON.parse(run("providers", "status", "--json").stdout);
+  assert.equal(status.claude.capabilities.switchLive, true);
+  assert.equal(status.codex.capabilities.switchLive, false);
+  assert.equal(status.antigravity.capabilities.usage, false);
+  const builtin = JSON.parse(run("agents", "--json").stdout).agents;
+  assert.deepEqual(builtin.map((a: { capabilities: { chat: boolean } }) => a.capabilities.chat), [true, true, false]);
+  assert.equal(run("agents", "add", "fake", "--binary", process.execPath, "--", FAKE).status, 0);
+  const before = JSON.parse(run("agents", "--json").stdout).agents.find((a: { id: string }) => a.id === "fake");
+  assert.equal(before.capabilities, null, "nothing known before the agent answered initialize");
+  await bridge(env, ["--new", "--agent", "fake", "--cwd", work], (o, write) => o.bridge === "ready" && write({ cmd: "close" }));
+  const after = JSON.parse(run("agents", "--json").stdout).agents.find((a: { id: string }) => a.id === "fake");
+  assert.equal(after.capabilities.chat, true);
+  assert.equal(after.capabilities.usage, false);
+  assert.equal(after.capabilities.switchLive, false);
+});

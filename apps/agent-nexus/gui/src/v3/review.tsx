@@ -179,8 +179,8 @@ function HunkView({ file, h, layout, locked, on }: { file: string; h: ReviewHunk
   );
 }
 
-/** Whether the file has changes in `layer`: its layers as read, else (an older CLI) its hunks. */
-const hasLayer = (f: ReviewFileJson, layer: ReviewHunkJson["layer"]) => (f.layers ? f.layers.includes(layer) : f.hunks.some((h) => h.layer === layer));
+/** Whether the file has changes in `layer`: its layers as read, else its hunks (gui/src/older-cli.ts). */
+export const hasLayer = (f: ReviewFileJson, layer: ReviewHunkJson["layer"]) => (f.layers ? f.layers.includes(layer) : f.hunks.some((h) => h.layer === layer));
 
 const NO_PREVIEW: Record<NonNullable<ReviewFileJson["preview"]>, string> = {
   binary: "Binary file — no preview",

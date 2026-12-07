@@ -26,18 +26,25 @@ import {
   type LocalModel,
 } from "../agents.js";
 import { die } from "../profiles.js";
+import { readAcpCapabilities } from "../acp-capabilities.js";
+import { isProviderId, provider } from "../providers.js";
+import type { ProviderCapabilities } from "../protocol/provider-capabilities.js";
 
 export interface AgentRow extends Agent {
   version: string | null;
   installed: boolean;
   localMarker: LocalModel | null;
+  /** A built-in's from its provider; an ACP agent's from its last `initialize` answer; null: none yet. */
+  capabilities: ProviderCapabilities | null;
 }
 
 /** Agents with what is known about them on this machine. */
 export function agentRows(probe: (bin: string) => string | null = (b) => probeVersion(b, agentSearchPath())): AgentRow[] {
+  const acp = readAcpCapabilities();
   return listAgents().map((a) => {
     const version = probe(a.binary);
-    return { ...a, version, installed: version !== null, localMarker: localMarker(a) };
+    const capabilities = a.builtin && isProviderId(a.id) ? provider(a.id).capabilities : a.cls === "acp" ? (acp[a.id] ?? null) : null;
+    return { ...a, version, installed: version !== null, localMarker: localMarker(a), capabilities };
   });
 }
 

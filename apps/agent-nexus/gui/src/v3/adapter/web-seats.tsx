@@ -9,7 +9,7 @@ import type { ProviderId } from "../../transforms.js";
 import { splitAccountId } from "../../vm/actions.js";
 import type { Overlay, Toast } from "../../vm/store.js";
 import type { Account } from "../../vm/types.js";
-import { BrowserSeatSheet, seatStateOf, WEB_ACTIONS, type SeatPick, type WebAction, type WebSeats } from "../web-seat.js";
+import { BrowserSeatSheet, clickAction, seatStateOf, WEB_ACTIONS, type SeatPick, type WebAction, type WebSeats } from "../web-seat.js";
 import { openSignIn } from "./actions.js";
 
 export interface WebSeatIpc {
@@ -25,22 +25,26 @@ const failed = (e: unknown) => (e instanceof Error ? e.message : String(e)).repl
 export function useWebSeats(deps: { open: (o: Overlay) => void; toast: (t: Omit<Toast, "id">) => void; ipc?: WebSeatIpc }): { seats: WebSeats; list: BrowserListJson | null; reload: () => void } {
   const io = deps.ipc ?? (ipc as unknown as WebSeatIpc);
   const [list, setList] = useState<BrowserListJson | null>(null);
+  const [absent, setAbsent] = useState(false);
   const ref = useRef(deps);
   ref.current = deps;
   const reload = useCallback(() => {
-    io.browserList().then(setList, () => undefined);
+    io.browserList().then(setList, (e: unknown) => setAbsent(e instanceof ipc.CliLacksCommand));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(reload, [reload]);
   const seats = useMemo<WebSeats>(() => {
     const names = (id: string) => list?.browsers.find((b) => b.id === id)?.name ?? id;
     return {
+      ...(absent ? { absent: true } : {}),
       seatOf: (key) => {
         if (!list) return undefined;
         const [provider, name] = splitAccountId(key);
         return seatStateOf(list.seats.find((r) => r.provider === provider && r.name === name), names) ?? { kind: "none" };
       },
       act: (key, action) => {
+        // Without `browser` there is nothing to open or link: the button is inert, wherever it was.
+        if (absent && action !== "sign-in") return;
         const d = ref.current;
         const [provider, name] = splitAccountId(key);
         if (action === "sign-in") return openSignIn(key, d);
@@ -52,7 +56,7 @@ export function useWebSeats(deps: { open: (o: Overlay) => void; toast: (t: Omit<
       },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [list, reload]);
+  }, [list, absent, reload]);
   return { seats, list, reload };
 }
 
@@ -64,6 +68,17 @@ export function webRequest(accounts: readonly Pick<Account, "id">[], x: unknown)
   if (typeof accountId !== "string" || !accounts.some((a) => a.id === accountId)) return null;
   const a = WEB_ACTIONS.find((w) => w === action);
   return a ? { accountId, action: a } : null;
+}
+
+/** The tray's web button, in the main window: validated, then the same action as this window's
+ *  button. The tray cannot read seats, so an open with nothing to open becomes the sheet here. */
+export function trayWeb(seats: WebSeats, accounts: readonly Pick<Account, "id">[], payload: unknown, showWindow: () => void = () => void ipc.showWindow().catch(() => {})): void {
+  const req = webRequest(accounts, payload);
+  if (!req) return;
+  if (seats.absent && req.action !== "sign-in") return;
+  const action = req.action === "sign-in" || req.action === "seat" ? req.action : clickAction(seats.seatOf(req.accountId)) === "seat" ? "seat" : req.action;
+  if (action === "seat" || action === "sign-in") showWindow();
+  seats.act(req.accountId, action);
 }
 
 /** The "Browser for this account" sheet on the window's data. */

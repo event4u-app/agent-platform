@@ -46,6 +46,38 @@ function writeAutoRefresh(on: boolean) {
   if (on) setNextUsageRefreshAt(Date.now() + getRefreshMinutes() * 60_000);
 }
 
+/** The debug log's switch and its file. A CLI without `debug-log` (older-cli.ts)
+ *  writes none, so the row is not offered. */
+export function DebugLogRow({ status = ipc.debugLogStatus }: { status?: () => Promise<{ enabled: boolean }> } = {}) {
+  const run = useRun();
+  const [has, setHas] = useState<boolean | null>(null);
+  useEffect(() => {
+    status().then(
+      () => setHas(true),
+      (e: unknown) => setHas(!(e instanceof ipc.CliLacksCommand)),
+    );
+  }, [status]);
+  const [debugLogOn, setDebugLogState] = useState(() => debugLog()?.enabled() ?? true);
+  // The CLI's switch first (every process obeys it); the app follows only once it took.
+  const setDebugLogOn = (on: boolean) =>
+    void run(async () => {
+      await ipc.setDebugLogFile(on);
+      debugLog()?.setEnabled(on);
+      setDebugLogState(on);
+    });
+  if (has === false) return null;
+  return (
+    <SettingRow title={t("settings.general.debugLog")} detail={t("settings.general.debugLogDetail")}>
+      <span className="flex items-center gap-2">
+        <Button size="sm" onClick={() => void run(() => ipc.revealDebugLog())}>
+          <FileText /> {t("settings.general.debugLogShow")}
+        </Button>
+        <Switch label={t("settings.general.debugLog")} checked={debugLogOn} onChange={setDebugLogOn} />
+      </span>
+    </SettingRow>
+  );
+}
+
 /** Settings › General (bundle `lR`, artboard 27). `appearance: false` leaves out
  *  Light/Dark/System: the v3 window themes itself from its own Appearance page. */
 export function GeneralSettings({ appearance = true }: { appearance?: boolean } = {}) {
@@ -68,14 +100,6 @@ export function GeneralSettings({ appearance = true }: { appearance?: boolean } 
   const [autoRefresh, setAutoRefresh] = usePref(getAutoRefreshLimits, writeAutoRefresh);
   const [refreshMinutes, setRefresh] = usePref(getRefreshMinutes, setRefreshMinutes);
   const [devMode, setDevMode] = usePref(() => IS_DEV && getDevMode(), setDevModeFlag);
-  const [debugLogOn, setDebugLogState] = useState(() => debugLog()?.enabled() ?? true);
-  // The CLI's switch first (every process obeys it); the app follows only once it took.
-  const setDebugLogOn = (on: boolean) =>
-    void run(async () => {
-      await ipc.setDebugLogFile(on);
-      debugLog()?.setEnabled(on);
-      setDebugLogState(on);
-    });
   const [language, setLanguage] = usePref<LanguagePref>(getLanguagePref, setLanguagePref);
   const on = autostart ?? false;
 
@@ -214,14 +238,7 @@ export function GeneralSettings({ appearance = true }: { appearance?: boolean } 
         >
           <Switch label={t("settings.general.devMode")} checked={devMode} disabled={!IS_DEV} onChange={setDevMode} />
         </SettingRow>
-        <SettingRow title={t("settings.general.debugLog")} detail={t("settings.general.debugLogDetail")}>
-          <span className="flex items-center gap-2">
-            <Button size="sm" onClick={() => void run(() => ipc.revealDebugLog())}>
-              <FileText /> {t("settings.general.debugLogShow")}
-            </Button>
-            <Switch label={t("settings.general.debugLog")} checked={debugLogOn} onChange={setDebugLogOn} />
-          </span>
-        </SettingRow>
+        <DebugLogRow />
       </SettingGroup>
 
       <SettingGroup

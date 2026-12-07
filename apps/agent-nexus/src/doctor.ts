@@ -21,6 +21,7 @@ import { checkAuth, liveSessionPids, type AuthState } from "./api.js";
 import { checkTooling, doctorToolingLine } from "./tooling.js";
 import { readGuiSettings, type GuiSettings } from "./gui-settings.js";
 import { agyKeychainState, type AgyKeychainState } from "./agy-keychain.js";
+import { readAcpUnknown, type AcpUnknownCounts } from "./acp-unknown.js";
 import { buildFreshness, buildFreshnessCheck, checkoutOf } from "./build-freshness.js";
 import { readDaemonState } from "./daemon.js";
 import { type AccountRow, checkAccounts, loginCommand } from "./accounts.js";
@@ -134,6 +135,14 @@ export function agentConfigLinkCheck(enabled: boolean, agentConfigPresent: boole
   if (!enabled) return { id, status: "info", title: "agent-config link off", detail: "agent-config does not connect; `mcp serve` offers no tools.", fix: "agent-nexus link on" };
   if (!agentConfigPresent) return { id, status: "info", title: "agent-config link on, agent-config not installed", detail: "Nothing connects until agent-config is installed." };
   return { id, status: "ok", title: "agent-config link on", detail: "agent-config can read limits and ask to switch through `agent-nexus mcp serve`; you decide every move." };
+}
+
+/** What the ACP bridge did not understand, per agent, with counts (road-to-parts-that-say-what-they-can-do 2.2).
+ *  Informational: the chat still works; a kind seen often is a reason to teach the bridge. Null when nothing was seen. */
+export function acpUnknownCheck(counts: AcpUnknownCounts): DoctorCheck | null {
+  const rows = Object.entries(counts).map(([agent, kinds]) => `${agent}: ${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ×${n}`).join(", ")}`);
+  if (!rows.length) return null;
+  return { id: "acp-unknown", status: "info", title: "ACP agents sent things the bridge does not understand", detail: rows.join("; ") };
 }
 
 export function autostartCheck(s: GuiSettings): DoctorCheck {
@@ -461,6 +470,8 @@ export async function collectDoctorReport(): Promise<DoctorReport> {
     checks.push({ id: `tooling-${t.id}`, status: t.healthy ? "ok" : "warn", title: doctorToolingLine(t), detail: "" });
   }
   checks.push(agentConfigLinkCheck(readLinkAutoConnect(), tooling.some((t) => t.id === "agent-config" && t.present)));
+  const acpUnknown = acpUnknownCheck(readAcpUnknown());
+  if (acpUnknown) checks.push(acpUnknown);
 
   // A dev checkout: does it, and the engine, run the code it holds?
   const checkout = process.argv[1] ? checkoutOf(process.argv[1]) : null;

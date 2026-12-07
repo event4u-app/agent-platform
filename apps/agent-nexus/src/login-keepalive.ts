@@ -26,6 +26,7 @@ import { jwtExpMs } from "./auth-status.js";
 import { agyKeychainState, ensureAgyKeychain } from "./agy-keychain.js";
 import { configDir, isDisabled, listProfiles, readBinaryPath, readKeepSignedIn, sharesDefaultLogin } from "./profiles.js";
 import { provider, resolveBinary } from "./providers.js";
+import { clientInfo } from "./client-info.js";
 import {
   FRESHEN_COOLDOWN_MS,
   doctorPath,
@@ -198,7 +199,7 @@ function readAgyExpiry(home: string): number | null {
 
 /** The three JSON-RPC lines that make `codex app-server` refresh the login. */
 export const CODEX_REFRESH_REQUEST = [
-  { jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "agent-switch", title: null, version: "0" }, capabilities: null } },
+  { jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { ...clientInfo(), title: null }, capabilities: null } },
   { jsonrpc: "2.0", method: "initialized" },
   { jsonrpc: "2.0", id: 2, method: "account/read", params: { refreshToken: true } },
 ]

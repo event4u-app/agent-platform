@@ -19,6 +19,7 @@ import type {
 } from "../ipc.js";
 import type { DesktopInstanceRow, LauncherRow } from "../ipc.js";
 import type { AppNotification } from "../notifications.js";
+import { capsFromStatus } from "../provider-capabilities.js";
 import type { ProfileRow, ProvidersStatus, SessionRow, UsageSnapshot } from "../transforms.js";
 import { t, tp, type TKey } from "../i18n/index.js";
 import { localizeNotification } from "../redesign/engines/notice-text.js";
@@ -380,6 +381,7 @@ export function providersFromStatus(ps: ProvidersStatus): Provider[] {
     binName: BIN_NAME[id],
     cli: ps[id].cli,
     gui: ps[id].ui,
+    capabilities: capsFromStatus(id, ps[id].capabilities),
   }));
 }
 

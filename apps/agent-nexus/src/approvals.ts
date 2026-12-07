@@ -26,14 +26,10 @@ import {
   type Verb,
 } from "./vendor/harness/index.js";
 
-/**
- * How far an "always" answer reaches. A minimal local type: the typed `reach`
- * of road-to-parts-that-say-what-they-can-do.md 3.1 does not exist yet; when it
- * lands, this one gives way to it. `null` on a card: no "always" is offered, or
- * its reach cannot be read.
- */
-export const REACHES = ["session", "project", "shared-project", "user"] as const;
-export type Reach = (typeof REACHES)[number];
+// The typed reach (road-to-parts-that-say-what-they-can-do 3.1) lives with the event model; re-exported for the card.
+import type { Reach } from "./timeline/events.js";
+export { REACHES, type Reach } from "./timeline/events.js";
+export { claudeReach } from "./timeline/claude.js";
 
 /** How a turn reached the agent (8.4; Nexus Voice D7). Absent on a turn: typed. */
 export const INPUT_MODES = ["typed", "voice", "remote", "mcp"] as const;
@@ -96,23 +92,6 @@ export interface OwnerCard {
   reach: Reach | null;
   /** What the gate would say; recorded, never acted on (4.1 is recording only). */
   shadow: VerdictKind;
-}
-
-// ---- reach ----
-
-const CLAUDE_REACH: Record<string, Reach> = { session: "session", cliArg: "session", localSettings: "project", projectSettings: "shared-project", userSettings: "user" };
-
-/** Claude's `permission_suggestions` → the widest reach they would add; null when none is known. Pure. */
-export function claudeReach(suggestions: unknown): Reach | null {
-  if (!Array.isArray(suggestions) || !suggestions.length) return null;
-  let widest = -1;
-  for (const s of suggestions) {
-    const where = s && typeof s === "object" ? CLAUDE_REACH[String((s as Record<string, unknown>).destination)] : undefined;
-    // One suggestion in a shape this does not know: its reach cannot be said.
-    if (!where) return null;
-    widest = Math.max(widest, REACHES.indexOf(where));
-  }
-  return REACHES[widest] ?? null;
 }
 
 // ---- quote (8.4, D8) ----

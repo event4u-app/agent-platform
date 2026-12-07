@@ -1,0 +1,22 @@
+{
+  "$comment": "Built, not captured: no ACP host capture with usage_update exists yet (bare price 4.1 is open). Shapes follow the ACP schema bundled in @google/gemini-cli 0.50.0 (zUsageUpdate: used, size, cost?{amount, currency}; zPromptResponse.usage: inputTokens, outputTokens, cachedReadTokens?, cachedWriteTokens?, thoughtTokens?, totalTokens). Replace with a captured line when 4.1 lands.",
+  "withCost": {
+    "updates": [
+      { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "done" } },
+      { "sessionUpdate": "usage_update", "used": 18250, "size": 1048576, "cost": { "amount": 0.0412, "currency": "USD" } }
+    ],
+    "response": { "stopReason": "end_turn", "usage": { "inputTokens": 17400, "outputTokens": 850, "cachedReadTokens": 12000, "cachedWriteTokens": 300, "thoughtTokens": 120, "totalTokens": 18250 } }
+  },
+  "otherCurrency": {
+    "updates": [
+      { "sessionUpdate": "usage_update", "used": 900, "size": 200000, "cost": { "amount": 0.05, "currency": "EUR" } }
+    ],
+    "response": { "stopReason": "end_turn" }
+  },
+  "noCost": {
+    "updates": [
+      { "sessionUpdate": "usage_update", "used": 900, "size": 200000 }
+    ],
+    "response": { "stopReason": "end_turn" }
+  }
+}

@@ -454,6 +454,8 @@ function onNeed(n: NeedItem, deps: DispatchDeps): Promise<void> | void {
 function onAnswer(n: NeedItem, decision: "allow" | "always" | "deny", deps: DispatchDeps): Promise<void> | void {
   // AS answers only approvals of chats; a terminal it does not host is answered there.
   if (n.kind !== "approval" || answeredThere(n) || !n.version) return;
+  // An "always" whose reach cannot be read is never sent, wherever it would be answered (3.2).
+  if (decision === "always" && !n.card?.reach) return;
   const chat = deps.chatOf?.(n.subject);
   if (chat?.approve && chat.deny) return decision === "deny" ? chat.deny(n.version) : chat.approve(n.version, decision === "always");
   // From outside the chat only allow-once and deny exist: "always" widens a rule and stays in the chat.

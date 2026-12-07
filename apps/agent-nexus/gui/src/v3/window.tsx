@@ -46,7 +46,7 @@ import { Anchored, Menu, OpenInButton, OpenInMenu, POPOVER_TRIGGER, monogram, ty
 import { startTabs, type LayoutStore } from "./layout.js";
 import { actionFor, DEFAULT_KEYS, label as keyLabel, type Action, type Binding } from "./keys.js";
 import { EMPTY_TABS, canReopen, canShift, closable, closeOthers, closeTab, closeToLeft, closeToRight, closeUnpinned, shiftTab, isPageTab, mainTab, moveTab, nextActive, openAnother, openInDefault, openTab, pinTab, reopenTab, seedTabs, sessionOf, unpinTab, type TabState } from "./tabs.js";
-import { NeedRow, needSession, nextFocus } from "./needs.js";
+import { hasReach, NeedRow, needSession, nextFocus } from "./needs.js";
 import { canCopy, copyConversation } from "./copy-source.js";
 import { stopTurn } from "./turn-stop.js";
 import { setMoveOpener } from "./brake.js";
@@ -141,6 +141,8 @@ export interface V3Slots {
   board?: (key: string, focus?: string, onSession?: () => void) => ReactNode;
   /** The Swarms page (owner, 2026-12-02): it reads and compares swarms itself. Absent: no Swarms page and no New swarm view. */
   swarms?: (nav: { onNew: () => void; open: (key: string) => void; exists: (key: string) => boolean }) => ReactNode;
+  /** False: the CLI has no `swarm` (older-cli.ts), so New session offers no New swarm. */
+  newSwarm?: boolean;
   /** The Worktrees page (road-to-a-tree-of-its-own-and-one-step-to-ship 4.4): it reads and removes trees itself. Absent: no Worktrees page. */
   worktrees?: (nav: { open: (key: string) => void }) => ReactNode;
   /** The 2.11 settings screens v3 keeps, by section. */
@@ -844,7 +846,8 @@ export function V3Window({
         const always = e.key === "Enter" && e.shiftKey;
         const decision = always ? "always" : e.key === "Backspace" || e.key === "Delete" ? "deny" : e.key.toLowerCase() === "y" && !e.shiftKey ? "allow" : null;
         // "Always" widens a rule, so it is answered only where the chat runs, never from outside it.
-        if (always && !data.chatHere?.(focused.subject)) return;
+        // Without a typed reach it is not offered at all (3.2).
+        if (always && (!data.chatHere?.(focused.subject) || !hasReach(focused))) return;
         if (decision) return void (e.preventDefault(), setFocusedNeed(nextFocus(needs.filter((n) => n.id !== focused.id), focused.id)), act({ type: "need-answer", item: focused, decision }));
       }
     }
@@ -1244,7 +1247,7 @@ export function V3Window({
         onChange={(plan) => act({ type: "start-draft", plan })}
         onStart={(plan) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start", plan }))}
         onJoin={(key) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), openSession(key))}
-        {...(slots.swarms ? { swarm: { onStart: (swarm: SwarmStart) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), act({ type: "swarm-start", swarm }), openPage("swarms")) } } : {})}
+        {...(slots.swarms && slots.newSwarm !== false ? { swarm: { onStart: (swarm: SwarmStart) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), act({ type: "swarm-start", swarm }), openPage("swarms")) } } : {})}
       />
     ) : decision ? (
       <DecisionSheet {...decision} afterTurnWhy={down ? AFTER_TURN_DOWN_WHY : null} room={<RoomLeft accounts={data.limits.filter((a) => a.tool === (decision.tool ?? data.limits.find((l) => l.name === decision.account)?.tool))} nowMs={data.nowMs} />} onClose={close} onKeep={() => (close(), act({ type: "keep-account", account: decision.account, ...(decision.tool ? { tool: decision.tool } : {}) }))} onDecide={(how, moves) => (close(), act({ type: "move", how, moves }))} />

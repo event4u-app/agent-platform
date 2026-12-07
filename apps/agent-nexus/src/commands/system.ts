@@ -96,7 +96,7 @@ export function cmdProviders(
       // usable (installed on PATH or linked), and any linked path — so it can
       // show, link, and enable a provider that isn't on PATH — all at once.
       const enriched = Object.fromEntries(
-        PROVIDER_IDS.map((p) => [p, { ...all[p], installed: isProviderInstalled(p, links[p]), binaryPath: links[p] ?? null }]),
+        PROVIDER_IDS.map((p) => [p, { ...all[p], installed: isProviderInstalled(p, links[p]), binaryPath: links[p] ?? null, capabilities: provider(p).capabilities }]),
       );
       console.log(JSON.stringify(enriched));
       return;

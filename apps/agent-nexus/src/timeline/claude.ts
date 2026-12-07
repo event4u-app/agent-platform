@@ -9,7 +9,7 @@
 
 import * as fs from "node:fs";
 
-import { countHunks, toolSummary, type AsEvent, type DiffHunk, type Question } from "./events.js";
+import { REACHES, countHunks, toolSummary, type AsEvent, type DiffHunk, type Question, type Reach } from "./events.js";
 
 /** The newest Claude Code version a recorded fixture covers (tests/fixtures/timeline). */
 export const NEWEST_FIXTURE_VERSION = "2.1.316";
@@ -67,14 +67,23 @@ function questionsOf(input: Json): Question[] {
   });
 }
 
-const WHERE: Record<string, string> = { session: "for this session", localSettings: "in this project", projectSettings: "in this project's shared settings", userSettings: "for all your projects", cliArg: "for this session" };
+/** Claude's suggestion destinations: the words of the sentence and the typed reach, from one table (3.1). */
+const TARGETS: Record<string, { words: string; reach: Reach }> = {
+  session: { words: "for this session", reach: "session" },
+  cliArg: { words: "for this session", reach: "session" },
+  localSettings: { words: "in this project", reach: "project" },
+  projectSettings: { words: "in this project's shared settings", reach: "shared-project" },
+  userSettings: { words: "for all your projects", reach: "user" },
+};
+/** The suggestion types the sentence knows how to say; any other is a shape this mapper does not know. */
+const KNOWN_TYPES = new Set(["addRules", "replaceRules", "setMode", "addDirectories"]);
 const MODE_WORDS: Record<string, string> = { acceptEdits: "accept edits", plan: "stay in plan mode", default: "ask before edits" };
 
 /** Claude's `permission_suggestions` → what "Always allow" adds, in words; null when it suggests nothing. Pure. */
 export function suggestionRule(suggestions: unknown): string | null {
   const parts = arr(suggestions).map((x) => {
     const s = obj(x);
-    const where = WHERE[str(s.destination)] ?? "";
+    const where = TARGETS[str(s.destination)]?.words ?? "";
     const tail = where ? ` ${where}` : "";
     if (s.type === "addRules" || s.type === "replaceRules") {
       const rules = arr(s.rules).map((r) => (str(obj(r).ruleContent) ? `${str(obj(r).toolName)}(${str(obj(r).ruleContent)})` : str(obj(r).toolName))).filter(Boolean);
@@ -91,6 +100,25 @@ export function suggestionRule(suggestions: unknown): string | null {
   if (said.length) return said.join("; ");
   // Suggested, but in a shape this mapper does not know: still the rule that is applied, unnamed.
   return parts.length ? "the rule Claude suggests" : null;
+}
+
+/**
+ * Claude's `permission_suggestions` → the widest reach they would add, from the
+ * same table as {@link suggestionRule}; null when none is suggested, or when any
+ * suggestion has a target or a shape this mapper does not know (then no
+ * "always" is offered: 3.2). Pure.
+ */
+export function claudeReach(suggestions: unknown): Reach | null {
+  const list = arr(suggestions);
+  if (!list.length) return null;
+  let widest = -1;
+  for (const x of list) {
+    const s = obj(x);
+    const target = TARGETS[str(s.destination)];
+    if (!target || !KNOWN_TYPES.has(str(s.type))) return null;
+    widest = Math.max(widest, REACHES.indexOf(target.reach));
+  }
+  return REACHES[widest] ?? null;
 }
 
 /** User-role lines Claude writes itself: slash-command output, the interrupt note. Not prompts. */
@@ -216,7 +244,8 @@ export function fromClaudeLine(line: unknown, st: ClaudeState): AsEvent[] {
       // The tool call it answers came first on the stream; the id lets the view show the question once.
       if (tool === "AskUserQuestion") return [{ t: "question.requested", id: str(e.request_id), ...(str(r.tool_use_id) ? { toolId: str(r.tool_use_id) } : {}), questions: questionsOf(input) }];
       const rule = suggestionRule(r.permission_suggestions);
-      return [{ t: "approval.requested", id: str(e.request_id), tool, summary: toolSummary(tool, input), input, ...(rule ? { rule } : {}) }];
+      const reach = claudeReach(r.permission_suggestions);
+      return [{ t: "approval.requested", id: str(e.request_id), tool, summary: toolSummary(tool, input), input, ...(rule ? { rule } : {}), ...(reach ? { reach } : {}) }];
     }
     return [{ t: "unknown", kind: `control_request:${str(r.subtype)}` }];
   }

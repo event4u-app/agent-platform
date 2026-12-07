@@ -10,7 +10,7 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 
-import { MAX_LINE_BYTES, PROTOCOL_VERSION, ProtocolError, WATCH_TOPICS, parseRequest, type Request, type Response, type WatchTopic } from "../protocol/messages.js";
+import { CAPABILITIES, MAX_LINE_BYTES, PROTOCOL_VERSION, ProtocolError, WATCH_TOPICS, parseRequest, requestIdOf, type Capability, type Request, type Response, type WatchTopic } from "../protocol/messages.js";
 import { HOOK_ENV_KEYS, takeInHook } from "../hook-intake.js";
 import { IngestRejected, ringProducer, ringSeq, sessionKey, type Store } from "../store/store.js";
 import { notificationAsks } from "../hooks.js";
@@ -41,7 +41,8 @@ export function storeHandler(store: Store, root?: string, hub?: WatchHub): Handl
     const p = req.params ?? {};
     switch (req.op) {
       case "hello":
-        return { protocol: PROTOCOL_VERSION, pid: process.pid, driver: store.db.name };
+        // The handler's contracts; the server adds `watch` and `timeline` when it serves them.
+        return { protocol: PROTOCOL_VERSION, pid: process.pid, driver: store.db.name, capabilities: offered(root ? ["ingest", "hook", "sessions", "children"] : ["ingest", "sessions", "children"]) };
       case "ingest": {
         const { producer, seq, provider, account, record } = p as any;
         try {
@@ -87,6 +88,21 @@ export function storeHandler(store: Store, root?: string, hub?: WatchHub): Handl
       }
     }
   };
+}
+
+/** The map for the contracts given, in CAPABILITIES order and versions. Pure. */
+export function offered(keys: readonly Capability[]): Record<string, number> {
+  return Object.fromEntries((Object.keys(CAPABILITIES) as Capability[]).filter((k) => keys.includes(k)).map((k) => [k, CAPABILITIES[k]]));
+}
+
+/** A `hello` answer with the server's own contracts merged into the handler's map. Pure. */
+export function withServerCapabilities(result: unknown, server: { watch: boolean; timeline: boolean }): unknown {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return result;
+  const given = (result as { capabilities?: Record<string, number> }).capabilities;
+  if (!given && !server.watch && !server.timeline) return result; // a handler that keeps no map (tests) gets none invented
+  const own = given ?? {};
+  const keys = [...(Object.keys(own) as Capability[]), ...(server.watch ? (["watch"] as const) : []), ...(server.timeline ? (["timeline"] as const) : [])];
+  return { ...result, capabilities: offered(keys) };
 }
 
 /** Remembers the last answers by idempotency key. */
@@ -168,7 +184,8 @@ export async function startEngineServer(address: string, handler: Handler, opts:
       req = parseRequest(line);
     } catch (err) {
       const e = err as ProtocolError;
-      return { id: null, ok: false, error: { code: e.code ?? "bad_request", message: e.message } };
+      // The id when the line has one: an older client can then tell which of its requests was not understood.
+      return { id: requestIdOf(line), ok: false, error: { code: e.code ?? "bad_request", message: e.message } };
     }
     if (req.idem && req.op !== "watch" && req.op !== "timeline") {
       const seen = idem.get(`${req.op}:${req.idem}`);
@@ -195,7 +212,8 @@ export async function startEngineServer(address: string, handler: Handler, opts:
         const topics = watchTopics(req.params);
         opts.hub.add(sock, topics);
         res = { id: req.id, ok: true, result: { topics } };
-      } else res = { id: req.id, ok: true, result: handler(req) ?? null };
+      } else if (req.op === "hello") res = { id: req.id, ok: true, result: withServerCapabilities(handler(req) ?? null, { watch: !!opts.hub, timeline: !!opts.timelines }) };
+      else res = { id: req.id, ok: true, result: handler(req) ?? null };
     } catch (err) {
       res = failed(req.id, err);
     }

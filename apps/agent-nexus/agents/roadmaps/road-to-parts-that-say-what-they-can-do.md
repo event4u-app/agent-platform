@@ -59,55 +59,70 @@ field. What Intent proves elsewhere goes into the roadmaps that own the work
 
 ## Phase 1 — The engine says what it can do
 
-- [ ] **1.1 Run bare price 4.2's probe**: older app × newer CLI and reverse;
+- [x] **1.1 Run bare price 4.2's probe**: older app × newer CLI and reverse;
       newer CLI × engine left running from the older install; older `as-hook`
       relay × newer engine.
       verify: behaviour and message per pair recorded; each defect becomes a
       line under 1.2–1.4.
-- [ ] **1.2 `hello` carries `capabilities`**: a flat map, each value an integer
+      done: `NX:agents/evidence/parts-phase1-probe.md` (local). No `nexus-v*` tag exists, so the older build is `1582c34b9` (the 2.12.0 bump the tree still carries; 5-op engine, relay), built outside the worktree with isolated `HOME`/`AGENT_SWITCH_HOME`. Older app × newer CLI: 33/33 readouts work. Older relay × newer engine and older CLI × newer engine: work. Defects D1–D5 below.
+- [x] **1.2 `hello` carries `capabilities`**: a flat map, each value an integer
       naming one contract; clients compare exactly and never refuse a higher
       `protocol`.
       verify: a client fixture with an unknown capability and a higher
       protocol still works; asking for a missing contract yields
       "unsupported", not an error dialog.
-- [ ] **1.3 One catalog test** pins `OPS` and the capability keys (the
+      defect D1 (1.1): `engine status` said "running, protocol 1" for the 2.12.0 engine that has no `watch`/`timeline`, the same as for today's — fixed: `capabilities` in `engine status --json` (`null` from an older engine) and a sentence naming what it cannot do (`capabilityNote`).
+      defect D2 (1.1): the 2.12.0 engine answers an unknown op with `id: null`; `watchEngine` waited 2 s and said `unreachable` for a running engine — fixed: the client reads it as `unsupported`, and the engine now echoes the asker's id (`requestIdOf`).
+      done: `CAPABILITIES`, `parseCapabilities`, `supports` in `NX:src/protocol/messages.ts`; `hello` answers the contracts it serves (`offered`, `withServerCapabilities` in `NX:src/engine/server.ts`); `engineCapabilities`, and `watchEngine`/`engineTimeline` take the map and skip a missing contract (`NX:src/engine/client.ts`); ADR-006 Amendment 4, `cli.mdx` `engine status`; `NX:tests/engine-capabilities.test.ts` (8, the two defect cases seen red with the fix neutralised).
+- [x] **1.3 One catalog test** pins `OPS` and the capability keys (the
       `remote rpc` list is pinned already, F4) and fails with the sentence what
       to update and where.
       verify: adding an op without the catalog turns the test red with that
       sentence.
-- [ ] **1.4 The 18 "older CLI" places become one list** (field or command →
+      done: `NX:tests/protocol-catalog.test.ts` pins `OPS`, `CAPABILITIES` (keys and versions), op ↔ key, and `WATCH_TOPICS`; the two older `OPS` pins in `engine-timeline`/`engine-watch` tests point there. Seen red with an added op `teleport`: "OPS in src/protocol/messages.ts changed: update the catalog in tests/protocol-catalog.test.ts, CAPABILITIES in src/protocol/messages.ts (…), the hello answer in src/engine/server.ts, and ADR-006's op list".
+- [x] **1.4 The 18 "older CLI" places become one list** (field or command →
       first CLI version), read by a test that feeds the GUI loaders an old-CLI
       fixture.
       verify: removing a listed field changes nothing on screen; an unlisted
       absent field fails the test.
-- [ ] **1.5 One identity**: `clientInfo` name and version from `package.json`,
+      defect D4 (1.1): `auth-status --json` (bare list → `{schema, profiles}`, rows +`ending`), `doctor` and `activity` (+`schema`) changed after 2.12.0 with no note — listed.
+      defect D5 (1.1): the version stayed 2.12.0 for 157 commits, so nothing added since `1582c34b9` has a release to name — the list says `next`.
+      - [x] defect D3 (1.1): 17 readouts the GUI calls are absent from the 2.12.0 CLI and have no row: `terminal-sync status`, `sync status|run|approve`, `debug-log reveal`, `beside-switch`, `browser list`, `notify-mute status`, `quiet-hours status`, `mail status`, `resume-request take`, `sign-in-request take`, `pace status`, `privacy status`, `prompt-suggestions status`, `protection default`, `swarm list`. Closes when each loader is fed the old CLI's exit 1 in `older-cli.test.ts` and has a row.
+        done: 18 rows in `NX:gui/src/older-cli.ts`, all `since: next` (`git log -S` on each `case` and on `sub === "default"`: every one landed after `1582c34b9`), `debug-log status` added as the read the row is gated on. `ipc.ts` reads the old CLI's refusal (usage text on stdout, exit 1, empty stderr) as `CliLacksCommand`; a subcommand of a command it has stays an ordinary failure. Fixed the five places that failed in front of a person: Login mail showed "Could not read the mailboxes: … failed" and Swarms an alert with New swarm still offered (both now a translated absent line, nothing to add or start), the web button opened `browser open` into an error toast (now absent), the debug-log row's Show and switch errored (row not offered, `DebugLogRow`), the quiet-hours switch read as off and errored on save (stays disabled), and a mute toggle errored on `notify-mute` (the app's mute holds). The other twelve already degraded. `NX:gui/src/older-cli.test.ts` (44; +21: one `LACKS` probe per row against the 2.12.0 answers with no alert toast, a coverage check row ↔ probe, the refusal classification, and today's CLI still offering the gated places); the debug-log and quiet-hours probes seen red with the fix neutralised, mail/swarm/browser/mute red before the fix. Follow-ups: the tray's web button goes through `trayWeb` (`NX:gui/src/v3/adapter/web-seats.tsx`) and is inert without `browser`, as is the main window's `act` (no toast, no sheet, no window); New session offers no New swarm without `swarm` (`useNewSwarm`, slot `newSwarm`); `providers status` `<id>.capabilities` (as each built-in record, `capsFromStatus`) and `agents[].capabilities` (nothing reads it) listed `next` (uncommitted Phase 5 work, so no commit to name). `older-cli.test.ts` now 52; the tray, New swarm and a wrong capabilities `as` each seen red with the fix or row neutralised.
+      done: `NX:gui/src/older-cli.ts` (29 rows: the 18 notes as 14 rows, the 10 foundation readouts, the 5 D4 fields; `since` from `git log -S`), the 18 notes now point there; `NX:gui/src/older-cli.test.ts` (23) runs CURRENT and OLD answers (OLD from the 2.12.0 CLI, `list`/`auth-status`/`doctor`/`activity` run for real) through `Command` → ipc → `loadViewModel` → `toV3Data`. Removing each listed field gives the screen of its `as` value (or loses only that field, `hidden`); seen red with the `git.defaultBranch` row deleted ("`sessions --json` from an older CLI lacks git.defaultBranch: add a row …") and with a wrong `as`.
+- [x] **1.5 One identity**: `clientInfo` name and version from `package.json`,
       after a probe whether Codex or an ACP agent keys behaviour on the name.
       verify: probe recorded; `grep '"agent-switch", version' NX:src` = 0 or
       each hit carries its reason; a bridged session starts on each host.
+      done: probe in `NX:agents/evidence/parts-phase1-probe.md`: no host branches on the name; Codex 0.172.0 builds its user agent from it (`agent-nexus/0.172.0 … (agent-nexus; 2.12.0)`) and keeps it as a thread's originator, Auggie puts it in its ACP user agent, Gemini CLI 0.50.0 ignores it. `NX:src/client-info.ts` (`agent-nexus` + package version) in both bridges' `initialize` and the Codex login refresh; the one grep hit left is the link MCP server's `serverInfo` (`NX:src/link/mcp.ts`), reason beside it. `initialize` accepted for real by `codex app-server` and `gemini --experimental-acp`; a full turn needs a signed-in host and was not run. `NX:tests/client-info.test.ts` (4).
 
 ## Phase 2 — What the host reports is read
 
-- [ ] **2.1 Map `usage_update`** (fixture from bare price 4.1) to the `usage`
+- [x] **2.1 Map `usage_update`** (fixture from bare price 4.1) to the `usage`
       event, and to `costUsd` only when the host states a cost.
       verify: the fixture yields `usage`; a host that sends none still ends
       with `costUsd: null`; nothing is estimated.
-- [ ] **2.2 Count what the bridge does not understand**: `acp:*` unknown kinds
+      done: `NX:tests/fixtures/acp/usage-update.json` is built, not captured (4.1 is open), from the ACP schema in `@google/gemini-cli` 0.50.0; `usage_update` carries `used`/`size`/`cost` only, so `usage` comes from the prompt response's `usage` and `costUsd` from a USD `cost` sent in the turn (`statedUsd`, `promptUsage` in `NX:src/bridge/acp-bridge.ts`); `acp-bridge.test.ts` "usage_update (fixture)", "no cost, or … another currency", "not carried into the next turn".
+- [x] **2.2 Count what the bridge does not understand**: `acp:*` unknown kinds
       per agent in `doctor`.
       verify: a fixture with two unknown kinds shows both with counts.
+      done: `NX:src/acp-unknown.ts` (`<root>/acp-unknown.json`, counts only, 32 kinds per agent, store-manifest row `acp-unknown`), `acpUnknownCheck` in `NX:src/doctor.ts`; `acp-bridge.test.ts` "unknown acp kinds are counted per turn", `acp-unknown.test.ts` (5 cases); `node scripts/check-stores.mjs` green.
 
 ## Phase 3 — The reach of "always" is a field
 
-- [ ] **3.1 `reach` beside `rule`**: `session`, `project`, `shared-project`,
+- [x] **3.1 `reach` beside `rule`**: `session`, `project`, `shared-project`,
       `user`, set where the sentence is built today, from the same source.
       verify: approval cases in `NX:tests/timeline-claude.test.ts` and
       `NX:tests/bridge.test.ts` carry the expected reach; an unknown Claude
       target carries none.
-- [ ] **3.2 No reach, no "always"**: an unknown-shape suggestion is answered
+      done: `Reach` in `NX:src/timeline/events.ts`; one `TARGETS` table feeds `suggestionRule` and `claudeReach` (`NX:src/timeline/claude.ts`), Codex `acceptForSession` → `session`, ACP none; session contract (`src/contract/session-line.ts`, `PL:packages/agent-sdk/src/contract.ts`, `NX:docs/contracts/session.md`); `timeline-claude.test.ts` "an approval's reach is a field beside its rule", `bridge.test.ts` Claude and Codex cases, `session-contract.test.ts`, `approvals.test.ts`.
+- [x] **3.2 No reach, no "always"**: an unknown-shape suggestion is answered
       once; the inbox shows "always" only with a reach; an ACP "always" that
       would fall back is refused with its reason; any new visible text goes
       through `t()` in every language.
       verify: `chat-truth.test.tsx` gains the unknown-shape case; a needs-row
       without reach shows no "always" key; `gui/src/i18n/lint.test.ts` green.
+      done: `chat-truth.test.tsx` "an unknown-shape suggestion … is answered once", `needs.test.tsx` "an approval without a reach offers no 'always'", `design-gap.test.tsx` ⇧↵ without reach, `actions.test.ts` "an 'always' on an approval without a reach is answered nowhere", `bridge.test.ts` "answered once, never with the suggestion", `acp-bridge.test.ts` "refused with its reason"; key `approvals.noReach` (en, de); i18n lint green.
 
 ## Phase 4 — Beside Intent
 
@@ -129,21 +144,24 @@ field. What Intent proves elsewhere goes into the roadmaps that own the work
 > fourth provider over the ACP bridge meets each as "neither".
 > **Arrivals:** 2 — `inbox-2026-12-e/m1` (2026-12-05); earlier `inbox-2026-12-d/m4`.
 
-- [ ] **5.1 Inventory:** each comparison in `NX:gui/src` gets the question it
+- [x] **5.1 Inventory:** each comparison in `NX:gui/src` gets the question it
       asks (can steer, can review, has a usage readout, which modes, …) or
       "identity" (icon, name).
       verify: the table in `NX:agents/evidence/`; every row has a `file:line`.
-- [ ] **5.2 Capabilities in the readouts:** one record per provider with only the
+      done: `NX:agents/evidence/parts-phase5-inventory.md` (local): 103 comparisons in 36 files (the AST scan of 5.3 agrees with the plan's count), each with `file:line`, the question and its key: 41 identity, 62 asking one of 19 questions (`switchLive` 14, `terminalFocus` 6, `usage` 5, …).
+- [x] **5.2 Capabilities in the readouts:** one record per provider with only the
       fields 5.1 found, filled from `NX:src/providers.ts` and the bridges, carried in
       the `--json` readouts views already load; an ACP agent fills it from what it
       reports at `initialize`, never from its name. Same keys as 1.2.
       verify: snapshot tests; a provider lacking a capability reports false and a
       view test shows the control absent, not failing.
-- [ ] **5.3 A list that only shrinks:** a lint test in the manner of the i18n one:
+      done: `NX:src/protocol/provider-capabilities.ts` (19 keys, one per 5.1 question; a flat map read like 1.2's — unknown key dropped, missing key false; a sibling record, not part of the engine map), `Provider.capabilities` in `NX:src/providers.ts` (`usage`/`liveSessions` pinned equal to the two older flags); `providers status --json` and `agents --json` carry it — an ACP agent's from `capabilitiesFromAcpInitialize` (takes the answer only, no name) stored in `<root>/acp-capabilities.json` (`NX:src/acp-capabilities.ts`, store-manifest row, `check-stores` green), `null` until it answered once; GUI `NX:gui/src/provider-capabilities.ts` (`capsFromStatus`: an older CLI gets the built-in record, an unknown provider nothing), `menuFor` asks `move`; `cli.mdx` `providers status`, `agents`. `NX:tests/provider-capabilities.test.ts` (6, snapshots), `cli-e2e-acp.test.ts` "capabilities in the readouts", `NX:gui/src/provider-capabilities.test.tsx` (6: Claude with `move: false` lists no Hand off/Move in the window's ⋯ menu; seen red with `menuFor` back on the name).
+- [x] **5.3 A list that only shrinks:** a lint test in the manner of the i18n one:
       a provider-name comparison in a `NX:gui/src` file outside the pending list
       fails; "identity" rows go through one helper; `NX:gui/src/v3/limits.tsx`
       moves first.
       verify: the test fails on a new comparison in a clean file.
+      done: `NX:gui/src/provider-names.lint.test.ts` (3) over `NX:gui/src/provider-names-pending.ts` (96 comparisons in 35 files); identity helper `NX:gui/src/provider-identity.ts` (`providerName`, `byProvider`; an unknown id is named as itself, never "Claude"); `v3/limits.tsx` converted (6) and off the list. Seen red with `id === "codex"` added to the clean `provider-identity.ts`: "provider-identity.ts:27  id === "codex"  — ask provider-capabilities.ts for what it can do, or provider-identity.ts for its name and order".
 
 ## Acceptance criteria
 

@@ -183,6 +183,7 @@ test("a well-formed line of every kind passes", () => {
     { event: { t: "diff", toolId: "u", path: "/a", added: 1, removed: 1, hunks: [{ oldStart: 1, newStart: 1, lines: ["-a", "+b"] }] } },
     { event: { t: "plan", id: "p", text: "1. do" } },
     { event: { t: "approval.requested", id: "r", tool: "Bash", summary: "ls", input: {}, rule: "allow ls", card: { tool: "Bash" } } },
+    { event: { t: "approval.requested", id: "r", tool: "Bash", summary: "ls", input: {}, rule: "allow ls in this project", reach: "project" } },
     { event: { t: "approval.card", id: "r", card: { tool: "Bash" } } },
     { event: { t: "approval.resolved", id: "r", decision: "deny" } },
     { event: { t: "question.requested", id: "q", toolId: "u", questions: [{ question: "?", options: ["a"], multiSelect: true }] } },
@@ -218,6 +219,7 @@ test("a planted malformed line is refused, with the reason", () => {
     [JSON.stringify({ event: { t: "diff", toolId: "u", path: "/a", added: 0, removed: 0, hunks: [{ oldStart: 1, newStart: 1, lines: ["x"] }] } }), /hunks/],
     [JSON.stringify({ event: { t: "question.resolved", id: "q", answers: { a: 1 } } }), /answers/],
     [JSON.stringify({ event: { t: "approval.resolved", id: "r", decision: "always" } }), /decision/],
+    [JSON.stringify({ event: { t: "approval.requested", id: "r", tool: "Bash", summary: "ls", input: {}, reach: "everywhere" } }), /reach/],
     [JSON.stringify({ event: { t: "tool.started", id: "u", name: "Bash", summary: "", input: {} } }), /parentToolId/],
   ];
   for (const [line, why] of bad) {

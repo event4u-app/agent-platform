@@ -53,6 +53,7 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.privacy.title": "Gespeicherte Daten",
   "settings.privacy.detail": "Was Agent Nexus auf diesem Rechner aufbewahrt, wie agent-nexus privacy status es meldet. Nur Namen und Anzahlen der Speicher, nie ihr Inhalt.",
   "settings.privacy.reading": "Wird gelesen…",
+  "settings.loginMail.lacking": "Diese Agent-Nexus-CLI liest noch keine Login-Mails. Aktualisiere sie, um ein Postfach hinzuzufügen.",
   "settings.privacy.notRead": "Die Liste der Speicher ließ sich nicht lesen.",
   "settings.privacy.classes": "Speicher nach Datenschutzklasse",
   "settings.privacy.class.secret": "Geheim",

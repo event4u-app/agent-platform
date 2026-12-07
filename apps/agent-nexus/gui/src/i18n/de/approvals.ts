@@ -13,6 +13,7 @@ export const approvals: { readonly [K in keyof typeof en]: string } = {
   "approvals.alwaysTitle": "Fügt diese Regel hinzu, wie es die Abfrage im Terminal tun würde: {rule}",
   "approvals.deny": "Ablehnen",
   "approvals.sameRule": "Dieselbe Regel wie im Terminal · nie umgangen",
+  "approvals.noReach": "Kein „Immer“ hier: Wie weit es reichen würde, lässt sich nicht lesen.",
   // chat.tsx — a message that did not come from this window's keyboard
   "approvals.input.voice": "Gesprochen",
   "approvals.input.remote": "Von außerhalb dieses Fensters gesendet",

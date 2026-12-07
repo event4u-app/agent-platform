@@ -49,6 +49,7 @@ export const settings = {
   "settings.privacy.title": "Stored data",
   "settings.privacy.detail": "What Agent Nexus keeps on this machine, as agent-nexus privacy status reports it. Store names and counts only, never what is in them.",
   "settings.privacy.reading": "Reading…",
+  "settings.loginMail.lacking": "This Agent Nexus CLI does not read login mail yet. Update it to add a mailbox.",
   "settings.privacy.notRead": "The list of stores could not be read.",
   "settings.privacy.classes": "Stores by privacy class",
   "settings.privacy.class.secret": "Secret",

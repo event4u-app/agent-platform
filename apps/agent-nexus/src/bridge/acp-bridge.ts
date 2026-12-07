@@ -18,6 +18,7 @@ import { ApprovalInterposer } from "../approvals-record.js";
 import { countHunks, toolSummary, type AsEvent, type DiffHunk } from "../timeline/events.js";
 import { inputField, type BridgeCommand, type BridgeOutput, type OpenApproval } from "./claude-bridge.js";
 import { AppServer } from "./codex-bridge.js";
+import { capabilitiesFromAcpInitialize, type ProviderCapabilities } from "../protocol/provider-capabilities.js";
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : {});
@@ -103,8 +104,24 @@ export class Messages {
   }
 }
 
-/** One `session/update` → events. Message chunks go through `messages`. */
-export function mapUpdate(u: Json, messages: Messages, emit: (e: AsEvent) => void, tools: Map<string, string>): void {
+/** A cost an ACP host stated in USD (`usage_update.cost`), else null. Another currency is not converted. Pure. */
+export function statedUsd(cost: unknown): number | null {
+  const c = obj(cost);
+  return str(c.currency).toUpperCase() === "USD" && typeof c.amount === "number" && Number.isFinite(c.amount) && c.amount >= 0 ? c.amount : null;
+}
+
+/** `PromptResponse.usage` → the `usage` event, only when the host reported its token counts; never estimated. Pure. */
+export function promptUsage(id: string, usage: unknown): AsEvent | null {
+  const u = obj(usage);
+  const n = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+  const input = n(u.inputTokens);
+  const output = n(u.outputTokens);
+  if (input === null || output === null) return null;
+  return { t: "usage", id, input, output, cacheRead: n(u.cachedReadTokens) ?? 0, cacheWrite: n(u.cachedWriteTokens) ?? 0 };
+}
+
+/** One `session/update` → events. Message chunks go through `messages`; `onCost` gets a `usage_update`'s stated USD cost. */
+export function mapUpdate(u: Json, messages: Messages, emit: (e: AsEvent) => void, tools: Map<string, string>, onCost: (usd: number | null) => void = () => {}): void {
   const kind = str(u.sessionUpdate);
   if (kind === "user_message_chunk") return messages.chunk("user", u.content);
   if (kind === "agent_message_chunk") return messages.chunk("assistant", u.content);
@@ -129,6 +146,9 @@ export function mapUpdate(u: Json, messages: Messages, emit: (e: AsEvent) => voi
     }
     case "plan":
       return emit({ t: "plan", id: `acp-plan`, text: arr(u.entries).map((e) => `${obj(e).status === "completed" ? "[x]" : "[ ]"} ${str(obj(e).content)}`).join("\n") });
+    case "usage_update":
+      // `used`/`size` say how full the context window is; only a stated cost is taken (2.1).
+      return onCost(statedUsd(u.cost));
     case "available_commands_update":
     case "current_mode_update":
       return;
@@ -159,6 +179,10 @@ export interface AcpBridgeOptions {
   onApprovals?: (open: OpenApproval[]) => void;
   /** The approvals interposer (harness 4.1); default: one that writes the approvals record. null: none (latency tests only). */
   approvals?: ApprovalInterposer | null;
+  /** The `acp*` unknown kinds seen since the last call, with counts; called when a turn ends or a history load finishes (2.2). */
+  onUnknown?: (counts: Record<string, number>) => void;
+  /** What the agent's `initialize` answer says it can do, read from the answer alone. */
+  onCapabilities?: (caps: ProviderCapabilities) => void;
 }
 
 interface OpenPermission {
@@ -177,6 +201,9 @@ export class AcpBridge {
   private readonly ix: ApprovalInterposer | null;
   private readonly tools = new Map<string, string>();
   private readonly messages: Messages;
+  /** The USD cost the host stated during the running turn; null: none stated. */
+  private cost: number | null = null;
+  private readonly unknown = new Map<string, number>();
   canLoad = false;
 
   constructor(private readonly o: AcpBridgeOptions) {
@@ -189,6 +216,7 @@ export class AcpBridge {
   }
 
   private emit(e: AsEvent): void {
+    if (e.t === "unknown" && e.kind.startsWith("acp")) this.unknown.set(e.kind, (this.unknown.get(e.kind) ?? 0) + 1);
     this.ix?.observe(e);
     this.o.out({ event: e });
   }
@@ -197,9 +225,11 @@ export class AcpBridge {
     const init = await this.o.server.call("initialize", {
       protocolVersion: ACP_PROTOCOL_VERSION,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-      clientInfo: { name: "agent-switch", version: "3.2" },
+      clientInfo: (await import("../client-info.js")).clientInfo(),
     });
     this.canLoad = obj(init.agentCapabilities).loadSession === true;
+    const caps = capabilitiesFromAcpInitialize(init);
+    if (caps) this.o.onCapabilities?.(caps);
     const [, agent] = this.o.key.split("/");
     if (this.sessionId) {
       if (!this.canLoad) throw new Error(`${agent} cannot load a session over ACP — open it in the terminal`);
@@ -213,12 +243,20 @@ export class AcpBridge {
       this.o.onSession?.(this.sessionId);
     }
     this.loaded = true;
+    this.tellUnknown();
     this.o.out({ bridge: "ready", key: this.o.key, mode: "default" });
+  }
+
+  private tellUnknown(): void {
+    if (!this.unknown.size) return;
+    const counts = Object.fromEntries(this.unknown);
+    this.unknown.clear();
+    this.o.onUnknown?.(counts);
   }
 
   private notify(method: string, p: Json): void {
     if (method !== "session/update" || (this.sessionId && str(p.sessionId) && str(p.sessionId) !== this.sessionId)) return;
-    mapUpdate(obj(p.update), this.messages, (e) => this.emit(e), this.tools);
+    mapUpdate(obj(p.update), this.messages, (e) => this.emit(e), this.tools, (usd) => (this.cost = usd));
   }
 
   private request(id: number | string, method: string, p: Json): void {
@@ -234,7 +272,8 @@ export class AcpBridge {
     const input = obj(call.rawInput);
     const summary = str(call.title) || toolSummary(tool, input);
     const options = arr(p.options).map((x) => ({ optionId: str(obj(x).optionId), kind: str(obj(x).kind) }));
-    // The card is computed before the request is shown anywhere (4.1). ACP names no reach for allow_always: none is said.
+    // The card is computed before the request is shown anywhere (4.1). ACP names no reach for allow_always: none is said,
+    // so the event carries no `reach` and no "always" is offered (3.1, 3.2).
     const card = this.ix?.request(approvalId, tool, summary, input, null);
     this.pending.set(approvalId, { rpcId: id, tool, summary, options });
     this.approvalsChanged();
@@ -259,17 +298,23 @@ export class AcpBridge {
     this.emit({ t: "turn", id, at: new Date().toISOString(), ...inputField(input) });
     this.emit({ t: "message", id, role: "user", text, images: 0 });
     const started = Date.now();
+    this.cost = null;
     try {
       const r = await this.o.server.call("session/prompt", { sessionId: this.sessionId, prompt: [{ type: "text", text }] });
       this.messages.flush();
       const stop = str(r.stopReason);
       if (stop === "refusal") this.emit({ t: "error", message: "the agent refused the turn" });
-      this.emit({ t: "turn.end", ok: STOP_OK.has(stop), durationMs: Date.now() - started, costUsd: null });
+      const usage = promptUsage(id, r.usage);
+      if (usage) this.emit(usage);
+      // The cost as the host stated it (ACP: the session's cumulative cost); none stated → null, nothing estimated (2.1).
+      this.emit({ t: "turn.end", ok: STOP_OK.has(stop), durationMs: Date.now() - started, costUsd: this.cost });
     } catch (e) {
       this.messages.flush();
       this.emit({ t: "error", message: e instanceof Error ? e.message : String(e) });
-      this.emit({ t: "turn.end", ok: false, durationMs: Date.now() - started, costUsd: null });
+      this.emit({ t: "turn.end", ok: false, durationMs: Date.now() - started, costUsd: this.cost });
     }
+    this.cost = null;
+    this.tellUnknown();
     this.cancelOpen();
     this.running = false;
     const next = this.queue.shift();
@@ -300,8 +345,10 @@ export class AcpBridge {
       case "deny": {
         const p = this.pending.get(c.id);
         if (!p) return this.o.out({ bridge: "error", message: `no open approval ${c.id}` });
-        const want = c.cmd === "deny" ? ["reject_once", "reject_always"] : c.always ? ["allow_always", "allow_once"] : ["allow_once"];
+        // "Always" is never answered as allow_once in its place: the person asked for something the agent did not offer (3.2).
+        const want = c.cmd === "deny" ? ["reject_once", "reject_always"] : c.always ? ["allow_always"] : ["allow_once"];
         const opt = want.map((k) => p.options.find((x) => x.kind === k)).find(Boolean);
+        if (!opt && c.cmd === "approve" && c.always) return this.o.out({ bridge: "error", message: "the agent offered no allow_always option for this request — allow once or deny it" });
         if (!opt) return this.o.out({ bridge: "error", message: `the agent offered no ${want[0]} option` });
         this.pending.delete(c.id);
         this.approvalsChanged();

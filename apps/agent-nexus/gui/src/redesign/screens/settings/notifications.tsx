@@ -52,7 +52,7 @@ function writeSessionMonitoring(on: boolean) {
 const QUIET_DEFAULT = { from: "22:00", to: "07:00" };
 
 /** Quiet hours: no desktop notification inside the window; the list still records them. */
-function QuietHoursRow() {
+export function QuietHoursRow() {
   const run = useRun();
   // undefined while loading; null = off.
   const [stored, setStored] = useState<string | null | undefined>(undefined);
@@ -70,7 +70,8 @@ function QuietHoursRow() {
           setDraft({ from, to });
         }
       })
-      .catch(() => setStored(null));
+      // Not read (a CLI without `quiet-hours`, older-cli.ts): the switch stays disabled, nothing is guessed.
+      .catch(() => setStored(undefined));
   }, []);
 
   async function save(next: string | null) {
