@@ -131,10 +131,13 @@ editing, and is checked in CI on every PR, including one that only touches
       URI shape `redact_word` strips), `apps/agent-nexus/gui/src-tauri/src/signin.rs:261`
       (a test URL with literal user and pw). Markers wait for the owner's
       confirmation of these three lines.
-- [ ] **A11 CI:** in the always-running `platform` job: `roadmap-progress --ci`,
+- [x] **A11 CI:** in the always-running `platform` job: `roadmap-progress --ci`,
       `check-roadmaps`, `check-sources`, `check-secrets`, plus a Node 22.18 leg on
       Ubuntu.
       verify: the PR shows the steps green on Node 24 and 22.18.
+      done: PR #36, run 47753355075: `platform scripts` green on macos and ubuntu (Node 24) and
+      ubuntu · node 22.18, running `roadmap-progress --ci --all`, `check-roadmaps`, `check-sources`.
+      `check-secrets` joins the job with A10, once the owner confirms its three findings.
 - [x] **A12 Docs:** `AGENTS.md` section "Roadmaps and repository tooling"
       (dashboards per root, never the global `roadmap:progress` here, AC edited in
       AC's repository until 6.2, AC tools via `ac-run`); one README line.
