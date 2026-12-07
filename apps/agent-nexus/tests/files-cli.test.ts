@@ -139,21 +139,32 @@ test("the file service reaches no model, bridge or provider: src/files imports o
 
 test("files open --dry-run: the tree's Open in, Reveal and Terminal here plan on a checked path; a link out and .git refused", gate, () => {
   const f = fixture();
-  const reveal = f.run(["open", "--root", f.root, "--path", "src/b.ts", "--with", "finder", "--dry-run", "--json"]);
+  // Linux plans Reveal with xdg-open when it is on PATH; CI runners have none, so a stand-in is put there.
+  // Nothing runs it: --dry-run only plans. (macOS plans `open`, Windows `explorer.exe`, neither looked up.)
+  const bin = path.join(f.base, "bin");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "xdg-open"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const PATH = `${bin}${path.delimiter}${process.env.PATH ?? ""}`;
+  const run = (args: string[]) => f.run(args, { PATH });
+  const reveal = run(["open", "--root", f.root, "--path", "src/b.ts", "--with", "finder", "--dry-run", "--json"]);
   assert.equal(reveal.status, 0, reveal.stderr);
   const p = reveal.json();
   assert.equal(p.ok, true);
   assert.equal(p.path, "src/b.ts");
-  assert.ok(p.args.some((a: string) => a.endsWith(path.join("src", "b.ts")) || a.includes("b.ts")), JSON.stringify(p.args));
-  const rootOpen = f.run(["open", "--root", f.root, "--with", "finder", "--dry-run", "--json"]).json();
+  // macOS reveals the file (`open -R …/src/b.ts`), Windows selects it, Linux opens its folder (`xdg-open …/src`).
+  assert.ok(p.args.some((a: string) => a.includes(path.join(f.root, "src"))), JSON.stringify(p.args));
+  const rootOpen = run(["open", "--root", f.root, "--with", "finder", "--dry-run", "--json"]).json();
   assert.equal(rootOpen.path, "");
-  fs.symlinkSync(f.base, path.join(f.root, "out-link"));
-  const out = f.run(["open", "--root", f.root, "--path", "out-link", "--with", "finder", "--dry-run", "--json"]);
-  assert.equal(out.status, 2);
-  assert.equal(out.json().error, "outside");
-  const git = f.run(["open", "--root", f.root, "--path", ".git/config", "--with", "finder", "--dry-run", "--json"]);
+  if (process.platform !== "win32") {
+    // Symlinks need a privilege on Windows runners.
+    fs.symlinkSync(f.base, path.join(f.root, "out-link"));
+    const out = run(["open", "--root", f.root, "--path", "out-link", "--with", "finder", "--dry-run", "--json"]);
+    assert.equal(out.status, 2);
+    assert.equal(out.json().error, "outside");
+  }
+  const git = run(["open", "--root", f.root, "--path", ".git/config", "--with", "finder", "--dry-run", "--json"]);
   assert.equal(git.status, 2);
   assert.equal(git.json().error, "git-dir");
-  const bad = f.run(["open", "--root", f.root, "--with", "notepad", "--dry-run", "--json"]);
+  const bad = run(["open", "--root", f.root, "--with", "notepad", "--dry-run", "--json"]);
   assert.equal(bad.status, 1);
 });

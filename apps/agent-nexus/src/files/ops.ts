@@ -135,9 +135,10 @@ const roomFor = (s: Step): string => (s.op === "rename" || s.op === "copy" ? s.t
 function copyTo(src: string, tmp: string, expect: TreeHash): void {
   const st = fs.lstatSync(src);
   if (st.isDirectory()) {
-    fs.mkdirSync(tmp, { mode: 0o700 });
+    // The temporary name is unique to this step, so it is ours without being made first; cpSync
+    // creates it. (Copying into a pre-made folder with errorOnExist fails on Node < 26.)
+    if (present(tmp)) throw new FileRefused("exists", `${path.basename(tmp)} exists; nothing is overwritten`);
     fs.cpSync(src, tmp, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false, preserveTimestamps: true });
-    fs.chmodSync(tmp, st.mode & 0o7777);
   } else if (st.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(src), tmp);
   else fs.copyFileSync(src, tmp, fs.constants.COPYFILE_EXCL);
   if (treeHash(tmp) !== expect) {
