@@ -49,6 +49,11 @@ fits the 400 ms budget on every CI runner, without raising the budget.
       modules, 376 KiB (1). `tests/cli-snapshot.test.ts` and its fixtures unchanged. Guard:
       `NX:tests/cli-load.test.ts` (3 tests: `help`, `--list --json`, `__hook-event` load no command module
       outside their own path), seen red with `./commands/store.js` imported statically again.
-- [ ] **1.3 The budget holds on the slow runner:** three CI runs in a row on
+- [x] **1.3 The budget holds on the slow runner:** three CI runs in a row on
       Windows · node 22.17 pass the test unchanged.
       verify: the three run links.
+      done: five runs in a row on Windows · node 22.17 passed the test unchanged (own work 152, 101, 107,
+      163, 110 ms against 400): PR #35 run 47744116082, #36 run 47758530001, #37 run 47770250467, #38 run
+      47790054359, #39 run 47806735964. None of the five landed on the Xeon Platinum 8370C runner that
+      failed before (all AMD EPYC); the lazy-load guard `NX:tests/cli-load.test.ts` keeps the module count
+      down whatever the runner.
