@@ -172,3 +172,86 @@ test("a third product is checked with no script change, either way", () => {
   const missing = script(plant(rootWithThirdProduct(), { "apps/agent-switch/src/a.ts": "", "apps/agent-nexus/src/e.ts": "" }));
   assert.equal(missing.status, 1, "a registered product without sources fails");
 });
+
+const SW = "apps/agent-switch";
+const keepOut = (files) => run("--root", tree(files));
+
+test("a relative import that resolves outside the repository is refused", () => {
+  const r = keepOut({ [`${SW}/src/b.ts`]: 'import { x } from "../../../../../outside/x.js";\n' });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, new RegExp(`${SW}/src/b\\.ts: (\\.\\./){5}outside/x\\.js \\(outside the repository\\)`));
+  const shared = keepOut({ "packages/theme/src/a.mjs": 'import { x } from "../../../../../outside/x.mjs";\n' });
+  assert.equal(shared.status, 1, shared.stdout);
+  assert.match(shared.stderr, /packages\/theme\/src\/a\.mjs: .*outside the repository/);
+});
+
+test("a bare package that no package.json or workspace package declares is refused", () => {
+  const r = keepOut({ [`${SW}/src/b.ts`]: 'import { z } from "left-pad";\nimport { y } from "@scope/thing/sub";\n' });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, new RegExp(`${SW}/src/b\\.ts: left-pad \\(not declared in ${SW}/package\\.json or the workspace\\)`));
+  assert.match(r.stderr, /@scope\/thing\/sub/);
+  for (const text of ['import "left-pad";\n', 'export { z } from "left-pad";\n', 'const z = await import("left-pad");\n', 'const z = require("left-pad");\n', 'import type { Z } from "left-pad";\n']) {
+    assert.equal(keepOut({ [`${SW}/src/b.ts`]: text }).status, 1, text);
+  }
+});
+
+test("a declared package, a Node builtin, a workspace package and the package itself pass", () => {
+  const r = keepOut({
+    [`${SW}/package.json`]: '{"name":"@event4u/agent-switch","dependencies":{"left-pad":"1"},"devDependencies":{"@types/x":"1"},"peerDependencies":{"@scope/thing":"1"},"optionalDependencies":{"opt":"1"}}\n',
+    [`${SW}/src/b.ts`]:
+      'import a from "left-pad/sub";\nimport type b from "@types/x";\nimport c from "@scope/thing/sub";\nimport d from "opt";\n' +
+      'import e from "node:fs";\nimport f from "path";\nimport g from "fs/promises";\nimport h from "@event4u/shared";\nimport i from "@event4u/agent-switch/api";\n',
+    "packages/shared/package.json": '{"name":"@event4u/shared"}\n',
+    "packages/shared/src/index.ts": "export const s = 1;\n",
+  });
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("the nearest package.json decides, and quoted strings that are not module specifiers are ignored", () => {
+  const ok = keepOut({
+    [`${SW}/gui/package.json`]: '{"name":"gui","dependencies":{"react":"1"}}\n',
+    [`${SW}/gui/src/b.tsx`]: 'import r from "react";\nconst label = "not-a-package";\nconst m = "left-pad";\n',
+  });
+  assert.equal(ok.status, 0, ok.stderr);
+  const bad = keepOut({ [`${SW}/gui/package.json`]: '{"name":"gui"}\n', [`${SW}/gui/src/b.tsx`]: 'import r from "react";\n' });
+  assert.equal(bad.status, 1, bad.stdout);
+  assert.match(bad.stderr, new RegExp(`${SW}/gui/src/b\\.tsx: react \\(not declared in ${SW}/gui/package\\.json or the workspace\\)`));
+});
+
+test("an import written inside a string, a fixture folder and an imported product are not held to the declaration rule", () => {
+  const ok = keepOut({
+    [`${SW}/tests/refs.test.ts`]: `const files = { "src/use.ts": 'import { p } from "@x/post";\\n' };\n`,
+    [`${SW}/tests/fixtures/app/src/use.ts`]: 'import { m } from "@shared/money";\n',
+    "apps/agent-config/package.json": '{"name":"@event4u/agent-config"}\n',
+    "apps/agent-config/src/a.ts": 'import { y } from "left-pad";\nconst p = "../../../../../../outside/x";\n',
+  });
+  assert.equal(ok.status, 0, ok.stderr);
+  const multi = keepOut({ [`${SW}/src/b.ts`]: 'import {\n  a,\n  b,\n} from "left-pad";\n' });
+  assert.equal(multi.status, 1, "an import over several lines is still read");
+  assert.match(multi.stderr, /left-pad \(not declared/);
+});
+
+test("the compiled-depth allowance is for tests only; links, stylesheets, manifests and backslashes are judged where they land", () => {
+  const four = 'import { x } from "../../../../outside/x.js";\n';
+  assert.equal(keepOut({ [`${SW}/src/b.ts`]: four }).status, 1, "a source escaping by four levels is refused");
+  assert.equal(keepOut({ [`${SW}/tests/b.test.ts`]: 'import { x } from "../../../../tests/fixtures/x.js";\n' }).status, 0, "a test written for its compiled depth passes");
+  assert.equal(keepOut({ [`${SW}/src/b.cjs`]: 'const x = require("..\\\\..\\\\..\\\\..\\\\..\\\\outside\\\\x.js");\n' }).status, 1, "backslashes");
+  assert.equal(keepOut({ [`${SW}/src/a.css`]: ".a { background: url(../../../../../outside/i.svg); }\n" }).status, 1, "stylesheet url()");
+  assert.equal(keepOut({ [`${SW}/package.json`]: '{"name":"@event4u/agent-switch","dependencies":{"sync":"file:../../../outside/sync"}}\n' }).status, 1, "a file: dependency");
+  const root = tree({});
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "bounds-out-"));
+  fs.writeFileSync(path.join(outside, "x.js"), "export const x = 1;\n");
+  fs.symlinkSync(outside, path.join(root, SW, "src", "vendor"), "dir");
+  fs.writeFileSync(path.join(root, SW, "src", "c.ts"), 'import { x } from "./vendor/x.js";\n');
+  const linked = run("--root", root);
+  assert.equal(linked.status, 1, "a link inside the product to a folder outside");
+  assert.match(linked.stderr, /\.\/vendor\/x\.js \(outside the repository\)/);
+});
+
+test("a builtin's subpath and an inherited property name are not declarations; a relative --root works", () => {
+  assert.equal(keepOut({ [`${SW}/src/b.ts`]: 'import x from "fs/not-a-builtin";\n' }).status, 1);
+  assert.equal(keepOut({ [`${SW}/package.json`]: '{"name":"@event4u/agent-switch","dependencies":{}}\n', [`${SW}/src/b.ts`]: 'import x from "constructor";\n' }).status, 1);
+  const root = tree({ [`${SW}/src/b.ts`]: 'import { a } from "./a.js";\n' });
+  const r = spawnSync(process.execPath, [SCRIPT, "--root", path.basename(root)], { cwd: path.dirname(root), encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+});

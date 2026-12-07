@@ -14,6 +14,10 @@ tree_pin: 69c2533
 > one go, PRs created and merged in between, questions answered by council or
 > arena.
 >
+> **Arrivals:** 1 — `inbox-2026-12-d/m4` (2026-12-04): branch rules as a file
+> compared with GitHub, step 1.7 (from
+> `apps/agent-nexus/agents/roadmaps/road-to-parts-that-say-what-they-can-do.md`).
+>
 > **Pins:** `event4u-app/agent-platform` `main@69c2533`,
 > `event4u-app/agent-config` `main@ad6633bfb`. `AC:` and `PL:` prefix
 > `file:line` at those pins.
@@ -122,6 +126,14 @@ failed with an invalid API key). Unanimous unless noted.
 - [~] **1.6 Make `Platform result` required** (D7, owner): ruleset on `main`
       with that one status check.
       verify: a PR without it cannot merge.
+- [ ] **1.7 Branch rules as a file** (`inbox-2026-12-d/m4`): the ruleset of
+      `main` as `.github/rulesets/platform.main.json`; a job inside
+      `Platform result` and a daily run compare it with GitHub. Bypass actors
+      need an admin token and are left out; the job says so in its output.
+      verify: a planted difference in the file turns the job red; the daily
+      run is green on an unchanged ruleset.
+      blocked: 1.6 (owner) — `gh api repos/event4u-app/agent-platform/rulesets`
+      returned an empty list on 2026-12-07: there is no ruleset to snapshot yet.
 
 ## Phase 2 — One theme package
 

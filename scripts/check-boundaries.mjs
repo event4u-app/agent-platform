@@ -7,15 +7,33 @@
 // include_str!, #[path]) and the package, tsconfig, Tauri and Cargo manifests.
 // A registered product whose folder does not exist yet is skipped with a note.
 //
+// Keep-out rule: nothing links outside this repository. A relative reference
+// that resolves outside the repository root fails, and so does a module
+// specifier in a TypeScript or JavaScript source (import, export ... from,
+// dynamic import(), require()) naming a package that is neither a Node builtin,
+// nor a workspace package, nor the package itself, nor declared in the nearest
+// package.json (dependencies, devDependencies, peerDependencies,
+// optionalDependencies) between the file and its product or package folder, or in
+// that folder's own package.json (a GUI script may use what its product declares).
+// A relative path counts as inside when it lands inside the repository from the
+// source file or from its compiled place under <product>/dist-test.
+// Not held to it: a product imported from another repository (agent-config,
+// until its cutover), and, for the declaration half only, files under a
+// `fixtures` folder and an import written inside a string (a static import
+// counts only where it starts a line).
+// Paid server code, if ever, lives in another repository and is reached over a
+// documented protocol, never linked.
+//
 //   node scripts/check-boundaries.mjs [--root DIR]
 import * as fs from "node:fs";
+import { builtinModules } from "node:module";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { PRODUCTS, presentProducts, skippedNote } from "./products.mjs";
 
 const at = process.argv.indexOf("--root");
-const root = at >= 0 ? process.argv[at + 1] : path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const root = fs.realpathSync.native(at >= 0 ? path.resolve(process.argv[at + 1]) : path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
 const shared = path.join(root, "packages");
 const { present, missing } = presentProducts(PRODUCTS, root);
 const products = Object.entries(present).map(([module, p]) => ({ module, ...p, home: path.join(root, p.dir) }));
@@ -69,6 +87,93 @@ function reaches(file, home, others, mayName) {
   return found;
 }
 
+const MODULE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
+/** `from "x"`, `import "x"`, `import("x")`, `require("x")`; not a word inside a string, not a method call, no spaces in the specifier. */
+const SPECIFIER = /^[ \t]*(?:import|export)\b[^;'"`]*?\bfrom\s*["']([^"'`\s,${}]+)["']|^[ \t]*import\s*["']([^"'`\s,${}]+)["']|(?<![\w.$"'`])(?:import\s*\(\s*|require\s*\(\s*)["']([^"'`\s,${}]+)["']/gm;
+/** A module name npm could publish: `name`, `name/sub`, `@scope/name/sub`; an alias such as `@/x` or a regex fragment is not one. */
+const PACKAGE_SPEC = /^(@[a-z0-9~._-]+\/)?[a-z0-9~._-]+(\/[^\s]*)?$/;
+const DEP_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
+const BUILTINS = new Set(builtinModules);
+
+const readJson = (file) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+/** Names of the workspace packages, as pnpm-workspace.yaml lists them: every app, its gui and starlight folders, and every package (agent-config joins at the cutover). */
+function workspaceNames() {
+  const names = new Set();
+  const add = (dir) => {
+    const name = readJson(path.join(dir, "package.json"))?.name;
+    if (name) names.add(name);
+  };
+  const dirs = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(dir, e.name)) : []);
+  for (const app of dirs(path.join(root, "apps"))) {
+    if (path.basename(app) === "agent-config") continue;
+    add(app);
+    for (const sub of ["gui", "starlight"]) add(path.join(app, sub));
+  }
+  for (const pkg of dirs(shared)) add(pkg);
+  return names;
+}
+const WORKSPACE = workspaceNames();
+
+/** The package.json nearest to `file`, looking no higher than `home`. */
+function nearestManifest(file, home) {
+  for (let dir = path.dirname(file); inside(dir, home); dir = path.dirname(dir)) {
+    const manifest = path.join(dir, "package.json");
+    if (fs.existsSync(manifest)) return manifest;
+  }
+  return path.join(home, "package.json");
+}
+
+/** The real path of `p` when it exists, so a link inside the repository to a folder outside is judged where it points; else `p`. */
+function real(p) {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return p;
+  }
+}
+
+/** `@a/b/sub` is `@a/b`, `x/sub` is `x`. */
+const bareName = (spec) => spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
+
+/** The keep-out violations in `file`, as value -> reason. `home` is its product or the shared folder. */
+function keepsOut(file, home) {
+  const text = fs.readFileSync(file, "utf8");
+  const found = new Map();
+  const values = [...text.matchAll(QUOTED)].map((m) => m[1]);
+  if (file.endsWith(".css")) values.push(...[...text.matchAll(CSS_URL)].map((m) => m[1]));
+  // Tests run compiled from <product>/dist-test, one folder deeper than their source, so a path in a test written for that depth counts too.
+  const rel = path.relative(home, path.dirname(file));
+  const compiled = rel.split(path.sep).includes("tests") ? path.join(home, "dist-test", rel) : null;
+  for (const raw of values) {
+    // A manifest's `file:`/`link:` dependency is a path too; a source's `\\` is one separator.
+    const value = raw.replace(/^(file|link):/, "").replace(/\\\\/g, "\\").split("\\").join("/");
+    if (!/^\.\.?(\/|$)/.test(value)) continue;
+    const lands = (from) => inside(real(path.resolve(from, value)), root);
+    if (!lands(path.dirname(file)) && !(compiled && lands(compiled))) found.set(raw, "outside the repository");
+  }
+  if (!MODULE_FILE.test(file)) return found;
+  const manifest = nearestManifest(file, home);
+  const declared = [readJson(manifest), readJson(path.join(home, "package.json"))].filter(Boolean);
+  if (path.relative(home, file).split(path.sep).includes("fixtures")) return found;
+  for (const m of text.matchAll(SPECIFIER)) {
+    const spec = m[1] ?? m[2] ?? m[3];
+    if (/^(\.|\/|[a-z][a-z0-9+.-]*:)/i.test(spec) && !spec.startsWith("node:")) continue;
+    if (!PACKAGE_SPEC.test(spec)) continue;
+    const name = bareName(spec);
+    if (spec.startsWith("node:") || BUILTINS.has(spec) || BUILTINS.has(name) && spec === name || WORKSPACE.has(name)) continue;
+    if (declared.some((d) => d.name === name || DEP_FIELDS.some((f) => d[f] && Object.hasOwn(d[f], name)))) continue;
+    found.set(spec, `not declared in ${shown(manifest)} or the workspace`);
+  }
+  return found;
+}
+
 const problems = [];
 for (const product of products) {
   if (!fs.existsSync(path.join(product.home, "src"))) {
@@ -78,7 +183,11 @@ for (const product of products) {
   const others = products.filter((p) => p !== product);
   const mayName = new Set((product.mayNameOthers ?? []).map((f) => path.join(product.home, f)));
   for (const file of walk(product.home)) {
-    for (const value of reaches(file, product.home, others, mayName.has(file))) problems.push(`${shown(file)}: ${value}`);
+    const found = new Set(reaches(file, product.home, others, mayName.has(file)));
+    for (const value of found) problems.push(`${shown(file)}: ${value}`);
+    // An imported product is written in its own repository until its cutover (agent-config: roadmap 6.2); the keep-out rule starts there.
+    if (product.importedFrom) continue;
+    for (const [value, why] of keepsOut(file, product.home)) if (!found.has(value)) problems.push(`${shown(file)}: ${value} (${why})`);
   }
 }
 // agent-config becomes a product here at the cutover (roadmap 6.2); shared code
@@ -93,10 +202,11 @@ for (const file of walk(shared)) {
     if (/^\.\.?(\/|\\|$)/.test(value) && inside(path.resolve(path.dirname(file), value), apps)) found.add(value);
   }
   for (const value of found) problems.push(`${shown(file)}: ${value}`);
+  for (const [value, why] of keepsOut(file, shared)) if (!found.has(value)) problems.push(`${shown(file)}: ${value} (${why})`);
 }
 
 if (problems.length) {
-  console.error(`a product or shared package reaches into another product:\n  ${problems.join("\n  ")}`);
+  console.error(`a product or shared package reaches into another product or outside the repository:\n  ${problems.join("\n  ")}`);
   process.exit(1);
 }
 console.log(`boundaries ok: ${products.map((p) => p.module).join(", ")} stand alone; packages/ reaches into none`);

@@ -65,11 +65,19 @@ export interface Plan {
 
 export class OpenRefused extends Error {}
 
-/** The folder a target may open: the canonical path, which must sit inside `root`. */
-export function confine(root: string, wanted: string = root): string {
-  const r = fs.realpathSync(root);
-  const w = fs.realpathSync(path.resolve(r, wanted));
-  if (w !== r && !w.startsWith(r + path.sep)) throw new OpenRefused(`${wanted} is outside the session's folder`);
+/**
+ * The folder a target may open: the canonical path, which must sit inside `root`.
+ * `wanted` is resolved as the file system resolves it: on POSIX `link/..` is the
+ * parent of where the link points, so it is never collapsed by name first;
+ * Windows collapses `..` by name itself (and knows drive-relative paths), so
+ * there the lexical resolve is what the editor will open.
+ */
+export function confine(root: string, wanted: string = root, platform: NodeJS.Platform = process.platform): string {
+  const r = fs.realpathSync.native(root);
+  const asked = platform === "win32" ? path.resolve(r, wanted) : path.isAbsolute(wanted) ? wanted : `${r}${path.sep}${wanted}`;
+  const w = fs.realpathSync.native(asked);
+  const prefix = r.endsWith(path.sep) ? r : r + path.sep;
+  if (w !== r && !w.startsWith(prefix)) throw new OpenRefused(`${wanted} is outside the session's folder`);
   return w;
 }
 
