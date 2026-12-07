@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Skeleton } from "../ui/Skeleton.js";
 import { Bot, ChevronDown, ChevronRight, Folder, Gavel, SquareTerminal, Swords, Users, Workflow as WorkflowIcon, X } from "lucide-react";
 import { cn } from "../lib/utils.js";
+import { t, tp } from "../i18n/index.js";
 import { SessionStateIcon, type StateSource } from "../ui/SessionStateIcon.js";
 import type { IdentityColor, SessionState } from "../vm/types.js";
 import { AccountMark, BatchBar, CheckMark, Chip, Marker, ago, duration, inShell, type BatchActions } from "./kit.js";
@@ -94,7 +95,7 @@ export function childrenFromCli(row: { children?: any[]; childCount?: number; ch
   const out: ChildModel[] = (row.children ?? []).map((c) =>
     c.kind === "subagent"
       ? { id: c.agentId, label: subagentLabel(c), kind: "subagent", state: c.state === "running" ? "working" : "done", source: c.source === "files" ? "files" : "hook" }
-      : { id: c.sessionKey, label: c.label ?? c.kind, kind: c.kind, state: c.state === "running" ? "working" : "done", source: c.source === "host" || c.source === "hook" ? c.source : "lineage" },
+      : { id: c.sessionKey, label: c.label || kindName(c.kind), kind: c.kind, state: c.state === "running" ? "working" : "done", source: c.source === "host" || c.source === "hook" ? c.source : "lineage" },
   );
   const counted = (row.childCount ?? 0) - out.length;
   if (counted > 0 && row.childSource?.includes("counted")) out.push({ id: "counted", label: "subagents", kind: "subagent", state: "done", source: "counted", count: counted });
@@ -103,12 +104,19 @@ export function childrenFromCli(row: { children?: any[]; childCount?: number; ch
 
 export const childTotal = (s: Pick<RowSession, "children">) => s.children.reduce((n, c) => n + (c.count ?? 1), 0);
 
-/** "1 subagent", "3 helper sessions", "2 related sessions". Pure. */
+/** A child kind in words where it has its own (the lineage kind `swarm`: a swarm's member); else the kind as the CLI names it. Pure. */
+export const kindName = (kind: string): string => (kind === "swarm" ? t("sessions.kind.swarm") : kind);
+
+/** "1 subagent", "3 helper sessions", "2 swarm agents", "2 related sessions". Pure. */
 export function childNoun(s: Pick<RowSession, "children">): string {
   const n = childTotal(s);
   const kinds = new Set(s.children.map((c) => c.kind));
-  const noun = kinds.size === 1 && kinds.has("subagent") ? "subagent" : [...kinds].every((k) => BOARD_KINDS.has(k)) ? "run" : [...kinds].every((k) => ["council", "arena", "court", "helper"].includes(k)) ? "helper session" : "related session";
-  return `${n} ${n === 1 ? noun : noun + "s"}`;
+  const all = (one: readonly string[]) => [...kinds].every((k) => one.includes(k));
+  if (kinds.size === 1 && kinds.has("subagent")) return tp("sessions.children.subagent", n);
+  if (all([...BOARD_KINDS])) return tp("sessions.children.run", n);
+  if (all(["council", "arena", "court", "helper"])) return tp("sessions.children.helper", n);
+  if (all(["swarm"])) return tp("sessions.children.swarm", n);
+  return tp("sessions.children.related", n);
 }
 
 export type SortBy = "activity" | "name" | "status";
@@ -297,7 +305,7 @@ export function childTitle(c: ChildModel, viewable = false): string {
   const via = VIA[c.source];
   if (boardOpens(c)) return [c.label, c.kind === "arena-board" ? "arena" : c.kind === "council-board" ? "council" : "workflow run", via, "opens the board"].join(" · ");
   if (viewable && subagentOpens(c)) return [c.label, "subagent", c.doing ?? null, c.worktree ? `worktree ${c.worktree}` : null, via, "opens its transcript, read-only"].filter(Boolean).join(" · ");
-  if (!childOpens(c)) return [c.count ? `${c.count} ${c.label}` : c.label, c.kind === "subagent" ? "subagent" : c.kind, c.worktree ? `worktree ${c.worktree}` : null, via, "runs inside its session — nothing to open"].filter(Boolean).join(" · ");
+  if (!childOpens(c)) return [c.count ? `${c.count} ${c.label}` : c.label, c.kind === "subagent" ? "subagent" : kindName(c.kind), c.worktree ? `worktree ${c.worktree}` : null, via, "runs inside its session — nothing to open"].filter(Boolean).join(" · ");
   return [c.label, c.tool ? TOOL_NAME[c.tool] : null, c.account?.name ?? null, via].filter(Boolean).join(" · ");
 }
 

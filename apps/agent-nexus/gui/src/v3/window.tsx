@@ -12,7 +12,7 @@ import { Activity, FolderGit2, Network, ArrowLeftRight, ArrowLeftToLine, ArrowRi
 import { Button, IconButton } from "../ui/Button.js";
 import { Kbd } from "../ui/Typography.js";
 import type { ActivityEvent, IdentityColor, ToolEntry } from "../vm/types.js";
-import type { SwarmStart } from "./swarm.js";
+import type { PlaceSwarm, SwarmStart } from "./swarm.js";
 import { t } from "../i18n/index.js";
 import { DecisionSheet, EndDialog, NewSessionDialog, thinkingFor, type MoveHow, type NewSessionFacts, type NewSessionPlan, type SheetMove, type SheetSession } from "./dialogs.js";
 import { Shell, useFrame, type PageId } from "./frame.js";
@@ -144,6 +144,8 @@ export interface V3Slots {
   swarms?: (nav: { onNew: () => void; open: (key: string) => void; exists: (key: string) => boolean }) => ReactNode;
   /** False: the CLI has no `swarm` (older-cli.ts), so New session offers no New swarm. */
   newSwarm?: boolean;
+  /** New swarm's placement before start (swarm roadmap 1.8): `swarm start --dry-run`. Absent: the dialog shows none. */
+  swarmPlace?: PlaceSwarm;
   /** The Worktrees page (road-to-a-tree-of-its-own-and-one-step-to-ship 4.4): it reads and removes trees itself. Absent: no Worktrees page. */
   worktrees?: (nav: { open: (key: string) => void }) => ReactNode;
   /** The project tree (road-to-a-project-tree-that-keeps-its-references 1.2): a left tool window like Sessions (R15). Absent: no Files button. */
@@ -1296,7 +1298,7 @@ export function V3Window({
         onChange={(plan) => act({ type: "start-draft", plan })}
         onStart={(plan) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start", plan }))}
         onJoin={(key) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), openSession(key))}
-        {...(slots.swarms && slots.newSwarm !== false ? { swarm: { onStart: (swarm: SwarmStart) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), act({ type: "swarm-start", swarm }), openPage("swarms")) } } : {})}
+        {...(slots.swarms && slots.newSwarm !== false ? { swarm: { place: slots.swarmPlace, onStart: (swarm: SwarmStart) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), act({ type: "swarm-start", swarm }), openPage("swarms")) } } : {})}
       />
     ) : decision ? (
       <DecisionSheet {...decision} afterTurnWhy={down ? AFTER_TURN_DOWN_WHY : null} room={<RoomLeft accounts={data.limits.filter((a) => a.tool === (decision.tool ?? data.limits.find((l) => l.name === decision.account)?.tool))} nowMs={data.nowMs} />} onClose={close} onKeep={() => (close(), act({ type: "keep-account", account: decision.account, ...(decision.tool ? { tool: decision.tool } : {}) }))} onDecide={(how, moves) => (close(), act({ type: "move", how, moves }))} />

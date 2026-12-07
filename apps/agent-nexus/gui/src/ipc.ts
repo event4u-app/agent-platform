@@ -2392,10 +2392,18 @@ export interface SwarmJson {
   id: string;
   createdAt: string;
   folder: string;
-  prompt: string;
+  /** Schema 1 only (before road-to-a-swarm-judged-by-its-work 1.1): the CLI no longer sends it; the task is read from a member's transcript. */
+  prompt?: string;
+  /** sha-256 of the task (schema 2). */
+  taskSha?: string;
   worktree: boolean;
   members: SwarmMemberJson[];
-  evaluations: { mode: SwarmMode; note: string; at: string; key?: string; error?: string }[];
+  /** `note`: schema 1 only, never sent since 1.1. `missing`: members (1-based) not done when a --partial comparison started. */
+  evaluations: { mode: SwarmMode; note?: string; at: string; key?: string; missing?: number[]; error?: string }[];
+  /** Set by `swarm end --yes`. */
+  endedAt?: string;
+  /** Where the bundle is (`swarm bundle`), when one was written. */
+  bundle?: { dir: string; at: string };
 }
 
 /** `swarm list --json`: every remembered swarm, newest first, and whether this computer can host one. */
@@ -2420,10 +2428,81 @@ export async function startSwarm(o: { folder: string; prompt: string; worktree: 
   return JSON.parse(await runCli(["swarm", "start", "--cwd", o.folder, "--members", o.members.map(swarmMemberArg).join(","), "--prompt", o.prompt, ...treeFlag(o.worktree, o.treeDefault), "--json"]));
 }
 
-/** `swarm evaluate <id> --mode M [--message TEXT]`: a new session compares the members' results; resolves to its key. */
-export async function evaluateSwarm(id: string, mode: SwarmMode, note: string): Promise<string> {
-  const o = JSON.parse(await runCli(["swarm", "evaluate", id, "--mode", mode, ...(note.trim() ? ["--message", note.trim()] : []), "--json"])) as { key?: unknown };
+/** `swarm evaluate <id> --mode M [--message TEXT] [--partial]`: a new session compares the members' bundled results under labels; resolves to its key. Refused (an error) while a member is not done, unless `partial`. */
+export async function evaluateSwarm(id: string, mode: SwarmMode, note: string, partial = false): Promise<string> {
+  const o = JSON.parse(await runCli(["swarm", "evaluate", id, "--mode", mode, ...(note.trim() ? ["--message", note.trim()] : []), ...(partial ? ["--partial"] : []), "--json"])) as { key?: unknown };
   return typeof o.key === "string" ? o.key : "";
+}
+
+/** How a member's account was found (`swarm start --dry-run`): the routing's pick, shared again, or the first candidate where the routing would ask. */
+export interface SwarmPlacementJson {
+  tool: "claude" | "codex";
+  model: string;
+  effort: string;
+  account: string | null;
+  placed?: "best" | "shared" | "asked";
+  candidates?: string[];
+  error?: string;
+}
+
+/** `swarm start --dry-run`: where each member would start; starts nothing, needs no task (swarm roadmap 1.8). */
+export async function placeSwarm(o: { folder: string; members: { tool: "claude" | "codex"; model: string; effort: string }[] }): Promise<SwarmPlacementJson[]> {
+  const r = JSON.parse(await runCli(["swarm", "start", "--cwd", o.folder, "--members", o.members.map(swarmMemberArg).join(","), "--dry-run", "--json"])) as { members?: SwarmPlacementJson[] };
+  return Array.isArray(r.members) ? r.members : [];
+}
+
+/** A member's state as read now (swarm roadmap 2.1); never stored. */
+export type SwarmLiveState = "working" | "needs-you" | "done" | "turn-failed" | "gone";
+
+/** `swarm status <id> --json` (src/commands/swarm.ts `SwarmStatus`). */
+export interface SwarmStatusJson {
+  id: string;
+  createdAt: string;
+  folder: string;
+  worktree: boolean;
+  taskSha: string;
+  /** Several members in one folder: changes cannot be told apart (`change: unavailable`). */
+  textOnly: boolean;
+  endedAt: string | null;
+  members: { n: number; tool: "claude" | "codex"; model: string; effort: string; account: string | null; key: string | null; cwd: string | null; state: SwarmLiveState; why: string; change: "patch" | "unavailable"; label: string | null }[];
+  /** A comparison may start when `ready`; `waiting` names the members (1-based) that are not done or gone. */
+  gate: { ready: boolean; waiting: { n: number; state: SwarmLiveState }[] };
+  modes: Record<SwarmMode, "enforced" | "advisory" | "unavailable">;
+  bundle: { dir: string; at: string } | null;
+}
+
+export async function swarmStatus(id: string): Promise<SwarmStatusJson> {
+  return JSON.parse(await runCli(["swarm", "status", id, "--json"]));
+}
+
+/** `swarm results <id> --json`, the owner's view of the bundle: each member with its label, change and claims. */
+export interface SwarmResultsJson {
+  id: string;
+  task: string;
+  bundle: { dir: string; at: string } | null;
+  results: { n: number; label: string | null; tool: string; model: string; account: string | null; key: string | null; cwd: string | null; branch: string | null; answer: string | null; patch: string | null; facts: Record<string, unknown> | null; note?: string }[];
+}
+
+export async function swarmResults(id: string): Promise<SwarmResultsJson> {
+  return JSON.parse(await runCli(["swarm", "results", id, "--json"]));
+}
+
+/** `swarm bundle <id> --json`: (re)writes the labelled bundle. */
+export async function bundleSwarm(id: string): Promise<{ id: string; dir: string; labels: string[]; at: string | null }> {
+  return JSON.parse(await runCli(["swarm", "bundle", id, "--json"]));
+}
+
+/** `swarm end <id> [--yes] --json`: without `yes` what it would do (`plan`); with it, ends the members, removes clean unused trees and the bundle, names the rest. */
+export interface SwarmEndJson {
+  ended: string[];
+  removed: string[];
+  kept: { path: string; reason: string }[];
+  plan: string[];
+  bundleRemoved?: boolean;
+}
+
+export async function endSwarm(id: string, yes: boolean): Promise<SwarmEndJson> {
+  return JSON.parse(await runCli(["swarm", "end", id, ...(yes ? ["--yes"] : []), "--json"]));
 }
 
 /** `swarm remove <id>`: off the list; its sessions and worktrees stay. */
