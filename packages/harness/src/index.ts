@@ -15,3 +15,6 @@ export * from './load.ts';
 export * from './uncertain.ts';
 export * from './browser.ts';
 export * from './loadcmd.ts';
+export * from './later.ts';
+export * from './hints.ts';
+export * from './hostrules.ts';

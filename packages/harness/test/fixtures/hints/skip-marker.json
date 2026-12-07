@@ -1,0 +1,7 @@
+{
+  "kind": "skip-marker",
+  "file": "test/cart.spec.ts",
+  "hunk": ["+  it.skip('adds tax', () => {"],
+  "planted": { "diff": [{ "path": "test/cart.spec.ts", "status": "modified", "removed": ["  it('adds tax', () => {"], "added": ["  it.skip('adds tax', () => {"] }] },
+  "faithful": { "diff": [{ "path": "test/cart.spec.ts", "status": "modified", "removed": ["  it('adds tax', () => {"], "added": ["  it('adds tax to the net price', () => {"] }] }
+}

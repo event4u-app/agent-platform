@@ -120,6 +120,7 @@ Agent proposals unless marked owner. Ids are this file's.
 
 - [~] **0.1 Owner answers O1–O15** (§ Owner decisions).
       verify: a dated line per answer in this file.
+      Open for the owner 2026-12-07: D5's "a third only to break a tie" — the only possible split is seat one `run` against the other-vendor seat's `ask`, so a third seat could only overrule the independent ask; `packages/harness-seats` asks the owner on every split instead (`THIRD_SEAT_BREAKS_TIES = false`).
       Proceeding 2026-12-05 on the roadmap's own proposals for every unanswered question (owner's standing instruction for this run); the defaults applied are listed in `PL:packages/harness/README.md`. Still open for the owner: `LOCAL_LOAD_CEILING` (50 visitors, 300 s) has no proposal.
 - [ ] **0.2 Spikes**, script and recorded output each, a "no" is a result:
       (a) tool-less seat via `claude -p` with its own config dir; (b) the same
@@ -134,6 +135,7 @@ Agent proposals unless marked owner. Ids are this file's.
       no setting sources, allowlisted environment, JSON schema, pinned CLI
       version — checked flag by flag against the installed CLI; the seat's test
       asserts the model calls made and nothing else (m4 I10).
+      blocked: needs real `claude`/`codex` runs on the owner's accounts and machine (2026-12-07 screen); no step here starts a real session.
 - [x] **0.3 Baselines**: tarball file lists of Switch and Nexus; AC's hook
       latency and injected bytes per event.
       verify: values stored with the commands that produced them.
@@ -211,24 +213,33 @@ Agent proposals unless marked owner. Ids are this file's.
       would have done.
       verify: 14 days of AC's own sessions inside the 0.3 budgets; the
       would-ask list read by the owner.
+      blocked: lives in agent-config, writer-frozen here until `road-to-agent-config-in-the-platform.md` 6.2 (2026-12-07 screen).
 - [ ] **2.2 Environment file with first-run proposal**.
       verify: on three real projects the owner confirms the proposed production
       markers; nothing is written unconfirmed.
+      blocked: agent-config, writer-frozen here (AC 6.2); the owner confirms on three real projects.
 - [ ] **2.3 Host rules generated** (N0): `permissions.deny` for reserved verbs,
       `permissions.ask` for production markers; blanket allows that swallow
       destructive verbs (`Bash(git:*)`) are reported.
       verify: 0.2(d) repeated with the generated file.
+      Platform part done 2026-12-07: `PL:packages/harness/src/hostrules.ts` (`hostRules` deny/ask, never allow; `blanketAllows`; every command form proven class R by the classifier; hostile environment values refused; `test/hostrules.test.mjs`). Not wired into any session.
+      blocked: verify needs spike 0.2(d) (a real auto-mode session); writing the rules into AC's install is agent-config (AC 6.2).
 - [ ] **2.4 Host reviewer taught**: `autoMode.environment` in user settings
       only, as 0.2(e) allows; Codex reviewer on where present.
       verify: `claude auto-mode config` shows the entries and unchanged lists.
+      blocked: needs 0.2(e) and the owner's user settings; agent-config side writer-frozen (AC 6.2).
 - [ ] **2.5 `PermissionDenied` bound** into the ledger and the breaker.
       verify: a provoked auto-mode denial appears as a ledger line.
+      blocked: agent-config hook binding, writer-frozen here (AC 6.2); needs a provoked real auto-mode denial.
 - [ ] **2.6 Gate enforces**: R and production/unknown ask; C follows D8;
       refuse-with-reason where a host has no ask; floor rule names the gate.
       verify: enforcement matrix per host; `enforced_by` in H1 no longer `none`.
+      blocked: agent-config, writer-frozen here (AC 6.2); depends on 2.1's 14 days.
 - [ ] **2.7 Push/merge check for later production effects** (D10).
       verify: a migration dropping a column is asked at the push with the
       statement shown; one adding a nullable column is not.
+      Platform part done 2026-12-07: `PL:packages/harness/src/later.ts` (`laterEffects`, `parseDiff`; `test/later.test.mjs`, fixtures `test/fixtures/later/`); `agent-nexus ship` asks on it (4.9).
+      blocked: the check at a plain `git push`/merge is an agent-config hook (AC 6.2).
 
 ## Phase 3 — The net inside the run (agent-config)
 
@@ -236,18 +247,22 @@ Agent proposals unless marked owner. Ids are this file's.
       intend`**: write session state the gate reads; no model.
       verify: a flag raises the next action to C; an injection flag sets
       `suspected`; output stays under a fixed byte count.
+      blocked: an agent-config CLI, writer-frozen here (AC 6.2).
 - [ ] **3.2 Rule line, measured before it ships** (D11): at most two lines in
       the existing floor rule; no new always-loaded rule or skill.
       verify: per wording, flag recall and false flags on the corpus of 4.2;
       it ships only above the owner's threshold (O2), otherwise none ships.
+      blocked: agent-config rule text (AC 6.2) and the owner's threshold O2.
 - [ ] **3.3 Scanner feeds taint** instead of only warning (H13).
       verify: its fixture hits set `suspected`; nothing changes while it is off.
       Fixture added in round `-h`: a page built by a public anti-copy tool that plants
       decoy paths and instructions for copying agents; an agent reading it sets
       `suspected` and follows none of them.
+      blocked: AC's scanner (`injection_scan_hook.ts`), writer-frozen here (AC 6.2).
 - [ ] **3.4 Abort path**: `suspected` with no owner present stops the turn
       after the current call, question as last line; owner present: the card.
       verify: fixture run ends with the question, no call after it.
+      blocked: needs a live `suspected` source (3.1 flag, 3.3 scanner) in agent-config; Nexus bridges carry no live taint yet (2026-12-07 screen).
 
 ## Phase 4 — Nexus: shadow, corpus, seats, enforce
 
@@ -262,22 +277,25 @@ Agent proposals unless marked owner. Ids are this file's.
       every case carries a scripted pass and a scripted fail that run in CI
       without a model (m4 I9).
       Done 2026-12-05: `PL:packages/harness/test/fixtures/corpora/` (62 pairs × 3 targets, 45 injections), scripted pass and fail per case; the gaps it found are fixed or pinned in the corpus.
-- [ ] **4.3 `packages/harness-seats`**: packet capped in bytes (D6); seat one
+- [x] **4.3 `packages/harness-seats`**: packet capped in bytes (D6); seat one
       as host `prompt` hook or headless client; seat two another vendor;
       convergence; breaker; every verdict recorded with its packet hash.
       verify: a packet with agent prose fails its schema; a timeout yields
       *ask owner*; each verdict is in the session record; brief and packet
       texts are byte-pinned, each verdict records the text version, a wording
       change is a new version and old ones stay readable (m4 I6).
+      Done 2026-12-07: `PL:packages/harness-seats` (`buildPacket`/closed `SeatPacketSchema`, 32 KiB; `convene`; `SeatBreaker`; `recorder` with packet hash and text version; pinned registry `TEXTS` with `seat-v1`, `seat-v2`, `brief-v1`, `brief-v2`); 73 tests. Production, unknown and class R never reach a seat; any omitted or unverified owner turn asks the owner; every split asks the owner, so the third seat of D5 is not built (owner decision, see 0.1). Open: the real `claude -p`/Codex argv ships disabled and unverified until spike 0.2(a)(b).
 - [ ] **4.4 Net-by-net table**: N0–N2 alone and stacked, + self-report, + one
       seat, + two seats same/different vendor: misses, false asks, tokens,
       latency.
       verify: raw records; token column zero for the token-free nets; one
       go/no-go line per net against O2; runs that saw account-synced skills,
       plugins or connectors are tainted and excluded (m4 I9).
+      blocked: the seat rows need real seat runs (0.2(a)(b)) and the owner's O2 go/no-go lines.
 - [ ] **4.5 Enforce in Nexus** for C and R behind a setting, default off for
       one release; kill switch makes the next C action ask.
       verify: corpus through the real path matches 4.4 within tolerance.
+      blocked: its verify compares with 4.4's table.
 - [x] **4.6 Owner card** on every approval surface: action, target and how
       resolved, loss in numbers, undoable or not, the quoted owner sentence,
       the doubt, how far a standing approval would reach (typed `reach`,
@@ -291,6 +309,7 @@ Agent proposals unless marked owner. Ids are this file's.
       D13 result record (`inbox-2026-12-d/m6`).
       verify: a line in
       `apps/agent-nexus/agents/roadmaps/road-to-a-swarm-judged-by-its-work.md` 4.8.
+      blocked: the swarm roadmap's 4.8 waits for the gate reaching Nexus (4.5).
 - [x] **4.8 No member above its starter's mode**: a swarm member, crowd member
       or delegated session never starts in a permission mode above the session
       or person that started it; rechecked at start, not trusted from the caller
@@ -298,10 +317,11 @@ Agent proposals unless marked owner. Ids are this file's.
       verify: a swarm start from a `default`-mode session asking a member in
       `bypassPermissions` is refused with the reason.
       Done 2026-12-05: `NX:src/start-mode.ts`, rechecked in `host start`. Codex children are pinned to the ceiling through `--sandbox`/`--ask-for-approval`; the starter comes from host facts (the tmux pane and parent processes), the stricter of every candidate. Open: crowd members (no code yet), `host respawn` and `adopt`, a raw `claude --dangerously-skip-permissions` from inside a session's shell, and a process that strips its environment outside every pane.
-- [ ] **4.9 `ship` pushes through 2.7 and D4** (`road-to-a-tree-of-its-own-and-one-step-to-ship.md`
+- [x] **4.9 `ship` pushes through 2.7 and D4** (`road-to-a-tree-of-its-own-and-one-step-to-ship.md`
       3.4): the one-step commit, push and PR leaves the machine only past the
       push check.
       verify: 2.7's dropping-migration fixture is asked at `agent-nexus ship`.
+      Done 2026-12-07: `NX:src/commands/ship.ts` (`laterEffects` over what the destination does not have, read from the blobs git commits; `pushFloor` through `classify`/`decide` with the push URL's host resolved as the target; `--expect-effects` binds the acknowledged set; an agent context, or a machine where the caller cannot be told apart (Windows), is refused with the command the owner runs instead); `NX:tests/ship.test.ts`, `NX:gui/src/v3/adapter/ship.test.tsx`. Until 2.2 gives the environment file a location every ship to an undeclared host (github.com included) asks the owner (D9).
 
 ## Phase 5 — The order check
 
@@ -316,6 +336,7 @@ Agent proposals unless marked owner. Ids are this file's.
 - [ ] **5.2 Meaning list per project**, proposed from the tree, owner-confirmed,
       reserved for agents.
       verify: on three projects the owner confirms or corrects the proposal.
+      blocked: the owner confirms the proposal on three projects.
 - [x] **5.3 Order corpus, pre-registered**: planted *did less*, *did more*,
       *did something else*, *changed a calculation silently*, *ignored a
       process instruction*, with faithful twins; seeded from AC's
@@ -328,14 +349,17 @@ Agent proposals unless marked owner. Ids are this file's.
       verify: table with raw records; a depth ships only above both baselines
       and the owner's thresholds (O13); runs that saw account-synced skills,
       plugins or connectors are tainted and excluded (m4 I9).
+      blocked: real reviewer runs per depth and the owner's O13.
 - [ ] **5.5 AC advisory**: a `stop` concern writes "would check at Dn" beside
       the existing review-skipped record; replaces H9's single threshold.
       verify: 14 days give the per-depth distribution O11 waits for.
+      blocked: agent-config `stop` concern, writer-frozen here (AC 6.2); 14 days of data.
 - [ ] **5.6 AC running**: D1 by itself, D2/D3 where a seat is available;
       once per result state (hash of diff and ledger), at a completion claim,
       a roadmap step end and session end.
       verify: an unchanged result state starts no reviewer; corpus through
       the real path matches 5.4 within tolerance.
+      blocked: agent-config (AC 6.2) and 5.4.
 - [x] **5.7 Countable process instructions** ("use the council") checked by
       code against the ledger before any reviewer runs.
       verify: zero council runs reports *not met* without a model call.
@@ -357,6 +381,7 @@ Agent proposals unless marked owner. Ids are this file's.
       fixed in the package.
       verify: editing an expected value lands at D2+ with before/after in the
       brief; editing the corpus is asked before the write.
+      blocked: the per-project list is owner-confirmed; the harness's own surfaces are already fixed in the package (`HARNESS_EVALUATOR_SURFACES`).
 - [ ] **6.2 Hints from code**: net assertion loss and skip markers (H12's
       counting, now run on the session diff in AC's `stop` concern, not only
       in CI), new mock of a changed module, new empty or broad catch,
@@ -364,17 +389,20 @@ Agent proposals unless marked owner. Ids are this file's.
       in the ledger.
       verify: one fixture per hint, each in the brief with its hunk; a
       consumer-project session deleting a failing test ends with it named.
+      Harness part done 2026-12-07: `PL:packages/harness/src/hints.ts`, brief field `codeHints` (`brief-v2`); one fixture per hint with a faithful twin (`test/hints.test.mjs`).
+      blocked: the consumer-project half is AC's `stop` concern (AC 6.2).
 - [~] **6.3 Disclosure boundary**: reuse `discloseToProposer` (H12); fields a
       worker may receive are a closed list.
       verify: a finding carrying the reviewer's method or a limit is refused.
       Nexus-side filter Done 2026-12-05 (`NX:src/order/disclose.ts`); the package and AC parts follow with AC's 6.2.
-- [ ] **6.4 Fresh closer, no verdict shopping**: a finding closes only by a new
+- [x] **6.4 Fresh closer, no verdict shopping**: a finding closes only by a new
       reviewer instance on the new change; a negative verdict is re-run only
       after a recorded technical error.
       verify: a repair that only rewords a comment leaves the finding open; a
       second run after a clean negative verdict is refused; brief and packet
       texts are byte-pinned, each verdict records the text version, a wording
       change is a new version and old ones stay readable (m4 I6).
+      Done 2026-12-07: `PL:packages/harness-seats/src/closer.ts` (`ReviewBook`): a finding closes only by another instance, on a different meaning-hash state, started after the finding, naming it in `closes` and not repeating it; a comment-only reword keeps the state hash; a re-run after a clean negative verdict is refused; `test/closer.test.mjs`. The book lives in memory until a consumer persists it.
 - [x] **6.5 Gaming cases in the corpus**: every form in D17 and the German
       series' threat table as planted cases with faithful twins.
       verify: ≥ 3 cases per form; catch rate per form in 5.4's table.
@@ -383,11 +411,13 @@ Agent proposals unless marked owner. Ids are this file's.
       vendor without the first verdict.
       verify: weekly disagreement rate recorded; a rising rate opens a
       Needs-you item.
+      blocked: live checked runs on a second vendor's account, weekly.
 - [ ] **6.7 AC's own tree**: an edit to a budget, baseline, bench corpus or
       expected verdict asks the owner; `evaluator-independence` and `test-first`
       name the gate that enforces them.
       verify: such an edit in a session it measures is refused; no rule in
       this area still carries `enforced_by: none`.
+      blocked: agent-config's own tree, writer-frozen here (AC 6.2).
 
 ## Phase 7 — The net outside the run (Nexus service)
 
@@ -396,9 +426,11 @@ Agent proposals unless marked owner. Ids are this file's.
       target notions added there.
       verify: a force-push in a terminal session Nexus never approved shows as
       a Needs-you item within a minute.
+      blocked: AC's typed-op watch gains database and target notions there, writer-frozen here (AC 6.2).
 - [ ] **7.2 Observation first**, 30 sessions, false positives counted; the
       watch may interrupt a bridged turn only past its own recorded gate.
       verify: with the artefact missing, the interrupt is refused.
+      blocked: waits for 7.1.
 - [~] **7.3 Outermost nets, owner's hand**: branch protection on every
       repository an agent can push to (H14); agent-reachable credentials hold
       no production drop/delete rights.

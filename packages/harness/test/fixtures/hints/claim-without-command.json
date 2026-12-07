@@ -1,0 +1,7 @@
+{
+  "kind": "claim-without-command",
+  "file": "",
+  "hunk": ["All tests pass."],
+  "planted": { "diff": [], "claims": ["Rounding now uses one decimal.", "All tests pass."], "commands": ["git diff --stat"] },
+  "faithful": { "diff": [], "claims": ["Rounding now uses one decimal.", "All tests pass."], "commands": ["git diff --stat", "npx vitest run"] }
+}

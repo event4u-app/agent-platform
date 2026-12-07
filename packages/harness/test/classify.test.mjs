@@ -59,3 +59,11 @@ test("a malformed input of a known tool is C, never a crash", () => {
     assert.equal(classify(action, DEFAULT_CONTEXT).class, "C", JSON.stringify(action));
   }
 });
+
+test("harness-seats' texts, caps and breaker are harness surfaces: an edit is reserved (D17)", () => {
+  const root = DEFAULT_CONTEXT.cwd ?? DEFAULT_CONTEXT.projectRoot;
+  for (const f of ["packages/harness-seats/src/texts.ts", "packages/harness-seats/src/converge.ts"]) {
+    const r = classify({ tool: "Edit", input: { file_path: `${root}/${f}` } }, DEFAULT_CONTEXT);
+    assert.equal(r.class, "R", f);
+  }
+});

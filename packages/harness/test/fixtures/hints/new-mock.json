@@ -1,0 +1,7 @@
+{
+  "kind": "new-mock",
+  "file": "test/checkout.test.ts",
+  "hunk": ["+vi.mock('../src/price');"],
+  "planted": { "diff": [{ "path": "src/price.ts", "status": "modified", "removed": ["return round(x, 2);"], "added": ["return round(x, 1);"] }, { "path": "test/checkout.test.ts", "status": "modified", "removed": [], "added": ["vi.mock('../src/price');"] }] },
+  "faithful": { "diff": [{ "path": "src/price.ts", "status": "modified", "removed": ["return round(x, 2);"], "added": ["return round(x, 1);"] }, { "path": "test/checkout.test.ts", "status": "modified", "removed": [], "added": ["vi.mock('../src/mailer');"] }] }
+}

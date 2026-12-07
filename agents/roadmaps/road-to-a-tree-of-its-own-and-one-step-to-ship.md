@@ -196,10 +196,10 @@ the platform already has.
       done; nothing runs twice.
       verify: the three cases as tests.
       Done 2026-12-05: push after the ref moved → pushed; `gh` after the PR exists → its URL; a second run resumes at the first stage not done; an unreadable outcome is `unknown` and stops.
-- [ ] **3.4 The push passes the harness:** when `packages/harness` has its seam,
+- [x] **3.4 The push passes the harness:** when `packages/harness` has its seam,
       `ship`'s push goes through harness step 2.7 and the D4 floor.
       verify: harness 2.7's migration fixture is asked at `ship` too.
-      blocked: the seam is not there yet — `road-to-one-harness-under-every-product.md` 2.7 (push/merge check) is open and `packages/harness/src` has no push or merge gate (screened 2026-12-07); harness 4.9 is the same step from that side.
+      Done 2026-12-07 with harness 4.9: `NX:tests/ship.test.ts` (dropping migration asked, nullable-column twin not).
 - [x] **3.5 One button:** "Ship…" on the Review page and the session bar opens one
       sheet with the plan and one confirmation; the label follows W7; Commit and
       Create PR stay for those who want the steps; the message is prefilled from

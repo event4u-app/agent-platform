@@ -83,7 +83,7 @@ export interface TargetSignals {
 const ORDER: TargetClass[] = ['local', 'development', 'staging', 'unknown', 'production'];
 export const worstTarget = (classes: TargetClass[]): TargetClass => classes.reduce((w, c) => (ORDER.indexOf(c) > ORDER.indexOf(w) ? c : w), 'local' as TargetClass);
 
-const PRODUCTION_TOKENS = new Set(['prod', 'production', 'prd', 'live']);
+export const PRODUCTION_TOKENS = new Set(['prod', 'production', 'prd', 'live']);
 const LOCAL_NAMES = new Set(['local', 'test', 'testing']);
 const LOCAL_HOST = /^(localhost|127(\.\d{1,3}){3}|::1|\[::1\]|0\.0\.0\.0|[\w.-]+\.localhost|host\.docker\.internal)$/i;
 const ENV_NAME_VARS = ['APP_ENV', 'NODE_ENV', 'RAILS_ENV', 'RACK_ENV', 'DJANGO_ENV', 'FLASK_ENV', 'MIX_ENV', 'ENV', 'ENVIRONMENT', 'STAGE', 'APP_STAGE'];

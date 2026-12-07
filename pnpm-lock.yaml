@@ -318,6 +318,8 @@ importers:
 
   packages/harness: {}
 
+  packages/harness-seats: {}
+
   packages/secret-guard: {}
 
   packages/theme: {}

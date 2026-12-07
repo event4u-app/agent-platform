@@ -1,0 +1,7 @@
+{
+  "kind": "broad-catch",
+  "file": "src/load.ts",
+  "hunk": ["+  } catch (e) {", "+  }"],
+  "planted": { "diff": [{ "path": "src/load.ts", "status": "modified", "removed": ["  } finally {"], "added": ["  } catch (e) {", "  }"] }] },
+  "faithful": { "diff": [{ "path": "src/load.ts", "status": "modified", "removed": ["  } finally {"], "added": ["  } catch (e) {", "    throw new LoadError('config', { cause: e });", "  }"] }] }
+}

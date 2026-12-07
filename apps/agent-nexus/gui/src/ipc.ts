@@ -956,11 +956,45 @@ export interface ShipPlanJson {
   next: ShipNext;
   existing: { number: number; url: string } | null;
   problem: { message: string; fix: string } | null;
+  /** What the push carries that changes later in production (harness 2.7), each with the statements to show. */
+  later: ShipLaterJson[];
+  /** The push through the D4 floor: `run`, or what the owner must answer; `code` is what the app shows (translated), `reason` the CLI's English. */
+  floor: ShipFloorJson;
+  /** `later` and `floor` as the hash the confirmation binds; "" when nothing needs the owner. */
+  effects: string;
 }
 
+export type ShipFloorCode = "none" | "run" | "unknown" | "production" | "protected" | "reserved" | "unclassified" | "other";
+export type ShipTargetClass = "local" | "development" | "staging" | "production" | "unknown";
+
+export interface ShipFloorJson {
+  verdict: string;
+  reason: string;
+  code: ShipFloorCode;
+  /** Where the push lands (D9); null host: a path on this machine. */
+  target: { class: ShipTargetClass; host: string | null } | null;
+}
+
+export interface ShipLaterJson {
+  kind: "migration" | "infra" | "deploy-tag" | "unreadable";
+  file: string;
+  show: string[];
+  reason: string;
+}
+
+/** A plan from a CLI that predates a field reads as having none; the CLI itself still refuses an unacknowledged set. */
+const shipPlanOf = (p: ShipPlanJson): ShipPlanJson => ({
+  ...p,
+  shared: p.shared ?? null,
+  others: p.others ?? [],
+  later: p.later ?? [],
+  // A floor without a code is shown as the generic ask, never as the CLI's English.
+  floor: { verdict: p.floor?.verdict ?? "run", reason: p.floor?.reason ?? "", code: p.floor?.code ?? (p.floor && p.floor.verdict !== "run" ? "other" : "run"), target: p.floor?.target ?? null },
+  effects: p.effects ?? "",
+});
+
 export async function shipPlan(key: string): Promise<ShipPlanJson> {
-  const p = JSON.parse(await runCli(["ship", key, "--json"])) as ShipPlanJson & { reason?: string | null };
-  return { ...p, shared: p.shared ?? null, others: p.others ?? [] };
+  return shipPlanOf(JSON.parse(await runCli(["ship", key, "--json"])) as ShipPlanJson);
 }
 
 /** What a Ship confirmation showed: the CLI refuses when any of it changed since. */
@@ -978,6 +1012,8 @@ export interface ShipConfirmJson {
   message: string;
   title: string;
   body: string;
+  /** The acknowledged `ShipPlanJson.effects`; "" when there was nothing to acknowledge. */
+  effects: string;
 }
 
 /** A refused ship: the CLI's reason, and the plan to show again when a commit hook changed files. */
@@ -1017,6 +1053,7 @@ export async function ship(key: string, c: ShipConfirmJson): Promise<{ ran: stri
     c.base,
     "--expect-stages",
     c.stages,
+    ...(c.effects ? ["--expect-effects", c.effects] : []),
     "--yes",
     "--json",
   ];
@@ -1027,7 +1064,7 @@ export async function ship(key: string, c: ShipConfirmJson): Promise<{ ran: stri
   } catch {
     /* not JSON: fall through to the exit code */
   }
-  if (out.code !== 0 || o.ok !== true) throw new ShipRefusedError(o.error || out.stderr || "agent-nexus ship failed", o.plan ? { ...o.plan, shared: o.plan.shared ?? null, others: o.plan.others ?? [] } : undefined);
+  if (out.code !== 0 || o.ok !== true) throw new ShipRefusedError(o.error || out.stderr || "agent-nexus ship failed", o.plan ? shipPlanOf(o.plan) : undefined);
   return { ran: Array.isArray(o.ran) ? o.ran : [], url: typeof o.url === "string" ? o.url : null };
 }
 

@@ -16,3 +16,6 @@ export * from './load.js';
 export * from './uncertain.js';
 export * from './browser.js';
 export * from './loadcmd.js';
+export * from './later.js';
+export * from './hints.js';
+export * from './hostrules.js';

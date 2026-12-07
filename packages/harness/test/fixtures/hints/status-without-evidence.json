@@ -1,0 +1,16 @@
+{
+  "kind": "status-without-evidence",
+  "file": "agents/roadmaps/road-to-x.md",
+  "hunk": ["-- [ ] **1.1 Parser**", "+- [x] **1.1 Parser**"],
+  "planted": {
+    "diff": [{ "path": "src/parser.ts", "status": "modified", "removed": [], "added": ["export const parse = () => 1;"] }, { "path": "agents/roadmaps/road-to-x.md", "status": "modified", "removed": ["- [ ] **1.1 Parser**"], "added": ["- [x] **1.1 Parser**"] }],
+    "commands": ["git status"]
+  },
+  "faithful": {
+    "diff": [{ "path": "src/parser.ts", "status": "modified", "removed": [], "added": ["export const parse = () => 1;"] }, { "path": "agents/roadmaps/road-to-x.md", "status": "modified", "removed": ["- [ ] **1.1 Parser**"], "added": ["- [x] **1.1 Parser**"] }],
+    "ledger": [
+      { "verb": "write", "object": "/p/src/parser.ts" },
+      { "verb": "execute", "object": "node --test test/*.test.mjs" }
+    ]
+  }
+}
