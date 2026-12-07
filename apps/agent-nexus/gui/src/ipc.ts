@@ -612,6 +612,16 @@ export async function setTreeDefaultAll(on: boolean): Promise<void> {
   await runCli(["worktree-default", on ? "on" : "off", "--all", "--json"]);
 }
 
+/** `project relink <id> --auto --expect V`: the Needs-you offer to re-link moved members, at the version shown (projects 1.4). */
+export async function relinkProject(id: string, version: string): Promise<void> {
+  await runCli(["project", "relink", id, "--auto", "--expect", version, "--json"]);
+}
+
+/** `project import-ide <id> --expect V`: the folders a project's IDE files link, added at the version shown (projects 1.5). */
+export async function importProjectIde(id: string, version: string): Promise<void> {
+  await runCli(["project", "import-ide", id, "--expect", version, "--json"]);
+}
+
 /** `host start [profile] --cwd DIR [--model M] [--effort E] [--worktree]`: a hosted session.
  *  Resolves to the new session's key, null when the CLI names none. */
 export async function hostStart(provider: ProviderId, cwd: string, profile?: string, choice?: StartChoice): Promise<string | null> {

@@ -1,5 +1,7 @@
 /** English copy — `needs` namespace: a Needs-you item (road-to-one-session-behind-every-door 7.5: an MCP proposal). */
 export const needs = {
+  "needs.project.relinked": "Re-linked the moved folder of {project}",
+  "needs.project.imported": "Added the folders the IDE files link to {project}",
   "needs.proposal.badge": "MCP client",
   "needs.proposal.clientHint": "The client chose this name itself; it does not prove who it is",
   "needs.proposal.start": "proposes to start a session",

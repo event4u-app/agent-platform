@@ -50,6 +50,8 @@ function deps(needs: NeedItem[] = [need({ id: "n1" }), need({ id: "n2", kind: "l
     takeoverHosted: vi.fn(async () => {}),
     changesOp: vi.fn(async () => {}),
     setTreeDefaultAll: vi.fn(async (_on: boolean) => {}),
+    relinkProject: vi.fn(async (_id: string, _v: string) => {}),
+    importProjectIde: vi.fn(async (_id: string, _v: string) => {}),
     endLease: vi.fn(async () => {}),
     browserOpen: vi.fn(async () => {}),
   };
@@ -220,6 +222,15 @@ describe("dispatchV3", () => {
     const d = deps();
     await dispatchV3({ type: "need", item: need({ id: "o", kind: "update", subject: "worktree-default", verb: "Turn on", version: "1" }) }, d);
     expect(d.ipc.setTreeDefaultAll).toHaveBeenCalledWith(true);
+    await waitFor(() => expect(d.refresh).toHaveBeenCalled());
+  });
+
+  it("a stored project's offers act at the version shown: Re-link and Import (projects 1.4, 1.5)", async () => {
+    const d = deps();
+    await dispatchV3({ type: "need", item: need({ id: "r", kind: "update", subject: "project-relink:p-1a2b3c4d", who: "Shop", verb: "Re-link", version: "0123456789abcdef" }) }, d);
+    expect(d.ipc.relinkProject).toHaveBeenCalledWith("p-1a2b3c4d", "0123456789abcdef");
+    await dispatchV3({ type: "need", item: need({ id: "i", kind: "update", subject: "project-drift:p-1a2b3c4d", who: "Shop", verb: "Import", version: "fedcba9876543210" }) }, d);
+    expect(d.ipc.importProjectIde).toHaveBeenCalledWith("p-1a2b3c4d", "fedcba9876543210");
     await waitFor(() => expect(d.refresh).toHaveBeenCalled());
   });
 

@@ -13,7 +13,7 @@ import { sessionArgs, ShipRefusedError, type ChangesOpArgs, type CleanupJson, ty
 import { requestKind, requestsForMoves } from "../../vm/switch-requests.js";
 import type { Overlay, TerminalRun, Toast } from "../../vm/store.js";
 import type { ProviderId } from "../../transforms.js";
-import { answeredThere, type NeedItem } from "../needs.js";
+import { answeredThere, PROJECT_DRIFT, PROJECT_RELINK, type NeedItem } from "../needs.js";
 import { holdUpdates, isUpdateItem } from "../update-later.js";
 import type { Appearance } from "../themes/resolve.js";
 import type { SessionMenuItem, V3Action } from "../window.js";
@@ -35,6 +35,10 @@ export interface DispatchIpc {
   needsSeen(): Promise<void>;
   /** `worktree-default on|off --all`: the one-time tree offer's answer. */
   setTreeDefaultAll?(on: boolean): Promise<void>;
+  /** `project relink <id> --auto --expect V` (projects 1.4); absent: the offer is not answered here. */
+  relinkProject?(id: string, version: string): Promise<void>;
+  /** `project import-ide <id> --expect V` (projects 1.5); absent: the offer is not answered here. */
+  importProjectIde?(id: string, version: string): Promise<void>;
   /** Allow once or deny an approval through the inbox of the chat that holds it. */
   needsAnswer(key: string, approvalId: string, decision: "allow" | "deny"): Promise<void>;
   /** `needs accept|decline <proposal> --json`: an MCP proposal decided (7.5); absent: proposals are not answered here. */
@@ -435,6 +439,15 @@ function onNeed(n: NeedItem, deps: DispatchDeps): Promise<void> | void {
     const url = pr?.url || `https://github.com/${m[1]}/pull/${m[2]}`;
     const link = conflict ? url : `${url}/checks`;
     return row ? openSessionLink(sessionKey(row), link, deps) : deps.openUrl(link);
+  }
+  // A stored project's offers (projects 1.4, 1.5): acted on only at the version shown; a changed set refuses.
+  if (n.kind === "update" && n.subject.startsWith(PROJECT_RELINK) && deps.ipc.relinkProject) {
+    const id = n.subject.slice(PROJECT_RELINK.length);
+    return run(deps, "Re-link", deps.ipc.relinkProject(id, n.version).then(() => (deps.toast({ tone: "ok", text: t("needs.project.relinked", { project: n.who }) }), deps.refresh())));
+  }
+  if (n.kind === "update" && n.subject.startsWith(PROJECT_DRIFT) && deps.ipc.importProjectIde) {
+    const id = n.subject.slice(PROJECT_DRIFT.length);
+    return run(deps, "Import", deps.ipc.importProjectIde(id, n.version).then(() => (deps.toast({ tone: "ok", text: t("needs.project.imported", { project: n.who }) }), deps.refresh())));
   }
   if (n.kind === "update" && n.subject === "worktree-default" && deps.ipc.setTreeDefaultAll) {
     // The one-time offer (ADR-012 3 as amended): Turn on is the default for every repository; it is not offered again.
