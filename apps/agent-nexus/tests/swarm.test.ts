@@ -22,7 +22,8 @@ function snapshot(name: string, actual: string): void {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, actual);
   }
-  assert.equal(actual, fs.readFileSync(file, "utf8"), `snapshot ${name}`);
+  // A Windows checkout may turn the fixture's line ends into CRLF.
+  assert.equal(actual, fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n"), `snapshot ${name}`);
 }
 
 const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "swarm-")), "swarms.json");
