@@ -181,6 +181,31 @@
       "note": "Finding 3: names stored verbatim (sweep: pool name stored as typed). Privacy 2.2: createPool and renamePool refuse a credential in the display name (StoreRefused)."
     },
     {
+      "name": "projects",
+      "path": ".agent-switch/projects.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/projects.ts"
+      ],
+      "readers": [
+        "src/projects.ts",
+        "src/commands/project.ts",
+        "src/commands/sessions.ts",
+        "src/commands/needs.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "project remove <project> takes one record (no folder is touched); deleting projects.json returns every repository to its own derived project (AC1); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "projects.json"
+      ],
+      "note": "road-to-projects-that-know-their-repositories J1; contract docs/contracts/project.md. Project names stored as typed (createProject and renameProject refuse a credential, StoreRefused); member paths are normalized main checkouts or folders, remotes host/path without credentials. Atomic replace (<file>.<pid>.tmp + rename) under the file lock, revision check per project, unknown keys kept; an unreadable or newer file refuses every write. agent-config reads it (phase 5, read-only)."
+    },
+    {
       "name": "protection",
       "path": ".agent-switch/protection.json",
       "root": "home",
