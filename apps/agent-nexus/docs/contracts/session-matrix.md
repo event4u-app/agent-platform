@@ -60,6 +60,11 @@ tiers bound what a door offers, not what a process on the machine can do.
 | Nexus | `mcp_status` (catalog only) | read | — | 0 | Catalog (7.4): `mcp status`, not a main tool |
 | Nexus | `nexus_propose` | write, additive | H C | 1 | Proposals (7.5): records a start or a message; nothing happens until the owner accepts |
 | Nexus | `proposal_get` | read | — | 0 | Proposals (7.5): the receipt (pending, accepted, declined, expired) |
+| Nexus | `session_start` | write, idempotent (key) | P | 2 (own folder, own account), 3 (in `--scope`) | Acting (8.1, 8.2), `--groups act`: one headless turn (`run -p`) labelled `mcp`; a handle, S-D8's four words |
+| Nexus | `session_send` | write | P C | 2 (own children, own session), 3 (in `--scope`) | Acting (8.1, 8.2): a child's next turn or a chat's inbox, labelled `mcp`; a hosted terminal is refused (no label) |
+| Nexus | `session_wait` | read | P | 2 | Acting (8.1): a child's state and result, at most 5 s; text foreign |
+| Nexus | `session_stop` | write, destructive | P H | 2 (own children, own session), 3 (in `--scope`) | Acting (8.1, 8.2): ends a child's turn, or `host end` |
+| Nexus | `nexus_act` | write, destructive | H C T | 2 (`session_compact` on own session), 3 | Acting catalog (8.4): `session_compact`, `session_pin`, `session_unpin`, `session_archive`, `session_unarchive` by exact name; no never verb in its table |
 | agent-config | `chat_history_read`, `conformance_check`, `council_estimate`, `doctor_report`, `graph_area`, `graph_dead`, `graph_estate`, `graph_map_status`, `graph_node`, `graph_path`, `graph_query`, `graph_tests_for`, `lint_skills`, `list_commands`, `list_rules`, `list_skills`, `memory_get`, `memory_lookup`, `memory_status`, `read_resource_body`, `suggest_skill_for_task`, `telemetry_report` | read | — | 0 | `side_effect: ro` |
 | agent-config | `graph_impact` | write (`shell`), idempotent | — | 0 | It runs git read-only over a diff; its annotation says shell. agent-config decides (OQ-S8). |
 | agent-config | `chat_history_append`, `memory_signal` | write, additive | — | 2 | Appends to the project the server runs in |
@@ -194,7 +199,7 @@ not served over MCP today except through its own tools above.
 
 ## Gaps this table shows
 
-- Nexus serves 8 tools by default and 16 with every group (link, sessions, catalog); no tool starts a session itself — `nexus_propose` asks the owner (Phase 8 acts).
+- Nexus serves 8 tools by default, 16 with link, sessions and catalog, and 13 with link and act; `nexus_propose` asks the owner, and the acting group (Phase 8, `--groups act`, tier 2 or 3) starts, sends to, waits for and stops sessions itself.
 - `switch_decide` is the one existing tool in the approvals class; 6.5 decides.
 - The headless verb (P) is `run -p`; it runs the tool's own headless mode (`claude -p`, `codex exec --json`) and maps its lines to the contract, not through `bridge`.
 - `send` reaches a chat (its inbox, between turns) and a hosted session (typed); a hosted session's text carries no outside-input label. `answer` takes allow-once/deny only; a question is only skipped from outside.
