@@ -92,7 +92,7 @@ test("parseDoor: no switches is the default door (tier 2, the link group, as tod
 
 test("parseDoor reads --tier, --groups, --read-only and --scope; refuses anything else", () => {
   const dir = tmp();
-  assert.deepEqual(parseDoor({ tier: "0", groups: "sessions,link", "read-only": true, scope: dir }), { tier: 0, groups: ["link", "sessions"], readOnly: true, scope: fs.realpathSync(dir) });
+  assert.deepEqual(parseDoor({ tier: "0", groups: "sessions,link", "read-only": true, scope: dir }), { tier: 0, groups: ["link", "sessions"], readOnly: true, scope: fs.realpathSync.native(dir) });
   assert.equal(parseDoor({ tier: "3" }).tier, 3);
   for (const bad of [{ tier: "4" }, { tier: "x" }, { tier: true }, { groups: "link,mail" }, { groups: "" }, { groups: true }, { scope: true }, { scope: path.join(dir, "missing") }]) {
     assert.throws(() => parseDoor(bad as unknown as Record<string, string | boolean>), /--tier|--groups|--scope/, JSON.stringify(bad));

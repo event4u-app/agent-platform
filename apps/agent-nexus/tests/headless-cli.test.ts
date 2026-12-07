@@ -14,7 +14,12 @@ import { checkLine } from "../src/contract/session-line.js";
 // in its tool's own headless stream format.
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dist/index.js");
-const gate = { skip: fs.existsSync(CLI) ? false : "run `npm run build` first (dist/index.js missing)" };
+// The fakes are node scripts with a shebang; Windows starts only an .exe without a
+// shell, and the product spawns the tool without one (as every launch does). The
+// turn logic itself runs on every OS in headless.test.ts.
+const gate = {
+  skip: !fs.existsSync(CLI) ? "run `npm run build` first (dist/index.js missing)" : process.platform === "win32" ? "fake tool binaries are shebang scripts, which Windows cannot start without a shell" : false,
+};
 
 const FAKE_CLAUDE = `#!/usr/bin/env node
 const fs = require("node:fs");
