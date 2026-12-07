@@ -18,6 +18,8 @@ import { PRINT_FORMATS, type PrintFormat } from "./headless.js";
  *  leaks into the positionals and the flag reads back as boolean `true`
  *  (the bug behind `notify`/`providers --surface` silently losing their args). */
 const VALUE_FLAGS = new Set([
+  // `engine watch --topics sessions,needs,limits`: the notices to print.
+  "topics",
   // `workflows --council RUN --say TEXT`: the live council table's run and the remark.
   "council",
   "say",
@@ -99,6 +101,8 @@ const VALUE_FLAGS = new Set([
   "image",
   "index",
   "since",
+  // `timeline <session> --json --if-rev REV`: the transcript revision the caller already shows.
+  "if-rev",
   // `mail add imap --preset P | --host H --port N --user U --address A`: an IMAP login mailbox's connection.
   // `login --window browser`: the account's browser instead of Agent Nexus's sign-in window.
   "window",

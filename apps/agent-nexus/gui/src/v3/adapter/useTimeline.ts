@@ -7,15 +7,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import * as ipc from "../../ipc.js";
 import type { AsEvent } from "../timeline.js";
+import { pollTopic } from "./engine-notices.js";
 
 export const TIMELINE_POLL_MS = 4000;
 
 /** One read: no `at` is the newest page; `before` the page ending there; `from` every event from there on.
- *  A reader that cannot page (a subagent's) omits `earlierPrompts`, and no load-more is offered. */
+ *  A reader that cannot page (a subagent's) omits `earlierPrompts`, and no load-more is offered.
+ *  `rev` names what was read; asked again with it as `ifRev`, a reader may answer `unchanged` alone. */
 export type TimelineRead = (
   key: string,
-  at?: { before?: number; from?: number },
-) => Promise<{ events: AsEvent[]; version: string | null; newerThanFixtures: boolean; from?: number; earlierPrompts?: number; hidden?: Record<string, number>; truncated?: boolean }>;
+  at?: { before?: number; from?: number; ifRev?: string },
+) => Promise<{ events: AsEvent[]; version: string | null; newerThanFixtures: boolean; from?: number; earlierPrompts?: number; hidden?: Record<string, number>; truncated?: boolean; rev?: string; unchanged?: boolean }>;
 
 export interface TimelineState {
   events: AsEvent[];
@@ -52,6 +54,8 @@ export function useTimeline(key: string | null, read: TimelineRead = realRead): 
   const [s, set] = useState<{ owner: string | null; data: Loaded | null; error: string | null; loaded: boolean }>({ owner: key, data: null, error: null, loaded: false });
   /** The earliest index loaded on demand; null: only the newest page. */
   const start = useRef<{ owner: string | null; at: number | null }>({ owner: key, at: null });
+  /** The rev of the poll read on screen, for the read it came from: a poll of an untouched transcript costs no read. */
+  const rev = useRef<{ owner: string | null; at: number | null; rev: string } | null>(null);
   /** Reads are numbered as they go out; an answer older than the one shown is dropped, so the view never rolls back. */
   const seq = useRef({ issued: 0, shown: 0 });
   /** The snapshot shown, for the load-earlier merge (state updaters cannot report back). */
@@ -67,24 +71,30 @@ export function useTimeline(key: string | null, read: TimelineRead = realRead): 
     let alive = true;
     start.current = { owner: key, at: null };
     shown.current = { owner: key, data: null };
+    rev.current = null;
     const tick = () => {
       const at = start.current.at;
       const n = ++seq.current.issued;
-      return (at === null ? read(key) : read(key, { from: at }))
+      const known = rev.current && rev.current.owner === key && rev.current.at === at ? rev.current.rev : undefined;
+      const want = { ...(at === null ? {} : { from: at }), ...(known ? { ifRev: known } : {}) };
+      return (Object.keys(want).length ? read(key, want) : read(key))
         .then((r) => {
           // A page read before earlier turns arrived would drop them again; an older answer would roll back.
           if (!alive || start.current.owner !== key || start.current.at !== at || n < seq.current.shown) return;
+          if (r.unchanged) return;
           seq.current.shown = n;
+          rev.current = r.rev ? { owner: key, at, rev: r.rev } : null;
           show(key, { events: r.events, version: r.version, newerThanFixtures: r.newerThanFixtures, from: r.from ?? 0, prompts: r.earlierPrompts ?? null, hidden: r.hidden ?? {}, truncated: r.truncated === true });
         })
         .catch((e: unknown) => alive && set((p) => ({ ...(p.owner === key ? p : { data: null }), owner: key, error: e instanceof Error ? e.message : String(e), loaded: true })));
     };
     poll.current = async () => void (await tick());
     void tick();
-    const id = setInterval(() => document.visibilityState === "visible" && void tick(), TIMELINE_POLL_MS);
+    // A session event (views-that-are-told 2.3) reads at once; with the watch held the timer runs once a minute.
+    const stop = pollTopic({ topics: ["sessions"], fastMs: TIMELINE_POLL_MS, tick: () => (document.visibilityState === "visible" ? tick() : undefined) });
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
       poll.current = async () => {};
     };
   }, [key, read, show]);
