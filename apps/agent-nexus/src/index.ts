@@ -122,7 +122,8 @@ import {
 import { cmdHandoff, cmdTakeover } from "./commands/takeover.js";
 import { cmdContinue } from "./commands/continue.js";
 import { cmdAnswer, cmdSend } from "./commands/send.js";
-import { cmdRunPick, refToId, refToKey } from "./commands/session-ref.js";
+import { cmdRunPick, refToDoorKey, refToId, refToKey } from "./commands/session-ref.js";
+import { cmdPrint } from "./commands/headless.js";
 import { cmdSwarm } from "./commands/swarm.js";
 import { cmdLimits, cmdLink, cmdMcpServe, cmdPace, cmdSwitch } from "./commands/link.js";
 import { cmdAuthStatus, cmdAutoswitch, cmdProtection, cmdReset, cmdStatus, cmdUsageHistory } from "./commands/usage.js";
@@ -232,6 +233,7 @@ async function main(): Promise<void> {
     case "run": {
       let r: ReturnType<typeof parseRun>;
       try { r = parseRun(rest); } catch (e) { die((e as Error).message); }
+      if (r.print) return cmdPrint(r);
       if (r.pick) return cmdRunPick(r);
       return cmdRun(r.providerId, r.name, r.args, r.cwd, { tmux: r.tmux, force: r.force, model: r.model, effort: r.effort, worktree: r.worktree, noWorktree: r.noWorktree, newWindow: r.newWindow, base: r.base, treeName: r.treeName });
     }
@@ -250,9 +252,9 @@ async function main(): Promise<void> {
     case "current": return cmdCurrent(providerExplicit ? providerId : undefined);
     case "whoami": return cmdWhoami(providerId, positional[0]);
     case "dir": return cmdDir(providerId, !!flags.guard, !!flags.json, !!flags.plain, typeof flags.exclude === "string" ? flags.exclude.split(",").map((x) => x.trim()).filter(Boolean) : [], !!flags.launch);
-    case "continue": return cmdContinue(await refToKey(positional[0], (c) => c.hosted === true), typeof flags.text === "string" ? flags.text : undefined);
-    case "send": return cmdSend(await refToKey(positional[0]), positional[1], flags);
-    case "answer": return cmdAnswer(await refToKey(positional[0]), positional[1], positional[2], flags);
+    case "continue": return cmdContinue(await refToKey(positional[0], (c) => c.hosted === true, {}, { window: true }), typeof flags.text === "string" ? flags.text : undefined);
+    case "send": return cmdSend(await refToDoorKey(positional[0]), positional[1], flags);
+    case "answer": return cmdAnswer(await refToDoorKey(positional[0]), positional[1], positional[2], flags);
     case "strategy": return cmdStrategy(providerId, positional[0], !!flags.json);
     case "exec": {
       let e: ReturnType<typeof parseExec>;
@@ -314,11 +316,11 @@ async function main(): Promise<void> {
     case "host": {
       // attach, end and respawn name a hosted session; adopt one from the user's own terminal.
       const hostedOnly = positional[0] === "attach" || positional[0] === "end" || positional[0] === "respawn";
-      const arg = hostedOnly || positional[0] === "adopt" ? await refToKey(positional[1], hostedOnly ? (c) => c.hosted === true : () => true) : positional[1];
+      const arg = hostedOnly || positional[0] === "adopt" ? await refToKey(positional[1], hostedOnly ? (c) => c.hosted === true : () => true, {}, { window: true }) : positional[1];
       return cmdHost(providerId, positional[0], arg, flags);
     }
     case "alerts": return cmdAlerts(positional[0], flags);
-    case "compact": return cmdCompact(providerId, positional[0], flags);
+    case "compact": return cmdCompact(providerId, positional[0]?.includes("/") ? await refToKey(positional[0], () => true, {}, { window: true }) : positional[0], flags);
     case "takeover": {
       const from = typeof flags.from === "string" ? flags.from : undefined;
       const t = await refToId(positional[0], (c) => (providerExplicit ? c.provider === providerId : c.provider === "claude" || c.provider === "codex") && (from === undefined || c.account === from), { provider: providerExplicit ? providerId : undefined, account: from });
