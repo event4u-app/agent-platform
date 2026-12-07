@@ -68,6 +68,8 @@ import { rolloutOfWindow } from "../host/codex-window.js";
 import { InputLeases, LeaseHeld, TypeFailed } from "../host/lease.js";
 import { cacheForRow, contextForRow, desktopScan, formatContext } from "./shared.js";
 import { compactCacheLine, formatCache } from "../cache-words.js";
+import { loadProjects } from "../projects.js";
+import { resolveRoot } from "../project-resolve.js";
 
 /** Relative age like "3m" / "2h" / "5d" for the sessions table. */
 function ageOf(mtimeMs: number): string {
@@ -658,6 +660,16 @@ export async function cmdSessions(
       }
       return brakes.get(profile) ?? null;
     };
+    // Stored projects (road-to-projects-that-know-their-repositories 1.3): a row says which one it is in; with
+    // none stored, or a folder in none, the field is absent and the window derives the project as before (AC1).
+    const projects = loadProjects();
+    const projectOf = (root: string | null): Record<string, unknown> => {
+      if (!projects.length || !root) return {};
+      const res = resolveRoot(root, projects);
+      if (res.kind === "stored") return { project: { id: res.project.id, name: res.project.name, member: res.member.path } };
+      if (res.kind === "ambiguous") return { project: { ambiguous: res.projects.map((x) => ({ id: x.project.id, name: x.project.name })) } };
+      return {};
+    };
     const json = all.map((r) => {
       const c = contextForRow(providerId, r);
       const key = `${providerId}/${r.profile}/${r.sessionId}`;
@@ -684,6 +696,7 @@ export async function cmdSessions(
           : null,
         cache: cacheOf(r),
         git,
+        ...projectOf(git?.repoRoot ?? git?.toplevel ?? r.cwd ?? null),
         // From the cache the background refresh keeps; this call reads no network.
         prs,
         ...(store ? libraryFacts(store, key, { transcript: r.file ?? "", sessionDir: path.join(configDir(providerId, r.profile), "projects", r.projectDir, r.sessionId), fileHistory: path.join(configDir(providerId, r.profile), "file-history", r.sessionId) }) : {}),
