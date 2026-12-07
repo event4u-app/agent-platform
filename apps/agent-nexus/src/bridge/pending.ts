@@ -51,8 +51,8 @@ const alive = (pid: number) => {
   }
 };
 
-/** Every running bridge's open items; stale files are removed. */
-export function readPending(root: string, isAlive: (pid: number) => boolean = alive): PendingFile[] {
+/** Every running bridge's open items; stale files are removed, unless `prune` is false (a read that must change nothing). */
+export function readPending(root: string, isAlive: (pid: number) => boolean = alive, prune = true): PendingFile[] {
   let names: string[];
   try {
     names = fs.readdirSync(pendingDir(root)).filter((n) => n.endsWith(".json"));
@@ -65,7 +65,7 @@ export function readPending(root: string, isAlive: (pid: number) => boolean = al
     try {
       const f = JSON.parse(fs.readFileSync(file, "utf8")) as PendingFile;
       if (!isAlive(f.pid)) {
-        fs.rmSync(file, { force: true });
+        if (prune) fs.rmSync(file, { force: true });
         continue;
       }
       out.push(f);

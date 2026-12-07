@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { createMcpHandler, type McpDeps, type Rpc } from "../src/link/mcp.js";
 import { RequestStore } from "../src/link/requests.js";
@@ -353,7 +354,7 @@ test("mcp status: the cap, the switches running servers used, and recent counts"
 
 // ---- the built server over real stdio ---------------------------------------------------
 
-const CLI = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../dist/index.js");
+const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dist/index.js");
 const built = { skip: fs.existsSync(CLI) ? false : "run `npm run build` first (dist/index.js missing)" };
 const SID = "11111111-2222-3333-4444-555555555555";
 const words = (n: number, w = "lorem ") => w.repeat(Math.ceil(n / w.length)).slice(0, n);

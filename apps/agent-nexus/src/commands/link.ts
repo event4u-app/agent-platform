@@ -4,6 +4,8 @@
  * requests. Nothing here moves a session — the service carries out approvals.
  */
 
+import { ProposalStore } from "../link/proposals.js";
+import { mcpStatus } from "../link/status.js";
 import { liveSessions } from "../api.js";
 import { profileFromConfigDir } from "../hooks.js";
 import { createMcpHandler, serveStdio } from "../link/mcp.js";
@@ -173,7 +175,7 @@ export async function cmdMcpServe(flags: Record<string, string | boolean> = {}):
   try {
     door = parseDoor(flags);
   } catch (e) {
-    die(`${(e as Error).message}\nusage: agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions] [--read-only] [--scope <folder>]`);
+    die(`${(e as Error).message}\nusage: agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions,catalog] [--read-only] [--scope <folder>]`);
   }
   await serveStdio(
     createMcpHandler({
@@ -181,6 +183,8 @@ export async function cmdMcpServe(flags: Record<string, string | boolean> = {}):
       cap: () => readCap(),
       audit: (line) => appendAudit(line),
       read: readSources,
+      proposals: () => new ProposalStore(),
+      mcpStatus: () => mcpStatus(),
       version: currentVersion(),
       enabled: readLinkAutoConnect,
       status: linkStatus,

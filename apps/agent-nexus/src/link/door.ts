@@ -17,7 +17,7 @@ import { withFileLockSync } from "../locks.js";
 import { ROOT } from "../profiles.js";
 
 export type Tier = 0 | 1 | 2 | 3;
-export const GROUPS = ["link", "sessions"] as const;
+export const GROUPS = ["link", "sessions", "catalog"] as const;
 export type Group = (typeof GROUPS)[number];
 
 export interface Door {
@@ -55,7 +55,7 @@ export function parseDoor(flags: Record<string, string | boolean | undefined>): 
   if (flags.scope !== undefined) {
     if (typeof flags.scope !== "string" || !flags.scope) throw new Error("--scope takes a folder");
     try {
-      scope = fs.realpathSync(path.resolve(flags.scope));
+      scope = fs.realpathSync.native(path.resolve(flags.scope));
       if (!fs.statSync(scope).isDirectory()) throw new Error("not a folder");
     } catch {
       throw new Error(`--scope: ${flags.scope} is not a folder`);
@@ -70,25 +70,44 @@ export function effectiveTier(door: Door, cap: Tier | null): Tier {
   return t as Tier;
 }
 
+/** Windows paths compare without case (drive letters and names alike). */
+const same = (p: string): string => (process.platform === "win32" ? p.toLowerCase() : p);
+
 const inside = (scope: string, dir: string): boolean => {
-  const rel = path.relative(scope, dir);
+  const rel = path.relative(same(scope), same(dir));
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 };
 
 /**
+ * The real path of `p`, every link and junction resolved: of the folder itself,
+ * or — when it is gone — of its nearest existing parent with the rest appended,
+ * so a missing folder under a link is judged where the link points.
+ */
+export function canonical(p: string): string {
+  const abs = path.resolve(p);
+  const rest: string[] = [];
+  let at = abs;
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync.native(at), ...rest.reverse());
+    } catch {
+      const up = path.dirname(at);
+      if (up === at) return abs;
+      rest.push(path.basename(at));
+      at = up;
+    }
+  }
+}
+
+/**
  * Whether `cwd` lies inside `scope`; without a scope everything does, without a
- * folder nothing scoped does. The scope is a real path (parseDoor), so a folder
- * recorded through a link (macOS `/var` → `/private/var`) is also asked by its real path.
+ * folder nothing scoped does. Both sides are compared by their real paths, never
+ * by name first, so a folder that is inside by name but links out is outside.
  */
 export function inScope(scope: string | null, cwd: string | null): boolean {
   if (scope === null) return true;
   if (!cwd) return false;
-  if (inside(scope, path.resolve(cwd))) return true;
-  try {
-    return inside(scope, fs.realpathSync(cwd));
-  } catch {
-    return false;
-  }
+  return inside(canonical(scope), canonical(cwd));
 }
 
 export const mcpSettingsFile = (root: string = ROOT): string => path.join(root, "mcp.json");

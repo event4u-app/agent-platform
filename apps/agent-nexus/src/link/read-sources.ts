@@ -62,7 +62,7 @@ export const readSources: ReadDeps = {
       ...(claude ? { waiting: awaitingAnswer(file) } : {}),
     };
   },
-  needs: () => buildQueue(gatherCandidates(), readAttention(attentionFile(ROOT))),
+  needs: () => buildQueue(gatherCandidates({ readOnly: true }), readAttention(attentionFile(ROOT))),
   history: (key) => {
     const t = findTarget(key);
     if ("error" in t) return { error: t.error };

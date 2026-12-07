@@ -7,6 +7,22 @@
  */
 
 import { redactSecrets } from "../activity.js";
+import { redactForWrite } from "../vendor/secret-guard/index.js";
+
+const WITHHELD = "[withheld: the credential check is not working]";
+
+/**
+ * Text leaving over MCP with every credential masked: the activity log's
+ * patterns and the store guard's (AWS keys, PATs, private keys, …). When the
+ * guard itself fails the text is withheld, never sent unchecked.
+ */
+export function maskSecrets(raw: string): string {
+  try {
+    return redactForWrite("mcp-answer", redactSecrets(raw)).text;
+  } catch {
+    return WITHHELD;
+  }
+}
 
 export const FIELD_FOREIGN_CHARS = 4000;
 export const ANSWER_FOREIGN_BYTES = 16 * 1024;
@@ -30,7 +46,7 @@ export class ForeignBudget {
   /** The marked field, or null when it no longer fits this answer. Secrets are masked before the cut. */
   field(raw: string, source: string): Foreign | null {
     if (this.full) return null;
-    const clean = redactSecrets(raw);
+    const clean = maskSecrets(raw);
     const text = clean.length > FIELD_FOREIGN_CHARS ? clean.slice(0, FIELD_FOREIGN_CHARS) : clean;
     const bytes = Buffer.byteLength(text);
     if (this.used + bytes > this.max) {

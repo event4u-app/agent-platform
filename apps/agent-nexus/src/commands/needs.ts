@@ -45,6 +45,9 @@ import { readPending } from "../bridge/pending.js";
 import { requestKind, type SwitchRequest } from "../link/requests.js";
 import { requestStore } from "../link/store.js";
 import { hoursText } from "../link/summary.js";
+import { decideProposal, ProposalStore, receipt, type Proposal, type ProposalExec } from "../link/proposals.js";
+import { selfRunner } from "../link/store.js";
+import { deliver } from "./send.js";
 
 /**
  * An account over its protection threshold, as a limit item — only while a session runs on it.
@@ -118,8 +121,12 @@ export function authCandidates(rows: readonly AuthStatus[]): Candidate[] {
   return out;
 }
 
-/** Everything that could wait for the user right now, unordered. */
-export function gatherCandidates(): Candidate[] {
+/**
+ * Everything that could wait for the user right now, unordered. `readOnly`: the
+ * MCP read path — expired requests and dead bridges' files are left for the CLI
+ * and the app to settle, so a tier-0 read writes nothing there.
+ */
+export function gatherCandidates(opts: { readOnly?: boolean } = {}): Candidate[] {
   const out: Candidate[] = [];
   const running = liveOn();
   const hosted = hostedKeys();
@@ -181,8 +188,9 @@ export function gatherCandidates(): Candidate[] {
   out.push(...ciCandidates(gitRows));
   out.push(...treeCandidates(gitRows));
   out.push(...treeDefaultCandidates());
-  out.push(...bridgeCandidates());
-  out.push(...paceCandidates());
+  out.push(...bridgeCandidates(readPending(ROOT, undefined, !opts.readOnly)));
+  out.push(...paceCandidates(safeRequests(opts.readOnly)));
+  out.push(...proposalCandidates());
   return out;
 }
 
@@ -209,9 +217,82 @@ export function paceCandidates(rows: readonly SwitchRequest[] = safeRequests(), 
   return out;
 }
 
-function safeRequests(): SwitchRequest[] {
+const oneLine = (t: string, max = 200): string => {
+  const flat = t.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim();
+  return flat.length <= max ? flat : `${flat.slice(0, max - 1)}…`;
+};
+
+/**
+ * Pending MCP proposals (road-to-one-session-behind-every-door 7.5): one item
+ * each, named by the caller's own name (chosen by the client), the text as one
+ * line of detail. Accepted, declined or expired, it leaves.
+ */
+export function proposalCandidates(rows: readonly Proposal[] = safeProposals(), now: number = Date.now()): Candidate[] {
+  return rows
+    .filter((p) => p.state === "pending" && Date.parse(p.expiresAt) > now)
+    .map((p): Candidate => ({
+      kind: "proposal",
+      subject: p.id,
+      who: p.client,
+      what:
+        p.what.kind === "start"
+          ? `proposes to start a session in ${path.basename(p.what.cwd)}${p.what.account ? ` on ${p.what.account}` : ""}`
+          : `proposes a message to ${p.what.session}`,
+      detail: oneLine(p.what.kind === "start" ? p.what.prompt : p.what.text),
+      since: p.createdAt,
+      version: p.id,
+      origin: "mcp",
+      client: p.client,
+      proposal:
+        p.what.kind === "start"
+          ? { id: p.id, kind: "start", cwd: p.what.cwd, account: p.what.account, text: p.what.prompt }
+          : { id: p.id, kind: "message", session: p.what.session, text: p.what.text },
+    }));
+}
+
+function safeProposals(): Proposal[] {
   try {
-    return requestStore().list();
+    return new ProposalStore().list();
+  } catch {
+    return [];
+  }
+}
+
+/** The ordinary start and send paths for an accepted proposal: `host start` as a child of this build, and `send`'s route. */
+const proposalExec: ProposalExec = {
+  start: async (p) => {
+    const [provider, name] = p.account ? p.account.split("/") : ["claude", undefined];
+    const r = selfRunner(["host", "start", ...(name ? [name] : []), "--provider", provider, "--cwd", p.cwd, "--prompt", p.prompt, "--json"]);
+    if (r.status !== 0) return { ok: false, detail: oneLine(r.stderr || r.stdout || `host start exited ${r.status}`, 400) };
+    try {
+      const key = (JSON.parse(r.stdout.trim().split("\n").pop() ?? "") as { key?: unknown }).key;
+      return { ok: true, detail: "started hosted", ...(typeof key === "string" ? { session: key } : {}) };
+    } catch {
+      return { ok: true, detail: "started hosted" };
+    }
+  },
+  send: async (p, input) => {
+    const r = await deliver(p.session, p.text, { source: "mcp", mode: input.mode === "mcp" ? "mcp" : "remote", wait: true });
+    return { ok: r.status === "delivered" || r.status === "applied" || r.status === "queued", detail: r.reason };
+  },
+};
+
+/** `needs accept|decline <id>`: the person decides a proposal, by its item id or its proposal id. */
+async function decideFromCli(kind: "accept" | "decline", id: string | undefined, json: boolean): Promise<void> {
+  const store = new ProposalStore();
+  const p = store.list().find((x) => x.id === id || itemId("proposal", x.id) === id);
+  if (!p) die(`no proposal ${id ?? "(no id)"}; see agent-nexus needs`);
+  const done = await decideProposal(store, p.id, kind, "cli", proposalExec);
+  if (json) return void console.log(JSON.stringify(receipt(done)));
+  if (done.state !== (kind === "accept" ? "accepted" : "declined") || done.decision?.by !== "cli") return void console.log(`Already ${done.state}; nothing changed.`);
+  if (kind === "decline") return void console.log(`Declined the proposal from ${p.client}. Nothing was started or sent.`);
+  console.log(done.outcome?.ok ? `Accepted: ${done.outcome.detail}${done.outcome.session ? ` (${done.outcome.session})` : ""}.` : `Accepted, but it did not run: ${done.outcome?.detail ?? "unknown"}.`);
+  if (done.outcome && !done.outcome.ok) process.exitCode = 1;
+}
+
+function safeRequests(readOnly = false): SwitchRequest[] {
+  try {
+    return readOnly ? requestStore().peekAll() : requestStore().list();
   } catch {
     return [];
   }
@@ -325,7 +406,8 @@ function hostedKeys(): Set<string> {
 
 const ATTENTION_NOT_SAVED = "attention: the credential check is not working, so nothing was saved";
 
-export function cmdNeeds(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>): void {
+export function cmdNeeds(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>): void | Promise<void> {
+  if (sub === "accept" || sub === "decline") return decideFromCli(sub, arg, flags.json === true);
   const file = attentionFile(ROOT);
   const state = readAttention(file);
   const candidates = gatherCandidates();
@@ -343,7 +425,7 @@ export function cmdNeeds(sub: string | undefined, arg: string | undefined, flags
     else console.log("The away summary is cleared.");
     return;
   }
-  if (sub !== undefined) die("usage: agent-nexus needs [--json] | needs later <id> | needs fix <id> | needs seen | needs allow|deny <session> <approval>");
+  if (sub !== undefined) die("usage: agent-nexus needs [--json] | needs later <id> | needs fix <id> | needs seen | needs accept|decline <proposal> | needs allow|deny <session> <approval>");
   const now = new Date().toISOString();
   const items = buildQueue(candidates, state);
   const away = digest(state, now, listProfiles("claude").flatMap((p) => readEvents(eventFile(ROOT, "claude", p))), Object.values(readPrCache(prCacheFile(ROOT))).flatMap((r) => r.prs));

@@ -47,6 +47,8 @@ export interface ReadDeps {
 }
 
 export const SESSIONS_MAX = 50;
+/** How far back a scoped list looks for sessions inside its folder. */
+export const SCAN_MAX = 2000;
 export const HISTORY_PAGE = 50;
 export const HISTORY_MAX = 200;
 
@@ -144,7 +146,16 @@ export function readTools(d: ReadDeps, door: Door, whoami: () => { session: stri
       call: (a) => {
         const limit = num(a, "limit", 1, SESSIONS_MAX, 20)!;
         const from = num(a, "cursor", 0, Number.MAX_SAFE_INTEGER, 0)!;
-        const rows = d.sessions(from + limit + 1).filter((s) => inScope(door.scope, s.cwd));
+        // The scope filters before the page is cut: ask the source for more until the page fills or it runs out.
+        const want = from + limit + 1;
+        let asked = want;
+        let raw = d.sessions(asked);
+        let rows = raw.filter((s) => inScope(door.scope, s.cwd));
+        while (rows.length < want && raw.length >= asked && asked < SCAN_MAX) {
+          asked = Math.min(asked * 4, SCAN_MAX);
+          raw = d.sessions(asked);
+          rows = raw.filter((s) => inScope(door.scope, s.cwd));
+        }
         const b = new ForeignBudget();
         const out: Json[] = [];
         let i = from;

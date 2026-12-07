@@ -34,9 +34,10 @@ function section(heading) {
 }
 
 const VERBS = new Set([...(/^Verbs \*\(read by the test\)\*: (.+)$/m.exec(DOC)?.[1] ?? "").matchAll(/`([a-z]+)`/g)].map((m) => m[1]));
-const REGISTER = new Map(
-  [...section("### Tool register").matchAll(/^\| `([a-z0-9_]+)` \| (0|1|2|3|never) \|/gm)].map((m) => [m[1], m[2] === "never" ? "never" : Number(m[2])]),
-);
+const REGISTER_ROWS = [...section("### Tool register").matchAll(/^\| `([a-z0-9_]+)` \| (0|1|2|3|never) \| (`[a-z]+`|—) \|/gm)];
+const REGISTER = new Map(REGISTER_ROWS.map((m) => [m[1], m[2] === "never" ? "never" : Number(m[2])]));
+/** The group a served tool is counted in (§ Budgets: per group). */
+const GROUP = new Map(REGISTER_ROWS.map((m) => [m[1], m[3].replaceAll("`", "")]));
 const PROTOCOLS = [...section("## Protocol versions").matchAll(/`(\d{4}-\d{2}-\d{2})`/g)].map((m) => m[1]);
 const budget = (label) => {
   const m = new RegExp(`^\\| ${label} \\| ≤ ([\\d,]+)`, "m").exec(section("## Budgets"));
@@ -57,6 +58,9 @@ function foreignProblems(name, value) {
   const walk = (v) => {
     if (Array.isArray(v)) return v.forEach(walk);
     if (!v || typeof v !== "object") return;
+    // A known free-text field that is not marked foreign (a switch request's outcome.detail: child command output) is held to the field cap.
+    if (v.outcome && typeof v.outcome === "object" && typeof v.outcome.detail === "string" && v.outcome.detail.length > FIELD_CHARS)
+      problems.push(`${name}: outcome.detail holds ${v.outcome.detail.length} characters unmarked, cap ${FIELD_CHARS}`);
     if (v.foreign === true) {
       if (typeof v.source !== "string" || typeof v.text !== "string" || typeof v.truncated !== "boolean") problems.push(`${name}: a foreign field needs source, text and truncated`);
       else {
@@ -75,6 +79,7 @@ function foreignProblems(name, value) {
 test("the contract page gives the test what it reads", () => {
   assert.ok(VERBS.size >= 10 && VERBS.has("get") && VERBS.has("decide"), [...VERBS].join(" "));
   assert.ok(REGISTER.size >= 8, [...REGISTER.keys()].join(" "));
+  for (const [name, tier] of REGISTER) if (tier !== "never") assert.notEqual(GROUP.get(name), "—", `register row ${name} names its group`);
   assert.ok([...REGISTER.values()].includes("never"));
   for (const name of REGISTER.keys()) assert.match(name, NAME, `register row ${name}`);
   assert.ok(PROTOCOLS.length >= 1, "no protocol version listed");
@@ -129,7 +134,9 @@ function audit(spawn) {
   facts.listBytes = listBytes;
   facts.instructionsBytes = Buffer.byteLength(hello.instructions ?? "");
   if (listBytes > MAX_LIST_BYTES) problems.push(`tools/list: ${listBytes} bytes, budget ${MAX_LIST_BYTES}`);
-  if (listed.length > MAX_TOOLS) problems.push(`tools/list: ${listed.length} tools in one group, budget ${MAX_TOOLS}`);
+  const perGroup = new Map();
+  for (const t of listed) perGroup.set(GROUP.get(t.name) ?? "(no group)", (perGroup.get(GROUP.get(t.name) ?? "(no group)") ?? 0) + 1);
+  for (const [g, n] of perGroup) if (n > MAX_TOOLS) problems.push(`tools/list: ${n} tools in group ${g}, budget ${MAX_TOOLS}`);
 
   for (const t of listed) {
     const name = String(t.name);
@@ -191,6 +198,8 @@ for (const [fault, expected] of [
   ["bad-name", /getLimits: not <area>_<verb>/],
   ["stray-stdout", /stdout carries a non-JSON-RPC line: fixture: booted/],
   ["foreign-uncapped", /link_status: a foreign field holds 5000 characters, cap 4000/],
+  ["too-many", /tools\/list: 13 tools in group link, budget 12/],
+  ["detail-uncapped", /link_status: outcome.detail holds 5000 characters unmarked, cap 4000/],
 ]) {
   test(`the check fails a planted fault: ${fault}`, () => {
     const problems = audit(fixture(fault));
@@ -221,7 +230,7 @@ for (const module of MODULES) {
   };
   const serve = (args) => (input) => spawnSync(process.execPath, [bin, "mcp", "serve", ...args], { env, input, encoding: "utf8", timeout: 30_000 });
   // Nexus's widest door (every group) over one seeded session whose title and answer exceed a field (§ Switches and cap).
-  const doors = module === "agent-nexus" ? [[], ["--groups", "link,sessions"]] : [[]];
+  const doors = module === "agent-nexus" ? [[], ["--groups", "link,sessions,catalog"]] : [[]];
   if (module === "agent-nexus") seedSession(env.AGENT_SWITCH_HOME);
 
   for (const args of doors) {
