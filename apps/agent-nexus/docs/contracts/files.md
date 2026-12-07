@@ -31,7 +31,7 @@ For the GUI: these change shapes or behaviour the first draft described.
 The contract between the file service (`src/files/`, CLI `src/commands/files.ts`)
 and its callers — first the GUI's tree panel. Roadmap:
 `agents/roadmaps/road-to-a-project-tree-that-keeps-its-references.md` (steps 1.1,
-1.4, 2.1–2.3; decisions R1, R3–R7). No model is called anywhere in it.
+1.4, 2.1–2.3, 3.1, 3.2; decisions R1, R3–R9). No model is called anywhere in it.
 
 ## Transport and roots
 
@@ -252,6 +252,102 @@ an item went, so there the journal keeps a pre-image (refused above 512 MB:
 bound to the identity the content was shown with (`stale` when it changed). No CLI
 command calls it yet; it is the base Phase 4's reference edits apply through.
 
+## Find usages (3.1, 3.2)
+
+`files usages --root DIR --path P [--root DIR…] [--members] [--limit N] [--deadline-ms N] [--json]`
+
+What refers to a file or folder, with no model and no write: the built-in text-and-manifest
+engine of R8 (`src/files/refs.ts`, `refs-php.ts`, `refs-ts.ts`; plan types `refs-types.ts`).
+Find usages in the tree calls it; so does safe delete before the trash confirmation (3.2).
+
+- The **first** `--root` holds `--path` (a file or a folder, checked as a read is: A1–A5;
+  the root itself is `root`, and so is a link that leads to the root; nothing there is
+  `missing`). Every `--root` is searched.
+- A `--path` that is a link (inside the root) is searched under the **link's own path**:
+  deleting or moving it breaks what names the link (`./alias`), not what names the file it
+  leads to. Only a PHP target's class identity (its declaration) is read through the link;
+  a link to a folder stands for the files below the folder it leads to, named under the link.
+- `usages` takes only `--root`, one `--path`, `--members`, `--limit`, `--deadline-ms`,
+  `--json`. A second `--path`, a word without an option, or another action's option
+  (`--to`, `--anyway`, `--include-ignored`, …) is a usage error (exit 1).
+- `--members`: also every member of the stored project(s) the first root belongs to
+  (`src/projects.ts` + `src/project-resolve.ts` `resolveFolder`; ambiguous → the members of
+  every matched project; no stored project → nothing added). A root is searched once (by
+  real path). A member that cannot be opened is listed in `roots` as `unreadable` and in
+  `unresolved` as `root-unreadable` — never an error for the whole call.
+- Read-only: no journal entry, no write, no network, no child process other than git's
+  file listing (the same listing as `search`: `.gitignore` respected, the skipped folders
+  above, other checkouts and links out of a root not followed). Credentials files are never
+  read — a config file's `extends` included; each one is listed as `file-skipped`. A file
+  over 2 MiB is `file-skipped`; a binary file is passed over. Every read is confined: after
+  the open, the file's folder must still resolve to itself inside its root and the path
+  must still name the very file opened (by identity); a file whose folder was swapped for a
+  link meanwhile is `file-skipped`, never read through.
+- Every text field that carries file content (`preview`, `text`, `reason` — a morph-map
+  alias, say) is masked when it holds a credential and cut to 400 characters.
+- Bounded: at most about twice `--limit` refs are held per class while scanning; the rest
+  are counted (`counts`, `truncated` stay exact). A deadline crossed while the last file
+  was read is still reported (`timedOut`, `complete: false`, a `deadline` entry).
+- Exit 0 whenever it ran (also with refs found); refusals as everywhere (exit 2).
+
+```ts
+{ schema: 1,
+  target: { root, path, kind: "file" | "dir", files: number /* target files searched for */, fqcns: string[] },
+  roots: { root, state: "searched" | "partial" | "unreadable", reason? }[],
+  refs: Ref[],        // exact, persisted, loose — sorted by class, root order, path, line, column
+  unresolved: Ref[],  // class "unresolved"
+  counts: { exact, loose, persisted, unresolved },  // everything found, also what the limit left out
+  truncated: number,  // found but not returned (limit default 2000, max 10000)
+  complete: boolean,  // every file of every root was looked at before the deadline (default 20 s)
+  timedOut: boolean, scannedFiles: number }
+
+Ref = { class: "exact" | "loose" | "persisted" | "unresolved", kind, root, path /* "" for a call-level entry */,
+  line?, column? /* 1-based */, preview? /* ≤ 400 chars, a credential line masked */, text? /* as written */,
+  target? /* the target file below its root */, via? /* ts-barrel: the barrel */, needsEdit: boolean, reason? }
+```
+
+`complete` never means "every usage was found": it says every file was looked at. The
+text output always ends with the unresolved count.
+
+| class | kind | what |
+|---|---|---|
+| exact | `php-use` | `use App\Models\Post;`, `… as P;`, `use App\Models\{Post, …};` |
+| exact | `php-fqcn` | a fully qualified name, or one qualified relative to the file's namespace (`new Models\Post`), in `new`, `::`, type hints (union, intersection and DNF `(A&B)|null` included), `extends`/`implements`, `instanceof`, `catch`, attributes, trait `use` |
+| exact | `php-same-namespace` | the short name in a file of the same namespace without an import (a move must add a `use`) |
+| exact | `php-name` | a short or aliased name that resolves through an import (`needsEdit: false`: the `use` line is the edit) or a qualified name whose first segment is imported |
+| exact | `php-phpdoc` | a name in `@param @return @var @throws @property* @method @mixin @see @uses @extends @implements @template-*` (generics, `Post[]`) |
+| persisted | `php-morph-map` | the class inside `Relation::morphMap([…])` / `enforceMorphMap([…])`, the receiver resolved through the file's imports to `Illuminate\Database\Eloquent\Relations\Relation` (`use … as R; R::morphMap` counts, `Other\Relation::morphMap` does not); `reason` names the alias stored in the database; `needsEdit: false` — stored data is shown, never edited |
+| loose | `php-class-string` | the FQCN in a PHP string (`'App\Models\Post'`, `"App\\Models\\Post"`), or in any non-PHP text file (Blade included) |
+| exact | `ts-import` `ts-reexport` `ts-require` `ts-dynamic-import` `ts-mock` | a specifier that resolves to a target file: `import … from`, `import x = require()`, `export … from` (the file is a barrel), `require()`, `import()` whose whole argument is one string literal, `vi.mock`/`jest.mock` |
+| loose | `ts-barrel` | an import of a barrel that re-exports a target (one level); `via` is the barrel |
+| loose | `path-string` | the target's path below its root (also without its extension) in any text file |
+| unresolved | `ts-unresolved-import` | `import()` of a literal joined with `+`, or of a template with `${…}`, whose fixed start reaches the target; a relative or `paths` specifier that resolves to no listed file and ends in the target's name |
+| unresolved | `php-dynamic-class` | a class name concatenated from a string that is any namespace prefix of a target (`'App\\' . $name`, `'App\\Models\\' . $name`) |
+| unresolved | `file-skipped` `root-unreadable` `deadline` `limit` | what was not looked at, and why (a folder target over 1000 files is `limit` too) |
+
+Engine rules. **PHP:** PSR-4 from every `composer.json` at the target's root and up to three
+folders below it (`autoload` and `autoload-dev`); a target's FQCNs are the class-likes it
+declares (the declaration wins), else its PSR-4 name. Names resolve as PHP does: fully
+qualified; qualified with an imported first segment; unqualified through an import; else
+the file's namespace — so the same short name in another namespace is not a reference.
+Class imports only (not `use function`/`use const`, not a closure's `use`). Comments other
+than docblocks are skipped; Blade files are text. **TS/JS** (`.ts .tsx .mts .cts .js .jsx .mjs
+.cjs .vue`): comments are skipped and a keyword inside a string is not an import; relative
+specifiers (`.js`→`.ts`, extensionless, `/index.*`), for an importer that is TypeScript
+(`.ts .tsx .mts .cts`) a `.js`/`.mjs`/`.cjs` specifier means the TS source first, as tsc reads
+it; and bare ones through the nearest `tsconfig.json`/`jsconfig.json` inside the importing
+root (JSON with comments and trailing commas, a local `extends` chain that stays inside that
+root, `paths` then `baseUrl`; an exact `paths` key beats a wildcard, and among wildcards the
+longest prefix wins), also into another root. A
+specifier resolves against the files the roots list, so no path outside them is ever
+looked at. **Folder target:** every listed file below it; references from inside the folder
+are left out (so are a file target's own lines).
+
+Not resolved (stated, not guessed): `import()`/`require()` of a variable; class names from
+container bindings, routes, config keys, serialized jobs and events; `new $var` without a
+namespace string; JS `exports` maps and package self-references; a folder target that git
+ignores is searched for only by its path; the per-file cut at 4096 characters a line.
+
 ## Error codes
 
 | Code | Meaning |
@@ -288,6 +384,7 @@ path; `TEXT1` for a relative path or name (the service checks them itself).
 |---|---|
 | `files-list` | `["files","list","--root",{"v":"PATH"},{"opt":["--path",{"v":"TEXT1"}]},{"opt":["--limit",{"v":"NUM"}]},{"opt":["--git"]},"--json"]` |
 | `files-read` | `["files","read","--root",{"v":"PATH"},"--path",{"v":"TEXT1"},{"opt":["--max-bytes",{"v":"NUM"}]},"--json"]` |
+| `files-usages` | `["files","usages","--root",{"v":"PATH"},"--path",{"v":"TEXT1"},{"opt":["--members"]},"--json"]` |
 | `files-search` | `["files","search","--root",{"v":"PATH"},"--query",{"v":"TEXT1"},"--mode",{"one":["name","text","regex"]},{"opt":["--path",{"v":"TEXT1"}]},{"opt":["--include-ignored"]},{"opt":["--case"]},{"opt":["--limit",{"v":"NUM"}]},"--json"]` |
 | `files-new` | `["files",{"one":["new-file","new-folder"]},"--root",{"v":"PATH"},"--path",{"v":"TEXT1"},{"opt":["--anyway"]},"--json"]` |
 | `files-duplicate` | `["files","duplicate","--root",{"v":"PATH"},"--path",{"v":"TEXT1"},{"opt":["--anyway"]},"--json"]` |
@@ -308,6 +405,6 @@ a move or delete is one item, one journal entry. The CLI accepts both. `files st
 ## Not here
 
 Watching folders (the GUI watches open folders; 0.3 measured ~2 KiB per watched
-folder), git status colours beyond `--git`, the viewer, reference search and plans
-(Phase 3+), `remote rpc` and MCP (a person's file change is not offered to a remote
+folder), git status colours beyond `--git`, the viewer, editing references (Phase 4:
+move and rename apply a plan only where R9's gate passed), `remote rpc` and MCP (a person's file change is not offered to a remote
 or an agent: the agent check of Phase 5 reads, it never writes).
