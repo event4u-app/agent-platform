@@ -13,6 +13,7 @@ import * as path from "node:path";
 import { configDir, die, listProfiles } from "../profiles.js";
 import { plan, realEnv } from "../open-in.js";
 import { readCap, writeCap, type Tier } from "../link/door.js";
+import { configJson, configText, hostConfig, parseConfigFlags } from "../link/host-config.js";
 import { mcpStatus, statusText } from "../link/status.js";
 import { logActivity } from "./shared.js";
 
@@ -121,6 +122,15 @@ function cmdMcpControl(sub: "status" | "cap", arg: string | undefined, flags: Re
 
 export function cmdMcp(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>): void {
   if (sub === "status" || sub === "cap") return cmdMcpControl(sub, arg, flags);
+  if (sub === "config") {
+    try {
+      const { host, switches } = parseConfigFlags(flags);
+      const c = hostConfig(host, switches);
+      return void console.log(flags.json ? configJson(c) : configText(c));
+    } catch (e) {
+      return die((e as Error).message);
+    }
+  }
   const all = readAll();
   if (sub === "open") {
     const a = all.find((x) => x.key === arg);
@@ -132,7 +142,7 @@ export function cmdMcp(sub: string | undefined, arg: string | undefined, flags: 
     if (!flags.json) console.log(`Revealed ${a.configFile}.`);
     return;
   }
-  if (sub) die("usage: agent-nexus mcp [--json] · mcp open <provider/account> · mcp serve · mcp status · mcp cap");
+  if (sub) die("usage: agent-nexus mcp [--json] · mcp open <provider/account> · mcp config --host claude|codex|cursor|ssh · mcp serve · mcp status · mcp cap");
   if (flags.json) return void console.log(JSON.stringify(all));
   for (const a of all) {
     console.log(`${a.key}  ${a.configFile}`);

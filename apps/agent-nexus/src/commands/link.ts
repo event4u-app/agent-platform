@@ -10,6 +10,8 @@ import { liveSessions } from "../api.js";
 import { profileFromConfigDir } from "../hooks.js";
 import { createMcpHandler, serveStdio } from "../link/mcp.js";
 import { appendAudit } from "../link/audit.js";
+import { actStartsFile } from "../link/act.js";
+import { hostedFolder, selfActRunner } from "../link/act-runner.js";
 import { parseDoor, readCap, type Door } from "../link/door.js";
 import { readSources } from "../link/read-sources.js";
 import { decideSwitch, describeRequest, readLimits, requestSwitch } from "../link/ops.js";
@@ -169,13 +171,13 @@ export function whoami(env: NodeJS.ProcessEnv = process.env, parentPid: number =
   return { account: null, session: null, source: "none" };
 }
 
-/** `agent-nexus mcp serve [--tier N] [--groups a,b] [--read-only] [--scope <path>]` — the stdio MCP server agent-config connects to. */
+/** `agent-nexus mcp serve [--tier N] [--groups a,b] [--read-only] [--scope <path>]` — the stdio MCP server agent-config connects to. `act` is never a default group. */
 export async function cmdMcpServe(flags: Record<string, string | boolean> = {}): Promise<void> {
   let door: Door;
   try {
     door = parseDoor(flags);
   } catch (e) {
-    die(`${(e as Error).message}\nusage: agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions,catalog] [--read-only] [--scope <folder>]`);
+    die(`${(e as Error).message}\nusage: agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions,catalog,act] [--read-only] [--scope <folder>]`);
   }
   await serveStdio(
     createMcpHandler({
@@ -184,6 +186,8 @@ export async function cmdMcpServe(flags: Record<string, string | boolean> = {}):
       audit: (line) => appendAudit(line),
       read: readSources,
       proposals: () => new ProposalStore(),
+      // The acting group (Phase 8): served only with --groups act; tier 2 stays in the folder the host started this server in.
+      act: { runner: selfActRunner, home: process.cwd(), startsFile: actStartsFile(ROOT), hosted: hostedFolder(ROOT) },
       mcpStatus: () => mcpStatus(),
       version: currentVersion(),
       enabled: readLinkAutoConnect,

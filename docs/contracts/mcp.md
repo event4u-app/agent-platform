@@ -33,7 +33,7 @@ A tool is named `<area>_<verb>`: lowercase ASCII, one underscore, matching
 `^[a-z][a-z0-9]*_[a-z][a-z0-9]*$`. The area is the thing the tool reads or
 acts on (`session`, `switch`, `limits`); the verb is what it does.
 
-Verbs *(read by the test)*: `get`, `list`, `find`, `read`, `status`, `whoami`, `plan`, `request`, `propose`, `decide`, `act`, `start`, `wait`, `send`, `answer`, `interrupt`, `end`.
+Verbs *(read by the test)*: `get`, `list`, `find`, `read`, `status`, `whoami`, `plan`, `request`, `propose`, `decide`, `act`, `start`, `wait`, `send`, `answer`, `interrupt`, `end`, `stop`.
 
 `status`, `whoami` and `plan` are not verbs in the strict sense. They stay
 because `link_status`, `session_whoami` and `ship_plan` are names other tools
@@ -100,7 +100,7 @@ yet: see Known deviations.
 
 ### Switches and cap (Agent Nexus)
 
-`agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions,catalog] [--read-only] [--scope <folder>]`
+`agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions,catalog,act] [--read-only] [--scope <folder>]`
 (steps 7.1, 7.2). The switches are chosen at registration and fixed for the
 server's life:
 
@@ -108,11 +108,19 @@ server's life:
   runs at tier 2: agent-config's link entry (`mcp serve`, link contract 1)
   counts as the per-setup choice of tier 2 for `switch_decide` (audit below,
   recommendation 2), so a server without switches offers exactly what it
-  offered before the switches existed. A new entry (step 9.1) names its tier.
+  offered before the switches existed. A new entry names its tier:
+  `agent-nexus mcp config --host claude|codex|cursor|ssh [--tier N] [--groups …]
+  [--scope <folder>] [--read-only] [--json]` (step 9.1) prints it for the host,
+  at tier 1 unless told otherwise (a private setup offers tiers 0 and 1), and
+  writes no file. `--host ssh` prints an `authorized_keys` line with a forced
+  command and the client's `ssh -i <key> -T <user@host>` entry (step 9.3).
 - **`--groups`** — `link` (the link contract's tools and `ship_plan`; the
-  default), `sessions` (the read group, step 7.3) and `catalog` (§ Catalog and
-  proposals, steps 7.4 and 7.5).
-- **`--read-only`** — only tools with `readOnlyHint: true`.
+  default), `sessions` (the read group, step 7.3), `catalog` (§ Catalog and
+  proposals, steps 7.4 and 7.5) and `act` (§ Acting tiers, Phase 8; never a
+  default). `act` is served beside at most one other group, so `tools/list`
+  stays inside its byte budget (§ Budgets); a second server serves the rest.
+- **`--read-only`** — only tools with `readOnlyHint: true`, and tier 0 at the
+  call: a read-only tool above tier 0 (`session_wait`) is refused too.
 - **`--scope <folder>`** — the read group sees only sessions whose folder lies
   inside it; a session with no known folder is outside. Both sides are compared
   by their real paths (links and junctions resolved; without case on Windows),
@@ -201,6 +209,55 @@ nobody answered in 24 hours expires and is never carried out. Store: Agent
 Nexus `<state folder>/mcp/proposals/<id>.json` (store `mcp-proposals`), pruned
 seven days after it was answered or expired.
 
+### Acting tiers (Agent Nexus, Phase 8)
+
+`--groups act` serves the acting tools: `session_start`, `session_send`,
+`session_wait`, `session_stop` (8.1, 8.2) and `nexus_act` (8.4). The group is
+never on by default; it is served only when the registration names it, and
+every call is still checked against `--tier` and the cap read on that call.
+
+**Threat model.** The caller is an untrusted process acting for someone who may
+not be the owner. What it could try, and what stops it:
+
+| Abuse | Control | Negative test (`tests/mcp-act.test.ts`) |
+|---|---|---|
+| Act on a session it did not start | Ownership is server-side: a start returns a random handle held in this server process's memory only; `send`/`wait`/`stop` by handle look it up there. A handle from another server, a guessed one, or one after a restart is unknown. A session key is the caller's own only when it equals `session_whoami` (derived from the environment and the parent process, never from an argument); any other key needs tier 3. A child's next turn needs the tier its start needed, and is refused when its session now records a folder that tier does not reach, or none. | a session not started by this server is refused at tier 2; a child's next turn is refused when its session now records a folder outside, or none |
+| Escape the scope (`..`, a link, a junction, case on Windows) | `inScope` compares real paths (`realpathSync.native` of the path as given, so `link/..` is where the file system walks it, never collapsed by name first; case-folded on Windows). A start resolves its folder once and judges the tier and spawns the child with that same path. A session's folder is the host registry's when it hosts the session (where `host end` and `compact` act), else its transcript's. Tier 3 acts only with `--scope` set (no scope: refused) and only on a folder or session inside it; tier 2 also stays inside `--scope` when one is set. | tier 3 outside the scope through a symlink is refused; `link/..` leading outside is tier 3; stop and compact judge a hosted session by the host registry's folder |
+| Keep acting after the cap is lowered | The cap is read on every `tools/call`, `wait` and `stop` included; `session_wait` reads it again before it answers and refuses when it fell during the wait. | cap lowered → every acting tool refused |
+| Replay or collide an idempotency key | A key is hashed with the caller's `clientInfo.name` (`mcp-starts`, salted SHA-256, never the key or the prompt). The same key inside 24 hours answers its first start and starts nothing; a replay answers `accepted`/`started`/`failed`, or `unknown` when this server holds no handle for an unsettled row. A replay in another server returns the session key but no handle: it grants no ownership. A row is bound to the registration that wrote it (its tier, `--read-only`, scope and folder); under another registration a replay answers `unknown` without the session key. A record that exists but cannot be read refuses the start (never read as empty); a record whose lock is held answers busy within 250 ms instead of blocking the server; a key is remembered in memory for the same 24 hours, no longer. | the same key starts once; another registration answers unknown without the session; an unreadable record refuses the start; a held lock answers busy at once |
+| Have its text count as the owner's | Every turn it starts or sends is labelled `input: {mode:"mcp", seen:false}`: a headless start through `AGENT_NEXUS_TURN_INPUT=mcp` (the `json` result carries it as `input`, and `session_wait` passes it on), a chat through its inbox. A hosted terminal takes keystrokes, which carry no label, so `session_send` refuses a hosted session (the label-only route). | MCP-sent text carries the `mcp` label; hosted send refused |
+| Answer an approval | No acting tool takes an approval id; headless starts deny every approval (S-D4); `nexus_act`'s table holds no approval, account, settings, uninstall, mail or handover verb, looked up by exact name. | no tool answers an approval; every never verb refused at tiers 0–3 |
+| Widen a mode | A start runs `run -p` in the tool's default permission mode; no argument reaches a mode, model or flag. | the start argv carries no mode flag |
+| Exhaust the machine | At most 4 running children and 32 handles per server; a prompt or text is at most 4,000 characters without control characters; `session_wait` waits at most 5 s, with one end listener per child (a waiter that times out removes itself); a child's output is read up to 1 MiB. `session_stop` ends the child's whole process tree (its own process group on POSIX, SIGKILL after 3 s; `taskkill /T /F` on Windows), and its slot is free only once that tree has exited. | wait is bounded; a fifth running start is refused; a stopped child holds its slot until it exits; a stop ends the provider process too; short waits add no listener |
+| Exfiltrate through the answer | The answer, denied tools and failure reason of a turn leave as foreign fields (masked, at most 4,000 characters each, 16 KiB per answer). | wait marks the answer foreign |
+| Hide what it did | One audit line per call (the tool, never its arguments or answer; `nexus_act` is logged as `nexus_act`). | — |
+
+A tier is not a sandbox: an agent with a shell can call the CLI directly. The
+acting group bounds what the door offers.
+
+**Tier 2: own scope.** `session_start` runs one headless turn (`run -p -
+--output-format json`, the prompt on stdin) in a folder inside the server's own
+folder (the folder the host started it in; none when that is a filesystem root
+or the home folder) on the caller's own account (or the folder rule when it is
+unknown). It answers within 2 seconds with `{ handle, start, session, reason }`,
+`start` one of S-D8's four words (session.md § Start idempotency). It needs
+`idempotency_key`. `session_send` gives a finished child its next turn (`run -p
+- -r <session>`), or queues text for the caller's own session through its chat
+inbox. `session_wait` answers a child's state and, once its turn ended, the
+result (S-D12: no stream; at most 5 s). `session_stop` ends a running child, or
+ends the caller's own hosted session (`host end --yes`).
+
+**Tier 3: everywhere in the scope.** A start in any folder inside `--scope`, a
+start on another account, a send to or a stop of any session whose folder lies
+inside `--scope`. Without `--scope`, tier-3 calls are refused.
+
+**`nexus_act` (8.4).** Calls one acting verb by its exact name with
+`{ session }`: `session_compact` (`compact <session>`; tier 2 on the caller's
+own session, else 3), `session_pin`, `session_unpin`, `session_archive`,
+`session_unarchive` (`sessions … <session>`; tier 3). Its table is fixed in
+code; no never-class verb is in it, and a name is matched exactly (no case
+folding, no trimming). It carries the annotations of its strongest verb.
+
 ### Tool register *(read by the test)*
 
 Every tool a product server offers has a row; a served tool without a row, or a
@@ -225,6 +282,11 @@ counted in for the 12-tool budget (§ Budgets).
 | `nexus_read` | 0 | `catalog` | nexus | catalog (7.4): calls one read verb by its exact name; reaches no writing tool |
 | `nexus_propose` | 1 | `catalog` | nexus | proposals (7.5): records a start or a message the person accepts or declines; moves nothing |
 | `proposal_get` | 0 | `catalog` | nexus | proposals (7.5): the receipt |
+| `session_start` | 2 | `act` | nexus | acting (8.1, 8.2): one headless turn; a handle, S-D8's four words; tier 3 outside the server's folder or on another account |
+| `session_send` | 2 | `act` | nexus | acting (8.1, 8.2): a child's next turn or a chat's inbox, labelled `mcp`; never a hosted terminal |
+| `session_wait` | 2 | `act` | nexus | acting (8.1): a child's state and result, at most 5 s; text foreign |
+| `session_stop` | 2 | `act` | nexus | acting (8.1, 8.2): ends a child or a hosted session |
+| `nexus_act` | 3 | `act` | nexus | acting catalog (8.4): one verb of a fixed table by exact name; tier 2 for the caller's own session |
 | `projects_list` | 0 | `sessions` | nexus | projects 3.5: behind the catalog only (`nexus_read`), not a main tool; members' paths, nothing outside them |
 | `approval_answer` | never | — | — | answering an agent's permission prompt |
 | `account_add` | never | — | — | accounts |
@@ -291,14 +353,39 @@ and the 16 KiB per answer.
 
 | Budget | Limit | Today |
 |---|---|---|
-| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4, catalog 4; Switch 7 (one group) |
-| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 9,952 (`--groups link,sessions,catalog`); Switch 4,419 bytes |
-| `initialize` instructions | ≤ 1,024 bytes | Nexus 505 (no switches), 809 (every group); Switch 508 bytes |
+| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4, catalog 4, act 5; Switch 7 (one group) |
+| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 9,952 (`--groups link,sessions,catalog`), 8,840 (`--groups link,act`); Switch 4,419 bytes |
+| `initialize` instructions | ≤ 1,024 bytes | Nexus 505 (no switches), 809 (`link,sessions,catalog`), 650 (`link,act`); Switch 508 bytes |
 
-The test asks Nexus once with no switches and once with every group: each
-group of the widest door counts against the 12 (by the register's Group
-column) and its whole `tools/list` against the bytes. The token figures are bytes ÷ 4; step 6.4 replaces them
-with agent-config's measuring method per host class.
+The test asks Nexus with no switches and with each of the widest doors `mcp
+serve` accepts (`link,sessions,catalog` and `link,act`; with every group the
+list would be 13,495 bytes, which is why `act` takes at most one neighbour):
+each group counts against the 12 (by the register's Group column) and each
+door's whole `tools/list` against the bytes.
+
+**Standing cost, measured (step 6.4, 2026-12-07).** agent-config's method: the
+whole `tools/list` result as JSON, characters ÷ 4 as tokens, descriptions
+apart. The rows are in `docs/evidence/mcp-standing-cost-nexus.jsonl`;
+`apps/agent-nexus/tests/mcp-standing-cost.test.ts` recomputes the default door
+and every group in `GROUPS` and fails on drift, so a group added later is
+measured against the table above before it ships.
+
+| Door | Tools | Descriptions (chars ≈ tokens) | `tools/list` (bytes ≈ tokens) | `initialize` instructions |
+|---|---|---|---|---|
+| Nexus, no switches (group `link`) | 8 | 2,113 ≈ 528 | 5,297 ≈ 1,322 | 505 bytes |
+| Nexus, group `sessions` | 4 | 802 ≈ 201 | 2,521 ≈ 630 | 635 bytes |
+| Nexus, group `catalog` | 4 | 416 ≈ 104 | 2,156 ≈ 539 | 679 bytes |
+| Nexus, group `act` | 5 | 1,152 ≈ 288 | 3,554 ≈ 888 | 650 bytes |
+| Nexus, every group but `act` | 16 | 3,331 ≈ 833 | 9,952 ≈ 2,486 | 809 bytes |
+| Nexus, `link,act` | 13 | 3,265 ≈ 816 | 8,840 ≈ 2,208 | 650 bytes |
+| Switch (one group) | 7 | 1,638 ≈ 410 | 4,419 ≈ 1,103 | 508 bytes |
+
+The Switch row is read from its built CLI and held to the byte budget by the
+conformance test, not by the drift test. The figures are the upfront cost on a
+host that loads tool definitions eagerly; Claude Code defers them (Tool Search)
+only above about 10 % of the context window, which no row here comes near. Which
+class each of the owner's hosts is in is pending step 0.2's host matrix, and
+nothing here assumes it.
 
 ## Protocol versions *(read by the test)*
 
@@ -321,8 +408,9 @@ for an unknown requested version), `tools/list`, every name against the name
 rule and the verb list, all four annotations present and consistent with the
 register's tier, no `never` tool served, the answer shape of every tier-0
 tool, every foreign field in those answers, stdout carrying only JSON-RPC, no
-network connection, and the budgets. Nexus is asked twice: without switches
-and with `--groups link,sessions,catalog`, over a state folder holding one seeded
+network connection, and the budgets. Nexus is asked three times: without switches,
+with `--groups link,sessions,catalog` and with `--groups link,act` (its list
+only: no acting tool is called, no agent starts), over a state folder holding one seeded
 session whose title and answer are longer than a field may hold, and a
 `projects.json` with one live and one archived project: `projects_list`
 through `nexus_read` names only the live project's member paths, and under

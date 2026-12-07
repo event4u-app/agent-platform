@@ -3,3 +3,6 @@
 // (roadmap road-to-one-session-behind-every-door.md, S-D6, steps 3.0 and 3.1).
 export * from './ref.js';
 export * from './preflight.js';
+export * from './list.js';
+export * from './works.js';
+export * from './act.js';

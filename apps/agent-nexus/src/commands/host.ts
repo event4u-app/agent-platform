@@ -30,6 +30,7 @@ import { promptArgs } from "../swarm-plan.js";
 import { hasClaudeTranscript, resumeArgs } from "./view.js";
 import { ceilingHere, codexConfigMode, startModeArgs } from "../start-mode.js";
 import { settingsDefaultMode } from "../bridge/permission-mode.js";
+import { endRefusal } from "../vendor/agent-core/index.js";
 import { resolveStart, startReach } from "../project-resolve.js";
 import { ProjectError, readProjects, type Project } from "../projects.js";
 
@@ -234,7 +235,8 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
     }
     if (action === "end") {
       if (!arg) die("usage: agent-nexus host end <session> [--yes]");
-      if (!host.list().some((s) => s.key === arg)) die(`no hosted session ${arg}`);
+      const refused = endRefusal(arg, host.list().map((s) => s.key));
+      if (refused) die(refused);
       if (!flags.yes && !(await confirm(`End ${arg}? The program in it stops; its transcript stays. [y/N] `))) {
         console.log("Not ended.");
         return;
