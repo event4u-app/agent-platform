@@ -109,6 +109,13 @@ test("list reads `sessions --json`, keys each row, and reports rows it cannot re
   ]);
 });
 
+test("list takes a per-account row limit as --recent, after the provider, and nothing changes without it", async () => {
+  const runner = replayRunner({ runs: { "sessions --provider codex --recent 500 --json": { stdout: "[]" }, "sessions --recent 500 --json": { stdout: "[]" } } });
+  const client = createClient({ runner });
+  assert.equal((await client.list({ provider: "codex", limit: 500 })).ok, true);
+  assert.equal((await client.list({ limit: 500 })).ok, true);
+});
+
 test("a failed or non-JSON Nexus answer is an error with what Nexus said", async () => {
   const runner = replayRunner({ runs: { "sessions --json": { stdout: "not json" }, "timeline nope --json": { code: 1, stderr: "agent-nexus: no Claude or Codex session nope\n" } } });
   const client = createClient({ runner });
