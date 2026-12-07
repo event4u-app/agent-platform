@@ -124,7 +124,10 @@ test("an outside answer allows once or denies with its reason; it never sets alw
   // A planted request asking for "always" gets allow-once at most.
   fs.writeFileSync(path.join(dir, `${"ef".repeat(16)}.json`), JSON.stringify({ kind: "answer", approvalId: "a2", decision: "allow", always: true, source: "cli", at: new Date().toISOString() }));
   drainInbox(r, KEY, apply);
-  assert.deepEqual(sent, [{ cmd: "approve", id: "a1" }, { cmd: "approve", id: "a2" }]);
+  // Both files can carry the same mtime, and two answers to different approvals
+  // have no order between them: compare the set.
+  const byId = (a: BridgeSend, b: BridgeSend) => String("id" in a ? a.id : "").localeCompare(String("id" in b ? b.id : ""));
+  assert.deepEqual([...sent].sort(byId), [{ cmd: "approve", id: "a1" }, { cmd: "approve", id: "a2" }]);
   open = ["a3"];
   sent.length = 0;
   const n = submitAnswer(r, KEY, { approvalId: "a3", decision: "deny", source: "cli", reason: "use the staging database" });

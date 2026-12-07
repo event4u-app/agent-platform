@@ -127,22 +127,22 @@ recognition, O10 amended. This file checks only that they landed.
 
 ## Phase 3 — Handover to AC (arrival on AC's roadmaps)
 
-- **3.1 Visit contract:** a browser spec plus header: area (routes), `writes`,
+- [ ] **3.1 Visit contract:** a browser spec plus header: area (routes), `writes`,
   hosts needed, stubs, test users by reference.
-- **3.2 Command** "N visitors on <url or area>": find or write the visit, show
+- [ ] **3.2 Command** "N visitors on <url or area>": find or write the visit, show
   it (CD11), compute `Load`, ask through the gate, start the runner with host
   blocking and stop conditions, run twice.
-- **3.3 Report** per CD9, ranked; per finding step, route, measures, failed or
+- [ ] **3.3 Report** per CD9, ranked; per finding step, route, measures, failed or
   slow requests, a pointer from `performance-analysis`; a line per kind of
   evidence: read or not read.
-- **3.4 Skill** carrying the method (closed and open crowd, think time, what a
+- [ ] **3.4 Skill** carrying the method (closed and open crowd, think time, what a
   local run proves, what a stop means), as an extension of an existing skill
   unless a growth claim is recorded.
-- **3.5 Hook side:** the gate's seam for runner command lines (after 0.6).
-- **3.6 Shared-record visits** (merged): several test users on the same
+- [ ] **3.5 Hook side:** the gate's seam for runner command lines (after 0.6).
+- [ ] **3.6 Shared-record visits** (merged): several test users on the same
   records; invariants (no lost update, no duplicate, no cross-tenant read)
   declared before the run and checked by code after it.
-- **3.7 Comparison** against a baseline only with the same CD14 hash; a fix
+- [ ] **3.7 Comparison** against a baseline only with the same CD14 hash; a fix
   loop may change code, never the visit, size, conditions or evaluator.
 
 ## Phase 4 — Explorers (owned with the swarm roadmap of the same round)

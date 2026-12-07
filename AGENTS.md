@@ -72,8 +72,32 @@ node scripts/link-crypto.mjs decrypt --value '<token>'
 The key is `secrets.link_encryption_key`, read from the gitignored
 `.agent-settings.yml` of the project, then `~/.event4u/agent-config/agent-settings.yml`
 (no leading dot), then `EVENT4U_LINK_KEY`. The script runs on plain Node and
-reads and writes the same tokens as agent-config's `link_crypto.ts`, which needs
-`tsx` and does not run from this root.
+reads and writes the same tokens as agent-config's `link_crypto.ts`
+(`node scripts/ac-run.mjs link-crypto …` runs that one; a test keeps both in step).
+
+## Roadmaps and repository tooling
+
+Every roadmap root has its own dashboard, `agents/roadmaps-progress.md`
+(gitignored): the platform root, `apps/agent-nexus`, `apps/agent-switch` and
+`apps/agent-config`.
+
+- **Dashboards:** `pnpm roadmap:progress` writes them (`--repo <dir>` for one
+  root, `--all` for every root including agent-config's), `pnpm roadmap:watch`
+  keeps them current, `--check` exits 1 on a stale one. Claude Code refreshes
+  them on its own through the tracked `.claude/settings.json` hooks.
+- **Never run the global `agent-config roadmap:progress` here.** It always
+  archives, and at this root `agents/roadmaps/*/` is gitignored, so archiving
+  untracks a finished roadmap. The root's front door refuses `--archive`.
+- **Structure:** `pnpm roadmap:check` runs agent-config's trackability and
+  blocker checks over the platform, Nexus and Switch roadmaps; `pnpm roadmap:ci`
+  is what CI runs for the dashboards.
+- **agent-config is edited in agent-config's repository** until cutover 6.2;
+  its files arrive here by catch-up. Never edit `apps/agent-config/` from here.
+- **agent-config's tools run through `node scripts/ac-run.mjs <entry>`**, on
+  plain Node (>= 22.18, built-in type stripping) with no `tsx`. Root scripts
+  import agent-config modules only with `loadAc()` from that file, and only the
+  files on its allowlist; `tests/ac-tooling.test.mjs` checks their import
+  closure.
 
 ## Git
 

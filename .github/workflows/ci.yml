@@ -50,18 +50,30 @@ jobs:
           esac
 
   platform:
-    name: platform scripts (${{ matrix.os }})
+    name: platform scripts (${{ matrix.os }}${{ matrix.node && format(' · node {0}', matrix.node) || '' }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        # Only include entries, so the 22.18 leg is a job of its own.
+        include:
+          - os: macos-latest
+          - os: ubuntu-latest
+          # The root's engines floor: the first 22.x with type stripping (ac-run).
+          - os: ubuntu-latest
+            node: "22.18"
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
+        if: ${{ !matrix.node }}
         with:
           node-version-file: .node-version
+          cache: pnpm
+      - uses: actions/setup-node@v4
+        if: ${{ matrix.node }}
+        with:
+          node-version: ${{ matrix.node }}
           cache: pnpm
       # The workflow tests parse YAML (the yaml package of the root workspace).
       - name: Install the workspace
@@ -70,6 +82,10 @@ jobs:
       - run: node scripts/check-identity.mjs
       - run: node scripts/check-boundaries.mjs
       - run: node scripts/check-stores.mjs
+      # Roadmaps of every root (platform, apps/*): dashboards current, structure valid.
+      - run: node scripts/roadmap-progress.mjs --ci --all
+      - run: node scripts/check-roadmaps.mjs
+      - run: node scripts/check-sources.mjs
 
   switch:
     needs: changes

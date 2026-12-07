@@ -18,8 +18,8 @@ tree_pin: 08f5f49c7
 > **Second source:** `agents/tmp.old/inbox-2026-12-c/` (owner transcript of
 > 2026-12-02 with a three-step revision set and two further plans; `chat.txt`
 > citations from 368 on and `chat-b.md` citations refer to this round).
-> Owner: research "Ruflo, Graphify, Obsidian, Second Brain … Hermes Agent,
-> Augmentcode" and "was können wir lernen, nutzen und adaptieren?"
+> Owner: research "[six named memory and agent tools¹]" and "was können wir
+> lernen, nutzen und adaptieren?"
 > (chat.txt:368-370); "Mitarbeiter A darf nicht die Passwörter/Tokens von
 > Mitarbeiter B haben oder seine privaten Nachrichten lesen können"; "strikte
 > Trennungen zwischen privatem, Projekt-, Produkt- & Teamwissen";
@@ -27,6 +27,9 @@ tree_pin: 08f5f49c7
 > gelangen" (chat.txt:1077); "Ok, aber Space hat wissen zu Projekten? Es
 > verbessert das Team? AC geht ohne Space, aber Nexus ist besser wenn man
 > beides hat, Space und AC?" (chat-b.md:189).
+>
+> ¹ `ENC1:JZM1+aGmgLE+h6o6NBx6c73CcYYZ/QupHfD1O39XJzI/1IBspDqc0xNBWCn+LcEycxkeMO+gsatW+Bf867gXI8Gy4IvSnRjdW6+cy00rumW10oXWdT3lfMnN2Eq7+83frT6OGc7x+9wrhM4oeptP/9wC03gN19lwschuvgVPTwmUCUuHkg==`
+> — read with `node scripts/link-crypto.mjs decrypt --value '<token>'`.
 >
 > **Pins:** `event4u-app/agent-platform` `main@8b75cc0b1`; claims re-read in
 > the working tree at `3fb5e47b3` (a descendant). `PL:` prefixes `file:line`

@@ -6,7 +6,7 @@ would break that promise, so it is out of scope permanently, not merely
 unscheduled. Each entry names the concrete alternative this ecosystem
 offers instead.
 
-## No prompt compression (Caveman-class rewriting)
+## No prompt compression (filler-stripping rewriters¹)
 
 Heuristically stripping "filler" from prompts in the transport path can
 delete meaning-bearing hedges and qualifiers, and it competes with doing
@@ -14,6 +14,9 @@ token economy at the source. **Instead:** [agent-config](https://github.com/even
 manages what agents load per request (thin, deterministic, verifiable),
 and [rtk](https://github.com/rtk-ai/rtk) (third-party, Apache-2.0)
 filters *tool output* — not prompts — where you opt in.
+
+¹ The class is named after one such tool: `ENC1:pQyZX4Q5N/ZEy303AeLzMH1cOl2kOkvdtVPrxVZlkrruqfqFSs7JxQS4InQuB5rHbSAU91EdRQdehuWlhakQN2Fe9QngwrQ=`
+— read with `node scripts/link-crypto.mjs decrypt --value '<token>'`.
 
 ## No MITM proxy, no TLS interception
 

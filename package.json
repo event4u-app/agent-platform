@@ -6,14 +6,20 @@
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "engines": {
-    "node": ">=22.17"
+    "node": ">=22.18"
   },
   "scripts": {
     "build": "pnpm --filter \"./apps/*\" --filter \"./packages/*\" --if-present run build",
     "build:all": "nx run-many -t build",
     "test": "node --test tests/*.test.mjs && node scripts/test-isolated.mjs -- pnpm --filter \"./apps/*\" --filter \"./packages/*\" --workspace-concurrency=1 --if-present run test",
     "test:contract": "node scripts/test-isolated.mjs -- node --test tests/contract/agent-config-link.test.mjs tests/contract/approved-move.test.mjs tests/contract/one-writer.test.mjs tests/contract/replace-roundtrip.test.mjs tests/contract/privacy-profiles.test.mjs tests/contract/privacy-session-text.test.mjs tests/contract/privacy-two-person.test.mjs tests/contract/worktree-inventory.test.mjs tests/contract/mcp-conformance.test.mjs",
-    "nx:graph": "node scripts/nx-graph.mjs --write"
+    "nx:graph": "node scripts/nx-graph.mjs --write",
+    "roadmap:progress": "node scripts/roadmap-progress.mjs",
+    "roadmap:ci": "node scripts/roadmap-progress.mjs --ci --all",
+    "roadmap:watch": "node scripts/roadmap-progress.mjs --watch",
+    "roadmap:check": "node scripts/check-roadmaps.mjs",
+    "sources:check": "node scripts/check-sources.mjs",
+    "secrets:check": "node scripts/check-secrets.mjs"
   },
   "devDependencies": {
     "nx": "24.1.0",

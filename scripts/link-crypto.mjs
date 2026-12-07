@@ -2,8 +2,8 @@
 // Keeps the link to an external source out of the tracked tree: the link is
 // stored as an ENC1 token that only the key holder can read. Same scheme and
 // token format as apps/agent-config/src/scripts/_lib/link_crypto.ts, so either
-// side reads what the other wrote; this copy runs on plain Node with no install,
-// where that one needs tsx from agent-config's own dependencies.
+// side reads what the other wrote (tests/ac-tooling.test.mjs checks both ways);
+// this copy is self-contained, so it runs without scripts/ac-run.mjs.
 //
 // The key is secrets.link_encryption_key in a gitignored .agent-settings.yml:
 // the project's first, then ~/.event4u/agent-config/agent-settings.yml (legacy

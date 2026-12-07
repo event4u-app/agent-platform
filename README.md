@@ -30,6 +30,7 @@ pnpm test            # platform checks, then both modules in an isolated home
 pnpm run test:contract
 pnpm run build:all   # every Nx project: CLIs, GUIs, docs, relay
 pnpm run nx:graph    # after changing a project.json: rewrite the graph snapshot
+pnpm roadmap:progress # roadmap dashboards for every roadmap root (see AGENTS.md)
 ```
 
 Nx only runs tasks here: each product part has a `project.json` whose targets

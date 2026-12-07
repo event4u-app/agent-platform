@@ -65,10 +65,10 @@ test("node comes from .node-version, except the test matrix of 22.17 and 24", ()
   assert.match(matrix, /\n {8}node: \["22\.17", "24"\]\n/);
 });
 
-test("root and Nexus require node 22.17; Switch keeps 20 until its bridge release", () => {
+test("root requires node 22.18 (type stripping), Nexus 22.17; Switch keeps 20 until its bridge release", () => {
   const ROOT = path.join(DIR, "..", "..");
   const engines = (p) => JSON.parse(fs.readFileSync(path.join(ROOT, p), "utf8")).engines.node;
-  assert.equal(engines("package.json"), ">=22.17");
+  assert.equal(engines("package.json"), ">=22.18");
   assert.equal(engines("apps/agent-nexus/package.json"), ">=22.17");
   assert.equal(engines("apps/agent-switch/package.json"), ">=20");
 });

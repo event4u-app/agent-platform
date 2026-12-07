@@ -209,14 +209,14 @@ MCP server (`NX:src/link/mcp.ts:6-9`), "unknown counts as production" (harness D
 
 ## Phase 6 — Handover to AC (filed as an arrival on AC's parked plan)
 
-- **6.1** Hook-side mapping of tool families to class and taint (after 0.6).
-- **6.2** The parked resolver takes an adapter's profile from the agent seat
+- [ ] **6.1** Hook-side mapping of tool families to class and taint (after 0.6).
+- [ ] **6.2** The parked resolver takes an adapter's profile from the agent seat
   when Nexus is present, and the public leg when not.
-- **6.3** `browserReach` and the two `browsers.ts` (B8) under the platform's R5.
-- **6.4** The seat ladder (BD13) as one section in `mcp-tool-use`.
-- **6.5** No copied browser tool tables in skills: name tool classes; a lint
+- [ ] **6.3** `browserReach` and the two `browsers.ts` (B8) under the platform's R5.
+- [ ] **6.4** The seat ladder (BD13) as one section in `mcp-tool-use`.
+- [ ] **6.5** No copied browser tool tables in skills: name tool classes; a lint
   row fails a `browser_*` table under `src/skills/**`.
-- **6.6** Re-read the boundary citations in `uiRender.ts:9` and `uiAudit.ts:10`
+- [ ] **6.6** Re-read the boundary citations in `uiRender.ts:9` and `uiAudit.ts:10`
   against the current class table; correct or restate.
 
 ## Acceptance criteria
