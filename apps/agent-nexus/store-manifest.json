@@ -1458,7 +1458,7 @@
       "name": "bridge-inbox",
       "path": ".agent-switch/bridge/inbox/<sha>/<nonce>.json",
       "root": "home",
-      "format": "json (+ .ack)",
+      "format": "json (+ .taken while a bridge applies it, + .ack)",
       "writer": [
         "src/bridge/inbox.ts"
       ],
@@ -1472,10 +1472,35 @@
       "status": "active",
       "guard": "secret-guard",
       "markers": [
-        ".ack"
+        ".ack",
+        ".taken"
       ],
       "session_text": true,
-      "note": "Session 3.2: kinds answer (allow once or deny, optional reason) and message (text for the next turn, delivered between turns); expire at 120 s and are never delivered late; message text and reasons pass refuseSecrets. Commands reach it only through inbox.ts (send.ts: submitMessage, withdrawRequest; remote.ts: withdrawRequest)."
+      "note": "Session 3.2: kinds answer (allow once or deny, optional reason) and message (text for the next turn, delivered between turns); expire at 120 s and are never delivered late; a bridge claims an item by renaming it to .taken before applying, so a withdraw succeeds only on an unclaimed item; message text and reasons pass refuseSecrets. Commands reach it only through inbox.ts (send.ts: submitMessage, withdrawRequest; remote.ts: withdrawRequest)."
+    },
+    {
+      "name": "headless-starts",
+      "path": ".agent-switch/headless/starts.json",
+      "root": "home",
+      "format": "json: one entry per idempotency key (SHA-256 of the key, the session key it started, status, ISO time)",
+      "writer": [
+        "src/commands/headless.ts"
+      ],
+      "readers": [
+        "src/commands/headless.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "pruned on every start past the idempotency window (src/headless.ts pruneStarts); uninstall --force removes the whole root",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "holds only a key hash, a session id, a status word and a timestamp; the idempotency key itself and the prompt are never written"
+      },
+      "markers": [
+        "starts.json"
+      ],
+      "note": "Doors 4.4 (S-D8): a repeated `run -p --idempotency-key K` inside the window answers with its first start instead of starting a second session. Writes run under withFileLockSync and an atomic rename."
     },
     {
       "name": "attachments",
@@ -3298,6 +3323,31 @@
         "mcp.json"
       ],
       "note": "MCP 7.2: { v:1, cap:0-3 }; read on every MCP request; absent = no cap, unreadable = cap 0. Only writer is agent-nexus mcp cap; no MCP tool writes it (never class)."
+    },
+    {
+      "name": "mcp-proposals",
+      "path": ".agent-switch/mcp/proposals/<id>.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/link/proposals.ts"
+      ],
+      "readers": [
+        "src/link/proposals.ts",
+        "src/link/catalog.ts",
+        "src/commands/needs.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "answered or expired proposals older than 7 days are pruned after each decision (ProposalStore.prune from decideProposal); uninstall --force removes the whole root",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "session_text": true,
+      "markers": [
+        "proposals"
+      ],
+      "note": "MCP 7.5: one file per proposal (origin mcp, clientInfo.name, start cwd/account/prompt or message session/text, state, decision, outcome). Text refused at intake on a credential (refuseSecrets), at most 4,000 characters; written whole through cleanJson under the proposals lock; expiry computed on read, never written by an MCP read."
     }
   ]
 }
