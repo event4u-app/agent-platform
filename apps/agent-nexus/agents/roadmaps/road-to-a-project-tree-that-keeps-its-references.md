@@ -86,7 +86,7 @@ the agent never writes.
 |---|---|---|
 | R1 | **Members at the root.** The tree's roots are the project's members, main first, then the project's order; a plain folder member is a root too. A repository in no project shows as a one-root tree. | owner `chat.txt:11` |
 | R2 | **The tree names its checkout scope.** From a session it shows that session's reached checkouts (its trees); from the project page the main checkouts. A chip says which. Selecting a file never changes the scope; an open confirmation keeps its target. | trees are the base (ADR-012), so "the project's files" is ambiguous |
-| R3 | **One file service, two transports.** `files list|stat|read|search` as CLI commands with `--json`, or narrow Tauri commands, whichever 0.3 measures faster; one contract either way. File references carry checkout plus relative path, never a bare path from the renderer. Listing is lazy and bounded per call; open folders are watched, a refresh reconciles what a watcher missed. | F1; no renderer file-system access |
+| R3 | **One file service, two transports.** `files list|stat|read|search` as CLI commands with `--json`, or narrow Tauri commands, whichever 0.3 measures faster; one contract either way. **Chosen in 0.3: the CLI** (contract `NX:docs/contracts/files.md`). File references carry checkout plus relative path, never a bare path from the renderer. Listing is lazy and bounded per call; open folders are watched, a refresh reconciles what a watcher missed. | F1; no renderer file-system access |
 | R4 | **Paths are checked resolved.** Every operation resolves links and refuses a target outside the member's checkout, inside `.git`, inside another tree's folder, or the checkout root itself. | F2 |
 | R5 | **A person's file change respects running turns.** A move or delete in a checkout where a turn runs waits for the turn's end or asks, naming the session. | F4 |
 | R6 | **A move is a native rename; Git's index is not touched.** Same volume: rename without overwrite; case-only: two steps through a unique temporary name. Across volumes or repositories: copy, verify, then delete the source, said so in the preview, history stays behind. Delete goes to the system trash. "Stage this move" is a separate action in Changes. | `git mv` stages; v6 Loop 5 |
@@ -112,43 +112,111 @@ the agent never writes.
 - [ ] **0.2 PhpStorm's MCP server:** reachable from Nexus; does `rename_refactoring` reach a
       second attached project; is there a preview mode.
       verify: one row in the capability map.
-- [ ] **0.3 Cost of a tree:** time per listing through the CLI and through a Tauri command on a
+- [x] **0.3 Cost of a tree:** time per listing through the CLI and through a Tauri command on a
       folder of 10k entries; memory of watching open folders only.
       verify: numbers with hardware, cold/warm; R3's transport chosen in this file.
-- [ ] **0.4 File-system edges on macOS and Windows:** case-only rename, move across volumes,
+      done: `NX:agents/evidence/tree-phase0.md` (local; Apple M5 Max, macOS 26.6.2, APFS, Node 26.7). 10k entries
+      through the CLI: 115 ms first, 113–119 ms warm (Node's start ~37 ms of it); default limit 2,000: 71 ms;
+      with `--git` 178–185 ms. A Tauri command end to end was not measured (it needs a Rust command); a Rust
+      `read_dir` micro-benchmark, its in-process floor, lists the same folder in 18–22 ms. `fs.watch` on 100
+      open folders: ~210–260 KiB RSS. R3 chooses the CLI: well under the stop rule on both, one implementation of
+      R4's checks beside the write half and journal, no new Tauri surface; revisit-if a folder opens above
+      200 ms on the slowest platform.
+- [x] **0.4 File-system edges on macOS and Windows:** case-only rename, move across volumes,
       a link pointing out of a repository, a locked file, trash availability.
       verify: one fixture per edge under the file service's tests.
+      done: `NX:tests/files-edges.test.ts` (9: case-only rename on this volume; across real volumes — passed
+      here on a RAM disk with `NEXUS_SECOND_VOLUME`, skips without one, simulated in `files-ops`; a link into a
+      sibling repository refused; a locked file — real on Windows (skipped here), simulated `EBUSY` rolled back,
+      a read-only folder; trash availability answered, freedesktop `.trashinfo`, two equal names). Table in
+      `NX:agents/evidence/tree-phase0.md`.
 
 ## Phase 1 — The tree (read-only)
 
-- [ ] **1.1** File service read half: `files list|stat|read|search` per R3, R4; bounded,
+- [x] **1.1** File service read half: `files list|stat|read|search` per R3, R4; bounded,
       cancellable, truncation counted.
       verify: link-out and `.git` fixtures refused; no model call in any test.
-- [ ] **1.2** The tree panel: members at the root (R1), scope chip (R2), folders loaded when
+      done: `NX:src/files/{paths,read}.ts`, `NX:src/commands/files.ts` (`files list|stat|read`, roots passed in
+      with `--root`; `files <session>` still the chat's picker); contract `NX:docs/contracts/files.md` with the
+      abuse cases A1–A10. `NX:tests/files-abuse.test.ts` (11, one per abuse case; A9 seen red with the
+      re-resolution neutralised), `NX:tests/files-read.test.ts` (6), `NX:tests/files-cli.test.ts` (7; JSON
+      shapes, refusals, and that `src/files/` imports only node, itself and the secret guard).
+- [x] **1.2** The tree panel: members at the root (R1), scope chip (R2), folders loaded when
       opened, git status colours, natural order, open folders watched, refresh reconciles.
       Placement per R15: a left-stripe button and the left slot, like Sessions; no resize, no docking.
       verify: a project with no running session shows all roots.
-- [ ] **1.3** Read-only viewer in the main tab: text, Markdown (through the existing renderer),
+      done: `NX:gui/src/v3/files-tree.tsx` (`FilesWindow`), `NX:gui/src/v3/adapter/files.tsx` (`FilesSlot`), the left slot
+      and ⌘E in `NX:gui/src/v3/frame.tsx`, `keys.ts`, `window.tsx`. No project store exists yet, so the roots are: from a
+      session, the folder it works in; else the main checkouts `worktrees --json` knows (sessions not running included)
+      and the listed sessions' folders. Open folders are read again on focus, every 30 s while visible and after each
+      action; refresh closes a folder that is gone. Tests: `NX:gui/src/v3/files-tree.test.tsx` "1.2 verify: no running
+      session still shows the roots" (2) and "1.2 the tree" (8); `NX:gui/src/v3/files-window.test.tsx` (R15: 5, R2: 1).
+- [x] **1.3** Read-only viewer in the main tab: text, Markdown (through the existing renderer),
       images; no active content runs. "Open in…" for editing.
       verify: an HTML file shows as text.
-- [ ] **1.4** Find in folder / repository / project (filename, text, regex); ignored, vendor and
+      done: `NX:gui/src/v3/file-view.tsx` (a `file:` page in the main tab), `FileViewSlot`; images come from `files read`
+      as base64 into a `data:` image (not the Tauri `image_read` command: that takes a bare absolute path from the
+      renderer, which R3 rules out, and skips R4's checks); SVG is text; Markdown through `markdown/Markdown.tsx`.
+      Open in…, Reveal and Terminal here go through a new `files open` (the `open <session>` launcher plan on an R4-checked
+      path; `NX:tests/files-cli.test.ts` "files open --dry-run"). Tests: `NX:gui/src/v3/file-view.test.tsx` (8; the
+      HTML case seen red with the text swapped for `dangerouslySetInnerHTML`).
+- [x] **1.4** Find in folder / repository / project (filename, text, regex); ignored, vendor and
       generated folders toggled; no secret files indexed.
       verify: search on a 10k fixture returns with a truncation count when capped.
-- [ ] **1.5** Root and folder actions (R14): New session here, Terminal here, Copy path,
+      backend done: `files search` (`NX:src/files/search.ts`): name, text, regex across roots; `.gitignore` and a
+      vendor/build skip list unless `--include-ignored`; credential files never scanned nor returned, credential
+      lines masked; hit limit, per-file limit and deadline counted. `NX:tests/files-read.test.ts` "search on a 10k
+      fixture" (10,000 files, limit 50 → `truncated` 9,950).
+      done (GUI): the find form in the tree window — name, text, regex; folder, repository, project; match case;
+      ignored/vendor/build folders toggle; hits open the viewer; the truncation count ("at least" when incomplete), the
+      deadline and skipped credential files said. One call per root (the allowlist was not widened for repeated
+      `--root`). Tests: `NX:gui/src/v3/files-tree.test.tsx` "1.4 find" (2).
+- [x] **1.5** Root and folder actions (R14): New session here, Terminal here, Copy path,
       Reveal, Open in…
       verify: New session here starts in that folder's checkout via the resolution module.
+      done: the root and folder menu in `files-tree.tsx`. New session here opens the New-session dialog on that folder
+      (`start-draft`, then the same `start` as every other start); the project roadmap's resolution module (J14) does not
+      exist yet, so that is the start path used — swap it in when J14 lands. Terminal here and Reveal: `files open`;
+      Copy path: the clipboard. Tests: `NX:gui/src/v3/files-tree.test.tsx` "1.5 root and folder actions" (3),
+      `NX:gui/src/v3/files-window.test.tsx` "New session here opens the start dialog on that folder".
 
 ## Phase 2 — File operations without references
 
-- [ ] **2.1** The journal (R7): entry before each write, pre-images, crash recovery at every
+- [x] **2.1** The journal (R7): entry before each write, pre-images, crash recovery at every
       write point.
       verify: a killed process at each point leaves a known state or an explicit conflict.
-- [ ] **2.2** New file and folder, duplicate, plain rename and move (R6), delete to trash; no
+      done: `NX:src/files/journal.ts` (entry with pre-images saved before any write, each step saved before and
+      after its write, lock, retention 30 days / newest 100, `files journal drop|clear`), recovery in
+      `NX:src/files/ops.ts`; store row `file-journal` (+ `system-trash`) in `NX:store-manifest.json`.
+      `NX:tests/files-ops.test.ts` "2.1 kill points" (9 operations, every apply and undo point; the garbage
+      cleanup seen red when neutralised) and `NX:tests/files-cli.test.ts` (a real SIGKILL at three points, then
+      `files recover`). Independent security review (R1–R23: ownership proven by identity, re-checks before every
+      destructive step, nested checkouts, links in read/search, case-exact containment, trash records, git
+      locks, secrets by hard link/rename, recovery under R5, catastrophic regex, …): `NX:tests/files-review.test.ts`
+      (one test per finding, each seen red first); residual window stated in `NX:docs/contracts/files.md`.
+- [x] **2.2** New file and folder, duplicate, plain rename and move (R6), delete to trash; no
       overwrite of an existing target; running turns respected (R5).
       verify: staged and unstaged splits and unrelated dirty files byte-identical after move
       and undo.
-- [ ] **2.3** Undo and the conflict view (R7).
+      backend done: `files new-file|new-folder|duplicate|rename|move|delete` (`NX:src/files/ops.ts`,
+      `NX:src/files/trash.ts`): names reserved atomically, never overwritten; case-only via a temporary name;
+      across volumes or roots copy-verify-remove; trash only; R5 refuses with the live sessions of the checkout
+      named (`sharedCheckout`, F4) unless `--anyway`. `NX:tests/files-ops.test.ts` "2.2: staged and unstaged
+      splits…" (index bytes, `git diff`, `git diff --cached` and files identical after move and undo).
+      done (GUI): New file / New folder / Rename… / Move to… as an inline name field, drag onto a folder or root with a
+      confirmation, Duplicate, Move to trash with a confirmation; a `busy` refusal names the sessions and offers "Go
+      ahead anyway" (the same call with `--anyway`); each write's toast offers Undo and names `relinked` links and
+      `hardLinks` made separate; refusals (`secret`, `other-checkout`, …) are said in the window's language from their
+      code. One item per call. Tests: `NX:gui/src/v3/files-tree.test.tsx` "2.2 file actions" (7) and "changed since
+      the first draft" (3); allowlist shapes and cases in
+      `NX:gui/src-tauri/cli-allowlist*.json`, `NX:gui/src/cli-allowlist.test.ts`, `cargo test`.
+- [x] **2.3** Undo and the conflict view (R7).
       verify: AC3.
+      backend done: `files undo` (per-item identity check; a changed item is a conflict with the changed files
+      named, the others restored; repeatable). `NX:tests/files-ops.test.ts` "AC3: …" (two).
+      done (GUI): Undo in the tree's header (the last entry) and in each write's toast; a conflict opens the conflict view
+      (what came back, what stays and why, the changed files below a folder) with "Try the undo again". Tests:
+      `NX:gui/src/v3/files-tree.test.tsx` "2.3 undo and the conflict view (AC3)" (2).
 
 ## Phase 3 — References, read-only
 
