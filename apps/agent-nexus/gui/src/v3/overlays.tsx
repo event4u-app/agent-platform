@@ -7,7 +7,7 @@
  */
 
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowRight, Check, GitBranch, Hash, Search } from "lucide-react";
+import { ArrowRight, Boxes, Check, GitBranch, Hash, Search } from "lucide-react";
 import { cn } from "../lib/utils.js";
 import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import { Kbd } from "../ui/Typography.js";
@@ -16,6 +16,7 @@ import { AccountMark, Chip, Label, Marker, ago } from "./kit.js";
 import { NeedRow, type NeedItem } from "./needs.js";
 import { useModalFocus } from "./focus.js";
 import { MenuSection } from "./menus.js";
+import { t } from "../i18n/index.js";
 
 /** A modal layer over the window: it takes focus, traps Tab and closes on Esc (focus.ts). */
 function Overlay({ children, top = 72, onClose }: { children: ReactNode; top?: number; onClose: () => void }) {
@@ -35,7 +36,8 @@ function Overlay({ children, top = 72, onClose }: { children: ReactNode; top?: n
 
 export interface PaletteEntry {
   id: string;
-  group: "sessions" | "branches" | "commands";
+  /** `projects`: a stored project (road-to-projects-that-know-their-repositories 3.5); opening it opens the Projects page on it. */
+  group: "sessions" | "projects" | "branches" | "commands";
   title: string;
   meta?: string;
   /** Shown on the cursor row, e.g. "↵ Resume…" or "⌘⇧M". */
@@ -45,11 +47,25 @@ export interface PaletteEntry {
   old?: boolean;
 }
 
-const GROUP_LABEL = { sessions: "Sessions", branches: "Branches & PRs", commands: "Commands" } as const;
+const GROUP_LABEL = {
+  sessions: "Sessions",
+  get projects() {
+    return t("projects.stripe");
+  },
+  branches: "Branches & PRs",
+  commands: "Commands",
+};
+const GROUPS = ["sessions", "projects", "branches", "commands"] as const;
 type PaletteTab = "all" | PaletteEntry["group"];
 const PALETTE_TABS: { id: PaletteTab; label: string }[] = [
   { id: "all", label: "All" },
   { id: "sessions", label: "Sessions" },
+  {
+    id: "projects",
+    get label() {
+      return t("projects.stripe");
+    },
+  },
   { id: "branches", label: "Branches & PRs" },
   { id: "commands", label: "Commands" },
 ];
@@ -70,7 +86,7 @@ export function Palette({ entries, onOpen, onClose, platform = "mac" }: { entrie
   // Tabs as in PhpStorm's Search Everywhere (owner, 2026-11-25): All, or one kind; Tab / ⇧Tab steps through them.
   const [tab, setTab] = useState<PaletteTab>("all");
   const hits = useMemo(() => filterPalette(entries, query, scope), [entries, query, scope]);
-  const ordered = (["sessions", "branches", "commands"] as const).filter((g) => tab === "all" || tab === g).flatMap((g) => hits.filter((h) => h.group === g));
+  const ordered = GROUPS.filter((g) => tab === "all" || tab === g).flatMap((g) => hits.filter((h) => h.group === g));
   const pick = (t: PaletteTab) => (setTab(t), setCursor(0));
   const key = (e: KeyboardEvent) => {
     if (e.key === "Tab") {
@@ -131,7 +147,7 @@ export function Palette({ entries, onOpen, onClose, platform = "mac" }: { entrie
           </span>
         </div>
         <div className="max-h-[520px] relative overflow-y-auto p-2">
-          {(["sessions", "branches", "commands"] as const).filter((g) => tab === "all" || tab === g).map((g) => {
+          {GROUPS.filter((g) => tab === "all" || tab === g).map((g) => {
             const list = ordered.filter((h) => h.group === g);
             if (!list.length) return null;
             return (
@@ -143,7 +159,7 @@ export function Palette({ entries, onOpen, onClose, platform = "mac" }: { entrie
                   return (
                     <div key={h.id} role="option" aria-selected={on} onClick={() => onOpen(h, false)} className={cn("flex h-9 items-center gap-2.5 rounded-md px-2.5", on && "bg-ac-raise")}>
                       <span className="inline-flex size-4 shrink-0 items-center justify-center text-ac-muted [&_svg]:size-4">
-                        {h.state ? <SessionStateIcon state={h.state} /> : g === "branches" ? <Hash /> : <ArrowRight />}
+                        {h.state ? <SessionStateIcon state={h.state} /> : g === "branches" ? <Hash /> : g === "projects" ? <Boxes /> : <ArrowRight />}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-[13px] text-ac-text">{h.title}</span>
                       {h.meta && <span className="shrink-0 truncate text-[11px] text-ac-muted">{h.meta}</span>}

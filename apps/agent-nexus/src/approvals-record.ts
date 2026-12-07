@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { intendQuote, lossFromStatus, ownerCard, realFolder, statusPaths, classifyRequest, type Doubt, type LossCount, type LossState, type OwnerCard, type OwnerTurn, type Reach, type TurnInput } from "./approvals.js";
+import { intendQuote, lossFolder, lossFromStatus, ownerCard, realFolder, statusPaths, classifyRequest, type Doubt, type LossCount, type LossState, type OwnerCard, type OwnerTurn, type Reach, type TurnInput } from "./approvals.js";
 import { withFileLockSync } from "./locks.js";
 import { ROOT } from "./profiles.js";
 import { cleanJson, refuseSecrets, StoreRefused } from "./store-guard.js";
@@ -187,6 +187,8 @@ export interface InterposerOptions {
   /** The session key; read at each record, since a new session learns its id later. */
   key: () => string;
   cwd: string;
+  /** The other checkouts the session reaches (projects 2.4): its launch record's reach without `cwd`. */
+  roots?: readonly string[];
   /** Where records go; default: the approvals record under the state folder. */
   write?: (rec: ApprovalRecord) => void;
   status?: StatusReader;
@@ -265,7 +267,7 @@ export class ApprovalInterposer {
         const command = typeof e.input.command === "string" ? e.input.command : "";
         const q = command ? intendQuote(command) : null;
         if (q) this.quote = q;
-        this.taint = nextTaint(this.taint, taintEvent(classify({ tool: e.name, input: e.input }, { project: this.o.cwd, cwd: this.o.cwd })));
+        this.taint = nextTaint(this.taint, taintEvent(classify({ tool: e.name, input: e.input }, { project: this.o.cwd, cwd: this.o.cwd, ...(this.o.roots?.length ? { roots: [...this.o.roots] } : {}) })));
       }
     } catch {
       // watching never breaks the stream
@@ -282,7 +284,7 @@ export class ApprovalInterposer {
     try {
       const started = performance.now();
       const used = Object.keys(input).length ? input : (this.inputs.get(id) ?? input);
-      const card = ownerCard({ tool, summary, input: used, cwd: this.o.cwd, reach, taint: this.taint, ...(this.quote ? { quote: this.quote } : {}), turns: this.turns });
+      const card = ownerCard({ tool, summary, input: used, cwd: this.o.cwd, ...(this.o.roots?.length ? { roots: this.o.roots } : {}), reach, taint: this.taint, ...(this.quote ? { quote: this.quote } : {}), turns: this.turns });
       const classifyMs = performance.now() - started;
       this.open.set(id, { card, tool, input: used, summary, reach, ...(this.quote ? { quote: this.quote } : {}), at: this.now(), classifyMs, recorded: false });
       return card;
@@ -300,15 +302,20 @@ export class ApprovalInterposer {
     const op = this.open.get(id);
     if (!op) return;
     if (op.card.lossState !== "computing") return this.record(id);
-    this.status(this.o.cwd, (st) => {
+    // J7: the lookup runs in the checkout the delete lands in, which a reached root may be.
+    const roots = this.o.roots ?? [];
+    const target = lossFolder(classifyRequest({ tool: op.tool, input: op.input, cwd: this.o.cwd, roots }), this.o.cwd, roots) ?? this.o.cwd;
+    this.status(target, (st) => {
       try {
         const cur = this.open.get(id);
         if (!cur) return;
         // git prints the real path; a short name or a symlinked cwd is resolved so the two compare.
-        const cwd = realFolder(this.o.cwd, fs.realpathSync.native);
-        const c = classifyRequest({ tool: cur.tool, input: cur.input, cwd });
-        const paths = st ? statusPaths(c, realFolder(st.top, fs.realpathSync.native)) : null;
-        const base = { tool: cur.tool, summary: cur.summary, input: cur.input, cwd, reach: cur.reach, taint: this.taint, ...(cur.quote ? { quote: cur.quote } : {}), turns: this.turns };
+        const real = (p: string) => realFolder(p, fs.realpathSync.native);
+        const cwd = real(this.o.cwd);
+        const realRoots = roots.map(real);
+        const c = classifyRequest({ tool: cur.tool, input: cur.input, cwd, roots: realRoots });
+        const paths = st ? statusPaths(c, real(st.top)) : null;
+        const base = { tool: cur.tool, summary: cur.summary, input: cur.input, cwd, roots: realRoots, reach: cur.reach, taint: this.taint, ...(cur.quote ? { quote: cur.quote } : {}), turns: this.turns };
         let card: OwnerCard;
         try {
           card = st && paths ? ownerCard({ ...base, loss: lossFromStatus(paths, st.out) }) : ownerCard({ ...base, lossFailed: true });

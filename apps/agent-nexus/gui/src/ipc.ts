@@ -622,6 +622,216 @@ export async function importProjectIde(id: string, version: string): Promise<voi
   await runCli(["project", "import-ide", id, "--expect", version, "--json"]);
 }
 
+/** One member of a stored project as `project list|show --json` names it (docs/contracts/project.md). */
+export interface ProjectMemberJson {
+  kind: "repo" | "folder";
+  path: string;
+  remote: string | null;
+  main: boolean;
+  startFolder?: string;
+  /** The folder is there now. */
+  present: boolean;
+}
+
+/** What the New-session dialog preselects in a project (docs/contracts/project.md § startDefaults); written only by `project set-default`. */
+export interface ProjectStartDefaults {
+  repo?: string;
+  tool?: ProviderId;
+  where?: "terminal" | "hosted";
+  tools: Partial<Record<ProviderId, { model?: string; effort?: string; account?: string; tree?: boolean }>>;
+}
+
+/** A stored project (`projects.json`, road-to-projects-that-know-their-repositories J1). */
+export interface ProjectJson {
+  id: string;
+  name: string;
+  revision: number;
+  members: ProjectMemberJson[];
+  pinned: boolean;
+  archived: boolean;
+  order: number;
+  startDefaults?: ProjectStartDefaults;
+}
+
+const TOOL_IDS: readonly string[] = ["claude", "codex", "antigravity"];
+
+function startDefaultsOf(v: unknown): ProjectStartDefaults | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const d = v as Record<string, unknown>;
+  const tools: ProjectStartDefaults["tools"] = {};
+  if (d.tools && typeof d.tools === "object")
+    for (const [k, x] of Object.entries(d.tools as Record<string, unknown>)) {
+      if (!TOOL_IDS.includes(k) || !x || typeof x !== "object") continue;
+      const c = x as Record<string, unknown>;
+      tools[k as ProviderId] = { ...(typeof c.model === "string" ? { model: c.model } : {}), ...(typeof c.effort === "string" ? { effort: c.effort } : {}), ...(typeof c.account === "string" ? { account: c.account } : {}), ...(typeof c.tree === "boolean" ? { tree: c.tree } : {}) };
+    }
+  return {
+    ...(typeof d.repo === "string" ? { repo: d.repo } : {}),
+    ...(typeof d.tool === "string" && TOOL_IDS.includes(d.tool) ? { tool: d.tool as ProviderId } : {}),
+    ...(d.where === "terminal" || d.where === "hosted" ? { where: d.where } : {}),
+    tools,
+  };
+}
+
+/** What "Set as default" writes: the dialog's choice for the project (`project set-default`). */
+export interface ProjectDefaultChoice {
+  repo?: string;
+  tool?: ProviderId;
+  model?: string;
+  effort?: string;
+  account?: string;
+  tree?: boolean;
+  where?: "terminal" | "hosted";
+  clear?: boolean;
+}
+
+/** `project set-default <id> --revision N [...] --json`: the project's start defaults, written explicitly (2.1). A stale revision refuses (`stale-revision`). */
+export async function setProjectDefault(id: string, revision: number, c: ProjectDefaultChoice): Promise<ProjectJson | null> {
+  const args = [
+    "project",
+    "set-default",
+    id,
+    "--revision",
+    String(revision),
+    ...(c.repo ? ["--repo", c.repo] : []),
+    ...(c.tool ? ["--tool", c.tool] : []),
+    ...(c.tool && c.model ? ["--model", c.model] : []),
+    ...(c.tool && c.effort ? ["--effort", c.effort] : []),
+    ...(c.tool && c.account ? ["--account", c.account] : []),
+    ...(c.tool && c.tree !== undefined ? ["--tree", c.tree ? "on" : "off"] : []),
+    ...(c.where ? ["--where", c.where] : []),
+    ...(c.clear ? ["--clear"] : []),
+    "--json",
+  ];
+  return projectOf((await runProjectCli(args)).project);
+}
+
+/** A `project` command refused (`{ok:false,error,message}` with `--json`): `missing-main`, `ambiguous-project`, `root-unavailable`, `no-member`, `not-found`, … */
+export class ProjectCliError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ProjectCliError";
+  }
+}
+
+/** Runs a `project … --json` command: its answer, or its typed refusal as a {@link ProjectCliError} (exit 1, JSON on stdout). */
+async function runProjectCli(args: string[]): Promise<Record<string, unknown>> {
+  const out = await cli(args).execute();
+  let v: unknown = null;
+  try {
+    v = JSON.parse(out.stdout || "null");
+  } catch {
+    v = null;
+  }
+  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+  if (o && o.ok === false) throw new ProjectCliError(typeof o.error === "string" ? o.error : "failed", typeof o.message === "string" ? o.message : "");
+  if (out.code !== 0 || !o) {
+    if (!out.stderr?.trim() && USAGE_TEXT.test((out.stdout ?? "").trimStart())) throw new CliLacksCommand(args.filter((a) => !a.startsWith("-")).join(" "));
+    throw new Error(out.stderr || `agent-nexus ${args.join(" ")} failed`);
+  }
+  return o;
+}
+
+function projectOf(v: unknown): ProjectJson | null {
+  if (!v || typeof v !== "object") return null;
+  const p = v as Record<string, unknown>;
+  if (typeof p.id !== "string" || typeof p.name !== "string" || !Array.isArray(p.members)) return null;
+  const members = p.members.flatMap((m): ProjectMemberJson[] => {
+    if (!m || typeof m !== "object") return [];
+    const x = m as Record<string, unknown>;
+    if (typeof x.path !== "string") return [];
+    return [{ kind: x.kind === "folder" ? "folder" : "repo", path: x.path, remote: typeof x.remote === "string" ? x.remote : null, main: x.main === true, ...(typeof x.startFolder === "string" ? { startFolder: x.startFolder } : {}), present: x.present !== false }];
+  });
+  const startDefaults = startDefaultsOf(p.startDefaults);
+  return { id: p.id, name: p.name, revision: typeof p.revision === "number" ? p.revision : 1, members, pinned: p.pinned === true, archived: p.archived === true, order: typeof p.order === "number" ? p.order : 0, ...(startDefaults ? { startDefaults } : {}) };
+}
+
+/** `project list --json`: the stored projects, pinned first, archived left out. An unreadable file reads as none. */
+export async function listProjects(): Promise<ProjectJson[]> {
+  const o = await runProjectCli(["project", "list", "--json"]);
+  return Array.isArray(o.projects) ? o.projects.map(projectOf).filter((p): p is ProjectJson => !!p) : [];
+}
+
+/** `project show <id> --json`: one project, each member with `present`. */
+export async function showProject(id: string): Promise<ProjectJson> {
+  const p = projectOf((await runProjectCli(["project", "show", id, "--json"])).project);
+  if (!p) throw new ProjectCliError("not-found", id);
+  return p;
+}
+
+/** `project resolve [<dir>] --project <id> --json`: where a start in the project lands — its main member (or
+ *  start folder), or the member `dir`. A main that is gone refuses (`missing-main`), never falls through (J4). */
+export async function resolveProjectStart(id: string, dir?: string): Promise<{ cwd: string; project: { id: string; name: string; revision: number } | null }> {
+  const o = await runProjectCli(["project", "resolve", ...(dir ? [dir] : []), "--project", id, "--json"]);
+  if (typeof o.cwd !== "string" || !o.cwd) throw new ProjectCliError("root-unavailable", "");
+  const p = o.project as { id?: unknown; name?: unknown; revision?: unknown } | null;
+  return { cwd: o.cwd, project: p && typeof p.id === "string" ? { id: p.id, name: typeof p.name === "string" ? p.name : p.id, revision: typeof p.revision === "number" ? p.revision : 1 } : null };
+}
+
+/** One member in `project git --json` (docs/contracts/project.md § The project's Git). */
+export interface ProjectGitMemberJson {
+  path: string;
+  name: string;
+  kind: "repo" | "folder";
+  main: boolean;
+  /** `unknown`: git did not answer (see `reason`) — never shown as clean. */
+  state: "ok" | "unknown" | "no-git";
+  reason?: string;
+  branch: string | null;
+  headSha: string | null;
+  upstream: string | null;
+  ahead: number | null;
+  behind: number | null;
+  dirty: boolean | null;
+  changed: number | null;
+  lastCommit: { sha: string; subject: string; at: string } | null;
+}
+
+export interface ProjectGitJson {
+  readAt: string | null;
+  members: ProjectGitMemberJson[];
+  fetched: { member: string; ok: boolean; error?: string } | null;
+}
+
+const numOrNull = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const strOrNull = (v: unknown) => (typeof v === "string" ? v : null);
+
+/** `project git <id> [--fetch <member>] --json`: every member's Git, read now; `fetch` runs `git fetch` in that one member first. */
+export async function projectGit(id: string, fetch?: string): Promise<ProjectGitJson> {
+  const o = await runProjectCli(["project", "git", id, ...(fetch ? ["--fetch", fetch] : []), "--json"]);
+  const members = (Array.isArray(o.members) ? o.members : []).flatMap((m): ProjectGitMemberJson[] => {
+    if (!m || typeof m !== "object") return [];
+    const x = m as Record<string, unknown>;
+    if (typeof x.path !== "string") return [];
+    const state = x.state === "ok" || x.state === "no-git" ? x.state : "unknown";
+    const lc = x.lastCommit as Record<string, unknown> | null;
+    return [
+      {
+        path: x.path,
+        name: typeof x.name === "string" ? x.name : x.path,
+        kind: x.kind === "folder" ? "folder" : "repo",
+        main: x.main === true,
+        state,
+        ...(typeof x.reason === "string" ? { reason: x.reason } : {}),
+        branch: strOrNull(x.branch),
+        headSha: strOrNull(x.headSha),
+        upstream: strOrNull(x.upstream),
+        ahead: numOrNull(x.ahead),
+        behind: numOrNull(x.behind),
+        // Only git saying so makes a member clean: anything but a boolean from an `ok` row is unknown.
+        dirty: state === "ok" && typeof x.dirty === "boolean" ? x.dirty : null,
+        changed: state === "ok" ? numOrNull(x.changed) : null,
+        lastCommit: lc && typeof lc.sha === "string" ? { sha: lc.sha, subject: typeof lc.subject === "string" ? lc.subject : "", at: typeof lc.at === "string" ? lc.at : "" } : null,
+      },
+    ];
+  });
+  const f = o.fetched as Record<string, unknown> | undefined;
+  return { readAt: strOrNull(o.readAt), members, fetched: f && typeof f.member === "string" ? { member: f.member, ok: f.ok === true, ...(typeof f.error === "string" ? { error: f.error } : {}) } : null };
+}
+
 /** `host start [profile] --cwd DIR [--model M] [--effort E] [--worktree]`: a hosted session.
  *  Resolves to the new session's key, null when the CLI names none. */
 export async function hostStart(provider: ProviderId, cwd: string, profile?: string, choice?: StartChoice): Promise<string | null> {

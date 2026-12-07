@@ -88,6 +88,8 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "prompt-suggestions status", since: "next", absent: "the prompt-suggestions switch stays disabled" },
   { readout: "protection default", since: "next", absent: "Protect new accounts says the default was not read; its controls stay disabled" },
   { readout: "swarm list", since: "next", absent: "Swarms says a newer CLI is needed; New swarm is not offered" },
+  { readout: "project list", since: "next", absent: "no stored project: no header switcher, the Projects page says there is none, the dialog offers folders only" },
+  { readout: "project git", since: "next", absent: "the project's Git view says the CLI cannot read it yet" },
 ];
 
 /** The rows for one readout's fields. Pure. */

@@ -51,7 +51,7 @@ import { ciSession } from "./v3/adapter/data.js";
 import { hasLayer } from "./v3/review.js";
 import type { SessionRow } from "./transforms.js";
 import { createElement as h, Fragment, type ReactElement } from "react";
-import { cleanup, render, screen as view, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen as view, waitFor } from "@testing-library/react";
 import { t } from "./i18n/index.js";
 import * as ipc from "./ipc.js";
 import { ASProvider, useAS } from "./vm/store.js";
@@ -68,6 +68,7 @@ import { WebButton, WebSeatsContext } from "./v3/web-seat.js";
 import { useResumeRequests } from "./v3/adapter/resume-requests.js";
 import { useSignInRequests } from "./redesign/engines/sign-in-requests.js";
 import { SwarmsSlot, useNewSwarm } from "./v3/adapter/swarms.js";
+import { ProjectsSlot, useStoredProjects } from "./v3/adapter/projects.js";
 import { PROVIDER_CAPABILITIES } from "./provider-capabilities.js";
 import { parseAgents } from "./v3/adapter/feeds.js";
 import { trayWeb } from "./v3/adapter/web-seats.js";
@@ -129,6 +130,8 @@ const CURRENT: Record<string, unknown> = {
   "prompt-suggestions status": { enabled: true },
   "protection default": { enabled: true, thresholdPct: 90 },
   "swarm list": { hostable: true, swarms: [] },
+  "project list": { schema: 1, state: "ok", projects: [] },
+  "project git": { ok: true, schema: 1, project: { id: "p-1a2b3c4d", name: "Shop", revision: 1 }, readAt: "2026-12-07T10:00:00.000Z", members: [] },
 };
 
 /** What the 2.12.0 CLI (1582c34b9) printed for the same state. */
@@ -334,6 +337,9 @@ async function asked(readout: string) {
 }
 const switchNamed = (name: string) => view.getByRole("switch", { name }) as HTMLButtonElement;
 
+const SHOP: ipc.ProjectJson = { id: "p-1a2b3c4d", name: "Shop", revision: 1, pinned: false, archived: false, order: 0, members: [{ kind: "repo", path: "/code/api", remote: null, main: true, present: true }] };
+const PROJECTS_NAV = { sessions: [], waiting: new Set<string>(), nowMs: 0, accounts: { claude: [], codex: [], antigravity: [] }, open: () => {}, start: () => {}, files: () => {}, selected: null };
+
 /** What the GUI shows for each command the 2.12.0 CLI lacks: its row's `absent`, and no error. */
 const LACKS: Record<string, () => Promise<void>> = {
   "terminal-sync status": async () => {
@@ -434,6 +440,23 @@ const LACKS: Record<string, () => Promise<void>> = {
     await asked("protection default");
     expect(view.getByText(t("settings.protection.newNotRead"))).toBeTruthy();
     expect(switchNamed(t("settings.protection.protectNew")).disabled).toBe(true);
+  },
+  "project list": async () => {
+    function Projects() {
+      const stored = useStoredProjects();
+      return h(ProjectsSlot, { nav: { ...PROJECTS_NAV, ...stored }, toast: () => {} });
+    }
+    inWindow(h(Projects));
+    await asked("project list");
+    await waitFor(() => expect(view.getByText(t("projects.page.empty"))).toBeTruthy());
+    expect(document.body.textContent).not.toMatch(/could not be read/);
+  },
+  "project git": async () => {
+    inWindow(h(ProjectsSlot, { nav: { ...PROJECTS_NAV, projects: [SHOP], error: null, reload: () => {} }, toast: () => {} }));
+    fireEvent.click(view.getByRole("button", { name: t("projects.action.git") }));
+    // The project's id is a word of the call, so the readout carries it.
+    await asked("project git p-1a2b3c4d");
+    await waitFor(() => expect(view.getByText(t("projects.git.lacks"))).toBeTruthy());
   },
   "swarm list": async () => {
     const toast = vi.fn();
