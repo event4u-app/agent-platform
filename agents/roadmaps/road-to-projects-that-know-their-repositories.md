@@ -320,7 +320,7 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
 
 | What | Trigger |
 |---|---|
-| A mirrored task folder (members at their relative places, real worktrees) | 0.1 finds sibling-relative references in a project run in trees; needs an ADR-012 amendment — **triggered by 0.1 (2026-12-07): 5 build-relevant references**; the ADR-012 amendment is the next step, not yet written |
+| A mirrored task folder (members at their relative places, real worktrees) | 0.1 finds sibling-relative references in a project run in trees; needs an ADR-012 amendment — **triggered by 0.1 (2026-12-07): 5 build-relevant references**; the amendment is written as a proposal (`apps/agent-nexus/docs/adr/ADR-012-a-tree-of-its-own-and-one-step-to-ship.md` § Proposed amendment: options A–D, recommendation B), **owner decides**; no build before the answer |
 | A stored workspace entity | two unrelated conversations must share one tree set and the launch record cannot say so |
 | A scoped read tool for repositories a session does not reach | 0.2 shows no provider grants read-only and an agent needs a sibling's interface often |
 | A project file committed to the main repository; `.code-workspace` export | a second person uses Nexus on the same product |

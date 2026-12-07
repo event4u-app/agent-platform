@@ -74,6 +74,44 @@ carries no branch in a handoff brief, because `gitFacts` read `.git/HEAD` as a f
 - Claude Code's own behaviour with `--worktree` is recorded per version; a version jump re-probes
   decision 2.
 
+## Proposed amendment (2026-12-07) — a project whose members point at each other
+
+- **Status:** Proposed. **Owner decides**; nothing below is built, and decision 1 stands until
+  the owner answers. Written for the Deferred row "a mirrored task folder" of
+  `agents/roadmaps/road-to-projects-that-know-their-repositories.md`, triggered by its step 0.1.
+
+**Context.** Step 0.1 of that roadmap read the owner's projects (2 projects, 20 member
+repositories) and found 12 references from one member to a sibling by relative path, 5 of them
+build-relevant: an npm `file:` link, a compose volume default, two Composer `path` repositories and
+one Codespaces script. All of them have the form `../<sibling>/…`. In a tree of decision 1,
+`<repo>/.worktrees/<name>`, that path resolves to `<repo>/.worktrees/<sibling>`, which does not
+exist, so the build breaks. They work today only because the owner keeps worktrees as siblings of
+the main checkouts by hand. Decision 1 and J8 of that roadmap (one tree per reached repository in
+decision 1's shape) were written for one repository and do not cover this. The evidence table is
+local and gitignored because it names private repositories.
+
+**Options.**
+
+| # | Shape | Gains | Costs |
+|---|---|---|---|
+| A | **Mirrored task folder for every project session**: the trees of one task sit at `<parent>/.worktrees/<name>/<member's path below parent>`, where `<parent>` is the members' common parent folder, so the members keep their relative places (`/p/team/api` and `/p/shared/lib` become `/p/.worktrees/<name>/team/api` and `…/shared/lib`). Real `git worktree add`, no links. | Every reference between members that stays below the common parent works unchanged; one folder per task holds the whole set. | Trees leave the repository: `.git/info/exclude` no longer hides them, the parent folder (not a repository) gains a `.worktrees/` folder, and agent-config's cleanup, which knows `<repo>/.worktrees/`, cannot classify them without a registration (the council's reason for decision 1). Applies to projects that do not need it. |
+| B | **A, only where needed**: decision 1 stays the default; a project session uses the mirrored folder only when its reached members carry a sibling-relative reference, found at the start by the same read as 0.1 and shown on the start sheet ("these members point at each other; their trees sit side by side"). A per-project setting can force either shape. | Single-repository sessions and projects without such references keep decision 1 exactly; the break is fixed where it occurs. | Two shapes to list, ship and remove; the detection is a heuristic (a reference it does not know still breaks, and says so only at build time); same cleanup registration as A for the mirrored ones. |
+| C | **Decision 1 plus links**: in `<repo>/.worktrees/`, a link named after each sibling points at that sibling's tree of the same task. | No new location; trees stay inside their repositories. | One name per sibling per repository, so two tasks collide; a `../../` reference still breaks; links need a privilege or developer mode on Windows; a tool that follows the link writes into another repository's tree. |
+| D | **No change**: a project session whose members point at each other runs in the shared checkouts (placement "here", decision 3), as today. | Nothing to build; no new shape. | Such projects get no isolation, which is the point of decision 1; the owner's manual sibling worktrees stay as they are — `git worktree list` shows them and Nexus lists one outside its shapes as `other`, but Nexus neither made nor ships them. |
+
+**Recommendation: B**, with A's layout and these limits, so decision 1 is narrowed rather than
+replaced: unless the project's setting forces a shape, the mirrored folder is used only for a
+multi-repository start that reaches at least two members with a detected sibling-relative
+reference between them; its name and branch follow
+decisions 1 and 5 (`worktree-<name>` in each member); `<parent>/.worktrees/` is recorded in the
+Nexus store as a task folder so the Worktrees view, ship (decisions 7, 8 per member) and removal
+(decision 9, one member at a time, never forced) find it; no symlink is made. Revisit-if: the
+detection misses a build-relevant reference in a real project, which argues for A.
+
+**Not decided by this amendment:** agent-config's cleanup root for a task folder (in the
+agent-config repository, like the rest of its side); whether a task folder may sit somewhere
+other than the members' common parent.
+
 ## Not decided here
 
 - The push passing the harness's seam (harness 2.7) — when that seam exists.
