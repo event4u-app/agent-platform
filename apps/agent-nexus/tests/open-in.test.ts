@@ -52,6 +52,20 @@ test("confine: only paths inside the session's folder, symlinks resolved", () =>
   assert.throws(() => confine(root, "out"), OpenRefused, "a link out of the folder is refused");
 });
 
+test("confine: `link/..` is walked as the file system walks it, never collapsed by name first", { skip: process.platform === "win32" && "Windows collapses `..` by name itself" }, () => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-open-")));
+  const outside = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-open-out-")));
+  fs.mkdirSync(path.join(outside, "sub"));
+  fs.writeFileSync(path.join(outside, "x.txt"), "outside");
+  fs.writeFileSync(path.join(root, "x.txt"), "inside");
+  fs.symlinkSync(path.join(outside, "sub"), path.join(root, "link"), "dir");
+  // The file system reads `link/../x.txt` as outside/x.txt: refused, not swapped for root/x.txt.
+  assert.throws(() => confine(root, `link${path.sep}..${path.sep}x.txt`), OpenRefused);
+  assert.throws(() => confine(root, "link/.."), OpenRefused);
+  assert.equal(confine(root, "x.txt"), path.join(root, "x.txt"));
+  assert.equal(confine(root, path.join(root, "x.txt")), path.join(root, "x.txt"), "an absolute path inside is kept");
+});
+
 test("default target: the repo's, else the global one, else the first installed editor; settings are private", () => {
   const installed = menu(env("linux", ["code", "phpstorm", "xdg-open"]));
   const s = { default: "phpstorm" as const, perRepo: { "/r": "vscode" as const }, lastUsed: null, terminal: "iterm" as const };
@@ -131,4 +145,13 @@ test("open: a Codex session's folder is read from its rollout's session_meta, as
   const claude = path.join(dir, "s.jsonl");
   fs.writeFileSync(claude, JSON.stringify({ type: "user", cwd: "/code/web", sessionId: "s" }) + "\n");
   assert.equal(sessionFolder("claude", claude), "/code/web");
+});
+
+test("confine: a filesystem root confines its children; Windows paths resolve as Windows resolves them", () => {
+  assert.equal(confine(path.parse(os.tmpdir()).root, os.tmpdir()), fs.realpathSync.native(os.tmpdir()), "a child of / is inside /");
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-open-")));
+  fs.writeFileSync(path.join(root, "x.txt"), "inside");
+  // As Windows walks it, `link/../x.txt` is the root's own x.txt; the lexical resolve is what the editor opens there.
+  fs.mkdirSync(path.join(root, "sub"));
+  assert.equal(confine(root, `sub${path.sep}..${path.sep}x.txt`, "win32"), path.join(root, "x.txt"));
 });
