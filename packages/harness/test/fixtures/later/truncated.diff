@@ -1,0 +1,7 @@
+diff --git a/db/migrate/20261207_cleanup.rb b/db/migrate/20261207_cleanup.rb
+new file mode 100644
+--- /dev/null
++++ b/db/migrate/20261207_cleanup.rb
+@@ -0,0 +1,9 @@
++class Cleanup < ActiveRecord::Migration[7.1]
++  def change
