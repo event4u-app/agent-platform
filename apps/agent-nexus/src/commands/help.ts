@@ -28,7 +28,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus view <session> chat|terminal [--json]   switch a hosted session between its terminal and the chat view, between turns
   agent-nexus bridge <session> [--mode inherit|default|acceptEdits|plan|auto] [--model M] | bridge --new [profile] --cwd DIR [--worktree [--base fresh|here] [--name N] | --no-worktree]   the chat view's JSON connection to one session (stdin commands, stdout events)
   agent-nexus needs [--json] | needs later <id> | needs seen | needs accept|decline <proposal> | needs allow|deny <session> <approval>   everything waiting for you, most urgent first
-  agent-nexus timeline <session> [--subagent ID] [--json] [--limit N] [--before N] [--from N]   a session's history as events (prompts, answers, tool calls, edits); a page is N drawn rows, bookkeeping lines only counted; --image ID [--index N] prints one image of a user message as {mediaType, data}
+  agent-nexus timeline <session> [--subagent ID] [--json] [--limit N] [--before N] [--from N] [--if-rev REV]   a session's history as events (prompts, answers, tool calls, edits); a page is N drawn rows, bookkeeping lines only counted; --json names the transcript's rev, and --if-rev REV answers {unchanged: true} without reading an untouched one; --image ID [--index N] prints one image of a user message as {mediaType, data}
   agent-nexus workflows <session> [--json] [--live] [--line RUN/LINE] [--council RUN --say TEXT|--pause|--resume|--stop] [--arena RUN --name TEXT|--decision TEXT]   what a session orchestrates: its Workflow runs, agent-config arenas (brackets) and councils; --council speaks at a live council table; --arena names a run or its decision
   agent-nexus arena name|decide <run> <text> [--cwd DIR] [--force]   name an arena run, or the decision it reached, as the agent running it (a name the user set stays unless --force)
   agent-nexus deliberation get|set [off|offer|auto|inherit] [--session <session>]   whether the agent offers (or runs) a council, arena or panel when a question warrants one — globally, or for one session (agent-config owns the setting)
@@ -45,6 +45,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus open-terminal <terminal>        the terminal app new windows open in (terminal, iterm, ghostty, warp, wezterm, kitty, alacritty, …)
   agent-nexus focus <session>                 bring the Terminal.app or iTerm2 tab of a Claude session to the front (macOS)
   agent-nexus engine status|restart [--json]   whether the background engine answers; restart moves it onto this install
+  agent-nexus engine watch [--topics T,…]    hold the engine's watch: a status line, then one JSON line per notice (sessions, needs, limits)
   agent-nexus agents [--json] | agents suggest | agents install|remove|on|off <id> | agents add <id> [--name N] [--binary B] [-- <args>…]   the coding agents Agent Nexus drives
   agent-nexus remote [--json] | remote rc on|off <account> | remote ssh on|off | remote rpc   remote access, all off until turned on
   agent-nexus app-visibility visible|hidden   the desktop app says when its window is shown or hidden

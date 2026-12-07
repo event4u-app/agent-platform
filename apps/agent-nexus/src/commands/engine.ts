@@ -1,12 +1,14 @@
 /**
  * `agent-nexus engine status|restart [--json]` — is the v3 engine answering?
+ * `agent-nexus engine watch [--topics a,b]` — hold a `watch` connection and
+ * print one JSON line per notice; the app holds this process (views-that-are-told 2.3).
  * The app reads this for "Engine stopped" in the title bar and the restart
  * banner (spec §4.1, §6.6). Hosted sessions do not depend on the engine: they
  * run in tmux and are counted here so the banner can say they keep running.
  */
 
-import { helloEngine } from "../engine/client.js";
-import { engineAddress } from "../protocol/messages.js";
+import { helloEngine, watchEngine } from "../engine/client.js";
+import { WATCH_TOPICS, engineAddress, type WatchTopic } from "../protocol/messages.js";
 import { die, ROOT } from "../profiles.js";
 import { guardInstall } from "../other-product.js";
 import { serviceCli, serviceInstall, serviceRestart, serviceTarget } from "../service.js";
@@ -66,7 +68,17 @@ export async function cmdEngine(sub: string | undefined, flags: Record<string, s
     if (!s.running) process.exitCode = 1;
     return;
   }
-  if (action !== "status") die("usage: agent-nexus engine status|restart [--json]");
+  if (action === "watch") {
+    let topics: WatchTopic[] | undefined;
+    try {
+      topics = parseWatchTopics(flags.topics);
+    } catch (err: any) {
+      die(err.message);
+    }
+    process.exitCode = await engineWatch(engineAddress(ROOT), topics, (line) => process.stdout.write(line + "\n"));
+    return;
+  }
+  if (action !== "status") die("usage: agent-nexus engine status|restart [--json] | engine watch [--topics sessions,needs,limits]");
   const s = await engineStatus();
   if (flags.json) {
     console.log(JSON.stringify(s));
@@ -87,4 +99,28 @@ async function waitForEngine(ms: number): Promise<EngineStatus> {
     s = await engineStatus(Math.max(100, Math.min(800, end - Date.now())), 0);
   }
   return s;
+}
+
+/** `--topics a,b`: absent is every topic; anything outside the closed list is refused. */
+export function parseWatchTopics(value: string | boolean | undefined): WatchTopic[] | undefined {
+  if (value === undefined) return undefined;
+  const list = typeof value === "string" ? value.split(",").map((t) => t.trim()).filter(Boolean) : [];
+  if (list.length === 0) throw new Error(`--topics takes a comma list of: ${WATCH_TOPICS.join(", ")}`);
+  for (const t of list) if (!(WATCH_TOPICS as readonly string[]).includes(t)) throw new Error(`unknown topic ${t}; --topics takes: ${WATCH_TOPICS.join(", ")}`);
+  return list as WatchTopic[];
+}
+
+/** Print `{"status":…}`, then `{"topic":…}` per notice until the engine hangs up (0).
+ *  An older engine (`unsupported`) or none (`unreachable`) ends at once with 1: the app keeps polling. */
+export async function engineWatch(address: string, topics: readonly WatchTopic[] | undefined, out: (line: string) => void, timeoutMs = 2000): Promise<number> {
+  // A notice in the same chunk as the answer arrives before the await resumes: held until the status line is out.
+  let early: WatchTopic[] | null = [];
+  const tell = (topic: WatchTopic) => out(JSON.stringify({ topic }));
+  const w = await watchEngine(address, { ...(topics ? { topics } : {}), timeoutMs, onTopic: (t) => (early ? early.push(t) : tell(t)) });
+  out(JSON.stringify({ status: w.status }));
+  for (const t of early) tell(t);
+  early = null;
+  if (w.status !== "watching") return 1;
+  await w.closed;
+  return 0;
 }

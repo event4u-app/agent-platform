@@ -10,6 +10,7 @@ import { ArrowLeft, ChevronDown, Swords, Users, Workflow as WorkflowIcon, X } fr
 
 import { cn } from "../../lib/utils.js";
 import { ago } from "../kit.js";
+import { pollTopic } from "../adapter/engine-notices.js";
 import { Anchored } from "../menus.js";
 import { ArenaBoard } from "./ArenaBoard.js";
 import { CouncilBoard } from "./CouncilBoard.js";
@@ -98,8 +99,7 @@ export function BoardPage({ sessionKey, title, live, focus, read, readLine, tran
 
   useEffect(() => {
     let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = () => {
+    const tick = () =>
       read(sessionKey, liveRef.current).then(
         (o) => {
           if (!alive) return;
@@ -108,13 +108,13 @@ export function BoardPage({ sessionKey, title, live, focus, read, readLine, tran
         },
         (e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)),
       );
-      // Hidden window: read four times less often.
-      timer = setTimeout(tick, typeof document !== "undefined" && document.hidden ? BOARD_POLL_MS * 4 : BOARD_POLL_MS);
-    };
-    tick();
+    void tick();
+    // Hidden window: read four times less often. A session event (views-that-are-told 2.3) reads at
+    // once; with the engine's watch held the timer runs once a minute.
+    const stop = pollTopic({ topics: ["sessions"], fastMs: () => (typeof document !== "undefined" && document.hidden ? BOARD_POLL_MS * 4 : BOARD_POLL_MS), tick });
     return () => {
       alive = false;
-      if (timer) clearTimeout(timer);
+      stop();
     };
   }, [sessionKey, read]);
 

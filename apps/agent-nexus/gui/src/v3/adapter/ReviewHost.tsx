@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import * as ipc from "../../ipc.js";
 import { Review, type ReviewCompare, type ReviewFocus } from "../review.js";
+import { NOTICE_SLOW_MS, noticeSource } from "./engine-notices.js";
 
 export const REVIEW_POLL_MS = 5000;
 
@@ -84,14 +85,30 @@ export function ReviewHost({ sessionKey, title, running, comment, agentReview, t
     };
   }, [sessionKey, scope, n, io]);
 
+  // A session event may have changed files (views-that-are-told 2.3): read at once; with the
+  // engine's watch held the running poll waits a minute instead of a few seconds.
+  const [watching, setWatching] = useState(() => noticeSource().watching());
   useEffect(() => {
-    if (!running) return;
-    const id = setTimeout(() => {
+    const src = noticeSource();
+    setWatching(src.watching());
+    const unstatus = src.onStatus(setWatching);
+    const unsub = src.subscribe(["sessions"], () => {
       polled.current = true;
       reload();
-    }, REVIEW_POLL_MS);
+    });
+    return () => (unstatus(), unsub());
+  }, [reload]);
+  useEffect(() => {
+    if (!running) return;
+    const id = setTimeout(
+      () => {
+        polled.current = true;
+        reload();
+      },
+      watching ? Math.max(REVIEW_POLL_MS, NOTICE_SLOW_MS) : REVIEW_POLL_MS,
+    );
     return () => clearTimeout(id);
-  }, [running, reload, settled]);
+  }, [running, reload, settled, watching]);
 
   const run = (p: Promise<string>, after?: () => void) =>
     p
