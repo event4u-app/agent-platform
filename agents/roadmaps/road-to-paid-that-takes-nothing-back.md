@@ -139,7 +139,7 @@ each as a decision record with the options named here.
       released capability does not become paid; no account for local use."
       verify: the file cites `ADR-108…md:31` unchanged; independent review
       confirms no AC file was edited from here (T14).
-- [ ] **1.2 Keep-out rule in `scripts/check-boundaries.mjs`** (T12): an import
+- [x] **1.2 Keep-out rule in `scripts/check-boundaries.mjs`** (T12): an import
       specifier in any product or package that resolves outside the repository
       root, or names a package declared neither in the workspace nor in the
       importing product's `package.json`, fails the gate. Paid server code, if
@@ -148,6 +148,24 @@ each as a decision record with the options named here.
       verify: red first — a fixture product importing `../../outside/x` and an
       undeclared package name turns the gate red; the existing fixtures stay
       green; the current tree passes.
+      done: 2026-12-07, not gated by O1 (only 1.1 waits for it). `keepsOut` in
+      `scripts/check-boundaries.mjs`; `tests/boundaries.test.mjs` +5 (outside
+      the repository, undeclared package in each import form, declared /
+      builtin / workspace / self pass, nearest package.json, and what is not
+      held to it), the first three seen red. Not held to it: agent-config while
+      it is imported from its own repository (it has 2 outside-root strings and
+      undeclared names in bench fixtures; the rule starts at its cutover, 6.2 of
+      `road-to-agent-config-in-the-platform.md`), and for the declaration half
+      `fixtures/` folders and imports written inside strings (Nexus' references
+      engine reads them as data). After review (+2 tests, each fix seen red with
+      it neutralised): `--root` resolved and real, a path judged where a link
+      points, stylesheet `url()` and `file:`/`link:` dependencies, backslash
+      paths, the compiled-depth allowance only under `tests/`, `Object.hasOwn`
+      for declarations, a builtin's subpath not taken for the builtin. Known
+      limits, by design a lint and not a parser: an import in a block comment
+      or a template-literal `import()`, an escaped `\x2e` path, and the
+      workspace read from its folders rather than `pnpm-workspace.yaml`; a
+      relative path in plain prose fails (strict side). The real tree passes.
 - [ ] **1.3 Name kept apart** (C4): the decision record of 1.1 says the hook
       relay under `apps/agent-nexus/relay/` is unrelated to any sync service.
       verify: `grep -n relay` over the record and `apps/agent-nexus/NON-GOALS.md`
