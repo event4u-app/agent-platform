@@ -35,7 +35,7 @@ import { authStatusFor, cachedUsage } from "./shared.js";
 import { EXPIRING_MS, type AuthStatus } from "../auth-status.js";
 import { restoreCommand } from "../lease.js";
 import { sessionsWithGit, type SessionGitRow } from "./pr.js";
-import { acVerdicts, agentConfig, treesCanGo, type AcRunner } from "../worktrees.js";
+import { acVerdicts, agentConfig, treeKey, treesCanGo, treeStays, type AcRunner } from "../worktrees.js";
 import { offerCandidate, readTreeDefaults } from "../worktree-default.js";
 import { driftCandidates } from "../ide-links.js";
 import { loadProjects, relinkCandidates, type Project } from "../projects.js";
@@ -362,16 +362,13 @@ export function ciCandidates(rows = sessionsWithGit(), cache = readPrCache(prCac
 export function treeCandidates(rows: readonly SessionGitRow[] = sessionsWithGit(), cache = readPrCache(prCacheFile(ROOT)), ac: AcRunner | null = agentConfig): Candidate[] {
   const trees = new Map<string, string>();
   for (const r of rows) {
-    if (!r.git?.worktree || r.git.dirty) continue;
-    const repo = githubRepo(r.git.remote ?? null);
-    if (!repo || !prsForHead(cache, repo, r.git.headSha ?? null).some((p) => p.lifecycle === "MERGED")) continue;
-    if (rows.some((o) => o.row.live && o.git?.toplevel === r.git!.toplevel)) continue;
+    if (!r.git?.worktree || treeStays(r, rows, cache)) continue;
     trees.set(r.git.toplevel, r.git.repoRoot);
   }
   if (!trees.size) return [];
   const verdicts = new Map<string, ReturnType<typeof acVerdicts>>();
   for (const main of new Set(trees.values())) verdicts.set(main, acVerdicts(main, ac, true));
-  const keep = [...trees.entries()].filter(([top, main]) => verdicts.get(main)?.get(top.replace(/\\/g, "/"))?.removable !== false).map(([top]) => ({ path: top }));
+  const keep = [...trees.entries()].filter(([top, main]) => verdicts.get(main)?.get(treeKey(top))?.removable !== false).map(([top]) => ({ path: top }));
   const c = treesCanGo(keep);
   return c ? [c] : [];
 }
