@@ -126,7 +126,11 @@ test("A8: a name taken between the check and the write fails the write, never ov
   // A folder target that fills after its placeholder is made: the kernel refuses the rename.
   const w2 = world();
   w2.deps.at = (p) => {
-    if (p === "step0:reserved") fs.writeFileSync(path.join(w2.root, "dest", "lib", "raced.txt"), "x");
+    // POSIX: dest/lib is this move's placeholder; Windows: no placeholder, the racer makes the folder.
+    if (p === "step0:reserved") {
+      fs.mkdirSync(path.join(w2.root, "dest", "lib"), { recursive: true });
+      fs.writeFileSync(path.join(w2.root, "dest", "lib", "raced.txt"), "x");
+    }
   };
   expectRefused(() => move(w2.deps, [{ root: w2.root, path: "src/lib" }], w2.root, "dest"), "exists");
   assert.ok(fs.existsSync(path.join(w2.root, "src", "lib", "c.ts")));

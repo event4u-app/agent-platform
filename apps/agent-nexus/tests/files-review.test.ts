@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { Journal } from "../src/files/journal.js";
 import { duplicate, Killed, move, newFile, recover, rename, trash, undo } from "../src/files/ops.js";
@@ -191,10 +191,13 @@ test("R8: read and list refuse a final link into another checkout", posix, () =>
 });
 
 test("R9: containment compares real paths exactly (a case-sensitive volume's Repo is not repo)", () => {
-  assert.equal(isInside("/vol/repo", "/vol/Repo/secret"), false);
-  assert.equal(isInside("/vol/repo", "/vol/repo/x"), true);
-  assert.equal(isInside("/vol/repo", "/vol/repo"), true);
-  assert.equal(isInside("/vol/repo", "/vol/repository"), false);
+  // Built with this platform's separator; on Windows realpathSync.native also spells each component as stored.
+  const vol = path.resolve(path.sep, "vol");
+  const repo = path.join(vol, "repo");
+  assert.equal(isInside(repo, path.join(vol, "Repo", "secret")), false);
+  assert.equal(isInside(repo, path.join(repo, "x")), true);
+  assert.equal(isInside(repo, repo), true);
+  assert.equal(isInside(repo, path.join(vol, "repository")), false);
 });
 
 // ---------------------------------------------------------------- MEDIUM
@@ -367,7 +370,8 @@ test("R20: a catastrophic regex stops at the deadline", () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const base = tmp("asw-r20-");
   fs.writeFileSync(path.join(base, "x.txt"), `${"a".repeat(40)}!\n`);
-  const code = `import("${path.join(here, "..", "src", "files", "search.js").replace(/\\/g, "/")}").then(m => { const t = Date.now(); const r = m.search([${JSON.stringify(base)}], "(a+)+$", { mode: "regex", deadlineMs: 300, includeIgnored: true }); console.log(JSON.stringify({ ms: Date.now() - t, timedOut: r.timedOut })); })`;
+  // A file URL: on Windows a bare "D:/…" is read as a URL scheme by import().
+  const code = `import(${JSON.stringify(pathToFileURL(path.join(here, "..", "src", "files", "search.js")).href)}).then(m => { const t = Date.now(); const r = m.search([${JSON.stringify(base)}], "(a+)+$", { mode: "regex", deadlineMs: 300, includeIgnored: true }); console.log(JSON.stringify({ ms: Date.now() - t, timedOut: r.timedOut })); })`;
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", timeout: 20_000 });
   assert.equal(r.signal, null, "the search ran past the deadline and was killed");
   const out = JSON.parse(r.stdout);

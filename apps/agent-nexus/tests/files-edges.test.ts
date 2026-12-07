@@ -2,6 +2,7 @@
 // What this machine cannot show is simulated, and each such test says so in its name.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -66,15 +67,32 @@ test("edge: a link out of a repository into a sibling repository of the same pro
   assert.equal(read(fs.realpathSync.native(sibling), "x.ts").content, "x\n");
 });
 
-test("edge: a locked file (Windows: open without share-delete) is refused as locked, nothing half-moved", { skip: process.platform !== "win32" ? "Windows locking; simulated below on this platform" : false }, () => {
+test("edge: a locked file (Windows: another program holds it without delete sharing) is refused as locked, nothing half-moved", { skip: process.platform !== "win32" ? "Windows locking; simulated below on this platform" : false }, async () => {
+  // Node's own fs.open always grants delete sharing on Windows, so it cannot make this lock:
+  // a PowerShell child opens the file with FileShare.ReadWrite (no Delete), as an editor might.
   const w = world();
-  const fd = fs.openSync(path.join(w.root, "a.txt"), "r+");
+  const file = path.join(w.root, "a.txt");
+  const ps = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "$f = [System.IO.File]::Open($env:NEXUS_LOCK, 'Open', 'ReadWrite', 'ReadWrite'); [Console]::Out.WriteLine('locked'); [Console]::Out.Flush(); Start-Sleep -Seconds 60; $f.Close()"], { env: { ...process.env, NEXUS_LOCK: file }, windowsHide: true });
   try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("PowerShell did not take the lock within 30 s")), 30_000);
+      ps.stdout.on("data", (b: Buffer) => {
+        if (b.toString().includes("locked")) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      ps.on("exit", (c) => {
+        clearTimeout(timer);
+        reject(new Error(`PowerShell exited ${c} before taking the lock`));
+      });
+    });
     const before = snap(w.root);
     expectRefused(() => move(w.deps, [{ root: w.root, path: "a.txt" }], w.root, "dest"), "locked");
-    assert.deepEqual(snap(w.root), before);
+    expectRefused(() => trash(w.deps, [{ root: w.root, path: "a.txt" }]), "locked");
+    assert.deepEqual(snap(w.root), before, "no placeholder, no second name, the file where it was");
   } finally {
-    fs.closeSync(fd);
+    ps.kill();
   }
 });
 

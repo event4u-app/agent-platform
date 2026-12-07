@@ -68,7 +68,10 @@ and its callers — first the GUI's tree panel. Roadmap:
 - What a step makes it first builds under a unique temporary name beside the target
   (`.<name>.nexus-<entry>-<step>.tmp`), records the temporary's identity (dev + inode) in
   the journal, then moves it into place without replacing anything (a hard link for a
-  file; for a folder an exclusive `mkdir` placeholder whose identity is recorded, renamed
+  file on macOS and Linux; on Windows an exclusive placeholder renamed over, because a hard
+  link there succeeds on a file another program holds without delete sharing and the old
+  name then cannot be removed — the rename needs delete access first and fails cleanly as
+  `locked`; for a folder an exclusive `mkdir` placeholder whose identity is recorded, renamed
   over only while still empty). Reversal removes only an entry with such a proof; an
   entry this operation cannot prove it made is left, never inferred from a matching hash.
 - Every step re-checks, immediately before writing, that the source is the planned entry
@@ -86,8 +89,10 @@ directory handle. Every destructive step re-checks identities immediately before
 so the remaining window is the few microseconds between that check and the system call
 (a recursive remove walks for longer). A process that wins that race could redirect one
 write through a freshly swapped link; the result is re-resolved afterwards and moved back,
-but a remove cannot be moved back. On a volume without hard links (FAT, some network
-shares) a file move falls back to a placeholder, and the placeholder of a folder move is
+but a remove cannot be moved back. On Windows, and on a volume without hard links (FAT, some network
+shares), a file move uses a placeholder renamed over (`MoveFileEx` replaces it), so a
+writer that fills the placeholder in the instant between its re-check and the rename is
+overwritten; and the placeholder of a folder move is
 unproven for the instant between its `mkdir` and its journal record; a crash exactly
 there leaves an empty folder that recovery does not remove. The journal lock's takeover
 of a dead owner renames the stale lock aside and re-reads it; two contenders racing a

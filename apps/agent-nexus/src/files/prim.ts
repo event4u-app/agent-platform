@@ -38,12 +38,22 @@ export function tmpBeside(abs: string, tag: string): string {
   return path.join(path.dirname(abs), `.${path.basename(abs).slice(0, 180)}.nexus-${tag}.tmp`);
 }
 
-/** Move `from` to `to` without ever replacing what is at `to` (A6, A8). Keeps `from`'s identity. */
+/**
+ * Move `from` to `to` without ever replacing what is at `to` (A6, A8). Keeps `from`'s identity.
+ *
+ * POSIX, a file: a hard link (refused on an existing name), then the old name goes.
+ * Windows, a file: a placeholder, then a rename over it — a hard link would succeed on a
+ * file another program holds without delete sharing and then leave two names when the old
+ * one cannot be removed; the rename needs delete access up front and fails cleanly.
+ * A folder: a placeholder that the rename may replace only while empty (POSIX); Windows
+ * never renames a folder onto an existing name, so it is checked and the rename's own
+ * refusal kept.
+ */
 export function moveNoReplace(from: string, to: string, hooks: MoveHooks = {}): void {
   const st = fs.lstatSync(from);
   const refuse = () => new FileRefused("exists", `${path.basename(to)} exists; nothing is overwritten`, { path: path.basename(to) });
-  if (st.isFile()) {
-    // A hard link is created only on a free name; then the old name goes. Same inode throughout.
+  const win = process.platform === "win32";
+  if (st.isFile() && !win) {
     try {
       fs.linkSync(from, to);
       fs.unlinkSync(from);
@@ -55,10 +65,15 @@ export function moveNoReplace(from: string, to: string, hooks: MoveHooks = {}): 
       // No hard links on this volume (FAT, some network shares): a placeholder instead.
     }
   }
-  if (st.isDirectory() && process.platform === "win32") {
-    // Windows never renames a folder onto an existing name.
+  if (st.isDirectory() && win) {
     if (present(to)) throw refuse();
-    fs.renameSync(from, to);
+    hooks.reserved?.(null);
+    try {
+      fs.renameSync(from, to);
+    } catch (e) {
+      if (present(to)) throw refuse(); // a folder appeared meanwhile: Windows refused to replace it
+      throw e;
+    }
     return;
   }
   try {
@@ -76,6 +91,7 @@ export function moveNoReplace(from: string, to: string, hooks: MoveHooks = {}): 
   try {
     fs.renameSync(from, to);
   } catch (e) {
+    removePlaceholder(to, ph); // ours, still empty: a locked source leaves nothing behind
     if (exists((e as NodeJS.ErrnoException).code)) throw refuse();
     throw e;
   }
