@@ -309,6 +309,7 @@ export function createMcpHandler(d: McpDeps): (msg: Rpc) => Json | null {
         return reply(msg.id, {
           protocolVersion: (PROTOCOLS as readonly string[]).includes(asked) ? asked : PROTOCOLS[0],
           capabilities: { tools: { listChanged: false } },
+          // The link server keeps the name both products share for the link (tests/identity.test.ts); a client identity is src/client-info.ts.
           serverInfo: { name: "agent-switch", version: d.version },
           instructions:
             "Agent Nexus holds the user's AI accounts and their limits. Read limits with limits_get. When a session nears its limit, open a switch request (switch_request), tell the user the candidates, and record their answer with switch_decide — never decide for them. Agent Nexus also opens requests itself, near the limit (kind limit) or when accounts run at different paces (kind pace): switch_list with this session shows them with a summary to tell the user. Agent Nexus moves the work; nothing here moves it." +
