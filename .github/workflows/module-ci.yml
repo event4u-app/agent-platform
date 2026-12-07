@@ -1,7 +1,10 @@
 name: Module CI
 
 # The checks of one product module. ci.yml calls this once for each product the
-# change selects (scripts/affected-products.mjs); a selected product runs all of it.
+# change selects (scripts/affected-products.mjs); a selected product runs all of
+# it. With full-platforms false (a pull request with no platform-sensitive
+# change) every check runs on Linux only: the jobs that exist only for macOS and
+# Windows (the Tauri shell) are left to the push to main and the nightly run.
 on:
   workflow_call:
     inputs:
@@ -19,6 +22,11 @@ on:
         required: false
         default: false
         type: boolean
+      full-platforms:
+        description: "Run on macOS, Linux and Windows; false runs on Linux only"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -33,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: ${{ fromJSON(inputs.full-platforms && '["macos-latest","ubuntu-latest","windows-latest"]' || '["ubuntu-latest"]') }}
         node: ["22.17", "24"]
     steps:
       - uses: actions/checkout@v4
@@ -77,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: ${{ fromJSON(inputs.full-platforms && '["macos-latest","ubuntu-latest","windows-latest"]' || '["ubuntu-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -86,6 +94,9 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/${{ inputs.module }}/relay
       - run: cargo test --manifest-path relay/Cargo.toml
       - run: cargo build --release --manifest-path relay/Cargo.toml
       - name: Install the workspace
@@ -129,16 +140,14 @@ jobs:
           "$prefix/bin/${{ inputs.module }}" --help
           AGENT_SWITCH_HOME="$(mktemp -d)" "$prefix/bin/${{ inputs.module }}" doctor || true
 
+  # The GUI's web side (tests, types, bundle) is the same on every platform:
+  # Linux, on every run of a selected product.
   gui:
     defaults:
       run:
         working-directory: apps/${{ inputs.module }}
-    name: gui ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
+    name: gui web (ubuntu)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -146,7 +155,6 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
       # The GUIs build their token CSS from packages/theme: its generators stay
       # byte-identical to the files they replaced, and contrast and the theme
       # role contract hold.
@@ -165,7 +173,40 @@ jobs:
         working-directory: apps/${{ inputs.module }}/gui
       - run: pnpm run build
         working-directory: apps/${{ inputs.module }}/gui
-      # Compile-check the Tauri Rust shell, then run its tests (CLI allowlist, terminal operations).
+
+  # The Tauri Rust shell: compile-check, then its tests (CLI allowlist, terminal
+  # operations). On Linux for every run; on macOS and Windows, the platforms it
+  # ships for, when every platform runs.
+  gui-native:
+    defaults:
+      run:
+        working-directory: apps/${{ inputs.module }}
+    name: gui ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.full-platforms && '["macos-latest","ubuntu-latest","windows-latest"]' || '["ubuntu-latest"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      # What Tauri links against on Linux (webkit, the tray's appindicator).
+      - if: ${{ runner.os == 'Linux' }}
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/${{ inputs.module }}/gui/src-tauri
+      - name: Install the workspace
+        run: pnpm install --frozen-lockfile
+        working-directory: .
+      # The shell embeds the built frontend.
+      - run: pnpm run build
+        working-directory: apps/${{ inputs.module }}/gui
       - run: cargo check --manifest-path gui/src-tauri/Cargo.toml
       - run: cargo test --manifest-path gui/src-tauri/Cargo.toml
 
@@ -174,9 +215,9 @@ jobs:
       run:
         working-directory: apps/${{ inputs.module }}
     # Floors live in package.json (module root) and gui/vite.config.ts (GUI).
-    # Raise them when coverage rises; never lower them. Measured on macOS.
-    name: coverage floor (macos · node 24)
-    runs-on: macos-latest
+    # Raise them when coverage rises; never lower them. Measured on Linux.
+    name: coverage floor (ubuntu · node 24)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -209,7 +250,10 @@ jobs:
       # Gates what ships in the app bundle.
       - run: node ../../scripts/audit.mjs gui --audit-level high
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo install cargo-audit --locked --version 0.22.2
+      # A prebuilt cargo-audit: compiling it took most of this job.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit@0.22.2
       - run: cargo audit
         working-directory: apps/${{ inputs.module }}/gui/src-tauri
 
