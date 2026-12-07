@@ -13,6 +13,7 @@ export type Action =
   | "nextNeed"
   | "switcher"
   | "toggleSessions"
+  | "toggleFiles"
   | "toggleSummary"
   | "openDefault"
   | "moveSession"
@@ -36,6 +37,8 @@ export const DEFAULT_KEYS: Record<Action, Binding> = {
   nextNeed: { key: "j", mod: true },
   switcher: { key: "Tab", ctrl: true },
   toggleSessions: { key: "b", mod: true },
+  // The project tree beside ⌘B (road-to-a-project-tree-that-keeps-its-references R15).
+  toggleFiles: { key: "e", mod: true },
   toggleSummary: { key: "i", mod: true },
   openDefault: { key: "o", mod: true },
   moveSession: { key: "m", mod: true, shift: true },

@@ -2680,3 +2680,156 @@ export async function getAutostartPreference(): Promise<{ state: "unset" | "enab
   const raw = (await readGuiSettings()) as GuiSettingsJson & { autostartDegraded?: { reason?: string } | null };
   return { state: raw.autostart.state, degradedReason: raw.autostartDegraded?.reason ?? null };
 }
+
+// ---- the project tree's file service (`files …`, docs/contracts/files.md) ----
+
+/** A refusal of the file service (`{"ok": false, …}`, exit 2): `busy` names the live sessions in `sessions`. */
+export interface FileRefusal {
+  ok: false;
+  error: string;
+  message: string;
+  sessions?: string[];
+  path?: string;
+}
+
+export type FileGit = "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflict";
+
+/** One entry of `files list` (contract § Read half). */
+export interface FileEntry {
+  name: string;
+  path: string;
+  kind: "file" | "dir" | "link" | "other";
+  size: number;
+  mtimeMs: number;
+  hidden: boolean;
+  link?: { inside: boolean; target: string | null; to: "file" | "dir" | "missing" | "other" };
+  checkout?: true;
+  secret?: true;
+  git?: FileGit;
+  changes?: true;
+  ignored?: true;
+}
+
+export interface FilesListJson {
+  schema: 1;
+  root: string;
+  path: string;
+  entries: FileEntry[];
+  total: number;
+  truncated: number;
+  git: boolean;
+}
+
+export interface FileReadJson {
+  schema: 1;
+  root: string;
+  path: string;
+  size: number;
+  mtimeMs: number;
+  encoding: "utf8" | "base64" | null;
+  content: string | null;
+  truncated: boolean;
+  binary: boolean;
+  secret: boolean;
+}
+
+export type FileSearchMode = "name" | "text" | "regex";
+
+export interface FileSearchJson {
+  schema: 1;
+  mode: FileSearchMode;
+  query: string;
+  hits: { root: string; path: string; line?: number; column?: number; preview?: string }[];
+  truncated: number;
+  complete: boolean;
+  timedOut: boolean;
+  scannedFiles: number;
+  skipped: { secret: number; binary: number; large: number; dirs: number };
+}
+
+export type FileOp = "new-file" | "new-folder" | "duplicate" | "rename" | "move" | "delete";
+
+export interface FileWriteJson {
+  ok: true;
+  op: FileOp;
+  entry: string;
+  /** `relinked`: relative links inside the item whose target changed with it; `hardLinks`: files a copy made separate from their other hard links. */
+  items: { root: string; path: string; toRoot?: string; to?: string; crossVolume?: boolean; relinked?: string[]; hardLinks?: number }[];
+}
+
+export interface FileUndoJson {
+  ok: boolean;
+  entry: string;
+  op: FileOp;
+  state: "undone" | "conflict";
+  restored: { root: string; path: string }[];
+  conflicts: { item: number; root: string; path: string; reason: string; changed?: string[] }[];
+}
+
+export type FileOpenTarget = "vscode" | "cursor" | "phpstorm" | "idea" | "finder" | "terminal";
+
+export const isFileRefusal = (x: unknown): x is FileRefusal => !!x && typeof x === "object" && (x as { ok?: unknown }).ok === false && typeof (x as { error?: unknown }).error === "string";
+
+/** `files …`: the one JSON line it prints, a refusal included (exit 2 still answers in JSON). */
+async function filesCall<T>(args: string[]): Promise<T | FileRefusal> {
+  const out = await cli(args).execute();
+  const line = lastLine(out.stdout);
+  if (line.startsWith("{")) {
+    try {
+      return JSON.parse(line) as T | FileRefusal;
+    } catch {
+      /* not JSON after all: reported below */
+    }
+  }
+  if (!out.stderr?.trim() && USAGE_TEXT.test((out.stdout ?? "").trimStart())) throw new CliLacksCommand(args.filter((a) => !a.startsWith("-")).slice(0, 2).join(" "));
+  throw new Error(errorLine(out.stderr) || `agent-nexus ${args.slice(0, 2).join(" ")} failed`);
+}
+
+/** `files list --root R [--path P] [--limit N] --git --json`: one folder, git marks included. */
+export const filesList = (root: string, path = "", limit?: number) =>
+  filesCall<FilesListJson>(["files", "list", "--root", root, ...(path ? ["--path", path] : []), ...(limit ? ["--limit", String(limit)] : []), "--git", "--json"]);
+
+/** `files read --root R --path P [--max-bytes N] --json`. */
+export const filesRead = (root: string, path: string, maxBytes?: number) => filesCall<FileReadJson>(["files", "read", "--root", root, "--path", path, ...(maxBytes ? ["--max-bytes", String(maxBytes)] : []), "--json"]);
+
+/** `files search` over one root (the GUI sends one root per call and adds the answers up). */
+export const filesSearch = (root: string, query: string, mode: FileSearchMode, o: { path?: string; includeIgnored?: boolean; caseSensitive?: boolean; limit?: number } = {}) =>
+  filesCall<FileSearchJson>([
+    "files",
+    "search",
+    "--root",
+    root,
+    "--query",
+    query,
+    "--mode",
+    mode,
+    ...(o.path ? ["--path", o.path] : []),
+    ...(o.includeIgnored ? ["--include-ignored"] : []),
+    ...(o.caseSensitive ? ["--case"] : []),
+    ...(o.limit ? ["--limit", String(o.limit)] : []),
+    "--json",
+  ]);
+
+const anywayFlag = (anyway?: boolean) => (anyway ? ["--anyway"] : []);
+
+/** `files new-file|new-folder --root R --path P [--anyway] --json`. */
+export const filesNew = (kind: "new-file" | "new-folder", root: string, path: string, anyway?: boolean) => filesCall<FileWriteJson>(["files", kind, "--root", root, "--path", path, ...anywayFlag(anyway), "--json"]);
+
+/** `files duplicate --root R --path P [--anyway] --json`: a copy beside it. */
+export const filesDuplicate = (root: string, path: string, anyway?: boolean) => filesCall<FileWriteJson>(["files", "duplicate", "--root", root, "--path", path, ...anywayFlag(anyway), "--json"]);
+
+/** `files rename --root R --path P --name N [--anyway] --json`. */
+export const filesRename = (root: string, path: string, name: string, anyway?: boolean) => filesCall<FileWriteJson>(["files", "rename", "--root", root, "--path", path, "--name", name, ...anywayFlag(anyway), "--json"]);
+
+/** `files move --root R --path P [--to-root R2] --to FOLDER [--anyway] --json`: one item per call. */
+export const filesMove = (root: string, path: string, to: string, toRoot?: string, anyway?: boolean) =>
+  filesCall<FileWriteJson>(["files", "move", "--root", root, "--path", path, ...(toRoot && toRoot !== root ? ["--to-root", toRoot] : []), "--to", to, ...anywayFlag(anyway), "--json"]);
+
+/** `files delete --root R --path P [--anyway] --json`: to the system trash, one item per call. */
+export const filesDelete = (root: string, path: string, anyway?: boolean) => filesCall<FileWriteJson>(["files", "delete", "--root", root, "--path", path, ...anywayFlag(anyway), "--json"]);
+
+/** `files undo [--entry ID] [--anyway] --json`. A conflict answers `ok: false` with the conflicts named. */
+export const filesUndo = (entry?: string, anyway?: boolean) => filesCall<FileUndoJson>(["files", "undo", ...(entry ? ["--entry", entry] : []), ...anywayFlag(anyway), "--json"]);
+
+/** `files open --root R [--path P] --with T --json`: Open in…, Reveal and Terminal here on a checked path. */
+export const filesOpen = (root: string, path: string, target: FileOpenTarget) => filesCall<{ ok: true; target: string; path: string }>(["files", "open", "--root", root, ...(path ? ["--path", path] : []), "--with", target, "--json"]);

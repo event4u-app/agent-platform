@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useState, type ReactNode } from "react";
-import { Activity, Archive, Bell, CalendarCheck, FileDiff, FolderGit2, History, Inbox, Layers, Library, ListTree, Network, PanelLeft, Plus, Search, Settings, Swords, TriangleAlert, Users, Gavel, Wrench } from "lucide-react";
+import { Activity, Archive, Bell, CalendarCheck, FileDiff, FolderGit2, FolderTree, History, Inbox, Layers, Library, ListTree, Network, PanelLeft, Plus, Search, Settings, Swords, TriangleAlert, Users, Gavel, Wrench } from "lucide-react";
 import type { RunKind } from "./runs.js";
 import { cn } from "../lib/utils.js";
 import { AppLogo } from "../ui/AppLogo.js";
@@ -156,8 +156,8 @@ export function Stripe({
         aria-pressed={on}
         aria-disabled={why ? true : undefined}
         onClick={why ? undefined : (e) => onSelect(it.id, e.metaKey || e.ctrlKey)}
-        onAuxClick={why || !onMenu || it.id === "sessions" ? undefined : (e) => e.button === 1 && (e.preventDefault(), onSelect(it.id, true))}
-        onContextMenu={why || !onMenu || it.id === "sessions" ? undefined : (e) => (e.preventDefault(), onMenu(it.id, { x: e.clientX, y: e.clientY }))}
+        onAuxClick={why || !onMenu || TOOL_WINDOWS.has(it.id) ? undefined : (e) => e.button === 1 && (e.preventDefault(), onSelect(it.id, true))}
+        onContextMenu={why || !onMenu || TOOL_WINDOWS.has(it.id) ? undefined : (e) => (e.preventDefault(), onMenu(it.id, { x: e.clientX, y: e.clientY }))}
         className={cn("relative inline-flex size-9 items-center justify-center rounded-md [&_svg]:size-[18px]", on ? "bg-ac-raise text-ac-text" : why ? "cursor-not-allowed text-ac-muted opacity-50" : "text-ac-muted hover:bg-ac-raise hover:text-ac-text")}
       >
         {on && <Marker />}
@@ -183,10 +183,16 @@ export function Stripe({
   );
 }
 
-/** Left stripe: Sessions is the tool window; the rest open as page tabs. */
-export function leftItems(needsYouHidden: boolean, running: Record<RunKind, number> = { arena: 0, council: 0, panel: 0 }, working = 0, swarms = false, worktrees = false): StripeItem[] {
+/** The left stripe's tool windows (not pages): they share the left slot, one at a time (R15). */
+const TOOL_WINDOWS = new Set(["sessions", "files"]);
+export type LeftWindow = "sessions" | "files";
+
+/** Left stripe: Sessions and Files are the tool windows; the rest open as page tabs. */
+export function leftItems(needsYouHidden: boolean, running: Record<RunKind, number> = { arena: 0, council: 0, panel: 0 }, working = 0, swarms = false, worktrees = false, files = false): StripeItem[] {
   return [
     { id: "sessions", label: "Sessions  ⌘B", icon: <ListTree />, dot: needsYouHidden },
+    // The project tree (road-to-a-project-tree-that-keeps-its-references R15): a tool window like Sessions.
+    ...(files ? [{ id: "files", label: `${t("files.stripe")}  ⌘E`, icon: <FolderTree /> }] : []),
     { id: "library", label: "Library", icon: <Library /> },
     { id: "accounts", label: "Accounts", icon: <Layers /> },
     { id: "tools", label: "Tools", icon: <Wrench /> },
@@ -225,17 +231,19 @@ export type PageId = "library" | "accounts" | "tools" | "settings" | "live" | "a
  * page tabs (the caller's `onPage`). Nothing opens on its own.
  */
 export function useFrame(onPage: (p: PageId, newTab?: boolean) => void) {
-  const [sessionsShown, setSessionsShown] = useState(true);
+  // The left slot holds one tool window at a time (R15): Sessions by default, Files when picked, or none.
+  const [left, setLeft] = useState<LeftWindow | null>("sessions");
   const [right, setRight] = useState<RightWindow | null>(null);
   const selectLeft = useCallback(
     (id: string, newTab?: boolean) => {
-      if (id === "sessions") setSessionsShown((v) => !v);
+      if (TOOL_WINDOWS.has(id)) setLeft((cur) => (cur === id ? null : (id as LeftWindow)));
       else onPage(id as PageId, newTab);
     },
     [onPage],
   );
+  const setSessionsShown = useCallback((v: boolean | ((cur: boolean) => boolean)) => setLeft((cur) => ((typeof v === "function" ? v(cur === "sessions") : v) ? "sessions" : cur === "sessions" ? null : cur)), []);
   const selectRight = useCallback((id: string) => setRight((cur) => (cur === id ? null : (id as RightWindow))), []);
-  return { sessionsShown, right, selectLeft, selectRight, setSessionsShown, setRight };
+  return { sessionsShown: left === "sessions", left, right, selectLeft, selectRight, setSessionsShown, setRight };
 }
 
 /** One island: rounded, its own edge, the frame showing around it. */
@@ -253,6 +261,7 @@ export function Shell({
   changesNote,
   rightWhy,
   sessionsWindow,
+  filesWindow,
   centre,
   rightWindow,
   overlay,
@@ -279,6 +288,8 @@ export function Shell({
   /** Why the session panels cannot open (a page tab is active); absent: they can. */
   rightWhy?: string | null;
   sessionsWindow: ReactNode;
+  /** The project tree's window; absent: no Files button (the window has no tree). */
+  filesWindow?: ReactNode;
   centre: ReactNode;
   rightWindow: ReactNode;
   overlay?: ReactNode;
@@ -306,10 +317,11 @@ export function Shell({
     <div data-v3-shell className="relative flex h-full min-h-0 flex-col bg-ac-frame">
       <TitleBar health={health} inbox={frame.sessionsShown ? null : inbox} inboxOpen={inboxOpen} notifications={inbox.count} historyOpen={historyOpen} onSettingsMenu={onPageMenu && ((at) => onPageMenu("settings", at))} {...actions} />
       <div className={cn("flex min-h-0 flex-1", !status && "pb-1.5")}>
-        <Stripe side="left" items={leftItems(!frame.sessionsShown && needsYou, running, working, swarms, worktrees)} active={[...(frame.sessionsShown ? ["sessions"] : []), ...(activePage && ["live", "swarms", "worktrees", "arenas", "councils", "panels"].includes(activePage) ? [activePage] : [])]} onSelect={frame.selectLeft} onMenu={onPageMenu} />
+        <Stripe side="left" items={leftItems(!frame.sessionsShown && needsYou, running, working, swarms, worktrees, !!filesWindow)} active={[...(frame.left === "sessions" || (frame.left === "files" && filesWindow) ? [frame.left] : []), ...(activePage && ["live", "swarms", "worktrees", "arenas", "councils", "panels"].includes(activePage) ? [activePage] : [])]} onSelect={frame.selectLeft} onMenu={onPageMenu} />
         {/* The gap runs between the islands only: the stripes keep their icons as close to them as before. */}
         <div className="flex min-h-0 min-w-0 flex-1 gap-1.5">
           {frame.sessionsShown && <Island>{sessionsWindow}</Island>}
+          {frame.left === "files" && filesWindow && <Island>{filesWindow}</Island>}
           <Island grow>{centre}</Island>
           {frame.right && !rightWhy && rightWindow && <Island>{rightWindow}</Island>}
         </div>
