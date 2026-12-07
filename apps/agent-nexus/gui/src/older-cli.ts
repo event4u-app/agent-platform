@@ -37,6 +37,7 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "list", field: "agentConfigRoot", since: "next", absent: "the own/shared agent-config switch is not offered", hidden: true },
   { readout: "sessions", field: "origin", since: "next", absent: "nothing on screen reads it yet" },
   { readout: "sessions", field: "git.repoRoot", since: "next", absent: "the checkout's own toplevel stands for the repository" },
+  { readout: "sessions", field: "project", since: "next", absent: "the window derives the project from the folder, as before" },
   { readout: "sessions", field: "git.defaultBranch", since: "next", absent: "main or master count as the base branch", as: null },
   { readout: "app-visibility", since: "2.11.0", absent: "nothing pauses while the window is hidden" },
   { readout: "share status", field: "profiles[].prompts", since: "2.1.0", absent: "a linked profile is not linked again", as: true },

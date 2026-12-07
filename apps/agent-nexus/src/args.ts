@@ -120,6 +120,13 @@ const VALUE_FLAGS = new Set([
   // `sessions vault retention --days N|off --max-mb N|off`: the vault's retention rule.
   "days",
   "max-mb",
+  // `project add DIR --main DIR`, `project <write> --revision N`, `project set-main P DIR --start-folder D`,
+  // `project relink|import-ide P --expect VERSION`, `project resolve --project P`.
+  "main",
+  "revision",
+  "start-folder",
+  "expect",
+  "project",
 ]);
 
 export interface ParsedArgs {

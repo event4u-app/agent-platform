@@ -1,0 +1,233 @@
+/**
+ * `agent-nexus project …` — the stored projects (src/projects.ts; J1, J16;
+ * docs/contracts/project.md). Every write takes `--revision N` (the revision
+ * the caller read) and refuses a stale one. `remove` takes the record and
+ * nothing on disk.
+ */
+
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { die } from "../profiles.js";
+import { ideDrift } from "../ide-links.js";
+import { startTarget, resolveFolder } from "../project-resolve.js";
+import {
+  addMember,
+  createProject,
+  findProject,
+  memberFor,
+  ProjectError,
+  readProjects,
+  relinkMember,
+  relinkOffers,
+  relinkVersion,
+  removeMember,
+  removeProject,
+  renameProject,
+  scanForRepos,
+  setFlag,
+  setMain,
+  type Project,
+  type WriteOpts,
+} from "../projects.js";
+import { StoreRefused } from "../store-guard.js";
+
+const USAGE = [
+  "usage: agent-nexus project list [--all] [--json]",
+  "       agent-nexus project show <project> [--json]",
+  "       agent-nexus project add <dir> [--name N] [--main DIR] [--one|--separate] [--json]",
+  "       agent-nexus project rename <project> <name> [--revision N] [--json]",
+  "       agent-nexus project set-main <project> <dir> [--start-folder D] [--revision N] [--json]",
+  "       agent-nexus project add-repo|add-folder|remove-member <project> <dir> [--revision N] [--json]",
+  "       agent-nexus project pin|archive <project> [--off] [--revision N] [--json]",
+  "       agent-nexus project relink <project> (<member> <dir> | --auto --expect V) [--json]",
+  "       agent-nexus project import-ide <project> --expect V [--json]",
+  "       agent-nexus project resolve [<dir>] [--project P] [--json]",
+  "       agent-nexus project remove <project> [--revision N] [--json]",
+].join("\n");
+
+const present = (p: string) => fs.existsSync(p);
+
+function view(p: Project) {
+  return { ...p, members: p.members.map((m) => ({ ...m, present: present(m.path) })) };
+}
+
+function out(json: boolean, value: unknown, text: string): void {
+  console.log(json ? JSON.stringify(value, null, 2) : text);
+}
+
+function revisionOf(flags: Record<string, string | boolean>): WriteOpts {
+  if (flags.revision === undefined) return {};
+  const n = Number(flags.revision);
+  if (!Number.isInteger(n) || n < 1) die("--revision takes the project's revision (a whole number from `project show`)");
+  return { expect: n };
+}
+
+function line(p: Project): string {
+  const main = p.members.find((m) => m.main);
+  const marks = [p.pinned ? "pinned" : "", p.archived ? "archived" : ""].filter(Boolean).join(", ");
+  return `${p.name}  (${p.id}, ${p.members.length} member${p.members.length === 1 ? "" : "s"}, main ${main ? path.basename(main.path) : "none"}${marks ? `, ${marks}` : ""})`;
+}
+
+function memberLines(p: Project): string[] {
+  return p.members.map((m) => `  ${m.main ? "main " : "     "}${m.kind === "repo" ? "repo  " : "folder"} ${m.path}${m.startFolder ? ` (starts in ${m.startFolder})` : ""}${m.remote ? `  ${m.remote}` : ""}${present(m.path) ? "" : "  — not there"}`);
+}
+
+function cmdList(flags: Record<string, string | boolean>): void {
+  const r = readProjects();
+  const shown = r.projects.filter((p) => flags.all === true || !p.archived).sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.order - b.order);
+  if (flags.json) return out(true, { schema: 1, state: r.state, ...(r.state === "unreadable" ? { reason: r.reason } : {}), projects: shown.map(view) }, "");
+  if (r.state === "unreadable") return void console.log(`projects.json cannot be read (${r.reason}); no project is used until it is repaired or removed.`);
+  if (!shown.length) return void console.log("No projects. A repository in no project is its own project. Add one: agent-nexus project add <dir>");
+  for (const p of shown) console.log(line(p));
+}
+
+function cmdShow(ref: string | undefined, flags: Record<string, string | boolean>): void {
+  if (!ref) die(USAGE);
+  const p = findProject(readProjects().projects, ref);
+  const relink = relinkOffers(p);
+  const drift = ideDrift(p);
+  if (flags.json) return out(true, { schema: 1, project: view(p), relink, ide: drift ? { version: drift.version, missing: drift.missing } : null }, "");
+  console.log(line(p));
+  for (const l of memberLines(p)) console.log(l);
+  for (const o of relink) console.log(o.candidates.length ? `Moved? ${o.member} — clone${o.candidates.length === 1 ? "" : "s"} of ${o.remote}: ${o.candidates.join(", ")}. Re-link: agent-nexus project relink ${p.id} ${o.member} <dir>` : `Not there: ${o.member} (${o.remote}); no clone of it was found nearby.`);
+  if (drift) console.log(`IDE files link ${drift.missing.map((l) => l.path).join(", ")}, not in this project. Import: agent-nexus project import-ide ${p.id} --expect ${drift.version}`);
+}
+
+function cmdAdd(dir: string | undefined, flags: Record<string, string | boolean>): void {
+  if (!dir) die(USAGE);
+  const json = !!flags.json;
+  const abs = path.resolve(dir);
+  const name = typeof flags.name === "string" ? flags.name : undefined;
+  const main = typeof flags.main === "string" ? flags.main : undefined;
+  if (flags.one === true && flags.separate === true) die("--one and --separate exclude each other");
+  if (flags.separate === true && name) die("--separate makes one project per repository, each named by its folder; it takes no --name");
+  const self = memberFor(abs);
+  if (self.kind === "repo") {
+    const p = createProject(name ?? path.basename(self.path), [self.path]);
+    return out(json, { ok: true, written: true, projects: [view(p)] }, `Added project ${line(p)}.`);
+  }
+  const scan = scanForRepos(abs);
+  if (!scan.repos.length) {
+    const p = createProject(name ?? path.basename(abs), [abs]);
+    return out(json, { ok: true, written: true, projects: [view(p)] }, `Added project ${line(p)} (a plain folder: no repository found below it).`);
+  }
+  if (flags.one !== true && flags.separate !== true) {
+    const note = `${scan.repos.length} repositor${scan.repos.length === 1 ? "y" : "ies"}${scan.truncated ? " (the scan stopped at its cap; more may exist)" : ""}${scan.worktrees ? `; ${scan.worktrees} linked worktree${scan.worktrees === 1 ? "" : "s"} passed over` : ""}`;
+    return out(json, { ok: true, written: false, offer: { folder: abs, ...scan } }, [`Found ${note} below ${abs}:`, ...scan.repos.map((r) => `  ${r}`), "Nothing was added. Choose:", `  one project:          agent-nexus project add ${JSON.stringify(abs)} --one [--name N] [--main DIR]`, `  one per repository:   agent-nexus project add ${JSON.stringify(abs)} --separate`].join("\n"));
+  }
+  if (flags.one === true) {
+    const p = createProject(name ?? path.basename(abs), scan.repos, main ? { main } : {});
+    return out(json, { ok: true, written: true, projects: [view(p)] }, `Added project ${line(p)}.`);
+  }
+  const made = scan.repos.map((r) => createProject(path.basename(r), [r]));
+  out(json, { ok: true, written: true, projects: made.map(view) }, made.map((p) => `Added project ${line(p)}.`).join("\n"));
+}
+
+function cmdRelink(positional: string[], flags: Record<string, string | boolean>): void {
+  const [ref, member, to] = positional;
+  if (!ref) die(USAGE);
+  const json = !!flags.json;
+  if (flags.auto === true) {
+    if (typeof flags.expect !== "string") die("--auto relinks what the offer showed: pass its --expect VERSION");
+    const p = findProject(readProjects().projects, ref);
+    const offers = relinkOffers(p).filter((o) => o.candidates.length === 1);
+    if (!offers.length || relinkVersion(offers) !== flags.expect) throw new ProjectError("changed", `what "${p.name}" offers to re-link changed since it was shown; nothing was written. See: agent-nexus project show ${p.id}`);
+    let now = p;
+    for (const o of offers) now = relinkMember(p.id, o.member, o.candidates[0]!);
+    return out(json, { ok: true, project: view(now), relinked: offers.map((o) => ({ from: o.member, to: o.candidates[0] })) }, offers.map((o) => `Re-linked ${o.member} → ${o.candidates[0]}`).join("\n"));
+  }
+  if (!member || !to) die(USAGE);
+  const p = relinkMember(ref, member, to, revisionOf(flags));
+  out(json, { ok: true, project: view(p) }, `Re-linked ${member} → ${path.resolve(to)} in ${p.name}.`);
+}
+
+function cmdImportIde(ref: string | undefined, flags: Record<string, string | boolean>): void {
+  if (!ref) die(USAGE);
+  if (typeof flags.expect !== "string") die("import-ide adds what the offer showed: pass its --expect VERSION (agent-nexus project show <project>)");
+  const p = findProject(readProjects().projects, ref);
+  const drift = ideDrift(p);
+  if (!drift || drift.version !== flags.expect) throw new ProjectError("changed", `the IDE files of "${p.name}" changed since the offer was shown; nothing was written. See: agent-nexus project show ${p.id}`);
+  let now = p;
+  for (const l of drift.missing) now = addMember(p.id, l.path, "auto");
+  out(!!flags.json, { ok: true, project: view(now), added: drift.missing.map((l) => l.path) }, `Added to ${now.name}: ${drift.missing.map((l) => l.path).join(", ")}`);
+}
+
+function cmdResolve(dir: string | undefined, flags: Record<string, string | boolean>): void {
+  const projects = readProjects().projects;
+  const json = !!flags.json;
+  if (typeof flags.project === "string" || flags.start === true) {
+    const t = startTarget({ ...(typeof flags.project === "string" ? { project: flags.project } : {}), ...(dir ? (typeof flags.project === "string" ? { repo: dir } : { cwd: dir }) : {}) }, projects, { explicit: true });
+    return out(json, { schema: 1, kind: t.project ? "stored" : "derived", cwd: t.cwd, project: t.project ? { id: t.project.id, name: t.project.name, revision: t.project.revision } : null }, `${t.cwd}${t.project ? `  (${t.project.name})` : ""}`);
+  }
+  const r = resolveFolder(path.resolve(dir ?? process.cwd()), projects);
+  if (json) {
+    const brief = (p: Project) => ({ id: p.id, name: p.name, revision: p.revision });
+    return out(true, r.kind === "stored" ? { schema: 1, kind: r.kind, project: brief(r.project), member: r.member.path } : r.kind === "ambiguous" ? { schema: 1, kind: r.kind, root: r.root, projects: r.projects.map((x) => brief(x.project)) } : { schema: 1, kind: r.kind, root: r.root }, "");
+  }
+  console.log(r.kind === "stored" ? `${r.project.name} (${r.project.id}), member ${r.member.path}` : r.kind === "ambiguous" ? `In ${r.projects.length} projects: ${r.projects.map((x) => `${x.project.name} (${x.project.id})`).join(", ")}. A start here names one with --project.` : `In no project: its own, ${r.root}`);
+}
+
+export function cmdProject(positional: string[], flags: Record<string, string | boolean>): void {
+  const [sub = "list", ...rest] = positional;
+  const json = !!flags.json;
+  try {
+    switch (sub) {
+      case "list":
+        return cmdList(flags);
+      case "show":
+        return cmdShow(rest[0], flags);
+      case "add":
+        return cmdAdd(rest[0], flags);
+      case "rename": {
+        if (!rest[0] || !rest[1]) die(USAGE);
+        const p = renameProject(rest[0], rest.slice(1).join(" "), revisionOf(flags));
+        return out(json, { ok: true, project: view(p) }, `Renamed: ${line(p)}`);
+      }
+      case "set-main": {
+        if (!rest[0] || !rest[1]) die(USAGE);
+        const start = typeof flags["start-folder"] === "string" ? { startFolder: flags["start-folder"] } : {};
+        const p = setMain(rest[0], rest[1], { ...revisionOf(flags), ...start });
+        return out(json, { ok: true, project: view(p) }, `${line(p)}\n${memberLines(p).join("\n")}`);
+      }
+      case "add-repo":
+      case "add-folder": {
+        if (!rest[0] || !rest[1]) die(USAGE);
+        const p = addMember(rest[0], rest[1], sub === "add-repo" ? "repo" : "folder", revisionOf(flags));
+        return out(json, { ok: true, project: view(p) }, `${line(p)}\n${memberLines(p).join("\n")}`);
+      }
+      case "remove-member": {
+        if (!rest[0] || !rest[1]) die(USAGE);
+        const p = removeMember(rest[0], rest[1], revisionOf(flags));
+        return out(json, { ok: true, project: view(p) }, `${line(p)}\n${memberLines(p).join("\n")}\nThe folder itself is left as it is.`);
+      }
+      case "pin":
+      case "archive": {
+        if (!rest[0]) die(USAGE);
+        const p = setFlag(rest[0], sub === "pin" ? "pinned" : "archived", flags.off !== true, revisionOf(flags));
+        return out(json, { ok: true, project: view(p) }, line(p));
+      }
+      case "relink":
+        return cmdRelink(rest, flags);
+      case "import-ide":
+        return cmdImportIde(rest[0], flags);
+      case "resolve":
+        return cmdResolve(rest[0], flags);
+      case "remove": {
+        if (!rest[0]) die(USAGE);
+        const p = removeProject(rest[0], revisionOf(flags));
+        return out(json, { ok: true, removed: p.id }, `Removed project ${p.name} (${p.id}). No folder was touched.`);
+      }
+      default:
+        die(USAGE);
+    }
+  } catch (e) {
+    if (e instanceof ProjectError || e instanceof StoreRefused) {
+      const code = e instanceof ProjectError ? e.code : "refused";
+      if (json) console.log(JSON.stringify({ ok: false, error: code, message: e.message }));
+      else console.error(`error: ${e.message}`);
+      process.exit(1);
+    }
+    throw e;
+  }
+}

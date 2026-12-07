@@ -853,6 +853,21 @@ describe("project (D7)", () => {
     ]);
   });
 
+  it("a stored project (sessions --json `project`) names the row as the person named it; several stay unassigned; none is derived as before (projects 1.3)", () => {
+    const g = (root: string) => ({ ...git(root, false, "main"), repoRoot: root });
+    const rows = [
+      row("s", { git: g("/work/api"), project: { id: "p-1a2b3c4d", name: "Shop", member: "/work/api" } }),
+      row("a", { git: g("/work/javascript"), project: { ambiguous: [{ id: "p-1", name: "Apps" }, { id: "p-2", name: "Packages" }] } }),
+      row("d", { git: g("/personal/api") }),
+    ];
+    const t = toV3Data(vmWith([account("work")], rows), emptyFeeds(), env()).table;
+    expect(t.map((x) => [x.key, x.project, x.projectRoot])).toEqual([
+      ["claude/work/s", "Shop", "/work/api"],
+      ["claude/work/a", null, "/work/javascript"],
+      ["claude/work/d", "api", "/personal/api"],
+    ]);
+  });
+
   it("an older CLI without repoRoot: the toplevel, no path guessing", () => {
     const { repoRoot: _, ...old } = git("/code/shop-wt/feature", true, "feature");
     const t = toV3Data(vmWith([account("work")], [row("a", { git: old })]), emptyFeeds(), env()).table;

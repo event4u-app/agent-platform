@@ -67,6 +67,7 @@ const mod = {
   sharing: () => import("./commands/sharing.js"),
   ship: () => import("./commands/ship.js"),
   statusline: () => import("./commands/statusline.js"),
+  project: () => import("./commands/project.js"),
   store: () => import("./commands/store.js"),
   swarm: () => import("./commands/swarm.js"),
   sync: () => import("./commands/sync.js"),
@@ -261,6 +262,7 @@ async function main(): Promise<void> {
     case "ship": return (await mod.ship()).cmdShip(positional[0], flags);
     case "worktrees": return (await mod.worktrees()).cmdWorktrees(positional, flags);
     case "worktree-default": return (await mod.worktreeDefault()).cmdWorktreeDefault(positional, flags);
+    case "project": case "projects": return (await mod.project()).cmdProject(positional, flags);
     case "changes": return (await mod.changes()).cmdChanges(positional, flags);
     case "timeline": return (await mod.bridge()).cmdTimeline(positional[0], flags);
     case "workflows": return (await mod.workflows()).cmdWorkflows(positional[0], flags);

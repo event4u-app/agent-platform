@@ -2,6 +2,8 @@ import type { needs as en } from "../en/needs.js";
 
 /** German copy – `needs` namespace. Informal "du"; every English key, no extras. */
 export const needs: { readonly [K in keyof typeof en]: string } = {
+  "needs.project.relinked": "Verschobenen Ordner von {project} neu verknüpft",
+  "needs.project.imported": "Die von den IDE-Dateien verknüpften Ordner zu {project} hinzugefügt",
   "needs.proposal.badge": "MCP-Client",
   "needs.proposal.clientHint": "Diesen Namen hat sich der Client selbst gegeben; er beweist nicht, wer es ist",
   "needs.proposal.start": "schlägt vor, eine Sitzung zu starten",

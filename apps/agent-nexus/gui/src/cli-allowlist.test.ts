@@ -336,6 +336,8 @@ const MAIN: (() => unknown)[] = [
   () => ipc.treeDefault("/code/my app"),
   () => ipc.setTreeDefaultAll(true),
   () => ipc.setTreeDefaultAll(false),
+  () => ipc.relinkProject("p-1a2b3c4d", "0123456789abcdef"),
+  () => ipc.importProjectIde("p-1a2b3c4d", "fedcba9876543210"),
   () => ipc.removeWorktree("/code/app/.worktrees/event-store-k3x9"),
   () => ipc.filesList("/code/app"),
   () => ipc.filesList("/code/app", "src/a b", 500),

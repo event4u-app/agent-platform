@@ -75,6 +75,9 @@ export function keysFor(n: NeedItem, always = true): string | null {
 }
 
 /** An approval or question that is answered where its session runs, never from here. Pure. */
+/** Needs-you subjects of a stored project's offers (CLI `src/projects.ts`, `src/ide-links.ts`): re-link a moved member, import IDE-linked folders. */
+export const PROJECT_RELINK = "project-relink:";
+export const PROJECT_DRIFT = "project-drift:";
 export const answeredThere = (n: NeedItem) => n.verb === "Focus terminal" || n.verb === "Open session";
 
 const warn = (n: NeedItem) => n.kind === "approval" || n.kind === "question" || n.kind === "proposal" || n.kind === "limit" || n.kind === "ci";

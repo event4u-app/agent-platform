@@ -121,6 +121,9 @@ export interface SessionRow {
   cache?: SessionCache | null;
   /** Git facts of the folder the session works in now; null outside a repo. */
   git?: SessionGit | null;
+  /** The stored project the row is in, or the projects it could be in (road-to-projects-that-know-their-repositories 1.3).
+   *  Absent: in no stored project, so the window derives it from the folder (when absent: older-cli.ts). */
+  project?: { id: string; name: string; member: string } | { ambiguous: { id: string; name: string }[] };
   /** Harness 8.2: whether untrusted text entered the session, and the worst target a change reached. Absent: not computed. */
   trust?: { taint: "clean" | "tainted" | "suspected"; target: "local" | "development" | "staging" | "production" | "unknown" | null } | null;
   /** v3: PRs on the session's head commit, from the PR cache (newest first). */

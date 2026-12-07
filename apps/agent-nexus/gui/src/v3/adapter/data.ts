@@ -649,9 +649,13 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
 
   // A project is the repository (its main checkout, from git's common dir, so every worktree joins it), else the folder (D7).
   // Keyed on the full path; labelled by its folder name, with as much of the parent path as tells two apart.
-  const rootOf = (r: SessionRow): string | null => r.git?.repoRoot ?? r.git?.toplevel ?? r.cwd ?? null;
-  const labels = projectLabels(rows.map(rootOf).filter((d): d is string => !!d));
+  // A stored project (CLI `sessions --json` `project`, road-to-projects-that-know-their-repositories 1.3) is named
+  // as the person named it; a row in several stays unassigned (J3); a row in none is derived as above (AC1).
+  const storedOf = (r: SessionRow) => (r.project && "id" in r.project ? r.project : null);
+  const rootOf = (r: SessionRow): string | null => storedOf(r)?.member ?? r.git?.repoRoot ?? r.git?.toplevel ?? r.cwd ?? null;
+  const labels = projectLabels(rows.filter((r) => !r.project).map(rootOf).filter((d): d is string => !!d));
   const projectOf = (r: SessionRow): string | null => {
+    if (r.project) return storedOf(r)?.name ?? null;
     const dir = rootOf(r);
     return dir ? (labels.get(dir) ?? null) : null;
   };

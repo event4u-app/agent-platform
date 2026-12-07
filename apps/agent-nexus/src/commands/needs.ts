@@ -37,6 +37,8 @@ import { restoreCommand } from "../lease.js";
 import { sessionsWithGit, type SessionGitRow } from "./pr.js";
 import { acVerdicts, agentConfig, treesCanGo, type AcRunner } from "../worktrees.js";
 import { offerCandidate, readTreeDefaults } from "../worktree-default.js";
+import { driftCandidates } from "../ide-links.js";
+import { loadProjects, relinkCandidates, type Project } from "../projects.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache } from "../pr-facts.js";
 import { TmuxHost } from "../host/tmux-host.js";
 import { InputLeases } from "../host/lease.js";
@@ -188,6 +190,7 @@ export function gatherCandidates(opts: { readOnly?: boolean } = {}): Candidate[]
   out.push(...ciCandidates(gitRows));
   out.push(...treeCandidates(gitRows));
   out.push(...treeDefaultCandidates());
+  out.push(...projectCandidates());
   out.push(...bridgeCandidates(readPending(ROOT, undefined, !opts.readOnly)));
   out.push(...paceCandidates(safeRequests(opts.readOnly)));
   out.push(...proposalCandidates());
@@ -384,6 +387,23 @@ export function treeDefaultCandidates(read: () => ReturnType<typeof readTreeDefa
   try {
     const c = offerCandidate(read());
     return c ? [c] : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The stored projects' offers under Needs you › System
+ * (road-to-projects-that-know-their-repositories 1.4, 1.5): a moved member found
+ * again by its remote, and IDE files that link folders the project does not
+ * hold. Each is acted on only at the version shown; "Later" hides it until the
+ * set changes. No project stored, no item and no read beyond the absent file.
+ */
+export function projectCandidates(read: () => Project[] = () => loadProjects()): Candidate[] {
+  try {
+    const projects = read();
+    if (!projects.length) return [];
+    return [...relinkCandidates(projects), ...driftCandidates(projects)];
   } catch {
     return [];
   }
