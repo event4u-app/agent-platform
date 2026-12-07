@@ -60,69 +60,110 @@ How many CLI processes an idle minute costs is measured nowhere; 0.1 measures it
 
 ## Phase 0 — Measure, change nothing
 
-- [ ] **0.1 Count the asking:** a test over the injected read functions (`FeedDeps`
+- [x] **0.1 Count the asking:** a test over the injected read functions (`FeedDeps`
       and the other loops' equivalents) simulates one idle minute with one visible
       read-only session and counts CLI calls per loop.
       verify: table in `NX:agents/evidence/`; the test pins the numbers.
-- [ ] **0.2 Cost of one history read:** synthetic 5, 20 and 50 MB transcripts from
+      done: `NX:gui/src/v3/adapter/idle-minute.test.tsx` (9 tests, one per loop); 90 CLI processes per idle
+      minute in the roadmap's scenario, table in `NX:agents/evidence/views-that-are-told-phase0.md`.
+- [x] **0.2 Cost of one history read:** synthetic 5, 20 and 50 MB transcripts from
       `NX:tests/fixtures/timeline/claude-2.1.316.jsonl`; newest page, 30 runs each,
       three CI platforms, an A/A run first.
       verify: p50/p95 and A/A spread in the evidence file; GA1 (D4) decided there.
-- [ ] **0.3 Codex read, counted:** with the bridge tests' fake child process,
+      done: `NX:scripts/measure-timeline-read.mjs`; 20 MB p95 67.7 and 78.9 ms, A/A spread 8.0 and 20.3 ms,
+      local macOS only. CI (PR #34, step "Measure one history read" in `PL:.github/workflows/module-ci.yml`),
+      20 MB p50 / p95 / A/A spread p95 in ms: ubuntu node 22 156 / 169 / 18, node 24 118 / 132 / 23;
+      windows node 22 254 / 279 / 17, node 24 185 / 205 / 14; macos node 22 191 / 323 / 89, node 24 149 / 190 / 5.
+      GA1 FAILS on Windows and macOS runners (p95 over 200 ms), and macOS node 22's A/A spread (89 ms) fires
+      D4's revisit-if: 1.3 is reopened below.
+- [x] **0.3 Codex read, counted:** with the bridge tests' fake child process,
       processes started and `thread/read` calls for one idle minute.
       verify: the count in the evidence file.
+      done: `NX:tests/timeline-rev.test.ts` ("codex: one idle minute … starts a process and asks thread/read on
+      every poll"): 15 processes, 15 `thread/read` calls; `cmdTimeline` takes the spawn as a dependency.
 
 ## Phase 1 — A read costs what changed
 
-- [ ] **1.1 Unchanged before parsing:** `timeline --json` returns an opaque `rev`
+- [x] **1.1 Unchanged before parsing:** `timeline --json` returns an opaque `rev`
       (size and mtime); `--if-rev <rev>` answers `{unchanged:true}` without reading
       the file; `useTimeline` passes it.
       verify: red first: a second read of an untouched fixture opens the
       transcript zero times; a one-byte append reads it.
-- [ ] **1.2 The same for Codex without a process:** `rev` from the rollout file
+      done: `NX:tests/timeline-rev.test.ts` ("an untouched transcript is answered unchanged without opening it")
+      and `NX:gui/src/v3/adapter/useTimeline.test.tsx` ("useTimeline asks with the rev it shows"); `--if-rev`
+      in the help text, its snapshots, `reference/cli.mdx` and the GUI allow-list.
+- [x] **1.2 The same for Codex without a process:** `rev` from the rollout file
       `locateCodexSession` finds.
       verify: 0.3's idle minute starts zero processes.
+      done: `NX:tests/timeline-rev.test.ts` ("codex --if-rev: … an idle minute starts zero processes, a change
+      starts one").
 - [ ] **1.3 (only if GA1 fails) Parse what was appended:** mapper state and byte
       offset per transcript in the engine's memory, never on disk.
       verify: property test: incremental equals full parse at every split point.
+      reopened: GA1 fails on the CI runners (0.2). 1.1 already spares an unchanged session; this step is for a
+      session that grows while it is shown.
 
 ## Phase 2 — The engine tells
 
-- [ ] **2.1 Red tests for a sixth op `watch`:** the connection stays open; a `hook`
+- [x] **2.1 Red tests for a sixth op `watch`:** the connection stays open; a `hook`
       ingest is followed by `{topic:"sessions"}`, an approval or question by
       `{topic:"needs"}`; topics are a closed list; an engine without the op answers
       `unknown_op` and the client polls; a slow watcher never delays a `hook` answer.
       verify: tests fail before 2.2.
-- [ ] **2.2 Implement `watch`** in `NX:src/engine/server.ts`; the usage refresh
+      done: `NX:tests/engine-watch.test.ts` (8 tests; 6 red against stubbed exports, the two that held were the
+      closed op list and "a watcher that never reads does not delay a hook answer", which a stub cannot break).
+- [x] **2.2 Implement `watch`** in `NX:src/engine/server.ts`; the usage refresh
       emits `{topic:"limits"}` on a changed number.
       verify: 2.1 green; `tests/engine-protocol.test.ts` extended.
-- [ ] **2.3 The app listens once:** one connection held in the Tauri shell,
+      done: `NX:src/engine/watch.ts` (`WatchHub`: one pending notice per topic per watcher, cut off after 30 s
+      backed up; `limitsFingerprint`), the op in `NX:src/engine/server.ts`, `watchEngine` in
+      `NX:src/engine/client.ts`, `limits` from the daemon loop; tests in `NX:tests/engine-watch.test.ts`
+      (a file of its own beside `engine-protocol.test.ts`, which is unchanged). ADR-006 Amendment 2.
+- [x] **2.3 The app listens once:** one connection held in the Tauri shell,
       re-emitted as an event; each loop re-reads its topic on a notice, else the
       slow interval (D2); no new allow-list shape.
       verify: a fake listener: a `needs` notice triggers exactly one `needs` read;
       listener closed → today's interval.
-- [ ] **2.4 A budget that fails:** 0.1's test gains an engine-connected mode with a
+      done: `agent-nexus engine watch [--topics]` (`NX:tests/engine-watch-cli.test.ts`, help, snapshots,
+      `reference/cli.mdx`) held through the existing `cli_spawn` path, one spawn entry `engine-watch` for the
+      main window (allow-list cases and test); `NX:gui/src/v3/adapter/engine-notices.ts` (one watch per window,
+      retried with backoff from 60 s, `pollTopic` per loop) with `engine-notices.test.ts` ("a fake listener: a
+      needs notice triggers exactly one needs read … listener closed → today's interval"). Sign-in requests keep
+      their 3 s poll: `login` in a terminal leaves them, the engine never tells.
+- [x] **2.4 A budget that fails:** 0.1's test gains an engine-connected mode with a
       ceiling per idle minute from 0.1's table.
       verify: a poll loop that ignores notices fails the test.
+      done: `NX:gui/src/v3/adapter/idle-minute.test.tsx` ("one idle minute with the engine connected", 11 tests):
+      the scenario mounted together is 96 without the engine (0.1's 90 plus a notification-log read after each
+      sessions poll) and 36 with it, ceiling 36; a loop handed a source that never tells (sessions poll, then
+      timeline) failed it, restored green.
 
 ## Phase 3 — Rules where agents read them
 
-- [ ] **3.1 "Every surface" in `PL:AGENTS.md`:** the F5 list, each line with the
+- [x] **3.1 "Every surface" in `PL:AGENTS.md`:** the F5 list, each line with the
       file that owns it, and "every way in has a way out".
       verify: owner reads it; no test (a list for agents, not a gate).
-- [ ] **3.2 A copy before the first schema change:** a contract test fails when
+      done: `PL:AGENTS.md` § Every surface, 14 surfaces with their owning files (paths checked to exist) and the way-out rule; awaits the owner's read.
+- [x] **3.2 A copy before the first schema change:** a contract test fails when
       `STORE_SCHEMA_VERSION` rises without the store file being copied first.
       verify: the test fails against a branch that sets the version to 2.
+      done: `NX:tests/store-upgrade.test.ts` plays version 2 through `Store.open(file, { schemaVersion })`;
+      `Store.open` now makes `<file>.v<old>.bak` with `VACUUM INTO` once before raising `user_version`,
+      and refuses the raise when the copy fails. Row `store-backup` in `NX:store-manifest.json`.
 
 ## Acceptance criteria
 
-- [ ] **AC1** With the engine running an idle app starts no more CLI processes per
+- [x] **AC1** With the engine running an idle app starts no more CLI processes per
       minute than 2.4's ceiling, and a hook event reaches the screen without
       waiting for a poll.
-- [ ] **AC2** A visible session that did not change costs no transcript read and
+      done: unit level: `NX:gui/src/v3/adapter/idle-minute.test.tsx` pins 36 per idle minute with the engine connected (96 without); `engine-notices.test.ts`: a notice re-reads at once. Not yet watched in the running app.
+- [x] **AC2** A visible session that did not change costs no transcript read and
       no `codex app-server`.
-- [ ] **AC3** Without the engine, or with an older one, every view works as today.
-- [ ] **AC4** No prompt or answer text is written to disk by this roadmap.
+      done: `NX:tests/timeline-rev.test.ts`: an untouched transcript is opened zero times, a Codex view starts zero `codex app-server`.
+- [x] **AC3** Without the engine, or with an older one, every view works as today.
+      done: `engine-notices.test.ts` (listener closed or `unsupported` → today's interval) and `NX:tests/engine-watch.test.ts` (`unknown_op` from an engine without the op).
+- [x] **AC4** No prompt or answer text is written to disk by this roadmap.
+      done: notices carry a topic name only (`WATCH_TOPICS`); `rev` is size and mtime; the store backup copies a store that holds no prompt or answer text (`NX:src/store/store.ts` header).
 
 ## Not taken, with the reason
 

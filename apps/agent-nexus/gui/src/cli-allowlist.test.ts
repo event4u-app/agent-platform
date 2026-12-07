@@ -53,6 +53,7 @@ const MAIN: (() => unknown)[] = [
   () => ipc.listNeeds(),
   () => ipc.engineStatus(),
   () => ipc.engineRestart(),
+  () => ipc.watchEngineNotices(() => {}, () => {}),
   () => ipc.hostList(),
   () => ipc.prStatus(),
   () => ipc.agentsList(),
@@ -101,6 +102,8 @@ const MAIN: (() => unknown)[] = [
   () => ipc.sessionTimeline(KEY),
   () => ipc.sessionTimeline(KEY, { limit: 80, before: 400, from: 0 }),
   () => ipc.sessionTimeline(KEY, { before: 12 }),
+  () => ipc.sessionTimeline(KEY, { ifRev: "33395-1796612345123456789" }),
+  () => ipc.sessionTimeline(KEY, { from: 40, ifRev: "33395-1796612345123456789" }),
   () => ipc.timelineImage(KEY, "msg_01", 0),
   () => ipc.subagentTimeline(KEY, "agent-a1"),
   () => ipc.sessionBoard(KEY, false),
@@ -464,9 +467,11 @@ describe("the CLI allowlist", () => {
     expect(list.commands.filter((s) => s.windows.includes("pet"))).toEqual([]);
   });
 
-  it("only the bridge, the login-mail add and the account's web page start a long-running process; the tray starts none", () => {
+  it("only the bridge, the login-mail add, the account's web page and the engine watch start a long-running process; the tray starts none", () => {
     const spawned = list.commands.filter((s) => s.spawn);
-    expect(spawned.map((s) => s.id).sort()).toEqual(["bridge", "bridge-new", "mail-add", "web"]);
+    expect(spawned.map((s) => s.id).sort()).toEqual(["bridge", "bridge-new", "engine-watch", "mail-add", "web"]);
+    // The engine watch is held as it is: every topic, no value from the window.
+    expect(spawned.find((s) => s.id === "engine-watch")!.args).toEqual(["engine", "watch"]);
     expect(spawned.every((s) => s.windows.join() === "main")).toBe(true);
     // The login-mail add takes everything on stdin: one fixed command line.
     expect(spawned.find((s) => s.id === "mail-add")!.args).toEqual(["mail", "add", "--spec-stdin", "--json"]);

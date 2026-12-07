@@ -24,6 +24,7 @@ import { noticeFromNotification } from "../../vm/build.js";
 import { useAS, type Toast } from "../../vm/store.js";
 import { onSyncRequest } from "./bus.js";
 import { localizeNotification } from "./notice-text.js";
+import { pollTopic } from "../../v3/adapter/engine-notices.js";
 
 /** While session monitoring is on, the log is re-read this often so a "Claude
  *  finished / is waiting" hook reaches the pet within seconds. */
@@ -171,10 +172,9 @@ export function useNotificationEngine(): void {
   // them too — install is idempotent), then poll fast while it stays on.
   useEffect(() => {
     if (getSessionMonitoring()) void installSessionHooks().catch(() => {});
-    const id = setInterval(() => {
-      if (getSessionMonitoring()) void sync();
-    }, SESSION_NOTIFY_POLL_MS);
-    return () => clearInterval(id);
+    // A hook event writes the log (views-that-are-told 2.3): a sessions or needs notice reads it at
+    // once; with the watch held the timer runs once a minute.
+    return pollTopic({ topics: ["needs", "sessions"], fastMs: SESSION_NOTIFY_POLL_MS, tick: () => (getSessionMonitoring() ? sync() : undefined) });
   }, [sync]);
 
   // A clicked desktop notification brings the window up on the notifications sheet.

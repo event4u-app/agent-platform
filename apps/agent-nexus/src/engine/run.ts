@@ -7,14 +7,17 @@
 
 import type * as net from "node:net";
 
-import { engineAddress } from "../protocol/messages.js";
+import { engineAddress, type WatchTopic } from "../protocol/messages.js";
 import { Store, importEventRings, storeFile } from "../store/store.js";
 import { startEngineServer, storeHandler } from "./server.js";
+import { WatchHub } from "./watch.js";
 import { pruneLaunches } from "../commands/launches.js";
 
 export interface RunningEngine {
   address: string;
   stop(): Promise<void>;
+  /** Tell every watcher of `topic` (a notice, no data). */
+  notify(topic: WatchTopic): void;
 }
 
 export async function startEngine(root: string, log: (l: string) => void): Promise<RunningEngine | null> {
@@ -28,9 +31,10 @@ export async function startEngine(root: string, log: (l: string) => void): Promi
   const imported = importEventRings(store, root);
   if (imported.stored > 0) log(`engine: imported ${imported.stored} hook events`);
   const address = engineAddress(root);
+  const hub = new WatchHub();
   let server: net.Server;
   try {
-    server = await startEngineServer(address, storeHandler(store, root));
+    server = await startEngineServer(address, storeHandler(store, root, hub), { hub });
   } catch (err: any) {
     store.close();
     log(`engine off: ${err?.message ?? err}`);
@@ -47,6 +51,7 @@ export async function startEngine(root: string, log: (l: string) => void): Promi
   }, 1_000).unref();
   return {
     address,
+    notify: (topic) => hub.publish(topic),
     stop: () =>
       new Promise((resolve) =>
         server.close(() => {

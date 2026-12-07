@@ -566,6 +566,26 @@
       "note": "T8: an allowlist with strings capped at 512; 2.2 names store events first. Privacy 2.2: Store.ingest runs cleanJson over the allowlisted fields and throws while the guard fails (the ring import retries); launches.ts writeLaunch and recordResumeError pass cwd, model, reasons and the resume error through the guard."
     },
     {
+      "name": "store-backup",
+      "path": ".agent-switch/store/agent-switch.db.v<N>.bak",
+      "root": "home",
+      "format": "sqlite (a VACUUM INTO copy)",
+      "writer": [
+        "src/store/store.ts"
+      ],
+      "readers": [],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "kept by design (one per old schema version); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        ".bak"
+      ],
+      "note": "road-to-views-that-are-told 3.2: Store.open copies a store at a lower schema version beside it before raising user_version, once per old version; no copy, no raise. Holds exactly what the store held (already guarded at ingest), so no new text enters it."
+    },
+    {
       "name": "launches-pruned",
       "path": ".agent-switch/store/launches-pruned",
       "root": "home",

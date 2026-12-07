@@ -29,6 +29,35 @@ leave it lower. `tests/i18n.test.mjs` keeps every app with a GUI on this setup.
 What the lint cannot see is text built in a `.ts` file; that part of the rule is
 on the author.
 
+## Every surface
+
+A change to what Agent Nexus or Agent Switch does is done when it reached every
+surface that shows or drives that behaviour, not only the one the task named.
+Before calling it finished, walk this list and either change the surface or know
+why it needs nothing:
+
+| Surface | Where it lives |
+|---|---|
+| Window (desktop app views) | `apps/agent-nexus/gui/src/v3/`, `apps/agent-switch/gui/src/redesign/`, each app's `gui/src/ipc.ts` |
+| Tray | `apps/agent-nexus/gui/src/tray-main.tsx`, each app's `gui/src-tauri/src/tray.rs` |
+| Pet | each app's `gui/src/pet/` and `gui/src/pet-main.ts`; `apps/agent-nexus/gui/src-tauri/src/pet.rs` |
+| What the app may run | `apps/agent-nexus/gui/src-tauri/cli-allowlist.json` and its cases file; Switch: `gui/src-tauri/capabilities/` against `capabilities.baseline.json` |
+| CLI text | `apps/<app>/src/commands/`, help in `src/commands/help.ts` and its snapshots |
+| CLI `--json` | the command's `--json` branch; `tests/cli-snapshot.test.ts` pins the shape the app reads |
+| `remote rpc` | `apps/agent-nexus/src/remote.ts`, `src/commands/remote.ts` |
+| MCP | `apps/<app>/src/link/` (`mcp.ts`, `door.ts`), `docs/contracts/mcp.md` |
+| Languages | `apps/<app>/gui/src/i18n/<lang>/`, every key in every language (see Languages) |
+| Platforms (macOS, Linux, Windows) | paths via `fileURLToPath`, `realpathSync.native`, CRLF, no `"` in file names; the Windows CI rows |
+| Providers (Claude, Codex, Antigravity) | `apps/<app>/src/providers.ts` and each provider's bridge in `src/bridge/` |
+| The Switch bridge | `apps/agent-switch/src/nexus-bridge.ts`, `apps/agent-nexus/src/other-product.ts` |
+| Stores | `apps/<app>/store-manifest.json`, checked by `node scripts/check-stores.mjs` |
+| Docs | `apps/<app>/starlight/src/content/docs/`, `docs/contracts/` |
+
+**Every way in has a way out.** Whatever a change makes appear — a file or store,
+a hook, a setting, a login item, a process, a host config entry — has a named way
+to remove it: the store's `delete_path`, `uninstall`, or the command that turns it
+off. A change that adds the way in without the way out is not finished.
+
 ## External sources
 
 A tracked file never carries a readable link to an external source that an

@@ -296,15 +296,18 @@ export async function vaultRestore(key: string): Promise<void> {
 
 /** `timeline <session> --json`: one page of the session's history as AS events — `limit` drawn
  *  rows before index `before`, or every event from index `from` on. `earlierPrompts`: prompts
- *  before the page; `hidden`: the bookkeeping lines left out, by kind. */
+ *  before the page; `hidden`: the bookkeeping lines left out, by kind. `rev` names the transcript
+ *  read; with `ifRev` an untouched one is answered `unchanged`, with no events and nothing read. */
 export async function sessionTimeline(
   key: string,
-  at: { limit?: number; before?: number; from?: number } = {},
-): Promise<{ events: import("./v3/timeline.js").AsEvent[]; from: number; total: number; earlierPrompts: number; hidden: Record<string, number>; version: string | null; newerThanFixtures: boolean }> {
+  at: { limit?: number; before?: number; from?: number; ifRev?: string } = {},
+): Promise<{ events: import("./v3/timeline.js").AsEvent[]; from: number; total: number; earlierPrompts: number; hidden: Record<string, number>; version: string | null; newerThanFixtures: boolean; rev?: string; unchanged?: boolean }> {
   const n = (flag: string, v: number | undefined) => (v === undefined ? [] : [flag, String(v)]);
-  const o = JSON.parse(await runCli(["timeline", key, "--json", ...n("--limit", at.limit), ...n("--before", at.before), ...n("--from", at.from)]));
+  const o = JSON.parse(await runCli(["timeline", key, "--json", ...n("--limit", at.limit), ...n("--before", at.before), ...n("--from", at.from), ...(at.ifRev ? ["--if-rev", at.ifRev] : [])]));
+  const rev = typeof o.rev === "string" ? { rev: o.rev as string } : {};
+  if (o.unchanged === true) return { events: [], from: 0, total: 0, earlierPrompts: 0, hidden: {}, version: null, newerThanFixtures: false, unchanged: true, ...rev };
   const hidden = o.hidden && typeof o.hidden === "object" ? Object.fromEntries(Object.entries(o.hidden as Record<string, unknown>).filter((e): e is [string, number] => typeof e[1] === "number")) : {};
-  return { events: Array.isArray(o.events) ? o.events : [], from: Number(o.from) || 0, total: Number(o.total) || 0, earlierPrompts: Number(o.earlierPrompts) || 0, hidden, version: typeof o.version === "string" ? o.version : null, newerThanFixtures: o.newerThanFixtures === true };
+  return { events: Array.isArray(o.events) ? o.events : [], from: Number(o.from) || 0, total: Number(o.total) || 0, earlierPrompts: Number(o.earlierPrompts) || 0, hidden, version: typeof o.version === "string" ? o.version : null, newerThanFixtures: o.newerThanFixtures === true, ...rev };
 }
 
 /** `timeline <session> --image <message> --index <n> --json`: one image of a user message from the transcript,
@@ -399,6 +402,26 @@ export async function openBridge(spec: BridgeSpec, onLine: (line: string) => voi
     send: (command) => child.write(JSON.stringify(command) + "\n"),
     kill: () => child.kill(),
   };
+}
+
+/** Held `engine watch` (views-that-are-told 2.3): every stdout line to `onLine` (a status line, then
+ *  `{"topic":…}` per notice); `onClose` when the process ends, which it does at once without an engine. */
+export async function watchEngineNotices(onLine: (line: string) => void, onClose: () => void): Promise<{ kill(): Promise<void> }> {
+  const cmd = Command.create("agent-nexus", ["engine", "watch"]);
+  let buf = "";
+  cmd.stdout.on("data", (d: string) => {
+    // As in openBridge: the shell hands over whole lines, with or without the line break.
+    buf += d.endsWith("\n") ? d : `${d}\n`;
+    let i: number;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (line) onLine(line);
+    }
+  });
+  cmd.on("close", () => onClose());
+  const child = await cmd.spawn();
+  return { kill: () => child.kill() };
 }
 
 /** `files <session> --query Q --json`: repository files for `@` in the composer. */

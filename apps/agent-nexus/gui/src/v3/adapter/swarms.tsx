@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import * as ipc from "../../ipc.js";
 import { t } from "../../i18n/index.js";
+import { pollTopic } from "./engine-notices.js";
 import { SwarmsPage } from "../swarm.js";
 
 export const SWARMS_POLL_MS = 5000;
@@ -42,8 +43,8 @@ export function SwarmsSlot({ onNew, open, exists, openNew, toast, refresh, read 
   );
   useEffect(() => {
     void load();
-    const timer = setInterval(() => void load(), SWARMS_POLL_MS);
-    return () => clearInterval(timer);
+    // Swarm members are sessions: their events (views-that-are-told 2.3) read at once; with the watch held, once a minute.
+    return pollTopic({ topics: ["sessions"], fastMs: SWARMS_POLL_MS, tick: load });
   }, [load]);
   return (
     <SwarmsPage

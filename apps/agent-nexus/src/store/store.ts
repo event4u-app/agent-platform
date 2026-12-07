@@ -177,8 +177,17 @@ export interface StoredEdge {
 export class Store {
   private constructor(readonly db: Driver, readonly file: string) {}
 
-  static async open(file: string): Promise<Store> {
+  /**
+   * Open (or create) the store. A store at a lower schema version is copied to
+   * `storeBackupFile(file, old)` before its version is raised: `launches` and
+   * `library` hold what no event brings back, so an upgrade never runs on the
+   * only copy. No copy, no raise — the open fails instead. `schemaVersion` is
+   * for tests that play a later build.
+   */
+  static async open(file: string, opts: { schemaVersion?: number } = {}): Promise<Store> {
+    const target = opts.schemaVersion ?? STORE_SCHEMA_VERSION;
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    const existed = fs.existsSync(file) && fs.statSync(file).size > 0;
     const db = await openDriver(file);
     try {
       fs.chmodSync(file, 0o600);
@@ -191,13 +200,21 @@ export class Store {
     // WAL's recommended pairing: a commit no longer waits on fsync (durable across a
     // crash of the process; the last commits can go only with the machine's power).
     db.exec("PRAGMA synchronous = NORMAL");
-    db.exec(SCHEMA);
     const { user_version } = db.get<{ user_version: number }>("PRAGMA user_version")!;
-    if (user_version > STORE_SCHEMA_VERSION) {
+    if (user_version > target) {
       db.close();
-      throw new Error(`store ${file} has schema ${user_version}; this agent-nexus knows ${STORE_SCHEMA_VERSION}`);
+      throw new Error(`store ${file} has schema ${user_version}; this agent-nexus knows ${target}`);
     }
-    if (user_version < STORE_SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${STORE_SCHEMA_VERSION}`);
+    if (existed && user_version < target) {
+      try {
+        copyStoreOnce(db, storeBackupFile(file, user_version));
+      } catch (err) {
+        db.close();
+        throw err;
+      }
+    }
+    db.exec(SCHEMA);
+    if (user_version < target) db.exec(`PRAGMA user_version = ${target}`);
     return new Store(db, file);
   }
 
@@ -417,4 +434,28 @@ function order(name: string): number {
 
 export function storeFile(root: string): string {
   return path.join(root, "store", "agent-switch.db");
+}
+
+/** Where the copy of a store at schema `version` goes before an upgrade: beside it, one per old version. */
+export function storeBackupFile(file: string, version: number): string {
+  return `${file}.v${version}.bak`;
+}
+
+/**
+ * A consistent copy of the open store (WAL included) at `bak`, made once: an
+ * existing copy is the store as it was before the first upgrade from that
+ * version and is never overwritten. Throws when the copy cannot be made.
+ */
+function copyStoreOnce(db: Driver, bak: string): void {
+  if (fs.existsSync(bak) && fs.statSync(bak).isFile()) return;
+  try {
+    db.exec(`VACUUM INTO '${bak.replace(/'/g, "''")}'`);
+  } catch (err: any) {
+    throw new Error(`store not upgraded: could not copy it to ${bak} first (${err?.message ?? err})`);
+  }
+  try {
+    fs.chmodSync(bak, 0o600);
+  } catch {
+    // not fatal: the dir is the user's own
+  }
 }

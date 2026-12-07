@@ -7,6 +7,7 @@
 import { useEffect, useRef } from "react";
 import { takeResumeRequests, type ResumeRequestRow } from "../../ipc.js";
 import type { Chat } from "./chats.js";
+import { pollTopic } from "./engine-notices.js";
 
 export const RESUME_POLL_MS = 5000;
 
@@ -36,7 +37,8 @@ export function useResumeRequests(chatOf: (key: string) => Chat | null, pollMs: 
       }
     };
     void tick();
-    const id = setInterval(() => void tick(), pollMs);
-    return () => clearInterval(id);
+    // The daemon queues a request when a limit resets, which the engine tells as `limits`;
+    // `needs` for a stopped session. With the watch held the timer runs once a minute.
+    return pollTopic({ topics: ["needs", "limits"], fastMs: pollMs, tick });
   }, [pollMs]);
 }

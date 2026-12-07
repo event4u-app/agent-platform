@@ -80,3 +80,38 @@ describe("useTimeline under out-of-order answers", () => {
     expect(shown.every((n, k) => k === 0 || n === shown[k - 1] + 1)).toBe(true);
   });
 });
+
+describe("useTimeline asks with the rev it shows", () => {
+  it("a poll passes the rev of the read on screen; an unchanged answer keeps it, a new rev replaces it", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval"] });
+    const { calls, read } = controlled();
+    const h = renderHook(() => useTimeline("claude/w/s", read));
+    expect(calls[0].at).toBeUndefined();
+    await act(async () => calls[0].resolve({ ...page(10, 30), rev: "100-1" }));
+    await act(async () => void vi.advanceTimersByTime(TIMELINE_POLL_MS));
+    expect(calls[1].at).toEqual({ ifRev: "100-1" });
+    await act(async () => calls[1].resolve({ unchanged: true, rev: "100-1" } as unknown as Reply));
+    await settle();
+    expect(ids(h.result.current.events)).toEqual(ids(range(10, 30)));
+    await act(async () => void vi.advanceTimersByTime(TIMELINE_POLL_MS));
+    expect(calls[2].at).toEqual({ ifRev: "100-1" });
+    await act(async () => calls[2].resolve({ ...page(10, 31), rev: "120-2" }));
+    expect(ids(h.result.current.events)).toEqual(ids(range(10, 31)));
+    await act(async () => void vi.advanceTimersByTime(TIMELINE_POLL_MS));
+    expect(calls[3].at).toEqual({ ifRev: "120-2" });
+  });
+
+  it("after earlier turns load, the poll reads from there and its rev starts over", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval"] });
+    const { calls, read } = controlled();
+    const h = renderHook(() => useTimeline("claude/w/s", read));
+    await act(async () => calls[0].resolve({ ...page(100, 150), rev: "9-9" }));
+    let loading!: Promise<void>;
+    act(() => void (loading = h.result.current.earlier!.load()));
+    expect(calls[1].at).toEqual({ before: 100 });
+    await act(async () => calls[1].resolve(page(50, 100)));
+    await act(async () => loading);
+    await act(async () => void vi.advanceTimersByTime(TIMELINE_POLL_MS));
+    expect(calls[2].at).toEqual({ from: 50 });
+  });
+});

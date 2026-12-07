@@ -49,6 +49,12 @@ jobs:
       # Contract tests (AGENT_SWITCH_CONTRACT_TESTS) stay opt-in / local — they need
       # a real Claude Code login and live network, so CI runs the unit suite only.
       - run: pnpm test
+      # road-to-views-that-are-told 0.2: what one newest-page history read costs on
+      # each platform. Prints numbers only; gate GA1 is read from them, never asserted here.
+      - name: Measure one history read
+        if: inputs.module == 'agent-nexus'
+        run: node scripts/measure-timeline-read.mjs --runs 30 | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
       # One test starts both products on one state folder, so both must be built.
       - name: Build both products
         run: pnpm run build

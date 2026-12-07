@@ -18,6 +18,7 @@ import { sessionFromRow } from "../../vm/build.js";
 import { useAS } from "../../vm/store.js";
 import { notify } from "./bus.js";
 import { noticeEn } from "./notice-text.js";
+import { pollTopic } from "../../v3/adapter/engine-notices.js";
 import type { Account, Session, ViewModel } from "../../vm/types.js";
 
 export const SESSIONS_POLL_MS = 10_000;
@@ -75,18 +76,26 @@ export function useSessionsPoll(): void {
         busy = false;
       }
     };
-    const id = setInterval(() => {
-      tick++;
-      if (document.visibilityState === "hidden" && tick % 2 === 1) return;
-      void poll();
-    }, SESSIONS_POLL_MS);
+    // A session event (views-that-are-told 2.3) reads at once, hidden or not: the pet and the
+    // alerts tell a wait from it. With the watch held the timer runs once a minute.
+    const stop = pollTopic({
+      topics: ["sessions"],
+      fastMs: SESSIONS_POLL_MS,
+      tick: ({ cause, watching }) => {
+        if (cause === "timer" && !watching) {
+          tick++;
+          if (document.visibilityState === "hidden" && tick % 2 === 1) return;
+        }
+        return poll();
+      },
+    });
     const onShow = () => {
       void reportVisibility(document.visibilityState === "visible");
       if (document.visibilityState === "visible") void poll();
     };
     document.addEventListener("visibilitychange", onShow);
     return () => {
-      clearInterval(id);
+      stop();
       document.removeEventListener("visibilitychange", onShow);
     };
   }, []);

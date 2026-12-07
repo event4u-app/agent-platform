@@ -11,6 +11,7 @@ import type { AwayDigest, NeedItem } from "../needs.js";
 import type { AgentsList, RemoteState, EngineHealth, HistoryRow, HostList, LibraryList, OpenTargetsGlobal } from "./feeds.js";
 import { readSnapshot, saveSnapshot } from "../../vm/snapshot.js";
 import { feedSnapshotsPaused } from "../../vm/view-caches.js";
+import { pollTopic } from "./engine-notices.js";
 
 export const FEEDS_POLL_MS = 10_000;
 /** Library, Open-in, Agents and Remote settings change only through the app: every 6th tick. */
@@ -171,11 +172,20 @@ export function useV3Feeds(deps: FeedDeps = realDeps, snapshotKey?: string): { f
     };
     kick.current = () => void round(true);
     void round(true);
-    const id = setInterval(() => {
-      tick++;
-      if (document.visibilityState === "hidden" && tick % 2 === 1) return;
-      void round(tick % SLOW_EVERY === 0);
-    }, FEEDS_POLL_MS);
+    // Told by the engine (views-that-are-told 2.3): a session or a need changed → one fast round.
+    // While the watch holds the timer runs once a minute, each round a full one (the slow feeds
+    // were read every 6th tick, once a minute, anyway).
+    const stop = pollTopic({
+      topics: ["sessions", "needs"],
+      fastMs: FEEDS_POLL_MS,
+      tick: ({ cause, watching }) => {
+        if (cause === "notice") return round(false);
+        if (watching) return round(true);
+        tick++;
+        if (document.visibilityState === "hidden" && tick % 2 === 1) return;
+        return round(tick % SLOW_EVERY === 0);
+      },
+    });
     // A hidden webview's timers are throttled (the tray is hidden most of the
     // time): whatever is shown must be read when it is shown, not on the next tick.
     const onShow = () => {
@@ -185,7 +195,7 @@ export function useV3Feeds(deps: FeedDeps = realDeps, snapshotKey?: string): { f
     window.addEventListener("focus", onShow);
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
       document.removeEventListener("visibilitychange", onShow);
       window.removeEventListener("focus", onShow);
     };

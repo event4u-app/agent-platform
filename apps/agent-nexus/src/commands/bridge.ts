@@ -4,8 +4,9 @@
  * view's connection to one session (ADR-009). JSON lines both ways: commands on
  * stdin, `{event}` / `{bridge}` lines on stdout.
  *
- * `agent-nexus timeline <session> [--json] [--limit N] [--before N] [--from N]` — the
+ * `agent-nexus timeline <session> [--json] [--limit N] [--before N] [--from N] [--if-rev REV]` — the
  * same session's history, read-only (ADR-010). A page counts drawn rows, not events.
+ * `--json` names the transcript's `rev`; `--if-rev` with that rev answers `{unchanged: true}` unread.
  * `timeline <session> --image ID [--index N] --json`: one image of a user message, on demand.
  */
 
@@ -158,8 +159,8 @@ export function page(events: readonly AsEvent[], limit = DEFAULT_PAGE, before?: 
   return { events: kept.slice(start, end), from: start, total: kept.length, earlierPrompts, hidden };
 }
 
-async function codexHistory(t: Target): Promise<AsEvent[]> {
-  const server = AppServer.spawn(readBinaryPath("codex") ?? providerOf("codex").binary, configDir("codex", t.account));
+async function codexHistory(t: Target, spawn?: Parameters<typeof AppServer.spawn>[2]): Promise<AsEvent[]> {
+  const server = AppServer.spawn(readBinaryPath("codex") ?? providerOf("codex").binary, configDir("codex", t.account), spawn);
   try {
     await server.initialize();
     const r = await server.call("thread/read", { threadId: t.sessionId, includeTurns: true });
@@ -225,8 +226,35 @@ export function redactEvents(events: readonly AsEvent[]): AsEvent[] {
   return events.map((e) => Object.fromEntries(Object.entries(e).map(([k, x]) => [k, EVENT_REFS.has(k) && typeof x === "string" ? x : walk(x)])) as AsEvent);
 }
 
-export async function cmdTimeline(arg: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
-  if (!arg) die("usage: agent-nexus timeline <session> [--subagent ID] [--json] [--limit N] [--before N] [--from N] | --image MESSAGE_ID [--index N] --json");
+/**
+ * A transcript's revision for `timeline --if-rev`: its size and modification time,
+ * opaque to the caller. Read with `stat`, never by opening the file. Null when there
+ * is no regular file.
+ */
+export function transcriptRev(file: string | null): string | null {
+  if (!file) return null;
+  try {
+    const st = fs.statSync(file, { bigint: true });
+    return st.isFile() ? `${st.size}-${st.mtimeNs}` : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface TimelineDeps {
+  /** How `codex app-server` is started (tests hand in a scripted one). */
+  spawn?: Parameters<typeof AppServer.spawn>[2];
+}
+
+export async function cmdTimeline(arg: string | undefined, flags: Record<string, string | boolean>, deps: TimelineDeps = {}): Promise<void> {
+  if (!arg) die("usage: agent-nexus timeline <session> [--subagent ID] [--json] [--limit N] [--before N] [--from N] [--if-rev REV] | --image MESSAGE_ID [--index N] --json");
+  const pageRead = flags.image === undefined && flags.subagent === undefined;
+  // Before anything opens the transcript: a caller that already shows this revision is told so, and nothing is read.
+  if (flags.json && pageRead && typeof flags["if-rev"] === "string") {
+    const s = resolveSession(arg);
+    const rev = s ? transcriptRev(s.files.transcript) : null;
+    if (s && rev !== null && rev === flags["if-rev"]) return void console.log(JSON.stringify({ key: s.key, provider: s.key.split("/")[0], unchanged: true, rev }));
+  }
   const t = target(arg);
   if (flags.image !== undefined) {
     if (typeof flags.image !== "string") die("usage: agent-nexus timeline <session> --image MESSAGE_ID [--index N] --json");
@@ -244,6 +272,8 @@ export async function cmdTimeline(arg: string | undefined, flags: Record<string,
   let version: string | null = null;
   let newerThanFixtures = false;
   let truncated = false;
+  // Taken before the read: a write during it leaves an older rev, so the next poll reads again.
+  const rev = pageRead ? transcriptRev(t.transcript) : null;
   if (typeof flags.subagent === "string" || flags.subagent === true) {
     if (t.provider !== "claude" || !t.transcript) die("--subagent reads Claude subagent transcripts only");
     if (typeof flags.subagent !== "string") die("usage: agent-nexus timeline <session> --subagent ID");
@@ -252,7 +282,7 @@ export async function cmdTimeline(arg: string | undefined, flags: Record<string,
     } catch (err) {
       die((err as Error).message);
     }
-  } else if (t.provider === "codex") events = await codexHistory(t);
+  } else if (t.provider === "codex") events = await codexHistory(t, deps.spawn);
   else {
     const r = readClaudeTranscript(t.transcript!);
     events = r.events;
@@ -262,7 +292,7 @@ export async function cmdTimeline(arg: string | undefined, flags: Record<string,
   const n = (v: string | boolean | undefined) => (typeof v === "string" && /^\d+$/.test(v) ? Number(v) : undefined);
   const p = page(events, n(flags.limit) ?? DEFAULT_PAGE, n(flags.before), n(flags.from));
   p.events = redactEvents(p.events);
-  if (flags.json) return void console.log(JSON.stringify({ key: t.key, provider: t.provider, version, newerThanFixtures, ...(typeof flags.subagent === "string" ? { subagent: flags.subagent, truncated } : {}), ...p }));
+  if (flags.json) return void console.log(JSON.stringify({ key: t.key, provider: t.provider, version, newerThanFixtures, ...(rev !== null ? { rev } : {}), ...(typeof flags.subagent === "string" ? { subagent: flags.subagent, truncated } : {}), ...p }));
   for (const e of p.events) {
     if (e.t === "message") console.log(`${e.role === "user" ? "›" : " "} ${e.text.split("\n")[0]}`);
     else if (e.t === "tool.started") console.log(`  ${e.name} ${e.summary}`);
