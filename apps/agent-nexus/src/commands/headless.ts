@@ -16,6 +16,7 @@ import * as path from "node:path";
 import * as readline from "node:readline";
 
 import { sessionAgentConfigEnv } from "../agent-config-root.js";
+import type { TurnInput } from "../approvals.js";
 import type { RunArgs } from "../args.js";
 import {
   claudeTurn,
@@ -27,6 +28,7 @@ import {
   pruneStarts,
   readStarts,
   refusedResult,
+  TURN_INPUT_ENV,
   type HeadlessTurn,
   type PrintFormat,
   type PrintResult,
@@ -85,6 +87,17 @@ function settleKey(file: string, hash: string, key: string | null, status: "star
     row.key = key ?? row.key;
     writeStartsFile(file, rec);
   });
+}
+
+/**
+ * The label of this run's turn: `mcp` when an MCP server started it (8.3), else
+ * the CLI's `remote`. Only `mcp` is honoured, so the variable can never make a
+ * turn read as typed. Taken out of the environment so the tool never inherits it.
+ */
+function turnInput(): TurnInput {
+  const v = process.env[TURN_INPUT_ENV];
+  delete process.env[TURN_INPUT_ENV];
+  return v === "mcp" ? { mode: "mcp", seen: false } : { mode: "remote", seen: false };
 }
 
 async function readStdin(): Promise<string> {
@@ -218,7 +231,8 @@ export async function cmdPrint(r: RunArgs): Promise<void> {
 
   // A new Claude session gets its id from here, so the key is known (and recorded) before the first turn.
   const minted = target.provider === "claude" && !target.sessionId ? crypto.randomUUID() : null;
-  const turn = target.provider === "claude" ? claudeTurn({ account: target.account, sessionId: target.sessionId ?? minted!, resumed: !!target.sessionId }) : codexTurn({ account: target.account, ...(target.sessionId ? { threadId: target.sessionId } : {}) });
+  const input = turnInput();
+  const turn = target.provider === "claude" ? claudeTurn({ account: target.account, sessionId: target.sessionId ?? minted!, resumed: !!target.sessionId, input }) : codexTurn({ account: target.account, ...(target.sessionId ? { threadId: target.sessionId } : {}), input });
   const args =
     target.provider === "claude"
       ? ["-p", "--output-format", "stream-json", "--verbose", ...(target.sessionId ? ["--resume", target.sessionId] : ["--session-id", minted!]), ...choice]

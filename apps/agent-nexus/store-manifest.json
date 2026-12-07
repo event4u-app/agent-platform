@@ -3554,6 +3554,31 @@
         "proposals"
       ],
       "note": "MCP 7.5: one file per proposal (origin mcp, clientInfo.name, start cwd/account/prompt or message session/text, state, decision, outcome). Text refused at intake on a credential (refuseSecrets), at most 4,000 characters; written whole through cleanJson under the proposals lock; expiry computed on read, never written by an MCP read."
+    },
+    {
+      "name": "mcp-starts",
+      "path": ".agent-switch/mcp/act-starts.json",
+      "root": "home",
+      "format": "json: one entry per idempotency key of an MCP session_start (SHA-256 of the caller's clientInfo.name and key, the session key it started, status, ISO time)",
+      "writer": [
+        "src/link/act.ts"
+      ],
+      "readers": [
+        "src/link/act.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "pruned on every start past the 24-hour idempotency window (src/headless.ts pruneStarts); uninstall --force removes the whole root",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "holds only a key hash, a session id, a status word and a timestamp; the idempotency key itself and the prompt are never written"
+      },
+      "session_text": false,
+      "markers": [
+        "act-starts.json"
+      ],
+      "note": "MCP 8.1 (S-D8): a repeated session_start with the same key inside the window answers its first start (accepted, started, failed, or unknown when no live server holds it) and starts nothing. Writes run under withFileLockSync and an atomic rename."
     }
   ]
 }
