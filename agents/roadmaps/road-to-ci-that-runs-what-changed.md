@@ -87,15 +87,19 @@ check everything everywhere, so a narrowed PR is never the last word.
 - [ ] **3.1 Package unit tests in CI (F6):** run `pnpm test` of each
   `packages/*` project in the product job that carries it, selected by the
   edges from 1.2.
-- [ ] **3.2 agent-config's macOS shards (F7):** a PR to `event4u-app/agent-config`
-  that narrows `config-tests.yml` the same way (Linux on PRs, macOS on main and
-  nightly); arrives here by catch-up.
+- [ ] **3.2 agent-config's macOS shards (F7):** the narrowing already existed
+  (`platform-scope` job, `src/scripts/ci_platform_scope.ts`), but has been dead
+  since 2026-12-01: the job runs the script on plain node, which cannot resolve
+  its new `./_lib/git_env.js` import, so it crashed (`ERR_MODULE_NOT_FOUND`) and
+  every PR fell back to the full macOS matrix — in AC (run 47755403715) and here
+  (PR #44's "Platform scope" job). Fixed in `event4u-app/agent-config` #3082 with
+  a test over every plain-node workflow script's imports; arrives here by
+  catch-up.
 - [ ] **3.4 agent-config's "Sync + Generate Tools Consistency" is red on
-  main:** 104 cross-pack skill links (`✗ <pack> -> <pack> : src/skills/…`),
-  identical in the nightly run 47810571570 and in PR #44's run 47847945451.
-  Main pushes never selected agent-config, so it stayed unseen. Fixed in
-  `event4u-app/agent-config` (its sources are written there until 6.2); closes
-  when the catch-up brings the fix and the nightly run is green.
+  main:** the 104 cross-pack links in its log are a warning at baseline; the
+  red step is `lint_canonical_terms`, whose baseline had not moved for 57 days
+  (limit 56) — nightly run 47810571570, PR #44's run 47847945451. AC reaffirmed
+  it on 2026-12-07 (c315f9b209); arrives here by the same catch-up.
 - [ ] **3.3 Merge queue:** evaluate GitHub's merge queue for `main`, so the full
   platform run happens once per merge group instead of once per push to main.
 
