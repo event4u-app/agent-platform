@@ -179,7 +179,13 @@ trimming — so no writing, acting or never-class tool is reachable through it b
 any spelling. It never widens the door: a verb of a group the server does not
 serve is refused, and the read tools apply `--scope` themselves. Besides the
 main read tools the catalog holds `mcp_status` (the cap, recent servers and
-counts; no arguments or answers), which is not a main tool.
+counts; no arguments or answers) and `projects_list` (projects roadmap 3.5;
+group `sessions`), neither of which is a main tool. `projects_list` answers
+the stored projects that are not archived: `id`, `name` (the person's text,
+marked foreign with source `project:<id>`), `pinned`, and each member's
+`path`, `kind` and `main`. It names no path outside the members, no remote and
+no setting; under `--scope` only the members inside it, and a project with none
+there is left out.
 
 **Proposals (7.5).** `nexus_propose` (tier 1) records a proposal and does
 nothing else: `kind: "start"` with `cwd` (an absolute folder inside `--scope`),
@@ -281,6 +287,7 @@ counted in for the 12-tool budget (§ Budgets).
 | `session_wait` | 2 | `act` | nexus | acting (8.1): a child's state and result, at most 5 s; text foreign |
 | `session_stop` | 2 | `act` | nexus | acting (8.1, 8.2): ends a child or a hosted session |
 | `nexus_act` | 3 | `act` | nexus | acting catalog (8.4): one verb of a fixed table by exact name; tier 2 for the caller's own session |
+| `projects_list` | 0 | `sessions` | nexus | projects 3.5: behind the catalog only (`nexus_read`), not a main tool; members' paths, nothing outside them |
 | `approval_answer` | never | — | — | answering an agent's permission prompt |
 | `account_add` | never | — | — | accounts |
 | `account_remove` | never | — | — | accounts |
@@ -404,7 +411,10 @@ tool, every foreign field in those answers, stdout carrying only JSON-RPC, no
 network connection, and the budgets. Nexus is asked three times: without switches,
 with `--groups link,sessions,catalog` and with `--groups link,act` (its list
 only: no acting tool is called, no agent starts), over a state folder holding one seeded
-session whose title and answer are longer than a field may hold. A fixture
+session whose title and answer are longer than a field may hold, and a
+`projects.json` with one live and one archived project: `projects_list`
+through `nexus_read` names only the live project's member paths, and under
+`--scope` only the member inside it. A fixture
 server (`tests/contract/fixtures/mcp-fixture-server.mjs`) plants each fault
 once — a missing hint, a read-only destructive tool, a bad name, a log line on
 stdout, an uncapped foreign field, 13 tools in one group — and the test requires the check to fail on

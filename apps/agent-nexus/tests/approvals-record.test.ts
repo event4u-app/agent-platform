@@ -424,3 +424,67 @@ for (let i = 0; i < ${N}; i++) {
   for (const f of [rotated, approvalsFile(root)]) for (const line of fs.readFileSync(f, "utf8").split("\n").filter(Boolean)) JSON.parse(line);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+// ---- the write off the request path (road-to-an-approvals-record-in-budget-on-windows 1.2) ----
+
+const resolvedRec = (id: string, key = "k"): ResolvedRecord => ({ v: 2, kind: "resolved", at: new Date().toISOString(), key, agent: "claude", id, decision: "allow", always: false, waitedMs: 1 });
+const freshRoot = (name: string) => fs.mkdtempSync(path.join(ROOT, "..", `${name}-`));
+
+test("a lock another process holds does not hold up a request; the record is written once the lock is free", () => {
+  const root = freshRoot("held");
+  const lock = `${approvalsFile(root)}.lock`;
+  fs.mkdirSync(lock, { recursive: true });
+  const started = performance.now();
+  let threw: unknown = null;
+  try {
+    appendApproval(resolvedRec("held-1"), root);
+  } catch (err) {
+    threw = err;
+  }
+  const ms = performance.now() - started;
+  fs.rmdirSync(lock);
+  assert.equal(threw, null);
+  assert.ok(ms < 100, `the request waited ${ms.toFixed(1)} ms on the record's lock`);
+  assert.deepEqual(readApprovals(root).map((r) => r.id), ["held-1"], "read right after, the record is there");
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("the records of one tick are written in order and rotate at the bound line by line", () => {
+  const root = freshRoot("tick");
+  const MAX = 1000;
+  const N = 30;
+  for (let i = 0; i < N; i++) appendApproval(resolvedRec(`t-${i}`), root, MAX);
+  const ids = readApprovals(root).map((r) => Number(r.id.slice(2)));
+  assert.ok(ids.length > 0);
+  assert.deepEqual(ids, Array.from({ length: ids.length }, (_, k) => N - ids.length + k), "the newest lines, in order, none missing");
+  const line = Buffer.byteLength(JSON.stringify(resolvedRec(`t-${N}`))) + 1;
+  const file = approvalsFile(root);
+  const rotated = fs.statSync(`${file}.1`).size;
+  assert.ok(rotated > MAX && rotated <= MAX + line, `the rotated file holds ${rotated} bytes: past the bound by at most one line`);
+  assert.ok(fs.statSync(file).size <= MAX + line, `the current file holds ${fs.statSync(file).size} bytes`);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("a credential in one record of a tick is redacted; the records around it are written as they are", () => {
+  const root = freshRoot("guard");
+  appendApproval(resolvedRec("g-0"), root);
+  appendApproval(resolvedRec("g-1", `claude/${GOOGLE}`), root);
+  appendApproval(resolvedRec("g-2"), root);
+  const recs = readApprovals(root);
+  assert.deepEqual(recs.map((r) => r.id), ["g-0", "g-1", "g-2"]);
+  assert.ok(!recs[1]!.key.includes(GOOGLE), recs[1]!.key);
+  assert.ok(!fs.readFileSync(approvalsFile(root), "utf8").includes(GOOGLE), "the key never reaches the file");
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("a process that exits right after a request still leaves its record", async () => {
+  const root = freshRoot("exit");
+  const mod = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src/approvals-record.js");
+  const code = `const { appendApproval } = await import(${JSON.stringify(pathToFileURL(mod).href)});
+appendApproval({ v: 2, kind: "resolved", at: new Date().toISOString(), key: "k", agent: "claude", id: "x-1", decision: "deny", always: false, waitedMs: 1 }, ${JSON.stringify(root)});
+process.exit(0);`;
+  const status = await new Promise<number | null>((res) => spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: "inherit", env: process.env }).on("exit", res));
+  assert.equal(status, 0);
+  assert.deepEqual(readApprovals(root).map((r) => r.id), ["x-1"]);
+  fs.rmSync(root, { recursive: true, force: true });
+});

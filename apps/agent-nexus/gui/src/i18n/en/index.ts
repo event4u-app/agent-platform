@@ -20,6 +20,7 @@ import { approvals } from "./approvals.js";
 import { order } from "./order.js";
 import { needs } from "./needs.js";
 import { files } from "./files.js";
+import { projects } from "./projects.js";
 
 export const en = {
   ...common,
@@ -43,4 +44,5 @@ export const en = {
   ...order,
   ...needs,
   ...files,
+  ...projects,
 } as const;

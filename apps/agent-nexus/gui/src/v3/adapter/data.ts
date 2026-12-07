@@ -8,7 +8,7 @@ import { accountId, activityFromEntries } from "../../vm/build.js";
 import { ACTIVE_SESSION_STATES, QUIET_SESSION_STATES, sessionFromRow } from "../../vm/build.js";
 import { TOOL_LABEL } from "../../vm/rules.js";
 import type { Account, IdentityColor, SessionState, ViewModel } from "../../vm/types.js";
-import type { NewSessionFacts, NewSessionPlan, SheetSession } from "../dialogs.js";
+import type { NewSessionFacts, NewSessionPlan, ProjectChoice, SheetSession } from "../dialogs.js";
 import { STALE_MS, paceFor, type LimitAccount, type LimitWindow } from "../limits.js";
 import type { DoneItem, PaletteEntry } from "../overlays.js";
 import type { LibraryRow, PageAccount, TableSession } from "../pages.js";
@@ -24,7 +24,7 @@ import type { BarSession, ModelChoices } from "../workbench.js";
 import { modelLabel } from "../model-label.js";
 import { t } from "../../i18n/index.js";
 import { shortAge } from "../../ui/format.js";
-import { choiceFlags, type StartChoice, type TreeDefaultJson } from "../../ipc.js";
+import { choiceFlags, type ProjectJson, type StartChoice, type TreeDefaultJson } from "../../ipc.js";
 import { type RememberedStart } from "../../settings-store.js";
 import { answeredElsewhere, cliAccount, requestKind } from "../../vm/switch-requests.js";
 import { parsePr, type HistoryRow, type PrFacts } from "./feeds.js";
@@ -71,6 +71,8 @@ export interface AdapterEnv {
   home?: string | null;
   /** Model and thinking a hosted session was restarted on, per key, until a turn on them reaches the transcript. */
   nextTurn?: ReadonlyMap<string, NextTurn>;
+  /** The stored projects (`project list --json`); null until read, empty for none (road-to-projects-that-know-their-repositories J1). */
+  projects?: readonly ProjectJson[] | null;
 }
 
 /** What `host respawn` set for the next turn: the transcript only reports it once that turn ran. */
@@ -677,6 +679,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
       lastActiveMs: r.mtimeMs,
       project: projectOf(r),
       projectRoot: rootOf(r),
+      projectId: storedOf(r)?.id ?? null,
       worktree: r.git ? { id: r.git.toplevel, branch: r.git.branch, linked: r.git.worktree } : null,
     };
   });
@@ -759,6 +762,8 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     nowMs: now,
     // Read for this folder only: another folder's default never shows here.
     ...(env.tree && env.tree.for === live.folder ? { tree: { on: env.tree.on, source: env.tree.source, git: env.tree.git }, shared: env.tree.shared } : {}),
+    // The stored projects with their members, main first (2.1); none: the dialog offers folders only (J2).
+    ...(env.projects?.length ? { projects: env.projects.map(projectChoice) } : {}),
   };
 
   const health: V3Data["health"] =
@@ -798,6 +803,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
       // Only the desktop apps of a tool, and only where they are installed (spec §7.7).
       agentApps: vm.surfaces.filter((x) => x.kind === "desktop" && x.detected && AGENT_APPS.includes(x.id)).map((x) => ({ id: x.id, label: x.name, tool: x.tool })),
     },
+    ...(env.projects ? { projects: [...env.projects] } : {}),
     agents: { rows: feeds.agents?.agents ?? [], suggestions: feeds.agents?.suggestions ?? [] },
     remote: { remoteControl: feeds.remote?.remoteControlAccounts ?? [], ssh: feeds.remote?.ssh ?? false },
     newSession: { initial: env.plan, facts },
@@ -939,6 +945,21 @@ export function initialPlan(folder: string, last: RememberedStart | null, hostin
   if (!last) return { ...base, tool: "claude", model: "opus", thinking: "high", where: hosting === "persistent" ? "hosted" : "terminal" };
   // `host start` refuses without tmux, so a remembered hosted start opens in the user's terminal there.
   return { ...base, ...last, ...(last.where === "hosted" && hosting !== "persistent" ? { where: "terminal" as const } : {}), remembered: true };
+}
+
+/** A stored project as the New-session dialog offers it: members main first, each named by its folder. Pure. */
+export function projectChoice(p: ProjectJson): ProjectChoice {
+  const main = p.members.find((m) => m.main) ?? p.members[0];
+  const ordered = main ? [main, ...p.members.filter((m) => m !== main)] : p.members;
+  return { id: p.id, name: p.name, revision: p.revision, ...(p.startDefaults ? { defaults: p.startDefaults } : {}), members: ordered.map((m) => ({ path: m.path, name: m.path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || m.path, main: m === main, present: m.present })) };
+}
+
+/** The project a new session in `folder` opens on (J4): the stored project of the newest session there, if it names one. Pure. */
+export function startProjectFor(folder: string, rows: readonly SessionRow[], projects: readonly ProjectJson[] | null | undefined): ProjectJson | null {
+  if (!projects?.length) return null;
+  const hit = [...rows].sort((a, b) => b.mtimeMs - a.mtimeMs).find((r) => r.cwd === folder && r.project && "id" in r.project);
+  const id = hit?.project && "id" in hit.project ? hit.project.id : null;
+  return id ? (projects.find((p) => p.id === id) ?? null) : null;
 }
 
 /** The model, thinking and worktree a plan starts with — only what its tool takes. Pure. */

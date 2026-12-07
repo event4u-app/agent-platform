@@ -31,14 +31,20 @@ import { hasClaudeTranscript, resumeArgs } from "./view.js";
 import { ceilingHere, codexConfigMode, startModeArgs } from "../start-mode.js";
 import { settingsDefaultMode } from "../bridge/permission-mode.js";
 import { endRefusal } from "../vendor/agent-core/index.js";
+import { resolveStart, startReach } from "../project-resolve.js";
+import { ProjectError, readProjects, type Project } from "../projects.js";
 
-const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR] [--model M] [--effort E] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--remote-control] [--title T] [--parent-swarm ID [--parent-label T]] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
+const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR | --project P [--repo R] | --repo R] [--model M] [--effort E] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--remote-control] [--title T] [--parent-swarm ID [--parent-label T]] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
 
 const HOST_HELP = `usage: ${HOST_USAGE}
 
 Sessions hosted in Agent Nexus's own tmux server keep running when the window closes. Needs tmux.
 
   agent-nexus host start [profile] [--provider P] [--cwd DIR]   start one; without a profile, on the account a plain start picks for the folder
+      --project P             in a stored project: its main repository (or start folder) unless --repo names another member;
+                              inside a member folder the project is found without it. A folder in several projects
+                              or a main repository that is gone stops the start (agent-nexus project resolve shows why)
+      --repo R                the member to start in (with --project), or the folder (without)
       --model M --effort E    the model and thinking level, as for run
       --worktree              in a new git worktree of the folder (taken back when the start fails before the agent runs and nothing is in it)
       --no-worktree           in the folder itself; neither flag: the repository's worktree-default decides
@@ -87,7 +93,19 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
     if (action === "start") {
       // Antigravity is terminal-only: it runs hosted, but AS cannot read its sessions yet.
       if (providerId !== "claude" && providerId !== "codex" && providerId !== "antigravity") die(`hosting supports claude, codex and antigravity`);
-      const asked = path.resolve(typeof flags.cwd === "string" ? flags.cwd : process.cwd());
+      // Projects (2.2): the same resolution as `run`; an ambiguous folder or a missing main repository stops here.
+      let asked: string;
+      let inProject: Project | null = null;
+      try {
+        if (typeof flags.repo === "string" && typeof flags.cwd === "string") die("--repo and --cwd both name the folder: give one");
+        const t = resolveStart({ ...(typeof flags.project === "string" ? { project: flags.project } : {}), ...(typeof flags.repo === "string" ? { repo: flags.repo } : {}), ...(typeof flags.cwd === "string" ? { cwd: flags.cwd } : {}) }, readProjects().projects);
+        asked = t.cwd;
+        inProject = t.project;
+      } catch (e) {
+        if (e instanceof ProjectError) die(`${e.code}: ${e.message}`);
+        throw e;
+      }
+      if (!fs.existsSync(asked) || !fs.statSync(asked).isDirectory()) die(`no such folder: ${asked}`);
       let wanted: boolean | undefined;
       try {
         wanted = askedTree(flags);
@@ -148,7 +166,8 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       const cwd = made?.cwd ?? asked;
       let s;
       try {
-        s = host.start({ provider: providerId, account: profile, configDir: configDir(providerId, profile), cwd, bin, env: { ...sessionAgentConfigEnv(providerId, profile), ...lineageEnv }, ...(args.length ? { args } : {}) }, selfCommand());
+        const reach = startReach({ project: inProject }, cwd);
+        s = host.start({ provider: providerId, account: profile, configDir: configDir(providerId, profile), cwd, bin, env: { ...sessionAgentConfigEnv(providerId, profile), ...lineageEnv }, ...(args.length ? { args } : {}), ...(reach ? { reach } : {}) }, selfCommand());
       } catch (e) {
         // Taken back only when the agent never ran in it and nothing is in it; otherwise it stays, and is named.
         if (made) {

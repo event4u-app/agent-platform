@@ -179,6 +179,8 @@ export interface AcpBridgeOptions {
   onApprovals?: (open: OpenApproval[]) => void;
   /** The approvals interposer (harness 4.1); default: one that writes the approvals record. null: none (latency tests only). */
   approvals?: ApprovalInterposer | null;
+  /** The other checkouts the session reaches (projects 2.4): the approval card counts them as inside. */
+  roots?: readonly string[];
   /** The `acp*` unknown kinds seen since the last call, with counts; called when a turn ends or a history load finishes (2.2). */
   onUnknown?: (counts: Record<string, number>) => void;
   /** What the agent's `initialize` answer says it can do, read from the answer alone. */
@@ -208,7 +210,7 @@ export class AcpBridge {
 
   constructor(private readonly o: AcpBridgeOptions) {
     this.sessionId = o.sessionId;
-    this.ix = o.approvals === undefined ? new ApprovalInterposer({ agent: "acp", key: () => (this.sessionId ? `acp/${o.key.split("/")[1] ?? ""}/${this.sessionId}` : o.key), cwd: o.cwd, echoes: true }) : o.approvals;
+    this.ix = o.approvals === undefined ? new ApprovalInterposer({ agent: "acp", key: () => (this.sessionId ? `acp/${o.key.split("/")[1] ?? ""}/${this.sessionId}` : o.key), cwd: o.cwd, ...(o.roots?.length ? { roots: o.roots } : {}), echoes: true }) : o.approvals;
     this.messages = new Messages((e) => this.emit(e), () => this.loaded);
     o.server.onNotification = (m, p) => this.notify(m, p);
     o.server.onRequest = (id, m, p) => this.request(id, m, p);

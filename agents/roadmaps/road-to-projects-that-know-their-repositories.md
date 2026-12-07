@@ -229,39 +229,127 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
 
 ## Phase 2 — A start knows its project
 
-- [ ] **2.1** New-session dialog in v3: project, repository (main preselected), reach; the
+- [x] **2.1** New-session dialog in v3: project, repository (main preselected), reach; the
       remembered choice moves from `localStorage` into the project record as an explicit
       "set as default", never silently from the last pick (G3, G4).
       verify: AC2.
-- [ ] **2.2** `run` and `host start` take `--project` and `--repo`; inside a member folder they
+      progress: 2026-12-07 — backend half: optional `startDefaults` on the project record (`repo`, `tool`, `where`,
+      `tools.<tool>.{model,effort,account,tree}`; names and switches only, secret guard), written only by
+      `agent-nexus project set-default <id> --revision N [--repo R] [--tool T [--model M] [--effort E] [--account A]
+      [--tree on|off]] [--where terminal|hosted] [--clear] --json`; `project show --json` carries it; contract
+      `NX:docs/contracts/project.md` § `startDefaults`; allowlist `project-set-default` (main window) with 8 cases.
+      `NX:tests/project-defaults.test.ts` (6: revision conflict, bad values write nothing, clear all / one tool,
+      a removed default member is dropped, unknown nested keys kept, CLI round trip, flag parsing). Open: the
+      dialog's "Set as default" and reading it (GUI; until its `ipc` call exists the allowlist "every main shape has
+      a call" check is red).
+      done: Project and Repository fields (main preselected, a missing member marked), the reach line (the start
+      checkout, J6's default), Start blocked with the reason when the landing member is gone; every start with a project
+      resolves through `project resolve --project <id> [<repo>]` (J14) and a refusal starts nothing
+      (`NX:gui/src/v3/dialogs.tsx`, `adapter/actions.ts`, `adapter/V3App.tsx`). In a stored project the dialog prefills
+      from `startDefaults` (repository preselection, tool, place, that tool's model/effort/account/tree) and never from
+      `localStorage`, which stays the fallback for folders in no project; a start in a project writes nothing. "Set as
+      default" / "Als Standard setzen" runs `project set-default <id> --revision N …` (`ipc.setProjectDefault`); a
+      `stale-revision` answer reads the projects again and tells the person. Tests:
+      `NX:gui/src/v3/projects-start.test.tsx` (22: AC2 — ten plain starts land in main, the other member is one pick, a
+      missing main starts nothing; the shared fixture `start-cases.json`; prefill, explicit set, stale revision, a plain
+      start writes no default), `cli-allowlist.test.ts` (`setProjectDefault` in the MAIN list).
+- [x] **2.2** `run` and `host start` take `--project` and `--repo`; inside a member folder they
       resolve through 1.3; ambiguity and a missing main repository are typed errors (J3, J4).
       verify: CLI and dialog resolve the same folder for the same input (shared fixture).
+      done: `resolveStart` in `NX:src/project-resolve.ts` is the one start resolution; `run` (`parseRun`, `cmdRun`)
+      and `host start` use it for a fresh start (a resume or handoff continues where it ran and refuses the flags);
+      errors print `error: <code>: …` and start nothing; `project resolve --start [--repo R]` gives the dialog the
+      same answer. Shared fixture `NX:tests/fixtures/projects/start-cases.json` (8 cases) run against the resolver,
+      `project resolve --start --json`, `cmdRun` with a fake agent and the built `host start` (own tmux socket):
+      `NX:tests/project-start.test.ts` (9). Help, snapshots, `cli.mdx` (`run`, `host start`, `project resolve`).
 - [ ] **2.3** Reach per provider as 0.2 found (J6); project id, revision and reach on the
       launch record per 0.3 (J5); continuations keep them.
       verify: AC3; a clear and a handoff keep reach (window 1.x fixture).
-- [ ] **2.4** The harness context takes the reached checkouts (J7): `NX:src/approvals.ts`
+      progress: 2026-12-07 — reach is the start checkout only (J6's default; per-provider `--add-dir` waits for 0.2).
+      `launch_reach` side table in `LAUNCHES_SCHEMA`, written in the launch row's transaction, once (`INSERT OR
+      IGNORE`), deleted with its launch; `LaunchRecord.projectId/projectRevision/reach` (no row: `[cwd]`; a store
+      without the table still lists). `run` passes it to its launch; `bridge --new` takes it from `AGENT_NEXUS_REACH`
+      once and drops it from the agent's environment; `host start` records it in the host registry. Kept by: resume
+      (`refreshLaunch` + `LaunchWriter.continuing`), a re-minted chat launch, a hosted respawn (in-place handoff,
+      model change); a project edit leaves a running record as it was (AC3 half). Tests: `NX:tests/launch-reach.test.ts`
+      (6), `NX:tests/project-start.test.ts` (reach on `run` and `host start`, respawn). **Open:** a `/clear` successor and
+      a cross-account `takeover` start a session with no launch record of its own, so they carry the checkout (which
+      is the whole reach today) but not the project id and revision; that carry needs the window roadmap's 1.1
+      (`conversationOf`), whose fixture this verify names and which does not exist yet.
+- [x] **2.4** The harness context takes the reached checkouts (J7): `NX:src/approvals.ts`
       passes them; `packages/harness` accepts a list of roots and keeps class C outside it.
       verify: AC6; mixed-effect fixture takes the strictest class.
-- [ ] **2.5** New session from a project row, a repository row, the header "+", and (with the
+      done: threat model first — a root list may only narrow what is outside: the host passes the launch's reach
+      (`reachRoots`: without the start checkout, absolute, no filesystem root), never a project's members; the
+      harness ignores a relative, `~`, `/`, drive or share root, matches by path segment (no prefix match on a
+      sibling), normalizes `..`, keeps reserved paths, `.git` and untrusted folders per root; symlinks stay the
+      host's to resolve (stated in the README). `ClassifyContext.roots` + `insideRoots` in `PL:packages/harness`
+      (re-vendored into `NX:src/vendor/harness`, drift check green); `CardInput.roots`, `lossFolder` (the loss lookup
+      runs in the checkout the delete lands in, none when it spans two); the interposer and the three bridges take
+      `roots` from the launch record. Tests: `PL:packages/harness/test/roots.test.mjs` (7, seen red first),
+      `NX:tests/approvals-reach.test.ts` (4: AC6, mixed effects → C, roots never wider than the reach, status in the
+      affected checkout).
+- [x] **2.5** New session from a project row, a repository row, the header "+", and (with the
       sibling roadmap) a folder in the tree — all through 1.3.
       verify: one click from the project page starts in the main repository.
+      done: Projects page New session (one click, the dialog's current choices; the dialog instead when an account must
+      be chosen), a repository row's Start here, the header "+" and ⌘N on the project in the header's scope, and the
+      tree's New session here (`project resolve --project <id> <dir>` first; a refusal toasts in the window's language) —
+      all reach `dispatchV3` `start`, which resolves (`NX:gui/src/v3/window.tsx` `openNew`/`quickStart`,
+      `adapter/files.tsx`). Tests: `NX:gui/src/v3/projects-window.test.tsx` (one click starts in `/code/api` with the
+      project; ask → dialog; + on the scoped project), `files-projects.test.tsx` (tree start resolved; missing-main
+      refused), `projects-start.test.tsx`.
 
 ## Phase 3 — Projects are a place, and their Git can be read
 
-- [ ] **3.1** Projects page from the left stripe: members (main first), live and waiting
+- [x] **3.1** Projects page from the left stripe: members (main first), live and waiting
       sessions, open PRs, last activity; New session, Files, Git.
       verify: a project with zero sessions shows and starts.
-- [ ] **3.2** Header switcher (J13); All sessions' "Projects" and the status bar read the stored
+      done: `NX:gui/src/v3/projects.tsx` (`ProjectsPage`), `adapter/projects.tsx` (`ProjectsSlot`, `useStoredProjects`:
+      `project list --json` on window open and page open, no timer), stripe button and page in `frame.tsx`/`window.tsx`.
+      Open PRs are the open PRs of the project's sessions (no per-repository PR readout is read; the page says so).
+      Files opens the tree on the project (its members, main first, a missing one shown — the sibling's R1/R2 switch:
+      `adapter/files.tsx` reads the stored project; a folder in no project keeps the derived roots, J2).
+      Tests: `NX:gui/src/v3/projects-page.test.tsx` "3.1" (6, incl. zero sessions shows and starts),
+      `files-projects.test.tsx` (6), `older-cli.test.ts` (`project list` absent: no projects, no error).
+- [x] **3.2** Header switcher (J13); All sessions' "Projects" and the status bar read the stored
       project.
       verify: "Needs you" count stays global with a project selected.
-- [ ] **3.3** Project page tabs Sessions · Repositories · Settings; Settings shows start
+      done: `ProjectSwitcher` in the title bar (`frame.tsx`) when projects are stored; the scope narrows Current/24h,
+      All sessions, Live, Runs, the search's sessions and Worktrees (`only`); Needs you (list and count) and the bell
+      stay global, and "N wait in other projects" shows beside the switcher. All sessions' Projects grouping and the
+      status bar already name the stored project (1.3); rows now carry `projectId` (`adapter/data.ts`).
+      Tests: `NX:gui/src/v3/projects-window.test.tsx` "3.2" (3).
+- [x] **3.3** Project page tabs Sessions · Repositories · Settings; Settings shows start
       defaults and, per repository, the account rule and the tree default read from their own
       files (G5). The earlier "Projects & pools" page is named by what it holds.
       verify: editing an account rule here writes `mappings.json`, nothing else.
-- [ ] **3.4** The project Git view (J10), read on open, "Fetch" per selected row.
+      done: tabs Sessions · Repositories · Git · Settings (Git is also the header button). Settings: where a start lands
+      (main + start folder) and that no other start defaults are stored (see 2.1's open half); per repository the account
+      rule from `mappings --json` and the tree default from `worktree-default status`; Change…/Remove rule run `map` /
+      `unmap` only. "Projects & pools" is now "Folder rules & pools" / "Ordner-Regeln & Pools". Tests:
+      `projects-page.test.tsx` "3.3" (3: the write is one `map` call, no `unmap`, no Git, no other write).
+- [x] **3.4** The project Git view (J10), read on open, "Fetch" per selected row.
       verify: an unreachable member shows "unknown", never "clean".
-- [ ] **3.5** Search tab Projects; `projects` in the MCP read tier (doors tiers).
+      progress: 2026-12-07 — CLI half done: `agent-nexus project git <id> [--fetch <member>] --json` (`NX:src/project-git.ts`;
+      shape in `NX:docs/contracts/project.md` § The project's Git): per member branch, upstream, ahead/behind, dirty,
+      changed, last commit; `unknown` with a reason (`missing`, `not-a-repository`, `git-failed`) carries only nulls,
+      `no-git` for a plain folder; `--fetch` fetches one member. `NX:tests/project-git.test.ts` (5, local bare remotes:
+      unknown never clean, only the named member fetched). Open: the window's Git view (GUI, in progress elsewhere).
+      done: the Git tab (`NX:gui/src/v3/projects.tsx` `GitTab`, `ipc.projectGit`, allowlist `project-git`): read when it
+      opens and on "Read again", main first; "Fetch selected" runs one `--fetch <member>` per checked row; a member git
+      cannot read shows "unknown · <reason>" and has no checkbox; `dirty` counts as clean only when git said so. Tests:
+      `projects-page.test.tsx` "3.4" (4, the unknown case seen red with the guard removed), `older-cli.test.ts`.
+- [x] **3.5** Search tab Projects; `projects` in the MCP read tier (doors tiers).
       verify: MCP read returns no path outside the members.
+      progress: 2026-12-07 — MCP half done: `projects_list` (tier 0, group `sessions`) behind the catalog only
+      (`nexus_read`; the `tools/list` budget is unchanged): non-archived projects, name marked foreign, members'
+      `path`/`kind`/`main`, no remote or setting, `--scope` keeps only members inside it (`NX:src/link/catalog.ts`,
+      `read-sources.ts`). `PL:docs/contracts/mcp.md` (catalog text, register row, conformance text);
+      `NX:tests/mcp-projects.test.ts` (4) and `PL:tests/contract/mcp-conformance.test.mjs` (a seeded `projects.json`:
+      only member paths, archived left out, one member under `--scope`). Open: the Search tab (GUI).
+      done: the search (⌘K) has a Projects tab: each stored project with its members' folder names; opening one opens
+      the Projects page on it (`NX:gui/src/v3/overlays.tsx`, `window.tsx`). Tests: `projects-window.test.tsx` "3.5" (2).
 
 ## Phase 4 — The session's Git knows its checkouts
 

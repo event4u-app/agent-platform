@@ -1196,6 +1196,8 @@ async function libraryRoundLogged(log: (l: string) => void): Promise<void> {
     const { libraryRound } = await import("./commands/library.js");
     const r = await libraryRound();
     if (r.autoKept || r.released || r.archived || r.copied || r.pruned) log(`library: ${r.autoKept} auto-kept, ${r.released} released, ${r.archived} archived, ${r.copied} copied to the vault, ${r.pruned} pruned by its retention`);
+    if (r.trees.offered.length) log(`library: ${r.trees.offered.length} archived ${r.trees.offered.length === 1 ? "session's tree is" : "sessions' trees are"} offered under Needs you › System`);
+    for (const t of r.trees.named) log(`library: ${t.key}'s tree ${t.path} stays: ${t.reason}`);
   } catch (err: any) {
     log(`library: ${err?.message ?? err}`);
   }

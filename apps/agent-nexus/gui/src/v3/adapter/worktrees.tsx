@@ -19,11 +19,13 @@ export interface WorktreesSlotProps {
   read?: typeof ipc.listWorktrees;
   remove?: typeof ipc.removeWorktree;
   openIn?: typeof ipc.openSessionIn;
+  /** The repositories of the project in the header's scope (projects J13); absent: every one. */
+  only?: string[];
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message.split("\n")[0]! : String(e));
 
-export function WorktreesSlot({ open, openUrl, toast, confirm, read = ipc.listWorktrees, remove = ipc.removeWorktree, openIn = ipc.openSessionIn }: WorktreesSlotProps) {
+export function WorktreesSlot({ open, openUrl, toast, confirm, read = ipc.listWorktrees, remove = ipc.removeWorktree, openIn = ipc.openSessionIn, only }: WorktreesSlotProps) {
   const [repos, setRepos] = useState<ipc.WorktreesJson | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(
@@ -38,7 +40,7 @@ export function WorktreesSlot({ open, openUrl, toast, confirm, read = ipc.listWo
   const opened = (p: Promise<void>) => void p.catch((e: unknown) => toast({ tone: "alert", text: `${t("worktrees.toast.open")}: ${message(e)}` }));
   return (
     <WorktreesPage
-      repos={repos}
+      repos={repos && only ? repos.filter((r) => only.includes(r.repository)) : repos}
       error={error}
       on={{
         openSession: open,

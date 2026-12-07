@@ -341,7 +341,11 @@ test("libraryRound: open PR → auto-kept and vaulted; merged > 24 h → archive
     const mod = new URL("../src/commands/library.js", import.meta.url).href;
     const r = spawnSync(process.execPath, ["--input-type=module", "-e", `const { libraryRound } = await import(${JSON.stringify(mod)}); console.log(JSON.stringify(await libraryRound()));`], { env: { ...process.env, AGENT_SWITCH_HOME: home }, encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
-    return JSON.parse(r.stdout.trim().split("\n").pop()!);
+    const out = JSON.parse(r.stdout.trim().split("\n").pop()!);
+    // The session works in the main checkout: no tree of its own to offer or name (4.5).
+    assert.deepEqual(out.trees, { offered: [], named: [] });
+    delete out.trees;
+    return out;
   };
   const KEY8 = "claude/work/8888-round";
   const entry = async () => {
