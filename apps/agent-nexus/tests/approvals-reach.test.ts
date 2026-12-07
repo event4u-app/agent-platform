@@ -5,6 +5,7 @@
 // checkout. Pure inputs and a fake status reader only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as path from "node:path";
 
 import { classifyRequest, lossFolder, ownerCard } from "../src/approvals.js";
 import { ApprovalInterposer, type StatusReader } from "../src/approvals-record.js";
@@ -24,9 +25,11 @@ test("2.4: a write in a reached checkout is inside; a member the session does no
 });
 
 test("2.4: the roots handed to the harness are the launch's reach without the start checkout, never more", () => {
-  assert.deepEqual(reachRoots({ cwd: api, reach: [api, web] }), [web]);
+  // reachRoots resolves each root, so on Windows `/work/web` comes back as `<drive>:\\work\\web`.
+  const native = path.resolve(web);
+  assert.deepEqual(reachRoots({ cwd: api, reach: [api, web] }), [native]);
   assert.deepEqual(reachRoots({ cwd: api, reach: [api] }), []);
-  assert.deepEqual(reachRoots({ cwd: api, reach: [api, "relative", "/", web, web] }), [web], "relative and filesystem roots are dropped, duplicates once");
+  assert.deepEqual(reachRoots({ cwd: api, reach: [api, "relative", "/", web, web] }), [native], "relative and filesystem roots are dropped, duplicates once");
 });
 
 test("2.4: the loss lookup looks in the checkout the delete lands in", () => {
