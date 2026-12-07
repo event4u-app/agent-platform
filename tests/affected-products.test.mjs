@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { CI_JOBS, classify, selectProducts, verdict } from "../scripts/affected-products.mjs";
+import { CI_JOBS, classify, needsAllPlatforms, selectProducts, verdict } from "../scripts/affected-products.mjs";
 import { declaredGraph } from "../scripts/nx-graph.mjs";
 import { PRODUCTS, presentProducts } from "../scripts/products.mjs";
 import { THIRD } from "./fixtures/third-product.mjs";
@@ -50,12 +50,79 @@ test("root files, lockfile, workspace, Nx, workflows, scripts and root tests sel
     ".github/assets/banner/x.png",
     ".github/README.md",
     "scripts/products.mjs",
-    "tests/contract/one-writer.test.mjs",
     "tests/fixtures/nx-graph.json",
   ]) {
     assert.equal(classify(file, graph), "all", file);
   }
   assert.deepEqual(select(["apps/agent-switch/src/a.ts", "pnpm-lock.yaml"]), ALL);
+});
+
+test("documentation under docs/ selects no product", () => {
+  assert.equal(classify("docs/contracts/mcp.md", graph), "none");
+  assert.equal(classify("docs/contracts/schema.json", graph), "all", "only Markdown is documentation");
+});
+
+test("the cross-product contract tests select the two products they run in, not agent-config", () => {
+  assert.deepEqual(classify("tests/contract/one-writer.test.mjs", graph), ["agent-nexus", "agent-switch"]);
+  assert.deepEqual(select(["tests/contract/fixtures/x.json"]), ["agent-nexus", "agent-switch"].filter((n) => ALL.includes(n)));
+});
+
+test("the shared packages select the products that carry them", () => {
+  assert.deepEqual(classify("packages/harness/src/classify.ts", graph), ["agent-nexus"]);
+  assert.deepEqual(classify("packages/agent-core/src/x.ts", graph), ["agent-nexus"]);
+  assert.deepEqual(classify("packages/agent-sdk/src/contract.ts", graph), ["agent-nexus"]);
+  assert.deepEqual(classify("packages/secret-guard/src/x.ts", graph), ["agent-nexus", "agent-switch"]);
+});
+
+test("a change without platform-sensitive paths or lines runs on Linux only", () => {
+  assert.equal(needsAllPlatforms(["apps/agent-nexus/src/view.ts", "README.md"], { "apps/agent-nexus/src/view.ts": ["const label = t('x');"] }).full, false);
+  assert.equal(needsAllPlatforms(["apps/agent-nexus/gui/src/App.tsx"]).full, false);
+  assert.equal(needsAllPlatforms([]).full, false);
+  assert.equal(needsAllPlatforms(["apps/agent-nexus/gui/src-tauri/cli-allowlist.cases.json"]).full, false, "the allowlist runs its tests on Linux");
+  const test = "apps/agent-nexus/gui/src/older-cli.test.ts";
+  assert.equal(needsAllPlatforms([test], { [test]: ["return { code: 0, signal: null };"] }).full, false, "a field named signal is not a process call");
+  assert.equal(needsAllPlatforms([test], { [test]: ['doctor: { platform: "darwin" },'] }).full, false, "a platform name as data is not a platform branch");
+  assert.equal(needsAllPlatforms([test], { [test]: ['import { spawnSync } from "node:child_process";'] }).full, false, "an import alone calls nothing");
+  assert.equal(needsAllPlatforms([test], { [test]: ["const m = /x/.exec(line);"] }).full, false, "RegExp#exec is not a process");
+  assert.equal(needsAllPlatforms([test], { [test]: ["const here = fileURLToPath(import.meta.url);"] }).full, false, "the portable path call");
+});
+
+test("a platform-sensitive path needs every platform", () => {
+  for (const file of [
+    "pnpm-lock.yaml",
+    "package.json",
+    ".node-version",
+    ".github/workflows/module-ci.yml",
+    "apps/agent-switch/package.json",
+    "apps/agent-nexus/gui/src-tauri/src/tray.rs",
+    "apps/agent-nexus/gui/src-tauri/Cargo.lock",
+    "apps/agent-nexus/relay/src/main.rs",
+    "apps/agent-nexus/scripts/install.ps1",
+    "scripts/test-isolated.mjs",
+  ]) {
+    assert.equal(needsAllPlatforms([file]).full, true, file);
+  }
+});
+
+test("a changed line that touches paths, processes or line endings needs every platform", () => {
+  const file = "apps/agent-nexus/src/store.ts";
+  for (const line of [
+    "if (process.platform === 'win32') return;",
+    "const real = fs.realpathSync.native(p);",
+    "text.split('\\r\\n')",
+    "spawnSync('tmux', args)",
+    "execSync('git status')",
+    "const home = os.homedir();",
+    "if (p === 'win32') sep = '\\\\';",
+    "child.kill('SIGTERM');",
+    "await execFile('launchctl', ['list']);",
+  ]) {
+    assert.equal(needsAllPlatforms([file], { [file]: [line] }).full, true, line);
+  }
+  assert.equal(needsAllPlatforms(["docs/x.md"], { "docs/x.md": ["process.platform"] }).full, false, "only code lines count");
+  for (const t of ["apps/agent-nexus/tests/a.test.ts", "apps/agent-nexus/gui/src/b.test.tsx", "apps/agent-nexus/scripts/measure.mjs"]) {
+    assert.equal(needsAllPlatforms([t], { [t]: ["const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'x'));"] }).full, false, `${t}: not product code`);
+  }
 });
 
 test("a path no product owns selects everything", () => {

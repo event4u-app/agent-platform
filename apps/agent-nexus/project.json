@@ -10,7 +10,11 @@
   "implicitDependencies": [
     "agent-nexus-gui",
     "agent-nexus-docs",
-    "agent-nexus-relay"
+    "agent-nexus-relay",
+    "packages-agent-core",
+    "packages-agent-sdk",
+    "packages-harness",
+    "packages-secret-guard"
   ],
   "targets": {
     "build": {
