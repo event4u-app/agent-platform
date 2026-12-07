@@ -21,7 +21,6 @@ import { AppServer, CodexBridge } from "../bridge/codex-bridge.js";
 import { AcpBridge, spawnAcp } from "../bridge/acp-bridge.js";
 import { findAcpSession, parseAcpKey, recordAcpSession } from "../acp-sessions.js";
 import { agentSearchPath } from "../agent-path.js";
-import { redactSecrets } from "../activity.js";
 import { CLASS_LABEL, findAgent, type Agent } from "../agents.js";
 import { cleanStaging, MAX_ATTACHMENT_BYTES, sniffImage, stagingDir } from "../bridge/attachments.js";
 import { bridgeApplier, drainInbox } from "../bridge/inbox.js";
@@ -42,6 +41,12 @@ import { workflowAgentTranscript } from "../workflows.js";
 import * as fs from "node:fs";
 import { fromCodexThread } from "../timeline/codex.js";
 import type { AsEvent } from "../timeline/events.js";
+import { DEFAULT_PAGE, page, redactEvents } from "../timeline/page.js";
+import { timelineReaderId } from "../timeline/reader-id.js";
+import { engineTimeline } from "../engine/client.js";
+import { engineAddress } from "../protocol/messages.js";
+
+export { drawsRow, page, redactEvents, type Page } from "../timeline/page.js";
 import { resolveSession } from "./library.js";
 import { resolveDir } from "./routing.js";
 import { bindSession, defaultLivenessDeps, deleteLaunch, deriveStatus, findLaunch, gatherLiveness, LaunchWriter, recordResumeError, refreshLaunch } from "../launches.js";
@@ -53,7 +58,6 @@ export const LEASE_RENEW_MS = 5_000;
 /** A resume that is still alive this long after it started worked; a failure before it is recorded. */
 export const RESUME_GRACE_MS = 5_000;
 const INBOX_POLL_MS = 300;
-const DEFAULT_PAGE = 200;
 
 export interface Target {
   key: string;
@@ -95,68 +99,6 @@ function refuse(key: string, message: string): void {
   process.stdout.write(JSON.stringify({ bridge: "error", message }) + "\n");
   restoreAfterChat(key);
   process.exitCode = 1;
-}
-
-/** Events the chat never draws (bookkeeping lines, thinking blocks): dropped before a page
- *  is cut, so the budget goes to the conversation. They are counted in `hidden`. */
-const BOOKKEEPING: ReadonlySet<AsEvent["t"]> = new Set(["unknown", "thinking"]);
-/** Tools drawn by another event's row (their subagent row, their question card), as the chat folds them. */
-const DRAWN_ELSEWHERE = new Set(["Agent", "Task", "AskUserQuestion"]);
-
-/** The event starts a row of the chat (a prompt, an answer, a tool card, a subagent, a card). Pure. */
-export function drawsRow(e: AsEvent): boolean {
-  switch (e.t) {
-    case "message":
-    case "subagent.started":
-    case "approval.requested":
-    case "question.requested":
-    case "plan":
-    case "error":
-    case "notice":
-      return true;
-    case "tool.started":
-      return !DRAWN_ELSEWHERE.has(e.name);
-    default:
-      return false;
-  }
-}
-
-export interface Page {
-  events: AsEvent[];
-  /** Index of the first event among the kept events (bookkeeping dropped). */
-  from: number;
-  total: number;
-  /** User prompts before `from`: what loading earlier turns brings back. */
-  earlierPrompts: number;
-  /** Dropped bookkeeping events of the whole session, by kind. */
-  hidden: Record<string, number>;
-}
-
-/**
- * One page, newest last: up to `limit` drawn rows ending before index `before`,
- * or every event from index `from` on when it is given. Bookkeeping is dropped
- * first, so indices count only kept events and stay stable as the session grows. Pure.
- */
-export function page(events: readonly AsEvent[], limit = DEFAULT_PAGE, before?: number, from?: number): Page {
-  const hidden: Record<string, number> = {};
-  const kept: AsEvent[] = [];
-  for (const e of events) {
-    if (!BOOKKEEPING.has(e.t)) kept.push(e);
-    else {
-      const k = e.t === "unknown" ? e.kind : e.t;
-      hidden[k] = (hidden[k] ?? 0) + 1;
-    }
-  }
-  const end = Math.max(0, Math.min(before ?? kept.length, kept.length));
-  let start = end;
-  if (from !== undefined) start = Math.max(0, Math.min(from, end));
-  else for (let rows = 0; start > 0 && rows < limit; ) if (drawsRow(kept[--start])) rows++;
-  let earlierPrompts = 0;
-  for (let i = 0; i < start; i++) {
-    const e = kept[i];
-    if (e.t === "message" && e.role === "user") earlierPrompts++;
-  }
-  return { events: kept.slice(start, end), from: start, total: kept.length, earlierPrompts, hidden };
 }
 
 async function codexHistory(t: Target, spawn?: Parameters<typeof AppServer.spawn>[2]): Promise<AsEvent[]> {
@@ -208,24 +150,6 @@ export function readTranscriptImage(file: string, messageId: string, index: numb
   return { mediaType, data };
 }
 
-/** Fields that name or link an event, never text from the transcript. */
-const EVENT_REFS = new Set(["t", "id", "toolId", "parentToolId", "agentId", "kind", "role", "decision", "at", "resetsAt"]);
-
-/**
- * Every text of the events with token-shaped strings masked, as `sessions preview` shows a turn. Only
- * the event's own reference fields (its top level) stay untouched; below it, a field named like one
- * (a tool input's `id`) is transcript text, and so is every object key. Pure.
- */
-export function redactEvents(events: readonly AsEvent[]): AsEvent[] {
-  const walk = (v: unknown): unknown => {
-    if (typeof v === "string") return redactSecrets(v);
-    if (Array.isArray(v)) return v.map(walk);
-    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [redactSecrets(k), walk(x)]));
-    return v;
-  };
-  return events.map((e) => Object.fromEntries(Object.entries(e).map(([k, x]) => [k, EVENT_REFS.has(k) && typeof x === "string" ? x : walk(x)])) as AsEvent);
-}
-
 /**
  * A transcript's revision for `timeline --if-rev`: its size and modification time,
  * opaque to the caller. Read with `stat`, never by opening the file. Null when there
@@ -244,6 +168,8 @@ export function transcriptRev(file: string | null): string | null {
 export interface TimelineDeps {
   /** How `codex app-server` is started (tests hand in a scripted one). */
   spawn?: Parameters<typeof AppServer.spawn>[2];
+  /** Where the engine is asked for a Claude page first; null reads the file here (tests). Default: this root's engine. */
+  engineAddress?: string | null;
 }
 
 export async function cmdTimeline(arg: string | undefined, flags: Record<string, string | boolean>, deps: TimelineDeps = {}): Promise<void> {
@@ -268,6 +194,15 @@ export async function cmdTimeline(arg: string | undefined, flags: Record<string,
       die((err as Error).message);
     }
   }
+  const n = (v: string | boolean | undefined) => (typeof v === "string" && /^\d+$/.test(v) ? Number(v) : undefined);
+  const q = { limit: n(flags.limit) ?? DEFAULT_PAGE, before: n(flags.before), from: n(flags.from) };
+  // A running engine keeps the parsed transcript and reads only what was appended (views-that-are-told 1.3);
+  // on any failure, an older engine or another build's reader, the file is read here. Same bytes either way.
+  if (flags.json && pageRead && t.provider === "claude" && t.transcript && deps.engineAddress !== null) {
+    const query = { limit: q.limit, ...(q.before !== undefined ? { before: q.before } : {}), ...(q.from !== undefined ? { from: q.from } : {}) };
+    const a = await engineTimeline(deps.engineAddress ?? engineAddress(ROOT), path.resolve(t.transcript), query, timelineReaderId());
+    if (a) return void console.log(JSON.stringify({ key: t.key, provider: t.provider, version: a.version, newerThanFixtures: a.newerThanFixtures, rev: a.rev, ...a.page }));
+  }
   let events: AsEvent[];
   let version: string | null = null;
   let newerThanFixtures = false;
@@ -289,8 +224,7 @@ export async function cmdTimeline(arg: string | undefined, flags: Record<string,
     version = r.version;
     newerThanFixtures = r.newerThanFixtures;
   }
-  const n = (v: string | boolean | undefined) => (typeof v === "string" && /^\d+$/.test(v) ? Number(v) : undefined);
-  const p = page(events, n(flags.limit) ?? DEFAULT_PAGE, n(flags.before), n(flags.from));
+  const p = page(events, q.limit, q.before, q.from);
   p.events = redactEvents(p.events);
   if (flags.json) return void console.log(JSON.stringify({ key: t.key, provider: t.provider, version, newerThanFixtures, ...(rev !== null ? { rev } : {}), ...(typeof flags.subagent === "string" ? { subagent: flags.subagent, truncated } : {}), ...p }));
   for (const e of p.events) {

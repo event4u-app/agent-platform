@@ -1,7 +1,7 @@
 /**
  * Start the engine side of the daemon: open the store, bring the hook rings in,
- * listen on the protocol socket. Every failure is reported and leaves the
- * daemon's 2.x work running — a missing SQLite (Node 20) or a second engine is
+ * listen on the protocol socket, keep parsed transcripts in memory for
+ * `timeline`. Every failure is reported and leaves the daemon's 2.x work running — a missing SQLite (Node 20) or a second engine is
  * not a reason to stop polling usage.
  */
 
@@ -11,6 +11,7 @@ import { engineAddress, type WatchTopic } from "../protocol/messages.js";
 import { Store, importEventRings, storeFile } from "../store/store.js";
 import { startEngineServer, storeHandler } from "./server.js";
 import { WatchHub } from "./watch.js";
+import { TimelineCache } from "./timelines.js";
 import { pruneLaunches } from "../commands/launches.js";
 
 export interface RunningEngine {
@@ -32,9 +33,11 @@ export async function startEngine(root: string, log: (l: string) => void): Promi
   if (imported.stored > 0) log(`engine: imported ${imported.stored} hook events`);
   const address = engineAddress(root);
   const hub = new WatchHub();
+  // Parsed transcripts, in memory only; dropped when the engine stops.
+  const timelines = new TimelineCache();
   let server: net.Server;
   try {
-    server = await startEngineServer(address, storeHandler(store, root, hub), { hub });
+    server = await startEngineServer(address, storeHandler(store, root, hub), { hub, timelines });
   } catch (err: any) {
     store.close();
     log(`engine off: ${err?.message ?? err}`);
@@ -55,6 +58,7 @@ export async function startEngine(root: string, log: (l: string) => void): Promi
     stop: () =>
       new Promise((resolve) =>
         server.close(() => {
+          timelines.clear();
           store.close();
           resolve();
         }),
