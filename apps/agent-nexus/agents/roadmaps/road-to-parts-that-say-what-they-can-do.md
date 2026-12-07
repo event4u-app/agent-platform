@@ -51,11 +51,12 @@ field. What Intent proves elsewhere goes into the roadmaps that own the work
 
 ## Phase 0 — Records
 
-- [ ] **0.1 File the Intent audit as evidence**: the plan's T- and I-tables
+- [x] **0.1 File the Intent audit as evidence**: the plan's T- and I-tables
       with their pins under `agents/evidence/intent-2026-12/`, each Intent row
       re-opened with `git show <pin>:<path>`.
       verify: every row opens at its pin or is marked "not found"; O9 of
       bare price points here.
+      done: 2026-12-07, `NX:agents/evidence/intent-2026-12/audit.md` (local): both public repositories cloned blobless into a scratch folder, read-only, nothing copied. 30 rows: 28 hold, 2 differ, 0 not found — I18's pairing sentence sits at `02-authentication.md:24-26`, outside the cited `:5-22`; T4's "`remote rpc` unpinned" was already wrong at the pin (`tests/remote.test.ts:50-53`, as F4 says). Each T-row carries what holds today ("fixed by step x.y"). Bare price O9 now points at this file.
 
 ## Phase 1 — The engine says what it can do
 
@@ -130,9 +131,11 @@ field. What Intent proves elsewhere goes into the roadmaps that own the work
       Claude Code runs with the profile folder `agent-nexus dir --json` picks.
       verify: a note with three observations (account used, Nexus lists it,
       what Intent's profile contract would need); "does not work" is a result.
-- [ ] **4.2 Evidence for O6**: what a listener has to hold to, from a system
+      blocked: needs the owner's machine — an installed Intent and a signed-in Claude Code profile; no test may start a real agent session or touch the person's state.
+- [x] **4.2 Evidence for O6**: what a listener has to hold to, from a system
       that runs one, against `NX:NON-GOALS.md`.
       verify: `agents/evidence/intent-2026-12/listener.md`; recommends nothing.
+      done: 2026-12-07, `NX:agents/evidence/intent-2026-12/listener.md` (local): 18 obligations a listener carries at Intent's pins, each beside what `NX:NON-GOALS.md` or the tree says and what the platform would have to hold; Intent's own documented failure modes. Recommends nothing; ends with O6 being the owner's. Noted for O6: Nexus already opens a short-lived loopback port for Google sign-in and an engine socket, which `NON-GOALS.md:95-96` does not name.
 
 ## Phase 5 — Views read what a provider can do
 
@@ -173,8 +176,9 @@ field. What Intent proves elsewhere goes into the roadmaps that own the work
       nothing invented.
 - [ ] A5 no package, no listener, no file under `apps/agent-config/` added.
 - [ ] A6 every new visible text is in every language (`PL:AGENTS.md`).
-- [ ] A7 the arrivals in harness, bare price, agent-config-in-the-platform and
+- [x] A7 the arrivals in harness, bare price, agent-config-in-the-platform and
       one-platform-repo are in those files.
+      done: 2026-12-07 — harness (Arrivals, I6/I9/I10/I11 verify lines, 4.6 reach), bare price (Arrivals, O9, O11, 4.1/4.2), one-platform-repo (Arrivals, 6.2, O6) were already there; agent-config-in-the-platform gained its Arrivals line and step 1.7 (branch rules as a file, blocked on owner step 1.6).
 
 ## Not taken, with the reason
 

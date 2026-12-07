@@ -276,11 +276,12 @@ channel) is a vendor-document claim, unverifiable here.
       the scan's reading of `autoresearch-ads/experts/` — propose / approve /
       execute as separate units, but approval and write scope only in prompt
       text, no budget field (`agents/tmp.old/inbox-2026-12-c/x/annex-1.md` § 4).
-- [~] **O9** A source-level audit of Intent's daemon and protocol as its own task.
+- [x] **O9** A source-level audit of Intent's daemon and protocol as its own task.
       Answered by the audit of `inbox-2026-12-d/m4` (intent `db17fbbe7` /
       intentd `f11d4adb5`), filed as evidence by step 0.1 of
       `apps/agent-nexus/agents/roadmaps/road-to-parts-that-say-what-they-can-do.md`
-      (`agents/evidence/intent-2026-12/`); closes when that step lands.
+      (`apps/agent-nexus/agents/evidence/intent-2026-12/`); closes when that step lands.
+      done: 2026-12-07, step 0.1 landed: `apps/agent-nexus/agents/evidence/intent-2026-12/audit.md` (local), 30 rows re-opened at the pins, 28 hold, 2 differ (cited line ranges), 0 not found.
 - [~] **O10** The third source's platform build-out (shared contracts AUG-02,
       rule metadata AUG-04, execution backend AUG-06/12, projection builder
       AUG-09, reporting and Wrapped AUG-11, Kubernetes and marketplace AUG-14):
