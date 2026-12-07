@@ -119,7 +119,7 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
 | J2 | **A repository in no project is its own project**, derived exactly as today. | AC1; no forced setup |
 | J3 | **Resolution never guesses.** A folder in exactly one project resolves to it; in none, to its derived project; in several (owner J-Q1 = 2), to "choose a project" — an explicit start asks, a typed `claude` stays unassigned. | owner: another repository is the person's pick at the start (`chat.txt:9`) |
 | J4 | **The main repository decides where a start lands, nothing else.** The dialog opens on the current project and its main repository (or start folder); another member is one click; "Other folder…" stays. A missing main repository blocks the quick start and offers repair, never falls through. It is never the target of a Git action because it is main. | owner `chat.txt:9`; G3 |
-| J5 | **Reach and project are written once, on the launch.** The launch record gains project id, project revision and reach (the reached checkouts); later project edits touch new starts only. Column (schema bump plus migration) or side table is 0.3's verdict. A clear, handoff, continue or resume keeps the record's reach (ADR-012 decision 6; window D1). | G2, G14, G18 |
+| J5 | **Reach and project are written once, on the launch.** The launch record gains project id, project revision and reach (the reached checkouts); later project edits touch new starts only. Column (schema bump plus migration) or side table is 0.3's verdict. A clear, handoff, continue or resume keeps the record's reach (ADR-012 decision 6; window D1). **Amended by 0.3 (2026-12-07): a side table** `launch_reach (launch_id PRIMARY KEY, project_id, project_revision, reach)`, created `IF NOT EXISTS` like `launches` (additive, unversioned), written in the same transaction as the launch row; no `user_version` raise, so a binary of today still opens the store (a column would raise it, and `store.ts:196-198` then refuses). A launch row without a reach row reads as "start checkout only". | G2, G14, G18 |
 | J6 | **Reach is explicit.** A start reaches its start repository; further members (or any other repository, ad hoc) are ticked per start or set as a project default with a cap. Reach is passed with `--add-dir` where 0.2 shows it holds; elsewhere the extra repository needs its own session. Reached means readable and writable; nothing is advertised as read-only. | G8; Claude Code row |
 | J7 | **The harness reads reach, not membership.** A change in a reached checkout is inside; a change in a member that is not reached stays class C; mixed effects take the strictest class; the loss lookup looks in the affected checkout, not `cwd`. | G9; `road-to-one-harness-under-every-product` |
 | J8 | **One tree per reached repository** in ADR-012's shape (`<repo>/.worktrees/<name>`), same name and branch, each from its own base (decision 4 per repository). Making a set reports per repository; a failure keeps what was made and names what is missing. Only repositories the session reaches get a tree. | G11; ADR-012 unchanged |
@@ -134,11 +134,19 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
 
 ## Phase 0 — Probes and counts (no product code)
 
-- [ ] **0.1 The owner's projects as they are.** For each real project (e.g. galawork: api, web,
+- [x] **0.1 The owner's projects as they are.** For each real project (e.g. galawork: api, web,
       javascript, infrastructure): members, the main one, and every sibling-relative reference
       (Composer `path` repositories, compose files, tsconfig `paths`/references, npm `file:`
       links, CI scripts). Output: a table and a yes/no on the mirrored-layout trigger.
       verify: table in `agents/evidence/` with one row per reference found, or "none".
+      done: 2026-12-07, read-only (`git ls-files`/`git grep`, no write, no install); table in
+      `agents/evidence/projects-0.1.md` (local, gitignored: it names private repositories). 2 projects, 20 members
+      (16 + 4), 3 second clones of one remote; 12 sibling-relative references, 5 of them build-relevant (an npm
+      `file:` link, a compose volume default, two Composer `path` repositories, one Codespaces script), 6 in docs or
+      messages, 1 broken. No tsconfig `paths`/references and no CI workflow reaches a sibling. **Mirrored-layout
+      trigger: yes** — the build-relevant ones break in an ADR-012 tree (`<repo>/.worktrees/<n>`); they work today
+      only because the owner keeps worktrees as siblings. The Deferred row "a mirrored task folder" is triggered and
+      still needs its ADR-012 amendment before any build.
 - [ ] **0.2 Added folders under Nexus, per provider and version** (Claude, Codex, Antigravity):
       session id, hooks and status line kept with `--add-dir`; a hook fires for a write in an
       added folder; resume keeps the folders; what
@@ -146,36 +154,78 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
       whether a folder can be added mid-session.
       verify: a capability row per provider in the capability map
       (`NX: road-to-parts-that-say-what-they-can-do`).
-- [ ] **0.3 Store audit.** Launch record: schema bump with a column migration vs a side table
+- [x] **0.3 Store audit.** Launch record: schema bump with a column migration vs a side table
       keyed by launch id (G18); old binaries reading a newer store (they refuse today,
       `store.ts:196-198`). `projects.json`: atomic replace, revision check, crash between
       write and rename.
       verify: one decision line in this file's Decisions table (J5 amended) and a failing
       fixture for each crash point.
-- [ ] **0.4 Contract draft.** `NX:docs/contracts/project.md` against `linked_projects`'
+      done: J5 amended (side table, no schema raise). Launch record: `NX:tests/launch-reach-audit.test.ts` (4: a
+      column raise makes today's binary refuse; a side table is opened and ignored; a crash between launch row and
+      reach row leaves the launch with no reach; one transaction leaves neither). `projects.json`:
+      `NX:tests/projects.test.ts` crash fixtures (5: mid-temp, before-rename, before the first file, a non-JSON file
+      refuses every write and is left as it is, a newer schema refuses writes).
+- [x] **0.4 Contract draft.** `NX:docs/contracts/project.md` against `linked_projects`'
       output: which fields AC needs, how a worktree checkout is recognised (AC's doc names a
       `.git/` directory, `AC:src/scripts/_lib/linked_projects.ts:21`; its check is `existsSync`,
       `:128`, which a worktree's `.git` file also passes — confirm, then align the doc).
       verify: AC maintainer read (or the AC half of this repo's review) recorded under 5.1.
+      done: `NX:docs/contracts/project.md` (shape, writer rules, resolution, what AC reads and needs: `archived`,
+      `members[].path`/`.kind`; fallback to `linked_projects`). Worktree: AC's `existsSync(<candidate>/.git)` also
+      passes a linked worktree's `.git` file — probed 2026-12-07 by calling `detect_linked_projects` on a temp
+      VS Code workspace naming a main checkout and its worktree (both returned); its comment and guide say "a
+      `.git/` directory", which 5.1 aligns (AC is not edited from here). The AC-side read of this run is recorded
+      under 5.1; an AC maintainer read is still open there.
 
 ## Phase 1 — A project exists
 
-- [ ] **1.1** `projects.json`: reader, writer (J1), manifest row, contract file.
+- [x] **1.1** `projects.json`: reader, writer (J1), manifest row, contract file.
       verify: unit tests for stale revision, unknown keys, crash fixture from 0.3; AC1 holds.
-- [ ] **1.2** `agent-nexus project list|show|add|rename|set-main|add-repo|add-folder|remove-member|pin|archive|remove [--json]`;
+      done: `NX:src/projects.ts` (reader that tells absent / ok / newer / unreadable apart; one write path under the
+      file lock, re-read, revision check per project, temp + fsync + rename, leftovers cleared, unknown keys and
+      projects of a later kind kept, names through the secret guard, remotes host/path without credentials), store
+      row `projects` in `NX:store-manifest.json` (`node scripts/check-stores.mjs` green), contract from 0.4.
+      `NX:tests/projects.test.ts` (18). AC1: no file → `loadProjects` is empty, `sessions --json` carries no
+      `project` field (snapshot `sessions--json.txt` unchanged).
+- [x] **1.2** `agent-nexus project list|show|add|rename|set-main|add-repo|add-folder|remove-member|pin|archive|remove [--json]`;
       `add` on a parent folder scans and offers (J16).
       verify: CLI tests; nothing on disk changes on `remove`.
-- [ ] **1.3** The resolution module (J14) with typed errors (`ambiguous-project`,
+      done: `NX:src/commands/project.ts` (also `relink`, `import-ide`, `resolve`; every write takes `--revision N`;
+      typed `{ok:false,error}` with `--json`), help line, snapshots, `NX:starlight/…/reference/cli.mdx` § `project`.
+      `add` on a parent folder scans (depth 3, ≤ 100, dependency folders and linked worktrees skipped) and only
+      offers until `--one`/`--separate`. `NX:tests/project-cli.test.ts` (5, built CLI, temp homes; `remove` leaves a
+      file-by-file snapshot of the folders unchanged).
+- [x] **1.3** The resolution module (J14) with typed errors (`ambiguous-project`,
       `missing-main`, `root-unavailable`); `sessions --json` carries project id and name; the
       window stops deriving projects (G1, G12).
       A repository in two projects resolves only with an explicit project; an explicit start
       without one asks, a typed `claude` stays unassigned (J3, owner J-Q1 = 2).
       verify: the derived labels at the pin equal the resolved ones for every repository in no
       project (AC1 fixture); a two-project fixture never resolves without a choice.
-- [ ] **1.4** Re-linking by remote identity (J16).
+      done: `NX:src/project-resolve.ts` (`resolveFolder`, `resolveRoot`, `startTarget`, `projectStart`,
+      `reachFolders`; errors `ambiguous-project`, `missing-main`, `root-unavailable`, `no-member`); `sessions --json`
+      adds `project: {id, name, member}` or `project: {ambiguous: […]}` only when a stored project matches; the window
+      names a stored row by the stored name, leaves an ambiguous one unassigned and derives the rest as at the pin
+      (`NX:gui/src/v3/adapter/data.ts`; `older-cli.ts` row). `NX:tests/project-resolve.test.ts` (9; AC1 compares with
+      `gitFacts().repoRoot` for a main checkout, a subfolder, an ADR-012 tree, a sibling tree and a plain folder),
+      `NX:gui/src/v3/adapter/data.test.ts` "a stored project … names the row" (1), CLI `project resolve` in
+      `project-cli.test.ts`. The Files window still derives its roots; switching it is sibling R1 (see its 1.2 line).
+- [x] **1.4** Re-linking by remote identity (J16).
       verify: a moved clone is offered once; two clones of one remote stay two members.
-- [ ] **1.5** The drift / import offer from IDE files (J15), once, as Needs you › System.
+      done: `relinkOffers`/`relinkCandidates`/`relinkMember` in `NX:src/projects.ts`: a member whose folder is gone is
+      matched by its remote among repositories beside the project's folders; only a member with exactly one clone
+      found is offered (Needs you › System, `project-relink:<id>`, versioned by the set, so Later holds); two clones
+      are listed by `project show`, never picked; `relink --auto --expect V` refuses a changed set. Window: Re-link
+      acts (`NX:gui/src/v3/adapter/actions.ts`, allowlist row `project-relink-auto`). `NX:tests/project-offers.test.ts`
+      (2), `project-cli.test.ts` (1), `actions.test.ts` (1).
+- [x] **1.5** The drift / import offer from IDE files (J15), once, as Needs you › System.
       verify: dismissed means never shown again for that file set.
+      done: `NX:src/ide-links.ts` (`.idea/modules.xml`, `.idea/vcs.xml`, `*.code-workspace` with comments and
+      trailing commas; siblings outside the member that hold a `.git` entry), one Needs you › System item per
+      project (`project-drift:<id>`, versioned by the linked set); Import runs `project import-ide <id> --expect V`,
+      which refuses a changed set; nothing registers unasked. `NX:tests/project-offers.test.ts` (3: the three sources,
+      Later holds across reads for the same set and a new link brings it back, members-only links offer nothing),
+      `project-cli.test.ts` (import at the shown version only), `actions.test.ts` (Import acts), i18n en/de toasts.
 
 ## Phase 2 — A start knows its project
 
@@ -236,6 +286,12 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
 - [ ] **5.1** In agent-config: read `projects.json` per the contract when present, else
       `linked_projects` (J15); a worktree checkout is recognised.
       verify: AC7.
+      0.4 read (2026-12-07, this repo's AC half, by the run that wrote the contract — not an AC maintainer read):
+      AC needs `projects[].archived` and `members[].path`/`.kind` only; its siblings enter AC's own one-time opt-in
+      as candidates (`detected_via: "nexus_project"` suggested), never as a grant; its reader resolves a worktree
+      checkout to the main checkout before matching; `_is_valid_sibling` already accepts a worktree (`existsSync`
+      on `.git`), and its comment (`AC:src/scripts/_lib/linked_projects.ts:21`) and
+      `AC:docs/guides/cross-repo-linked-projects.md` should say "a `.git` entry". Open: an AC maintainer read.
 
 ## Acceptance criteria
 
@@ -264,7 +320,7 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
 
 | What | Trigger |
 |---|---|
-| A mirrored task folder (members at their relative places, real worktrees) | 0.1 finds sibling-relative references in a project run in trees; needs an ADR-012 amendment |
+| A mirrored task folder (members at their relative places, real worktrees) | 0.1 finds sibling-relative references in a project run in trees; needs an ADR-012 amendment — **triggered by 0.1 (2026-12-07): 5 build-relevant references**; the ADR-012 amendment is the next step, not yet written |
 | A stored workspace entity | two unrelated conversations must share one tree set and the launch record cannot say so |
 | A scoped read tool for repositories a session does not reach | 0.2 shows no provider grants read-only and an agent needs a sibling's interface often |
 | A project file committed to the main repository; `.code-workspace` export | a second person uses Nexus on the same product |
