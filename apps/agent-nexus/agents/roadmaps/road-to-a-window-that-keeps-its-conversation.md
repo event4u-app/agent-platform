@@ -243,4 +243,4 @@ badge (D6).
   1.5 (`gitFacts` in linked worktrees) and 2.3 (a clear is a continuation);
   doors Arrivals note on the session core (D1's functions).
 - **Relates:** `road-to-a-chat-that-reads-well.md` 6.1 (the hint text this
-  finishes); `road-to-views-that-are-told.md` (the timeline read path).
+  finishes); `archive/road-to-views-that-are-told.md` (the timeline read path).

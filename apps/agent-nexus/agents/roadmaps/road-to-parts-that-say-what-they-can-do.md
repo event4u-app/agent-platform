@@ -216,5 +216,5 @@ field. What Intent proves elsewhere goes into the roadmaps that own the work
 | `agents/roadmaps/road-to-a-memory-that-travels-with-its-owner.md` | none: planted-credential test already there |
 | `apps/agent-nexus/agents/roadmaps/later/road-to-session-orchestration.md` | stays parked; orchestration is not taken here |
 | `apps/agent-config/agents/roadmaps/road-to-a-worktree-that-boots-ready.md` | owns worktree birth (O4) |
-| `apps/agent-nexus/agents/roadmaps/road-to-views-that-are-told.md` | Phase 5 here is its capability half (`inbox-2026-12-e/m1`) |
+| `apps/agent-nexus/agents/roadmaps/archive/road-to-views-that-are-told.md` | Phase 5 here is its capability half (`inbox-2026-12-e/m1`) |
 | `agents/roadmaps/road-to-a-tree-of-its-own-and-one-step-to-ship.md` | O4 holds: setup stays with boots-ready (its W11) |
