@@ -4,5 +4,6 @@
     "rootDir": ".",
     "outDir": "dist-test"
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests"],
+  "exclude": ["tests/fixtures"]
 }

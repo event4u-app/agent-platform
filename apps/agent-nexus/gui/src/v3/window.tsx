@@ -157,7 +157,7 @@ export interface V3Slots {
   /** The Projects page (road-to-projects-that-know-their-repositories 3.1): it reads the projects itself. Absent: no Projects page. */
   projects?: (nav: ProjectsPageNav) => ReactNode;
   /** One file, read-only, in the main tab (1.3); `nav` carries Settings › Open in's targets for its Open in…. */
-  fileView?: (ref: { root: string; path: string }, nav: { targets: OpenTarget[]; defaultTarget: string | null }) => ReactNode;
+  fileView?: (ref: { root: string; path: string; line?: number; seq?: number }, nav: { targets: OpenTarget[]; defaultTarget: string | null }) => ReactNode;
   /** The 2.11 settings screens v3 keeps, by section. */
   /** `nav.accountsPools` opens Accounts › pools from a settings section. */
   settings: (section: SettingsSection, nav: { accountsPools: () => void }) => ReactNode;
@@ -371,6 +371,8 @@ export function V3Window({
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [hintsDismissed, setHintsDismissed] = useState<Set<string>>(new Set());
   const [moreOpen, setMoreOpen] = useState(false);
+  /** The line a reference opened a file page at; a plain open of the file drops it. */
+  const [fileFocus, setFileFocus] = useState<ReadonlyMap<string, { line: number; seq: number }>>(new Map());
   const [reviewFocus, setReviewFocus] = useState<ReadonlyMap<string, ReviewFocus>>(new Map());
   // Two-line rows are the default (5.2); a saved choice wins.
   const [comfortable, setComfortable] = useState(saved?.comfortable ?? true);
@@ -790,7 +792,16 @@ export function V3Window({
       return id ? (data.projects?.find((x) => x.id === id) ?? null) : null;
     })(),
     targets: data.openIn.targets,
-    openFile: (root, path) => openPage(filePage(root, path)),
+    openFile: (root, path, line) => {
+      const id = filePage(root, path);
+      setFileFocus((m) => {
+        const next = new Map(m);
+        if (line != null) next.set(id, { line, seq: (m.get(id)?.seq ?? 0) + 1 });
+        else next.delete(id);
+        return next;
+      });
+      openPage(filePage(root, path));
+    },
     // New session here (1.5): the start dialog on that folder, through the same start as every other — in a stored
     // project resolved there first (J14), so the start lands where the resolution said.
     newSessionHere: (folder, project) => {
@@ -847,7 +858,7 @@ export function V3Window({
     }
     if (p.startsWith("file:")) {
       const f = fileOf(p);
-      return f && slots.fileView ? <div key={p} className="flex min-h-0 flex-1 flex-col">{slots.fileView(f, { targets: data.openIn.targets, defaultTarget: data.openIn.defaultTarget })}</div> : null;
+      return f && slots.fileView ? <div key={p} className="flex min-h-0 flex-1 flex-col">{slots.fileView({ ...f, ...fileFocus.get(p) }, { targets: data.openIn.targets, defaultTarget: data.openIn.defaultTarget })}</div> : null;
     }
     if (p.startsWith("board:")) return slots.board ? slots.board(p.slice(6), boardFocus.get(p.slice(6)), () => openSession(p.slice(6))) : null;
     if (p === "accounts")

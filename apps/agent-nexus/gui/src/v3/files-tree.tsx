@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, ClipboardCopy, Copy, ExternalLink, File, FilePlus, Folder, FolderGit2, FolderInput, FolderOpen, FolderPlus, Link2, MessageSquarePlus, Pencil, RefreshCw, Search, SquareTerminal, Trash2, Undo2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, ClipboardCopy, Copy, ExternalLink, File, FilePlus, Folder, FolderGit2, FolderInput, FolderOpen, FolderPlus, Link2, MessageSquarePlus, Pencil, RefreshCw, Search, Telescope, SquareTerminal, Trash2, Undo2, X } from "lucide-react";
 
 import { cn } from "../lib/utils.js";
 import { IconButton, Button } from "../ui/Button.js";
@@ -20,6 +20,7 @@ import type * as ipc from "../ipc.js";
 import { isFileRefusal } from "../ipc.js";
 import { Anchored, Menu, type MenuItem } from "./menus.js";
 import { CheckBox } from "./kit.js";
+import { UsagesConfirmBody, UsagesView, hasUsages } from "./files-usages.js";
 import type { OpenTarget } from "./settings.js";
 
 type Result<T> = Promise<T | ipc.FileRefusal>;
@@ -35,6 +36,7 @@ export interface FilesApi {
   remove: (root: string, path: string, anyway?: boolean) => Result<ipc.FileWriteJson>;
   undo: (entry?: string, anyway?: boolean) => Result<ipc.FileUndoJson>;
   open: (root: string, path: string, target: ipc.FileOpenTarget) => Result<{ ok: true; target: string; path: string }>;
+  usages: (root: string, path: string, o?: { members?: boolean }) => Result<ipc.UsagesResult>;
 }
 
 /** Which checkouts the tree shows (R2): a session's reached checkouts, or the main checkouts. */
@@ -52,7 +54,7 @@ export interface FilesNav {
    *  roots are derived as before (road-to-projects-that-know-their-repositories J2). */
   project?: ipc.ProjectJson | null;
   targets: OpenTarget[];
-  openFile: (root: string, path: string) => void;
+  openFile: (root: string, path: string, line?: number) => void;
   /** `project`: the start resolved in that stored project (J4, J14); `repo` is the member it lands in. */
   newSessionHere: (folder: string, project?: { id: string; name: string; repo: string }) => void;
 }
@@ -69,7 +71,7 @@ export interface FilesWindowProps {
   /** Settings › Open in's targets: the editors offered under Open in…. */
   targets: OpenTarget[];
   on: {
-    openFile: (root: string, path: string) => void;
+    openFile: (root: string, path: string, line?: number) => void;
     newSessionHere: (folder: string) => void;
     copy: (text: string) => void;
     confirm: (req: { title: string; body: ReactNode; ok: string; danger?: boolean }) => Promise<boolean>;
@@ -168,6 +170,8 @@ export function FilesWindow({ roots, missing = [], scope, onScope, api, targets,
   const [find, setFind] = useState<Find>({ query: "", mode: "name", caseSensitive: false, includeIgnored: false, where: "project" });
   const [found, setFound] = useState<Found | null>(null);
   const [searching, setSearching] = useState(false);
+  const [usage, setUsage] = useState<{ target: Target; state: ipc.UsagesResult | { failed: string } | "loading" } | null>(null);
+  const usageRun = useRef(0);
   const host = useRef<HTMLDivElement>(null);
   const shown = roots ?? [];
   const rootList = shown.filter((r) => !missing.includes(r));
@@ -309,10 +313,44 @@ export function FilesWindow({ roots, missing = [], scope, onScope, api, targets,
     await write(t("files.toast.moved", { name: baseName(from.path), to: where }), (anyway) => api.move(from.root, from.path, folder, root, anyway), [[from.root, parentOf(from.path)], [root, folder]]);
   };
 
+  const failText = (e: unknown) => (e instanceof Error ? e.message.split("\n")[0]! : String(e));
+
+  /** What refers to the target, as the CLI answers it: members of the project included, read-only. */
+  const lookup = async (x: Target): Promise<ipc.UsagesResult | { failed: string }> => {
+    try {
+      const r = await api.usages(x.root, x.path, { members: true });
+      return isFileRefusal(r) ? { failed: refusalText(r) } : r;
+    } catch (e) {
+      return { failed: failText(e) };
+    }
+  };
+
+  const findUsages = async (x: Target) => {
+    const run = ++usageRun.current;
+    setUsage({ target: x, state: "loading" });
+    const state = await lookup(x);
+    if (run === usageRun.current) setUsage({ target: x, state });
+  };
+
+  /** Safe delete (3.2): the confirmation shows what still refers to the target; the person can still go ahead. */
   const remove = async (x: Target) => {
-    const ok = await on.confirm({ title: t("files.delete.title"), body: t(isDir(x.entry ?? { kind: "file" }) ? "files.delete.bodyFolder" : "files.delete.bodyFile", { name: baseName(x.path) }), ok: t("files.delete.ok"), danger: true });
+    const found = await lookup(x);
+    const name = baseName(x.path);
+    const plain = t(isDir(x.entry ?? { kind: "file" }) ? "files.delete.bodyFolder" : "files.delete.bodyFile", { name });
+    const warned = "failed" in found ? false : hasUsages(found);
+    const body: ReactNode = "failed" in found ? (
+      <div className="space-y-2 text-[12.5px]" data-delete-usages-failed="">
+        <p className="text-ac-warn-text">{t("files.delete.checkFailed", { message: found.failed })}</p>
+        <p>{plain}</p>
+      </div>
+    ) : warned ? (
+      <UsagesConfirmBody name={name} u={found} />
+    ) : (
+      plain
+    );
+    const ok = await on.confirm({ title: t("files.delete.title"), body, ok: t(warned ? "files.delete.okAnyway" : "files.delete.ok"), danger: true });
     if (!ok) return;
-    await write(t("files.toast.deleted", { name: baseName(x.path) }), (anyway) => api.remove(x.root, x.path, anyway), [[x.root, parentOf(x.path)]]);
+    await write(t("files.toast.deleted", { name }), (anyway) => api.remove(x.root, x.path, anyway), [[x.root, parentOf(x.path)]]);
   };
 
   const openWith = async (x: Target, target: ipc.FileOpenTarget) => {
@@ -379,6 +417,7 @@ export function FilesWindow({ roots, missing = [], scope, onScope, api, targets,
     }
     if (x.kind !== "root") {
       items.push({ divider: true, label: "" });
+      items.push({ id: "usages", label: t("files.menu.usages"), icon: <Telescope />, onClick: () => (setMenu(null), void findUsages(x)) });
       items.push({ id: "duplicate", label: t("files.menu.duplicate"), icon: <Copy />, onClick: () => (setMenu(null), void write(t("files.toast.duplicated", { name: baseName(x.path) }), (anyway) => api.duplicate(x.root, x.path, anyway), [[x.root, parentOf(x.path)]])) });
       items.push({ id: "rename", label: t("files.menu.rename"), icon: <Pencil />, onClick: () => startEdit({ mode: "rename", root: x.root, path: x.path, kind: x.entry?.kind ?? "file" }) });
       items.push({ id: "move", label: t("files.menu.move"), icon: <FolderInput />, onClick: () => startEdit({ mode: "move", root: x.root, path: x.path, kind: x.entry?.kind ?? "file" }) });
@@ -472,9 +511,13 @@ export function FilesWindow({ roots, missing = [], scope, onScope, api, targets,
       </div>
       {findOpen && <FindForm find={find} setFind={setFind} onRun={() => void runFind()} searching={searching} />}
       {findOpen && found && <FindResults found={found} roots={rootList} onOpen={on.openFile} onClear={() => setFound(null)} />}
-      <div role="tree" aria-label={t("files.tree")} className="min-h-0 flex-1 overflow-y-auto py-1">
-        {roots === null ? <Note depth={0} text={t("files.roots.loading")} /> : shown.length === 0 ? <p className="px-3 py-4 text-[12px] leading-snug text-ac-muted">{t("files.roots.none")}</p> : rows}
-      </div>
+      {usage ? (
+        <UsagesView name={baseName(usage.target.path)} state={usage.state} onOpen={on.openFile} onClose={() => (usageRun.current++, setUsage(null))} />
+      ) : (
+        <div role="tree" aria-label={t("files.tree")} className="min-h-0 flex-1 overflow-y-auto py-1">
+          {roots === null ? <Note depth={0} text={t("files.roots.loading")} /> : shown.length === 0 ? <p className="px-3 py-4 text-[12px] leading-snug text-ac-muted">{t("files.roots.none")}</p> : rows}
+        </div>
+      )}
       {conflict && <ConflictView r={conflict} onRetry={() => void undo(conflict.entry, true)} onClose={() => setConflict(null)} />}
       {menu && (
         <Anchored className="absolute z-50 flex items-start gap-1" style={{ left: Math.max(4, Math.min(menu.x, 300 - 236)), top: menu.y }} onClose={() => setMenu(null)}>

@@ -160,6 +160,8 @@ No product code.
 
 - [~] **0.1 E1 and E3-E14 answered by the owner.**
       verify: date and wording per row in the Decisions table.
+      blocked: owner answers; E1 and E3-E6, E9, E12-E14 still open, and E7 and E11 carry
+      council answers, not the owner's (2026-12-07).
 - [ ] **0.2 Capture demand:** for 14 days count own notes and to-dos, how
       many end up with no place (no repository, no tool), project facts with
       no repository home, items meant for the team, and sessions where Nexus
@@ -170,11 +172,18 @@ No product code.
       closes or orders Phases 1-4 is the one E9 names; with E9 = gap table,
       "no place" = 0 orders the phases and closes nothing; with E9 = count,
       "no place" = 0 closes only the personal-notes part of Phases 1-4.
-- [ ] **0.2b The first gap table.** From the retro's holes for AC's seven
+      blocked: 14 days of the owner's own counting; only the owner can do it.
+- [x] **0.2b The first gap table.** From the retro's holes for AC's seven
       target repositories, mark per item: machine source exists, or only a
       person can supply it; and whether it recurs in a second repository.
       verify: one evidence file, three columns per item; counts of person-only
       items and of items shared by two repositories recorded.
+      done 2026-12-07 (local evidence `agents/evidence/space/gap-table-0.2b.md`, own
+      analysis from the holes list in AC's `road-to-repo-knowledge-generated-not-written.md:112-127`;
+      the seven repositories were not opened; redo against AC's fixture once its 1.1
+      freezes it): 31 items, 16 person only, 15 with a machine source; 12 recur in a
+      second repository, 5 of them person only (cross-repo ownership, where a login or
+      token lives, the owner's git workflow rule).
 - [ ] **0.2c Does a person-supplied note help?** Five person-only items of one
       repository as a hand-placed path-scoped host rule; the same ten tasks
       with it, without it, and with an equal-size placebo. Before the first
@@ -189,6 +198,8 @@ No product code.
       solved tasks and cost per solved task for four arms; a gain below the
       threshold stops 5.3b (titles and full text alike) and leaves Space a
       query store (5.3a).
+      blocked: forty or more real agent sessions (paid) on an owner repository, and
+      the owner's five person-only items; not run here.
 - [ ] **0.2d Does a warning before a command help?** Three person-supplied
       warnings about commands (for example "rebase only, never merge") reach the
       agent as a nudge before the matching shell command, as nothing, or as an
@@ -197,42 +208,95 @@ No product code.
       which stays off until then.
       verify: threshold and run count committed before the first run; wrong
       commands run per arm; below the threshold the nudge stays opt-in.
+      blocked: real agent sessions (paid) and three warnings from the owner.
 - [ ] **0.3 Where sessions run:** for 14 days, sessions local, on the own
       server, in the cloud; per session away from the own machine, whether the
       profile, a knowledge card or a note was missing.
       verify: numbers in the same file; "missing" = 0 closes Phases 5–6.
-- [ ] **0.4 Re-run the consumer search** of F4 and record whether any product
+      blocked: 14 days of the owner's own sessions on the owner's machines.
+- [x] **0.4 Re-run the consumer search** of F4 and record whether any product
       besides AC imports AC's graph or memory modules.
       verify: the command and its hit count in the evidence file.
-- [ ] **0.5 Repeat the storage measurement on macOS:** 8 parallel writers,
+      done 2026-12-07 (local evidence `agents/evidence/space/consumer-search-0.4.md`, at
+      `950756624`): F4's grep over `NX:src`, `NX:gui/src`, `apps/agent-switch/src` and
+      `packages/` → 0 lines; widened to both products, `scripts/` and `tests/` → 28
+      lines, none an import (ignore rules, one doc table of AC's MCP tool names, test
+      fixture paths). No second consumer; F4 holds.
+- [x] **0.5 Repeat the storage measurement on macOS:** 8 parallel writers,
       5,000-entry list, plus two simultaneous edits of the same entry under D3.
       verify: 0 lost entries; exactly one edit wins, the other aborts with a
       message; list median recorded.
+      done 2026-12-07 (local evidence `agents/evidence/space/storage-0.5/`, `node measure.mjs`,
+      separate OS processes, macOS 26.6.2 arm64, Node 26.7.0): shared file lost 1,975 of
+      2,000 (re-run `results-rerun-under-load.json`: 1,991), file per entry lost 0; listing
+      5,000 entries median 80 ms (re-run under load from parallel lanes: 103 ms), so D3's
+      ~17 ms Linux figure does not hold on this machine. This is a scan of small fixture
+      files with a simple header parser, not an end-to-end `list` command; the 200 ms
+      search-index trigger is judged on the real command once 1.2 exists. Same-entry race, 50 rounds:
+      with the hash check exactly one wins and one aborts with exit 3 and a message 50 of
+      50; positive control without the re-compare loses a change silently 50 of 50.
 - [ ] **0.6 Spikes:** a stdio MCP server with one read and one write tool in
       each host client the owner uses, and `ssh <host> agent-config mcp-server`
       as a stdio server.
       verify: per host: tools visible, median first answer of 10, when the host
       asks before a read and before a write.
-- [ ] **0.7 Patterns taken from outside, re-checked** (chat.txt:368-370).
+      partial 2026-12-07 (local evidence `agents/evidence/space/mcp-spike-0.6/`): a
+      zero-dependency stand-in server (`space_list` read-only, `space_add` non-read-only,
+      temp-then-rename, refuses ids with path escapes) meets the transport, error and
+      capability rules of `docs/contracts/mcp.md`, 6 of 6 `node:test` cases; it would fail
+      the page's verb list and tool register, and `tests/contract/mcp-conformance.test.mjs`
+      was not run on it. Median first answer of 10 cold spawns without a host 46 ms, a floor
+      and not a host number. Found for 4.1:
+      the verb `add` is not in mcp.md's verb list (add it with the tool, or use
+      `space_propose`), and mcp.md's register has no `space` rows.
+      blocked: the per-host part needs the owner's host clients (real sessions), and the
+      SSH spike needs the owner's server.
+- [x] **0.7 Patterns taken from outside, re-checked** (chat.txt:368-370).
       Adopt: one store per audience (separate shared Git repository beside
       the personal one); Markdown canonical, any index derived and outside
-      the vault; staged autonomy for shared memory (read-only, flag-only,
-      people publish); a mechanical lint that changes nothing; unused entries
+      the vault; a mechanical lint that changes nothing; unused entries
       reported, never deleted by a timer; a trigger on every delivered item
-      and a size cap. Adapt: the LLM-wiki split (person-owned sources,
-      machine-compiled pages) as Space entry → AC's generated topic. Reject:
+      and a size cap. Adapt: staged autonomy for shared memory (read-only,
+      flag-only, people publish; moved from Adopt by the re-check below); the
+      LLM-wiki split (person-owned sources, machine-compiled pages) as Space
+      entry → AC's generated topic. Reject:
       agents writing shared memory, an LLM-compiled wiki inside Space, a
       vendor server for team knowledge, Obsidian-specific files.
       verify: per pattern the source, version read and licence in the
       evidence file; vendor figures only as quoted; no code copied.
-- [ ] **0.8 AC baseline:** packed size, install time, cold start of
+      done 2026-12-07 (local evidence `agents/evidence/space/patterns-0.7.md`; sources
+      named only there, per AGENTS.md § External sources): 11 patterns, each with source,
+      version read (commit, release or page date; the read date where a page has none),
+      and licence as the source states it (licence file where one exists, otherwise "none
+      stated" or "proprietary docs"); quotes ≤ 15 words; no code copied. Overall verdict:
+      8 hold, 3 hold partly (Adopt 2, 3, 5). One change: staged autonomy is an adapt,
+      not an adopt, since its source's third stage lets agents write through pull
+      requests, where Space has people publish. Adopt 2 (index outside the vault) and
+      Adopt 5 (report, never archive or delete by timer) are stricter than every source
+      read. Not verified: one paper's quoted injection figure, one host's team-rules page
+      (redirected), and a gist's revision id (API error).
+- [x] **0.8 AC baseline:** packed size, install time, cold start of
       `agent-config` and of one hook run, in an empty home with no Space and
       no Nexus, offline after install.
       verify: four numbers in the evidence file; the same run repeats in 4.2.
+      done 2026-12-07 (local evidence `agents/evidence/space/ac-baseline-0.8/`, `measure.mjs`
+      repeats it for 4.2; AC 20.11.0 packed from a temp copy because
+      `prepack` builds into the tree; `apps/agent-config` unchanged): packed 19,699,892 B
+      (4,588 files, 76.7 MB unpacked); install median 10.07 s of 3 (fresh home and cache,
+      200 packages); `agent-config --version` offline median 185 ms of 11 (first 623 ms);
+      one `user_prompt_submit` hook run through `dist/hooks/dispatch.js` median 152 ms of
+      11, 941 B on stdout (`AGENT_CONFIG_REPLAY=1`, one empty scratch home for all runs: a
+      lower bound, not a normal host hook). "Offline" here means npm offline and a dead
+      proxy in the environment; direct sockets were not blocked, so 4.2 repeats this under
+      a sandbox that denies the network. Re-run: `node measure.mjs <scratch>` with exactly
+      one tarball in `<scratch>/out/`.
 
 ## Phase 1 — Space: format and CLI
 
 Requires E1 = yes and 0.2 showing demand.
+blocked: E1 (a further product, O5) is an open owner decision; which evidence then
+gates the build (0.2's count, or the 0.2b gap table, now done) is the open owner
+question E9. No Space code is written before E1 and E9 are answered (2026-12-07).
 
 - [ ] **1.1 Contract file** `apps/agent-space/docs/contracts/space-items.md`
       with D3, both zones and fixtures.

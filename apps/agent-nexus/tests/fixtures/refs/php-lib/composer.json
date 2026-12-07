@@ -1,0 +1,4 @@
+{
+  "name": "fixture/php-lib",
+  "autoload": { "psr-4": { "Lib\\": "src/" } }
+}

@@ -112,3 +112,30 @@ describe("1.3 editing is Open in…", () => {
     expect(on.copy).toHaveBeenCalledWith("/code/app/src/a.ts");
   });
 });
+
+describe("a reference opens the file at its line", () => {
+  it("marks the line and scrolls to it in a text file", async () => {
+    const scroll = vi.fn();
+    const orig = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      view("src/a.php", file("src/a.php", { content: "one\r\ntwo\nthree\n" }), { line: 2 });
+      const mark = await present("[data-line-mark]");
+      expect(mark.textContent).toBe("two");
+      expect(mark.getAttribute("data-line")).toBe("2");
+      await waitFor(() => expect(scroll).toHaveBeenCalled());
+      expect(scroll.mock.instances[0]).toBe(mark);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = orig;
+    }
+  });
+
+  it("without a line the text is shown as before; a Markdown file with a line shows its source", async () => {
+    view("a.txt", file("a.txt", { content: "x" }));
+    await present("[data-file-text]");
+    expect(document.querySelector("[data-line-mark]")).toBeNull();
+    cleanup();
+    view("README.md", file("README.md", { content: "# T\ntext" }), { line: 2 });
+    expect((await present("[data-line-mark]")).textContent).toBe("text");
+  });
+});

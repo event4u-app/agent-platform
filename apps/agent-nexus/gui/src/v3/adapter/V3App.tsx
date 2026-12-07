@@ -609,7 +609,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     swarmPlace: ipc.placeSwarm,
     // The project tree and its viewer (road-to-a-project-tree-that-keeps-its-references 1.2–1.5, 2.2, 2.3).
     files: (nav) => <FilesSlot {...nav} toast={s.toast} confirm={(r) => new Promise<boolean>((done) => s.open({ kind: "confirm", title: r.title, body: r.body, confirm: r.ok, danger: r.danger, onConfirm: () => done(true) }))} />,
-    fileView: (ref, nav) => <FileViewSlot key={`${ref.root}\u0000${ref.path}`} root={ref.root} path={ref.path} targets={nav.targets} defaultTarget={nav.defaultTarget} toast={s.toast} />,
+    fileView: (ref, nav) => <FileViewSlot key={`${ref.root}\u0000${ref.path}`} root={ref.root} path={ref.path} line={ref.line} seq={ref.seq} targets={nav.targets} defaultTarget={nav.defaultTarget} toast={s.toast} />,
     projects: (nav) => <ProjectsSlot nav={{ ...nav, projects: stored.projects, error: stored.error, reload: stored.reload }} toast={s.toast} />,
     worktrees: (nav) => <WorktreesSlot {...nav} openUrl={openExternal} toast={s.toast} confirm={(r) => new Promise<boolean>((done) => s.open({ kind: "confirm", title: r.title, body: r.body, confirm: r.ok, danger: true, onConfirm: () => done(true) }))} />,
     conversation: async (key) => (await ipc.sessionTimeline(key, { from: 0 })).events,
