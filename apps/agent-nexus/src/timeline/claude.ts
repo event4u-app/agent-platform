@@ -246,17 +246,26 @@ export function readClaudeTranscript(file: string): { events: AsEvent[]; version
 export function fromClaudeText(text: string, opts: { sidechain?: boolean } = {}): { events: AsEvent[]; version: string | null; newerThanFixtures: boolean } {
   const st: ClaudeState = { ...claudeState(), sidechain: opts.sidechain === true };
   const events: AsEvent[] = [];
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      events.push({ t: "unknown", kind: "unparsable" });
-      continue;
-    }
-    events.push(...fromClaudeLine(parsed, st));
+  for (const line of text.split("\n")) takeClaudeLine(line, st, events);
+  return claudeResult(events, st);
+}
+
+/** One line of transcript text (without its newline) → events appended to `events`. The one place a
+ *  whole read and a read in pieces (claude-incremental.ts) turn a line into events. */
+export function takeClaudeLine(line: string, st: ClaudeState, events: AsEvent[]): void {
+  if (!line.trim()) return;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    events.push({ t: "unknown", kind: "unparsable" });
+    return;
   }
+  events.push(...fromClaudeLine(parsed, st));
+}
+
+/** Events and the state they left → what a transcript read answers. Pure. */
+export function claudeResult(events: AsEvent[], st: ClaudeState): { events: AsEvent[]; version: string | null; newerThanFixtures: boolean } {
   return { events, version: st.version, newerThanFixtures: !!st.version && compareVersions(st.version, NEWEST_FIXTURE_VERSION) > 0 };
 }
 
