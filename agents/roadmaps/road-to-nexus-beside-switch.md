@@ -132,6 +132,14 @@ review.
       `agent-nexus shellenv install` rewrites a Switch line to call `agent-nexus`
       (with a backup), test first.
       verify: timing in the evidence file; the rewrite only when measured.
+      progress (2026-12-07): measured on the working machine, n=20 after 3 warm-ups,
+      temp HOME: `agent-switch dir --guard` bridged to Nexus 114.6 ms mean (111.8
+      median), with `AGENT_SWITCH_BRIDGE=off` 59.8 ms, `agent-nexus dir --guard`
+      59.9 ms — the bridge adds ~55 ms per prompt (one extra Node start).
+      Evidence: `agents/evidence/bridge-hot-path-2026-12.md` (machine-local, R18).
+      Not rewritten: +55 ms sits at the edge of noticeable, and the rewrite changes a
+      person's shell file; open until it is judged worth that (lever: rewrite the
+      Switch line to `agent-nexus`, or a `dir` fast path in the bridge).
 - [ ] **5.2 The Nexus launcher folder** is still `~/Applications/Agent Switch`
       (shared with Switch). Moving Nexus' launchers to `~/Applications/Agent
       Nexus` needs a migration of existing launchers.
