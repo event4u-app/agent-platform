@@ -66,3 +66,55 @@ describe("Needs-you zone (spec §5.1)", () => {
     expect(nextFocus([], "a")).toBeNull();
   });
 });
+
+describe("an MCP proposal (road-to-one-session-behind-every-door 7.5)", () => {
+  const ID = "0123456789abcdef";
+  const start = item("p", "proposal", { subject: ID, who: "other-setup", what: "proposes to start a session in shop", verb: "Decide", detail: "Write the tests and more", origin: "mcp", client: "other-setup", proposal: { id: ID, kind: "start", cwd: "/repos/shop", account: "claude/work", text: "Write the tests\nand more" } });
+  const message = item("m", "proposal", { subject: ID, who: "other-setup", what: "proposes a message", verb: "Decide", origin: "mcp", client: "other-setup", proposal: { id: ID, kind: "message", session: "claude/work/aaaa1111", text: "Run lint" } });
+
+  it("shows what is proposed, from which MCP client, as someone else's words, with an icon", () => {
+    const { container } = render(<NeedsZone full items={[start]} away={null} onVerb={vi.fn()} onDecide={vi.fn()} onMore={vi.fn()} onAway={vi.fn()} />);
+    const row = container.querySelector('[data-need="p"]')!;
+    expect(row.querySelector("svg"), "an icon like every other kind").toBeTruthy();
+    expect(screen.getByText("other-setup").getAttribute("title")).toBe("The client chose this name itself; it does not prove who it is");
+    expect(screen.getByText("MCP client")).toBeTruthy();
+    expect(screen.getByText("proposes to start a session")).toBeTruthy();
+    expect(screen.getByText("/repos/shop")).toBeTruthy();
+    expect(screen.getByText("claude/work")).toBeTruthy();
+    const words = screen.getByRole("group", { name: "Written by other-setup, not by you" });
+    expect(words.textContent).toContain("Write the tests\nand more");
+    expect(row.textContent).not.toMatch(/always/i);
+  });
+
+  it("a message names its session; a start without an account says the default", () => {
+    const def = { ...start, id: "d", proposal: { id: ID, kind: "start" as const, cwd: "/repos/shop", account: null, text: "go" } };
+    render(<NeedsZone full items={[message, def]} away={null} onVerb={vi.fn()} onDecide={vi.fn()} onMore={vi.fn()} onAway={vi.fn()} />);
+    expect(screen.getByText("proposes a message")).toBeTruthy();
+    expect(screen.getByText("claude/work/aaaa1111")).toBeTruthy();
+    expect(screen.getByText("Run lint")).toBeTruthy();
+    expect(screen.getByText("default")).toBeTruthy();
+  });
+
+  it("Accept and Decline answer it; there is no third answer", () => {
+    const onDecide = vi.fn();
+    const onVerb = vi.fn();
+    const { container } = render(<NeedsZone full items={[start]} away={null} onVerb={onVerb} onDecide={onDecide} onMore={vi.fn()} onAway={vi.fn()} />);
+    expect([...container.querySelectorAll('[data-need="p"] button')].map((b) => b.textContent)).toEqual(["Accept", "Decline"]);
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(onDecide.mock.calls).toEqual([[start, "accept"], [start, "decline"]]);
+    expect(onVerb).not.toHaveBeenCalled();
+  });
+
+  it("where it cannot be answered (the tray), one Decide button takes it to the window", () => {
+    const onVerb = vi.fn();
+    render(<NeedsZone tray items={[start]} away={null} onVerb={onVerb} onMore={vi.fn()} onAway={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Decide" }));
+    expect(onVerb).toHaveBeenCalledWith(start);
+  });
+
+  it("focused, its keys do not claim ↵ answers it", () => {
+    expect(keysFor(start)).toBe("Accept or decline with the buttons · L later");
+  });
+});

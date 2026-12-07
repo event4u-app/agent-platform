@@ -7,7 +7,7 @@ import { accountId, accountIdFromMember, sessionFromRow } from "../../vm/build.j
 import { splitAccountId, type Actions } from "../../vm/actions.js";
 import { createElement } from "react";
 import { t, tp } from "../../i18n/index.js";
-import type { SwarmJson } from "../../ipc.js";
+import type { ProposalReceipt, SwarmJson } from "../../ipc.js";
 import type { SwarmStart } from "../swarm.js";
 import { sessionArgs, ShipRefusedError, type ChangesOpArgs, type CleanupJson, type PrConfirmJson, type PrPlanJson, type ShipConfirmJson, type ShipNext, type ShipPlanJson, type StartChoice, type SwitchRequestRow } from "../../ipc.js";
 import { requestKind, requestsForMoves } from "../../vm/switch-requests.js";
@@ -37,6 +37,8 @@ export interface DispatchIpc {
   setTreeDefaultAll?(on: boolean): Promise<void>;
   /** Allow once or deny an approval through the inbox of the chat that holds it. */
   needsAnswer(key: string, approvalId: string, decision: "allow" | "deny"): Promise<void>;
+  /** `needs accept|decline <proposal> --json`: an MCP proposal decided (7.5); absent: proposals are not answered here. */
+  needsDecide?(id: string, decision: "accept" | "decline"): Promise<ProposalReceipt>;
   /** Resolves to the new session's key when the CLI names it. */
   hostStart(provider: ProviderId, cwd: string, profile?: string, choice?: StartChoice): Promise<string | null | void>;
   /** Starts a session in a new window of the user's terminal (`run … --new-window`). */
@@ -458,6 +460,27 @@ function onAnswer(n: NeedItem, decision: "allow" | "always" | "deny", deps: Disp
   if (decision === "always") return;
   return run(deps, decision === "deny" ? "Deny" : "Allow", deps.ipc.needsAnswer(n.subject, n.version, decision));
 }
+/** What a proposal's answer did, in one toast: accepted with its outcome, declined, expired, or already decided. Pure. */
+export function proposalToast(decision: "accept" | "decline", r: ProposalReceipt, kind: "start" | "message"): Omit<Toast, "id"> {
+  if (r.state === "expired") return { tone: "info", text: t("needs.proposal.done.expired") };
+  if (decision === "decline" && r.state === "accepted") return { tone: "info", text: t("needs.proposal.done.alreadyAccepted") };
+  if (decision === "accept" && r.state === "declined") return { tone: "info", text: t("needs.proposal.done.alreadyDeclined") };
+  if (r.state === "declined") return { tone: "info", text: t("needs.proposal.done.declined") };
+  if (r.state !== "accepted" || !r.outcome) return { tone: "alert", text: t("needs.proposal.done.error", { reason: r.state }) };
+  if (!r.outcome.ok) return { tone: "alert", text: t("needs.proposal.done.failed", { reason: r.outcome.detail }) };
+  if (kind === "message") return { tone: "ok", text: t("needs.proposal.done.sent") };
+  return { tone: "ok", text: r.outcome.session ? t("needs.proposal.done.started", { session: r.outcome.session }) : t("needs.proposal.done.startedBare") };
+}
+/** An MCP proposal accepted or declined from Needs you, by its proposal id; the queue is read again either way. */
+async function onDecide(n: NeedItem, decision: "accept" | "decline", deps: DispatchDeps): Promise<void> {
+  if (n.kind !== "proposal" || !n.proposal || !deps.ipc.needsDecide) return;
+  try {
+    deps.toast(proposalToast(decision, await deps.ipc.needsDecide(n.proposal.id, decision), n.proposal.kind));
+  } catch (e) {
+    deps.toast({ tone: "alert", text: t("needs.proposal.done.error", { reason: e instanceof Error ? e.message : String(e) }) });
+  }
+  deps.refresh();
+}
 function sessionMenu(key: string, item: SessionMenuItem, deps: DispatchDeps): Promise<void> | void {
   const row = deps.rows().get(key);
   switch (item) {
@@ -498,6 +521,8 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       return run(deps, "Later", deps.ipc.needsLater(a.id));
     case "need-answer":
       return onAnswer(a.item, a.decision, deps);
+    case "need-decide":
+      return onDecide(a.item, a.decision, deps);
     case "needs-later-all":
       holdUpdates(a.updates ?? []);
       return run(deps, "Later", Promise.all(deps.needs().filter((n) => !isUpdateItem(n.id)).map((n) => deps.ipc.needsLater(n.id))));

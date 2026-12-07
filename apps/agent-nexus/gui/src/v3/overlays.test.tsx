@@ -82,6 +82,14 @@ describe("⌃Tab switcher, peek card, inbox (spec §7.2–§7.4)", () => {
     expect(onAllLater).toHaveBeenCalledOnce();
   });
 
+  it("the inbox answers an MCP proposal in its row: Accept or Decline (7.5)", () => {
+    const onDecide = vi.fn();
+    const p = { id: "p", kind: "proposal" as const, subject: "0123456789abcdef", who: "other-setup", what: "proposes a message", verb: "Decide", since: "", version: "0123456789abcdef", origin: "mcp" as const, client: "other-setup", proposal: { id: "0123456789abcdef", kind: "message" as const, session: "claude/work/s1", text: "Run lint" } };
+    render(<InboxPopover nowMs={NOW} focusedId={null} onVerb={vi.fn()} onDecide={onDecide} onAllLater={vi.fn()} items={[p]} history={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(onDecide).toHaveBeenCalledWith(p, "accept");
+  });
+
   it("the inbox offers ⇧↵ always only for a chat this window runs", () => {
     const item = (id: string, subject: string) => ({ id, kind: "approval" as const, subject, who: id, what: "wants to run", verb: "Allow", since: "", version: id });
     const { rerender } = render(<InboxPopover nowMs={NOW} focusedId="b" onVerb={vi.fn()} onAllLater={vi.fn()} always={(n) => n.subject === "here"} items={[item("a", "here"), item("b", "elsewhere")]} history={[]} />);

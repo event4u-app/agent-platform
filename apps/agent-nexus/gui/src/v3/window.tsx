@@ -155,6 +155,8 @@ export type V3Action =
   /** `version`: the version a tool-update item offers, held until a newer one. */
   | { type: "need-later"; id: string; version?: string }
   | { type: "need-answer"; item: NeedItem; decision: "allow" | "always" | "deny" }
+  /** An MCP proposal accepted or declined (road-to-one-session-behind-every-door 7.5). */
+  | { type: "need-decide"; item: NeedItem; decision: "accept" | "decline" }
   | { type: "away" }
   /** `updates`: the tool-update items in the queue, held by the app (the CLI does not know them). */
   | { type: "needs-later-all"; updates?: { id: string; version: string }[] }
@@ -696,6 +698,8 @@ export function V3Window({
     else if (n.kind === "order" && data.bar(n.subject)) openSession(n.subject);
     else act({ type: "need", item: n });
   };
+  // An MCP proposal is answered in its row: Accept or Decline, never "always" (7.5).
+  const onDecide = (n: NeedItem, decision: "accept" | "decline") => act({ type: "need-decide", item: n, decision });
 
   const activeSession = active && !active.startsWith("page:") ? sessionOf(active) : null;
   // The ⌃Tab switcher's order: the sessions shown most recently first (spec §7.2).
@@ -1132,7 +1136,7 @@ export function V3Window({
           </div>
         )}
         {paneTab === "you" && needsKind === "system" ? (
-          <NeedsZone full items={foundNeeds.filter((n) => !needSession(n))} away={data.away} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onMore={openInbox} onAway={() => act({ type: "away" })} />
+          <NeedsZone full items={foundNeeds.filter((n) => !needSession(n))} away={data.away} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onDecide={onDecide} onMore={openInbox} onAway={() => act({ type: "away" })} />
         ) : (
         <SessionsZone
           // Needs you › Sessions: the waiting sessions as normal tiles; Current; 24h (owner, 2026-11-29).
@@ -1178,7 +1182,7 @@ export function V3Window({
         />
         )}
         {paneTab === "you" && needsKind === "sessions" && orphanNeeds.length > 0 && (
-          <NeedsZone full items={orphanNeeds} away={null} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onMore={openInbox} onAway={() => act({ type: "away" })} />
+          <NeedsZone full items={orphanNeeds} away={null} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onDecide={onDecide} onMore={openInbox} onAway={() => act({ type: "away" })} />
         )}
       </div>
       </div>
@@ -1228,7 +1232,7 @@ export function V3Window({
           sheet
           items={needs}
           history={data.history}
-          focusedId={focusedNeed} nowMs={data.nowMs} always={(n) => !!data.chatHere?.(n.subject)} onVerb={(n) => (closeInbox(), onVerb(n))} onAllLater={() => (closeInbox(), act({ type: "needs-later-all", updates: needs.filter((n) => n.kind === "update").map((n) => ({ id: n.id, version: n.version })) }))} />
+          focusedId={focusedNeed} nowMs={data.nowMs} always={(n) => !!data.chatHere?.(n.subject)} onVerb={(n) => (closeInbox(), onVerb(n))} onDecide={onDecide} onAllLater={() => (closeInbox(), act({ type: "needs-later-all", updates: needs.filter((n) => n.kind === "update").map((n) => ({ id: n.id, version: n.version })) }))} />
       </Anchored>
     ) : overlay === "new" ? (
       <NewSessionDialog
