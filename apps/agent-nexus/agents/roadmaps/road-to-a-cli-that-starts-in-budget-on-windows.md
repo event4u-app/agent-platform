@@ -33,12 +33,22 @@ fits the 400 ms budget on every CI runner, without raising the budget.
 
 ## Phase 1 — Less to load
 
-- [ ] **1.1 Count what `--list --json` loads:** the module count and bytes read on
+- [x] **1.1 Count what `--list --json` loads:** the module count and bytes read on
       start (e.g. `--cpu-prof` or an import hook), on macOS and in a Windows CI step.
       verify: the numbers in the evidence file.
-- [ ] **1.2 Load command modules on demand:** `src/index.ts` imports a command's
+      done: `NX:scripts/measure-cli-load.mjs` (a `registerHooks` load hook; 25 timed runs). Before, local
+      macOS arm64, node 26.7: `--list --json`, `__hook-event` and `help` each load 242 modules, 2462 KiB,
+      48 of them from `dist/commands/`; `--list --json` min 73.6 ms, p50 76.0 ms. No Windows CI step: the
+      slow runner's number is the test's own `# cswap --list --json` line, read in 1.3.
+- [x] **1.2 Load command modules on demand:** `src/index.ts` imports a command's
       module only when that command runs; `--list --json` loads only what it needs.
       verify: 1.1's count drops; `tests/cli-snapshot.test.ts` unchanged.
+      done: `src/index.ts` keeps only profiles, ownership, single-load and args static; every other module
+      loads at its dispatch site. After, same machine: `--list --json` 92 modules, 834 KiB (2 from
+      `dist/commands/`), min 41.9 ms, p50 44.1 ms; `__hook-event` 167 modules, 1675 KiB (15); `help` 36
+      modules, 376 KiB (1). `tests/cli-snapshot.test.ts` and its fixtures unchanged. Guard:
+      `NX:tests/cli-load.test.ts` (3 tests: `help`, `--list --json`, `__hook-event` load no command module
+      outside their own path), seen red with `./commands/store.js` imported statically again.
 - [ ] **1.3 The budget holds on the slow runner:** three CI runs in a row on
       Windows · node 22.17 pass the test unchanged.
       verify: the three run links.
