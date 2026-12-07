@@ -103,6 +103,15 @@
       ],
       "dependsOn": []
     },
+    "packages-harness-seats": {
+      "root": "packages/harness-seats",
+      "tags": [
+        "scope:shared"
+      ],
+      "dependsOn": [
+        "packages-harness"
+      ]
+    },
     "packages-secret-guard": {
       "root": "packages/secret-guard",
       "tags": [

@@ -1,0 +1,21 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "packages-harness-seats",
+  "root": "packages/harness-seats",
+  "projectType": "library",
+  "tags": [
+    "scope:shared"
+  ],
+  "implicitDependencies": [
+    "packages-harness"
+  ],
+  "targets": {
+    "test": {
+      "executor": "nx:run-script",
+      "options": {
+        "script": "test"
+      },
+      "cache": false
+    }
+  }
+}
