@@ -36,6 +36,7 @@ import { chatStart, chatStartFrom, hasOpenPr, initialPlan, lastStartFolder, next
 import { SessionBody, SubagentTranscript, ToolsSlot, settingsSection } from "./slots.js";
 import { SwarmsSlot, useNewSwarm } from "./swarms.js";
 import { WorktreesSlot } from "./worktrees.js";
+import { FileViewSlot, FilesSlot } from "./files.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./deliberation.js";
 import { BoardPage } from "../board/BoardPage.js";
 import type { SessionRow } from "../../transforms.js";
@@ -589,6 +590,9 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     deliberation: { global: () => <DeliberationGlobalSlot />, chip: (key) => <DeliberationChipSlot key={key} sessionKey={key} /> },
     swarms: (nav) => <SwarmsSlot {...nav} openNew={openTab} toast={s.toast} refresh={refresh} />,
     newSwarm,
+    // The project tree and its viewer (road-to-a-project-tree-that-keeps-its-references 1.2–1.5, 2.2, 2.3).
+    files: (nav) => <FilesSlot {...nav} toast={s.toast} confirm={(r) => new Promise<boolean>((done) => s.open({ kind: "confirm", title: r.title, body: r.body, confirm: r.ok, danger: r.danger, onConfirm: () => done(true) }))} />,
+    fileView: (ref, nav) => <FileViewSlot key={`${ref.root}\u0000${ref.path}`} root={ref.root} path={ref.path} targets={nav.targets} defaultTarget={nav.defaultTarget} toast={s.toast} />,
     worktrees: (nav) => <WorktreesSlot {...nav} openUrl={openExternal} toast={s.toast} confirm={(r) => new Promise<boolean>((done) => s.open({ kind: "confirm", title: r.title, body: r.body, confirm: r.ok, danger: true, onConfirm: () => done(true) }))} />,
     conversation: async (key) => (await ipc.sessionTimeline(key, { from: 0 })).events,
     subagent: (parent, agentId) => <SubagentTranscript key={`${parent}#${agentId}`} parent={parent} agentId={agentId} />,

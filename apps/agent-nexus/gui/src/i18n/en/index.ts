@@ -19,6 +19,7 @@ import { worktrees } from "./worktrees.js";
 import { approvals } from "./approvals.js";
 import { order } from "./order.js";
 import { needs } from "./needs.js";
+import { files } from "./files.js";
 
 export const en = {
   ...common,
@@ -41,4 +42,5 @@ export const en = {
   ...approvals,
   ...order,
   ...needs,
+  ...files,
 } as const;

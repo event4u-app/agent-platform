@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils.js";
-import { Activity, FolderGit2, Network, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
+import { Activity, FolderGit2, Network, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, FileText, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
 import { Button, IconButton } from "../ui/Button.js";
 import { Kbd } from "../ui/Typography.js";
 import type { ActivityEvent, IdentityColor, ToolEntry } from "../vm/types.js";
@@ -16,6 +16,7 @@ import type { SwarmStart } from "./swarm.js";
 import { t } from "../i18n/index.js";
 import { DecisionSheet, EndDialog, NewSessionDialog, thinkingFor, type MoveHow, type NewSessionFacts, type NewSessionPlan, type SheetMove, type SheetSession } from "./dialogs.js";
 import { Shell, useFrame, type PageId } from "./frame.js";
+import type { FilesNav } from "./files-tree.js";
 import { LimitsPopover, LimitsStrip, RoomLeft, type LimitAccount } from "./limits.js";
 import { RunningOn, runningOn } from "./running-on.js";
 
@@ -145,6 +146,10 @@ export interface V3Slots {
   newSwarm?: boolean;
   /** The Worktrees page (road-to-a-tree-of-its-own-and-one-step-to-ship 4.4): it reads and removes trees itself. Absent: no Worktrees page. */
   worktrees?: (nav: { open: (key: string) => void }) => ReactNode;
+  /** The project tree (road-to-a-project-tree-that-keeps-its-references 1.2): a left tool window like Sessions (R15). Absent: no Files button. */
+  files?: (nav: FilesNav) => ReactNode;
+  /** One file, read-only, in the main tab (1.3); `nav` carries Settings › Open in's targets for its Open in…. */
+  fileView?: (ref: { root: string; path: string }, nav: { targets: OpenTarget[]; defaultTarget: string | null }) => ReactNode;
   /** The 2.11 settings screens v3 keeps, by section. */
   /** `nav.accountsPools` opens Accounts › pools from a settings section. */
   settings: (section: SettingsSection, nav: { accountsPools: () => void }) => ReactNode;
@@ -206,7 +211,17 @@ export type V3Action =
 export const SESSION_MENU = ["Rename…", "Pin", "Move to another account…", "Take over here…", "Hand off…", "Compact", "Detach", "End…"] as const;
 export type SessionMenuItem = (typeof SESSION_MENU)[number];
 
-type Page = PageId | "sessions-table" | `review:${string}` | `board:${string}`;
+type Page = PageId | "sessions-table" | `review:${string}` | `board:${string}` | `file:${string}`;
+/** A file page's id: its root and path, never a bare absolute path (R3). Pure. */
+const filePage = (root: string, path: string): Page => `file:${JSON.stringify([root, path])}`;
+function fileOf(p: string): { root: string; path: string } | null {
+  try {
+    const v = JSON.parse(p.slice(5)) as unknown;
+    return Array.isArray(v) && typeof v[0] === "string" && typeof v[1] === "string" ? { root: v[0], path: v[1] } : null;
+  } catch {
+    return null;
+  }
+}
 const PAGE_TAB: Record<PageId | "sessions-table", { label: string; icon: ReactNode }> = {
   accounts: { label: "Accounts", icon: <Layers className="size-3.5" /> },
   library: { label: "Library", icon: <Library className="size-3.5" /> },
@@ -235,7 +250,7 @@ const RUN_KIND = { arenas: "arena", councils: "council", panels: "panel" } as co
 
 /** A page id the window can (re)open: a known page, or the review of a session that still exists. */
 function isKnownPage(p: string, sessions: ReadonlySet<string>): boolean {
-  return p in PAGE_TAB || (p.startsWith("review:") && sessions.has(p.slice(7))) || (p.startsWith("board:") && sessions.has(p.slice(6)));
+  return p in PAGE_TAB || (p.startsWith("review:") && sessions.has(p.slice(7))) || (p.startsWith("board:") && sessions.has(p.slice(6))) || (p.startsWith("file:") && !!fileOf(p));
 }
 
 /** A window point in the shell's coordinates, kept so a menu `width` wide stays inside. */
@@ -711,6 +726,32 @@ export function V3Window({
   }, [activeSession]);
   /** A session's title and state: the sidebar's row, else any row the window knows. */
   const rowOf = (key: string): { title: string; state: RowSession["state"] } | undefined => data.sessions.find((x) => x.key === key) ?? data.table.find((x) => x.key === key);
+  // The tree's scope (R2): a session tab puts it on that session's checkout, another page on the project; a file
+  // opened from the tree leaves it where it is, and so does the chip's own switch until the next tab change.
+  const [treeScope, setTreeScope] = useState<{ kind: "session"; key: string } | { kind: "project" }>({ kind: "project" });
+  const [lastSession, setLastSession] = useState<string | null>(null);
+  useEffect(() => {
+    if (activeSession) (setTreeScope({ kind: "session", key: activeSession }), setLastSession(activeSession));
+    else if (!active || !active.startsWith("page:file:")) setTreeScope({ kind: "project" });
+  }, [active, activeSession]);
+  // The chip switches back to the last session shown while it still exists.
+  const scopeSession = treeScope.kind === "session" ? treeScope.key : (activeSession ?? (lastSession && data.sessions.some((x) => x.key === lastSession) ? lastSession : null));
+  const scopeCwd = scopeSession ? (data.bar(scopeSession)?.place?.cwd ?? null) : null;
+  const filesWindow = slots.files?.({
+    scope: treeScope.kind === "session" && scopeCwd ? { kind: "session", key: treeScope.key, title: rowOf(treeScope.key)?.title ?? treeScope.key, cwd: scopeCwd } : { kind: "project" },
+    onScope: scopeSession && scopeCwd ? (kind) => setTreeScope(kind === "session" ? { kind: "session", key: scopeSession } : { kind: "project" }) : undefined,
+    folders: [...new Set(data.sessions.map((x) => { const pl = data.bar(x.key)?.place; return pl?.projectRoot ?? pl?.cwd ?? null; }).filter((x): x is string => !!x))],
+    targets: data.openIn.targets,
+    openFile: (root, path) => openPage(filePage(root, path)),
+    // New session here (1.5): the start dialog on that folder, through the same start as every other.
+    newSessionHere: (folder) => {
+      const { treeDefault: _t, remembered: _r, ...init } = data.newSession.initial;
+      const plan: NewSessionPlan = { ...init, folder, gitState: null };
+      setStartPreset(plan);
+      act({ type: "start-draft", plan });
+      setOverlay("new");
+    },
+  });
   const runs = data.runs;
   const bar = activeSession ? data.bar(activeSession) : null;
   const next = activeSession && !dismissed.has(activeSession) ? data.next(activeSession) : null;
@@ -725,7 +766,9 @@ export function V3Window({
           ? { label: `Review · ${data.sessions.find((x) => x.key === p.slice(7))?.title ?? p.slice(7)}`, icon: <FileCode className="size-3.5" />, bar: true }
           : p.startsWith("board:")
             ? { label: `Board · ${data.sessions.find((x) => x.key === p.slice(6))?.title ?? p.slice(6)}`, icon: <Swords className="size-3.5" /> }
-            : PAGE_TAB[p as PageId | "sessions-table"]),
+            : p.startsWith("file:")
+              ? { label: (fileOf(p)?.path ?? "").split("/").pop() ?? "", icon: <FileText className="size-3.5" /> }
+              : PAGE_TAB[p as PageId | "sessions-table"]),
       };
     }
     // The sidebar lists today's roots; a tab opened from the palette can be any row.
@@ -752,6 +795,10 @@ export function V3Window({
           <div className="flex min-h-0 flex-1 flex-col">{slots.review(key, reviewFocus.get(key))}</div>
         </section>
       );
+    }
+    if (p.startsWith("file:")) {
+      const f = fileOf(p);
+      return f && slots.fileView ? <div key={p} className="flex min-h-0 flex-1 flex-col">{slots.fileView(f, { targets: data.openIn.targets, defaultTarget: data.openIn.defaultTarget })}</div> : null;
     }
     if (p.startsWith("board:")) return slots.board ? slots.board(p.slice(6), boardFocus.get(p.slice(6)), () => openSession(p.slice(6))) : null;
     if (p === "accounts")
@@ -874,6 +921,8 @@ export function V3Window({
         }
         case "toggleSessions":
           return (frame.selectLeft("sessions"), true);
+        case "toggleFiles":
+          return slots.files ? (frame.selectLeft("files"), true) : false;
         case "toggleSummary":
           return activeSession ? (frame.selectRight("summary"), true) : false;
         case "openDefault":
@@ -1419,6 +1468,7 @@ export function V3Window({
       changesNote={withoutPr && `${withoutPr.ahead} commit${withoutPr.ahead === 1 ? "" : "s"} without a PR`}
       rightWhy={activeSession ? null : "no session in this tab"}
       sessionsWindow={sessionsWindow}
+      filesWindow={filesWindow}
       centre={centre}
       rightWindow={rightWindow}
       overlay={

@@ -38,6 +38,7 @@ const mod = {
   diff: () => import("./commands/diff.js"),
   doctor: () => import("./doctor.js"),
   engine: () => import("./commands/engine.js"),
+  fileService: () => import("./commands/files.js"),
   headless: () => import("./commands/headless.js"),
   help: () => import("./commands/help.js"),
   host: () => import("./commands/host.js"),
@@ -80,6 +81,8 @@ const mod = {
   worktrees: () => import("./commands/worktrees.js"),
 };
 
+/** `files <action>`: the project tree's file service (src/commands/files.ts); any other word is a session for the @-file picker. */
+const FILE_ACTIONS = new Set(["list", "stat", "read", "search", "new-file", "new-folder", "duplicate", "rename", "move", "delete", "undo", "recover", "journal", "open"]);
 const LIBRARY_ACTIONS = new Set(["library", "pin", "unpin", "name", "tag", "untag", "archive", "unarchive", "search", "keep", "vault"]);
 /** The library actions whose next word is a session (src/commands/session-ref.ts resolves it). */
 const SESSION_LIBRARY_ACTIONS = new Set(["pin", "unpin", "name", "tag", "untag", "archive", "unarchive", "vault"]);
@@ -266,7 +269,9 @@ async function main(): Promise<void> {
     case "bridge": return (await mod.bridge()).cmdBridge(providerId, positional[0], flags);
     case "launches": return (await mod.launches()).cmdLaunches(positional[0], positional[1], flags);
     case "agents": return (await mod.agents()).cmdAgents(positional, flags, rest.includes("--") ? rest.slice(rest.indexOf("--") + 1) : undefined);
-    case "files": return (await mod.bridge()).cmdFiles(positional[0], flags);
+    case "files":
+      if (rest[0] !== undefined && FILE_ACTIONS.has(rest[0])) return (await mod.fileService()).cmdFileService(rest);
+      return (await mod.bridge()).cmdFiles(positional[0], flags);
     case "diff": return (await mod.diff()).cmdDiff(positional[0], positional[1], flags);
     case "view": return (await mod.view()).cmdView(positional[0], positional[1], flags);
     case "mcp": return positional[0] === "serve" ? (await mod.link()).cmdMcpServe(flags) : (await mod.mcp()).cmdMcp(positional[0], positional[1], flags);
