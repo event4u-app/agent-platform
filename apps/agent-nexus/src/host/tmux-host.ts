@@ -23,6 +23,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { buildHookEntry, HOOK_EVENTS, relayPath } from "../hooks.js";
+import { withFileLockSync } from "../locks.js";
 import { programStatusFile } from "../program-status.js";
 import { readTmuxRegistry, tmuxArg, tmuxDir, type TmuxRegistry } from "../tmux.js";
 
@@ -136,6 +137,20 @@ export class TmuxHost {
     }
   }
 
+  /**
+   * Read, change and write the registry under its file lock (swarm roadmap 1.2):
+   * concurrent starts (a swarm's members) each land, none overwrites another.
+   */
+  private changeRegistry<T>(change: (reg: Record<string, HostedSession>) => T): T {
+    fs.mkdirSync(path.dirname(this.registryFile), { recursive: true, mode: 0o700 });
+    return withFileLockSync(this.registryFile, () => {
+      const reg = this.readRegistry();
+      const out = change(reg);
+      this.writeRegistry(reg);
+      return out;
+    });
+  }
+
   private writeRegistry(reg: Record<string, HostedSession>): void {
     fs.mkdirSync(path.dirname(this.registryFile), { recursive: true, mode: 0o700 });
     const tmp = `${this.registryFile}.${process.pid}.tmp`;
@@ -235,9 +250,9 @@ export class TmuxHost {
       startedAt,
       ...(o.args?.includes("--remote-control") ? { remoteControl: o.args[o.args.indexOf("--remote-control") + 1] } : {}),
     };
-    const reg = this.readRegistry();
-    reg[hosted.key] = hosted;
-    this.writeRegistry(reg);
+    this.changeRegistry((reg) => {
+      reg[hosted.key] = hosted;
+    });
     return hosted;
   }
 
@@ -283,9 +298,10 @@ export class TmuxHost {
     if (!r.ok) throw new Error(`tmux could not restart the session: ${r.err}`);
     this.pipeProgramStatus(cur.provider, cur.window, cur.sessionId, hookBin);
     const next: HostedSession = { ...cur, key: nextKey, account: o.account, cwd: o.cwd };
-    delete reg[key];
-    reg[nextKey] = next;
-    this.writeRegistry(reg);
+    this.changeRegistry((now) => {
+      delete now[key];
+      now[nextKey] = next;
+    });
     return next;
   }
 
@@ -303,17 +319,18 @@ export class TmuxHost {
     if (!r.ok) throw new Error(`tmux could not park the session: ${r.err}`);
     // The program is gone from the window; its last report no longer describes anything.
     fs.rmSync(programStatusFile(this.root, cur.sessionId), { force: true });
-    reg[key] = { ...cur, parked: true };
-    this.writeRegistry(reg);
-    return reg[key];
+    return this.changeRegistry((now) => {
+      now[key] = { ...(now[key] ?? cur), parked: true };
+      return now[key]!;
+    });
   }
 
   /** Mark a hosted session as no longer parked (after `respawn` restored its program). */
   unparked(key: string): void {
-    const reg = this.readRegistry();
-    if (!reg[key]) return;
-    delete reg[key].parked;
-    this.writeRegistry(reg);
+    if (!this.readRegistry()[key]) return;
+    this.changeRegistry((reg) => {
+      if (reg[key]) delete reg[key].parked;
+    });
   }
 
   /**
@@ -371,8 +388,9 @@ export class TmuxHost {
     if (!s) return false;
     this.tmux(["kill-window", "-t", s.window]);
     fs.rmSync(programStatusFile(this.root, s.sessionId), { force: true });
-    delete reg[key];
-    this.writeRegistry(reg);
+    this.changeRegistry((now) => {
+      delete now[key];
+    });
     return true;
   }
 
