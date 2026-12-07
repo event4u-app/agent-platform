@@ -449,3 +449,20 @@ test("a start tmux refuses is not a started program", { skip: process.platform =
   assert.ok(err instanceof Error);
   assert.notEqual((err as Error & { started?: boolean }).started, true);
 });
+
+test("two concurrent host starts both land in sessions.json: the registry is changed under its file lock (swarm 1.2)", { skip: process.platform === "win32" ? "the tmux stand-in is a shell script" : false }, async () => {
+  const { spawn } = await import("node:child_process");
+  const { pathToFileURL, fileURLToPath } = await import("node:url");
+  const root = tmp();
+  const tmuxBin = path.join(root, "fast-tmux");
+  fs.writeFileSync(tmuxBin, "#!/bin/sh\necho @7\n", { mode: 0o755 });
+  const mod = pathToFileURL(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src/host/tmux-host.js")).href;
+  const child = path.join(root, "starter.mjs");
+  fs.writeFileSync(child, `import { TmuxHost } from ${JSON.stringify(mod)};\nconst host = new TmuxHost(process.argv[2], { socket: "rec", tmux: process.argv[3] });\nfor (let i = 0; i < 25; i++) host.start({ provider: "codex", account: process.argv[4], configDir: "/cfg", cwd: process.argv[2], bin: "codex" }, "agent-nexus");\n`);
+  const run = (account: string) =>
+    new Promise<number>((resolve) => spawn(process.execPath, [child, root, tmuxBin, account], { stdio: "ignore" }).on("exit", (code) => resolve(code ?? -1)));
+  assert.deepEqual(await Promise.all([run("one"), run("two")]), [0, 0]);
+  const reg = JSON.parse(fs.readFileSync(path.join(root, "host", "sessions.json"), "utf8")) as Record<string, { account: string }>;
+  const byAccount = (a: string) => Object.values(reg).filter((s) => s.account === a).length;
+  assert.deepEqual([byAccount("one"), byAccount("two")], [25, 25], "no start overwrote another");
+});

@@ -1,15 +1,21 @@
 /**
  * The Swarms page wired to the CLI: `swarm list` read when shown and every few
- * seconds while it stays open (members land one by one after a start), a
+ * seconds while it stays open (members land one by one after a start), with
+ * `swarm status` for each running swarm in the same tick (swarm roadmap 2.2), a
  * comparison started with `swarm evaluate` and opened in its session.
+ *
+ * The task is not in `swarms.json` (1.1, schema 2 keeps its sha): it is read from
+ * a member's transcript through the timeline read, held in this view's state
+ * only, and shown only when a member's first messages hold it.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import * as ipc from "../../ipc.js";
 import { t } from "../../i18n/index.js";
 import { pollTopic } from "./engine-notices.js";
 import { SwarmsPage } from "../swarm.js";
+import type { AsEvent } from "../timeline.js";
 
 export const SWARMS_POLL_MS = 5000;
 
@@ -25,8 +31,30 @@ export interface SwarmsSlotProps {
   read?: typeof ipc.listSwarms;
   evaluate?: typeof ipc.evaluateSwarm;
   remove?: typeof ipc.removeSwarm;
+  status?: typeof ipc.swarmStatus;
+  /** A member's first events, where its task is (the CLI's own read: `--from 0 --before 40`). */
+  timeline?: (key: string) => Promise<{ events: AsEvent[] }>;
   nowMs?: () => number;
 }
+
+/** Tries per swarm to find its task in a member's transcript, per mount: a member just started may not hold it yet. */
+const TASK_TRIES = 3;
+
+const firstEvents = (key: string) => ipc.sessionTimeline(key, { from: 0, before: 40 });
+
+async function sha256(text: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** The task as a transcript holds it: the first user message whose trimmed text has the swarm's sha (as `swarm results` reads it). */
+export async function taskFromEvents(events: readonly AsEvent[], taskSha: string): Promise<string | null> {
+  for (const e of events) if (e.t === "message" && e.role === "user" && (await sha256(e.text.trim())) === taskSha) return e.text.trim();
+  return null;
+}
+
+/** A swarm whose members may still change: not ended, one started. */
+const running = (s: ipc.SwarmJson) => !s.endedAt && s.members.some((m) => m.state === "started" && !!m.key);
 
 const message = (e: unknown) => (e instanceof Error ? e.message.split("\n")[0]! : String(e));
 
@@ -43,17 +71,46 @@ export function useNewSwarm(read: typeof ipc.listSwarms = ipc.listSwarms): boole
   return offered;
 }
 
-export function SwarmsSlot({ onNew, open, exists, openNew, toast, refresh, read = ipc.listSwarms, evaluate = ipc.evaluateSwarm, remove = ipc.removeSwarm, nowMs = Date.now }: SwarmsSlotProps) {
+export function SwarmsSlot({ onNew, open, exists, openNew, toast, refresh, read = ipc.listSwarms, evaluate = ipc.evaluateSwarm, remove = ipc.removeSwarm, status = ipc.swarmStatus, timeline = firstEvents, nowMs = Date.now }: SwarmsSlotProps) {
   const [swarms, setSwarms] = useState<ipc.SwarmJson[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lacking, setLacking] = useState(false);
+  const [live, setLive] = useState<Record<string, ipc.SwarmStatusJson>>({});
+  const [tasks, setTasks] = useState<Record<string, string>>({});
+  const tries = useRef(new Map<string, number>());
+  const findTask = useCallback(
+    async (s: ipc.SwarmJson) => {
+      const n = tries.current.get(s.id) ?? 0;
+      if (!s.taskSha || n >= TASK_TRIES) return;
+      tries.current.set(s.id, n + 1);
+      for (const m of s.members) {
+        if (!m.key) continue;
+        const task = await timeline(m.key).then((r) => taskFromEvents(r.events, s.taskSha!), () => null);
+        if (task) return void (tries.current.set(s.id, TASK_TRIES), setTasks((t) => ({ ...t, [s.id]: task })));
+      }
+    },
+    [timeline],
+  );
   const load = useCallback(
     () =>
       read().then(
-        (r) => (setSwarms(r.swarms), setError(null), setLacking(false)),
+        async (r) => {
+          setSwarms(r.swarms);
+          setError(null);
+          setLacking(false);
+          // One status read per running swarm; a failed read keeps the last one it had.
+          const reads = await Promise.all(r.swarms.filter(running).map((s) => status(s.id).then((st) => [s.id, st] as const, () => null)));
+          setLive((prev) => {
+            const next: Record<string, ipc.SwarmStatusJson> = {};
+            for (const s of r.swarms) if (running(s) && prev[s.id]) next[s.id] = prev[s.id]!;
+            for (const x of reads) if (x) next[x[0]] = x[1];
+            return next;
+          });
+          await Promise.all(r.swarms.map(findTask));
+        },
         (e: unknown) => (e instanceof ipc.CliLacksCommand ? (setSwarms([]), setLacking(true)) : setError(message(e))),
       ),
-    [read],
+    [read, status, findTask],
   );
   useEffect(() => {
     void load();
@@ -65,6 +122,8 @@ export function SwarmsSlot({ onNew, open, exists, openNew, toast, refresh, read 
       swarms={swarms}
       error={error}
       lacking={lacking}
+      status={live}
+      tasks={tasks}
       nowMs={nowMs()}
       open={open}
       exists={exists}

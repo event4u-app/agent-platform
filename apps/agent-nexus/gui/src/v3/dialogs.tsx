@@ -21,7 +21,7 @@ import { LimitBar, type LimitAccount } from "./limits.js";
 import { Anchored } from "./menus.js";
 import { useModalFocus } from "./focus.js";
 import { t, tp } from "../i18n/index.js";
-import { SwarmFields, swarmMembers, swarmOptions, swarmReady, type SwarmDraft, type SwarmStart } from "./swarm.js";
+import { SwarmFields, swarmMembers, swarmOptions, swarmReady, usePlacement, type PlaceSwarm, type SwarmDraft, type SwarmStart } from "./swarm.js";
 
 export function Modal({ title, kicker, badge, sub, width = 600, children, footer, onClose }: { title: string; kicker?: string; badge?: ReactNode; sub?: ReactNode; width?: number; children: ReactNode; footer: ReactNode; onClose: () => void }) {
   const scrim = useRef<HTMLDivElement>(null);
@@ -186,7 +186,7 @@ export function NewSessionDialog({
   onStart: (p: NewSessionPlan) => void;
   onClose: () => void;
   /** Present: the dialog offers New swarm beside New session. */
-  swarm?: { onStart: (s: SwarmStart) => void };
+  swarm?: { onStart: (s: SwarmStart) => void; /** `swarm start --dry-run` (1.8): where each agent would start, shown before the start. */ place?: PlaceSwarm };
   initialMode?: "session" | "swarm";
   /** Opens a session Agent Nexus hosts — joining it instead of starting a second writer in its checkout. */
   onJoin?: (key: string) => void;
@@ -230,6 +230,7 @@ export function NewSessionDialog({
   // No shell sits between the GUI and the CLI: the `~` stand-in for no folder yet goes out as the home folder.
   const folder = p.folder === "~" ? expandHome(p.folder, facts.home) : p.folder;
   const swarming = mode === "swarm" && !!swarm;
+  const placement = usePlacement(swarming ? swarm!.place : undefined, folder, swarmMembers(draft, swarmOpts));
   const ready = swarming ? swarmReady(draft, hostable, folder) : (!asks || !!p.account) && !facts.noAccount && folder !== "~";
   // ⌘↵ starts right away (the subtitle promises it).
   const start = useRef(() => onStart(p));
@@ -370,7 +371,7 @@ export function NewSessionDialog({
         )}
       </div>
       {swarming ? (
-        <SwarmFields draft={draft} set={setDraft} options={swarmOpts} thinkingLevels={{ claude: facts.thinkingLevels.claude, codex: facts.thinkingLevels.codex }} hostable={hostable} />
+        <SwarmFields draft={draft} set={setDraft} options={swarmOpts} thinkingLevels={{ claude: facts.thinkingLevels.claude, codex: facts.thinkingLevels.codex }} hostable={hostable} placement={placement} />
       ) : (
         <>
       <div className="mt-4">

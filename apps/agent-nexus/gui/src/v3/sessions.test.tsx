@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { SessionRow, SessionsZone, childNoun, childrenFromCli, endedRows, liveOrder, sortLive, type RowSession } from "./sessions.js";
+import { SessionRow, SessionsZone, childNoun, childTitle, childrenFromCli, endedRows, liveOrder, sortLive, type RowSession } from "./sessions.js";
+import { setLangForTests } from "../i18n/index.js";
 
 afterEach(cleanup);
 const s = (key: string, over: Partial<RowSession> = {}): RowSession => ({ key, title: `title ${key}`, state: "idle", account: { name: "work", nearLimit: false }, branch: "main", pr: null, children: [], needsYou: false, ...over });
@@ -33,6 +34,24 @@ describe("children from the CLI", () => {
     expect(childNoun(s("a", { children: [{ id: "1", label: "x", kind: "subagent", state: "working", source: "hook" }] }))).toBe("1 subagent");
     expect(childNoun(s("a", { children: [1, 2, 3].map((i) => ({ id: String(i), label: "seat", kind: "council", state: "done" as const, source: "lineage" as const })) }))).toBe("3 helper sessions");
     expect(childNoun(s("a", { children: [{ id: "1", label: "x", kind: "subagent", state: "done", source: "hook" }, { id: "2", label: "y", kind: "started_by", state: "done", source: "host" }] }))).toBe("2 related sessions");
+  });
+
+  it("swarm members (lineage kind `swarm`, swarm roadmap 2.4) have their own noun and label, in English and German", () => {
+    const members = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `claude/w/${i}`, label: "", kind: "swarm", state: "working" as const, source: "lineage" as const }));
+    const unlabelled = childrenFromCli({ children: [{ kind: "swarm", sessionKey: "claude/w/1", state: "running", source: "lineage" }] });
+    try {
+      expect(childNoun(s("a", { children: members(1) }))).toBe("1 swarm agent");
+      expect(childNoun(s("a", { children: members(3) }))).toBe("3 swarm agents");
+      expect(unlabelled[0]!.label).toBe("swarm agent");
+      expect(childTitle({ ...unlabelled[0]!, id: "x" })).toMatch(/^swarm agent · swarm agent · /);
+      setLangForTests("de");
+      expect(childNoun(s("a", { children: members(1) }))).toBe("1 Swarm-Agent");
+      expect(childNoun(s("a", { children: members(3) }))).toBe("3 Swarm-Agenten");
+      expect(childrenFromCli({ children: [{ kind: "swarm", sessionKey: "claude/w/1", state: "running", source: "lineage" }] })[0]!.label).toBe("Swarm-Agent");
+      expect(childNoun(s("a", { children: [1, 2].map((i) => ({ id: String(i), label: "seat", kind: "council", state: "done" as const, source: "lineage" as const })) }))).toBe("2 Hilfssitzungen");
+    } finally {
+      setLangForTests("en");
+    }
   });
 });
 

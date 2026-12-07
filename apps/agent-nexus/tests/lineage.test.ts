@@ -122,3 +122,23 @@ test("codexSessionMeta: cwd and thread source from the first line, even when it 
   assert.equal(codexSessionMeta(path.join(dir, "c.jsonl")), null);
   assert.equal(codexSessionMeta(path.join(dir, "missing.jsonl")), null);
 });
+
+test("swarm members (swarm 2.4): kind swarm from the contract's variables, and every member groups under the swarm as one head", async () => {
+  const { swarmLineageEnv } = await import("../src/commands/host.js");
+  const env = swarmLineageEnv({ "parent-swarm": "sw-20261207-a1b2c3", "parent-label": "member 1\nof 2" });
+  assert.deepEqual(env, { AGENT_SWITCH_PARENT_SESSION: "sw-20261207-a1b2c3", AGENT_SWITCH_PARENT_KIND: "swarm", AGENT_SWITCH_PARENT_LABEL: "member 1 of 2" });
+  assert.deepEqual(swarmLineageEnv({}), {});
+  assert.throws(() => swarmLineageEnv({ "parent-swarm": "claude/work/x" }), /swarm id/);
+  const at = "2026-12-07T10:00:00Z";
+  const start = (sessionId: string, label: string) => ({ event: "SessionStart", sessionId, lineage: lineageFromEnv({ ...env, AGENT_SWITCH_PARENT_LABEL: label, AGENT_SWITCH_HOST_PANE: `claude/work/${sessionId}` }, sessionId)!, at });
+  const events = new Map([
+    ["work", [start("11111111-aaaa", "member 1 of 2")]],
+    ["side", [start("22222222-bbbb", "member 2 of 2")]],
+  ]);
+  for (const [, evs] of events) assert.equal(evs[0]!.lineage.kind, "swarm", "the member's own window key does not replace its swarm head");
+  const kids = childrenWithHooks("sw-20261207-a1b2c3", [], helperIndex("claude", events));
+  assert.deepEqual(kids.map((k) => ["sessionKey" in k ? k.sessionKey : "", k.kind, "label" in k ? k.label : ""]), [
+    ["claude/work/11111111-aaaa", "swarm", "member 1 of 2"],
+    ["claude/side/22222222-bbbb", "swarm", "member 2 of 2"],
+  ]);
+});

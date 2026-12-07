@@ -35,6 +35,13 @@ export interface Placement {
   /** Index into the members as given. */
   index: number;
   account: string | null;
+  /**
+   * How the account was found: the routing's pick (`best`); shared again because
+   * every account of the tool already carries a member (`shared`); or the routing
+   * would ask, and the swarm took its first candidate (`asked`, with `candidates`).
+   */
+  placed?: "best" | "shared" | "asked";
+  candidates?: string[];
   /** Why no account: the folder refuses starts, or no account of the tool is left. */
   error?: string;
 }
@@ -48,11 +55,13 @@ export function placeMembers(members: readonly SwarmMember[], resolve: Resolve):
   for (const { m, index } of order) {
     const taken = used.get(m.tool) ?? [];
     let r = resolve(m.tool, taken);
+    let shared = false;
     // Every account of the tool already carries a member — or the folder is pinned to one this
     // swarm already uses, which the routing reads as blocked once it is excluded: share again, best first.
     if (!r.name && !r.ask?.length && taken.length > 0) {
       r = resolve(m.tool, []);
       used.set(m.tool, []);
+      shared = true;
     }
     // Strategy "ask" names candidates instead of one: a swarm cannot ask per member, so it takes the first.
     const name = r.name ?? r.ask?.[0] ?? null;
@@ -61,7 +70,8 @@ export function placeMembers(members: readonly SwarmMember[], resolve: Resolve):
       continue;
     }
     used.set(m.tool, [...(used.get(m.tool) ?? []), name]);
-    out.push({ index, account: name });
+    const asked = !r.name && !!r.ask?.length;
+    out.push({ index, account: name, placed: asked ? "asked" : shared ? "shared" : "best", ...(asked ? { candidates: [...r.ask!] } : {}) });
   }
   return out.sort((a, b) => a.index - b.index);
 }

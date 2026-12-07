@@ -31,7 +31,7 @@ import { hasClaudeTranscript, resumeArgs } from "./view.js";
 import { ceilingHere, codexConfigMode, startModeArgs } from "../start-mode.js";
 import { settingsDefaultMode } from "../bridge/permission-mode.js";
 
-const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR] [--model M] [--effort E] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--remote-control] [--title T] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
+const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR] [--model M] [--effort E] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--remote-control] [--title T] [--parent-swarm ID [--parent-label T]] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
 
 const HOST_HELP = `usage: ${HOST_USAGE}
 
@@ -114,6 +114,13 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       } catch (e) {
         die((e as Error).message);
       }
+      // A swarm member names its swarm as its head (lineage contract, swarm roadmap 2.4); checked before anything is made.
+      let lineageEnv: Record<string, string> = {};
+      try {
+        lineageEnv = swarmLineageEnv(flags);
+      } catch (e) {
+        die((e as Error).message);
+      }
       // R1: Claude Remote Control when asked for this session or on for the account (off by default).
       // A first prompt (a swarm's task) goes last, as the tool's positional prompt.
       const first = typeof flags.prompt === "string" ? promptArgs(flags.prompt) : [];
@@ -140,7 +147,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       const cwd = made?.cwd ?? asked;
       let s;
       try {
-        s = host.start({ provider: providerId, account: profile, configDir: configDir(providerId, profile), cwd, bin, env: sessionAgentConfigEnv(providerId, profile), ...(args.length ? { args } : {}) }, selfCommand());
+        s = host.start({ provider: providerId, account: profile, configDir: configDir(providerId, profile), cwd, bin, env: { ...sessionAgentConfigEnv(providerId, profile), ...lineageEnv }, ...(args.length ? { args } : {}) }, selfCommand());
       } catch (e) {
         // Taken back only when the agent never ran in it and nothing is in it; otherwise it stays, and is named.
         if (made) {
@@ -270,4 +277,19 @@ async function confirm(question: string): Promise<boolean> {
   const answer: string = await new Promise((resolve) => rl.question(question, resolve));
   rl.close();
   return /^y(es)?$/i.test(answer.trim());
+}
+
+const SWARM_ID = /^sw-[0-9]{8}-[0-9a-f]{6}$/;
+
+/**
+ * `--parent-swarm ID [--parent-label TEXT]` → the lineage contract's variables
+ * (docs/lineage-contract.md): kind `swarm`, the swarm's id as the parent, so its
+ * members group under one head. Throws on a malformed id. Pure.
+ */
+export function swarmLineageEnv(flags: Record<string, string | boolean>): Record<string, string> {
+  const id = flags["parent-swarm"];
+  if (id === undefined) return {};
+  if (typeof id !== "string" || !SWARM_ID.test(id)) throw new Error("--parent-swarm takes a swarm id (sw-YYYYMMDD-xxxxxx)");
+  const label = typeof flags["parent-label"] === "string" ? flags["parent-label"].replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80) : "";
+  return { AGENT_SWITCH_PARENT_SESSION: id, AGENT_SWITCH_PARENT_KIND: "swarm", ...(label ? { AGENT_SWITCH_PARENT_LABEL: label } : {}) };
 }

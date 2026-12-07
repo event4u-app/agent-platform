@@ -231,7 +231,7 @@ export interface HookEventRecord {
   at: string; // ISO
 }
 
-export const LINEAGE_KINDS = ["subagent", "council", "arena", "court", "helper", "other", "continued_from"] as const;
+export const LINEAGE_KINDS = ["subagent", "council", "arena", "court", "helper", "swarm", "other", "continued_from"] as const;
 
 /** A positive integer pid from an env value, or undefined. */
 export function pidFrom(v: string | undefined): number | undefined {

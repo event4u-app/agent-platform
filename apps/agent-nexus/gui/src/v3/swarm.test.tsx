@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { NewSessionDialog, initialSwarmDraft, type NewSessionFacts, type NewSessionPlan } from "./dialogs.js";
-import { MAX_MEMBERS, SwarmsPage, swarmMembers, swarmOptions, swarmReady, type SwarmDraft } from "./swarm.js";
-import { SwarmsSlot } from "./adapter/swarms.js";
+import { MAX_MEMBERS, SwarmsPage, liveDot, swarmMembers, swarmOptions, swarmReady, type SwarmDraft } from "./swarm.js";
+import { SwarmsSlot, taskFromEvents } from "./adapter/swarms.js";
+import { setLangForTests } from "../i18n/index.js";
 import { leftItems } from "./frame.js";
 import { dispatchV3 } from "./adapter/actions.js";
-import { swarmMemberArg, type SwarmJson } from "../ipc.js";
+import { swarmMemberArg, type SwarmJson, type SwarmPlacementJson, type SwarmStatusJson } from "../ipc.js";
 import { shapeFor } from "../cli-allowlist-match.js";
 
 const isAllowed = (window: string, args: string[]) => shapeFor({ window, args }) !== undefined;
@@ -237,5 +238,182 @@ describe("stripe and action", () => {
     expect(startSwarm).toHaveBeenCalledWith({ folder: "/repo", worktree: true, prompt: "go", members: [{ tool: "claude", model: "opus", effort: "high" }] });
     expect(toast).toHaveBeenCalledWith({ tone: "alert", text: "1 agent did not start: no codex account to start on" });
     expect(refresh).toHaveBeenCalled();
+  });
+});
+
+describe("New swarm › placement before start (swarm roadmap 1.8)", () => {
+  const kinds: SwarmPlacementJson[] = [
+    { tool: "claude", model: "opus", effort: "high", account: "work", placed: "best" },
+    { tool: "claude", model: "opus", effort: "high", account: "work", placed: "shared" },
+    { tool: "codex", model: "gpt-5", effort: "high", account: "a", placed: "asked", candidates: ["a", "b"] },
+    { tool: "codex", model: "gpt-5", effort: "high", account: null, error: "no codex account to start on" },
+  ];
+
+  it("shows the dry-run per agent: best, shared, asked (first candidate taken) and one that would not start", async () => {
+    const place = vi.fn(() => Promise.resolve(kinds));
+    render(<NewSessionDialog initial={plan} facts={facts()} onStart={vi.fn()} onClose={vi.fn()} swarm={{ onStart: vi.fn(), place }} initialMode="swarm" />);
+    fireEvent.click(screen.getByRole("button", { name: "One Claude · Opus more" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Codex · GPT-5" }));
+    fireEvent.click(screen.getByRole("button", { name: "One Codex · GPT-5 more" }));
+    const list = await screen.findByRole("list", { name: "Where each agent would start" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows.map((r) => r.getAttribute("data-placed"))).toEqual(["best", "shared", "asked", "error"]);
+    expect(rows[0]!.textContent).toMatch(/Claude · Opus.*work.*routing's pick/);
+    expect(rows[1]!.textContent).toMatch(/shared — every Claude account already has an agent/);
+    expect(rows[2]!.textContent).toMatch(/Codex · GPT-5.*a.*routing would ask; first candidate taken \(a, b\)/);
+    expect(rows[3]!.textContent).toMatch(/would not start: no codex account to start on/);
+    // The last read is for the agents as picked now, in the dialog's folder, and it starts nothing.
+    expect(place).toHaveBeenLastCalledWith({
+      folder: "/repo",
+      members: [
+        { tool: "claude", model: "opus", effort: "high" },
+        { tool: "claude", model: "opus", effort: "high" },
+        { tool: "codex", model: "gpt-5", effort: "high" },
+        { tool: "codex", model: "gpt-5", effort: "high" },
+      ],
+    });
+  });
+
+  it("says so while reading and when the placement cannot be read; the start stays possible", async () => {
+    let fail: (e: Error) => void = () => {};
+    const place = vi.fn(() => new Promise<SwarmPlacementJson[]>((_, rej) => (fail = rej)));
+    const onSwarm = vi.fn();
+    render(<NewSessionDialog initial={plan} facts={facts()} onStart={vi.fn()} onClose={vi.fn()} swarm={{ onStart: onSwarm, place }} initialMode="swarm" />);
+    await screen.findByText("Reading where each agent would start…");
+    await waitFor(() => expect(place).toHaveBeenCalled());
+    await act(async () => fail(new Error("routing is broken")));
+    expect(screen.getByText("Where each agent starts could not be read: routing is broken")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "go" } });
+    fireEvent.click(screen.getByRole("button", { name: /Start swarm/ }));
+    expect(onSwarm).toHaveBeenCalledTimes(1);
+  });
+
+  it("in German", async () => {
+    setLangForTests("de");
+    try {
+      render(<NewSessionDialog initial={plan} facts={facts()} onStart={vi.fn()} onClose={vi.fn()} swarm={{ onStart: vi.fn(), place: () => Promise.resolve(kinds) }} initialMode="swarm" />);
+      const list = await screen.findByRole("list", { name: "Wo jeder Agent starten würde" });
+      const rows = within(list).getAllByRole("listitem");
+      expect(rows[2]!.textContent).toMatch(/die Kontozuordnung würde fragen; das erste mögliche Konto genommen \(a, b\)/);
+      expect(rows[3]!.textContent).toMatch(/würde nicht starten: no codex account to start on/);
+    } finally {
+      setLangForTests("en");
+    }
+  });
+});
+
+const status = (over: Partial<SwarmStatusJson> = {}): SwarmStatusJson => ({
+  id: "sw-20261202-abc123",
+  createdAt: "2026-12-02T10:00:00.000Z",
+  folder: "/repo",
+  worktree: true,
+  taskSha: "f".repeat(64),
+  textOnly: false,
+  endedAt: null,
+  members: [
+    { n: 1, tool: "claude", model: "opus", effort: "high", account: "work", key: "claude/work/1", cwd: "/repo.worktrees/claude-1", state: "needs-you", why: "timeline: an approval is open", change: "patch", label: null },
+    { n: 2, tool: "codex", model: "", effort: "", account: null, key: null, cwd: null, state: "gone", why: "never started", change: "unavailable", label: null },
+  ],
+  gate: { ready: false, waiting: [{ n: 1, state: "needs-you" }] },
+  modes: { council: "advisory", arena: "advisory", panel: "advisory" },
+  bundle: null,
+  ...over,
+});
+const schema2 = (over: Partial<SwarmJson> = {}): SwarmJson => {
+  const { prompt: _p, ...rest } = swarm(over);
+  return { ...rest, taskSha: "f".repeat(64) };
+};
+
+describe("Swarms page › member states (swarm roadmap 2.2)", () => {
+  it("each member shows its live state with the session list's dot, and why", () => {
+    const states = ["working", "needs-you", "done", "turn-failed", "gone"] as const;
+    const st = status({ members: states.map((state, i) => ({ ...status().members[0]!, n: i + 1, key: `claude/work/${i + 1}`, state, why: `why ${state}` })) });
+    const sw = schema2({ members: states.map((_, i) => ({ ...swarm().members[0]!, key: `claude/work/${i + 1}` })) });
+    render(<SwarmsPage swarms={[sw]} status={{ [sw.id]: st }} nowMs={0} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+    const card = document.querySelector(`[data-swarm="${sw.id}"]`) as HTMLElement;
+    const rows = Array.from(card.querySelectorAll("[data-member-state]"));
+    expect(rows.map((r) => r.getAttribute("data-member-state"))).toEqual([...states]);
+    // The same marks the session list draws for these states.
+    expect(rows.map((r) => r.querySelector("[data-shape]")!.getAttribute("data-shape"))).toEqual(["dot", "dot", "ring", "ring", "dot"]);
+    expect(states.map(liveDot)).toEqual(["working", "needs-you", "idle", "idle", "done"]);
+    expect(rows.map((r) => r.textContent)).toEqual([expect.stringMatching(/Working/), expect.stringMatching(/Needs you/), expect.stringMatching(/Done/), expect.stringMatching(/Turn failed/), expect.stringMatching(/Gone/)]);
+    expect(rows[3]!.querySelector("[title='why turn-failed']")).toBeTruthy();
+  });
+
+  it("a waiting member is a Needs-you item on the page; opening it opens its session", () => {
+    const open = vi.fn();
+    const sw = schema2();
+    render(<SwarmsPage swarms={[sw]} status={{ [sw.id]: status() }} tasks={{ [sw.id]: "Plan the cache" }} nowMs={0} open={open} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+    const needs = screen.getByRole("region", { name: "Needs you" });
+    const items = within(needs).getAllByRole("listitem");
+    expect(items).toHaveLength(1);
+    expect(items[0]!.textContent).toMatch(/Claude · opus.*Plan the cache.*an approval is open/);
+    fireEvent.click(within(needs).getByRole("button", { name: /Open/ }));
+    expect(open).toHaveBeenCalledWith("claude/work/1");
+  });
+
+  it("nothing waiting: no Needs-you section; without a status read the stored state stays", () => {
+    const sw = schema2();
+    render(<SwarmsPage swarms={[sw]} status={{ [sw.id]: status({ members: [{ ...status().members[0]!, state: "working" }] }) }} nowMs={0} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+    expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull();
+    cleanup();
+    render(<SwarmsPage swarms={[sw]} nowMs={0} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+    expect(screen.getByText(/^Started/)).toBeTruthy();
+  });
+
+  it("the task is shown only when it was read from a member's transcript", () => {
+    const sw = schema2();
+    const { rerender } = render(<SwarmsPage swarms={[sw]} nowMs={0} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+    expect(screen.queryByText("Plan the cache")).toBeNull();
+    rerender(<SwarmsPage swarms={[sw]} tasks={{ [sw.id]: "Plan the cache" }} nowMs={0} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+    expect(screen.getByText("Plan the cache")).toBeTruthy();
+  });
+
+  it("in German", () => {
+    setLangForTests("de");
+    try {
+      const sw = schema2();
+      render(<SwarmsPage swarms={[sw]} status={{ [sw.id]: status() }} nowMs={0} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+      expect(screen.getByRole("region", { name: "Braucht dich" })).toBeTruthy();
+      expect(document.querySelector("[data-swarm] [data-member-state='needs-you']")!.textContent).toMatch(/Braucht dich/);
+    } finally {
+      setLangForTests("en");
+    }
+  });
+});
+
+describe("Swarms slot › status and task (swarm roadmap 2.2, 1.1)", () => {
+  const sha = async (text: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))).map((b) => b.toString(16).padStart(2, "0")).join("");
+
+  it("taskFromEvents: the first user message whose sha is the swarm's; none → null", async () => {
+    const want = await sha("Plan the cache");
+    const events = [
+      { t: "message", id: "0", role: "user", text: "something else", images: 0 },
+      { t: "message", id: "1", role: "assistant", text: "Plan the cache", images: 0 },
+      { t: "message", id: "2", role: "user", text: "  Plan the cache\n", images: 0 },
+    ] as never;
+    expect(await taskFromEvents(events, want)).toBe("Plan the cache");
+    expect(await taskFromEvents(events, "0".repeat(64))).toBeNull();
+  });
+
+  it("reads each running swarm's status and its task from a member's transcript, never storing it", async () => {
+    const sw = { ...schema2(), taskSha: await sha("Plan the cache") };
+    const read = vi.fn(() => Promise.resolve({ hostable: true, swarms: [sw] }));
+    const readStatus = vi.fn(() => Promise.resolve(status()));
+    const timeline = vi.fn(() => Promise.resolve({ events: [{ t: "message", id: "1", role: "user", text: "Plan the cache", images: 0 }] as never }));
+    render(<SwarmsSlot onNew={vi.fn()} open={vi.fn()} exists={() => true} toast={vi.fn()} read={read} status={readStatus} timeline={timeline} evaluate={vi.fn()} remove={vi.fn()} />);
+    await screen.findByText("Plan the cache");
+    expect(readStatus).toHaveBeenCalledWith(sw.id);
+    expect(timeline).toHaveBeenCalledWith("claude/work/1");
+    expect(await screen.findByRole("region", { name: "Needs you" })).toBeTruthy();
+  });
+
+  it("an ended swarm or one with no started member is not asked for its status", async () => {
+    const read = vi.fn(() => Promise.resolve({ hostable: true, swarms: [schema2({ endedAt: "2026-12-02T12:00:00Z" }), schema2({ id: "sw-2", members: [swarm().members[1]!] })] }));
+    const readStatus = vi.fn(() => Promise.resolve(status()));
+    render(<SwarmsSlot onNew={vi.fn()} open={vi.fn()} exists={() => true} toast={vi.fn()} read={read} status={readStatus} timeline={vi.fn(() => Promise.resolve({ events: [] }))} evaluate={vi.fn()} remove={vi.fn()} />);
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    await act(async () => {});
+    expect(readStatus).not.toHaveBeenCalled();
   });
 });

@@ -172,6 +172,17 @@ describe("one idle minute, counted", () => {
     expect(await idleMinute(<SwarmsSlot onNew={vi.fn()} open={vi.fn()} exists={() => true} toast={vi.fn()} read={read} evaluate={vi.fn()} remove={vi.fn()} />)).toEqual({ swarms: 12 });
   });
 
+  // Swarm roadmap 2.2: a running swarm adds its `swarm status` read to the same tick, one
+  // process per running swarm. Its task is read from a member's transcript until found, at
+  // most 3 times per mount: here it is never found, so once on mount and twice in the minute.
+  it("swarms with one running swarm: its status in the same 5 s tick, its task tried at most 3 times", async () => {
+    const sw = { id: "sw-1", createdAt: "", folder: "/repo", worktree: true, taskSha: "f".repeat(64), members: [{ tool: "claude", model: "", effort: "", account: "w", state: "started", key: KEY }], evaluations: [] };
+    const read = async () => (count("swarms"), { hostable: true, swarms: [sw] }) as never;
+    const status = async () => (count("swarm-status"), { id: "sw-1", members: [], gate: { ready: false, waiting: [] }, modes: {} }) as never;
+    const timeline = async () => (count("timeline"), { events: [{ t: "message", id: "1", role: "user", text: "x", images: 0 }] }) as never;
+    expect(await idleMinute(<SwarmsSlot onNew={vi.fn()} open={vi.fn()} exists={() => true} toast={vi.fn()} read={read} status={status} timeline={timeline} evaluate={vi.fn()} remove={vi.fn()} />)).toEqual({ swarms: 12, "swarm-status": 12, timeline: 2 });
+  });
+
   it("board (BoardPage, only while it is open): every 3 s", async () => {
     const read = async () => (count("board"), { key: KEY, live: false, workflows: [], brackets: [], councils: [] }) as never;
     expect(await idleMinute(<BoardPage sessionKey={KEY} title="t" live={false} read={read} />)).toEqual({ board: 20 });

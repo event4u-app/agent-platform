@@ -33,6 +33,11 @@ const VALUE_FLAGS = new Set([
   "prompt",
   // `swarm start --members claude:opus@high,codex`: the tools and models of a swarm.
   "members",
+  // `host start --parent-swarm ID --parent-label TEXT`: a swarm member's head in the lineage contract (swarm 2.4).
+  "parent-swarm",
+  "parent-label",
+  // `swarm bundle --seed S`: the label shuffle's seed (swarm 3.2).
+  "seed",
   "text",
   "hosted",
   "browser",
