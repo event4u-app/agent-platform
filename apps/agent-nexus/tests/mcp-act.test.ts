@@ -402,6 +402,18 @@ test("finding 1: a start folder is judged where it really is: link/.. under the 
   // Not normalised: `deep/..` is `outside` on disk and `home` by name.
   const tricky = `${deep}${path.sep}..`;
   const s = server({ dirs });
+  if (process.platform === "win32") {
+    // Windows resolves `..` by name before it follows a junction, for the check and
+    // the spawn alike: `deep\..` IS the server's folder there, so the start is tier 2
+    // and runs in that folder, never outside.
+    ok(await s.call("session_start", { cwd: tricky, prompt: "x", idempotency_key: "dotdot" }));
+    assert.equal(s.f.headless.length, 1);
+    assert.equal(s.f.headless[0].cwd.toLowerCase(), fs.realpathSync.native(dirs.home).toLowerCase());
+    const { inScope } = await import("../src/link/door.js");
+    assert.equal(inScope(dirs.home, tricky), true);
+    assert.equal(inScope(dirs.outside, tricky), false);
+    return;
+  }
   refused(await s.call("session_start", { cwd: tricky, prompt: "x", idempotency_key: "dotdot" }), /tier 3/);
   const scoped = server({ dirs, door: { tier: 3, scope: dirs.home } });
   refused(await scoped.call("session_start", { cwd: tricky, account: "claude/home", prompt: "x", idempotency_key: "dotdot" }), /scope/);
