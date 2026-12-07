@@ -46,6 +46,8 @@ export type ProvidersConfig = Record<ProviderId, ProviderSurfaces>;
 export interface ProviderStatus extends ProviderSurfaces {
   installed: boolean;
   binaryPath?: string | null;
+  /** What the provider can do (provider-capabilities.ts); absent from a CLI before the record. */
+  capabilities?: unknown;
 }
 export type ProvidersStatus = Record<ProviderId, ProviderStatus>;
 
@@ -54,13 +56,13 @@ export interface ProfileRow {
   name: string;
   identity: string | null;
   label: ProfileLabel | null;
-  /** Colour picked with `agent-nexus color`; absent from older CLIs. */
+  /** Colour picked with `agent-nexus color` (when absent: older-cli.ts). */
   color?: string | null;
-  /** `agent-nexus disable`; absent from older CLIs. */
+  /** `agent-nexus disable` (when absent: older-cli.ts). */
   disabled?: boolean;
   active: boolean;
   liveSessions: number;
-  /** Claude only: the profile's own agent-config root, null = the shared one; absent from older CLIs. */
+  /** Claude only: the profile's own agent-config root, null = the shared one (when absent: older-cli.ts). */
   agentConfigRoot?: string | null;
   /** The account the stored login belongs to when it is not the pinned one (no rebind); absent otherwise. */
   runsAs?: string;
@@ -105,7 +107,7 @@ export interface SessionRow {
   runtime?: SessionRuntime;
   /** Codex: the hosted window this rollout belongs to, when the engine matched one. */
   hostKey?: string;
-  /** Who started it: a chat, terminal or pty Agent Nexus started, a hosted window, or found on disk. Absent from an older CLI. */
+  /** Who started it: a chat, terminal or pty Agent Nexus started, a hosted window, or found on disk (when absent: older-cli.ts). */
   origin?: "as-chat" | "as-terminal" | "as-pty" | "as-hosted" | "external";
   /** Derived from the launch record and live evidence; present only for a session Agent Nexus started. */
   status?: "live" | "unknown" | "paused" | "interrupted" | "failed" | "ended";
@@ -165,9 +167,9 @@ export interface SessionGit {
   upstream: string | null;
   remote: string | null;
   worktree: boolean;
-  /** The main checkout's root, shared by every worktree; absent from an older CLI. */
+  /** The main checkout's root, shared by every worktree (when absent: older-cli.ts). */
   repoRoot?: string;
-  /** The upstream remote's default branch (its HEAD), when it tracks one; absent from an older CLI. */
+  /** The upstream remote's default branch (its HEAD), when it tracks one (when absent: older-cli.ts). */
   defaultBranch?: string | null;
   cwd: string;
   cwdSource: "hook" | "process" | "transcript";

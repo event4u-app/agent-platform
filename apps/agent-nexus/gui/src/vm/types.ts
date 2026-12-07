@@ -5,6 +5,8 @@
  * reports it. Unknown is `null`, never `0`.
  */
 
+import type { ProviderCapabilities } from "../provider-capabilities.js";
+
 /** Tools the redesign knows. `gemini` has no backend yet (ProviderId lacks it). */
 export type Tool = "claude" | "codex" | "gemini" | "antigravity";
 
@@ -75,7 +77,7 @@ export interface Account {
   /** Near-limit threshold the meters tick at: the protection threshold, or the
    *  CLI default (98) when protection was not read. */
   threshold: number;
-  /** null = protection not read (older CLI / failed readout). */
+  /** null = protection not read (a CLI without it, older-cli.ts, or a failed readout). */
   protection: Protection | null;
   auth: AuthHealth | null;
   surfaces: string[];
@@ -261,6 +263,8 @@ export interface Provider {
   /** null = the provider has no desktop app surface. */
   gui: boolean | null;
   planned?: boolean;
+  /** What it can do, as the CLI states it (provider-capabilities.ts); absent: read as `capsFromStatus` without a row. */
+  capabilities?: ProviderCapabilities;
 }
 
 export interface Pool {

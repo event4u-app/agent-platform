@@ -21,6 +21,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { PROVIDER_CAPABILITIES, type ProviderCapabilities } from "./protocol/provider-capabilities.js";
+
 export type ProviderId = "claude" | "codex" | "antigravity";
 export const PROVIDER_IDS: readonly ProviderId[] = ["claude", "codex", "antigravity"];
 
@@ -69,6 +71,8 @@ export interface Provider {
    * become a refusal.
    */
   readonly hasLiveSessionSignal: boolean;
+  /** What its sessions and accounts support; `usage` and `liveSessions` equal the two flags above. */
+  readonly capabilities: ProviderCapabilities;
 }
 
 function readJson(p: string): any | null {
@@ -123,6 +127,7 @@ const claude: Provider = {
   importFiles: [],
   hasUsageReadout: true,
   hasLiveSessionSignal: true,
+  capabilities: PROVIDER_CAPABILITIES.claude,
 };
 
 const codex: Provider = {
@@ -142,6 +147,7 @@ const codex: Provider = {
   importFiles: ["auth.json"],
   hasUsageReadout: true, // live via wham/usage (ChatGPT backend)
   hasLiveSessionSignal: false, // rollouts are date-partitioned; no live-pid marker
+  capabilities: PROVIDER_CAPABILITIES.codex,
 };
 
 const antigravity: Provider = {
@@ -176,6 +182,7 @@ const antigravity: Provider = {
   importFiles: [],
   hasUsageReadout: false,
   hasLiveSessionSignal: false,
+  capabilities: PROVIDER_CAPABILITIES.antigravity,
 };
 
 const PROVIDERS: Record<ProviderId, Provider> = { claude, codex, antigravity };

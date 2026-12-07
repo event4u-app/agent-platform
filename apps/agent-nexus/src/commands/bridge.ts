@@ -20,6 +20,8 @@ import { ClaudeBridge, PERMISSION_MODES, type BridgeCommand, type BridgeOutput, 
 import { AppServer, CodexBridge } from "../bridge/codex-bridge.js";
 import { AcpBridge, spawnAcp } from "../bridge/acp-bridge.js";
 import { findAcpSession, parseAcpKey, recordAcpSession } from "../acp-sessions.js";
+import { recordAcpUnknown } from "../acp-unknown.js";
+import { recordAcpCapabilities } from "../acp-capabilities.js";
 import { agentSearchPath } from "../agent-path.js";
 import { CLASS_LABEL, findAgent, type Agent } from "../agents.js";
 import { cleanStaging, MAX_ATTACHMENT_BYTES, sniffImage, stagingDir } from "../bridge/attachments.js";
@@ -346,6 +348,8 @@ async function cmdAcpBridge(arg: string | undefined, flags: Record<string, strin
         pendingNow = items.map((i) => ({ ...i, since: prev.get(i.id) ?? since }));
         writePending(ROOT, { key, pid: process.pid, items: pendingNow });
       },
+      onUnknown: (counts) => recordAcpUnknown(t.agent.id, counts),
+      onCapabilities: (caps) => recordAcpCapabilities(t.agent.id, caps),
     });
     send = (c) => b.command(c);
     openNow = () => b.openApprovals;

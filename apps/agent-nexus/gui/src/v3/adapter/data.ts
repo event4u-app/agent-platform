@@ -29,6 +29,7 @@ import { type RememberedStart } from "../../settings-store.js";
 import { answeredElsewhere, cliAccount, requestKind } from "../../vm/switch-requests.js";
 import { parsePr, type HistoryRow, type PrFacts } from "./feeds.js";
 import type { V3Feeds } from "./useFeeds.js";
+import { capabilitiesOf, type ProviderCapabilities } from "../../provider-capabilities.js";
 
 export interface AdapterEnv {
   now: number;
@@ -337,12 +338,12 @@ export function worktreeOf(r: SessionRow | undefined): (agentId: string) => stri
  *  outside the attached terminal view, which closing its tab already does;
  *  End and Compact reach only sessions Agent Nexus hosts; Take over only a
  *  session in the user's own terminal, and only with tmux (`host adopt`). Pure. */
-export function menuFor(row: SessionRow | undefined, hosted: boolean, hosting: "persistent" | "ephemeral"): SessionMenuItem[] {
+export function menuFor(row: SessionRow | undefined, hosted: boolean, hosting: "persistent" | "ephemeral", caps: (provider: string) => ProviderCapabilities = capabilitiesOf([])): SessionMenuItem[] {
   return SESSION_MENU.filter((item) => {
     if (item === "Detach") return false;
     if (item === "End…" || item === "Compact") return hosted;
     if (item === "Take over here…") return canTakeOver(row, hosted, hosting);
-    if (item === "Hand off…" || item === "Move to another account…") return !!row && row.provider !== "antigravity";
+    if (item === "Hand off…" || item === "Move to another account…") return !!row && caps(row.provider).move;
     return true;
   });
 }
@@ -441,8 +442,8 @@ export function folderGitState(folder: string, rows: readonly SessionRow[]): str
   return `${here.branch ?? "detached"} · ${changed}`;
 }
 
-/** The session a CI item is about: the one it names, or — from an older CLI that
- *  named the item by a session key — that key. Never another session found on the
+/** The session a CI item is about: the one it names, or — from a CLI that named
+ *  the item by a session key (older-cli.ts) — that key. Never another session found on the
  *  same PR: a fix sent there would go to work the user did not pick. Pure. */
 export function ciSession(n: { subject: string; session?: string }, byKey: ReadonlyMap<string, SessionRow>): SessionRow | undefined {
   return byKey.get(n.session ?? n.subject);
@@ -531,6 +532,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
   const now = env.now;
   // One row per account, whatever the reads returned (a reload racing a poll can repeat one).
   const vm: ViewModel = { ...vmIn, accounts: [...new Map(vmIn.accounts.map((a) => [a.id, a])).values()] };
+  const capsOf = capabilitiesOf(vm.providers);
   // A Codex rollout the engine matched to a live hosted window takes that window's key, so
   // the window's actions (end, compact, its terminal) reach it and it is listed once.
   const liveHost = new Map((feeds.host?.hosted ?? []).filter((h) => h.alive && h.sessionId).map((h) => [h.key, h]));
@@ -891,7 +893,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
       const n = r ? nextStep(r, waitingIn.has(key) && focusOk(r, key)) : null;
       return n && { text: n.text, action: n.prompt ? promptAction(canType(key)) : n.action };
     },
-    menu: (key) => menuFor(byKey.get(key), hosted.has(key), feeds.host?.mode ?? "ephemeral"),
+    menu: (key) => menuFor(byKey.get(key), hosted.has(key), feeds.host?.mode ?? "ephemeral", capsOf),
     // v3.1: "Commit…" opens the Review page, where staged changes are committed.
     commitAvailable: true,
   };
