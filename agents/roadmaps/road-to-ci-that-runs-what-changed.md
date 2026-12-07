@@ -87,7 +87,7 @@ check everything everywhere, so a narrowed PR is never the last word.
 - [ ] **3.1 Package unit tests in CI (F6):** run `pnpm test` of each
   `packages/*` project in the product job that carries it, selected by the
   edges from 1.2.
-- [ ] **3.2 agent-config's macOS shards (F7):** the narrowing already existed
+- [x] **3.2 agent-config's macOS shards (F7):** the narrowing already existed
   (`platform-scope` job, `src/scripts/ci_platform_scope.ts`), but has been dead
   since 2026-12-01: the job runs the script on plain node, which cannot resolve
   its new `./_lib/git_env.js` import, so it crashed (`ERR_MODULE_NOT_FOUND`) and
@@ -95,7 +95,7 @@ check everything everywhere, so a narrowed PR is never the last word.
   (PR #44's "Platform scope" job). Fixed in `event4u-app/agent-config` #3082 with
   a test over every plain-node workflow script's imports; arrives here by
   catch-up.
-- [ ] **3.4 agent-config's "Sync + Generate Tools Consistency" is red on
+- [x] **3.4 agent-config's "Sync + Generate Tools Consistency" is red on
   main:** the 104 cross-pack links in its log are a warning at baseline; the
   red step is `lint_canonical_terms`, whose baseline had not moved for 57 days
   (limit 56) — nightly run 47810571570, PR #44's run 47847945451. AC reaffirmed
