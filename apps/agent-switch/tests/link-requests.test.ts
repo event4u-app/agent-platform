@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { RequestStore, type RaiseInput } from "../src/link/requests.js";
+import { EXECUTING_STALE_MS, RequestStore, type RaiseInput } from "../src/link/requests.js";
 
 const T0 = Date.parse("2026-11-05T12:00:00Z");
 const MIN = 60_000;
@@ -239,4 +239,99 @@ test("a cycle declined under its old id stays declined; the next poll opens noth
   assert.equal(r.created, false);
   assert.equal(r.request.state, "declined");
   assert.equal(s.list().filter((x) => x.state === "open").length, 0);
+});
+
+test("claimDecided: the deciding tool records its approval and claims the move in one write, only while open", () => {
+  const now = { t: T0 };
+  const { dir, s } = store(now);
+  const { request } = s.raise(raise());
+  // The app moves to an account it picked, which need not be a candidate.
+  const c = s.claimDecided(request.id, { kind: "approve", target: "claude/other", how: "now", by: "as-gui" });
+  assert.equal(c.applied, true);
+  assert.equal(c.request.state, "executing");
+  assert.equal(c.request.decision?.by, "as-gui");
+  assert.equal(c.request.decision?.target, "claude/other");
+  assert.equal(c.request.claimedAt, new Date(T0).toISOString());
+  // agent-config answering afterwards changes nothing; the daemon cannot claim it.
+  const other = new RequestStore(dir, () => now.t);
+  assert.equal(other.decide(request.id, { kind: "decline", by: "ac:claude" }).applied, false);
+  assert.equal(other.claim(request.id), null);
+  const done = s.finish(request.id, { ok: true, detail: "rebound in the app" });
+  assert.equal(done?.state, "done");
+  assert.equal(done?.outcome?.detail, "rebound in the app");
+});
+
+test("claimDecided on a request agent-config already approved is not applied and returns that approval", () => {
+  const now = { t: T0 };
+  const { dir, s } = store(now);
+  const { request } = s.raise(raise());
+  new RequestStore(dir, () => now.t).decide(request.id, { kind: "approve", target: "claude/home", how: "after-turn", by: "ac:claude" });
+  const c = s.claimDecided(request.id, { kind: "approve", target: "claude/home", how: "now", by: "as-gui" });
+  assert.equal(c.applied, false);
+  assert.equal(c.request.state, "approved");
+  assert.equal(c.request.decision?.by, "ac:claude");
+});
+
+test("finish with a claimer closes only a move that claimer claimed through claimDecided", () => {
+  const now = { t: T0 };
+  const { s } = store(now);
+  const a = s.raise(raise({ account: "claude/a", session: null }));
+  const b = s.raise(raise({ account: "claude/b", session: null }));
+  s.claimDecided(a.request.id, { kind: "approve", target: "claude/home", how: "now", by: "as-gui" });
+  assert.equal(s.get(a.request.id)?.claimedBy, "as-gui");
+  assert.equal(s.finish(a.request.id, { ok: true, detail: "x", by: "as-cli" }), null, "another claimer");
+  assert.equal(s.get(a.request.id)?.state, "executing");
+  assert.equal(s.finish(a.request.id, { ok: true, detail: "moved", by: "as-gui" })?.state, "done");
+  // The daemon's own claim after an approval: nobody else may report its outcome.
+  s.decide(b.request.id, { kind: "approve", target: "claude/home", how: "now", by: "ac:claude" });
+  s.claim(b.request.id);
+  assert.equal(s.get(b.request.id)?.claimedBy, undefined);
+  assert.equal(s.finish(b.request.id, { ok: true, detail: "x", by: "ac:claude" }), null, "a daemon claim");
+  assert.equal(s.finish(b.request.id, { ok: false, detail: "the daemon's own report" })?.state, "failed", "the daemon still finishes it");
+});
+
+test("finish is refused (null) unless the request is executing", () => {
+  const now = { t: T0 };
+  const { s } = store(now);
+  const { request } = s.raise(raise());
+  assert.equal(s.finish(request.id, { ok: true, detail: "x" }), null, "open");
+  s.decide(request.id, { kind: "approve", target: "claude/home", how: "now", by: "as-gui" });
+  assert.equal(s.finish(request.id, { ok: true, detail: "x" }), null, "approved");
+  assert.equal(s.get(request.id)?.state, "approved");
+});
+
+test("an executing request whose claim is older than the bound settles to failed when read, so a crash never leaves it stuck", () => {
+  const now = { t: T0 };
+  const { dir, s } = store(now);
+  const a = s.raise(raise({ account: "claude/a", session: null }));
+  const b = s.raise(raise({ account: "claude/b", session: null }));
+  s.claimDecided(a.request.id, { kind: "approve", target: "claude/home", how: "now", by: "as-gui" });
+  s.decide(b.request.id, { kind: "approve", target: "claude/home", how: "now", by: "ac:claude" });
+  s.claim(b.request.id); // the daemon's claim, never finished
+  now.t = T0 + EXECUTING_STALE_MS - 1;
+  assert.equal(s.get(a.request.id)?.state, "executing", "still within the bound");
+  now.t = T0 + EXECUTING_STALE_MS + 1;
+  assert.equal(s.peek(a.request.id)?.state, "failed", "a pure read settles in the answer");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, `${a.request.id}.json`), "utf8")).state, "executing", "…and writes nothing");
+  for (const r of s.list()) {
+    assert.equal(r.state, "failed");
+    assert.match(r.outcome?.detail ?? "", /did not report back/);
+    assert.equal(r.outcome?.ok, false);
+  }
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, `${a.request.id}.json`), "utf8")).state, "failed", "written back");
+  assert.equal(s.finish(a.request.id, { ok: true, detail: "late" }), null, "a late report does not reopen it");
+  now.t = T0 + 8 * 24 * 60 * MIN;
+  assert.equal(s.prune(), 2, "a settled request is pruned like any finished one");
+});
+
+test("an executing request written before claims were stamped is timed from its decision", () => {
+  const now = { t: T0 };
+  const { dir, s } = store(now);
+  const { request } = s.raise(raise());
+  s.decide(request.id, { kind: "approve", target: "claude/home", how: "now", by: "as-gui" });
+  const f = path.join(dir, `${request.id}.json`);
+  const old = JSON.parse(fs.readFileSync(f, "utf8"));
+  fs.writeFileSync(f, JSON.stringify({ ...old, state: "executing" }));
+  now.t = T0 + EXECUTING_STALE_MS + 1;
+  assert.equal(s.get(request.id)?.state, "failed");
 });

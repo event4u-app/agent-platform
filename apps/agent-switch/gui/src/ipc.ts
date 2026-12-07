@@ -872,6 +872,22 @@ export async function decideSwitchRequest(
   await runCli(args);
 }
 
+/** Approve and take the move for the app in one write (`switch decide … --claim`).
+ *  `applied: false`: the request was already answered (agent-config, the CLI) —
+ *  the app must not move anything, the returned request says who decided. */
+export async function claimSwitchRequest(
+  id: string,
+  opts: { to: string; how: "after-turn" | "now" | "handoff" },
+): Promise<{ applied: boolean; request: SwitchRequestRow }> {
+  const out = JSON.parse(await runCli(["switch", "decide", id, "approve", "--by", "as-gui", "--to", opts.to, "--how", opts.how, "--claim", "--json"]));
+  return { applied: out?.applied === true, request: out?.request as SwitchRequestRow };
+}
+
+/** Close a request the app claimed with how its move ended (`switch finish`). */
+export async function finishSwitchRequest(id: string, ok: boolean, detail: string): Promise<void> {
+  await runCli(["switch", "finish", id, ok ? "--ok" : "--failed", "--by", "as-gui", "--detail", detail]);
+}
+
 /** "Let agent-config connect" — `agent-switch link` (default on). */
 export async function getLinkAutoConnect(): Promise<boolean> {
   const { enabled } = JSON.parse(await runCli(["link", "status", "--json"]));

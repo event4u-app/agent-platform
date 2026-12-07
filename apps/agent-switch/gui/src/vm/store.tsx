@@ -31,10 +31,16 @@ export interface ConfirmRequest {
   onConfirm: () => void;
 }
 
+/** How a terminal command ended: its exit code, a pty that never started, or
+ *  the person closing the sheet while it still ran. */
+export type TerminalEnd = { kind: "exit"; code: number | null } | { kind: "error"; message: string } | { kind: "closed" };
+
 export interface TerminalRun {
   args: string[];
   title: string;
   kicker?: string;
+  /** Called once, when the command ends (see {@link TerminalEnd}). */
+  onDone?: (end: TerminalEnd) => void;
 }
 
 /** Where an account flyout opens: the top, or the section a menu entry named. */
