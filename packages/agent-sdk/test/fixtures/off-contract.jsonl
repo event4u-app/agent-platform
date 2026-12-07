@@ -1,0 +1,26 @@
+{"bridge":"ready"
+not json at all
+[]
+"a string"
+null
+{"v":2,"bridge":"exit","code":0}
+{"v":"1","bridge":"exit","code":0}
+{"v":1,"bridge":"exit","code":0}
+{"bridge":"exit","code":0,"event":{"t":"thinking","id":"a"}}
+{"hello":"there"}
+{"bridge":"heartbeat","at":"2026-12-05T10:00:00Z"}
+{"bridge":7}
+{"bridge":"error"}
+{"bridge":"queued","count":-1}
+{"bridge":"ready","key":"claude/work/s1","mode":"default","pid":4242}
+{"event":{"t":"message","id":"m","role":"user","text":"hi","images":0,"extra":1}}
+{"event":{"t":"thinking","id":"a"},"seq":3}
+{"event":{"t":"tool.progress","id":"t1","pct":40}}
+{"event":{"t":"turn","id":"u","at":null,"input":{"mode":"typed","seen":true}}}
+{"event":{"t":"diff","toolId":"t","path":"p","added":1,"removed":0,"hunks":[{"oldStart":0,"newStart":1,"lines":["hello"]}]}}
+{"event":{"t":"approval.resolved","id":"r","decision":"maybe"}}
+{"event":null}
+{"event":{"id":"no-t"}}
+{"event":{"t":"message","id":"m","role":"user","text":"hi","images":0,"extra":1,"images2":"x"},"seq":1}
+{"event":{"t":"message","id":"m","role":"robot","text":"hi","images":0,"extra":1}}
+{"event":{"t":"question.resolved","id":"q","answers":null}}

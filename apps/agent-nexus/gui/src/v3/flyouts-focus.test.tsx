@@ -54,6 +54,23 @@ const approval = { id: "a", kind: "approval" as const, subject: "claude/work/s1"
 const signin = { id: "b", kind: "signin" as const, subject: "claude/home", who: "home", what: "signed out", verb: "Sign in", since, version: "1" };
 const inNeeds = () => active()?.closest('[aria-label="Needs you"]') ?? null;
 
+describe("an MCP proposal in the window (road-to-one-session-behind-every-door 7.5)", () => {
+  const proposal = { id: "p", kind: "proposal" as const, subject: "0123456789abcdef", who: "other-setup", what: "proposes a message", verb: "Decide", since, version: "0123456789abcdef", origin: "mcp" as const, client: "other-setup", proposal: { id: "0123456789abcdef", kind: "message" as const, session: "claude/work/s1", text: "Run lint" } };
+
+  it("⌘J brings it forward with Accept and Decline; a click answers it, ↵ never does", () => {
+    const { act, typed } = mount({ needs: [proposal] });
+    screen.getByLabelText("Terminal input").focus();
+    key("j", { metaKey: true });
+    const row = inNeeds();
+    expect(row).not.toBeNull();
+    key("Enter");
+    expect(act.mock.calls.map(([a]) => a.type)).not.toContain("need-decide");
+    fireEvent.click(within(row as HTMLElement).getByRole("button", { name: "Decline" }));
+    expect(act).toHaveBeenCalledWith({ type: "need-decide", item: proposal, decision: "decline" });
+    expect(typed).toEqual([]);
+  });
+});
+
 describe("⌘J from a focused terminal (8.6)", () => {
   it("moves focus to the item, so L defers it and never reaches the terminal", () => {
     const { act, typed } = mount({ needs: [approval, signin] });

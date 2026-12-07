@@ -181,3 +181,9 @@ test("a session id that reads as a flag is refused, never passed to takeover", (
   assert.equal(p.argv, null);
   assert.match(p.error ?? "", /session id/);
 });
+
+test("a hosted Codex named by its rollout key moves in the window that runs it, never a second process", () => {
+  const win = ctx({ hosted: () => false, window: (k) => (k === "codex/one/sid-2" ? "codex/one/host-9" : null) });
+  const a = setup("codex/one", "codex/one/sid-2", { ...codexX, target: "codex/two", how: ["now", "after-turn", "handoff"] });
+  assert.deepEqual(planMove(approve(a.s, a.id, "codex/two", "now"), win).argv, ["takeover", "sid-2", "--to", "two", "--provider", "codex", "--in-place", "--hosted", "codex/one/host-9", "--prompt", CONT]);
+});

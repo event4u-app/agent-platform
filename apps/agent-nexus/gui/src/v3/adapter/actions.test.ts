@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-import type { PrConfirmJson, PrPlanJson } from "../../ipc.js";
+import type { PrConfirmJson, PrPlanJson, ProposalReceipt } from "../../ipc.js";
 import type { SessionRow } from "../../transforms.js";
 import { emptyViewModel } from "../../vm/load.js";
 import type { NeedItem } from "../needs.js";
@@ -25,6 +25,7 @@ function deps(needs: NeedItem[] = [need({ id: "n1" }), need({ id: "n2", kind: "l
     needsLater: vi.fn(async () => {}),
     needsSeen: vi.fn(async () => {}),
     needsAnswer: vi.fn(async () => {}),
+    needsDecide: vi.fn(async (_id: string, _decision: "accept" | "decline"): Promise<ProposalReceipt> => ({ state: "declined" })),
     hostStart: vi.fn(async () => {}),
     startInTerminal: vi.fn(async () => {}),
     hostEnd: vi.fn(async () => {}),
@@ -907,5 +908,61 @@ describe("a paused session is dismissed by its launch id (road-to-sessions-that-
     await dispatchV3({ type: "launch", op: "dismiss", id: "l_abc123" }, d);
     expect(d.ipc.dismissLaunch).toHaveBeenCalledWith("l_abc123");
     expect(d.refresh).toHaveBeenCalled();
+  });
+});
+
+describe("an MCP proposal answered from Needs you (road-to-one-session-behind-every-door 7.5)", () => {
+  const ID = "0123456789abcdef";
+  const start = need({ id: "p", kind: "proposal", subject: ID, verb: "Decide", origin: "mcp", client: "other-setup", proposal: { id: ID, kind: "start", cwd: "/r", account: null, text: "go" } });
+  const message = need({ id: "m", kind: "proposal", subject: ID, verb: "Decide", origin: "mcp", client: "other-setup", proposal: { id: ID, kind: "message", session: "claude/work/a", text: "Run lint" } });
+
+  it("Accept runs `needs accept` with the proposal id, says the session started and refreshes", async () => {
+    const d = deps();
+    d.ipc.needsDecide.mockResolvedValueOnce({ state: "accepted", outcome: { ok: true, detail: "started hosted", session: "claude/work/new" } });
+    await dispatchV3({ type: "need-decide", item: start, decision: "accept" }, d);
+    expect(d.ipc.needsDecide).toHaveBeenCalledWith(ID, "accept");
+    expect(d.toast).toHaveBeenCalledWith({ tone: "ok", text: "Accepted: the session started (claude/work/new)" });
+    expect(d.refresh).toHaveBeenCalled();
+  });
+
+  it("an accepted message says it was sent; one that did not run says why", async () => {
+    const d = deps();
+    d.ipc.needsDecide.mockResolvedValueOnce({ state: "accepted", outcome: { ok: true, detail: "delivered" } });
+    await dispatchV3({ type: "need-decide", item: message, decision: "accept" }, d);
+    d.ipc.needsDecide.mockResolvedValueOnce({ state: "accepted", outcome: { ok: false, detail: "hosting needs tmux" } });
+    await dispatchV3({ type: "need-decide", item: start, decision: "accept" }, d);
+    expect(d.toast.mock.calls.map((c) => c[0])).toEqual([
+      { tone: "ok", text: "Accepted: the message was sent" },
+      { tone: "alert", text: "Accepted, but it did not run: hosting needs tmux" },
+    ]);
+  });
+
+  it("Decline runs `needs decline`; declined, expired and already-decided each say so", async () => {
+    const d = deps();
+    await dispatchV3({ type: "need-decide", item: start, decision: "decline" }, d);
+    expect(d.ipc.needsDecide).toHaveBeenCalledWith(ID, "decline");
+    d.ipc.needsDecide.mockResolvedValueOnce({ state: "expired" });
+    await dispatchV3({ type: "need-decide", item: start, decision: "accept" }, d);
+    d.ipc.needsDecide.mockResolvedValueOnce({ state: "accepted", outcome: { ok: true, detail: "started hosted" } });
+    await dispatchV3({ type: "need-decide", item: start, decision: "decline" }, d);
+    d.ipc.needsDecide.mockResolvedValueOnce({ state: "declined" });
+    await dispatchV3({ type: "need-decide", item: start, decision: "accept" }, d);
+    expect(d.toast.mock.calls.map((c) => c[0])).toEqual([
+      { tone: "info", text: "Declined: nothing was started or sent" },
+      { tone: "info", text: "This proposal expired: nothing was started or sent" },
+      { tone: "info", text: "Already accepted elsewhere; nothing changed" },
+      { tone: "info", text: "Already declined elsewhere; nothing changed" },
+    ]);
+    expect(d.refresh).toHaveBeenCalledTimes(4);
+  });
+
+  it("an error says it and still refreshes the queue; an item that is not a proposal runs nothing", async () => {
+    const d = deps();
+    d.ipc.needsDecide.mockRejectedValueOnce(new Error("no proposal 0123456789abcdef"));
+    await dispatchV3({ type: "need-decide", item: start, decision: "accept" }, d);
+    expect(d.toast).toHaveBeenCalledWith({ tone: "alert", text: "Could not answer the proposal: no proposal 0123456789abcdef" });
+    expect(d.refresh).toHaveBeenCalledOnce();
+    await dispatchV3({ type: "need-decide", item: need({ kind: "approval" }), decision: "accept" }, d);
+    expect(d.ipc.needsDecide).toHaveBeenCalledOnce();
   });
 });

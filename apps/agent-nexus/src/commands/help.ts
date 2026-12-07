@@ -22,10 +22,12 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus use [--provider P] <name>       set the active profile for a provider
   agent-nexus deactivate [--provider P]       clear the active profile for a provider
   agent-nexus run [--provider P] [name] [--cwd DIR] [--model M] [--effort E] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--tmux] [--new-window] [..]  launch the provider's CLI (no name = the account a plain start picks for the folder; --worktree = in a tree of its own, <repo>/.worktrees/<name> on branch worktree-<name>, from the remote's default branch fetched (fresh, the default) or this HEAD (here); neither = the repository's worktree-default for a new session, never for a resume; --no-worktree = in the folder itself; --tmux = managed tmux session, POSIX; --new-window = in a new window of the terminal set with open-terminal)
+  agent-nexus run -p <prompt|-> [name] [-c | -r <session>] [--output-format text|json|stream-json] [--idempotency-key K] [--cwd DIR] [--model M] [--effort E] [--force]   one headless turn on Claude or Codex (--provider codex); - reads the prompt from stdin; text = the answer only, json = one result object, stream-json = session contract lines; -r continues that session (no picker), -c the newest at the keyboard only; approvals are denied and reported; exit 0 done, 1 error, 4 approval denied, 86 refused (guard, used idempotency key, session held elsewhere)
+  agent-nexus run -c|-r [<session>] [--cwd DIR] [--model M] [--effort E] [--tmux] [--force] [-- ..]   continue a session of this folder on its own account and tool: -c the newest (at the keyboard only), -r a numbered picker or the session named; already hosted = joins it; open in the app's chat window = refused, naming it
   agent-nexus host start [profile] [--provider P] [--cwd DIR] [--model M] [--effort E] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--remote-control] [--title T] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] | respawn <session> [--model M] [--effort E] | end <session> [--yes]   sessions hosted by Agent Nexus that keep running when the window closes (needs tmux; host --help for details)
   agent-nexus view <session> chat|terminal [--json]   switch a hosted session between its terminal and the chat view, between turns
   agent-nexus bridge <session> [--mode inherit|default|acceptEdits|plan|auto] [--model M] | bridge --new [profile] --cwd DIR [--worktree [--base fresh|here] [--name N] | --no-worktree]   the chat view's JSON connection to one session (stdin commands, stdout events)
-  agent-nexus needs [--json] | needs later <id> | needs seen | needs allow|deny <session> <approval>   everything waiting for you, most urgent first
+  agent-nexus needs [--json] | needs later <id> | needs seen | needs accept|decline <proposal> | needs allow|deny <session> <approval>   everything waiting for you, most urgent first
   agent-nexus timeline <session> [--subagent ID] [--json] [--limit N] [--before N] [--from N]   a session's history as events (prompts, answers, tool calls, edits); a page is N drawn rows, bookkeeping lines only counted; --image ID [--index N] prints one image of a user message as {mediaType, data}
   agent-nexus workflows <session> [--json] [--live] [--line RUN/LINE] [--council RUN --say TEXT|--pause|--resume|--stop] [--arena RUN --name TEXT|--decision TEXT]   what a session orchestrates: its Workflow runs, agent-config arenas (brackets) and councils; --council speaks at a live council table; --arena names a run or its decision
   agent-nexus arena name|decide <run> <text> [--cwd DIR] [--force]   name an arena run, or the decision it reached, as the agent running it (a name the user set stays unless --force)
@@ -53,7 +55,9 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus current [--provider P]          show the active profile(s)
   agent-nexus whoami [--provider P] [name]    show a profile's account identity
   agent-nexus dir [--provider P] [--guard] [--json] [--plain] [--exclude a,b]   resolve profile for CWD (rule > balanced pick > active); --json adds why
-  agent-nexus continue <provider/account/session> [--text "…"]   type one message into a session Agent Nexus hosts (default: "Continue where you left off.")
+  agent-nexus continue <session> [--text "…"]   type one message into a session Agent Nexus hosts (default: "Continue where you left off.")
+  agent-nexus send <session> <text|-> [--no-wait] [--json]   a message from outside the window: a chat takes it between turns (it waits up to 120 s, then expires, never late); a hosted session gets it typed; - reads stdin. Marked as sent from outside, never as typed in the window. Exit 0 delivered or queued, 1 refused, 2 expired
+  agent-nexus answer <session> <pending-id> allow|deny [--reason TEXT] [--json]   answer an open approval of a chat from outside: allow once or deny (the reason goes to the agent); always-allow stays in the app. Exit 0 applied, 1 refused, 2 expired
   agent-nexus strategy [balance|fill|default|ask] [--provider P] [--json]   how a start without a folder rule picks: spread (default), fill the preferred account first, always the preferred account, or ask at the terminal
   agent-nexus exec [--provider P] [--exclude a,b] [--plain] -- <args…>   run the provider's CLI on the account \`dir\` picks — for scripts and tools that spawn it as a subprocess
   agent-nexus guard [block|warn|off]          one profile, one live session (default warn on new installs)
@@ -66,8 +70,9 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus share on|sync|off|status [--history] [--source <profile|default>] [--json]   (Claude)
   agent-nexus claude-settings [status|sync|set <path> <json>|unset <path>|rule allow|deny|ask <rule>… on|off] [--json]   manage ~/.claude/settings.json once; every Claude profile gets it (global wins, lists gain what they lack, own values stay)
   agent-nexus config export|import <profile>   config-only cross-machine bundle to stdout / from stdin (settings, keybindings, CLAUDE.md, skills/, commands/, agents/ — NEVER credentials; pipe export | gpg -c)
+  <session> = a key, an id, a unique start of an id, a title, or last (the newest of this folder; at the keyboard only); more than one match lists them and exits 1
   agent-nexus sessions [profile] [--recent N] [--json]   recent + live Claude sessions per profile (with context %)
-  agent-nexus sessions preview <session-id> [--provider claude|codex] [--from <profile>]   the first turns of one session (Claude; JSON)
+  agent-nexus sessions preview <session> [--provider claude|codex] [--from <profile>]   the first turns of one session (Claude; JSON)
   agent-nexus sessions rm <session-id> --yes [--from <profile>] [--purge] [--json]   move one session to the trash (--purge deletes it for good)
   agent-nexus sessions restore <trash-id|session-id> [--from <profile>]   bring a removed session back
   agent-nexus sessions vault clear <account> [--provider claude|codex] | --all [--yes] [--json]   delete one account's or all vault copies (the sessions' own transcripts stay)
@@ -77,8 +82,8 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus hooks chat on|off|status [profile]   tell the conversation about a switch request for it (opt-in; silent when agent-config is wired)
   agent-nexus alerts on|off|status [--threshold 80,95]   record context/usage crossings to the notification log (off by default)
   agent-nexus compact <profile> [--clear] [--dry-run] [--force]   type /compact (or /clear) into the profile's managed tmux pane
-  agent-nexus takeover <id> --to <profile> [--from <profile>] [--keep-source] [--in-place [--hosted <key>]] [--prompt "…"] [--print-only] [--force]   move a session to another profile and resume it (--prompt: its first message there)
-  agent-nexus handoff extract <session-id> --from <profile> --to <target-provider> [--print-only] [--json]   continue a session in another provider (writes a brief; lossy)
+  agent-nexus takeover <session> --to <profile> [--from <profile>] [--keep-source] [--in-place [--hosted <key>]] [--prompt "…"] [--print-only] [--force]   move a session to another profile and resume it (--prompt: its first message there)
+  agent-nexus handoff extract <session> [--from <profile>] --to <target-provider> [--print-only] [--json]   continue a session in another provider (writes a brief; lossy)
   agent-nexus handoff seed --to <profile> --brief <path>   start the target agent on an existing brief
   agent-nexus rebind [<account>] [--profile <p>] [--session <id>]   |   rebind --restore [--profile <p>]   |   rebind --reset   switch a RUNNING profile's account (macOS; no <account> = interactive picker; --restore reverses; --reset re-enables after a circuit-breaker trip)
   agent-nexus rebind <account> --when-idle [--profile <p>] [--session <id>]   |   rebind --cancel [--profile <p>]   arm the switch for when the session's turn ends (runs once, expires after 30 min; --cancel drops it)
@@ -109,7 +114,8 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus link [on|off|status] [--json]    let agent-config connect (default on)
   agent-nexus link executor [app|service]      who carries out a move answered in the app (default app)
   agent-nexus pace [on|off|status] [--json]    suggest a switch when accounts run at different paces (default on)
-  agent-nexus mcp serve                        the local MCP server agent-config starts over stdio
+  agent-nexus mcp serve [--tier 0-3] [--groups link,sessions,catalog] [--read-only] [--scope <folder>]   the local MCP server agent-config starts over stdio
+  agent-nexus mcp status [--json] | cap [0|1|2|3|off]   the cap on every MCP server (read on each call), recent servers and their audit counts
   agent-nexus rename <old> <new> [--provider P]                               rename a profile (name & keep its tag)
   agent-nexus providers enable|disable|status [--provider P] [--surface cli|ui]   enable/disable a provider (default: Claude + Codex)
   agent-nexus providers link|unlink --provider P [--path <binary>]   use a provider binary that is not on PATH

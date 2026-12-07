@@ -43,9 +43,13 @@ export interface MoveContext {
   busy(account: string): boolean;
   /** Agent Nexus hosts this session (`provider/account/id`) in a window. */
   hosted(key: string): boolean;
+  /** The window's key for a session it runs, also for a Codex rollout key (which differs from the window's); null when none. */
+  window?(key: string): string | null;
 }
 
 const NO_SESSIONS: MoveContext = { busy: () => false, hosted: () => false };
+
+const windowFor = (ctx: MoveContext, key: string): string | null => ctx.window?.(key) ?? (ctx.hosted(key) ? key : null);
 
 /** Types the continuation into a hosted session: true, or why it could not. */
 export type Continuer = (key: string) => true | string;
@@ -72,10 +76,12 @@ export function planMove(r: SwitchRequest, ctx: MoveContext = NO_SESSIONS): Plan
   if (src.provider !== tgt.provider) return { argv: null, error: `"${d.how}" cannot cross from ${src.provider} to ${tgt.provider}; only a handoff can` };
   // Move the conversation itself: in its hosted window when there is one,
   // else with a resume command for the user (the service opens no terminal).
-  const takeover = (key: string, sid: string, extra: string[]): Plan =>
-    ctx.hosted(key)
-      ? { argv: ["takeover", sid, "--to", tgt.name, "--provider", src.provider, "--in-place", "--hosted", key, "--prompt", CONTINUE_TEXT], movedTo: `${tgt.provider}/${tgt.name}/${sid}` }
+  const takeover = (key: string, sid: string, extra: string[]): Plan => {
+    const win = windowFor(ctx, key);
+    return win
+      ? { argv: ["takeover", sid, "--to", tgt.name, "--provider", src.provider, "--in-place", "--hosted", win, "--prompt", CONTINUE_TEXT], movedTo: `${tgt.provider}/${tgt.name}/${sid}` }
       : { argv: ["takeover", sid, "--to", tgt.name, "--provider", src.provider, ...extra, "--json"] };
+  };
   if (src.provider === "claude") {
     if (ctx.busy(d.target)) {
       if (!sid || !r.session) return { argv: null, error: `${d.target} runs a session of its own; switching the whole account would sign it out — move one session instead` };
@@ -84,14 +90,14 @@ export function planMove(r: SwitchRequest, ctx: MoveContext = NO_SESSIONS): Plan
     // A hosted session switched now moves in its own window and writes no store
     // (DP2). After the turn stays the armed rebind: there is no takeover arm, and
     // an in-place respawn mid-turn would cut the turn off.
-    if (d.how === "now" && sid && r.session && ctx.hosted(r.session)) return takeover(r.session, sid, []);
+    if (d.how === "now" && sid && r.session && windowFor(ctx, r.session)) return takeover(r.session, sid, []);
     const argv = ["rebind", tgt.name, ...(d.how === "after-turn" ? ["--when-idle"] : []), "--profile", src.name];
     // The lease records the session it was made for (rebind.ts `BindingMarker.sessionId`).
     if (sid) argv.push("--session", sid);
     // After the turn the arm watcher continues the session. The continuation of a
     // rebind now is the one-line fallback should DP2 be reverted (hosted sessions
     // take the takeover above).
-    const continueKey = d.how === "now" && r.session && ctx.hosted(r.session) ? r.session : undefined;
+    const continueKey = d.how === "now" && r.session ? (windowFor(ctx, r.session) ?? undefined) : undefined;
     return continueKey ? { argv, continueKey } : { argv };
   }
   // Codex has no live login switch: both switch modes move the session.

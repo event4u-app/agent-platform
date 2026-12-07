@@ -20,6 +20,7 @@ import { focusSession, FocusFailed, terminalOf, type TerminalApp } from "../focu
 import { pickTerminal, terminals, TERMINAL_IDS, type TerminalId } from "../terminals.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache } from "../pr-facts.js";
 import { resolveSession } from "./library.js";
+import { windowOfSession } from "../host/codex-window.js";
 import { TmuxHost } from "../host/tmux-host.js";
 
 interface Where {
@@ -109,7 +110,7 @@ export function cmdOpenTargets(arg: string | undefined, flags: Record<string, st
     // 4.29.0 takes no folder and cannot resume a CLI session (spike S9).
     agentApp: w.provider === "claude" ? { app: "claude-desktop", label: "Claude Desktop", note: "opens the app" } : w.provider === "codex" ? { app: "codex-desktop", label: "Codex", note: "opens the app" } : null,
     // Focus: a session in the user's own terminal. Attach: a session AS hosts (`host attach`).
-    terminal: { focus: w.provider === "claude", attachTmux: TmuxHost.available() && !!new TmuxHost(ROOT).windowOf(w.key) },
+    terminal: { focus: w.provider === "claude", attachTmux: TmuxHost.available() && !!new TmuxHost(ROOT).windowOf(windowOfSession(w.key) ?? w.key) },
     web: pr ? { pr: pr.url, checks: `${pr.url}/checks` } : null,
   };
   if (flags.json) return void console.log(JSON.stringify(out, null, 2));

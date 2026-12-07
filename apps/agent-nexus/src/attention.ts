@@ -18,10 +18,10 @@ import type { AuthEnding } from "./auth-status.js";
 import { cleanJson } from "./store-guard.js";
 
 /** `order`: a run's result departs from what the owner ordered (road-to-one-harness-under-every-product 5.8). */
-export const KINDS = ["approval", "question", "order", "limit", "ci", "signin", "pace", "update"] as const;
+export const KINDS = ["approval", "question", "order", "limit", "ci", "signin", "proposal", "pace", "update"] as const;
 export type Kind = (typeof KINDS)[number];
 
-const VERB: Record<Kind, string> = { approval: "Allow", question: "Reply", order: "Review", limit: "Decide", ci: "Fix", signin: "Sign in", pace: "Decide", update: "Update" };
+const VERB: Record<Kind, string> = { approval: "Allow", question: "Reply", order: "Review", limit: "Decide", ci: "Fix", signin: "Sign in", proposal: "Decide", pace: "Decide", update: "Update" };
 
 export interface Candidate {
   kind: Kind;
@@ -45,6 +45,13 @@ export interface Candidate {
   ci?: { state: "failing" | "conflict"; checks: string[] };
   /** A "signin" item from the login state: why it waits (auth-status's typed ending, or `expiring`). */
   ending?: AuthEnding | "expiring";
+  /** Where a "proposal" item came from (road-to-one-session-behind-every-door 7.5): an MCP door. */
+  origin?: "mcp";
+  /** The caller's `clientInfo.name`, as it named itself: chosen by the client, never proof of who it is. */
+  client?: string;
+  /** The proposal a "proposal" item answers (`needs accept|decline <id>`) and what it proposes: a start's
+   *  folder and account (null: the default), a message's session, and the caller's whole text. */
+  proposal?: { id: string; kind: "start"; cwd: string; account: string | null; text: string } | { id: string; kind: "message"; session: string; text: string };
 }
 
 export interface Item extends Candidate {

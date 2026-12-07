@@ -123,6 +123,8 @@ export class RequestStore {
   }
 
   private read(id: string): SwitchRequest | null {
+    // An id from a caller (`switch status`, an MCP client) names a file in this folder only.
+    if (!/^[\w-]{1,64}$/.test(id)) return null;
     try {
       const r = JSON.parse(fs.readFileSync(this.file(id), "utf8"));
       return r && r.v === REQUEST_SCHEMA && typeof r.id === "string" ? (r as SwitchRequest) : null;
@@ -137,31 +139,31 @@ export class RequestStore {
     fs.renameSync(tmp, this.file(r.id));
   }
 
-  /** An open request past its expiry is expired, written back so every reader agrees. */
-  private settle(r: SwitchRequest): SwitchRequest {
+  /** An open request past its expiry is expired, written back so every reader agrees — unless `write` is false (a read that must change nothing). */
+  private settle(r: SwitchRequest, write = true): SwitchRequest {
     if (r.state === "open" && Date.parse(r.expiresAt) <= this.now()) {
       const e: SwitchRequest = { ...r, state: "expired", rev: r.rev + 1 };
-      this.write(e);
+      if (write) this.write(e);
       return e;
     }
     return r;
   }
 
   /** Every stored request, duplicates of one cycle settled (see {@link settleDuplicates}). Call under the lock. */
-  private readAll(): SwitchRequest[] {
+  private readAll(write = true): SwitchRequest[] {
     if (!fs.existsSync(this.dir)) return [];
     const all = fs
       .readdirSync(this.dir)
       .filter((f) => f.endsWith(".json"))
       .map((f) => this.read(f.slice(0, -5)))
       .filter((r): r is SwitchRequest => r !== null)
-      .map((r) => this.settle(r));
-    return this.settleDuplicates(all);
+      .map((r) => this.settle(r, write));
+    return this.settleDuplicates(all, write);
   }
 
   /** Older builds hashed the raw reset into the id, so one cycle could be stored
    *  under several ids. The oldest open one stays; the other open ones expire. */
-  private settleDuplicates(all: SwitchRequest[]): SwitchRequest[] {
+  private settleDuplicates(all: SwitchRequest[], write = true): SwitchRequest[] {
     const keptOpen = new Map<string, SwitchRequest>();
     for (const r of [...all].sort((a, b) => a.raisedAt.localeCompare(b.raisedAt) || a.id.localeCompare(b.id))) {
       if (r.state === "open" && !keptOpen.has(cycleKey(r))) keptOpen.set(cycleKey(r), r);
@@ -169,7 +171,7 @@ export class RequestStore {
     return all.map((r) => {
       if (r.state !== "open" || keptOpen.get(cycleKey(r)) === r) return r;
       const e: SwitchRequest = { ...r, state: "expired", rev: r.rev + 1 };
-      this.write(e);
+      if (write) this.write(e);
       return e;
     });
   }
@@ -207,6 +209,17 @@ export class RequestStore {
 
   list(): SwitchRequest[] {
     return this.locked(() => this.readAll().sort((a, b) => a.raisedAt.localeCompare(b.raisedAt) || a.id.localeCompare(b.id)));
+  }
+
+  /** {@link list} as a pure read: expiry and duplicates are settled in the answer only, nothing is written. */
+  peekAll(): SwitchRequest[] {
+    return this.readAll(false).sort((a, b) => a.raisedAt.localeCompare(b.raisedAt) || a.id.localeCompare(b.id));
+  }
+
+  /** {@link get} as a pure read. */
+  peek(id: string): SwitchRequest | null {
+    const r = this.read(id);
+    return r ? this.settle(r, false) : null;
   }
 
   /**

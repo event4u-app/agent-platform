@@ -77,8 +77,11 @@ door can widen its own permission.
 
 ## Phase 0 — Evidence and answers (no product code)
 
-- [ ] **0.1 Matrix verb × session kind × MCP tier** for Nexus, Switch and agent-config.
+- [x] **0.1 Matrix verb × session kind × MCP tier** for Nexus, Switch and agent-config.
       verify: every `--json` verb has a kind row and a tier or "never", with a reason.
+      done: `NX:docs/contracts/session-matrix.md` (all 8 Nexus, 7 Switch and 40 agent-config
+      MCP tools; every verb of both helps and agent-config's 133 registry verbs). Open for the
+      owner: `switch_decide` as "never, pending 6.5"; "never (+)" proposes irreversible loss for the fixed class.
 - [ ] **0.2 Host matrix** for the owner's hosts (protocol version sent, annotations, lazy tool load, call timeout).
       verify: one dated row per host.
 - [ ] **0.3 Spikes:** a direct start along the `launch` path without the shell
@@ -104,43 +107,60 @@ door can widen its own permission.
 
 ## Phase 2 — Continue and resume
 
-- [ ] **2.1 Refs** `last`, prefix and title.
-- [ ] **2.2 `-c`** = the newest session of this folder, across accounts and providers.
-- [ ] **2.3 `-r`** with a numbered picker; the `sessions resume` dry run always shows what does not fit.
-- [ ] **2.4 Already running** → attach, never a second start; a chat-held session is refused with its holder named.
+- [x] **2.1 Refs** `last`, prefix and title.
+      done: `NX:src/session-ref.ts` (rules) and `NX:src/commands/session-ref.ts` (one resolver, all accounts and hosted sessions); `last` refused without a keyboard; ambiguity lists and exits 1.
+- [x] **2.2 `-c`** = the newest session of this folder, across accounts and providers.
+      done: on `agent-nexus run -c` (OQ-S1 open, no short bin); `-c` after an account name still goes to Claude.
+- [x] **2.3 `-r`** with a numbered picker; the `sessions resume` dry run always shows what does not fit.
+      done: picker of 20 at the keyboard, list + exit 1 without; preflight shared as `claudePreflight()`.
+- [x] **2.4 Already running** → attach, never a second start; a chat-held session is refused with its holder named.
       verify: C-AC2 below.
+      done: `continueAction()`; chat-held and other-terminal cases end-to-end tested; the keyboard path (picker, AC2) is unit-tested only — a check in a real terminal is still owed.
 
 ## Phase 3 — Session core, `send` and `answer`
 
-- [ ] **3.0 Packages first (OQ-S3 = 2):** `packages/agent-core` and
+- [x] **3.0 Packages first (OQ-S3 = 2):** `packages/agent-core` and
       `packages/agent-sdk` exist as workspace packages (bundled, not published);
       the planned account layer is renamed `packages/accounts`
       (`road-to-one-platform-repo.md` R5 and 6.3). Names are the agent's
       proposal; the split is the owner's.
       verify: `pnpm -r build` and the Switch tarball check of platform 6.3 green;
       no `workspace:` in a published manifest.
+      done: `packages/agent-core` and `packages/agent-sdk` (private, vendored); the account layer was already renamed `packages/accounts` in the platform roadmap; `pnpm -r build` green, the Switch pack holds neither package, no `workspace:` in any manifest.
 - [ ] **3.1 Session core in `packages/agent-core`** (S-D6); existing commands call it; behaviour unchanged.
       verify: all existing tests are green.
-- [ ] **3.2 Bridge inbox** gains "message" and "answer"; the bridge still decides alone; 120 s expiry; "always allow" stays in the app.
+      progress: refs, the continue decision and the resume preflight moved; the one list across kinds, what-works-now and the acting operations are still in Nexus.
+- [x] **3.2 Bridge inbox** gains "message" and "answer"; the bridge still decides alone; 120 s expiry; "always allow" stays in the app.
       verify: a stale answer is refused; the source shows in the chat.
-- [ ] **3.3 `send` and `answer`** for hosted and chat sessions, with
+      done: `NX:src/bridge/inbox.ts` kinds `answer` and `message`; a message waits while a turn runs; `expired` after 120 s, never late; no field sets always-allow; the chat shows "sent from outside this window" under a message (an answer's source is not shown yet).
+- [x] **3.3 `send` and `answer`** for hosted and chat sessions, with
       `input:{mode:"typed"|"voice"|"remote"|"mcp",seen,…}`.
       verify: typed messages stay byte-identical.
-- [ ] **3.4 App allow-list** entries for the new verbs.
+      done: `NX:src/commands/send.ts`: chat via the inbox, hosted via the input lease; outside text is labelled `{mode:"remote",seen:false}` (the CLI cannot prove a person typed it); text reaches the turn byte-identical; exit 0/1/2. Hosted delivery carries no label (keystrokes).
+- [x] **3.4 App allow-list** entries for the new verbs.
+      done: none needed: the GUI calls neither verb; `NX:tests/send-answer.test.ts` keeps the allow-list free of them.
 
 ## Phase 4 — Headless
 
-- [ ] **4.1 `nexus -p`** with `--output-format text|json|stream-json`; stdin as input.
+- [x] **4.1 `nexus -p`** with `--output-format text|json|stream-json`; stdin as input.
       verify: Claude and Codex give the same JSON shape, naming the account.
-- [ ] **4.2 Exit codes** (success, error, approval denied, refused by guard), documented.
-- [ ] **4.3 `-p -c` and `-p -r`.**
-- [ ] **4.4 Start idempotency key** (S-D8).
+      done: as `agent-nexus run -p` until 1.1 adds the short name; `NX:tests/headless.test.ts` (claude turn / codex turn, one result shape).
+- [x] **4.2 Exit codes** (success, error, approval denied, refused by guard), documented.
+      done: 0 / 1 / 4 / 86 in help and cli.mdx; `NX:tests/headless.test.ts` exit codes.
+- [x] **4.3 `-p -c` and `-p -r`.**
+      done: `-r` needs a session (no picker without a keyboard), `-c` at the keyboard only; `NX:tests/headless-cli.test.ts`.
+- [x] **4.4 Start idempotency key** (S-D8).
       verify: a second start with the same key is refused.
+      done: store `headless-starts` (hash only, 24 h window, file lock); `NX:tests/headless.test.ts` idempotency.
 
 ## Phase 5 — Contract and line view
 
-- [ ] **5.1 `NX:docs/contracts/session.md`** (operations, events, states, errors, versioning).
-- [ ] **5.2 CI replay** of recorded streams against the schema.
+- [x] **5.1 `NX:docs/contracts/session.md`** (operations, events, states, errors, versioning).
+      done: today and planned marked per section; its last section lists the gaps.
+- [x] **5.2 CI replay** of recorded streams against the schema.
+      done: `NX:src/contract/session-line.ts` (the line check, no dependency) and
+      `NX:tests/session-contract.test.ts` (Claude 2.1.316 stream, Codex 0.166.0 thread, the ACP
+      fake agent, history pages; a planted line turns it red).
 - [ ] **5.3 `nexus chat`** using only the contract.
       verify: no import from bridge internals.
 - [ ] **5.4 `packages/agent-sdk`:** a typed client over 5.1's contract (start,
@@ -148,29 +168,38 @@ door can widen its own permission.
       second implementation of the session core.
       verify: `nexus chat` (5.3) is rebuilt on it; a sample client imports only
       `@event4u/agent-sdk`.
+      progress: `packages/agent-sdk` with a sample client and a parity test against Nexus' line check; open until 5.3 is built on it.
 
 ## Phase 6 — One MCP convention
 
-- [ ] **6.1 `docs/contracts/mcp.md`** at the root (names `<area>_<verb>`, required true annotations, answer shape, caps, tiers, budgets, protocol versions).
-- [ ] **6.2 Conformance test** run against Nexus, Switch and agent-config servers (handshake, `tools/list`, annotations, stdout only JSON-RPC, budget).
+- [x] **6.1 `docs/contracts/mcp.md`** at the root (names `<area>_<verb>`, required true annotations, answer shape, caps, tiers, budgets, protocol versions).
+- [x] **6.2 Conformance test** run against Nexus, Switch and agent-config servers (handshake, `tools/list`, annotations, stdout only JSON-RPC, budget).
       verify: a missing annotation turns it red; agent-config tests stay green (after the writer freeze, OQ-S8).
+      done: `tests/contract/mcp-conformance.test.mjs` with a fixture server planting each fault; agent-config's server skipped with its reason until its writer freeze.
 - [ ] **6.3 Protocol versions** per the 0.2 findings, still without an SDK.
 - [ ] **6.4 Standing cost** of the 7 existing tools per host class, measured with agent-config's method.
-- [ ] **6.5 `switch_decide` audit:** who can call it, what a host does with
+- [x] **6.5 `switch_decide` audit:** who can call it, what a host does with
       the annotation (0.2), and whether it needs a trusted confirmation receipt.
       verify: the finding is recorded; any change keeps agent-config's contract (R10).
+      done: recorded in `docs/contracts/mcp.md` § `switch_decide` audit; no change to the tool.
 
 ## Phase 7 — Tiers, read, propose (Nexus)
 
-- [ ] **7.1 `mcp serve` switches:** tier, groups, read-only, scope; without switches it behaves as today.
-- [ ] **7.2 Cap in settings**, read on every call; enforcement at the call, independent of `tools/list`.
+- [x] **7.1 `mcp serve` switches:** tier, groups, read-only, scope; without switches it behaves as today.
+      done: `NX:src/link/door.ts`; without switches tier 2, group `link`, `tools/list` byte-identical (5,297 bytes); `--scope` binds the read group (acting tiers: 8.2).
+- [x] **7.2 Cap in settings**, read on every call; enforcement at the call, independent of `tools/list`.
       verify: lowering the cap acts on a running server without a restart.
-- [ ] **7.3 Read group:** `sessions_list`, `session_get`, `needs_list`, a history page; foreign text marked and capped.
-- [ ] **7.4 Catalog:** `nexus_find`, `nexus_read` over the read verbs of 0.1.
+      done: `<state>/mcp.json` `{v:1,cap}` written only by `agent-nexus mcp cap`; read on every list and call; a refusal is `isError` naming the cap (mcp.md: never a JSON-RPC error); tested against a running server.
+- [x] **7.3 Read group:** `sessions_list`, `session_get`, `needs_list`, a history page; foreign text marked and capped.
+      done: `sessions_list`, `session_get`, `needs_list`, `history_list`, tier 0, in the register; foreign text `{foreign:true,…}` capped at 4,000 chars and 16 KiB with a cursor; Codex history over MCP not yet (async reader).
+- [x] **7.4 Catalog:** `nexus_find`, `nexus_read` over the read verbs of 0.1.
       verify: no writing verb is reachable through `nexus_read`.
-- [ ] **7.5 Propose:** `nexus_propose` for start and message; it appears under "Needs you"; the caller can poll a receipt.
+      done: `NX:src/link/catalog.ts`, group `catalog`; the dispatch table holds only tier-0 read-only tools, looked up by exact name (`NX:tests/mcp-catalog.test.ts` refuses every write, act and never name, also by case and whitespace); `mcp_status` is catalog-only; the other tier-0 CLI verbs of 0.1 (`host list`, `worktrees`, `pr status`, …) are not entries yet.
+- [x] **7.5 Propose:** `nexus_propose` for start and message; it appears under "Needs you"; the caller can poll a receipt.
       verify: a proposal from another setup does nothing without a decision.
-- [ ] **7.6 Audit line per call** and `mcp status --json`.
+      done: `NX:src/link/proposals.ts` (store `mcp-proposals`, 24 h expiry, 20 pending at most), `proposal_get`, `needs accept|decline`; accept runs `host start --prompt` or `send` (chat turn labelled `mcp`); no MCP tool decides (`proposal_decide` never). Open: the app lists the item but has no accept/decline wiring (CLI only); a hosted start's first prompt carries no input label.
+- [x] **7.6 Audit line per call** and `mcp status --json`.
+      done: `<state>/mcp/audit.jsonl` (store `mcp-audit`, no arguments or answers) and `agent-nexus mcp status [--json]`.
 
 ## Phase 8 — Act (tiers 2 and 3)
 

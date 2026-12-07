@@ -801,6 +801,27 @@ export async function needsAnswer(key: string, approvalId: string, decision: "al
   if (r.status !== "applied") throw new Error(r.reason || out.stderr || `agent-nexus needs ${decision} failed`);
 }
 
+/** A proposal's receipt as `needs accept|decline --json` prints it (src/link/proposals.ts `receipt`). */
+export interface ProposalReceipt {
+  state: "pending" | "accepted" | "declined" | "expired";
+  outcome?: { ok: boolean; detail: string; session?: string };
+}
+
+/** `needs accept|decline <proposal> --json`: the person decides an MCP proposal
+ *  (road-to-one-session-behind-every-door 7.5). No receipt throws with the CLI's error. */
+export async function needsDecide(id: string, decision: "accept" | "decline"): Promise<ProposalReceipt> {
+  const out = await cli(["needs", decision, id, "--json"]).execute();
+  let r: Partial<ProposalReceipt> = {};
+  try {
+    r = JSON.parse(lastLine(out.stdout)) as typeof r;
+  } catch {
+    /* no JSON: the error is in stderr */
+  }
+  const states: readonly string[] = ["pending", "accepted", "declined", "expired"];
+  if (typeof r.state !== "string" || !states.includes(r.state)) throw new Error(lastLine(out.stderr) || `agent-nexus needs ${decision} failed`);
+  return { state: r.state, ...(r.outcome && typeof r.outcome.ok === "boolean" ? { outcome: { ok: r.outcome.ok, detail: String(r.outcome.detail ?? ""), ...(typeof r.outcome.session === "string" ? { session: r.outcome.session } : {}) } } : {}) };
+}
+
 /** `needs seen`: the "while you were away" summary was looked at; it stays until then. */
 export async function needsSeen(): Promise<void> {
   await runCli(["needs", "seen"]);

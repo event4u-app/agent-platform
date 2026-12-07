@@ -9,6 +9,7 @@
 import * as path from "node:path";
 
 import { die, ROOT } from "../profiles.js";
+import { windowOfSession } from "../host/codex-window.js";
 import { TmuxHost } from "../host/tmux-host.js";
 import { readTreeDefaults, repoKey, setTreeDefault, treeDefaultFor } from "../worktree-default.js";
 import { sharedCheckout } from "./diff.js";
@@ -33,8 +34,10 @@ export function sessionsSharing(cwd: string): SharedSession[] {
   }
   const keys = sharedCheckout(cwd, rows.map((x) => ({ key: x.key, toplevel: x.git?.toplevel ?? null, live: x.row.live })));
   if (!keys.length) return [];
-  const hosted = TmuxHost.available() ? new Set(new TmuxHost(ROOT).list().filter((s) => s.alive).map((s) => s.key)) : new Set<string>();
-  return keys.map((key) => ({ key, title: rows.find((r) => r.key === key)?.row.summary ?? null, hosted: hosted.has(key) }));
+  const windows = TmuxHost.available() ? new TmuxHost(ROOT).list() : [];
+  const hosted = new Set(windows.filter((s) => s.alive).map((s) => s.key));
+  // A hosted Codex window is keyed by the host's id, its rollout by Codex's thread id.
+  return keys.map((key) => ({ key, title: rows.find((r) => r.key === key)?.row.summary ?? null, hosted: hosted.has(key) || hosted.has(windowOfSession(key, windows) ?? "") }));
 }
 
 /** One line for a start in a checkout another live session works in (G7): it names them and offers a tree; it never refuses. */

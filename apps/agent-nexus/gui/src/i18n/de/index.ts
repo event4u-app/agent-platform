@@ -18,6 +18,7 @@ import { ship } from "./ship.js";
 import { worktrees } from "./worktrees.js";
 import { approvals } from "./approvals.js";
 import { order } from "./order.js";
+import { needs } from "./needs.js";
 
 /** All German namespaces, merged; typed so a missing or extra key fails tsc. */
 export const de: { readonly [K in keyof typeof en]: string } = {
@@ -40,4 +41,5 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   ...worktrees,
   ...approvals,
   ...order,
+  ...needs,
 };

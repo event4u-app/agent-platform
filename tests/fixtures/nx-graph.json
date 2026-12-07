@@ -82,6 +82,20 @@
         "packages-theme"
       ]
     },
+    "packages-agent-core": {
+      "root": "packages/agent-core",
+      "tags": [
+        "scope:shared"
+      ],
+      "dependsOn": []
+    },
+    "packages-agent-sdk": {
+      "root": "packages/agent-sdk",
+      "tags": [
+        "scope:shared"
+      ],
+      "dependsOn": []
+    },
     "packages-harness": {
       "root": "packages/harness",
       "tags": [

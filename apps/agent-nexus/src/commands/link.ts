@@ -4,9 +4,14 @@
  * requests. Nothing here moves a session — the service carries out approvals.
  */
 
+import { ProposalStore } from "../link/proposals.js";
+import { mcpStatus } from "../link/status.js";
 import { liveSessions } from "../api.js";
 import { profileFromConfigDir } from "../hooks.js";
 import { createMcpHandler, serveStdio } from "../link/mcp.js";
+import { appendAudit } from "../link/audit.js";
+import { parseDoor, readCap, type Door } from "../link/door.js";
+import { readSources } from "../link/read-sources.js";
 import { decideSwitch, describeRequest, readLimits, requestSwitch } from "../link/ops.js";
 import type { MoveHow, Raiser } from "../link/requests.js";
 import { requestStore } from "../link/store.js";
@@ -164,10 +169,22 @@ export function whoami(env: NodeJS.ProcessEnv = process.env, parentPid: number =
   return { account: null, session: null, source: "none" };
 }
 
-/** `agent-nexus mcp serve` — the stdio MCP server agent-config connects to. */
-export async function cmdMcpServe(): Promise<void> {
+/** `agent-nexus mcp serve [--tier N] [--groups a,b] [--read-only] [--scope <path>]` — the stdio MCP server agent-config connects to. */
+export async function cmdMcpServe(flags: Record<string, string | boolean> = {}): Promise<void> {
+  let door: Door;
+  try {
+    door = parseDoor(flags);
+  } catch (e) {
+    die(`${(e as Error).message}\nusage: agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions,catalog] [--read-only] [--scope <folder>]`);
+  }
   await serveStdio(
     createMcpHandler({
+      door,
+      cap: () => readCap(),
+      audit: (line) => appendAudit(line),
+      read: readSources,
+      proposals: () => new ProposalStore(),
+      mcpStatus: () => mcpStatus(),
       version: currentVersion(),
       enabled: readLinkAutoConnect,
       status: linkStatus,

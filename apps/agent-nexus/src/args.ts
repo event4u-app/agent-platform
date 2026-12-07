@@ -10,6 +10,8 @@
  */
 
 import { ProviderId, PROVIDER_IDS, isProviderId } from "./providers.js";
+import { parseContinueFlags, type ContinuePick } from "./session-ref.js";
+import { PRINT_FORMATS, type PrintFormat } from "./headless.js";
 
 /** Flags that take a value (the next token), as opposed to boolean switches.
  *  Every flag read as a string in index.ts MUST be listed here, or its value
@@ -72,6 +74,7 @@ const VALUE_FLAGS = new Set([
   "hunk",
   "file-hash",
   "scope",
+  "tier", "groups", // `mcp serve --tier N --groups link,sessions` (src/link/door.ts)
   "name",
   "binary",
   "agent",
@@ -221,6 +224,72 @@ export interface RunArgs {
   treeName?: string;
   /** Start in a new window of the user's terminal instead of this one. */
   newWindow?: true;
+  /** `-c` / `-r [ref]` in front of the account name: continue a session of this folder (src/session-ref.ts). */
+  pick?: ContinuePick;
+  /** `-p` in front of the account name: one headless turn (src/commands/headless.ts). */
+  print?: HeadlessArgs;
+}
+
+export interface HeadlessArgs {
+  /** The prompt, or `-` to read it from stdin. */
+  prompt: string;
+  format: PrintFormat;
+  /** `-c` / `-r <ref>`: the turn continues a session; there is no picker without a keyboard. */
+  pick?: { mode: "continue" | "resume"; ref?: string };
+  idempotencyKey?: string;
+}
+
+/**
+ * `run -p <prompt|-> [account] [-c | -r <ref>] [--output-format F] [--idempotency-key K]`,
+ * read only when `-p` (or `-c`/`-r` with a `-p`) leads, so `run work -p …` stays
+ * Claude's own `-p`. `-p` takes the next word as the prompt unless it is a flag;
+ * then the first plain word is the prompt and the next the account. Null: not headless.
+ */
+export function parseHeadless(args: readonly string[]): { print: HeadlessArgs; account?: string } | null {
+  const end = args.indexOf("--");
+  const lead = end < 0 ? [...args] : args.slice(0, end);
+  const first = lead[0];
+  if (!(first === "-p" || ((first === "-c" || first === "-r") && lead.includes("-p")))) return null;
+  // No tool flags: a headless run keeps the default mode, never one outside the bridge's list (S-D4).
+  if (end >= 0) throw new Error("run -p takes no tool flags after --: a headless run keeps the default permission mode");
+  let prompt: string | undefined;
+  let account: string | undefined;
+  let format: PrintFormat = "text";
+  let pick: HeadlessArgs["pick"];
+  let idempotencyKey: string | undefined;
+  const plain = (t: string | undefined): t is string => t !== undefined && (t === "-" || !t.startsWith("-"));
+  for (let i = 0; i < lead.length; i++) {
+    const t = lead[i]!;
+    if (t === "-p") {
+      if (prompt === undefined && plain(lead[i + 1])) prompt = lead[++i];
+    } else if (t === "-c" || t === "-r") {
+      if (pick) throw new Error("give one of -c and -r");
+      pick = { mode: t === "-c" ? "continue" : "resume" };
+      if (t === "-r") {
+        const ref = lead[i + 1];
+        if (ref === undefined || ref.startsWith("-")) throw new Error("-r needs a session with -p: there is no picker without a keyboard (agent-nexus run -p <prompt> -r <session>)");
+        pick.ref = ref;
+        i++;
+      }
+    } else if (t === "--output-format") {
+      const v = lead[++i];
+      if (!PRINT_FORMATS.includes(v as PrintFormat)) throw new Error("--output-format is text, json or stream-json");
+      format = v as PrintFormat;
+    } else if (t === "--idempotency-key") {
+      const v = lead[++i];
+      if (!v || v.startsWith("-")) throw new Error("--idempotency-key needs a value");
+      idempotencyKey = v;
+    } else if (t.startsWith("-") && t !== "-") {
+      throw new Error(`run -p does not take ${t}`);
+    } else if (prompt === undefined) prompt = t;
+    else if (account === undefined) account = t;
+    else throw new Error("run -p takes one account");
+  }
+  if (prompt === undefined) throw new Error("run -p needs a prompt (or - to read it from stdin)");
+  if (pick?.mode === "continue" && account !== undefined) throw new Error("-c looks across accounts and providers; the session decides both, so no account is named");
+  if (pick && idempotencyKey !== undefined) throw new Error("--idempotency-key is for a start; -c and -r start nothing new");
+  const print: HeadlessArgs = { prompt, format, ...(pick ? { pick } : {}), ...(idempotencyKey !== undefined ? { idempotencyKey } : {}) };
+  return account === undefined ? { print } : { print, account };
 }
 
 export function parseRun(rest: string[]): RunArgs {
@@ -234,6 +303,7 @@ export function parseRun(rest: string[]): RunArgs {
   };
   let providerId: ProviderId = "claude";
   const pi = own("--provider");
+  const providerNamed = pi >= 0;
   if (pi >= 0) {
     providerId = resolveProviderValue(args[pi + 1]);
     args.splice(pi, 2);
@@ -273,6 +343,25 @@ export function parseRun(rest: string[]): RunArgs {
       switches[key] = true;
       args.splice(i, 1);
     }
+  }
+  const headless = parseHeadless(args);
+  if (headless) {
+    if (switches.tmux || switches.worktree || switches.noWorktree || switches.newWindow || tree.base !== undefined || tree.treeName !== undefined) {
+      throw new Error("run -p runs one turn in this process, here; --tmux, --worktree, --no-worktree, --base, --name and --new-window do not apply");
+    }
+    if (headless.print.pick && providerNamed) throw new Error("-c and -r look across accounts and providers; the session decides both, so --provider does not apply");
+    const parsed: RunArgs = { providerId, args: [], print: headless.print, ...(headless.account !== undefined ? { name: headless.account } : {}), ...(cwd !== undefined ? { cwd } : {}) };
+    return { ...parsed, ...choice, ...(switches.force ? { force: true } : {}) };
+  }
+  const pick = parseContinueFlags(args);
+  if (pick) {
+    if (switches.worktree || switches.noWorktree || switches.newWindow || tree.base !== undefined || tree.treeName !== undefined) {
+      throw new Error("-c and -r continue where the session ran; --worktree, --no-worktree, --base, --name and --new-window do not apply");
+    }
+    if (providerNamed) throw new Error("-c and -r look across accounts and providers; the session decides both, so --provider does not apply");
+    const parsed: RunArgs = { providerId, args: pick.passthrough ?? [], ...(cwd !== undefined ? { cwd } : {}) };
+    const { passthrough: _p, ...own } = pick;
+    return { ...parsed, ...choice, ...switches, pick: own };
   }
   // The separator is ours: the binary would read everything after its own `--`
   // as prompt text, so `run work -- --resume` must reach it as `--resume`.
