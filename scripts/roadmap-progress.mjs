@@ -163,7 +163,8 @@ function mdFiles(dir) {
 }
 
 /** A hash over the root's roadmaps and its dashboard; it changes when a render is due. */
-export function fingerprint(root) {
+/** The roadmaps of one root, as one digest (names and contents). */
+function roadmapsDigest(root) {
   const h = crypto.createHash("sha256");
   const roadmaps = path.join(root.dir, "agents", "roadmaps");
   for (const f of mdFiles(roadmaps)) {
@@ -172,6 +173,18 @@ export function fingerprint(root) {
     h.update(fs.readFileSync(f));
     h.update("\0");
   }
+  return h.digest("hex");
+}
+
+/**
+ * The roadmaps plus the dashboard drawn from them. `inputs` is the roadmaps'
+ * digest taken before a render: a roadmap written while the generator ran must
+ * not be recorded as drawn, or the next change event would find nothing new.
+ */
+export function fingerprint(root, inputs = roadmapsDigest(root)) {
+  const h = crypto.createHash("sha256");
+  h.update(inputs);
+  h.update("\0");
   const dash = path.join(root.dir, DASHBOARD);
   h.update("dashboard\0");
   if (fs.existsSync(dash)) h.update(fs.readFileSync(dash));
@@ -193,8 +206,9 @@ function writeState(base, state) {
 }
 
 function renderQuiet(base, root, state) {
+  const inputs = roadmapsDigest(root);
   const r = generator(root, [], true);
-  if (r.status === 0 || fs.existsSync(path.join(root.dir, DASHBOARD))) state[root.id] = fingerprint(root);
+  if (r.status === 0 || fs.existsSync(path.join(root.dir, DASHBOARD))) state[root.id] = fingerprint(root, inputs);
 }
 
 // --- modes ---------------------------------------------------------------------
