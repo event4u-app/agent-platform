@@ -43,7 +43,7 @@ import { codexSessionMeta, readSessionHeader } from "../sessions.js";
 import { codexResumeCommand, preflight, shellLine, type How, type Preflight } from "../resume.js";
 import { cachedUsage } from "./shared.js";
 import { removeDeps } from "./worktrees.js";
-import { removeTree } from "../worktrees.js";
+import { acVerdicts, agentConfig, archivedTree, removeTree, type AcRunner, type ArchivedTree } from "../worktrees.js";
 
 /** library.json: the auto-keep switch and the vault's retention rule. */
 const SETTINGS = () => path.join(ROOT, "library.json");
@@ -232,11 +232,24 @@ export async function cmdLibrary(action: string, arg: string | undefined, value:
     const e = updateLibrary(store, s.key, change);
     // A new pin is copied right away; later turns are copied by the background round.
     if (action === "pin" && fs.existsSync(s.files.transcript) && !vaultEntry(store, s.key)) vaultCopy(store, ROOT, s.key, s.files);
-    if (flags.json) console.log(JSON.stringify(e));
-    else console.log(describe(e));
+    // Archiving offers the session's own tree through 4.2's item, or says why it stays (4.5).
+    // `watched`: 4.2's item reads only Needs you's own scan, so a tree past it is named, not reported offered.
+    const tree = action === "archive" ? archivedTree(s.key, sessionsWithGit(50), readPrCache(prCacheFile(ROOT)), agentConfig, { watched: new Set(sessionsWithGit().map((r) => r.key)) }) : null;
+    if (flags.json) console.log(JSON.stringify(tree ? { ...e, tree } : e));
+    else {
+      console.log(describe(e));
+      if (tree) console.log(archiveTreeLine(tree));
+    }
   } finally {
     store.close();
   }
+}
+
+/** The line `sessions archive` prints about the session's own tree. Pure. */
+export function archiveTreeLine(t: ArchivedTree): string {
+  return t.offered
+    ? `Its tree ${t.path} can go now: offered under Needs you › System (nothing is removed until you confirm there).`
+    : `Its tree ${t.path} stays: ${t.reason}.`;
 }
 
 function describe(e: LibraryEntry): string {
@@ -251,16 +264,33 @@ function prsForRow(r: SessionGitRow, cache = readPrCache(prCacheFile(ROOT))) {
 
 const DAY = 86_400_000;
 
+/** Stand-ins for the round's sessions, PR cache and agent-config (tests). */
+export interface RoundDeps {
+  rows?: readonly SessionGitRow[];
+  cache?: ReturnType<typeof readPrCache>;
+  ac?: AcRunner | null;
+  /** The session keys Needs you watches (its own scan); tests pass rows alone and every key counts as watched. */
+  watched?: ReadonlySet<string>;
+}
+/** The trees of the sessions a round archived (4.5): offered through 4.2's item, or named with why they stay. */
+export interface RoundTrees {
+  offered: { key: string; path: string }[];
+  named: { key: string; path: string; reason: string }[];
+}
+
 /**
  * The background round: auto-keep open-PR sessions (not one whose copy the
  * person cleared, until they keep it again; release them when the
  * PR closes), archive sessions whose PR merged more than 24 h ago (once — an
  * unarchive by the user sticks), and copy every kept session whose transcript
  * changed since its vault copy, then prune by the vault's retention rule.
- * Returns what it did, for the log.
+ * The own tree of every session it archived is offered through 4.2's item or
+ * named with why it stays (4.5); nothing is removed here.
+ * Returns what it did, for the log. `deps` stand in for the sessions, the PR
+ * cache and agent-config in tests.
  */
-export async function libraryRound(nowMs = Date.now()): Promise<{ autoKept: number; released: number; archived: number; copied: number; pruned: number }> {
-  const out = { autoKept: 0, released: 0, archived: 0, copied: 0, pruned: 0 };
+export async function libraryRound(nowMs = Date.now(), deps: RoundDeps = {}): Promise<{ autoKept: number; released: number; archived: number; copied: number; pruned: number; trees: RoundTrees }> {
+  const out = { autoKept: 0, released: 0, archived: 0, copied: 0, pruned: 0, trees: { offered: [], named: [] } as RoundTrees };
   let store: Store;
   try {
     store = await Store.open(storeFile(ROOT));
@@ -268,9 +298,11 @@ export async function libraryRound(nowMs = Date.now()): Promise<{ autoKept: numb
     return out;
   }
   try {
-    const cache = readPrCache(prCacheFile(ROOT));
+    const cache = deps.cache ?? readPrCache(prCacheFile(ROOT));
+    const rows = deps.rows ?? sessionsWithGit(20);
     const auto = autoKeepOn();
-    for (const r of sessionsWithGit(20)) {
+    const archivedNow: string[] = [];
+    for (const r of rows) {
       const prs = prsForRow(r, cache);
       const e = libraryEntry(store, r.key);
       const open = prs.some((p) => p.lifecycle === "OPEN" || p.lifecycle === "DRAFT");
@@ -281,7 +313,21 @@ export async function libraryRound(nowMs = Date.now()): Promise<{ autoKept: numb
         updateLibrary(store, r.key, { archived: true });
         store.db.run("INSERT OR IGNORE INTO library_auto_archived (key, at) VALUES (?, ?)", r.key, new Date(nowMs).toISOString());
         out.archived++;
+        archivedNow.push(r.key);
       }
+    }
+    // One tree once and one inventory per repository, however many archived sessions share them.
+    const seen = new Set<string>();
+    const verdicts = new Map<string, ReturnType<typeof acVerdicts>>();
+    const watched = deps.watched ?? (deps.rows ? undefined : archivedNow.length ? new Set(sessionsWithGit().map((r) => r.key)) : undefined);
+    for (const key of archivedNow) {
+      const top = rows.find((r) => r.key === key)?.git?.toplevel;
+      if (!top || seen.has(top)) continue;
+      seen.add(top);
+      const t = archivedTree(key, rows, cache, deps.ac === undefined ? agentConfig : deps.ac, { watched, verdicts });
+      if (!t) continue;
+      if (t.offered) out.trees.offered.push({ key, path: t.path });
+      else out.trees.named.push({ key, path: t.path, reason: t.reason ?? "" });
     }
     for (const e of libraryAll(store).filter(kept)) {
       const s = resolveSession(e.key);
