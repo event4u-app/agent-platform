@@ -50,6 +50,16 @@
       "file": "src/commands/takeover.ts",
       "root": "handoff",
       "reason": "the literal is the usage text \"handoff seed --to\" passed to requireProfile; the profile it returns names other files (the codex config trust entries), and briefs are written only through src/handoff.ts writeBrief"
+    },
+    {
+      "file": "src/files/journal.ts",
+      "root": ".lock",
+      "reason": "writes file-journal/.lock/pid, the file journal's own writer lock (row file-journal; a lock beside a store carries its row), never another store's .lock"
+    },
+    {
+      "file": "src/files/ops.ts",
+      "root": "undo",
+      "reason": "the word undo is in kill-point names (step<i>:undo) and messages next to its renames; ops.ts never writes .agent-switch/undo (row undo, writer src/commands/diff.ts): its undo state lives in the file journal (row file-journal)"
     }
   ],
   "stores": [
@@ -1644,6 +1654,57 @@
       ]
     },
     {
+      "name": "file-journal",
+      "path": ".agent-switch/file-journal/<id>/{entry.json,pre/<n>}",
+      "root": "home",
+      "format": "json (paths, steps, content hashes) + file copies (pre-images; a write's new content)",
+      "writer": [
+        "src/files/journal.ts"
+      ],
+      "readers": [
+        "src/files/journal.ts",
+        "src/files/ops.ts",
+        "src/commands/files.ts"
+      ],
+      "privacy": "project",
+      "owner": "project",
+      "delete_path": "pruned on each new entry: ended entries (applied, undone, rolled back) older than 30 days or past the newest 100 (src/files/journal.ts prune); agent-nexus files journal drop <id> | clear; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "pre-images of the person's own repository files, byte for byte so an undo restores them; the guard would corrupt code. entry.json holds absolute paths and sha256 identities, no session text"
+      },
+      "markers": [
+        "file-journal"
+      ],
+      "note": "road-to-a-project-tree-that-keeps-its-references 2.1 (R7): an entry is saved before any write of the file service; a lock folder file-journal/.lock/ (pid) serialises writers. A conflict or an unfinished entry stays until recovered or dropped."
+    },
+    {
+      "name": "system-trash",
+      "path": "~/.Trash (macOS), $XDG_DATA_HOME/Trash/{files,info} (Linux), the Recycle Bin (Windows)",
+      "root": "home",
+      "format": "the person's deleted files, moved as they are; a .trashinfo per item (Linux)",
+      "writer": [
+        "src/files/trash.ts",
+        "src/files/prim.ts"
+      ],
+      "readers": [
+        "src/files/ops.ts"
+      ],
+      "privacy": "project",
+      "owner": "user",
+      "delete_path": "the system's own Empty Trash; files undo takes an item back out (and drops its .trashinfo)",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "the operating system's trash: files are moved there byte for byte, the guard would corrupt code; the .trashinfo holds the original path and a date, no session text"
+      },
+      "markers": [
+        ".Trash",
+        ".trashinfo"
+      ]
+    },
+    {
       "name": "shelf",
       "path": ".agent-switch/shelf/<sha>/<id>/",
       "root": "home",
@@ -3156,11 +3217,16 @@
       "format": "the person's code",
       "writer": [
         "src/commands/diff.ts",
-        "src/commands/shelf.ts"
+        "src/commands/shelf.ts",
+        "src/files/ops.ts",
+        "src/files/prim.ts"
       ],
       "readers": [
         "src/commands/diff.ts",
-        "src/commands/shelf.ts"
+        "src/commands/shelf.ts",
+        "src/files/read.ts",
+        "src/files/search.ts",
+        "src/files/ops.ts"
       ],
       "privacy": "project",
       "owner": "project",
@@ -3168,7 +3234,7 @@
       "hosts": "all",
       "status": "active",
       "guard": {
-        "reason": "restores the person's own repository files byte for byte (discard, undo, unshelve); the guard would corrupt code"
+        "reason": "restores the person's own repository files byte for byte (discard, undo, unshelve); the guard would corrupt code; the project tree's file operations (src/files/ops.ts) create, rename, move and copy the person's files as they are and never rewrite their bytes except through the journal's pre-imaged write"
       },
       "markers": [
         "(working tree)"

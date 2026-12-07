@@ -1,0 +1,233 @@
+/**
+ * `agent-nexus files list|stat|read|search|new-file|new-folder|duplicate|rename|move|delete|undo|recover|journal`
+ * — the file service of the project tree (road-to-a-project-tree-that-keeps-its-references
+ * 1.1, 1.4, 2.1–2.3). Contract: docs/contracts/files.md.
+ *
+ * Roots are passed in (`--root`, an absolute checkout or folder path); nothing here
+ * discovers a project. `files <session> [--query]` (the chat's @-file picker) stays
+ * in ./bridge.ts.
+ */
+
+import { die, ROOT } from "../profiles.js";
+import { Journal } from "../files/journal.js";
+import { duplicate, move, newFile, newFolder, type OpsDeps, recover, rename, trash, undo } from "../files/ops.js";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { openSettingsFile, plan, readOpenSettings, realEnv, TARGET_IDS, type TargetId } from "../open-in.js";
+import { FileRefused, openRoot, resolveIn } from "../files/paths.js";
+import { list, read, stat } from "../files/read.js";
+import { search, type SearchMode } from "../files/search.js";
+import { systemTrash } from "../files/trash.js";
+
+export const FILE_ACTIONS = new Set(["list", "stat", "read", "search", "new-file", "new-folder", "duplicate", "rename", "move", "delete", "undo", "recover", "journal", "open"]);
+
+const VALUE = new Set(["root", "path", "to", "to-root", "name", "query", "mode", "limit", "max-bytes", "deadline-ms", "entry", "with"]);
+const REPEATABLE = new Set(["root", "path"]);
+const BOOL = new Set(["json", "git", "include-ignored", "case", "anyway", "dry-run"]);
+
+export interface FileArgs {
+  action: string;
+  sub: string[];
+  values: Record<string, string[]>;
+  bools: Set<string>;
+}
+
+/** `files <action> …` after the word `files`. Values may start with `-`; a repeated `--root`/`--path` adds one. Pure. */
+export function parseFileArgs(argv: readonly string[]): FileArgs {
+  const [action, ...rest] = argv;
+  const out: FileArgs = { action: action ?? "", sub: [], values: {}, bools: new Set() };
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    if (a.startsWith("--")) {
+      const k = a.slice(2);
+      if (VALUE.has(k)) {
+        if (i + 1 >= rest.length) throw new Error(`--${k} needs a value`);
+        const v = rest[++i];
+        if (!REPEATABLE.has(k) && out.values[k]) throw new Error(`--${k} is given once`);
+        (out.values[k] ??= []).push(v);
+      } else if (BOOL.has(k)) out.bools.add(k);
+      else throw new Error(`unknown option --${k}`);
+    } else out.sub.push(a);
+  }
+  return out;
+}
+
+const USAGE = `usage:
+  agent-nexus files list --root DIR [--path P] [--limit N] [--git] [--json]
+  agent-nexus files stat --root DIR --path P [--json]
+  agent-nexus files read --root DIR --path P [--max-bytes N] [--json]
+  agent-nexus files search --root DIR [--root DIR…] --query Q [--mode name|text|regex] [--path P] [--include-ignored] [--case] [--limit N] [--deadline-ms N] [--json]
+  agent-nexus files new-file|new-folder --root DIR --path P [--anyway] [--json]
+  agent-nexus files duplicate --root DIR --path P [--to P2] [--anyway] [--json]
+  agent-nexus files rename --root DIR --path P --name NAME [--anyway] [--json]
+  agent-nexus files move --root DIR --path P [--path P…] [--to-root DIR] --to FOLDER [--anyway] [--json]
+  agent-nexus files delete --root DIR --path P [--path P…] [--anyway] [--json]
+  agent-nexus files undo [--entry ID] [--anyway] [--json]
+  agent-nexus files recover [--anyway] [--json]
+  agent-nexus files journal [drop ID | clear] [--json]
+  agent-nexus files open --root DIR [--path P] --with vscode|cursor|phpstorm|idea|finder|terminal [--dry-run] [--json]`;
+
+function num(v: string | undefined, name: string): number | undefined {
+  if (v === undefined) return undefined;
+  if (!/^[0-9]{1,9}$/.test(v)) throw new Error(`--${name} is a whole number`);
+  return Number(v);
+}
+
+/** The live sessions in the checkout at `root` (R5): the same list a start names (src/commands/diff.ts sharedCheckout). */
+async function liveWriters(): Promise<(root: string) => string[]> {
+  const [{ sessionsWithGit }, { sharedCheckout }] = await Promise.all([import("./pr.js"), import("./diff.js")]);
+  let rows: { key: string; toplevel: string | null; live: boolean }[] | null = null;
+  return (root) => {
+    rows ??= sessionsWithGit(20).map((x) => ({ key: x.key, toplevel: x.git?.toplevel ?? null, live: x.row.live }));
+    return sharedCheckout(root, rows);
+  };
+}
+
+export async function deps(): Promise<OpsDeps> {
+  // Test seam (tests/files-cli.test.ts): a real SIGKILL at one named write point, to prove recovery against a dead process.
+  const killAt = process.env.AGENT_NEXUS_FILES_KILL_AT;
+  return { journal: Journal.at(ROOT), trash: systemTrash(), writers: await liveWriters(), ...(killAt ? { at: (p: string) => void (p === killAt && process.kill(process.pid, "SIGKILL")) } : {}) };
+}
+
+export async function cmdFileService(argv: readonly string[]): Promise<void> {
+  let a: FileArgs;
+  try {
+    a = parseFileArgs(argv);
+  } catch (e) {
+    die(`${(e as Error).message}\n${USAGE}`);
+  }
+  const json = a.bools.has("json");
+  const one = (k: string) => a.values[k]?.[0];
+  const need = (k: string) => one(k) ?? die(`--${k} is needed\n${USAGE}`);
+  const say = (o: object, text: string) => console.log(json ? JSON.stringify(o) : text);
+  try {
+    const roots = () => (a.values.root ?? die(`--root is needed\n${USAGE}`)).map(openRoot);
+    const root = () => roots()[0];
+    const anyway = a.bools.has("anyway");
+    switch (a.action) {
+      case "list": {
+        const r = list(root(), one("path") ?? "", { limit: num(one("limit"), "limit"), git: a.bools.has("git") });
+        return say(r, [...r.entries.map((e) => `${e.kind === "dir" ? `${e.name}/` : e.name}${e.link ? (e.link.inside ? ` -> ${e.link.target}` : " -> (outside)") : ""}`), ...(r.truncated ? [`${r.truncated} more not listed.`] : [])].join("\n"));
+      }
+      case "stat": {
+        const r = stat(root(), need("path"));
+        return say(r, `${r.kind} ${r.path} ${r.size} bytes`);
+      }
+      case "read": {
+        const r = read(root(), need("path"), { maxBytes: num(one("max-bytes"), "max-bytes") });
+        if (json) return say(r, "");
+        if (r.secret) return void console.log(`${r.path} holds credentials; its content is not shown.`);
+        if (r.binary) return void console.log(`${r.path} is binary (${r.size} bytes).`);
+        process.stdout.write(r.content ?? "");
+        if (r.truncated) console.error(`\n(${r.size - Buffer.byteLength(r.content ?? "")} more bytes not shown)`);
+        return;
+      }
+      case "search": {
+        const mode = (one("mode") ?? "text") as SearchMode;
+        if (!["name", "text", "regex"].includes(mode)) die("--mode is name, text or regex");
+        const r = search(roots(), need("query"), { mode, path: one("path"), includeIgnored: a.bools.has("include-ignored"), caseSensitive: a.bools.has("case"), limit: num(one("limit"), "limit"), deadlineMs: num(one("deadline-ms"), "deadline-ms") });
+        const lines = r.hits.map((h) => (h.line ? `${h.root}/${h.path}:${h.line}: ${h.preview}` : `${h.root}/${h.path}`));
+        if (r.truncated) lines.push(`${r.truncated}${r.complete ? "" : "+"} more not shown.`);
+        if (r.timedOut) lines.push("Stopped at the deadline; not every file was searched.");
+        return say(r, lines.join("\n"));
+      }
+      case "new-file":
+      case "new-folder": {
+        const d = await deps();
+        const r = (a.action === "new-file" ? newFile : newFolder)(d, root(), need("path"), { anyway });
+        return say(r, `Made ${r.items[0].path}. Undo: agent-nexus files undo --entry ${r.entry}`);
+      }
+      case "duplicate": {
+        const r = duplicate(await deps(), root(), need("path"), { to: one("to"), anyway });
+        return say(r, `Duplicated ${r.items[0].path} as ${r.items[0].to}. Undo: agent-nexus files undo --entry ${r.entry}`);
+      }
+      case "rename": {
+        const r = rename(await deps(), root(), need("path"), need("name"), { anyway });
+        return say(r, `Renamed ${r.items[0].path} to ${r.items[0].to}. Undo: agent-nexus files undo --entry ${r.entry}`);
+      }
+      case "move": {
+        const from = root();
+        const toRoot = one("to-root") ? openRoot(one("to-root")!) : from;
+        const paths = a.values.path ?? die(`--path is needed\n${USAGE}`);
+        const r = move(await deps(), paths.map((p) => ({ root: from, path: p })), toRoot, need("to"), { anyway });
+        const cross = r.items.some((i) => i.crossVolume) ? " Copied and verified, then removed at the old place (another volume or repository); its Git history stays behind." : "";
+        const relinked = r.items.flatMap((i) => i.relinked ?? []);
+        const hard = r.items.reduce((n, i) => n + (i.hardLinks ?? 0), 0);
+        const notes = `${relinked.length ? ` These relative links point elsewhere now: ${relinked.join(", ")}.` : ""}${hard ? ` ${hard} hard-linked file${hard === 1 ? " is" : "s are"} separate copies now.` : ""}`;
+        return say(r, `Moved ${r.items.map((i) => i.path).join(", ")}.${cross}${notes} Undo: agent-nexus files undo --entry ${r.entry}`);
+      }
+      case "delete": {
+        const from = root();
+        const paths = a.values.path ?? die(`--path is needed\n${USAGE}`);
+        const r = trash(await deps(), paths.map((p) => ({ root: from, path: p })), { anyway });
+        return say(r, `Moved ${r.items.map((i) => i.path).join(", ")} to the trash. Undo: agent-nexus files undo --entry ${r.entry}`);
+      }
+      case "undo": {
+        const r = undo(await deps(), one("entry"), { anyway });
+        if (!r.ok) process.exitCode = 2;
+        const text = [
+          ...r.restored.map((x) => `Restored ${x.path}.`),
+          ...r.conflicts.map((c) => `Conflict: ${c.path} — ${c.reason}${c.changed?.length ? ` (${c.changed.join(", ")})` : ""}. Left as it is.`),
+        ].join("\n");
+        return say(r, text || "Nothing left to restore.");
+      }
+      case "recover": {
+        const r = recover(await deps(), { anyway });
+        const ok = r.every((x) => x.conflicts.length === 0 && !x.deferred);
+        if (!ok) process.exitCode = 2;
+        return say({ ok, recovered: r }, r.length ? r.map((x) => `${x.entry}: ${x.deferred ? `left for later — ${x.deferred.join(", ")} working there (--anyway to recover now)` : x.state}${x.conflicts.length ? ` (${x.conflicts.length} conflict${x.conflicts.length === 1 ? "" : "s"})` : ""}`).join("\n") : "Nothing to recover.");
+      }
+      case "journal": {
+        const j = Journal.at(ROOT);
+        if (a.sub[0] === "drop") {
+          const id = a.sub[1] ?? die("usage: agent-nexus files journal drop ID");
+          j.drop(id);
+          return say({ ok: true, dropped: id }, `Dropped ${id}.`);
+        }
+        if (a.sub[0] === "clear") {
+          const n = j.clear();
+          return say({ ok: true, cleared: n }, `Removed ${n} ${n === 1 ? "entry" : "entries"}.`);
+        }
+        if (a.sub[0] !== undefined) die(USAGE);
+        const entries = j.list().map((e) => ({ id: e.id, op: e.op, state: e.state, createdAt: e.createdAt, items: e.items.map((i) => ({ root: i.root, path: i.path, ...(i.toRoot ? { toRoot: i.toRoot } : {}), ...(i.to ? { to: i.to } : {}) })), conflicts: e.conflicts ?? [] }));
+        return say({ schema: 1, entries }, entries.map((e) => `${e.id} ${e.op} ${e.state} ${e.items.map((i) => i.to ? `${i.path} -> ${i.to}` : i.path).join(", ")}`).join("\n") || "The journal is empty.");
+      }
+      case "open": {
+        // The tree's Open in…, Reveal and Terminal here (1.3, 1.5): the same launcher plan as `open <session>`,
+        // on a path checked resolved (R4) instead of a session's folder.
+        const target = need("with") as TargetId;
+        if (!TARGET_IDS.includes(target)) die(`--with is one of ${TARGET_IDS.join(", ")}`);
+        const r = resolveIn(root(), one("path") ?? "", { allowRoot: true, mustExist: true });
+        const real = fs.realpathSync.native(r.abs);
+        const isDir = fs.statSync(real).isDirectory();
+        const dir = isDir ? real : path.dirname(real);
+        const file = isDir || target === "terminal" ? undefined : real;
+        const settings = readOpenSettings(openSettingsFile(ROOT));
+        const p = plan(target, dir, realEnv, file, undefined, settings.terminal);
+        if (!p) {
+          const message = `${target} is not installed here`;
+          if (json) console.log(JSON.stringify({ ok: false, error: "not-installed", message }));
+          else console.error(`error: ${message}`);
+          process.exitCode = 2;
+          return;
+        }
+        if (a.bools.has("dry-run")) return say({ ok: true, target, path: r.rel, program: p.program, args: p.args }, `${p.program} ${p.args.join(" ")}`);
+        const { spawn } = await import("node:child_process");
+        spawn(p.program, p.args, { detached: true, stdio: "ignore" }).unref();
+        return say({ ok: true, target, path: r.rel }, `Opening ${r.rel || dir} in ${target}.`);
+      }
+      default:
+        die(USAGE);
+    }
+  } catch (err) {
+    if (!(err instanceof FileRefused)) throw err;
+    if (json) {
+      console.log(JSON.stringify({ ok: false, error: err.code, message: err.message, ...err.detail }));
+      process.exitCode = 2;
+      return;
+    }
+    console.error(`error: ${err.message}`);
+    process.exitCode = 2;
+  }
+}
