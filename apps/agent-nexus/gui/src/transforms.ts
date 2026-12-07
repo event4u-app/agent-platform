@@ -10,7 +10,8 @@
 
 import { t, type TKey } from "./i18n/index.js";
 
-export type ProviderId = "claude" | "codex" | "antigravity";
+import type { ProviderId } from "./vendor/protocol/index.js";
+export type { ProviderId };
 
 /** The stored label values (CLI data — never translated); show them through
  *  {@link profileLabelText}. */

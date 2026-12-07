@@ -48,6 +48,8 @@ import {
   type AutostartStatus,
 } from "./autostart.js";
 import { claimPetWelcome as claimPetWelcomeWith } from "./pet/welcome.js";
+import type { AcApiResponse, AcError, AcStatus, ActivityEntry, ActivityEntryKind, DesktopInstanceRow, DoctorCheckRow, FollowStatus, FollowTarget, GuardPolicy, GuardStatus, LauncherRow, NotifyConfig, PoolListRow, PoolProposal, PoolRow } from "./vendor/protocol/index.js";
+export type { AcApiResponse, AcError, AcStatus, ActivityEntry, ActivityEntryKind, DesktopInstanceRow, DoctorCheckRow, FollowStatus, FollowTarget, GuardPolicy, GuardStatus, LauncherRow, NotifyConfig, PoolListRow, PoolProposal, PoolRow } from "./vendor/protocol/index.js";
 
 function currentLabel(): string {
   try {
@@ -208,20 +210,6 @@ export async function setClaudeRules(list: "allow" | "deny" | "ask", rules: stri
 /** `claude-settings sync`: apply the file to every Claude account now. */
 export async function syncClaudeSettings(): Promise<void> {
   await runCli(["claude-settings", "sync"]);
-}
-
-/** One profile as `agent-nexus sync status --json` reports it (src/follow.ts). */
-export interface FollowTarget {
-  key: string;
-  source: string;
-  state: "applied" | "pending-app-running" | "pending-approval" | "differs" | "failed" | "off" | "unsynced";
-  detail: string;
-}
-
-export interface FollowStatus {
-  ran: boolean;
-  confirmNew: boolean;
-  targets: FollowTarget[];
 }
 
 /** Every profile follows its source: settings, plugins, rules, Desktop extensions. */
@@ -919,29 +907,6 @@ export async function agentConfigVersion(): Promise<string | null> {
 // so AC's browser-origin allow-list is skipped by design; a fetch() from this
 // webview (Origin tauri://localhost) would be 403'd. The webview only renders.
 
-/** Discovery status of the agent-config local server (mirrors Rust `AcStatus`). */
-export type AcStatus =
-  | { status: "notInstalled" }
-  | { status: "notRunning" }
-  | { status: "live"; port: number; pid: number; version: string | null }
-  | { status: "wedged"; pid: number; port: number };
-
-/** Typed error union (mirrors Rust `AcError`); `invoke` rejects with one of these. */
-export type AcError =
-  | { kind: "notInstalled" }
-  | { kind: "notRunning" }
-  | { kind: "wedged"; pid: number }
-  | { kind: "spawnFailed"; exitCode: number | null; stderr: string }
-  | { kind: "startTimeout"; waitedMs: number; exitCode: number | null; stderr: string }
-  | { kind: "tokenRotated" }
-  | { kind: "tokenUnreadable"; message: string }
-  | { kind: "request"; message: string };
-
-export interface AcApiResponse {
-  status: number;
-  body: string;
-}
-
 /** Read-only discovery: discovery file + pid liveness + authed ping. */
 export async function acDiscover(): Promise<AcStatus> {
   return invoke<AcStatus>("ac_discover");
@@ -1536,14 +1501,6 @@ export async function openApp(appId: string, name: string): Promise<void> {
   await runCli(["open", appId, name]);
 }
 
-export interface LauncherRow {
-  app: string;
-  provider: ProviderId;
-  profile: string;
-  path: string;
-  exists: boolean;
-}
-
 /** Managed Dock/Spotlight launchers (`launcher list --json`); [] when unknown. */
 export async function listLaunchers(): Promise<LauncherRow[]> {
   try {
@@ -1684,15 +1641,6 @@ export function takeoverArgs(sessionId: string, to: string, keepSource = false, 
  *  a line. `/clear` is intentionally not exposed here (destructive). Pure. */
 export function compactArgs(profile: string): string[] {
   return ["compact", profile];
-}
-
-/** Context-alert config (`alerts status --json`). `contextThresholds` are the
- *  context-fill percentages that record a crossing into the notification log.
- *  (The CLI command is `alerts`, distinct from `notify` which records a raw
- *  notification event.) */
-export interface NotifyConfig {
-  notify: boolean;
-  contextThresholds: number[];
 }
 
 export async function getNotifyConfig(): Promise<NotifyConfig> {
@@ -2361,29 +2309,6 @@ export async function setProtection(
   return JSON.parse(await runCli([...args, "--json"]));
 }
 
-/** A pool as `pool --json` reports it. */
-export interface PoolRow {
-  id: string;
-  name: string;
-  /** `provider/name` keys, insertion order. */
-  members: string[];
-  createdAt: string;
-}
-
-/** `pool list --json` adds the folder rules that point at each pool. */
-export interface PoolListRow extends PoolRow {
-  /** `<path> (<provider>)` per rule. */
-  rules: string[];
-}
-
-export interface PoolProposal {
-  id: string;
-  name: string;
-  members: string[];
-  /** A pool with this id exists already — confirming skips it. */
-  exists: boolean;
-}
-
 /** One member of a swarm as `swarm list --json` gives it. */
 export interface SwarmMemberJson {
   tool: "claude" | "codex";
@@ -2640,15 +2565,6 @@ export interface DirResolution {
   ask?: string[];
 }
 
-/** One Claude Desktop instance from `desktop --json`: the accounts that ran
- *  sessions in it; `profile` null = the regular app. */
-export interface DesktopInstanceRow {
-  profile: string | null;
-  dir: string;
-  accounts: { accountUuid: string; profile: string | null }[];
-  mismatch: boolean;
-}
-
 export async function desktopInstances(): Promise<DesktopInstanceRow[]> {
   return JSON.parse(await runCli(["desktop", "--json"]));
 }
@@ -2687,14 +2603,6 @@ export async function authStatus(provider?: ProviderId): Promise<AuthStatusRow[]
   return Array.isArray(out) ? out : (out.profiles ?? []);
 }
 
-export interface DoctorCheckRow {
-  id: string;
-  status: "ok" | "warn" | "error" | "info";
-  title: string;
-  detail: string;
-  fix?: string;
-}
-
 export interface DoctorReport {
   /** The shape version (when absent: older-cli.ts). */
   schema?: number;
@@ -2716,42 +2624,10 @@ export async function doctor(): Promise<DoctorReport> {
   throw new Error(out.stderr || "agent-nexus doctor failed");
 }
 
-export type ActivityEntryKind =
-  | "switch"
-  | "rebind"
-  | "login"
-  | "redeem"
-  | "autostart"
-  | "guard"
-  | "update"
-  | "protection"
-  | "pool"
-  | "remove"
-  | "launcher"
-  | "settings";
-
-export interface ActivityEntry {
-  at: string;
-  kind: ActivityEntryKind;
-  /** `provider/name`, a pool id, or null. */
-  target: string | null;
-  action: string;
-  reason: string;
-  ok: boolean;
-}
-
 export async function listActivity(limit?: number): Promise<ActivityEntry[]> {
   const args = ["activity", ...(limit !== undefined ? ["--limit", String(limit)] : []), "--json"];
   const out = JSON.parse(await runCli(args)) as { entries?: ActivityEntry[] };
   return out.entries ?? [];
-}
-
-export type GuardPolicy = "block" | "warn" | "off";
-
-export interface GuardStatus {
-  policy: GuardPolicy;
-  /** Profiles loaded by a live session right now (sessions > 1 = doubled). */
-  loaded: { provider: ProviderId; name: string; sessions: number }[];
 }
 
 export async function getGuard(): Promise<GuardStatus> {
