@@ -61,8 +61,9 @@ E1 asked for the acknowledgement point first and the runtime from a measurement.
 ## Amendment 2 — `watch`: the engine tells, the app re-reads (2026-12-07)
 
 `road-to-views-that-are-told` Phase 2. The protocol (`src/protocol/messages.ts`)
-has six ops: `hello`, `ingest`, `hook`, `sessions`, `children`, `watch`. The
-first five answer and are done; `watch` keeps its connection open.
+has seven ops: `hello`, `ingest`, `hook`, `sessions`, `children`, `watch`,
+`timeline` (Amendment 3). All but `watch` answer and are done; `watch` keeps its
+connection open.
 
 - **Request:** `{"id":1,"op":"watch","params":{"topics":["sessions","needs"]}}`
   (no `topics` = all). **Answer:** `{"id":1,"ok":true,"result":{"topics":[…]}}`.
@@ -82,6 +83,31 @@ first five answer and are done; `watch` keeps its connection open.
 - **Older engines answer `unknown_op`**, as does a server started without a
   hub; `watchEngine` (`src/engine/client.ts`) reports `unsupported` and the app
   keeps its poll loops (D2).
+
+## Amendment 3 — `timeline`: a read costs what was appended (2026-12-07)
+
+`road-to-views-that-are-told` 1.3, reopened because a whole 20 MB newest-page
+read missed GA1 (p95 205–323 ms on the Windows and macOS CI runners).
+
+- **Request:** `{"id":1,"op":"timeline","params":{"file":"/…/<session>.jsonl","reader":"<id>","limit":200,"before":…,"from":…}}`;
+  `file` is an absolute path to a Claude transcript, `limit` / `before` / `from`
+  whole numbers as `timeline --json` takes them. **Answer:** `{"rev","version","newerThanFixtures","page"}`,
+  the page exactly as `timeline --json` prints it (`src/timeline/page.ts`, shared).
+- **Memory only** (`src/engine/timelines.ts`): per transcript the incremental
+  reader's state (`src/timeline/claude-incremental.ts`: mapper state, events, byte
+  offset, unfinished last line); never written to disk, gone when the engine
+  stops. At most 8 transcripts and 192 MB of transcript taken; least recently read
+  dropped first. A reader is trusted only for the same device and inode, a file
+  not shorter than its offset, and the same first and last 64 bytes before the
+  offset; otherwise it starts from byte 0. Parsing yields every 4 MB so other
+  answers are not held up.
+- **Answered asynchronously:** a `timeline` answer may come after a later line's
+  answer on the same connection; clients match by `id`. `idem` is ignored for it.
+- **The reader must match:** `reader` is a hash of the modules that draw the page
+  (`src/timeline/reader-id.ts`). An engine from an older build answers `rejected`;
+  one from before the op, or started without a cache, `unknown_op`. In every such
+  case, and when no engine answers within 4 s, `timeline --json` reads the file
+  itself — the printed bytes are the same either way (`tests/engine-timeline.test.ts`).
 
 ## Consequences
 

@@ -45,8 +45,8 @@ function collect(ms = 2000) {
   return { seen, push, until, reset: () => seen.splice(0) };
 }
 
-test("watch is the sixth op; its topics are a closed list", () => {
-  assert.deepEqual([...OPS], ["hello", "ingest", "hook", "sessions", "children", "watch"]);
+test("watch is the sixth op (timeline came seventh, tests/engine-timeline.test.ts); its topics are a closed list", () => {
+  assert.deepEqual([...OPS], ["hello", "ingest", "hook", "sessions", "children", "watch", "timeline"]);
   assert.deepEqual([...WATCH_TOPICS], ["sessions", "needs", "limits"]);
   assert.deepEqual(parseRequest('{"id":1,"op":"watch","params":{"topics":["needs"]}}'), { id: 1, op: "watch", params: { topics: ["needs"] } });
 });

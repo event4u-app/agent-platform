@@ -6,6 +6,7 @@
 
 import * as net from "node:net";
 
+import type { TimelineAnswer, TimelineQuery } from "./timelines.js";
 import { WATCH_TOPICS, type Op, type Request, type Response, type WatchTopic } from "../protocol/messages.js";
 
 export class EngineUnreachable extends Error {}
@@ -141,4 +142,18 @@ export function watchEngine(address: string, opts: WatchOptions): Promise<Watch>
       markClosed();
     });
   });
+}
+
+/**
+ * A Claude transcript's page from the engine's in-memory reader (road-to-views-that-are-told 1.3).
+ * Null on anything but an answer: no engine, an engine from before the op (`unknown_op`), one with
+ * another build's reader (`rejected`), or no answer in time. The caller then reads the file itself.
+ */
+export async function engineTimeline(address: string, file: string, q: TimelineQuery, reader: string, timeoutMs = 4000): Promise<TimelineAnswer | null> {
+  try {
+    const [r] = await callEngine(address, [{ op: "timeline", params: { file, reader, ...q } }], timeoutMs);
+    return r.ok ? (r.result as TimelineAnswer) : null;
+  } catch {
+    return null;
+  }
 }
