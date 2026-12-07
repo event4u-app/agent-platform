@@ -43,6 +43,8 @@ export interface HostedSession {
   parked?: boolean;
   /** Started with Claude Remote Control under this name (v3.2 R1); a respawn keeps it. */
   remoteControl?: string;
+  /** Its launch record's project and reach (projects 2.3, J5): written at the start, kept by a respawn (handoff in place). */
+  reach?: { projectId: string | null; projectRevision: number | null; reach: string[] };
 }
 
 export interface HostedRow extends HostedSession {
@@ -71,6 +73,8 @@ export interface StartOptions {
   env?: Record<string, string>;
   /** Claude only: a session id to use instead of a fresh one. */
   sessionId?: string;
+  /** The start's project and reach (projects 2.3); recorded with the session, never read from the environment. */
+  reach?: HostedSession["reach"];
   /** A 0600 sh file of `export` lines the window sources and deletes before the program starts:
    *  the environment of the shell a terminal start came from, kept out of tmux's argv. */
   envFile?: string;
@@ -249,6 +253,7 @@ export class TmuxHost {
       cwd: o.cwd,
       startedAt,
       ...(o.args?.includes("--remote-control") ? { remoteControl: o.args[o.args.indexOf("--remote-control") + 1] } : {}),
+      ...(o.reach ? { reach: o.reach } : {}),
     };
     this.changeRegistry((reg) => {
       reg[hosted.key] = hosted;

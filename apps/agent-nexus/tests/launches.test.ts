@@ -64,6 +64,9 @@ function rec(over: Partial<LaunchRecord> = {}): LaunchRecord {
     resumeError: null,
     resumeErrorAt: null,
     dismissedAt: null,
+    projectId: null,
+    projectRevision: null,
+    reach: ["/w"],
     ...over,
   };
 }

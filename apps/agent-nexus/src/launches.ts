@@ -52,6 +52,64 @@ export interface LaunchRecord {
   resumeError: string | null;
   resumeErrorAt: string | null;
   dismissedAt: string | null;
+  /** The stored project the start belonged to (projects roadmap J5); null: none. */
+  projectId: string | null;
+  /** That project's revision when the session started; later edits touch new starts only. */
+  projectRevision: number | null;
+  /** The checkouts the session reaches, its start checkout first; without a reach row: `[cwd]`. */
+  reach: string[];
+}
+
+/**
+ * What a start in a project wrote beside its launch (J5 as amended by 0.3: the
+ * `launch_reach` side table, written once with the launch row). Reach today is
+ * the start checkout only (J6's default); a provider that keeps added folders
+ * (probe 0.2) adds its further checkouts here.
+ */
+export interface LaunchReach {
+  projectId: string | null;
+  projectRevision: number | null;
+  /** Absolute folders, the start checkout first. */
+  reach: string[];
+}
+
+/**
+ * The roots the approval harness gets for a session (projects 2.4, J7): its
+ * launch's reach without the start checkout, absolute folders below a
+ * filesystem root only, each once. Never a project's member list.
+ */
+export function reachRoots(rec: Pick<LaunchRecord, "cwd" | "reach">): string[] {
+  const out: string[] = [];
+  for (const r of rec.reach) {
+    if (!path.isAbsolute(r) || path.parse(r).root === path.resolve(r)) continue;
+    const abs = path.resolve(r);
+    if (abs === path.resolve(rec.cwd) || out.includes(abs)) continue;
+    out.push(abs);
+  }
+  return out;
+}
+
+/** The one variable that hands a start's reach to the process that writes its launch record. */
+export const REACH_ENV = "AGENT_NEXUS_REACH";
+
+export function reachEnv(r: LaunchReach): Record<string, string> {
+  return { [REACH_ENV]: JSON.stringify(r) };
+}
+
+/** The reach a starter handed down, or undefined when absent or not well formed (then nothing is stored). */
+export function reachFromEnv(env: NodeJS.ProcessEnv | Record<string, string | undefined>): LaunchReach | undefined {
+  const raw = env[REACH_ENV];
+  if (!raw) return undefined;
+  try {
+    const o = JSON.parse(raw) as Partial<LaunchReach>;
+    const reach = Array.isArray(o.reach) ? o.reach : [];
+    if (!reach.length || !reach.every((x) => typeof x === "string" && path.isAbsolute(x))) return undefined;
+    const projectId = typeof o.projectId === "string" ? o.projectId : null;
+    const projectRevision = typeof o.projectRevision === "number" && Number.isInteger(o.projectRevision) ? o.projectRevision : null;
+    return { projectId, projectRevision, reach: [...new Set(reach)] };
+  } catch {
+    return undefined;
+  }
 }
 
 /** What every write carries, so whichever write lands first creates the record. */
@@ -65,6 +123,8 @@ export interface LaunchBase {
   mode?: string | null;
   model?: string | null;
   startedAt: string;
+  /** Written once with the launch row; a later write never changes it. */
+  reach?: LaunchReach;
 }
 
 export interface LaunchPatch {
@@ -356,7 +416,21 @@ export function writeLaunch(file: string, base: LaunchBase, patch: LaunchPatch):
   const { b, p } = clean;
   return (
     bestEffort(file, "write", (db) => {
-      db.run(UPSERT, b.id, b.provider, b.account, b.sessionId, b.origin, b.cwd, b.mode ?? null, b.model ?? null, b.startedAt, p.pid ?? null, p.childPid ?? null, p.firstPromptAt ?? null, p.lastAliveAt ?? null, p.endedAt ?? null, p.closedReason ?? null, p.failReason ?? null);
+      const upsert = () => db.run(UPSERT, b.id, b.provider, b.account, b.sessionId, b.origin, b.cwd, b.mode ?? null, b.model ?? null, b.startedAt, p.pid ?? null, p.childPid ?? null, p.firstPromptAt ?? null, p.lastAliveAt ?? null, p.endedAt ?? null, p.closedReason ?? null, p.failReason ?? null);
+      if (!b.reach) {
+        upsert();
+        return true;
+      }
+      // One transaction (0.3): both rows land, or neither. A reach row already there is kept (written once).
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        upsert();
+        db.run("INSERT OR IGNORE INTO launch_reach (launch_id, project_id, project_revision, reach) VALUES (?, ?, ?, ?)", b.id, b.reach.projectId, b.reach.projectRevision, JSON.stringify(b.reach.reach));
+        db.exec("COMMIT");
+      } catch (err) {
+        db.exec("ROLLBACK");
+        throw err;
+      }
       return true;
     }) ?? false
   );
@@ -388,12 +462,17 @@ export function recordResumeError(file: string, id: string, message: string, now
 }
 
 export function deleteLaunch(file: string, id: string): boolean {
-  return bestEffort(file, "delete", (db) => db.run("DELETE FROM launches WHERE id = ?", id).changes > 0) ?? false;
+  return (
+    bestEffort(file, "delete", (db) => {
+      db.run("DELETE FROM launch_reach WHERE launch_id = ?", id);
+      return db.run("DELETE FROM launches WHERE id = ?", id).changes > 0;
+    }) ?? false
+  );
 }
 
 export function findLaunch(file: string, provider: string, account: string, sessionId: string): LaunchRecord | null {
   return bestEffort(file, "read", (db) => {
-    const row = db.get<Row>("SELECT * FROM launches WHERE provider = ? AND account = ? AND (session_id = ? OR id = ?) ORDER BY started_at DESC LIMIT 1", provider, account, sessionId, sessionId);
+    const row = selectLaunches(db, "WHERE l.provider = ? AND l.account = ? AND (l.session_id = ? OR l.id = ?) ORDER BY l.started_at DESC LIMIT 1", provider, account, sessionId, sessionId)[0];
     return row ? fromRow(row) : null;
   });
 }
@@ -442,12 +521,39 @@ function fromRow(r: Row): LaunchRecord {
     resumeError: s(r.resume_error),
     resumeErrorAt: s(r.resume_error_at),
     dismissedAt: s(r.dismissed_at),
+    projectId: s(r.reach_project_id),
+    projectRevision: n(r.reach_project_revision),
+    reach: reachList(r.reach_json, String(r.cwd)),
   };
+}
+
+function reachList(raw: unknown, cwd: string): string[] {
+  if (typeof raw !== "string") return [cwd];
+  try {
+    const v = JSON.parse(raw);
+    return Array.isArray(v) && v.length && v.every((x) => typeof x === "string") ? v : [cwd];
+  } catch {
+    return [cwd];
+  }
+}
+
+/**
+ * Launch rows with their reach row joined. A store from before the side table
+ * (or a read-only one nobody created it in) is read without it: every launch
+ * then reads as its start checkout only.
+ */
+function selectLaunches(db: Driver, tail: string, ...args: (string | number | null)[]): Row[] {
+  try {
+    return db.all<Row>(`SELECT l.*, r.project_id AS reach_project_id, r.project_revision AS reach_project_revision, r.reach AS reach_json FROM launches l LEFT JOIN launch_reach r ON r.launch_id = l.id ${tail}`, ...args);
+  } catch (err) {
+    if (!/no such table: launch_reach/.test(err instanceof Error ? err.message : String(err))) throw err;
+    return db.all<Row>(`SELECT * FROM launches l ${tail}`, ...args);
+  }
 }
 
 export function readLaunches(db: Driver): LaunchRecord[] {
   try {
-    return db.all<Row>("SELECT * FROM launches ORDER BY coalesce(last_alive_at, started_at) DESC").map(fromRow);
+    return selectLaunches(db, "ORDER BY coalesce(l.last_alive_at, l.started_at) DESC").map(fromRow);
   } catch {
     return [];
   }
@@ -486,6 +592,11 @@ export class LaunchWriter {
   private lastAlive = 0;
 
   constructor(readonly file: string, public base: LaunchBase, private readonly now: () => Date = () => new Date()) {}
+
+  /** The base of a launch that continues (resume, reopen): its own id, folder and reach, never a fresh one. */
+  static continuing(rec: LaunchRecord): LaunchBase {
+    return { id: rec.id, provider: rec.provider, account: rec.account, sessionId: rec.sessionId, origin: rec.origin, cwd: rec.cwd, startedAt: rec.startedAt, reach: { projectId: rec.projectId, projectRevision: rec.projectRevision, reach: rec.reach } };
+  }
 
   static newId(provider: string): string {
     return provider === "claude" ? crypto.randomUUID() : `l_${crypto.randomUUID()}`;
@@ -547,6 +658,7 @@ export function reconcileLaunches(file: string, deps: ReconcileDeps): { deleted:
     // Eviction order for the cap: dismissed, failed, dead with a transcript, the rest, interrupted last.
     const rank = new Map<string, number>();
     const drop = (id: string) => {
+      db.run("DELETE FROM launch_reach WHERE launch_id = ?", id);
       db.run("DELETE FROM launches WHERE id = ?", id);
       out.deleted++;
     };

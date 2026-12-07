@@ -51,7 +51,7 @@ import { engineAddress } from "../protocol/messages.js";
 export { drawsRow, page, redactEvents, type Page } from "../timeline/page.js";
 import { resolveSession } from "./library.js";
 import { resolveDir } from "./routing.js";
-import { bindSession, defaultLivenessDeps, deleteLaunch, deriveStatus, findLaunch, gatherLiveness, LaunchWriter, recordResumeError, refreshLaunch } from "../launches.js";
+import { bindSession, defaultLivenessDeps, deleteLaunch, deriveStatus, findLaunch, gatherLiveness, LaunchWriter, REACH_ENV, reachFromEnv, reachRoots, recordResumeError, refreshLaunch } from "../launches.js";
 import { launchFile, pruneLaunches, transcriptOf } from "./launches.js";
 import { askedTree, madeLine, newWorktree, placeStart, treeOptions } from "../start-choice.js";
 import { sessionsSharing, sharedLine } from "./worktree-default.js";
@@ -446,15 +446,20 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
   const minted = !!flags.new && t.provider === "claude";
   let launch: LaunchWriter | null = null;
   if (flags.new) {
-    launch = new LaunchWriter(file, { id: minted ? t.sessionId! : LaunchWriter.newId(t.provider), provider: t.provider, account: t.account, sessionId: t.sessionId, origin: "as-chat", cwd: t.cwd, mode, model: model ?? null, startedAt: new Date().toISOString() });
+    const reach = reachFromEnv(process.env);
+    launch = new LaunchWriter(file, { id: minted ? t.sessionId! : LaunchWriter.newId(t.provider), provider: t.provider, account: t.account, sessionId: t.sessionId, origin: "as-chat", cwd: t.cwd, mode, model: model ?? null, startedAt: new Date().toISOString(), ...(reach ? { reach } : {}) });
     launch.write({});
   } else if (t.sessionId) {
     // A session AS did not start gets no record.
     const rec = findLaunch(file, t.provider, t.account, t.sessionId);
     if (rec && refreshLaunch(file, rec.id, { pid: process.pid, mode, model: model ?? null })) {
-      launch = new LaunchWriter(file, { id: rec.id, provider: rec.provider, account: rec.account, sessionId: rec.sessionId, origin: rec.origin, cwd: rec.cwd, startedAt: rec.startedAt });
+      launch = new LaunchWriter(file, LaunchWriter.continuing(rec));
     }
   }
+  // Read once, for this launch: the agent and anything it starts never inherit it.
+  delete process.env[REACH_ENV];
+  // Projects 2.4: the approval card counts the other checkouts the launch reaches as inside (J7).
+  const roots = launch ? reachRoots({ cwd: launch.base.cwd, reach: launch.base.reach?.reach ?? [launch.base.cwd] }) : [];
   const resumed = !flags.new && launch !== null;
   let spawnedAt = Date.now();
   let exitCode: number | null | undefined;
@@ -562,7 +567,7 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
     const server = AppServer.spawn(readBinaryPath("codex") ?? providerOf("codex").binary, configDir("codex", t.account));
     spawned(server.pid ?? undefined);
     finished = new Promise((res) => {
-      const b = new CodexBridge({ key: t.key, threadId: t.sessionId, cwd: t.cwd, server, out: (o) => (out(o), "bridge" in o && o.bridge === "exit" && res()), onSession: (id) => sessionNamed(id), onApprovals: (items) => approvals(items) });
+      const b = new CodexBridge({ key: t.key, threadId: t.sessionId, cwd: t.cwd, ...(roots.length ? { roots } : {}), server, out: (o) => (out(o), "bridge" in o && o.bridge === "exit" && res()), onSession: (id) => sessionNamed(id), onApprovals: (items) => approvals(items) });
       send = (c) => b.command(c);
       openNow = () => b.openApprovals;
       busy = () => b.isRunning;
@@ -580,6 +585,7 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
         configDir: configDir("claude", t.account),
         env: sessionAgentConfigEnv("claude", t.account),
         cwd: t.cwd,
+        ...(roots.length ? { roots } : {}),
         sessionId: t.sessionId,
         fresh: !!t.sessionId && !t.transcript,
         mode,
