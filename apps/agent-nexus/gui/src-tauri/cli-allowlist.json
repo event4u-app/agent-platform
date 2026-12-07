@@ -239,6 +239,7 @@
     { "id": "files-move", "windows": ["main"], "args": ["files", "move", "--root", { "v": "PATH" }, "--path", { "v": "TEXT1" }, { "opt": ["--to-root", { "v": "PATH" }] }, "--to", { "v": "TEXT" }, { "opt": ["--anyway"] }, "--json"] },
     { "id": "files-delete", "windows": ["main"], "args": ["files", "delete", "--root", { "v": "PATH" }, "--path", { "v": "TEXT1" }, { "opt": ["--anyway"] }, "--json"] },
     { "id": "files-undo", "windows": ["main"], "args": ["files", "undo", { "opt": ["--entry", { "v": "ID" }] }, { "opt": ["--anyway"] }, "--json"] },
+    { "id": "files-usages", "windows": ["main"], "args": ["files", "usages", "--root", { "v": "PATH" }, "--path", { "v": "TEXT1" }, { "opt": ["--members"] }, "--json"] },
     { "id": "files-open", "windows": ["main"], "args": ["files", "open", "--root", { "v": "PATH" }, { "opt": ["--path", { "v": "TEXT1" }] }, "--with", { "one": ["vscode", "cursor", "phpstorm", "idea", "finder", "terminal"] }, "--json"] },
     { "id": "mappings", "windows": ["main"], "args": ["mappings", "--json"] },
     { "id": "map", "windows": ["main"], "args": ["map", { "v": "ID" }, { "v": "PATH" }, "--provider", { "v": "PROVIDER" }] },

@@ -359,6 +359,8 @@ const MAIN: (() => unknown)[] = [
   () => ipc.filesDelete("/code/app", "src/a.ts", true),
   () => ipc.filesUndo(),
   () => ipc.filesUndo("20261207-abc", true),
+  () => ipc.filesUsages("/code/app", "src/a.ts"),
+  () => ipc.filesUsages("/code/app", "src/a.ts", { members: true }),
   () => ipc.filesOpen("/code/app", "", "finder"),
   () => ipc.filesOpen("/code/app", "src/a.ts", "vscode"),
   () => ipc.listPools(),

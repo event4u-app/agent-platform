@@ -68,8 +68,8 @@ export const SEARCH_DEADLINE_MS = 10_000;
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_LINE = 4096;
 
-/** The files under `dir`, relative to `root`, from git when it can answer (respects .gitignore), else a walk. */
-function candidates(root: string, dir: string, includeIgnored: boolean, skipped: SearchResult["skipped"], stop: () => boolean, leftMs: () => number): Iterable<string> {
+/** The files under `dir`, relative to `root`, from git when it can answer (respects .gitignore), else a walk. Also find usages' listing (./refs.ts). */
+export function candidates(root: string, dir: string, includeIgnored: boolean, skipped: SearchResult["skipped"], stop: () => boolean, leftMs: () => number): Iterable<string> {
   if (!includeIgnored) {
     const env = gitEnv();
     const top = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: Math.min(3000, leftMs()), env });
@@ -261,7 +261,7 @@ export function search(roots: readonly string[], query: string, opts: SearchOpti
 }
 
 /** `dir` resolves to itself (no link on the way) and stays inside `root`. Cached for one search. */
-function dirIsReal(realDirs: Map<string, boolean>, root: string, dir: string): boolean {
+export function dirIsReal(realDirs: Map<string, boolean>, root: string, dir: string): boolean {
   const k = `${root}\0${dir}`;
   let ok = realDirs.get(k);
   if (ok === undefined) {

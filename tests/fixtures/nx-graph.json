@@ -17,7 +17,11 @@
       "dependsOn": [
         "agent-nexus-docs",
         "agent-nexus-gui",
-        "agent-nexus-relay"
+        "agent-nexus-relay",
+        "packages-agent-core",
+        "packages-agent-sdk",
+        "packages-harness",
+        "packages-secret-guard"
       ]
     },
     "agent-nexus-docs": {
@@ -58,7 +62,8 @@
       ],
       "dependsOn": [
         "agent-switch-docs",
-        "agent-switch-gui"
+        "agent-switch-gui",
+        "packages-secret-guard"
       ]
     },
     "agent-switch-docs": {

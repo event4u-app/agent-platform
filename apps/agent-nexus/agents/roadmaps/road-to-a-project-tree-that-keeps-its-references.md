@@ -109,9 +109,13 @@ the agent never writes.
       imports, barrels, a morph-map string, a cross-repository import).
       verify: a table per engine × language × move type in `agents/evidence/`, corpus size
       stated; licences and memory per adapter recorded.
+      blocked: the replay needs the owner's own PHP (Laravel) and TypeScript repositories and their rename
+      commits, and Phpactor / the TS service run on them — the owner's machine. The seeded half is built:
+      `NX:tests/fixtures/refs/` (3.1).
 - [ ] **0.2 PhpStorm's MCP server:** reachable from Nexus; does `rename_refactoring` reach a
       second attached project; is there a preview mode.
       verify: one row in the capability map.
+      blocked: needs PhpStorm 2025.2+ running with its MCP server on the owner's machine.
 - [x] **0.3 Cost of a tree:** time per listing through the CLI and through a Tauri command on a
       folder of 10k entries; memory of watching open folders only.
       verify: numbers with hardware, cold/warm; R3's transport chosen in this file.
@@ -220,41 +224,63 @@ the agent never writes.
 
 ## Phase 3 — References, read-only
 
-- [ ] **3.1** Find usages, no model, no write: the plan format and the built-in engine (R8) —
+- [x] **3.1** Find usages, no model, no write: the plan format and the built-in engine (R8) —
       PSR-4 from `composer.json`, PHP `use`/FQCN/PHPDoc, TS/JS imports and `tsconfig` paths —
       across every member the person can read.
       verify: 0.1's fixtures reproduce in tests.
-- [ ] **3.2** Safe delete: deleting a file first lists what still refers to it, `unresolved`
+      done: `files usages` (`NX:src/files/refs{,-types,-php,-ts}.ts`, `NX:src/commands/files.ts`; `--members` adds every
+      member of the stored project, an unreadable one is named in `roots`). One plan format (classes `exact`, `loose`,
+      `persisted`, `unresolved`; `needsEdit` per ref for Phase 4); read-only, no model, every read confined to the
+      searched roots, credential files never read, text fields scanned. Contract `NX:docs/contracts/files.md` "Find
+      usages". The seeded half of 0.1 is `NX:tests/fixtures/refs/` (four roots, `golden.json`: same short name in two
+      namespaces, aliases, barrels, a morph map, cross-repository imports); `NX:tests/files-refs.test.ts` (22: the golden
+      gate — zero missed mandatory, zero wrongly exact, seen red with short-name matching; read-only; bounds; links;
+      12 review findings each seen red first). GUI: "Find usages" on files and folders, results grouped by root with
+      class, a click opens the viewer at the line (`NX:gui/src/v3/files-usages.tsx`, `file-view.tsx`); tests in
+      `NX:gui/src/v3/files-usages.test.tsx`, `file-view.test.tsx`; allowlist `files-usages`.
+- [x] **3.2** Safe delete: deleting a file first lists what still refers to it, `unresolved`
       named.
       verify: a deleted class with a morph-map string shows it as `persisted`.
+      done: Move to trash runs `files usages --members` first; refs, unresolved spots or an incomplete search turn the
+      confirmation into a list (persisted marked "stored in data", unresolved named) with "Move to trash anyway"; a
+      failed check says so and still allows the delete. A link target is searched under its own path. Tests:
+      `NX:tests/files-refs.test.ts` "3.2 … persisted", `NX:gui/src/v3/files-usages.test.tsx` safe delete (6).
 
 ## Phase 4 — Move and rename with references
 
 - [ ] **4.1** Preview grouped by repository, `exact` ticked, `loose` unticked, `persisted` shown
       and locked, binding per R12.
       verify: AC2, AC4.
+      blocked: R9's gate needs 0.1's replay table; apply stays closed until it exists.
 - [ ] **4.2** Apply through the journal; undo as in 2.3.
       verify: AC3 with references.
+      blocked: follows 4.1 (R9 gate, 0.1).
 - [ ] **4.3** Checks after apply (R10), failures beside the undo.
       verify: an unapproved command never runs.
+      blocked: follows 4.2 (R9 gate, 0.1).
 - [ ] **4.4** Per language, apply only where the gate (R9) passed; elsewhere find and preview.
       verify: the gate table from 0.1 is cited by the adapter's switch.
+      blocked: needs 0.1's gate table.
 
 ## Phase 5 — The agent check
 
 - [ ] **5.1** Pre-check on request (R11): brief, read-only session, schema of the answer,
       secret guard, cost line.
       verify: AC5; a prompt-injection fixture in a file changes nothing.
+      blocked: needs a read-only agent session per check (a real, paid session) and 4.1's preview to check.
 - [ ] **5.2** Post-apply review; corrections as a second preview.
       verify: a correction is applied only after its own confirmation.
+      blocked: follows 4.2 and 5.1.
 
 ## Phase 6 — Optional engines and other repositories
 
 - [ ] **6.1** Adapters for measured misses only (R13).
       verify: each adapter names the 0.1 / 0.2 row it closes.
+      blocked: needs 0.1 / 0.2 rows.
 - [ ] **6.2** References into repositories the session does not reach: listed, "attach to edit",
       replan after attaching.
       verify: no edit lands in an unreached main checkout.
+      blocked: needs Phase 4's plan and apply.
 
 ## Acceptance criteria
 

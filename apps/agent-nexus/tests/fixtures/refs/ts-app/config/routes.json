@@ -1,0 +1,4 @@
+{
+  "model": "src/models/post.ts",
+  "other": "src/models/post-list.ts"
+}

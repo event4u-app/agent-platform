@@ -2892,6 +2892,37 @@ export interface FileUndoJson {
   conflicts: { item: number; root: string; path: string; reason: string; changed?: string[] }[];
 }
 
+export type RefClass = "exact" | "loose" | "persisted" | "unresolved";
+
+export interface UsageRef {
+  class: RefClass;
+  kind: string;
+  root: string;
+  path: string;
+  line?: number;
+  column?: number;
+  preview?: string;
+  text?: string;
+  target?: string;
+  via?: string;
+  needsEdit: boolean;
+  reason?: string;
+}
+
+/** `files usages --json` (schema 1): what refers to a file or folder; a plain search, no model. */
+export interface UsagesResult {
+  schema: 1;
+  target: { root: string; path: string; kind: "file" | "dir"; files: number; fqcns: string[] };
+  roots: { root: string; state: "searched" | "partial" | "unreadable"; reason?: string }[];
+  refs: UsageRef[];
+  unresolved: UsageRef[];
+  counts: { exact: number; loose: number; persisted: number; unresolved: number };
+  truncated: number;
+  complete: boolean;
+  timedOut: boolean;
+  scannedFiles: number;
+}
+
 export type FileOpenTarget = "vscode" | "cursor" | "phpstorm" | "idea" | "finder" | "terminal";
 
 export const isFileRefusal = (x: unknown): x is FileRefusal => !!x && typeof x === "object" && (x as { ok?: unknown }).ok === false && typeof (x as { error?: unknown }).error === "string";
@@ -2959,3 +2990,7 @@ export const filesUndo = (entry?: string, anyway?: boolean) => filesCall<FileUnd
 
 /** `files open --root R [--path P] --with T --json`: Open in…, Reveal and Terminal here on a checked path. */
 export const filesOpen = (root: string, path: string, target: FileOpenTarget) => filesCall<{ ok: true; target: string; path: string }>(["files", "open", "--root", root, ...(path ? ["--path", path] : []), "--with", target, "--json"]);
+
+/** `files usages --root R --path P [--members] --json`: every reference to a file or folder, read-only. */
+export const filesUsages = (root: string, path: string, o: { members?: boolean } = {}) =>
+  filesCall<UsagesResult>(["files", "usages", "--root", root, "--path", path, ...(o.members ? ["--members"] : []), "--json"]);
