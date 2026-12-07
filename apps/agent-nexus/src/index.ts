@@ -29,6 +29,7 @@ const mod = {
   bridge: () => import("./commands/bridge.js"),
   browser: () => import("./commands/browser.js"),
   changes: () => import("./commands/changes.js"),
+  chat: () => import("./commands/chat.js"),
   claudeSettings: () => import("./commands/claude-settings.js"),
   continue: () => import("./commands/continue.js"),
   cswapList: () => import("./cswap-list.js"),
@@ -132,7 +133,9 @@ async function main(): Promise<void> {
   // A bare `agent-nexus` (no command) launches the GUI, which reads profiles —
   // so it runs the migration too. Only pure help / shellenv skip it, and every
   // command while fenced: a replace may still refuse to take these profiles over.
-  if (!fenced && (cmd === undefined || !["help", "--help", "-h", "shellenv"].includes(cmd))) {
+  // `mcp config` only prints a snippet: it never touches state, so it never migrates it.
+  const printsOnly = cmd === "mcp" && positional[0] === "config";
+  if (!fenced && !printsOnly && (cmd === undefined || !["help", "--help", "-h", "shellenv"].includes(cmd))) {
     const moved = migrateLegacyLayout();
     if (moved.length > 0) {
       // stderr, not stdout: `dir` is machine-consumed by the shell wrapper
@@ -198,7 +201,7 @@ async function main(): Promise<void> {
       try { r = parseRun(rest); } catch (e) { die((e as Error).message); }
       if (r.print) return (await mod.headless()).cmdPrint(r);
       if (r.pick) return (await mod.sessionRef()).cmdRunPick(r);
-      return (await mod.profiles()).cmdRun(r.providerId, r.name, r.args, r.cwd, { tmux: r.tmux, force: r.force, model: r.model, effort: r.effort, worktree: r.worktree, noWorktree: r.noWorktree, newWindow: r.newWindow, base: r.base, treeName: r.treeName });
+      return (await mod.profiles()).cmdRun(r.providerId, r.name, r.args, r.cwd, { tmux: r.tmux, force: r.force, model: r.model, effort: r.effort, worktree: r.worktree, noWorktree: r.noWorktree, newWindow: r.newWindow, base: r.base, treeName: r.treeName, project: r.project, repo: r.repo });
     }
     case "handoff": {
       if (positional[0] !== "extract") return (await mod.takeover()).cmdHandoff(providerId, positional[0], positional.slice(1), flags);
@@ -264,6 +267,7 @@ async function main(): Promise<void> {
     case "worktree-default": return (await mod.worktreeDefault()).cmdWorktreeDefault(positional, flags);
     case "project": case "projects": return (await mod.project()).cmdProject(positional, flags);
     case "changes": return (await mod.changes()).cmdChanges(positional, flags);
+    case "chat": return (await mod.chat()).cmdChat(positional, flags);
     case "timeline": return (await mod.bridge()).cmdTimeline(positional[0], flags);
     case "workflows": return (await mod.workflows()).cmdWorkflows(positional[0], flags);
     case "arena": return (await mod.workflows()).cmdArena(positional, flags);

@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS launches (
   ended_at TEXT, closed_reason TEXT, fail_reason TEXT, resume_error TEXT, resume_error_at TEXT, dismissed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS launches_session ON launches (provider, account, session_id);
+CREATE TABLE IF NOT EXISTS launch_reach (launch_id TEXT PRIMARY KEY, project_id TEXT, project_revision INTEGER, reach TEXT NOT NULL);
 `;
 
 const SCHEMA = `

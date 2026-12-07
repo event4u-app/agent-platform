@@ -67,10 +67,10 @@ export interface ProposalExec {
 }
 
 const ID = /^[0-9a-f]{16}$/;
-const ACCOUNT = /^(claude|codex)\/[A-Za-z0-9][\w.-]{0,63}$/;
+export const ACCOUNT = /^(claude|codex)\/[A-Za-z0-9][\w.-]{0,63}$/;
 export const SESSION_KEY = /^(claude|codex)\/[A-Za-z0-9][\w.-]{0,63}\/[\w.-]{1,128}$/;
 // C0 controls other than tab, newline and carriage return, DEL and C1: a terminal would run them.
-const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
+export const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
 
 function text(v: unknown, field: string): string {
   if (typeof v !== "string" || !v.trim()) throw new Error(`"${field}" is required`);

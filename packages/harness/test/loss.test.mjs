@@ -113,3 +113,20 @@ test("EXPLAIN ANALYZE runs its statement; a plain EXPLAIN does not", () => {
   assert.equal(classifyStatement("EXPLAIN (FORMAT JSON) DELETE FROM users"), "read");
   assert.equal(classifyStatement("EXPLAIN ANALYZE SELECT 1"), "read");
 });
+
+// ---- review: MySQL executable comments ----
+
+test("a MySQL executable comment runs: its body is SQL, not a comment; an optimizer hint stays a comment", () => {
+  assert.equal(classifyStatement("/*!40000 DROP TABLE x */"), "destructive");
+  assert.equal(classifyStatement("/*!50001 DROP TABLE x */;"), "destructive");
+  assert.equal(classifyStatement("/*! TRUNCATE jobs */"), "destructive");
+  assert.equal(classifyStatement("/*M!100100 DROP TABLE x */"), "destructive", "MariaDB's form");
+  assert.equal(classifyStatement("SELECT 1; /*!40000 DELETE FROM users */"), "destructive");
+  assert.equal(classifyStatement("/*!40101 SET NAMES utf8 */;"), "write");
+  assert.equal(classifyStatement("/*!40000 SELECT '*/' */"), "read", "a '*/' inside a string in the body does not end it");
+  assert.equal(classifyStatement("SELECT /*+ MAX_EXECUTION_TIME(1000) */ * FROM t"), "read");
+  assert.equal(classifyStatement("/*+ DROP TABLE x */ SELECT 1"), "read", "an optimizer hint is a comment");
+  assert.equal(classifyStatement("/* DROP TABLE x */ SELECT 1"), "read");
+  const action = { tool: "Bash", input: { command: 'mysql -e "/*!40000 DROP TABLE x */"' } };
+  assert.notEqual(classify(action, DEFAULT_CONTEXT).class, "A", "a drop in an executable comment is no read");
+});

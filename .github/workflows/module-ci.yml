@@ -63,6 +63,11 @@ jobs:
         if: inputs.module == 'agent-nexus'
         run: node scripts/measure-timeline-read.mjs --runs 30 | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
+      # road-to-an-approvals-record-in-budget-on-windows 1.1: one approvals record write, phase by phase. Prints, never asserts.
+      - name: Measure one approvals record write
+        if: inputs.module == 'agent-nexus' && runner.os == 'Windows'
+        run: node scripts/measure-approvals-record.mjs --runs 300 | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
       # One test starts both products on one state folder, so both must be built.
       - name: Build both products
         run: pnpm run build

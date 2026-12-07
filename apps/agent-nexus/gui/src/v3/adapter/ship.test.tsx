@@ -41,6 +41,9 @@ const plan = (over: Partial<ShipPlanJson> = {}): ShipPlanJson => ({
   next: "commit-push-pr",
   existing: null,
   problem: null,
+  later: [],
+  floor: { verdict: "run", reason: "push to a work branch", code: "run", target: { class: "development", host: "github.com" } },
+  effects: "",
   ...over,
 });
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -98,8 +101,63 @@ describe("Ship", () => {
       message: "Fix the login form",
       title: "Fix the login form",
       body: "",
+      effects: "",
     });
     expect(d.openUrl).toHaveBeenCalledWith("https://github.com/o/r/pull/7");
+  });
+
+  // road-to-one-harness-under-every-product 2.7 and 4.9: what the push changes later in production is shown
+  // statement by statement, and the confirmation needs its own acknowledgement, bound to that set.
+  const later = plan({
+    later: [{ kind: "migration", file: "database/migrations/2026_12_07_000000_drop_legacy_email.php", show: ["$table->dropColumn('legacy_email');"], reason: "a migration that drops, renames or truncates" }],
+    effects: "fedcba9876543210",
+  });
+
+  it("shows each later production effect with its statement, and the push waits for an explicit acknowledgement", async () => {
+    const d = deps(later);
+    await dispatchV3({ type: "ship", key: KEY }, d);
+    const sheet = d.open.mock.calls[0]![0];
+    const { container } = render(sheet.body);
+    expect(container.textContent).toContain("What this push changes later in production");
+    expect(container.textContent).toContain("A migration that drops, renames or empties data");
+    expect(container.textContent).toContain("database/migrations/2026_12_07_000000_drop_legacy_email.php");
+    expect(container.textContent).toContain("$table->dropColumn('legacy_email');");
+    sheet.onConfirm();
+    await flush();
+    expect(d.ipc.ship).not.toHaveBeenCalled();
+    expect(d.toast).toHaveBeenCalledWith({ tone: "alert", text: "First confirm that you have looked at what changes later in production." });
+    fireEvent.click(screen.getByLabelText("I have looked at these and want them to go out"));
+    sheet.onConfirm();
+    await flush();
+    expect(d.ipc.ship.mock.calls[0]![1]).toMatchObject({ effects: "fedcba9876543210" });
+  });
+
+  it("the D4 floor's ask is shown from its code, in German without the CLI's English", async () => {
+    setLangForTests("de");
+    const d = deps(plan({ floor: { verdict: "ask", reason: "push to a protected branch — state change on a production target: always the owner", code: "protected", target: { class: "production", host: "github.com" } }, effects: "0011223344556677" }));
+    await dispatchV3({ type: "ship", key: KEY }, d);
+    const { container } = render(d.open.mock.calls[0]![0].body);
+    expect(container.textContent).toContain("Was dieser Push später in Produktion ändert");
+    expect(container.textContent).toContain("Der Push geht auf einen geschützten Branch: Er braucht dich.");
+    expect(container.textContent).toContain("Ziel: github.com (Produktion)");
+    expect(container.textContent).not.toContain("push to a protected branch");
+    expect(screen.getByLabelText("Ich habe es mir angesehen und will, dass es rausgeht")).toBeTruthy();
+  });
+
+  it("an undeclared push host is named as the target and asked as production (D9)", async () => {
+    const d = deps(plan({ floor: { verdict: "ask", reason: "x", code: "unknown", target: { class: "unknown", host: "github.com" } }, effects: "0011223344556677" }));
+    await dispatchV3({ type: "ship", key: KEY }, d);
+    const { container } = render(d.open.mock.calls[0]![0].body);
+    expect(container.textContent).toContain("Target: github.com (undeclared, counts as production)");
+    expect(container.textContent).toContain("The push goes to github.com, which no environment file declares, so it counts as production: it needs you.");
+  });
+
+  it("a plan with nothing to answer shows no acknowledgement", async () => {
+    const d = deps(plan());
+    await dispatchV3({ type: "ship", key: KEY }, d);
+    const { container } = render(d.open.mock.calls[0]![0].body);
+    expect(container.textContent).not.toContain("later in production");
+    expect(screen.queryByLabelText("I have looked at these and want them to go out")).toBeNull();
   });
 
   it.each([

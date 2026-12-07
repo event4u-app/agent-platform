@@ -139,6 +139,11 @@ export interface CardInput {
   input: Record<string, unknown>;
   /** The project the session runs in. */
   cwd: string;
+  /**
+   * The other checkouts the session reaches (projects 2.4, J7): from its launch
+   * record, never from the project's members. A path inside one is inside.
+   */
+  roots?: readonly string[];
   reach: Reach | null;
   taint?: Taint;
   /** The sentence the agent restated with `agent-config intend --quote` in this turn, if any. */
@@ -204,8 +209,35 @@ export function statusPaths(c: Pick<Classification, "effects" | "reasons" | "cla
 export const lossLookupWorth = (c: Pick<Classification, "effects" | "reasons" | "class">, cwd: string): boolean => statusPaths(c, cwd) !== null;
 
 /** The classification of one approval request. Pure; fast enough to run before the request is shown (4.1 test). */
-export function classifyRequest(i: Pick<CardInput, "tool" | "input" | "cwd" | "loss">): Classification {
-  return classify({ tool: i.tool, input: i.input }, { project: i.cwd, cwd: i.cwd, ...(i.loss ? { loss: i.loss } : {}) });
+export function classifyRequest(i: Pick<CardInput, "tool" | "input" | "cwd" | "loss" | "roots">): Classification {
+  return classify({ tool: i.tool, input: i.input }, { project: i.cwd, cwd: i.cwd, ...(i.roots?.length ? { roots: [...i.roots] } : {}), ...(i.loss ? { loss: i.loss } : {}) });
+}
+
+/**
+ * The checkout whose `git status` tells the loss of `c` (J7: the affected
+ * checkout, not the start folder): the start folder or the one reached root
+ * every delete lands in; null when the deletes span several (no single status
+ * tells it, so the loss stays not computed). Pure.
+ */
+export function lossFolder(c: Pick<Classification, "effects">, cwd: string, roots: readonly string[] = []): string | null {
+  const all = [cwd, ...roots];
+  const homes = new Set<string>();
+  for (const e of c.effects) {
+    if (e.verb !== "delete") continue;
+    if (STATUS_GIT.has(e.object)) {
+      homes.add(cwd);
+      continue;
+    }
+    const obj = canonicalPath(e.object);
+    const hit = all
+      .map((r) => canonicalPath(r))
+      .filter((r) => obj === r || obj.startsWith(`${r}/`))
+      .sort((a, b) => b.length - a.length)[0];
+    if (!hit) return null;
+    homes.add(all.find((r) => canonicalPath(r) === hit)!);
+  }
+  if (homes.size > 1) return null;
+  return [...homes][0] ?? cwd;
 }
 
 /** The owner card for one approval request. Pure. */
@@ -215,7 +247,10 @@ export function ownerCard(i: CardInput): OwnerCard {
   let state: LossState;
   if (c.loss) state = "computed";
   else if (i.loss) state = "none";
-  else if (lossDependent) state = !i.lossFailed && lossLookupWorth(c, i.cwd) ? "computing" : "not-computed";
+  else if (lossDependent) {
+    const folder = lossFolder(c, i.cwd, i.roots);
+    state = !i.lossFailed && folder !== null && lossLookupWorth(c, folder) ? "computing" : "not-computed";
+  }
   // "none" for a C or R nobody read facts for would claim a fact.
   else state = c.class === "C" || c.class === "R" ? "not-computed" : "none";
   const taint = i.taint ?? "clean";

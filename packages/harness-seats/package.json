@@ -1,0 +1,14 @@
+{
+  "name": "@event4u/harness-seats",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The harness's seat runners (roadmap step 4.3, 6.4): the closed seat packet, byte-pinned prompt texts, an injectable seat runner and a shell-less command runner, convergence, the seat breaker, the verdict record, and the fresh closer that refuses verdict shopping.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

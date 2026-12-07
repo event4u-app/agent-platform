@@ -90,7 +90,7 @@ its reason. `checkLine` is the strict writer check.
 | `src/runner.ts` | the `Runner` / `Channel` interfaces and `replayRunner` (recorded output, for tests) |
 | `src/spawn.ts` | `spawnRunner`, the default, and `planSpawn`, what it spawns per platform |
 | `src/client.ts` | `createClient` and the `Session` handle |
-| `bin/vendor.mjs` | writes the copy a product bundles (`<product>/src/vendor/agent-sdk`); no product takes it yet, `nexus chat` (5.3) is the first |
+| `bin/vendor.mjs` | writes the copy a product bundles (`<product>/src/vendor/agent-sdk`); Agent Nexus takes it (`agent-nexus chat`, 5.3, imports that copy only), Agent Switch does not; `tests/agent-sdk-vendor.test.mjs` fails on drift |
 | `examples/chat-once.mjs` | the sample client |
 | `test/fixtures/` | a recorded Claude chat as bridge lines, off-contract lines, a fake `agent-nexus` for the spawn runner |
 

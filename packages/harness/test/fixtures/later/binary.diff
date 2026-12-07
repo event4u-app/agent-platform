@@ -1,0 +1,8 @@
+diff --git a/prisma/migrations/20261207/migration.sql b/prisma/migrations/20261207/migration.sql
+new file mode 100644
+index 0000000..4444444
+Binary files /dev/null and b/prisma/migrations/20261207/migration.sql differ
+diff --git a/assets/logo.png b/assets/logo.png
+new file mode 100644
+index 0000000..5555555
+Binary files /dev/null and b/assets/logo.png differ

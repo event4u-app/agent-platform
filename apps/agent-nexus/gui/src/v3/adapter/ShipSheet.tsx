@@ -5,7 +5,7 @@
  *  changed since. */
 import { useRef, useState } from "react";
 
-import type { ShipPlanJson, ShipStage } from "../../ipc.js";
+import type { ShipFloorCode, ShipLaterJson, ShipPlanJson, ShipStage, ShipTargetClass } from "../../ipc.js";
 import { t, tp, type TKey } from "../../i18n/index.js";
 import { Button } from "../../ui/Button.js";
 import { TextInput } from "../../ui/TextInput.js";
@@ -16,6 +16,8 @@ export interface ShipSheetState {
   message: string;
   title: string;
   body: string;
+  /** The owner ticked that they looked at what changes later in production (needed when `plan.effects` is set). */
+  acknowledged: boolean;
 }
 
 /** Where Suggest sends its one turn; null when the app cannot type into the session. */
@@ -23,6 +25,18 @@ export type ShipSuggest = { account: string; run: () => Promise<ShipSuggestion> 
 
 const STAGE: Record<ShipStage, TKey> = { done: "ship.stage.done", "not done": "ship.stage.not done", unknown: "ship.stage.unknown", skipped: "ship.stage.skipped" };
 const WHY: Record<NonNullable<ShipPlanJson["shared"]>, TKey> = { checkout: "ship.why.checkout", "started-elsewhere": "ship.why.started-elsewhere", others: "ship.why.others" };
+const LATER: Record<ShipLaterJson["kind"], TKey> = { migration: "ship.later.kind.migration", infra: "ship.later.kind.infra", "deploy-tag": "ship.later.kind.deploy-tag", unreadable: "ship.later.kind.unreadable" };
+const FLOOR: Record<ShipFloorCode, TKey> = {
+  none: "ship.floor.other",
+  run: "ship.floor.other",
+  unknown: "ship.floor.unknown",
+  production: "ship.floor.production",
+  protected: "ship.floor.protected",
+  reserved: "ship.floor.reserved",
+  unclassified: "ship.floor.unclassified",
+  other: "ship.floor.other",
+};
+const TARGET: Record<ShipTargetClass, TKey> = { local: "ship.target.local", development: "ship.target.development", staging: "ship.target.staging", production: "ship.target.production", unknown: "ship.target.unknown" };
 const SHOWN = 8;
 export const shipTodo = (s: ShipStage) => s === "not done" || s === "unknown";
 export const firstLine = (s: string) => s.trim().split("\n")[0] ?? "";
@@ -34,6 +48,7 @@ export function ShipSheet({ initial, state, suggest }: { initial: ShipPlanJson; 
   const [body, setBody] = useState(state.body);
   const [ask, setAsk] = useState<"idle" | "confirm" | "waiting">("idle");
   const [suggestError, setSuggestError] = useState<string | null>(null);
+  const [acknowledged, setAcknowledged] = useState(state.acknowledged);
   const titleEdited = useRef(false);
   const commit = shipTodo(p.stages.commit);
   const prLeft = shipTodo(p.stages.pr);
@@ -104,6 +119,9 @@ export function ShipSheet({ initial, state, suggest }: { initial: ShipPlanJson; 
         <p className="[text-wrap:pretty]">
           {t("ship.push", { branch: p.rename?.to ?? p.branch ?? "", remote: p.remote })} <span className="font-ac-mono text-ac-text">{p.ref}</span>
           {p.pushUrl && <span className="font-ac-mono text-ac-muted"> ({p.pushUrl})</span>}
+          {p.floor.target && (
+            <span className="block text-xs text-ac-muted">{t("ship.target", { host: p.floor.target.host ?? t("ship.target.here"), where: t(TARGET[p.floor.target.class] ?? "ship.target.unknown") })}</span>
+          )}
         </p>
       ) : (
         <p>{t("ship.pushed", { remote: p.remote })}</p>
@@ -175,6 +193,39 @@ export function ShipSheet({ initial, state, suggest }: { initial: ShipPlanJson; 
               {suggestError}
             </p>
           )}
+        </div>
+      )}
+      {p.effects && (
+        <div className="flex flex-col gap-1.5 rounded-md border border-ac-line2 bg-ac-bg px-2.5 py-2">
+          <p className="font-medium text-ac-warn-text">{t("ship.later.title")}</p>
+          {p.floor.verdict !== "run" && <p>{t(FLOOR[p.floor.code] ?? "ship.floor.other", { host: p.floor.target?.host ?? t("ship.target.here") })}</p>}
+          <ul className="flex flex-col gap-1.5">
+            {p.later.map((e, i) => (
+              <li key={i} className="flex flex-col gap-0.5">
+                <span>
+                  {t(LATER[e.kind])}
+                  {e.file && <span className="font-ac-mono text-xs text-ac-muted"> {e.file}</span>}
+                </span>
+                {e.show.map((l, j) => (
+                  <code key={j} className="block whitespace-pre-wrap break-all font-ac-mono text-xs text-ac-text">
+                    {l}
+                  </code>
+                ))}
+              </li>
+            ))}
+          </ul>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              aria-label={t("ship.later.ack")}
+              checked={acknowledged}
+              onChange={(e) => {
+                setAcknowledged(e.target.checked);
+                state.acknowledged = e.target.checked;
+              }}
+            />
+            <span>{t("ship.later.ack")}</span>
+          </label>
         </div>
       )}
       <p className="text-xs text-ac-muted">{t("ship.stages", { commit: t(STAGE[p.stages.commit]), push: t(STAGE[p.stages.push]), pr: t(STAGE[p.stages.pr]) })}</p>

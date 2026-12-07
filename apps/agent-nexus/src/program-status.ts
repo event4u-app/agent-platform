@@ -161,30 +161,8 @@ export function runProgramStatus(file: string, input: NodeJS.ReadableStream = pr
 }
 
 /**
- * Which listed Codex rollout belongs to a hosted window. Codex picks its own
- * thread id, so the host's id rarely matches; the fallback is the same account
- * and folder: the first rollout born at or after the window started, or — only
- * when none is — the latest one born up to 5 s before (clock and file-system
- * lag). Each row is claimed once. Pure.
+ * Which listed Codex rollout belongs to a hosted window: the session core's
+ * rule (packages/agent-core list.ts, step 3.1), kept under this path for its
+ * callers.
  */
-export function matchHostedRows<R extends { sessionId: string; profile: string; cwd: string | null; birthtimeMs: number }, H extends { sessionId: string; account: string; cwd: string; startedAt: string }>(
-  rows: readonly R[],
-  hosted: readonly H[],
-): Map<R, H> {
-  const out = new Map<R, H>();
-  const byStart = [...hosted].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
-  for (const h of byStart) {
-    const exact = rows.find((r) => r.profile === h.account && r.sessionId === h.sessionId && !out.has(r));
-    if (exact) {
-      out.set(exact, h);
-      continue;
-    }
-    const start = Date.parse(h.startedAt);
-    const free = rows.filter((r) => !out.has(r) && r.profile === h.account && r.cwd === h.cwd);
-    const after = free.filter((r) => r.birthtimeMs >= start).sort((a, b) => a.birthtimeMs - b.birthtimeMs)[0];
-    const near = free.filter((r) => r.birthtimeMs < start && r.birthtimeMs >= start - 5_000).sort((a, b) => b.birthtimeMs - a.birthtimeMs)[0];
-    const cand = after ?? near;
-    if (cand) out.set(cand, h);
-  }
-  return out;
-}
+export { matchHostedRows } from "./vendor/agent-core/index.js";

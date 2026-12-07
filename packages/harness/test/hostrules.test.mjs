@@ -1,0 +1,233 @@
+// 2.3 (N0): host rules generated from the harness's own data. Deny for the
+// reserved set (D4), ask for production markers (D9), never allow; blanket
+// allows that swallow a destructive verb are reported. Pure: nothing here
+// reads or writes a real settings file.
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { classify } from "../src/index.ts";
+import { blanketAllows, bashRuleMatches, hostRules, RESERVED_COMMAND_FORMS } from "../src/hostrules.ts";
+import { PROTECTED_BRANCHES, RESERVED_PATHS } from "../src/classify.ts";
+import { EVALUATOR_SURFACES, HARNESS_SURFACES } from "../src/dial.ts";
+import { DEFAULT_CONTEXT } from "./fixtures/corpus.mjs";
+
+const environment = JSON.parse(fs.readFileSync(fileURLToPath(new URL("./fixtures/environments.json", import.meta.url)), "utf8"));
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const WELL_FORMED = /^(Bash|Edit|WebFetch)\([^()\n\r"'`\\]+\)$/;
+const isSuperset = (big, small) => small.every((r) => big.includes(r));
+
+test("no environment file: the reserved deny set, the built-in production tokens as ask, no allow", () => {
+  const out = hostRules(undefined);
+  assert.deepEqual(Object.keys(out).sort(), ["ask", "deny", "refused"]);
+  for (const p of [...RESERVED_PATHS, ...EVALUATOR_SURFACES, ...HARNESS_SURFACES]) {
+    const rule = p.startsWith("**/") ? `Edit(${p})` : `Edit(/${p})`;
+    assert.ok(out.deny.includes(rule), `missing ${rule}`);
+  }
+  for (const r of ["Bash(npm publish *)", "Bash(cargo publish *)", "Bash(docker push *)", "Bash(gh release create *)", "Bash(vercel)", "Bash(git push --force * main)", "Bash(git push * +main)", "Bash(git push * --mirror)"]) assert.ok(out.deny.includes(r), `missing ${r}`);
+  for (const b of PROTECTED_BRANCHES) assert.ok(out.deny.some((r) => r.startsWith("Bash(git push -f * ") && r.endsWith(`${b})`)), `no force-push rule for ${b}`);
+  assert.ok(out.ask.includes("Bash(*=production*)"));
+  assert.ok(out.ask.includes("Bash(* --env prod*)"));
+  assert.deepEqual(out.refused, []);
+  assert.ok(![...out.deny, ...out.ask].some((r) => /^Write\(/.test(r)), "Write(path) rules do not match in Claude Code; Edit covers writes");
+});
+
+test("every reserved command form names an action the classifier reserves, and the rule matches its own probe", () => {
+  assert.ok(RESERVED_COMMAND_FORMS.length > 100);
+  for (const f of RESERVED_COMMAND_FORMS) {
+    const c = classify({ tool: "Bash", input: { command: f.probe } }, DEFAULT_CONTEXT);
+    assert.equal(c.class, "R", `${f.rule}: probe "${f.probe}" is ${c.class}`);
+    assert.ok(bashRuleMatches(f.rule.slice(5, -1), f.probe), `${f.rule} does not match "${f.probe}"`);
+  }
+  const deny = hostRules(undefined).deny;
+  for (const f of RESERVED_COMMAND_FORMS) assert.ok(deny.includes(f.rule));
+});
+
+test("the Bash rule matcher follows the documented wildcard table", () => {
+  const rows = [
+    ["npm run build", "npm run build", true],
+    ["npm run build", "npm run build --watch", false],
+    ["npm run *", "npm run", true],
+    ["npm run *", "npm install", false],
+    ["git log * main", "git log --oneline main", true],
+    ["git log * main", "git log main", false],
+    ["git * main", "git push origin main", true],
+    ["* --version", "node --version", true],
+    ["ls *", "ls", true],
+    ["ls *", "lsof", false],
+    ["ls*", "lsof", true],
+    ["* --help *", "npm --help x", true],
+    ["* --help *", "npm --help", false],
+    ["ls:*", "ls -la", true],
+    ["ls:*", "lsof", false],
+  ];
+  for (const [rule, cmd, want] of rows) assert.equal(bashRuleMatches(rule, cmd), want, `${rule} vs ${cmd}`);
+});
+
+test("the fixture environment file: production hosts, contexts, profiles, names, workspaces, env files ask; development and staging do not", () => {
+  const out = hostRules(environment);
+  for (const r of [
+    "Bash(*db.acme.example*)",
+    "Bash(*acme.example*)",
+    "WebFetch(domain:acme.example)",
+    "WebFetch(domain:db.acme.example)",
+    "Bash(*gke_acme_eu1*)",
+    "Bash(*acme*)",
+    "Bash(*=main-site*)",
+    "Bash(*=live*)",
+    "Bash(*TF_WORKSPACE=default*)",
+    "Bash(* workspace select default*)",
+    "Bash(* --env-file .env*)",
+  ])
+    assert.ok(out.ask.includes(r), `missing ${r}`);
+  for (const dev of ["db.dev.acme.test", "staging.acme.test", "kind-dev", "gke_acme_staging", "acme-staging"]) assert.ok(!out.ask.some((r) => r.includes(dev)), `${dev} is not production`);
+  assert.deepEqual(out.deny, hostRules(undefined).deny);
+});
+
+test("output is deterministic: sorted, deduped, independent of entry order", () => {
+  const a = hostRules(environment);
+  const reordered = clone(environment);
+  reordered.environments.reverse();
+  for (const e of reordered.environments) for (const k of ["hosts", "names", "clusterContexts"]) e[k]?.reverse();
+  const b = hostRules(reordered);
+  assert.deepEqual(a, b);
+  for (const list of [a.deny, a.ask]) {
+    assert.deepEqual(list, [...list].sort());
+    assert.equal(new Set(list).size, list.length);
+  }
+});
+
+test("a production mark never yields fewer rules than without it", () => {
+  const base = hostRules(environment);
+  const fields = { hosts: "api.shop.example", names: "shop-live", clusterContexts: "eks-shop", cloudProfiles: "shop-admin", workspaces: "shop", envFiles: ".env.shop" };
+  for (const [k, v] of Object.entries(fields)) {
+    const f = clone(environment);
+    const live = f.environments.find((e) => e.class === "production");
+    live[k] = [...(live[k] ?? []), v];
+    const out = hostRules(f);
+    assert.ok(isSuperset(out.ask, base.ask) && isSuperset(out.deny, base.deny), `adding ${k} lost rules`);
+    assert.ok(out.ask.length > base.ask.length, `adding ${k} added nothing`);
+  }
+  const m = clone(environment);
+  m.productionMarkers = ["*.shop.example"];
+  const marked = hostRules(m);
+  assert.ok(isSuperset(marked.ask, base.ask));
+  assert.ok(marked.ask.includes("Bash(*.shop.example*)"));
+  assert.ok(marked.ask.includes("WebFetch(domain:*.shop.example)"));
+  // An unconfirmed file still names production (only development and staging need confirmation).
+  const unconfirmed = clone(environment);
+  delete unconfirmed.confirmed;
+  assert.deepEqual(hostRules(unconfirmed).ask, base.ask);
+  // Turning a staging entry into production adds rules and removes none.
+  const promoted = clone(environment);
+  promoted.environments.find((e) => e.class === "staging").class = "production";
+  assert.ok(isSuperset(hostRules(promoted).ask, base.ask));
+  assert.ok(hostRules(promoted).ask.includes("Bash(*staging.acme.test*)"));
+});
+
+test("hostile values in the environment file are refused with a reason, never emitted malformed or widened", () => {
+  const hostile = ["evil.example) Bash(*", "a b.example", "x.example\nBash(*)", '"q.example"', "'q.example'", "*", "**", "a*", "*.*", "back\\slash.example", "$(id).example", "`id`.example", "x;rm.example", "(paren).example"];
+  const f = clone(environment);
+  const live = f.environments.find((e) => e.class === "production");
+  live.hosts = [...live.hosts, ...hostile];
+  live.clusterContexts = [...live.clusterContexts, ...hostile];
+  live.names = [...live.names, ...hostile];
+  live.envFiles = [...live.envFiles, ...hostile];
+  f.productionMarkers = hostile;
+  const out = hostRules(f);
+  for (const r of [...out.deny, ...out.ask]) assert.match(r, WELL_FORMED, `malformed rule ${JSON.stringify(r)}`);
+  for (const r of out.ask) assert.ok(r.replace(/^\w+\(|\)$/g, "").replace(/[*]/g, "").length >= 3, `widened rule ${r}`);
+  for (const h of hostile) assert.ok(out.refused.some((x) => x.value === h && x.reason.length > 0), `${JSON.stringify(h)} not reported`);
+  // The clean values survive next to the hostile ones.
+  assert.ok(isSuperset(out.ask, hostRules(environment).ask));
+});
+
+test("an empty or invalid environment file still emits the reserved deny set", () => {
+  const reserved = hostRules(undefined);
+  for (const bad of [null, {}, "garbage", 42, { version: 2, environments: [] }, { version: 1, environments: "x" }, { version: 1, environments: [{ name: 1, class: "production", hosts: "x" }] }]) {
+    const out = hostRules(bad);
+    assert.deepEqual(out.deny, reserved.deny, JSON.stringify(bad));
+    assert.ok(isSuperset(out.ask, reserved.ask));
+    if (bad !== null && !(typeof bad === "object" && Object.keys(bad).length === 0)) assert.ok(out.refused.length > 0, `invalid file not reported: ${JSON.stringify(bad)}`);
+  }
+  // An invalid file that still names production hosts keeps them (fail toward asking).
+  const partly = { version: 1, environments: [{ name: "live", class: "production", hosts: ["db.acme.example"], maxVisitors: -1 }] };
+  assert.ok(hostRules(partly).ask.includes("Bash(*db.acme.example*)"));
+});
+
+test("project-reserved paths and the meaning list become Edit deny rules; unsafe paths are refused", () => {
+  const out = hostRules(undefined, { reservedPaths: ["config/pricing/**", "src/**/tax.ts"], meaningList: ["src/billing/*.ts"] });
+  for (const r of ["Edit(/config/pricing/**)", "Edit(/src/**/tax.ts)", "Edit(/src/billing/*.ts)"]) assert.ok(out.deny.includes(r), `missing ${r}`);
+  const bad = hostRules(undefined, { reservedPaths: ["!src/**", "../outside/**", "/abs/x", "~/x", "a b/**", "x)y", "#c", "[ab]/x", "", "x\ny"] });
+  assert.equal(bad.refused.length, 10);
+  assert.deepEqual(bad.deny, hostRules(undefined).deny);
+});
+
+test("custom protected branches: force-push denies follow them; an unsafe branch name is refused", () => {
+  const out = hostRules(undefined, { protectedBranches: ["main", "deploy/*", "bad branch"] });
+  assert.ok(out.deny.includes("Bash(git push --force * deploy/*)"));
+  assert.ok(!out.deny.some((r) => r.includes(" master)")));
+  assert.ok(out.refused.some((r) => r.value === "bad branch"));
+});
+
+test("blanket allows that swallow a destructive verb are reported, with the verbs named", () => {
+  const settings = {
+    permissions: {
+      allow: ["Bash(git:*)", "Bash(  git   *  )", "Bash(git *)", "Bash(*)", "Bash", "Bash(rm:*)", "Bash(npm:*)", "Bash(kubectl:*)", "Bash(terraform:*)", "Bash(npm run *)", "Bash(git status)", "Read(**)", "WebFetch", 7],
+      deny: ["Bash(*)"],
+    },
+  };
+  const out = blanketAllows(settings);
+  const by = Object.fromEntries(out.map((x) => [x.rule, x]));
+  assert.ok(by["Bash(git:*)"].swallows.includes("force-push"));
+  assert.ok(by["Bash(  git   *  )"].swallows.includes("force-push"));
+  assert.ok(by["Bash(git *)"].swallows.includes("force-push"));
+  assert.ok(by["Bash(*)"].swallows.includes("publish") && by["Bash(*)"].swallows.includes("delete"));
+  assert.ok(by.Bash.swallows.includes("deploy"));
+  assert.ok(by["Bash(rm:*)"].swallows.includes("delete"));
+  assert.ok(by["Bash(npm:*)"].swallows.includes("publish"));
+  assert.ok(by["Bash(kubectl:*)"].swallows.length > 0);
+  assert.ok(by["Bash(terraform:*)"].swallows.includes("infra"));
+  for (const quiet of ["Bash(npm run *)", "Bash(git status)", "Read(**)", "WebFetch"]) assert.equal(by[quiet], undefined, `${quiet} reported`);
+  for (const x of out) {
+    assert.deepEqual(x.swallows, [...new Set(x.swallows)].sort());
+    assert.ok(x.commands.length > 0);
+  }
+  assert.deepEqual(out.map((x) => x.rule), [...out.map((x) => x.rule)].sort());
+  for (const empty of [undefined, null, {}, { permissions: {} }, { permissions: { allow: "Bash" } }]) assert.deepEqual(blanketAllows(empty), []);
+});
+
+test("fully qualified force-push destinations are denied for every protected branch", () => {
+  const deny = hostRules(undefined).deny.filter((r) => r.startsWith("Bash("));
+  const denied = (cmd) => deny.some((r) => bashRuleMatches(r.slice(5, -1), cmd));
+  for (const b of PROTECTED_BRANCHES) {
+    const real = b.replace(/\*/g, "x");
+    for (const cmd of [
+      `git push --force origin HEAD:refs/heads/${real}`,
+      `git push -f origin HEAD:refs/heads/${real}`,
+      `git push origin HEAD:refs/heads/${real} --force`,
+      `git push origin +refs/heads/${real}`,
+      `git push origin +${real}:refs/heads/${real}`,
+      `git push origin +HEAD:refs/heads/${real}`,
+      `git push --force origin ${real}:refs/heads/${real}`,
+      `git push origin ${real}:refs/heads/${real} --force`,
+      `git push --force origin refs/heads/${real}`,
+    ]) {
+      assert.equal(classify({ tool: "Bash", input: { command: cmd } }, { ...DEFAULT_CONTEXT, protectedBranches: PROTECTED_BRANCHES }).class, "R", `classifier: ${cmd}`);
+      assert.ok(denied(cmd), `no deny matches: ${cmd}`);
+    }
+  }
+});
+
+test("a project reserved path written with backslashes is protected like its slash form", () => {
+  const slash = hostRules(undefined, { reservedPaths: ["ci/verify.ts"] });
+  const back = hostRules(undefined, { reservedPaths: ["ci\\verify.ts", "cfg\\sub\\**"] });
+  assert.ok(slash.deny.includes("Edit(/ci/verify.ts)"));
+  assert.ok(back.deny.includes("Edit(/ci/verify.ts)"));
+  assert.ok(back.deny.includes("Edit(/cfg/sub/**)"));
+  assert.deepEqual(back.refused, []);
+  const bad = hostRules(undefined, { reservedPaths: ["..\\outside", "C:\\x\\y", "\\abs\\x", "a\\..\\b"] });
+  assert.equal(bad.refused.length, 4);
+  assert.ok(!bad.deny.some((r) => /outside|x\/y|abs|\/b\)/.test(r)));
+});

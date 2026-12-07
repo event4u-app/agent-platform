@@ -8,14 +8,47 @@
  */
 
 import { useCallback, useState, type ReactNode } from "react";
-import { Activity, Archive, Bell, CalendarCheck, FileDiff, FolderGit2, FolderTree, History, Inbox, Layers, Library, ListTree, Network, PanelLeft, Plus, Search, Settings, Swords, TriangleAlert, Users, Gavel, Wrench } from "lucide-react";
+import { Activity, Archive, Bell, Boxes, CalendarCheck, FileDiff, FolderGit2, FolderTree, History, Inbox, Layers, Library, ListTree, Network, PanelLeft, Plus, Search, Settings, Swords, TriangleAlert, Users, Gavel, Wrench } from "lucide-react";
 import type { RunKind } from "./runs.js";
 import { cn } from "../lib/utils.js";
 import { AppLogo } from "../ui/AppLogo.js";
 import { Button, IconButton } from "../ui/Button.js";
 import { Kbd } from "../ui/Typography.js";
 import { Marker } from "./kit.js";
-import { t } from "../i18n/index.js";
+import { t, tp } from "../i18n/index.js";
+import { Select } from "../ui/Select.js";
+
+/** The header's project scope (road-to-projects-that-know-their-repositories J13): it scopes the lists, never Needs you. */
+export interface ProjectScope {
+  projects: { id: string; name: string }[];
+  /** The project picked; null: all projects. */
+  value: string | null;
+  onChange: (id: string | null) => void;
+  /** Items waiting on you outside the picked project: said beside the switcher, still counted on the bell. */
+  elsewhere: number;
+}
+const ALL_PROJECTS = "\u0000all";
+
+/** The switcher; absent without stored projects. */
+export function ProjectSwitcher({ scope }: { scope: ProjectScope }) {
+  return (
+    <div className="flex items-center gap-2">
+      <div className="w-[180px]">
+        <Select
+          ariaLabel={t("projects.switcher.label")}
+          value={scope.value ?? ALL_PROJECTS}
+          onChange={(v) => scope.onChange(v === ALL_PROJECTS ? null : v)}
+          options={[{ value: ALL_PROJECTS, label: t("projects.switcher.all") }, ...scope.projects.map((p) => ({ value: p.id, label: p.name }))]}
+        />
+      </div>
+      {scope.value && scope.elsewhere > 0 && (
+        <span data-elsewhere="" className="whitespace-nowrap text-[11px] text-ac-warn-text">
+          {tp("projects.switcher.elsewhere", scope.elsewhere)}
+        </span>
+      )}
+    </div>
+  );
+}
 
 export interface InboxPill {
   count: number;
@@ -36,6 +69,7 @@ export function TitleBar({
   onInbox,
   onRestart,
   onSettingsMenu,
+  scope,
 }: {
   health: "ready" | "down";
   /** Shown only while the Sessions window is hidden (focus mode); null otherwise. */
@@ -54,11 +88,14 @@ export function TitleBar({
   onRestart: () => void;
   /** Right click on Settings: Open, Open in new tab. */
   onSettingsMenu?: (at: { x: number; y: number }) => void;
+  /** The project switcher (J13); absent: no stored project, no switcher. */
+  scope?: ProjectScope;
 }) {
   return (
     <header data-tauri-drag-region className="relative flex h-11 shrink-0 items-center gap-2 bg-ac-frame pl-[84px] pr-3">
       <AppLogo className="pointer-events-none size-6" />
       <span className="pointer-events-none mr-2 text-[13px] font-semibold text-ac-text">Agent Nexus</span>
+      {scope && <ProjectSwitcher scope={scope} />}
       <div data-tauri-drag-region className="flex flex-1 justify-center self-stretch items-center">
         <button type="button" onClick={onSearch} className="inline-flex h-7 w-[420px] items-center gap-2 rounded-md border border-ac-line2 bg-ac-bg px-2.5 text-xs text-ac-muted">
           <Search className="size-3.5" />
@@ -188,11 +225,13 @@ const TOOL_WINDOWS = new Set(["sessions", "files"]);
 export type LeftWindow = "sessions" | "files";
 
 /** Left stripe: Sessions and Files are the tool windows; the rest open as page tabs. */
-export function leftItems(needsYouHidden: boolean, running: Record<RunKind, number> = { arena: 0, council: 0, panel: 0 }, working = 0, swarms = false, worktrees = false, files = false): StripeItem[] {
+export function leftItems(needsYouHidden: boolean, running: Record<RunKind, number> = { arena: 0, council: 0, panel: 0 }, working = 0, swarms = false, worktrees = false, files = false, projects = false): StripeItem[] {
   return [
     { id: "sessions", label: "Sessions  ⌘B", icon: <ListTree />, dot: needsYouHidden },
     // The project tree (road-to-a-project-tree-that-keeps-its-references R15): a tool window like Sessions.
     ...(files ? [{ id: "files", label: `${t("files.stripe")}  ⌘E`, icon: <FolderTree /> }] : []),
+    // Stored projects (road-to-projects-that-know-their-repositories 3.1): a page, under the tool windows.
+    ...(projects ? [{ id: "projects", label: t("projects.stripe"), icon: <Boxes /> }] : []),
     { id: "library", label: "Library", icon: <Library /> },
     { id: "accounts", label: "Accounts", icon: <Layers /> },
     { id: "tools", label: "Tools", icon: <Wrench /> },
@@ -222,7 +261,7 @@ export function rightItems(blocker: boolean, changesNote: string | null = null):
 }
 
 export type RightWindow = "summary" | "changes" | "children";
-export type PageId = "library" | "accounts" | "tools" | "settings" | "live" | "arenas" | "councils" | "panels" | "swarms" | "worktrees";
+export type PageId = "library" | "accounts" | "tools" | "settings" | "live" | "arenas" | "councils" | "panels" | "swarms" | "worktrees" | "projects";
 
 /**
  * Which tool windows are open. The Sessions window shows by default; clicking
@@ -243,7 +282,9 @@ export function useFrame(onPage: (p: PageId, newTab?: boolean) => void) {
   );
   const setSessionsShown = useCallback((v: boolean | ((cur: boolean) => boolean)) => setLeft((cur) => ((typeof v === "function" ? v(cur === "sessions") : v) ? "sessions" : cur === "sessions" ? null : cur)), []);
   const selectRight = useCallback((id: string) => setRight((cur) => (cur === id ? null : (id as RightWindow))), []);
-  return { sessionsShown: left === "sessions", left, right, selectLeft, selectRight, setSessionsShown, setRight };
+  /** Shows a left tool window, never hides it (the Projects page's Files). */
+  const showLeft = useCallback((id: LeftWindow) => setLeft(id), []);
+  return { sessionsShown: left === "sessions", left, right, selectLeft, selectRight, setSessionsShown, setRight, showLeft };
 }
 
 /** One island: rounded, its own edge, the frame showing around it. */
@@ -271,6 +312,8 @@ export function Shell({
   working,
   swarms,
   worktrees,
+  projects,
+  scope,
   activePage,
   onPageMenu,
   status,
@@ -303,6 +346,10 @@ export function Shell({
   swarms?: boolean;
   /** The Worktrees page exists: its stripe button shows. */
   worktrees?: boolean;
+  /** The Projects page exists: its stripe button shows. */
+  projects?: boolean;
+  /** The header's project switcher; absent: none. */
+  scope?: ProjectScope;
   /** The page tab in front, so its stripe button reads as pressed. */
   activePage?: string | null;
   /** Right click on a left-stripe page button (or on Settings): Open, Open in new tab. */
@@ -315,9 +362,9 @@ export function Shell({
     // Sessions window, the editor area and the right window sit on it as rounded islands with a gap
     // between them, for softer edges than lines that run through the window.
     <div data-v3-shell className="relative flex h-full min-h-0 flex-col bg-ac-frame">
-      <TitleBar health={health} inbox={frame.sessionsShown ? null : inbox} inboxOpen={inboxOpen} notifications={inbox.count} historyOpen={historyOpen} onSettingsMenu={onPageMenu && ((at) => onPageMenu("settings", at))} {...actions} />
+      <TitleBar health={health} inbox={frame.sessionsShown ? null : inbox} inboxOpen={inboxOpen} notifications={inbox.count} historyOpen={historyOpen} onSettingsMenu={onPageMenu && ((at) => onPageMenu("settings", at))} scope={scope} {...actions} />
       <div className={cn("flex min-h-0 flex-1", !status && "pb-1.5")}>
-        <Stripe side="left" items={leftItems(!frame.sessionsShown && needsYou, running, working, swarms, worktrees, !!filesWindow)} active={[...(frame.left === "sessions" || (frame.left === "files" && filesWindow) ? [frame.left] : []), ...(activePage && ["live", "swarms", "worktrees", "arenas", "councils", "panels"].includes(activePage) ? [activePage] : [])]} onSelect={frame.selectLeft} onMenu={onPageMenu} />
+        <Stripe side="left" items={leftItems(!frame.sessionsShown && needsYou, running, working, swarms, worktrees, !!filesWindow, projects)} active={[...(frame.left === "sessions" || (frame.left === "files" && filesWindow) ? [frame.left] : []), ...(activePage && ["live", "swarms", "worktrees", "projects", "arenas", "councils", "panels"].includes(activePage) ? [activePage] : [])]} onSelect={frame.selectLeft} onMenu={onPageMenu} />
         {/* The gap runs between the islands only: the stripes keep their icons as close to them as before. */}
         <div className="flex min-h-0 min-w-0 flex-1 gap-1.5">
           {frame.sessionsShown && <Island>{sessionsWindow}</Island>}

@@ -576,7 +576,7 @@ describe("Distribution", () => {
         </ASProvider>
       </AcRoot>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Projects & pools" }));
+    fireEvent.click(screen.getByRole("button", { name: "Folder rules & pools" }));
     expect(open).toHaveBeenCalledTimes(1);
     // The 2.11 store's screen is left alone: v3 never reads it.
     expect(screen.getByTestId("where").textContent).toMatch(/^settings\/distribution\//);
@@ -587,7 +587,7 @@ describe("Distribution", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create pool" }));
     await waitFor(() => expect(ipcMock.addPoolMember).toHaveBeenCalledTimes(2));
     expect(ipcMock.createPool).toHaveBeenCalledWith("Work");
-    fireEvent.click(screen.getByRole("button", { name: "Projects & pools" }));
+    fireEvent.click(screen.getByRole("button", { name: "Folder rules & pools" }));
     expect(screen.getByTestId("where").textContent).toBe("accounts/distribution/projects");
   });
 });

@@ -20,7 +20,9 @@ import {
   LaunchWriter,
   readLaunchesFrom,
   reconcileLaunches,
+  reachFromEnv,
   refreshLaunch,
+  type LaunchReach,
   undismissLaunch,
   validLaunchId,
   type LaunchRecord,
@@ -129,7 +131,7 @@ function safe<T>(fn: () => T, fallback: T): T {
  * else (a print run, a subcommand, an unknown flag) is passed on untouched and
  * unrecorded. Never throws.
  */
-export function runLaunch(account: string, args: string[], env: NodeJS.ProcessEnv = process.env): { args: string[]; writer: LaunchWriter | null } {
+export function runLaunch(account: string, args: string[], env: NodeJS.ProcessEnv = process.env, startReach?: LaunchReach): { args: string[]; writer: LaunchWriter | null } {
   const kind = classifyStart(args);
   if (!kind.interactive) return { args, writer: null };
   const file = launchFile();
@@ -140,13 +142,14 @@ export function runLaunch(account: string, args: string[], env: NodeJS.ProcessEn
       const id = LaunchWriter.newId("claude");
       args = ["--session-id", id, ...args];
       const now = new Date().toISOString();
-      writer = new LaunchWriter(file, { id, provider: "claude", account, sessionId: id, origin, cwd: process.cwd(), startedAt: now });
+      const reach = startReach ?? reachFromEnv(env);
+      writer = new LaunchWriter(file, { id, provider: "claude", account, sessionId: id, origin, cwd: process.cwd(), startedAt: now, ...(reach ? { reach } : {}) });
       // `run` blocks in its spawn and cannot beat: alive is written here and at the end only.
       writer.write({ pid: process.pid, lastAliveAt: now });
     } else if (kind.existing) {
       const rec = findLaunch(file, "claude", account, kind.existing);
       if (rec && refreshLaunch(file, rec.id, { pid: process.pid })) {
-        writer = new LaunchWriter(file, { id: rec.id, provider: rec.provider, account: rec.account, sessionId: rec.sessionId, origin: rec.origin, cwd: rec.cwd, startedAt: rec.startedAt });
+        writer = new LaunchWriter(file, LaunchWriter.continuing(rec));
       }
     }
     pruneLaunches({ throttle: true });

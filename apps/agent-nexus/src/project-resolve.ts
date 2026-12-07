@@ -132,3 +132,21 @@ export function reachFolders(p: Project, start: string, picks: readonly string[]
   }
   return out;
 }
+
+/**
+ * The one start resolution `run`, `host start`, `project resolve --start` and the
+ * new-session dialog share (2.2): from `--project`/`--repo`/the folder to the
+ * folder the start lands in and the project it belongs to. Always explicit (a
+ * person asked for this start): an ambiguous folder is `ambiguous-project`, a
+ * main member that is gone `missing-main`, neither falls through.
+ */
+export function resolveStart(input: StartInput, projects: readonly Project[]): StartTarget {
+  // No project anywhere and none named: the folder as asked, without a git call (AC1).
+  if (!input.project && !projects.some((p) => !p.archived)) return { cwd: path.resolve(input.repo ?? input.cwd ?? process.cwd()), project: null, member: null };
+  return startTarget(input, projects, { explicit: true });
+}
+
+/** What a start in a stored project records beside its launch (2.3, J5/J6): today the start checkout only. */
+export function startReach(t: Pick<StartTarget, "project">, checkout: string): { projectId: string; projectRevision: number; reach: string[] } | null {
+  return t.project ? { projectId: t.project.id, projectRevision: t.project.revision, reach: [checkout] } : null;
+}

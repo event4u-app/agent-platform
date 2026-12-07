@@ -61,6 +61,45 @@ checkout, else the folder (J2). Nothing has to be set up.
 | `members[].startFolder` | Optional, only on the main member: where a start lands, relative to it, `/`-separated. |
 | `pinned`, `archived`, `order` | Presentation. An archived project takes no part in resolving a folder. |
 | `createdAt` | ISO time. |
+| `startDefaults` | Optional (step 2.1). What the new-session dialog preselects, written only by an explicit `project set-default` — never from the last pick. See below. |
+
+### `startDefaults`
+
+```json
+"startDefaults": {
+  "repo": "/Users/me/code/web",
+  "tool": "codex",
+  "where": "hosted",
+  "tools": {
+    "claude": { "model": "opus", "effort": "high", "account": "work", "tree": true },
+    "codex": { "model": "gpt-5", "tree": false }
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `repo` | A member's `path`: the repository the dialog preselects. `run` and `host start` still land in the main member unless `--repo` names another (J4). Removing that member drops it; re-linking moves it. |
+| `tool` | `claude`, `codex` or `antigravity`: the tool the dialog preselects. |
+| `where` | `terminal` or `hosted`. |
+| `tools.<tool>` | That tool's remembered choice: `model`, `effort` (the thinking level), `account` (an account name), `tree` (`true`: a worktree of its own; `false`: in the folder; absent: the repository's worktree-default). |
+
+Every field is optional. Only names and switches are stored: no prompt text, no
+credential (each value passes the secret guard and a narrow character rule). A
+key this build does not know, at any depth, is kept as it was. An older binary
+keeps the whole object as an unknown key.
+
+Written by `agent-nexus project set-default <project> --revision N [--repo R]
+[--tool T [--model M] [--effort E] [--account A] [--tree on|off]] [--where
+terminal|hosted] [--clear] --json`. A choice (`--model`, `--effort`,
+`--account`, `--tree`) needs `--tool` and is merged into that tool's entry;
+naming `--tool` also makes it the default tool. `--clear` alone removes
+`startDefaults`; `--clear --tool T` removes that tool's entry (the default tool
+then falls back to one still set). Errors: `stale-revision`, `no-member`
+(`--repo` is not a member), `bad-value` (an unknown tool, `where` or `tree`, a
+value outside its rule, a choice without `--tool`, nothing to set). The answer is
+`{ ok: true, project }`, as `project show --json` gives `project`, which carries
+`startDefaults` when set.
 
 No account, credential, setting of another store, session or path outside the
 members is stored. The three per-repository settings (`mappings.json` account
@@ -132,6 +171,72 @@ version a hash of that set). **Later** hides it until the set changes; **Import*
 runs `project import-ide <id> --expect <version>`, which refuses when the set
 changed since it was shown. Nothing is registered or granted from IDE files
 unasked.
+
+## The project's Git (J10, step 3.4)
+
+`agent-nexus project git <project> [--fetch <member>] [--json]` — a read view of
+every member, read **on call** (no cache, no watcher). `<project>` is the id or
+the name. The only action is `--fetch <member>`: `git fetch` in that one member
+(`<member>` is its path, its folder name, or `main`), before the read. No pull,
+no fast-forward, no write to any working tree.
+
+```json
+{
+  "ok": true,
+  "schema": 1,
+  "project": { "id": "p-1a2b3c4d", "name": "Shop", "revision": 3 },
+  "readAt": "2026-12-07T10:00:00.000Z",
+  "members": [
+    {
+      "path": "/Users/me/code/api",
+      "name": "api",
+      "kind": "repo",
+      "main": true,
+      "state": "ok",
+      "branch": "main",
+      "headSha": "0f3c…",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 2,
+      "dirty": true,
+      "changed": 3,
+      "lastCommit": { "sha": "0f3c…", "subject": "Fix the login", "at": "2026-12-06T18:02:11+01:00" }
+    },
+    {
+      "path": "/Users/me/code/web",
+      "name": "web",
+      "kind": "repo",
+      "main": false,
+      "state": "unknown",
+      "reason": "missing",
+      "branch": null, "headSha": null, "upstream": null,
+      "ahead": null, "behind": null, "dirty": null, "changed": null,
+      "lastCommit": null
+    }
+  ],
+  "fetched": { "member": "/Users/me/code/api", "ok": true }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `members[]` | One row per member, in the stored order (the main member is wherever it is stored; a view sorts main first). |
+| `name` | The folder's base name, for a label. |
+| `state` | `ok` — git answered; `unknown` — it did not (see `reason`); `no-git` — a `folder` member that is not in any repository (nothing to show, not an error). |
+| `reason` | Only on `unknown`: `missing` (the folder is gone), `not-a-repository` (a `repo` member whose folder holds no repository any more), `git-failed` (git exited non-zero or timed out). |
+| `branch` | `null` on a detached HEAD (then `headSha` names the commit) and when not `ok`. |
+| `upstream`, `ahead`, `behind` | `null` when the branch tracks nothing; `ahead`/`behind` count against the upstream **as last fetched** — they are not live remote facts until a fetch. |
+| `dirty`, `changed` | Staged, unstaged and untracked paths. `null` whenever `state` is not `ok`: **unknown is never shown as clean** (`dirty: false` only comes from git saying so). |
+| `lastCommit` | `HEAD`'s commit: `sha`, `subject` (first line), `at` (committer date, ISO 8601). `null` on an empty repository or when not `ok`. |
+| `fetched` | Present only with `--fetch`: `{ member, ok, error? }`. A failed fetch still returns the read (exit 0 with `ok: true` overall); `error` is git's last line, credentials stripped. |
+
+Errors are typed like every `project` command:
+`{ "ok": false, "error": "<code>", "message": "…" }` with exit 1 — `not-found`
+(no such project), `no-member` (`--fetch` names no member of it). Paths in the
+answer are only the members' own; nothing outside them is read or named. Open
+PRs, trees and the sessions working in a member are not in this answer: a view
+takes them from `pr`, `worktrees --json` and `sessions --json` and matches by
+`path`.
 
 ## What a reader may rely on
 

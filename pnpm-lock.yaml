@@ -320,6 +320,8 @@ importers:
 
   packages/harness: {}
 
+  packages/harness-seats: {}
+
   packages/protocol: {}
 
   packages/secret-guard: {}

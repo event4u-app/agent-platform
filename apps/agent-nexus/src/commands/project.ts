@@ -10,7 +10,8 @@ import * as path from "node:path";
 
 import { die } from "../profiles.js";
 import { ideDrift } from "../ide-links.js";
-import { startTarget, resolveFolder } from "../project-resolve.js";
+import { projectGit } from "../project-git.js";
+import { resolveFolder, resolveStart } from "../project-resolve.js";
 import {
   addMember,
   createProject,
@@ -27,6 +28,10 @@ import {
   scanForRepos,
   setFlag,
   setMain,
+  setStartDefaults,
+  type StartDefaultsPatch,
+  type StartTool,
+  type StartWhere,
   type Project,
   type WriteOpts,
 } from "../projects.js";
@@ -42,7 +47,9 @@ const USAGE = [
   "       agent-nexus project pin|archive <project> [--off] [--revision N] [--json]",
   "       agent-nexus project relink <project> (<member> <dir> | --auto --expect V) [--json]",
   "       agent-nexus project import-ide <project> --expect V [--json]",
-  "       agent-nexus project resolve [<dir>] [--project P] [--json]",
+  "       agent-nexus project resolve [<dir>] [--project P] [--repo R] [--start] [--json]",
+  "       agent-nexus project git <project> [--fetch <member>] [--json]",
+  "       agent-nexus project set-default <project> [--repo R] [--tool T [--model M] [--effort E] [--account A] [--tree on|off]] [--where terminal|hosted] [--clear] [--revision N] [--json]",
   "       agent-nexus project remove <project> [--revision N] [--json]",
 ].join("\n");
 
@@ -153,12 +160,57 @@ function cmdImportIde(ref: string | undefined, flags: Record<string, string | bo
   out(!!flags.json, { ok: true, project: view(now), added: drift.missing.map((l) => l.path) }, `Added to ${now.name}: ${drift.missing.map((l) => l.path).join(", ")}`);
 }
 
+function cmdSetDefault(ref: string | undefined, flags: Record<string, string | boolean>): void {
+  if (!ref) die(USAGE);
+  const str = (k: string): string | undefined => {
+    const v = flags[k];
+    if (v === true) throw new ProjectError("bad-value", `--${k} needs a value`);
+    return typeof v === "string" ? v : undefined;
+  };
+  const tree = str("tree");
+  if (tree !== undefined && tree !== "on" && tree !== "off") throw new ProjectError("bad-value", "--tree is on or off");
+  const patch: StartDefaultsPatch = {
+    ...(str("repo") !== undefined ? { repo: str("repo")! } : {}),
+    ...(str("tool") !== undefined ? { tool: str("tool") as StartTool } : {}),
+    ...(str("where") !== undefined ? { where: str("where") as StartWhere } : {}),
+    ...(str("model") !== undefined ? { model: str("model")! } : {}),
+    ...(str("effort") !== undefined ? { effort: str("effort")! } : {}),
+    ...(str("account") !== undefined ? { account: str("account")! } : {}),
+    ...(tree !== undefined ? { tree: tree === "on" } : {}),
+    ...(flags.clear === true ? { clear: true } : {}),
+  };
+  const p = setStartDefaults(ref, patch, revisionOf(flags));
+  const d = p.startDefaults;
+  out(!!flags.json, { ok: true, project: view(p) }, d ? `Start defaults of ${p.name}: ${JSON.stringify(d)}` : `${p.name} has no start defaults.`);
+}
+
+function cmdGit(ref: string | undefined, flags: Record<string, string | boolean>): void {
+  if (!ref) die(USAGE);
+  if (flags.fetch === true) die("--fetch takes a member: its path, its folder name, or main");
+  const p = findProject(readProjects().projects, ref);
+  const g = projectGit(p, typeof flags.fetch === "string" ? { fetch: flags.fetch } : {});
+  if (flags.json) return out(true, g, "");
+  const lines = g.members.map((m) => {
+    const label = `${m.main ? "main " : "     "}${m.name.padEnd(20)}`;
+    if (m.state === "no-git") return `${label} not in a repository`;
+    if (m.state === "unknown") return `${label} unknown (${m.reason === "missing" ? "the folder is not there" : m.reason === "not-a-repository" ? "no repository there" : "git did not answer"})`;
+    const track = m.upstream ? `${m.ahead}↑ ${m.behind}↓ ${m.upstream}` : "no upstream";
+    return `${label} ${m.branch ?? `detached ${m.headSha?.slice(0, 8) ?? ""}`}  ${m.dirty ? `${m.changed} changed` : "clean"}  ${track}${m.lastCommit ? `  ${m.lastCommit.subject}` : ""}`;
+  });
+  const fetched = g.fetched ? [g.fetched.ok ? `Fetched ${g.fetched.member}.` : `Fetch in ${g.fetched.member} failed: ${g.fetched.error}`] : [];
+  console.log([...fetched, `${p.name} (${p.id})`, ...lines].join("\n"));
+}
+
 function cmdResolve(dir: string | undefined, flags: Record<string, string | boolean>): void {
   const projects = readProjects().projects;
   const json = !!flags.json;
-  if (typeof flags.project === "string" || flags.start === true) {
-    const t = startTarget({ ...(typeof flags.project === "string" ? { project: flags.project } : {}), ...(dir ? (typeof flags.project === "string" ? { repo: dir } : { cwd: dir }) : {}) }, projects, { explicit: true });
-    return out(json, { schema: 1, kind: t.project ? "stored" : "derived", cwd: t.cwd, project: t.project ? { id: t.project.id, name: t.project.name, revision: t.project.revision } : null }, `${t.cwd}${t.project ? `  (${t.project.name})` : ""}`);
+  if (typeof flags.project === "string" || typeof flags.repo === "string" || flags.start === true) {
+    // The same resolution `run` and `host start` use (2.2): what this prints is where they land.
+    const project = typeof flags.project === "string" ? { project: flags.project } : {};
+    const repo = typeof flags.repo === "string" ? { repo: flags.repo } : dir && typeof flags.project === "string" ? { repo: dir } : {};
+    const cwd = dir && !("repo" in repo && repo.repo === dir) ? { cwd: dir } : {};
+    const t = resolveStart({ ...project, ...repo, ...cwd }, projects);
+    return out(json, { schema: 1, kind: t.project ? "stored" : "derived", cwd: t.cwd, project: t.project ? { id: t.project.id, name: t.project.name, revision: t.project.revision } : null, member: t.member?.path ?? null }, `${t.cwd}${t.project ? `  (${t.project.name})` : ""}`);
   }
   const r = resolveFolder(path.resolve(dir ?? process.cwd()), projects);
   if (json) {
@@ -213,6 +265,10 @@ export function cmdProject(positional: string[], flags: Record<string, string | 
         return cmdImportIde(rest[0], flags);
       case "resolve":
         return cmdResolve(rest[0], flags);
+      case "git":
+        return cmdGit(rest[0], flags);
+      case "set-default":
+        return cmdSetDefault(rest[0], flags);
       case "remove": {
         if (!rest[0]) die(USAGE);
         const p = removeProject(rest[0], revisionOf(flags));
