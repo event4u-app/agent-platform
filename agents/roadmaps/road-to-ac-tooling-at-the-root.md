@@ -61,43 +61,51 @@ editing, and is checked in CI on every PR, including one that only touches
 
 ## Phase A — root only
 
-- [ ] **A1 Engines floor:** root `engines.node` `>=22.18` (first 22.x with
+- [x] **A1 Engines floor:** root `engines.node` `>=22.18` (first 22.x with
       unflagged type stripping; two root parity tests already need it).
       verify: `node --test tests/*.test.mjs` green.
-- [ ] **A2 Resolve hook and runner:** `scripts/ac-ts-loader.mjs`
+      done: root `engines.node` `>=22.18`, `tests/workflows.test.mjs` asserts it; `node --test tests/*.test.mjs` green.
+- [x] **A2 Resolve hook and runner:** `scripts/ac-ts-loader.mjs`
       (`module.registerHooks`, rewrites only when the sibling `.ts` exists) and
       `scripts/ac-run.mjs` (`ENTRIES` allowlist, `IN_PROCESS` list, `loadAc(rel)`,
       exit 2 on an unknown id or missing type stripping, warning when `yaml` is
       not installed).
       verify: `node scripts/ac-run.mjs roadmap-progress --help` exits 0; `… nope` exits 2.
-- [ ] **A3 Tooling contract test** `tests/ac-tooling.test.mjs`: smoke per entry;
+      done: `scripts/ac-ts-loader.mjs`, `scripts/ac-run.mjs`; `ac-tooling.test.mjs` cases 1-4 (help 0, `nope` 2, no stripping 2, allowlist refuses).
+- [x] **A3 Tooling contract test** `tests/ac-tooling.test.mjs`: smoke per entry;
       closure walk over `ENTRIES` and `IN_PROCESS` (no alias, no non-`node:`
       package except `yaml`, every file passes `stripTypeScriptTypes`, spawn sites
       against an allowlist); a bypass check that every in-process AC import goes
       through `loadAc`; a committed fixture repo render; `tsx`/`npx` PATH shims
       that must never fire.
       verify: green, and red when an `enum` is added to a fixture closure file.
+      done: `tests/ac-tooling.test.mjs` (walker in `scripts/ac-closure.mjs`, 19 closure files); the enum/alias/package fixture case turns it red.
 - [x] **A4a Link encryption tracked:** `scripts/link-crypto.mjs` and
       `tests/link-crypto.test.mjs` (fixed vector minted by AC; review fixes for
       pipe truncation, unreadable settings, placeholder keys, `--value`).
-- [ ] **A4b Parity both ways:** the test also decrypts through AC's
+- [x] **A4b Parity both ways:** the test also decrypts through AC's
       `link_crypto.ts` via `loadAc` and compares key resolution order.
-- [ ] **A5 Dashboard front door** `scripts/roadmap-progress.mjs`: discovers
+      done: `ac-tooling.test.mjs` "A4b" case: AC decrypts a root token, the root decrypts an AC token, both resolve project → global → env.
+- [x] **A5 Dashboard front door** `scripts/roadmap-progress.mjs`: discovers
       roadmap roots (platform + every `apps/<x>/agents/roadmaps/`); modes write,
       `--repo`, `--all`, `--check`, `--ci` (render, every tracked roadmap linked,
       `git status` clean), `--estate`, `--hook`, `--stop` (fingerprint per root),
       `--watch`; `--archive` refused (exit 2); generator always `--no-archive`.
       verify: `--all` then `--check --all` exit 0 in the main checkout with no
       tracked change; a ticked box makes `--check` exit 1 until `--stop`.
-- [ ] **A6 Commands** in `package.json`: `roadmap:progress`, `roadmap:ci`,
+      done: `scripts/roadmap-progress.mjs`; `tests/roadmap-progress.test.mjs` (8 cases); `--all` then `--check --all` exit 0 in the main checkout, `git status` unchanged.
+- [x] **A6 Commands** in `package.json`: `roadmap:progress`, `roadmap:ci`,
       `roadmap:watch`, `roadmap:check`, `sources:check`, `secrets:check`.
-- [ ] **A7 Restore AC's dashboard** (local, gitignored):
+      done: `package.json` scripts (`sources:check` / `secrets:check` point at the A9/A10 scripts).
+- [x] **A7 Restore AC's dashboard** (local, gitignored):
       `pnpm roadmap:progress --repo apps/agent-config`.
       verify: file exists, `git status --porcelain apps/agent-config` empty.
-- [ ] **A8 Editor bridge for Claude Code:** tracked `.claude/settings.json`,
+      done: `pnpm roadmap:progress --repo apps/agent-config`; dashboard written, `git status --porcelain apps/agent-config` empty.
+- [x] **A8 Editor bridge for Claude Code:** tracked `.claude/settings.json`,
       `PostToolUse` → `--hook`, `Stop` → `--stop`; always exit 0, never prints.
       verify: editing a root and a Nexus roadmap updates only those dashboards.
-- [ ] **A9 Root source gate** `scripts/check-sources.mjs`: AC's deny list
+      done: `.claude/settings.json` (Edit|MultiEdit|Write → `--hook`, Stop → `--stop`, output discarded, `|| true`); `roadmap-progress.test.mjs` hook cases.
+- [x] **A9 Root source gate** `scripts/check-sources.mjs`: AC's deny list
       (`_load_config`) and attribution shape (`shapeHits`, `shapePathHits`,
       `tierFor`) over `git ls-files` outside `apps/agent-config/`; binary by NUL
       byte; no skip list, no baseline. Fix the 4 findings (F7) on this branch,
@@ -105,23 +113,39 @@ editing, and is checked in CI on every PR, including one that only touches
       `ENC1:` footnotes.
       verify: exit 1 before the fixes, 0 after; a `> **Source:**` header with an
       unlisted repository URL fails without a deny entry.
+      done: 2026-12-07. Reads the deny list as data and imports `shapeHits`,
+      `shapePathHits` and `tierFor` from AC's `_lib/source_shape.ts` (no imports,
+      so plain type stripping loads it; no runner needed); tiers judged per root
+      (`apps/<x>/agents/` blocks like `agents/`). Exit 1 on the 4 findings, then
+      0 after the fixes (two roadmaps, both `NON-GOALS.md`; names now `ENC1:`
+      footnotes); `tests/check-sources.test.mjs` 8/8.
 - [ ] **A10 Root secret gate** `scripts/check-secrets.mjs` over
       `packages/secret-guard`; the 3 false positives get a reasoned
       `secret-allow` marker after a human confirms them.
       verify: exit 1 before, 0 after; a fake key in a temp file fails.
+      progress: 2026-12-07 gate built (AC's `check_secret_leak --all` contract
+      and excludes, `apps/agent-config/` left to AC's gate);
+      `tests/check-secrets.test.mjs` 5/5. Exit 1 on exactly the 3 false
+      positives, all `db-connection-uri`: `apps/agent-nexus/gui/src-tauri/src/ac.rs:684`
+      and `apps/agent-switch/gui/src-tauri/src/ac.rs:611` (a comment naming the
+      URI shape `redact_word` strips), `apps/agent-nexus/gui/src-tauri/src/signin.rs:261`
+      (a test URL with literal user and pw). Markers wait for the owner's
+      confirmation of these three lines.
 - [ ] **A11 CI:** in the always-running `platform` job: `roadmap-progress --ci`,
       `check-roadmaps`, `check-sources`, `check-secrets`, plus a Node 22.18 leg on
       Ubuntu.
       verify: the PR shows the steps green on Node 24 and 22.18.
-- [ ] **A12 Docs:** `AGENTS.md` section "Roadmaps and repository tooling"
+- [x] **A12 Docs:** `AGENTS.md` section "Roadmaps and repository tooling"
       (dashboards per root, never the global `roadmap:progress` here, AC edited in
       AC's repository until 6.2, AC tools via `ac-run`); one README line.
       verify: `node --test tests/links.test.mjs` green.
-- [ ] **A13 Roadmap structure checks** `scripts/check-roadmaps.mjs`:
+      done: `AGENTS.md` "Roadmaps and repository tooling", README line; `node --test tests/links.test.mjs` green.
+- [x] **A13 Roadmap structure checks** `scripts/check-roadmaps.mjs`:
       trackability and blockers through AC's exports for root, Nexus and Switch;
       a root with zero roadmaps is an error. Run order: after A3, before A11.
       verify: exit 0 on the branch; fixture cases red for a zero-checkbox phase
       and an incomplete blocker.
+      done: `scripts/check-roadmaps.mjs`, `tests/check-roadmaps.test.mjs` (6 cases); two handover phases without checkboxes (crowd Phase 3, Nexus browser-door Phase 6) made trackable.
 
 Scope check for Phase A: `git diff --name-only origin/main...HEAD -- apps/agent-config` is empty.
 
