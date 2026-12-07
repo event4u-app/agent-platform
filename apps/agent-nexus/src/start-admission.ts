@@ -9,8 +9,5 @@
  * the wrapper's pick advisory from that point on.
  */
 
-/** Why a start may not go ahead, or null when the account is the one picked. */
-export function admissionRefusal(key: string, atPick: string | null, atStart: string | null): string | null {
-  if (atPick === atStart) return null;
-  return `${key} changed its sign-in between the pick and the start (${atPick ?? "signed out"} → ${atStart ?? "signed out"}); start again to pick anew`;
-}
+/** Why a start may not go ahead, or null when the account is the one picked: the session core's rule (packages/agent-core act.ts, step 3.1). */
+export { admissionRefusal } from "./vendor/agent-core/index.js";
