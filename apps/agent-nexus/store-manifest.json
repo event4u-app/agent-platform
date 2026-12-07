@@ -241,6 +241,54 @@
       ]
     },
     {
+      "name": "acp-unknown",
+      "path": ".agent-switch/acp-unknown.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/acp-unknown.ts"
+      ],
+      "readers": [
+        "src/acp-unknown.ts",
+        "src/doctor.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "bounded (32 kinds per agent); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "counts per ACP agent id and message kind (road-to-parts-that-say-what-they-can-do 2.2); a kind that is not an identifier is stored as one unreadable mark, so no text from a session reaches it"
+      },
+      "markers": [
+        "acp-unknown.json"
+      ]
+    },
+    {
+      "name": "acp-capabilities",
+      "path": ".agent-switch/acp-capabilities.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/acp-capabilities.ts"
+      ],
+      "readers": [
+        "src/acp-capabilities.ts",
+        "src/commands/agents.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "one record per added ACP agent, replaced on each initialize; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "one true/false per known capability key per ACP agent id (road-to-parts-that-say-what-they-can-do 5.2); unknown keys are dropped on read and write, so no text from an agent reaches it"
+      },
+      "markers": [
+        "acp-capabilities.json"
+      ]
+    },
+    {
       "name": "swarms",
       "path": ".agent-switch/swarms.json",
       "root": "home",
