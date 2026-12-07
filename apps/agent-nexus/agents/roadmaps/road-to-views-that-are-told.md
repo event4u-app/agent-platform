@@ -66,12 +66,16 @@ How many CLI processes an idle minute costs is measured nowhere; 0.1 measures it
       verify: table in `NX:agents/evidence/`; the test pins the numbers.
       done: `NX:gui/src/v3/adapter/idle-minute.test.tsx` (9 tests, one per loop); 90 CLI processes per idle
       minute in the roadmap's scenario, table in `NX:agents/evidence/views-that-are-told-phase0.md`.
-- [ ] **0.2 Cost of one history read:** synthetic 5, 20 and 50 MB transcripts from
+- [x] **0.2 Cost of one history read:** synthetic 5, 20 and 50 MB transcripts from
       `NX:tests/fixtures/timeline/claude-2.1.316.jsonl`; newest page, 30 runs each,
       three CI platforms, an A/A run first.
       verify: p50/p95 and A/A spread in the evidence file; GA1 (D4) decided there.
       done: `NX:scripts/measure-timeline-read.mjs`; 20 MB p95 67.7 and 78.9 ms, A/A spread 8.0 and 20.3 ms,
-      GA1 holds. macOS only: no CI runner was available, Linux and Windows are unmeasured.
+      local macOS only. CI (PR #34, step "Measure one history read" in `PL:.github/workflows/module-ci.yml`),
+      20 MB p50 / p95 / A/A spread p95 in ms: ubuntu node 22 156 / 169 / 18, node 24 118 / 132 / 23;
+      windows node 22 254 / 279 / 17, node 24 185 / 205 / 14; macos node 22 191 / 323 / 89, node 24 149 / 190 / 5.
+      GA1 FAILS on Windows and macOS runners (p95 over 200 ms), and macOS node 22's A/A spread (89 ms) fires
+      D4's revisit-if: 1.3 is reopened below.
 - [x] **0.3 Codex read, counted:** with the bridge tests' fake child process,
       processes started and `thread/read` calls for one idle minute.
       verify: the count in the evidence file.
@@ -93,10 +97,11 @@ How many CLI processes an idle minute costs is measured nowhere; 0.1 measures it
       verify: 0.3's idle minute starts zero processes.
       done: `NX:tests/timeline-rev.test.ts` ("codex --if-rev: … an idle minute starts zero processes, a change
       starts one").
-- [-] **1.3 (only if GA1 fails) Parse what was appended:** mapper state and byte
+- [ ] **1.3 (only if GA1 fails) Parse what was appended:** mapper state and byte
       offset per transcript in the engine's memory, never on disk.
       verify: property test: incremental equals full parse at every split point.
-      cancelled: GA1 holds (0.2: 20 MB p95 under 200 ms on macOS); revisit if a Linux or Windows run puts it over.
+      reopened: GA1 fails on the CI runners (0.2). 1.1 already spares an unchanged session; this step is for a
+      session that grows while it is shown.
 
 ## Phase 2 — The engine tells
 
