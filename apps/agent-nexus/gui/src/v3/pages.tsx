@@ -20,6 +20,7 @@ import type { IdentityColor, SessionState } from "../vm/types.js";
 import { Act, AccountMark, BatchBar, CheckBox, Chip, PageHeader, ago, checkedAgo, duration, type BatchActions } from "./kit.js";
 import { LeaseNote, LimitBar, isStale, leaseBorrower, leaseTitle, limitWord, staleNext, tightest, tone, type LimitAccount } from "./limits.js";
 import { WebButton } from "./web-seat.js";
+import { t } from "../i18n/index.js";
 
 export function PageBody({ eyebrow, title, sub, actions, children }: { eyebrow?: string; title?: string; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
@@ -208,7 +209,7 @@ export function AccountsPage({ accounts, nowMs, nextRefreshMs, view, onView, his
           options={[
             { value: "accounts", label: `Accounts ${accounts.length}` },
             { value: "history", label: "Usage history" },
-            { value: "pools", label: `Projects & pools ${poolCount}` },
+            { value: "pools", label: t("accounts.tab.projects", { count: poolCount }) },
             ...(mcp ? [{ value: "mcp" as const, label: "MCP & plugins" }] : []),
           ]}
         />
@@ -293,6 +294,8 @@ export interface TableSession {
   project?: string | null;
   /** That repository's full path (the group's identity and tooltip). */
   projectRoot?: string | null;
+  /** The stored project it is in (`sessions --json` `project.id`, road-to-projects-that-know-their-repositories 1.3); null: none. */
+  projectId?: string | null;
   /** The checkout the session works in (its toplevel), for the worktree sub-header (D8). */
   worktree?: { id: string; branch: string | null; linked: boolean } | null;
 }

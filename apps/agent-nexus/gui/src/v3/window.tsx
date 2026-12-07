@@ -8,13 +8,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils.js";
-import { Activity, FolderGit2, Network, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, FileText, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
+import { Activity, Boxes, FolderGit2, Network, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, FileText, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
 import { Button, IconButton } from "../ui/Button.js";
 import { Kbd } from "../ui/Typography.js";
 import type { ActivityEvent, IdentityColor, ToolEntry } from "../vm/types.js";
 import type { PlaceSwarm, SwarmStart } from "./swarm.js";
 import { t } from "../i18n/index.js";
-import { DecisionSheet, EndDialog, NewSessionDialog, thinkingFor, type MoveHow, type NewSessionFacts, type NewSessionPlan, type SheetMove, type SheetSession } from "./dialogs.js";
+import type { ProjectJson } from "../ipc.js";
+import type { ProjectsPageNav } from "./projects.js";
+import { DecisionSheet, EndDialog, NewSessionDialog, planInProject, thinkingFor, type MoveHow, type NewSessionFacts, type NewSessionPlan, type SheetMove, type SheetSession } from "./dialogs.js";
 import { Shell, useFrame, type PageId } from "./frame.js";
 import type { FilesNav } from "./files-tree.js";
 import { LimitsPopover, LimitsStrip, RoomLeft, type LimitAccount } from "./limits.js";
@@ -86,6 +88,8 @@ export interface V3Data {
   /** Settings › Remote (v3.2): R1 accounts and the SSH stage. */
   remote: { remoteControl: string[]; ssh: boolean };
   newSession: { initial: NewSessionPlan; facts: NewSessionFacts };
+  /** The stored projects (`project list --json`, road-to-projects-that-know-their-repositories J1); absent: not read, no switcher. */
+  projects?: ProjectJson[];
   /** The question shared with agent-config (road-to-the-agent-config-link):
    *  open requests it raised, and accounts ("claude/work") whose limit was
    *  already answered outside the app this cycle. */
@@ -147,9 +151,11 @@ export interface V3Slots {
   /** New swarm's placement before start (swarm roadmap 1.8): `swarm start --dry-run`. Absent: the dialog shows none. */
   swarmPlace?: PlaceSwarm;
   /** The Worktrees page (road-to-a-tree-of-its-own-and-one-step-to-ship 4.4): it reads and removes trees itself. Absent: no Worktrees page. */
-  worktrees?: (nav: { open: (key: string) => void }) => ReactNode;
+  worktrees?: (nav: { open: (key: string) => void; /** The repositories of the project in scope (J13); absent: every one. */ only?: string[] }) => ReactNode;
   /** The project tree (road-to-a-project-tree-that-keeps-its-references 1.2): a left tool window like Sessions (R15). Absent: no Files button. */
   files?: (nav: FilesNav) => ReactNode;
+  /** The Projects page (road-to-projects-that-know-their-repositories 3.1): it reads the projects itself. Absent: no Projects page. */
+  projects?: (nav: ProjectsPageNav) => ReactNode;
   /** One file, read-only, in the main tab (1.3); `nav` carries Settings › Open in's targets for its Open in…. */
   fileView?: (ref: { root: string; path: string }, nav: { targets: OpenTarget[]; defaultTarget: string | null }) => ReactNode;
   /** The 2.11 settings screens v3 keeps, by section. */
@@ -170,6 +176,8 @@ export type V3Action =
   /** `updates`: the tool-update items in the queue, held by the app (the CLI does not know them). */
   | { type: "needs-later-all"; updates?: { id: string; version: string }[] }
   | { type: "start"; plan: NewSessionPlan }
+  /** "Set as default" in the New-session dialog: the plan becomes its project's start default (projects 2.1). */
+  | { type: "project-default"; plan: NewSessionPlan; revision: number }
   /** New swarm: every member starts hosted with the message. */
   | { type: "swarm-start"; swarm: SwarmStart }
   /** The New-session dialog changed (null: it closed without starting). */
@@ -239,6 +247,12 @@ const PAGE_TAB: Record<PageId | "sessions-table", { label: string; icon: ReactNo
       return t("worktrees.stripe");
     },
     icon: <FolderGit2 className="size-3.5" />,
+  },
+  projects: {
+    get label() {
+      return t("projects.stripe");
+    },
+    icon: <Boxes className="size-3.5" />,
   },
   // Read when drawn, so a language switch reaches the tab too.
   swarms: {
@@ -344,6 +358,13 @@ export function V3Window({
   const [accountsView, setAccountsView] = useState<AccountsView>("accounts");
   // The start dialog opened from an account's New session (owner, 2026-11-26): that account and its tool picked.
   const [startPreset, setStartPreset] = useState<NewSessionPlan | null>(null);
+  // The header's project scope (J13): it scopes Sessions, All sessions, search, Worktrees and Runs, never Needs you.
+  const [scopeProject, setScopeProject] = useState<string | null>(null);
+  const scoped = scopeProject && data.projects?.some((p) => p.id === scopeProject) ? scopeProject : null;
+  const projectIdOf = useMemo(() => new Map(data.table.map((x) => [x.key, x.projectId ?? null])), [data.table]);
+  const inScope = (key: string) => !scoped || projectIdOf.get(key) === scoped;
+  // A project picked in the search (3.5): the Projects page opens on it.
+  const [projectFocus, setProjectFocus] = useState<{ id: string; n: number } | null>(null);
   const [section, setSection] = useState<SettingsSection>("General");
   const [selection, setSelection] = useState<Set<string> | null>(null);
   const [openKids, setOpenKids] = useState<Set<string>>(new Set());
@@ -429,6 +450,23 @@ export function V3Window({
     // The facts (the account box, the preview) follow the plan as the dialog shows it.
     act({ type: "start-draft", plan });
     setOverlay("new");
+  };
+  /** The New-session dialog, on `projectId`'s main repository (or `repo`) when one is given or picked in the header (J4). */
+  const openNew = (projectId: string | null = scoped, repo?: string) => {
+    const choice = projectId ? data.newSession.facts.projects?.find((x) => x.id === projectId) : undefined;
+    if (choice) {
+      const { treeDefault: _t, remembered: _r, ...init } = data.newSession.initial;
+      act({ type: "start-draft", plan: planInProject(init, choice, repo) });
+    }
+    setOverlay("new");
+  };
+  /** One click from the Projects page (2.5): a start in the main repository (or `repo`) with the dialog's current choices;
+   *  where the start needs an answer first (an account to choose), the dialog opens on it instead. */
+  const quickStart = (p: ProjectJson, repo?: string) => {
+    const choice = data.newSession.facts.projects?.find((x) => x.id === p.id);
+    if (!choice || data.newSession.facts.ask || data.newSession.facts.noAccount) return openNew(p.id, repo);
+    const { treeDefault: _t, remembered: _r, gitState: _g, ...init } = data.newSession.initial;
+    act({ type: "start", plan: planInProject({ ...init, gitState: null }, choice, repo) });
   };
   const openInNewTab = (key: string, after?: string) => {
     const r = openAnother(strip, key, after);
@@ -745,12 +783,19 @@ export function V3Window({
     scope: treeScope.kind === "session" && scopeCwd ? { kind: "session", key: treeScope.key, title: rowOf(treeScope.key)?.title ?? treeScope.key, cwd: scopeCwd } : { kind: "project" },
     onScope: scopeSession && scopeCwd ? (kind) => setTreeScope(kind === "session" ? { kind: "session", key: scopeSession } : { kind: "project" }) : undefined,
     folders: [...new Set(data.sessions.map((x) => { const pl = data.bar(x.key)?.place; return pl?.projectRoot ?? pl?.cwd ?? null; }).filter((x): x is string => !!x))],
+    // The stored project in scope (road-to-projects-that-know-their-repositories J1/J2): in a session's checkout its own
+    // (`sessions --json` `project.id`); else the header's pick, else the last session's; none keeps the derived roots.
+    project: (() => {
+      const id = treeScope.kind === "session" ? (projectIdOf.get(treeScope.key) ?? null) : (scoped ?? (scopeSession ? (projectIdOf.get(scopeSession) ?? null) : null));
+      return id ? (data.projects?.find((x) => x.id === id) ?? null) : null;
+    })(),
     targets: data.openIn.targets,
     openFile: (root, path) => openPage(filePage(root, path)),
-    // New session here (1.5): the start dialog on that folder, through the same start as every other.
-    newSessionHere: (folder) => {
-      const { treeDefault: _t, remembered: _r, ...init } = data.newSession.initial;
-      const plan: NewSessionPlan = { ...init, folder, gitState: null };
+    // New session here (1.5): the start dialog on that folder, through the same start as every other — in a stored
+    // project resolved there first (J14), so the start lands where the resolution said.
+    newSessionHere: (folder, project) => {
+      const { treeDefault: _t, remembered: _r, project: _p, repo: _q, ...init } = data.newSession.initial;
+      const plan: NewSessionPlan = { ...init, folder, gitState: null, ...(project ? { project: { id: project.id, name: project.name }, repo: project.repo } : {}) };
       setStartPreset(plan);
       act({ type: "start-draft", plan });
       setOverlay("new");
@@ -832,12 +877,25 @@ export function V3Window({
         />
       );
     // 8.6: the table in the sidebar's order (its sort), ended sessions after it.
-    if (p === "sessions-table") return <AllSessionsPage key={tableTab.n} status={tableTab.status} sessions={data.table} order={sortLive(data.sessions, sortBy, lastActiveOf).map((row) => row.key)} group={tableGroup ?? (groupBy === "project" ? "project" : "none")} onGroup={setTableGroup} nowMs={data.nowMs} onOpen={openSession} batch={batch} />;
+    if (p === "sessions-table") return <AllSessionsPage key={tableTab.n} status={tableTab.status} sessions={scoped ? data.table.filter((x) => inScope(x.key)) : data.table} order={sortLive(data.sessions, sortBy, lastActiveOf).map((row) => row.key)} group={tableGroup ?? (groupBy === "project" ? "project" : "none")} onGroup={setTableGroup} nowMs={data.nowMs} onOpen={openSession} batch={batch} />;
     if (p === "tools") return slots.tools;
-    if (p === "worktrees") return slots.worktrees?.({ open: openSession }) ?? null;
+    if (p === "worktrees") return slots.worktrees?.({ open: openSession, ...(scoped ? { only: data.projects?.find((x) => x.id === scoped)?.members.map((m) => m.path) ?? [] } : {}) }) ?? null;
+    if (p === "projects")
+      return (
+        slots.projects?.({
+          sessions: data.table,
+          waiting: new Set([...data.sessions.filter((x) => statusGroup(x) === "Needs you").map((x) => x.key), ...needs.map(needSession).filter((k): k is string => !!k)]),
+          nowMs: data.nowMs,
+          accounts: data.accounts.reduce<Record<PageAccount["tool"], string[]>>((m, a) => ({ ...m, [a.tool]: [...m[a.tool], a.name] }), { claude: [], codex: [], antigravity: [] }),
+          open: openSession,
+          start: quickStart,
+          files: (pr) => (setScopeProject(pr.id), setTreeScope({ kind: "project" }), frame.showLeft("files")),
+          selected: projectFocus?.id ?? scoped,
+        }) ?? null
+      );
     if (p === "swarms") return slots.swarms?.({ onNew: () => (setNewMode("swarm"), setOverlay("new")), open: openSession, exists: (key) => data.sessions.some((r) => r.key === key) }) ?? null;
-    if (p === "live") return <LivePage sessions={data.sessions} bar={data.bar} runs={runs} nowMs={data.nowMs} onOpen={openSession} read={slots.conversation} />;
-    if (p === "arenas" || p === "councils" || p === "panels") return <RunsPage key={p} kind={RUN_KIND[p]} rows={runs} onOpen={(id, r) => (id.startsWith("board:") ? openBoard?.(id) : openSession(r.sessionKey))} />;
+    if (p === "live") return <LivePage sessions={scoped ? data.sessions.filter((x) => inScope(x.key)) : data.sessions} bar={data.bar} runs={runs} nowMs={data.nowMs} onOpen={openSession} read={slots.conversation} />;
+    if (p === "arenas" || p === "councils" || p === "panels") return <RunsPage key={p} kind={RUN_KIND[p]} rows={scoped ? runs.filter((r) => inScope(r.sessionKey)) : runs} onOpen={(id, r) => (id.startsWith("board:") ? openBoard?.(id) : openSession(r.sessionKey))} />;
     return (
       <SettingsPage current={section} onSection={setSection}>
         {section === "Appearance" ? (
@@ -911,7 +969,7 @@ export function V3Window({
         case "palette":
           return (setOverlay("palette"), true);
         case "newSession":
-          return (setOverlay("new"), true);
+          return (openNew(), true);
         case "nextNeed": {
           const id = nextFocus(needs, focusedNeed);
           if (!id) return false;
@@ -1071,7 +1129,7 @@ export function V3Window({
               Start one here, or run <span className="font-ac-mono">claude</span> in your terminal — it shows up on its own.
             </p>
             <div className="mt-4 flex justify-center gap-2">
-              <Button variant="primary" size="sm" onClick={() => setOverlay("new")}>
+              <Button variant="primary" size="sm" onClick={() => openNew()}>
                 <Plus className="size-3.5" /> Start session <Kbd className="border-transparent bg-transparent text-ac-on-color">⌘N</Kbd>
               </Button>
               <Button variant="ghost" size="sm" onClick={() => openPage("library")}>
@@ -1123,12 +1181,15 @@ export function V3Window({
   const pinned = new Set(data.library.filter((l) => l.pinned).map((l) => l.key));
   // The pane's tabs and filter (owner, 2026-11-25, alternative B + A's search).
   const liveSessions = (pinnedOnly ? data.sessions.filter((x) => pinned.has(x.key)) : data.sessions).filter((x) => !x.lastWeek && !x.older);
-  // No filter of its own: the search in the title bar finds sessions (owner, 2026-11-25).
-  const found = liveSessions;
+  // No filter of its own: the search in the title bar finds sessions (owner, 2026-11-25). The project scope (J13)
+  // narrows Current and 24h; Needs you stays global below, so nothing waiting is hidden by a pick in the header.
+  const found = liveSessions.filter((x) => inScope(x.key));
   const foundNeeds = needs;
   // What waits on you from a session: its own needs-you state, or an item (approval, question, CI) about it.
   const waitingKeys = new Set([...liveSessions.filter((x) => statusGroup(x) === "Needs you").map((x) => x.key), ...needs.map(needSession).filter((k): k is string => !!k)]);
-  const waiting = found.filter((x) => waitingKeys.has(x.key));
+  const waiting = liveSessions.filter((x) => waitingKeys.has(x.key));
+  // What waits on you outside the project in scope: said beside the switcher, still listed and counted here.
+  const elsewhere = scoped ? [...waitingKeys].filter((k) => !inScope(k)).length : 0;
   // Current: what works now or was active in the last hour; 24h: every session of the day. A waiting session is
   // in both where it fits — Needs you is a filter over the list, not a place of its own (owner, 2026-11-29).
   const isCurrent = (x: RowSession) => {
@@ -1149,7 +1210,7 @@ export function V3Window({
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-ac-line px-3">
         <span className="text-[12px] font-semibold text-ac-text">Sessions</span>
         <span className="ml-auto flex items-center">
-          <IconButton label="New session  ⌘N" className="size-7" onClick={() => setOverlay("new")}>
+          <IconButton label="New session  ⌘N" className="size-7" onClick={() => openNew()}>
             <Plus />
           </IconButton>
           <IconButton {...POPOVER_TRIGGER} label="Select · density · show pinned" aria-expanded={overlay === "sessions-menu"} className="size-7" onClick={() => setOverlay((o) => (o === "sessions-menu" ? null : "sessions-menu"))}>
@@ -1217,7 +1278,7 @@ export function V3Window({
           worktreeOf={(k) => data.table.find((x) => x.key === k)?.worktree ?? null}
           
           
-          onStart={() => setOverlay("new")}
+          onStart={() => openNew()}
           loading={data.loading}
           onPeek={onPeek}
           focusKey={focusChild}
@@ -1263,7 +1324,11 @@ export function V3Window({
   const overlayNode =
     overlay === "palette" ? (
       <Palette
-        entries={[...data.palette, ...PAGE_COMMANDS.map((c) => (c.id === "page:settings" ? { ...c, hint: keyLabel(keys.settings, platform) } : c))]}
+        entries={[
+          ...(scoped ? data.palette.filter((e) => e.group !== "sessions" || inScope(e.id)) : data.palette),
+          // The stored projects (3.5), when there is a page to open them on.
+          ...(slots.projects ? (data.projects ?? []).map((pr): PaletteEntry => ({ id: `project:${pr.id}`, group: "projects", title: pr.name, meta: pr.members.map((m) => m.path.replace(/[\\/]+$/, "").split(/[\\/]/).pop()).join(" · ") })) : []),
+          ...PAGE_COMMANDS.map((c) => (c.id === "page:settings" ? { ...c, hint: keyLabel(keys.settings, platform) } : c))]}
         platform={platform}
         onClose={close}
         onOpen={(entry, newTab) => {
@@ -1271,7 +1336,8 @@ export function V3Window({
           // From the palette, All sessions opens on every status.
           if (entry.id === "page:sessions-table") setTableTab((t) => ({ status: "all", n: t.n + 1 }));
           const session = (key: string) => (newTab ? openInNewTab(key) : openSession(key));
-          if (entry.id.startsWith("page:")) openPage(entry.id.slice(5) as Page, newTab);
+          if (entry.group === "projects") (setProjectFocus((f) => ({ id: entry.id.slice(8), n: (f?.n ?? 0) + 1 })), openPage("projects", newTab));
+          else if (entry.id.startsWith("page:")) openPage(entry.id.slice(5) as Page, newTab);
           else if (entry.group === "sessions") session(entry.id);
           else if (entry.group === "branches" && entry.id.startsWith("pr:")) session(entry.id.slice(3));
           else act({ type: "palette", entry, newTab });
@@ -1292,13 +1358,17 @@ export function V3Window({
       </Anchored>
     ) : overlay === "new" ? (
       <NewSessionDialog
-        key={`${data.newSession.initial.folder}|${startPreset?.account ?? ""}`}
+        key={`${data.newSession.initial.folder}|${data.newSession.initial.project?.id ?? ""}|${data.newSession.initial.repo ?? ""}|${startPreset?.account ?? ""}`}
         initial={startPreset ?? data.newSession.initial}
         facts={data.newSession.facts}
         initialMode={newMode}
         onClose={() => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }))}
         onChange={(plan) => act({ type: "start-draft", plan })}
         onStart={(plan) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start", plan }))}
+        onSetDefault={(plan) => {
+          const rev = plan.project ? data.newSession.facts.projects?.find((x) => x.id === plan.project!.id)?.revision : undefined;
+          if (rev !== undefined) act({ type: "project-default", plan, revision: rev });
+        }}
         onJoin={(key) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), openSession(key))}
         {...(slots.swarms && slots.newSwarm !== false ? { swarm: { place: slots.swarmPlace, onStart: (swarm: SwarmStart) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), act({ type: "swarm-start", swarm }), openPage("swarms")) } } : {})}
       />
@@ -1463,6 +1533,8 @@ export function V3Window({
       running={runningCounts(runs)}
       swarms={!!slots.swarms}
       worktrees={!!slots.worktrees}
+      projects={!!slots.projects}
+      scope={data.projects && data.projects.length > 0 ? { projects: data.projects.map((x) => ({ id: x.id, name: x.name })), value: scoped, onChange: setScopeProject, elsewhere } : undefined}
       working={liveOrder(data.sessions).filter((s) => statusGroup(s) === "Running").length}
       activePage={active?.startsWith("page:") ? active.slice(5) : null}
       onPageMenu={(id, at) => setOverlay({ pageMenu: id, ...shellPoint(at) })}
@@ -1483,7 +1555,7 @@ export function V3Window({
           </div>
         ))
       }
-      actions={{ onSearch: () => setOverlay("palette"), onStart: () => setOverlay("new"), onSettings: (newTab) => openPage("settings", newTab), onInbox: () => (overlay === "inbox" ? setOverlay(null) : openInbox()), onHistory: () => setOverlay((o) => (o === "history" ? null : "history")), onRestart: () => act({ type: "restart-engine" }) }}
+      actions={{ onSearch: () => setOverlay("palette"), onStart: () => openNew(), onSettings: (newTab) => openPage("settings", newTab), onInbox: () => (overlay === "inbox" ? setOverlay(null) : openInbox()), onHistory: () => setOverlay((o) => (o === "history" ? null : "history")), onRestart: () => act({ type: "restart-engine" }) }}
     />
   );
 }

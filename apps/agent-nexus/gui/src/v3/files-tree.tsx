@@ -38,7 +38,7 @@ export interface FilesApi {
 }
 
 /** Which checkouts the tree shows (R2): a session's reached checkouts, or the main checkouts. */
-export type TreeScope = { kind: "session"; title: string } | { kind: "project" };
+export type TreeScope = { kind: "session"; title: string } | { kind: "project"; /** A stored project's name; absent: the derived main checkouts (J2). */ name?: string };
 
 /** What the window hands the tree (V3Slots.files). */
 export interface FilesNav {
@@ -48,14 +48,20 @@ export interface FilesNav {
   onScope?: (kind: TreeScope["kind"]) => void;
   /** Folders the listed sessions work in (their main checkout, else their folder). */
   folders: string[];
+  /** The stored project in scope (the header's pick, else the session's own, `sessions --json` `project.id`); null: none, so the
+   *  roots are derived as before (road-to-projects-that-know-their-repositories J2). */
+  project?: ipc.ProjectJson | null;
   targets: OpenTarget[];
   openFile: (root: string, path: string) => void;
-  newSessionHere: (folder: string) => void;
+  /** `project`: the start resolved in that stored project (J4, J14); `repo` is the member it lands in. */
+  newSessionHere: (folder: string, project?: { id: string; name: string; repo: string }) => void;
 }
 
 export interface FilesWindowProps {
   /** Absolute roots, in the order shown (R1). Empty: nothing known yet. Null: still being read. */
   roots: string[] | null;
+  /** Roots of a stored project whose folder is not there now: shown as missing, never listed or dropped. */
+  missing?: readonly string[];
   scope: TreeScope;
   /** Switch the scope from the chip; absent: there is only one (no session to show). */
   onScope?: (kind: TreeScope["kind"]) => void;
@@ -148,7 +154,7 @@ export function writeNotes(r: ipc.FileWriteJson): string[] {
 const isDir = (e: Pick<ipc.FileEntry, "kind" | "link">) => e.kind === "dir" || (e.kind === "link" && !!e.link?.inside && e.link.to === "dir");
 
 /** The tree, its find form and its actions. */
-export function FilesWindow({ roots, scope, onScope, api, targets, on, pollMs = 30_000 }: FilesWindowProps) {
+export function FilesWindow({ roots, missing = [], scope, onScope, api, targets, on, pollMs = 30_000 }: FilesWindowProps) {
   const [listing, setListing] = useState<ReadonlyMap<string, Listing>>(new Map());
   // Roots start open; a folder opens when clicked and its entries are read then.
   const [closedRoots, setClosedRoots] = useState<ReadonlySet<string>>(new Set());
@@ -163,7 +169,8 @@ export function FilesWindow({ roots, scope, onScope, api, targets, on, pollMs = 
   const [found, setFound] = useState<Found | null>(null);
   const [searching, setSearching] = useState(false);
   const host = useRef<HTMLDivElement>(null);
-  const rootList = roots ?? [];
+  const shown = roots ?? [];
+  const rootList = shown.filter((r) => !missing.includes(r));
 
   const load = useCallback(
     async (root: string, path: string) => {
@@ -432,7 +439,12 @@ export function FilesWindow({ roots, scope, onScope, api, targets, on, pollMs = 
     }
     if (l.truncated) rows.push(<Note key={`t:${root}:${path}`} depth={depth} text={tp("files.truncated", l.truncated)} />);
   };
-  for (const root of rootList) {
+  for (const root of shown) {
+    if (missing.includes(root)) {
+      rows.push(<RootRow key={`root:${root}`} root={root} open={false} missing selected={false} onClick={() => {}} onMenu={() => {}} drop={{}} />);
+      rows.push(<Note key={`m:${root}`} depth={0} text={t("files.roots.missing")} tone="alert" />);
+      continue;
+    }
     const target: Target = { root, path: "", kind: "root" };
     const k = keyOf(root, "");
     rows.push(<RootRow key={`root:${root}`} root={root} open={!closedRoots.has(root)} selected={selected === k} onClick={() => (setSelected(k), toggleFolder(root, ""))} onMenu={(x, y) => (setSelected(k), openMenu(target, x, y))} drop={dropProps(root, "")} />);
@@ -461,7 +473,7 @@ export function FilesWindow({ roots, scope, onScope, api, targets, on, pollMs = 
       {findOpen && <FindForm find={find} setFind={setFind} onRun={() => void runFind()} searching={searching} />}
       {findOpen && found && <FindResults found={found} roots={rootList} onOpen={on.openFile} onClear={() => setFound(null)} />}
       <div role="tree" aria-label={t("files.tree")} className="min-h-0 flex-1 overflow-y-auto py-1">
-        {roots === null ? <Note depth={0} text={t("files.roots.loading")} /> : rootList.length === 0 ? <p className="px-3 py-4 text-[12px] leading-snug text-ac-muted">{t("files.roots.none")}</p> : rows}
+        {roots === null ? <Note depth={0} text={t("files.roots.loading")} /> : shown.length === 0 ? <p className="px-3 py-4 text-[12px] leading-snug text-ac-muted">{t("files.roots.none")}</p> : rows}
       </div>
       {conflict && <ConflictView r={conflict} onRetry={() => void undo(conflict.entry, true)} onClose={() => setConflict(null)} />}
       {menu && (
@@ -496,8 +508,8 @@ function BusyBody({ sessions }: { sessions: string[] }) {
 }
 
 function ScopeChip({ scope, onScope }: { scope: TreeScope; onScope?: (k: TreeScope["kind"]) => void }) {
-  const text = scope.kind === "session" ? t("files.scope.session", { title: scope.title }) : t("files.scope.project");
-  const why = scope.kind === "session" ? t("files.scope.sessionWhy") : t("files.scope.projectWhy");
+  const text = scope.kind === "session" ? t("files.scope.session", { title: scope.title }) : scope.name ? t("files.scope.stored", { name: scope.name }) : t("files.scope.project");
+  const why = scope.kind === "session" ? t("files.scope.sessionWhy") : scope.name ? t("files.scope.storedWhy") : t("files.scope.projectWhy");
   return (
     <button
       type="button"
@@ -528,15 +540,17 @@ function Note({ depth, text, tone }: { depth: number; text: string; tone?: "aler
   );
 }
 
-function RootRow({ root, open, selected, onClick, onMenu, drop }: { root: string; open: boolean; selected: boolean; onClick: () => void; onMenu: (x: number, y: number) => void; drop: object }) {
+function RootRow({ root, open, missing, selected, onClick, onMenu, drop }: { root: string; open: boolean; missing?: boolean; selected: boolean; onClick: () => void; onMenu: (x: number, y: number) => void; drop: object }) {
   return (
     <div
       role="treeitem"
       aria-level={1}
-      aria-expanded={open}
+      aria-expanded={missing ? undefined : open}
       aria-selected={selected}
+      aria-disabled={missing || undefined}
       tabIndex={0}
       data-root={root}
+      data-missing={missing ? "" : undefined}
       title={root}
       onClick={onClick}
       onKeyDown={rowKeys(onClick, onMenu)}
@@ -546,7 +560,7 @@ function RootRow({ root, open, selected, onClick, onMenu, drop }: { root: string
     >
       {open ? <ChevronDown className="size-3.5 shrink-0 text-ac-muted" /> : <ChevronRight className="size-3.5 shrink-0 text-ac-muted" />}
       <FolderGit2 className="size-3.5 shrink-0 text-ac-muted" aria-hidden />
-      <span className="truncate">{baseName(root)}</span>
+      <span className={cn("truncate", missing && "text-ac-muted line-through")}>{baseName(root)}</span>
     </div>
   );
 }

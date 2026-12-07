@@ -23,7 +23,7 @@ import { emptyViewModel, loadViewModel } from "../../vm/load.js";
 import { ASProvider, useAS, type Overlay } from "../../vm/store.js";
 import type { IdentityColor } from "../../vm/types.js";
 import { useServiceOutcomes } from "../../vm/service-outcomes.js";
-import { ChatAccountDialog, Modal, TakeoverDialog, type NewSessionPlan } from "../dialogs.js";
+import { ChatAccountDialog, mainMember, Modal, planInProject, TakeoverDialog, type NewSessionPlan } from "../dialogs.js";
 import { Act } from "../kit.js";
 import type { ChangedFile } from "../panels.js";
 import type { Appearance } from "../themes/resolve.js";
@@ -32,7 +32,8 @@ import { localLayout } from "../layout.js";
 import { KEYS_STORAGE, label as keyLabel, withRebinds } from "../keys.js";
 import { dispatchV3, type DispatchDeps } from "./actions.js";
 import { applyAppearance, loadAppearance, saveAppearance, themeVars } from "./appearance.js";
-import { chatStart, chatStartFrom, hasOpenPr, initialPlan, lastStartFolder, nextTurnReached, NO_TERMINAL_WHY, sessionKey, startKey, toV3Data, worktreeOf, type AdapterEnv, type NextTurn, type SessionTerminal } from "./data.js";
+import { chatStart, chatStartFrom, hasOpenPr, initialPlan, lastStartFolder, nextTurnReached, NO_TERMINAL_WHY, projectChoice, sessionKey, startKey, startProjectFor, toV3Data, worktreeOf, type AdapterEnv, type NextTurn, type SessionTerminal } from "./data.js";
+import { ProjectsSlot, useStoredProjects } from "./projects.js";
 import { SessionBody, SubagentTranscript, ToolsSlot, settingsSection } from "./slots.js";
 import { SwarmsSlot, useNewSwarm } from "./swarms.js";
 import { WorktreesSlot } from "./worktrees.js";
@@ -307,12 +308,23 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
   // last start) and the plan as the dialog has it now (its facts follow it).
   const [startFolder, setStartFolder] = useState<string | null>(null);
   const [draft, setDraft] = useState<NewSessionPlan | null>(null);
-  const folder = startFolder ?? lastFolder;
+  // The stored projects (road-to-projects-that-know-their-repositories J1): read when the window opens and when the
+  // Projects page opens, never on a timer.
+  const stored = useStoredProjects();
+  // The project the dialog is on (J4): picked in it (or from a project's door); undefined: the newest session's own,
+  // so a plain start in a project opens on its main repository.
+  const [startProject, setStartProject] = useState<{ id: string; repo?: string } | null | undefined>(undefined);
+  const inProject = useMemo(() => {
+    const p = startProject === undefined ? (startFolder === null ? startProjectFor(lastFolder, rows, stored.projects) : null) : startProject ? (stored.projects?.find((x) => x.id === startProject.id) ?? null) : null;
+    return p ? projectChoice(p) : null;
+  }, [startProject, startFolder, lastFolder, rows, stored.projects]);
+  const folder = startFolder ?? (inProject ? (startProject?.repo ?? mainMember(inProject)?.path ?? lastFolder) : lastFolder);
   const rememberedKey = startKey(folder, rows);
-  const plan: NewSessionPlan = useMemo(
-    () => initialPlan(folder, getStartChoice(rememberedKey) ?? getStartChoice(folder), hostMode),
-    [folder, rememberedKey, startsMade, hostMode],
-  );
+  const plan: NewSessionPlan = useMemo(() => {
+    // In a stored project the project's start defaults prefill (2.1); the last pick here is only for folders in none.
+    if (inProject) return { ...planInProject(initialPlan(folder, null, hostMode), inProject, startProject?.repo), folder };
+    return initialPlan(folder, getStartChoice(rememberedKey) ?? getStartChoice(folder), hostMode);
+  }, [folder, rememberedKey, startsMade, hostMode, inProject, startProject?.repo]); // eslint-disable-line react-hooks/exhaustive-deps
   const live = draft ?? plan;
   const terminalApp = terminalAppFor(s.platform);
   const route = useRoute(live.tool, live.folder);
@@ -386,6 +398,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     wantTerminal,
     route,
     nextTurn,
+    projects: stored.projects,
     chats: chats.keys,
     ownViews,
     // A new chat that the CLI already lists under its real key needs no stand-in row.
@@ -431,14 +444,17 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     newChat,
     openTab,
     // Keyed by the repository, so a start from a worktree or a subfolder prefills the next one in the project.
+    // A start in a stored project writes nothing: its defaults change only through "Set as default" (2.1).
     rememberStart: (p) => {
-      setStartChoice(startKey(p.folder, rows), { tool: p.tool, model: p.model, thinking: p.thinking, where: p.where });
+      if (!p.project) setStartChoice(startKey(p.folder, rows), { tool: p.tool, model: p.model, thinking: p.thinking, where: p.where });
       setStartsMade((n) => n + 1);
     },
+    reloadProjects: stored.reload,
     draftStart: (p) => {
-      if (!p) return (setDraft(null), setStartFolder(null));
-      // Another folder: the dialog opens again on that project's prefill.
-      if (p.folder !== plan.folder) return (setDraft(null), setStartFolder(p.folder));
+      if (!p) return (setDraft(null), setStartFolder(null), setStartProject(undefined));
+      // Another folder, project or repository: the dialog opens again on that prefill.
+      const proj = p.project ? { id: p.project.id, ...(p.repo ? { repo: p.repo } : {}) } : null;
+      if (p.folder !== plan.folder || (proj?.id ?? null) !== (plan.project?.id ?? null) || (proj?.repo ?? null) !== (plan.repo ?? null)) return (setDraft(null), setStartFolder(p.folder), setStartProject(proj));
       setDraft(p);
     },
     chatOf: (key) => {
@@ -594,6 +610,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     // The project tree and its viewer (road-to-a-project-tree-that-keeps-its-references 1.2–1.5, 2.2, 2.3).
     files: (nav) => <FilesSlot {...nav} toast={s.toast} confirm={(r) => new Promise<boolean>((done) => s.open({ kind: "confirm", title: r.title, body: r.body, confirm: r.ok, danger: r.danger, onConfirm: () => done(true) }))} />,
     fileView: (ref, nav) => <FileViewSlot key={`${ref.root}\u0000${ref.path}`} root={ref.root} path={ref.path} targets={nav.targets} defaultTarget={nav.defaultTarget} toast={s.toast} />,
+    projects: (nav) => <ProjectsSlot nav={{ ...nav, projects: stored.projects, error: stored.error, reload: stored.reload }} toast={s.toast} />,
     worktrees: (nav) => <WorktreesSlot {...nav} openUrl={openExternal} toast={s.toast} confirm={(r) => new Promise<boolean>((done) => s.open({ kind: "confirm", title: r.title, body: r.body, confirm: r.ok, danger: true, onConfirm: () => done(true) }))} />,
     conversation: async (key) => (await ipc.sessionTimeline(key, { from: 0 })).events,
     subagent: (parent, agentId) => <SubagentTranscript key={`${parent}#${agentId}`} parent={parent} agentId={agentId} />,

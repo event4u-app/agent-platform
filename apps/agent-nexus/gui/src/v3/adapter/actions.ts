@@ -7,7 +7,7 @@ import { accountId, accountIdFromMember, sessionFromRow } from "../../vm/build.j
 import { splitAccountId, type Actions } from "../../vm/actions.js";
 import { createElement } from "react";
 import { t, tp } from "../../i18n/index.js";
-import type { ProposalReceipt, SwarmJson } from "../../ipc.js";
+import { ProjectCliError, type ProjectDefaultChoice, type ProposalReceipt, type SwarmJson } from "../../ipc.js";
 import type { SwarmStart } from "../swarm.js";
 import { sessionArgs, ShipRefusedError, type ChangesOpArgs, type CleanupJson, type PrConfirmJson, type PrPlanJson, type ShipConfirmJson, type ShipNext, type ShipPlanJson, type StartChoice, type SwitchRequestRow } from "../../ipc.js";
 import { requestKind, requestsForMoves } from "../../vm/switch-requests.js";
@@ -26,6 +26,7 @@ import { askSuggestion } from "./ship-suggest.js";
 import type { AsEvent } from "../timeline.js";
 import type { TKey } from "../../i18n/index.js";
 import { signInQueue } from "../../sign-in-queue.js";
+import { projectErrorText } from "../project-errors.js";
 /** The CLI calls the dispatcher makes (a subset of `ipc.ts`, injectable for tests). */
 export interface DispatchIpc {
   focusSessionTerminal(key: string): Promise<void>;
@@ -39,6 +40,10 @@ export interface DispatchIpc {
   relinkProject?(id: string, version: string): Promise<void>;
   /** `project import-ide <id> --expect V` (projects 1.5); absent: the offer is not answered here. */
   importProjectIde?(id: string, version: string): Promise<void>;
+  /** `project set-default <id> --revision N …` (projects 2.1): the dialog's "Set as default"; absent: not offered to act. */
+  setProjectDefault?(id: string, revision: number, c: ProjectDefaultChoice): Promise<unknown>;
+  /** `project resolve [<dir>] --project <id>` (projects J4, J14): where a start in a stored project lands; absent: such a start does not run. */
+  resolveProjectStart?(id: string, dir?: string): Promise<{ cwd: string }>;
   /** Allow once or deny an approval through the inbox of the chat that holds it. */
   needsAnswer(key: string, approvalId: string, decision: "allow" | "deny"): Promise<void>;
   /** `needs accept|decline <proposal> --json`: an MCP proposal decided (7.5); absent: proposals are not answered here. */
@@ -134,6 +139,8 @@ export interface DispatchDeps {
   copyText?: (text: string) => Promise<void>;
   /** Keep a New session choice as its folder's prefill. */
   rememberStart?: (plan: NewSessionPlan) => void;
+  /** Read the stored projects again (after a write, or a refusal that says they changed). */
+  reloadProjects?: () => void;
   /** Open the take-over dialog for a session in the user's own terminal. */
   takeOver?: (key: string) => void;
   /** The session's title as the window shows it: Ship prefills its commit message from it. */
@@ -183,6 +190,69 @@ export function cleanupToast(r: CleanupJson): { tone: "ok" | "info"; text: strin
 }
 /** Runs Clean up and says what it did. */
 const cleanUp = (deps: DispatchDeps, keys?: string[]) => run(deps, "Clean up", deps.ipc.cleanupMerged(keys).then((r) => deps.toast(cleanupToast(r))));
+
+/** `dir` is `root` or below it: a start the person aimed below a member (a folder in the tree) stays there. Pure. */
+export function within(dir: string, root: string): boolean {
+  const r = root.replace(/[\\/]+$/, "");
+  return dir === r || dir.startsWith(`${r}/`) || dir.startsWith(`${r}\\`);
+}
+
+/** "Set as default" (2.1): the plan as the dialog shows it becomes the project's start default; a project changed
+ *  since it was read refuses, is read again, and the person is told. */
+async function setDefault(plan: NewSessionPlan, revision: number, deps: DispatchDeps): Promise<void> {
+  const set = deps.ipc.setProjectDefault;
+  if (!plan.project || !set) return;
+  const choice = startChoice(plan);
+  const c: ProjectDefaultChoice = {
+    repo: plan.repo ?? plan.folder,
+    tool: plan.tool,
+    ...(choice.model ? { model: choice.model } : {}),
+    ...(choice.effort ? { effort: choice.effort } : {}),
+    ...(plan.account ? { account: plan.account } : {}),
+    tree: plan.worktree,
+    where: plan.where,
+  };
+  const name = plan.project.name;
+  try {
+    await set(plan.project.id, revision, c);
+    deps.toast({ tone: "info", text: t("projects.default.saved", { name }) });
+  } catch (e) {
+    if (e instanceof ProjectCliError && e.code === "stale-revision") deps.toast({ tone: "alert", text: t("projects.default.stale", { name }) });
+    else deps.toast({ tone: "alert", text: t("projects.default.failed", { reason: projectErrorText(e) }) });
+  }
+  deps.reloadProjects?.();
+}
+
+async function startInProject(plan: NewSessionPlan, id: string, deps: DispatchDeps): Promise<void> {
+  const resolve = deps.ipc.resolveProjectStart;
+  if (!resolve) return deps.toast({ tone: "alert", text: t("projects.start.failed", { reason: t("projects.error.other", { code: "resolve" }) }) });
+  let p: NewSessionPlan;
+  try {
+    const r = await resolve(id, plan.repo);
+    p = { ...plan, folder: within(plan.folder, r.cwd) ? plan.folder : r.cwd };
+  } catch (e) {
+    return deps.toast({ tone: "alert", text: t("projects.start.failed", { reason: projectErrorText(e) }) });
+  }
+  return startPlan(p, deps);
+}
+
+function startPlan(p: NewSessionPlan, deps: DispatchDeps): Promise<void> {
+  const choice = startChoice(p);
+  const chosen = Object.keys(choice).length > 0;
+  // The command the dialog previewed: hosted here, or a new window of the user's terminal.
+  const go = p.where === "hosted" ? deps.ipc.hostStart : deps.ipc.startInTerminal;
+  const started: Promise<string | null | void> = chosen ? go(p.tool, p.folder, p.account, choice) : p.account ? go(p.tool, p.folder, p.account) : go(p.tool, p.folder);
+  // Remembered for the next start only once this one went through. A hosted session opens in the
+  // main tab right away: it has no transcript before its first prompt, so it would sit unseen in Other.
+  return run(
+    deps,
+    "Start",
+    started.then((key) => {
+      deps.rememberStart?.(p);
+      if (p.where === "hosted" && typeof key === "string") deps.openTab?.(key);
+    }),
+  );
+}
 
 async function run(deps: DispatchDeps, what: string, p: Promise<unknown>): Promise<void> {
   try {
@@ -542,24 +612,14 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       holdUpdates(a.updates ?? []);
       return run(deps, "Later", Promise.all(deps.needs().filter((n) => !isUpdateItem(n.id)).map((n) => deps.ipc.needsLater(n.id))));
     case "start": {
-      const p = a.plan;
       deps.draftStart?.(null);
-      const choice = startChoice(p);
-      const chosen = Object.keys(choice).length > 0;
-      // The command the dialog previewed: hosted here, or a new window of the user's terminal.
-      const go = p.where === "hosted" ? deps.ipc.hostStart : deps.ipc.startInTerminal;
-      const started: Promise<string | null | void> = chosen ? go(p.tool, p.folder, p.account, choice) : p.account ? go(p.tool, p.folder, p.account) : go(p.tool, p.folder);
-      // Remembered for the next start only once this one went through. A hosted session opens in the
-      // main tab right away: it has no transcript before its first prompt, so it would sit unseen in Other.
-      return run(
-        deps,
-        "Start",
-        started.then((key) => {
-          deps.rememberStart?.(p);
-          if (p.where === "hosted" && typeof key === "string") deps.openTab?.(key);
-        }),
-      );
+      // A start in a stored project lands where its resolution says (J4, J14): the main member, its start folder,
+      // or the member picked; a refusal (a main member gone) starts nothing anywhere else.
+      if (a.plan.project) return startInProject(a.plan, a.plan.project.id, deps);
+      return startPlan(a.plan, deps);
     }
+    case "project-default":
+      return setDefault(a.plan, a.revision, deps);
     case "start-draft":
       return deps.draftStart?.(a.plan);
     case "swarm-start": {
