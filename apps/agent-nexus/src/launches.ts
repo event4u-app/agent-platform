@@ -81,8 +81,10 @@ export interface LaunchReach {
 export function reachRoots(rec: Pick<LaunchRecord, "cwd" | "reach">): string[] {
   const out: string[] = [];
   for (const r of rec.reach) {
-    if (!path.isAbsolute(r) || path.parse(r).root === path.resolve(r)) continue;
+    if (!path.isAbsolute(r)) continue;
     const abs = path.resolve(r);
+    // A filesystem root never counts as reach: on Windows `/` resolves to the drive root.
+    if (path.parse(abs).root === abs) continue;
     if (abs === path.resolve(rec.cwd) || out.includes(abs)) continue;
     out.push(abs);
   }

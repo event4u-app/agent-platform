@@ -42,6 +42,10 @@ test("a root never widens past what it names", () => {
     assert.equal(classify(write("/etc/hosts"), ctx([bad])).class, "C", `root ${JSON.stringify(bad)}`);
     assert.equal(classify(write(`${web}/a.ts`), ctx([bad])).class, "C", `root ${JSON.stringify(bad)}`);
   }
+  // A bare network share and a lower-case drive root are roots of a whole volume too.
+  for (const bad of ["//server/share", "\\\\server\\share", "d:\\", "//server"]) {
+    assert.equal(classify(write("//server/share/x.ts"), ctx([bad])).class, "C", `root ${JSON.stringify(bad)}`);
+  }
   // `..` in a path cannot climb out of a reached root into an unreached one.
   assert.equal(classify(write(`${web}/../javascript/a.js`), ctx([web])).class, "C");
   // A root given with `..` is normalized, never read as its prefix.

@@ -150,7 +150,8 @@ function flagSignals(args: string[]): TargetSignals {
 function usableRoot(r: unknown): string | null {
     if (typeof r !== 'string' || !r || r.startsWith('~') || !isAbsolute(r)) return null;
     const n = normalize(r);
-    return /^(?:\/|\/\/|[A-Z]:\/)$/.test(n) ? null : n;
+    // A filesystem root, a drive root or a bare network share (`//server/share`) is never a reached root.
+    return /^(?:\/|\/\/|[A-Z]:\/|\/\/[^/]+(?:\/[^/]+)?)$/.test(n) ? null : n;
 }
 
 /** `p` relative to the project or the reached root that holds it (the deepest one), else null. */
