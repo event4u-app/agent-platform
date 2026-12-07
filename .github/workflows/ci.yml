@@ -4,6 +4,9 @@ name: CI
 # change touches (scripts/affected-products.mjs), each product runs all of its
 # checks or none, and "Platform result" is the one check that stands for the run.
 # The nightly run selects everything, so PR selections can be compared with it.
+# A pull request runs on Linux only unless the change is platform-sensitive
+# (scripts/affected-products.mjs, needsAllPlatforms); a push to main, the
+# nightly run and a manual run use macOS, Linux and Windows.
 on:
   push:
     branches: [main]
@@ -15,6 +18,14 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run: an agent pushes often, and
+# every superseded run held scarce macOS and Windows runners until it finished.
+# Pushes to main, the nightly run and manual runs are never cancelled: each is
+# a group of its own.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   changes:
     name: affected products
@@ -24,6 +35,7 @@ jobs:
       agent-switch: ${{ steps.affected.outputs.agent-switch }}
       agent-nexus: ${{ steps.affected.outputs.agent-nexus }}
       agent-config: ${{ steps.affected.outputs.agent-config }}
+      full-platforms: ${{ steps.affected.outputs.full-platforms }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,23 +57,21 @@ jobs:
         run: |
           case "$EVENT" in
             pull_request) node scripts/affected-products.mjs --base "$PR_BASE" --head HEAD ;;
-            push) node scripts/affected-products.mjs --base "$BEFORE" --head HEAD ;;
+            push) node scripts/affected-products.mjs --base "$BEFORE" --head HEAD --all-platforms ;;
             *) node scripts/affected-products.mjs --all ;;
           esac
 
   platform:
     name: platform scripts (${{ matrix.os }}${{ matrix.node && format(' · node {0}', matrix.node) || '' }})
+    needs: changes
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        # Only include entries, so the 22.18 leg is a job of its own.
-        include:
-          - os: macos-latest
-          - os: ubuntu-latest
-          # The root's engines floor: the first 22.x with type stripping (ac-run).
-          - os: ubuntu-latest
-            node: "22.18"
+        # Only include entries, so the 22.18 leg (the root's engines floor: the
+        # first 22.x with type stripping, for ac-run) is a job of its own. The
+        # macOS leg runs only when the change needs every platform.
+        include: ${{ fromJSON(needs.changes.outputs.full-platforms == 'true' && '[{"os":"macos-latest"},{"os":"ubuntu-latest"},{"os":"ubuntu-latest","node":"22.18"}]' || '[{"os":"ubuntu-latest"},{"os":"ubuntu-latest","node":"22.18"}]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -93,6 +103,7 @@ jobs:
     uses: ./.github/workflows/module-ci.yml
     with:
       module: agent-switch
+      full-platforms: ${{ needs.changes.outputs.full-platforms == 'true' }}
 
   nexus:
     needs: changes
@@ -100,6 +111,7 @@ jobs:
     uses: ./.github/workflows/module-ci.yml
     with:
       module: agent-nexus
+      full-platforms: ${{ needs.changes.outputs.full-platforms == 'true' }}
       relay: true
       design-tokens: true
 

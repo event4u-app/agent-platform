@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { setLangForTests } from "../i18n/index.js";
-import type { FileEntry, FileRefusal, FilesListJson, FileSearchJson, FileUndoJson, FileWriteJson, WorktreesJson } from "../ipc.js";
+import type { FileEntry, FileRefusal, FilesListJson, FileSearchJson, FileUndoJson, FileWriteJson, UsagesResult, WorktreesJson } from "../ipc.js";
 import { FilesWindow, absolute, gitTone, refusalText, writeNotes, type FilesApi, type FilesWindowProps } from "./files-tree.js";
 import { FilesSlot, projectRoots } from "./adapter/files.js";
 import type { OpenTarget } from "./settings.js";
@@ -38,6 +38,7 @@ function fakeApi(tree: Record<string, FileEntry[]>, over: Partial<FilesApi> = {}
     remove: vi.fn(async (_r: string, path: string) => wrote("delete", path)),
     undo: vi.fn(async (): Promise<FileUndoJson> => ({ ok: true, entry: "e", op: "delete", state: "undone", restored: [{ root: ROOT, path: "a.txt" }], conflicts: [] })),
     open: vi.fn(async (_r: string, path: string, target: string) => ({ ok: true as const, target, path })),
+    usages: vi.fn(async (root: string, path: string): Promise<UsagesResult> => ({ schema: 1, target: { root, path, kind: "file", files: 1, fqcns: [] }, roots: [{ root, state: "searched" }], refs: [], unresolved: [], counts: { exact: 0, loose: 0, persisted: 0, unresolved: 0 }, truncated: 0, complete: true, timedOut: false, scannedFiles: 3 })),
     ...over,
   };
   return api;

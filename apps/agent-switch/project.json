@@ -9,7 +9,8 @@
   ],
   "implicitDependencies": [
     "agent-switch-gui",
-    "agent-switch-docs"
+    "agent-switch-docs",
+    "packages-secret-guard"
   ],
   "targets": {
     "build": {

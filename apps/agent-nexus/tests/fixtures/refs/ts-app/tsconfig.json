@@ -1,0 +1,10 @@
+{
+  // comments and trailing commas, as tsc reads them
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["src/*"],
+      "@shared/*": ["../ts-shared/src/*"],
+    },
+  },
+}
