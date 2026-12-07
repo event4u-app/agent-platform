@@ -1,5 +1,5 @@
-// Roadmap road-to-agent-config-in-the-platform 5.1: what Agent Nexus reads is
-// what agent-config writes. Four seams, each compared from the SOURCE of both
+// Roadmap road-to-agent-config-in-the-platform 5.1 and 5.2: what Agent Nexus reads
+// is what agent-config writes. Six seams, each compared from the SOURCE of both
 // sides (text, no build, no dependencies):
 //
 //   settings   Nexus' sessions.ts refinedTitlesEnabled — the user-global root and
@@ -13,6 +13,13 @@
 //   tokens     the token file Nexus' GUI builds from (vite.config.ts →
 //              @event4u/theme/vite → TOKENS_FILE) against the one agent-config
 //              writes until the cutover (tokens/lib.mjs).
+//   responses  Nexus' council-runs.ts council root, debate-round file names and the
+//              response / seat fields it parses against agent-config's council_cli.ts
+//              COUNCIL_CANONICAL_DIRS, _debate_round_filename, the run and debate
+//              payloads, and ai_council/response_record.ts serializeResponses.
+//   live       Nexus' council-runs.ts live root, `live.jsonl` / `inbox.jsonl`, the
+//              event types and fields parseLive reads against agent-config's
+//              ai_council/live_table.ts liveDirFor and its emitted events.
 //
 // Every extraction asserts it found something, so a moved constant fails with
 // "not found" instead of passing vacuously. Each compare is a pure function of
@@ -25,7 +32,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8").replace(/\r\n/g, "\n");
 
 /** The first capture group of `re` in `text`; throws "not found" when absent. */
 function grab(text, re, label) {
@@ -302,6 +309,307 @@ test("token source: a planted change on either side turns it red", () => {
   ];
   for (const [label, n, a, contents] of cases) assert.throws(() => compareTokens(n, a, contents), DIFFER, label);
 });
+
+
+const COUNCIL = {
+  nexus: "apps/agent-nexus/src/council-runs.ts",
+  acCli: "apps/agent-config/src/scripts/council_cli.ts",
+  acRecord: "apps/agent-config/src/scripts/ai_council/response_record.ts",
+  acLive: "apps/agent-config/src/scripts/ai_council/live_table.ts",
+};
+
+const uniq = (xs) => [...new Set(xs)].sort();
+const missing = (read, written) => read.filter((k) => !written.includes(k));
+
+/** The body of the exported function `name` (up to its closing brace at column 0). */
+const fnBody = (text, name, label) => grab(text, new RegExp(`(export function ${name}\\([\\s\\S]*?\\n}\\n)`), label);
+
+/** The text between the bracket at `open` and its match (quotes skipped). */
+function balanced(text, open) {
+  const pairs = { "{": "}", "[": "]", "(": ")" };
+  let depth = 0;
+  let quote = "";
+  for (let i = open; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = "";
+      continue;
+    }
+    if (c === "'" || c === '"' || c === "`") quote = c;
+    else if (c in pairs) depth++;
+    else if (c === ")" || c === "]" || c === "}") {
+      depth--;
+      if (depth === 0) return text.slice(open + 1, i);
+    }
+  }
+  throw new Error(`unbalanced bracket at ${open}`);
+}
+
+/** Top-level comma-separated parts of an object-literal body. */
+function splitTop(body) {
+  const parts = [];
+  let depth = 0;
+  let quote = "";
+  let cur = "";
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (quote) {
+      cur += c;
+      if (c === "\\") cur += body[++i] ?? "";
+      else if (c === quote) quote = "";
+      continue;
+    }
+    if (c === "'" || c === '"' || c === "`") quote = c;
+    if ("{[(".includes(c)) depth++;
+    if ("}])".includes(c)) depth--;
+    if (c === "," && depth === 0) {
+      parts.push(cur);
+      cur = "";
+    } else cur += c;
+  }
+  if (cur.trim()) parts.push(cur);
+  return parts;
+}
+
+/** The keys of an object-literal body (spreads skipped, shorthand counted). */
+const keysOf = (body) => splitTop(body).map((p) => /^\s*(\w+)\s*(?::|$)/.exec(p)?.[1]).filter(Boolean);
+
+/** The `{ ... }` literal that follows `re` (the match must end at its opening brace). */
+function literalAfter(text, re, label) {
+  const m = re.exec(text);
+  if (!m) throw new Error(`${label}: not found (pattern ${re})`);
+  return balanced(text, m.index + m[0].length - 1);
+}
+
+function responsesNexus(raw) {
+  const text = lf(raw);
+  const root = segments(grab(text, /export function councilRoot[\s\S]*?fs\.realpathSync\(path\.join\(cwd,\s*((?:["'][^"']*["']\s*,?\s*)+)\)\)/, "Nexus councilRoot"));
+  const [prefix, suffix] = grab(text, /filter\(\(n\) => \/\^([\w-]+-)\\d\{1,2\}\\(\.json)\$\/\.test\(n\)\)/, "Nexus debate-round file pattern");
+  const run = fnBody(text, "parseCouncil", "Nexus parseCouncil");
+  const debate = grab(text, /(function parseDebate[\s\S]*?\n}\n)/, "Nexus parseDebate");
+  const runKeys = uniq([...run.matchAll(/\bj\.(\w+)/g)].map((m) => m[1]));
+  const debateKeys = uniq([...debate.matchAll(/\b(?:j|last|parsed\[0\])\.(\w+)/g)].map((m) => m[1]));
+  if (runKeys.length === 0 || debateKeys.length === 0) throw new Error("Nexus response keys: not found");
+  const seatFn = fnBody(text, "toSeat", "Nexus toSeat");
+  const seat = uniq([...seatFn.matchAll(/\br\.(\w+)/g)].map((m) => m[1]));
+  if (seat.length === 0) throw new Error("Nexus seat keys: not found");
+  return { root, prefix, suffix, runKeys, debateKeys, seat };
+}
+
+function responsesAc(rawCli, rawRecord) {
+  const cli = lf(rawCli);
+  const record = lf(rawRecord);
+  const root = grab(cli, /const COUNCIL_CANONICAL_DIRS[\s\S]*?responses: ['"]([^'"]+)['"]/, "AC COUNCIL_CANONICAL_DIRS.responses").split("/");
+  const [prefix, suffix] = grab(cli, /function _debate_round_filename\([^)]*\): string \{\s*return `([\w-]+-)\$\{\w+\}(\.json)`;/, "AC _debate_round_filename");
+  const blocks = [...cli.matchAll(/const payload: Dict = \{/g)].map((m) => ({ at: m.index, keys: keysOf(balanced(cli, m.index + m[0].length - 1)) }));
+  const run = blocks.find((b) => b.keys.includes("peer_review_enabled"));
+  const debate = blocks.find((b) => b.keys.includes("debate_round"));
+  if (!run || !debate) throw new Error("AC run and debate payloads: not found");
+  // Keys added after the literal belong to the same function; it ends at the next top-level function.
+  const rest = cli.slice(run.at);
+  const end = rest.slice(1).search(/\n(?:async )?function /);
+  const runKeys = uniq([...run.keys, ...[...rest.slice(0, end < 0 ? rest.length : end).matchAll(/payload\['(\w+)'\] =/g)].map((m) => m[1])]);
+  const lit = grab(record, /out\.push\(\{([\s\S]*?)\n        \}\);/, "AC serializeResponses entry");
+  const seat = uniq([...lit.matchAll(/^\s{12}(\w+)[:,]/gm)].map((m) => m[1]));
+  if (seat.length === 0) throw new Error("AC seat keys: not found");
+  return { root, prefix, suffix, runKeys, debateKeys: uniq(debate.keys), seat };
+}
+
+function compareResponses(nexusText, acCli, acRecord) {
+  const n = responsesNexus(nexusText);
+  const a = responsesAc(acCli, acRecord);
+  same(n.root, a.root, "council responses directory under the project");
+  same([n.prefix, n.suffix], [a.prefix, a.suffix], "debate round file name");
+  same(missing(n.runKeys, a.runKeys), [], "run-file fields parseCouncil reads that the run payload writes");
+  same(missing(n.debateKeys, a.debateKeys), [], "round-file fields parseDebate reads that the debate payload writes");
+  same(missing(n.seat, a.seat), [], "seat fields Nexus reads that agent-config writes");
+  return { nexus: n, ac: a };
+}
+
+const councilTexts = () => Object.fromEntries(Object.entries(COUNCIL).map(([k, f]) => [k, read(f)]));
+
+test("council responses: Nexus reads the directory, round files and fields agent-config writes", () => {
+  const t = councilTexts();
+  const r = compareResponses(t.nexus, t.acCli, t.acRecord);
+  assert.deepEqual(r.nexus.root, ["agents", "runtime", "council", "responses"]);
+  assert.equal(r.nexus.prefix + "N" + r.nexus.suffix, "debate-round-N.json");
+  for (const k of ["responses", "members", "absent_members", "quorum"]) assert.ok(r.nexus.runKeys.includes(k), k);
+  for (const k of ["responses", "members", "debate_round", "debate_total_rounds"]) assert.ok(r.nexus.debateKeys.includes(k), k);
+  for (const k of ["responses", "members", "peer_review_enabled"]) assert.ok(r.ac.runKeys.includes(k), k);
+  for (const k of ["provider", "model", "text"]) assert.ok(r.nexus.seat.includes(k), k);
+});
+
+test("council responses: a planted change on either side turns it red", () => {
+  const t = councilTexts();
+  const cases = [
+    ["Nexus directory", { ...t, nexus: plant(t.nexus, `"council", "responses"))`, `"council", "answers"))`) }],
+    ["Nexus round file prefix", { ...t, nexus: plant(t.nexus, "/^debate-round-\\d{1,2}", "/^round-\\d{1,2}") }],
+    ["Nexus response field", { ...t, nexus: plant(t.nexus, "j.debate_total_rounds", "j.debate_total") }],
+    ["Nexus seat field", { ...t, nexus: plant(t.nexus, "num(r.latency_ms) !== undefined) seat.latencyMs = num(r.latency_ms)", "num(r.took_ms) !== undefined) seat.latencyMs = num(r.took_ms)") }],
+    ["AC directory", { ...t, acCli: plant(t.acCli, "responses: 'agents/runtime/council/responses'", "responses: 'agents/runtime/council/answers'") }],
+    ["AC round file name", { ...t, acCli: plant(t.acCli, "`debate-round-${round_number}.json`", "`round-${round_number}.json`") }],
+    ["AC response field", { ...t, acCli: plant(t.acCli, "debate_total_rounds: opts.total_planned_rounds", "debate_total: opts.total_planned_rounds") }],
+    ["AC seat field", { ...t, acRecord: plant(t.acRecord, "            latency_ms: r.latency_ms,", "            took_ms: r.latency_ms,") }],
+    // The run payload alone renames `responses`: the debate payload still writes it, so a pooled compare stayed green.
+    ["AC run payload responses only", { ...t, acCli: plant(t.acCli, "chairman_fields: chairman_fields_on,\n        responses: serializeResponses(responses),", "chairman_fields: chairman_fields_on,\n        answers: serializeResponses(responses),") }],
+    ["AC debate payload responses only", { ...t, acCli: plant(t.acCli, "prompt_cache_round_gap_ms: opts.cache_gap_ms_since_previous_round ?? null,\n        responses: serializeResponses(responses),", "prompt_cache_round_gap_ms: opts.cache_gap_ms_since_previous_round ?? null,\n        answers: serializeResponses(responses),") }],
+    // A key only the run reader needs, dropped from only the run payload while the debate payload has it.
+    ["AC run payload members only", { ...t, acCli: plant(t.acCli, "        members: members.map((m) => `${m.name}/${m.model}`),", "        people: members.map((m) => `${m.name}/${m.model}`),") }],
+    ["Nexus run reads a key only the debate payload has", { ...t, nexus: plant(t.nexus, "if (!Array.isArray(j.responses) || !Array.isArray(j.members)) return null;", "if (!Array.isArray(j.responses) || !Array.isArray(j.members) || j.debate_round === 0) return null;") }],
+  ];
+  for (const [label, x] of cases) assert.throws(() => compareResponses(x.nexus, x.acCli, x.acRecord), DIFFER, label);
+});
+
+// KNOWN DIVERGENCE, 2026-12-07: not a seam, a pin of a disagreement that exists in
+// the current tree and cannot be fixed from here (apps/agent-config/ is frozen).
+//   agent-config writes the live seat as an OBJECT: live_table.ts `metadata = { ..., seat: { id, role } }`;
+//   response_record.ts serializeResponses then does `metadata[k] = String(v)`, so the
+//   persisted run file holds "[object Object]" for `metadata.seat`;
+//   Nexus toSeat reads `obj(meta.seat)` and wants `.id` / `.role`, so a finished
+//   run shows no seat id or role, only the member name.
+// This test asserts all three facts. It turns red the day agent-config stops
+// stringifying objects or writes seat some other way — then replace it with an
+// equality seam on metadata.seat (as the other seams do) and delete this block.
+test("council responses: KNOWN DIVERGENCE, metadata.seat is written as an object and stringified before Nexus reads it", () => {
+  const t = councilTexts();
+  const how = "agent-config changed: replace this known-divergence test with an equality seam on metadata.seat";
+  assert.match(lf(t.acLive), /r\.metadata = \{ \.\.\.\(r\.metadata \?\? \{\}\), seat: \{ id, role: spec\.role \?\? null \} \};/, how + " (live_table.ts no longer writes seat as an object)");
+  assert.match(lf(t.acRecord), /metadata\[k\] = String\(v\);/, how + " (response_record.ts no longer String()s every metadata value)");
+  assert.match(lf(t.acCli), /responses: serializeResponses\(responses\),\n    \};\n    if \(peer_review/, how + " (the run payload no longer goes through serializeResponses)");
+  const n = lf(t.nexus);
+  assert.match(n, /const declared = obj\(meta\.seat\);/, how + " (Nexus no longer reads metadata.seat)");
+  assert.match(n, /str\(declared\.id\)[\s\S]*str\(declared\.role\)/, how + " (Nexus no longer reads seat id and role)");
+  // What the persisted value is, and what Nexus makes of it.
+  assert.equal(String({ id: "a", role: "b" }), "[object Object]");
+});
+
+function liveNexus(raw) {
+  const text = lf(raw);
+  const root = segments(grab(text, /export function liveRoot[\s\S]*?fs\.realpathSync\(path\.join\(cwd,\s*((?:["'][^"']*["']\s*,?\s*)+)\)\)/, "Nexus liveRoot"));
+  const log = grab(text, /readConfined\(root, path\.join\(root, n, ["']([^"']+)["']\), LIVE_BYTES\)/, "Nexus live log file");
+  const writerLog = grab(text, /const log = readConfined\(root, path\.join\(dir, ["']([^"']+)["']\), LIVE_BYTES\)/, "Nexus writeInbox log file");
+  const inbox = grab(text, /const inbox = path\.join\(dir, ["']([^"']+)["']\)/, "Nexus inbox file");
+  const parse = grab(text, /(export function parseLive[\s\S]*?\n}\n)/, "Nexus parseLive");
+  if (!/e\.type === "run\.started"/.test(parse)) throw new Error("Nexus parseLive: not found (run.started head)");
+  if (!/\bstr\(e\.seat\)/.test(parse)) throw new Error("Nexus parseLive: not found (seat lookup str(e.seat))");
+  const feedTime = grab(parse, /\{ at: str\(e\.(\w+)\), text, kind \}/, "Nexus feed time field");
+  const swAt = parse.indexOf("switch (e.type)");
+  const swEnd = parse.indexOf("if (!live.finishedAt)");
+  if (swAt < 0 || swEnd < swAt) throw new Error("Nexus parseLive: not found (switch)");
+  const sw = parse.slice(swAt, swEnd);
+  const marks = [...sw.matchAll(/case "([\w.]+)":/g)];
+  const events = {};
+  marks.forEach((m, i) => {
+    const body = sw.slice(m.index, i + 1 < marks.length ? marks[i + 1].index : sw.length);
+    const fields = new Set([...body.matchAll(/\be\.(\w+)/g)].map((x) => x[1]).filter((k) => k !== "type"));
+    if (/\bseat\b/.test(body)) fields.add("seat"); // the seat the event names, resolved before the switch
+    if (/\bfeed\(/.test(body)) fields.add(feedTime); // feed() reads the event's time
+    events[m[1]] = [...fields].sort();
+  });
+  if (Object.keys(events).length === 0) throw new Error("Nexus parseLive: not found (event cases)");
+  const head = uniq([...parse.matchAll(/\bhead\.(\w+)/g)].map((m) => m[1]));
+  const seatEntry = uniq([...parse.matchAll(/\braw\.(\w+)/g)].map((m) => m[1]));
+  const say = grab(text, /export const SAY_MAX = (\d+)/, "Nexus SAY_MAX");
+  const inboxTypes = uniq([...grab(text, /export type InboxMessage =([\s\S]*?\}\s*;\s*\n)/, "Nexus InboxMessage").matchAll(/type: "(\w+)"/g)].map((m) => m[1]));
+  return { root, log, writerLog, inbox, types: uniq([...Object.keys(events), "run.started"]), events, head, seatEntry, say, inboxTypes };
+}
+
+function liveAc(raw) {
+  const text = lf(raw);
+  const dir = segments(grab(text, /export function liveDirFor\([^)]*\): string \{[\s\S]*?return path\.join\(root,\s*((?:['"][^'"]*['"]\s*,?\s*)+)stem\)/, "AC liveDirFor"));
+  const log = grab(text, /const logFile = dir \? path\.join\(dir, ['"]([^'"]+)['"]\) : null/, "AC live log file");
+  const inbox = grab(text, /const inboxFile = dir \? path\.join\(dir, ['"]([^'"]+)['"]\) : null/, "AC inbox file");
+  const events = {};
+  for (const m of text.matchAll(/\bemit\(\{/g)) {
+    const body = balanced(text, m.index + m[0].length - 1);
+    const type = /\btype: '([\w.]+)'/.exec(body)?.[1];
+    if (!type) continue;
+    events[type] = uniq([...(events[type] ?? []), ...keysOf(body).filter((k) => k !== "type")]);
+  }
+  if (Object.keys(events).length === 0) throw new Error("AC emit calls: not found");
+  // What emit() stamps on every line after the head.
+  const stamp = keysOf(literalAfter(text, /JSON\.stringify\(\{(?= v: 1, \w+: now\(\)\.toISOString\(\), \.\.\.event)/, "AC emit stamp"));
+  const headBody = literalAfter(text, /const head = \{/, "AC run.started head");
+  const head = keysOf(headBody);
+  const seatsAt = headBody.indexOf("seats: [");
+  if (seatsAt < 0) throw new Error("AC run.started seats: not found");
+  const seatsBody = balanced(headBody, seatsAt + "seats: ".length);
+  const seatEntry = uniq([...seatsBody.matchAll(/=> \(\{/g)].flatMap((m) => keysOf(balanced(seatsBody, m.index + m[0].length - 1))));
+  if (seatEntry.length === 0) throw new Error("AC run.started seat entry: not found");
+  for (const t of Object.keys(events)) events[t] = uniq([...events[t], ...stamp.filter((k) => k !== "v")]);
+  const say = grab(text, /export const SAY_MAX_CHARS = (\d+)/, "AC SAY_MAX_CHARS");
+  const inboxTypes = uniq([...grab(text, /export type InboxMessage =([\s\S]*?\}\s*;\s*\n)/, "AC InboxMessage").matchAll(/type: '(\w+)'/g)].map((m) => m[1]));
+  return { dir, log, inbox, types: uniq([...Object.keys(events), "run.started"]), events, head, seatEntry, say, inboxTypes };
+}
+
+function compareLive(nexusText, acText) {
+  const n = liveNexus(nexusText);
+  const a = liveAc(acText);
+  same(n.root, a.dir, "council live directory (Nexus root, agent-config liveDirFor without the stem)");
+  same([n.log, n.writerLog, n.inbox], [a.log, a.log, a.inbox], "live log and inbox file names (the display reader and the inbox writer both)");
+  same(missing(n.types, a.types), [], "live event types Nexus reads that agent-config emits");
+  for (const t of Object.keys(n.events)) same(missing(n.events[t], a.events[t] ?? []), [], `fields Nexus reads from ${t} that agent-config emits for ${t}`);
+  same(missing(n.head, a.head), [], "run.started fields Nexus reads that agent-config emits");
+  same(missing(n.seatEntry, a.seatEntry), [], "run.started seat-entry fields Nexus reads that agent-config emits");
+  same(n.say, a.say, "longest remark");
+  same(n.inboxTypes, a.inboxTypes, "inbox message types Nexus writes and agent-config reads");
+  return { nexus: n, ac: a };
+}
+
+test("council live: Nexus reads the folder, files, events and fields agent-config writes", () => {
+  const t = councilTexts();
+  const r = compareLive(t.nexus, t.acLive);
+  assert.deepEqual(r.nexus.root, ["agents", "runtime", "council", "live"]);
+  assert.equal(r.nexus.log, "live.jsonl");
+  assert.equal(r.nexus.writerLog, "live.jsonl");
+  assert.equal(r.nexus.inbox, "inbox.jsonl");
+  for (const k of ["run.started", "seat.finished", "run.finished", "human.said"]) assert.ok(r.nexus.types.includes(k), k);
+  for (const k of ["seat", "headline", "ok", "latency_ms"]) assert.ok(r.nexus.events["seat.finished"].includes(k), k);
+  for (const k of ["seats", "subcommand", "at"]) assert.ok(r.nexus.head.includes(k), k);
+  for (const k of ["id", "member", "absent"]) assert.ok(r.nexus.seatEntry.includes(k), k);
+  assert.deepEqual(r.nexus.inboxTypes, ["pause", "resume", "say", "stop"]);
+  assert.deepEqual(r.ac.inboxTypes, ["pause", "resume", "say", "stop"]);
+  assert.ok(r.ac.events["seat.finished"].includes("seat"));
+});
+
+test("council live: a planted change on either side turns it red", () => {
+  const t = councilTexts();
+  const cases = [
+    ["Nexus directory", { ...t, nexus: plant(t.nexus, `"council", "live"))`, `"council", "tables"))`) }],
+    ["Nexus log file", { ...t, nexus: plant(t.nexus, `path.join(root, n, "live.jsonl")`, `path.join(root, n, "table.jsonl")`) }],
+    ["Nexus inbox writer's log file", { ...t, nexus: plant(t.nexus, `path.join(dir, "live.jsonl")`, `path.join(dir, "table.jsonl")`) }],
+    ["Nexus event type", { ...t, nexus: plant(t.nexus, `case "seat.finished":`, `case "seat.done":`) }],
+    ["Nexus event field", { ...t, nexus: plant(t.nexus, "num(e.latency_ms)", "num(e.took_ms)") }],
+    ["Nexus inbox file", { ...t, nexus: plant(t.nexus, `path.join(dir, "inbox.jsonl")`, `path.join(dir, "mail.jsonl")`) }],
+    ["Nexus inbox type", { ...t, nexus: plant(t.nexus, `| { type: "stop" }`, `| { type: "halt" }`) }],
+    ["Nexus seat-entry field", { ...t, nexus: plant(t.nexus, "str(raw.absent)", "str(raw.gone)") }],
+    ["Nexus time field", { ...t, nexus: plant(t.nexus, "at: str(e.at), text, kind", "at: str(e.ts), text, kind") }],
+    ["AC directory", { ...t, acLive: plant(t.acLive, "'council', 'live', stem", "'council', 'tables', stem") }],
+    ["AC log file", { ...t, acLive: plant(t.acLive, "path.join(dir, 'live.jsonl')", "path.join(dir, 'table.jsonl')") }],
+    ["AC event type", { ...t, acLive: plant(t.acLive, "emit({ type: 'seat.finished'", "emit({ type: 'seat.done'") }],
+    ["AC event field", { ...t, acLive: plant(t.acLive, "headline: headline ?", "summary: headline ?") }],
+    ["AC inbox file", { ...t, acLive: plant(t.acLive, "path.join(dir, 'inbox.jsonl')", "path.join(dir, 'mail.jsonl')") }],
+    ["AC inbox type", { ...t, acLive: plant(t.acLive, "{ type: 'resume' } | { type: 'stop' }", "{ type: 'resume' } | { type: 'halt' }") }],
+    // The same field name is emitted by other events, so a pooled compare stayed green.
+    ["AC seat.finished loses its seat", { ...t, acLive: plant(t.acLive, "emit({ type: 'seat.finished', seat: id, turn,", "emit({ type: 'seat.finished', turn,") }],
+    ["AC seat-entry absent renamed", { ...t, acLive: plant(t.acLive, "absent: reason }))", "gone: reason }))") }],
+    ["AC head time renamed", { ...t, acLive: plant(t.acLive, "at: now().toISOString(),\n                subcommand", "ts: now().toISOString(),\n                subcommand") }],
+    ["AC line time renamed", { ...t, acLive: plant(t.acLive, "JSON.stringify({ v: 1, at: now().toISOString(), ...event })", "JSON.stringify({ v: 1, ts: now().toISOString(), ...event })") }],
+  ];
+  for (const [label, x] of cases) assert.throws(() => compareLive(x.nexus, x.acLive), DIFFER, label);
+});
+
+test("council seams read CRLF text (a Windows checkout) the same as LF", () => {
+  const t = councilTexts();
+  const crlf = Object.fromEntries(Object.entries(t).map(([k, v]) => [k, lf(v).replace(/\n/g, "\r\n")]));
+  assert.ok(crlf.nexus.includes("\r\n"));
+  assert.deepEqual(compareResponses(crlf.nexus, crlf.acCli, crlf.acRecord), compareResponses(t.nexus, t.acCli, t.acRecord));
+  assert.deepEqual(compareLive(crlf.nexus, crlf.acLive), compareLive(t.nexus, t.acLive));
+  // A planted change is still found through CRLF, not swallowed by it.
+  assert.throws(() => compareLive(crlf.nexus, plant(crlf.acLive, "'live.jsonl'", "'table.jsonl'")), DIFFER);
+});
+
 
 test("extraction fails loudly when a constant moves", () => {
   const { nexus, ac } = settingsTexts();

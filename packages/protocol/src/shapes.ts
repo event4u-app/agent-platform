@@ -131,3 +131,51 @@ export interface GuardStatus {
   /** Profiles loaded by a live session right now (sessions > 1 = doubled). */
   loaded: { provider: ProviderId; name: string; sessions: number }[];
 }
+
+export type ToolingId = "agent-config" | "rtk" | "claude" | "codex" | "agy";
+export type ToolingIdentity = "token-killer" | "unknown-rtk" | "unverified";
+
+/** Mirrors the CLI's ToolStatus (src/tooling.ts) exactly. Absence is encoded as
+ *  `present: false`; `identity` appears only for tools with a name-collision
+ *  risk (today: rtk). */
+export interface ToolingEntry {
+  id: ToolingId;
+  present: boolean;
+  version: string | null;
+  path: string | null;
+  healthy: boolean;
+  identity?: ToolingIdentity;
+  /** One actionable sentence when unhealthy; empty string when healthy. */
+  hint: string;
+}
+
+/** One stored usage-history sample (written hourly by the background service). */
+export interface UsageHistorySample {
+  at: string;
+  windows: { key: string; utilization: number | null }[];
+}
+
+/** One profile's usage-history series from `usage history --provider <p> --json`. */
+export interface UsageHistoryProfile {
+  profile: string;
+  samples: UsageHistorySample[];
+}
+
+export interface SwitchRequestRow {
+  id: string;
+  rev: number;
+  /** `provider/account/sessionId`, or null for whatever runs on the account. */
+  session: string | null;
+  /** `provider/name`. */
+  account: string;
+  /** `pace` carries `etaFull` (hours until full) and `burnPerHour`. Absent kind = limit. */
+  reason: { kind?: "limit" | "pace"; window: string; fill: number | null; resetsAt: string | null; etaFull?: number; burnPerHour?: number };
+  raisedBy: string;
+  raisedAt: string;
+  expiresAt: string;
+  state: string;
+  /** Pace: `spareAtReset` = the % of that account's room that would expire unused. */
+  candidates: { target: string; provider: string; fill: number | null; resetsAt: string | null; how: string[]; spareAtReset?: number }[];
+  decision?: { kind: string; target?: string; how?: string; by: string; at: string };
+  outcome?: { at: string; ok: boolean; detail: string; newSession?: string; resume?: string };
+}

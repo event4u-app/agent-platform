@@ -100,7 +100,7 @@ Nexus-side and owner-side steps.
 
 ## Phase 0 — The owner's questions, answered on record
 
-- [ ] **0.1 Keep the analysis and its claim check** as evidence on the working
+- [x] **0.1 Keep the analysis and its claim check** as evidence on the working
       machine (R18 of `road-to-one-platform-repo.md`): what Augment offers,
       what it does that we do not, what it charges, each row labelled vendor
       claim / verified / unverifiable.
@@ -108,6 +108,12 @@ Nexus-side and owner-side steps.
       corrected annex (`agents/tmp.old/inbox-2026-12-c/x/annex-2.md`, not the
       2026-12-01 version), the org scan (`…/annex-1.md`) and a gap table whose
       every "we have" row cites a path from the table above.
+      done (2026-12-07): on the working machine (`agents/evidence/` is gitignored,
+      R18), in the main checkout's `agents/evidence/augment-2026-12/`:
+      `analysis-v3.md` (from `…/inbox-2026-12-b/m1/plan-a.md`),
+      `annex-2-claim-check.md` (the 2026-12-02 annex, not `plan-a-annex.md`),
+      `annex-1-org-scan.md` and `gap-table.md`, whose 15 rows carry a vendor claim /
+      verified / unverifiable label and every "have" row cites F1–F15 paths.
 - [x] **0.2 The augmentcode-org scan of 2026-12-02**, supplied by the owner in
       `agents/tmp.old/inbox-2026-12-c/x/annex-1.md`. Answer, per repository, all
       external and unverifiable offline (licences as the scan reports them, not
