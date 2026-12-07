@@ -41,9 +41,17 @@ status: open
       verify: the registry check lists all four; a test that watches the file
       system during a voice run finds no audio file unless the switch is on.
       Arrivals: `inbox-2026-12-d/m7` (voice M-D12, 1.6, 1.8; MCP MC-D12).
-      Deferred: no voice, MCP-tier or start-receipt store exists in `NX:src`
-      yet; trigger: the first of them lands (`check-stores` refuses its writer
-      until the row exists).
+      progress (2026-12-07): the two that exist are registered in
+      `NX:store-manifest.json` — the MCP call log as `mcp-audit`
+      (`.agent-switch/mcp/audit.jsonl`, writer `src/link/audit.ts`, no arguments
+      or answers) and the start-receipt ledger as `mcp-starts`
+      (`.agent-switch/mcp/act-starts.json`, writer `src/link/act.ts`, key hash
+      only); `node scripts/check-stores.mjs` passes with both.
+      blocked: the voice model directory and the diagnostic recording have no
+      store and no writer in `NX:src` yet (Nexus Voice is not built; `voice` is
+      only an input-mode word in `NX:src/approvals.ts:35`), so neither can be
+      registered nor the audio-file watch test written; trigger: Nexus Voice's
+      first writer lands (`check-stores` refuses it until its row exists).
 
 ## Phase 2 — Writers that arrive later
 

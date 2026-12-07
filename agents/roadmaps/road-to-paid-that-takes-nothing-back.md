@@ -170,7 +170,7 @@ each as a decision record with the options named here.
       relay under `apps/agent-nexus/relay/` is unrelated to any sync service.
       verify: `grep -n relay` over the record and `apps/agent-nexus/NON-GOALS.md`
       shows no sentence that uses one name for both.
-- [ ] **1.4 Lines in existing roadmaps** (C5), each one sentence:
+- [x] **1.4 Lines in existing roadmaps** (C5), each one sentence:
       `road-to-one-platform-repo.md` § Deferred: "`packages/protocol` gains the
       sync-service shapes — trigger: Phase 3 of
       `road-to-paid-that-takes-nothing-back.md` opens"; § Decisions O6 note: "a
@@ -180,6 +180,10 @@ each as a decision record with the options named here.
       unchanged (`road-to-paid-that-takes-nothing-back.md` 1.1)".
       verify: the three lines are present; `./agent-config roadmap:progress`
       (or the platform's equivalent) regenerates without error.
+      done (2026-12-07): the § Deferred row and the O6 sentence were already in
+      `road-to-one-platform-repo.md`; the ADR-108 bullet of
+      `road-to-agent-config-in-the-platform.md` gained its cite of 1.1;
+      `node scripts/roadmap-progress.mjs --repo .` and `node scripts/check-roadmaps.mjs` pass.
 
 ## Phase 2 — Demand gate (public signals only)
 
