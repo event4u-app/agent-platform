@@ -72,7 +72,7 @@ function AccountProtectionRow({ account: a }: { account: Account }) {
 
 /** "Protect new accounts" — `protection default`: what an account added from
  *  now on gets. Existing accounts keep their own row below. */
-function ProtectNewRow() {
+export function ProtectNewRow() {
   const run = useRun();
   // null until read: the controls stay disabled rather than showing a guess.
   const [policy, setPolicy] = useState<{ enabled: boolean; thresholdPct: number } | null>(null);
@@ -413,7 +413,7 @@ function LinkExecutorRow() {
 
 /** "Suggest a switch when accounts run at different paces" — `agent-nexus pace`
  *  (default on). It only asks; the limit ask at 90 % stays either way. */
-function PaceSuggestGroup() {
+export function PaceSuggestGroup() {
   const run = useRun();
   const [on, setOn] = useState<boolean | null>(null);
   useEffect(() => {

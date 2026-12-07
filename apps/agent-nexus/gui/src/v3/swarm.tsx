@@ -154,6 +154,8 @@ const stateLabel = (s: "planned" | "started" | "failed") => (s === "started" ? t
 export interface SwarmsPageProps {
   swarms: readonly SwarmJson[] | null;
   error?: string | null;
+  /** The CLI has no `swarm` (older-cli.ts): no swarm to show, none to start. */
+  lacking?: boolean;
   nowMs: number;
   /** Sessions that still exist, by key: their members open; others show only their facts. */
   open: (key: string) => void;
@@ -163,24 +165,27 @@ export interface SwarmsPageProps {
   onRemove: (id: string) => void;
 }
 
-export function SwarmsPage({ swarms, error, nowMs, open, exists = () => true, onNew, onCompare, onRemove }: SwarmsPageProps) {
+export function SwarmsPage({ swarms, error, lacking = false, nowMs, open, exists = () => true, onNew, onCompare, onRemove }: SwarmsPageProps) {
   return (
     <PageBody
       title={t("swarm.page.title")}
       sub={t("swarm.page.sub")}
       actions={
-        <Button variant="secondary" size="sm" onClick={onNew}>
-          <Plus /> {t("swarm.page.new")}
-        </Button>
+        lacking ? undefined : (
+          <Button variant="secondary" size="sm" onClick={onNew}>
+            <Plus /> {t("swarm.page.new")}
+          </Button>
+        )
       }
     >
+      {lacking && <p className="py-8 text-center text-xs text-ac-muted">{t("swarm.page.lacking")}</p>}
       {error && (
         <p role="alert" className="mb-3 rounded-[10px] border border-ac-alert bg-ac-alert-tint px-3 py-2 text-[12px] text-ac-alert-text">
           {t("swarm.page.loadError", { error })}
         </p>
       )}
       {swarms === null && !error && <p className="py-8 text-center text-xs text-ac-muted">{t("swarm.page.loading")}</p>}
-      {swarms?.length === 0 && <p className="py-8 text-center text-xs text-ac-muted">{t("swarm.page.empty")}</p>}
+      {swarms?.length === 0 && !lacking && <p className="py-8 text-center text-xs text-ac-muted">{t("swarm.page.empty")}</p>}
       <div className="flex flex-col gap-3">
         {swarms?.map((s) => (
           <SwarmCard key={s.id} s={s} nowMs={nowMs} open={open} exists={exists} onCompare={onCompare} onRemove={onRemove} />

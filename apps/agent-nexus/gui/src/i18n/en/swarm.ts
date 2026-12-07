@@ -30,6 +30,7 @@ export const swarm = {
   "swarm.page.sub": "One message handed to several agents at once. Compare what they produced with a council, an arena or a panel.",
   "swarm.page.new": "New swarm",
   "swarm.page.empty": "No swarms yet. Start one with New session › New swarm.",
+  "swarm.page.lacking": "Swarms need a newer Agent Nexus CLI. Update it to start one.",
   "swarm.page.loading": "Reading swarms…",
   "swarm.page.loadError": "Swarms could not be read: {error}",
   "swarm.page.members_one": "{count} agent",

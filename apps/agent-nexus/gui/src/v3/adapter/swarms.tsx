@@ -30,14 +30,28 @@ export interface SwarmsSlotProps {
 
 const message = (e: unknown) => (e instanceof Error ? e.message.split("\n")[0]! : String(e));
 
+/** Whether New session offers New swarm: not on a CLI without `swarm` (older-cli.ts). Read once;
+ *  any other failure keeps it offered, as the Swarms page shows that failure itself. */
+export function useNewSwarm(read: typeof ipc.listSwarms = ipc.listSwarms): boolean {
+  const [offered, setOffered] = useState(true);
+  useEffect(() => {
+    read().then(
+      () => setOffered(true),
+      (e: unknown) => setOffered(!(e instanceof ipc.CliLacksCommand)),
+    );
+  }, [read]);
+  return offered;
+}
+
 export function SwarmsSlot({ onNew, open, exists, openNew, toast, refresh, read = ipc.listSwarms, evaluate = ipc.evaluateSwarm, remove = ipc.removeSwarm, nowMs = Date.now }: SwarmsSlotProps) {
   const [swarms, setSwarms] = useState<ipc.SwarmJson[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [lacking, setLacking] = useState(false);
   const load = useCallback(
     () =>
       read().then(
-        (r) => (setSwarms(r.swarms), setError(null)),
-        (e: unknown) => setError(message(e)),
+        (r) => (setSwarms(r.swarms), setError(null), setLacking(false)),
+        (e: unknown) => (e instanceof ipc.CliLacksCommand ? (setSwarms([]), setLacking(true)) : setError(message(e))),
       ),
     [read],
   );
@@ -50,6 +64,7 @@ export function SwarmsSlot({ onNew, open, exists, openNew, toast, refresh, read 
     <SwarmsPage
       swarms={swarms}
       error={error}
+      lacking={lacking}
       nowMs={nowMs()}
       open={open}
       exists={exists}

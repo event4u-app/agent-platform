@@ -12,6 +12,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { open as shellOpen } from "@tauri-apps/plugin-shell";
 import { Check, Mail, Plus, Trash2 } from "lucide-react";
 
+import { t } from "../i18n/index.js";
 import * as ipc from "../ipc.js";
 import type { BuiltInApps, MailAddEvent, MailAppState, MailboxKind, MailboxRow, MailboxSpec } from "../ipc.js";
 import { Button } from "../ui/Button.js";
@@ -73,11 +74,12 @@ type Pending = { state: "idle" } | { state: "busy"; text: string; url?: string }
 export function LoginMailSettings() {
   const [list, setList] = useState<ipc.MailboxList | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [lacking, setLacking] = useState(false);
   const reload = () =>
     ipc
       .listMailboxes()
       .then((l) => (setList(l), setFailed(null)))
-      .catch((e) => setFailed(e instanceof Error ? e.message : String(e)));
+      .catch((e) => (e instanceof ipc.CliLacksCommand ? setLacking(true) : setFailed(e instanceof Error ? e.message : String(e))));
   useEffect(() => void reload(), []);
   return (
     <LoginMailView
@@ -85,6 +87,7 @@ export function LoginMailSettings() {
       apps={list?.builtIn ?? NO_BUILTIN}
       mailApp={list?.mailApp ?? null}
       failed={failed}
+      lacking={lacking}
       on={{
         add: async (spec, onEvent) => {
           const last = await ipc.addMailbox(spec, onEvent);
@@ -112,12 +115,15 @@ export function LoginMailView({
   apps = NO_BUILTIN,
   mailApp = null,
   failed = null,
+  lacking = false,
   on,
 }: {
   rows: MailboxRow[] | null;
   apps?: BuiltInApps;
   mailApp?: MailAppState | null;
   failed?: string | null;
+  /** The CLI has no `mail` (older-cli.ts): nothing to read, nothing to add. */
+  lacking?: boolean;
   on: LoginMailActions;
 }) {
   return (
@@ -126,7 +132,9 @@ export function LoginMailView({
         title="Login mail"
         detail="When you sign an account in again, Agent Nexus waits in these mailboxes for Claude's login mail and opens its link in that account's browser. It opens only mail from anthropic.com to the account's address and moves just that mail to the trash afterwards."
       >
-        {failed ? (
+        {lacking ? (
+          <p className="text-xs text-ac-muted">{t("settings.loginMail.lacking")}</p>
+        ) : failed ? (
           <p className="text-xs text-ac-muted">Could not read the mailboxes: {failed}</p>
         ) : rows === null ? (
           <p className="text-xs text-ac-muted">Reading…</p>
@@ -142,7 +150,7 @@ export function LoginMailView({
           </Card>
         )}
       </Group>
-      {rows !== null && !failed && <AddMailbox rows={rows} apps={apps} on={on} />}
+      {rows !== null && !failed && !lacking && <AddMailbox rows={rows} apps={apps} on={on} />}
     </>
   );
 }

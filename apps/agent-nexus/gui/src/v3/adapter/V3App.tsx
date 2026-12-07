@@ -34,7 +34,7 @@ import { dispatchV3, type DispatchDeps } from "./actions.js";
 import { applyAppearance, loadAppearance, saveAppearance, themeVars } from "./appearance.js";
 import { chatStart, chatStartFrom, hasOpenPr, initialPlan, lastStartFolder, nextTurnReached, NO_TERMINAL_WHY, sessionKey, startKey, toV3Data, worktreeOf, type AdapterEnv, type NextTurn, type SessionTerminal } from "./data.js";
 import { SessionBody, SubagentTranscript, ToolsSlot, settingsSection } from "./slots.js";
-import { SwarmsSlot } from "./swarms.js";
+import { SwarmsSlot, useNewSwarm } from "./swarms.js";
 import { WorktreesSlot } from "./worktrees.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./deliberation.js";
 import { BoardPage } from "../board/BoardPage.js";
@@ -51,8 +51,8 @@ import { LinkScope } from "../markdown/link-menu.js";
 import { investigatePrompt } from "../markdown/links.js";
 import { BrakeBar } from "../brake.js";
 import { useResumeRequests } from "./resume-requests.js";
-import { clickAction, WebSeatsContext } from "../web-seat.js";
-import { BrowserSeatHost, useWebSeats, webRequest } from "./web-seats.js";
+import { WebSeatsContext } from "../web-seat.js";
+import { BrowserSeatHost, trayWeb, useWebSeats } from "./web-seats.js";
 
 const CHANGES_FRESH_MS = 10_000;
 /** How long a read of where a session runs stands before it is read again. */
@@ -228,14 +228,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     // A tray verb: its item, focused in this window, where the verb acts.
     (id) => setNeedFocus((p) => ({ id, n: (p?.n ?? 0) + 1 })),
     // The tray's web button: validated here, then the same action as this window's button.
-    (payload) => {
-      const req = webRequest(sRef.current.accounts, payload);
-      if (!req) return;
-      // The tray cannot read seats: an open with nothing to open becomes the sheet here, which shows the window.
-      const action = req.action === "sign-in" || req.action === "seat" ? req.action : clickAction(web.seats.seatOf(req.accountId)) === "seat" ? "seat" : req.action;
-      if (action === "seat" || action === "sign-in") void ipc.showWindow().catch(() => {});
-      web.seats.act(req.accountId, action);
-    },
+    (payload) => trayWeb(web.seats, sRef.current.accounts, payload),
   );
   const { feeds, refresh: refreshFeeds } = useV3Feeds(undefined, "feeds.window");
   const { appearance, prefersDark, vars } = theme;
@@ -561,6 +554,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
       return withRebinds(null);
     }
   }, []);
+  const newSwarm = useNewSwarm();
   const slots: V3Slots = {
     body: (key) => {
       const tab = chats.tabOf(key);
@@ -594,6 +588,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     },
     deliberation: { global: () => <DeliberationGlobalSlot />, chip: (key) => <DeliberationChipSlot key={key} sessionKey={key} /> },
     swarms: (nav) => <SwarmsSlot {...nav} openNew={openTab} toast={s.toast} refresh={refresh} />,
+    newSwarm,
     worktrees: (nav) => <WorktreesSlot {...nav} openUrl={openExternal} toast={s.toast} confirm={(r) => new Promise<boolean>((done) => s.open({ kind: "confirm", title: r.title, body: r.body, confirm: r.ok, danger: true, onConfirm: () => done(true) }))} />,
     conversation: async (key) => (await ipc.sessionTimeline(key, { from: 0 })).events,
     subagent: (parent, agentId) => <SubagentTranscript key={`${parent}#${agentId}`} parent={parent} agentId={agentId} />,

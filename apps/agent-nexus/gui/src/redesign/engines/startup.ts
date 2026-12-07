@@ -35,7 +35,7 @@ const shareDeps: ShareDeps = { status: shareStatus, on: shareOn, off: shareOff, 
 export async function reconcileShare(d: ShareDeps = shareDeps): Promise<"linked" | "unlinked" | "none"> {
   const s = await d.status();
   if (s.profiles.length === 0) return "none";
-  // `prompts: false` = linked before prompt history was shared; absent = older CLI.
+  // `prompts: false` = linked before prompt history was shared; absent: older-cli.ts.
   if (d.pref() && s.profiles.some((p) => !p.shared || p.prompts === false)) {
     await d.on(d.source());
     return "linked";

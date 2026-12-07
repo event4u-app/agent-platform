@@ -37,6 +37,8 @@ export type SeatState =
   | { kind: "missing"; why: string };
 
 export interface WebSeats {
+  /** The CLI has no `browser` (older-cli.ts): no button, since opening would fail. */
+  absent?: true;
   seatOf(accountKey: string): SeatState | undefined;
   act(accountKey: string, action: WebAction): void;
 }
@@ -166,7 +168,7 @@ export function WebButton({
     host: HTMLElement;
     fixed: boolean;
   } | null>(null);
-  if (!ws) return null;
+  if (!ws || ws.absent) return null;
   const state = ws.seatOf(a.key);
   const title = webTitle(a.tool, a.identity || a.name, state);
   const act = (x: WebAction) => {

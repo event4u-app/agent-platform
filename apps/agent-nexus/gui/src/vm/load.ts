@@ -105,8 +105,8 @@ export async function loadViewModel(): Promise<ViewModel> {
     // What the CLI already holds (local files): the bars show it before any fetch.
     ipc.storedUsage(),
   ]);
-  // The foundation readouts. Each degrades on its own: an older CLI without
-  // the command leaves that area unknown, never fakes it.
+  // The foundation readouts. Each degrades on its own: a CLI without the
+  // command (older-cli.ts) leaves that area unknown, never fakes it.
   const [protectionR, authR, poolsR, mappingsR, doctorR, activityR, guardR, desktopR, launchersR, requestsR] = await Promise.allSettled([
     ipc.listProtection(),
     ipc.authStatus(),

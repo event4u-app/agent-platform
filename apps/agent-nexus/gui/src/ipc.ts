@@ -520,6 +520,12 @@ export async function setDebugLogFile(on: boolean): Promise<void> {
   await runCli(["debug-log", on ? "on" : "off", "--json"]);
 }
 
+/** `debug-log status --json`: whether the CLI writes the debug log. */
+export async function debugLogStatus(): Promise<{ enabled: boolean }> {
+  const { enabled } = JSON.parse(await runCli(["debug-log", "status", "--json"]));
+  return { enabled: enabled === true };
+}
+
 /** `debug-log reveal`: show the debug log file in the file manager. */
 export async function revealDebugLog(): Promise<void> {
   await runCli(["debug-log", "reveal", "--json"]);
@@ -859,13 +865,28 @@ export async function reportVisibility(visible: boolean): Promise<void> {
   try {
     await cli(["app-visibility", visible ? "visible" : "hidden"]).execute();
   } catch {
-    /* an older CLI without the command: nothing pauses, nothing breaks */
+    /* a CLI without the command (older-cli.ts): nothing pauses, nothing breaks */
   }
 }
 
+/** The CLI does not have the command: it printed its usage text instead (exit 1, nothing on
+ *  stderr): the CLI predates the command (older-cli.ts), and the caller shows its absent state. */
+export class CliLacksCommand extends Error {
+  constructor(readonly command: string) {
+    super(`agent-nexus ${command}: not in this CLI`);
+    this.name = "CliLacksCommand";
+  }
+}
+
+/** The first line of the CLI's usage text, under either name it has shipped as. */
+const USAGE_TEXT = /^agent-(nexus|switch) — /;
+
 async function runCli(args: string[]): Promise<string> {
   const out = await cli(args).execute();
-  if (out.code !== 0) throw new Error(out.stderr || `agent-nexus ${args.join(" ")} failed`);
+  if (out.code !== 0) {
+    if (!out.stderr?.trim() && USAGE_TEXT.test((out.stdout ?? "").trimStart())) throw new CliLacksCommand(args.filter((a) => !a.startsWith("-")).join(" "));
+    throw new Error(out.stderr || `agent-nexus ${args.join(" ")} failed`);
+  }
   return out.stdout;
 }
 
@@ -970,7 +991,7 @@ export async function acOpenInBrowser(): Promise<AcStatus> {
 export interface ShareStatus {
   active: boolean;
   source: string;
-  /** `prompts`: history.jsonl (↑ / Ctrl+R) is linked too; absent from older CLIs. */
+  /** `prompts`: history.jsonl (↑ / Ctrl+R) is linked too (when absent: older-cli.ts). */
   profiles: { name: string; shared: boolean; prompts?: boolean }[];
 }
 
@@ -1234,7 +1255,7 @@ export interface UsageHistoryProfile {
 }
 
 /** Per-profile usage history for the Usage section's 30-day chart. Read-only —
- *  returns [] on any failure (including an older CLI without the subcommand)
+ *  returns [] on any failure (including a CLI without the subcommand, older-cli.ts)
  *  so the chart degrades to its empty state instead of erroring. */
 export async function usageHistory(provider: ProviderId = "claude"): Promise<UsageHistoryProfile[]> {
   try {
@@ -1486,7 +1507,7 @@ export interface AppInfo {
   provider: ProviderId;
   strategy: "env" | "user-data-dir" | "env+user-data-dir";
   installed: boolean;
-  /** Older CLIs don't report it — treated as false. */
+  /** Treated as false when absent (older-cli.ts). */
   copiesSettings?: boolean;
 }
 
@@ -1750,9 +1771,14 @@ export async function getNoticeMutes(): Promise<{ muted: NoticeCategory[]; set: 
   return { muted: parseMutedNotices(muted) ?? [], set: set === true };
 }
 
-/** Store the muted alert types where the daemon reads them. */
+/** Store the muted alert types where the daemon reads them. A CLI without
+ *  `notify-mute` keeps no copy: the app's own mute holds, and that is no failure. */
 export async function setNoticeMutes(muted: readonly NoticeCategory[]): Promise<void> {
-  await runCli(["notify-mute", muted.length ? muted.join(",") : "none"]);
+  try {
+    await runCli(["notify-mute", muted.length ? muted.join(",") : "none"]);
+  } catch (e) {
+    if (!(e instanceof CliLacksCommand)) throw e;
+  }
 }
 
 /** Empty the notification log. */
@@ -2220,8 +2246,8 @@ export async function petMoveTo(pos: { x: number; y: number }): Promise<void> {
 }
 
 // ---- honest foundations: protection, pools, folder rules, auth, health, activity, guard ----
-// Each readout throws on a non-zero exit (an older CLI without the command
-// included) so the view model's allSettled degrades that one area to unknown.
+// Each readout throws on a non-zero exit (a CLI without the command included,
+// older-cli.ts) so the view model's allSettled degrades that one area to unknown.
 
 /** `<provider>/<name>` — the member key the CLI uses for protection and pools. */
 export function memberKey(provider: ProviderId, name: string): string {
@@ -2235,7 +2261,7 @@ export interface ProtectionRow {
   enabled: boolean;
   thresholdPct: number;
   /** Claude Code's own wait at the limit (`autoContinueAtUsageLimit`); null for
-   *  other providers, absent from an older CLI. */
+   *  other providers (when absent: older-cli.ts). */
   hostWaits?: HostWaits | null;
 }
 
@@ -2447,7 +2473,7 @@ export interface MappingRow {
   path: string;
   provider: ProviderId;
   target: string;
-  /** Kept but skipped when resolving (`map --pause`); absent from older CLIs. */
+  /** Kept but skipped when resolving (`map --pause`; when absent: older-cli.ts). */
   paused?: boolean;
 }
 
@@ -2581,7 +2607,7 @@ export interface DoctorCheckRow {
 }
 
 export interface DoctorReport {
-  /** Absent from a CLI older than the shape version. */
+  /** The shape version (when absent: older-cli.ts). */
   schema?: number;
   readiness: "ready" | "attention" | "blocked";
   platform: string;
