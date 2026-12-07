@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { bridgeApplier, drainInbox, INBOX_MAX_AGE_MS, inboxDir, readAck, submitAnswer, submitMessage, waitAck, type BridgeSend } from "../src/bridge/inbox.js";
+import { bridgeApplier, drainInbox, INBOX_MAX_AGE_MS, inboxDir, readAck, submitAnswer, submitMessage, takeBack, waitAck, withdrawRequest, type BridgeSend } from "../src/bridge/inbox.js";
 
 const root = () => fs.mkdtempSync(path.join(os.tmpdir(), "as-inbox-"));
 const KEY = "claude/work/s1";
@@ -164,4 +164,69 @@ test("submitMessage refuses an empty or oversized message; a planted message wit
   drainInbox(r, KEY, bridgeApplier(() => [], (c) => sent.push(c), () => false));
   assert.deepEqual(sent, []);
   assert.equal(readAck(r, KEY, nonce)?.reason, "not a valid request");
+});
+
+// ---- take is atomic: a withdrawal never races an apply ----
+
+test("a withdrawal during the bridge's apply fails: the sender learns the answer was applied (allow-once)", () => {
+  const r = root();
+  const sent: BridgeSend[] = [];
+  const n = submitAnswer(r, KEY, { approvalId: "a1", decision: "allow", source: "cli" });
+  let withdrawn: boolean | null = null;
+  const inner = bridgeApplier(() => ["a1"], (c) => sent.push(c));
+  drainInbox(r, KEY, (req) => {
+    withdrawn = withdrawRequest(r, KEY, n);
+    return inner(req);
+  });
+  assert.equal(withdrawn, false, "a claimed request cannot be withdrawn");
+  assert.deepEqual(sent, [{ cmd: "approve", id: "a1" }]);
+  assert.deepEqual(readAck(r, KEY, n), { status: "applied", reason: "allowed once" });
+});
+
+test("a withdrawal during the bridge's apply fails for a message too", () => {
+  const r = root();
+  const sent: BridgeSend[] = [];
+  const n = submitMessage(r, KEY, { text: "hi", source: "cli" });
+  let withdrawn: boolean | null = null;
+  const inner = bridgeApplier(() => [], (c) => sent.push(c), () => false);
+  drainInbox(r, KEY, (req) => {
+    withdrawn = withdrawRequest(r, KEY, n);
+    return inner(req);
+  });
+  assert.equal(withdrawn, false);
+  assert.equal(sent.length, 1);
+  assert.equal(readAck(r, KEY, n)?.status, "applied");
+});
+
+test("a withdrawn request is never applied, prompt or answer", () => {
+  const r = root();
+  const sent: BridgeSend[] = [];
+  const a = submitAnswer(r, KEY, { approvalId: "a1", decision: "allow", source: "cli" });
+  const m = submitMessage(r, KEY, { text: "hi", source: "cli" });
+  assert.equal(withdrawRequest(r, KEY, a), true);
+  assert.equal(withdrawRequest(r, KEY, m), true);
+  assert.equal(drainInbox(r, KEY, bridgeApplier(() => ["a1"], (c) => sent.push(c), () => false)), 0);
+  assert.deepEqual(sent, []);
+});
+
+test("a message held back by a running turn stays withdrawable", () => {
+  const r = root();
+  const sent: BridgeSend[] = [];
+  const n = submitMessage(r, KEY, { text: "later", source: "cli" });
+  drainInbox(r, KEY, bridgeApplier(() => [], (c) => sent.push(c), () => true));
+  assert.equal(withdrawRequest(r, KEY, n), true, "put back unclaimed");
+  drainInbox(r, KEY, bridgeApplier(() => [], (c) => sent.push(c), () => false));
+  assert.deepEqual(sent, []);
+});
+
+test("takeBack: withdrawn when unclaimed, the bridge's ack when it raced the withdrawal", async () => {
+  const r = root();
+  const n1 = submitAnswer(r, KEY, { approvalId: "a1", decision: "deny", source: "cli" });
+  assert.equal(await takeBack(r, KEY, n1, 200, 10), "withdrawn");
+  const n2 = submitAnswer(r, KEY, { approvalId: "a1", decision: "deny", source: "cli" });
+  const dir = inboxDir(r, KEY);
+  // Claimed by a bridge that acknowledges shortly after.
+  fs.renameSync(path.join(dir, `${n2}.json`), path.join(dir, `${n2}.taken`));
+  setTimeout(() => fs.writeFileSync(path.join(dir, `${n2}.ack`), JSON.stringify({ status: "applied", reason: "denied" })), 30);
+  assert.deepEqual(await takeBack(r, KEY, n2, 500, 10), { status: "applied", reason: "denied" });
 });

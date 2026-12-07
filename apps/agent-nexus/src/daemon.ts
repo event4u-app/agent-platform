@@ -85,6 +85,7 @@ import { projectedAtReset } from "./link/pace.js";
 import { raiseAsks } from "./link/raise.js";
 import { FRESH_USAGE_MS } from "./dir-resolve.js";
 import { fenceRefusal } from "./ownership.js";
+import { windowOfSession } from "./host/codex-window.js";
 import { cleanForStore, refuseSecrets, StoreRefused } from "./store-guard.js";
 
 const FENCE_CHECK_MS = 2_000;
@@ -600,6 +601,13 @@ export function liveMoveContext(): MoveContext {
         return !!host?.windowOf(key);
       } catch {
         return false;
+      }
+    },
+    window: (key) => {
+      try {
+        return host?.windowOf(key) ? key : windowOfSession(key);
+      } catch {
+        return null;
       }
     },
   };

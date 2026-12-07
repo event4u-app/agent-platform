@@ -16,7 +16,7 @@
  */
 
 import type { TurnInput } from "../approvals.js";
-import { INBOX_MAX_AGE_MS, OUTSIDE_INPUT, submitMessage, waitAck, withdrawRequest, type InboxAck } from "../bridge/inbox.js";
+import { INBOX_MAX_AGE_MS, OUTSIDE_INPUT, submitMessage, takeBack, waitAck, type InboxAck } from "../bridge/inbox.js";
 import { readPending } from "../bridge/pending.js";
 import { InputLeases, type Lease } from "../host/lease.js";
 import { HostUnavailable, TmuxHost } from "../host/tmux-host.js";
@@ -106,32 +106,43 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(parts).toString("utf8");
 }
 
-export async function cmdSend(key: string | undefined, textArg: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
-  if (!key || textArg === undefined) die("usage: agent-nexus send <session> <text|-> [--no-wait] [--json]");
-  const json = flags.json === true;
-  const text = textArg === "-" ? await readStdin() : textArg;
+/**
+ * The send path, shared by `send` and an accepted MCP proposal: a chat takes the
+ * text through its inbox (labelled `remote`, or `mcp` for a proposal), a hosted
+ * session has it typed through the input lease, anything else is refused.
+ */
+export async function deliver(key: string, text: string, o: { source: string; mode?: "remote" | "mcp"; wait: boolean; waitMs?: number }): Promise<DoorResult> {
   const route = routeOf(facts(key));
-  if (route === "refuse") return report(unreachable("send", key), json);
+  if (route === "refuse") return unreachable("send", key);
   if (route === "host") {
     try {
       typeIntoHosted(new TmuxHost(ROOT), new InputLeases(ROOT), key, { id: `cli-${process.pid}`, pid: process.pid, kind: "cli" }, text);
     } catch (err) {
-      return report({ v: 1, op: "send", key, via: "host", status: "refused", code: "lease_held", reason: (err as Error).message }, json);
+      return { v: 1, op: "send", key, via: "host", status: "refused", code: "lease_held", reason: (err as Error).message };
     }
     // A terminal program takes keystrokes, not a turn's label: nothing marks this text as sent from outside.
-    return report({ v: 1, op: "send", key, via: "host", status: "delivered", reason: "typed through the input lease", input: null }, json);
+    return { v: 1, op: "send", key, via: "host", status: "delivered", reason: "typed through the input lease", input: null };
   }
+  const input: TurnInput = o.mode === "mcp" ? { mode: "mcp", seen: false } : OUTSIDE_INPUT;
   let nonce: string;
   try {
-    nonce = submitMessage(ROOT, key, { text, source: "cli" });
+    nonce = submitMessage(ROOT, key, { text, source: o.source, ...(o.mode === "mcp" ? { mode: "mcp" as const } : {}) });
   } catch (err) {
-    return report({ v: 1, op: "send", key, via: "chat", status: "refused", code: "bad_command", reason: (err as Error).message }, json);
+    return { v: 1, op: "send", key, via: "chat", status: "refused", code: "bad_command", reason: (err as Error).message };
   }
-  if (flags["no-wait"] === true) return report({ v: 1, op: "send", key, via: "chat", status: "queued", reason: "waiting for the chat to decide", input: OUTSIDE_INPUT }, json);
-  let ack = await waitAck(ROOT, key, nonce, INBOX_MAX_AGE_MS + 2_000, 100);
-  // No bridge took it: take it back so it is never delivered late; a take that raced the withdrawal still answers.
-  if (!ack && !withdrawRequest(ROOT, key, nonce)) ack = await waitAck(ROOT, key, nonce, 1_000, 100);
-  report(fromAck("send", key, ack, { input: OUTSIDE_INPUT }), json);
+  if (!o.wait) return { v: 1, op: "send", key, via: "chat", status: "queued", reason: "waiting for the chat to decide", input };
+  const ack = await waitAck(ROOT, key, nonce, o.waitMs ?? INBOX_MAX_AGE_MS + 2_000, 100);
+  if (ack) return fromAck("send", key, ack, { input });
+  // No bridge took it: take it back so it is never delivered late; a bridge that claimed it first answers instead.
+  const back = await takeBack(ROOT, key, nonce);
+  if (back === null) return { v: 1, op: "send", key, via: "chat", status: "refused", code: "not_open", reason: "the chat took the message but did not acknowledge it; check the chat for whether it was delivered", input };
+  return fromAck("send", key, back === "withdrawn" ? null : back, { input });
+}
+
+export async function cmdSend(key: string | undefined, textArg: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
+  if (!key || textArg === undefined) die("usage: agent-nexus send <session> <text|-> [--no-wait] [--json]");
+  const text = textArg === "-" ? await readStdin() : textArg;
+  report(await deliver(key, text, { source: "cli", wait: flags["no-wait"] !== true }), flags.json === true);
 }
 
 export async function cmdAnswer(key: string | undefined, id: string | undefined, decision: string | undefined, flags: Record<string, string | boolean>): Promise<void> {

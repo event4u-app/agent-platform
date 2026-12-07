@@ -11,7 +11,7 @@
 import * as readline from "node:readline";
 
 import { readPending } from "../bridge/pending.js";
-import { submitAnswer, waitAck, withdrawRequest } from "../bridge/inbox.js";
+import { submitAnswer, takeBack, waitAck } from "../bridge/inbox.js";
 import { die, ROOT } from "../profiles.js";
 import { readRemote, rpc, setRemoteControl, setSsh, type RpcDeps } from "../remote.js";
 import { gatherCandidates } from "./needs.js";
@@ -23,9 +23,10 @@ export async function answerApproval(key: string, approvalId: string, decision: 
   const nonce = submitAnswer(ROOT, key, { approvalId, decision, source, ...(reason ? { reason } : {}) });
   const ack = await waitAck(ROOT, key, nonce, timeoutMs);
   if (ack) return ack;
-  // Taken back so a bridge that wakes later never applies it; a take that raced this still answers.
-  if (!withdrawRequest(ROOT, key, nonce)) return (await waitAck(ROOT, key, nonce, 1_000)) ?? { status: "rejected", reason: "the chat did not answer in time; nothing was applied by this request" };
-  return { status: "rejected", reason: "the chat did not answer in time; nothing was applied by this request" };
+  // Taken back so a bridge that wakes later never applies it; a bridge that claimed it first answers instead.
+  const back = await takeBack(ROOT, key, nonce);
+  if (back === "withdrawn") return { status: "rejected", reason: "the chat did not answer in time; nothing was applied by this request" };
+  return back ?? { status: "rejected", reason: "the chat took the request but did not acknowledge it; check the chat for the outcome" };
 }
 
 const rpcDeps: RpcDeps = {

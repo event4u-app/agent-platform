@@ -50,6 +50,8 @@ export interface InboxMessage {
   text: string;
   source: string;
   at: string;
+  /** How the turn is labelled: `mcp` for an accepted MCP proposal; absent: `remote`. Never `typed`. */
+  mode?: "remote" | "mcp";
 }
 
 export type InboxItem = InboxAnswer | InboxMessage;
@@ -93,11 +95,11 @@ export function submitAnswer(root: string, key: string, r: Omit<InboxAnswer, "at
 }
 
 /** Queue a message for the next turn of the chat that holds `key`. Returns the nonce. */
-export function submitMessage(root: string, key: string, m: { text: string; source: string }, now: Date = new Date()): string {
+export function submitMessage(root: string, key: string, m: { text: string; source: string; mode?: "remote" | "mcp" }, now: Date = new Date()): string {
   if (!m.text.trim()) throw new Error("nothing to send");
   if (m.text.length > MESSAGE_MAX) throw new Error(`the message is too long (at most ${MESSAGE_MAX} characters)`);
   refuseSecrets("bridge-inbox", m.text);
-  return write(root, key, { kind: "message", text: m.text, source: m.source }, now);
+  return write(root, key, { kind: "message", text: m.text, source: m.source, ...(m.mode === "mcp" ? { mode: "mcp" as const } : {}) }, now);
 }
 
 export function readAck(root: string, key: string, nonce: string): InboxAck | null {
@@ -110,7 +112,11 @@ export function readAck(root: string, key: string, nonce: string): InboxAck | nu
   }
 }
 
-/** Take back a request no bridge has taken yet; true when it was still waiting (so it is never applied late). */
+/**
+ * Take back a request no bridge has claimed yet; true when it was still waiting,
+ * so it is never applied. False once a bridge claimed it (renamed it to
+ * `.taken`): that bridge alone answers it, with an acknowledgement.
+ */
 export function withdrawRequest(root: string, key: string, nonce: string): boolean {
   if (!NONCE.test(nonce)) return false;
   try {
@@ -118,6 +124,22 @@ export function withdrawRequest(root: string, key: string, nonce: string): boole
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Withdraw, or learn what the bridge that claimed the request decided:
+ * `"withdrawn"` (never applied), the acknowledgement, or null when a claim is
+ * still unanswered after `timeoutMs` (the bridge stopped mid-take; outcome unknown).
+ * A request a busy bridge put back unclaimed is withdrawn on the next try.
+ */
+export async function takeBack(root: string, key: string, nonce: string, timeoutMs = 1_000, stepMs = 50): Promise<InboxAck | "withdrawn" | null> {
+  for (let t = 0; ; t += stepMs) {
+    if (withdrawRequest(root, key, nonce)) return "withdrawn";
+    const a = readAck(root, key, nonce);
+    if (a) return a;
+    if (t >= timeoutMs) return null;
+    await new Promise((r) => setTimeout(r, stepMs));
   }
 }
 
@@ -146,7 +168,7 @@ function readRequest(file: string): InboxItem | null {
     const source = typeof o.source === "string" ? o.source.slice(0, 20) : "unknown";
     if (o.kind === "message") {
       if (typeof o.text !== "string" || !o.text.trim() || o.text.length > MESSAGE_MAX) return null;
-      return { kind: "message", text: o.text, source, at: o.at };
+      return { kind: "message", text: o.text, source, at: o.at, ...(o.mode === "mcp" ? { mode: "mcp" as const } : {}) };
     }
     // No kind: a request written before kinds existed, an answer.
     if ((o.kind !== undefined && o.kind !== "answer") || !ID.test(o.approvalId) || (o.decision !== "allow" && o.decision !== "deny")) return null;
@@ -160,12 +182,16 @@ function readRequest(file: string): InboxItem | null {
 }
 
 /**
- * Take every waiting request of one bridge, oldest first. `apply` is the
- * bridge's own decision: it runs only for a fresh, well-formed request and
- * answers its acknowledgement, or null for "not now" (a message while a turn
- * runs), which leaves the request waiting until it is taken or expires. Each
- * request is removed and acknowledged exactly once. Old acknowledgements are
- * swept. Returns how many requests were taken.
+ * Take every waiting request of one bridge, oldest first. A request is claimed
+ * first — renamed to `.taken`, which only one party can do — so a sender's
+ * withdrawal and this take never both succeed: what was withdrawn is never
+ * applied, and what is applied cannot be withdrawn. `apply` is the bridge's own
+ * decision: it runs only for a fresh, well-formed request it claimed, its age
+ * measured at that moment, and answers the acknowledgement, or null for "not
+ * now" (a message while a turn runs), which puts the request back unclaimed
+ * until it is taken, withdrawn or expires. Each request is acknowledged exactly
+ * once. Old acknowledgements, and claims a stopped bridge left, are swept.
+ * Returns how many requests were taken.
  */
 export function drainInbox(root: string, key: string, apply: (r: InboxItem) => InboxAck | null, now: number = Date.now()): number {
   const dir = inboxDir(root, key);
@@ -175,6 +201,7 @@ export function drainInbox(root: string, key: string, apply: (r: InboxItem) => I
   } catch {
     return 0;
   }
+  const started = Date.now();
   let n = 0;
   const reqs = names
     .filter((f) => /^[0-9a-f]{32}\.json$/.test(f))
@@ -188,15 +215,30 @@ export function drainInbox(root: string, key: string, apply: (r: InboxItem) => I
     .sort((a, b) => a.at - b.at);
   for (const { f } of reqs) {
     const file = path.join(dir, f);
-    const r = readRequest(file);
-    const age = r ? now - Date.parse(r.at) : Infinity;
+    const taken = file.replace(/\.json$/, ".taken");
+    try {
+      fs.renameSync(file, taken);
+    } catch {
+      continue; // withdrawn, or another take won
+    }
+    const r = readRequest(taken);
+    // Age at the moment of the decision, not when this drain began.
+    const age = r ? now + (Date.now() - started) - Date.parse(r.at) : Infinity;
     const ack: InboxAck | null = !r ? { status: "rejected", reason: "not a valid request" } : !(age >= -5_000) || Number.isNaN(age) ? { status: "rejected", reason: "not a valid request" } : age > INBOX_MAX_AGE_MS ? EXPIRED : apply(r);
-    if (ack === null) continue;
-    fs.rmSync(file, { force: true });
+    if (ack === null) {
+      // Not now: back to waiting, withdrawable again.
+      try {
+        fs.renameSync(taken, file);
+      } catch {
+        /* gone */
+      }
+      continue;
+    }
     fs.writeFileSync(path.join(dir, f.replace(/\.json$/, ".ack")), JSON.stringify(ack), { mode: 0o600 });
+    fs.rmSync(taken, { force: true });
     n++;
   }
-  for (const f of names.filter((x) => x.endsWith(".ack"))) {
+  for (const f of names.filter((x) => x.endsWith(".ack") || x.endsWith(".taken"))) {
     const file = path.join(dir, f);
     try {
       if (now - fs.lstatSync(file).mtimeMs > ACK_KEEP_MS) fs.rmSync(file, { force: true });
@@ -218,7 +260,7 @@ export function bridgeApplier(open: () => readonly string[], send: (c: BridgeSen
   return (r) => {
     if (r.kind === "message") {
       if (busy()) return null;
-      send({ cmd: "send", text: r.text, input: OUTSIDE_INPUT });
+      send({ cmd: "send", text: r.text, input: r.mode === "mcp" ? { mode: "mcp", seen: false } : OUTSIDE_INPUT });
       return { status: "applied", reason: "delivered" };
     }
     if (!open().includes(r.approvalId)) return { status: "rejected", reason: "not open in this chat (already answered?)" };

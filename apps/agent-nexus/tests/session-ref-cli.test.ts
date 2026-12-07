@@ -186,3 +186,76 @@ test("`run -r` with a ref nothing matches says so", gate, () => {
     s.done();
   }
 });
+
+// ---- finding 7: no global per-account window cuts a folder or a full key ----
+
+function crowd(s: ReturnType<typeof setup>): void {
+  // 101 newer sessions of work in another folder push work's repo session out of any 100-row window.
+  for (let i = 0; i < 101; i++) transcript(s.work, `cccc${String(i).padStart(4, "0")}-0000-4000-8000-000000000000`, s.other, `crowd ${i}`, 0.5);
+}
+
+function chatLease(home: string, key: string): void {
+  const dir = path.join(home, "host", "leases");
+  fs.mkdirSync(dir, { recursive: true });
+  const at = new Date().toISOString();
+  const holder = { id: `bridge:${process.pid}`, pid: process.pid, kind: "app" };
+  fs.writeFileSync(path.join(dir, crypto.createHash("sha256").update(key).digest("hex").slice(0, 32) + ".json"), JSON.stringify({ key, holder, acquiredAt: at, renewedAt: at }));
+}
+
+test("`run -r` lists this folder's sessions even behind 100 newer ones elsewhere", gate, () => {
+  const s = setup();
+  try {
+    crowd(s);
+    const r = cli(s.home, s.repo, ["run", "-r"]);
+    assert.notEqual(r.status, 0);
+    assert.match(r.err, /claude\/work\/aaaa1111-1111-4111-8111-111111111111/);
+    assert.match(r.err, /claude\/private\/aaaa2222-2222-4222-8222-222222222222/);
+  } finally {
+    s.done();
+  }
+});
+
+test("`run -r <full key>` finds an old session directly, whatever came after it", gate, () => {
+  const s = setup();
+  try {
+    crowd(s);
+    const key = "claude/work/aaaa1111-1111-4111-8111-111111111111";
+    chatLease(s.home, key);
+    const r = cli(s.home, s.repo, ["run", "-r", key]);
+    assert.notEqual(r.status, 0);
+    assert.match(r.err, /open in the chat window of Agent Nexus/, r.err);
+  } finally {
+    s.done();
+  }
+});
+
+// ---- finding 8: a bare full id names the door's key for send / answer ----
+
+test("`send <full id>` reaches the chat that holds the session, by its key", gate, () => {
+  const s = setup();
+  try {
+    chatLease(s.home, "claude/private/aaaa2222-2222-4222-8222-222222222222");
+    const r = cli(s.home, s.repo, ["send", "aaaa2222-2222-4222-8222-222222222222", "hello", "--no-wait", "--json"]);
+    assert.equal(r.status, 0, r.err + r.out);
+    const o = JSON.parse(r.out);
+    assert.equal(o.key, "claude/private/aaaa2222-2222-4222-8222-222222222222");
+    assert.equal(o.status, "queued");
+  } finally {
+    s.done();
+  }
+});
+
+test("`answer <full id>` held in two accounts lists both and exits 1, never a guess", gate, () => {
+  const s = setup();
+  try {
+    const id = "aaaa2222-2222-4222-8222-222222222222";
+    chatLease(s.home, `claude/private/${id}`);
+    chatLease(s.home, `claude/work/${id}`);
+    const r = cli(s.home, s.repo, ["answer", id, "a1", "deny"]);
+    assert.equal(r.status, 1, r.err);
+    assert.match(r.err, new RegExp(`claude/private/${id}`));
+    assert.match(r.err, new RegExp(`claude/work/${id}`));
+  } finally {
+    s.done();
+  }
+});

@@ -64,6 +64,7 @@ import { readTelemetryConfig, writeTelemetryConfig } from "../notify.js";
 import { readTmuxRegistry, sendKeysArgs, tmuxSessionName } from "../tmux.js";
 import { TmuxHost, type HostedRow } from "../host/tmux-host.js";
 import { matchHostedRows, programStatusFile, readProgramStatus } from "../program-status.js";
+import { rolloutOfWindow } from "../host/codex-window.js";
 import { InputLeases, LeaseHeld, TypeFailed } from "../host/lease.js";
 import { cacheForRow, contextForRow, desktopScan, formatContext } from "./shared.js";
 import { compactCacheLine, formatCache } from "../cache-words.js";
@@ -396,7 +397,9 @@ function compactHosted(key: string, flags: Record<string, string | boolean>): vo
   if (clear && !force) die("/clear discards the whole conversation. Re-run with --force if you really mean it (or use /compact to summarize instead).");
   const cfg = configDir(providerId, account);
   const rows = providerId === "codex" ? listCodexSessions(cfg, 50) : listSessions(cfg, 50);
-  const target = rows.find((r) => r.sessionId === sessionId && r.file);
+  // A hosted Codex window's id is not its rollout's: the guard reads the rollout the window writes.
+  const rolloutId = providerId === "codex" ? (rolloutOfWindow(key) ?? sessionId) : sessionId;
+  const target = rows.find((r) => r.sessionId === rolloutId && r.file);
   if (target?.file && !force && turnInFlight(target.file, Date.now(), IDLE_GUARD_MS[providerId] ?? 15_000)) {
     die(`a turn looks in-flight in ${key}. Wait for it, or pass --force.`);
   }

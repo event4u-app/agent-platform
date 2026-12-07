@@ -189,7 +189,7 @@ function notFound(p: Provider): never {
   die(`\`${p.binary}\` not found. Install ${p.id}, or link its binary: agent-nexus providers link --provider ${p.id} --path <path> (Providers tab in the GUI).`);
 }
 
-function launchEnv(p: Provider, home: string, extraEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function launchEnv(p: Provider, home: string, extraEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, ...extraEnv, [p.envVar]: home };
   if (p.id === "claude") syncClaudeProfile(home);
   // Antigravity's agy CLI stores its token in the macOS keychain (fixed key) —
