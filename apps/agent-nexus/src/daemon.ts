@@ -37,6 +37,7 @@ import { ProviderId } from "./providers.js";
 import { withFileLockSync } from "./locks.js";
 import { listAllProfiles, profileDir } from "./profiles.js";
 import { startEngine } from "./engine/run.js";
+import { limitsFingerprint } from "./engine/watch.js";
 import { appHidden, visibilityFile } from "./app-visibility.js";
 import { fetchUsage, liveSessions, readProfileCredential } from "./api.js";
 import { claudeLoginRefreshAllowed, defaultFreshenDeps, usageToken } from "./token-freshen.js";
@@ -1382,6 +1383,8 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
   let consecutiveFailures = 0;
   let cycles = 0;
 
+  // The usage numbers watchers last heard of; `limits` is sent only when one changed.
+  let limitsSeen = limitsFingerprint(state.profiles);
   log(`started (pid ${process.pid}, base interval ${baseInterval}ms).`);
   const stopArmWatcher = startArmWatcher(armWatchDeps(log));
   const stopRequestExecutor = startRequestExecutor(log);
@@ -1402,6 +1405,11 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
     try {
       const { failures, attempted } = await pollOnce(state, thresholds, notifiedReset, backoff, baseInterval, log);
       consecutiveFailures = nextConsecutiveFailures(consecutiveFailures, failures, attempted);
+      const limitsNow = limitsFingerprint(state.profiles);
+      if (limitsNow !== limitsSeen) {
+        limitsSeen = limitsNow;
+        engine?.notify("limits");
+      }
       if (opts.prs !== false) {
         // Git runs off the loop that answers the app: the PR block reads facts
         // the refresh fetched, and folders it meets for the first time are read

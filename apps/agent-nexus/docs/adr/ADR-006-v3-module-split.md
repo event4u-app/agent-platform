@@ -58,6 +58,31 @@ E1 asked for the acknowledgement point first and the runtime from a measurement.
   `agent-switch hooks relay <file>` puts it at `<root>/bin/as-hook` and moves
   installed hooks to it. Without it, hooks run the CLI as before.
 
+## Amendment 2 — `watch`: the engine tells, the app re-reads (2026-12-07)
+
+`road-to-views-that-are-told` Phase 2. The protocol (`src/protocol/messages.ts`)
+has six ops: `hello`, `ingest`, `hook`, `sessions`, `children`, `watch`. The
+first five answer and are done; `watch` keeps its connection open.
+
+- **Request:** `{"id":1,"op":"watch","params":{"topics":["sessions","needs"]}}`
+  (no `topics` = all). **Answer:** `{"id":1,"ok":true,"result":{"topics":[…]}}`.
+  **Notices** after that: one line each, `{"topic":"needs"}` — no `id`, no data.
+- **Topics are a closed list** (`WATCH_TOPICS`): `sessions` after every stored
+  `hook` event; `needs` when that event asks something (an approval or question
+  `Notification`, a `StopFailure`); `limits` when the daemon's usage refresh
+  changed a number (`limitsFingerprint`, capture time ignored). A name outside
+  the list is `bad_request`.
+- **Notices, not data (D1):** the app re-reads the topic through the `--json`
+  read path it already has, so there is one serialisation of every feed and no
+  prompt or answer text on the connection. A lost notice costs one slow poll.
+- **A slow watcher never delays an answer** (`src/engine/watch.ts`): notices are
+  queued and written after the current answer, at most one pending per topic per
+  watcher (merged while the socket needs a drain), and a watcher backed up for
+  more than 30 s is disconnected.
+- **Older engines answer `unknown_op`**, as does a server started without a
+  hub; `watchEngine` (`src/engine/client.ts`) reports `unsupported` and the app
+  keeps its poll loops (D2).
+
 ## Consequences
 
 - The GUI stops parsing human output and stops polling for state the engine can

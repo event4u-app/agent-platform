@@ -6,7 +6,7 @@
 
 import * as net from "node:net";
 
-import type { Op, Request, Response } from "../protocol/messages.js";
+import { WATCH_TOPICS, type Op, type Request, type Response, type WatchTopic } from "../protocol/messages.js";
 
 export class EngineUnreachable extends Error {}
 /** Connected, but no answer in time: the engine is alive and its loop is busy. */
@@ -71,4 +71,74 @@ export async function helloEngine(address: string, firstMs = 800, retryMs = 3000
     if (!(err instanceof EngineBusy) || retryMs <= 0) throw err;
     return ask(retryMs);
   }
+}
+
+/**
+ * A held `watch` connection (road-to-views-that-are-told 2.1). `watching`: the
+ * engine will write `{topic}` notices until either side closes. `unsupported`:
+ * the engine answered `unknown_op` (older, or no hub) — keep polling as before.
+ * `unreachable`: no engine, or no answer in time — keep polling too.
+ */
+export interface Watch {
+  status: "watching" | "unsupported" | "unreachable";
+  close(): void;
+  /** Settles when the connection is gone (at once unless `watching`). */
+  closed: Promise<void>;
+}
+
+export interface WatchOptions {
+  topics?: readonly WatchTopic[];
+  onTopic: (topic: WatchTopic) => void;
+  /** Every line read, answers included; for tests and logs. */
+  onLine?: (line: string) => void;
+  timeoutMs?: number;
+}
+
+export function watchEngine(address: string, opts: WatchOptions): Promise<Watch> {
+  return new Promise((resolve) => {
+    const sock = net.connect(address);
+    let buf = "";
+    let status: Watch["status"] | null = null;
+    let markClosed!: () => void;
+    const closed = new Promise<void>((r) => (markClosed = r));
+    const settle = (s: Watch["status"]) => {
+      if (status) return;
+      status = s;
+      clearTimeout(timer);
+      if (s !== "watching") sock.destroy();
+      resolve({ status: s, close: () => sock.destroy(), closed });
+    };
+    const timer = setTimeout(() => settle("unreachable"), opts.timeoutMs ?? 2000);
+    sock.setEncoding("utf8");
+    sock.once("connect", () => {
+      const req: Request = { id: "watch", op: "watch", ...(opts.topics ? { params: { topics: [...opts.topics] } } : {}) };
+      sock.write(JSON.stringify(req) + "\n");
+    });
+    sock.on("data", (chunk: string) => {
+      buf += chunk;
+      let i: number;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        opts.onLine?.(line);
+        let msg: any;
+        try {
+          msg = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (msg && msg.id === "watch") {
+          if (msg.ok) settle("watching");
+          else settle(msg.error?.code === "unknown_op" ? "unsupported" : "unreachable");
+        } else if (status === "watching" && msg && msg.id === undefined && (WATCH_TOPICS as readonly unknown[]).includes(msg.topic)) {
+          opts.onTopic(msg.topic);
+        }
+      }
+    });
+    sock.on("error", () => settle("unreachable"));
+    sock.once("close", () => {
+      settle("unreachable");
+      markClosed();
+    });
+  });
 }

@@ -7,8 +7,22 @@
 
 export const PROTOCOL_VERSION = 1;
 
-export const OPS = ["hello", "ingest", "hook", "sessions", "children"] as const;
+export const OPS = ["hello", "ingest", "hook", "sessions", "children", "watch"] as const;
 export type Op = (typeof OPS)[number];
+
+/**
+ * What a `watch` connection can be told about (road-to-views-that-are-told D1):
+ * a notice names one of these and nothing else; the app re-reads that topic
+ * through the read path it already has. A closed list — a new topic is a
+ * protocol change, not a free string.
+ */
+export const WATCH_TOPICS = ["sessions", "needs", "limits"] as const;
+export type WatchTopic = (typeof WATCH_TOPICS)[number];
+
+/** One line the engine writes on a watch connection. It carries no `id`, which is how a client tells it from an answer. */
+export interface WatchNotice {
+  topic: WatchTopic;
+}
 
 export interface Request {
   /** Echoed in the response, so a client can match answers on one connection. */
