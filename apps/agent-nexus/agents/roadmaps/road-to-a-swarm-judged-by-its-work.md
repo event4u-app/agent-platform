@@ -104,32 +104,49 @@ measurement says a swarm buys a solved task a single session did not.
 
 ## Phase 1 — The floor PR #26 stepped off (one PR)
 
-- [ ] **1.1 No text in `swarms.json`** (F1, D8): schema 2 drops `prompt` and `note`, keeps `taskSha`; the card reads the task from a member's transcript. verify: test fails on any `prompt`/`note` key or string over 512 chars; privacy T8 holds again.
-- [ ] **1.2 Host registry under the file lock** (F8). verify: two concurrent `host start` both land in `sessions.json`.
-- [ ] **1.3 Retention keeps what runs** (F11). verify: 51st swarm with the oldest running drops the oldest finished.
-- [ ] **1.4 Unreadable store fails loud** (F16): a read error other than "missing" refuses the write and names the file. verify: an EACCES fixture leaves the file byte-identical.
-- [ ] **1.5 Bounded child start** (F15): a timeout on each `host start`; a hung member is `failed` with the reason. verify: a stub that never exits is failed within the bound, others start.
-- [ ] **1.6 Honest mode labels** (F4, harness D18): `/arena` command; every mode `advisory` until its Phase 4 step. verify: prompt snapshots.
+- [x] **1.1 No text in `swarms.json`** (F1, D8): schema 2 drops `prompt` and `note`, keeps `taskSha`; the card reads the task from a member's transcript. verify: test fails on any `prompt`/`note` key or string over 512 chars; privacy T8 holds again.
+      done: schema 2 in `src/swarms.ts` (`taskSha`, no `prompt`/`note`); `migrateSwarms` rewrites a schema-1 file on the next `swarm` command; store-manifest row updated (`session_text` dropped). Tests: `swarm.test.ts` "store (1.1)" ×2 (no `prompt`/`note` key, no string over 512, migration keeps the sha), `swarm-command.test.ts` evaluate (note never stored), `store-writers.test.ts` swarms case.
+- [x] **1.2 Host registry under the file lock** (F8). verify: two concurrent `host start` both land in `sessions.json`.
+      done: `TmuxHost.changeRegistry` (start, respawn, park, unparked, end) under `withFileLockSync`. Test: `tmux-host.test.ts` "two concurrent host starts" (2 × 25 starts in two processes, all 50 in `sessions.json`; red without the lock).
+- [x] **1.3 Retention keeps what runs** (F11). verify: 51st swarm with the oldest running drops the oldest finished.
+      done: `kept()` in `src/swarms.ts`: running swarms (a member started, no `endedAt`) stay, finished ones trimmed to 50, ceiling 200. Test: `swarm.test.ts` "store (1.3)".
+- [x] **1.4 Unreadable store fails loud** (F16): a read error other than "missing" refuses the write and names the file. verify: an EACCES fixture leaves the file byte-identical.
+      done: `readForWrite` throws `SwarmStoreUnreadable` (names the file and code) on any read error but ENOENT. Test: `swarm.test.ts` "store (1.4)" (chmod 000: add/update/remove refuse, file byte-identical, nothing moved aside).
+- [x] **1.5 Bounded child start** (F15): a timeout on each `host start`; a hung member is `failed` with the reason. verify: a stub that never exits is failed within the bound, others start.
+      done: `runSelf` takes `timeoutMs` (SIGKILL, "did not finish within N s"); every member start bounded by `MEMBER_START_TIMEOUT_MS` (120 s). Tests: `swarm.test.ts` "startSwarm (1.5)" ×2 (a stand-in that never exits is failed within the bound, the other member starts).
+- [x] **1.6 Honest mode labels** (F4, harness D18): `/arena` command; every mode `advisory` until its Phase 4 step. verify: prompt snapshots.
+      done: prompts name `/council:default`, `/arena`, `/panel:review`; `MODE_STATUS` all `advisory`, in the prompt and in `list`/`status --json`. Tests: `swarm.test.ts` "evaluationPrompt (1.6)" ×2, snapshots `tests/fixtures/swarm-prompts/swarm-prompt-{council,arena,panel}.txt`.
 - [ ] **1.7 Same-folder start says what it means** (F9): >1 member without worktrees names the consequence; in a git folder the box is preselected (O-Q2). verify: GUI test for both states; strings via `t()` in en and de.
-- [ ] **1.8 Placement before start** (F12, D5): the dialog shows `--dry-run` output incl. "routing would ask; first candidate taken". verify: GUI test with each dry-run kind.
+- [x] **1.8 Placement before start** (F12, D5): the dialog shows `--dry-run` output incl. "routing would ask; first candidate taken". verify: GUI test with each dry-run kind.
+      done: `usePlacement` + `Placement` in `gui/src/v3/swarm.tsx` read `placeSwarm` (`swarm start --dry-run`) a moment after the folder or the agents change (stale answers dropped), passed through `V3Slots.swarmPlace`; per agent its account and `best`/`shared`/`asked` (with the candidates)/error, en and de. Tests: `gui/src/v3/swarm.test.tsx` "New swarm › placement before start (swarm roadmap 1.8)" ×3 (every dry-run kind, loading and unreadable placement leave the start possible, German).
 - [ ] **1.9 One real run**, GUI to pick, two members, recorded (the run PR #26 named as not done). verify: recording + text-free `swarms.json` stored as evidence.
 
 ## Phase 2 — State that is read, not stored
 
-- [ ] **2.1 `swarm status <id> --json`**: `working`, `needs-you`, `done`, `turn-failed`, `gone` from host list, program report and timeline tail. verify: one fixture per state.
-- [ ] **2.2 Card and Needs-you** show it; a waiting member is a Needs-you item. verify: GUI test; same dots as the session list.
-- [ ] **2.3 Comparison gate**: every started member `done` or `gone`; `--partial` names who is missing. verify: refusal names the working members.
-- [ ] **2.4 Lineage kind `swarm`** (F14) in `docs/lineage-contract.md`. verify: members group under one head.
+- [x] **2.1 `swarm status <id> --json`**: `working`, `needs-you`, `done`, `turn-failed`, `gone` from host list, program report and timeline tail. verify: one fixture per state.
+      done: `swarm status <id> [--json]` (`liveState`, `swarmStatus`): host list, OSC 7501 report, timeline tail; `why` names the fact. Tests: `swarm.test.ts` "liveState (2.1)", "swarmStatus (2.1, 2.3)", `swarm-command.test.ts` "swarm status". Shapes: `NX:docs/contracts/swarm.md`.
+- [x] **2.2 Card and Needs-you** show it; a waiting member is a Needs-you item. verify: GUI test; same dots as the session list.
+      done: `SwarmsSlot` reads `swarm status --json` per running swarm in the same `pollTopic` tick as `swarm list`; the card draws each member with `SessionStateIcon` (`liveDot`: done/turn-failed → idle, gone → done, as the session list draws those sessions), state in words and `why` as its tooltip; the page's "Needs you" section lists every `needs-you` member with Open. The task (1.1) is read from a member's transcript (`sessionTimeline --from 0 --before 40`, sha match as the CLI does), held in view state only, at most 3 tries per mount. Lineage kind `swarm` named in `v3/sessions.tsx` (`kindName`, `childNoun` via `tp`), en and de. Tests: `swarm.test.tsx` "Swarms page › member states (swarm roadmap 2.2)" ×5, "Swarms slot › status and task" ×3; `sessions.test.tsx` "swarm members (lineage kind `swarm`)"; `adapter/idle-minute.test.tsx` "swarms with one running swarm" (+12 status reads per idle minute per running swarm, stated there; the empty-swarm budget unchanged). Not done: the window-wide Needs-you inbox gets no swarm item — it gets approvals and questions from the CLI `needs` for any session, a member included; a member waiting only by its program's `blocked` report shows on the Swarms page only.
+- [x] **2.3 Comparison gate**: every started member `done` or `gone`; `--partial` names who is missing. verify: refusal names the working members.
+      done: `comparisonGate`; `evaluate` refuses naming each member not done/gone, `--partial` starts anyway and stores `missing`. Tests: `swarm-command.test.ts` "swarm evaluate (2.3)", `swarm.test.ts` "swarmStatus (2.1, 2.3)".
+- [x] **2.4 Lineage kind `swarm`** (F14) in `docs/lineage-contract.md`. verify: members group under one head.
+      done: `LINEAGE_KINDS` gains `swarm`; `host start --parent-swarm ID --parent-label T` (`swarmLineageEnv`), passed by every member start; `childrenWithHooks` looks a bare head up once; `docs/lineage-contract.md`. Tests: `lineage.test.ts` "swarm members (swarm 2.4)", `swarm.test.ts` memberStartArgs/startSwarm.
 - [ ] **2.5 Codex binding from the hook** (F7, after 0.2a): `bound` or `guessed` (with an upper bound, never remembered). verify: two Codex members, one account, one folder: hooks on both bound; off both guessed.
-- [ ] **2.6 `swarm end <id>`** (F10): ends sessions; removes only clean worktrees with no commit beyond start, through the one removal function of `PL:agents/roadmaps/road-to-a-tree-of-its-own-and-one-step-to-ship.md` 4.3 (no rule of its own); lists the rest. verify: a worktree with one uncommitted file survives and is named.
+- [x] **2.6 `swarm end <id>`** (F10): ends sessions; removes only clean worktrees with no commit beyond start, through the one removal function of `PL:agents/roadmaps/road-to-a-tree-of-its-own-and-one-step-to-ship.md` 4.3 (no rule of its own); lists the rest. verify: a worktree with one uncommitted file survives and is named.
+      done: `endSwarm` removes trees only through `removeTree` (no rule of its own, never `--force`, never a branch); `--yes` also removes the bundle and sets `endedAt`. Tests: `swarm.test.ts` "endSwarm (swarm 2.6)" (the tree with one uncommitted file survives and is named), `swarm-command.test.ts` "swarm end".
 
 ## Phase 3 — The result is the work
 
-- [ ] **3.1 Start commit per member.** verify: present for every worktree member.
-- [ ] **3.2 `swarm bundle <id>`** (D1, D4): per label `change.patch`, `facts.json`, `claims.md`; `task.md` once; seeded shuffle; key in `swarms.json`. verify: bundle contains no tool, model, account, session, branch or path (F13); two seeds, two orders.
-- [ ] **3.3 Text-only bundles** say `change: unavailable`. verify: card shows text-only.
-- [ ] **3.4 `swarm results` reads the bundle** — unblinded for the owner, blind for judges. verify: same change on card and in judge folder.
-- [ ] **3.5 Bundles end with the swarm.** verify: no bundle folder after `end`/`remove`; never under a tracked path.
+- [x] **3.1 Start commit per member.** verify: present for every worktree member.
+      done: `startSha` from `git rev-parse HEAD` in each started member's folder (`headOf`). Test: `swarm.test.ts` "startSwarm: written before the first start…" (present for every started worktree member).
+- [x] **3.2 `swarm bundle <id>`** (D1, D4): per label `change.patch`, `facts.json`, `claims.md`; `task.md` once; seeded shuffle; key in `swarms.json`. verify: bundle contains no tool, model, account, session, branch or path (F13); two seeds, two orders.
+      done: `swarm bundle <id> [--seed S] [--json]` (`bundleSwarm`, `src/swarm-bundle.ts`): seeded shuffle, key `{dir, seed, order, at}` in `swarms.json`; in-repo under `agents/runtime/swarm/<id>/` (kept out through `.git/info/exclude`), else `<state>/swarm-bundles/<id>/`; two store-manifest rows. Tests: `swarm-bundle.test.ts` "swarm bundle (3.2)" (no tool, model, account, session, branch or path; two seeds, two orders; `git status` clean), shuffleOrder, scrub, memberPatch, bundleRoot; `store-writers.test.ts` swarm-bundle case.
+- [x] **3.3 Text-only bundles** say `change: unavailable`. verify: card shows text-only.
+      done: `textOnly` (no worktree, >1 started) → every label `change: unavailable` with the reason, no patch; `status --json` carries `textOnly` and per member `change` for the card (GUI is 2.2's). Tests: `swarm-bundle.test.ts` "swarm bundle (3.3)", `swarm.test.ts` "textOnly (3.3)".
+- [x] **3.4 `swarm results` reads the bundle** — unblinded for the owner, blind for judges. verify: same change on card and in judge folder.
+      done: `swarm results <id> [--blind] [--json]` reads the bundle (writing one when none); the judge prompt points at `--blind`. Tests: `swarm-bundle.test.ts` "swarm results (3.4)" (same patch for owner and judge, equal to the file), `swarm-command.test.ts` "swarm results".
+- [x] **3.5 Bundles end with the swarm.** verify: no bundle folder after `end`/`remove`; never under a tracked path.
+      done: `removeBundle` (only a folder of the bundle shape) on `end --yes` and `remove`; never under a tracked path (`bundleRoot`). Tests: `swarm-bundle.test.ts` "swarm end / remove (3.5)", "bundleRoot (3.5)", `swarm-command.test.ts` results/end.
 
 ## Phase 4 — Comparison by contract
 
