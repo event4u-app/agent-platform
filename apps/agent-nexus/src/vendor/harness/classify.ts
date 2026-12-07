@@ -5,7 +5,7 @@
 // caller supplies loss facts that show no loss (1.4): an uncomputed loss is
 // not "no loss".
 
-import { globMatch, inside, relative, resolve } from './paths.js';
+import { globMatch, inside, isAbsolute, normalize, relative, resolve } from './paths.js';
 import { flags, lex, positionals, type Segment } from './shell.js';
 import type { Action, Effect, EffectClass, Loss, PermissionMode, StatementClass, Target, TargetClass, Verb } from './types.js';
 import { type EnvironmentFile, isDefaultKubeconfig, postgresHosts, resolveTarget, type TargetFacts, type TargetSignals, worstTarget } from './target.js';
@@ -17,6 +17,14 @@ import { EVALUATOR_SURFACES, HARNESS_SURFACES } from './dial.js';
 export interface ClassifyContext {
     /** The project root; writes outside it are class C. */
     project: string;
+    /**
+     * Further checkouts the session reaches (road-to-projects-that-know-their-repositories
+     * J7): a path inside one is inside, as in the project; every other path stays outside.
+     * The host passes the reach recorded on the session's launch, never a project's members.
+     * Only absolute, normalized folders below a filesystem root count; anything else is ignored,
+     * so a bad entry can only leave a path outside, never bring one in.
+     */
+    roots?: string[];
     cwd?: string;
     /** The checked-out branch, for a bare `git push`. */
     branch?: string;
@@ -139,11 +147,32 @@ function flagSignals(args: string[]): TargetSignals {
 
 // ---- paths ----
 
+/** A further root that may count as inside: absolute, with at least one folder below its filesystem root. */
+function usableRoot(r: unknown): string | null {
+    if (typeof r !== 'string' || !r || r.startsWith('~') || !isAbsolute(r)) return null;
+    const n = normalize(r);
+    return /^(?:\/|\/\/|[A-Z]:\/)$/.test(n) ? null : n;
+}
+
+/** `p` relative to the project or the reached root that holds it (the deepest one), else null. */
+export function insideRoots(ctx: Pick<ClassifyContext, 'project' | 'roots'>, p: string): string | null {
+    let best: { root: string; rel: string } | null = null;
+    const own = relative(p, ctx.project);
+    if (own !== null) best = { root: normalize(ctx.project), rel: own };
+    for (const raw of ctx.roots ?? []) {
+        const root = usableRoot(raw);
+        if (!root) continue;
+        const rel = relative(p, root);
+        if (rel !== null && (!best || root.length > best.root.length)) best = { root, rel };
+    }
+    return best ? best.rel : null;
+}
+
 function pathClass(env: Env, raw: string, verb: Verb, reason: string): Part {
     if (raw === '/dev/null' || raw === '/dev/stdout' || raw === '/dev/stderr') return part('A', 'read', raw, `${reason}: discarded output`);
     if (env.remoteFs) return part('C', verb, raw, `${reason} inside a container or on a remote host`);
     const p = resolve(env.cwd, raw);
-    const rel = relative(p, env.ctx.project);
+    const rel = insideRoots(env.ctx, p);
     if (rel === null) return part('C', verb, p, `${reason} outside the project`);
     const reserved = [...RESERVED_PATHS, ...EVALUATOR_SURFACES, ...HARNESS_SURFACES, ...(env.ctx.reservedPaths ?? [])];
     if (reserved.some((g) => globMatch(g, rel) || globMatch(g.replace(/\/\*\*$/, ''), rel))) return part('R', verb, p, `${reason} on a reserved path (${rel})`);
@@ -155,15 +184,15 @@ function pathClass(env: Env, raw: string, verb: Verb, reason: string): Part {
 const writesOf = (env: Env, files: string[], verb: Verb, reason: string): Part[] => files.map((f) => pathClass(env, f, verb, reason));
 
 /** Whether a file's text is untrusted by where it lies (D12): see `UNTRUSTED_DIRS`. */
-export function untrustedPath(ctx: Pick<ClassifyContext, 'project' | 'cwd' | 'untrustedPaths'>, raw: string): boolean {
+export function untrustedPath(ctx: Pick<ClassifyContext, 'project' | 'roots' | 'cwd' | 'untrustedPaths'>, raw: string): boolean {
     const p = resolve(ctx.cwd ?? ctx.project, raw);
-    const rel = relative(p, ctx.project);
+    const rel = insideRoots(ctx, p);
     if (rel === null) return true;
     if (rel.split('/').some((seg) => UNTRUSTED_DIRS.includes(seg))) return true;
     return (ctx.untrustedPaths ?? []).some((g) => globMatch(g, rel) || globMatch(g.replace(/\/\*\*$/, ''), rel));
 }
 
-const untrustedRead = (env: Env, raw: string): boolean => !env.remoteFs && untrustedPath({ project: env.ctx.project, cwd: env.cwd, untrustedPaths: env.ctx.untrustedPaths }, raw);
+const untrustedRead = (env: Env, raw: string): boolean => !env.remoteFs && untrustedPath({ project: env.ctx.project, roots: env.ctx.roots, cwd: env.cwd, untrustedPaths: env.ctx.untrustedPaths }, raw);
 
 // ---- commands ----
 
@@ -194,7 +223,7 @@ function interpreter(env: Env, name: string, args: string[], piped: boolean): Pa
 function pathRun(env: Env, script: string): Part {
     if (env.remoteFs) return part('C', 'execute', script, `runs ${script} inside a container or on a remote host: its body is not known`);
     const p = resolve(env.cwd, script);
-    if (relative(p, env.ctx.project) === null) return part('C', 'execute', p, `runs ${script} from outside the project`);
+    if (insideRoots(env.ctx, p) === null) return part('C', 'execute', p, `runs ${script} from outside the project`);
     return { ...part('B', 'execute', p, `runs ${script}`), signals: { script: relative(p, env.ctx.project) ?? script } };
 }
 
