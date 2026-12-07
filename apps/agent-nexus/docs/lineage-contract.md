@@ -21,7 +21,7 @@ the child's `SessionStart`. Verified with Claude Code 2.1.316: a child `claude
 | Variable | Required | Value |
 |---|---|---|
 | `AGENT_SWITCH_PARENT_SESSION` | yes | The parent session: `<provider>/<account>/<session-id>` when known, else the bare session id. Letters, digits and `-` in the id. |
-| `AGENT_SWITCH_PARENT_KIND` | no | One of `subagent`, `council`, `arena`, `court`, `helper`, `other`. Anything else reads as `other`. |
+| `AGENT_SWITCH_PARENT_KIND` | no | One of `subagent`, `council`, `arena`, `court`, `helper`, `swarm`, `other`. Anything else reads as `other`. |
 | `AGENT_SWITCH_PARENT_LABEL` | no | What to show for the child, up to 80 characters, e.g. `seat 2 of 3`. Control characters become spaces. Never put secrets or prompt text here: it is stored and displayed. |
 | `AGENT_SWITCH_PARENT_AGENT` | no | The parent's tool, lowercase, e.g. `claude`, `codex`. |
 
@@ -33,6 +33,7 @@ a root, never under a guessed parent. A session never becomes its own parent.
 | Situation | Edge | Source shown |
 |---|---|---|
 | A session started inside an Agent Nexus hosted window (`AGENT_SWITCH_HOST_PANE` holds the window's session key) | `started_by` that session | "via host" |
+| A swarm member (`swarm start`, through `host start --parent-swarm`): the swarm's id (`sw-YYYYMMDD-xxxxxx`) as a bare parent, label `member N of M` | `swarm` of that swarm; every member groups under the swarm as one head, which is not a session itself | "lineage" |
 | `takeover` resuming a session on another account (same id or a fork) | `continued_from` the original | "via host" |
 | A subagent (`SubagentStart` hook) | `subagent` of its session | "via hook" |
 | `/clear` in the same Claude process (`CLAUDE_PID`) | `cleared` from the session before | "via hook" |

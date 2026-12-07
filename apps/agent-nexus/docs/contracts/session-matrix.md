@@ -129,8 +129,8 @@ command and no new MCP tool (non-goal; AC9).
 | `takeover` | — | yes | H C T | never | Moves a session to another account (accounts) |
 | `handoff extract\|seed` | yes | yes | H C T | 3 | Writes a brief, starts the target agent |
 | `compact` | — | yes | H | 2, 3 | Types `/compact` into a hosted pane |
-| `swarm start\|end\|remove` | — | — | H | 3 | Starts several hosted agents |
-| `swarm list\|results\|evaluate` | — | — | H | 0 | |
+| `swarm start\|bundle\|end\|remove` | — | — | H | 3 | Starts several hosted agents; writes or removes the result bundle |
+| `swarm list\|status\|results\|evaluate` | — | — | H | 0 | `results` writes a bundle when there is none |
 | `focus` | — | — | T | never | A desktop action |
 | `worktrees` | yes | — | H C | 0 | |
 | `worktrees remove` | yes | — | H C | 3 | One clean, merged tree only, never its branch |

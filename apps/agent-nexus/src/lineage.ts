@@ -67,7 +67,8 @@ export function helperIndex(provider: string, eventsByAccount: ReadonlyMap<strin
 export function childrenWithHooks(key: string, events: readonly HookEventRecord[], helpers: HelperIndex): Child[] {
   const sessionId = key.split("/").pop()!;
   const subagents: Child[] = childrenOf(events, sessionId).map((c) => ({ kind: "subagent", ...c, source: "hook" }));
-  const named = [...(helpers.byParent.get(key) ?? []), ...(helpers.byParent.get(sessionId) ?? [])];
+  // A bare head (a swarm id, docs/lineage-contract.md) is its own session id: looked up once.
+  const named = [...(helpers.byParent.get(key) ?? []), ...(sessionId !== key ? (helpers.byParent.get(sessionId) ?? []) : [])];
   return [...subagents, ...named];
 }
 
