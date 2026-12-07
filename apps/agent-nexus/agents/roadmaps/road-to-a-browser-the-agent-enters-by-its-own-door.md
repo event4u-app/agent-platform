@@ -132,6 +132,9 @@ MCP server (`NX:src/link/mcp.ts:6-9`), "unknown counts as production" (harness D
       ten fixture pages, per adapter. verify: table in `agents/evidence/`.
 - [ ] **0.9 A light engine on the public leg** against the course.
       verify: same table; decides nothing alone.
+      Candidates named in round `-h`: Obscura (Rust + V8, a CDP subset and its own MCP
+      server; its stealth mode is not used — non-goal) and the engine Cloudflare built
+      after it; vendor numbers (85 ms, blocked trackers, memory) count for nothing (BD11).
 
 ## Phase 1 — One place where the browser plans meet
 

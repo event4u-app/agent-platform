@@ -13,7 +13,10 @@ tree_pin: 8b75cc0b1
 > können? … Was lassen die sich bezahlen?"; "Loope dort auch wieder 3 mal, bis
 > zur finalen Roadmap"; "das erwähnte intent repo … gehört aber nicht zu
 > augment, wie es aussieht". 2026-12-02: "Können wir noch andere Dinge von
-> github.com/augmentcode für uns nutzen?"
+> [link¹] für uns nutzen?"
+>
+> ¹ `ENC1:K2QbFjmx+kNH0p+wGNfC+t+n+zhPxRDF0/8oH+EMKP1BB/o6WWR1/VyFWTDoGjX62ckKgUFIgh1FTwI82GU/podJhgURBHxqG0EDc9GeCXV2bXeW/QreruKdHS6vtA==`
+> — read with `node scripts/link-crypto.mjs decrypt --value '<token>'`.
 >
 > **Second source:** `agents/tmp.old/inbox-2026-12-c/x/` (2026-12-02): the
 > augmentcode-org scan (`annex-1.md`), the claim-check annex with two corrected
@@ -29,7 +32,7 @@ tree_pin: 8b75cc0b1
 > (AUG-00…AUG-14), mapped in D7 and O10, none adopted as a build. No owner
 > text in this source. Rechecked at `main@3039c6608`.
 >
-> **Arrivals:** 5 — 2026-12-01 (v3, `…/inbox-2026-12-b/m1/`), 2026-12-02 (org
+> **Arrivals:** 6 — 2026-12-01 (v3, `…/inbox-2026-12-b/m1/`), 2026-12-02 (org
 > scan, `…/inbox-2026-12-c/x/`), 2026-12-04 (v4, `…/inbox-2026-12-d/m1/`),
 > 2026-12-04 (`…/inbox-2026-12-d/m4/`: source-level Intent audit at intent
 > `db17fbbe7` / intentd `f11d4adb5` answers O9; Intent's NOTICE reopens E1
@@ -39,6 +42,11 @@ tree_pin: 8b75cc0b1
 > 2026-12-04 (`…/inbox-2026-12-d/m6/`: the swarm bench of
 > `apps/agent-nexus/agents/roadmaps/road-to-a-swarm-judged-by-its-work.md` 0.3
 > uses D4 and the Phase 1 fixtures).
+> 2026-12-06 (`…/inbox-2026-12-h/`: short social videos — Claude Code's `/advisor`, where
+> an executor model consults a stronger advisor on hard steps, and third-party token tools;
+> the advisor's tokens count toward the plan, so "never hit the limit" is refuted → 2.5,
+> 4.3; a router that falls back to free providers is `NX:NON-GOALS.md` § No request-level
+> routing and is not taken)
 >
 > **Pins:** `event4u-app/agent-platform` `main@8b75cc0b1`. `PL:` prefixes
 > `file:line` at that pin; `AC:` prefixes paths under `PL:apps/agent-config/`.
@@ -179,6 +187,13 @@ Nexus-side and owner-side steps.
       verify: a registration naming harness, pin, licence line and billing mode — or a note why it was dropped.
 - [~] **2.4 Tier downshift with enough pairs**: power note from the runner, extend the corpus, run. Budget: O2.
       verify: a `verdict-<date>.json` whose `quality` and `cost` are not `underpowered`; a run that saw account-synced skills, plugins or connectors is marked tainted and excluded (m4 I9).
+- [ ] **2.5 Advisor pairing as an arm** (round `-h`): the same task set as 2.4 with a
+      lighter executor and the host's `/advisor` set to the stronger model, against the
+      stronger model alone; advisor tokens are counted (they bill against the plan).
+      Budget: O2.
+      verify: a registration naming executor, advisor, host version and statistic before
+      the run; a verdict on dollars per solved task that is not `underpowered`, or a note
+      why the arm was dropped.
 
 ## Phase 3 — Defects the org scan surfaced (AC repository)
 
@@ -235,6 +250,12 @@ channel) is a vendor-document claim, unverifiable here.
 - [ ] **4.2 Version handshake probe** (Intent candidate C3): an older GUI
       against a newer engine and the reverse.
       verify: the two observed behaviours with the message each side showed; a defect becomes a step in the roadmap that owns `PL:apps/agent-nexus/src/protocol/`. The defects land in `apps/agent-nexus/agents/roadmaps/road-to-parts-that-say-what-they-can-do.md` Phase 1.
+- [ ] **4.3 Pass the advisor through like effort** (round `-h`): the start choice
+      carries an optional advisor model for Claude and emits `--advisor <model>` beside
+      `--effort` (`NX:src/start-choice.ts:43`); hidden for a provider that has no such
+      flag, read from the capability map. No default change: unset means today's start.
+      verify: start-choice tests for Claude with and without an advisor and for Codex
+      (no flag emitted); the remembered choice round-trips.
 
 ## Phase 5 — Owner decisions
 

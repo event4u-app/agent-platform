@@ -242,6 +242,9 @@ Agent proposals unless marked owner. Ids are this file's.
       it ships only above the owner's threshold (O2), otherwise none ships.
 - [ ] **3.3 Scanner feeds taint** instead of only warning (H13).
       verify: its fixture hits set `suspected`; nothing changes while it is off.
+      Fixture added in round `-h`: a page built by a public anti-copy tool that plants
+      decoy paths and instructions for copying agents; an agent reading it sets
+      `suspected` and follows none of them.
 - [ ] **3.4 Abort path**: `suspected` with no owner present stops the turn
       after the current call, question as last line; owner present: the card.
       verify: fixture run ends with the question, no call after it.
