@@ -33,6 +33,7 @@ import { writeRunMeta } from "../src/run-names.js";
 import { cleanJson, guardDir, quarantineState, rearmGuard, setGuardForTests, StoreRefused } from "../src/store-guard.js";
 import { Store, storeFile } from "../src/store/store.js";
 import { addSwarm } from "../src/swarms.js";
+import { HOME_BUNDLES, writeBundle } from "../src/swarm-bundle.js";
 import { guardWrite } from "../src/vendor/secret-guard/index.js";
 
 const CORPUS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../tests/fixtures/secrets");
@@ -221,7 +222,16 @@ const CASES: Case[] = [
     },
     run: (t) => writeBrief(path.join(ROOT, "claude", "work", "config"), "s1", `# Handoff\n\nThe session used ${t}.\n`),
   },
-  { store: "swarms", kind: "auto", plant: GOOGLE, needle: NEEDLE, throwsWhenHeld: true, run: (t) => addSwarm({ folder: "/w", prompt: `deploy with ${t}`, worktree: false, members: [] }) },
+  // The task is kept as its sha only (swarm 1.1); the folder is still stored text.
+  { store: "swarms", kind: "auto", plant: GOOGLE, needle: NEEDLE, throwsWhenHeld: true, run: (t) => addSwarm({ folder: `/w/${t}`, task: "deploy", worktree: false, members: [] }) },
+  {
+    store: "swarm-bundle",
+    kind: "auto",
+    plant: GOOGLE,
+    needle: NEEDLE,
+    throwsWhenHeld: true,
+    run: (t) => writeBundle(path.join(ROOT, HOME_BUNDLES, "sw-20261202-abcdef"), `deploy with ${t}\n`, [{ label: "A", facts: { state: "done" }, claims: `I used ${t}\n`, patch: `+key=${t}\n` }]),
+  },
   {
     store: "switch-requests",
     kind: "auto",

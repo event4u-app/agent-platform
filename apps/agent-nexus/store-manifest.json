@@ -311,15 +311,62 @@
       ],
       "privacy": "personal",
       "owner": "user",
-      "delete_path": "trimmed to the last 50; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "delete_path": "finished swarms trimmed to the last 50 (running ones kept, at most 200 in all); swarm remove <id>; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "swarms.json"
+      ],
+      "note": "Schema 2 (road-to-a-swarm-judged-by-its-work 1.1, D8): ids, shas, labels and choices only. The task is kept as taskSha and read back from a member's transcript; a comparison's note goes into the comparing session's prompt and is never stored. A schema-1 file (prompt and notes, PR #26) is rewritten without them by migrateSwarms on the next swarm command. A damaged file is moved aside as swarms.json.broken-<time>; one that cannot be read is never written over (1.4). Privacy 2.2: every write passes cleanJson."
+    },
+    {
+      "name": "swarm-bundles",
+      "path": "agents/runtime/swarm/<swarm id>/",
+      "root": "workspace",
+      "format": "folder per swarm: task.md, and per label <A|B|…>/change.patch, facts.json, claims.md",
+      "writer": [
+        "src/swarm-bundle.ts"
+      ],
+      "readers": [
+        "src/swarm-bundle.ts",
+        "src/commands/swarm.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
       "session_text": true,
+      "delete_path": "swarm end <id> --yes or swarm remove <id> (src/swarm-bundle.ts removeBundle, only a folder of this shape); git-ignored through the repository's own .git/info/exclude",
       "markers": [
-        "swarms.json"
+        "agents/runtime/swarm"
       ],
-      "note": "T8 broken by PR #26: stores the prompt (swarms.ts Swarm.prompt) and evaluation notes; repaired by road-to-a-swarm-judged-by-its-work 1.1, after which the row holds ids, shas, labels and choices only. A damaged file is moved aside as swarms.json.broken-<time>. Privacy 2.2: every write passes cleanJson (prompt and notes redacted; held in quarantine while the guard fails). Removing the text is road-to-a-swarm-judged-by-its-work 1.1."
+      "note": "road-to-a-swarm-judged-by-its-work 3.2-3.5: what each member changed, under a seeded shuffle of labels; the key (seed, order) is in swarms.json, never here. No tool, model, account, session, branch or path in it (the members' own folders, branches and ids are replaced in their text). Written only when that path is ignored and nothing under it is tracked; otherwise the bundle goes to swarm-bundles-home. Every text passes cleanForStore."
+    },
+    {
+      "name": "swarm-bundles-home",
+      "path": ".agent-switch/swarm-bundles/<swarm id>/",
+      "root": "home",
+      "format": "folder per swarm: task.md, and per label <A|B|…>/change.patch, facts.json, claims.md",
+      "writer": [
+        "src/swarm-bundle.ts"
+      ],
+      "readers": [
+        "src/swarm-bundle.ts",
+        "src/commands/swarm.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "session_text": true,
+      "delete_path": "swarm end <id> --yes or swarm remove <id> (src/swarm-bundle.ts removeBundle); uninstall --force removes the whole root",
+      "markers": [
+        "swarm-bundles"
+      ],
+      "note": "The same bundle as swarm-bundles, for a swarm whose folder is not a git repository or whose agents/runtime/swarm is tracked."
     },
     {
       "name": "notifications",

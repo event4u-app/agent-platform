@@ -248,7 +248,7 @@ test("swarm start: with the guard down nothing is saved, no member launches, and
 });
 
 test("swarm remove: with the guard down the swarm stays and the command does not report it removed", () => {
-  const s = addSwarm({ folder: tmp(), prompt: "plan", worktree: false, members: [] });
+  const s = addSwarm({ folder: tmp(), task: "plan", worktree: false, members: [] });
   setGuardForTests(null);
   const said: string[] = [];
   const log = console.log;
