@@ -142,12 +142,16 @@ door can widen its own permission.
 
 ## Phase 4 — Headless
 
-- [ ] **4.1 `nexus -p`** with `--output-format text|json|stream-json`; stdin as input.
+- [x] **4.1 `nexus -p`** with `--output-format text|json|stream-json`; stdin as input.
       verify: Claude and Codex give the same JSON shape, naming the account.
-- [ ] **4.2 Exit codes** (success, error, approval denied, refused by guard), documented.
-- [ ] **4.3 `-p -c` and `-p -r`.**
-- [ ] **4.4 Start idempotency key** (S-D8).
+      done: as `agent-nexus run -p` until 1.1 adds the short name; `NX:tests/headless.test.ts` (claude turn / codex turn, one result shape).
+- [x] **4.2 Exit codes** (success, error, approval denied, refused by guard), documented.
+      done: 0 / 1 / 4 / 86 in help and cli.mdx; `NX:tests/headless.test.ts` exit codes.
+- [x] **4.3 `-p -c` and `-p -r`.**
+      done: `-r` needs a session (no picker without a keyboard), `-c` at the keyboard only; `NX:tests/headless-cli.test.ts`.
+- [x] **4.4 Start idempotency key** (S-D8).
       verify: a second start with the same key is refused.
+      done: store `headless-starts` (hash only, 24 h window, file lock); `NX:tests/headless.test.ts` idempotency.
 
 ## Phase 5 — Contract and line view
 
@@ -188,10 +192,12 @@ door can widen its own permission.
       done: `<state>/mcp.json` `{v:1,cap}` written only by `agent-nexus mcp cap`; read on every list and call; a refusal is `isError` naming the cap (mcp.md: never a JSON-RPC error); tested against a running server.
 - [x] **7.3 Read group:** `sessions_list`, `session_get`, `needs_list`, a history page; foreign text marked and capped.
       done: `sessions_list`, `session_get`, `needs_list`, `history_list`, tier 0, in the register; foreign text `{foreign:true,…}` capped at 4,000 chars and 16 KiB with a cursor; Codex history over MCP not yet (async reader).
-- [ ] **7.4 Catalog:** `nexus_find`, `nexus_read` over the read verbs of 0.1.
+- [x] **7.4 Catalog:** `nexus_find`, `nexus_read` over the read verbs of 0.1.
       verify: no writing verb is reachable through `nexus_read`.
-- [ ] **7.5 Propose:** `nexus_propose` for start and message; it appears under "Needs you"; the caller can poll a receipt.
+      done: `NX:src/link/catalog.ts`, group `catalog`; the dispatch table holds only tier-0 read-only tools, looked up by exact name (`NX:tests/mcp-catalog.test.ts` refuses every write, act and never name, also by case and whitespace); `mcp_status` is catalog-only; the other tier-0 CLI verbs of 0.1 (`host list`, `worktrees`, `pr status`, …) are not entries yet.
+- [x] **7.5 Propose:** `nexus_propose` for start and message; it appears under "Needs you"; the caller can poll a receipt.
       verify: a proposal from another setup does nothing without a decision.
+      done: `NX:src/link/proposals.ts` (store `mcp-proposals`, 24 h expiry, 20 pending at most), `proposal_get`, `needs accept|decline`; accept runs `host start --prompt` or `send` (chat turn labelled `mcp`); no MCP tool decides (`proposal_decide` never). Open: the app lists the item but has no accept/decline wiring (CLI only); a hosted start's first prompt carries no input label.
 - [x] **7.6 Audit line per call** and `mcp status --json`.
       done: `<state>/mcp/audit.jsonl` (store `mcp-audit`, no arguments or answers) and `agent-nexus mcp status [--json]`.
 
