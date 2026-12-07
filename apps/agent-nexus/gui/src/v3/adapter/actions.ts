@@ -302,7 +302,7 @@ async function shipSession(key: string, deps: DispatchDeps, again?: { plan: Ship
   if (plan.next === "view" || plan.next === "nothing") return deps.toast({ tone: "info", text: t("ship.nothing") });
   if (plan.problem) return deps.toast({ tone: "alert", text: t("ship.failed", { reason: `${plan.problem.message} — ${plan.problem.fix}` }) });
   const message = again?.message ?? deps.titleOf?.(key) ?? deps.rows().get(key)?.summary ?? "";
-  const state: ShipSheetState = { plan, message, title: plan.title || firstLine(message), body: "" };
+  const state: ShipSheetState = { plan, message, title: plan.title || firstLine(message), body: "", acknowledged: false };
   deps.open({
     kind: "confirm",
     title: t("ship.title"),
@@ -311,9 +311,11 @@ async function shipSession(key: string, deps: DispatchDeps, again?: { plan: Ship
     onConfirm: () => {
       const p = state.plan;
       if (shipTodo(p.stages.commit) && !state.message.trim()) return deps.toast({ tone: "alert", text: t("ship.messageNeeded") });
+      // What changes later in production goes out only once the owner ticked it; the CLI binds the exact set.
+      if (p.effects && !state.acknowledged) return deps.toast({ tone: "alert", text: t("ship.later.ackNeeded") });
       // The base and the stages the sheet showed are bound too: a PR that closed or a moved base refuses.
       const stages = (["commit", "push", "pr"] as const).filter((s) => shipTodo(p.stages[s])).join(",");
-      const confirmed: ShipConfirmJson = { branch: p.branch!, head: p.head!, remote: p.remote, ref: p.ref!, pushUrl: p.pushUrl!, repo: p.repo!, content: p.content, base: p.base!, stages, message: state.message, title: state.title.trim() || p.title, body: state.body };
+      const confirmed: ShipConfirmJson = { branch: p.branch!, head: p.head!, remote: p.remote, ref: p.ref!, pushUrl: p.pushUrl!, repo: p.repo!, content: p.content, base: p.base!, stages, message: state.message, title: state.title.trim() || p.title, body: state.body, effects: p.effects };
       void ship(key, confirmed).then(
         (r) => {
           deps.toast({ tone: "ok", text: r.ran.length ? t("ship.done", { what: r.url ?? r.ran.join(", ") }) : t("ship.doneNothing") });

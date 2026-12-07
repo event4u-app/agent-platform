@@ -162,7 +162,12 @@ function paneKeyOnServer(socket: string, panePid: number): string | null {
 
 /** This process's host facts; {@link NO_FACTS} where the process table cannot be read. */
 export function hostFactsHere(): HostFacts {
-  if (process.platform === "win32") return NO_FACTS;
+  return readHostFacts() ?? NO_FACTS;
+}
+
+/** This process's host facts, or null where the process table cannot be read (Windows, no `ps`): a caller that must fail closed tells the two apart. */
+export function readHostFacts(platform: NodeJS.Platform = process.platform): HostFacts | null {
+  if (platform === "win32") return null;
   // Absolute paths first: a caller's PATH must not hide the process table.
   for (const ps of ["/bin/ps", "/usr/bin/ps", "ps"]) {
     try {
@@ -173,7 +178,7 @@ export function hostFactsHere(): HostFacts {
       // the next one
     }
   }
-  return NO_FACTS;
+  return null;
 }
 
 /**
