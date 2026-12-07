@@ -17,6 +17,14 @@ export interface DiffHunk {
   lines: string[];
 }
 
+/**
+ * How far an "always" answer reaches (road-to-parts-that-say-what-they-can-do
+ * 3.1), narrowest first: the running session, this project for this person,
+ * this project's shared settings, every project of this person.
+ */
+export const REACHES = ["session", "project", "shared-project", "user"] as const;
+export type Reach = (typeof REACHES)[number];
+
 /** One question of an AskUserQuestion call; `multiSelect`: several options may be picked. */
 export interface Question {
   question: string;
@@ -36,8 +44,9 @@ export type AsEvent =
   | { t: "diff"; toolId: string; path: string; added: number; removed: number; hunks: DiffHunk[] }
   | { t: "plan"; id: string; text: string }
   /** `rule`: what "Always allow" adds, in words, from the agent's own suggestion; absent when it offers none. */
+  /** `reach`: how far that "always" reaches, from the same source as `rule`; absent when it cannot be read, and then no "always" is offered (3.1, 3.2). */
   /** `card`: the harness's owner card (harness roadmap 4.1, 4.6); absent where classifying failed or the request comes from a transcript. */
-  | { t: "approval.requested"; id: string; tool: string; summary: string; input: Record<string, unknown>; rule?: string; card?: OwnerCard }
+  | { t: "approval.requested"; id: string; tool: string; summary: string; input: Record<string, unknown>; rule?: string; reach?: Reach; card?: OwnerCard }
   /** Live only: the card of an open request changed (its loss was computed after it was shown). */
   | { t: "approval.card"; id: string; card: OwnerCard }
   | { t: "approval.resolved"; id: string; decision: "allow" | "deny" }

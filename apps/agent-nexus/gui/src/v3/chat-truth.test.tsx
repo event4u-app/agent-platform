@@ -126,17 +126,27 @@ describe("the question card", () => {
 });
 
 describe("the approval card", () => {
-  const ask = (rule?: string): AsEvent[] => [{ t: "approval.requested", id: "r1", tool: "Bash", summary: "npx vitest run", input: {}, ...(rule ? { rule } : {}) }];
+  const ask = (rule?: string, reach?: "session" | "project" | "shared-project" | "user"): AsEvent[] => [{ t: "approval.requested", id: "r1", tool: "Bash", summary: "npx vitest run", input: {}, ...(rule ? { rule } : {}), ...(reach ? { reach } : {}) }];
 
   it("Always allow names the rule it adds; without a suggestion it is not offered", () => {
     const approve = vi.fn();
-    const { unmount } = render(<ChatTimeline events={ask("allow Bash(npx vitest:*) in this project")} on={{ approve, deny: vi.fn() }} />);
+    const { unmount } = render(<ChatTimeline events={ask("allow Bash(npx vitest:*) in this project", "project")} on={{ approve, deny: vi.fn() }} />);
     fireEvent.click(screen.getByRole("button", { name: "Always: allow Bash(npx vitest:*) in this project" }));
     expect(approve).toHaveBeenCalledWith("r1", true);
     unmount();
     render(<ChatTimeline events={ask()} on={{ approve, deny: vi.fn() }} />);
     expect(screen.queryByText(/Always/)).toBeNull();
     expect(screen.queryByText(/npx”/)).toBeNull();
+  });
+
+  it("an unknown-shape suggestion (a rule but no reach) is answered once: no Always, and the card says why (3.2)", () => {
+    const approve = vi.fn();
+    render(<ChatTimeline events={ask("the rule Claude suggests")} on={{ approve, deny: vi.fn() }} />);
+    expect(screen.queryByRole("button", { name: /Always/ })).toBeNull();
+    expect(screen.getByText("No “always” here: how far it would reach cannot be read.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Allow once/ }));
+    expect(approve).toHaveBeenCalledWith("r1", false);
+    expect(approve).not.toHaveBeenCalledWith("r1", true);
   });
 
   it("↵ allows once while the card has focus", () => {

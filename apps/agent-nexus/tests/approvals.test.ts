@@ -62,10 +62,12 @@ test("reach: Claude's destinations map to session, project, shared project, user
   assert.equal(claudeReach([{ type: "addRules", destination: "session" }]), "session");
   assert.equal(claudeReach([{ type: "addRules", destination: "localSettings" }]), "project");
   assert.equal(claudeReach([{ type: "addRules", destination: "projectSettings" }]), "shared-project");
-  assert.equal(claudeReach([{ destination: "session" }, { destination: "userSettings" }]), "user", "the widest one");
+  assert.equal(claudeReach([{ type: "setMode", mode: "plan", destination: "session" }, { type: "addRules", destination: "userSettings" }]), "user", "the widest one");
+  assert.equal(claudeReach([{ destination: "session" }]), null, "no type: a shape this does not know (3.2)");
   assert.equal(claudeReach([{ destination: "somewhereNew" }]), null);
   assert.equal(claudeReach(undefined), null);
   assert.equal(claudeReach([]), null);
+  assert.equal(claudeReach([{ type: "brandNewShape", destination: "session" }]), null, "an unknown shape: its reach cannot be said (3.2)");
 });
 
 test("intend quote: read from `agent-config intend --quote`, double, single or bare", () => {

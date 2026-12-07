@@ -59,13 +59,16 @@ const ICON: Record<NeedItem["kind"], ReactNode> = {
   update: <Download />,
 };
 
+/** Whether an approval's "always" has a typed reach (its owner card's): without one, "always" is never offered (3.2). Pure. */
+export const hasReach = (n: NeedItem): boolean => !!n.card?.reach;
+
 /** The keys a focused item answers to (spec §5.1). `always` false: the
  *  approval can only be answered from outside its chat, where "always" is never
- *  offered. Pure. */
+ *  offered; an approval without a reach offers none either. Pure. */
 export function keysFor(n: NeedItem, always = true): string | null {
   if (n.verb === "Focus terminal") return "↵ focus terminal · L later";
   if (n.verb === "Open session") return "↵ open session · L later";
-  if (n.kind === "approval") return [n.verb === "Allow" ? "↵ once" : `↵ ${n.verb.toLowerCase()} · Y once`, always ? "⇧↵ always" : null, "⌫ deny", "L later"].filter(Boolean).join(" · ");
+  if (n.kind === "approval") return [n.verb === "Allow" ? "↵ once" : `↵ ${n.verb.toLowerCase()} · Y once`, always && hasReach(n) ? "⇧↵ always" : null, "⌫ deny", "L later"].filter(Boolean).join(" · ");
   if (n.kind === "question") return "↵ reply · Y yes · L later";
   if (n.kind === "proposal") return t("needs.proposal.keys");
   return "↵ " + n.verb.toLowerCase() + " · L later";

@@ -446,7 +446,8 @@
     "file_path": "/work/fx2/hello.txt",
     "content": "hi\n"
    },
-   "rule": "accept edits for this session"
+   "rule": "accept edits for this session",
+   "reach": "session"
   },
   {
    "t": "diff",

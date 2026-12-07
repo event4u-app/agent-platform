@@ -230,7 +230,7 @@ unless the table says null.
 | `tool.finished` | `id`, `ok`, `summary` | |
 | `diff` | `toolId`, `path`, `added`, `removed`, `hunks` | Each hunk: `oldStart`, `newStart`, `lines` (each starting with " ", "+" or "-") |
 | `plan` | `id`, `text` | |
-| `approval.requested` | `id`, `tool`, `summary`, `input`, `rule?`, `card?` | `rule`: what "Always allow" adds, in words. `card`: the harness's owner card; its shape belongs to the harness (4.1, 4.6) and is not versioned here. |
+| `approval.requested` | `id`, `tool`, `summary`, `input`, `rule?`, `reach?`, `card?` | `rule`: what "Always allow" adds, in words. `reach`: how far that "always" reaches — `session`, `project` (this project, this person), `shared-project` (the project's shared settings) or `user` (every project of this person) — read from the same source as `rule`: Claude's suggestion destinations (`session`/`cliArg` → `session`, `localSettings` → `project`, `projectSettings` → `shared-project`, `userSettings` → `user`; several: the widest), Codex `acceptForSession` → `session`. Absent when it cannot be read: an unknown Claude destination or suggestion shape, and every ACP request (ACP names no reach for `allow_always`). **No reach, no "always":** a client offers allow once and deny only, and the Claude bridge answers an `always` on such a request once. `card`: the harness's owner card; its shape belongs to the harness (4.1, 4.6) and is not versioned here. |
 | `approval.card` | `id`, `card` | Live only: the card of an open request changed |
 | `approval.resolved` | `id`, `decision` (`allow`\|`deny`) | |
 | `question.requested` | `id`, `toolId?`, `questions` | Each question: `question`, `options` (strings), `multiSelect?` |
@@ -238,11 +238,11 @@ unless the table says null.
 | `subagent.started` | `id`, `type`, `description` | |
 | `subagent.finished` | `id`, `ok`, `agentId?` | |
 | `limits` | `status`, `resetsAt` (ISO or null) | |
-| `turn.end` | `ok`, `durationMs` (or null), `costUsd` (or null) | |
-| `usage` | `id`, `input`, `output`, `cacheRead`, `cacheWrite` | Once per assistant message |
+| `turn.end` | `ok`, `durationMs` (or null), `costUsd` (or null) | `costUsd`: only what the host states — Claude's `total_cost_usd`; an ACP agent's `usage_update.cost` sent during the turn when its currency is USD (ACP: the session's cost so far). Null otherwise; never estimated, never converted. |
+| `usage` | `id`, `input`, `output`, `cacheRead`, `cacheWrite` | Claude: once per assistant message. ACP: once per turn, from the prompt response's `usage` (`id`: the turn's), only when the agent reports `inputTokens` and `outputTokens`. |
 | `error` | `message` | An error the agent reported inside the conversation |
 | `notice` | `id`, `kind` (`task`\|`compacted`), `text` | A line the agent's program adds in the user role |
-| `unknown` | `kind` | E.g. `unparsable`, `codex-request:<method>` |
+| `unknown` | `kind` | E.g. `unparsable`, `codex-request:<method>`, `acp:<sessionUpdate>`. The ACP bridge counts its `acp:*` and `acp-request:*` kinds per agent (`<root>/acp-unknown.json`, counts only); `agent-nexus doctor` lists them. |
 
 ### Input provenance
 
@@ -317,6 +317,7 @@ there is no machine code. The situations:
 | Approve, deny or answer an id that is not open | `no open approval <id>`, `no open question <id>` | goes on |
 | A mode outside the four | `permission mode <m> is not offered in the client` | goes on |
 | A command the agent does not offer | `Claude has no review command here…`, `<cmd> is not offered for ACP agents…` | goes on |
+| An ACP `approve` with `always` where the agent offered no `allow_always` | `the agent offered no allow_always option for this request — allow once or deny it`; the approval stays open | goes on |
 | An attachment refused | the attachment's own sentence | goes on |
 | An agent-side failure (Codex or ACP JSON-RPC error) | the agent's message | goes on |
 

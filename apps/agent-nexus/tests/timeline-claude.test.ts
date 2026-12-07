@@ -169,6 +169,26 @@ test("an approval names the rule \"Always allow\" would add, from Claude's own s
   assert.equal(ask([]).rule, undefined);
 });
 
+test("an approval's reach is a field beside its rule, from the same suggestion; an unknown target or shape carries none (3.1)", () => {
+  const ask = (permission_suggestions?: unknown) =>
+    fromClaudeLine({ type: "control_request", request_id: "r", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "npx vitest run" }, ...(permission_suggestions ? { permission_suggestions } : {}) } }, claudeState())[0] as Extract<AsEvent, { t: "approval.requested" }>;
+  const rule = (destination: string) => [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "npx vitest:*" }], behavior: "allow", destination }];
+  assert.equal(ask(rule("session")).reach, "session");
+  assert.equal(ask(rule("cliArg")).reach, "session");
+  assert.equal(ask(rule("localSettings")).reach, "project");
+  assert.equal(ask(rule("projectSettings")).reach, "shared-project");
+  assert.equal(ask(rule("userSettings")).reach, "user");
+  assert.equal(ask([...rule("session"), ...rule("userSettings")]).reach, "user", "the widest reach of all suggestions");
+  assert.equal(ask([{ type: "setMode", mode: "acceptEdits", destination: "session" }]).reach, "session");
+  const unknownTarget = ask(rule("somewhereNew"));
+  assert.equal(unknownTarget.reach, undefined, "an unknown Claude target carries no reach");
+  assert.ok(!("reach" in unknownTarget));
+  assert.equal(ask([{ type: "brandNewShape", destination: "session" }]).reach, undefined, "an unknown shape carries no reach");
+  assert.equal(ask([...rule("session"), { type: "brandNewShape", destination: "session" }]).reach, undefined, "one unknown part: the whole reach is unread");
+  assert.equal(ask().reach, undefined);
+  assert.equal(ask([]).reach, undefined);
+});
+
 test("an assistant message's usage is told once, though the transcript repeats it on every block's line", () => {
   const st = claudeState();
   const line = (block: unknown) => ({ type: "assistant", uuid: `u${Math.random()}`, message: { id: "msg_1", content: [block], usage: { input_tokens: 3, output_tokens: 120, cache_read_input_tokens: 9000, cache_creation_input_tokens: 400 } } });

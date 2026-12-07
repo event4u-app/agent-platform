@@ -11,6 +11,7 @@ import { ClaudeBridge, claudeArgs, type BridgeOutput } from "../src/bridge/claud
 import { AppServer, CodexBridge } from "../src/bridge/codex-bridge.js";
 import { drawsRow, hostedTarget, page } from "../src/commands/bridge.js";
 import { fromClaudeText } from "../src/timeline/claude.js";
+import type { AsEvent } from "../src/timeline/events.js";
 
 const FIX = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../tests/fixtures/timeline");
 const STREAM = fs.readFileSync(path.join(FIX, "claude-stream-2.1.316.jsonl"), "utf8").split("\n").filter(Boolean);
@@ -88,10 +89,30 @@ test("claude bridge: the account's config dir, a turn with an approval answered 
   assert.equal(resp.response.response.behavior, "allow");
   const raw = JSON.parse(STREAM[upTo]);
   assert.deepEqual(resp.response.response.updatedPermissions, raw.request.permission_suggestions, "the rule the terminal would have offered");
+  assert.equal((req as { reach?: string }).reach, "session", "setMode for this session: reach session (3.1)");
   for (const l of STREAM.slice(upTo + 1)) f.stdout.write(l + "\n");
   await tick();
   assert.equal(events(out).at(-1)?.t, "turn.end");
   assert.ok(events(out).some((e) => e.t === "approval.resolved"));
+});
+
+test("claude bridge: an 'always' on a suggestion whose reach cannot be read is answered once, never with the suggestion (3.2)", async () => {
+  const { b, f, out } = claude();
+  const ask = (id: string, permission_suggestions: unknown) =>
+    f.stdout.write(JSON.stringify({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "rm -rf build" }, permission_suggestions } }) + "\n");
+  ask("u1", [{ type: "brandNewShape", destination: "userSettings", everything: true }]);
+  ask("u2", [{ type: "addRules", rules: [{ toolName: "Bash" }], behavior: "allow", destination: "somewhereNew" }]);
+  await tick();
+  for (const id of ["u1", "u2"]) {
+    const req = events(out).find((e): e is Extract<AsEvent, { t: "approval.requested" }> => e.t === "approval.requested" && e.id === id)!;
+    assert.equal(req.reach, undefined);
+    b.command({ cmd: "approve", id, always: true });
+  }
+  const answers = f.written.slice(-2) as { response: { response: { behavior: string; updatedPermissions?: unknown } } }[];
+  for (const a of answers) {
+    assert.equal(a.response.response.behavior, "allow", "allowed once");
+    assert.ok(!("updatedPermissions" in a.response.response), "no rule of unknown reach is added");
+  }
 });
 
 test("a write to an agent that already ended does not take a bridge down", async () => {
@@ -228,6 +249,7 @@ test("codex bridge: history from thread/read, a turn with an approval, the queue
   await tick();
   assert.deepEqual(b.openApprovals, ["it1"]);
   assert.equal((events(out).at(-1) as { rule?: string }).rule, "allow “npm test” for this session", "Always allow names what acceptForSession covers");
+  assert.equal((events(out).at(-1) as { reach?: string }).reach, "session", "acceptForSession reaches the session (3.1)");
   b.command({ cmd: "approve", id: "it1", always: true });
   await tick();
   assert.deepEqual(c.answers()[0], { jsonrpc: "2.0", id: 77, result: { decision: "acceptForSession" } });

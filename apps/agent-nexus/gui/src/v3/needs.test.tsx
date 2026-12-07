@@ -4,6 +4,8 @@ import { NeedsZone, keysFor, nextFocus, type NeedItem } from "./needs.js";
 
 afterEach(cleanup);
 const item = (id: string, kind: NeedItem["kind"], over: Partial<NeedItem> = {}): NeedItem => ({ id, kind, subject: id, who: `who-${id}`, what: kind, verb: "Allow", since: "2026-11-02T10:00:00Z", version: "1", ...over });
+/** An approval whose "always" has a reach (3.1): only such an item offers ⇧↵. */
+const reached = { card: { reach: "project" } as NeedItem["card"] };
 
 describe("Needs-you zone (spec §5.1)", () => {
   it("hidden when nothing waits", () => {
@@ -39,17 +41,25 @@ describe("Needs-you zone (spec §5.1)", () => {
   });
 
   it("keys per kind, and where AS cannot answer the keys say so (D-approve)", () => {
-    expect(keysFor(item("a", "approval"))).toBe("↵ once · ⇧↵ always · ⌫ deny · L later");
+    expect(keysFor(item("a", "approval", reached))).toBe("↵ once · ⇧↵ always · ⌫ deny · L later");
     expect(keysFor(item("a", "question", { verb: "Reply" }))).toBe("↵ reply · Y yes · L later");
     expect(keysFor(item("a", "approval", { verb: "Focus terminal" }))).toBe("↵ focus terminal · L later");
   });
 
   it("a chat's approval lists Y once; 'always' only where it can be answered", () => {
-    const chat = item("a", "approval", { verb: "Open chat" });
+    const chat = item("a", "approval", { verb: "Open chat", ...reached });
     expect(keysFor(chat)).toBe("↵ open chat · Y once · ⇧↵ always · ⌫ deny · L later");
     expect(keysFor(chat, false)).toBe("↵ open chat · Y once · ⌫ deny · L later");
     expect(keysFor(item("a", "approval"), false)).toBe("↵ once · ⌫ deny · L later");
     expect(keysFor(item("a", "approval", { verb: "Focus terminal" }), false)).toBe("↵ focus terminal · L later");
+  });
+
+  it("an approval without a reach offers no 'always', wherever it is answered (3.2)", () => {
+    expect(keysFor(item("a", "approval"))).toBe("↵ once · ⌫ deny · L later");
+    expect(keysFor(item("a", "approval", { verb: "Open chat" }))).toBe("↵ open chat · Y once · ⌫ deny · L later");
+    expect(keysFor(item("a", "approval", { verb: "Open chat", card: { reach: null } as NeedItem["card"] }))).toBe("↵ open chat · Y once · ⌫ deny · L later");
+    render(<NeedsZone items={[item("a", "approval", { verb: "Open chat" })]} away={null} focusedId="a" always={() => true} onVerb={vi.fn()} onMore={vi.fn()} onAway={vi.fn()} />);
+    expect(screen.getByText("↵ open chat · Y once · ⌫ deny · L later")).toBeTruthy();
   });
 
   it("a focused row shows the keys its 'always' predicate allows", () => {

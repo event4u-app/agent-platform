@@ -36,6 +36,9 @@ describe("⌘K palette (spec §7.1)", () => {
   });
 });
 
+/** A full owner card whose "always" reaches the session (3.1): only such an approval offers ⇧↵. */
+const SESSION_CARD = { tool: "Bash", summary: "ls", verbs: ["read"], class: "A" as const, target: { class: "local" as const, source: "none" }, loss: null, lossState: "none" as const, undoable: "yes" as const, quote: null, doubt: [], reach: "session" as const, shadow: "allow" };
+
 describe("⌃Tab switcher, peek card, inbox (spec §7.2–§7.4)", () => {
   it("the current pick has the Marker; a waiting session says so", () => {
     render(
@@ -71,7 +74,7 @@ describe("⌃Tab switcher, peek card, inbox (spec §7.2–§7.4)", () => {
         onVerb={vi.fn()}
         onAllLater={onAllLater}
         always={(n) => n.subject === "s"}
-        items={[{ id: "1", kind: "approval", subject: "s", who: "Theme system", what: "wants to run", verb: "Allow", since: "", version: "1" }]}
+        items={[{ id: "1", kind: "approval", subject: "s", who: "Theme system", what: "wants to run", verb: "Allow", since: "", version: "1", card: SESSION_CARD }]}
         history={[{ id: "h", who: "Checkout flow", what: "asked you", doneAt: new Date(NOW - 20 * 60_000).toISOString() }]}
       />,
     );
@@ -91,7 +94,7 @@ describe("⌃Tab switcher, peek card, inbox (spec §7.2–§7.4)", () => {
   });
 
   it("the inbox offers ⇧↵ always only for a chat this window runs", () => {
-    const item = (id: string, subject: string) => ({ id, kind: "approval" as const, subject, who: id, what: "wants to run", verb: "Allow", since: "", version: id });
+    const item = (id: string, subject: string) => ({ id, kind: "approval" as const, subject, who: id, what: "wants to run", verb: "Allow", since: "", version: id, card: SESSION_CARD });
     const { rerender } = render(<InboxPopover nowMs={NOW} focusedId="b" onVerb={vi.fn()} onAllLater={vi.fn()} always={(n) => n.subject === "here"} items={[item("a", "here"), item("b", "elsewhere")]} history={[]} />);
     expect(screen.getByText("↵ once · ⌫ deny · L later")).toBeTruthy();
     expect(screen.queryByText(/⇧↵ always/)).toBeNull();

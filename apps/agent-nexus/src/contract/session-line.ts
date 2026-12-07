@@ -16,6 +16,9 @@ export const SESSION_CONTRACT_VERSION = 1;
 
 export const INPUT_MODES_V1 = ["typed", "voice", "remote", "mcp"] as const;
 
+/** How far an "always" answer reaches (`approval.requested.reach`), narrowest first. */
+export const REACHES_V1 = ["session", "project", "shared-project", "user"] as const;
+
 export interface SessionTurnInput {
   mode: (typeof INPUT_MODES_V1)[number];
   seen: boolean;
@@ -36,7 +39,7 @@ export type SessionEvent =
   | { t: "tool.finished"; id: string; ok: boolean; summary: string }
   | { t: "diff"; toolId: string; path: string; added: number; removed: number; hunks: SessionDiffHunk[] }
   | { t: "plan"; id: string; text: string }
-  | { t: "approval.requested"; id: string; tool: string; summary: string; input: Record<string, unknown>; rule?: string; card?: object }
+  | { t: "approval.requested"; id: string; tool: string; summary: string; input: Record<string, unknown>; rule?: string; reach?: (typeof REACHES_V1)[number]; card?: object }
   | { t: "approval.card"; id: string; card: object }
   | { t: "approval.resolved"; id: string; decision: "allow" | "deny" }
   | { t: "question.requested"; id: string; toolId?: string; questions: { question: string; options: string[]; multiSelect?: boolean }[] }
@@ -128,7 +131,7 @@ const EVENTS: Record<SessionEvent["t"], Record<string, Check>> = {
   "tool.finished": { id: str, ok: bool, summary: str },
   diff: { toolId: str, path: str, added: count, removed: count, hunks: listOf(hunk) },
   plan: { id: str, text: str },
-  "approval.requested": { id: str, tool: str, summary: str, input: object, "rule?": str, "card?": object },
+  "approval.requested": { id: str, tool: str, summary: str, input: object, "rule?": str, "reach?": oneOf(...REACHES_V1), "card?": object },
   "approval.card": { id: str, card: object },
   "approval.resolved": { id: str, decision: oneOf("allow", "deny") },
   "question.requested": { id: str, "toolId?": str, questions: listOf(question) },

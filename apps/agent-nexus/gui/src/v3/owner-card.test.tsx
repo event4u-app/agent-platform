@@ -72,7 +72,7 @@ describe("owner card (harness 4.6)", () => {
     expect(c.getByText("Not computed")).toBeTruthy();
     expect(c.getByText("No sentence of yours asks for this")).toBeTruthy();
     expect(c.getByText("The target is production")).toBeTruthy();
-    expect(c.getByText("Always is not offered with a known reach")).toBeTruthy();
+    expect(c.getByText("Always is not offered without a known reach")).toBeTruthy();
   });
 
   it("a read: nothing lost, undoable, no doubt row", () => {

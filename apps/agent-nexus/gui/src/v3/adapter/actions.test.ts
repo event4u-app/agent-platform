@@ -602,12 +602,24 @@ describe("dispatchV3", () => {
     const approve = vi.fn();
     const deny = vi.fn();
     const chatOf = (k: string) => (k === "claude/work/h" ? { setModel: vi.fn(), approve, deny } : null);
-    const item = need({ verb: "Open chat", subject: "claude/work/h", version: "toolu_7" });
+    const item = need({ verb: "Open chat", subject: "claude/work/h", version: "toolu_7", card: { reach: "project" } as never });
     dispatchV3({ type: "need-answer", item, decision: "allow" }, { ...d, chatOf });
     dispatchV3({ type: "need-answer", item, decision: "always" }, { ...d, chatOf });
     dispatchV3({ type: "need-answer", item, decision: "deny" }, { ...d, chatOf });
     expect(approve.mock.calls).toEqual([["toolu_7", false], ["toolu_7", true]]);
     expect(deny).toHaveBeenCalledWith("toolu_7");
+    expect(d.ipc.needsAnswer).not.toHaveBeenCalled();
+  });
+
+  it("an 'always' on an approval without a reach is answered nowhere, not even in this window's chat (3.2)", () => {
+    const d = deps();
+    const approve = vi.fn();
+    const chatOf = () => ({ setModel: vi.fn(), approve, deny: vi.fn() });
+    for (const card of [undefined, { reach: null }]) {
+      const item = need({ verb: "Open chat", subject: "claude/work/h", version: "toolu_8", ...(card ? { card: card as never } : {}) });
+      dispatchV3({ type: "need-answer", item, decision: "always" }, { ...d, chatOf });
+    }
+    expect(approve).not.toHaveBeenCalled();
     expect(d.ipc.needsAnswer).not.toHaveBeenCalled();
   });
 

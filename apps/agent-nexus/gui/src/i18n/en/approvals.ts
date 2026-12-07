@@ -12,6 +12,7 @@ export const approvals = {
   "approvals.alwaysTitle": "Adds this rule, as the terminal prompt would: {rule}",
   "approvals.deny": "Deny",
   "approvals.sameRule": "Same rule as the terminal prompt · never bypassed",
+  "approvals.noReach": "No “always” here: how far it would reach cannot be read.",
   // chat.tsx — a message that did not come from this window's keyboard
   "approvals.input.voice": "Spoken",
   "approvals.input.remote": "Sent from outside this window",
@@ -94,5 +95,5 @@ export const approvals = {
   "approvals.reach.project": "Always would allow it in this project",
   "approvals.reach.shared-project": "Always would allow it in this project's shared settings, for everyone in it",
   "approvals.reach.user": "Always would allow it for all your projects",
-  "approvals.reach.none": "Always is not offered with a known reach",
+  "approvals.reach.none": "Always is not offered without a known reach",
 } as const;

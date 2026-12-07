@@ -9,6 +9,9 @@ import { cn } from "../lib/utils.js";
 import { t, tp, type TKey } from "../i18n/index.js";
 
 /** Mirrors `OwnerCard` in `src/approvals.ts` (the CLI owns the model; the GUI reads it). */
+/** How far an "always" answer reaches (road-to-parts-that-say-what-they-can-do 3.1), narrowest first; the CLI's `REACHES`. */
+export type Reach = "session" | "project" | "shared-project" | "user";
+
 export interface OwnerCard {
   tool: string;
   summary: string;
@@ -20,8 +23,8 @@ export interface OwnerCard {
   undoable: "yes" | "no" | "unknown";
   quote: { text: string; found: boolean; reason?: string; mode?: "typed" | "voice" | "remote" | "mcp" } | null;
   doubt: string[];
-  /** A minimal local reach until road-to-parts-that-say-what-they-can-do 3.1 types it. */
-  reach: "session" | "project" | "shared-project" | "user" | null;
+  /** How far "always" reaches; null: none is offered, or it cannot be read. */
+  reach: Reach | null;
   /** What the gate would say; recorded only, never shown (4.1 decides nothing). */
   shadow: string;
 }
