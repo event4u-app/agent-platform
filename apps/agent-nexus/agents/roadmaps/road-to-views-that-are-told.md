@@ -97,11 +97,21 @@ How many CLI processes an idle minute costs is measured nowhere; 0.1 measures it
       verify: 0.3's idle minute starts zero processes.
       done: `NX:tests/timeline-rev.test.ts` ("codex --if-rev: … an idle minute starts zero processes, a change
       starts one").
-- [ ] **1.3 (only if GA1 fails) Parse what was appended:** mapper state and byte
+- [x] **1.3 (only if GA1 fails) Parse what was appended:** mapper state and byte
       offset per transcript in the engine's memory, never on disk.
       verify: property test: incremental equals full parse at every split point.
       reopened: GA1 fails on the CI runners (0.2). 1.1 already spares an unchanged session; this step is for a
       session that grows while it is shown.
+      done: `NX:src/timeline/claude-incremental.ts` (lines cut at byte 0x0A, the same `takeClaudeLine` a whole read
+      uses); `NX:tests/timeline-incremental.test.ts` (7 tests): the fixture at EVERY byte split point (33,396), 300
+      random three-piece cuts, one byte at a time, and synthetic cases (unparsable line, a cut inside a 4-byte UTF-8
+      character, a tool result arriving later, CRLF, no final newline, invalid UTF-8 and a BOM) at every byte. Engine
+      op `timeline` (`NX:src/engine/timelines.ts`: memory only, 8 transcripts / 192 MB, LRU; restarts on shrink, new
+      inode or changed edge bytes); `timeline --json` asks it first and falls back on no engine, `unknown_op` or
+      another build's reader (`rejected`), byte-identical (`NX:tests/engine-timeline.test.ts`, 9 tests). ADR-006
+      Amendment 3. Local (macOS arm64, node 26), one turn (21 KB) appended to 20 MB and read again, 30 runs:
+      incremental p50 1.7 / p95 2.2 ms, whole read p50 66.6 / p95 70.5 ms; CI prints the same series in
+      "Measure one history read".
 
 ## Phase 2 — The engine tells
 
