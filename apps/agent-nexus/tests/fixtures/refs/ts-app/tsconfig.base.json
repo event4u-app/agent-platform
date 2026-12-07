@@ -1,0 +1,7 @@
+{
+  "compilerOptions": {
+    /* the base sets baseUrl */
+    "baseUrl": ".",
+    "strict": true
+  }
+}

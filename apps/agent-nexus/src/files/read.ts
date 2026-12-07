@@ -183,7 +183,7 @@ const NOFOLLOW = (fs.constants as Record<string, number>).O_NOFOLLOW ?? 0;
  * opened without following a link and bounded by the size read from the open file,
  * so a file that grows meanwhile is still read only up to `n`.
  */
-export function openRead(real: string, n: number): { buf: Buffer; size: number; nlink: number; mtimeMs: number } {
+export function openRead(real: string, n: number): { buf: Buffer; size: number; nlink: number; mtimeMs: number; dev: number; ino: number } {
   let fd: number;
   try {
     fd = fs.openSync(real, fs.constants.O_RDONLY | NOFOLLOW);
@@ -202,7 +202,7 @@ export function openRead(real: string, n: number): { buf: Buffer; size: number; 
       if (k === 0) break;
       got += k;
     }
-    return { buf: buf.subarray(0, got), size: st.size, nlink: st.nlink, mtimeMs: st.mtimeMs };
+    return { buf: buf.subarray(0, got), size: st.size, nlink: st.nlink, mtimeMs: st.mtimeMs, dev: st.dev, ino: st.ino };
   } finally {
     fs.closeSync(fd);
   }

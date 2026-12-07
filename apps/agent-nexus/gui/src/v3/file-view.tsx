@@ -39,14 +39,17 @@ export interface FileViewProps {
   targets: OpenTarget[];
   defaultTarget: string | null;
   on: { open: (target: ipc.FileOpenTarget) => void; copy: (text: string) => void };
+  /** 1-based line to scroll to and mark (a reference opened it); `seq` makes a second open of the same line scroll again. */
+  line?: number;
+  seq?: number;
 }
 
 type State = { kind: "loading" } | { kind: "error"; message: string } | { kind: "file"; r: ipc.FileReadJson; image: string | null };
 
-export function FileView({ root, path, read, targets, defaultTarget, on }: FileViewProps) {
+export function FileView({ root, path, read, targets, defaultTarget, on, line, seq }: FileViewProps) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [full, setFull] = useState(false);
-  const [source, setSource] = useState(false);
+  const [source, setSource] = useState(line != null);
   const [menu, setMenu] = useState(false);
   const kind = viewKind(path);
   const load = useCallback(async () => {
@@ -60,6 +63,14 @@ export function FileView({ root, path, read, targets, defaultTarget, on }: FileV
     }
   }, [read, root, path, kind, full]);
   useEffect(() => void load(), [load]);
+
+  useEffect(() => {
+    if (line != null) setSource(true);
+  }, [line, seq]);
+  useEffect(() => {
+    if (line == null || state.kind !== "file") return;
+    document.querySelector<HTMLElement>("[data-line-mark]")?.scrollIntoView?.({ block: "center" });
+  }, [line, seq, state]);
 
   const editors = targets.filter((g) => g.installed && g.kind === "editor");
   const def = editors.find((g) => g.target === defaultTarget) ?? editors[0] ?? null;
@@ -89,7 +100,13 @@ export function FileView({ root, path, read, targets, defaultTarget, on }: FileV
           </div>
         ) : (
           <pre data-file-text="" className="whitespace-pre-wrap break-words px-4 py-3 font-ac-mono text-[12px] leading-[1.55] text-ac-text">
-            {r.content}
+            {line == null
+              ? r.content
+              : r.content.split(/\r?\n/).map((text, i) => (
+                  <span key={i} data-line={i + 1} data-line-mark={i + 1 === line ? "" : undefined} className={cn("block min-h-[1.55em]", i + 1 === line && "bg-ac-warn-tint")}>
+                    {text}
+                  </span>
+                ))}
           </pre>
         )}
       </div>

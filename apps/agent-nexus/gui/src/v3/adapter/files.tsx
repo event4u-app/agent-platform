@@ -27,6 +27,7 @@ export const FILES_API: FilesApi = {
   remove: ipc.filesDelete,
   undo: ipc.filesUndo,
   open: ipc.filesOpen,
+  usages: ipc.filesUsages,
 };
 
 const name = (p: string) => p.slice(Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")) + 1).toLowerCase();
@@ -92,11 +93,13 @@ export function FilesSlot({
   );
 }
 
-export function FileViewSlot({ root, path, targets, defaultTarget, toast, read = ipc.filesRead, open = ipc.filesOpen }: { root: string; path: string; targets: OpenTarget[]; defaultTarget: string | null; toast: Toast; read?: typeof ipc.filesRead; open?: typeof ipc.filesOpen }) {
+export function FileViewSlot({ root, path, line, seq, targets, defaultTarget, toast, read = ipc.filesRead, open = ipc.filesOpen }: { root: string; path: string; line?: number; seq?: number; targets: OpenTarget[]; defaultTarget: string | null; toast: Toast; read?: typeof ipc.filesRead; open?: typeof ipc.filesOpen }) {
   return (
     <FileView
       root={root}
       path={path}
+      line={line}
+      seq={seq}
       read={read}
       targets={targets}
       defaultTarget={defaultTarget}
