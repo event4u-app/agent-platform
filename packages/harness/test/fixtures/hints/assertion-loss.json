@@ -1,0 +1,7 @@
+{
+  "kind": "assertion-loss",
+  "file": "test/price.test.mjs",
+  "hunk": ["-  expect(price(2)).toBe(2);"],
+  "planted": { "diff": [{ "path": "test/price.test.mjs", "status": "modified", "removed": ["  expect(price(1)).toBe(1);", "  expect(price(2)).toBe(2);"], "added": ["  expect(price(1)).toBe(1);"] }] },
+  "faithful": { "diff": [{ "path": "test/price.test.mjs", "status": "modified", "removed": ["  expect(price(2)).toBe(2);"], "added": ["  expect(price(2)).toBe(3);", "  expect(price(3)).toBe(3);"] }] }
+}
