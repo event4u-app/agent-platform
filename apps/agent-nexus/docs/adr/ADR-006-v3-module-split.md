@@ -109,6 +109,33 @@ read missed GA1 (p95 205–323 ms on the Windows and macOS CI runners).
   case, and when no engine answers within 4 s, `timeline --json` reads the file
   itself — the printed bytes are the same either way (`tests/engine-timeline.test.ts`).
 
+## Amendment 4 — `hello` says what the engine can do (2026-12-07)
+
+`road-to-parts-that-say-what-they-can-do` 1.2 (D2: capabilities, `protocol` stays).
+An app and a CLI update on different days, and a CLI meets an engine left running
+from an older build; the protocol integer never changed when `watch` and
+`timeline` arrived, so nothing could tell such an engine apart
+(`agents/evidence/parts-phase1-probe.md`).
+
+- **Answer:** `hello` returns `capabilities` beside `protocol`: a flat map from
+  contract to its version, listing only what this engine serves
+  (`CAPABILITIES` in `src/protocol/messages.ts`: `ingest`, `hook`, `sessions`,
+  `children`, `watch`, `timeline`, each at 1). An engine without a hook root
+  leaves out `hook`; without a hub `watch`; without a timeline cache `timeline`.
+- **Clients compare exactly** (`supports`): the version they speak is supported,
+  any other number or a missing key is `unsupported`, and the op is not sent. No
+  map (an engine from before this amendment) is `unknown`: the client sends the
+  op and reads `unknown_op` as unsupported. A higher `protocol` or a key the
+  client does not know is never a reason to refuse.
+- **A changed shape raises that contract's number**, not `protocol`; a new op is
+  a new key. The ops, keys and watch topics are pinned in one catalog test
+  (`tests/protocol-catalog.test.ts`).
+- **An unknown op is answered with the asker's `id`** when the line carries one.
+  Engines before this amendment answer it with `id: null`; `watchEngine` reads
+  that as `unsupported` too, instead of waiting out its timeout.
+- `engine status --json` carries the map (`null` from an older engine), and the
+  text names what the running engine cannot do.
+
 ## Consequences
 
 - The GUI stops parsing human output and stops polling for state the engine can

@@ -9,7 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { OPS, parseRequest } from "../src/protocol/messages.js";
+import { parseRequest } from "../src/protocol/messages.js";
 import { startEngineServer, timelineParams } from "../src/engine/server.js";
 import { callEngine } from "../src/engine/client.js";
 import { TimelineCache } from "../src/engine/timelines.js";
@@ -41,8 +41,7 @@ const revOf = (file: string) => {
   return `${st.size}-${st.mtimeNs}`;
 };
 
-test("timeline is the seventh op; an engine without the cache answers unknown_op", async () => {
-  assert.deepEqual([...OPS], ["hello", "ingest", "hook", "sessions", "children", "watch", "timeline"]);
+test("timeline parses as an op (the list is pinned in tests/protocol-catalog.test.ts); an engine without the cache answers unknown_op", async () => {
   assert.equal(parseRequest('{"id":1,"op":"timeline","params":{"file":"/x.jsonl"}}').op, "timeline");
   const d = dir();
   const server = await startEngineServer(sockIn(d), () => null);

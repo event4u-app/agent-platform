@@ -8,7 +8,7 @@
  */
 
 import { helloEngine, watchEngine } from "../engine/client.js";
-import { WATCH_TOPICS, engineAddress, type WatchTopic } from "../protocol/messages.js";
+import { CAPABILITIES, WATCH_TOPICS, engineAddress, parseCapabilities, supports, type Capabilities, type Capability, type WatchTopic } from "../protocol/messages.js";
 import { die, ROOT } from "../profiles.js";
 import { guardInstall } from "../other-product.js";
 import { serviceCli, serviceInstall, serviceRestart, serviceTarget } from "../service.js";
@@ -20,6 +20,8 @@ export interface EngineStatus {
   protocol?: number;
   pid?: number;
   driver?: string;
+  /** What the running engine says it can do; null from an engine that predates the map. */
+  capabilities?: Capabilities | null;
   reason?: string;
   /** Hosted sessions still running in tmux, engine or not. */
   hostedRunning: number;
@@ -43,7 +45,7 @@ export async function engineStatus(timeoutMs = 800, retryMs = 3000): Promise<Eng
   const hostedRunning = TmuxHost.available() ? new TmuxHost(ROOT).list().filter((s) => s.alive).length : 0;
   try {
     const h = (await helloEngine(address, timeoutMs, retryMs)) as { protocol: number; pid: number; driver: string };
-    return { running: true, address, protocol: h.protocol, pid: h.pid, driver: h.driver, hostedRunning, service };
+    return { running: true, address, protocol: h.protocol, pid: h.pid, driver: h.driver, capabilities: parseCapabilities(h), hostedRunning, service };
   } catch (err: any) {
     return { running: false, address, reason: downReason(service, String(err?.message ?? err), serviceCli()), hostedRunning, service };
   }
@@ -85,8 +87,15 @@ export async function cmdEngine(sub: string | undefined, flags: Record<string, s
     return;
   }
   console.log(s.running
-    ? `Engine running (pid ${s.pid}, protocol ${s.protocol}, ${s.driver}).`
+    ? `Engine running (pid ${s.pid}, protocol ${s.protocol}, ${s.driver}).${capabilityNote(s.capabilities)}`
     : `Engine stopped: ${s.reason}.${s.hostedRunning ? ` ${s.hostedRunning} hosted session(s) keep running in tmux.` : ""} ${s.service === "other-cli" ? "Move the service here with" : "Start it with"}: agent-nexus engine restart`);
+}
+
+/** What `engine status` adds when the engine cannot do all this CLI expects: empty when it can. Pure. */
+export function capabilityNote(caps: Capabilities | null | undefined): string {
+  if (!caps) return " An older engine that does not say what it can do; restart it to run this one: agent-nexus engine restart.";
+  const missing = (Object.keys(CAPABILITIES) as Capability[]).filter((k) => supports(caps, k) !== "supported");
+  return missing.length ? ` This engine cannot: ${missing.join(", ")}.` : "";
 }
 
 /** Polls with single asks: the loop is its own retry, and a long second ask
