@@ -189,7 +189,7 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.distribution.accountsAndPools": "Konten und Pools",
   "settings.distribution.accountsAndPoolsDetail":
     "Tags beschreiben ein Konto (Work, Personal, Other). Pools legen fest, welche Konten ein Projekt nutzen darf; ein Konto kann in mehreren Pools sein. Pools addieren nie Anbieter-Limits.",
-  "settings.distribution.projectsAndPools": "Projekte & Pools",
+  "settings.distribution.projectsAndPools": "Ordner-Regeln & Pools",
   "settings.distribution.suggested": "Vorgeschlagen",
   "settings.distribution.createFromTag": "Pool „{tag}“ aus deinen {tag}-Konten erstellen",
   "settings.distribution.onlySuggestion": "Nur ein Vorschlag – nichts ändert sich, bis du ihn erstellst.",

@@ -66,6 +66,9 @@ import { commandPlan, terminalName } from "../terminals.js";
 import { openSettingsFile, readOpenSettings, realEnv } from "../open-in.js";
 import { routedStart } from "./routing.js";
 import { runLaunch, transcriptOf } from "./launches.js";
+import { REACH_ENV } from "../launches.js";
+import { resolveStart, startReach } from "../project-resolve.js";
+import { readProjects, ProjectError, type Project } from "../projects.js";
 import {
   CLAUDE_HOME,
   CLAUDE_JSON,
@@ -648,8 +651,24 @@ export function cmdRun(
   name: string | undefined,
   passthrough: string[],
   cwd?: string,
-  own: { tmux?: boolean; force?: boolean; worktree?: boolean; noWorktree?: boolean; newWindow?: boolean; base?: TreeBase; treeName?: string; continuation?: boolean } & StartChoice = {},
+  own: { tmux?: boolean; force?: boolean; worktree?: boolean; noWorktree?: boolean; newWindow?: boolean; base?: TreeBase; treeName?: string; continuation?: boolean; project?: string; repo?: string } & StartChoice = {},
 ): void {
+  // A reach handed down from an outer start never belongs to this one: `run` resolves its own.
+  delete process.env[REACH_ENV];
+  // Projects (2.2): a fresh start resolves through the one resolution; a resume or handoff continues where it ran.
+  let inProject: Project | null = null;
+  const fresh = own.continuation !== true && freshStart(providerId, passthrough);
+  if (own.project !== undefined || own.repo !== undefined || fresh) {
+    if (!fresh) die("a resume or handoff continues where its session ran, in its project; --project and --repo do not apply");
+    try {
+      const t = resolveStart({ ...(own.project !== undefined ? { project: own.project } : {}), ...(own.repo !== undefined ? { repo: own.repo } : {}), ...(cwd !== undefined ? { cwd } : {}) }, readProjects().projects);
+      cwd = t.cwd;
+      inProject = t.project;
+    } catch (e) {
+      if (e instanceof ProjectError) die(`${e.code}: ${e.message}`);
+      throw e;
+    }
+  }
   if (cwd !== undefined) {
     if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) die(`no such folder: ${cwd}`);
     process.chdir(cwd);
@@ -699,7 +718,7 @@ export function cmdRun(
     }
     const line = [
       selfCommand(),
-      ...["run", n, "--provider", providerId, "--cwd", process.cwd(), ...(own.model !== undefined ? ["--model", own.model] : []), ...(own.effort !== undefined ? ["--effort", own.effort] : []), ...(tree ? ["--worktree"] : placed.why === "not-git" ? [] : ["--no-worktree"]), ...(tree && own.base ? ["--base", own.base] : []), ...(tree && own.treeName !== undefined ? ["--name", own.treeName] : []), ...(wantTmux ? ["--tmux"] : []), ...(forced ? ["--force"] : []), ...(extra.length ? ["--", ...extra] : [])].map(shellQuote),
+      ...["run", n, "--provider", providerId, ...(inProject ? ["--project", inProject.id] : []), "--cwd", process.cwd(), ...(own.model !== undefined ? ["--model", own.model] : []), ...(own.effort !== undefined ? ["--effort", own.effort] : []), ...(tree ? ["--worktree"] : placed.why === "not-git" ? [] : ["--no-worktree"]), ...(tree && own.base ? ["--base", own.base] : []), ...(tree && own.treeName !== undefined ? ["--name", own.treeName] : []), ...(wantTmux ? ["--tmux"] : []), ...(forced ? ["--force"] : []), ...(extra.length ? ["--", ...extra] : [])].map(shellQuote),
     ].join(" ");
     const c = commandPlan(readOpenSettings(openSettingsFile(ROOT)).terminal, process.cwd(), line, realEnv);
     if (!c || spawnSync(c.plan.program, c.plan.args, { stdio: "ignore" }).status !== 0) die(`no terminal could be opened; run this in yours:\n  ${line}`);
@@ -718,7 +737,8 @@ export function cmdRun(
   }
 
   // An interactive Claude start is recorded (and gets its id from here); anything else runs untouched.
-  const rec = providerId === "claude" ? runLaunch(n, passthrough) : { args: passthrough, writer: null };
+  const reach = startReach({ project: inProject }, process.cwd());
+  const rec = providerId === "claude" ? runLaunch(n, passthrough, process.env, reach ?? undefined) : { args: passthrough, writer: null };
   passthrough = rec.args;
   if (wantTmux) {
     if (!tmuxAvailable()) {

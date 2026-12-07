@@ -88,7 +88,7 @@ describe("every 2.11 function in ≤ 2 clicks (spec §11)", () => {
     cleanup();
     const p = open();
     p.click(stripe("Accounts"));
-    p.click(screen.getByRole("radio", { name: "Projects & pools 2" }));
+    p.click(screen.getByRole("radio", { name: "Folder rules & pools 2" }));
     expect(screen.getByText("projects and pools view")).toBeTruthy();
     cleanup();
     const s = open();

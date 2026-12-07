@@ -51,6 +51,57 @@ export interface Project {
   archived: boolean;
   order: number;
   createdAt: string;
+  /** What the new-session dialog preselects (2.1), set only by an explicit `project set-default`. */
+  startDefaults?: StartDefaults;
+}
+
+export const START_TOOLS = ["claude", "codex", "antigravity"] as const;
+export type StartTool = (typeof START_TOOLS)[number];
+export const START_WHERE = ["terminal", "hosted"] as const;
+export type StartWhere = (typeof START_WHERE)[number];
+
+/** One tool's remembered start choice. No prompt text, no credential: names and switches only. */
+export interface ToolStart {
+  model?: string;
+  effort?: string;
+  account?: string;
+  /** Start in a worktree of its own (true) or in the folder (false); absent: the repository's worktree-default. */
+  tree?: boolean;
+}
+
+export interface StartDefaults {
+  /** The member the dialog preselects (a member's path). `run` and `host start` still land in the main one (J4). */
+  repo?: string;
+  tool?: StartTool;
+  where?: StartWhere;
+  tools?: Partial<Record<StartTool, ToolStart>>;
+}
+
+const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:@/+\[\]-]{0,119}$/;
+const EFFORT = /^[A-Za-z][A-Za-z0-9-]{0,31}$/;
+const ACCOUNT = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$/;
+
+function toolStartOf(v: unknown): ToolStart {
+  if (!isObj(v)) return {};
+  return {
+    ...(typeof v.model === "string" && MODEL.test(v.model) ? { model: v.model } : {}),
+    ...(typeof v.effort === "string" && EFFORT.test(v.effort) ? { effort: v.effort } : {}),
+    ...(typeof v.account === "string" && ACCOUNT.test(v.account) ? { account: v.account } : {}),
+    ...(typeof v.tree === "boolean" ? { tree: v.tree } : {}),
+  };
+}
+
+/** What this build reads of stored defaults; what it does not know stays in the file (keepUnknown). */
+function startDefaultsOf(v: unknown): StartDefaults | undefined {
+  if (!isObj(v)) return undefined;
+  const tools: Partial<Record<StartTool, ToolStart>> = {};
+  if (isObj(v.tools)) for (const t of START_TOOLS) if (isObj(v.tools[t])) tools[t] = toolStartOf(v.tools[t]);
+  return {
+    ...(typeof v.repo === "string" && v.repo ? { repo: v.repo } : {}),
+    ...(START_TOOLS.includes(v.tool as StartTool) ? { tool: v.tool as StartTool } : {}),
+    ...(START_WHERE.includes(v.where as StartWhere) ? { where: v.where as StartWhere } : {}),
+    ...(isObj(v.tools) ? { tools } : {}),
+  };
 }
 
 export type ProjectsRead =
@@ -73,7 +124,8 @@ export type ProjectErrorCode =
   | "bad-name"
   | "changed"
   | "ambiguous-project"
-  | "missing-main";
+  | "missing-main"
+  | "bad-value";
 
 export class ProjectError extends Error {
   constructor(readonly code: ProjectErrorCode, message: string) {
@@ -121,6 +173,7 @@ function projectOf(p: unknown): Project | null {
     archived: p.archived === true,
     order: typeof p.order === "number" && Number.isFinite(p.order) ? p.order : 0,
     createdAt: typeof p.createdAt === "string" ? p.createdAt : "",
+    ...(isObj(p.startDefaults) ? { startDefaults: startDefaultsOf(p.startDefaults)! } : {}),
   };
 }
 
@@ -384,7 +437,73 @@ export function removeMember(ref: string, dir: string, opts: WriteOpts = {}): Pr
     const m = memberAt(p, dir);
     if (m.main && p.members.length > 1) throw new ProjectError("main-member", `${m.path} is the main repository; make another member main first (project set-main)`);
     if (p.members.length === 1) throw new ProjectError("main-member", `${m.path} is the project's only member; remove the project instead`);
-    return { ...p, members: p.members.filter((x) => x.path !== m.path) };
+    return withoutDefaultRepo({ ...p, members: p.members.filter((x) => x.path !== m.path) }, m.path);
+  }, opts);
+}
+
+/** A default member that is no longer a member is no default. */
+function withoutDefaultRepo(p: Project, gone: string): Project {
+  if (p.startDefaults?.repo !== gone) return p;
+  const { repo: _, ...rest } = p.startDefaults;
+  return { ...p, startDefaults: rest };
+}
+
+export interface StartDefaultsPatch {
+  repo?: string;
+  tool?: StartTool;
+  where?: StartWhere;
+  model?: string;
+  effort?: string;
+  account?: string;
+  tree?: boolean;
+  /** Alone: remove every default; with `tool`: that tool's choices only. */
+  clear?: boolean;
+}
+
+function checked(re: RegExp, v: string, what: string): string {
+  if (!re.test(v)) throw new ProjectError("bad-value", `${JSON.stringify(v.slice(0, 40))} is not a ${what}`);
+  refuseSecrets("projects", v);
+  return v;
+}
+
+/** The explicit "set as default" (2.1): the only write of a project's start defaults. */
+export function setStartDefaults(ref: string, patch: StartDefaultsPatch, opts: WriteOpts = {}): Project {
+  const choice = patch.model !== undefined || patch.effort !== undefined || patch.account !== undefined || patch.tree !== undefined;
+  if (patch.tool !== undefined && !START_TOOLS.includes(patch.tool)) throw new ProjectError("bad-value", `the tool is one of ${START_TOOLS.join(", ")}`);
+  if (patch.where !== undefined && !START_WHERE.includes(patch.where)) throw new ProjectError("bad-value", `where is one of ${START_WHERE.join(", ")}`);
+  if (patch.clear) {
+    if (choice || patch.repo !== undefined || patch.where !== undefined) throw new ProjectError("bad-value", "--clear takes nothing but --tool");
+  } else {
+    if (choice && patch.tool === undefined) throw new ProjectError("bad-value", "a model, effort, account or tree choice belongs to a tool: name it with --tool");
+    if (!choice && patch.tool === undefined && patch.repo === undefined && patch.where === undefined) throw new ProjectError("bad-value", "nothing to set: give --repo, --tool, --where or --clear");
+  }
+  const model = patch.model !== undefined ? checked(MODEL, patch.model, "model name") : undefined;
+  const effort = patch.effort !== undefined ? checked(EFFORT, patch.effort, "thinking level") : undefined;
+  const account = patch.account !== undefined ? checked(ACCOUNT, patch.account, "account name") : undefined;
+  return updateProject(ref, (p) => {
+    if (patch.clear) {
+      if (patch.tool === undefined) {
+        const { startDefaults: _, ...rest } = p;
+        return rest;
+      }
+      const tools = { ...(p.startDefaults?.tools ?? {}) };
+      delete tools[patch.tool];
+      const left = START_TOOLS.find((t) => tools[t]);
+      const { tool: _t, ...base } = p.startDefaults ?? {};
+      return { ...p, startDefaults: { ...base, ...(p.startDefaults?.tool && p.startDefaults.tool !== patch.tool ? { tool: p.startDefaults.tool } : left ? { tool: left } : {}), tools } };
+    }
+    const cur = p.startDefaults ?? {};
+    const next: StartDefaults = { ...cur };
+    if (patch.repo !== undefined) next.repo = memberAt(p, patch.repo).path;
+    if (patch.where !== undefined) next.where = patch.where;
+    if (patch.tool !== undefined) {
+      next.tool = patch.tool;
+      if (choice) {
+        const was = cur.tools?.[patch.tool] ?? {};
+        next.tools = { ...(cur.tools ?? {}), [patch.tool]: { ...was, ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}), ...(account !== undefined ? { account } : {}), ...(patch.tree !== undefined ? { tree: patch.tree } : {}) } };
+      }
+    }
+    return { ...p, startDefaults: next };
   }, opts);
 }
 
@@ -421,7 +540,8 @@ export function relinkMember(ref: string, oldPath: string, newDir: string, opts:
     if (old.kind === "repo" && (!old.remote || next.remote !== old.remote))
       throw new ProjectError("not-a-repo", `${next.path} is not a clone of ${old.remote ?? "the member's remote"}`);
     if (p.members.some((m) => m.path === next.path)) throw new ProjectError("duplicate-member", `${next.path} is already a member`);
-    return { ...p, members: p.members.map((m) => (m.path === old.path ? { ...next, main: m.main, ...(m.startFolder ? { startFolder: m.startFolder } : {}) } : m)) };
+    const moved = { ...p, members: p.members.map((m) => (m.path === old.path ? { ...next, main: m.main, ...(m.startFolder ? { startFolder: m.startFolder } : {}) } : m)) };
+    return moved.startDefaults?.repo === old.path ? { ...moved, startDefaults: { ...moved.startDefaults, repo: next.path } } : moved;
   }, opts);
 }
 

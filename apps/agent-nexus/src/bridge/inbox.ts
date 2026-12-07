@@ -29,42 +29,23 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import type { TurnInput } from "../approvals.js";
+import { inboxVerdict, type InboxAck, type InboxAnswer, type InboxItem, type InboxMessage } from "../vendor/agent-core/index.js";
 import { refuseSecrets } from "../store-guard.js";
 
-export type InboxDecision = "allow" | "deny";
-
-export interface InboxAnswer {
-  kind: "answer";
-  approvalId: string;
-  decision: InboxDecision;
-  /** Sent to the agent with a deny, as the chat's own deny message is. */
-  reason?: string;
-  /** Who asked: `cli`, `ssh`. Shown in the chat, never trusted for authority. */
-  source: string;
-  at: string;
-}
-
-export interface InboxMessage {
-  kind: "message";
-  text: string;
-  source: string;
-  at: string;
-  /** How the turn is labelled: `mcp` for an accepted MCP proposal; absent: `remote`. Never `typed`. */
-  mode?: "remote" | "mcp";
-}
-
-export type InboxItem = InboxAnswer | InboxMessage;
-
-export interface InboxAck {
-  status: "applied" | "rejected" | "expired";
-  reason: string;
-}
-
-/** A request older than this is refused, never applied late. */
-export const INBOX_MAX_AGE_MS = 120_000;
-/** What a message from outside the window is labelled as on its turn (harness 8.4): not the owner's typed words. */
-export const OUTSIDE_INPUT: TurnInput = { mode: "remote", seen: false };
+// The request and acknowledgement shapes, the 120 s rule, the outside label and
+// the bridge's own decision are the session core's (packages/agent-core act.ts,
+// step 3.1), kept under this path for their callers; this file is the files.
+export {
+  bridgeApplier,
+  INBOX_MAX_AGE_MS,
+  OUTSIDE_INPUT,
+  type BridgeSend,
+  type InboxAck,
+  type InboxAnswer,
+  type InboxDecision,
+  type InboxItem,
+  type InboxMessage,
+} from "../vendor/agent-core/index.js";
 export const MESSAGE_MAX = 64 * 1024;
 export const REASON_MAX = 2_000;
 const EXPIRED: InboxAck = { status: "expired", reason: "older than 120 s; not delivered" };
@@ -224,7 +205,8 @@ export function drainInbox(root: string, key: string, apply: (r: InboxItem) => I
     const r = readRequest(taken);
     // Age at the moment of the decision, not when this drain began.
     const age = r ? now + (Date.now() - started) - Date.parse(r.at) : Infinity;
-    const ack: InboxAck | null = !r ? { status: "rejected", reason: "not a valid request" } : !(age >= -5_000) || Number.isNaN(age) ? { status: "rejected", reason: "not a valid request" } : age > INBOX_MAX_AGE_MS ? EXPIRED : apply(r);
+    const verdict = inboxVerdict(r !== null, age);
+    const ack: InboxAck | null = verdict === "invalid" || !r ? { status: "rejected", reason: "not a valid request" } : verdict === "expired" ? EXPIRED : apply(r);
     if (ack === null) {
       // Not now: back to waiting, withdrawable again.
       try {
@@ -247,24 +229,4 @@ export function drainInbox(root: string, key: string, apply: (r: InboxItem) => I
     }
   }
   return n;
-}
-
-/** What the inbox hands the bridge: the chat's own commands, never "always". */
-export type BridgeSend = { cmd: "approve"; id: string } | { cmd: "deny"; id: string; message?: string } | { cmd: "send"; text: string; input: TurnInput };
-
-/**
- * The bridge's half: answer through `send` only what is open in it right now;
- * deliver a message only between turns (`busy` false). Allow is always once.
- */
-export function bridgeApplier(open: () => readonly string[], send: (c: BridgeSend) => void, busy: () => boolean = () => false): (r: InboxItem) => InboxAck | null {
-  return (r) => {
-    if (r.kind === "message") {
-      if (busy()) return null;
-      send({ cmd: "send", text: r.text, input: r.mode === "mcp" ? { mode: "mcp", seen: false } : OUTSIDE_INPUT });
-      return { status: "applied", reason: "delivered" };
-    }
-    if (!open().includes(r.approvalId)) return { status: "rejected", reason: "not open in this chat (already answered?)" };
-    send(r.decision === "allow" ? { cmd: "approve", id: r.approvalId } : { cmd: "deny", id: r.approvalId, ...(r.reason ? { message: r.reason } : {}) });
-    return { status: "applied", reason: r.decision === "allow" ? "allowed once" : "denied" };
-  };
 }

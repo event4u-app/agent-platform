@@ -93,7 +93,7 @@ function setup() {
   return { home, repo, cfg, cli, calls, done };
 }
 
-const RESULT_KEYS = ["account", "answer", "code", "costUsd", "denied", "durationMs", "key", "op", "provider", "reason", "status", "v"];
+const RESULT_KEYS = ["account", "answer", "code", "costUsd", "denied", "durationMs", "input", "key", "op", "provider", "reason", "status", "v"];
 
 test("run -p: Claude and Codex give the same JSON shape, naming provider, account and session key", gate, () => {
   const s = setup();

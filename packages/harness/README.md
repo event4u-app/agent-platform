@@ -94,6 +94,16 @@ Each is a choice this package makes; change it here, with its test.
   shape, a widening spawn, a path outside the project, or a loss that was not
   computed. In a tainted turn or after an agent flag, D10's free run is off and
   the quote check applies (D12).
+- **Further roots (`ClassifyContext.roots`).** A session that reaches more
+  than one checkout passes the others as roots: a path inside one counts as
+  inside, exactly as in `project` (reserved paths, `.git`, untrusted folders and
+  loss rules apply per root); every other path stays outside, so a member the
+  session does not reach is still class C, and a call with effects on both
+  sides takes the strictest class. A root counts only when it is absolute and
+  below a filesystem root; a relative, `~`, `/`, drive or share root is ignored,
+  never read as "everything". The host passes the reach recorded for the
+  session, never a project's whole member list. Paths are compared as text:
+  a host that wants symlinks resolved resolves them before it calls.
 - **Uncomputed loss is not "no loss".** A verb that can destroy (`rm`, `git reset
   --hard`, `kubectl delete`, `terraform apply` ...) is C until the host passes
   loss facts that show none; then it is B.

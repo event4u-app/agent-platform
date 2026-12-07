@@ -68,7 +68,7 @@ export const accounts = {
   "accounts.page.mostLeft": "Most left first",
   "accounts.tab.accounts": "Accounts {count}",
   "accounts.tab.history": "Usage history",
-  "accounts.tab.projects": "Projects & pools {count}",
+  "accounts.tab.projects": "Folder rules & pools {count}",
   "accounts.list.desktopForeignTitle": "Its Claude Desktop window is signed in as {who} — sessions there count against that account.",
   "accounts.list.desktopBadge": "Desktop: {who}",
   "accounts.list.running_one": "{count} running",

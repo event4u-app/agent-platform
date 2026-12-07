@@ -237,13 +237,14 @@ the platform already has.
       verify: component test over a fixture with five makers; swarm 2.6 test
       calls the 4.3 function.
       Done 2026-12-05: the Worktrees page (`NX:gui/src/v3/worktrees.tsx`); `swarm end` (swarm 2.6) removes member trees through `removeTree`. A Swarms-page button for it is not built.
-- [ ] **4.5 Archiving a session offers its tree** (round `-h`; t3code's "settle"):
+- [x] **4.5 Archiving a session offers its tree** (round `-h`; t3code's "settle"):
       when a session is archived by hand or by the 24-h merged-PR round
       (`NX:src/commands/library.ts:257`), its own removable tree is offered once through
       4.2's item and removed only through 4.3; an unmerged or dirty tree is named, never
       offered.
       verify: library-round test with a merged, a dirty and an unmerged tree; only the
       first appears in the item; nothing is removed without 4.3.
+      Done 2026-12-07: one rule in `NX:src/worktrees.ts` (`treeStays`, `archivedTree`), which 4.2's `treeCandidates` uses too; `sessions archive` prints one line about the session's own tree (offered under Needs you › System, or why it stays) and `--json` gains `tree`; `libraryRound` returns `trees: {offered, named}` and the daemon logs it; nothing calls `removeTree` there. A tree whose session is past Needs you's own scan is named with its `worktrees remove` command, never reported as offered; one inventory call per repository in the round. `NX:tests/archive-tree.test.ts` (6 cases). The round archives only 24 h after a merged PR, so "unmerged → named" is proven by the pure and by-hand cases, not by the round case. Not built: the app's archive buttons do not show the "stays because" line (CLI and daemon log only), and a "Later" on the item before the archive keeps it hidden until the set of trees changes.
 
 ## Phase 5 — Written down
 
@@ -257,6 +258,7 @@ the platform already has.
       `AC:agents/roadmaps/road-to-a-worktree-that-boots-ready.md` Phase 6 (G6
       restorable rule, skill default folder, ADR-229 amendment per OT1).
       verify: the steps exist there; ratified by AC's own process.
+      blocked: lands in the agent-config repository through its own process (writer rule; `AC:` is frozen for writers here).
 
 ## Acceptance criteria
 
@@ -264,19 +266,26 @@ the platform already has.
       repository works in the W1 folder (or the old shape when the default is
       off); the files `.worktreeinclude` lists are there and no value of them
       appears in a log or conversation.
+      open (2026-12-07): the app, `run`, `host start`, `bridge --new` and swarms place through one `placeStart` (`NX:tests/worktree-default.test.ts`, `NX:tests/start-choice.test.ts`, 1.3's include test), but the terminal front door (`road-to-one-session-behind-every-door.md` 1.2) is not built, and 0.1's provider isolation (G4) waits for the owner's probe.
 - [ ] **AC2** A handoff, continue, rebind or resume keeps the tree; no
       provider or account switch makes a second one.
-- [ ] **AC3** From "turn ended" to "PR open" is one preview and one
+      open (2026-12-07): 2.3's two open cases — a context clear from the chat window (`NX:…/road-to-a-window-that-keeps-its-conversation.md` 1.7) and attaching to a session in a foreign terminal (doors 2.4's real-terminal check).
+- [x] **AC3** From "turn ended" to "PR open" is one preview and one
       confirmation in a session-owned tree; a change after the preview refuses; a
       lost answer is reported as `unknown` and nothing runs twice.
-- [ ] **AC4** `worktrees --json` names every tree's maker and whether it can go;
+      done: `NX:tests/ship.test.ts` (22 cases: the binding refuses a changed tree, branch, head, remote, ref or push URL; a lost push or `gh` answer is looked up, an unreadable one is `unknown` and stops, a second run resumes); 2 acts against 7 in `NX:agents/evidence/ship-acts-today.md` (3.5). Landed in PR #29 (`771f61255`, `0ed21e4e5`).
+- [x] **AC4** `worktrees --json` names every tree's maker and whether it can go;
       AC's inventory classes a Nexus tree like any other.
-- [ ] **AC5** A merged session's tree is offered once and removed only by the
+      done: `maker` (1.4, five-maker fixture) and `removable`/`reasons` (4.1) in `NX:src/worktrees.ts` (`6a1fff1a8`); the W1 folder `.worktrees` is one of AC's `STANDARD_WORKTREE_DIRS` (`AC:src/scripts/worktree_cleanup_check.ts:234`), so a Nexus tree gets AC's rule and no "non-standard location"; `tests/contract/worktree-inventory.test.mjs` pins the fields read.
+- [x] **AC5** A merged session's tree is offered once and removed only by the
       proven set or one confirmation; no force, no branch deleted.
+      done: one System item versioned by the set of trees (4.2, `NX:tests/attention.test.ts`), the archive offer through the same item (4.5, `NX:tests/archive-tree.test.ts`), removal only through `removeTree` (4.3, `NX:tests/worktrees.test.ts`: a dirty tree refused by git, an unproven one kept, the branch stays, no `--force`).
 - [ ] **AC6** agent-config works without Nexus installed and Nexus without AC
       (the owner's "Platform und das neue AC" both use the same shape). <!-- md-language-check: ignore -->
-- [ ] **AC7** No new package, daemon or runtime dependency; no test starts a
+      open (2026-12-07): the Nexus half holds (without AC `removable` is `unknown` and removal runs W9's own rule, tested in 4.1 and 4.3); the AC half is 5.2, external.
+- [x] **AC7** No new package, daemon or runtime dependency; no test starts a
       real agent, a push or a PR.
+      done: PR #29 (`df10f709c`) changes no dependency, lockfile or package — its only manifest line adds the inventory contract test to `test:contract`; `NX:tests/ship.test.ts` answers every push, `ls-remote` and `gh` call from an in-memory remote, and the tree tests run on fixture repositories under the isolated state.
 
 ## Stop rules
 

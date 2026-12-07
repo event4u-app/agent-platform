@@ -38,7 +38,7 @@ export async function chatOnce({ runner, key, text, print = () => {} }) {
   return { ok: true, key: session.key, exit: exit.code, problems };
 }
 
-const main = process.argv[1] && new URL(import.meta.url).pathname === process.argv[1];
+const main = process.argv[1] && import.meta.filename === process.argv[1];
 if (main) {
   const [key, ...words] = process.argv.slice(2);
   if (!key || !words.length) {

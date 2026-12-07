@@ -13,6 +13,7 @@
 
 import { createHash } from "node:crypto";
 
+import type { TurnInput } from "./approvals.js";
 import type { SessionEvent, SessionLine } from "./contract/session-line.js";
 import { fromClaudeLine, claudeState } from "./timeline/claude.js";
 import { fromCodexItem } from "./timeline/codex.js";
@@ -44,10 +45,12 @@ export interface PrintResult {
   code: PrintCode;
   durationMs: number | null;
   costUsd: number | null;
+  /** The turn's label (`remote`, or `mcp` when an MCP server started the run); null when refused before a turn. */
+  input: TurnInput | null;
 }
 
 export function refusedResult(provider: PrintResult["provider"], account: string | null, key: string | null, code: Exclude<PrintCode, null | "approval_denied" | "agent_failed">, reason: string): PrintResult {
-  return { v: 1, op: "print", provider, account, key, status: "refused", answer: null, denied: [], reason, code, durationMs: null, costUsd: null };
+  return { v: 1, op: "print", provider, account, key, status: "refused", answer: null, denied: [], reason, code, durationMs: null, costUsd: null, input: null };
 }
 
 type Json = Record<string, unknown>;
@@ -64,28 +67,30 @@ export interface HeadlessTurn {
   result(code: number | null): PrintResult;
 }
 
-/** The prompt as the turn's first events: the tool does not echo it. Outside input, as `send` labels it: the CLI cannot show a person typed it. */
-function promptLines(prompt: string | undefined): SessionLine[] {
+/** The prompt as the turn's first events: the tool does not echo it. Outside input, as `send` labels it: the CLI cannot show a person typed it; `mcp` when an MCP caller started the run (8.3). */
+const REMOTE: TurnInput = { mode: "remote", seen: false };
+
+function promptLines(prompt: string | undefined, input: TurnInput = REMOTE): SessionLine[] {
   if (prompt === undefined) return [];
-  return [ev({ t: "turn", id: "prompt", at: new Date().toISOString(), input: { mode: "remote", seen: false } }), ev({ t: "message", id: "prompt", role: "user", text: prompt, images: 0 })];
+  return [ev({ t: "turn", id: "prompt", at: new Date().toISOString(), input }), ev({ t: "message", id: "prompt", role: "user", text: prompt, images: 0 })];
 }
 
-function finish(provider: PrintResult["provider"], account: string, key: string, code: number | null, s: { answer: string | null; error: string | null; ended: boolean; ok: boolean; denied: PrintResult["denied"]; durationMs: number | null; costUsd: number | null }): PrintResult {
+function finish(provider: PrintResult["provider"], account: string, key: string, code: number | null, input: TurnInput, s: { answer: string | null; error: string | null; ended: boolean; ok: boolean; denied: PrintResult["denied"]; durationMs: number | null; costUsd: number | null }): PrintResult {
   const failed = code !== 0 || !s.ended || !s.ok;
   const status: PrintStatus = failed ? "failed" : s.denied.length > 0 ? "denied" : "done";
   const reason = status === "failed" ? s.error ?? (code === 0 ? "the turn ended without a result" : `${provider} exited with ${code ?? "a signal"}`) : status === "denied" ? `denied without a window to ask in: ${s.denied.map((d) => d.tool).join(", ")}` : null;
-  return { v: 1, op: "print", provider, account, key, status, answer: s.answer, denied: s.denied, reason, code: status === "failed" ? "agent_failed" : status === "denied" ? "approval_denied" : null, durationMs: s.durationMs, costUsd: s.costUsd };
+  return { v: 1, op: "print", provider, account, key, status, answer: s.answer, denied: s.denied, reason, code: status === "failed" ? "agent_failed" : status === "denied" ? "approval_denied" : null, durationMs: s.durationMs, costUsd: s.costUsd, input };
 }
 
 /** `claude -p --output-format stream-json --verbose`, started with `--session-id` or `--resume` `sessionId`. */
-export function claudeTurn(o: { account: string; sessionId: string; resumed?: boolean }): HeadlessTurn {
+export function claudeTurn(o: { account: string; sessionId: string; resumed?: boolean; input?: TurnInput }): HeadlessTurn {
   const st = claudeState();
   let sessionId = o.sessionId;
   const key = () => `claude/${o.account}/${sessionId}`;
   const s = { answer: null as string | null, error: null as string | null, ended: false, ok: false, denied: [] as PrintResult["denied"], durationMs: null as number | null, costUsd: null as number | null };
   let named = false;
   return {
-    start: (prompt) => [{ v: 1, bridge: "ready", key: key(), mode: "default" }, ...promptLines(prompt)],
+    start: (prompt) => [{ v: 1, bridge: "ready", key: key(), mode: "default" }, ...promptLines(prompt, o.input)],
     line(raw) {
       const e = obj(raw);
       const out: SessionLine[] = [];
@@ -121,7 +126,7 @@ export function claudeTurn(o: { account: string; sessionId: string; resumed?: bo
       return [...out, ...events.map((x) => ev(x as SessionEvent))];
     },
     end: (code) => [{ v: 1, bridge: "exit", code }],
-    result: (code) => finish("claude", o.account, key(), code, s),
+    result: (code) => finish("claude", o.account, key(), code, o.input ?? REMOTE, s),
   };
 }
 
@@ -149,7 +154,7 @@ function appItem(i: Json): Json {
 }
 
 /** `codex exec --json [resume <thread>]`; a new thread is named by its `thread.started`. */
-export function codexTurn(o: { account: string; threadId?: string }): HeadlessTurn {
+export function codexTurn(o: { account: string; threadId?: string; input?: TurnInput }): HeadlessTurn {
   let thread = o.threadId ?? "new";
   const key = () => `codex/${o.account}/${thread}`;
   const s = { answer: null as string | null, error: null as string | null, ended: false, ok: false, denied: [] as PrintResult["denied"], durationMs: null as number | null, costUsd: null as number | null };
@@ -158,7 +163,7 @@ export function codexTurn(o: { account: string; threadId?: string }): HeadlessTu
   return {
     start: (prompt) => {
       t0 = Date.now();
-      return [{ v: 1, bridge: "ready", key: key(), mode: "default" }, ...promptLines(prompt)];
+      return [{ v: 1, bridge: "ready", key: key(), mode: "default" }, ...promptLines(prompt, o.input)];
     },
     line(raw) {
       const e = obj(raw);
@@ -202,9 +207,12 @@ export function codexTurn(o: { account: string; threadId?: string }): HeadlessTu
       }
     },
     end: (code) => [{ v: 1, bridge: "exit", code }],
-    result: (code) => finish("codex", o.account, key(), code, s),
+    result: (code) => finish("codex", o.account, key(), code, o.input ?? REMOTE, s),
   };
 }
+
+/** Read by `run -p`: its turn's label. Only `mcp` is honoured (an MCP server started the run, 8.3). */
+export const TURN_INPUT_ENV = "AGENT_NEXUS_TURN_INPUT";
 
 /** How long a key keeps answering with its first start. */
 export const START_KEY_WINDOW_MS = 24 * 3600_000;
@@ -212,7 +220,8 @@ export const START_KEY_WINDOW_MS = 24 * 3600_000;
 /** The store under the state folder: the key's hash, the session it started, when. Never the key, never prompt text. */
 export interface StartRecord {
   v: 1;
-  starts: { hash: string; key: string | null; status: "accepted" | "started" | "failed"; at: string }[];
+  /** `reg`: an MCP start's registration (a hash of the server's tier, scope and folder); a replay under another one is not answered. */
+  starts: { hash: string; key: string | null; status: "accepted" | "started" | "failed"; at: string; reg?: string }[];
 }
 
 export const emptyStarts = (): StartRecord => ({ v: 1, starts: [] });

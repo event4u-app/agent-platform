@@ -900,3 +900,22 @@ test("a shell startup file that loads the integration through the other product'
   assert.ok(notes[0].includes(`${cmdOf(SELF)} shellenv install`), notes[0]);
   assert.equal(w.files.get("/home/u/.zshrc"), `export A=1\n${line}`, "the file is untouched");
 });
+
+test("the intent record's rename retries a Windows sharing refusal, and only that", async () => {
+  const { renameRetrying } = await import("../src/replace.js");
+  const refuse = (code: string) => Object.assign(new Error(code), { code });
+  let calls = 0;
+  const waits: number[] = [];
+  renameRetrying("a.tmp", "a", () => { if (++calls < 3) throw refuse("EPERM"); }, (ms) => void waits.push(ms), "win32");
+  assert.equal(calls, 3, "two refusals, then the rename");
+  assert.equal(waits.length, 2);
+  calls = 0;
+  assert.throws(() => renameRetrying("a.tmp", "a", () => { calls++; throw refuse("ENOENT"); }, () => {}, "win32"), /ENOENT/);
+  assert.equal(calls, 1, "a missing file is not retried");
+  calls = 0;
+  assert.throws(() => renameRetrying("a.tmp", "a", () => { calls++; throw refuse("EPERM"); }, () => {}, "linux"), /EPERM/);
+  assert.equal(calls, 1, "EPERM on POSIX is a real refusal");
+  calls = 0;
+  assert.throws(() => renameRetrying("a.tmp", "a", () => { calls++; throw refuse("EBUSY"); }, () => {}, "win32"), /EBUSY/);
+  assert.ok(calls > 1 && calls <= 20, `bounded retries (${calls})`);
+});

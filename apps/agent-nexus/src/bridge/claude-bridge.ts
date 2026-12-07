@@ -78,6 +78,8 @@ export interface ClaudeBridgeOptions {
   onApprovals?: (open: OpenApproval[]) => void;
   /** The approvals interposer (harness 4.1); default: one that writes the approvals record. null: none (latency tests only). */
   approvals?: ApprovalInterposer | null;
+  /** The other checkouts the session reaches (projects 2.4): the approval card counts them as inside. */
+  roots?: readonly string[];
   /** Told the agent's pid right after each spawn (undefined: the spawn failed). */
   onSpawn?: (pid: number | undefined) => void;
   /**
@@ -140,7 +142,7 @@ export class ClaudeBridge {
 
   constructor(private o: ClaudeBridgeOptions) {
     this.mode = o.mode;
-    this.ix = o.approvals === undefined ? new ApprovalInterposer({ agent: "claude", key: () => this.o.key, cwd: o.cwd }) : o.approvals;
+    this.ix = o.approvals === undefined ? new ApprovalInterposer({ agent: "claude", key: () => this.o.key, cwd: o.cwd, ...(o.roots?.length ? { roots: o.roots } : {}) }) : o.approvals;
   }
 
   /** Every event goes out through here, so the interposer sees the timeline. */

@@ -16,65 +16,21 @@
  */
 
 import type { TurnInput } from "../approvals.js";
-import { INBOX_MAX_AGE_MS, OUTSIDE_INPUT, submitMessage, takeBack, waitAck, type InboxAck } from "../bridge/inbox.js";
+import { INBOX_MAX_AGE_MS, OUTSIDE_INPUT, submitMessage, takeBack, waitAck } from "../bridge/inbox.js";
 import { readPending } from "../bridge/pending.js";
-import { InputLeases, type Lease } from "../host/lease.js";
+import { InputLeases } from "../host/lease.js";
 import { HostUnavailable, TmuxHost } from "../host/tmux-host.js";
 import { die, ROOT } from "../profiles.js";
 import { typeIntoHosted } from "./continue.js";
 import { answerApproval } from "./remote.js";
+import { answerRefusal, doorExit, fromAck, holdsChat, routeOf, unreachable, type DoorResult } from "../vendor/agent-core/index.js";
 
-export type Route = "chat" | "host" | "refuse";
-export type DoorStatus = "delivered" | "applied" | "queued" | "refused" | "expired";
-
-/** One line per call, `--json`; `code` from the contract's planned error codes. */
-export interface DoorResult {
-  v: 1;
-  op: "send" | "answer";
-  key: string;
-  via: "chat" | "host" | null;
-  id?: string;
-  status: DoorStatus;
-  reason: string;
-  code?: "not_offered" | "not_open" | "lease_held" | "bad_command";
-  /** What the delivered turn is labelled as; null: the route carries no label (a hosted terminal). */
-  input?: TurnInput | null;
-}
-
-/** A chat that holds the session wins: its window owns the input. Pure. */
-export function routeOf(f: { chat: boolean; hosted: boolean }): Route {
-  return f.chat ? "chat" : f.hosted ? "host" : "refuse";
-}
-
-/** The lease of a running chat bridge (`bridge:<pid>`, see commands/bridge.ts). Pure. */
-export function holdsChat(lease: Lease | null, stale: boolean): boolean {
-  return !!lease && !stale && lease.holder.id.startsWith("bridge:");
-}
-
-export function doorExit(status: DoorStatus): 0 | 1 | 2 {
-  return status === "refused" ? 1 : status === "expired" ? 2 : 0;
-}
-
-export function unreachable(op: DoorResult["op"], key: string): DoorResult {
-  return {
-    v: 1,
-    op,
-    key,
-    via: null,
-    status: "refused",
-    code: "not_offered",
-    reason: `${key} is neither hosted by Agent Nexus nor open in its chat window; host it first: agent-nexus run -r ${key} --tmux (or agent-nexus host adopt ${key} while it runs in your own terminal)`,
-  };
-}
-
-/** The bridge's acknowledgement as the door's answer; null: no bridge took it within 120 s (withdrawn). */
-export function fromAck(op: DoorResult["op"], key: string, ack: InboxAck | null, extra: Partial<DoorResult> = {}): DoorResult {
-  const base = { v: 1 as const, op, key, via: "chat" as const, ...extra };
-  if (!ack) return { ...base, status: "expired", reason: "the chat did not take it within 120 s; withdrawn, not delivered" };
-  if (ack.status === "expired") return { ...base, status: "expired", reason: ack.reason };
-  if (ack.status === "rejected") return { ...base, status: "refused", code: "not_open", reason: ack.reason };
-  return { ...base, status: op === "send" ? "delivered" : "applied", reason: ack.reason };
-}
+/**
+ * The route, the door's answer and its exit code are the session core's
+ * decisions (packages/agent-core act.ts, step 3.1); kept under this path for
+ * their callers. This file reads the lease, the host and the inbox and acts.
+ */
+export { doorExit, fromAck, holdsChat, routeOf, unreachable, type DoorResult, type DoorStatus, type Route } from "../vendor/agent-core/index.js";
 
 function facts(key: string): { chat: boolean; hosted: boolean } {
   const leases = new InputLeases(ROOT);
@@ -110,10 +66,14 @@ async function readStdin(): Promise<string> {
  * The send path, shared by `send` and an accepted MCP proposal: a chat takes the
  * text through its inbox (labelled `remote`, or `mcp` for a proposal), a hosted
  * session has it typed through the input lease, anything else is refused.
+ * `labelOnly` refuses the hosted route; `facts` replaces the lookup (tests).
  */
-export async function deliver(key: string, text: string, o: { source: string; mode?: "remote" | "mcp"; wait: boolean; waitMs?: number }): Promise<DoorResult> {
-  const route = routeOf(facts(key));
+export async function deliver(key: string, text: string, o: { source: string; mode?: "remote" | "mcp"; wait: boolean; waitMs?: number; labelOnly?: boolean; facts?: { chat: boolean; hosted: boolean } }): Promise<DoorResult> {
+  const route = routeOf(o.facts ?? facts(key));
   if (route === "refuse") return unreachable("send", key);
+  // The label-only route (an MCP caller, 8.3): keystrokes carry no label, so a hosted terminal is refused, never typed into.
+  if (route === "host" && o.labelOnly)
+    return { v: 1, op: "send", key, via: "host", status: "refused", code: "not_offered", reason: "a hosted session takes keystrokes, which carry no label; text from an MCP caller goes only to a chat, where its turn is marked as not typed by the person", input: null };
   if (route === "host") {
     try {
       typeIntoHosted(new TmuxHost(ROOT), new InputLeases(ROOT), key, { id: `cli-${process.pid}`, pid: process.pid, kind: "cli" }, text);
@@ -150,11 +110,11 @@ export async function cmdAnswer(key: string | undefined, id: string | undefined,
   const json = flags.json === true;
   const reason = typeof flags.reason === "string" ? flags.reason : undefined;
   const route = routeOf(facts(key));
-  if (route === "refuse") return report({ ...unreachable("answer", key), id }, json);
-  if (route === "host") return report({ v: 1, op: "answer", key, via: "host", id, status: "refused", code: "not_offered", reason: `a hosted session's approvals are answered in its terminal: agent-nexus host attach ${key}` }, json);
+  const early = answerRefusal({ route, key, id, decision });
+  if (early) return report(early, json);
   const item = readPending(ROOT).find((f) => f.key === key)?.items.find((i) => i.id === id);
-  // A question has answers, not a yes: allowing it from outside would run it unanswered. Deny skips it, as in the chat.
-  if (item?.tool === "AskUserQuestion" && decision === "allow") return report({ v: 1, op: "answer", key, via: "chat", id, status: "refused", code: "not_offered", reason: "a question is answered in its chat window; from outside it can only be skipped (deny)" }, json);
+  const question = answerRefusal({ route, key, id, decision, tool: item?.tool });
+  if (question) return report(question, json);
   let r;
   try {
     r = await answerApproval(key, id, decision, "cli", INBOX_MAX_AGE_MS + 2_000, reason);

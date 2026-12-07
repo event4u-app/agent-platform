@@ -944,6 +944,30 @@ export const PRIVACY_NOTE =
 
 // ---------- the real machine and the command ----------
 
+/**
+ * Rename `tmp` over `file`. On Windows a reader or a virus scanner holding the
+ * target open makes the rename fail with EPERM, EBUSY or EACCES for a moment;
+ * those are retried briefly (at most 15 times, ~1 s). Anything else, and any
+ * error on other platforms, is thrown at once.
+ */
+export function renameRetrying(
+  tmp: string,
+  file: string,
+  rename: (from: string, to: string) => void = fs.renameSync,
+  wait: (ms: number) => void = (ms) => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
+  platform: NodeJS.Platform = process.platform,
+): void {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return rename(tmp, file);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException)?.code;
+      if (platform !== "win32" || attempt >= 15 || !(code === "EPERM" || code === "EBUSY" || code === "EACCES")) throw e;
+      wait(Math.min(20 * attempt, 100));
+    }
+  }
+}
+
 export function realMachine(): Machine {
   const probe = machineProbeEnv();
   const base = probeRoot(process.env, fs.existsSync);
@@ -960,7 +984,7 @@ export function realMachine(): Machine {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       const tmp = `${file}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, text, { mode: 0o600 });
-      fs.renameSync(tmp, file);
+      renameRetrying(tmp, file);
     },
     create: createWhole,
     remove: (p) => fs.rmSync(p, { recursive: true, force: true }),

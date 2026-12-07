@@ -127,6 +127,8 @@ const VALUE_FLAGS = new Set([
   "start-folder",
   "expect",
   "project",
+  // `project git <p> --fetch <member>`: the one member to fetch (projects 3.4).
+  "fetch",
 ]);
 
 export interface ParsedArgs {
@@ -149,15 +151,23 @@ export function resolveProviderValue(v: string | boolean | undefined): ProviderI
   return v;
 }
 
+/** Value flags of one command whose names are switches elsewhere (`sessions --tree`, `focus --where`). */
+const COMMAND_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
+  // `project set-default P --tool T --tree on|off --where terminal|hosted` (projects 2.1).
+  project: new Set(["tool", "tree", "where"]),
+  projects: new Set(["tool", "tree", "where"]),
+};
+
 export function parseArgs(argv: string[]): ParsedArgs {
   const [cmd, ...rest] = argv;
+  const own = cmd !== undefined ? COMMAND_VALUE_FLAGS[cmd] : undefined;
   const positional: string[] = [];
   const flags: Record<string, string | boolean> = {};
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (a.startsWith("--")) {
       const key = a.slice(2);
-      if (VALUE_FLAGS.has(key)) {
+      if (VALUE_FLAGS.has(key) || own?.has(key)) {
         flags[key] = rest[i + 1]; // consume the value...
         i++; // ...so it never leaks into positionals
       } else {
@@ -244,6 +254,10 @@ export interface RunArgs {
   pick?: ContinuePick;
   /** `-p` in front of the account name: one headless turn (src/commands/headless.ts). */
   print?: HeadlessArgs;
+  /** `--project P`: start in this stored project, in its main member unless `--repo` names another (projects 2.2). */
+  project?: string;
+  /** `--repo R`: the member (or, without `--project`, the folder) to start in. */
+  repo?: string;
 }
 
 export interface HeadlessArgs {
@@ -331,6 +345,16 @@ export function parseRun(rest: string[]): RunArgs {
     if (!cwd) throw new Error("--cwd needs a folder");
     args.splice(ci, 2);
   }
+  const where: Pick<RunArgs, "project" | "repo"> = {};
+  for (const flag of ["--project", "--repo"] as const) {
+    const i = own(flag);
+    if (i < 0) continue;
+    const v = args[i + 1];
+    if (!v || v === "--") throw new Error(`${flag} needs a value`);
+    where[flag === "--project" ? "project" : "repo"] = v;
+    args.splice(i, 2);
+  }
+  if (where.repo !== undefined && cwd !== undefined) throw new Error("--repo and --cwd both name the folder: give one");
   const choice: Pick<RunArgs, "model" | "effort"> = {};
   for (const flag of ["--model", "--effort"] as const) {
     const i = own(flag);
@@ -366,6 +390,7 @@ export function parseRun(rest: string[]): RunArgs {
       throw new Error("run -p runs one turn in this process, here; --tmux, --worktree, --no-worktree, --base, --name and --new-window do not apply");
     }
     if (headless.print.pick && providerNamed) throw new Error("-c and -r look across accounts and providers; the session decides both, so --provider does not apply");
+    if (where.project !== undefined || where.repo !== undefined) throw new Error("run -p runs one turn here; --project and --repo apply to an interactive start");
     const parsed: RunArgs = { providerId, args: [], print: headless.print, ...(headless.account !== undefined ? { name: headless.account } : {}), ...(cwd !== undefined ? { cwd } : {}) };
     return { ...parsed, ...choice, ...(switches.force ? { force: true } : {}) };
   }
@@ -374,6 +399,7 @@ export function parseRun(rest: string[]): RunArgs {
     if (switches.worktree || switches.noWorktree || switches.newWindow || tree.base !== undefined || tree.treeName !== undefined) {
       throw new Error("-c and -r continue where the session ran; --worktree, --no-worktree, --base, --name and --new-window do not apply");
     }
+    if (where.project !== undefined || where.repo !== undefined) throw new Error("-c and -r continue where the session ran, in its project; --project and --repo do not apply");
     if (providerNamed) throw new Error("-c and -r look across accounts and providers; the session decides both, so --provider does not apply");
     const parsed: RunArgs = { providerId, args: pick.passthrough ?? [], ...(cwd !== undefined ? { cwd } : {}) };
     const { passthrough: _p, ...own } = pick;
@@ -387,5 +413,5 @@ export function parseRun(rest: string[]): RunArgs {
   if ((tree.base !== undefined || tree.treeName !== undefined) && !switches.worktree) throw new Error("--base and --name need --worktree");
   if (switches.worktree && switches.noWorktree) throw new Error("--worktree and --no-worktree cannot both be given");
   const parsed: RunArgs = cwd === undefined ? { providerId, name, args } : { providerId, name, args, cwd };
-  return { ...parsed, ...choice, ...tree, ...switches };
+  return { ...parsed, ...choice, ...tree, ...switches, ...where };
 }

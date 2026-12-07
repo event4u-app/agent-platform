@@ -1,0 +1,13 @@
+{
+  "about": "projects 2.2: one input, one folder, at every door (run, host start, project resolve, the new-session dialog). Folders are relative to the fixture's work folder: api, web and js are repositories, notes a plain folder, gone a main repository that was removed. Projects: Shop = api (main), web, js; Other = js (main); Gone = gone (main).",
+  "cases": [
+    { "name": "a project alone lands in its main repository", "input": { "project": "Shop" }, "expect": { "folder": "api", "project": "Shop" } },
+    { "name": "--repo picks another member", "input": { "project": "Shop", "repo": "web" }, "expect": { "folder": "web", "project": "Shop" } },
+    { "name": "a member's subfolder belongs to its project", "input": { "cwd": "web/src" }, "expect": { "folder": "web/src", "project": "Shop" } },
+    { "name": "a folder in two projects needs a choice", "input": { "cwd": "js" }, "expect": { "error": "ambiguous-project" } },
+    { "name": "naming the project settles it", "input": { "project": "Other", "cwd": "js" }, "expect": { "folder": "js", "project": "Other" } },
+    { "name": "a main repository that is gone blocks the start", "input": { "project": "Gone" }, "expect": { "error": "missing-main" } },
+    { "name": "a folder in no project is its own", "input": { "cwd": "notes" }, "expect": { "folder": "notes", "project": null } },
+    { "name": "a repository that is not a member is refused", "input": { "project": "Other", "repo": "web" }, "expect": { "error": "no-member" } }
+  ]
+}

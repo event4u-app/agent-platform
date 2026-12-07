@@ -69,7 +69,7 @@ export const accounts: { readonly [K in keyof typeof en]: string } = {
   "accounts.page.mostLeft": "Meiste Reserve zuerst",
   "accounts.tab.accounts": "Konten {count}",
   "accounts.tab.history": "Nutzungsverlauf",
-  "accounts.tab.projects": "Projekte & Pools {count}",
+  "accounts.tab.projects": "Ordner-Regeln & Pools {count}",
   "accounts.list.desktopForeignTitle": "Sein Claude-Desktop-Fenster ist als {who} angemeldet – Sitzungen dort zählen gegen dieses Konto.",
   "accounts.list.desktopBadge": "Desktop: {who}",
   "accounts.list.running_one": "{count} läuft",

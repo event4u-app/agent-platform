@@ -230,8 +230,10 @@ for (const module of MODULES) {
   };
   const serve = (args) => (input) => spawnSync(process.execPath, [bin, "mcp", "serve", ...args], { env, input, encoding: "utf8", timeout: 30_000 });
   // Nexus's widest door (every group) over one seeded session whose title and answer exceed a field (§ Switches and cap).
-  const doors = module === "agent-nexus" ? [[], ["--groups", "link,sessions,catalog"]] : [[]];
+  // The acting group (Phase 8) is asked beside link: tools/list only, no act is called, no agent starts.
+  const doors = module === "agent-nexus" ? [[], ["--groups", "link,sessions,catalog"], ["--groups", "link,act"]] : [[]];
   if (module === "agent-nexus") seedSession(env.AGENT_SWITCH_HOME);
+  const seededProjects = module === "agent-nexus" ? seedProjects(env.AGENT_SWITCH_HOME) : null;
 
   for (const args of doors) {
     test(`${module}: mcp serve ${args.join(" ")} keeps docs/contracts/mcp.md`.replace("  ", " "), () => {
@@ -263,7 +265,46 @@ for (const module of MODULES) {
       assert.ok(messages.every((e) => e.text?.foreign === true), "session text travels only inside a foreign field");
       assert.ok(messages.some((e) => e.text.truncated === true), "the long answer is cut");
     });
+
+    test("agent-nexus: projects_list (through nexus_read) names no path outside the members, under --scope none outside it", () => {
+      const { members, archived, outside } = seededProjects;
+      const read = (args) =>
+        session(serve(args), [init(1, "2025-06-18"), INITIALIZED, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "nexus_read", arguments: { name: "projects_list" } } }]).byId(2)?.result;
+      const pathsIn = (v, out = []) => {
+        if (typeof v === "string" && (v.startsWith("/") || /^[A-Z]:[\\/]/.test(v))) out.push(v);
+        else if (Array.isArray(v)) v.forEach((x) => pathsIn(x, out));
+        else if (v && typeof v === "object") Object.values(v).forEach((x) => pathsIn(x, out));
+        return out;
+      };
+      const all = read(["--groups", "sessions,catalog"]);
+      assert.equal(all?.isError, false, all?.content?.[0]?.text);
+      const named = pathsIn(all.structuredContent.result);
+      assert.deepEqual(named.filter((p) => !members.includes(p)), [], "only member paths");
+      assert.ok(!named.includes(archived), "an archived project's member is not named");
+      assert.deepEqual([...foreignProblems("projects_list", all.structuredContent)], []);
+      assert.ok(all.structuredContent.result.projects.every((p) => p.name?.foreign === true), "a name is the person's text, marked foreign");
+      const scoped = read(["--groups", "sessions,catalog", "--scope", members[0]]);
+      assert.equal(scoped?.isError, false, scoped?.content?.[0]?.text);
+      assert.deepEqual(pathsIn(scoped.structuredContent.result), [members[0]], "under --scope only the member inside it");
+      assert.ok(!JSON.stringify(scoped.structuredContent).includes(outside));
+    });
   }
+}
+
+/**
+ * projects.json (projects 3.5) with one live project of two members — the seeded
+ * session's folder and a sibling — and one archived project; the folders exist.
+ */
+function seedProjects(root) {
+  fs.mkdirSync(path.join(root, "..", "repo"), { recursive: true });
+  const repo = fs.realpathSync(path.join(root, "..", "repo"));
+  const sibling = path.join(path.dirname(repo), "sibling");
+  const old = path.join(path.dirname(repo), "old");
+  for (const d of [sibling, old]) fs.mkdirSync(d, { recursive: true });
+  const project = (id, name, archived, paths) => ({ id, name, revision: 1, pinned: false, archived, order: 0, createdAt: "2026-12-07T00:00:00.000Z", members: paths.map((p, i) => ({ kind: "folder", path: p, remote: null, main: i === 0 })) });
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(path.join(root, "projects.json"), JSON.stringify({ schema: 1, projects: [project("p-0000000a", "Shop", false, [repo, sibling]), project("p-0000000b", "Old", true, [old])] }));
+  return { members: [repo, sibling], archived: old, outside: sibling };
 }
 
 /** One Claude account with one session whose title (5,000 characters) and answer (6,000) exceed a foreign field. */

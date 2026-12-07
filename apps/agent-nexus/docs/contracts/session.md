@@ -8,8 +8,9 @@ Code today: `src/bridge/claude-bridge.ts`, `codex-bridge.ts`, `acp-bridge.ts`
 (the bridges), `src/commands/bridge.ts` (the `bridge` command that writes the
 lines), `src/timeline/events.ts` (the event model), `src/bridge/inbox.ts`
 (answers from outside the chat). The line check: `src/contract/session-line.ts`.
-The pure session rules (refs, the continue decision, the resume preflight):
-`packages/agent-core`, vendored as `src/vendor/agent-core`. A typed client over
+The pure session rules (refs, the continue decision, the resume preflight, the
+list across kinds, what works now, the decision halves of send, answer, start
+admission and `host end`): `packages/agent-core`, vendored as `src/vendor/agent-core`. A typed client over
 this page: `packages/agent-sdk`, whose line check a root test holds identical to
 Nexus'.
 The replay that holds the bridges to this document:
@@ -54,9 +55,12 @@ and a title resolve to a key; an ambiguous ref answers with a list.
 ## Operations
 
 The session core (S-D6) offers nine operations. Today they are separate commands
-per kind. `packages/agent-core` holds the first pure rules (refs, continue,
-resume preflight); **planned (3.1):** the rest of the core there, called by the CLI,
-the app, Voice, the SSH door and MCP, with behaviour unchanged.
+per kind. `packages/agent-core` holds their pure decisions (3.1): refs,
+continue, the resume preflight, the list across kinds (`listAcross`), what works
+now (`whatWorks`), the route and answer of `send` and `answer` and the bridge's
+side of the inbox, start admission and `host end`'s refusal. The commands gather
+the facts and act; their behaviour did not change. **Planned:** the app, Voice,
+the SSH door and MCP call the same core.
 
 | Operation | Today | Planned |
 |---|---|---|
@@ -66,11 +70,16 @@ the app, Voice, the SSH door and MCP, with behaviour unchanged.
 | **answer** | Chat window: `approve`, `deny`, `answer`. From outside (`answer <session> <id> allow\|deny [--reason]`, `needs allow\|deny`, `remote rpc` `approval.allow_once` / `approval.deny`): allow-once and deny only, through the inbox; a request older than 120 s expires. A question can only be skipped from outside. | Questions answered with their answers from outside; "always allow" stays in the app |
 | **interrupt** | Chat: `interrupt` on stdin (drops the queue; open approvals: see States) | From any door through the inbox (not built with 3.2) |
 | **end** | Hosted: `host end <session> [--yes]`. Chat: `close` on stdin, or closing its window. | `end` in the core (1.3) |
-| **list** | `sessions --json`, `host list --json`, `needs --json`, `launches --json` | One list in the core across kinds (3.1) |
-| **stream** | Chat only: the bridge's stdout lines (below). History: `timeline <session> --json` pages of the same events. | Unchanged; MCP gets a bounded `wait`, never a stream (S-D12) |
-| **what works now** | Not an operation. A client learns it by trying: a refused command answers `{bridge:"error"}`. | An answer per session: which of the operations above apply in its kind, state and provider (below; 3.1) |
+| **list** | `sessions --json`, `host list --json`, `needs --json`, `launches --json`. The join across kinds (a hosted window and the transcript it writes are one row; a window before its first turn is a row of its own) is the core's `listAcross` / `matchHostedRows`; the ref resolver and `sessions` use it. | One `list` verb over that join that also carries needs and launches |
+| **stream** | Chat only: the bridge's stdout lines (below). History: `timeline <session> --json` pages of the same events. `chat <session>` (5.3) is the reference client: a plain line view over those lines, through the agent SDK copy only (no bridge import). | Unchanged; MCP gets a bounded `wait`, never a stream (S-D12) |
+| **what works now** | In the core (not yet a CLI verb): `whatWorks(facts)` answers per session which of the operations above apply in its kind, state and provider (below). A client still learns it by trying: a refused command answers `{bridge:"error"}`. | A door that answers it (a CLI verb, the MCP tier) |
 
-### What works now (planned shape)
+### What works now (in the core, not yet a CLI verb)
+
+`whatWorks` in `packages/agent-core` (`src/works.ts`) gives this answer; the
+facts it takes are the key, the kind, the state, the provider, whether the asker
+is the chat's own window or a door outside it, and who holds a hosted session's
+input lease. Every operation is named, `true` or a reason.
 
 ```ts
 type WhatWorks = {
@@ -83,7 +92,13 @@ type WhatWorks = {
 };
 ```
 
-What the bridges offer today, which this answer will report:
+What the bridges offer in a chat's window, which this answer reports (from
+outside the window only `send` and, while an approval waits, `answer` go through
+the inbox (a waiting question can only be skipped from outside, so `answer` says so
+when the asker passes `waitingOn: "question"`); the rest is "held by the chat in Agent Nexus"; `answer` and
+`interrupt` need a waiting or running turn; a hosted session takes typed `send`
+and `end`, the rest in its terminal; a session in its own terminal, a headless
+turn, and one that is paused, ended or failed take nothing):
 
 | Command | Claude | Codex | ACP |
 |---|---|---|---|
@@ -141,12 +156,14 @@ type PrintResult = {
   code: "approval_denied" | "agent_failed" | "guard" | "duplicate_start" | "held_elsewhere" | null;
   durationMs: number | null;
   costUsd: number | null;              // Codex: null
+  input: { mode: "remote" | "mcp"; seen: false } | null; // the turn's label; null when refused before a turn
 };
 ```
 
 - `stream-json`: contract lines, each with `"v":1`: `bridge:"ready"` (the key;
   a new Codex thread is `codex/<account>/new` until it is named), the prompt as
-  `turn` (`input:{mode:"remote",seen:false}`, as `send` labels outside text) and
+  `turn` (`input:{mode:"remote",seen:false}`, as `send` labels outside text;
+  `mcp` when an MCP server started the run) and
   a user `message`, `bridge:"session"` for a new session, the events, and
   `bridge:"exit"` with the tool's exit code last. A refusal is one
   `bridge:"error"` line.
@@ -274,8 +291,16 @@ A turn's `input` says how its text arrived when the owner did not type it
   it reads only the bridge's own stream, where a Claude bridge writes no history
   and a Codex or ACP bridge counts a replayed turn it did not send in this run as
   echoed, never as the owner's words.
-- **Planned:** Voice, the SSH door and MCP set their own mode through the same
-  inbox; an MCP call always counts as not typed by the owner (8.3).
+- **MCP (8.3):** every turn an MCP caller starts or sends is `{mode:"mcp",
+  seen:false}`: a `session_start` runs `run -p` with `AGENT_NEXUS_TURN_INPUT=mcp`
+  (the only value `run -p` honours; it is taken out of the environment before
+  the tool starts), which writes the label on the `turn` line in `stream-json`
+  and as `input` in the `json` result the MCP server reads (`session_wait`
+  passes it on as `result.input`), and `session_send` reaches a chat through its inbox with
+  that label. A hosted terminal takes keystrokes, which carry no label, so
+  `session_send` refuses it (`code:"not_offered"`); an accepted proposal (7.5)
+  still types into one, because the person accepted it.
+- **Planned:** Voice and the SSH door set their own mode through the same inbox.
 
 ## States
 
@@ -368,7 +393,7 @@ expired.
 person's text; a client branches on `code` only. Until then a client shows the
 message and does not parse it.
 
-## Start idempotency (S-D8; headless today, 4.4; MCP planned, 8.1)
+## Start idempotency (S-D8; headless 4.4; MCP 8.1)
 
 `start` takes an **idempotency key** chosen by the caller. The same key always
 gets the answer of its first start, never a second session.
@@ -392,8 +417,14 @@ the time. Never the key itself, never prompt text. A key answers for 24 hours.
 A second start with a recorded key starts nothing: it is refused (exit 86,
 `code:"duplicate_start"`) and its result carries the first session's key and,
 in `reason`, that start's answer and time. An `accepted` row that never settled
-is the table's `unknown`. **Planned (8.1):** MCP `session_start` answers the four
-words of the table instead of a refusal.
+is the table's `unknown`. **MCP (8.1):** `session_start` takes `idempotency_key`
+and answers the four words of the table instead of a refusal, within 2 seconds,
+with a handle. Its store is `<state>/mcp/act-starts.json` (store `mcp-starts`,
+the same shape; the hash covers the caller's `clientInfo.name` and the key, so
+two callers' keys do not collide). A replay in the server that started it
+answers its handle; a replay in another server (or after a restart) answers the
+session key and no handle, so it owns nothing, and an unsettled row there is
+`unknown` (docs/contracts/mcp.md § Acting tiers).
 
 ## Versioning
 

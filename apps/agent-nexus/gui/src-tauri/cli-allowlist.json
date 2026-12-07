@@ -26,6 +26,7 @@
     "SWARM": "sw-[0-9]{8}-[0-9a-f]{6}",
     "PROJECT": "p-[0-9a-f]{8}",
     "OFFER": "[0-9a-f]{16}",
+    "EFFORT": "[A-Za-z][A-Za-z0-9-]{0,31}",
     "SWARM_MEMBERS": "(?:claude|codex)(?::[A-Za-z0-9][A-Za-z0-9_.:\\[\\]-]{0,127})?(?:@[a-z]{1,16})?(?:,(?:claude|codex)(?::[A-Za-z0-9][A-Za-z0-9_.:\\[\\]-]{0,127})?(?:@[a-z]{1,16})?){0,11}"
   },
   "commands": [
@@ -228,6 +229,11 @@
     { "id": "worktree-default-all", "windows": ["main"], "args": ["worktree-default", { "one": ["on", "off"] }, "--all", "--json"] },
     { "id": "project-relink-auto", "windows": ["main"], "args": ["project", "relink", { "v": "PROJECT" }, "--auto", "--expect", { "v": "OFFER" }, "--json"] },
     { "id": "project-import-ide", "windows": ["main"], "args": ["project", "import-ide", { "v": "PROJECT" }, "--expect", { "v": "OFFER" }, "--json"] },
+    { "id": "project-list", "windows": ["main"], "args": ["project", "list", "--json"] },
+    { "id": "project-show", "windows": ["main"], "args": ["project", "show", { "v": "PROJECT" }, "--json"] },
+    { "id": "project-resolve-start", "windows": ["main"], "args": ["project", "resolve", { "opt": [{ "v": "PATH" }] }, "--project", { "v": "PROJECT" }, "--json"] },
+    { "id": "project-git", "windows": ["main"], "args": ["project", "git", { "v": "PROJECT" }, { "opt": ["--fetch", { "v": "PATH" }] }, "--json"] },
+    { "id": "project-set-default", "windows": ["main"], "args": ["project", "set-default", { "v": "PROJECT" }, "--revision", { "v": "NUM" }, { "opt": ["--repo", { "v": "PATH" }] }, { "opt": ["--tool", { "v": "PROVIDER" }] }, { "opt": ["--model", { "v": "MODEL_ID" }] }, { "opt": ["--effort", { "v": "EFFORT" }] }, { "opt": ["--account", { "v": "PROFILE" }] }, { "opt": ["--tree", { "one": ["on", "off"] }] }, { "opt": ["--where", { "one": ["terminal", "hosted"] }] }, { "opt": ["--clear"] }, "--json"] },
     { "id": "worktrees-list", "windows": ["main"], "args": ["worktrees", "--json"] },
     { "id": "worktree-remove", "windows": ["main"], "args": ["worktrees", "remove", { "v": "PATH" }, "--yes", "--json"] },
     { "id": "files-list", "windows": ["main"], "args": ["files", "list", "--root", { "v": "PATH" }, { "opt": ["--path", { "v": "TEXT1" }] }, { "opt": ["--limit", { "v": "NUM" }] }, { "opt": ["--git"] }, "--json"] },

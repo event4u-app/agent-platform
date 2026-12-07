@@ -155,6 +155,10 @@ the agent never writes.
       and the listed sessions' folders. Open folders are read again on focus, every 30 s while visible and after each
       action; refresh closes a folder that is gone. Tests: `NX:gui/src/v3/files-tree.test.tsx` "1.2 verify: no running
       session still shows the roots" (2) and "1.2 the tree" (8); `NX:gui/src/v3/files-window.test.tsx` (R15: 5, R2: 1).
+      amended 2026-12-07 (projects 3.1): the roots now come from the stored project in scope (`project list --json`;
+      the header's pick, else the session's `sessions --json` `project.id`): members, main first, a missing one shown,
+      never listed; a folder in no project keeps the derived roots above (J2); New session here resolves through
+      `project resolve --project <id> <dir>`. Tests: `NX:gui/src/v3/files-projects.test.tsx` (6).
 - [x] **1.3** Read-only viewer in the main tab: text, Markdown (through the existing renderer),
       images; no active content runs. "Open in…" for editing.
       verify: an HTML file shows as text.
