@@ -1,0 +1,153 @@
+{
+  "about": "Seeded golden corpus for find usages (road-to-a-project-tree-that-keeps-its-references 0.1 seeded half, 3.1, 3.2). Each entry is root:path[:line[:kind]]. `exact` is exhaustive: every exact ref the engine returns must be listed (zero wrongly exact) and every listed one must be returned (zero missed mandatory). `persisted`, `loose`, `unresolved` must be returned with that class. `notExact`: no exact ref there. `none`: no ref of any class there. The test adds php-app/.env (a credentials file naming the class) at run time; it must appear only as unresolved file-skipped.",
+  "cases": [
+    {
+      "name": "php: App\\Models\\Post, same short name in App\\Blog, alias and group imports, morph map, cross-repository use",
+      "roots": ["php-app", "php-lib"],
+      "target": "app/Models/Post.php",
+      "fqcns": ["App\\Models\\Post"],
+      "exact": [
+        "php-app:app/Models/Comment.php:8:php-phpdoc",
+        "php-app:app/Models/Comment.php:10:php-same-namespace",
+        "php-app:app/Models/Comment.php:12:php-same-namespace",
+        "php-app:app/Http/Controllers/PostController.php:5:php-use",
+        "php-app:app/Http/Controllers/PostController.php:10:php-phpdoc",
+        "php-app:app/Http/Controllers/PostController.php:11:php-phpdoc",
+        "php-app:app/Http/Controllers/PostController.php:15:php-name",
+        "php-app:app/Http/Controllers/PostController.php:18:php-name",
+        "php-app:app/Services/Aliased.php:5:php-use",
+        "php-app:app/Services/Aliased.php:10:php-phpdoc",
+        "php-app:app/Services/Aliased.php:11:php-name",
+        "php-app:app/Services/Aliased.php:15:php-name",
+        "php-app:app/Services/Grouped.php:5:php-use",
+        "php-app:app/Services/Grouped.php:12:php-name",
+        "php-app:app/Services/Fqcn.php:9:php-fqcn",
+        "php-app:app/Services/Fqcn.php:10:php-fqcn",
+        "php-app:app/Services/Fqcn.php:12:php-fqcn",
+        "php-app:app/Services/Qualified.php:9:php-fqcn",
+        "php-app:config/app.php:4:php-fqcn",
+        "php-lib:src/Uses.php:5:php-use",
+        "php-lib:src/Uses.php:9:php-name"
+      ],
+      "persisted": ["php-app:app/Providers/AppServiceProvider.php:12:php-morph-map"],
+      "loose": [
+        "php-app:app/Services/ClassString.php:8:php-class-string",
+        "php-app:app/Services/ClassString.php:9:php-class-string",
+        "php-app:resources/views/post.blade.php:1:php-class-string",
+        "php-app:docs/models.md:3:path-string",
+        "php-app:docs/models.md:4:php-class-string"
+      ],
+      "unresolved": [
+        "php-app:app/Services/Dynamic.php:9:php-dynamic-class",
+        "php-app:.env::file-skipped"
+      ],
+      "notExact": ["php-app:app/Http/Controllers/BlogController.php", "php-app:resources/views/post.blade.php", "php-app:docs/models.md"],
+      "none": [
+        "php-app:app/Http/Controllers/BlogController.php",
+        "php-app:app/Models/Comment.php:15",
+        "php-app:app/Models/Comment.php:16",
+        "php-app:app/Http/Controllers/PostController.php:20",
+        "php-app:app/Services/ClassString.php:10",
+        "php-app:app/Services/ClassString.php:11",
+        "php-app:app/Services/Fqcn.php:13",
+        "php-app:app/Services/Fqcn.php:14",
+        "php-app:app/Providers/AppServiceProvider.php:13",
+        "php-app:config/app.php:5",
+        "php-app:docs/models.md:5",
+        "php-app:app/Models/Post.php"
+      ]
+    },
+    {
+      "name": "php: App\\Blog\\Post, the other class with the same short name",
+      "roots": ["php-app"],
+      "target": "app/Blog/Post.php",
+      "fqcns": ["App\\Blog\\Post"],
+      "exact": [
+        "php-app:app/Http/Controllers/BlogController.php:5:php-use",
+        "php-app:app/Http/Controllers/BlogController.php:9:php-phpdoc",
+        "php-app:app/Http/Controllers/BlogController.php:10:php-name",
+        "php-app:app/Http/Controllers/BlogController.php:12:php-name",
+        "php-app:app/Services/Aliased.php:6:php-use",
+        "php-app:app/Services/Aliased.php:13:php-name",
+        "php-app:app/Services/Fqcn.php:14:php-fqcn",
+        "php-app:app/Services/Qualified.php:9:php-fqcn",
+        "php-app:config/app.php:5:php-fqcn"
+      ],
+      "persisted": ["php-app:app/Providers/AppServiceProvider.php:13:php-morph-map"],
+      "loose": ["php-app:app/Services/ClassString.php:11:php-class-string", "php-app:docs/models.md:5:path-string"],
+      "unresolved": [],
+      "notExact": [],
+      "none": [
+        "php-app:app/Http/Controllers/PostController.php",
+        "php-app:app/Models/Comment.php",
+        "php-app:app/Services/Grouped.php",
+        "php-app:app/Services/ClassString.php:8",
+        "php-app:app/Services/Dynamic.php",
+        "php-app:app/Providers/AppServiceProvider.php:12",
+        "php-app:config/app.php:4"
+      ]
+    },
+    {
+      "name": "ts: src/models/post.ts, relative, tsconfig paths with alias import, .js suffix, barrel, dynamic, require, mock",
+      "roots": ["ts-app"],
+      "target": "src/models/post.ts",
+      "fqcns": [],
+      "exact": [
+        "ts-app:src/uses/relative.ts:1:ts-import",
+        "ts-app:src/uses/alias.ts:1:ts-import",
+        "ts-app:src/uses/esm.ts:1:ts-import",
+        "ts-app:src/uses/dynamic.ts:2:ts-dynamic-import",
+        "ts-app:src/uses/dynamic.ts:4:ts-require",
+        "ts-app:src/uses/mocking.ts:3:ts-mock",
+        "ts-app:src/models/index.ts:1:ts-reexport"
+      ],
+      "persisted": [],
+      "loose": [
+        "ts-app:src/uses/barrel.ts:1:ts-barrel",
+        "ts-app:config/routes.json:2:path-string",
+        "ts-app:README.md:3:path-string"
+      ],
+      "unresolved": ["ts-app:src/uses/dynamic.ts:3:ts-unresolved-import"],
+      "notExact": ["ts-app:src/uses/barrel.ts"],
+      "none": [
+        "ts-app:src/uses/blog.ts",
+        "ts-app:src/uses/commented.ts",
+        "ts-app:src/uses/alias.ts:2",
+        "ts-app:config/routes.json:3",
+        "ts-app:src/models/post.ts"
+      ]
+    },
+    {
+      "name": "ts: a folder target; references from inside the folder are left out, the barrel is a target file",
+      "roots": ["ts-app"],
+      "target": "src/models",
+      "fqcns": [],
+      "exact": [
+        "ts-app:src/uses/relative.ts:1:ts-import",
+        "ts-app:src/uses/alias.ts:1:ts-import",
+        "ts-app:src/uses/esm.ts:1:ts-import",
+        "ts-app:src/uses/barrel.ts:1:ts-import",
+        "ts-app:src/uses/dynamic.ts:2:ts-dynamic-import",
+        "ts-app:src/uses/dynamic.ts:4:ts-require",
+        "ts-app:src/uses/mocking.ts:3:ts-mock"
+      ],
+      "persisted": [],
+      "loose": ["ts-app:config/routes.json:2:path-string"],
+      "unresolved": ["ts-app:src/uses/dynamic.ts:3:ts-unresolved-import"],
+      "notExact": [],
+      "none": ["ts-app:src/models/index.ts", "ts-app:src/uses/blog.ts", "ts-app:src/uses/commented.ts"]
+    },
+    {
+      "name": "ts: a cross-repository import through tsconfig paths into another root",
+      "roots": ["ts-shared", "ts-app"],
+      "target": "src/money.ts",
+      "fqcns": [],
+      "exact": ["ts-app:src/uses/cross.ts:1:ts-import"],
+      "persisted": [],
+      "loose": [],
+      "unresolved": [],
+      "notExact": [],
+      "none": []
+    }
+  ]
+}

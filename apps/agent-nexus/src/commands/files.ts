@@ -1,10 +1,10 @@
 /**
- * `agent-nexus files list|stat|read|search|new-file|new-folder|duplicate|rename|move|delete|undo|recover|journal`
+ * `agent-nexus files list|stat|read|search|usages|new-file|new-folder|duplicate|rename|move|delete|undo|recover|journal`
  * — the file service of the project tree (road-to-a-project-tree-that-keeps-its-references
- * 1.1, 1.4, 2.1–2.3). Contract: docs/contracts/files.md.
+ * 1.1, 1.4, 2.1–2.3, 3.1, 3.2). Contract: docs/contracts/files.md.
  *
  * Roots are passed in (`--root`, an absolute checkout or folder path); nothing here
- * discovers a project. `files <session> [--query]` (the chat's @-file picker) stays
+ * discovers a project, except `usages --members`, which adds the stored project's members. `files <session> [--query]` (the chat's @-file picker) stays
  * in ./bridge.ts.
  */
 
@@ -17,14 +17,18 @@ import * as path from "node:path";
 import { openSettingsFile, plan, readOpenSettings, realEnv, TARGET_IDS, type TargetId } from "../open-in.js";
 import { FileRefused, openRoot, resolveIn } from "../files/paths.js";
 import { list, read, stat } from "../files/read.js";
+import { usages } from "../files/refs.js";
+import type { Ref } from "../files/refs-types.js";
 import { search, type SearchMode } from "../files/search.js";
+import { loadProjects } from "../projects.js";
+import { resolveFolder } from "../project-resolve.js";
 import { systemTrash } from "../files/trash.js";
 
-export const FILE_ACTIONS = new Set(["list", "stat", "read", "search", "new-file", "new-folder", "duplicate", "rename", "move", "delete", "undo", "recover", "journal", "open"]);
+export const FILE_ACTIONS = new Set(["list", "stat", "read", "search", "usages", "new-file", "new-folder", "duplicate", "rename", "move", "delete", "undo", "recover", "journal", "open"]);
 
 const VALUE = new Set(["root", "path", "to", "to-root", "name", "query", "mode", "limit", "max-bytes", "deadline-ms", "entry", "with"]);
 const REPEATABLE = new Set(["root", "path"]);
-const BOOL = new Set(["json", "git", "include-ignored", "case", "anyway", "dry-run"]);
+const BOOL = new Set(["json", "git", "include-ignored", "case", "anyway", "dry-run", "members"]);
 
 export interface FileArgs {
   action: string;
@@ -58,6 +62,7 @@ const USAGE = `usage:
   agent-nexus files stat --root DIR --path P [--json]
   agent-nexus files read --root DIR --path P [--max-bytes N] [--json]
   agent-nexus files search --root DIR [--root DIR…] --query Q [--mode name|text|regex] [--path P] [--include-ignored] [--case] [--limit N] [--deadline-ms N] [--json]
+  agent-nexus files usages --root DIR --path P [--root DIR…] [--members] [--limit N] [--deadline-ms N] [--json]
   agent-nexus files new-file|new-folder --root DIR --path P [--anyway] [--json]
   agent-nexus files duplicate --root DIR --path P [--to P2] [--anyway] [--json]
   agent-nexus files rename --root DIR --path P --name NAME [--anyway] [--json]
@@ -73,6 +78,29 @@ function num(v: string | undefined, name: string): number | undefined {
   if (!/^[0-9]{1,9}$/.test(v)) throw new Error(`--${name} is a whole number`);
   return Number(v);
 }
+
+/** The members of the stored project(s) `root` belongs to, opened; one that cannot be opened is reported, never fatal. */
+function membersOf(root: string): { roots: string[]; unreadable: { root: string; reason: string }[] } {
+  const r = resolveFolder(root, loadProjects());
+  const projects = r.kind === "stored" ? [r.project] : r.kind === "ambiguous" ? r.projects.map((x) => x.project) : [];
+  const out: { roots: string[]; unreadable: { root: string; reason: string }[] } = { roots: [], unreadable: [] };
+  for (const p of projects) {
+    for (const m of p.members) {
+      try {
+        const real = openRoot(m.path);
+        if (!out.roots.includes(real)) out.roots.push(real);
+      } catch (e) {
+        if (!out.unreadable.some((u) => u.root === m.path)) out.unreadable.push({ root: m.path, reason: (e as Error).message });
+      }
+    }
+  }
+  return out;
+}
+
+const USAGES_VALUES = new Set(["root", "path", "limit", "deadline-ms"]);
+const USAGES_BOOLS = new Set(["json", "members"]);
+
+const CLASS_WORD: Record<Ref["class"], string> = { exact: "exact", persisted: "stored in data", loose: "loose", unresolved: "unresolved" };
 
 /** The live sessions in the checkout at `root` (R5): the same list a start names (src/commands/diff.ts sharedCheckout). */
 async function liveWriters(): Promise<(root: string) => string[]> {
@@ -130,6 +158,29 @@ export async function cmdFileService(argv: readonly string[]): Promise<void> {
         const lines = r.hits.map((h) => (h.line ? `${h.root}/${h.path}:${h.line}: ${h.preview}` : `${h.root}/${h.path}`));
         if (r.truncated) lines.push(`${r.truncated}${r.complete ? "" : "+"} more not shown.`);
         if (r.timedOut) lines.push("Stopped at the deadline; not every file was searched.");
+        return say(r, lines.join("\n"));
+      }
+      case "usages": {
+        // Only what usages reads: a second --path, a stray word or another action's option is a usage error, never silently ignored.
+        const stray = [
+          ...a.sub.map((x) => `"${x}"`),
+          ...Object.keys(a.values).filter((k) => !USAGES_VALUES.has(k)).map((k) => `--${k}`),
+          ...[...a.bools].filter((k) => !USAGES_BOOLS.has(k)).map((k) => `--${k}`),
+          ...((a.values.path?.length ?? 0) > 1 ? ["a second --path"] : []),
+        ];
+        if (stray.length) die(`files usages does not take ${stray.join(", ")}\n${USAGE}`);
+        const given = roots();
+        const m = a.bools.has("members") ? membersOf(given[0]) : { roots: [], unreadable: [] };
+        const all = [...given, ...m.roots.filter((x) => !given.includes(x))];
+        const r = usages(all, need("path"), { limit: num(one("limit"), "limit"), deadlineMs: num(one("deadline-ms"), "deadline-ms"), unreadable: m.unreadable });
+        const where = (x: Ref) => `${x.root}/${x.path}${x.line ? `:${x.line}` : ""}`;
+        const lines = [
+          `Usages of ${r.target.path}${r.target.fqcns.length ? ` (${r.target.fqcns.join(", ")})` : ""}: a search of the text and the manifests, no model.`,
+          ...r.refs.map((x) => `${CLASS_WORD[x.class]}  ${where(x)}${x.preview !== undefined ? `  ${x.preview}` : ""}${x.via ? `  (through ${x.via})` : ""}`),
+          ...r.unresolved.map((x) => `unresolved  ${x.path ? where(x) : x.root || "-"}  ${x.reason ?? x.kind}`),
+          `${r.counts.exact} exact, ${r.counts.persisted} stored in data, ${r.counts.loose} loose${r.truncated ? `; ${r.truncated} more not shown` : ""}.`,
+          `${r.counts.unresolved} unresolved${r.complete ? "" : "; not every file was looked at"}.`,
+        ];
         return say(r, lines.join("\n"));
       }
       case "new-file":
