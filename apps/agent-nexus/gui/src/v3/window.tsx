@@ -6,18 +6,20 @@
  * window owns layout state only — never a session, an account or a file.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils.js";
 import { Activity, Boxes, FolderGit2, Gauge, Network, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, FileText, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
 import { Button, IconButton } from "../ui/Button.js";
 import { Kbd } from "../ui/Typography.js";
 import type { ActivityEvent, IdentityColor, ToolEntry } from "../vm/types.js";
 import type { PlaceSwarm, SwarmLineups, SwarmStart } from "./swarm.js";
-import { t } from "../i18n/index.js";
+import { t, tp, type TKey } from "../i18n/index.js";
+import { tx } from "../i18n/react.js";
+import { v3window as v3windowEn } from "../i18n/en/v3window.js";
 import type { CrowdAsk, ProjectJson } from "../ipc.js";
 import type { ProjectsPageNav } from "./projects.js";
 import { DecisionSheet, EndDialog, NewSessionDialog, planInProject, thinkingFor, type MoveHow, type NewSessionFacts, type NewSessionPlan, type SheetMove, type SheetSession } from "./dialogs.js";
-import { Shell, useFrame, type PageId } from "./frame.js";
+import { Shell, useFrame, type LeftWindow, type PageId } from "./frame.js";
 import type { FilesNav } from "./files-tree.js";
 import { LimitsPopover, LimitsStrip, RoomLeft, type LimitAccount } from "./limits.js";
 import { RunningOn, runningOn } from "./running-on.js";
@@ -38,7 +40,7 @@ import { ChangesPane, ChangesWindow, WithoutPr, type ChangesOp, type ChangesSour
 import { ChangesCheckouts } from "./checkout-sections.js";
 import { checkoutKey, type Checkout } from "./checkouts.js";
 import type { ReviewFocus } from "./review.js";
-import { DEFAULT_SORT, SessionsZone, statusGroup, sortLive, childNoun, childOpens, findChild, type RowSession } from "./sessions.js";
+import { DEFAULT_SORT, SessionsZone, statusGroup, sortLive, childNoun, childOpens, findChild, kindName, type RowSession } from "./sessions.js";
 import { Segmented } from "../ui/Segmented.js";
 import { SubagentView } from "./subagent-view.js";
 import { AgentsSettings, AppearanceSettings, OpenInSettings, RemoteSettings, SettingsPage, type AgentRowView, type AgentSuggestionView, type OpenTarget, type SettingsSection } from "./settings.js";
@@ -51,6 +53,7 @@ import { chatHandleOf, contextAction, refusalOf, refusalText, useChatHandle } fr
 import { AFTER_TURN_DOWN_WHY, BlockerStrip, terminalLockedWhy, HintStrip, ModelPopover, SessionBar, StatusBar, SubviewBar, SystemBanner, TabStrip, engineDownText, olderEngineText, HOSTED_HINT, type BarChipId, type BarSession, type ModelChoices, type TabItem } from "./workbench.js";
 import { AccountMark, Act, CountBadge, inShell, type BatchActions } from "./kit.js";
 import { Anchored, Menu, OpenInButton, OpenInMenu, POPOVER_TRIGGER, monogram, type MenuItem, type OpenFacts, type OpenPick } from "./menus.js";
+import { useLayerFocus } from "./focus.js";
 import { startTabs, type LayoutStore } from "./layout.js";
 import { decorateSessions, paletteCommands, resumeOf } from "./palette-commands.js";
 import { actionFor, DEFAULT_KEYS, label as keyLabel, type Action, type Binding } from "./keys.js";
@@ -251,16 +254,23 @@ function fileOf(p: string): { root: string; path: string } | null {
     return null;
   }
 }
+/** A page tab whose label is read when drawn, so a language switch reaches the tab too. */
+const pageTab = (key: TKey, icon: ReactNode) => ({
+  get label() {
+    return t(key);
+  },
+  icon,
+});
 const PAGE_TAB: Record<PageId | "sessions-table", { label: string; icon: ReactNode }> = {
-  accounts: { label: "Accounts", icon: <Layers className="size-3.5" /> },
-  library: { label: "Library", icon: <Library className="size-3.5" /> },
-  tools: { label: "Tools", icon: <Wrench className="size-3.5" /> },
-  settings: { label: "Settings", icon: <Settings className="size-3.5" /> },
-  "sessions-table": { label: "All sessions", icon: <ListTree className="size-3.5" /> },
-  live: { label: "Live sessions", icon: <Activity className="size-3.5" /> },
-  arenas: { label: "Arenas", icon: <Swords className="size-3.5" /> },
-  councils: { label: "Councils", icon: <Users className="size-3.5" /> },
-  panels: { label: "Panels", icon: <Gavel className="size-3.5" /> },
+  accounts: pageTab("v3window.page.accounts", <Layers className="size-3.5" />),
+  library: pageTab("v3window.page.library", <Library className="size-3.5" />),
+  tools: pageTab("v3window.page.tools", <Wrench className="size-3.5" />),
+  settings: pageTab("v3window.page.settings", <Settings className="size-3.5" />),
+  "sessions-table": pageTab("v3window.page.allSessions", <ListTree className="size-3.5" />),
+  live: pageTab("v3window.page.live", <Activity className="size-3.5" />),
+  arenas: pageTab("v3window.page.arenas", <Swords className="size-3.5" />),
+  councils: pageTab("v3window.page.councils", <Users className="size-3.5" />),
+  panels: pageTab("v3window.page.panels", <Gavel className="size-3.5" />),
   worktrees: {
     get label() {
       return t("worktrees.stripe");
@@ -326,17 +336,41 @@ const SESSION_ICON: Record<SessionMenuItem, ReactNode> = {
   Detach: <Unplug />,
   "End…": <Power />,
 };
-/** Why "Move to another account" has nothing to show: the decision sheet is built from the account's usage. */
-export const NO_USAGE_WHY = "This account's usage has not been read yet — refresh it on the Accounts page first";
-export const NO_SESSION_WHY = "No session runs on this account";
+/** A session-menu item in the person's language; the item itself stays the id the app acts on. */
+const SESSION_MENU_KEY: Record<SessionMenuItem, TKey> = {
+  "Rename…": "v3window.sessionMenu.rename",
+  Pin: "v3window.sessionMenu.pin",
+  "Move to another account…": "v3window.sessionMenu.move",
+  "Take over here…": "v3window.sessionMenu.takeOver",
+  "Hand off…": "v3window.sessionMenu.handOff",
+  Compact: "v3window.sessionMenu.compact",
+  Detach: "v3window.sessionMenu.detach",
+  "End…": "v3window.sessionMenu.end",
+};
+/** Why "Move to another account" has nothing to show (the decision sheet is built from the account's usage), in English: the shown text is `t("v3window.noSessionWhy")`. */
+export const NO_SESSION_WHY = v3windowEn["v3window.noSessionWhy"];
 
 /** The palette's own commands: pages the window can open (spec §7.1). */
+/** A palette command whose title (and meta) are read when the palette draws it. */
+const pageCommand = (id: string, title: TKey, more: { meta?: TKey; hint?: string } = {}): PaletteEntry => {
+  const entry: PaletteEntry = {
+    id,
+    group: "commands",
+    get title() {
+      return t(title);
+    },
+    ...(more.hint ? { hint: more.hint } : {}),
+  };
+  const meta = more.meta;
+  if (meta) Object.defineProperty(entry, "meta", { get: () => t(meta), enumerable: true, configurable: true });
+  return entry;
+};
 export const PAGE_COMMANDS: PaletteEntry[] = [
-  { id: "page:sessions-table", group: "commands", title: "All sessions", meta: "every session, filter and batch" },
-  { id: "page:accounts", group: "commands", title: "Accounts" },
-  { id: "page:library", group: "commands", title: "Library" },
-  { id: "page:tools", group: "commands", title: "Tools" },
-  { id: "page:settings", group: "commands", title: "Settings", hint: "⌘," },
+  pageCommand("page:sessions-table", "v3window.page.allSessions", { meta: "v3window.page.allSessionsMeta" }),
+  pageCommand("page:accounts", "v3window.page.accounts"),
+  pageCommand("page:library", "v3window.page.library"),
+  pageCommand("page:tools", "v3window.page.tools"),
+  pageCommand("page:settings", "v3window.page.settings", { hint: "⌘," }),
 ];
 
 /** ⌘ on macOS, Ctrl elsewhere (spec §12). */
@@ -449,6 +483,35 @@ export function V3Window({
   }, []);
   // Last 7 days and Older in the stripe open All sessions on that tab (owner, 2026-11-25).
   const frame = useFrame((p, newTab) => (p === ("last-7-days" as PageId) || p === ("older" as PageId) ? (setTableTab((t) => ({ status: p === ("older" as PageId) ? "older" : "week", n: t.n + 1 })), openPage("sessions-table", newTab)) : openPage(p, newTab)));
+  // 6.1: a narrow window keeps the terminal usable. The left tool window collapses there and opens over the
+  // workbench instead of beside it; it closes with Esc, a click outside, a pick, or its own button.
+  const narrow = useNarrowWindow();
+  const hideLeft = () => {
+    // A Needs-you item focused in the layer goes with it: its keys (Y, ⌫) must not answer an item nobody sees.
+    if (overlay !== "inbox") setFocusedNeed(null);
+    return frame.left === "files" ? frame.selectLeft("files") : frame.setSessionsShown(false);
+  };
+  /** The left window the narrow window collapsed, brought back when the window is wide again. */
+  const collapsedLeft = useRef<LeftWindow | null>(null);
+  useLayoutEffect(() => {
+    if (narrow) {
+      if (frame.left) (collapsedLeft.current = frame.left, hideLeft());
+      // A menu or card anchored to the sidebar would stay behind, detached from what it belongs to.
+      setOverlay((o) => (leftAnchored(o) ? null : o));
+      setPeek(null);
+    } else if (collapsedLeft.current) {
+      if (!frame.left) frame.showLeft(collapsedLeft.current);
+      collapsedLeft.current = null;
+    }
+    // The width is the trigger; the left window is read as it is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [narrow]);
+  // A tab picked from the layer (a session, a page) puts the workbench back in front.
+  useEffect(() => {
+    if (narrow && frame.left) hideLeft();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
+  const leftLayer = (node: ReactNode) => (narrow ? <LeftLayer onClose={hideLeft} paused={overlay !== null}>{node}</LeftLayer> : node);
   /** The tab All sessions opens on, and a counter that remounts it when Last 7 days or Older asks again. */
   const [tableTab, setTableTab] = useState<{ status: StatusTab; n: number }>({ status: "all", n: 0 });
   /** The session's Review tab, at `file` when one was picked; every open is new, so the review goes back to Uncommitted. */
@@ -596,26 +659,26 @@ export function V3Window({
     const run = (f: () => void) => () => (setOverlay(null), f());
     // The main tab (owner, 2026-11-25/26): always first and open, never pinned, never moved.
     const place: MenuItem[] = isMain
-      ? [{ label: "", note: "Main tab: always first and always open. Everything opens here." }]
+      ? [{ label: "", note: t("v3window.tabMenu.mainNote") }]
       : [
           pinnedTab
-            ? { id: "unpin", label: "Unpin tab", icon: <PinOff />, onClick: run(() => setStrip((s) => unpinTab(s, id))) }
-            : { id: "pin", label: "Pin tab", icon: <Pin />, onClick: run(() => setStrip((s) => pinTab(s, id))) },
-          { id: "move-left", label: "Move left", icon: <ChevronLeft />, disabled: !canShift(strip, id, -1), onClick: run(() => setStrip((s) => shiftTab(s, id, -1))) },
-          { id: "move-right", label: "Move right", icon: <ChevronRight />, disabled: !canShift(strip, id, 1), onClick: run(() => setStrip((s) => shiftTab(s, id, 1))) },
+            ? { id: "unpin", label: t("v3window.tabMenu.unpin"), icon: <PinOff />, onClick: run(() => setStrip((s) => unpinTab(s, id))) }
+            : { id: "pin", label: t("v3window.tabMenu.pin"), icon: <Pin />, onClick: run(() => setStrip((s) => pinTab(s, id))) },
+          { id: "move-left", label: t("v3window.tabMenu.moveLeft"), icon: <ChevronLeft />, disabled: !canShift(strip, id, -1), onClick: run(() => setStrip((s) => shiftTab(s, id, -1))) },
+          { id: "move-right", label: t("v3window.tabMenu.moveRight"), icon: <ChevronRight />, disabled: !canShift(strip, id, 1), onClick: run(() => setStrip((s) => shiftTab(s, id, 1))) },
         ];
     const items: MenuItem[] = [
       ...place,
-      ...(isPageTab(id) ? [] : [{ id: "duplicate", label: "Duplicate tab", icon: <Copy />, onClick: run(() => openInNewTab(sessionOf(id), id)) }]),
+      ...(isPageTab(id) ? [] : [{ id: "duplicate", label: t("v3window.tabMenu.duplicate"), icon: <Copy />, onClick: run(() => openInNewTab(sessionOf(id), id)) }]),
       { divider: true, label: "" },
       // The main tab has no Close and nothing to its left (owner, 2026-11-26, as elvau).
-      ...(isMain ? [] : [{ id: "close", label: pinnedTab ? "Close pinned tab" : "Close tab", icon: <X />, onClick: run(() => changeStrip((s) => closeTab(s, id, true))) }]),
-      { id: "close-others", label: "Close other tabs", icon: <ListX />, disabled: !closable(strip, strip.order.filter((x) => x !== id)).length, onClick: run(() => changeStrip((s) => closeOthers(s, id))) },
-      ...(isMain ? [] : [{ id: "close-left", label: "Close tabs to the left", icon: <ArrowLeftToLine />, disabled: !closable(strip, before).length, onClick: run(() => changeStrip((s) => closeToLeft(s, id))) }]),
-      { id: "close-right", label: "Close tabs to the right", icon: <ArrowRightToLine />, disabled: !closable(strip, after).length, onClick: run(() => changeStrip((s) => closeToRight(s, id))) },
-      { id: "close-unpinned", label: "Close all unpinned tabs", icon: <SquareX />, disabled: !closable(strip, strip.order).length, onClick: run(() => changeStrip(closeUnpinned)) },
+      ...(isMain ? [] : [{ id: "close", label: pinnedTab ? t("v3window.tabMenu.closePinned") : t("v3window.tabMenu.close"), icon: <X />, onClick: run(() => changeStrip((s) => closeTab(s, id, true))) }]),
+      { id: "close-others", label: t("v3window.tabMenu.closeOthers"), icon: <ListX />, disabled: !closable(strip, strip.order.filter((x) => x !== id)).length, onClick: run(() => changeStrip((s) => closeOthers(s, id))) },
+      ...(isMain ? [] : [{ id: "close-left", label: t("v3window.tabMenu.closeLeft"), icon: <ArrowLeftToLine />, disabled: !closable(strip, before).length, onClick: run(() => changeStrip((s) => closeToLeft(s, id))) }]),
+      { id: "close-right", label: t("v3window.tabMenu.closeRight"), icon: <ArrowRightToLine />, disabled: !closable(strip, after).length, onClick: run(() => changeStrip((s) => closeToRight(s, id))) },
+      { id: "close-unpinned", label: t("v3window.tabMenu.closeUnpinned"), icon: <SquareX />, disabled: !closable(strip, strip.order).length, onClick: run(() => changeStrip(closeUnpinned)) },
       { divider: true, label: "" },
-      { id: "reopen", label: "Reopen closed tab", icon: <RotateCcw />, kbd: keyLabel(keys.reopenTab, platform), disabled: !canReopen(strip, reopenable), onClick: run(() => void reopenClosed()) },
+      { id: "reopen", label: t("v3window.tabMenu.reopen"), icon: <RotateCcw />, kbd: keyLabel(keys.reopenTab, platform), disabled: !canReopen(strip, reopenable), onClick: run(() => void reopenClosed()) },
     ];
     if (isPageTab(id)) return items;
     return [...items, { divider: true, label: "" }, ...sessionMenuItems(sessionOf(id))];
@@ -627,10 +690,10 @@ export function V3Window({
     const run = (f: () => void) => () => (setOverlay(null), f());
     const row = (item: SessionMenuItem): MenuItem =>
       item === "Pin"
-        ? { id: "session:Pin", label: pinned ? "Unpin session" : "Pin session", icon: pinned ? <PinOff /> : <Pin />, onClick: run(() => (pinned ? act({ type: "library", op: "pin", key, value: false }) : sessionItem(key, "Pin"))) }
+        ? { id: "session:Pin", label: pinned ? t("v3window.sessionMenu.unpin") : t("v3window.sessionMenu.pin"), icon: pinned ? <PinOff /> : <Pin />, onClick: run(() => (pinned ? act({ type: "library", op: "pin", key, value: false }) : sessionItem(key, "Pin"))) }
         : {
             id: `session:${item}`,
-            label: item,
+            label: t(SESSION_MENU_KEY[item]),
             icon: SESSION_ICON[item],
             danger: item === "End…",
             ...(itemWhy(key, item) ? { disabled: true, why: itemWhy(key, item)! } : {}),
@@ -639,17 +702,17 @@ export function V3Window({
     // Proposal C: what used to be a strip over the session — Focus terminal, Take over, Copy conversation — leads the menu.
     const b = barOf(key);
     const elsewhere = !!b && !b.hosted;
-    const where = b?.where ?? "your terminal";
+    const where = b?.where ?? t("v3window.sessionMenu.yourTerminal");
     const lead: MenuItem[] = [
-      ...(elsewhere && openFacts(key).focusable ? [{ id: "session:focus", label: "Focus terminal", icon: <SquareTerminal />, hint: where, onClick: run(() => act({ type: "open-in", key, pick: { kind: "focus" } })) }] : []),
-      ...(elsewhere && offered.includes("Take over here…") ? [row("Take over here…"), { label: "", note: `The same conversation continues here on this account and stops running in ${where}.` }] : []),
-      ...(canCopy(key) ? [{ id: "session:copy", label: "Copy conversation", icon: <ClipboardCopy />, hint: "Markdown", onClick: run(() => void copyConversation(key).catch(() => undefined)) }] : []),
+      ...(elsewhere && openFacts(key).focusable ? [{ id: "session:focus", label: t("v3window.sessionMenu.focusTerminal"), icon: <SquareTerminal />, hint: where, onClick: run(() => act({ type: "open-in", key, pick: { kind: "focus" } })) }] : []),
+      ...(elsewhere && offered.includes("Take over here…") ? [row("Take over here…"), { label: "", note: t("v3window.sessionMenu.takeOverNote", { where }) }] : []),
+      ...(canCopy(key) ? [{ id: "session:copy", label: t("v3window.sessionMenu.copyConversation"), icon: <ClipboardCopy />, hint: t("v3window.sessionMenu.markdown"), onClick: run(() => void copyConversation(key).catch(() => undefined)) }] : []),
     ];
     return [
       ...lead,
       ...(lead.length ? [{ divider: true, label: "" }] : []),
       ...offered.filter((item) => item !== "End…" && !(elsewhere && item === "Take over here…")).map(row),
-      { id: "copy-key", label: "Copy session key", icon: <Copy />, onClick: run(() => void navigator.clipboard?.writeText(key).catch(() => undefined)) },
+      { id: "copy-key", label: t("v3window.sessionMenu.copyKey"), icon: <Copy />, onClick: run(() => void navigator.clipboard?.writeText(key).catch(() => undefined)) },
       ...(offered.includes("End…") ? [{ divider: true, label: "" }, row("End…")] : []),
     ];
   };
@@ -665,10 +728,10 @@ export function V3Window({
     const locked = b.respawnWhy ?? (b.hosted ? null : terminalLockedWhy());
     const why = (w: string | null) => (w ? { disabled: true, why: w } : {});
     const items: MenuItem[] = [];
-    if (moved.includes("account")) items.push({ id: "chip:account", label: "Account…", icon: <AccountMark color={b.account.color} />, hint: `${b.account.name}${b.account.fiveH != null ? ` · ${b.account.fiveH}%` : ""}`, ...why(moveWhy(key)), onClick: run(() => openMove(key)) });
-    if (moved.includes("model")) items.push({ id: "chip:model", label: "Model and thinking…", hint: [b.model, b.thinking && b.thinking[0].toUpperCase() + b.thinking.slice(1)].filter(Boolean).join(" · ") || undefined, ...why(locked && (b.hosted ? locked : "Locked: change it in your terminal (/model)")), onClick: () => setOverlay({ model: key, x, chip: "model" }) });
-    if (moved.includes("ctx") && b.contextPct != null) items.push({ label: "", note: `Context ${Math.round(b.contextPct)}% used` });
-    if (moved.includes("where")) items.push({ label: "", note: b.hosted ? `Hosted by Agent Nexus: ${HOSTED_HINT}` : `${b.where ?? "Your terminal"} · read-only. Take over to type here.` });
+    if (moved.includes("account")) items.push({ id: "chip:account", label: t("v3window.chip.account"), icon: <AccountMark color={b.account.color} />, hint: `${b.account.name}${b.account.fiveH != null ? ` · ${b.account.fiveH}%` : ""}`, ...why(moveWhy(key)), onClick: run(() => openMove(key)) });
+    if (moved.includes("model")) items.push({ id: "chip:model", label: t("v3window.chip.model"), hint: [b.model, b.thinking && b.thinking[0].toUpperCase() + b.thinking.slice(1)].filter(Boolean).join(" · ") || undefined, ...why(locked && (b.hosted ? locked : t("v3window.chip.modelLocked"))), onClick: () => setOverlay({ model: key, x, chip: "model" }) });
+    if (moved.includes("ctx") && b.contextPct != null) items.push({ label: "", note: t("v3window.chip.context", { pct: Math.round(b.contextPct) }) });
+    if (moved.includes("where")) items.push({ label: "", note: b.hosted ? t("v3window.chip.hosted", { hint: HOSTED_HINT }) : t("v3window.chip.readOnly", { where: b.where ?? t("v3window.chip.yourTerminal") }) });
     return [...items, { divider: true, label: "" }];
   };
 
@@ -776,9 +839,9 @@ export function V3Window({
    *  only "After this turn" waits for the background service, and the sheet says so there. */
   const moveWhy = (key: string): string | null => {
     const d = data.decision(key);
-    if (!d) return NO_USAGE_WHY;
+    if (!d) return t("v3window.noUsageWhy");
     // An account with nothing running would open a sheet with nothing to move.
-    return d.sessions.length ? null : NO_SESSION_WHY;
+    return d.sessions.length ? null : t("v3window.noSessionWhy");
   };
   /** Every entry point to the decision sheet (menu, chip, ⌘⇧M, hint, Limits) goes through here. */
   const openMove = (key: string) => {
@@ -909,9 +972,9 @@ export function V3Window({
         kind: "page" as const,
         id,
         ...(p.startsWith("review:")
-          ? { label: `Review · ${sessionFor(p.slice(7))?.title ?? p.slice(7)}`, icon: <FileCode className="size-3.5" />, bar: true }
+          ? { label: t("v3window.tab.review", { title: sessionFor(p.slice(7))?.title ?? p.slice(7) }), icon: <FileCode className="size-3.5" />, bar: true }
           : p.startsWith("board:")
-            ? { label: `Board · ${sessionFor(p.slice(6))?.title ?? p.slice(6)}`, icon: <Swords className="size-3.5" /> }
+            ? { label: t("v3window.tab.board", { title: sessionFor(p.slice(6))?.title ?? p.slice(6) }), icon: <Swords className="size-3.5" /> }
             : p.startsWith("file:")
               ? { label: (fileOf(p)?.path ?? "").split("/").pop() ?? "", icon: <FileText className="size-3.5" /> }
               : PAGE_TAB[p as PageId | "sessions-table"]),
@@ -936,8 +999,8 @@ export function V3Window({
       if (!slots.review) return null;
       // A sub-view of the session (owner, 2026-11-27): a bar says so and leads back, as the subagent view and the board do.
       return (
-        <section aria-label="Review" className="flex min-h-0 flex-1 flex-col">
-          <SubviewBar parentTitle={sessionFor(key)?.title ?? key} onBack={() => openSession(key)} icon={<FileCode className="size-3.5 shrink-0 text-ac-muted" aria-hidden />} label="Review changes" />
+        <section aria-label={t("v3window.review.label")} className="flex min-h-0 flex-1 flex-col">
+          <SubviewBar parentTitle={sessionFor(key)?.title ?? key} onBack={() => openSession(key)} icon={<FileCode className="size-3.5 shrink-0 text-ac-muted" aria-hidden />} label={t("v3window.review.changes")} />
           <div className="flex min-h-0 flex-1 flex-col">{slots.review(key, reviewFocus.get(key))}</div>
         </section>
       );
@@ -974,7 +1037,7 @@ export function V3Window({
         />
       );
     // 8.6: the table in the sidebar's order (its sort), ended sessions after it.
-    if (p === "sessions-table") return <AllSessionsPage key={tableTab.n} status={tableTab.status} sessions={scoped ? data.table.filter((x) => inScope(x.key)) : data.table} order={sortLive(data.sessions, sortBy, lastActiveOf).map((row) => row.key)} group={tableGroup ?? (groupBy === "project" ? "project" : "none")} onGroup={setTableGroup} nowMs={data.nowMs} onOpen={openSession} batch={batch} />;
+    if (p === "sessions-table") return <AllSessionsPage key={tableTab.n} status={tableTab.status} sessions={scoped ? data.table.filter((x) => inScope(x.key)) : data.table} order={sortLive(data.sessions, sortBy, lastActiveOf).map((row) => row.key)} group={tableGroup ?? tableGroupOf(groupBy)} onGroup={setTableGroup} nowMs={data.nowMs} onOpen={openSession} batch={batch} />;
     if (p === "tools") return slots.tools;
     if (p === "worktrees") return slots.worktrees?.({ open: openSession, ...(scoped ? { only: data.projects?.find((x) => x.id === scoped)?.members.map((m) => m.path) ?? [] } : {}) }) ?? null;
     if (p === "projects")
@@ -1094,6 +1157,8 @@ export function V3Window({
         case "settings":
           return (openPage("settings"), true);
         case "close":
+          // 6.1: with nothing else open, Esc closes the left window a narrow window shows over the workbench.
+          if (!overlay && !selection && !focusedNeed && narrow && frame.left) return (hideLeft(), true);
           if (!overlay && !selection && !focusedNeed) return false;
           return (setOverlay(null), setSelection(null), setFocusedNeed(null), true);
         case "stopTurn":
@@ -1139,7 +1204,7 @@ export function V3Window({
     <SystemBanner
       action={
         <Act kind="accent" onClick={() => act({ type: "restart-engine" })}>
-          {data.health.elsewhere ? "Move service here" : "Restart engine"}
+          {data.health.elsewhere ? t("v3window.engine.moveHere") : t("v3window.engine.restart")}
         </Act>
       }
     >
@@ -1226,7 +1291,7 @@ export function V3Window({
             // The engine is stopped: what the pane shows is the last known state, not a live one.
             <div data-stale="" className="relative flex min-h-0 flex-1 flex-col">
               <p role="status" className="shrink-0 border-b border-ac-line bg-ac-raise px-4 py-1 text-[11.5px] text-ac-muted">
-                Engine stopped — showing the last known state
+                {t("v3window.engine.stale")}
               </p>
               <div className="flex min-h-0 flex-1 flex-col opacity-60 saturate-50">{bodyOf(activeSession)}</div>
             </div>
@@ -1240,22 +1305,22 @@ export function V3Window({
       ) : data.sessions.length === 0 ? (
         <div className="flex flex-1 items-center justify-center">
           <div className="w-[520px] max-w-full px-6 text-center">
-            <h2 className="text-[16px] font-semibold text-ac-text">No sessions yet</h2>
+            <h2 className="text-[16px] font-semibold text-ac-text">{t("v3window.empty.title")}</h2>
             <p className="mt-1 text-[13px] text-ac-muted">
-              Start one here, or run <span className="font-ac-mono">claude</span> in your terminal — it shows up on its own.
+              {tx("v3window.empty.body", { command: <span className="font-ac-mono">{CLAUDE_COMMAND}</span> })}
             </p>
             <div className="mt-4 flex justify-center gap-2">
               <Button variant="primary" size="sm" onClick={() => openNew()}>
-                <Plus className="size-3.5" /> Start session <Kbd className="border-transparent bg-transparent text-ac-on-color">⌘N</Kbd>
+                <Plus className="size-3.5" /> {t("v3window.empty.start")} <Kbd className="border-transparent bg-transparent text-ac-on-color">⌘N</Kbd>
               </Button>
               <Button variant="ghost" size="sm" onClick={() => openPage("library")}>
-                Open Library
+                {t("v3window.empty.library")}
               </Button>
             </div>
           </div>
         </div>
       ) : (
-        <div className="flex flex-1 items-center justify-center text-[13px] text-ac-muted">Pick a session, or start one with ⌘N.</div>
+        <div className="flex flex-1 items-center justify-center text-[13px] text-ac-muted">{t("v3window.empty.pick")}</div>
       )}
     </section>
   );
@@ -1304,23 +1369,23 @@ export function V3Window({
   const limitsOpen = overlay && typeof overlay === "object" && "limits" in overlay ? overlay.limits : null;
   const limitsAccount = limitsOpen ? data.limits.find((a) => a.key === limitsOpen) : undefined;
   /** The peek's word for a PR: CI failing, else its lifecycle ("open", "draft"). */
-  const prWord = (pr: { ci: string; lifecycle?: string }) => (pr.ci === "FAILURE" ? "CI failing" : (pr.lifecycle ?? "open").toLowerCase());
+  const prWord = (pr: { ci: string; lifecycle?: string }) => (pr.ci === "FAILURE" ? t("v3window.peek.ciFailing") : lifecycleWord(pr.lifecycle));
   const peekFacts = (key: string) => {
     const s = sessionFor(key);
-    const t = tableFor(key);
-    if (!s) return childPeek(key, t);
-    if (!t) return null;
-    return { title: s.title, state: s.state, lastActiveMs: t.lastActiveMs, tool: t.tool[0].toUpperCase() + t.tool.slice(1), account: t.account.name, color: t.account.color, model: t.model, thinking: t.thinking, branch: t.branch ?? (s.noBranch === "detached" ? "detached HEAD" : null), pr: s.pr ? { number: s.pr.number, state: prWord(s.pr) } : null, children: s.children.reduce((n, c) => n + (c.count ?? 1), 0), lastLine: null };
+    const row = tableFor(key);
+    if (!s) return childPeek(key, row);
+    if (!row) return null;
+    return { title: s.title, state: s.state, lastActiveMs: row.lastActiveMs, tool: row.tool[0].toUpperCase() + row.tool.slice(1), account: row.account.name, color: row.account.color, model: row.model, thinking: row.thinking, branch: row.branch ?? (s.noBranch === "detached" ? t("v3window.peek.detached") : null), pr: s.pr ? { number: s.pr.number, state: prWord(s.pr) } : null, children: s.children.reduce((n, c) => n + (c.count ?? 1), 0), lastLine: null };
   };
   /** 2.3: a child's peek — its own session's facts where it is one, else what the tree knows (a subagent). */
-  const childPeek = (key: string, t: (typeof data.table)[number] | undefined) => {
+  const childPeek = (key: string, row: (typeof data.table)[number] | undefined) => {
     const hit = findChild(data.sessions, key);
     if (!hit) return null;
     const c = hit.child;
-    const tool = t?.tool ?? c.tool ?? "claude";
-    const color = t?.account.color ?? c.account?.color;
+    const tool = row?.tool ?? c.tool ?? "claude";
+    const color = row?.account.color ?? c.account?.color;
     if (!color) return null;
-    return { title: c.label, state: c.state, lastActiveMs: t?.lastActiveMs ?? null, tool: tool[0].toUpperCase() + tool.slice(1), account: t?.account.name ?? c.account?.name ?? "", color, model: t?.model ?? null, thinking: t?.thinking ?? null, branch: t?.branch ?? (c.worktree ? `worktree ${c.worktree}` : hit.root.branch), pr: t?.pr ? { number: t.pr.number, state: prWord(t.pr) } : null, children: (c.children ?? []).reduce((n, k) => n + (k.count ?? 1), 0), lastLine: null };
+    return { title: c.label, state: c.state, lastActiveMs: row?.lastActiveMs ?? null, tool: tool[0].toUpperCase() + tool.slice(1), account: row?.account.name ?? c.account?.name ?? "", color, model: row?.model ?? null, thinking: row?.thinking ?? null, branch: row?.branch ?? (c.worktree ? t("v3window.peek.worktree", { name: c.worktree }) : hit.root.branch), pr: row?.pr ? { number: row.pr.number, state: prWord(row.pr) } : null, children: (c.children ?? []).reduce((n, k) => n + (k.count ?? 1), 0), lastLine: null };
   };
   const pinned = new Set(data.library.filter((l) => l.pinned).map((l) => l.key));
   // The pane's tabs and filter (owner, 2026-11-25, alternative B + A's search).
@@ -1347,17 +1412,17 @@ export function V3Window({
   const systemAsks = foundNeeds.filter((n) => !needSession(n)).length;
   const sessionAsks = foundNeeds.length - systemAsks + waiting.filter((x) => !foundNeeds.some((n) => needSession(n) === x.key)).length;
   const sessionsWindow = (
-    <aside aria-label="Sessions window" data-loaded={data.loading ? "false" : "true"} aria-busy={data.loading || undefined} className="flex w-[300px] shrink-0 flex-col gap-1.5 overflow-hidden bg-ac-frame">
+    <aside aria-label={t("v3window.sessions.window")} data-loaded={data.loading ? "false" : "true"} aria-busy={data.loading || undefined} className="flex w-[300px] shrink-0 flex-col gap-1.5 overflow-hidden bg-ac-frame">
       {/* The list and the accounts' limits are two islands: the frame shows between them, thick and rounded,
           as between the window's islands — not a hairline (owner, 2026-11-30: "nur die untere über den accounts"). */}
       <div data-sessions-list-island="" className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-[10px] bg-ac-panel">
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-ac-line px-3">
-        <span className="text-[12px] font-semibold text-ac-text">Sessions</span>
+        <span className="text-[12px] font-semibold text-ac-text">{t("v3window.sessions.title")}</span>
         <span className="ml-auto flex items-center">
-          <IconButton label="New session  ⌘N" className="size-7" onClick={() => openNew()}>
+          <IconButton label={t("v3window.sessions.new")} className="size-7" onClick={() => openNew()}>
             <Plus />
           </IconButton>
-          <IconButton {...POPOVER_TRIGGER} label="Select · density · show pinned" aria-expanded={overlay === "sessions-menu"} className="size-7" onClick={() => setOverlay((o) => (o === "sessions-menu" ? null : "sessions-menu"))}>
+          <IconButton {...POPOVER_TRIGGER} label={t("v3window.sessions.more")} aria-expanded={overlay === "sessions-menu"} className="size-7" onClick={() => setOverlay((o) => (o === "sessions-menu" ? null : "sessions-menu"))}>
             <Ellipsis />
           </IconButton>
         </span>
@@ -1366,7 +1431,7 @@ export function V3Window({
           one list at a time; Last 7 days and Older at the foot. The title bar's search finds sessions. */}
       <div className="shrink-0 px-2.5 pt-2" data-pane-tabs="">
         <Segmented
-          label="Show"
+          label={t("v3window.sessions.show")}
           size="xs"
           fill
           dense
@@ -1374,9 +1439,9 @@ export function V3Window({
           // Picking a tab by hand lets go of a focused item, or the focus effect would pull its tab straight back.
           onChange={(t) => (t !== paneTab && setFocusedNeed(null), setPaneTab(t))}
           options={[
-            { value: "you", label: <>Needs you <PaneCount n={sessionAsks + systemAsks} tone={sessionAsks + systemAsks ? "warn" : undefined} /></> },
-            { value: "running", label: <>Current <PaneCount n={current.length} /></> },
-            { value: "other", label: <>24h <PaneCount n={found.length} /></> },
+            { value: "you", label: <>{t("v3window.sessions.needsYou")} <PaneCount n={sessionAsks + systemAsks} tone={sessionAsks + systemAsks ? "warn" : undefined} /></> },
+            { value: "running", label: <>{t("v3window.sessions.current")} <PaneCount n={current.length} /></> },
+            { value: "other", label: <>{t("v3window.sessions.day")} <PaneCount n={found.length} /></> },
           ]}
         />
       </div>
@@ -1384,14 +1449,14 @@ export function V3Window({
         {paneTab === "you" && (
           <div className="px-2.5 pt-2" data-needs-kind="">
             <Segmented
-              label="Asked by"
+              label={t("v3window.sessions.askedBy")}
               size="xs"
               fill
               value={needsKind}
               onChange={setNeedsKind}
               options={[
-                { value: "sessions", label: <>Sessions <PaneCount n={sessionAsks} /></> },
-                { value: "system", label: <>System <PaneCount n={systemAsks} /></> },
+                { value: "sessions", label: <>{t("v3window.sessions.bySessions")} <PaneCount n={sessionAsks} /></> },
+                { value: "system", label: <>{t("v3window.sessions.bySystem")} <PaneCount n={systemAsks} /></> },
               ]}
             />
           </div>
@@ -1403,9 +1468,9 @@ export function V3Window({
           // Needs you › Sessions: the waiting sessions as normal tiles; Current; 24h (owner, 2026-11-29).
           sessions={paneTab === "you" ? waiting : paneTab === "running" ? current : found}
           activeKey={activeSession}
-          sort="activity"
+          sort={LIST_SORT}
           // No groups, nothing to fold, no sort menu: newest activity on top, always (owner, 2026-11-25).
-          group="none"
+          group={LIST_GROUP}
           head={false}
           pinned={false}
           card
@@ -1431,7 +1496,7 @@ export function V3Window({
           {...(paneTab === "running" ? { pausedRows: pinnedOnly ? (data.paused ?? []).filter((x) => pinned.has(x.key)) : data.paused, onDismiss: (id: string) => act({ type: "launch", op: "dismiss", id }) } : {})}
           selection={selection}
           openKeys={openKids}
-          onSelect={openSession}
+          onSelect={(key) => (openSession(key), narrow && hideLeft())}
           onRowMenu={(key, at) => setOverlay({ rowMenu: key, ...shellPoint(at) })}
           currentChild={subView && subView.parent === activeSession ? subView.agentId : null}
           under={paneTab === "you" ? (key) => needs.filter((n) => needSession(n) === key).map((n) => <NeedRow key={n.id} bare n={n} focused={n.id === focusedNeed} always={!!data.chatHere?.(n.subject)} onVerb={onVerb} onShot={onShot} canAttach={shotAttachable(n)} sessionLabel={sessionLabel(key)} />) : undefined}
@@ -1461,7 +1526,7 @@ export function V3Window({
     const running = (s?.children ?? []).filter((c) => c.state === "working");
     return {
       title: s?.title ?? key,
-      stops: running.map((c) => `${c.kind} ${c.label}${c.worktree ? ` in .claude/worktrees/${c.worktree}` : ""}`),
+      stops: running.map((c) => (c.worktree ? t("v3window.end.inWorktree", { what: `${kindName(c.kind)} ${c.label}`, path: `.claude/worktrees/${c.worktree}` }) : `${kindName(c.kind)} ${c.label}`)),
       kept: data.library.find((l) => l.key === key)?.vault.state === "saved",
     };
   };
@@ -1587,28 +1652,28 @@ export function V3Window({
       // Beside the list (where the limits card and the peek open), level with its control, so the rows it reorders stay in view.
       <Anchored onClose={close} className="absolute left-[348px] z-10" style={{ top: overlay.listView }}>
         <Menu
-          label="Sort and group"
+          label={t("v3window.sort.label")}
           width={232}
           items={[
-            { section: "Sort by", label: "" },
-            ...(Object.keys(SORT_LABEL) as SortBy[]).map((k) => ({ id: `sort-${k}`, label: SORT_LABEL[k], checked: k === sortBy, hint: [k === DEFAULT_SORT && "default", k === "status" && "needs you first"].filter(Boolean).join(" · ") || undefined, onClick: () => (close(), setSortBy(k)) })),
-            { section: "Group by", label: "" },
-            ...(Object.keys(GROUP_LABEL) as GroupBy[]).map((k) => ({ id: `group-${k}`, label: GROUP_LABEL[k], checked: k === groupBy, hint: k === DEFAULT_GROUP ? "default" : undefined, onClick: () => (close(), setGroupBy(k)) })),
+            { section: t("v3window.sort.by"), label: "" },
+            ...(Object.keys(SORT_LABEL) as SortBy[]).map((k) => ({ id: `sort-${k}`, label: SORT_LABEL[k], checked: k === sortBy, hint: [k === DEFAULT_SORT && t("v3window.sort.default"), k === "status" && t("v3window.sort.needsYouFirst")].filter(Boolean).join(" · ") || undefined, onClick: () => (close(), setSortBy(k)) })),
+            { section: t("v3window.sort.groupBy"), label: "" },
+            ...(Object.keys(GROUP_LABEL) as GroupBy[]).map((k) => ({ id: `group-${k}`, label: GROUP_LABEL[k], checked: k === groupBy, hint: k === DEFAULT_GROUP ? t("v3window.sort.default") : undefined, onClick: () => (close(), setGroupBy(k)) })),
           ]}
         />
       </Anchored>
     ) : overlay === "sessions-menu" ? (
       <Anchored onClose={close} className="absolute left-[260px] top-[84px] z-10">
         <Menu
-          label="Sessions view"
+          label={t("v3window.view.label")}
           width={240}
           items={[
             // The System list has no rows to tick: selecting there would start a selection nothing shows.
             paneTab === "you" && needsKind === "system"
-              ? { id: "select", label: "Select", disabled: true, why: "Select works on a list of sessions" }
-              : { id: "select", label: "Select", onClick: () => (close(), setSelection(new Set())) },
-            { id: "density", label: "Density", hint: comfortable ? "Comfortable" : "Compact", onClick: () => (close(), setComfortable((v) => !v)) },
-            { id: "pinned", label: "Show pinned only", checked: pinnedOnly, onClick: () => (close(), setPinnedOnly((v) => !v)) },
+              ? { id: "select", label: t("v3window.view.select"), disabled: true, why: t("v3window.view.selectWhy") }
+              : { id: "select", label: t("v3window.view.select"), onClick: () => (close(), setSelection(new Set())) },
+            { id: "density", label: t("v3window.view.density"), hint: comfortable ? t("v3window.view.comfortable") : t("v3window.view.compact"), onClick: () => (close(), setComfortable((v) => !v)) },
+            { id: "pinned", label: t("v3window.view.pinnedOnly"), checked: pinnedOnly, onClick: () => (close(), setPinnedOnly((v) => !v)) },
           ]}
         />
       </Anchored>
@@ -1628,12 +1693,13 @@ export function V3Window({
       // Right-click on a session in the list: open it here or in a tab of its own, then its own actions.
       <Anchored onClose={close} className="absolute z-20" style={{ left: overlay.x, top: overlay.y }}>
         <Menu
-          label="Session"
+          label={t("v3window.rowMenu.label")}
           width={260}
           items={[
-            { id: "open", label: "Open", onClick: () => (close(), openSession(overlay.rowMenu)) },
-            { id: "open-new", label: "Open in new tab", icon: <Plus />, onClick: () => (close(), openInNewTab(overlay.rowMenu)) },
-            { id: "open-pinned", label: "Open in pinned tab", icon: <Pin />, onClick: () => (close(), openInPinnedTab(overlay.rowMenu)) },
+            // The session may be open already: no tab change would close the narrow window's layer, so close it here.
+            { id: "open", label: t("v3window.open"), onClick: () => (close(), openSession(overlay.rowMenu), narrow && hideLeft()) },
+            { id: "open-new", label: t("v3window.openNewTab"), icon: <Plus />, onClick: () => (close(), openInNewTab(overlay.rowMenu)) },
+            { id: "open-pinned", label: t("v3window.openPinnedTab"), icon: <Pin />, onClick: () => (close(), openInPinnedTab(overlay.rowMenu)) },
             { divider: true, label: "" },
             ...sessionMenuItems(overlay.rowMenu),
           ]}
@@ -1643,14 +1709,14 @@ export function V3Window({
       // Right-click on a stripe page button or Settings (owner, 2026-11-26): open it in the main tab, or a tab of its own.
       <Anchored onClose={close} className="absolute z-20" style={{ left: overlay.x, top: overlay.y }}>
         <Menu
-          label="Page"
+          label={t("v3window.pageMenu.label")}
           width={240}
           items={[
-            { id: "open", label: "Open", onClick: () => (close(), frame.selectLeft(overlay.pageMenu)) },
-            { id: "open-new", label: "Open in new tab", icon: <Plus />, onClick: () => (close(), frame.selectLeft(overlay.pageMenu, true)) },
+            { id: "open", label: t("v3window.open"), onClick: () => (close(), frame.selectLeft(overlay.pageMenu)) },
+            { id: "open-new", label: t("v3window.openNewTab"), icon: <Plus />, onClick: () => (close(), frame.selectLeft(overlay.pageMenu, true)) },
             {
               id: "open-pinned",
-              label: "Open in pinned tab",
+              label: t("v3window.openPinnedTab"),
               icon: <Pin />,
               onClick: () => {
                 close();
@@ -1664,11 +1730,11 @@ export function V3Window({
       </Anchored>
     ) : overlay && typeof overlay === "object" && "tabMenu" in overlay ? (
       <Anchored onClose={close} className="absolute z-20" style={{ left: overlay.x, top: overlay.y }}>
-        <Menu label="Tab" width={260} items={tabMenuItems(overlay.tabMenu)} />
+        <Menu label={t("v3window.tabMenu.label")} width={260} items={tabMenuItems(overlay.tabMenu)} />
       </Anchored>
     ) : overlay && typeof overlay === "object" && "menu" in overlay ? (
       <Anchored onClose={close} className={cn("absolute z-10", !overlay.at && "right-[54px] top-[122px]")} style={overlay.at && { top: overlay.at.top, right: overlay.at.right }}>
-        <Menu label="Session actions" width={240} items={[...movedChipItems(overlay.menu, overlay.moved ?? [], overlay.at), ...sessionMenuItems(overlay.menu)]} />
+        <Menu label={t("v3window.sessionMenu.label")} width={240} items={[...movedChipItems(overlay.menu, overlay.moved ?? [], overlay.at), ...sessionMenuItems(overlay.menu)]} />
       </Anchored>
     ) : overlay && typeof overlay === "object" && "end" in overlay ? (
       <EndDialog
@@ -1703,14 +1769,14 @@ export function V3Window({
       status={activeSession && bar?.place ? <StatusBar place={bar.place} extra={slots.deliberation && bar.tool === "claude" ? slots.deliberation.chip(activeSession) : undefined} /> : null}
       needsYou={needs.length > 0}
       blocker={!!next}
-      changesNote={withoutPr && `${withoutPr.ahead} commit${withoutPr.ahead === 1 ? "" : "s"} without a PR`}
-      rightWhy={activeSession ? null : "no session in this tab"}
-      sessionsWindow={sessionsWindow}
-      filesWindow={filesWindow}
+      changesNote={withoutPr && tp("v3window.withoutPr", withoutPr.ahead)}
+      rightWhy={activeSession ? null : t("v3window.rightWhy")}
+      sessionsWindow={leftLayer(sessionsWindow)}
+      filesWindow={filesWindow && leftLayer(filesWindow)}
       centre={centre}
       rightWindow={rightWindow}
       overlay={
-        overlayNode ??
+        (overlayNode && narrow ? <AboveLeftLayer>{overlayNode}</AboveLeftLayer> : overlayNode) ??
         (peek && peekFacts(peek.key) && (
           <div className="pointer-events-none absolute left-[348px] z-10" style={{ top: peek.y }}>
             <PeekCard f={peekFacts(peek.key)!} nowMs={data.nowMs} />
@@ -1720,6 +1786,77 @@ export function V3Window({
       actions={{ onSearch: () => setOverlay("palette"), onStart: () => openNew(), onSettings: (newTab) => openPage("settings", newTab), onInbox: () => (overlay === "inbox" ? setOverlay(null) : openInbox()), onHistory: () => setOverlay((o) => (o === "history" ? null : "history")), onRestart: () => act({ type: "restart-engine" }) }}
     />
   );
+}
+
+/** The sidebar list: newest activity on top, no groups (owner, 2026-11-25). */
+/** The command the empty window names: typed as is, never translated. */
+const CLAUDE_COMMAND = "claude";
+const LIST_SORT: SortBy = "activity";
+const LIST_GROUP: GroupBy = "none";
+/** All sessions follows the sidebar's project grouping until it picks its own. */
+const tableGroupOf = (g: GroupBy): "none" | "project" => (g === "project" ? "project" : "none");
+/** A PR's lifecycle in words ("open", "draft"); an unknown one as the CLI names it. */
+const LIFECYCLE_KEY: Record<string, TKey> = { open: "v3window.peek.pr.open", draft: "v3window.peek.pr.draft", merged: "v3window.peek.pr.merged", closed: "v3window.peek.pr.closed" };
+function lifecycleWord(lifecycle: string | undefined): string {
+  const w = (lifecycle ?? "open").toLowerCase();
+  const key = LIFECYCLE_KEY[w];
+  return key ? t(key) : w;
+}
+
+/**
+ * 6.1: below this window width the left tool window (Sessions, Files) no longer sits beside the workbench.
+ * Sessions is 300 px, the two stripes 44 px each, the gaps ~20 px: at 1000 px that leaves ~590 px for the
+ * terminal, about 80 columns of its 12 px mono — narrower, and the sidebar would squeeze it below that.
+ */
+export const NARROW_WINDOW_PX = 1000;
+
+/** The window is narrower than NARROW_WINDOW_PX, read again on every resize. */
+function useNarrowWindow(): boolean {
+  const read = () => typeof window !== "undefined" && window.innerWidth > 0 && window.innerWidth < NARROW_WINDOW_PX;
+  const [narrow, setNarrow] = useState(read);
+  useEffect(() => {
+    const on = () => setNarrow(read());
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return narrow;
+}
+
+/** The left tool window over the workbench (6.1): a click outside it closes it, except on a stripe (its own
+ *  button toggles it) and while a menu or dialog the window opened is in front (`paused`). */
+function LeftLayer({ onClose, paused, children }: { onClose: () => void; paused: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  const hold = useRef(paused);
+  hold.current = paused;
+  // In on open, back on close: Esc belongs to the terminal while it has focus, so the layer takes it.
+  useLayerFocus(ref);
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      const el = e.target as Element | null;
+      if (hold.current || !el || ref.current?.contains(el) || el.closest?.("nav")) return;
+      close.current();
+    };
+    document.addEventListener("pointerdown", down, true);
+    return () => document.removeEventListener("pointerdown", down, true);
+  }, []);
+  return (
+    <div ref={ref} data-left-layer="" className="absolute bottom-1.5 left-11 top-11 z-20 flex overflow-hidden rounded-[10px]" style={{ boxShadow: "var(--ac-shadow)" }}>
+      {children}
+    </div>
+  );
+}
+
+/** The menus and cards open over the narrow window's layer: they paint at the shell's level, so they get a
+ *  stacking layer above its z-20. Same box as the shell, so their positions stay; only they take clicks. */
+function AboveLeftLayer({ children }: { children: ReactNode }) {
+  return <div className="pointer-events-none absolute inset-0 z-30 [&>*]:pointer-events-auto">{children}</div>;
+}
+
+/** An overlay anchored to the left Sessions window, which a narrow window collapses. */
+function leftAnchored(o: unknown): boolean {
+  return o === "sessions-menu" || (typeof o === "object" && o !== null && ("listView" in o || "rowMenu" in o || "limits" in o));
 }
 
 /** A tab's or button's count, the pill the stripe and groups use. */
