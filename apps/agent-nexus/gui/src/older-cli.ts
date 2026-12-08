@@ -137,6 +137,7 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "clip marks", since: "next", absent: "the editor starts with no marks and its first save says once that this CLI cannot keep marks yet and to update it; later saves are not sent" },
   { readout: "agent-config-root", since: "next", absent: "not offered: its switch sits on an account whose `list` row names agentConfigRoot, which the CLI that has the command prints" },
   { readout: "logout", since: "next", absent: "Sign out … is offered (an older CLI cannot be told apart beforehand); its confirm says this CLI cannot sign out yet and to update it, no error" },
+  { readout: "voice", since: "next", absent: "nothing in the window calls `voice send` or `voice start` yet (the mic is the app's own ear, not the CLI); both throw CliLacksCommand, so a caller shows the lacking state and no spoken text or start is sent" },
   { readout: "pin", since: "next", absent: "no pin control on a message; a pin the CLI refuses as unknown is taken back" },
   { readout: "launches", since: "next", absent: "no session reads as paused (no launch record), so no Dismiss is drawn" },
   { readout: "worktree-default", since: "next", absent: "New session shows no repository default line; no one-time offer arrives (its `needs` item is the CLI's); the project settings sit on the Projects page, hidden by `project list`" },

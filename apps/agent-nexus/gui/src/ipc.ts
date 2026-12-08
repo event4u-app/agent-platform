@@ -1718,6 +1718,7 @@ export async function voiceSend(key: string, text: string): Promise<VoiceSendRes
   try {
     return JSON.parse(out.stdout) as VoiceSendResult;
   } catch {
+    if (!out.stderr?.trim() && USAGE_TEXT.test((out.stdout ?? "").trimStart())) throw new CliLacksCommand("voice send");
     throw new Error(out.stderr || "agent-nexus voice send failed");
   }
 }
@@ -1744,6 +1745,7 @@ export async function voiceStart(o: { project: string; agent?: string; prompt: s
   try {
     return JSON.parse(out.stdout) as VoiceStartResult;
   } catch {
+    if (!out.stderr?.trim() && USAGE_TEXT.test((out.stdout ?? "").trimStart())) throw new CliLacksCommand("voice start");
     throw new Error(out.stderr || "agent-nexus voice start failed");
   }
 }
