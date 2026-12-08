@@ -4,7 +4,17 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { liveRemote, readRemote, remoteControlArgs, remoteControlName, rpc, RPC_METHODS, setClips, setRemoteControl, setSsh, type RpcDeps } from "../src/remote.js";
+import { liveRemote, readRemote, remoteControlArgs, remoteControlName, rpc, RPC_METHODS, setClips, setRemoteControl, setSsh, windowsBusy, type RpcDeps } from "../src/remote.js";
+
+test("windowsBusy: a lock deleted but not yet closed (EPERM) waits on Windows, and only there", () => {
+  for (const code of ["EPERM", "EACCES", "EBUSY"]) {
+    assert.equal(windowsBusy(Object.assign(new Error(code), { code }), "win32"), true, code);
+    assert.equal(windowsBusy(Object.assign(new Error(code), { code }), "darwin"), false, code);
+    assert.equal(windowsBusy(Object.assign(new Error(code), { code }), "linux"), false, code);
+  }
+  for (const code of ["EEXIST", "ENOENT", "EISDIR", undefined]) assert.equal(windowsBusy(Object.assign(new Error("x"), { code }), "win32"), false, String(code));
+  assert.equal(windowsBusy(undefined, "win32"), false);
+});
 
 const file = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "as-remote-")), "remote.json");
 

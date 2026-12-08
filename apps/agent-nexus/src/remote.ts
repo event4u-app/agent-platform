@@ -71,13 +71,38 @@ export function writeRemote(s: RemoteSettings, file: string = REMOTE_FILE): void
   if (file === REMOTE_FILE) ensureRoot();
   const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify({ remoteControlAccounts: s.remoteControlAccounts, ssh: s.ssh, clips: s.clips }, null, 2) + "\n", { mode: 0o600, flag: "wx" });
-  fs.renameSync(tmp, file);
+  replaceRetrying(tmp, file);
+}
+
+/** Rename `tmp` over `file`; a reader holding `file` open (the daemon's liveRemote) blocks it on Windows for a moment. */
+export function replaceRetrying(tmp: string, file: string): void {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      fs.renameSync(tmp, file);
+      return;
+    } catch (e) {
+      if (!windowsBusy(e) || attempt >= 15) {
+        fs.rmSync(tmp, { force: true });
+        throw e;
+      }
+      pause(Math.min(20 * attempt, 100));
+    }
+  }
 }
 
 const LOCK_WAIT_MS = 5_000;
 /** A lock older than this is a writer that died without its `finally`; a write takes milliseconds. */
 const LOCK_STALE_MS = 10_000;
 const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Windows answers EPERM/EACCES/EBUSY while a file is open elsewhere or deleted but not yet closed:
+ * a lock the previous holder just unlinked refuses a new O_EXCL create with EPERM, not EEXIST.
+ */
+export function windowsBusy(e: unknown, platform: NodeJS.Platform = process.platform): boolean {
+  const code = (e as NodeJS.ErrnoException)?.code;
+  return platform === "win32" && (code === "EPERM" || code === "EACCES" || code === "EBUSY");
+}
 
 /** The lock's holder is gone: its pid no longer runs, or the lock is older than any write takes. */
 function staleLock(lock: string): string | undefined {
@@ -112,6 +137,11 @@ export function withRemoteLock<T>(file: string, fn: () => T): T {
     try {
       fd = fs.openSync(lock, "wx", 0o600);
     } catch (e) {
+      if (windowsBusy(e)) {
+        if (Date.now() > deadline) throw new Error(`${path.basename(file)} is being changed by another agent-nexus; try again`);
+        pause(2 + Math.floor(Math.random() * 8));
+        continue;
+      }
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       const stale = staleLock(lock);
       if (stale !== undefined) {

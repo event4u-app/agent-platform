@@ -14,7 +14,7 @@ import { checkTexts } from "../clips/guard.js";
 import { CLIP_KEY, opDigest, parseOp, SYNC_SOURCE_APP, type Op } from "../clips/oplog.js";
 import type { ClipKind, ClipStore } from "../clips/store.js";
 import { ROOT } from "../profiles.js";
-import { liveRemote, withRemoteLock, type RemoteSettings } from "../remote.js";
+import { liveRemote, replaceRetrying, withRemoteLock, type RemoteSettings } from "../remote.js";
 import { guardWrite, requireGuard } from "../vendor/secret-guard/index.js";
 import { decodeFrame, encodeFrame, exitFailure, farRefusal, outgoing, readFrame, refusal, replyOf, safeName, sshCall, sshFailure, validHost, type Outcome, type Refusal, type SshRun } from "./clip-remote.js";
 
@@ -38,7 +38,7 @@ function writeDevices(hosts: string[], file: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify({ v: 1, hosts }, null, 2) + "\n", { mode: 0o600, flag: "wx" });
-  fs.renameSync(tmp, file);
+  replaceRetrying(tmp, file);
 }
 
 const BAD_HOST: Refusal = { ok: false, reason: "bad-host", message: "a host is a name from your ssh config or user@host: letters, digits, '.', '_', '@', ':' or '-', not starting with '-'" };
