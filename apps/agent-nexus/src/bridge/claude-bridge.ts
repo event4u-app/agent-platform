@@ -97,6 +97,8 @@ export type BridgeOutput =
   | { bridge: "compact-refused"; reason: CompactRefusal }
   /** The successor did not start: the window stays on the old session. */
   | { bridge: "clear-failed"; message: string }
+  /** The successor stands up and nothing was typed: the clear waits for the first message (ends with `session` or `clear-failed`). */
+  | { bridge: "clear-waiting" }
   | { bridge: "exit"; code: number | null }
   | { bridge: "error"; message: string }
   /** The agent's guess at the next prompt after a turn (`--prompt-suggestions`): shown greyed in the input, never stored. */
@@ -585,6 +587,7 @@ export class ClaudeBridge {
   private awaitConfirm(c: Clearing): void {
     c.stage = "confirm";
     if (c.held.length) this.sendFirst(c, c.held[0]);
+    else this.o.out({ bridge: "clear-waiting" });
   }
 
   private sendFirst(c: Clearing, msg: Json): void {

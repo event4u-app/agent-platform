@@ -28,6 +28,7 @@ import { conversation } from "./conversation.js";
 import { voice } from "./voice.js";
 import { agentSeat } from "./agentSeat.js";
 import { crowd } from "./crowd.js";
+import { actions } from "./actions.js";
 
 export const en = {
   ...common,
@@ -59,4 +60,5 @@ export const en = {
   ...voice,
   ...agentSeat,
   ...crowd,
+  ...actions,
 } as const;
