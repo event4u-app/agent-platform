@@ -3052,6 +3052,47 @@ export async function crowdOff(): Promise<void> {
   await runCli(["crowd", "off"]);
 }
 
+/** What New crowd run asks with (`crowd ask`); `visit` may be relative to `folder`. */
+export interface CrowdAsk {
+  folder: string;
+  url: string;
+  visitors: number;
+  seconds: number;
+  visit: string;
+  allowHosts: string[];
+}
+
+/**
+ * The visit path as the CLI should get it: absolute as given, else inside `folder`. A POSIX folder
+ * reads only `/` as a separator (a backslash is part of a name). A Windows folder (drive or UNC)
+ * reads both: a path from the root gets the folder's drive or `\\server\share`, and a
+ * drive-relative path on the folder's own drive goes inside the folder. Pure.
+ */
+export function inFolder(folder: string, file: string): string {
+  const root = /^[A-Za-z]:(?=[\\/])/.exec(folder)?.[0] ?? /^[\\/]{2}[^\\/]+[\\/][^\\/]+/.exec(folder)?.[0];
+  const trimmed = folder.replace(root ? /[\\/]+$/ : /\/+$/, "");
+  if (!root) return file.startsWith("/") ? file : `${trimmed}/${file.replace(/^\.\//, "")}`;
+  if (/^(?:[A-Za-z]:[\\/]|[\\/]{2})/.test(file)) return file;
+  if (/^[\\/]/.test(file)) return `${root}${file}`;
+  const driveRel = /^([A-Za-z]:)(?![\\/])/.exec(file);
+  if (driveRel && driveRel[1]!.toLowerCase() !== root.toLowerCase()) return file;
+  const rel = driveRel ? file.slice(2) : file;
+  const sep = folder.includes("\\") && !folder.includes("/") ? "\\" : "/";
+  return `${trimmed}${sep}${rel.replace(/^\.[\\/]/, "")}`;
+}
+
+/**
+ * `crowd ask … --project <folder> --json`: records the run as asked, with its
+ * question card; starts nothing. The person answers the card on the Crowd runs
+ * page (`answerCrowd`), never from here. The visit goes out absolute, because
+ * the CLI reads a relative one against its own working folder.
+ */
+export async function askCrowd(o: CrowdAsk): Promise<{ run: CrowdRunJson; card: CrowdCardJson }> {
+  return JSON.parse(
+    await runCli(["crowd", "ask", "--url", o.url, "--visitors", String(o.visitors), "--seconds", String(o.seconds), "--visit", inFolder(o.folder, o.visit), ...o.allowHosts.flatMap((h) => ["--allow-host", h]), "--project", o.folder, "--json"]),
+  );
+}
+
 /** `crowd on --from-window`: crowd runs may be asked again. */
 export async function crowdOn(): Promise<void> {
   await runCli(["crowd", "on", "--from-window"]);

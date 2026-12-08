@@ -14,7 +14,7 @@ import { Kbd } from "../ui/Typography.js";
 import type { ActivityEvent, IdentityColor, ToolEntry } from "../vm/types.js";
 import type { PlaceSwarm, SwarmLineups, SwarmStart } from "./swarm.js";
 import { t } from "../i18n/index.js";
-import type { ProjectJson } from "../ipc.js";
+import type { CrowdAsk, ProjectJson } from "../ipc.js";
 import type { ProjectsPageNav } from "./projects.js";
 import { DecisionSheet, EndDialog, NewSessionDialog, planInProject, thinkingFor, type MoveHow, type NewSessionFacts, type NewSessionPlan, type SheetMove, type SheetSession } from "./dialogs.js";
 import { Shell, useFrame, type PageId } from "./frame.js";
@@ -154,6 +154,8 @@ export interface V3Slots {
   swarms?: (nav: { onNew: () => void; open: (key: string) => void; exists: (key: string) => boolean }) => ReactNode;
   /** The Crowd runs page (road-to-a-crowd-that-asks-before-it-arrives 2.3): it reads, asks and stops runs itself. Absent: no Crowd runs page. */
   crowds?: () => ReactNode;
+  /** New crowd run's ask (`crowd ask --json`, crowd 2.4): records the run and its card, starts nothing. With `crowds`, the dialog offers it. */
+  crowdAsk?: (a: CrowdAsk) => Promise<unknown>;
   /** False: the CLI has no `swarm` (older-cli.ts), so New session offers no New swarm. */
   newSwarm?: boolean;
   /** New swarm's placement before start (swarm roadmap 1.8): `swarm start --dry-run`. Absent: the dialog shows none. */
@@ -1462,6 +1464,7 @@ export function V3Window({
           if (rev !== undefined) act({ type: "project-default", plan, revision: rev });
         }}
         onJoin={(key) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), openSession(key))}
+        {...(slots.crowds && slots.crowdAsk ? { crowd: { ask: async (a: CrowdAsk) => void (await slots.crowdAsk!(a)), onAsked: () => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), openPage("crowds")) } } : {})}
         {...(slots.swarms && slots.newSwarm !== false ? { swarm: { place: slots.swarmPlace, ...(slots.swarmLineups ? { lineups: slots.swarmLineups } : {}), onStart: (swarm: SwarmStart) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), act({ type: "swarm-start", swarm }), openPage("swarms")) } } : {})}
       />
     ) : decision ? (
