@@ -2,6 +2,7 @@ mod common;
 
 use common::*;
 use nexus_voice::json::{self, Value};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 fn parse(line: &str) -> Value {
@@ -501,7 +502,7 @@ fn a_command_line_over_64_kib_is_refused_and_the_next_line_still_works() {
 }
 
 #[test]
-fn the_mute_flag_file_mutes_and_unmutes_on_the_heartbeat() {
+fn the_mute_flag_file_mutes_on_the_heartbeat_and_its_removal_alone_reopens_nothing() {
     let s = Scratch::new("muteflag");
     let (wav, txt) = write_fixture(&s, &[(1000, true), (1500, false)], "100 hello\n");
     let mut ear = spawn_file(&s, &wav, &txt);
@@ -516,10 +517,32 @@ fn the_mute_flag_file_mutes_and_unmutes_on_the_heartbeat() {
     ear.send(r#"{"cmd":"listen","lang":"en"}"#);
     ear.wait_for(r#""state":"muted""#);
     std::fs::remove_file(&flag).unwrap();
+    let seen = ear.lines.len();
+    std::thread::sleep(Duration::from_millis(2500));
+    ear.send(r#"{"cmd":"arm"}"#);
+    ear.wait_for(r#""state":"muted""#);
+    assert!(!ear.lines[seen..].iter().any(|l| l.contains("armed")), "{:#?}", ear.lines);
+    ear.send(r#"{"cmd":"mute","on":false}"#);
     ear.wait_for(r#""state":"armed""#);
     assert_eq!(ear.quit(), 0);
     assert!(!ear.has(r#""state":"listening""#));
     assert_contract(&ear.lines);
+}
+
+#[test]
+fn a_stdin_unmute_right_after_the_flag_appears_is_refused() {
+    let s = Scratch::new("flagrace");
+    let (wav, txt) = write_fixture(&s, &[(1000, true), (1500, false)], "100 hello\n");
+    let mut ear = spawn_file(&s, &wav, &txt);
+    ear.wait_for(r#""state":"off""#);
+    ear.send(r#"{"cmd":"mute","on":true}"#);
+    ear.wait_for(r#""state":"muted""#);
+    std::fs::write(s.voice_dir().join("mute"), "on").unwrap();
+    ear.send(r#"{"cmd":"mute","on":false}"#);
+    ear.wait_for(r#""state":"muted""#);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(ear.quit(), 0);
+    assert!(!ear.has(r#""state":"armed""#), "{:#?}", ear.lines);
 }
 
 #[test]
@@ -659,9 +682,69 @@ fn the_mute_flag_wins_over_a_stdin_unmute_listen_or_arm() {
     ear.wait_for("voice.state");
     assert_eq!(ear.count(r#""state":"muted""#), 4, "{:#?}", ear.lines);
     std::fs::remove_file(s.voice_dir().join("mute")).unwrap();
+    std::thread::sleep(Duration::from_millis(2500));
+    ear.send(r#"{"cmd":"listen","lang":"en"}"#);
+    ear.wait_for("voice.state");
+    assert_eq!(ear.count(r#""state":"muted""#), 5, "a removed flag alone reopens nothing: {:#?}", ear.lines);
+    ear.send(r#"{"cmd":"mute","on":false}"#);
     ear.wait_for(r#""state":"armed""#);
     assert_eq!(ear.quit(), 0);
     assert!(!ear.has(r#""state":"listening""#));
+}
+
+/// Renames `from` to `to`; false where the OS refuses while the ear holds a file
+/// inside it (Windows), which keeps the ear's dir in place just as well.
+fn try_rename(from: &Path, to: &Path) -> bool {
+    std::fs::rename(from, to).is_ok()
+}
+
+fn files_with_contents(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    snapshot(root).into_iter().map(|p| {
+        let bytes = std::fs::read(root.join(&p)).unwrap_or_default();
+        (p, bytes)
+    }).collect()
+}
+
+#[test]
+fn an_ear_whose_dir_is_renamed_exits_and_touches_neither_path() {
+    let s = Scratch::new("renamed");
+    let mut a = spawn(&s, &[]);
+    a.wait_for(r#""state":"off""#);
+    let moved = s.home().join("voice-moved");
+    if !try_rename(&s.voice_dir(), &moved) {
+        assert_eq!(a.quit(), 0);
+        return;
+    }
+    let moved_before = files_with_contents(&moved);
+    let mut b = spawn(&s, &[]);
+    b.wait_for(r#""state":"off""#);
+    a.wait_for("voice.error");
+    let code = a.finish();
+    assert_eq!(code, 1, "{:#?}", a.lines);
+    let err = a.lines.iter().find(|l| l.contains("voice.error")).cloned().unwrap_or_default();
+    assert!(err.contains(r#""code":"io""#), "{:#?}", a.lines);
+    assert!(a.lines.last().unwrap().contains(r#""state":"off""#), "{:#?}", a.lines);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(files_with_contents(&moved), moved_before, "the old ear wrote into the moved dir");
+    let lease = json::parse(&std::fs::read_to_string(s.voice_dir().join("owner.json")).unwrap()).unwrap();
+    assert_eq!(field(&lease, "pid").as_f64(), Some(b.child.id() as f64), "the old ear touched the new dir");
+    assert_eq!(b.quit(), 0);
+}
+
+#[test]
+fn an_ear_whose_dir_is_deleted_exits() {
+    let s = Scratch::new("deleted");
+    let mut a = spawn(&s, &[]);
+    a.wait_for(r#""state":"off""#);
+    if std::fs::remove_dir_all(s.voice_dir()).is_err() {
+        assert_eq!(a.quit(), 0);
+        return;
+    }
+    a.wait_for("voice.error");
+    let code = a.finish();
+    assert_eq!(code, 1, "{:#?}", a.lines);
+    assert!(a.has(r#""code":"io""#), "{:#?}", a.lines);
+    assert!(!s.voice_dir().exists(), "the ear made its dir again");
 }
 
 const LINE_MAX: usize = 8 * 1024;

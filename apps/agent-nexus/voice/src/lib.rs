@@ -257,6 +257,7 @@ pub fn run() -> i32 {
     std::thread::spawn(move || pump_lines(std::io::stdin().lock(), tx, &dropped_in));
 
     let mut busy = true;
+    let mut lease_lost: Option<String> = None;
     let code = 'main: loop {
         let first = if busy {
             match rx.try_recv() {
@@ -283,6 +284,11 @@ pub fn run() -> i32 {
                     if !l.is_empty() {
                         match cmd::parse(l) {
                             Ok(c) => {
+                                if c == cmd::Cmd::Mute(false) {
+                                    if let Some(on) = mute_flag.look(&flag_store) {
+                                        ear.set_mute_flag(on);
+                                    }
+                                }
                                 if let Flow::Quit = ear.handle(c) {
                                     break 'main EXIT_OK;
                                 }
@@ -321,9 +327,15 @@ pub fn run() -> i32 {
             ear.set_mute_flag(on);
         }
 
-        lease.tick(lease::now_ms());
+        if let Err(e) = lease.tick(lease::now_ms()) {
+            lease_lost = Some(e);
+            break 'main EXIT_FAILED;
+        }
     };
-    ear.shutdown();
+    match lease_lost {
+        Some(e) => ear.lost(&e),
+        None => ear.shutdown(),
+    }
     lease.release();
     code
 }

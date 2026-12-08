@@ -10,6 +10,35 @@ pub struct Store {
     dir: PathBuf,
 }
 
+/// What a path pointed at when it was looked at: on unix the device and inode;
+/// on Windows the creation time, the only identity stable std reads there
+/// (volume serial and file index need an unstable feature).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ident(u64, u64);
+
+fn ident(m: &fs::Metadata) -> Ident {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ident(m.dev(), m.ino())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        Ident(m.creation_time(), 0)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = m;
+        Ident(0, 0)
+    }
+}
+
+/// The identity of a file this process holds open.
+pub fn ident_of_open(f: &File) -> io::Result<Ident> {
+    f.metadata().map(|m| ident(&m))
+}
+
 impl Store {
     pub fn new(dir: &Path) -> Store {
         Store { dir: dir.to_path_buf() }
@@ -111,6 +140,30 @@ impl Store {
         }
     }
 
+    /// The identity of the dir itself; a symlink or a non-directory there is an error.
+    pub fn dir_ident(&self) -> io::Result<Ident> {
+        let m = fs::symlink_metadata(&self.dir)?;
+        if !m.is_dir() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} is not a directory", self.dir.display())));
+        }
+        Ok(ident(&m))
+    }
+
+    /// The identity of what sits at `name`, never following a link.
+    pub fn ident(&self, name: &str) -> io::Result<Ident> {
+        fs::symlink_metadata(self.path(name)?).map(|m| ident(&m))
+    }
+
+    /// Whether anything at all sits at `name`; never opens or follows it, so a
+    /// FIFO cannot stall the look and a link counts as present. An error other
+    /// than "not found" counts as present: the caller fails closed.
+    pub fn occupied(&self, name: &str) -> bool {
+        match self.path(name).and_then(fs::symlink_metadata) {
+            Ok(_) => true,
+            Err(e) => e.kind() != io::ErrorKind::NotFound,
+        }
+    }
+
     pub fn read(&self, name: &str) -> io::Result<String> {
         let mut s = String::new();
         File::open(self.path(name)?)?.read_to_string(&mut s)?;
@@ -133,6 +186,39 @@ pub fn scratch(tag: &str) -> PathBuf {
 #[cfg(test)]
 pub fn wipe(d: &Path) {
     let _ = fs::remove_dir_all(d);
+}
+
+/// Test fixtures other modules plant in a scratch dir; writes stay in this file.
+#[cfg(test)]
+pub mod plant {
+    use super::*;
+
+    pub fn bytes(p: &Path, b: &[u8]) {
+        fs::write(p, b).unwrap();
+    }
+
+    pub fn dir(p: &Path) {
+        fs::create_dir(p).unwrap();
+    }
+
+    /// Removes a file, a symlink, a FIFO or an empty dir.
+    pub fn gone(p: &Path) {
+        let m = fs::symlink_metadata(p).unwrap();
+        if m.is_dir() {
+            fs::remove_dir(p).unwrap();
+        } else {
+            fs::remove_file(p).unwrap();
+        }
+    }
+
+    pub fn moved(from: &Path, to: &Path) {
+        fs::rename(from, to).unwrap();
+    }
+
+    #[cfg(unix)]
+    pub fn link(target: &Path, link: &Path) {
+        std::os::unix::fs::symlink(target, link).unwrap();
+    }
 }
 
 #[cfg(test)]

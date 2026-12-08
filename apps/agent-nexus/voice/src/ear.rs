@@ -248,10 +248,13 @@ impl<W: Write> Ear<W> {
         Flow::Go
     }
 
-    /// The CLI mute flag was raised or removed; raised, it outranks stdin.
+    /// The CLI mute flag was raised or removed. Raised, it mutes and outranks
+    /// stdin; removed, it only stops refusing a stdin unmute and reopens nothing.
     pub fn set_mute_flag(&mut self, on: bool) {
         self.flag = on;
-        self.handle(Cmd::Mute(on));
+        if on {
+            self.handle(Cmd::Mute(true));
+        }
     }
 
     fn said(&mut self, id: &str) {
@@ -349,6 +352,14 @@ impl<W: Write> Ear<W> {
             Step::End(r) => self.finish(r),
         }
         true
+    }
+
+    /// Ends the ear because its lease is lost: one `io` error, then `off`
+    /// even if `off` was the last state shown.
+    pub fn lost(&mut self, message: &str) {
+        self.error("io", message);
+        self.shown = None;
+        self.shutdown();
     }
 
     /// Ends the ear: speech stops, the utterance is dropped, the source closes.
@@ -510,8 +521,25 @@ mod tests {
         assert_eq!(*opens.borrow(), 0);
         assert_eq!(e.state(), State::Muted);
         e.set_mute_flag(false);
+        assert_eq!(*opens.borrow(), 0, "removing the flag reopens nothing");
+        assert_eq!(e.state(), State::Muted);
+        e.handle(Cmd::Mute(false));
         assert_eq!(*opens.borrow(), 1);
         assert_eq!(e.state(), State::Armed);
+    }
+
+    #[test]
+    fn a_removed_flag_alone_never_unmutes() {
+        let (mut e, opens) = ear(vec![(2000, true)], "");
+        e.start();
+        e.handle(Cmd::Arm);
+        e.set_mute_flag(true);
+        e.set_mute_flag(false);
+        e.handle(Cmd::Arm);
+        e.handle(Cmd::Listen { lang: "en".into() });
+        assert_eq!(*opens.borrow(), 1);
+        assert_eq!(e.state(), State::Muted);
+        assert!(!lines(&e).iter().skip_while(|l| !l.contains("muted")).any(|l| l.contains("armed")));
     }
 
     #[test]

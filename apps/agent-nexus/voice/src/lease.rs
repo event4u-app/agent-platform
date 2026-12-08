@@ -5,7 +5,7 @@
 //! owner, refreshed every second; it decides nothing.
 
 use crate::json::{self, Obj};
-use crate::store::Store;
+use crate::store::{self, Ident, Store};
 use std::fs::{File, TryLockError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -71,6 +71,10 @@ pub struct Lease {
     store: Store,
     pub owner: Owner,
     last_beat: u64,
+    /// The dir and lock file this lease holds; a path that no longer leads to
+    /// them ends the lease, so the ear never writes into what replaced them.
+    dir_id: Ident,
+    lock_id: Ident,
     /// Holding this open keeps the lock; dropping it releases ownership.
     _lock: File,
 }
@@ -102,40 +106,68 @@ pub fn take(store: Store, pid: u64, kind: &str) -> Result<Take, String> {
 
 pub fn take_at(store: Store, pid: u64, kind: &str, now: u64) -> Result<Take, String> {
     store.ensure_dir().map_err(|e| e.to_string())?;
+    let dir_id = store.dir_ident().map_err(|e| e.to_string())?;
     let lock = store.open_lock(LOCK).map_err(|e| e.to_string())?;
+    let lock_id = store::ident_of_open(&lock).map_err(|e| e.to_string())?;
     match lock.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => return Ok(Take::Busy(record_of_holder(&store, now))),
         Err(TryLockError::Error(e)) => return Err(e.to_string()),
     }
     let me = Owner { pid, kind: kind.to_string(), since: now, beat: now };
-    store.replace(FILE, me.to_json().as_bytes()).map_err(|e| e.to_string())?;
-    Ok(Take::Taken(Lease { store, owner: me, last_beat: now, _lock: lock }))
+    let lease = Lease { store, owner: me, last_beat: now, dir_id, lock_id, _lock: lock };
+    lease.holds()?;
+    lease.store.replace(FILE, lease.owner.to_json().as_bytes()).map_err(|e| e.to_string())?;
+    Ok(Take::Taken(lease))
 }
 
 impl Lease {
-    /// Refreshes the record once a second; cheap to call more often. A record
-    /// replaced or removed by someone else is simply written again.
-    pub fn tick(&mut self, now: u64) {
-        if now.saturating_sub(self.last_beat) < BEAT_MS {
-            return;
+    /// Whether `--dir` and its `owner.lock` are still the ones this lease
+    /// locked. A dir renamed, deleted or replaced, or a lock file swapped,
+    /// means another ear can lock beside this one, so the lease is over.
+    pub fn holds(&self) -> Result<(), String> {
+        let dir = self.store.dir().display();
+        match self.store.dir_ident() {
+            Ok(id) if id == self.dir_id => {}
+            Ok(_) => return Err(format!("the voice dir {dir} was replaced while this ear ran; it stops")),
+            Err(e) => return Err(format!("the voice dir {dir} was renamed or removed while this ear ran ({e}); it stops")),
         }
-        self.last_beat = now;
-        self.owner.beat = now;
-        let _ = self.store.replace(FILE, self.owner.to_json().as_bytes());
+        match self.store.ident(LOCK) {
+            Ok(id) if id == self.lock_id => Ok(()),
+            Ok(_) => Err(format!("{LOCK} in {dir} was replaced while this ear ran; it stops")),
+            Err(e) => Err(format!("{LOCK} in {dir} was removed while this ear ran ({e}); it stops")),
+        }
     }
 
-    /// Removes the record, then lets go of the lock. The lock file stays: removing
-    /// it would let a waiter lock an unlinked file while a newcomer locks a new one.
+    /// Checks the lease and refreshes the record once a second; cheap to call
+    /// more often. A record replaced or removed by someone else is simply
+    /// written again. An error means the lease is lost and nothing was written.
+    pub fn tick(&mut self, now: u64) -> Result<(), String> {
+        if now.saturating_sub(self.last_beat) < BEAT_MS {
+            return Ok(());
+        }
+        self.last_beat = now;
+        self.holds()?;
+        self.owner.beat = now;
+        let _ = self.store.replace(FILE, self.owner.to_json().as_bytes());
+        Ok(())
+    }
+
+    /// Removes the record, then lets go of the lock; a lost lease removes
+    /// nothing, since its path now leads to someone else's dir. The lock file
+    /// stays: removing it would let a waiter lock an unlinked file while a
+    /// newcomer locks a new one.
     pub fn release(self) {
-        let _ = self.store.remove(FILE);
+        if self.holds().is_ok() {
+            let _ = self.store.remove(FILE);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::{scratch, wipe};
+    use crate::store::{plant, scratch, wipe};
     use std::path::PathBuf;
 
     fn dir(tag: &str) -> PathBuf {
@@ -190,13 +222,13 @@ mod tests {
     fn beats_rewrite_the_record_even_after_a_forgery() {
         let d = dir("beat");
         let mut a = taken(take_at(Store::new(&d), 11, "app", 1_000_000).unwrap());
-        a.tick(1_000_500);
+        a.tick(1_000_500).unwrap();
         let on_disk = || Owner::parse(&std::fs::read_to_string(d.join(FILE)).unwrap()).unwrap();
         assert_eq!(on_disk().beat, 1_000_000, "not a beat yet");
-        a.tick(1_004_000);
+        a.tick(1_004_000).unwrap();
         assert_eq!(on_disk().beat, 1_004_000);
         Store::new(&d).replace(FILE, Owner { pid: 9, kind: "app".into(), since: 1, beat: 1 }.to_json().as_bytes()).unwrap();
-        a.tick(1_005_000);
+        a.tick(1_005_000).unwrap();
         assert_eq!(on_disk().pid, 11);
         a.release();
         wipe(&d);
@@ -222,6 +254,41 @@ mod tests {
             drop(winners);
             wipe(&d);
         }
+    }
+
+    #[test]
+    fn a_replaced_lock_file_ends_the_lease_and_nothing_is_written() {
+        let d = dir("lock-swap");
+        let mut a = taken(take_at(Store::new(&d), 11, "app", 1_000_000).unwrap());
+        plant::gone(&d.join(LOCK));
+        plant::bytes(&d.join(LOCK), b"");
+        plant::gone(&d.join(FILE));
+        assert!(a.tick(1_002_000).is_err());
+        assert!(!d.join(FILE).exists(), "a lost lease wrote its record");
+        a.release();
+        wipe(&d);
+    }
+
+    #[test]
+    fn a_moved_or_deleted_dir_ends_the_lease_and_neither_path_is_written() {
+        let d = dir("dir-swap");
+        let moved = dir("dir-swap-moved");
+        let mut a = taken(take_at(Store::new(&d), 11, "app", 1_000_000).unwrap());
+        plant::moved(&d, &moved);
+        Store::new(&d).ensure_dir().unwrap();
+        assert!(a.tick(1_002_000).is_err());
+        assert!(!d.join(FILE).exists());
+        let record = std::fs::read_to_string(moved.join(FILE)).unwrap();
+        a.release();
+        assert_eq!(std::fs::read_to_string(moved.join(FILE)).unwrap(), record, "release touched the moved dir");
+        wipe(&d);
+        wipe(&moved);
+
+        let mut b = taken(take_at(Store::new(&d), 12, "app", 1_000_000).unwrap());
+        wipe(&d);
+        assert!(b.tick(1_002_000).is_err());
+        assert!(!d.exists(), "a lost lease made its dir again");
+        b.release();
     }
 
     #[test]
