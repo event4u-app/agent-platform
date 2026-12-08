@@ -61,6 +61,7 @@ import {
   setPetPrevPos,
 } from "./settings-store.js";
 import { anchorFor, placeFromAnchor } from "./pet-anchor.js";
+import { mountPetVoice } from "./pet/voice.js";
 
 const sprite = document.getElementById("sprite") as HTMLDivElement;
 const bubble = document.getElementById("bubble") as HTMLDivElement;
@@ -634,6 +635,10 @@ setInterval(() => {
 /* ---- boot ---- */
 
 idle();
+const voiceHost = document.createElement("div");
+voiceHost.id = "voice";
+stage.appendChild(voiceHost);
+mountPetVoice(voiceHost);
 void (async () => {
   // Size first (quadrant-anchored), THEN position: the initial Rust anchor
   // used the creation-size shell, so the default-corner re-anchor and any

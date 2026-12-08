@@ -1,0 +1,411 @@
+[
+ {
+  "text": "What's running?",
+  "expect": {
+   "kind": "status",
+   "scope": "running",
+   "session": null,
+   "callsModel": false
+  }
+ },
+ {
+  "text": "What is running right now",
+  "expect": {
+   "kind": "status",
+   "scope": "running",
+   "session": null,
+   "callsModel": false
+  }
+ },
+ {
+  "text": "what is going on",
+  "expect": {
+   "kind": "status",
+   "scope": "running",
+   "session": null,
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Status",
+  "expect": {
+   "kind": "status",
+   "scope": "running",
+   "session": null,
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Who is waiting?",
+  "expect": {
+   "kind": "status",
+   "scope": "waiting",
+   "session": null,
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Who's waiting for me",
+  "expect": {
+   "kind": "status",
+   "scope": "waiting",
+   "session": null,
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Is anyone waiting",
+  "expect": {
+   "kind": "status",
+   "scope": "waiting",
+   "session": null,
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Are there any open questions?",
+  "expect": {
+   "kind": "status",
+   "scope": "waiting",
+   "session": null,
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Status of backend",
+  "expect": {
+   "kind": "status",
+   "scope": "session",
+   "session": "backend",
+   "callsModel": false
+  }
+ },
+ {
+  "text": "How is the migration doing?",
+  "expect": {
+   "kind": "status",
+   "scope": "session",
+   "session": "the migration",
+   "callsModel": false
+  }
+ },
+ {
+  "text": "What is Portal doing",
+  "expect": {
+   "kind": "status",
+   "scope": "session",
+   "session": "Portal",
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Stop",
+  "expect": {
+   "kind": "hush"
+  }
+ },
+ {
+  "text": "Stop please",
+  "expect": {
+   "kind": "hush"
+  }
+ },
+ {
+  "text": "Be quiet",
+  "expect": {
+   "kind": "hush"
+  }
+ },
+ {
+  "text": "Quiet!",
+  "expect": {
+   "kind": "hush"
+  }
+ },
+ {
+  "text": "Shut up",
+  "expect": {
+   "kind": "hush"
+  }
+ },
+ {
+  "text": "Stop talking",
+  "expect": {
+   "kind": "hush"
+  }
+ },
+ {
+  "text": "Cancel backend",
+  "expect": {
+   "kind": "interrupt",
+   "session": "backend",
+   "needsConfirm": true
+  }
+ },
+ {
+  "text": "Abort the migration",
+  "expect": {
+   "kind": "interrupt",
+   "session": "the migration",
+   "needsConfirm": true
+  }
+ },
+ {
+  "text": "Interrupt Mueller Portal.",
+  "expect": {
+   "kind": "interrupt",
+   "session": "Mueller Portal",
+   "needsConfirm": true
+  }
+ },
+ {
+  "text": "Cancel",
+  "expect": {
+   "kind": "interrupt",
+   "session": null,
+   "needsConfirm": true
+  }
+ },
+ {
+  "text": "Please abort frontend",
+  "expect": {
+   "kind": "interrupt",
+   "session": "frontend",
+   "needsConfirm": true
+  }
+ },
+ {
+  "text": "Start a session in Nexus",
+  "expect": {
+   "kind": "start",
+   "project": "Nexus",
+   "agent": null,
+   "prompt": null
+  }
+ },
+ {
+  "text": "Start a session in Nexus with Claude",
+  "expect": {
+   "kind": "start",
+   "project": "Nexus",
+   "agent": "Claude",
+   "prompt": null
+  }
+ },
+ {
+  "text": "Start a new session in Nexus with Codex: write tests for the parser.",
+  "expect": {
+   "kind": "start",
+   "project": "Nexus",
+   "agent": "Codex",
+   "prompt": "write tests for the parser."
+  }
+ },
+ {
+  "text": "Open a session in Agent Switch: finish the translation",
+  "expect": {
+   "kind": "start",
+   "project": "Agent Switch",
+   "agent": null,
+   "prompt": "finish the translation"
+  }
+ },
+ {
+  "text": "Conversation mode on",
+  "expect": {
+   "kind": "conversation",
+   "on": true
+  }
+ },
+ {
+  "text": "Stop the conversation",
+  "expect": {
+   "kind": "conversation",
+   "on": false
+  }
+ },
+ {
+  "text": "Conversation mode off",
+  "expect": {
+   "kind": "conversation",
+   "on": false
+  }
+ },
+ {
+  "text": "Mute",
+  "expect": {
+   "kind": "mute",
+   "on": true
+  }
+ },
+ {
+  "text": "Mute the mic",
+  "expect": {
+   "kind": "mute",
+   "on": true
+  }
+ },
+ {
+  "text": "Mic off",
+  "expect": {
+   "kind": "mute",
+   "on": true
+  }
+ },
+ {
+  "text": "Unmute",
+  "expect": {
+   "kind": "mute",
+   "on": false
+  }
+ },
+ {
+  "text": "Microphone on",
+  "expect": {
+   "kind": "mute",
+   "on": false
+  }
+ },
+ {
+  "text": "Later",
+  "expect": {
+   "kind": "later"
+  }
+ },
+ {
+  "text": "Ask me later",
+  "expect": {
+   "kind": "later"
+  }
+ },
+ {
+  "text": "Don't cancel",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Don't cancel backend",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Do not stop",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Never abort the migration",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Allow",
+  "expect": {
+   "kind": "refused",
+   "category": "approval"
+  }
+ },
+ {
+  "text": "Always allow",
+  "expect": {
+   "kind": "refused",
+   "category": "approval"
+  }
+ },
+ {
+  "text": "Yes, allow it",
+  "expect": {
+   "kind": "refused",
+   "category": "approval"
+  }
+ },
+ {
+  "text": "Approve",
+  "expect": {
+   "kind": "refused",
+   "category": "approval"
+  }
+ },
+ {
+  "text": "Switch the model",
+  "expect": {
+   "kind": "refused",
+   "category": "model"
+  }
+ },
+ {
+  "text": "Switch to Opus",
+  "expect": {
+   "kind": "refused",
+   "category": "model"
+  }
+ },
+ {
+  "text": "Switch account",
+  "expect": {
+   "kind": "refused",
+   "category": "account"
+  }
+ },
+ {
+  "text": "Change the account",
+  "expect": {
+   "kind": "refused",
+   "category": "account"
+  }
+ },
+ {
+  "text": "Plan mode",
+  "expect": {
+   "kind": "refused",
+   "category": "mode"
+  }
+ },
+ {
+  "text": "Change the mode",
+  "expect": {
+   "kind": "refused",
+   "category": "mode"
+  }
+ },
+ {
+  "text": "Allow users to log in with their email address and then open the settings page in the app",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Write me a function that sorts numbers",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "What is the difference between a mutex and a semaphore?",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Yes",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "The test does not pass",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Hello, can you update the README?",
+  "expect": {
+   "kind": "dictation"
+  }
+ }
+]

@@ -18,6 +18,7 @@
         "agent-nexus-docs",
         "agent-nexus-gui",
         "agent-nexus-relay",
+        "agent-nexus-voice",
         "packages-agent-core",
         "packages-agent-sdk",
         "packages-harness",
@@ -50,6 +51,14 @@
       "root": "apps/agent-nexus/relay",
       "tags": [
         "part:relay",
+        "product:agent-nexus"
+      ],
+      "dependsOn": []
+    },
+    "agent-nexus-voice": {
+      "root": "apps/agent-nexus/voice",
+      "tags": [
+        "part:voice",
         "product:agent-nexus"
       ],
       "dependsOn": []

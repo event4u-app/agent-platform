@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-import type { PrConfirmJson, PrPlanJson, ProposalReceipt } from "../../ipc.js";
+import { CliLacksCommand, type PrConfirmJson, type PrPlanJson, type ProposalReceipt } from "../../ipc.js";
 import type { SessionRow } from "../../transforms.js";
 import { emptyViewModel } from "../../vm/load.js";
 import type { NeedItem } from "../needs.js";
@@ -440,6 +440,18 @@ describe("dispatchV3", () => {
     const setLinksAsAccount = vi.fn();
     await dispatchV3({ type: "links-as-account-setting", value: true }, { ...d, setLinksAsAccount });
     expect(setLinksAsAccount).toHaveBeenCalledWith(true);
+  });
+
+  it("a CLI without `browser` opens the link as always, with the setting on: no failure, nothing lost", async () => {
+    const d = deps([]);
+    d.ipc.browserOpen.mockRejectedValueOnce(new CliLacksCommand("browser"));
+    await dispatchV3({ type: "open-pr", key: "claude/work/a" }, { ...d, linksAsAccount: () => true });
+    expect(d.openUrl).toHaveBeenCalledWith("https://github.com/o/r/pull/9");
+    expect(d.toast).not.toHaveBeenCalled();
+    // Any other failure is still said.
+    d.ipc.browserOpen.mockRejectedValueOnce(new Error("seat gone"));
+    await dispatchV3({ type: "open-pr", key: "claude/work/a" }, { ...d, linksAsAccount: () => true });
+    expect(d.toast).toHaveBeenCalledWith(expect.objectContaining({ tone: "alert" }));
   });
 
   it("a lent login's Needs-you item ends the lease instead of opening the sign-in (profile 4.3); End now does the same (3.6)", async () => {

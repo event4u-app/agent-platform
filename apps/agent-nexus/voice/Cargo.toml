@@ -1,0 +1,20 @@
+[package]
+name = "nexus-voice"
+version = "0.1.0"
+edition = "2021"
+description = "Agent Nexus voice process (the ear): JSON lines out, commands in"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "nexus-voice"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

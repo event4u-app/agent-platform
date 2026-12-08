@@ -8,7 +8,7 @@
  *  tab or the project record while it is open changes nothing it acts on (J12). */
 import { createElement, useSyncExternalStore } from "react";
 
-import { repoListSeparator, type ShipNext, type ShipPlanJson, type ShipSetAnswerJson, type ShipSetOutcome, type ShipSetResultJson } from "../../ipc.js";
+import { CliLacksCommand, repoListSeparator, type ShipNext, type ShipPlanJson, type ShipSetAnswerJson, type ShipSetOutcome, type ShipSetResultJson } from "../../ipc.js";
 import { t, tp, type TKey } from "../../i18n/index.js";
 import { Button } from "../../ui/Button.js";
 import type { Checkout } from "../checkouts.js";
@@ -303,6 +303,8 @@ export async function shipSetSession(key: string, checkouts: readonly Checkout[]
     for (const i of all.items) plans.set(i.toplevel, i.plan);
     ticked = again?.ticked ?? new Set(order.filter((r) => shipsSomething(plans.get(r.toplevel))).map((r) => r.toplevel));
   } catch (e) {
+    // A CLI without `ship` (older-cli.ts): say so; no sheet opens.
+    if (e instanceof CliLacksCommand) return deps.toast({ tone: "info", text: t("ship.lacking") });
     return deps.toast({ tone: "alert", text: t("ship.failed", { reason: e instanceof Error ? e.message : String(e) }) });
   }
   if (!again && ticked.size === 0) return deps.toast({ tone: "info", text: t("ship.nothing") });
