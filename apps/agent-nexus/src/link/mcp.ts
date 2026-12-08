@@ -50,6 +50,8 @@ export interface McpDeps {
   decide: (store: RequestStore, a: DecideArgs) => { request: SwitchRequest; applied: boolean };
   /** `ship`'s plan for a session (ADR-012 decision 10): read only; nothing over MCP commits, pushes or opens a PR. */
   shipPlan?: (session: string, opts: { noPr?: boolean }) => unknown;
+  /** The folder `shipPlan` plans a session in, or null when unknown; under `--scope` absent or null refuses the plan (fail closed). */
+  sessionCwd?: (session: string) => string | null;
   now?: () => number;
   /** The switches from registration; absent: {@link DEFAULT_DOOR}. */
   door?: Door;
@@ -128,8 +130,11 @@ function tools(d: McpDeps): Tool[] {
           call: (a) => {
             const session = opt(a, "session") ?? d.whoami().session;
             if (!session) throw new Error("this session is unknown — pass session");
+            const scope = (d.door ?? DEFAULT_DOOR).scope;
+            // Judged before the plan is made, so nothing about a session outside the scope leaves.
+            if (scope !== null && !inScope(scope, d.sessionCwd?.(session) ?? null)) throw new Error(`${session.slice(0, 200)} is outside this server's scope (--scope)`);
             // A token in the push URL's userinfo or a query must not reach the agent.
-            return stripUrlSecretsIn(inScopeRepositories(shipPlan(session, { noPr: a.no_pr === true }), (d.door ?? DEFAULT_DOOR).scope));
+            return stripUrlSecretsIn(inScopeRepositories(shipPlan(session, { noPr: a.no_pr === true }), scope));
           },
         },
       ]

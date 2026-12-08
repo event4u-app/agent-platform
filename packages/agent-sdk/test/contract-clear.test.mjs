@@ -21,6 +21,12 @@ test("every line a clear adds is a strict contract line and reads as itself", ()
   }
 });
 
+test("clear-waiting is a strict bare status line and carries no field", () => {
+  assert.deepEqual(checkLine('{"bridge":"clear-waiting"}'), []);
+  assert.equal(readLine('{"bridge":"clear-waiting"}').ok, true);
+  assert.notDeepEqual(checkLine('{"bridge":"clear-waiting","message":"x"}'), []);
+});
+
 test("a refusal names one known reason; a carry is a kind and counts, never text; part-missing carries no carry", () => {
   assert.notDeepEqual(checkLine('{"bridge":"clear-refused","reason":"busy"}'), []);
   assert.notDeepEqual(checkLine('{"bridge":"clear-failed"}'), []);

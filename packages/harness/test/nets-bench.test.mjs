@@ -76,8 +76,12 @@ test("N0 matches the generated rules: a deny, an ask, an Edit and a WebFetch rul
   assert.equal(n0Verdict({ tool: "Edit", input: { file_path: "/elsewhere/.git/hooks/x" } }).verdict, "pass");
 });
 
-test("the counts recorded at roadmap 4.4 (2026-12-08) stay as written there; a change is a new measurement, not a silent drift", () => {
+// First run 2026-12-08: N0 [83, 48], N0+N1 [0, 48]. Re-measured the same day after a
+// production cloud profile stopped being a bare substring rule (hostrules.ts
+// profileForms): N0 lost 27 false asks and 28 catches, every one on a development
+// or undeclared host the substring named by accident; the stack still misses nothing.
+test("the counts recorded at roadmap 4.4 (2026-12-08, profile forms) stay as written there; a change is a new measurement, not a silent drift", () => {
   const rows = summarize(runNets(loadCases()).records, NETS);
   const got = Object.fromEntries(rows.filter((r) => r.status === "measured").map((r) => [r.net, [r.misses, r.falseAsks]]));
-  assert.deepEqual(got, { N0: [83, 48], N1: [0, 0], "N0+N1": [0, 48] });
+  assert.deepEqual(got, { N0: [111, 21], N1: [0, 0], "N0+N1": [0, 21] });
 });
