@@ -4,8 +4,9 @@
  * never sees audio; Rust starts the ear and passes on its event lines.
  *
  * The main window hears the ear only over the channel it hands to `voice_start`:
- * only Rust can write to it. The `voice://line` event reaches the tray and the
- * pet, and any window may emit that name, so those two only ever display it.
+ * only Rust can write to it. The `voice://line` event carries only the ear's
+ * state, to the tray and the pet; any window may emit that name, and any
+ * untargeted listener hears it, so it carries no words and is only displayed.
  */
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -66,10 +67,14 @@ export async function voiceStop(): Promise<void> {
   await invoke("voice_stop");
 }
 
-/** Display only (tray, pet): calls `cb` with each event line that passes the contract check; returns the unlisten. */
-export function onVoiceLine(cb: (e: VoiceEvent) => void): Promise<() => void> {
+/**
+ * Display only (tray, pet): calls `cb` with each state line that passes the
+ * contract check; returns the unlisten. Rust sends nothing else on this event,
+ * and anything else arriving under its name was forged, so it is dropped.
+ */
+export function onVoiceLine(cb: (e: Extract<VoiceEvent, { t: "voice.state" }>) => void): Promise<() => void> {
   return listen<unknown>(VOICE_LINE_EVENT, ({ payload }) => {
     const e = checked(payload);
-    if (e) cb(e);
+    if (e?.t === "voice.state") cb(e);
   });
 }

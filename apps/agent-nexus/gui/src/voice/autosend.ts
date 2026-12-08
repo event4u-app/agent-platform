@@ -39,9 +39,17 @@ export function decideSend(a: { text: string; settings: AutoSendSettings; openQu
   return { action: "insert", input };
 }
 
+/** How long the last spoken words must have been on screen before a send by key or button counts as seen. */
+export const SEEN_MIN_MS = 800;
+
 /** The person sent it by key or button after it was on screen. */
 export function markSeen(input: VoiceInput): VoiceInput {
   return { ...input, seen: true };
+}
+
+/** The label for a send by key or button: seen only once the latest final had `SEEN_MIN_MS` on screen. */
+export function seenAt(input: VoiceInput, insertedAt: number, now: number): VoiceInput {
+  return now - insertedAt >= SEEN_MIN_MS ? markSeen(input) : { ...input, seen: false };
 }
 
 const WAIT_WORDS = new Set(["wait", "warte"]);

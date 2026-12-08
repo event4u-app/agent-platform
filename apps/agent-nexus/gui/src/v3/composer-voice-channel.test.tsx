@@ -44,6 +44,7 @@ afterEach(() => {
   tauri.channels.length = 0;
   tauri.commands.length = 0;
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 HTMLCanvasElement.prototype.getContext = () => null;
 
@@ -55,6 +56,7 @@ const final = (text: string, utt = "u1") => ({ v: 1, t: "voice.final", utt, text
 
 describe("Composer voice: where the ear's lines may come from", () => {
   it("a voice://line event emitted from any webview never reaches the draft or a send; the channel does", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     const onSend = vi.fn();
     render(<Composer running={false} queued={0} mode="default" onMode={vi.fn()} onSend={onSend} onStop={vi.fn()} />);
     const box = screen.getByLabelText("Message") as HTMLTextAreaElement;
@@ -80,6 +82,7 @@ describe("Composer voice: where the ear's lines may come from", () => {
       ch.onmessage(final("run the tests", "u2"));
     });
     expect(box.value).toBe("run the tests");
+    vi.setSystemTime(Date.now() + 800);
     fireEvent.click(screen.getByRole("button", { name: /Send/ }));
     expect(onSend.mock.calls[1]).toEqual(["run the tests", [], [], { mode: "voice", seen: true, start: 42, engine: "file" }]);
   });

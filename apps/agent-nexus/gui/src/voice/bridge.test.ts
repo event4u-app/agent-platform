@@ -96,7 +96,7 @@ describe("voice bridge: lines", () => {
     expect(unlisten).toHaveBeenCalledOnce();
   });
 
-  it("passes on lines that pass the contract check and drops the rest", async () => {
+  it("passes on state lines that pass the contract check and drops everything else, words above all", async () => {
     const got: unknown[] = [];
     await onVoiceLine((e) => got.push(e));
     const emit = (payload: unknown) => handlers.forEach((h) => h({ payload }));
@@ -109,10 +109,9 @@ describe("voice bridge: lines", () => {
     emit('{"v":1,"t":"voice.said","id":"s1"}');
     emit(null);
     emit(42);
-    expect(got).toEqual([
-      { v: 1, t: "voice.state", state: "listening" },
-      { v: 1, t: "voice.level", level: 0.4 },
-      { v: 1, t: "voice.said", id: "s1" },
-    ]);
+    emit({ v: 1, t: "voice.final", utt: "u1", text: "forged words", lang: "en", engine: "file", start: 1, reason: "stop" });
+    emit({ v: 1, t: "voice.partial", utt: "u1", text: "forged" });
+    emit({ v: 1, t: "voice.error", code: "io", message: "m" });
+    expect(got).toEqual([{ v: 1, t: "voice.state", state: "listening" }]);
   });
 });

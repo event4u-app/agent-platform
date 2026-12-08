@@ -73,7 +73,8 @@ describe("useVoice", () => {
   });
 
   it("puts a final at the caret, keeps the partial out of the draft, and marks the draft as spoken", async () => {
-    const v = setup();
+    let now = 1000;
+    const v = setup({ now: () => now });
     v.draft.text = "fix  please";
     v.draft.caret = 4;
     act(() => v.h.result.current.press());
@@ -85,6 +86,7 @@ describe("useVoice", () => {
     v.line(final("the tests"));
     expect(v.draft.text).toBe("fix the tests please");
     expect(v.h.result.current.partial).toBe("");
+    now += 800;
     expect(v.h.result.current.takeInput()).toEqual({ mode: "voice", seen: true, start: 42, engine: "file" });
     expect(v.h.result.current.takeInput()).toBeNull();
   });
@@ -262,6 +264,67 @@ describe("useVoice", () => {
     act(() => void vi.advanceTimersByTime(5000));
     expect(v.autoSend).not.toHaveBeenCalled();
     expect(v.h.result.current.state).not.toBe("sending-in");
+  });
+
+  it("a send by key or button within 800 ms of a final is not seen; at 800 ms it is", async () => {
+    let now = 5000;
+    const v = setup({ now: () => now });
+    act(() => v.h.result.current.press());
+    await flush();
+    v.line(state("listening"));
+    v.line(final("run the tests"));
+    now += 799;
+    expect(v.h.result.current.takeInput()).toEqual({ mode: "voice", seen: false, start: 42, engine: "file" });
+    v.line(state("armed"));
+    act(() => v.h.result.current.press());
+    await flush();
+    v.line(state("listening"));
+    v.line(final("and the build", "u2"));
+    now += 800;
+    expect(v.h.result.current.takeInput()).toEqual({ mode: "voice", seen: true, start: 42, engine: "file" });
+  });
+
+  it("the clock counts from the latest final: an earlier one long on screen does not make a fresh one seen", async () => {
+    let now = 0;
+    const v = setup({ now: () => now });
+    act(() => v.h.result.current.press());
+    await flush();
+    v.line(state("listening"));
+    v.line(final("first part"));
+    now = 10_000;
+    v.line(state("armed"));
+    act(() => v.h.result.current.press());
+    await flush();
+    v.line(state("listening"));
+    v.line(final("second part", "u2"));
+    now += 100;
+    expect(v.h.result.current.takeInput()?.seen).toBe(false);
+  });
+
+  it("Esc while the ear is still starting drops the queued press: nothing listens afterwards", async () => {
+    let go: () => void = () => {};
+    const v = setup({ ear: fakeEar((cb) => new Promise((r) => (go = () => (cb(state("off")), r({ pid: 1, already: false, dropped: 0 }))))) });
+    act(() => v.h.result.current.press());
+    await flush();
+    let used = false;
+    act(() => void (used = v.h.result.current.key("Escape")));
+    expect(used).toBe(true);
+    await act(async () => go());
+    await flush();
+    expect(v.commands).toEqual([]);
+    expect(v.h.result.current.active).toBe(false);
+  });
+
+  it("a chat switch while the ear is still starting drops the queued press", async () => {
+    let go: () => void = () => {};
+    const v = setup({ session: "a", ear: fakeEar((cb) => new Promise((r) => (go = () => (cb(state("off")), r({ pid: 1, already: false, dropped: 0 }))))) });
+    act(() => v.h.result.current.press());
+    await flush();
+    v.h.rerender({ session: "b" });
+    await act(async () => go());
+    await flush();
+    expect(v.commands).toEqual([]);
+    expect(v.h.result.current.active).toBe(false);
   });
 
   it("hears the ear only through the start callback: it subscribes to no event", async () => {

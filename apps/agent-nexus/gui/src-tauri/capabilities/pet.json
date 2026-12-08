@@ -1,7 +1,7 @@
 {
   "$schema": "gen/schemas/desktop-schema.json",
   "identifier": "pet",
-  "description": "Pet overlay window: drag + position/size self-management, hiding itself and showing the main window, and showing the voice state (voice_state and its events), never driving it. No shell, no notification permissions.",
+  "description": "Pet overlay window: drag + position/size self-management, hiding itself and showing the main window, and showing the voice state (voice_state and its state events, which carry no words), never driving it. No shell, no notification permissions.",
   "windows": ["pet"],
   "permissions": [
     "core:default",

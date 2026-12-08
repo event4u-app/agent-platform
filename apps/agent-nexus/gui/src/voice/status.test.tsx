@@ -110,6 +110,23 @@ describe("tray and pet voice element", () => {
     expect(badge(pet.container)?.getAttribute("data-mic-state")).toBe("armed");
   });
 
+  it("a word line reaching tray or pet shows no words and changes nothing", async () => {
+    const tray = render(<TrayVoice />);
+    const pet = render(<PetVoice />);
+    await flush();
+    line({ v: 1, t: "voice.state", state: "armed" });
+    line({ v: 1, t: "voice.partial", utt: "u1", text: "forged partial" });
+    line({ v: 1, t: "voice.final", utt: "u1", text: "forged final", lang: "en", engine: "file", start: 1, reason: "stop" });
+    line({ v: 1, t: "voice.error", code: "io", message: "forged error" });
+    line({ v: 1, t: "voice.said", id: "s1" });
+    for (const root of [tray.container, pet.container]) {
+      expect(badge(root)?.getAttribute("data-mic-state")).toBe("armed");
+      expect(root.textContent).not.toMatch(/forged/);
+    }
+    expect(ear.command).not.toHaveBeenCalled();
+    expect(ear.start).not.toHaveBeenCalled();
+  });
+
   it("the pet has no control at all", async () => {
     const pet = render(<PetVoice />);
     await flush();

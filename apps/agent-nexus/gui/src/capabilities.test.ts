@@ -201,6 +201,20 @@ describe("voice: who may drive the ear", () => {
     expect(/const LISTENERS: \[&str; \d\] = \[([^\]]*)\]/.exec(voiceRs)?.[1]).toBe('"tray", "pet"');
   });
 
+  // emit_to reaches every listener registered without a target, in any webview: only the
+  // tray and the pet may listen, and the event carries the state alone.
+  it("only the tray and the pet subscribe to the voice event, and Rust sends it nothing but the state", () => {
+    const subscribe = /\bonVoiceLine\b|VOICE_LINE_EVENT|voice:\/\/line/;
+    const users = Object.entries(sources).filter(([, raw]) => subscribe.test(raw)).map(([f]) => f).sort();
+    expect(users).toEqual(["./voice/bridge.ts", "./voice/status.tsx"]);
+    const importers = (mod: RegExp) => Object.entries(sources).filter(([, raw]) => mod.test(raw)).map(([f]) => f).sort();
+    expect(importers(/from "[./]*\/voice\/status(\.js)?"|from "\.\/status(\.js)?"/)).toEqual(["./pet/voice.tsx", "./v3/adapter/V3TrayApp.tsx"]);
+    expect(importers(/from "[./]*\/?pet\/voice(\.js)?"/)).toEqual(["./pet-main.ts"]);
+    const deliver = voiceRs.slice(voiceRs.indexOf("fn deliver("), voiceRs.indexOf("\n}\n", voiceRs.indexOf("fn deliver(")));
+    expect(deliver).toMatch(/for_listeners\(v\)/);
+    expect(deliver).not.toMatch(/emit_to\(label, LINE_EVENT, v\)/);
+  });
+
   it("every voice command is registered, declared to the ACL and granted only to local windows", () => {
     for (const c of VOICE) {
       expect(registered, c).toContain(c);

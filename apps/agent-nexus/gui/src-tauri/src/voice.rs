@@ -4,8 +4,9 @@
 //! binary, picks its directory and re-encodes every command from a closed set.
 //!
 //! The main window gets the lines over the channel it passes to `voice_start`,
-//! which only Rust can write to. The tray and the pet get them as events, which
-//! any window may also emit, so they only ever display them.
+//! which only Rust can write to. The tray and the pet get only the state lines
+//! as events, which any window may also emit and any untargeted listener also
+//! hears, so they carry no words and are only ever displayed.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -170,9 +171,11 @@ pub fn filter_line(line: &[u8]) -> Option<serde_json::Value> {
     fields_ok(o, req, opt, &["v", "t"]).then_some(v)
 }
 
+/// A regular executable file at `p` itself: a symlink is refused, so the ear
+/// that runs is the file shipped beside the app, not whatever a link names.
 fn is_executable(p: &Path) -> bool {
-    let Ok(m) = std::fs::metadata(p) else { return false };
-    if !m.is_file() {
+    let Ok(m) = std::fs::symlink_metadata(p) else { return false };
+    if !m.file_type().is_file() {
         return false;
     }
     #[cfg(unix)]
@@ -184,14 +187,11 @@ fn is_executable(p: &Path) -> bool {
     true
 }
 
-/// The ear binary: next to the app's own executable, else in the Nexus bin
-/// directory (`<ROOT>/bin`, where the hook relay lives). Never from PATH.
-pub fn resolve_ear(exe_dir: Option<&Path>, root: &Path) -> Option<PathBuf> {
-    exe_dir
-        .map(|d| d.join(EAR_FILE))
-        .into_iter()
-        .chain(std::iter::once(root.join("bin").join(EAR_FILE)))
-        .find(|p| is_executable(p))
+/// The ear binary: beside the app's own executable and nowhere else. A
+/// user-writable directory such as `<ROOT>/bin` would let any process of the
+/// same user swap the program whose words reach the draft. Never from PATH.
+pub fn resolve_ear(exe_dir: Option<&Path>) -> Option<PathBuf> {
+    exe_dir.map(|d| d.join(EAR_FILE)).filter(|p| is_executable(p))
 }
 
 /// `$AGENT_SWITCH_HOME`, else `<home>/.agent-switch`, made absolute against
@@ -344,13 +344,21 @@ pub struct VoiceStarted {
     dropped: u64,
 }
 
+/// What the tray and the pet receive of a line: the state alone. The event
+/// reaches every webview listening without a target, so words never ride it.
+pub fn for_listeners(v: &serde_json::Value) -> Option<serde_json::Value> {
+    (v.get("t").and_then(|t| t.as_str()) == Some("voice.state")).then(|| v.clone())
+}
+
 fn deliver(app: &AppHandle, state: &VoiceState, v: &serde_json::Value) {
     remember_state(&state.last, v);
     if let Some(ch) = state.sink.lock().unwrap().as_ref() {
         let _ = ch.send(v.clone());
     }
-    for label in LISTENERS {
-        let _ = app.emit_to(label, LINE_EVENT, v);
+    if let Some(shown) = for_listeners(v) {
+        for label in LISTENERS {
+            let _ = app.emit_to(label, LINE_EVENT, &shown);
+        }
     }
 }
 
@@ -413,8 +421,8 @@ pub fn voice_start(app: AppHandle, state: State<'_, VoiceState>, on_line: Channe
     }
     *state.sink.lock().unwrap() = Some(on_line);
     let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
+    let bin = resolve_ear(exe_dir.as_deref()).ok_or("voice_unavailable")?;
     let root = voice_root().ok_or("voice_io")?;
-    let bin = resolve_ear(exe_dir.as_deref(), &root).ok_or("voice_unavailable")?;
     let dir = voice_dir(&root);
     std::fs::create_dir_all(&dir).map_err(|_| "voice_io")?;
     let mut cmd = Command::new(&bin);
@@ -613,24 +621,63 @@ mod tests {
     }
 
     #[test]
-    fn the_ear_is_found_next_to_the_app_first_then_in_the_nexus_bin_dir() {
+    fn the_ear_is_found_next_to_the_app() {
         let exe = tmp("exe");
-        let root = tmp("root");
-        assert_eq!(resolve_ear(Some(&exe), &root), None);
-        put_exe(&root.join("bin").join(EAR_FILE));
-        assert_eq!(resolve_ear(Some(&exe), &root), Some(root.join("bin").join(EAR_FILE)));
+        assert_eq!(resolve_ear(Some(&exe)), None);
         put_exe(&exe.join(EAR_FILE));
-        assert_eq!(resolve_ear(Some(&exe), &root), Some(exe.join(EAR_FILE)));
-        assert_eq!(resolve_ear(None, &root), Some(root.join("bin").join(EAR_FILE)));
+        assert_eq!(resolve_ear(Some(&exe)), Some(exe.join(EAR_FILE)));
+        assert_eq!(resolve_ear(None), None);
+        let _ = std::fs::remove_dir_all(exe);
+    }
+
+    #[test]
+    fn an_ear_in_the_nexus_bin_dir_is_never_launched() {
+        let exe = tmp("only-root-exe");
+        let root = tmp("only-root");
+        put_exe(&root.join("bin").join(EAR_FILE));
+        assert_eq!(resolve_ear(Some(&exe)), None);
+        let src = include_str!("voice.rs");
+        let at = src.find("pub fn resolve_ear(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(!body.contains("\"bin\""), "{body}");
         let _ = std::fs::remove_dir_all(exe);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_beside_the_app_is_not_the_ear() {
+        let exe = tmp("link-exe");
+        let elsewhere = tmp("link-target");
+        let real = elsewhere.join("real-ear");
+        put_exe(&real);
+        std::os::unix::fs::symlink(&real, exe.join(EAR_FILE)).unwrap();
+        assert_eq!(resolve_ear(Some(&exe)), None);
+        let _ = std::fs::remove_dir_all(exe);
+        let _ = std::fs::remove_dir_all(elsewhere);
+    }
+
+    #[test]
+    fn tray_and_pet_get_only_the_state_never_words() {
+        let state = json!({"v":1,"t":"voice.state","state":"listening"});
+        assert_eq!(for_listeners(&state), Some(state.clone()));
+        for v in [
+            json!({"v":1,"t":"voice.partial","utt":"u1","text":"secret words"}),
+            json!({"v":1,"t":"voice.final","utt":"u1","text":"secret words","lang":"de","engine":"file","start":1,"reason":"stop"}),
+            json!({"v":1,"t":"voice.said","id":"s1"}),
+            json!({"v":1,"t":"voice.error","code":"io","message":"m"}),
+            json!({"v":1,"t":"voice.level","level":0.3}),
+            json!({"v":1,"t":"voice.wake","phrase":"hey"}),
+        ] {
+            assert_eq!(for_listeners(&v), None, "{v}");
+        }
     }
 
     #[test]
     fn a_directory_named_like_the_ear_is_not_the_ear() {
         let exe = tmp("dir");
         std::fs::create_dir_all(exe.join(EAR_FILE)).unwrap();
-        assert_eq!(resolve_ear(Some(&exe), &exe), None);
+        assert_eq!(resolve_ear(Some(&exe)), None);
         let _ = std::fs::remove_dir_all(exe);
     }
 
@@ -639,7 +686,7 @@ mod tests {
     fn a_file_that_is_not_executable_is_not_the_ear() {
         let exe = tmp("noexec");
         std::fs::write(exe.join(EAR_FILE), b"x").unwrap();
-        assert_eq!(resolve_ear(Some(&exe), &exe), None);
+        assert_eq!(resolve_ear(Some(&exe)), None);
         let _ = std::fs::remove_dir_all(exe);
     }
 

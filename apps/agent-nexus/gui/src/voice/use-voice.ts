@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { voiceCommand, voiceStart, type VoiceStarted } from "./bridge.js";
-import { DEFAULT_AUTOSEND, decideSend, markSeen, stopsCountdown, type AutoSendSettings, type VoiceInput } from "./autosend.js";
+import { DEFAULT_AUTOSEND, decideSend, seenAt, stopsCountdown, type AutoSendSettings, type VoiceInput } from "./autosend.js";
 import { elementState, initialListening, reduceListening, type ElementState, type ListeningInput, type ListeningState } from "./listening.js";
 import { emptyUtterance, insertAtCaret, reduceUtterance, type Utterance } from "./merge.js";
 import type { VoiceCommand, VoiceErrorCode, VoiceEvent, VoiceLang } from "./protocol.js";
@@ -50,7 +50,7 @@ export interface VoiceHandle {
   /** Any typed key: stops a running countdown. */
   typed: () => void;
   draftChanged: (text: string) => void;
-  /** The label for a send by key or button: the draft held spoken words, which the owner has seen. Clears it. */
+  /** The label for a send by key or button: the draft held spoken words; seen only when the latest had SEEN_MIN_MS on screen. Clears it. */
   takeInput: () => VoiceInput | null;
 }
 
@@ -99,6 +99,9 @@ export function useVoice(o: UseVoiceOptions): VoiceHandle {
   const utt = useRef(s.utterance);
   const spoken = useRef<VoiceInput | null>(null);
   const spokenBefore = useRef<VoiceInput | null>(null);
+  /** When the latest final went into the draft; a send sooner than SEEN_MIN_MS after it is not seen. */
+  const insertedAt = useRef(0);
+  const insertedBefore = useRef(0);
   // idle: the next press starts the ear · starting: voice_start in flight · awaiting: a fresh ear has not said its first state yet.
   const phase = useRef<"idle" | "starting" | "awaiting" | "ready">("idle");
   /** Bumped by every failure, so a start that answers after one is ignored. */
@@ -149,6 +152,7 @@ export function useVoice(o: UseVoiceOptions): VoiceHandle {
       if (r.restore !== undefined) {
         opts.current.setDraft(r.restore, r.restore.length);
         spoken.current = spokenBefore.current;
+        insertedAt.current = insertedBefore.current;
       }
       return r;
     },
@@ -215,6 +219,7 @@ export function useVoice(o: UseVoiceOptions): VoiceHandle {
       const { text, caret } = opts.current.draft();
       const put = insertAtCaret(text, caret, r.insert.text);
       opts.current.setDraft(put.text, put.caret);
+      insertedAt.current = (opts.current.now ?? Date.now)();
       const d = decideSend({ text: r.insert.text, settings: opts.current.settings ?? DEFAULT_AUTOSEND, openQuestion: opts.current.openQuestion ?? false, start: r.insert.start, engine: r.insert.engine });
       spoken.current ??= d.input;
       if (d.action === "send-now") {
@@ -261,6 +266,7 @@ export function useVoice(o: UseVoiceOptions): VoiceHandle {
   const session = o.session ?? null;
   useEffect(() => {
     if (uttSession.current === undefined || uttSession.current === session) return;
+    pending.current = [];
     stopTimer();
     step({ type: "abandon" });
     utt.current = emptyUtterance;
@@ -297,12 +303,15 @@ export function useVoice(o: UseVoiceOptions): VoiceHandle {
     press: () => {
       stopTimer();
       spokenBefore.current = spoken.current;
+      insertedBefore.current = insertedAt.current;
       uttSession.current = opts.current.session ?? null;
       viaStart({ type: "press", at: (opts.current.now ?? Date.now)(), draft: opts.current.draft().text });
     },
     release: () => viaStart({ type: "release", at: (opts.current.now ?? Date.now)() }),
     key: (k) => {
-      if (k !== "Escape" || !active) return false;
+      // A press still waiting for the ear to start is part of what Esc takes back.
+      if (k !== "Escape" || (!active && !pending.current.length)) return false;
+      pending.current = [];
       stopTimer();
       step({ type: "esc" });
       utt.current = emptyUtterance;
@@ -321,7 +330,7 @@ export function useVoice(o: UseVoiceOptions): VoiceHandle {
     takeInput: () => {
       const i = spoken.current;
       spoken.current = null;
-      return i ? markSeen(i) : null;
+      return i ? seenAt(i, insertedAt.current, (opts.current.now ?? Date.now)()) : null;
     },
   };
 }

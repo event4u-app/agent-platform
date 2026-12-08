@@ -19,6 +19,7 @@ export function useEarState(): VoiceState | null {
     // A line heard while the read is in flight is newer than what the read returns.
     let heard = false;
     onVoiceLine((e) => {
+      // The bridge already passes states only; this window takes nothing else whatever reaches it.
       if (e.t !== "voice.state") return;
       heard = true;
       setState(e.state);

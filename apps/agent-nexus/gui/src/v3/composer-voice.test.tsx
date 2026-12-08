@@ -45,6 +45,8 @@ const final = (text: string, utt = "u1"): VoiceEvent => ({ v: 1, t: "voice.final
 const flush = () => act(async () => {
   await new Promise((r) => setTimeout(r, 0));
 });
+/** Moves the faked clock: how long the draft has been on screen. */
+const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
 /** A tap: listening stays on until the next tap or the ear's own end. */
 async function tap(mic: HTMLElement) {
   fireEvent.pointerDown(mic);
@@ -96,13 +98,42 @@ describe("Composer voice", () => {
     type(c.box, "typed only");
     fireEvent.click(screen.getByRole("button", { name: /Send/ }));
     expect(vi.mocked(c.onSend).mock.calls[0]).toEqual(["typed only", [], []]);
+    vi.useFakeTimers({ toFake: ["Date"] });
     await tap(c.mic);
     line(final("run the tests"));
+    later(800);
     fireEvent.click(screen.getByRole("button", { name: /Send/ }));
     expect(vi.mocked(c.onSend).mock.calls[1]).toEqual(["run the tests", [], [], { mode: "voice", seen: true, start: 42, engine: "file" }]);
     type(c.box, "typed again");
     fireEvent.keyDown(c.box, { key: "Enter" });
     expect(vi.mocked(c.onSend).mock.calls[2]).toEqual(["typed again", [], []]);
+  });
+
+  it("Enter 799 ms after a final sends it unseen; Enter at 800 ms sends it seen", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const c = setup();
+    await tap(c.mic);
+    line(final("run the tests"));
+    later(799);
+    fireEvent.keyDown(c.box, { key: "Enter" });
+    expect(vi.mocked(c.onSend).mock.calls[0]).toEqual(["run the tests", [], [], { mode: "voice", seen: false, start: 42, engine: "file" }]);
+    line({ v: 1, t: "voice.state", state: "armed" });
+    await tap(c.mic);
+    line(final("and the build", "u2"));
+    later(800);
+    fireEvent.keyDown(c.box, { key: "Enter" });
+    expect(vi.mocked(c.onSend).mock.calls[1]).toEqual(["and the build", [], [], { mode: "voice", seen: true, start: 42, engine: "file" }]);
+  });
+
+  it("words the person adds after a final keep the turn spoken; the clock still counts from the final", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const c = setup();
+    await tap(c.mic);
+    line(final("run the tests"));
+    later(300);
+    type(c.box, `${c.box.value} now`);
+    fireEvent.keyDown(c.box, { key: "Enter" });
+    expect(vi.mocked(c.onSend).mock.calls[0]).toEqual(["run the tests now", [], [], { mode: "voice", seen: false, start: 42, engine: "file" }]);
   });
 
   it("the countdown sends by itself with seen false, and never for one word", async () => {

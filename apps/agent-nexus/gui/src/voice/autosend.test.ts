@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countWords, decideSend, markSeen, stopsCountdown, type AutoSendSettings } from "./autosend.js";
+import { countWords, decideSend, markSeen, SEEN_MIN_MS, seenAt, stopsCountdown, type AutoSendSettings, type VoiceInput } from "./autosend.js";
 
 const on: AutoSendSettings = { autoSend: true, countdownMs: 3000 };
 const off: AutoSendSettings = { autoSend: false, countdownMs: 3000 };
@@ -49,5 +49,13 @@ describe("auto-send", () => {
   it("counts words across whitespace", () => {
     expect(countWords("  a  b\tc\n")).toBe(3);
     expect(countWords("")).toBe(0);
+  });
+
+  it("a send counts as seen only once the latest final had 800 ms on screen", () => {
+    const i: VoiceInput = { mode: "voice", seen: true, start: 42, engine: "file" };
+    expect(SEEN_MIN_MS).toBe(800);
+    expect(seenAt(i, 1000, 1799).seen).toBe(false);
+    expect(seenAt(i, 1000, 1800).seen).toBe(true);
+    expect(seenAt(i, 1000, 900).seen).toBe(false);
   });
 });
