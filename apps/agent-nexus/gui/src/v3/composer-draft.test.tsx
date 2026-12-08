@@ -105,7 +105,7 @@ describe("a clip put into the composer from outside", () => {
   it("an image that cannot be read is said, not dropped silently", async () => {
     const c = setup();
     await act(async () => c.again(d(1, "", [{ path: "/h/.agent-switch/clips/blobs/" + "b".repeat(64), name: "gone.png" }])));
-    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("The clip image gone.png could not be read; it was not added."));
+    await waitFor(() => expect(document.querySelector("[data-composer-refused]")?.textContent).toBe("The clip image gone.png could not be read; it was not added."));
     expect(screen.queryByText("gone.png")).toBeNull();
   });
 });

@@ -274,4 +274,5 @@ export const sessions = {
   "sessions.notices.today": "Today",
   "sessions.notices.earlier": "Earlier",
   "sessions.notices.empty": "No notifications. Alerts show up here and, if you allow it, as desktop notifications.",
+  "sessions.board.lacking": "This Agent Nexus CLI cannot read what a session orchestrates yet. Update it to open the board.",
 } as const;

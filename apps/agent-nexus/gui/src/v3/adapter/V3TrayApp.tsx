@@ -25,6 +25,7 @@ import { WebSeatsContext, type WebSeats } from "../web-seat.js";
 import { toV3Data } from "./data.js";
 import { useV3Feeds, type FeedDeps } from "./useFeeds.js";
 import { useTheme } from "./V3App.js";
+import { TrayVoice } from "../../voice/status.js";
 
 const notInTray = () => Promise.reject(new Error("not read in the tray"));
 
@@ -155,6 +156,7 @@ function V3TrayFrame() {
         picks={picks}
         on={trayHandlers()}
       />
+      <TrayVoice />
       </WebSeatsContext.Provider>
     </div>
   );

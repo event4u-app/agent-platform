@@ -13,6 +13,7 @@ import {
   fromAck,
   holdsChat,
   INBOX_MAX_AGE_MS,
+  messageInput,
   inboxVerdict,
   OUTSIDE_INPUT,
   routeOf,
@@ -115,6 +116,27 @@ test("a draft's image is looked up by its digest when the bridge decides: one th
   const noLookup = bridgeApplier(() => [], () => {}, () => false, (d) => drafts.push(d));
   assert.equal(noLookup({ kind: "draft", text: "", attachments: [{ sha256: "b".repeat(64), name: "x.png" }], source: "cli", at: "" }).status, "rejected", "no lookup: no image");
   assert.deepEqual(drafts, []);
+});
+
+test("a spoken message from the inbox keeps its voice label and is never seen, whatever its seen field says", () => {
+  const sent = [];
+  const apply = bridgeApplier(() => ["p1"], (c) => sent.push(c));
+  apply({ kind: "message", text: "allow", source: "cli", at: "", mode: "voice", seen: false });
+  apply({ kind: "message", text: "erlauben", source: "cli", at: "", mode: "voice", seen: true });
+  apply({ kind: "message", text: "x", source: "cli", at: "", mode: "voice", seen: "yes" });
+  apply({ kind: "message", text: "y", source: "cli", at: "", mode: "typed" });
+  assert.deepEqual(sent, [
+    { cmd: "send", text: "allow", input: { mode: "voice", seen: false } },
+    { cmd: "send", text: "erlauben", input: { mode: "voice", seen: false } },
+    { cmd: "send", text: "x", input: { mode: "voice", seen: false } },
+    { cmd: "send", text: "y", input: OUTSIDE_INPUT },
+  ], "a voice message never answers the open approval p1, and nothing reads as typed");
+});
+
+test("messageInput ignores a seen field for every mode", () => {
+  for (const mode of [undefined, "remote", "mcp", "voice", "typed"]) {
+    assert.equal(messageInput({ mode, seen: true }).seen, false, String(mode));
+  }
 });
 
 test("start admission refuses a sign-in that changed between pick and start; end refuses a session nobody hosts", () => {

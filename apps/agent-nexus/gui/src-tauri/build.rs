@@ -34,6 +34,11 @@ const COMMANDS: &[&str] = &[
     "cli_spawn",
     "cli_write",
     "cli_kill",
+    "voice_start",
+    "voice_command",
+    "voice_mute",
+    "voice_stop",
+    "voice_state",
 ];
 
 fn main() {

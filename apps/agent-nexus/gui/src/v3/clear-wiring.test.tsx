@@ -69,6 +69,13 @@ afterEach(() => {
   closeClearDialog();
 });
 
+/** The one status line that is not the mic element's own live region. */
+const notMic = () => {
+  const all = screen.getAllByRole("status").filter((el) => !el.closest("[data-mic-state]"));
+  expect(all).toHaveLength(1);
+  return all[0]!;
+};
+
 describe("/clear and /compact in the chat composer (3.2)", () => {
   it("/compact runs the bridge command and is never sent as a message", () => {
     const command = vi.fn();
@@ -100,7 +107,7 @@ describe("/clear and /compact in the chat composer (3.2)", () => {
     const running = chat({ command, turnOpen: true, events: [{ t: "turn", id: "t2", at: null }] as AsEvent[] });
     render(<ChatView b={running} sessionKey={KEY} />);
     enter("/clear ");
-    expect(screen.getByRole("status").textContent).toMatch(/A turn is running/);
+    expect(notMic().textContent).toMatch(/A turn is running/);
     expect(command).not.toHaveBeenCalled();
     expect(running.send).not.toHaveBeenCalled();
   });
@@ -111,7 +118,7 @@ describe("/clear and /compact in the chat composer (3.2)", () => {
       cleanup();
       render(<ChatView b={c} sessionKey={KEY} />);
       enter("/compact ");
-      return screen.getByRole("status").textContent ?? "";
+      return notMic().textContent ?? "";
     };
     expect(sentence(chat({ command, queued: 2 }))).toMatch(/waiting in the queue/);
     expect(sentence(chat({ command, events: [...history, { t: "approval.requested", id: "a1", tool: "Bash", summary: "ls", input: {} }] as AsEvent[] }))).toMatch(/approval is waiting/);
@@ -133,7 +140,7 @@ describe("/clear and /compact in the chat composer (3.2)", () => {
   it("a refusal or failure the bridge reported is one line in the chat; the chat stays as it was (AC4)", () => {
     const refused = chat({ command: vi.fn(), notice: { text: "A turn is running. Wait for it to end or stop it, then try again.", error: false } } as never);
     render(<ChatView b={refused} sessionKey={KEY} />);
-    expect(screen.getByRole("status").textContent).toMatch(/A turn is running/);
+    expect(notMic().textContent).toMatch(/A turn is running/);
     cleanup();
     render(<ChatView b={chat({ command: vi.fn(), notice: { text: "The chat could not be cleared: no space", error: true } } as never)} sessionKey={KEY} />);
     expect(screen.getByRole("alert").textContent).toMatch(/could not be cleared: no space/);

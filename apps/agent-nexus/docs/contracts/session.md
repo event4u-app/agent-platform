@@ -320,6 +320,13 @@ A turn's `input` says how its text arrived when the owner did not type it
 - Only `voice` with `seen: true` counts as the owner's words for a consequential
   action (`countsAsOwner` in `src/approvals.ts`); `remote`, `mcp` and unseen voice
   never do.
+- **`seen: true` comes only from the window's own bridge.** The chat window
+  writes it on the bridge's stdin when the owner sent a transcript by key or
+  button after it was on screen (the composer's send). No CLI verb takes it, and
+  the inbox never carries it: any local process can run the CLI or write a file
+  into an inbox, so a request's `seen` field is ignored for every mode and a
+  message from the inbox is always `seen: false` (`messageInput` in
+  `packages/agent-core/src/act.ts`, `labelOf` in `src/bridge/inbox.ts`).
 - **Today** the bridges accept `input` on `send` and `steer` and write it on the
   `turn`. `agent-nexus send` into a chat sets `{mode:"remote", seen:false}`: the
   CLI cannot show that a person typed it (any process with a shell can run it),
@@ -328,7 +335,12 @@ A turn's `input` says how its text arrived when the owner did not type it
   way unless its caller declares another outside label; it never sends one
   unlabelled. A Codex `steer` into a running turn does not carry it (the
   agent's `turn/steer` has no field for it). Text typed into a **hosted**
-  session reaches a terminal program as keystrokes and carries no `input`.
+  session reaches a terminal program as keystrokes and carries no `input`. So
+  `agent-nexus voice send` into a hosted session presses no Enter: it puts the
+  text into the input line and the owner submits it there, and no CLI verb
+  submits spoken text where its label cannot follow. `voice send` into a chat and
+  `voice start` produce `{mode:"voice", seen:false}`, which grants nothing beyond
+  plain `send` and `run -p` (docs/contracts/voice.md, Who may call).
 - **Live only.** The label exists on the bridge's stream and nowhere else: the
   agent's transcript records every message the bridge sent as an ordinary user
   prompt, and Nexus keeps no record of its own (the approvals record holds no
@@ -347,7 +359,15 @@ A turn's `input` says how its text arrived when the owner did not type it
   that label. A hosted terminal takes keystrokes, which carry no label, so
   `session_send` refuses it (`code:"not_offered"`); an accepted proposal (7.5)
   still types into one, because the person accepted it.
-- **Planned:** Voice and the SSH door set their own mode through the same inbox.
+- **Voice (Nexus Voice 2.6, 2.7):** `agent-nexus voice send` reaches a chat
+  through the same inbox with `{mode:"voice", seen:false}` (the message's
+  `mode: "voice"`; it has no `seen` flag, see above). The verb is also refused
+  when the process table or the environment shows it runs inside an agent
+  session (`startersFrom` in `src/start-mode.ts`). A hosted session gets
+  keystrokes and no label. `voice start` runs `run -p` with
+  `AGENT_NEXUS_TURN_INPUT=voice`, which `run -p` does not honour (only `mcp`),
+  so that first turn is labelled `remote` today.
+- **Planned:** the SSH door sets its own mode through the same inbox.
 
 ## States
 

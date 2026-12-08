@@ -34,6 +34,7 @@ export const clips: { readonly [K in keyof typeof en]: string } = {
   "clips.marks.notImage": "Nur Bilder behalten Markierungen.",
   "clips.marks.tooLarge": "Es sind zu viele Markierungen zum Aufbewahren.",
   "clips.marks.busy": "Der Clip-Speicher ist gerade beschäftigt. Zeichne weiter, mit der nächsten Änderung werden sie gespeichert.",
+  "clips.marks.lacking": "diese Agent-Nexus-CLI kann Markierungen noch nicht speichern. Aktualisiere sie, um sie zu speichern.",
   "clips.marks.failed": "Die Markierungen wurden nicht gespeichert.",
   "clips.editor.leaveQuestion": "Ohne deine Markierungen verlassen?",
   "clips.editor.discard": "Markierungen verwerfen",

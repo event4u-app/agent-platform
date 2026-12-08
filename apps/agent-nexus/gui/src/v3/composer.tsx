@@ -14,6 +14,11 @@ import { t } from "../i18n/index.js";
 import { useFileDrop, type Dropped } from "./file-drop.js";
 import { dataUrl, readImagePath } from "./image-editor/image-source.js";
 import { slashAction } from "./clear-context.js";
+import { getLang } from "../i18n/index.js";
+import { Mic, voiceReason } from "../voice/mic.js";
+import { useVoice } from "../voice/use-voice.js";
+import { display } from "../voice/merge.js";
+import type { AutoSendSettings, VoiceInput } from "../voice/autosend.js";
 
 export type { Draft } from "./adapter/useBridge.js";
 
@@ -97,11 +102,17 @@ export function Composer({
   onSlash,
   drafts,
   onDraftsTaken,
+  voiceSettings,
+  sessionKey,
 }: {
   /** Clips put in from outside the window (`clip paste --into`, clips C7) not yet taken, oldest first: each is appended to what is typed, never sent from here. */
   drafts?: readonly Draft[];
   /** Every draft up to `seq` is now in the text: the queue lets go of them, so a composer mounted later does not put them in again. */
   onDraftsTaken?: (seq: number) => void;
+  /** The chat this composer writes to; a spoken final started in another chat is never inserted here. */
+  sessionKey?: string | null;
+  /** What happens after a spoken final (insert, or auto-send with a countdown); default: insert. */
+  voiceSettings?: AutoSendSettings;
   /** `/clear` or `/compact` typed alone runs the action instead of being sent: returns why it did not run (one sentence), or null when it did. Absent: they are sent as text. */
   onSlash?: (name: "clear" | "compact") => string | null;
   /** An image chip's thumbnail was clicked: open it in the editor (a sub-view of the tab). Without it the thumbnail is only shown. */
@@ -115,7 +126,7 @@ export function Composer({
   mode: Mode;
   onMode: (m: Mode) => void;
   /** `previews`: the data URLs of the images among the attachments, in order (null where none was read). */
-  onSend: (text: string, attachments: Attachment[], previews: (string | null)[]) => void;
+  onSend: (text: string, attachments: Attachment[], previews: (string | null)[], input?: VoiceInput) => void;
   /** ⌥↵ while a turn runs: add to it now (Codex steering) instead of queueing. */
   onSteer?: (text: string) => void;
   /** The Stop button's click. The key (keys.stopTurn) belongs to the window, so a rebind holds here too. */
@@ -242,21 +253,45 @@ export function Composer({
     // onDraftsTaken is a fresh function each render; the drafts decide when this runs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drafts]);
-  const submit = () => {
-    if ((!text.trim() && !chips.length) || disabled) return;
-    const slash = onSlash && !chips.length && !fromDraft.current ? slashAction(text.trim()) : null;
+  // The ear's lines arrive between renders: they read and write the draft through refs.
+  const draftRef = useRef({ text, caret });
+  draftRef.current = { text, caret };
+  const voice = useVoice({
+    draft: () => draftRef.current,
+    setDraft: (next, at) => {
+      draftRef.current = { text: next, caret: at };
+      fromDraft.current = false;
+      setText(next);
+      setCaret(at);
+      requestAnimationFrame(() => area.current?.setSelectionRange(at, at));
+    },
+    autoSend: (body, input) => submit(body, input),
+    settings: voiceSettings,
+    lang: getLang(),
+    session: sessionKey ?? null,
+  });
+  useEffect(() => voice.draftChanged(text), [text]); // eslint-disable-line react-hooks/exhaustive-deps
+  const submit = (body = text, auto?: VoiceInput) => {
+    const t = body.trim();
+    if ((!t && !chips.length) || disabled) return;
+    const slash = onSlash && !chips.length && !fromDraft.current ? slashAction(t) : null;
     if (slash) {
       const why = onSlash!(slash);
       if (why) return setRefused(why);
       return setText("");
     }
+    const input = auto ?? voice.takeInput();
     // Blank lines around the message and trailing spaces go; the first line's indent stays (a pasted code block).
-    onSend(text.replace(/\s+$/, "").replace(/^(?:[ \t]*\r?\n)+/, ""), chips.map((c) => c.attachment), chips.filter((c) => c.kind === "image").map((c) => c.preview ?? null));
+    const args = [body.replace(/\s+$/, "").replace(/^(?:[ \t]*\r?\n)+/, ""), chips.map((c) => c.attachment), chips.filter((c) => c.kind === "image").map((c) => c.preview ?? null)] as const;
     fromDraft.current = false;
+    if (input) onSend(...args, input);
+    else onSend(...args);
     setText("");
     setChips([]);
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    voice.typed();
+    if (e.key === "Escape" && !suggest.length && voice.key("Escape")) return e.preventDefault();
     if (ghost && (e.key === "Tab" || e.key === "ArrowRight")) {
       e.preventDefault();
       fromDraft.current = false;
@@ -341,6 +376,15 @@ export function Composer({
             {refused}
           </p>
         )}
+        {voice.partial && (
+          <p aria-hidden="true" data-voice-partial="" className="px-3 pt-2 text-[13px] text-ac-soft">
+            {display(text, caret, voice.partial).map((seg, i) => (
+              <span key={i} className={seg.dim ? "text-ac-faint" : undefined}>
+                {seg.text}
+              </span>
+            ))}
+          </p>
+        )}
         <textarea
           ref={area}
           aria-label="Message"
@@ -376,10 +420,12 @@ export function Composer({
           </span>
           {queued > 0 && <span className="text-[11px] text-ac-muted">{queued} queued</span>}
           <span className="ml-auto flex items-center gap-1.5">
+            {voice.unavailable && <span className="text-[11px] text-ac-muted">{voiceReason(voice.unavailable)}</span>}
+            <Mic state={voice.state} level={voice.level} seconds={voice.seconds} onPress={voice.press} onRelease={voice.release} onKey={(k) => void voice.key(k)} onDone={voice.done} />
             <Act onClick={onStop} disabled={!running}>
               <Square /> Stop <span className="font-ac-mono text-[10px] opacity-70">{stopKbd}</span>
             </Act>
-            <Act kind="accent" kbd="↵" onClick={submit} disabled={disabled || (!text.trim() && !chips.length)}>
+            <Act kind="accent" kbd="↵" onClick={() => submit()} disabled={disabled || (!text.trim() && !chips.length)}>
               <Send /> {running ? "Queue" : "Send"}
             </Act>
           </span>

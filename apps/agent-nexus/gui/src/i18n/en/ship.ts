@@ -48,6 +48,7 @@ export const ship = {
   "ship.suggestTimeout": "the agent did not answer in time",
   "ship.suggestUnread": "the answer did not have the asked form",
   "ship.failed": "Ship failed: {reason}",
+  "ship.lacking": "This CLI cannot ship a session's work yet. Update the CLI to use Ship.",
   "ship.done": "Shipped: {what}",
   "ship.doneNothing": "Nothing left to ship",
   "ship.nothing": "Nothing to ship: no changes, and everything is pushed.",

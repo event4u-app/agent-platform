@@ -1,5 +1,6 @@
 import { AppWindow, CirclePause, CirclePlay, ExternalLink, Gauge, LogIn, Pencil, RefreshCw, RotateCcw, SquareTerminal, Star, Trash2 } from "lucide-react";
 import { t, tp } from "../../i18n/index.js";
+import { CliLacksCommand } from "../../ipc.js";
 import { hasUsageReadout } from "../../transforms.js";
 import type { RowMenuItem } from "../../ui/RowMenu.js";
 import { TOOL_LABEL } from "../../vm/rules.js";
@@ -64,7 +65,15 @@ export function confirmLogout(a: Account, s: Store) {
     title: t("accounts.actions.logoutTitle", { tool: TOOL_LABEL[a.tool], name: a.name }),
     body: t("accounts.actions.logoutBody"),
     confirm: t("accounts.actions.logoutConfirm"),
-    onConfirm: () => attempt(s, s.act.logoutAccount?.(a.id), t("accounts.actions.logoutFailed", { name: a.name })),
+    onConfirm: () => {
+      // A CLI without `logout` is named plainly (older-cli.ts), not shown as an error.
+      const p = s.act.logoutAccount?.(a.id);
+      if (!p) return;
+      p.catch((e: unknown) => {
+        if (e instanceof CliLacksCommand) s.toast({ text: t("accounts.actions.logoutLacking", { name: a.name }) });
+        else attempt(s, Promise.reject(e), t("accounts.actions.logoutFailed", { name: a.name }));
+      });
+    },
   });
 }
 
