@@ -7,6 +7,7 @@
 
 import { NOT_REACHED, repositoriesOf, resolveRepoScope, type Checkout, type Repository } from "./checkouts.js";
 import { gitFacts } from "./git-facts.js";
+import { carriedLaunch, defaultCarryDeps } from "./launch-carry.js";
 import { findLaunch } from "./launches.js";
 import { die } from "./profiles.js";
 import { launchFile } from "./commands/launches.js";
@@ -21,7 +22,7 @@ export interface SessionWhere {
 
 /** The session's reach from its launch record, its start checkout first; `[cwd]` without one. */
 export function sessionReach(s: SessionWhere): string[] {
-  const rec = s.sessionId ? findLaunch(launchFile(), s.provider, s.account, s.sessionId) : null;
+  const rec = s.sessionId ? (findLaunch(launchFile(), s.provider, s.account, s.sessionId) ?? carriedLaunch(`${s.provider}/${s.account}/${s.sessionId}`, defaultCarryDeps())?.record ?? null) : null;
   return rec?.reach.length ? rec.reach : [s.cwd];
 }
 

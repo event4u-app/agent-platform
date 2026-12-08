@@ -2,8 +2,8 @@
  * The Crowd runs page wired to the CLI: `crowd list` read when shown, every
  * two seconds while a run is starting, running or stopping, and every ten
  * seconds otherwise while the page is mounted, so a run asked from a terminal
- * shows its card. A read is applied only if no later-started read already was. Start / Decline are `crowd answer … --from-window`, the person's
- * click in this window: no other path in the window reaches an answer.
+ * shows its card. A read is applied only if no later-started read already was. Decline is `crowd answer … --decline --from-window`; Start is the native
+ * confirmation (`ipc.startCrowd`): a cancelled dialog leaves the card asked and shows a note.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -27,18 +27,35 @@ export interface CrowdsSlotProps {
 
 const message = (e: unknown) => (e instanceof Error ? e.message.split("\n")[0]! : String(e));
 
-/** Whether the Crowd runs page is offered: not on a CLI without `crowd` (older-cli.ts). Read once;
- *  any other failure keeps it offered, as the page shows that failure itself. */
-export function useCrowdKnown(read: typeof ipc.listCrowds = ipc.listCrowds): boolean {
-  const [known, setKnown] = useState(true);
+/** What one `crowd list` read said about the CLI: still out, it answered, it lacks `crowd` (older-cli.ts), or it failed otherwise. */
+export type CrowdProbe = "probing" | "known" | "lacking" | "failed";
+
+/** The `crowd list` probe, read once. */
+export function useCrowdProbe(read: typeof ipc.listCrowds = ipc.listCrowds): CrowdProbe {
+  const [probe, setProbe] = useState<CrowdProbe>("probing");
   useEffect(() => {
+    let live = true;
     read().then(
-      () => setKnown(true),
-      (e: unknown) => setKnown(!(e instanceof ipc.CliLacksCommand)),
+      () => live && setProbe("known"),
+      (e: unknown) => live && setProbe(e instanceof ipc.CliLacksCommand ? "lacking" : "failed"),
     );
+    return () => void (live = false);
   }, [read]);
-  return known;
+  return probe;
 }
+
+/** Whether the Crowd runs page is offered: not on a CLI without `crowd` (older-cli.ts). While the
+ *  probe is out, and after any other failure, it stays offered, as the page shows that failure itself. */
+export function useCrowdKnown(read: typeof ipc.listCrowds = ipc.listCrowds): boolean {
+  return useCrowdProbe(read) !== "lacking";
+}
+
+/**
+ * Whether New session offers New crowd run: once the probe answered and the CLI is not one without
+ * `crowd` (a failure for another reason does not hide it for good: the ask shows its own error), and not where the CLI cannot start a run (`crowdSupported` in src/crowd-supervise.ts: Windows),
+ * as an asked run there would wait on a card nobody can answer. Pure.
+ */
+export const crowdAskOffered = (probe: CrowdProbe, platform: "mac" | "windows" | "linux"): boolean => (probe === "known" || probe === "failed") && platform !== "windows";
 
 export function CrowdsSlot({ toast, read = ipc.listCrowds, answer = ipc.answerCrowd, stop = ipc.stopCrowd, off = ipc.crowdOff, on = ipc.crowdOn, nowMs = Date.now }: CrowdsSlotProps) {
   const [data, setData] = useState<Awaited<ReturnType<typeof ipc.listCrowds>> | null>(null);
@@ -66,6 +83,7 @@ export function CrowdsSlot({ toast, read = ipc.listCrowds, answer = ipc.answerCr
     const timer = setInterval(() => void load(), active ? CROWD_POLL_MS : CROWD_IDLE_POLL_MS);
     return () => clearInterval(timer);
   }, [active, load]);
+  const [note, setNote] = useState<string | null>(null);
   const act = (what: string, run: () => Promise<void>) => void run().then(load, (e: unknown) => (toast({ tone: "alert", text: `${what}: ${message(e)}` }), load()));
   return (
     <CrowdPage
@@ -73,9 +91,15 @@ export function CrowdsSlot({ toast, read = ipc.listCrowds, answer = ipc.answerCr
       cards={data?.cards ?? []}
       off={data?.off ?? false}
       error={error}
+      note={note}
       lacking={lacking}
       nowMs={now}
-      onAnswer={(id, a) => act(t("crowd.toast.answer"), () => answer(id, a))}
+      onAnswer={(id, a) => {
+        setNote(null);
+        act(t("crowd.toast.answer"), async () => {
+          if ((await answer(id, a)) === "cancelled") setNote(t("crowd.note.notStarted"));
+        });
+      }}
       onStop={(id) => act(t("crowd.toast.stop"), () => stop(id))}
       onOff={() => act(t("crowd.toast.off"), off)}
       onOn={() => act(t("crowd.toast.on"), on)}

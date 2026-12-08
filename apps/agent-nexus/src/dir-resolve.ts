@@ -25,7 +25,7 @@
  */
 
 import type { UsageSnapshot } from "./usage.js";
-import { describe, level, weigh, type Weighed } from "./balance.js";
+import { describe, inReserve, level, RESERVE_PCT, weigh, type Weighed } from "./balance.js";
 import { ProviderId } from "./providers.js";
 import { isPoolRef, poolIdOf, parseMember, type Pool } from "./pools.js";
 import type { GuardPolicy } from "./single-load.js";
@@ -220,7 +220,7 @@ function balancePlain(i: ResolveInputs, why: string[]): Resolution {
 function balanceAll(i: ResolveInputs, names: string[], why: string[]): Resolution {
   const n = names.length;
   why.push(`No folder rule — balancing across ${n} ${i.providerId} account${n === 1 ? "" : "s"} by what each would lose at its reset`);
-  const best = pickBalanced(i, names, why, i.active);
+  const best = pickBalanced(i, names, why, i.active, false, true);
   if (best) return { name: best, why };
   why.push("No account has fresh usage to weigh — using the plain-start account");
   return fallbackToActive(i, why);
@@ -312,9 +312,10 @@ function dropSameAccount(i: ResolveInputs, picks: { name: string }[], why: strin
  * dropping every profile that can't take work. A level tie goes to `prefer`
  * (the plain-start account), then to one without a live session. Under guard
  * `block` a busy account is dropped too, unless `allowBusy` (every account is
- * busy and one has to be shared).
+ * busy and one has to be shared). With `reserve`, an account with under
+ * RESERVE_PCT left in any window is left out while another has room.
  */
-function pickBalanced(i: ResolveInputs, names: string[], why: string[], prefer: string | null, allowBusy = false): string | null {
+function pickBalanced(i: ResolveInputs, names: string[], why: string[], prefer: string | null, allowBusy = false, reserve = false): string | null {
   const isLive = i.live ?? (() => false);
   const guard = i.guard ?? "off";
   const picks: { name: string; w: Extract<Weighed, { usable: true }>; live: boolean; ageMs: number }[] = [];
@@ -360,6 +361,14 @@ function pickBalanced(i: ResolveInputs, names: string[], why: string[], prefer: 
   }
   dropSameAccount(i, picks, why, prefer);
   if (!picks.length) return null;
+  // Only the plain balanced pick keeps a reserve: it is the decision the ledger
+  // replay measured; pools and guard reroutes keep their own rule.
+  const reserved = reserve ? picks.filter((p) => inReserve(p.w)) : [];
+  if (reserved.length && reserved.length < picks.length) {
+    const named = reserved.map((p) => `${i.providerId}/${p.name} (${p.w.peakWindow})`).join(", ");
+    why.push(`Kept in reserve: ${named} — under ${RESERVE_PCT}% left while another account has room`);
+    for (const p of reserved) picks.splice(picks.indexOf(p), 1);
+  }
   const top = picks.reduce((a, b) => (b.w.need > a.w.need ? b : a));
   const tied = picks.filter((p) => level(p.w.need, top.w.need));
   let chosen = top;

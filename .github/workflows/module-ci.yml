@@ -27,6 +27,11 @@ on:
         required: false
         default: true
         type: boolean
+      voice:
+        description: "Also build and test the voice crate (apps/agent-nexus/voice) on Linux and Windows"
+        required: false
+        default: false
+        type: boolean
       tests:
         description: "The unit test files to run, as JSON: \"all\", \"none\" or a list (scripts/select-tests.mjs)"
         required: false
@@ -139,6 +144,30 @@ jobs:
         working-directory: apps/${{ inputs.module }}/dist-test
       - run: node scripts/spikes/m2-hook-relay.mjs 50 | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
+
+  # The voice "ear" crate: pure Rust, no Node. Linux runs its tests; Windows
+  # builds it in release and runs them, which is the only place its cfg(windows)
+  # code is compiled. No macOS row. The rows are not named as required checks, but a red one fails Platform result like any other nexus job.
+  voice:
+    defaults:
+      run:
+        working-directory: apps/${{ inputs.module }}
+    if: ${{ inputs.voice }}
+    name: voice ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/${{ inputs.module }}/voice
+      - if: ${{ runner.os == 'Windows' }}
+        run: cargo build --release --manifest-path voice/Cargo.toml
+      - run: cargo test --manifest-path voice/Cargo.toml
 
   pack:
     defaults:

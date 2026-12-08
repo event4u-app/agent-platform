@@ -274,12 +274,19 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
       once and drops it from the agent's environment; `host start` records it in the host registry. Kept by: resume
       (`refreshLaunch` + `LaunchWriter.continuing`), a re-minted chat launch, a hosted respawn (in-place handoff,
       model change); a project edit leaves a running record as it was (AC3 half). Tests: `NX:tests/launch-reach.test.ts`
-      (6), `NX:tests/project-start.test.ts` (reach on `run` and `host start`, respawn). **Open:** a `/clear` successor and
-      a cross-account `takeover` start a session with no launch record of its own, so they carry the checkout (which
-      is the whole reach today) but not the project id and revision; that carry needs the window roadmap's 1.1
-      (`conversationOf`), whose fixture this verify names and which does not exist yet.
-      blocked: `NX: road-to-a-window-that-keeps-its-conversation` 1.1 is still open (no `conversationOf` in
-      `NX:src`, re-checked 2026-12-07), and per-provider reach waits for 0.2.
+      (6), `NX:tests/project-start.test.ts` (reach on `run` and `host start`, respawn).
+      progress: 2026-12-08 — continuations keep them: a `/clear` successor and a cross-account `takeover` have no launch
+      record of their own and read the record of the session they continue, through recorded edges only (cleared edges
+      child → parent, `continued_from` SessionStarts; forks, a revisited account and a true cycle handled; ≤ 32 hops;
+      read-only, writes nothing) — `carriedLaunch` in `NX:src/launch-carry.ts`, used by the sessions list
+      (`launchFields().reachOf`), Worktrees (`launchReachOf`), `ship` (`shipContext`) and `sessionReach`. The hook ring
+      now keeps recorded takeovers through rotation like recorded clears (`NX:src/hooks.ts` `rotate`). The approval
+      card does **not** use a carried record: a `continued_from` lineage can come from an inherited environment, and
+      roots may only narrow what is outside, so a successor's roots stay its own (none) — stricter, never wider.
+      Tests: `NX:tests/launch-carry.test.ts` (16, incl. the caller tests, each seen red with its carry line reverted),
+      `NX:tests/hooks.test.ts` (rotation keeps a recorded takeover).
+      blocked: per-provider reach (the `--add-dir` half of J6) waits for 0.2 (real Claude, Codex and Antigravity
+      sessions on the owner's machine); the continuation half above is done.
 - [x] **2.4** The harness context takes the reached checkouts (J7): `NX:src/approvals.ts`
       passes them; `packages/harness` accepts a list of roots and keeps class C outside it.
       verify: AC6; mixed-effect fixture takes the strictest class.
@@ -424,16 +431,33 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
 ## Acceptance criteria
 
 - [ ] **AC1** With no project record every screen and `--json` answer is what it is at the pin.
-- [ ] **AC2** Ten plain starts in a two-repository project land in the main one; the other is
+- [x] **AC2** Ten plain starts in a two-repository project land in the main one; the other is
       one click; `--project` does the same; with the main repository missing no start lands
       anywhere else.
-- [ ] **AC3** Changing the main repository or the members changes new starts only; a running
+      done: `NX:gui/src/v3/projects-start.test.tsx` ("AC2 starts in a project go through the resolution": ten plain
+      starts in main, the other member one pick, a missing main starts nothing) and `NX:tests/project-start.test.ts`
+      (the shared fixture through the resolver, `project resolve --start`, `run` and `host start`; `--project`, typed
+      `missing-main`).
+- [x] **AC3** Changing the main repository or the members changes new starts only; a running
       session keeps its checkout and reach across clear, handoff and resume.
-- [ ] **AC4** A session reaching two repositories shows both in the bar, flyout, details,
+      done: for today's reach (the start checkout; per-provider reach follows 0.2 / 2.3): `NX:tests/project-start.test.ts`
+      (a project edit after a `run` leaves its record, the next plain start lands in the new main; a hosted respawn keeps
+      the reach), `NX:tests/launch-reach.test.ts` (resume, continue, a re-minted launch; the reach row is written once),
+      `NX:tests/launch-carry.test.ts` (a `/clear` successor, a chain and a fork of clears, a cross-account takeover and a
+      takeover then clear read the record of the session they continue; a later write of that launch changes nothing they
+      carry). Lineage in these tests is seeded as hook events, not produced by a real `/clear` (AC8).
+- [x] **AC4** A session reaching two repositories shows both in the bar, flyout, details,
       Changes and Ship. With A shipped, B's hook rewriting files and C not attempted, the sheet
       says exactly that, and a second run repeats nothing outward.
-- [ ] **AC5** Switching the project while a confirmation is open does not change what it acts on.
-- [ ] **AC6** A change in a member the session does not reach is still class C.
+      done: `NX:gui/src/v3/checkouts.test.tsx` (bar, flyout, details, Changes per checkout; 4.2, 4.4),
+      `NX:tests/ship-set.test.ts` ("AC4: A shipped, B's commit hook rewrote files … a second run repeats nothing
+      outward"), `NX:gui/src/v3/adapter/ship-set.test.tsx` ("after the run (J11, AC4)").
+- [x] **AC5** Switching the project while a confirmation is open does not change what it acts on.
+      done: `NX:gui/src/v3/adapter/ship-set.test.tsx` ("an open confirmation keeps its target (J12, AC5)"),
+      `NX:tests/ship-set.test.ts` (stale `--expect-set` hash refused, nothing run).
+- [x] **AC6** A change in a member the session does not reach is still class C.
+      done: `NX:tests/approvals-reach.test.ts` ("a member the session does not reach stays C (AC6)", mixed effects →
+      C), `PL:packages/harness/test/roots.test.mjs`.
 - [ ] **AC7** agent-config works without Nexus and Nexus without agent-config.
 - [ ] **AC8** No new daemon or database; no test starts a real agent, a push or a PR.
 

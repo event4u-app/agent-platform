@@ -53,6 +53,7 @@
     "allow-voice-command",
     "allow-voice-mute",
     "allow-voice-stop",
-    "allow-voice-state"
+    "allow-voice-state",
+    "allow-crowd-start"
   ]
 }

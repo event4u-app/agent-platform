@@ -92,6 +92,17 @@ test("a URL with userinfo, another scheme, a quote, a control char or nothing at
   }
 });
 
+test("the target path is capped at 2048 characters: 2048 is asked, 2049 is refused and says so", () => {
+  const p = project();
+  const ok = asked(askDecision(input(p, { url: `http://127.0.0.1:4173/${"a".repeat(2047)}` }), io));
+  assert.equal(ok.path.length, 2048);
+  const why = refused(askDecision(input(p, { url: `http://127.0.0.1:4173/${"a".repeat(2048)}` }), io));
+  assert.match(why, /2048/);
+  assert.match(why, /path/);
+  // Counted after the URL is normalised: percent-encoding makes it longer, never shorter.
+  assert.match(refused(askDecision(input(p, { url: `http://127.0.0.1:4173/${"\u00e4".repeat(400)}` }), io)), /2048/);
+});
+
 test("the record keeps origin and path only: no query, no fragment", () => {
   const t = parseTargetUrl("http://127.0.0.1:4173/shop/cart?token=s3cret&x=1#frag");
   assert.ok(t.ok);

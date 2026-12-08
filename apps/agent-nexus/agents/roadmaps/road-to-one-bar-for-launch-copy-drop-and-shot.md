@@ -296,6 +296,10 @@ to show the deny rule holds. 0.11 and 0.16 were measured without a person
 - [ ] **2.2 Capture** per C3 and spike 0.2; honest state per C6.
 - [ ] **2.3 Window** per C5 behind a global hotkey (registration verified by
       round trip, conflicts shown) and its own capability file.
+      carries (7.2, PR #70 review): opening an image clip in the editor passes
+      `loadClipMarks(id)` as `seed`, `onMarks` → `keepClipMarks(id, …).save`,
+      and flushes on back, apply, send and unmount; today no window opens a
+      clip in the editor, so the marks save has no production caller.
 - [ ] **2.4 Paste/copy** per O4.
 
 blocked (2.1–2.4): the design is drawn for the owner to approve, and capture

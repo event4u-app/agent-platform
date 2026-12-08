@@ -575,23 +575,23 @@ export function readLaunches(db: Driver): LaunchRecord[] {
   }
 }
 
-/** Read-only and without DDL: a list read never writes the store. An unreadable store is no records. */
-export function readLaunchesFrom(file: string): LaunchRecord[] {
-  if (!fs.existsSync(file)) return [];
+/** Runs `read` on the store opened read-only and without DDL; null when the file is absent or unreadable. */
+function readOnly<T>(file: string, read: (db: Driver) => T): T | null {
+  if (!fs.existsSync(file)) return null;
   let db: Driver | null = null;
   try {
     try {
       db = openDriverSync(file, { readOnly: true });
       db.exec(`PRAGMA busy_timeout = ${LAUNCH_BUSY_MS}`);
-      return readLaunches(db);
+      return read(db);
     } catch {
       db?.close();
       db = openDriverSync(file);
       db.exec(`PRAGMA busy_timeout = ${LAUNCH_BUSY_MS}`);
-      return readLaunches(db);
+      return read(db);
     }
   } catch {
-    return [];
+    return null;
   } finally {
     try {
       db?.close();
@@ -599,6 +599,21 @@ export function readLaunchesFrom(file: string): LaunchRecord[] {
       // already gone
     }
   }
+}
+
+/** Read-only and without DDL: a list read never writes the store. An unreadable store is no records. */
+export function readLaunchesFrom(file: string): LaunchRecord[] {
+  return readOnly(file, readLaunches) ?? [];
+}
+
+/** `findLaunch` for a reader that must never write: no store file is no record, and nothing is created. */
+export function findLaunchReadOnly(file: string, provider: string, account: string, sessionId: string): LaunchRecord | null {
+  return (
+    readOnly(file, (db) => {
+      const row = selectLaunches(db, "WHERE l.provider = ? AND l.account = ? AND (l.session_id = ? OR l.id = ?) ORDER BY l.started_at DESC LIMIT 1", provider, account, sessionId, sessionId)[0];
+      return row ? fromRow(row) : null;
+    }) ?? null
+  );
 }
 
 // --- writer for one launch ------------------------------------------------------------------
