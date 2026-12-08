@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type * as ipc from "../../ipc.js";
+import { t } from "../../i18n/index.js";
 import type { SessionRow } from "../../transforms.js";
 import { notify as realNotify } from "../../redesign/engines/bus.js";
 import type { AsEvent } from "../timeline.js";
@@ -14,9 +15,9 @@ type Notify = (kind: "warning" | "success", title: string, message: string) => v
 
 /** What deserves a notification when the window is hidden. Pure. */
 export function noticeFor(e: AsEvent, title: string): { kind: "warning" | "success"; title: string; message: string } | null {
-  if (e.t === "approval.requested") return { kind: "warning", title: `${title} needs your approval`, message: `${e.tool} ${e.summary}`.trim() };
-  if (e.t === "question.requested") return { kind: "warning", title: `${title} asks you`, message: e.questions[0]?.question ?? "" };
-  if (e.t === "turn.end" && e.ok) return { kind: "success", title: `${title} is done`, message: "The turn ended." };
+  if (e.t === "approval.requested") return { kind: "warning", title: t("chatPane.notice.approval", { title }), message: `${e.tool} ${e.summary}`.trim() };
+  if (e.t === "question.requested") return { kind: "warning", title: t("chatPane.notice.asks", { title }), message: e.questions[0]?.question ?? "" };
+  if (e.t === "turn.end" && e.ok) return { kind: "success", title: t("chatPane.notice.done", { title }), message: t("chatPane.notice.turnEnded") };
   return null;
 }
 
@@ -73,7 +74,7 @@ export function useChats(titleOf: (key: string) => string, deps?: BridgeDeps, no
       cwd: "new" in spec ? spec.new.cwd : null,
       mtimeMs: Date.now(),
       live: c?.status !== "closed" && c?.status !== "error",
-      summary: "New chat",
+      summary: t("chatPane.newChat"),
       ...(c?.session?.model ? { context: { pct: 0, model: c.session.model, contextTokens: 0, windowTokens: 0, confidence: "low", source: "transcript" } as never } : {}),
     };
   });

@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import fx from "./fixtures/timeline-claude-2.1.316.json";
-import { ChatTimeline, CopyConversation, STALE_CARD } from "./chat.js";
+import { ChatTimeline, CopyConversation, staleCard } from "./chat.js";
 import { ChatView } from "./chatview.js";
 import { sessionMarkdown } from "./chat-export.js";
 import { fold, type AsEvent } from "./timeline.js";
@@ -187,11 +187,11 @@ describe("the chat window", () => {
     const c = chatWith([{ t: "message", id: "u", role: "user", text: "hi", images: 0 }, question]);
     await flush();
     c.line({ bridge: "ready", key: "claude/w/s1", mode: "default" });
-    expect(screen.getByText(STALE_CARD)).toBeTruthy();
+    expect(screen.getByText(staleCard())).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Answer" })).toBeNull();
     // The agent asks it again live: one card, answerable.
     c.line({ event: { t: "question.requested", id: "req-1", toolId: "toolu_Q", questions: [{ question: "Which db?", options: ["pg", "sqlite"] }] } });
-    expect(screen.queryByText(STALE_CARD)).toBeNull();
+    expect(screen.queryByText(staleCard())).toBeNull();
     expect(screen.getByRole("button", { name: "Answer" })).toBeTruthy();
   });
 });

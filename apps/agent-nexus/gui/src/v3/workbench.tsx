@@ -29,7 +29,7 @@ import type { Terminal as XTerm } from "@xterm/xterm";
 import { bindBangLinks } from "./terminal-bang-links.js";
 import { CommandMenu } from "./command-menu.js";
 import { emptyPrompt } from "./bang-commands.js";
-import { t, t as tr } from "../i18n/index.js";
+import { t, t as tr, tp } from "../i18n/index.js";
 import { TrustChip, type SessionTrustView } from "./trust-chip.js";
 import { BrowserChip, type SessionBrowserView } from "./browser-chip.js";
 import { BarCheckouts } from "./checkout-sections.js";
@@ -56,6 +56,8 @@ export const monogram = (title: string): string => {
 
 /** Pointer travel before a press on a tab becomes a drag. */
 const DRAG_PX = 4;
+/** The key that closes a focused tab (the ARIA key name, not copy). */
+const CLOSE_KEY = "Delete";
 
 export function TabStrip({
   tabs,
@@ -168,7 +170,7 @@ export function TabStrip({
             aria-selected={on}
             tabIndex={t.id === stop ? 0 : -1}
             aria-label={pin ? name : undefined}
-            aria-keyshortcuts={pin || isMain ? undefined : "Delete"}
+            aria-keyshortcuts={pin || isMain ? undefined : CLOSE_KEY}
             onFocus={() => setFocusId(t.id)}
             onKeyDown={(e) => {
               if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -348,7 +350,7 @@ export function SubviewBar({ parentTitle, onBack, icon, label, children }: { par
     <div data-subview-bar="" className="flex h-10 shrink-0 items-center gap-2 overflow-hidden border-b border-ac-line bg-ac-panel px-2">
       <button type="button" onClick={onBack} className="inline-flex h-7 min-w-0 shrink items-center gap-1.5 rounded-md px-2 text-[12px] text-ac-muted hover:bg-ac-raise hover:text-ac-text">
         <ArrowLeft className="size-3.5 shrink-0" />
-        <span className="truncate">Back to {parentTitle}</span>
+        <span className="truncate">{t("workbench.subview.back", { title: parentTitle })}</span>
       </button>
       <span className="h-4 w-px shrink-0 bg-ac-line" />
       {icon}
@@ -381,9 +383,9 @@ export function StatusBar({ place, home, extra }: { place: SessionPlace; /** The
   const path = place.cwd ? tildePath(place.cwd, home) : null;
   const sep = <span aria-hidden className="h-3 w-px shrink-0 bg-ac-line" />;
   return (
-    <footer role="contentinfo" aria-label="Session status" data-status-bar="" className="flex h-7 shrink-0 items-center gap-2.5 bg-ac-frame px-14 text-[11px] text-ac-muted">
+    <footer role="contentinfo" aria-label={t("workbench.status.aria")} data-status-bar="" className="flex h-7 shrink-0 items-center gap-2.5 bg-ac-frame px-14 text-[11px] text-ac-muted">
       {place.project && (
-        <span className="inline-flex min-w-0 shrink-0 items-center gap-1.5" title={place.projectRoot ? `Project · ${place.projectRoot}` : "Project"}>
+        <span className="inline-flex min-w-0 shrink-0 items-center gap-1.5" title={place.projectRoot ? t("workbench.status.projectTitle", { root: place.projectRoot }) : t("workbench.status.project")}>
           <FolderGit2 aria-hidden className="size-3.5 shrink-0" />
           <span className="max-w-[200px] truncate font-medium text-ac-soft">{place.project}</span>
         </span>
@@ -392,8 +394,8 @@ export function StatusBar({ place, home, extra }: { place: SessionPlace; /** The
       {path && (
         <button
           type="button"
-          title={copied ? "Copied" : `${place.cwd} · click to copy`}
-          aria-label={`Working folder ${place.cwd}, copy path`}
+          title={copied ? t("workbench.status.copied") : t("workbench.status.copyTitle", { cwd: place.cwd! })}
+          aria-label={t("workbench.status.copyLabel", { cwd: place.cwd! })}
           onClick={() => void navigator.clipboard?.writeText(place.cwd!).then(() => setCopied(true), () => {})}
           className="inline-flex min-w-0 items-center gap-1.5 rounded px-1 hover:bg-ac-raise hover:text-ac-text"
         >
@@ -407,19 +409,19 @@ export function StatusBar({ place, home, extra }: { place: SessionPlace; /** The
       )}
       {(place.branch || place.checkouts) && sep}
       {place.branch && (
-        <span className="inline-flex min-w-0 shrink-0 items-center gap-1.5" title={place.worktree ? `Branch ${place.branch} · in a worktree` : `Branch ${place.branch}`}>
+        <span className="inline-flex min-w-0 shrink-0 items-center gap-1.5" title={place.worktree ? t("workbench.status.branchWorktree", { branch: place.branch }) : t("workbench.status.branch", { branch: place.branch })}>
           <GitBranch aria-hidden className="size-3.5 shrink-0" />
           <span className="max-w-[220px] truncate font-ac-mono">{place.branch}</span>
-          {place.worktree && <span className="inline-flex h-4 items-center rounded border border-ac-line2 px-1 pb-px text-[10px] leading-none text-ac-soft">worktree</span>}
-          {!!place.ahead && <span title={`${place.ahead} ahead of upstream`}>↑{place.ahead}</span>}
-          {!!place.behind && <span title={`${place.behind} behind upstream`}>↓{place.behind}</span>}
+          {place.worktree && <span className="inline-flex h-4 items-center rounded border border-ac-line2 px-1 pb-px text-[10px] leading-none text-ac-soft">{t("workbench.status.worktree")}</span>}
+          {!!place.ahead && <span title={t("workbench.status.ahead", { count: place.ahead })}>↑{place.ahead}</span>}
+          {!!place.behind && <span title={t("workbench.status.behind", { count: place.behind })}>↓{place.behind}</span>}
         </span>
       )}
       <BarCheckouts checkouts={place.checkouts} />
       <span className="ml-auto flex shrink-0 items-center gap-2.5">
         {place.changed != null && place.changed > 0 && (
-          <span className="shrink-0" title={`${place.changed} changed file${place.changed === 1 ? "" : "s"}`}>
-            {place.changed} changed
+          <span className="shrink-0" title={tp("workbench.status.changedTitle", place.changed)}>
+            {t("workbench.status.changed", { count: place.changed })}
           </span>
         )}
         {extra}
@@ -458,7 +460,7 @@ export function ThinkingArrow({ level, tool }: { level: string; /** The session'
   const Icon = ARROWS[step];
   const top = level.toLowerCase() === "max";
   return (
-    <span data-thinking={level.toLowerCase()} data-step={step} aria-label={`Thinking ${name}`} title={`Thinking ${name}`} className={cn("inline-flex items-center", top ? "text-ac-text" : "text-ac-muted")}>
+    <span data-thinking={level.toLowerCase()} data-step={step} aria-label={t("workbench.thinking", { level: name })} title={t("workbench.thinking", { level: name })} className={cn("inline-flex items-center", top ? "text-ac-text" : "text-ac-muted")}>
       <Icon aria-hidden className="size-3.5" strokeWidth={top ? 2.5 : 2} />
     </span>
   );
@@ -466,6 +468,8 @@ export function ThinkingArrow({ level, tool }: { level: string; /** The session'
 
 export const BAR_CHIPS = ["where", "account", "model", "ctx"] as const;
 export type BarChipId = (typeof BAR_CHIPS)[number];
+/** The ids of the two chips the bar names directly (ids, not copy). */
+const CHIP = { account: BAR_CHIPS[1], model: BAR_CHIPS[2] } as const;
 
 /** A chip that left the bar: hidden (never a clipped chip, never an invisible Tab stop). */
 const away = (moved: boolean) => (moved ? { hidden: true, style: { display: "none" } } : {});
@@ -497,7 +501,7 @@ function BarChip({ children, title, locked, open, chip, moved, onClick }: { chil
 /** A chip's left edge inside the window shell, where its popover anchors. */
 const shellX = (e: MouseEvent<HTMLElement>): number => Math.round(inShell(e.currentTarget).left);
 
-export const HOSTED_HINT = "type here, or attach from your terminal";
+export const hostedHint = (): string => t("workbench.hosted.hint");
 
 /**
  * Which chips leave a bar too narrow for them, rightmost first, until the rest
@@ -540,17 +544,17 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
   // transcript as chat or in terminal style); only a hosted tool without a
   // chat bridge keeps the view it started in.
   const chatOff = s.hosted && !s.chatAvailable;
-  const chatWhy = "This tool keeps the view it started in";
+  const chatWhy = tr("workbench.view.chatWhy");
   return (
     <div className="flex h-10 shrink-0 items-center gap-1 overflow-hidden border-b border-ac-line bg-ac-panel px-2">
       {/* Everything but Open in and ⋯ gives way when the bar is narrow (a side panel open, a small
           window): those two stay whole and clickable, so the session's menus are always reachable. */}
       <div ref={clip} data-bar-clip="" className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-      <div role="radiogroup" aria-label="View" className="mr-1 inline-flex h-7 shrink-0 items-center rounded-md border border-ac-line bg-ac-bg p-0.5">
+      <div role="radiogroup" aria-label={tr("workbench.view.aria")} className="mr-1 inline-flex h-7 shrink-0 items-center rounded-md border border-ac-line bg-ac-bg p-0.5">
         {(
           [
-            ["terminal", "Terminal", <SquareTerminal key="t" className="size-3.5" />],
-            ["chat", "Chat", <MessageSquareText key="c" className="size-3.5" />],
+            ["terminal", tr("workbench.view.terminal"), <SquareTerminal key="t" className="size-3.5" />],
+            ["chat", tr("workbench.view.chat"), <MessageSquareText key="c" className="size-3.5" />],
           ] as const
         ).map(([id, label, icon]) => {
           const why = id === "chat" ? (chatOff ? chatWhy : null) : (s.terminalWhy ?? null);
@@ -562,7 +566,7 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
               role="radio"
               aria-checked={s.view === id}
               aria-disabled={off || undefined}
-              title={why ?? (s.hosted ? `${label} · switches between turns` : `${label} · read-only here — you type in your terminal`)}
+              title={why ?? (s.hosted ? tr("workbench.view.switches", { label }) : tr("workbench.view.readOnly", { label }))}
               onClick={off ? undefined : () => on.view(id)}
               className={cn("inline-flex h-full items-center gap-1.5 rounded-md px-2 text-xs", s.view === id ? "bg-ac-raise font-medium text-ac-text" : "text-ac-muted", off && "opacity-60")}
             >
@@ -573,7 +577,7 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
         })}
       </div>
       <span className="mx-1 h-4 w-px shrink-0 bg-ac-line" />
-      <BarChip title={accountWhy ?? `${s.account.name} — moving opens the decision sheet, it never switches by itself`} locked={!!accountWhy} chip="account" moved={isMoved("account")} onClick={on.account}>
+      <BarChip title={accountWhy ?? tr("workbench.account.title", { name: s.account.name })} locked={!!accountWhy} chip={CHIP.account} moved={isMoved("account")} onClick={on.account}>
         <AccountMark color={s.account.color} />
         {s.account.name}
         <span className="ml-1 inline-flex items-center gap-1">
@@ -584,9 +588,9 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
         </span>
       </BarChip>
       {/* One chip for model and thinking (owner, 2026-11-24): both opened the same popover. The arrow says the thinking level. */}
-      <BarChip title={s.respawnWhy ?? (s.hosted ? tr("actions.lock.modelNext") : tr("actions.lock.terminalModel"))} locked={!s.hosted || !!s.respawnWhy} open={chipOpen === "model" || chipOpen === "thinking"} chip="model" moved={isMoved("model")} onClick={(e) => on.model(shellX(e))}>
+      <BarChip title={s.respawnWhy ?? (s.hosted ? tr("actions.lock.modelNext") : tr("actions.lock.terminalModel"))} locked={!s.hosted || !!s.respawnWhy} open={chipOpen === "model" || chipOpen === "thinking"} chip={CHIP.model} moved={isMoved("model")} onClick={(e) => on.model(shellX(e))}>
         {/* Unknown: the field's name, muted — never a dash (gap §5b). */}
-        {s.model ? <span title={s.modelId ?? undefined}>{s.model}</span> : <span className="text-ac-muted">Model</span>}
+        {s.model ? <span title={s.modelId ?? undefined}>{s.model}</span> : <span className="text-ac-muted">{tr("workbench.model")}</span>}
         {s.thinking && <ThinkingArrow level={s.thinking} tool={s.tool ?? s.key.split("/")[0]} />}
       </BarChip>
       {/* The chip is the clear control (D6): share, tokens and cache in its popover, with Compact and Clear context…. */}
@@ -605,19 +609,19 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
       {s.hosted ? (
         <>
           <span data-bar-chip="where" {...away(isMoved("where"))} className="ml-2 inline-flex shrink-0">
-            <Chip kind="status" tone="info" icon={<Server />} title={`Hosted by Agent Nexus: ${HOSTED_HINT}`}>
-              Hosted
+            <Chip kind="status" tone="info" icon={<Server />} title={tr("workbench.hosted.title", { hint: hostedHint() })}>
+              {tr("workbench.hosted.chip")}
             </Chip>
           </span>
           {/* The hint belongs to the chip: it leaves with it. */}
-          <span {...away(isMoved("where"))} className="ml-1.5 min-w-0 flex-1 truncate text-[11px] text-ac-muted">{HOSTED_HINT}</span>
+          <span {...away(isMoved("where"))} className="ml-1.5 min-w-0 flex-1 truncate text-[11px] text-ac-muted">{hostedHint()}</span>
         </>
       ) : (
         <>
           {/* Proposal C: where it runs is this chip; Focus terminal and Take over are in ⋯. */}
           <span data-bar-chip="where" {...away(isMoved("where"))} className="ml-2 inline-flex shrink-0">
-            <Chip kind="meta" icon={<SquareTerminal />} title={`Runs in ${s.where ?? "your terminal"}; Agent Nexus reads along. You type there — or take it over from ⋯ to type here.`}>
-              {s.where ?? "Your terminal"} · read-only
+            <Chip kind="meta" icon={<SquareTerminal />} title={tr("workbench.external.title", { where: s.where ?? tr("workbench.external.whereDefault") })}>
+              {tr("workbench.external.chip", { where: s.where ?? tr("workbench.external.chipDefault") })}
             </Chip>
           </span>
           <span className="flex-1" />
@@ -631,11 +635,11 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
         </button>
       )}
       {openIn}
-      <IconButton {...POPOVER_TRIGGER} label="Session actions" aria-haspopup="menu" aria-expanded={!!menuOpen} className="size-7" onClick={(e) => on.menu(e.currentTarget, moved)}>
+      <IconButton {...POPOVER_TRIGGER} label={tr("workbench.bar.actions")} aria-haspopup="menu" aria-expanded={!!menuOpen} className="size-7" onClick={(e) => on.menu(e.currentTarget, moved)}>
         <Ellipsis />
       </IconButton>
       {on.end && (
-        <IconButton label="End session…" className="size-7 text-ac-alert-text hover:bg-ac-alert-tint hover:text-ac-alert-text" onClick={on.end}>
+        <IconButton label={tr("workbench.bar.end")} className="size-7 text-ac-alert-text hover:bg-ac-alert-tint hover:text-ac-alert-text" onClick={on.end}>
           <X />
         </IconButton>
       )}
@@ -659,8 +663,8 @@ export interface ModelChoices {
 /** Under the model chip (spec §7.6): the models with only the chosen one checked, thinking as a segmented control. */
 export function ModelPopover({ c, tool, onModel, onThinking }: { c: ModelChoices; /** The session's tool (its key's first part); the closing line names it. */ tool?: string; onModel: (id: string) => void; onThinking: (level: string) => void }) {
   return (
-    <div role="dialog" aria-label="Model and thinking" className="w-[320px] rounded-xl border border-ac-line2 bg-ac-panel p-3" style={{ boxShadow: "var(--ac-shadow)" }}>
-      <MenuSection title="Model · next turn" className="px-0 pt-0">
+    <div role="dialog" aria-label={t("workbench.model.dialog")} className="w-[320px] rounded-xl border border-ac-line2 bg-ac-panel p-3" style={{ boxShadow: "var(--ac-shadow)" }}>
+      <MenuSection title={t("workbench.model.section")} className="px-0 pt-0">
       {c.models.map((m) => (
         <button key={m.id} type="button" role="menuitemradio" aria-checked={m.id === c.current} onClick={() => onModel(m.id)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-ac-raise">
           <span className="inline-flex size-4 items-center justify-center">{m.id === c.current && <Check className="size-3.5 text-ac-brand-text" />}</span>
@@ -670,16 +674,16 @@ export function ModelPopover({ c, tool, onModel, onThinking }: { c: ModelChoices
       ))}
       </MenuSection>
       {c.thinking.length > 0 && (
-        <MenuSection title="Thinking" className="px-0 pt-3">
+        <MenuSection title={t("workbench.model.thinking")} className="px-0 pt-3">
           {c.thinkingWhy ? (
             <p className="text-[11px] leading-snug text-ac-muted">{c.thinkingWhy}</p>
           ) : (
-            <Segmented size="sm" fill label="Thinking" value={c.currentThinking ?? ""} onChange={onThinking} options={c.thinking.map((t) => ({ value: t, label: t[0].toUpperCase() + t.slice(1) }))} />
+            <Segmented size="sm" fill label={t("workbench.model.thinking")} value={c.currentThinking ?? ""} onChange={onThinking} options={c.thinking.map((t) => ({ value: t, label: t[0].toUpperCase() + t.slice(1) }))} />
           )}
         </MenuSection>
       )}
       <p className="mt-2.5 text-[11px] leading-snug text-ac-muted">
-        Applies from the next turn. {tool === "codex" ? "The levels are Codex's own reasoning levels." : tool === "claude" ? "The levels come from Claude Code itself." : "The levels come from the tool itself."}
+        {t("workbench.model.applies")} {tool === "codex" ? t("workbench.model.levels.codex") : tool === "claude" ? t("workbench.model.levels.claude") : t("workbench.model.levels.tool")}
       </p>
     </div>
   );
@@ -699,7 +703,7 @@ export function BlockerStrip({ text, action, blocked, summaryOpen, onAction, onD
           <Act kind="accent" blocked={blocked} onClick={onAction}>
             {action}
           </Act>
-          <IconButton label="Dismiss" className="size-6" onClick={onDismiss}>
+          <IconButton label={t("workbench.dismiss")} className="size-6" onClick={onDismiss}>
             <X />
           </IconButton>
         </>
@@ -735,7 +739,7 @@ export function HintStrip({ s, dismissed, onDismiss, onAction, canCompact = true
           {a.label}
         </Act>
       ))}
-      <IconButton label="Dismiss hint" className="size-6" onClick={() => onDismiss(`${s.key}|${h.stateKey}`)}>
+      <IconButton label={t("workbench.dismissHint")} className="size-6" onClick={() => onDismiss(`${s.key}|${h.stateKey}`)}>
         <X />
       </IconButton>
     </div>
@@ -787,15 +791,14 @@ export function SystemBanner({ children, action }: { children: ReactNode; action
 
 /** Why "After this turn" waits: the background service is what switches when the turn
  *  ends. A switch now, a take-over and a send go through the CLI and do not wait. */
-export const AFTER_TURN_DOWN_WHY = "The background service is stopped, and it is what switches when the turn ends — restart it, or switch now";
+export const afterTurnDownWhy = (): string => t("workbench.afterTurnDownWhy");
 
 /** "The engine stopped 2 min ago. Hosted sessions keep running in tmux; Agent Nexus reconnects when it is back."
  *  When the background service belongs to another install, waiting cannot help: the text says so. Pure. */
 export function engineDownText(sinceMs: number, nowMs: number, hostedRunning: number, elsewhere?: boolean): string {
-  const hosted = (sep: string) => (hostedRunning ? ` ${hostedRunning === 1 ? "The hosted session keeps" : "Hosted sessions keep"} running in tmux${sep}` : "");
-  if (elsewhere) return `The background service runs another Agent Nexus or Agent Switch install, which has no engine for this window.${hosted(".")} Move the service here to start it.`;
+  if (elsewhere) return hostedRunning ? tp("workbench.engine.elsewhere.hosted", hostedRunning) : t("workbench.engine.elsewhere.plain");
   const mins = Math.max(1, Math.round((nowMs - sinceMs) / 60_000));
-  return `The engine stopped ${mins} min ago.${hosted(";")} Agent Nexus reconnects when it is back.`;
+  return hostedRunning ? tp("workbench.engine.down.hosted", hostedRunning, { mins }) : t("workbench.engine.down.plain", { mins });
 }
 
 /** The line for a running engine older than this version (1.6): what it cannot do, or that it
@@ -830,6 +833,8 @@ export interface TerminalImageIo {
   /** Saves an edited PNG (base64) and resolves to the path the agent is given. */
   save: (png: string) => Promise<string>;
 }
+/** The image editor draft key of an edited terminal image starts with this (a key, not copy). */
+const DRAFT_PREFIX = "term:";
 const APP_IMAGE_IO: TerminalImageIo = { read: readImagePath, save: saveEditedImage };
 
 export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit, promptStrip, onViewTop, title, imageIo = APP_IMAGE_IO }: { sessionKey: string; vars: Record<string, string>; followTheme: boolean; backend: TermBackend; onExit: (code: number | null) => void; /** The strip for the prompt Claude Code's sticky line names (null: no such line now); it replaces that line. */ promptStrip?: (line: string | null) => ReactNode; /** The buffer row at the top of the view (the canvas's long chat). */ onViewTop?: (row: number) => void; /** The session's title, for the image editor's "Back to …". */ title?: string; imageIo?: TerminalImageIo }) {
@@ -889,6 +894,7 @@ export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit,
     if (submit) term.input("\r", true);
     term.focus();
   };
+  const draftKey = editing ? `${DRAFT_PREFIX}${sessionKey}#${editing.path}` : "";
   return (
     <>
       {/* Its own slot: a strip keyed by the session would share the terminal's key in this fragment, and React
@@ -897,11 +903,11 @@ export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit,
       <TerminalImageStrip key="image-strip" session={sessionKey} read={imageIo.read} openPath={editing?.path} onOpen={(image, src) => (setSaveError(null), setEditing({ ...image, src }))} />
       {editing && (
         <ImageEditor
-          key={`term:${sessionKey}#${editing.path}`}
+          key={draftKey}
           src={editing.src}
           name={editing.name}
-          parentTitle={title ?? "terminal"}
-          draftKey={`term:${sessionKey}#${editing.path}`}
+          parentTitle={title ?? t("workbench.terminal.default")}
+          draftKey={draftKey}
           onBack={() => setEditing(null)}
           target="terminal"
           onApply={(png) => hand(png, "", false)}
@@ -915,11 +921,11 @@ export function HostedTerminal({ sessionKey, vars, followTheme, backend, onExit,
       )}
       {saveError && !editing && (
         <p key="save-error" role="alert" className="shrink-0 border-b border-ac-line bg-ac-alert-tint px-4 py-1.5 text-xs text-ac-alert-text">
-          The edited image could not be saved for the terminal: {saveError}
+          {t("workbench.terminal.saveError", { error: saveError })}
         </p>
       )}
       <div key="terminal-drop" ref={zone} data-terminal-drop="" aria-hidden={editing ? true : undefined} className={cn("relative min-h-0 w-full flex-1", editing ? "hidden" : "flex")}>
-        {dropOver && <DropOverlay label="Drop to add to the chat" />}
+        {dropOver && <DropOverlay label={t("workbench.terminal.drop")} />}
         <XtermBox key={sessionKey} args={["host", "attach", sessionKey]} backend={backend} onExit={onExit} look={{ theme: xtermTheme(vars, followTheme), ...TERMINAL_LOOK }} onStickyPrompt={promptStrip ? setSticky : undefined} onViewTop={onViewTop} pasteRef={paste} extend={extend} />
       </div>
       {cmdMenu && (

@@ -16,7 +16,7 @@ import { cn } from "../lib/utils.js";
 import { IconButton } from "../ui/Button.js";
 import { Segmented } from "../ui/Segmented.js";
 import { Act, CheckBox, CountBadge, Tip } from "./kit.js";
-import { Window, REVIEW_LATER, type ChangedFile } from "./panels.js";
+import { Window, type ChangedFile } from "./panels.js";
 import { moreFiles } from "./review.js";
 import { fileRef, type Checkout } from "./checkouts.js";
 import { t, tp } from "../i18n/index.js";
@@ -86,7 +86,6 @@ export function changeTree(files: readonly ChangedFile[]): DirNode {
 const filesUnder = (d: DirNode): string[] => [...d.files.map((f) => f.path), ...d.dirs.flatMap(filesUnder)];
 const dirsUnder = (d: DirNode): string[] => d.dirs.flatMap((x) => [x.path, ...dirsUnder(x)]);
 const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 function StatusLetter({ s }: { s: ChangedFile["status"] }) {
   return <span className={cn("w-3 shrink-0 text-center font-ac-mono", s === "A" || s === "?" ? "text-ac-ok-text" : s === "D" ? "text-ac-alert-text" : "text-ac-info-text")}>{s}</span>;
@@ -107,7 +106,7 @@ const sep = <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-ac-line" />
 
 /** "8 commits on dev/v3 without a PR". Pure. */
 export function withoutPrText(w: { ahead: number; branch: string }): string {
-  return `${w.ahead} commit${w.ahead === 1 ? "" : "s"} on ${w.branch} without a PR`;
+  return tp("changesView.withoutPr", w.ahead, { branch: w.branch });
 }
 
 export interface ChangesPaneProps {
@@ -139,7 +138,7 @@ export function ChangesWindow({
 }) {
   const git = (pane.source ?? { kind: "git" }).kind === "git";
   return (
-    <Window title="Changes" aside={git ? "git" : "local"} onHide={onHide}>
+    <Window title={t("changesView.title")} aside={git ? t("changesView.aside.git") : t("changesView.aside.local")} onHide={onHide}>
       {withoutPr && onCreatePr && <WithoutPr withoutPr={withoutPr} onCreatePr={onCreatePr} />}
       <ChangesPane {...pane} />
     </Window>
@@ -153,7 +152,7 @@ export function WithoutPr({ withoutPr, onCreatePr }: { withoutPr: { ahead: numbe
       <GitPullRequest className="size-3.5 shrink-0 text-ac-muted" aria-hidden />
       <span className="min-w-0 flex-1 text-xs leading-snug text-ac-soft">{withoutPrText(withoutPr)}</span>
       <Act kind="accent" onClick={onCreatePr}>
-        Create PR…
+        {t("changesView.createPr")}
       </Act>
     </div>
   );
@@ -188,8 +187,9 @@ export function ChangesPane({
   const added = files.reduce((n, f) => n + f.added, 0);
   const removed = files.reduce((n, f) => n + f.removed, 0);
   const run = (op: ChangesOp) => onRun?.(op);
-  const none = checked.length === 0 ? "check files first" : null;
-  const noRun = onRun ? null : "arrives with the next version";
+  const none = checked.length === 0 ? t("changesView.checkFiles") : null;
+  const noRun = onRun ? null : t("changesView.noRun");
+  const reviewLater = t("changesView.reviewLater");
 
   const toggle = (paths: string[], on: boolean) =>
     setUnchecked((u) => {
@@ -203,13 +203,13 @@ export function ChangesPane({
     const dir = flat && f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/") + 1) : "";
     return (
       <div key={ref(f.path)} role="treeitem" aria-level={depth + 1} aria-selected={false} className="group mx-1 flex h-6 items-center gap-1.5 rounded-md pr-2 hover:bg-ac-raise" style={{ paddingLeft: 8 + depth * 14 + (asTree ? 14 : 0) }}>
-        <CheckBox size={14} checked={!unchecked.has(ref(f.path))} onChange={() => toggle([f.path], unchecked.has(ref(f.path)))} label={`Include ${f.path}`} />
+        <CheckBox size={14} checked={!unchecked.has(ref(f.path))} onChange={() => toggle([f.path], unchecked.has(ref(f.path)))} label={t("changesView.includeFile", { path: f.path })} />
         <StatusLetter s={f.status} />
         <button
           type="button"
-          aria-label={`Review ${f.path}`}
+          aria-label={t("changesView.reviewFile", { path: f.path })}
           disabled={!reviewAvailable}
-          title={reviewAvailable ? `${f.path} · open the diff` : REVIEW_LATER}
+          title={reviewAvailable ? t("changesView.openDiff", { path: f.path }) : reviewLater}
           onClick={() => onReview(f.path)}
           className="min-w-0 flex-1 truncate text-left font-ac-mono text-[11.5px] enabled:cursor-pointer"
         >
@@ -232,14 +232,14 @@ export function ChangesPane({
         <div role="treeitem" aria-level={depth + 1} aria-expanded={open} aria-selected={false} className="mx-1 flex h-6 items-center gap-1.5 rounded-md pr-2 hover:bg-ac-raise" style={{ paddingLeft: 8 + depth * 14 }}>
           <button
             type="button"
-            aria-label={`${open ? "Collapse" : "Expand"} ${d.path}`}
+            aria-label={t(open ? "changesView.collapse" : "changesView.expand", { path: d.path })}
             onClick={() => setClosed((c) => { const n = new Set(c); open ? n.add(ref(d.path)) : n.delete(ref(d.path)); return n; })}
             className="-ml-0.5 inline-flex size-3.5 shrink-0 items-center justify-center text-ac-muted"
           >
             {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
           </button>
           <span className={cn(some && "opacity-60")}>
-            <CheckBox size={14} checked={on || some} onChange={() => toggle(under, !on)} label={`Include ${d.path}`} />
+            <CheckBox size={14} checked={on || some} onChange={() => toggle(under, !on)} label={t("changesView.includeFile", { path: d.path })} />
           </span>
           <Folder aria-hidden className="size-3.5 shrink-0 text-ac-muted" />
           <span className="min-w-0 flex-1 truncate text-[12px] text-ac-soft">{d.label}</span>
@@ -256,31 +256,31 @@ export function ChangesPane({
   };
 
   const toolbar = (
-    <div role="toolbar" aria-label="Changes" className="flex h-9 shrink-0 items-center gap-0.5 border-b border-ac-line px-2">
-      <Tool label="Refresh" why={noRun} onClick={() => run({ op: "refresh" })}>
+    <div role="toolbar" aria-label={t("changesView.title")} className="flex h-9 shrink-0 items-center gap-0.5 border-b border-ac-line px-2">
+      <Tool label={t("changesView.tool.refresh")} why={noRun} onClick={() => run({ op: "refresh" })}>
         <RefreshCw />
       </Tool>
-      <Tool label={git ? `Roll back ${plural(checked.length, "file")}…` : `Restore ${plural(checked.length, "file")} from the snapshot…`} why={noRun ?? none ?? (!git && !source.snapshot ? "no snapshot yet" : null)} onClick={() => setAsk({ op: "rollback", message: "" })}>
+      <Tool label={git ? tp("changesView.tool.rollback", checked.length) : tp("changesView.tool.restore", checked.length)} why={noRun ?? none ?? (!git && !source.snapshot ? t("changesView.noSnapshot") : null)} onClick={() => setAsk({ op: "rollback", message: "" })}>
         <Undo2 />
       </Tool>
-      <Tool label={`Shelve ${plural(checked.length, "file")}…`} why={noRun ?? none} onClick={() => setAsk({ op: "shelve", message: "" })}>
+      <Tool label={tp("changesView.tool.shelve", checked.length)} why={noRun ?? none} onClick={() => setAsk({ op: "shelve", message: "" })}>
         <Archive />
       </Tool>
-      <Tool label={`Stash ${plural(checked.length, "file")}…`} why={noRun ?? (git ? none : "not a git repository; the Shelf works here")} onClick={() => setAsk({ op: "stash", message: "" })}>
+      <Tool label={tp("changesView.tool.stash", checked.length)} why={noRun ?? (git ? none : t("changesView.tool.notGit"))} onClick={() => setAsk({ op: "stash", message: "" })}>
         <Layers />
       </Tool>
-      <Tool label="Show diff" why={reviewAvailable ? null : REVIEW_LATER} onClick={() => onReview()}>
+      <Tool label={t("changesView.tool.showDiff")} why={reviewAvailable ? null : reviewLater} onClick={() => onReview()}>
         <Eye />
       </Tool>
       <span className="ml-auto" />
-      <Tool label={asTree ? "Show as a flat list" : "Group by folder"} pressed={asTree} onClick={() => setAsTree((t) => !t)}>
+      <Tool label={asTree ? t("changesView.tool.flatList") : t("changesView.tool.groupByFolder")} pressed={asTree} onClick={() => setAsTree((on) => !on)}>
         {asTree ? <FolderTree /> : <List />}
       </Tool>
       {sep}
-      <Tool label="Expand all" why={asTree ? null : "only in the folder tree"} onClick={() => setClosed(new Set())}>
+      <Tool label={t("changesView.tool.expandAll")} why={asTree ? null : t("changesView.tool.treeOnly")} onClick={() => setClosed(new Set())}>
         <ChevronsUpDown />
       </Tool>
-      <Tool label="Collapse all" why={asTree ? null : "only in the folder tree"} onClick={() => setClosed(new Set(dirsUnder(tree).map(ref)))}>
+      <Tool label={t("changesView.tool.collapseAll")} why={asTree ? null : t("changesView.tool.treeOnly")} onClick={() => setClosed(new Set(dirsUnder(tree).map(ref)))}>
         <ChevronsDownUp />
       </Tool>
     </div>
@@ -293,9 +293,10 @@ export function ChangesPane({
     else run({ op: ask.op, files: checked, message: ask.message });
     setAsk(null);
   };
+  const askDo = ask ? (ask.op === "shelve" ? t("changesView.do.shelve") : ask.op === "stash" ? t("changesView.do.stash") : t("changesView.do.snapshot")) : "";
   const askBox = ask && (
     <form
-      aria-label={ask.op === "rollback" ? t("changes.rollback.confirm") : ask.op}
+      aria-label={ask.op === "rollback" ? t("changes.rollback.confirm") : askDo}
       onSubmit={(e) => (e.preventDefault(), submit())}
       className="mx-2.5 mt-2 flex flex-col gap-2 rounded-md border border-ac-line2 bg-ac-raise p-2.5"
     >
@@ -305,14 +306,14 @@ export function ChangesPane({
         </p>
       ) : (
         <label className="flex flex-col gap-1 text-[11px] text-ac-muted">
-          {ask.op === "shelve" ? (git ? "Shelve: keep a local copy, then roll the files back" : "Shelve: keep a local snapshot of the files") : ask.op === "stash" ? "Stash message" : "Snapshot name"}
+          {ask.op === "shelve" ? (git ? t("changesView.ask.shelveGit") : t("changesView.ask.shelveLocal")) : ask.op === "stash" ? t("changesView.ask.stashMessage") : t("changesView.ask.snapshotName")}
           {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
-          <input autoFocus value={ask.message} onChange={(e) => setAsk({ ...ask, message: e.target.value })} placeholder={ask.op === "stash" ? "WIP" : "What this is"} className="h-7 rounded-md border border-ac-line2 bg-ac-bg px-2 text-xs text-ac-text placeholder:text-ac-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac-brand-line" />
+          <input autoFocus value={ask.message} onChange={(e) => setAsk({ ...ask, message: e.target.value })} placeholder={ask.op === "stash" ? t("changesView.ask.stashPlaceholder") : t("changesView.ask.otherPlaceholder")} className="h-7 rounded-md border border-ac-line2 bg-ac-bg px-2 text-xs text-ac-text placeholder:text-ac-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ac-brand-line" />
         </label>
       )}
       <div className="flex gap-2">
         <Act kind={ask.op === "rollback" ? "danger" : "accent"} onClick={submit}>
-          {ask.op === "rollback" ? t(git ? "changes.rollback.do" : "changes.rollback.restore") : ask.op === "shelve" ? "Shelve" : ask.op === "stash" ? "Stash" : "Take snapshot"}
+          {ask.op === "rollback" ? t(git ? "changes.rollback.do" : "changes.rollback.restore") : askDo}
         </Act>
         <Act onClick={() => setAsk(null)}>{t("common.cancel")}</Act>
       </div>
@@ -324,27 +325,27 @@ export function ChangesPane({
       {toolbar}
       {askBox}
       <div className="flex h-8 shrink-0 items-center gap-2 pl-3 pr-3.5 text-xs text-ac-soft">
-        <CheckBox size={14} checked={allOn(files.map((f) => f.path))} onChange={() => toggle(files.map((f) => f.path), !allOn(files.map((f) => f.path)))} label="Include all files" />
+        <CheckBox size={14} checked={allOn(files.map((f) => f.path))} onChange={() => toggle(files.map((f) => f.path), !allOn(files.map((f) => f.path)))} label={t("changesView.includeAll")} />
         <span>
-          {checked.length === files.length ? plural(files.length + more, "file") : `${checked.length} of ${plural(files.length + more, "file")}`} · <span className="text-ac-ok-text">+{added}</span> <span className="text-ac-alert-text">−{removed}</span>
+          {checked.length === files.length ? tp("changesView.file", files.length + more) : tp("changesView.summary", files.length + more, { checked: checked.length })} · <span className="text-ac-ok-text">+{added}</span> <span className="text-ac-alert-text">−{removed}</span>
         </span>
-        <span className="ml-auto text-[11px] text-ac-muted">{git ? "vs HEAD" : source.snapshot ? `vs snapshot ${source.snapshot}` : "no snapshot yet"}</span>
+        <span className="ml-auto text-[11px] text-ac-muted">{git ? t("changesView.vsHead") : source.snapshot ? t("changesView.vsSnapshot", { name: source.snapshot }) : t("changesView.noSnapshot")}</span>
       </div>
       {!git && !source.snapshot ? (
         <div className="px-3.5 py-2 text-xs leading-relaxed text-ac-muted">
-          <p>Not a git repository. Agent Nexus can keep local snapshots of this folder: the first one is the base, and this list then shows what changed since.</p>
+          <p>{t("changesView.notGit")}</p>
           {!ask && (
           <div className="mt-2.5">
             <Act kind="accent" disabled={!!noRun} title={noRun ?? undefined} onClick={() => setAsk({ op: "snapshot", message: "" })}>
-              Take snapshot
+              {t("changesView.do.snapshot")}
             </Act>
           </div>
           )}
         </div>
       ) : files.length === 0 ? (
-        <p className="px-3.5 py-2 text-xs text-ac-muted">No changes.</p>
+        <p className="px-3.5 py-2 text-xs text-ac-muted">{t("changesView.noChanges")}</p>
       ) : (
-        <div role="tree" aria-label="Changed files" className="pb-1">
+        <div role="tree" aria-label={t("changesView.changedFiles")} className="pb-1">
           {asTree ? (
             <>
               {tree.dirs.map((d) => dirRow(d, 0))}
@@ -357,12 +358,12 @@ export function ChangesPane({
       )}
       {more > 0 && <p className="px-3.5 pt-1.5 text-[11px] text-ac-muted">{moreFiles(more)}</p>}
       <div className="flex gap-2 px-3.5 py-3">
-        <Act kind="accent" onClick={() => onReview()} disabled={!reviewAvailable} title={reviewAvailable ? undefined : REVIEW_LATER}>
-          Review changes
+        <Act kind="accent" onClick={() => onReview()} disabled={!reviewAvailable} title={reviewAvailable ? undefined : reviewLater}>
+          {t("changesView.reviewChanges")}
         </Act>
         {git && (
-          <Act onClick={onCommit} disabled={!commitAvailable || checked.length === 0} title={!commitAvailable ? "Commit arrives with the next version" : checked.length === 0 ? "Check files first" : undefined}>
-            Commit…
+          <Act onClick={onCommit} disabled={!commitAvailable || checked.length === 0} title={!commitAvailable ? t("changesView.commitLater") : checked.length === 0 ? t("changesView.checkFilesTitle") : undefined}>
+            {t("changesView.commit")}
           </Act>
         )}
       </div>
@@ -381,29 +382,29 @@ export function ChangesPane({
   const dropAsk = (id: string, what: string, drop: () => void) =>
     confirmDrop === id && (
       <div key={`${id}-ask`} className="mx-2.5 mb-1.5 flex items-center gap-2 rounded-md border border-ac-line2 bg-ac-raise px-2.5 py-2 text-xs text-ac-soft">
-        <span className="mr-auto">Delete {what}? It cannot be undone.</span>
+        <span className="mr-auto">{t("changesView.dropAsk", { what })}</span>
         <Act kind="danger" onClick={() => (drop(), setConfirmDrop(null))}>
-          Delete
+          {t("common.delete")}
         </Act>
-        <Act onClick={() => setConfirmDrop(null)}>Cancel</Act>
+        <Act onClick={() => setConfirmDrop(null)}>{t("common.cancel")}</Act>
       </div>
     );
 
   const shelfTab = (
     <div className="py-1.5">
-      <p className="px-3.5 pb-1.5 text-[11px] leading-relaxed text-ac-muted">{git ? "Local copies Agent Nexus keeps; shelving rolled the files back. Unshelve puts them back into the folder." : "Local snapshots of this folder, kept by Agent Nexus. Restore puts a snapshot's files back."}</p>
-      {shelves.length === 0 && <p className="px-3.5 py-1 text-xs text-ac-muted">Nothing shelved.</p>}
+      <p className="px-3.5 pb-1.5 text-[11px] leading-relaxed text-ac-muted">{git ? t("changesView.shelf.intro.git") : t("changesView.shelf.intro.local")}</p>
+      {shelves.length === 0 && <p className="px-3.5 py-1 text-xs text-ac-muted">{t("changesView.shelf.empty")}</p>}
       {shelves.map((s) => [
         entryRow(
           s.id,
-          s.message || "(no message)",
-          `${plural(s.files, "file")} · ${s.ago}${s.kind === "local" ? " · snapshot" : ""}`,
+          s.message || t("changesView.shelf.noMessage"),
+          `${tp("changesView.shelf.meta", s.files, { ago: s.ago })}${s.kind === "local" ? ` · ${t("changesView.shelf.snapshot")}` : ""}`,
           <>
-            <Act kind="accent" disabled={!!noRun} title={noRun ?? `Put the ${plural(s.files, "file")} back; the current content of the same files is replaced`} onClick={() => run({ op: "unshelve", id: s.id })}>
-              {s.kind === "local" ? "Restore" : "Unshelve"}
+            <Act kind="accent" disabled={!!noRun} title={noRun ?? tp("changesView.shelf.putBack", s.files)} onClick={() => run({ op: "unshelve", id: s.id })}>
+              {s.kind === "local" ? t("changesView.shelf.restore") : t("changesView.shelf.unshelve")}
             </Act>
-            <Act disabled={!!noRun} title={noRun ?? "Delete this entry"} onClick={() => setConfirmDrop(s.id)}>
-              Delete
+            <Act disabled={!!noRun} title={noRun ?? t("changesView.shelf.deleteEntry")} onClick={() => setConfirmDrop(s.id)}>
+              {t("common.delete")}
             </Act>
           </>,
         ),
@@ -415,21 +416,21 @@ export function ChangesPane({
   const stashTab = (
     <div className="py-1.5">
       {checkout && <p className="px-3.5 pb-1.5 text-[11px] leading-relaxed text-ac-muted">{t("projects.checkout.stashNote", { name: checkout.name })}</p>}
-      {stashes.length === 0 && <p className="px-3.5 py-1 text-xs text-ac-muted">No stashes.</p>}
+      {stashes.length === 0 && <p className="px-3.5 py-1 text-xs text-ac-muted">{t("changesView.stash.empty")}</p>}
       {stashes.map((s) => [
         entryRow(
           s.ref,
           s.message,
-          `${s.ref} · ${plural(s.files, "file")} · ${s.ago}${s.branch ? ` · on ${s.branch}` : ""}${checkout ? ` · ${t("projects.checkout.stashRow", { name: checkout.name })}` : ""}`,
+          `${tp("changesView.stash.meta", s.files, { ref: s.ref, ago: s.ago })}${s.branch ? ` · ${t("changesView.stash.onBranch", { branch: s.branch })}` : ""}${checkout ? ` · ${t("projects.checkout.stashRow", { name: checkout.name })}` : ""}`,
           <>
-            <Act kind="accent" disabled={!!noRun} title={noRun ?? "Apply and keep the stash"} onClick={() => run({ op: "stash-apply", ref: s.ref })}>
-              Apply
+            <Act kind="accent" disabled={!!noRun} title={noRun ?? t("changesView.stash.applyTip")} onClick={() => run({ op: "stash-apply", ref: s.ref })}>
+              {t("changesView.stash.apply")}
             </Act>
-            <Act disabled={!!noRun} title={noRun ?? "Apply and remove the stash"} onClick={() => run({ op: "stash-pop", ref: s.ref })}>
-              Pop
+            <Act disabled={!!noRun} title={noRun ?? t("changesView.stash.popTip")} onClick={() => run({ op: "stash-pop", ref: s.ref })}>
+              {t("changesView.stash.pop")}
             </Act>
-            <Act disabled={!!noRun} title={noRun ?? "Delete the stash"} onClick={() => setConfirmDrop(s.ref)}>
-              Drop
+            <Act disabled={!!noRun} title={noRun ?? t("changesView.stash.dropTip")} onClick={() => setConfirmDrop(s.ref)}>
+              {t("changesView.stash.drop")}
             </Act>
           </>,
         ),
@@ -442,16 +443,16 @@ export function ChangesPane({
     <>
       <div className="px-2.5 pb-1 pt-2.5">
         <Segmented<Tab>
-          label="Changes view"
+          label={t("changesView.tabs.label")}
           size="xs"
           fill
           dense
           value={tab}
           onChange={setTab}
           options={[
-            { value: "changes", label: <>Changes <CountBadge n={files.length + more} /></> },
-            { value: "shelf", label: <>Shelf <CountBadge n={shelves.length} /></> },
-            { value: "stash", label: git ? <>Stash <CountBadge n={stashes.length} /></> : "Stash", disabled: !git, why: "Not a git repository: the Shelf keeps local copies here" },
+            { value: "changes", label: <>{t("changesView.tabs.changes")} <CountBadge n={files.length + more} /></> },
+            { value: "shelf", label: <>{t("changesView.tabs.shelf")} <CountBadge n={shelves.length} /></> },
+            { value: "stash", label: git ? <>{t("changesView.tabs.stash")} <CountBadge n={stashes.length} /></> : t("changesView.tabs.stash"), disabled: !git, why: t("changesView.tabs.stashWhy") },
           ]}
         />
       </div>
