@@ -636,7 +636,7 @@ mod tests {
         let root = tmp("only-root");
         put_exe(&root.join("bin").join(EAR_FILE));
         assert_eq!(resolve_ear(Some(&exe)), None);
-        let src = include_str!("voice.rs");
+        let src_crlf_safe = include_str!("voice.rs").replace("\r\n", "\n"); let src = src_crlf_safe.as_str();
         let at = src.find("pub fn resolve_ear(").unwrap();
         let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
         assert!(!body.contains("\"bin\""), "{body}");
@@ -700,7 +700,7 @@ mod tests {
     // path, a program or an argument list.
     #[test]
     fn binary_resolution_never_takes_a_webview_value() {
-        let src = include_str!("voice.rs");
+        let src_crlf_safe = include_str!("voice.rs").replace("\r\n", "\n"); let src = src_crlf_safe.as_str();
         let sig = |name: &str| -> String {
             let at = src.find(&format!("pub async fn {name}(")).or_else(|| src.find(&format!("pub fn {name}("))).unwrap_or_else(|| panic!("{name} missing"));
             let rest = &src[at..];
@@ -764,7 +764,7 @@ mod tests {
 
     #[test]
     fn the_ear_is_started_without_a_working_directory_of_its_own() {
-        let src = include_str!("voice.rs");
+        let src_crlf_safe = include_str!("voice.rs").replace("\r\n", "\n"); let src = src_crlf_safe.as_str();
         let body = &src[src.find("pub fn voice_start(").unwrap()..];
         let body = &body[..body.find("\n}\n").unwrap()];
         assert!(!body.contains(".current_dir("), "--dir must not depend on a cwd the app sets");
@@ -783,7 +783,7 @@ mod tests {
 
     #[test]
     fn voice_state_is_read_only() {
-        let src = include_str!("voice.rs");
+        let src_crlf_safe = include_str!("voice.rs").replace("\r\n", "\n"); let src = src_crlf_safe.as_str();
         let at = src.find("pub fn voice_state(").expect("voice_state command");
         let sig = &src[at..at + src[at..].find('{').unwrap()];
         assert!(!sig.contains("AppHandle") && !sig.contains("Value") && !sig.contains("String,"), "{sig}");
@@ -793,7 +793,7 @@ mod tests {
     // The tray may mute; nothing it can call takes a value that unmutes.
     #[test]
     fn voice_mute_only_mutes() {
-        let src = include_str!("voice.rs");
+        let src_crlf_safe = include_str!("voice.rs").replace("\r\n", "\n"); let src = src_crlf_safe.as_str();
         let at = src.find("pub fn voice_mute(").unwrap();
         let sig = &src[at..at + src[at..].find(')').unwrap()];
         assert!(!sig.contains("bool") && !sig.contains("on:"), "{sig}");
@@ -805,7 +805,7 @@ mod tests {
     #[test]
     fn ear_lines_reach_main_only_through_its_channel() {
         assert!(!LISTENERS.contains(&"main"));
-        let src = include_str!("voice.rs");
+        let src_crlf_safe = include_str!("voice.rs").replace("\r\n", "\n"); let src = src_crlf_safe.as_str();
         let at = src.find("pub fn voice_start(").unwrap();
         let sig = &src[at..at + src[at..].find(')').unwrap()];
         assert!(sig.contains("Channel<"), "{sig}");
