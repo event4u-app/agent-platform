@@ -4,7 +4,8 @@
 // person's) is filled with 50,000 text clips through the normal guarded add, then the
 // newest page is read RUNS times in this process (`ClipStore.list`, warm) and CLI_RUNS
 // times as the app would run it, a new `clip list --json --limit 50` process per read.
-// A search for a word every clip holds is timed the same way. Prints numbers only.
+// Searches for a word one clip in eight holds and for a word every clip holds are timed the same way.
+// Budgets (tests/clips-read-bench.test.ts): list 2 ms, search 16 ms. Prints numbers only.
 //
 //   npm run build && node scripts/measure-clips-read.mjs [--runs 30] [--clips 50000]
 
@@ -52,6 +53,7 @@ try {
 
   const list = Array.from({ length: RUNS }, () => time(() => store.list({ limit: 50 })));
   const search = Array.from({ length: RUNS }, () => time(() => store.search("deploy", { limit: 50 })));
+  const broad = Array.from({ length: RUNS }, () => time(() => store.search("common", { limit: 50 })));
   store.close();
 
   const cli = path.join(ROOT, "dist", "index.js");
@@ -68,6 +70,7 @@ try {
   console.log("| Read | Cost |\n|---|---|");
   console.log(`| newest 50, in process (warm) | ${stats(list)} |`);
   console.log(`| search "deploy", in process (warm) | ${stats(search)} |`);
+  console.log(`| search "common" (every clip hits), in process (warm) | ${stats(broad)} |`);
   console.log(`| \`clip list --json --limit 50\`, new process | ${stats(cliList)} |`);
   console.log(`| \`clip search deploy --json\`, new process | ${stats(cliSearch)} |`);
 } finally {

@@ -3,6 +3,7 @@
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { hostRecognizer } from "./clips-ocr.js";
 import { type ClipStore, type OpenOptions, openClipStore } from "./clips/store.js";
 import { openDriverSync } from "./store/driver.js";
 
@@ -12,7 +13,10 @@ import { openDriverSync } from "./store/driver.js";
  */
 export const clipsDir = (): string => path.join(process.env.AGENT_SWITCH_HOME ?? path.join(os.homedir(), ".agent-switch"), "clips");
 
-/** `create: false` refuses ("off") instead of creating a missing folder; an add opens with it. */
+/**
+ * `create: false` refuses ("off") instead of creating a missing folder; an add opens with it. Pictures get this
+ * machine's text recognition (clips-ocr.ts), or none: then they are kept and sent as "not checked".
+ */
 export function openClips(opts: Omit<Partial<OpenOptions>, "dir" | "open"> = {}): ClipStore {
-  return openClipStore({ ...opts, dir: clipsDir(), open: openDriverSync });
+  return openClipStore({ recognizeText: hostRecognizer(), ...opts, dir: clipsDir(), open: openDriverSync });
 }

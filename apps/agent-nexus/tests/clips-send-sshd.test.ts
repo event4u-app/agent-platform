@@ -59,7 +59,11 @@ test("a text clip and an image file clip arrive in the receiver's Inbox with ide
   const s1 = sender(["clip", "send", String(textId), "nexus-test", "--json"]);
   assert.equal(s1.status, 0, `${s1.stdout}\n${s1.stderr}\n${sshdLog()}`);
   assert.equal(s1.json().ok, true);
-  const s2 = sender(["clip", "send", String(imgId), "nexus-test", "--json"]);
+  // A picture text recognition did not check asks first (step 7.5); --yes sends it.
+  const asked = sender(["clip", "send", String(imgId), "nexus-test", "--json"]);
+  assert.equal(asked.status, 2, asked.stdout);
+  assert.equal(asked.json().reason, "unchecked-image");
+  const s2 = sender(["clip", "send", String(imgId), "nexus-test", "--yes", "--json"]);
   assert.equal(s2.status, 0, `${s2.stdout}\n${s2.stderr}`);
 
   const inbox = receiver(["clip", "list", "--collection", "Inbox", "--json"]).json().clips as { id: number; kind: string; text: string | null; name: string | null; sourceApp: string }[];

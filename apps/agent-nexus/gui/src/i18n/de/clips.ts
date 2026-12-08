@@ -66,6 +66,8 @@ export const clips: { readonly [K in keyof typeof en]: string } = {
   "clips.devices.refused_other": "{count} Clips oder Änderungen wurden abgelehnt (nur nach Art benannt, nie mit Inhalt).",
   "clips.devices.missing_one": "{count} Clip in einer Sammlung ist noch auf keinem der beiden Rechner.",
   "clips.devices.missing_other": "{count} Clips in Sammlungen sind noch auf keinem der beiden Rechner.",
+  "clips.devices.unchecked_one": "{count} Bild hier wurde nicht auf Text geprüft und bleibt hier, weil es ein Passwort oder einen Schlüssel zeigen könnte; sieh es dir an und führe dann im Terminal agent-nexus clip devices sync {host} --yes aus, um es zu senden.",
+  "clips.devices.unchecked_other": "{count} Bilder hier wurden nicht auf Text geprüft und bleiben hier, weil sie ein Passwort oder einen Schlüssel zeigen könnten; sieh sie dir an und führe dann im Terminal agent-nexus clip devices sync {host} --yes aus, um sie zu senden.",
   "clips.devices.err.off": "Clips über SSH sind auf einem der beiden Rechner aus; schalte sie dort mit agent-nexus remote clips on ein und den Clip-Verlauf mit agent-nexus clip on.",
   "clips.devices.err.notPaired": "{host} ist nicht gekoppelt.",
   "clips.devices.err.badHost": "Ein Host ist ein Name aus deiner ssh-Konfiguration oder benutzer@host, ohne Leerzeichen und nicht mit einem Bindestrich am Anfang.",

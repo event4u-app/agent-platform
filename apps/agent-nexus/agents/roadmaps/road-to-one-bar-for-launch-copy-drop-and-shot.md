@@ -152,9 +152,11 @@ Owner decisions; nothing in the phase each gates starts before its answer.
 
 Spikes, each ending in a note under `NX:agents/evidence/` with a stop rule:
 
-blocked (0.1, 0.2, 0.6, 0.9–0.11, 0.13–0.16): each is measured on the owner's
-macOS with his apps, keys, permissions or Raycast export; 0.7 needs a real
-hosted agent session to show the deny rule holds.
+blocked (0.1, 0.2, 0.6, 0.9, 0.10, 0.13, 0.15, and 0.14's button): each is
+measured on the owner's macOS with his apps, keys, permissions or Raycast
+export, or needs a person at the screen; 0.7 needs a real hosted agent session
+to show the deny rule holds. 0.11 and 0.16 were measured without a person
+(synthetic images; counts and times only).
 
 - [ ] **0.1 Non-activating panel** over a full-screen app keeps the front
       app's caret. stop: not reachable → focused window, direct paste
@@ -171,6 +173,16 @@ hosted agent session to show the deny rule holds.
       taken: the store is not the cost, a process per read is — 2.3 reads
       through a resident reader, never a CLI spawn per keystroke, and a broad
       search gets a bounded ranking before the bar uses it.
+      Budget fixed 2026-12-08 (evidence
+      `agents/evidence/2026-12-08-clips-read-path.md`): newest 50 ≤ 2 ms and a
+      search ≤ 16 ms (one frame), in process and warm, since 0.13 gives the
+      whole key-down-to-list path 50 ms and IPC and drawing take most of it.
+      Measured under load 37–49: newest 50 a median 0.06 ms (in budget); a
+      search with 6,250 hits 8–12 ms (in); a search every clip matches
+      25–33 ms (over: `bm25` sorts every hit before the limit — the bounded
+      ranking above). `tests/clips-read-bench.test.ts` seeds 50,000 clips
+      through the guarded add and holds the list median to budget × 5 and
+      both search medians to 250 ms.
 - [x] **0.4 Full-text search** in the installed `node:sqlite`.
       done: FTS5 present in `node:sqlite` (Node 26.7.0); the store runs in
       `fts` mode and falls back to an escaped `LIKE` without it
@@ -195,17 +207,51 @@ hosted agent session to show the deny rule holds.
       folder, system tool, own engine): which permission prompts recur.
 - [ ] **0.10 Drag out of a non-activating window** into Finder, browser,
       chat, terminal.
-- [ ] **0.11 On-device text recognition** from the shell: time per image.
+- [x] **0.11 On-device text recognition** from the shell: time per image.
+      done (2026-12-08, `scripts/measure-ocr.mjs` + `scripts/ocr-probe.swift`,
+      synthetic images only, machine under load 25–35; evidence
+      `agents/evidence/2026-12-08-on-device-ocr.md`): Vision accurate with
+      language correction off costs 45–185 ms warm per image, 0.3–4 s for the
+      first call in a fresh process; a compiled helper starts in 8 ms, the
+      interpreter in 3–6 s (unusable). 6 of 7 synthetic tokens read exactly
+      (fast level 0 of 7; correction on loses one more); confusions 0→O/Ø/@,
+      W/w. Viable for 7.5 before a send, or at capture from a warm recogniser;
+      a picture is checked as far as text recognition sees, never "clean".
 - [ ] **0.13 Web view fast enough for the bar:** key-down to focused,
       filled list vs Raycast on the owner's machine (target ≤ 50 ms warm).
       stop: missed → Raycast stays the launcher and Phase 5 is struck; the
       bridge (3.7) stays.
 - [ ] **0.14 Handing over ⌘Space:** which supported ways open the right
       settings pane and detect the key is free.
+      probed (2026-12-08, `scripts/probe-cmd-space.mjs`, evidence
+      `agents/evidence/2026-12-08-cmd-space-handover.md`, macOS 26.6): "free"
+      is read without a prompt from `com.apple.symbolichotkeys` (18 ms): id 64
+      and any enabled entry with char 32, key 49 and the Command bit; only
+      `enabled` counts (a disabled entry keeps stale parameters; a missing one
+      means the default, on). Pane:
+      `x-apple.systempreferences:com.apple.Keyboard-Settings.extension`; no
+      deep link to the Spotlight row exists. No supported API changes the
+      binding (`defaults write` + `activateSettings -u` is what C16 forbids).
+      blocked: the button end to end (pane opens, the person turns Spotlight's
+      key off, the app notices and registers ⌘Space, the give-back round trip)
+      needs a person at the screen and changes a system setting; which app
+      holds ⌘Space is not readable, only a failed own registration shows it.
 - [ ] **0.15 The owner's Raycast export:** what is readable (quicklinks,
       aliases, hotkeys, extension list).
-- [ ] **0.16 Apps and files:** all apps with icons < 200 ms cold; a file-name
+- [x] **0.16 Apps and files:** all apps with icons < 200 ms cold; a file-name
       query against the OS index.
+      done (2026-12-08, `scripts/measure-apps-files.mjs` +
+      `scripts/app-icons-probe.swift`, counts and times only, machine under
+      load 23–47; evidence `agents/evidence/2026-12-08-apps-and-files.md`):
+      the app list costs 1–4 ms from a scan of the three app folders, 70–150 ms
+      from the index; icons for all 162 apps miss 200 ms in a fresh process
+      (0.6–6.6 s, a fixed warm-up of the icon service) and take 45–110 ms warm,
+      ten visible rows 2–4 ms. Stop rule taken for 5.3: icons in the running
+      app (or one resident helper), warmed at start, visible rows only, cached
+      by bundle path and mtime. `mdfind -name` takes 1–87 s and is unbounded:
+      5.4 streams with a cap, debounce and `-onlyin`, filled in later. A file
+      just made in the temp folder was not indexed within 10 s. Re-run on a
+      quiet machine to confirm the cold figure.
 - [x] **0.17 Global-shortcut plugin MSRV** against `rust-version = "1.77"`
       (T2): pin a compatible release or raise the MSRV in CI deliberately.
       done (crates.io `rust_version`, 2026-12-07): newest fitting releases are
@@ -385,11 +431,29 @@ watched folders are read by the capture side (2.2), both on the owner's macOS.
       attachments; the clip window that opens a clip in it is 2.3 (blocked).
 - [ ] **7.3 Overlay** after a new screenshot, never takes focus.
 - [ ] **7.4 Pin** above windows, click-through.
-- [ ] **7.5 Text in pictures** per 0.11 feeding C4: a picture showing a
+- [x] **7.5 Text in pictures** per 0.11 feeding C4: a picture showing a
       token asks before any send.
+      done (2026-12-08): a picture (by kind, type, name or bytes, HEIF/AVIF
+      compatible brands included) is read on the device by a precompiled
+      Vision helper (`scripts/nexus-ocr.swift`, image on stdin, 20 s and 1 MiB
+      caps, at most 2,000 lines of 4,096 characters; over a limit is "not
+      checked", never cut) after the cheap refusals; its lines go through the
+      guard raw, normalised (0→O/Ø/@ and look-alikes), upper-cased and joined
+      with their neighbours. A hit is never stored; a hit at send time is
+      recorded (`text_checks.hit`) so those bytes never leave again, with or
+      without `--yes` or a recogniser. A picture nothing could read (no
+      helper, failure, timeout, the 60 s per-message sync budget, every
+      platform but macOS) is kept unchecked and asks (`unchecked-image`)
+      before `clip send`, `clip paste --into` a chat and `clip devices sync`
+      until `--yes` (`tests/clips-ocr.test.ts`, `clips-ocr-host.test.ts`,
+      `spike-scripts.test.ts`; contract § Text in pictures).
+      Open: the helper is not yet built and shipped as `dist/nexus-ocr` (release
+      work), so until then every picture asks; acceptance 5's "in no file of
+      the store" holds only where a recogniser runs — without one a token
+      picture is kept, unchecked, and leaves only on `--yes`.
 
-blocked (7.3–7.5): the overlay and the pin are windows on the owner's macOS
-(0.1); text in pictures waits for spike 0.11.
+blocked (7.3–7.4): the overlay and the pin are windows on the owner's macOS
+(0.1).
 
 ## Phase 8 — Change it on the way out
 

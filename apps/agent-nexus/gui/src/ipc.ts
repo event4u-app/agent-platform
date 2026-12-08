@@ -341,6 +341,8 @@ export interface ClipDeviceSynced {
   clipsOut: number;
   refused: number;
   missing: number;
+  /** This machine's pictures text recognition did not check, kept here (`unchecked-image`); `sync --yes` in a terminal sends them. */
+  unchecked?: number;
 }
 
 /** `clip devices sync <host> --json`: collections merged both ways, member clips moved through the guard. */
@@ -350,7 +352,8 @@ export async function syncClipDevice(host: string): Promise<ClipDeviceSynced | C
   const o = r as { received?: { ops?: unknown; clips?: unknown }; sent?: { clips?: unknown }; refused?: { here?: unknown; there?: unknown }; missing?: unknown };
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
   const refused = (Array.isArray(o.refused?.here) ? o.refused.here.length : 0) + (Array.isArray(o.refused?.there) ? o.refused.there.length : 0);
-  return { ok: true, opsIn: num(o.received?.ops), clipsIn: num(o.received?.clips), clipsOut: num(o.sent?.clips), refused, missing: num(o.missing) };
+  const unchecked = Array.isArray(o.refused?.here) ? o.refused.here.filter((r) => (r as { reason?: unknown } | null)?.reason === "unchecked-image").length : 0;
+  return { ok: true, opsIn: num(o.received?.ops), clipsIn: num(o.received?.clips), clipsOut: num(o.sent?.clips), refused, missing: num(o.missing), unchecked };
 }
 /** The answer `clip marks set` printed: its last stdout line, once it is a whole JSON object; null before (or never). */
 function clipMarksAnswer(out: string): { ok?: boolean; bytes?: number; reason?: string; message?: string } | null {

@@ -141,6 +141,7 @@ export function ClipDevices({ deps = realDeps }: { deps?: DeviceDeps }) {
           {t("clips.devices.synced", { host: view.host, ops: view.synced.opsIn, clipsIn: view.synced.clipsIn, clipsOut: view.synced.clipsOut })}
           {view.synced.refused > 0 && <> {tp("clips.devices.refused", view.synced.refused)}</>}
           {view.synced.missing > 0 && <> {tp("clips.devices.missing", view.synced.missing)}</>}
+          {(view.synced.unchecked ?? 0) > 0 && <> {tp("clips.devices.unchecked", view.synced.unchecked!, { host: view.host })}</>}
         </p>
       )}
       {view && "rows" in view && (

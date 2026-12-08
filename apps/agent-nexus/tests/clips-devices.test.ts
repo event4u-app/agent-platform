@@ -46,8 +46,8 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "nx-devices-"));
 const sha = (b: Uint8Array | string) => createHash("sha256").update(b).digest("hex");
 const allow = (store: string) => ({ ok: true as const, store });
 
-function store(opts: { now?: () => number; permissive?: boolean } = {}): ClipStore {
-  const s = openClipStore({ dir: path.join(tmp(), "clips"), open: openDriverSync, ...(opts.now ? { now: opts.now } : {}), ...(opts.permissive ? { guard: allow as never } : {}) });
+function store(opts: { now?: () => number; permissive?: boolean; readsText?: boolean } = {}): ClipStore {
+  const s = openClipStore({ dir: path.join(tmp(), "clips"), open: openDriverSync, ...(opts.now ? { now: opts.now } : {}), ...(opts.permissive ? { guard: allow as never } : {}), ...(opts.readsText ? { recognizeText: () => [] } : {}) });
   s.settings.set({ on: true });
   return s;
 }
@@ -177,7 +177,8 @@ test("sync: collections changed on both sides converge, and a member clip one si
   let clock = 1_000;
   const now = () => clock++;
   const near = store({ now });
-  const far = store({ now });
+  // The far side reads text in its pictures and found none in shot.png, so the picture may travel (step 7.5).
+  const far = store({ now, readsText: true });
   const shared = "both machines have this";
   const n1 = text(near, shared);
   const n2 = text(near, "only near has this");
