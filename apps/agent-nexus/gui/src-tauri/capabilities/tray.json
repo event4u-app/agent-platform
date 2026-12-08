@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "tray",
-  "description": "Tray popover window: reads the view model through cli_execute, which runs only the read-only calls cli-allowlist.json lists for the tray, and forwards overlays to the main window via events. No writes through the CLI, no agent-config, no terminal, no autostart writes, no notifications.",
+  "description": "Tray popover window: reads the view model through cli_execute, which runs only the read-only calls cli-allowlist.json lists for the tray, and forwards overlays to the main window via events. It may mute the voice process (voice_mute, which cannot unmute), read its last state (voice_state) and display its events; it never drives listening. No writes through the CLI, no agent-config, no terminal, no autostart writes, no notifications.",
   "windows": [
     "tray"
   ],
@@ -14,6 +14,8 @@
     "allow-show-window",
     "allow-tray-hide",
     "allow-tray-resize",
-    "allow-cli-execute"
+    "allow-cli-execute",
+    "allow-voice-mute",
+    "allow-voice-state"
   ]
 }

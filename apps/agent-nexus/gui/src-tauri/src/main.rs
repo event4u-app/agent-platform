@@ -17,6 +17,7 @@ mod pet;
 mod pty;
 mod signin;
 mod tray;
+mod voice;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -203,6 +204,7 @@ fn main() {
         .manage(DockPrefs::default())
         .manage(ac::AcState::default())
         .manage(tray::TrayState::default())
+        .manage(voice::VoiceState::default())
         .invoke_handler(tauri::generate_handler![
             quit,
             restart_app,
@@ -236,7 +238,12 @@ fn main() {
             cli::cli_execute,
             cli::cli_spawn,
             cli::cli_write,
-            cli::cli_kill
+            cli::cli_kill,
+            voice::voice_start,
+            voice::voice_command,
+            voice::voice_mute,
+            voice::voice_stop,
+            voice::voice_state
         ])
         .on_window_event(|window, event| {
             // The tray popover closes as soon as it loses focus.
@@ -347,7 +354,11 @@ fn main() {
             tauri::RunEvent::Reopen { .. } => show_main(_app_handle),
             // Exit path: shut down an agent-config server AS spawned (never one
             // it merely found), so a spawn-and-quit cycle leaves no orphan.
-            tauri::RunEvent::Exit => ac::release(&_app_handle.state::<ac::AcState>()),
+            tauri::RunEvent::Exit => {
+                ac::release(&_app_handle.state::<ac::AcState>());
+                // The ear never outlives the app that started it.
+                voice::shutdown(&_app_handle.state::<voice::VoiceState>());
+            }
             _ => {}
         }
     });
