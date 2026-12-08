@@ -19,14 +19,10 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({ getCurrentWebviewWindow: () =>
 vi.mock("@tauri-apps/plugin-autostart", () => ({ enable: async () => {}, disable: async () => {}, isEnabled: async () => false }));
 
 import { CrowdPage, crowdSize } from "./crowd.js";
-import { CrowdsSlot, CROWD_POLL_MS, CROWD_IDLE_POLL_MS, crowdAskOffered, useCrowdKnown, useCrowdProbe, type CrowdProbe } from "./adapter/crowds.js";
-import { crowdSupported } from "../../../src/crowd-supervise.js";
-import * as ipcMod from "../ipc.js";
+import { CrowdsSlot, CROWD_POLL_MS, CROWD_IDLE_POLL_MS } from "./adapter/crowds.js";
 import { setLangForTests, t } from "../i18n/index.js";
 import { shapeFor } from "../cli-allowlist-match.js";
 import { leftItems } from "./frame.js";
-import { V3Window } from "./window.js";
-import { data, slots } from "./window-fixture.js";
 import type { CrowdCardJson, CrowdRunJson } from "../ipc.js";
 
 const isAllowed = (window: string, args: string[]) => shapeFor({ window, args }) !== undefined;
@@ -357,30 +353,7 @@ describe("the allowlist and the stripe", () => {
     expect(isAllowed("main", ["crowd", "off"])).toBe(true);
     expect(isAllowed("main", ["crowd", "on", "--from-window"])).toBe(true);
   });
-  it("lets the window ask, with every value of its class and an optional run of extra hosts; never with --start", () => {
-    const ask = ["crowd", "ask", "--url", "http://127.0.0.1:5173/shop", "--visitors", "20", "--seconds", "60", "--visit", "/Users/me/code/app/visits/home.js"];
-    const tail = ["--project", "/Users/me/code/app", "--json"];
-    expect(isAllowed("main", [...ask, ...tail])).toBe(true);
-    expect(isAllowed("main", [...ask, "--allow-host", "127.0.0.1:8080", "--allow-host", "[::1]:9000", ...tail])).toBe(true);
-    expect(isAllowed("main", ["crowd", "ask", "--url", "https://staging.example.test/", "--visitors", "1", "--seconds", "999999", "--visit", "C:\\code\\app\\visit.js", "--project", "C:\\code\\app", "--json"])).toBe(true);
-    for (const [what, args] of [
-      ["no --json", [...ask, "--project", "/Users/me/code/app"]],
-      ["no --project", [...ask, "--json"]],
-      ["--start", [...ask, ...tail, "--start"]],
-      ["zero visitors", ["crowd", "ask", "--url", "http://127.0.0.1:5173/", "--visitors", "0", "--seconds", "60", "--visit", "/v.js", ...tail]],
-      ["a fraction", ["crowd", "ask", "--url", "http://127.0.0.1:5173/", "--visitors", "20", "--seconds", "1.5", "--visit", "/v.js", ...tail]],
-      ["seven digits", ["crowd", "ask", "--url", "http://127.0.0.1:5173/", "--visitors", "1000000", "--seconds", "60", "--visit", "/v.js", ...tail]],
-      ["not a web address", ["crowd", "ask", "--url", "file:///etc/passwd", "--visitors", "20", "--seconds", "60", "--visit", "/v.js", ...tail]],
-      ["a visit that reads as a flag", ["crowd", "ask", "--url", "http://127.0.0.1:5173/", "--visitors", "20", "--seconds", "60", "--visit", "--start", ...tail]],
-      ["a host without a port", [...ask, "--allow-host", "localhost", ...tail]],
-      ["a host with a space", [...ask, "--allow-host", "a b:80", ...tail]],
-      ["the tray", null],
-    ] as const) {
-      if (args) expect(isAllowed("main", [...args]), what).toBe(false);
-      else expect(isAllowed("tray", [...ask, ...tail]), what).toBe(false);
-    }
-  });
-  it("refuses an incomplete ask from the window, answering without --from-window, and a bad id", () => {
+  it("refuses asking from the window, answering without --from-window, and a bad id", () => {
     expect(isAllowed("main", ["crowd", "ask", "--url", "http://localhost:3000"])).toBe(false);
     expect(isAllowed("main", ["crowd", "answer", id, "--start"])).toBe(false);
     expect(isAllowed("main", ["crowd", "answer", id, "--start", "--decline", "--from-window"])).toBe(false);
@@ -481,98 +454,5 @@ describe("card honesty lines", () => {
     expect(c.textContent).toContain(t("crowd.answerBlocked"));
     expect(c.textContent).not.toContain("load within the local ceiling");
     expect(within(c).queryByRole("button")).toBeNull();
-  });
-});
-
-describe("New crowd run in the window (crowd 2.4)", () => {
-  const fill = () => {
-    for (const [name, value] of [["Address", "http://127.0.0.1:5173/"], ["Visitors", "5"], ["Seconds", "30"], ["Visit file", "visits/home.js"]] as const)
-      fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
-  };
-  const openNew = () => fireEvent.click(screen.getAllByRole("button", { name: /New session/ })[0]!);
-
-  it("asks through the window's ask and then shows the Crowd runs page, where the card is answered", async () => {
-    setLangForTests("en");
-    const crowdAsk = vi.fn(async (_a: unknown) => undefined);
-    const act0 = vi.fn();
-    render(<V3Window data={data()} slots={{ ...slots, crowds: () => <p>crowd runs page</p>, crowdAsk }} act={act0} />);
-    openNew();
-    fireEvent.click(screen.getByRole("radio", { name: "New crowd run" }));
-    fill();
-    fireEvent.click(screen.getByRole("button", { name: /Ask for this run/ }));
-    await waitFor(() => expect(screen.getByText("crowd runs page")).toBeTruthy());
-    expect(crowdAsk).toHaveBeenCalledTimes(1);
-    expect(crowdAsk.mock.calls[0]![0]).toMatchObject({ url: "http://127.0.0.1:5173/", visitors: 5, seconds: 30, visit: "visits/home.js", allowHosts: [] });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    // Nothing was started: no session start, no swarm start, no answer.
-    expect(act0.mock.calls.some(([a]) => a.type === "start" || a.type === "swarm-start")).toBe(false);
-  });
-
-  it("an ask that resolves after its dialog was cancelled does nothing: the next dialog stays open, no page opens", async () => {
-    setLangForTests("en");
-    let resolve!: () => void;
-    const crowdAsk = vi.fn(() => new Promise<void>((r) => (resolve = r)));
-    render(<V3Window data={data()} slots={{ ...slots, crowds: () => <p>crowd runs page</p>, crowdAsk }} act={vi.fn()} />);
-    openNew();
-    fireEvent.click(screen.getByRole("radio", { name: "New crowd run" }));
-    fill();
-    fireEvent.click(screen.getByRole("button", { name: /Ask for this run/ }));
-    expect(crowdAsk).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    // A new draft in a new dialog.
-    openNew();
-    expect(screen.getByRole("dialog")).toBeTruthy();
-    await act(async () => resolve());
-    expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.queryByText("crowd runs page")).toBeNull();
-  });
-
-  it("is not offered without the Crowd runs page", () => {
-    setLangForTests("en");
-    render(<V3Window data={data()} slots={{ ...slots, crowdAsk: vi.fn() }} act={vi.fn()} />);
-    openNew();
-    expect(screen.queryByRole("radio", { name: "New crowd run" })).toBeNull();
-  });
-});
-
-describe("when New crowd run is offered (crowd 2.4)", () => {
-  it("once the `crowd list` probe answered: not while it runs, not on an older CLI; a passing failure does not hide it for good", async () => {
-    // One pending answer per round, shared by every read of that round.
-    let settle!: { ok: () => void; fail: (e: unknown) => void };
-    let pending!: Promise<never>;
-    const read = () => pending;
-    const seen: { probe: CrowdProbe; page: boolean }[] = [];
-    function Probe({ r }: { r: typeof read }) {
-      seen.push({ probe: useCrowdProbe(r), page: useCrowdKnown(r) });
-      return null;
-    }
-    const last = () => seen[seen.length - 1]!;
-    for (const [end, probe, page] of [
-      [(s: typeof settle) => s.ok(), "known", true],
-      [(s: typeof settle) => s.fail(new Error("boom")), "failed", true],
-      [(s: typeof settle) => s.fail(new ipcMod.CliLacksCommand("crowd list")), "lacking", false],
-    ] as const) {
-      seen.length = 0;
-      pending = new Promise<never>((ok, fail) => (settle = { ok: () => ok({ off: false, runs: [], cards: [] } as never), fail }));
-      pending.catch(() => {});
-      render(<Probe r={read} />);
-      expect(last().probe).toBe("probing");
-      expect(crowdAskOffered(last().probe, "mac")).toBe(false);
-      await act(async () => end(settle));
-      expect(last()).toEqual({ probe, page });
-      expect(crowdAskOffered(last().probe, "mac")).toBe(probe !== "lacking");
-      cleanup();
-    }
-  });
-
-  it("not on a platform where the CLI cannot start a crowd run: Windows out, macOS and Linux in", () => {
-    const node = { mac: "darwin", linux: "linux", windows: "win32" } as const;
-    for (const platform of ["mac", "linux", "windows"] as const) {
-      expect(crowdAskOffered("known", platform), platform).toBe(crowdSupported(node[platform]) === null);
-    }
-    expect(crowdAskOffered("known", "windows")).toBe(false);
-    expect(crowdAskOffered("known", "mac")).toBe(true);
-    expect(crowdAskOffered("known", "linux")).toBe(true);
   });
 });

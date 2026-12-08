@@ -21,7 +21,7 @@ import { LimitBar, type LimitAccount } from "./limits.js";
 import { Anchored } from "./menus.js";
 import { useModalFocus } from "./focus.js";
 import { t, tp } from "../i18n/index.js";
-import type { CrowdAsk, ProjectStartDefaults } from "../ipc.js";
+import type { ProjectStartDefaults } from "../ipc.js";
 import { SwarmFields, swarmMembers, swarmOptions, swarmReady, usePlacement, type PlaceSwarm, type SwarmDraft, type SwarmLineups, type SwarmStart } from "./swarm.js";
 
 export function Modal({ title, kicker, badge, sub, width = 600, children, footer, onClose }: { title: string; kicker?: string; badge?: ReactNode; sub?: ReactNode; width?: number; children: ReactNode; footer: ReactNode; onClose: () => void }) {
@@ -240,7 +240,6 @@ export function NewSessionDialog({
   onStart,
   onClose,
   swarm,
-  crowd,
   initialMode = "session",
   onJoin,
   onSetDefault,
@@ -252,15 +251,13 @@ export function NewSessionDialog({
   onClose: () => void;
   /** Present: the dialog offers New swarm beside New session. */
   swarm?: { onStart: (s: SwarmStart) => void; /** `swarm start --dry-run` (1.8): where each agent would start, shown before the start. */ place?: PlaceSwarm; /** Saved line-ups (6.3); absent, or the CLI has none: no section. */ lineups?: SwarmLineups };
-  /** Present (the window has the Crowd runs page): the dialog offers New crowd run, which asks and starts nothing (crowd 2.4). */
-  crowd?: CrowdEntry;
   initialMode?: "session" | "swarm";
   /** Opens a session Agent Nexus hosts — joining it instead of starting a second writer in its checkout. */
   onJoin?: (key: string) => void;
   /** "Set as default": the plan as shown becomes the project's start default (`project set-default`); never on its own. */
   onSetDefault?: (p: NewSessionPlan) => void;
 }) {
-  const [mode, setMode] = useState<"session" | "swarm" | "crowd">(swarm ? initialMode : "session");
+  const [mode, setMode] = useState<"session" | "swarm">(swarm ? initialMode : "session");
   const [draft, setDraft] = useState<SwarmDraft>(() => initialSwarmDraft(initial, facts.thinkingLevels));
   const swarmOpts = swarmOptions({ claude: facts.models.claude, codex: facts.models.codex });
   // Without tmux nothing here keeps a hosted session running, so it is not offered.
@@ -318,7 +315,7 @@ export function NewSessionDialog({
   // ⌘↵ starts right away (the subtitle promises it).
   const start = useRef(() => onStart(p));
   start.current = () => {
-    if (!ready || mode === "crowd") return;
+    if (!ready) return;
     const placed = { worktree, ...(treeRead ? { treeDefault: treeRead.on } : {}) };
     if (swarming) return swarm!.onStart({ folder, worktree, ...(treeRead ? { treeDefault: treeRead.on } : {}), prompt: draft.prompt.trim(), members: swarmMembers(draft, swarmOpts), ...(draft.compare ? { compare: draft.compare } : {}) });
     onStart({ ...withoutAdvisor(p, facts.advisorTools), ...placed, folder });
@@ -344,23 +341,6 @@ export function NewSessionDialog({
     setTyped("");
     set({ folder: tf.path });
   };
-  const modeSwitch = (swarm || crowd) && (
-    <div className="mb-4">
-      <Segmented
-        label={t("swarm.switch.label")}
-        size="sm"
-        fill
-        value={mode}
-        onChange={setMode}
-        options={[
-          { value: "session" as const, label: t("swarm.switch.session") },
-          ...(swarm ? [{ value: "swarm" as const, label: t("swarm.switch.swarm") }] : []),
-          ...(crowd ? [{ value: "crowd" as const, label: t("crowd.ask.switch") }] : []),
-        ]}
-      />
-    </div>
-  );
-  if (mode === "crowd" && crowd) return <CrowdAskDialog modeSwitch={modeSwitch} folders={folders} folder={p.folder} home={facts.home} crowd={crowd} onClose={onClose} />;
   return (
     <Modal
       title={swarming ? t("swarm.dialog.title", { folder: p.folder }) : t("dialogs.new.title", { tool: toolName, folder: p.folder })}
@@ -390,7 +370,21 @@ export function NewSessionDialog({
         </>
       }
     >
-      {modeSwitch}
+      {swarm && (
+        <div className="mb-4">
+          <Segmented
+            label={t("swarm.switch.label")}
+            size="sm"
+            fill
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "session", label: t("swarm.switch.session") },
+              { value: "swarm", label: t("swarm.switch.swarm") },
+            ]}
+          />
+        </div>
+      )}
       <div className={swarming ? "" : "grid grid-cols-2 gap-x-3 gap-y-4"}>
         <div>
           {!swarming && facts.projects && facts.projects.length > 0 && (
@@ -610,143 +604,6 @@ export function NewSessionDialog({
       </button>
       {preview && <pre className="mt-1.5 whitespace-pre-wrap rounded-md bg-ac-bg px-2.5 py-2 font-ac-mono text-[11px] text-ac-soft">{facts.command}</pre>}
         </>
-      )}
-    </Modal>
-  );
-}
-
-/** What New crowd run needs from the window: the ask (`crowd ask --json`) and what follows it (the Crowd runs page). */
-export interface CrowdEntry {
-  ask: (a: CrowdAsk) => Promise<void>;
-  onAsked: () => void;
-}
-
-/** At most this many extra hosts: the allowlist row takes as many `--allow-host` pairs. */
-export const CROWD_EXTRA_HOSTS_MAX = 8;
-/** The CLI's ceilings (`CROWD_CEILING` in src/crowd-target.ts, which no flag raises) and the highest port; a test keeps them equal. */
-export const CROWD_LIMITS = Object.freeze({ maxVisitors: 20, maxSeconds: 300, maxPort: 65535 });
-const WHOLE = /^[1-9][0-9]{0,5}$/;
-const EXTRA_HOST = /^(?:\[::1\]|[A-Za-z0-9][A-Za-z0-9._-]*):([1-9][0-9]{0,4})$/;
-const extraHostOk = (h: string) => {
-  const m = EXTRA_HOST.exec(h);
-  return !!m && Number(m[1]) <= CROWD_LIMITS.maxPort;
-};
-/** A whole number from 1 to `max`, or why not. Pure. */
-const sizeProblem = (raw: string, max: number): string | undefined =>
-  !WHOLE.test(raw) ? t("crowd.ask.bad.number") : Number(raw) > max ? t("crowd.ask.bad.most", { max }) : undefined;
-
-/** The extra hosts as typed: split on commas and spaces, empty pieces dropped. Pure. */
-export const crowdHosts = (raw: string): string[] => raw.split(/[\s,]+/).filter(Boolean);
-
-/** Why each New crowd run field cannot be asked with yet, by field; an empty one is missing, not wrong. Pure. */
-export function crowdAskProblems(f: { url: string; visitors: string; seconds: string; visit: string; hosts: string }): { url?: string; visitors?: string; seconds?: string; hosts?: string; missing: boolean } {
-  const out: ReturnType<typeof crowdAskProblems> = { missing: !f.url.trim() || !f.visitors.trim() || !f.seconds.trim() || !f.visit.trim() };
-  const url = f.url.trim();
-  if (url) {
-    let ok = false;
-    try {
-      const u = new URL(url);
-      ok = (u.protocol === "http:" || u.protocol === "https:") && /^https?:\/\/[^\s]+$/.test(url);
-    } catch {
-      ok = false;
-    }
-    if (!ok) out.url = t("crowd.ask.bad.url");
-  }
-  const visitors = f.visitors.trim() && sizeProblem(f.visitors.trim(), CROWD_LIMITS.maxVisitors);
-  if (visitors) out.visitors = visitors;
-  const seconds = f.seconds.trim() && sizeProblem(f.seconds.trim(), CROWD_LIMITS.maxSeconds);
-  if (seconds) out.seconds = seconds;
-  const hosts = crowdHosts(f.hosts);
-  if (hosts.length > CROWD_EXTRA_HOSTS_MAX || hosts.some((h) => !extraHostOk(h))) out.hosts = t("crowd.ask.bad.hosts", { max: CROWD_EXTRA_HOSTS_MAX });
-  return out;
-}
-
-/** New crowd run: the form `crowd ask` needs. Asking records the run and its card; the person starts it on Crowd runs, never here. */
-function CrowdAskDialog({ modeSwitch, folders, folder: initialFolder, home, crowd, onClose }: { modeSwitch: ReactNode; folders: string[]; folder: string; home: string | null; crowd: CrowdEntry; onClose: () => void }) {
-  const [folder, setFolder] = useState(initialFolder);
-  const [f, setF] = useState({ url: "", visitors: "", seconds: "", visit: "", hosts: "" });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // An ask still out when this dialog closes (Cancel, another mode) acts on nothing when it settles.
-  const open = useRef(true);
-  useEffect(() => {
-    open.current = true;
-    return () => void (open.current = false);
-  }, []);
-  const set = (patch: Partial<typeof f>) => (setF((x) => ({ ...x, ...patch })), setError(null));
-  const problems = crowdAskProblems(f);
-  const root = expandHome(folder, home);
-  const ready = !busy && !problems.missing && !problems.url && !problems.visitors && !problems.seconds && !problems.hosts && root !== "~";
-  const ask = () => {
-    if (!ready) return;
-    setBusy(true);
-    crowd
-      .ask({ folder: root, url: f.url.trim(), visitors: Number(f.visitors.trim()), seconds: Number(f.seconds.trim()), visit: f.visit.trim(), allowHosts: crowdHosts(f.hosts) })
-      .then(
-        () => open.current && crowd.onAsked(),
-        (e: unknown) => open.current && (setBusy(false), setError((e instanceof Error ? e.message : String(e)).split("\n")[0]!)),
-      );
-  };
-  const field = (key: "url" | "visitors" | "seconds" | "visit" | "hosts", label: string, extra: { placeholder?: string; numeric?: boolean; mono?: boolean } = {}) => (
-    <div>
-      <Label>{label}</Label>
-      <TextInput
-        aria-label={label}
-        className="w-full"
-        mono={extra.mono}
-        inputMode={extra.numeric ? "numeric" : undefined}
-        placeholder={extra.placeholder}
-        value={f[key]}
-        aria-invalid={key !== "visit" && problems[key] ? true : undefined}
-        onChange={(e) => set({ [key]: e.target.value })}
-      />
-      {key !== "visit" && problems[key] && (
-        <p role="alert" className="mt-1 text-[11px] text-ac-alert-text">
-          {problems[key]}
-        </p>
-      )}
-    </div>
-  );
-  return (
-    <Modal
-      title={t("crowd.ask.title")}
-      kicker={t("crowd.ask.kicker")}
-      sub={t("crowd.ask.sub")}
-      width={620}
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" className="ml-auto" onClick={onClose}>
-            {t("dialogs.cancel")}
-          </Button>
-          <Button variant="primary" disabled={!ready} onClick={ask}>
-            {busy ? t("crowd.ask.asking") : t("crowd.ask.submit")}
-          </Button>
-        </>
-      }
-    >
-      {modeSwitch}
-      <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-        <div className="col-span-2">
-          <Label>{t("crowd.ask.folder")}</Label>
-          <Select ariaLabel={t("crowd.ask.folder")} mono value={folder} onChange={setFolder} options={Array.from(new Set([initialFolder, ...folders])).map((x) => ({ value: x, label: x }))} />
-        </div>
-        <div className="col-span-2">{field("url", t("crowd.ask.url"), { placeholder: t("crowd.ask.urlPlaceholder"), mono: true })}</div>
-        {field("visitors", t("crowd.ask.visitors"), { numeric: true })}
-        {field("seconds", t("crowd.ask.seconds"), { numeric: true })}
-        <div className="col-span-2">
-          {field("visit", t("crowd.ask.visit"), { mono: true })}
-          <p className="mt-1 text-[11px] text-ac-muted">{t("crowd.ask.visitHint")}</p>
-        </div>
-        <div className="col-span-2">
-          {field("hosts", t("crowd.ask.hosts"), { mono: true })}
-          <p className="mt-1 text-[11px] text-ac-muted">{t("crowd.ask.hostsHint")}</p>
-        </div>
-      </div>
-      {error && (
-        <p role="alert" className="mt-3 text-[12px] text-ac-alert-text">
-          {t("crowd.refused", { reason: error })}
-        </p>
       )}
     </Modal>
   );

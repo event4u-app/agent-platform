@@ -68,7 +68,6 @@ import {
   acForceRestart,
   acRelease,
   selfUpdate,
-  inFolder,
 } from "./ipc.js";
 import {
   listProtection,
@@ -668,33 +667,5 @@ describe("parseCarryPlan: machine codes, missing pins and labels (R1)", () => {
     expect(plan.pins[0]).toMatchObject({ missing: true, label: "keep the API stable", fits: false });
     expect(plan.pins[1]!.missing).toBeUndefined();
     expect(plan.pins[1]!.label).toBeUndefined();
-  });
-});
-
-describe("inFolder (New crowd run's visit path)", () => {
-  it("keeps an absolute path as given and puts a relative one inside the folder with its separator", () => {
-    expect(inFolder("/Users/me/app", "/Users/me/app/visit.js")).toBe("/Users/me/app/visit.js");
-    expect(inFolder("/Users/me/app/", "./visits/home.js")).toBe("/Users/me/app/visits/home.js");
-    expect(inFolder("D:\\work\\app", "visits\\home.js")).toBe("D:\\work\\app\\visits\\home.js");
-    expect(inFolder("D:\\work\\app", "C:\\other\\visit.js")).toBe("C:\\other\\visit.js");
-    expect(inFolder("D:\\work\\app", "\\\\server\\share\\visit.js")).toBe("\\\\server\\share\\visit.js");
-  });
-  it("on a drive-qualified folder, a path from the drive's root gets the folder's drive, in either slash", () => {
-    expect(inFolder("D:\\work\\app", "\\work\\app\\visit.js")).toBe("D:\\work\\app\\visit.js");
-    expect(inFolder("D:\\work\\app", "/work/app/visit.js")).toBe("D:/work/app/visit.js");
-    expect(inFolder("d:/work/app", "/work/app/visit.js")).toBe("d:/work/app/visit.js");
-  });
-  it("Windows forms the review named: drive-relative, forward-slash UNC, a UNC folder's root", () => {
-    expect(inFolder("D:\\work\\app", "D:visits\\home.js")).toBe("D:\\work\\app\\visits\\home.js");
-    expect(inFolder("D:\\work\\app", "C:visits\\home.js")).toBe("C:visits\\home.js");
-    expect(inFolder("D:\\work\\app", "//server/share/visit.js")).toBe("//server/share/visit.js");
-    expect(inFolder("\\\\server\\share\\app", "\\visit.js")).toBe("\\\\server\\share\\visit.js");
-    expect(inFolder("\\\\server\\share\\app", "/visit.js")).toBe("\\\\server\\share/visit.js");
-    expect(inFolder("\\\\server\\share\\app", "visits\\home.js")).toBe("\\\\server\\share\\app\\visits\\home.js");
-  });
-  it("on a POSIX folder a backslash is part of a file name, never a separator", () => {
-    expect(inFolder("/work/app", ".\\visit.js")).toBe("/work/app/.\\visit.js");
-    expect(inFolder("/work/app", "\\visit.js")).toBe("/work/app/\\visit.js");
-    expect(inFolder("/work/app", "./visit.js")).toBe("/work/app/visit.js");
   });
 });

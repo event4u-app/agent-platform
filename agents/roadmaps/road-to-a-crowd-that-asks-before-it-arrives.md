@@ -160,28 +160,12 @@ recognition, O10 amended. This file checks only that they landed.
       conditions, visit and sha, hosts, honesty lines. Start only from a terminal (host typed back) or the window
       (`--from-window`); no seat path. gui/src/v3/crowd.test.tsx "a production card and an unknown card ... no
       answer button"; tests/crowd-card.test.ts.
-- [x] **2.4 Live view and stop** on the swarm page pattern, own entry under
+- [ ] **2.4 Live view and stop** on the swarm page pattern, own entry under
       "What to start". verify: stop ends the fixture run within its grace time.
-      done: 2026-12-08, the Crowd runs page, live view, Stop / Stop again and the kill switch; New crowd run as the
-      third choice under "What to start" (`NX:gui/src/v3/dialogs.tsx`, offered only with the Crowd runs page): a form
-      for `crowd ask` (project folder, address, visitors, seconds, visit file, extra hosts) that asks with `--json`,
-      never `--start`, then opens Crowd runs, where the card is answered. Allowlist row `crowd-ask`. tests/crowd-supervise.test.ts
-      "stop ends a runner that ignores SIGTERM within the grace time", "kill switch: crowd off stops every running run",
-      "F2-3: after a stop, no headless Chromium process from the run remains (real browser)"; tests/crowd-runner.test.ts
-      real-Chromium fixture run; gui/src/v3/crowd.test.tsx (page, "New crowd run in the window", allowlist shapes);
-      gui/src/v3/dialogs.test.tsx "New session dialog › New crowd run"; gui/src/cli-allowlist.test.ts "crowd ask calls";
-      gui/src-tauri/cli-allowlist.cases.json crowd ask cases (cli.rs). Review follow-ups: offered only once `crowd list`
-      answered and not on Windows (`crowdAskOffered`), form ceilings equal to `CROWD_CEILING`, a drive-root visit path
-      gets the folder's drive (`inFolder`), an ask settling after its dialog closed does nothing; tests in
-      `gui/src/v3/crowd.test.tsx`, `dialogs.test.tsx`, `gui/src/ipc.test.ts`.
-      Open for the owner (review 2026-12-08): the window can now both ask (`crowd-ask`) and answer (`crowd-answer
-      --from-window`), so code in the main webview alone could start a run no person saw. The model is unchanged from
-      2.3 (`--from-window` counts as the person, as for every window action, and any local process could already ask);
-      whether a window start needs a native confirmation outside the webview is the owner's call.
-      Left as small follow-ups (review 2026-12-08, low): Cancel during a pending ask closes the dialog while the CLI may
-      still save the card (no word about it); the form passes `user:pass@` URLs and host names with `_` that the CLI
-      refuses, and holds extra hosts to 8 where the CLI takes more; a refused ask shows the CLI's English sentence
-      inside the German message; the empty Crowd runs page names New crowd run also on Windows.
+      partial: the Crowd runs page, live view, Stop / Stop again and the kill switch are in (tests/crowd-supervise.test.ts
+      stop tests, tests/crowd-runner.test.ts real-Chromium fixture run, gui/src/v3/crowd.test.tsx). The "What to start"
+      entry was built, then withdrawn before merge, because webview code could ask and answer alone. It returns once a
+      start from the window needs a native confirmation outside the webview (Tauri dialog plugin), owner choice.
 
 ## Phase 3 — Handover to AC (arrival on AC's roadmaps)
 
