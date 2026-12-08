@@ -791,7 +791,11 @@ export function supervisorGone(r: Pick<CrowdRun, "pid" | "pidStart">, alive: (pi
   if (r.pid === undefined) return false;
   if (!alive(r.pid)) return true;
   // null: `alive` already compared the identity (a snapshot read before the lock).
-  return !!r.pidStart && startOf !== null && startOf(r.pid) !== r.pidStart;
+  if (!r.pidStart || startOf === null) return false;
+  // A start time that cannot be read (Windows, or ps failing) proves nothing: the live pid is
+  // kept as the supervisor, so its run keeps its host rather than being taken for lost.
+  const now = startOf(r.pid);
+  return now !== null && now !== r.pidStart;
 }
 
 /**

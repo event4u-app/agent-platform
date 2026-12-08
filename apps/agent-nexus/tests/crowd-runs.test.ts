@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { addRun, claimHost, CROWD_KEPT, CROWD_RUNS_MAX, CrowdLockLost, CrowdStoreInvalid, CrowdStoreUnreadable, evidenceDir, evidenceRoot, findRun, hostKeys, kept, makeEvidence, markLostRuns, processStart, readCrowd, removeRun, setOff, updateRun, withCrowd, writeEvidenceFile, type CrowdRun } from "../src/crowd-runs.js";
+import { addRun, claimHost, CROWD_KEPT, CROWD_RUNS_MAX, CrowdLockLost, CrowdStoreInvalid, CrowdStoreUnreadable, evidenceDir, evidenceRoot, findRun, hostKeys, kept, makeEvidence, markLostRuns, processStart, readCrowd, removeRun, setOff, supervisorGone, updateRun, withCrowd, writeEvidenceFile, type CrowdRun } from "../src/crowd-runs.js";
 
 const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "crowd-runs-")), "crowd-runs.json");
 let n = 0;
@@ -362,7 +362,18 @@ test("F2-9: localhost, 127.0.0.x and [::1] on one port are one destination, and 
   assert.deepEqual(hostKeys("Api.Dev.Test:8080"), ["api.dev.test:8080"]);
 });
 
-test("F2-13: a supervisor pid now held by another process counts as lost; the real one does not", () => {
+test("F2-13: a start time that cannot be read never makes a live supervisor count as lost", () => {
+  const live = { pid: process.pid, pidStart: "ps:Thu Jan  1 00:00:00 1970" };
+  assert.equal(supervisorGone(live, () => true, () => null), false, "unreadable identity: kept, the host stays taken");
+  assert.equal(supervisorGone(live, () => false, () => null), true, "a dead pid is lost whatever the identity");
+  if (process.platform === "win32") {
+    // Windows: the start time is not read (crowd runs are refused there), so a live pid is never taken for lost.
+    assert.equal(processStart(process.pid), null);
+    assert.equal(supervisorGone(live), false);
+  }
+});
+
+test("F2-13: a supervisor pid now held by another process counts as lost; the real one does not", { skip: process.platform === "win32" ? "process start times are read on POSIX only; the Windows behaviour is asserted in the test above" : false }, () => {
   const start = processStart(process.pid);
   assert.ok(start, "this process's start time is readable");
   const doc = { schema: 1 as const, runs: [run({ state: "running", pid: process.pid, pidStart: "ps:Thu Jan  1 00:00:00 1970" } as any)] };

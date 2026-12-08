@@ -15,6 +15,8 @@ import { runnerFor } from "../src/crowd-runner.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(HERE, "../../dist/index.js");
+const WIN = process.platform === "win32";
+const WINDOWS_REFUSAL = /crowd runs are not supported on Windows yet/;
 const gate = { skip: fs.existsSync(CLI) ? false : "run `npm run build` first (dist/index.js missing)" };
 
 function home(): { home: string; project: string } {
@@ -86,7 +88,8 @@ test("crowd answer --start from the window is refused by the runner seam when th
   const id = ask(h);
   const r = cli(h.home, ["crowd", "answer", id, "--start", "--from-window"]);
   assert.equal(r.status, 1);
-  assert.match(r.err, /Playwright is not installed in this project/);
+  // Windows refuses every start before the runner seam (descendants cannot be tracked there).
+  assert.match(r.err, WIN ? WINDOWS_REFUSAL : /Playwright is not installed in this project/);
   assert.equal(store(h.home).runs[0].state, "asked");
   assert.equal(store(h.home).runs[0].pid, undefined);
 });
@@ -174,7 +177,7 @@ test("F1-5: a run whose visit changed since the ask is not started; it stays ask
   fs.writeFileSync(path.join(h.project, "visits", "shop.spec.ts"), "test('changed', async () => {});\n");
   const r = cli(h.home, ["crowd", "answer", id, "--start", "--from-window"]);
   assert.equal(r.status, 1);
-  assert.match(r.err, /visit/);
+  assert.match(r.err, WIN ? WINDOWS_REFUSAL : /visit/);
   assert.doesNotMatch(r.err, /Playwright is not installed/);
   assert.equal(store(h.home).runs[0].state, "asked");
 });
