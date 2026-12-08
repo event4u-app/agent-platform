@@ -54,8 +54,11 @@ agent-switch link status --json
 
 4. **Agent Switch moves the work.** An answer given in agent-config is carried
    out by the background service. An answer given in the app is carried out by
-   the app, as before. A move that needs a terminal (a Codex move, a handoff)
-   leaves the command to continue with.
+   the app: it first claims the request, so a question already answered in
+   agent-config is never moved twice — the sheet then closes and says so. A
+   move that needs a terminal (a Codex move, a handoff) leaves the command to
+   continue with. A claimed move that never reports back (the app quit halfway)
+   is marked failed after 15 minutes.
 
 </Steps>
 
@@ -122,10 +125,21 @@ agent-switch switch list --session claude/work/<id> --json   # with kind and sum
 agent-switch switch request --session claude/work/<id>
 agent-switch switch decide <id> approve --to claude/home --how after-turn
 agent-switch switch decide <id> decline
+agent-switch switch decide <id> approve --to claude/home --claim   # take the move yourself
+agent-switch switch finish <id> --ok --detail "moved"             # …and report how it went
 ```
+
+Only the caller that claimed a move can finish it (`--by`, the same on both
+commands, default `as-cli`); a move the background service is running is never
+finished from outside.
 
 The MCP server offers the same: `limits_get` (with `burnPerHour` and `etaFull`
 per window), `session_whoami`, `switch_list` (filter with `session`; each
 request has `kind` and `summary`), `switch_status`, `switch_request`,
-`switch_decide` and `link_status` (contract 1).
+`switch_decide` and `link_status` (contract 1). Two read-only account tools
+come with it: `accounts_list` (every account's state and fullest window) and
+`accounts_pick` (the account `agent-switch dir` would pick for the agent's
+folder, as a name). Neither switches anything or returns a login, a path or a
+command; switching an account stays your decision in the app or via a switch
+request.
 `switch_decide` records your answer, so your agent asks you before calling it.

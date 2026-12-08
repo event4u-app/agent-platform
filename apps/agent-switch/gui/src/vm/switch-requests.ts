@@ -38,6 +38,32 @@ export function openRequestFor(
   return open.find((r) => key !== null && r.session === key) ?? open.find((r) => r.session === null) ?? (key === null ? (open[0] ?? null) : null);
 }
 
+/** The request of this kind for this session (or, failing that, its account)
+ *  that someone outside the app already answered in this cycle — approved, being
+ *  moved, moved, declined or snoozed. The app must not move that work as well:
+ *  the service runs an approval by itself. A request the app answered, one that
+ *  failed and one past its window do not count. */
+export function decidedRequestFor(
+  rows: readonly SwitchRequestRow[],
+  accountId: string,
+  sessionId: string | null,
+  now: number,
+  kind: RequestKind = "limit",
+): SwitchRequestRow | null {
+  const account = cliAccount(accountId);
+  const decided = rows.filter(
+    (r) =>
+      r.account === account &&
+      requestKind(r) === kind &&
+      ["approved", "executing", "done", "declined", "snoozed"].includes(r.state) &&
+      live(r, now) &&
+      !!r.decision &&
+      !r.decision.by.startsWith("as-gui"),
+  );
+  const key = sessionId ? cliSession(accountId, sessionId) : null;
+  return decided.find((r) => key !== null && r.session === key) ?? decided.find((r) => r.session === null) ?? (key === null ? (decided[0] ?? null) : null);
+}
+
 /** True when this account's limit was already answered outside the app in this
  *  cycle — the app does not ask the same question a second time. */
 export function answeredElsewhere(rows: readonly SwitchRequestRow[], accountId: string, now: number): SwitchRequestRow | null {
