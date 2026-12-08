@@ -66,7 +66,7 @@ function accounts(over: Partial<AccountsDeps> = {}): AccountsDeps {
         `Rule: folder ${path.join(HOME, "projects", "x")} → claude/work`,
         `Skipped claude/home: usage checked 45 min ago (too old to trust)`,
         `Picked claude/work (12.3 %/h) · config ${CONFIG} · ${TOKEN}`,
-        "C:\\Users\\someone\\secret-place is a windows path",
+        "C:\\Users\\otherperson\\secret-place is a windows path",
       ],
       note: `note with ${TOKEN}`,
     }),
