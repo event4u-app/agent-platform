@@ -839,8 +839,8 @@ export function shipContext(t: Target, others?: string[]): ShipContext {
 }
 
 /** The plan for one session, for a reader that must not exit (the MCP read tier): throws instead of dying. */
-export function shipPlanFor(key: string, opts: ShipOptions = {}): ShipPlan {
-  const t = findTarget(key);
+export function shipPlanFor(key: string, opts: ShipOptions = {}, resolved?: Target | { error: string }): ShipPlan {
+  const t = resolved ?? findTarget(key);
   if ("error" in t) throw new Error(t.error);
   const repositories = repositoriesOf(sessionCheckouts({ cwd: t.cwd, reach: sessionReach(t) }), (top) => gitFacts(top));
   return { ...shipPlan(shipContext(t), runPr, opts), repositories };
