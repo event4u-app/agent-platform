@@ -3305,3 +3305,52 @@ export const filesOpen = (root: string, path: string, target: FileOpenTarget) =>
 /** `files usages --root R --path P [--members] --json`: every reference to a file or folder, read-only. */
 export const filesUsages = (root: string, path: string, o: { members?: boolean } = {}) =>
   filesCall<UsagesResult>(["files", "usages", "--root", root, "--path", path, ...(o.members ? ["--members"] : []), "--json"]);
+
+// ---- The agent's own browser (road-to-a-browser-the-agent-enters-by-its-own-door) ----
+
+/** `browser agent-seat show <account> --json`. `actAllowed` is false until the owner decides acting on signed-in sites. */
+export interface AgentSeatJson {
+  provider: ProviderId;
+  account: string;
+  seat: {
+    browser: string;
+    path: string;
+    createdBy: string;
+    origins: { origin: string; mode: "read" | "act" }[];
+    evaluate: boolean;
+    openedByUser: string | null;
+  } | null;
+  /** The record file exists, even when it is invalid and `seat` is null. */
+  recordExists?: boolean;
+  folder: string;
+  folderExists: boolean;
+  problems: { code: string; message: string }[];
+  lock: { pid: number; session: string; startedAt: string } | null;
+  actAllowed: boolean;
+}
+
+export async function agentSeatShow(provider: ProviderId, name: string): Promise<AgentSeatJson> {
+  return JSON.parse(await runCli(["browser", "agent-seat", "show", name, "--provider", provider, "--json"])) as AgentSeatJson;
+}
+
+export async function agentSeatNew(provider: ProviderId, name: string): Promise<void> {
+  await runCli(["browser", "agent-seat", "new", name, "--provider", provider, "--json"]);
+}
+
+/** Opens the agent's browser for the person to sign in. */
+export async function agentSeatOpen(provider: ProviderId, name: string, url?: string): Promise<void> {
+  await runCli(["browser", "agent-seat", "open", name, ...(url ? [url] : []), "--provider", provider]);
+}
+
+/** Always a read origin from here: the window never sends `--act`. */
+export async function agentSeatOriginAdd(provider: ProviderId, name: string, origin: string): Promise<void> {
+  await runCli(["browser", "agent-seat", "origins", "add", name, origin, "--provider", provider, "--json"]);
+}
+
+export async function agentSeatOriginRm(provider: ProviderId, name: string, origin: string): Promise<void> {
+  await runCli(["browser", "agent-seat", "origins", "rm", name, origin, "--provider", provider, "--json"]);
+}
+
+export async function agentSeatRemove(provider: ProviderId, name: string): Promise<void> {
+  await runCli(["browser", "agent-seat", "remove", name, "--yes", "--provider", provider, "--json"]);
+}

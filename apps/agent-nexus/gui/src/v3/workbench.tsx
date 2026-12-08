@@ -31,6 +31,7 @@ import { CommandMenu } from "./command-menu.js";
 import { emptyPrompt } from "./bang-commands.js";
 import { t, t as tr } from "../i18n/index.js";
 import { TrustChip, type SessionTrustView } from "./trust-chip.js";
+import { BrowserChip, type SessionBrowserView } from "./browser-chip.js";
 import { BarCheckouts } from "./checkout-sections.js";
 import type { Checkout } from "./checkouts.js";
 
@@ -314,6 +315,8 @@ export interface BarSession {
   place?: SessionPlace | null;
   /** Taint and target (harness 8.2), when the CLI computed them; absent: no chip. */
   trust?: SessionTrustView | null;
+  /** The session's browser tool (leg, account, origin count), when Nexus gave it one; absent: no chip. */
+  browser?: SessionBrowserView | null;
 }
 
 export interface SessionPlace {
@@ -589,6 +592,11 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
       {s.trust && (
         <span className="ml-2 inline-flex shrink-0">
           <TrustChip trust={s.trust} />
+        </span>
+      )}
+      {s.browser && (
+        <span className="ml-2 inline-flex shrink-0">
+          <BrowserChip browser={s.browser} />
         </span>
       )}
       {/* Where it runs, always visible; the hint gives way first when the bar is narrow. */}
