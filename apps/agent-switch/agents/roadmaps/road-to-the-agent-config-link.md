@@ -36,8 +36,8 @@ Phase 4, which owns them.
 | Daemon polls every enabled account, caches in `daemon-state.json` | `src/daemon.ts:127,628-776` |
 | Freshness rule for cached usage | `src/daemon.ts:335-343`, `src/commands/shared.ts:172-199` |
 | Limit needs (`kind:"limit"`) with version `key:resetsAt` | `src/commands/needs.ts:37-85` |
-| "Ask once" is per webview (localStorage), invisible to CLI/daemon/AC | `gui/src/v3/adapter/limit-auto.ts:11-41`, `gui/src/redesign/engines/limit-open.ts` |
-| The move decision + execution live in the GUI only | `gui/src/v3/adapter/actions.ts:128-217`, `gui/src/v3/adapter/data.ts:446-512` |
+| "Ask once" is per webview (localStorage), invisible to CLI/daemon/AC | `gui/src/redesign/engines/limit-open.ts` (the v3 file `gui/src/v3/adapter/limit-auto.ts` exists only in the pre-monorepo repo) |
+| The move decision + execution live in the GUI only | `gui/src/redesign/screens/near-limit.tsx` (v3: `gui/src/v3/adapter/actions.ts`, pre-monorepo repo only) |
 | Only persisted move state: rebind arms, no id, no queryable result | `src/rebind-arm.ts:24-246` |
 | No transfer/idempotency id on `takeover`, `rebind`, `continue` | `src/commands/takeover.ts`, `src/commands/continue.ts` |
 | `takeover --print-only` moves and only skips the launch (documented) | `guides/move-a-session.mdx:84`, `tests/cli-e2e.test.ts:333` |
@@ -172,14 +172,44 @@ CLI front door stays (it is the user's own tool).
 - [ ] **4.1 Bring phases 1–2 into v3** by merging `main`; resolve against
       `--stop-source`, hosted takeover and `continue`.
       verify: full test suite on the v3 branch.
-- [ ] **4.2 DecisionSheet backed by requests.** `limit-auto.ts` keys on request
-      id + rev; `moveOne` stops executing in the GUI and calls `switch decide`;
-      the executor runs the move. Multi-session spread (`spreadSessions`) becomes
-      one decision per session request.
-      verify: v3 adapter tests: decision in AC closes the sheet; checked sessions
-      produce one decision each; no GUI-side takeover remains.
-- [ ] **4.3 Toggle in v3 settings** via the shared redesign pane.
-      verify: v3 settings test.
+      blocked: obsolete in this repository — for the owner to close. There is no
+      v3 branch on `origin` of the monorepo; the window surface here is
+      `gui/src/redesign/` (AGENTS.md § Every surface). `feat/v3-design-fidelity` /
+      `dev/v3` live only in the pre-monorepo repository (local ref `old/dev/v3`,
+      last commit `f47c3ecfb` 2026-11-30), and that ref already carries
+      `src/link/*` (requests, execute, mcp, ops), i.e. phases 1–2 reached v3
+      there. Cancelling (`[-]`) is the owner's call, so it stays open.
+- [x] **4.2 Near-limit sheet backed by requests.** Re-targeted to the GUI this
+      repository ships (`gui/src/redesign/`; the v3 files `limit-auto.ts`,
+      `moveOne`, `spreadSessions` exist only in the pre-monorepo repo). The
+      auto-open already keys on the request id (`engines/limit-open.ts`, 3.1).
+      What was missing: the sheet moved first and recorded afterwards, so an
+      approval given in agent-config meanwhile was moved twice (once by the
+      service, once by the app). Now the sheet **claims** the request first
+      (`switch decide <id> approve --claim`: open → executing in one CAS write,
+      never picked up by the service), moves, then `switch finish --ok|--failed --by <claimer>` (only the claimer may
+      finish; a Codex move finishes when the terminal's takeover exits);
+      a claim that is not applied moves nothing and the sheet closes with a toast.
+      The sheet also closes when its request is answered elsewhere while open. A
+      claim that never reports back settles to `failed` after 15 minutes
+      (`EXECUTING_STALE_MS`). The app keeps executing its own moves (terminal
+      resumes), which the service cannot. One decision per session: each running
+      session has its own request (`raise.ts`); no spread UI exists in this GUI.
+      done: `tests/link-requests.test.ts` (claimDecided ×2, finish refused unless
+      executing, stale claim settles to failed ×2), `tests/link-execute.test.ts`
+      (the daemon never runs a request the app claimed), `tests/link-cli.test.ts`
+      (`--claim` + `finish`, `finish --failed`), `tests/store-writers-guard.test.ts`,
+      `gui/src/redesign/screens/screens.test.tsx` (claim-first move; already
+      approved in agent-config → no rebind, sheet closes; failed move finishes
+      failed; no request → as before; closes when answered elsewhere; one decision
+      per session).
+- [x] **4.3 Toggle in the settings** via the shared redesign pane.
+      verify: settings test.
+      done: already shipped by 3.2 in the pane this repository's GUI uses
+      (`gui/src/redesign/screens/settings/protection.tsx` "Let agent-config
+      connect"); pinned by `gui/src/redesign/screens/settings/settings.test.tsx`
+      "reads Let agent-config connect from the CLI (on by default) and writes a
+      change back". No v3 settings exist in this repository.
 
 ## Phase 5 — Docs
 

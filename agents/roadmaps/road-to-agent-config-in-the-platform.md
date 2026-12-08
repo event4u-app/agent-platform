@@ -275,11 +275,32 @@ failed with an invalid API key). Unanimous unless noted.
       layout `settings:set` writes (Nexus reads it with a regex), and an
       `EVENT4U_CONFIG_HOME` given as `~/…` or relative, which AC expands and
       Nexus does not.
-- [ ] **5.2 Pin the council layouts Nexus reads**: extend
+- [x] **5.2 Pin the council layouts Nexus reads**: extend
       `tests/nexus-reads-ac.test.mjs` with the council `responses/` and
       `live/` layouts (added 2026-12-02 from
       `road-to-a-memory-that-travels-with-its-owner.md`).
       verify: a planted change to either layout on either side turns it red.
+      done (2026-12-07): two seams in `tests/nexus-reads-ac.test.mjs` (13 tests):
+      `responses` (dir, `debate-round-N.json`, run and seat fields:
+      `NX:src/council-runs.ts` against `AC:src/scripts/council_cli.ts` and
+      `ai_council/response_record.ts`) and `live` (dir, `live.jsonl`/`inbox.jsonl`,
+      event types and fields, remark cap, inbox types against
+      `ai_council/live_table.ts`); compared per payload (run, debate) and per
+      live event, inbox types all four, CRLF-safe; every plant turns it red
+      (15 tests after review hardening). Fields are a subset check: a field only
+      AC writes is not noticed.
+- [ ] **5.3 A council seat's id and role survive the response file.** Found by
+      5.2: AC's live table writes `metadata.seat` as `{ id, role }`
+      (`AC:src/scripts/ai_council/live_table.ts:333`, `:338`), but
+      `serializeResponses` stores every metadata value with `String()`
+      (`AC:src/scripts/ai_council/response_record.ts:25-26`), so the run file holds
+      `"[object Object]"` and Nexus' `toSeat` (`NX:src/council-runs.ts:155-157`)
+      loses both on a finished run. Pinned as a KNOWN DIVERGENCE test in
+      `tests/nexus-reads-ac.test.mjs`, which goes red the day AC keeps the object.
+      verify: that test is replaced by an equality seam on `metadata.seat` and
+      a finished run shows its seat ids in Nexus.
+      blocked: the fix is in `apps/agent-config/`, writer-frozen until 6.2; it
+      lands in AC's own repository and arrives by catch-up.
 
 ## Phase 6 — Cutover (owner, one confirmation)
 
@@ -344,7 +365,7 @@ Until 6.3 has published, AC keeps releasing from its own repository; its
   repository is the writer; fixes go there and arrive by catch-up.
 - Nx plugins, generators, Nx Cloud, Nx Release, Turborepo, Bun.
 - Any change to ADR-108 (no commercial tier for AC); the platform cites it
-  unchanged (`road-to-paid-that-takes-nothing-back.md`).
+  unchanged (`road-to-paid-that-takes-nothing-back.md` 1.1).
 
 ## Risk register
 

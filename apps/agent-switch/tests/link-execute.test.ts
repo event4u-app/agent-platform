@@ -93,3 +93,13 @@ test("open, declined and executing requests are left alone", () => {
   assert.equal(executeApproved(a.s, () => (n++, { status: 0, stdout: "", stderr: "" })).length, 0);
   assert.equal(n, 0);
 });
+
+test("the daemon never runs a request the app claimed itself", () => {
+  const a = setup("claude/work", "claude/work/sid-1", claudeB);
+  a.s.claimDecided(a.id, { kind: "approve", target: "claude/b", how: "now", by: "as-gui" });
+  const calls: string[][] = [];
+  const run: Runner = (argv) => (calls.push(argv), { status: 0, stdout: "", stderr: "" });
+  assert.equal(executeApproved(a.s, run).length, 0);
+  assert.equal(calls.length, 0);
+  assert.equal(a.s.get(a.id)?.state, "executing");
+});

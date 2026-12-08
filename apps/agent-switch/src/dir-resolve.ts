@@ -120,6 +120,12 @@ function giveWayIfBusy(i: ResolveInputs, name: string, why: string[], share: str
 }
 
 function fallbackToActive(i: ResolveInputs, why: string[]): Resolution {
+  // Disabled covers a caller's exclusion too (`dir --exclude`, `accounts_pick`):
+  // such an account takes no start, not even as the last resort.
+  if (i.active && i.exists(i.active) && i.disabled?.(i.active)) {
+    why.push(`The active profile ${i.providerId}/${i.active} is out for this start (disabled or excluded) — the tool starts with its own default login`);
+    return { name: null, why };
+  }
   if (i.active && i.exists(i.active)) {
     // Every account busy: share the one that would lose the most at its reset.
     const moved = giveWayIfBusy(i, i.active, why, (i.names && pickBalanced(i, i.names, [], i.active, true)) || i.active);

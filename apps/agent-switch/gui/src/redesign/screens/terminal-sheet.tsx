@@ -9,7 +9,7 @@ import { Button } from "../../ui/Button.js";
 import { Sheet } from "../../ui/Overlay.js";
 import { RestartButton } from "./settings/updates.js";
 import { forceToolsOnNextLoad } from "../../vm/slow-cache.js";
-import { useAS, type Overlay, type TerminalRun } from "../../vm/store.js";
+import { useAS, type Overlay, type TerminalEnd, type TerminalRun } from "../../vm/store.js";
 
 /** The command a `terminal` overlay runs: a tool install/update (Tools) or any
  *  `agent-switch` run the screens hand over. */
@@ -102,7 +102,15 @@ export function TerminalSheet({ run, backend = tauriBackend }: { run: TerminalRu
     setTerminalBusy(running);
   }, [running, setTerminalBusy]);
   useEffect(() => () => setTerminalBusy(false), [setTerminalBusy]);
+  // The caller hears how the command ended exactly once.
+  const reported = useRef(false);
+  const report = (end: TerminalEnd) => {
+    if (reported.current) return;
+    reported.current = true;
+    run.onDone?.(end);
+  };
   const close = () => {
+    if (running) report({ kind: "closed" });
     s.close();
     // An install/update changed the tools: the reload re-sweeps them.
     if (run.args[0] === "tooling") forceToolsOnNextLoad();
@@ -149,8 +157,14 @@ export function TerminalSheet({ run, backend = tauriBackend }: { run: TerminalRu
             key={run.args.join(" ")}
             args={run.args}
             backend={backend}
-            onExit={(code) => setPhase({ kind: "finished", code })}
-            onError={(message) => setPhase({ kind: "failed", message })}
+            onExit={(code) => {
+              setPhase({ kind: "finished", code });
+              report({ kind: "exit", code });
+            }}
+            onError={(message) => {
+              setPhase({ kind: "failed", message });
+              report({ kind: "error", message });
+            }}
           />
         </div>
       </div>

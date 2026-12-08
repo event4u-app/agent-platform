@@ -105,6 +105,42 @@ export function decideSwitch(store: RequestStore, a: DecideArgs): { request: Swi
   return store.decide(a.id, d);
 }
 
+export interface ClaimArgs {
+  id: string;
+  /** The account the caller moves to; default the first candidate. */
+  target?: string;
+  /** Default: the candidate's first offered move, else "now". */
+  how?: MoveHow;
+  by: string;
+}
+
+/** Approve and take the move for the caller in one write (the app moving the
+ *  session itself); see {@link RequestStore.claimDecided}. */
+export function claimSwitch(store: RequestStore, a: ClaimArgs): { request: SwitchRequest; applied: boolean } {
+  const r = store.get(a.id);
+  if (!r) throw new Error(`no switch request ${a.id}`);
+  const target = a.target ?? r.candidates[0]?.target;
+  if (!target) throw new Error(`name the account the work moves to (--to provider/name); request ${a.id} has no candidate`);
+  parseAccount(target);
+  const c = r.candidates.find((x) => x.target === target);
+  return store.claimDecided(a.id, { kind: "approve", target, how: a.how ?? c?.how[0] ?? "now", by: a.by });
+}
+
+/** Close a request `by` claimed through {@link claimSwitch}; throws when it is
+ *  not executing, or when someone else (the service included) took the move. */
+export function finishSwitch(store: RequestStore, a: { id: string; ok: boolean; detail: string; by: string }): SwitchRequest {
+  const done = store.finish(a.id, { ok: a.ok, detail: a.detail, by: a.by });
+  if (done) return done;
+  const r = store.get(a.id);
+  if (!r) throw new Error(`no switch request ${a.id}`);
+  if (r.state !== "executing") throw new Error(`request ${a.id} is ${r.state}, not executing — only a claimed move can be finished`);
+  throw new Error(
+    r.claimedBy
+      ? `request ${a.id} was claimed by ${r.claimedBy}, not ${a.by} — only its claimer reports how the move ended`
+      : `request ${a.id} is being moved by the service, which reports how it ended — it cannot be finished from here`,
+  );
+}
+
 /** What a person reads about a request, one line. */
 export function describeRequest(r: SwitchRequest): string {
   const where = r.session ?? r.account;

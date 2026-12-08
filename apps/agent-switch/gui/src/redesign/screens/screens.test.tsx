@@ -24,12 +24,31 @@ vi.mock("@xterm/xterm", () => ({
   },
 }));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
+// The pty never opens, but a test can still end the command through `term.sink`.
+const term = vi.hoisted(() => ({ sink: null as null | ((e: { kind: "exit"; code: number | null }) => void) }));
 vi.mock("../../terminal.js", async (orig) => ({
   ...(await orig<typeof import("../../terminal.js")>()),
-  tauriBackend: { open: () => new Promise(() => {}), write: async () => {}, resize: async () => {}, close: async () => {} },
+  tauriBackend: {
+    open: (_a: string[], _r: number, _c: number, onEvent: (e: { kind: "exit"; code: number | null }) => void) => {
+      term.sink = onEvent;
+      return new Promise(() => {});
+    },
+    write: async () => {},
+    resize: async () => {},
+    close: async () => {},
+  },
 }));
-const ipcLink = vi.hoisted(() => ({ decideSwitchRequest: vi.fn(async () => {}) }));
-vi.mock("../../ipc.js", async (orig) => ({ ...(await orig<typeof import("../../ipc.js")>()), decideSwitchRequest: ipcLink.decideSwitchRequest }));
+const ipcLink = vi.hoisted(() => ({
+  decideSwitchRequest: vi.fn(async () => {}),
+  claimSwitchRequest: vi.fn(async (id: string): Promise<{ applied: boolean; request: Record<string, unknown> }> => ({ applied: true, request: { id, state: "executing" } })),
+  finishSwitchRequest: vi.fn(async () => {}),
+}));
+vi.mock("../../ipc.js", async (orig) => ({
+  ...(await orig<typeof import("../../ipc.js")>()),
+  decideSwitchRequest: ipcLink.decideSwitchRequest,
+  claimSwitchRequest: ipcLink.claimSwitchRequest,
+  finishSwitchRequest: ipcLink.finishSwitchRequest,
+}));
 vi.stubGlobal(
   "ResizeObserver",
   class {
@@ -102,16 +121,32 @@ function fixture(over: Partial<ViewModel> = {}): ViewModel {
 
 function Where() {
   const s = useAS();
-  return <p data-testid="where">{`${s.screen}/${s.overlay.kind}`}</p>;
+  return (
+    <>
+      <p data-testid="where">{`${s.screen}/${s.overlay.kind}`}</p>
+      <p data-testid="toasts">{s.toasts.map((x) => x.text).join("\n")}</p>
+    </>
+  );
 }
 
-function mount(vm: ViewModel, opts: { screen?: Screen; overlay?: Overlay; act?: Actions } = {}) {
+/** Stands in for the app's refresh: a click applies `fn` to the store. */
+function Drive({ fn }: { fn: (s: ReturnType<typeof useAS>) => void }) {
+  const s = useAS();
+  return (
+    <button type="button" data-testid="drive" onClick={() => fn(s)}>
+      drive
+    </button>
+  );
+}
+
+function mount(vm: ViewModel, opts: { screen?: Screen; overlay?: Overlay; act?: Actions; drive?: (s: ReturnType<typeof useAS>) => void } = {}) {
   return render(
     <AcRoot>
       <ASProvider initial={vm} startScreen={opts.screen} startOverlay={opts.overlay} actions={opts.act ? () => opts.act! : undefined}>
         <ScreenHost />
         <OverlayHost />
         <Where />
+        {opts.drive && <Drive fn={opts.drive} />}
       </ASProvider>
     </AcRoot>,
   );
@@ -369,25 +404,203 @@ describe("Near-limit sheet", () => {
     await waitFor(() => expect(rebind).toHaveBeenCalledWith("claude:budmigo", "claude:work"));
   });
 
-  it("an agent-config question shows, and a confirmed switch answers it as already carried out", async () => {
-    const rebind = vi.fn(async () => {});
-    const vm = freeWork();
-    const request = {
-      id: "req-1",
-      rev: 1,
-      session: "claude/side/budmigo",
-      account: "claude/side",
-      reason: { window: "five_hour", fill: 94, resetsAt: null },
-      raisedBy: "ac",
-      raisedAt: new Date(NOW).toISOString(),
-      expiresAt: new Date(NOW + 3_600_000).toISOString(),
-      state: "open",
-      candidates: [],
-    };
-    mount({ ...vm, switchRequests: [request] }, { overlay: { kind: "limit", attentionId: "limit:claude:side" }, act: { rebind, handoffBrief: vi.fn() } });
+  const askFor = (id: string, session: string, over: Record<string, unknown> = {}) => ({
+    id,
+    rev: 1,
+    session,
+    account: "claude/side",
+    reason: { window: "five_hour", fill: 94, resetsAt: null },
+    raisedBy: "ac",
+    raisedAt: new Date(NOW).toISOString(),
+    expiresAt: new Date(NOW + 3_600_000).toISOString(),
+    state: "open",
+    candidates: [],
+    ...over,
+  });
+  afterEach(() => {
+    ipcLink.decideSwitchRequest.mockClear();
+    ipcLink.claimSwitchRequest.mockClear();
+    ipcLink.finishSwitchRequest.mockClear();
+  });
+
+  it("an agent-config question shows; a confirmed switch claims it first, moves, then finishes it", async () => {
+    const order: string[] = [];
+    const rebind = vi.fn(async () => void order.push("rebind"));
+    ipcLink.claimSwitchRequest.mockImplementationOnce(async (id: string) => (order.push("claim"), { applied: true, request: { id, state: "executing" } }));
+    mount({ ...freeWork(), switchRequests: [askFor("req-1", "claude/side/budmigo")] }, { overlay: { kind: "limit", attentionId: "limit:claude:side" }, act: { rebind, handoffBrief: vi.fn() } });
     expect(screen.getByText("agent-config asked")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Switch to work" }));
-    await waitFor(() => expect(ipcLink.decideSwitchRequest).toHaveBeenCalledWith("req-1", "approve", { to: "claude/work", how: "now", executed: "rebound in the app" }));
+    await waitFor(() => expect(ipcLink.finishSwitchRequest).toHaveBeenCalledWith("req-1", true, "rebound in the app"));
+    expect(ipcLink.claimSwitchRequest).toHaveBeenCalledWith("req-1", { to: "claude/work", how: "now" });
+    expect(order).toEqual(["claim", "rebind"]);
+    expect(ipcLink.decideSwitchRequest).not.toHaveBeenCalled();
+  });
+
+  it("a request agent-config already approved is not moved a second time: the sheet closes and says so", async () => {
+    const rebind = vi.fn(async () => {});
+    ipcLink.claimSwitchRequest.mockImplementationOnce(async (id: string) => ({
+      applied: false,
+      request: { id, state: "approved", decision: { kind: "approve", target: "claude/work", how: "after-turn", by: "ac:claude", at: "" } },
+    }));
+    mount({ ...freeWork(), switchRequests: [askFor("req-1", "claude/side/budmigo")] }, { overlay: { kind: "limit", attentionId: "limit:claude:side" }, act: { rebind, handoffBrief: vi.fn() } });
+    fireEvent.click(screen.getByRole("button", { name: "Switch to work" }));
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("home/none"));
+    expect(rebind).not.toHaveBeenCalled();
+    expect(ipcLink.finishSwitchRequest).not.toHaveBeenCalled();
+    expect(screen.getByTestId("toasts").textContent).toContain("This question was already answered elsewhere");
+  });
+
+  it("a move that fails finishes the claimed request as failed, with the error", async () => {
+    const rebind = vi.fn(async () => {
+      throw new Error("rebind refused: busy");
+    });
+    mount({ ...freeWork(), switchRequests: [askFor("req-1", "claude/side/budmigo")] }, { overlay: { kind: "limit", attentionId: "limit:claude:side" }, act: { rebind, handoffBrief: vi.fn() } });
+    fireEvent.click(screen.getByRole("button", { name: "Switch to work" }));
+    await waitFor(() => expect(ipcLink.finishSwitchRequest).toHaveBeenCalledWith("req-1", false, "rebind refused: busy"));
+  });
+
+  it("without a request the sheet moves as before and records nothing", async () => {
+    const rebind = vi.fn(async () => {});
+    mount(freeWork(), { overlay: { kind: "limit", attentionId: "limit:claude:side" }, act: { rebind, handoffBrief: vi.fn() } });
+    fireEvent.click(screen.getByRole("button", { name: "Switch to work" }));
+    await waitFor(() => expect(rebind).toHaveBeenCalled());
+    expect(ipcLink.claimSwitchRequest).not.toHaveBeenCalled();
+    expect(ipcLink.finishSwitchRequest).not.toHaveBeenCalled();
+  });
+
+  it("a request agent-config approved before the sheet opened is not moved again: the sheet closes and says so", async () => {
+    const rebind = vi.fn(async () => {});
+    const approved = askFor("req-1", "claude/side/budmigo", {
+      state: "approved",
+      decision: { kind: "approve", target: "claude/work", how: "after-turn", by: "ac:claude", at: new Date(NOW).toISOString() },
+    });
+    mount({ ...freeWork(), switchRequests: [approved] }, { overlay: { kind: "limit", attentionId: "limit:claude:side" }, act: { rebind, handoffBrief: vi.fn() } });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("home/none"));
+    expect(screen.getByTestId("toasts").textContent).toContain("This question was already answered elsewhere");
+    expect(rebind).not.toHaveBeenCalled();
+    expect(ipcLink.claimSwitchRequest).not.toHaveBeenCalled();
+  });
+
+  it("an account-level request already executing in the service is not moved a second time", async () => {
+    const rebind = vi.fn(async () => {});
+    const executing = askFor("req-1", null as unknown as string, {
+      session: null,
+      state: "executing",
+      decision: { kind: "approve", target: "claude/work", how: "now", by: "ac:claude", at: new Date(NOW).toISOString() },
+    });
+    mount({ ...freeWork(), switchRequests: [executing] }, { overlay: { kind: "limit", attentionId: "limit:claude:side" }, act: { rebind, handoffBrief: vi.fn() } });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("home/none"));
+    expect(rebind).not.toHaveBeenCalled();
+  });
+
+  it("a request the app itself answered earlier does not block a new move", async () => {
+    const rebind = vi.fn(async () => {});
+    const mine = askFor("req-1", "claude/side/budmigo", {
+      state: "done",
+      decision: { kind: "approve", target: "claude/work", how: "now", by: "as-gui", at: new Date(NOW).toISOString() },
+    });
+    mount({ ...freeWork(), switchRequests: [mine] }, { overlay: { kind: "limit", attentionId: "limit:claude:side" }, act: { rebind, handoffBrief: vi.fn() } });
+    fireEvent.click(screen.getByRole("button", { name: "Switch to work" }));
+    await waitFor(() => expect(rebind).toHaveBeenCalled());
+  });
+
+  it("a Codex move finishes its claim only when the terminal's takeover exits: 0 is done, anything else failed", async () => {
+    const codex = (name: string, over: Partial<Account> = {}) => acc(name, { id: `codex:${name}`, tool: "codex", ...over });
+    const vm = (): ViewModel => ({
+      ...fixture(),
+      accounts: [codex("cxwork"), codex("cxside", { state: "near-limit", windows: [{ key: "5h", label: "5h", utilization: 94, resetsAt: null }] })],
+      sessions: [ses("cxs", { id: "codex:cxs", tool: "codex", accountId: "codex:cxside" })],
+      attention: [{ id: "limit:codex:cxside", kind: "near-limit", title: "cxside is at 94 %", detail: "", accountId: "codex:cxside", sessionId: "codex:cxs", primary: "Decide", at: NOW }],
+      switchRequests: [askFor("req-cx", "codex/cxside/cxs", { account: "codex/cxside" })] as unknown as ViewModel["switchRequests"],
+    });
+    const moveAndContinueArgs = vi.fn(() => ["takeover", "cxs", "--to", "cxwork"]);
+    for (const [code, ok, detail] of [
+      [0, true, "moved in the app's terminal"],
+      [3, false, "takeover exited with code 3"],
+    ] as const) {
+      ipcLink.finishSwitchRequest.mockClear();
+      term.sink = null;
+      const view = mount(vm(), { overlay: { kind: "limit", attentionId: "limit:codex:cxside" }, act: { moveAndContinueArgs } });
+      fireEvent.click(screen.getByRole("radio", { name: /Move this session/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Continue on cxwork" }));
+      await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("home/terminal"));
+      await waitFor(() => expect(term.sink).not.toBeNull());
+      expect(ipcLink.claimSwitchRequest).toHaveBeenLastCalledWith("req-cx", { to: "codex/cxwork", how: "now" });
+      expect(ipcLink.finishSwitchRequest).not.toHaveBeenCalled();
+      term.sink!({ kind: "exit", code });
+      await waitFor(() => expect(ipcLink.finishSwitchRequest).toHaveBeenCalledWith("req-cx", ok, detail));
+      expect(ipcLink.finishSwitchRequest).toHaveBeenCalledTimes(1);
+      view.unmount();
+    }
+  });
+
+  it("closing the terminal before a Codex move ends finishes the claim as failed", async () => {
+    const codex = (name: string, over: Partial<Account> = {}) => acc(name, { id: `codex:${name}`, tool: "codex", ...over });
+    mount(
+      {
+        ...fixture(),
+        accounts: [codex("cxwork"), codex("cxside", { state: "near-limit", windows: [{ key: "5h", label: "5h", utilization: 94, resetsAt: null }] })],
+        sessions: [ses("cxs", { id: "codex:cxs", tool: "codex", accountId: "codex:cxside" })],
+        attention: [{ id: "limit:codex:cxside", kind: "near-limit", title: "cxside is at 94 %", detail: "", accountId: "codex:cxside", sessionId: "codex:cxs", primary: "Decide", at: NOW }],
+        switchRequests: [askFor("req-cx", "codex/cxside/cxs", { account: "codex/cxside" })] as unknown as ViewModel["switchRequests"],
+      },
+      { overlay: { kind: "limit", attentionId: "limit:codex:cxside" }, act: { moveAndContinueArgs: () => ["takeover", "cxs"] } },
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /Move this session/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Continue on cxwork" }));
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("home/terminal"));
+    fireEvent.click(screen.getByTitle("Closing ends the command"));
+    await waitFor(() => expect(ipcLink.finishSwitchRequest).toHaveBeenCalledWith("req-cx", false, "the terminal was closed before the move finished"));
+  });
+
+  it("closes itself when the question it shows is answered elsewhere while it is open", async () => {
+    mount(
+      { ...freeWork(), switchRequests: [askFor("req-1", "claude/side/budmigo")] },
+      {
+        overlay: { kind: "limit", attentionId: "limit:claude:side" },
+        act: { rebind: vi.fn(), handoffBrief: vi.fn() },
+        drive: (s) =>
+          s.update((vm) => ({
+            switchRequests: vm.switchRequests.map((r) => ({ ...r, state: "approved", decision: { kind: "approve", target: "claude/work", how: "after-turn", by: "ac:claude", at: "" } })),
+          })),
+      },
+    );
+    expect(screen.getByText("agent-config asked")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("drive"));
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("home/none"));
+    expect(screen.getByTestId("toasts").textContent).toContain("This question was already answered elsewhere");
+    expect(ipcLink.claimSwitchRequest).not.toHaveBeenCalled();
+  });
+
+  it("one decision per session: after session A moved, the account's sheet targets session B and B's own request", async () => {
+    const rebind = vi.fn(async () => {});
+    const vm = freeWork();
+    vm.sessions = [...vm.sessions, ses("second", { state: "working", accountId: "claude:side", lastActiveAt: NOW - 60_000 })];
+    vm.sessions = vm.sessions.map((x) => (x.id === "claude:budmigo" ? { ...x, state: "working" as const } : x));
+    const item = vm.attention[0];
+    mount(
+      { ...vm, switchRequests: [askFor("req-a", "claude/side/budmigo"), askFor("req-b", "claude/side/second")] },
+      {
+        overlay: { kind: "limit", attentionId: "limit:claude:side" },
+        act: { rebind, handoffBrief: vi.fn() },
+        // The next refresh: A now runs on work, its request is done, the account is still near its limit.
+        drive: (s) =>
+          s.update((v) => ({
+            sessions: v.sessions.map((x) => (x.id === "claude:budmigo" ? { ...x, accountId: "claude:work" } : x)),
+            switchRequests: v.switchRequests.map((r) => (r.id === "req-a" ? { ...r, state: "done" } : r)),
+            attention: [item],
+          })),
+      },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Switch to work" }));
+    await waitFor(() => expect(ipcLink.finishSwitchRequest).toHaveBeenCalledWith("req-a", true, "rebound in the app"));
+    expect(rebind).toHaveBeenLastCalledWith("claude:budmigo", "claude:work");
+    fireEvent.click(screen.getByTestId("drive"));
+    fireEvent.click(screen.getByRole("button", { name: "Decide" }));
+    fireEvent.click(screen.getByRole("button", { name: "Switch to work" }));
+    await waitFor(() => expect(ipcLink.finishSwitchRequest).toHaveBeenCalledWith("req-b", true, "rebound in the app"));
+    expect(ipcLink.claimSwitchRequest).toHaveBeenLastCalledWith("req-b", { to: "claude/work", how: "now" });
+    expect(rebind).toHaveBeenLastCalledWith("claude:second", "claude:work");
   });
 
   it("offers only what the backend can do", () => {
