@@ -166,7 +166,7 @@ the platform already has.
       resume and a context clear (`NX:…/road-to-a-window-that-keeps-its-conversation.md`)
       start in the parent's tree; a start where a live session writes
       offers attach. verify: lineage fixture tests; no second tree is made.
-      Done 2026-12-05 for handoff seed (the brief's working directory), takeover and rebind of a hosted session (their respawn used the app's folder and lost the tree — fixed), resume (no second `-resume` tree) and continue; an attach is offered for a hosted session. Open: a context clear from the chat window waits for `NX:…/road-to-a-window-that-keeps-its-conversation.md` 1.7; attaching to a session in a foreign terminal waits for doors 2.4.
+      Done 2026-12-05 for handoff seed (the brief's working directory), takeover and rebind of a hosted session (their respawn used the app's folder and lost the tree — fixed), resume (no second `-resume` tree) and continue; an attach is offered for a hosted session. A context clear from the chat window keeps the tree since 2026-12-08 (`NX:…/road-to-a-window-that-keeps-its-conversation.md` 1.7: the successor starts in the old session's folder; `tests/bridge-clear.test.ts`). Open: attaching to a session in a foreign terminal waits for doors 2.4.
 - [x] **2.4 Said at the start (G7):** starting in a checkout where another live
       session works names it and offers a tree; it never refuses.
       verify: a dialog test with two fixture sessions in one checkout; strings in
@@ -269,7 +269,7 @@ the platform already has.
       open (2026-12-07): the app, `run`, `host start`, `bridge --new` and swarms place through one `placeStart` (`NX:tests/worktree-default.test.ts`, `NX:tests/start-choice.test.ts`, 1.3's include test), but the terminal front door (`road-to-one-session-behind-every-door.md` 1.2) is not built, and 0.1's provider isolation (G4) waits for the owner's probe.
 - [ ] **AC2** A handoff, continue, rebind or resume keeps the tree; no
       provider or account switch makes a second one.
-      open (2026-12-07): 2.3's two open cases — a context clear from the chat window (`NX:…/road-to-a-window-that-keeps-its-conversation.md` 1.7) and attaching to a session in a foreign terminal (doors 2.4's real-terminal check).
+      open (2026-12-07): 2.3's open case — attaching to a session in a foreign terminal (doors 2.4's real-terminal check).
 - [x] **AC3** From "turn ended" to "PR open" is one preview and one
       confirmation in a session-owned tree; a change after the preview refuses; a
       lost answer is reported as `unknown` and nothing runs twice.
