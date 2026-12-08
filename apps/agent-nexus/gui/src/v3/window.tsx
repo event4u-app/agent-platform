@@ -47,7 +47,7 @@ import { allNeeds } from "./tools.js";
 import { useHeldUpdates } from "./update-later.js";
 import { conversationKey } from "./adapter/data.js";
 import { chatHandleOf, contextAction, refusalOf, refusalText, useChatHandle } from "./clear-context.js";
-import { AFTER_TURN_DOWN_WHY, BlockerStrip, HintStrip, ModelPopover, SessionBar, StatusBar, SubviewBar, SystemBanner, TabStrip, engineDownText, olderEngineText, HOSTED_HINT, type BarChipId, type BarSession, type ModelChoices, type TabItem } from "./workbench.js";
+import { AFTER_TURN_DOWN_WHY, BlockerStrip, terminalLockedWhy, HintStrip, ModelPopover, SessionBar, StatusBar, SubviewBar, SystemBanner, TabStrip, engineDownText, olderEngineText, HOSTED_HINT, type BarChipId, type BarSession, type ModelChoices, type TabItem } from "./workbench.js";
 import { AccountMark, Act, CountBadge, inShell, type BatchActions } from "./kit.js";
 import { Anchored, Menu, OpenInButton, OpenInMenu, POPOVER_TRIGGER, monogram, type MenuItem, type OpenFacts, type OpenPick } from "./menus.js";
 import { startTabs, type LayoutStore } from "./layout.js";
@@ -656,7 +656,7 @@ export function V3Window({
     // The model popover opens where the menu was, under ⋯.
     const shellW = document.querySelector("[data-v3-shell]")?.getBoundingClientRect().width ?? 0;
     const x = Math.max(8, shellW - (at?.right ?? 0) - 320) + 11;
-    const locked = b.respawnWhy ?? (b.hosted ? null : "Locked: change it in your terminal");
+    const locked = b.respawnWhy ?? (b.hosted ? null : terminalLockedWhy());
     const why = (w: string | null) => (w ? { disabled: true, why: w } : {});
     const items: MenuItem[] = [];
     if (moved.includes("account")) items.push({ id: "chip:account", label: "Account…", icon: <AccountMark color={b.account.color} />, hint: `${b.account.name}${b.account.fiveH != null ? ` · ${b.account.fiveH}%` : ""}`, ...why(moveWhy(key)), onClick: run(() => openMove(key)) });

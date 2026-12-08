@@ -32,7 +32,7 @@ import { localLayout } from "../layout.js";
 import { KEYS_STORAGE, label as keyLabel, withRebinds } from "../keys.js";
 import { dispatchV3, type DispatchDeps } from "./actions.js";
 import { applyAppearance, loadAppearance, saveAppearance, themeVars } from "./appearance.js";
-import { chatStart, chatStartFrom, hasOpenPr, initialPlan, lastStartFolder, nextTurnReached, NO_TERMINAL_WHY, projectChoice, sessionKey, startKey, startProjectFor, toV3Data, worktreeOf, type AdapterEnv, type NextTurn, type SessionTerminal } from "./data.js";
+import { chatStart, chatStartFrom, hasOpenPr, initialPlan, lastStartFolder, nextTurnReached, noTerminalWhy, projectChoice, sessionKey, startKey, startProjectFor, toV3Data, worktreeOf, type AdapterEnv, type NextTurn, type SessionTerminal } from "./data.js";
 import { ProjectsSlot, useStoredProjects } from "./projects.js";
 import { SessionBody, SubagentTranscript, ToolsSlot, settingsSection } from "./slots.js";
 import { SwarmsSlot, useNewSwarm } from "./swarms.js";
@@ -521,7 +521,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
       case "none":
         return;
       case "no-terminal":
-        return s.toast({ tone: "info", text: NO_TERMINAL_WHY });
+        return s.toast({ tone: "info", text: noTerminalWhy() });
       case "arm":
         return armTo(step.to);
       case "close-chat":
