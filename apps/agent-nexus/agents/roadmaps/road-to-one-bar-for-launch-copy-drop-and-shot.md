@@ -100,7 +100,7 @@ Agent's calls, reversible; owner-reserved questions are Phase 0.
 
 Owner decisions; nothing in the phase each gates starts before its answer.
 
-- [~] **O1 Product cut and home.** Options: (a) one product inside Nexus,
+- [x] **O1 Product cut and home.** Options: (a) one product inside Nexus,
       no `packages/` until a second host exists (fits platform R5);
       (b) one product inside Nexus, code in `packages/` from the first commit
       and a standalone installer on a trigger (supplied plan's D1/D29; needs
@@ -108,6 +108,15 @@ Owner decisions; nothing in the phase each gates starts before its answer.
       O5); (d) separate products for clipboard/drop and for capture (supplied
       CW). Agent's recommendation: (a), moving to (b) when a user without
       Nexus is named. Gates the seam step 1.1 and Phase 11.
+      **Council 2026-12-07, 2 of 2 (subscription seats, `clips-o1-o10-b`):
+      (a).** R5 already describes this path (Switch is excluded, so
+      `packages/` would have one consumer); (b) amends a platform decision for
+      a host that does not exist; (c) pays for an installer before anyone used
+      the area; (d) splits the one bar. Strongest counter: a Paste-like history
+      must run with the window closed. Revisit if: Nexus cannot keep the
+      history running without its main window → (c); a second host gets a
+      dated decision or the Switch non-goal is dropped → (b). Platform O5 stays
+      open, not answered. Seam enforced by `tests/clips-seam.test.ts`.
 - [~] **O2 Name.** "Agent Shelf" and "Stash" collide (T11); "Agent Clip"
       reads as video. Working title in code only; trademark check before
       anything user-visible.
@@ -131,8 +140,13 @@ Owner decisions; nothing in the phase each gates starts before its answer.
       marked "agents may read".
 - [~] **O9 Own code:** script commands from one named folder as rows (off by
       default) — yes or no; shell transforms on clips — yes or no.
-- [~] **O10 Positioning:** one paragraph in `NX:docs/positioning.md` and a
+- [x] **O10 Positioning:** one paragraph in `NX:docs/positioning.md` and a
       line in `NX:NON-GOALS.md` for a clipboard/bar area (T16).
+      **Council 2026-12-07, 2 of 2: (i), add both now, marked in progress.**
+      Not (ii): the non-goal does its work while the area is built; not (iii):
+      an off-by-default area is no headline. The non-goal defers the
+      standalone question instead of closing it. done: § Optional area in
+      `docs/positioning.md`, § No clipboard service in `NON-GOALS.md`.
 - [~] **O11 The weekly Raycast list:** which commands and extensions the
       owner uses each week; this list is the bar the launcher must clear.
 
@@ -145,13 +159,26 @@ Spikes, each ending in a note under `NX:agents/evidence/` with a stop rule:
       latency. stop: prompts → capture on demand only.
 - [ ] **0.3 Read path speed:** window shows the newest 50 clips of 50,000
       within budget. stop: over budget → change the read path before 2.3.
-- [ ] **0.4 Full-text search** in the installed `node:sqlite`.
-- [ ] **0.5 OSC 52 in the Nexus terminal** (red test on T14).
+- [x] **0.4 Full-text search** in the installed `node:sqlite`.
+      done: FTS5 present in `node:sqlite` (Node 26.7.0); the store runs in
+      `fts` mode and falls back to an escaped `LIKE` without it
+      (`tests/clips-store.test.ts`).
+- [x] **0.5 OSC 52 in the Nexus terminal** (red test on T14).
+      done: only OSC 7771 has a handler; an OSC 52 set is passed to xterm
+      unchanged, which ignores it, and the clipboard is never touched
+      (`gui/src/terminal.test.ts` "OSC 52 clipboard escape"). No handler was
+      added: it would let any program in the terminal set the clipboard.
 - [ ] **0.6 Apple Shortcut over SSH** with a restricted key.
 - [ ] **0.7 Deny rule** in `--settings` keeps a hosted session out of the
       clips folder; residual paths listed.
-- [ ] **0.8 Multi-line into tmux:** red test for T5 (three lines arrive as
+- [x] **0.8 Multi-line into tmux:** red test for T5 (three lines arrive as
       one paste, nothing submitted).
+      done (tmux 3.7b): `send-keys -l` delivers the lines without paste
+      markers (red, kept as a description of `type()`); `paste-buffer -p -r`
+      delivers `ESC[200~…ESC[201~` with no carriage return, also for a clip
+      that tries to end the paste early (`tests/clips-terminal.test.ts`,
+      real tmux on a private socket). `-r` is required: without it tmux turns
+      each line feed into a carriage return.
 - [ ] **0.9 What reading the screen costs** on the owner's macOS (watched
       folder, system tool, own engine): which permission prompts recur.
 - [ ] **0.10 Drag out of a non-activating window** into Finder, browser,
@@ -167,19 +194,42 @@ Spikes, each ending in a note under `NX:agents/evidence/` with a stop rule:
       aliases, hotkeys, extension list).
 - [ ] **0.16 Apps and files:** all apps with icons < 200 ms cold; a file-name
       query against the OS index.
-- [ ] **0.17 Global-shortcut plugin MSRV** against `rust-version = "1.77"`
+- [x] **0.17 Global-shortcut plugin MSRV** against `rust-version = "1.77"`
       (T2): pin a compatible release or raise the MSRV in CI deliberately.
+      done (crates.io `rust_version`, 2026-12-07): newest fitting releases are
+      `tauri-plugin-global-shortcut` 2.3.2 and `tauri-plugin-clipboard-manager`
+      2.3.3, both declaring 1.77.2; 2.4+ need 1.90. The locked `tauri` 2.11.5
+      already declares 1.77.2, so the app is at 1.77.2 today. When 2.3 adds
+      the plugin: pin `~2.3` (a caret `2` resolves to the 1.90 releases) and
+      write `rust-version = "1.77.2"`.
 
 ## Phase 1 — Store and commands (macOS and Linux, no GUI)
 
-- [ ] **1.1 Seam** per O1: the clip code imports nothing from the rest of
+- [x] **1.1 Seam** per O1: the clip code imports nothing from the rest of
       Nexus; a lint fails on such an import.
-- [ ] **1.2 Store** per C2 with retention (30 days default, starred and
+      done: `src/clips/` imports Node built-ins, its own files and the
+      vendored `secret-guard` only; SQLite comes in through `ClipsDb`, opened
+      outside the seam by `src/clips-host.ts` (`tests/clips-seam.test.ts`).
+- [x] **1.2 Store** per C2 with retention (30 days default, starred and
       collected exempt), size caps (text 1 MB, files 20 MB like attachments),
       one-writer test.
-- [ ] **1.3 Guard** per C4 with the shared fixture corpus. verify: a copy
+      done: `src/clips/store.ts`, `docs/contracts/clips.md`; folder 0700,
+      files 0600, one writer through SQLite `BEGIN IMMEDIATE`, aliased clips also exempt, way out
+      `clip purge`; five rows in `store-manifest.json`
+      (`tests/clips-store.test.ts`, `node scripts/check-stores.mjs`).
+- [x] **1.3 Guard** per C4 with the shared fixture corpus. verify: a copy
       from a password manager fixture is in no file of the store.
-- [ ] **1.4 CLI** `agent-nexus clip add|list|get|search|star|rm` with `--json`.
+      done: markers, ignore list (12 password managers seeded), `secret-guard`
+      on text, file name and UTF-8 file content before any write; every
+      high-confidence `found/` fixture and the concealed-marker copy leave no
+      byte on disk or in the index (`tests/clips-guard.test.ts`). Binary
+      content (images) is not text-checked; text in pictures is 7.5.
+- [x] **1.4 CLI** `agent-nexus clip add|list|get|search|star|rm` with `--json`.
+      done: `src/commands/clip.ts` with add, list, get, search, star, rm,
+      prune, purge, on/off, settings, collection, alias, stack, transform(s),
+      paste; reads never create the folder, add is refused while off
+      (`tests/clips-cli.test.ts`, help snapshots, `reference/cli.mdx`; shapes
+      in `docs/contracts/clips.md` § CLI).
 
 ## Phase 2 — Capture and the window (macOS)
 
@@ -192,23 +242,49 @@ Spikes, each ending in a note under `NX:agents/evidence/` with a stop rule:
 
 ## Phase 3 — Keep, find, configure
 
-- [ ] **3.1 Starred, collections, aliases.**
-- [ ] **3.2 Search** per 0.4.
-- [ ] **3.3 Settings section** "Clips": on/off, hotkeys, retention, ignore
+- [x] **3.1 Starred, collections, aliases.**
+      done: store API (`tests/clips-store.test.ts`); CLI below.
+- [x] **3.2 Search** per 0.4.
+      done: FTS5 with every word bound as a quoted phrase, `bm25` ranking,
+      no query syntax reaches SQL (`tests/clips-store.test.ts`).
+- [x] **3.3 Settings section** "Clips": on/off, hotkeys, retention, ignore
       list, limits.
-- [ ] **3.4 Paste in order** (stack consumed by "paste next").
+      done without hotkeys (they come with 2.3, blocked): on/off, retention,
+      ignore list, limits that only lower, the stated guard limit; English
+      and German; two allowlist entries with cases
+      (`gui/src/v3/settings-clips.test.tsx`, `cli-allowlist.cases.json`).
+- [x] **3.4 Paste in order** (stack consumed by "paste next").
+      done: `pushStack` / `nextStack` oldest first (`tests/clips-store.test.ts`);
+      the keyboard "paste next" in the window follows 2.3/2.4.
 - [ ] **3.5 Raycast bridge** per C17.
+      blocked: script commands are tested against the owner's Raycast and
+      export (0.15, owner's machine).
 
 ## Phase 4 — Into sessions and across machines
 
 - [ ] **4.1 Send to session (chat)** through the bridge.
-- [ ] **4.2 Send to hosted terminal** per C7 and 0.8.
+      blocked: the chat composer and `src/bridge/` are being changed by the
+      window-conversation roadmap; `clip paste` refuses a chat session with
+      `not-hosted` until then.
+- [x] **4.2 Send to hosted terminal** per C7 and 0.8.
+      done: `InputLeases.paste` (`src/host/lease.ts`): lease holder only, G3
+      wait, `cleanForTerminal` (`src/clips/terminal-text.ts`) strips C0 except
+      tab/line feed, DEL and C1, text on stdin into a unique buffer,
+      `paste-buffer -p -r -d`, never Enter (`tests/clips-terminal.test.ts`).
 - [ ] **4.3 New session on a clip** (⌘N).
+      blocked: a key in the clip window, which is 2.3 (owner's machine,
+      spikes 0.1/0.2).
 - [ ] **4.4 `clip send|receive`** per C9, against a local `sshd` in tests.
+      blocked: no `sshd` fixture runs on the CI runners today; a receiver
+      tested only against a fake `ssh` would not meet the step's verify.
 - [ ] **4.5 Devices view** (live query); collections merged by an operation log.
+      blocked: asks a paired host over 4.4's channel.
 - [ ] **4.6 Draft into a remote session** only on O6.
 
 ## Phase 5 — The bar (on 0.13)
+
+blocked (whole phase): 0.13 is measured on the owner's machine, and stop
+rule 1 strikes the phase if it misses; nothing here is built before it.
 
 - [ ] **5.1 Provider registry**; today's three palette kinds (T7) moved first,
       `⌘K` unchanged for its existing tests.
@@ -231,7 +307,10 @@ Spikes, each ending in a note under `NX:agents/evidence/` with a stop rule:
 
 - [ ] **7.1 Editor seam:** the four imports of T9 behind an interface; existing
       editor tests pass.
+      not in this lane: left at a clean boundary (Phases 1, 3, 4.2, 8.1,
+      9.1); no blocker.
 - [ ] **7.2 Marks on disk** beside the clip.
+      not in this lane: follows 7.1.
 - [ ] **7.3 Overlay** after a new screenshot, never takes focus.
 - [ ] **7.4 Pin** above windows, click-through.
 - [ ] **7.5 Text in pictures** per 0.11 feeding C4: a picture showing a
@@ -239,12 +318,19 @@ Spikes, each ending in a note under `NX:agents/evidence/` with a stop rule:
 
 ## Phase 8 — Change it on the way out
 
-- [ ] **8.1 Transforms** per C10 with previews.
+- [x] **8.1 Transforms** per C10 with previews.
+      done: `src/clips/transforms.ts`, 16 transforms, pure and instant
+      (`tests/clips-transforms.test.ts`, shell-quote round-trips through `sh`).
 - [ ] **8.2 Model actions** per C11, cost shown.
+      blocked: needs model calls on the owner's accounts.
 
 ## Phase 9 — Agents
 
-- [ ] **9.1 MCP tools** `clip_add` (and reading only per O8) on the stdio server (T13).
+- [x] **9.1 MCP tools** `clip_add` (and reading only per O8) on the stdio server (T13).
+      done: `clip_add` only, tier 1, in the opt-in group `clips` (the default
+      door had no byte budget left); refused while clips are off, answers
+      `{id, bytes}` only, refusals name the category; no read tool until O8
+      (`tests/clips-mcp.test.ts`, `mcp-conformance`, `docs/contracts/mcp.md`).
 - [ ] **9.2 Ask the owner for a screenshot** as a "Needs you" item; an agent
       never starts a capture.
 

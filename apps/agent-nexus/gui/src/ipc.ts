@@ -164,6 +164,46 @@ export async function setTerminalSync(on: boolean): Promise<void> {
   await runCli(["terminal-sync", on ? "on" : "off"]);
 }
 
+/** `clip settings --json`: Settings › Clips. */
+export interface ClipSettings {
+  on: boolean;
+  retentionDays: number;
+  ignoreApps: string[];
+  limits: { textBytes: number; fileBytes: number };
+}
+export type ClipSettingsResult = { ok: true; settings: ClipSettings } | { ok: false; error: string };
+export type ClipSettingKey = "on" | "retentionDays" | "ignoreApps" | "limits.textBytes" | "limits.fileBytes";
+
+export function parseClipSettings(raw: unknown): ClipSettings {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const l = (o.limits ?? {}) as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  return {
+    on: o.on === true,
+    retentionDays: num(o.retentionDays),
+    ignoreApps: Array.isArray(o.ignoreApps) ? o.ignoreApps.filter((x): x is string => typeof x === "string") : [],
+    limits: { textBytes: num(l.textBytes), fileBytes: num(l.fileBytes) },
+  };
+}
+
+export async function clipSettings(): Promise<ClipSettings> {
+  return parseClipSettings(JSON.parse(await runCli(["clip", "settings", "--json"])));
+}
+
+/** `clip settings set <key> <value> --json`: a refused value comes back as `{ok:false}` on stdout (exit 2), not as a throw. */
+export async function setClipSetting(key: ClipSettingKey, value: string): Promise<ClipSettingsResult> {
+  const out = await cli(["clip", "settings", "set", key, value, "--json"]).execute();
+  let body: Record<string, unknown> | null = null;
+  try {
+    body = JSON.parse(out.stdout ?? "");
+  } catch {
+    body = null;
+  }
+  if (out.code === 0 && body && body.ok !== false) return { ok: true, settings: parseClipSettings(body) };
+  const error = typeof body?.error === "string" ? body.error : out.stderr?.trim() || `agent-nexus clip settings set ${key} failed`;
+  return { ok: false, error };
+}
+
 /** `remote ssh on|off`. */
 export async function setRemoteSsh(on: boolean): Promise<void> {
   await runCli(["remote", "ssh", on ? "on" : "off"]);

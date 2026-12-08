@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { createMcpHandler, type McpDeps, type Rpc } from "../src/link/mcp.js";
 import { RequestStore } from "../src/link/requests.js";
 import { ProposalStore } from "../src/link/proposals.js";
-import { DEFAULT_DOOR, GROUPS, type Door, type Group } from "../src/link/door.js";
+import { DEFAULT_DOOR, GROUPS, parseDoor, type Door, type Group } from "../src/link/door.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../");
 const EVIDENCE = path.join(ROOT, "docs", "evidence", "mcp-standing-cost-nexus.jsonl");
@@ -137,16 +137,24 @@ test("every group, alone at tier 3, has a row and stays inside the Budgets", () 
   }
 });
 
-test("the widest doors mcp serve accepts stay inside the Budgets; each group counts against the tool maximum", () => {
-  // act is served beside at most one other group (parseDoor), so the widest doors are every other group, and link with act.
-  const now = measure({ tier: 3, groups: GROUPS.filter((g) => g !== "act"), readOnly: false, scope: null });
-  assert.ok(now.tools_list_payload_bytes <= MAX_LIST_BYTES, `all groups: ${now.tools_list_payload_bytes} bytes, budget ${MAX_LIST_BYTES}`);
-  assertRow("all-groups", now);
-  for (const other of GROUPS.filter((g) => g !== "act")) {
-    const act = measure({ tier: 3, groups: [other, "act"], readOnly: false, scope: null });
-    assert.ok(act.tools_list_payload_bytes <= MAX_LIST_BYTES, `${other},act: ${act.tools_list_payload_bytes} bytes, budget ${MAX_LIST_BYTES}`);
-    if (other === "link") assertRow("link+act", act);
+test("every door mcp serve accepts stays inside the Budgets; each group counts against the tool maximum", () => {
+  // parseDoor decides which group sets are served together (act beside at most one other, clips beside at most two), so every set it accepts is measured.
+  const sets = Array.from({ length: (1 << GROUPS.length) - 1 }, (_, i) => GROUPS.filter((_, b) => (i + 1) & (1 << b)));
+  let accepted = 0;
+  for (const groups of sets) {
+    try {
+      parseDoor({ groups: groups.join(",") });
+    } catch {
+      continue;
+    }
+    accepted++;
+    const now = measure({ tier: 3, groups, readOnly: false, scope: null });
+    assert.ok(now.tools_list_payload_bytes <= MAX_LIST_BYTES, `${groups.join(",")}: ${now.tools_list_payload_bytes} bytes, budget ${MAX_LIST_BYTES}`);
   }
+  assert.ok(accepted >= GROUPS.length + 2, `${accepted} doors accepted`);
+  assertRow("all-groups", measure({ tier: 3, groups: ["link", "sessions", "catalog"], readOnly: false, scope: null }));
+  assertRow("link+act", measure({ tier: 3, groups: ["link", "act"], readOnly: false, scope: null }));
+  assertRow("link+sessions+clips", measure({ tier: 3, groups: ["link", "sessions", "clips"], readOnly: false, scope: null }));
 });
 
 test("the rows say what the figure is the cost of, and make no claim about the owner's hosts", () => {

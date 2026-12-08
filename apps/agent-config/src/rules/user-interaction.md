@@ -52,21 +52,22 @@ It takes a DRAFT, so it cannot see Iron Law 3, which is about a transcript.
 
 ```
 A DECISION HANDED TO THE USER STAYS LIVE UNTIL THE USER ANSWERS IT.
-THE AGENT RUNS AGAIN WITHOUT AN ANSWER — HOOK CONTINUATION, NOTIFICATION,
-WAKE, RETRY — AND THE BLOCK PLUS ITS RECOMMENDATION LINE ARE RE-PRESENTED
-IN THE SAME FORM. A SUBORDINATE CLAUSE IS NOT A RE-PRESENTATION.
-A HOOK'S CONCERN MAY BE ADDED TO A PENDING DECISION, NEVER REPLACE ONE.
+RE-PRESENT BLOCK + RECOMMENDATION ONLY WHEN THE USER WRITES WITHOUT
+ANSWERING, OR NEW EVIDENCE CHANGES THE DECISION OR MAKES IT BLOCKING.
+AUTOMATED EVENT (CI, BOT, NOTIFICATION, HOOK) NEEDING NOTHING FROM
+THE USER → NO REPLY OR ONE LINE, NEVER A RE-ASK.
+OTHER OUTPUT MEANWHILE → ONE LINE NAMING THE OPEN QUESTION.
 ONLY THE USER CLOSES IT — BY ANSWERING, OR BY MAKING IT MOOT.
 ```
 
-Carrier: the `pending-decision` detector on `turn-end-gate`, one user turn on
-one host; the rest is model-carried. Mechanics carries the measured failure.
+Carrier: `pending-decision` on `turn-end-gate`, one execution; the rest is
+model-carried. Mechanics: both measured failures.
 
 ## Question pacing — one decision point per turn
 
 [`ask-when-uncertain`](ask-when-uncertain.md)'s Iron Law is canonical: **one question per turn**. What counts as "one question" is **one decision point** — one numbered-options block is ONE question even when its options span several dimensions, provided a single number answers it. Multiple separate asks in one reply, or a block needing a structured reply (`1a, 2b`), violate the kernel rule's self-check.
 
-If in doubt, split into serial turns — never a long batched prompt.
+Never a long batched prompt. Two or more open questions → the listing reply offers, as option 1, to walk them one per turn: `n of m`, own context, recommended option first, answer applied before the next (detail: `question-walk` context).
 
 ## The trigger is a decision, not a format
 
@@ -89,8 +90,8 @@ Detail: `context-carrying-asks` context.
 
 ## Mechanics — rationale, failure modes, format details, examples
 
-Lookup, not obligation — rationale, format spec, six-step self-check, failure
-modes, slip handling, examples, progress and summary patterns:
+Lookup, not obligation — format spec, six-step self-check, failure modes,
+examples:
 [`contexts/communication/rules-auto/user-interaction-mechanics.md`](../contexts/communication/rules-auto/user-interaction-mechanics.md).
 
 Pasted logs / JSON / API output → filter with `jq`, `rg`, `grep` before quoting;

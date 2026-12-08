@@ -1,6 +1,18 @@
 {
   "$comment": "Conformance cases for cli-allowlist.json: src/cli.rs and src/cli-allowlist.test.ts must both give these answers.",
   "cases": [
+    { "window": "main", "args": ["clip", "settings", "--json"], "allowed": true },
+    { "window": "tray", "args": ["clip", "settings", "--json"], "allowed": false },
+    { "window": "main", "args": ["clip", "settings", "set", "on", "true", "--json"], "allowed": true },
+    { "window": "main", "args": ["clip", "settings", "set", "retentionDays", "30", "--json"], "allowed": true },
+    { "window": "main", "args": ["clip", "settings", "set", "ignoreApps", "com.agilebits.onepassword,com.example.vault", "--json"], "allowed": true },
+    { "window": "main", "args": ["clip", "settings", "set", "ignoreApps", "", "--json"], "allowed": true },
+    { "window": "main", "args": ["clip", "settings", "set", "limits.textBytes", "524288", "--json"], "allowed": true },
+    { "window": "main", "args": ["clip", "settings", "set", "limits.fileBytes", "-5", "--json"], "allowed": true },
+    { "window": "main", "args": ["clip", "settings", "set", "retentionDays", "--json", "--json"], "allowed": false },
+    { "window": "main", "args": ["clip", "settings", "set", "secret", "1", "--json"], "allowed": false },
+    { "window": "main", "args": ["clip", "settings", "set", "on", "-x", "--json"], "allowed": false },
+    { "window": "tray", "args": ["clip", "settings", "set", "on", "true", "--json"], "allowed": false },
     { "window": "main", "args": ["carry", "claude/work/s-1", "--json"], "allowed": true },
     { "window": "main", "args": ["carry", "claude/work/s-1", "--prepare", "--kind", "note", "--json"], "allowed": true },
     { "window": "main", "args": ["carry", "claude/work/s-1", "--prepare", "--kind", "summary", "--json"], "allowed": false },

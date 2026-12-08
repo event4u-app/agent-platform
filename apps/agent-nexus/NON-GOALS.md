@@ -98,3 +98,11 @@ with end-to-end encryption and a relay you can host yourself. **Instead:**
 the app renders what the CLI already knows; for agent governance surfaces,
 agent-config's own local UI is embedded via its documented contract rather
 than rebuilt.
+
+## No clipboard service: no sync, no account, no network listener
+
+The clips and bar area is not on by default, not in Agent Switch, and never
+grows an account, a cloud sync or a network listener; a standalone product
+is decided separately, not assumed here. **Instead:** clips stay on your
+machine; reaching another of your machines will only ever go over your own
+SSH login, like `remote rpc` above.

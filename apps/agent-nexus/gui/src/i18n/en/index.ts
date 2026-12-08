@@ -21,6 +21,7 @@ import { order } from "./order.js";
 import { needs } from "./needs.js";
 import { files } from "./files.js";
 import { projects } from "./projects.js";
+import { clips } from "./clips.js";
 import { changes } from "./changes.js";
 import { clearctx } from "./clearctx.js";
 import { conversation } from "./conversation.js";
@@ -49,6 +50,7 @@ export const en = {
   ...needs,
   ...files,
   ...projects,
+  ...clips,
   ...changes,
   ...clearctx,
   ...conversation,
