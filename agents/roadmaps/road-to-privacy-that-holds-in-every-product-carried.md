@@ -22,7 +22,7 @@ status: open
       Deferred by its own condition: AC's 6.2 has not happened;
       `check-stores` names AC as outside.
 
-- [ ] **1.6 Clip store row (Nexus).** Declare the clip store of
+- [x] **1.6 Clip store row (Nexus).** Declare the clip store of
       `apps/agent-nexus/agents/roadmaps/road-to-one-bar-for-launch-copy-drop-and-shot.md`
       (clips database, blobs, Drop contents, OCR text, marks) with class
       `personal`, owner `user`, home under the user's home, delete path, guard
@@ -31,6 +31,13 @@ status: open
       Deferred: the clip store does not exist in `NX:src` yet; trigger: the
       clip roadmap's store lands (`check-stores` refuses its writer until the
       row exists).
+      done (2026-12-08): the store landed and `NX:store-manifest.json` carries
+      the rows `clips`, `clips-db`, `clips-blobs`, `clips-settings` (personal,
+      user, home, delete path `agent-nexus clip purge` / `uninstall --force`,
+      guard). `tests/check-stores.test.mjs` "a planted clip-store path under a
+      tracked folder fails the check" re-roots each real row to the repository:
+      `tracked-private`, and passes once ignored; red with the tracked-path
+      check neutralised.
 
 - [ ] **1.7 Stores that arrive with Nexus Voice and the MCP tiers.** Register:
       the voice model directory (no user data); the opt-in diagnostic
@@ -76,7 +83,7 @@ status: open
       there, or AC's 6.2 brings AC into this repository. Add to its list: the
       stderr tail of `ui:serve` that both apps show on a failed start.
 
-- [ ] **2.8 Clip writers through the guard.** The clip ingest, OCR text of
+- [x] **2.8 Clip writers through the guard.** The clip ingest, OCR text of
       image clips and every send (host, model, agent) pass the guard; a hit is
       held in memory, never written, never sent. The interim pattern guard of
       the clip roadmap (seeded from `NX:gui/src/redact.ts:9-14`) is replaced
@@ -84,6 +91,29 @@ status: open
       verify: the shared fixture corpus copied from a password manager leaves
       no byte in the clip store; guard removed → ingest refused.
       Deferred: the clip roadmap is not built; trigger: its ingest lands.
+      done (2026-12-08): ingest (`clip add`, MCP `clip_add`, marks) runs
+      `guardWrite("nexus.clips")` fail-closed (`NX:src/clips/store.ts`
+      `requireGuard`); `NX:tests/clips-guard.test.ts` proves the shared
+      `found/` corpus and a password-manager copy leave no byte on disk, and
+      "the guard fails closed: missing or throwing, every add is refused".
+      Fixed here, test first: collection names were stored unguarded ("a
+      credential as a collection name is refused…", "a missing guard refuses a
+      collection name too"), and so were aliases ("a credential as an alias is
+      refused…", "a missing guard refuses an alias too"); a text clip is also
+      checked with control characters removed, so a token split by ESC is
+      refused at add ("a credential split by a control character is refused at
+      add…"). The one send, `clip paste --into` (host), now checks again on the
+      way out, on exactly the text the terminal gets (`pasteText`, shared with
+      `NX:src/host/lease.ts`; `ClipStore.checkOutgoing`), so a clip kept before
+      a pattern update is not sent (`NX:tests/clips-cli.test.ts` "paste: a kept
+      clip the guard refuses now…", red with the check removed; "paste: a
+      credential split by ESC is checked as the terminal would get it…"). No
+      model or agent send of clip text exists (the MCP clips group is
+      `clip_add` only); no OCR exists yet; clips never used the interim
+      `redact.ts` pattern guard. A future OCR text or send goes through
+      `checkTexts` / `checkOutgoing` the same way. `clip get`, `stack next` and
+      `transform` print to the caller's stdout unchecked again: that belongs
+      to the open "may agents read clips" question, not to this step.
 
 ## Phase 3 — Shared stores
 

@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { answerRun } from "../src/commands/crowd.js";
 import { addRun, claimHost, evidenceDir, findRun, processStart, readCrowd, setOff, updateRun, type CrowdRun } from "../src/crowd-runs.js";
 import { awaitStart, crowdOff, crowdSupported, groupAlive, maySignal, reapLost, stopRun, superviseRun, type RunnerCommand } from "../src/crowd-supervise.js";
+import { NO_FACTS } from "../src/start-mode.js";
 import { setGuardForTests } from "../src/store-guard.js";
 import { guardWrite } from "../src/vendor/secret-guard/index.js";
 
@@ -415,6 +416,8 @@ test("F1-17: the start path end to end, with a fixture runner given to answerRun
       file,
       confirmDir,
       runnerCheck: () => null,
+      // The app's own call: off a terminal, no agent above it (this suite may itself run below one).
+      answererFacts: () => ({ tty: false, env: {}, host: NO_FACTS }),
       launch: (run: CrowdRun) => {
         supervised = superviseRun(run.id, runner, { file, graceMs: GRACE, pollMs: 25 });
       },

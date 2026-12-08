@@ -17,7 +17,7 @@ import { withFileLockSync } from "../locks.js";
 import { ROOT } from "../profiles.js";
 
 export type Tier = 0 | 1 | 2 | 3;
-export const GROUPS = ["link", "sessions", "catalog", "act", "clips"] as const;
+export const GROUPS = ["link", "sessions", "catalog", "act", "clips", "shot"] as const;
 export type Group = (typeof GROUPS)[number];
 
 export interface Door {
@@ -53,6 +53,7 @@ export function parseDoor(flags: Record<string, string | boolean | undefined>): 
     // tools/list stays inside its per-server byte budget (docs/contracts/mcp.md § Budgets): link,act is the widest door with act.
     if (groups.includes("act") && groups.length > 2) throw new Error("--groups: act is served beside at most one other group, so the tool list stays inside its budget (docs/contracts/mcp.md § Budgets); register a second server for the rest");
     if (groups.includes("clips") && groups.length > 3) throw new Error("--groups: clips is served beside at most two other groups, so the tool list stays inside its budget (docs/contracts/mcp.md § Budgets); register a second server for the rest");
+    if (groups.includes("shot") && groups.length > 3) throw new Error("--groups: shot is served beside at most two other groups, so the tool list stays inside its budget (docs/contracts/mcp.md § Budgets); register a second server for the rest");
   }
   let scope: string | null = null;
   if (flags.scope !== undefined) {
@@ -64,8 +65,14 @@ export function parseDoor(flags: Record<string, string | boolean | undefined>): 
       throw new Error(`--scope: ${flags.scope} is not a folder`);
     }
   }
-  return { tier, groups, readOnly: flags["read-only"] === true, scope };
+  const door: Door = { tier, groups, readOnly: flags["read-only"] === true, scope };
+  resolved.add(door);
+  return door;
 }
+
+/** Doors whose scope parseDoor already resolved: the handler takes them as they are, so the scope is resolved exactly once. */
+const resolved = new WeakSet<Door>();
+export const scopeResolved = (door: Door): boolean => door.scope === null || resolved.has(door);
 
 /** The highest tier a call may reach now: the door's tier, 0 when read-only, and the cap. */
 export function effectiveTier(door: Door, cap: Tier | null): Tier {
@@ -106,13 +113,16 @@ export function canonical(p: string): string {
 
 /**
  * Whether `cwd` lies inside `scope`; without a scope everything does, without a
- * folder nothing scoped does. Both sides are compared by their real paths, never
- * by name first, so a folder that is inside by name but links out is outside.
+ * folder nothing scoped does. `scope` is taken as given — resolved once when it
+ * was registered (parseDoor, createMcpHandler, ownFolder) and never again, so a
+ * scope folder swapped for a link later does not move it. `cwd` is compared by
+ * its real path, never by name first, so a folder that is inside by name but
+ * links out is outside.
  */
 export function inScope(scope: string | null, cwd: string | null): boolean {
   if (scope === null) return true;
   if (!cwd) return false;
-  return inside(canonical(scope), canonical(cwd));
+  return inside(scope, canonical(cwd));
 }
 
 export const mcpSettingsFile = (root: string = ROOT): string => path.join(root, "mcp.json");

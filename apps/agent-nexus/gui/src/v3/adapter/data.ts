@@ -136,7 +136,8 @@ export function doneToday(history: readonly HistoryRow[], now: number): DoneItem
     })
     .sort((a, b) => b.doneAt.localeCompare(a.doneAt))
     .filter((h) => !seen.has(h.id) && !!seen.add(h.id))
-    .map(({ id, who, what, doneAt, session }) => ({ id, who, what, doneAt, ...(session ? { session } : {}) }));
+    // A screenshot ask keeps its kind: the window words it in its own language, not the CLI's English (review L10).
+    .map(({ id, kind, who, what, doneAt, session }) => ({ id, who, what, doneAt, ...(kind === "shot" ? { kind } : {}), ...(session ? { session } : {}) }));
 }
 
 /** The window label the limits strip uses for a usage window key. */
@@ -420,8 +421,8 @@ export function conflictPrompt(pr: Pick<PrFacts, "number" | "url">): string {
 }
 
 /** Why a hosted Codex session's model and thinking stay as they started: `host respawn` restarts Claude only. */
-export const NO_TERMINAL_WHY = "This session started in the chat view; it has no terminal here";
-export const CODEX_RESPAWN_WHY ="Codex keeps the model and thinking it started with; start a new session to change them";
+export const noTerminalWhy = (): string => t("actions.noTerminalWhy");
+export const codexRespawnWhy = (): string => t("actions.respawnWhyCodex");
 
 /**
  * Whether "Focus terminal" can bring this session's terminal to the front: only a
@@ -850,10 +851,10 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
         // Only a tmux window can be joined from the user's terminal; a chat has none.
         attachable: hosted.has(key),
         // Started in the chat: there is no program in a terminal to switch to.
-        ...(env.chats?.has(key) && !hosted.has(key) ? { terminalWhy: NO_TERMINAL_WHY } : {}),
+        ...(env.chats?.has(key) && !hosted.has(key) ? { terminalWhy: noTerminalWhy() } : {}),
         ...externalWhere(r, key, hosted.has(key) || !!env.chats?.has(key), env),
         // In the chat too: its popover would offer no model, and thinking only says it was set at the start.
-        ...(r.provider === "codex" && (hosted.has(key) || !!env.chats?.has(key)) ? { respawnWhy: CODEX_RESPAWN_WHY } : {}),
+        ...(r.provider === "codex" && (hosted.has(key) || !!env.chats?.has(key)) ? { respawnWhy: codexRespawnWhy() } : {}),
         // v3.1: chat and terminal share one conversation for Claude and Codex.
         chatAvailable: r.provider === "claude" || r.provider === "codex",
         ...(r.trust ? { trust: r.trust } : {}),

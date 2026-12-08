@@ -16,7 +16,7 @@ function fake(over: Partial<LaunchDeps> = {}) {
   const deps: LaunchDeps = {
     ctx: { enabled: true, platform: "darwin", tmux: true, stdinTty: true, stdoutTty: true, insideHost: false },
     cwd: "/w/app",
-    env: { PATH: "/usr/bin:/opt/bin", PROJECT_TOKEN_NAME: "it's here", TMUX: "/tmp/tmux-1/default,1,0", TERM: "xterm-256color", CLAUDE_CONFIG_DIR: "/somewhere/else", PWD: "/w/app", "BAD-NAME": "x" },
+    env: { PATH: "/usr/bin:/opt/bin", PROJECT_TOKEN_NAME: "it's here", TMUX: "/tmp/tmux-1/default,1,0", TERM: "xterm-256color", CLAUDE_CONFIG_DIR: "/somewhere/else", AGENT_NEXUS_CHAT_SESSION: "claude/work/chat-1", PWD: "/w/app", "BAD-NAME": "x" },
     accountOfDir: (_p, dir) => (dir === "/as/claude/work/config" ? "work" : null),
     accountHolding: () => null,
     newestInFolder: () => null,
@@ -61,8 +61,8 @@ test("a hosted start: routed account, the shell's own environment, this terminal
   if (process.platform !== "win32") assert.equal(mode, "600");
   assert.match(script, /^export PATH='\/usr\/bin:\/opt\/bin'$/m);
   assert.match(script, /^export PROJECT_TOKEN_NAME='it'\\''s here'$/m);
-  // The host's own variables and the outer terminal's are not carried over.
-  for (const k of ["TMUX", "TERM", "CLAUDE_CONFIG_DIR", "PWD", "BAD-NAME", "AGENT_CONFIG_HOME"]) assert.doesNotMatch(script, new RegExp(`^export ${k}=`, "m"), k);
+  // The host's own variables and the outer terminal's are not carried over; nor a chat's session (started from inside a chat).
+  for (const k of ["TMUX", "TERM", "CLAUDE_CONFIG_DIR", "AGENT_NEXUS_CHAT_SESSION", "PWD", "BAD-NAME", "AGENT_CONFIG_HOME"]) assert.doesNotMatch(script, new RegExp(`^export ${k}=`, "m"), k);
   assert.equal(calls.attached.length, 1);
   assert.deepEqual(calls.ended, ["claude/work/new-id"]);
   assert.equal(calls.closed.length, 1);

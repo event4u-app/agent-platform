@@ -173,6 +173,26 @@ describe("a clear announces its successor (road-to-a-window-that-keeps-its-conve
     expect(api!.clearWaiting).toBe(false);
   });
 
+  it("the pending-clear note stays through a first send the bridge rejected, and goes when the successor's session arrives (3.6)", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "session", key: "claude/w/s1", model: "m", commands: [] });
+    f.emit({ bridge: "clear-waiting" });
+    await flush();
+    act(() => void api!.send("first", [{ path: "gone.png" }]));
+    await flush();
+    expect(api!.clearWaiting).toBe(true);
+    f.emit({ bridge: "error", message: "attachment gone.png vanished" });
+    await flush();
+    expect(api!.clearWaiting).toBe(true);
+    act(() => void api!.send("again"));
+    await flush();
+    f.emit({ bridge: "session", key: "claude/w/s2", model: "m", mode: "default", commands: [], clearedFrom: "claude/w/s1" });
+    await flush();
+    expect(api!.clearWaiting).toBe(false);
+  });
+
   it("bridgeLine reads clearedFrom and a well-formed carry; a malformed carry is dropped", () => {
     const b = bridgeLine(JSON.stringify({ bridge: "session", key: "k2", clearedFrom: "k1", carry: { kind: "note", pins: 1 } })).bridge!;
     expect(b.clearedFrom).toBe("k1");
@@ -210,7 +230,7 @@ describe("the next-prompt suggestion (prompt-suggestions)", () => {
     expect(api!.suggestion).toBeNull();
     f.emit({ bridge: "suggestion", text: "commit it" });
     await flush();
-    act(() => api!.send("something else"));
+    act(() => void api!.send("something else"));
     await flush();
     expect(api!.suggestion).toBeNull();
   });
@@ -242,7 +262,7 @@ describe("the next-prompt suggestion (prompt-suggestions)", () => {
     expect(api!.session?.key).toBe("claude/w/s1");
     expect(api!.cleared).toBeNull();
     // The next message the person sends takes the line away.
-    act(() => api!.send("hi"));
+    act(() => void api!.send("hi"));
     expect(api!.notice).toBeNull();
   });
 
@@ -349,5 +369,90 @@ describe("the live count (voice reads only what arrives live)", () => {
     expect(liveIndices(3, 2, 2)).toEqual([]);
     expect(liveIndices(1, 5, 0)).toEqual([0]);
     expect(liveIndices(0, 0, 0)).toEqual([]);
+  });
+});
+
+describe("deliver: how many images the chat showed for one send (review M4)", () => {
+  it("settles with the image count of the user message the bridge shows for it, 0 when it refused it or Stop dropped it from the queue", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    await flush();
+    const png = [{ image: { mediaType: "image/png", data: "iVBORw0KGgo=" } }];
+    let shown: number | null = null;
+    void api!.deliver!("a", png).then((n) => (shown = n));
+    await flush();
+    expect(f.sent).toEqual([{ cmd: "send", text: "a", attachments: png }]);
+    expect(shown).toBeNull();
+    act(() => f.emit({ event: { t: "message", id: "l1", role: "user", text: "a", images: 1 } }));
+    await flush();
+    expect(shown).toBe(1);
+
+    let refused: number | null = null;
+    void api!.deliver!("b", png).then((n) => (refused = n));
+    await flush();
+    act(() => f.emit({ bridge: "error", message: "the image is larger than 5 MB" }));
+    await flush();
+    expect(refused).toBe(0);
+
+    // A text send ahead of it is matched first: its message does not settle the picture's send.
+    api!.send("text first", []);
+    let queued: number | null = null;
+    void api!.deliver!("c", png).then((n) => (queued = n));
+    await flush();
+    act(() => f.emit({ event: { t: "message", id: "l2", role: "user", text: "text first", images: 0 } }));
+    act(() => f.emit({ bridge: "queued", count: 1 }));
+    await flush();
+    expect(queued).toBeNull();
+    act(() => api!.interrupt());
+    await flush();
+    expect(queued).toBe(0);
+  });
+
+  it("a bridge that ends settles every waiting send with 0", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    await flush();
+    let shown: number | null = null;
+    void api!.deliver!("a", [{ image: { mediaType: "image/png", data: "iVBORw0KGgo=" } }]).then((n) => (shown = n));
+    await flush();
+    act(() => f.emit({ bridge: "exit", code: 0 }));
+    await flush();
+    expect(shown).toBe(0);
+  });
+});
+
+describe("a clip put into the composer from outside (clips C7)", () => {
+  it("each draft line is queued for the composer with its own number and a one-line notice; nothing is sent", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    f.emit({ bridge: "draft", text: "from a clip", attachments: [] });
+    await flush();
+    expect(api!.drafts).toEqual([{ seq: 1, text: "from a clip", attachments: [] }]);
+    expect(api!.notice).toEqual({ text: "A clip was put into your message from outside this window; review it and press Send.", error: false });
+    f.emit({ bridge: "draft", text: "again", attachments: [] });
+    await flush();
+    expect(api!.drafts!.map((d) => d.seq)).toEqual([1, 2]);
+    expect(f.sent).toEqual([]);
+  });
+
+  it("two drafts in the same batch are both kept, in order, until the composer says it took them", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    await act(async () => {
+      f.emit({ bridge: "draft", text: "first", attachments: [] });
+      f.emit({ bridge: "draft", text: "second", attachments: [] });
+    });
+    expect(api!.drafts!.map((d) => d.text)).toEqual(["first", "second"]);
+    act(() => api!.takeDrafts!(api!.drafts![0]!.seq));
+    expect(api!.drafts!.map((d) => d.text)).toEqual(["second"]);
+    act(() => api!.takeDrafts!(api!.drafts![0]!.seq));
+    expect(api!.drafts).toEqual([]);
   });
 });

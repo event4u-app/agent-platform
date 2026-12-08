@@ -80,6 +80,12 @@ export function syncLanguageFromStore(): void {
 }
 
 /** Tests only: pin a language without touching storage. */
+/** Switch the live language without storing a preference: a surface that must render one language
+ *  (the design embed's English reference boards) uses this; the person's choice stays as it was. */
+export function pinLanguage(lang: Lang): void {
+  emit(lang);
+}
+
 export function setLangForTests(lang: Lang): void {
   emit(lang);
 }

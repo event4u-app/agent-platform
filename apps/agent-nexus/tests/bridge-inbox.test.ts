@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { bridgeApplier, drainInbox, INBOX_MAX_AGE_MS, inboxDir, readAck, submitAnswer, submitMessage, takeBack, waitAck, withdrawRequest, type BridgeSend } from "../src/bridge/inbox.js";
+import { bridgeApplier, clipBlobPath, drainInbox, dropAck, INBOX_MAX_AGE_MS, inboxDir, readAck, REQUEST_MAX_BYTES, submitAnswer, submitDraft, submitMessage, takeBack, waitAck, withdrawRequest, type BridgeSend, type DraftOut } from "../src/bridge/inbox.js";
 
 const root = () => fs.mkdtempSync(path.join(os.tmpdir(), "as-inbox-"));
 const KEY = "claude/work/s1";
@@ -232,4 +232,158 @@ test("takeBack: withdrawn when unclaimed, the bridge's ack when it raced the wit
   fs.renameSync(path.join(dir, `${n2}.json`), path.join(dir, `${n2}.taken`));
   setTimeout(() => fs.writeFileSync(path.join(dir, `${n2}.ack`), JSON.stringify({ status: "applied", reason: "denied" })), 30);
   assert.deepEqual(await takeBack(r, KEY, n2, 500, 10), { status: "applied", reason: "denied" });
+});
+
+// ---- a draft for the composer (clips C7, step 4.1) ----
+
+const SHA = "a".repeat(64);
+const blobOf = (r: string, c = "a") => path.join(r, "clips", "blobs", c.repeat(64));
+/** A stored clip blob of `r` (the bridge only takes one that is really there); its real path. */
+const storeBlob = (r: string, c = "a"): string => {
+  fs.mkdirSync(path.dirname(blobOf(r, c)), { recursive: true });
+  fs.writeFileSync(blobOf(r, c), "png");
+  return fs.realpathSync.native(blobOf(r, c));
+};
+/** The bridge's applier for drafts, with its own blob lookup, as `agent-nexus bridge` builds it. */
+const draftApplier = (r: string, drafts: DraftOut[], sent: BridgeSend[] = [], busy = false) => bridgeApplier(() => [], (c) => sent.push(c), () => busy, (d) => drafts.push(d), (sha) => clipBlobPath(r, sha));
+
+test("a draft goes to the composer only: never sent, not held back by a running turn; the request file is gone after the ack", () => {
+  const r = root();
+  const blob = storeBlob(r);
+  const sent: BridgeSend[] = [];
+  const drafts: DraftOut[] = [];
+  const n = submitDraft(r, KEY, { text: "line one\nline two", attachments: [{ sha256: SHA, name: "shot.png" }], source: "cli" });
+  const dir = inboxDir(r, KEY);
+  if (process.platform !== "win32") {
+    assert.equal(fs.statSync(dir).mode & 0o777, 0o700, "the inbox folder is the user's only");
+    assert.equal(fs.statSync(path.join(dir, `${n}.json`)).mode & 0o777, 0o600, "the request file is the user's only");
+  }
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, `${n}.json`), "utf8"), /blobs/, "the request carries the digest, never a path");
+  assert.equal(drainInbox(r, KEY, draftApplier(r, drafts, sent, true)), 1);
+  assert.deepEqual(sent, [], "no turn, no approval");
+  assert.deepEqual(drafts, [{ text: "line one\nline two", attachments: [{ path: blob, name: "shot.png" }] }]);
+  assert.deepEqual(readAck(r, KEY, n), { status: "applied", reason: "handed to the chat window, not sent" });
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => !f.endsWith(".ack")), [], "the request (and its claim) are removed");
+  dropAck(r, KEY, n);
+  assert.deepEqual(fs.readdirSync(dir), [], "the acknowledgement goes once read");
+});
+
+test("a draft still waiting after 120 s is reported expired and never put in", () => {
+  const r = root();
+  const drafts: DraftOut[] = [];
+  const n = submitDraft(r, KEY, { text: "late", source: "cli" }, new Date(Date.now() - INBOX_MAX_AGE_MS - 1_000));
+  drainInbox(r, KEY, draftApplier(r, drafts));
+  assert.deepEqual(drafts, []);
+  assert.equal(readAck(r, KEY, n)?.status, "expired");
+});
+
+test("submitDraft refuses before writing: empty, too long, a credential, an attachment that is not a clip blob", () => {
+  const r = root();
+  const dir = inboxDir(r, KEY);
+  assert.throws(() => submitDraft(r, KEY, { text: "  ", source: "cli" }), /nothing to put/);
+  assert.throws(() => submitDraft(r, KEY, { text: "x".repeat(64 * 1024 + 1), source: "cli" }), /too long/);
+  assert.throws(() => submitDraft(r, KEY, { text: "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----", source: "cli" }), (e: Error) => !e.message.includes("MIIEow"));
+  assert.throws(() => submitDraft(r, KEY, { text: "", attachments: [{ sha256: "A".repeat(64), name: "x.png" }], source: "cli" }), /not a clip/);
+  assert.throws(() => submitDraft(r, KEY, { text: "", attachments: [{ sha256: "../" + "a".repeat(61), name: "x.png" }], source: "cli" }), /not a clip/);
+  assert.throws(() => submitDraft(r, KEY, { text: "", attachments: [{ sha256: SHA, name: "x.png" }], source: "cli" }), /not a clip/, "no such blob in the store");
+  assert.equal(fs.existsSync(dir), false, "nothing was written");
+});
+
+test("a planted draft pointing outside the clip blobs, or with a non-string text, is invalid and never reaches the composer", () => {
+  const r = root();
+  const dir = inboxDir(r, KEY);
+  fs.mkdirSync(dir, { recursive: true });
+  const at = new Date().toISOString();
+  const outside = "56".repeat(16);
+  fs.writeFileSync(path.join(dir, `${outside}.json`), JSON.stringify({ kind: "draft", text: "", attachments: [{ path: "/etc/passwd", name: "p" }], source: "cli", at }));
+  const noText = "78".repeat(16);
+  fs.writeFileSync(path.join(dir, `${noText}.json`), JSON.stringify({ kind: "draft", text: 5, source: "cli", at }));
+  const drafts: DraftOut[] = [];
+  drainInbox(r, KEY, draftApplier(r, drafts));
+  assert.deepEqual(drafts, []);
+  assert.equal(readAck(r, KEY, outside)?.reason, "not a valid request");
+  assert.equal(readAck(r, KEY, noText)?.reason, "not a valid request");
+});
+
+test("a draft names its image by digest only: a planted path, even one that resolves into the blobs folder, is invalid", () => {
+  const r = root();
+  storeBlob(r);
+  fs.mkdirSync(path.join(r, "alias"));
+  const dir = inboxDir(r, KEY);
+  fs.mkdirSync(dir, { recursive: true });
+  const at = new Date().toISOString();
+  const lexical = "9a".repeat(16);
+  fs.writeFileSync(path.join(dir, `${lexical}.json`), JSON.stringify({ kind: "draft", text: "", attachments: [{ path: path.join(r, "alias", "..", "clips", "blobs", SHA), name: "p" }], source: "cli", at }));
+  const both = "9b".repeat(16);
+  fs.writeFileSync(path.join(dir, `${both}.json`), JSON.stringify({ kind: "draft", text: "", attachments: [{ sha256: SHA, path: "/etc/passwd", name: "p" }], source: "cli", at }));
+  const drafts: DraftOut[] = [];
+  drainInbox(r, KEY, draftApplier(r, drafts));
+  assert.equal(readAck(r, KEY, lexical)?.reason, "not a valid request");
+  assert.equal(drafts.length, 1, "the digest is used, the planted path ignored");
+  assert.deepEqual(drafts[0]!.attachments, [{ path: fs.realpathSync.native(blobOf(r)), name: "p" }]);
+});
+
+test("clipBlobPath: only a regular file reached without a link; a linked blob, a linked blobs folder or a folder is refused", (t) => {
+  const r = root();
+  const blob = storeBlob(r);
+  assert.equal(clipBlobPath(r, SHA), blob);
+  assert.equal(clipBlobPath(r, "A".repeat(64)), null);
+  assert.equal(clipBlobPath(r, "b".repeat(64)), null, "not in the store");
+  fs.mkdirSync(blobOf(r, "c"));
+  assert.equal(clipBlobPath(r, "c".repeat(64)), null, "a folder is not a blob");
+  const secret = path.join(r, "secret.png");
+  fs.writeFileSync(secret, "nope");
+  try {
+    fs.symlinkSync(secret, blobOf(r, "d"));
+  } catch {
+    return t.skip("no symlinks here");
+  }
+  assert.equal(clipBlobPath(r, "d".repeat(64)), null, "a link in the blobs folder is not a blob");
+  // The whole blobs folder swapped for a link (a junction on Windows) to somewhere else.
+  const r2 = root();
+  const elsewhere = path.join(r2, "elsewhere");
+  fs.mkdirSync(elsewhere);
+  fs.writeFileSync(path.join(elsewhere, SHA), "png");
+  fs.mkdirSync(path.join(r2, "clips"));
+  fs.symlinkSync(elsewhere, path.join(r2, "clips", "blobs"), "junction");
+  assert.equal(clipBlobPath(r2, SHA), null, "a linked blobs folder is not the store");
+});
+
+test("a draft whose blob is no longer a plain blob when the bridge decides is rejected, nothing put in", (t) => {
+  const r = root();
+  storeBlob(r);
+  const n = submitDraft(r, KEY, { text: "", attachments: [{ sha256: SHA, name: "shot.png" }], source: "cli" });
+  fs.rmSync(blobOf(r));
+  const secret = path.join(r, "secret.png");
+  fs.writeFileSync(secret, "nope");
+  try {
+    fs.symlinkSync(secret, blobOf(r));
+  } catch {
+    return t.skip("no symlinks here");
+  }
+  const drafts: DraftOut[] = [];
+  drainInbox(r, KEY, draftApplier(r, drafts));
+  assert.deepEqual(drafts, []);
+  assert.equal(readAck(r, KEY, n)?.status, "rejected");
+});
+
+test("a request file over the size cap is refused unread and removed, for every kind", () => {
+  const r = root();
+  const dir = inboxDir(r, KEY);
+  fs.mkdirSync(dir, { recursive: true });
+  const at = new Date().toISOString();
+  const big = "ab".repeat(16);
+  // An answer that would apply (its reason is cut to REASON_MAX) but whose file is over the cap.
+  fs.writeFileSync(path.join(dir, `${big}.json`), JSON.stringify({ kind: "answer", approvalId: "a1", decision: "deny", reason: "x".repeat(REQUEST_MAX_BYTES), source: "cli", at }));
+  const sent: BridgeSend[] = [];
+  drainInbox(r, KEY, bridgeApplier(() => ["a1"], (c) => sent.push(c)));
+  assert.deepEqual(sent, [], "never applied");
+  assert.equal(readAck(r, KEY, big)?.reason, "not a valid request");
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => !f.endsWith(".ack")), [], "the oversized file is gone");
+  // The cap leaves room for the largest real request: a message of MESSAGE_MAX characters that all need escaping.
+  const n = submitMessage(r, KEY, { text: "a" + "\x01".repeat(64 * 1024 - 1), source: "cli" });
+  const delivered: BridgeSend[] = [];
+  drainInbox(r, KEY, bridgeApplier(() => [], (c) => delivered.push(c), () => false));
+  assert.equal(readAck(r, KEY, n)?.status, "applied");
+  assert.equal(delivered.length, 1);
 });

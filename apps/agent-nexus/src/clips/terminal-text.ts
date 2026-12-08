@@ -9,3 +9,8 @@
 export function cleanForTerminal(text: string): string {
   return text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
 }
+
+/** Exactly the text `InputLeases.paste` sends: cleaned, final line feeds stripped. The outgoing guard checks this. */
+export function pasteText(text: string): string {
+  return cleanForTerminal(text).replace(/\n+$/, "");
+}

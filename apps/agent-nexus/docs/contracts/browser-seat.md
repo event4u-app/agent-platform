@@ -1,6 +1,6 @@
 # Browser seat contract
 
-Status: v2 (v1 + the agent seat). Sources: `agents/roadmaps/road-to-a-browser-that-opens-as-the-account.md` (v1),
+Status: v2 (v1 + the agent seat; the v1 Agent Browser discovery withdrawn, BQ7). Sources: `road-to-a-browser-that-opens-as-the-account` (v1, done; archived, and the archive is kept out of git — this contract is the tracked record of what it decided),
 `agents/roadmaps/road-to-a-browser-the-agent-enters-by-its-own-door.md` (v2, § Agent seat).
 Code: `src/browser-seat.ts` (record, reader, guards, planning),
 `src/agent-seat.ts` (agent seat record, reader, guards, planning),
@@ -89,31 +89,21 @@ shell line:
 A sign-in's `$BROWSER` is the same plan without the URL, wrapped in a script
 that appends `"$@"`.
 
-## Agent Browser seat kind — v1 contract (not built)
+## Agent Browser seat kind — reserved, discovery withdrawn
 
-**Nothing of Agent Browser is built.** The `agent-browser` kind is reserved in
-the record; a seat of that kind is refused on open ("cannot open it yet") and
-leaves a sign-in on today's behaviour. When Agent Browser exists, it plugs in
-through this interface and nothing else:
+**Nothing of Agent Browser is built, and nothing discovers it.** The
+`agent-browser` kind is reserved in the record; a seat of that kind is refused
+on open ("cannot open it yet", `agent-browser-unbuilt`), leaves a sign-in on
+today's behaviour, and the seat list names it "not supported yet". agent-nexus runs
+no binary called `agent-browser` from PATH.
 
-1. **Discovery** — one command, `agent-browser --json capabilities`, on PATH.
-   It prints `{ "contract": 1, "version": string, "profiles": true, "open": true }`.
-   A missing binary, a non-zero exit, unparsable output or `contract !== 1`
-   means "not installed"; agent-nexus lists no Agent Browser row then.
-2. **`profiles`** — `agent-browser --json profiles` prints
-   `[{ "id": string, "name": string, "email": string | null }]`: the profiles
-   the user made in Agent Browser. agent-nexus shows them; it never creates,
-   writes or deletes one.
-3. **`open(profile, url)`** — `agent-browser open --profile <id> <url>` opens
-   `url` in that profile's window and exits 0 once it is handed over. It
-   starts no automation agent-nexus can reach (constraint 2 holds for this
-   kind too).
-4. **Seat** — `{ kind: "agent-browser", browser: "agent-browser", profile: <id>, witness }`.
-   Linking is refused for an `id` that `profiles` does not list. The witness
-   rule is unchanged: written only by a sign-in the CLI completed through it.
-
-A change to any of these shapes is a new contract version (`contract: 2`);
-agent-nexus keeps reading v1.
+The v1 discovery interface this section used to describe (a `capabilities`,
+`profiles` and `open` command on PATH) is withdrawn: the name clashes with a
+third-party tool, so running it could start a foreign binary. Decided as BQ7
+option 1 by the council on 2026-12-08, recorded in
+`agents/roadmaps/road-to-a-browser-the-agent-enters-by-its-own-door.md` step
+0.1. A future discovery interface is a new contract version under a command
+name of its own; until then the kind stays refused.
 
 ## Agent seat (v2)
 

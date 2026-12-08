@@ -7,6 +7,7 @@ vi.mock("../cli-command.js", () => ({ Command: { create: vi.fn() } }));
 
 import allowlistRaw from "../../src-tauri/cli-allowlist.json?raw";
 import { Command } from "../cli-command.js";
+import { t } from "../i18n/index.js";
 import { MAIL_ADD_ARGS, addMailbox, mailAddLine, type MailAddEvent, type MailboxRow, type MailboxSpec } from "../ipc.js";
 import { EMPTY_IMAP, IMAP_PROVIDERS, LoginMailView, imapSpec, type LoginMailActions } from "./login-mail.js";
 
@@ -159,6 +160,6 @@ describe("imapSpec", () => {
     expect(imapSpec({ ...EMPTY_IMAP, provider: "other", user: "u", password: "p" })).toBeNull();
     expect(imapSpec({ ...EMPTY_IMAP, provider: "other", user: "u", password: "p", host: "imap.x.de", port: "70000" })).toBeNull();
     expect(imapSpec({ ...EMPTY_IMAP, provider: "other", user: "u", password: "p", host: "imap.x.de", port: "143", tls: false })).toEqual({ kind: "imap", preset: null, host: "imap.x.de", port: 143, tls: false, user: "u", password: "p" });
-    expect(IMAP_PROVIDERS.every((p) => p.hint.length > 0)).toBe(true);
+    expect(IMAP_PROVIDERS.every((p) => t(p.hintKey).length > 0)).toBe(true);
   });
 });

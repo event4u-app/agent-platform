@@ -116,7 +116,7 @@ test("an approval answered from outside the chat: needs deny, then remote rpc ov
   const res = rpcRun([{ id: 1, method: "needs.list" }, { id: 2, method: "settings.set", params: { mode: "bypassPermissions" } }].map((x) => JSON.stringify(x)).join("\n") + "\n").stdout.trim().split("\n").map((l) => JSON.parse(l));
   assert.equal(res[0].ok, true);
   assert.deepEqual(res[1].error.code, "not_implemented");
-  assert.deepEqual(JSON.parse(run("remote", "--json").stdout), { remoteControlAccounts: [], ssh: true });
+  assert.deepEqual(JSON.parse(run("remote", "--json").stdout), { remoteControlAccounts: [], ssh: true, clips: false });
 });
 
 test("capabilities in the readouts (5.2): built-ins from their provider, an ACP agent from its initialize answer", gate, async () => {

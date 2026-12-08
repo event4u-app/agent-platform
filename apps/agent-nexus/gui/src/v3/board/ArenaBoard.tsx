@@ -11,9 +11,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Crown, Eye, EyeOff, FileText, Gavel, Loader2, Pencil, Swords, X } from "lucide-react";
 
 import { cn } from "../../lib/utils.js";
+import { t, tp, type TKey } from "../../i18n/index.js";
 import { duration } from "../kit.js";
 import { Markdown } from "../markdown/Markdown.js";
-import { arenaModel, arenaPace, changed, judgeOf, matchCard, matchPace, phaseLabel, type ArenaModel, type ArenaPace, type LineCard, type MatchCard, type Standing } from "./arena-model.js";
+import { arenaModel, arenaPace, changed, judgeOf, matchCard, matchPace, phaseLabel, reasonLabel, type ArenaModel, type ArenaPace, type LineCard, type MatchCard, type Standing } from "./arena-model.js";
 import { RUBRIC, total, type BracketMatch, type BracketView, type Criterion, type Verdict, type WorkflowAgent } from "./types.js";
 import "./board.css";
 
@@ -37,27 +38,28 @@ function useNow(on: boolean, everyMs = 1000): number {
   useEffect(() => {
     if (!on) return;
     setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), everyMs);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(timer);
   }, [on, everyMs]);
   return now;
 }
 
 type Selected = { kind: "line"; id: string } | { kind: "match"; id: string } | null;
 
-const STANDING: Record<Standing, { label: string; className: string }> = {
-  champion: { label: "Champion", className: "bg-ac-warn-tint text-ac-warn-text" },
-  fighting: { label: "In the ring", className: "bg-ac-brand-tint text-ac-brand-text" },
-  appealing: { label: "Appealing", className: "bg-ac-violet-tint text-ac-violet-text" },
-  writing: { label: "Writing", className: "bg-ac-info-tint text-ac-info-text" },
-  alive: { label: "In", className: "bg-ac-ok-tint text-ac-ok-text" },
-  pending: { label: "Waiting", className: "bg-ac-raise text-ac-muted" },
-  out: { label: "Out", className: "bg-ac-alert-tint text-ac-alert-text" },
-  duplicate: { label: "Duplicate", className: "bg-ac-raise text-ac-muted" },
-  "no-output": { label: "No output", className: "bg-ac-raise text-ac-muted" },
+const STANDING: Record<Standing, { className: string }> = {
+  champion: { className: "bg-ac-warn-tint text-ac-warn-text" },
+  fighting: { className: "bg-ac-brand-tint text-ac-brand-text" },
+  appealing: { className: "bg-ac-violet-tint text-ac-violet-text" },
+  writing: { className: "bg-ac-info-tint text-ac-info-text" },
+  alive: { className: "bg-ac-ok-tint text-ac-ok-text" },
+  pending: { className: "bg-ac-raise text-ac-muted" },
+  out: { className: "bg-ac-alert-tint text-ac-alert-text" },
+  duplicate: { className: "bg-ac-raise text-ac-muted" },
+  "no-output": { className: "bg-ac-raise text-ac-muted" },
 };
 
-const CRITERION_LABEL: Record<Criterion, string> = { correctness: "Correctness", requirements: "Requirements", robustness: "Robustness", clarity: "Clarity", efficiency: "Efficiency" };
+const standingLabel = (standing: Standing) => t(`arena.standing.${standing}` as TKey);
+const criterionLabel = (k: Criterion) => t(`arena.criterion.${k}` as TKey);
 
 export function ArenaBoard({ view, onAgent, readLine, agents, transcript, rename }: ArenaBoardProps) {
   const model = useMemo(() => arenaModel(view), [view]);
@@ -68,8 +70,8 @@ export function ArenaBoard({ view, onAgent, readLine, agents, transcript, rename
     prev.current = model;
     if (!c.knockedOut.size && !c.decided.size) return;
     setFx(c);
-    const t = setTimeout(() => setFx({ knockedOut: new Set(), decided: new Set() }), 2200);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setFx({ knockedOut: new Set(), decided: new Set() }), 2200);
+    return () => clearTimeout(timer);
   }, [model]);
   const [selected, setSelected] = useState<Selected>(null);
   const selectedMatch = selected?.kind === "match" ? view.matches.find((m) => m.id === selected.id) : undefined;
@@ -78,7 +80,7 @@ export function ArenaBoard({ view, onAgent, readLine, agents, transcript, rename
   // dark box in its lower part, never as a second column beside it. A match's judge opens there by itself.
   const [opened, setOpened] = useState<{ id: string; title: string } | null>(null);
   useEffect(() => setOpened(null), [selected?.kind, selected?.id]);
-  const box = opened ?? (liveJudge && selectedMatch ? { id: liveJudge, title: `Judge · ${selectedMatch.id}` } : null);
+  const box = opened ?? (liveJudge && selectedMatch ? { id: liveJudge, title: t("arena.judge.title", { id: selectedMatch.id }) } : null);
   const boxLive = !!box && (agents ?? []).some((a) => a.agentId === box.id && a.state === "running");
   const openAgent = transcript ? (id: string, title: string) => setOpened({ id, title }) : onAgent;
   const now = useNow(!!selectedMatch && view.phase !== "done");
@@ -93,15 +95,15 @@ export function ArenaBoard({ view, onAgent, readLine, agents, transcript, rename
       <div className="min-w-0 flex-1 overflow-y-auto px-5 pb-8 pt-4">
         <Header view={view} model={model} rename={rename} />
 
-        <section aria-label="The field" className="mt-5">
+        <section aria-label={t("arena.field.title")} className="mt-5">
           <div className="mb-2 flex items-center gap-2">
-            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ac-muted">The field</h3>
+            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ac-muted">{t("arena.field.title")}</h3>
             <span className="text-[11.5px] text-ac-soft">
-              {model.alive} in · {model.out} out
+              {t("arena.field.count", { alive: model.alive, out: model.out })}
             </span>
             <button type="button" onClick={() => setShowOut((v) => !v)} className="ml-auto inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-[11.5px] text-ac-soft hover:bg-ac-raise hover:text-ac-text" aria-pressed={!showOut}>
               {showOut ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-              {showOut ? "Hide the ones out" : `Show the ones out (${hidden})`}
+              {showOut ? t("arena.field.hide") : t("arena.field.show", { count: hidden })}
             </button>
           </div>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-2.5">
@@ -119,15 +121,15 @@ export function ArenaBoard({ view, onAgent, readLine, agents, transcript, rename
           </div>
         </section>
 
-        <section aria-label="Rounds" className="mt-7">
-          <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-ac-muted">Rounds</h3>
+        <section aria-label={t("arena.rounds.title")} className="mt-7">
+          <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-ac-muted">{t("arena.rounds.title")}</h3>
           {/* Room on every side: the ring around a picked match (a 1.5px shadow) is not cut by the scroll box. */}
           <div className="-mx-2 flex gap-3 overflow-x-auto px-2 pb-2 pt-0.5">
             {model.rounds.map((r) => (
               <div key={r.round} className="w-[232px] shrink-0">
                 <div className={cn("mb-2 flex items-center gap-1.5 text-[11.5px] font-medium", r.current ? "text-ac-brand-text" : "text-ac-soft")}>
                   {r.current && view.phase !== "done" && <span className="ab-pulse inline-block size-1.5 rounded-full bg-ac-brand" />}
-                  Round {r.round}
+                  {t("arena.rounds.round", { n: r.round })}
                   <span className="text-ac-muted">· {r.matches.filter((m) => m.state === "decided" || m.state === "bye").length}/{r.matches.length}</span>
                 </div>
                 <div className="flex flex-col gap-2">
@@ -145,13 +147,13 @@ export function ArenaBoard({ view, onAgent, readLine, agents, transcript, rename
                 </div>
               </div>
             ))}
-            {!model.rounds.length && <p className="text-[12px] text-ac-muted">No matches yet — the lines are still being written.</p>}
+            {!model.rounds.length && <p className="text-[12px] text-ac-muted">{t("arena.rounds.empty")}</p>}
           </div>
         </section>
 
         {!!view.log.length && (
-          <section aria-label="Log" className="mt-7">
-            <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-ac-muted">What happened</h3>
+          <section aria-label={t("arena.log.aria")} className="mt-7">
+            <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-ac-muted">{t("arena.log.title")}</h3>
             <ol className="overflow-hidden rounded-[10px] border border-ac-line bg-ac-panel">
               {[...view.log]
                 .reverse()
@@ -169,10 +171,10 @@ export function ArenaBoard({ view, onAgent, readLine, agents, transcript, rename
       {selected && (
         // A match with a judge, or any agent opened from the detail, makes the flyout wide (owner, 2026-11-26): the
         // facts on top, how far it is, and the agent's chat live in a dark box below — without leaving the board.
-        <aside className={cn("flex shrink-0 flex-col border-l border-ac-line bg-ac-panel", box ? "w-[46%] min-w-[420px] max-w-[760px]" : "w-[400px]")} aria-label="Detail">
+        <aside className={cn("flex shrink-0 flex-col border-l border-ac-line bg-ac-panel", box ? "w-[46%] min-w-[420px] max-w-[760px]" : "w-[400px]")} aria-label={t("arena.detail.aria")}>
           <div className="flex h-9 shrink-0 items-center gap-2 border-b border-ac-line px-3">
-            <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ac-text">{selected.kind === "line" ? `Line ${selected.id}` : `Match ${selected.id}`}</span>
-            <button type="button" aria-label="Close" onClick={() => setSelected(null)} className="inline-flex size-6 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
+            <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ac-text">{selected.kind === "line" ? t("arena.detail.line", { id: selected.id }) : t("arena.detail.match", { id: selected.id })}</span>
+            <button type="button" aria-label={t("arena.close")} onClick={() => setSelected(null)} className="inline-flex size-6 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
               <X className="size-3.5" />
             </button>
           </div>
@@ -185,14 +187,14 @@ export function ArenaBoard({ view, onAgent, readLine, agents, transcript, rename
             )}
           </div>
           {box && transcript && (
-            <section aria-label={`${box.title} · chat`} data-agent-box="" className="mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-ac-line bg-ac-bg">
+            <section aria-label={t("arena.chat.aria", { title: box.title })} data-agent-box="" className="mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-ac-line bg-ac-bg">
               <div className="flex h-8 shrink-0 items-center gap-1.5 border-b border-ac-line px-3 text-[11px] text-ac-muted">
                 <Gavel className="size-3.5" aria-hidden />
                 <span className="truncate font-medium text-ac-soft">{box.title}</span>
-                {boxLive && <span className="ab-pulse inline-block size-1.5 shrink-0 rounded-full bg-ac-brand" aria-label="live" />}
+                {boxLive && <span className="ab-pulse inline-block size-1.5 shrink-0 rounded-full bg-ac-brand" aria-label={t("arena.board.live")} />}
                 <span className="ml-auto shrink-0 font-ac-mono text-[10.5px]">{box.id}</span>
                 {opened && (
-                  <button type="button" aria-label="Close chat" onClick={() => setOpened(null)} className="inline-flex size-5 shrink-0 items-center justify-center rounded text-ac-muted hover:bg-ac-raise hover:text-ac-text">
+                  <button type="button" aria-label={t("arena.chat.close")} onClick={() => setOpened(null)} className="inline-flex size-5 shrink-0 items-center justify-center rounded text-ac-muted hover:bg-ac-raise hover:text-ac-text">
                     <X className="size-3" />
                   </button>
                 )}
@@ -220,7 +222,7 @@ function EditableText({ value, label, max, rename, className, children }: { valu
           {children ?? value}
         </span>
         {rename && (
-          <button type="button" aria-label={`Rename ${label}`} onClick={() => (setDraft(value), setError(null))} className="inline-flex size-5 shrink-0 items-center justify-center rounded text-ac-muted opacity-0 hover:bg-ac-raise hover:text-ac-text focus-visible:opacity-100 group-hover/edit:opacity-100">
+          <button type="button" aria-label={t("arena.rename.aria", { label })} onClick={() => (setDraft(value), setError(null))} className="inline-flex size-5 shrink-0 items-center justify-center rounded text-ac-muted opacity-0 hover:bg-ac-raise hover:text-ac-text focus-visible:opacity-100 group-hover/edit:opacity-100">
             <Pencil className="size-3" />
           </button>
         )}
@@ -246,7 +248,7 @@ function EditableText({ value, label, max, rename, className, children }: { valu
           if (e.key === "Escape") setDraft(null);
         }}
         onBlur={() => setDraft(null)}
-        placeholder="Empty: back to the task's title"
+        placeholder={t("arena.edit.placeholder")}
         className="h-7 w-full min-w-0 rounded-md border border-ac-line2 bg-ac-bg px-2 text-[13px] text-ac-text outline-none focus:border-ac-brand"
       />
       {error && <span className="text-[11px] text-ac-alert-text">{error}</span>}
@@ -264,19 +266,19 @@ function Header({ view, model, rename }: { view: BracketView; model: ArenaModel;
         </span>
         <div className="min-w-0 flex-1">
           <h2 className="flex min-w-0 text-[14px] font-semibold text-ac-text">
-            <EditableText value={name} label="arena name" max={120} rename={rename && ((t) => rename("name", t))} />
+            <EditableText value={name} label={t("arena.name.label")} max={120} rename={rename && ((text) => rename("name", text))} />
           </h2>
           {view.taskTitle && view.taskTitle !== name && <p className="truncate text-[11.5px] text-ac-muted" title={view.taskTitle}>{view.taskTitle}</p>}
           {view.champion && view.decision && (
             <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[12px] text-ac-soft">
-              <span className="shrink-0 font-medium text-ac-warn-text">Decided:</span>
-              <EditableText value={view.decision} label="decision" max={160} rename={rename && ((t) => rename("decision", t))} />
+              <span className="shrink-0 font-medium text-ac-warn-text">{t("arena.header.decided")}</span>
+              <EditableText value={view.decision} label={t("arena.decision.label")} max={160} rename={rename && ((text) => rename("decision", text))} />
               <span className="shrink-0 rounded-full bg-ac-warn-tint px-1.5 font-ac-mono text-[10.5px] text-ac-warn-text">{view.champion}</span>
             </p>
           )}
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-ac-soft">
             <span className="rounded-full bg-ac-raise px-2 py-0.5 font-ac-mono">{view.run}</span>
-            {view.tier && <span className="rounded-full bg-ac-raise px-2 py-0.5">tier {view.tier}</span>}
+            {view.tier && <span className="rounded-full bg-ac-raise px-2 py-0.5">{t("arena.header.tier", { tier: view.tier })}</span>}
             <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5", view.phase === "done" ? "bg-ac-warn-tint text-ac-warn-text" : "bg-ac-brand-tint text-ac-brand-text")}>
               {view.phase !== "done" && <span className="ab-pulse inline-block size-1.5 rounded-full bg-current" />}
               {phaseLabel(view)}
@@ -288,7 +290,7 @@ function Header({ view, model, rename }: { view: BracketView; model: ArenaModel;
             {model.alive}
             <span className="text-[13px] font-normal text-ac-muted"> / {model.total}</span>
           </div>
-          <div className="mt-1 text-[11px] text-ac-muted">still in</div>
+          <div className="mt-1 text-[11px] text-ac-muted">{t("arena.header.stillIn")}</div>
         </div>
       </div>
       {/* One segment per line, in the field's order: who is left at a glance. */}
@@ -310,7 +312,7 @@ function Header({ view, model, rename }: { view: BracketView; model: ArenaModel;
 function Cards({ n }: { n: number }) {
   if (!n) return null;
   return (
-    <span className="inline-flex items-center" title={`${n} appeal card${n === 1 ? "" : "s"} played`}>
+    <span className="inline-flex items-center" title={tp("arena.cards", n)}>
       {Array.from({ length: n }, (_, i) => (
         <span key={i} className="ab-card" />
       ))}
@@ -348,20 +350,19 @@ function LineToken({ card, knocked, dim, selected, onHover, onOpen }: { card: Li
         <span className="font-ac-mono text-[13px] font-semibold text-ac-text">{line.id}</span>
         <Cards n={line.cards} />
         {card.out ? (
-          <span className="ab-stamp ml-auto rounded px-1 text-[9px] font-bold uppercase">out · R{card.out.round}</span>
+          <span className="ab-stamp ml-auto rounded px-1 text-[9px] font-bold uppercase">{t("arena.out.stamp", { round: card.out.round })}</span>
         ) : (
-          <span className={cn("ml-auto rounded-full px-1.5 py-px text-[10px] font-medium", s.className)}>{s.label}</span>
+          <span className={cn("ml-auto rounded-full px-1.5 py-px text-[10px] font-medium", s.className)}>{standingLabel(standing)}</span>
         )}
       </div>
-      <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-ac-muted">{line.approach ?? (line.hasOutput ? "No approach named" : "No output yet")}</p>
+      <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-ac-muted">{line.approach ?? (line.hasOutput ? t("arena.line.noApproach") : t("arena.line.noOutput"))}</p>
       <div className="mt-auto pt-1.5">
         {card.out ? (
           <p className="truncate text-[10.5px] text-ac-alert-text">
-            lost to {card.out.by ?? "?"} · {card.out.reason}
-            {card.out.score ? ` · ${card.out.score}` : ""}
+            {card.out.score ? t("arena.out.lostToScore", { by: card.out.by ?? "?", reason: reasonLabel(card.out.reason), score: card.out.score }) : t("arena.out.lostTo", { by: card.out.by ?? "?", reason: reasonLabel(card.out.reason) })}
           </p>
         ) : card.copyOf ? (
-          <p className="truncate text-[10.5px] text-ac-muted">copy of {card.copyOf}</p>
+          <p className="truncate text-[10.5px] text-ac-muted">{t("arena.line.copyOf", { id: card.copyOf })}</p>
         ) : doing ? (
           <p className="truncate text-[10.5px] text-ac-soft">{doing}</p>
         ) : (
@@ -373,13 +374,15 @@ function LineToken({ card, knocked, dim, selected, onHover, onOpen }: { card: Li
   );
 }
 
+const resultWord = (won: boolean | null) => (won === null ? t("arena.record.open") : won ? t("arena.record.won") : t("arena.record.lost"));
+
 function Record({ card }: { card: LineCard }) {
-  if (!card.record.length) return <p className="text-[10.5px] text-ac-muted">no match yet</p>;
+  if (!card.record.length) return <p className="text-[10.5px] text-ac-muted">{t("arena.record.none")}</p>;
   return (
-    <div className="flex items-center gap-1" title={card.record.map((r) => `${r.match}: ${r.won === null ? "open" : r.won ? "won" : "lost"} vs ${r.vs ?? "bye"}`).join("\n")}>
+    <div className="flex items-center gap-1" title={card.record.map((r) => t("arena.record.entry", { match: r.match, result: resultWord(r.won), vs: r.vs ?? t("arena.bye") })).join("\n")}>
       {card.record.map((r) => (
         <span key={r.match} className={cn("inline-flex h-4 min-w-4 items-center justify-center rounded px-0.5 text-[9.5px] font-bold", r.won === null ? "bg-ac-raise text-ac-muted" : r.won ? "bg-ac-ok-tint text-ac-ok-text" : "bg-ac-alert-tint text-ac-alert-text")}>
-          {r.won === null ? "·" : r.won ? "W" : "L"}
+          {r.won === null ? "·" : r.won ? t("arena.record.w") : t("arena.record.l")}
         </span>
       ))}
       <span className="ml-1 text-[10.5px] tabular-nums text-ac-muted">
@@ -389,15 +392,17 @@ function Record({ card }: { card: LineCard }) {
   );
 }
 
-const STATE_CHIP: Record<MatchCard["state"], { label: string; className: string }> = {
-  waiting: { label: "Waiting", className: "bg-ac-raise text-ac-muted" },
-  judging: { label: "Judging", className: "bg-ac-brand-tint text-ac-brand-text" },
-  provisional: { label: "Provisional", className: "bg-ac-violet-tint text-ac-violet-text" },
-  decided: { label: "Decided", className: "bg-ac-ok-tint text-ac-ok-text" },
-  bye: { label: "Bye", className: "bg-ac-raise text-ac-muted" },
+const STATE_CHIP: Record<MatchCard["state"], { className: string }> = {
+  waiting: { className: "bg-ac-raise text-ac-muted" },
+  judging: { className: "bg-ac-brand-tint text-ac-brand-text" },
+  provisional: { className: "bg-ac-violet-tint text-ac-violet-text" },
+  decided: { className: "bg-ac-ok-tint text-ac-ok-text" },
+  bye: { className: "bg-ac-raise text-ac-muted" },
 };
 
-const APPEAL: Record<string, string> = { open: "appeal open", card: "card played", declined: "appeal declined", corrected: "corrected" };
+const APPEAL = ["open", "card", "declined", "corrected"];
+const appealLabel = (a: string) => (APPEAL.includes(a) ? t(`arena.appeal.${a}` as TKey) : a);
+const stateLabel = (state: MatchCard["state"]) => t(`arena.state.${state}` as TKey);
 
 function MatchTile({ card, flash, trace, selected, onHover, onOpen }: { card: MatchCard; flash: boolean; trace: string | null; selected: boolean; onHover: (id: string | null) => void; onOpen: () => void }) {
   const m = card.match;
@@ -422,9 +427,9 @@ function MatchTile({ card, flash, trace, selected, onHover, onOpen }: { card: Ma
         <span className="font-ac-mono text-[11px] text-ac-muted">{m.id}</span>
         <span className={cn("inline-flex items-center gap-1 rounded-full px-1.5 py-px text-[10px] font-medium", chip.className)}>
           {card.state === "judging" && <Loader2 className="size-2.5 animate-spin" />}
-          {chip.label}
+          {stateLabel(card.state)}
         </span>
-        {m.appeal && <span className="ml-auto truncate text-[10px] text-ac-violet-text">{APPEAL[m.appeal] ?? m.appeal}</span>}
+        {m.appeal && <span className="ml-auto truncate text-[10px] text-ac-violet-text">{appealLabel(m.appeal)}</span>}
       </div>
       <Side id={m.a} total={card.totals?.a} winner={card.winner} fatal={card.verdict?.fatal.a} onHover={onHover} />
       <Side id={m.b} total={card.totals?.b} winner={card.winner} fatal={card.verdict?.fatal.b} onHover={onHover} />
@@ -443,7 +448,7 @@ function MatchTile({ card, flash, trace, selected, onHover, onOpen }: { card: Ma
 }
 
 function Side({ id, total: points, winner, fatal, onHover }: { id: string | null; total?: number; winner: string | null; fatal?: string; onHover: (id: string | null) => void }) {
-  if (!id) return <div className="flex h-6 items-center text-[11px] italic text-ac-muted">bye</div>;
+  if (!id) return <div className="flex h-6 items-center text-[11px] italic text-ac-muted">{t("arena.bye")}</div>;
   const won = winner === id;
   const lost = !!winner && !won;
   return (
@@ -454,8 +459,8 @@ function Side({ id, total: points, winner, fatal, onHover }: { id: string | null
         {points !== undefined && <span className={cn("ab-bar absolute inset-y-0 left-0 rounded-full", won ? "bg-ac-ok" : "bg-ac-muted")} style={{ width: `${points}%` }} />}
       </span>
       <span className={cn("w-9 shrink-0 text-right text-[11px] tabular-nums", won ? "font-semibold text-ac-ok-text" : "text-ac-soft")}>{points ?? "–"}</span>
-      {fatal === "upheld" && <span className="rounded bg-ac-alert px-1 text-[9px] font-bold text-ac-on-color">FATAL</span>}
-      {fatal === "rebutted" && <span className="rounded border border-ac-line px-1 text-[9px] text-ac-muted line-through">FATAL</span>}
+      {fatal === "upheld" && <span className="rounded bg-ac-alert px-1 text-[9px] font-bold text-ac-on-color">{t("arena.fatal")}</span>}
+      {fatal === "rebutted" && <span className="rounded border border-ac-line px-1 text-[9px] text-ac-muted line-through">{t("arena.fatal")}</span>}
     </div>
   );
 }
@@ -477,21 +482,21 @@ function Rubric({ v, a, b }: { v: Verdict; a: string; b: string }) {
   return (
     <div className="overflow-hidden rounded-[10px] border border-ac-line">
       <div className="grid grid-cols-[1fr_auto_auto] items-center gap-x-2 border-b border-ac-line bg-ac-raise px-2.5 py-1.5 text-[10.5px] font-medium text-ac-muted">
-        <span>Criterion (weight)</span>
+        <span>{t("arena.rubric.criterion")}</span>
         <span className="w-[86px] font-ac-mono">{a}</span>
         <span className="w-[86px] font-ac-mono">{b}</span>
       </div>
       {(Object.keys(RUBRIC) as Criterion[]).map((k) => (
         <div key={k} className="grid grid-cols-[1fr_auto_auto] items-center gap-x-2 border-b border-ac-line px-2.5 py-1.5 last:border-b-0">
           <span className="text-[11.5px] text-ac-soft">
-            {CRITERION_LABEL[k]} <span className="text-ac-muted">({RUBRIC[k]})</span>
+            {criterionLabel(k)} <span className="text-ac-muted">({RUBRIC[k]})</span>
           </span>
           <Mini value={v.a[k]} better={v.a[k] > v.b[k]} />
           <Mini value={v.b[k]} better={v.b[k] > v.a[k]} />
         </div>
       ))}
       <div className="grid grid-cols-[1fr_auto_auto] items-center gap-x-2 bg-ac-raise px-2.5 py-1.5 text-[11.5px] font-semibold">
-        <span className="text-ac-text">Points</span>
+        <span className="text-ac-text">{t("arena.rubric.points")}</span>
         <span className="w-[86px] tabular-nums">{total(v.a)}</span>
         <span className="w-[86px] tabular-nums">{total(v.b)}</span>
       </div>
@@ -521,7 +526,7 @@ function AgentButton({ id, title, onAgent, children }: { id?: string; title: str
 
 function MatchDetail({ view, id, onLine, onAgent }: { view: BracketView; id: string; onLine: (id: string) => void; onAgent?: (agentId: string, title: string) => void }) {
   const m = view.matches.find((x) => x.id === id);
-  if (!m) return <p className="text-[12px] text-ac-muted">This match is gone from the bracket.</p>;
+  if (!m) return <p className="text-[12px] text-ac-muted">{t("arena.match.gone")}</p>;
   const c = matchCard(m);
   const judge = m.report?.agentId ?? m.provisional?.agentId ?? m.judging?.agentId;
   const critique = m.report?.critique ?? c.verdict?.critique;
@@ -532,26 +537,26 @@ function MatchDetail({ view, id, onLine, onAgent }: { view: BracketView; id: str
         {l}
       </button>
     ) : (
-      <span className="italic text-ac-muted">bye</span>
+      <span className="italic text-ac-muted">{t("arena.bye")}</span>
     );
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2 text-[13px]">
         {lineChip(m.a)}
-        <span className="text-ac-muted">vs</span>
+        <span className="text-ac-muted">{t("arena.match.vs")}</span>
         {lineChip(m.b)}
-        <span className={cn("ml-auto rounded-full px-1.5 py-px text-[10px] font-medium", STATE_CHIP[c.state].className)}>{STATE_CHIP[c.state].label}</span>
+        <span className={cn("ml-auto rounded-full px-1.5 py-px text-[10px] font-medium", STATE_CHIP[c.state].className)}>{stateLabel(c.state)}</span>
       </div>
-      {c.provisional && <p className="rounded-md bg-ac-violet-tint px-2 py-1.5 text-[11.5px] text-ac-violet-text">A judge returned this verdict; the bracket has not recorded it yet. The winner shown follows agent-config's rule.</p>}
-      {c.verdict && m.a && m.b ? <Rubric v={c.verdict} a={m.a} b={m.b} /> : <p className="text-[12px] text-ac-muted">{c.state === "judging" ? `Being judged${m.judging?.doing ? ` — ${m.judging.doing}` : ""}.` : "Not judged yet."}</p>}
+      {c.provisional && <p className="rounded-md bg-ac-violet-tint px-2 py-1.5 text-[11.5px] text-ac-violet-text">{t("arena.match.provisionalNote")}</p>}
+      {c.verdict && m.a && m.b ? <Rubric v={c.verdict} a={m.a} b={m.b} /> : <p className="text-[12px] text-ac-muted">{c.state === "judging" ? (m.judging?.doing ? t("arena.match.judgingNow", { doing: m.judging.doing }) : t("arena.match.judgingPlain")) : t("arena.match.notJudged")}</p>}
       <Facts
         rows={[
-          ...(c.winner ? ([["Winner", <span className="font-ac-mono font-semibold text-ac-ok-text">{c.winner}</span>]] as [string, ReactNode][]) : []),
-          ...(c.margin !== null ? ([["Margin", `${c.margin} points`]] as [string, ReactNode][]) : []),
-          ...(c.verdict ? ([["FATAL", `${m.a}: ${c.verdict.fatal.a} · ${m.b}: ${c.verdict.fatal.b}`], ["Judge's pick", c.verdict.pick === "a" ? m.a : m.b]] as [string, ReactNode][]) : []),
-          ...(c.verdict?.seat?.family ? ([["Seat", [c.verdict.seat.family, c.verdict.seat.billing].filter(Boolean).join(" · ")]] as [string, ReactNode][]) : []),
-          ...(m.appeal ? ([["Appeal", APPEAL[m.appeal] ?? m.appeal]] as [string, ReactNode][]) : []),
-          ...(m.jury?.outcome ? ([["Jury", `${m.jury.outcome}${m.jury.reason ? ` — ${m.jury.reason}` : ""}`]] as [string, ReactNode][]) : []),
+          ...(c.winner ? ([[t("arena.match.winner"), <span className="font-ac-mono font-semibold text-ac-ok-text">{c.winner}</span>]] as [string, ReactNode][]) : []),
+          ...(c.margin !== null ? ([[t("arena.match.margin"), tp("arena.match.points", c.margin)]] as [string, ReactNode][]) : []),
+          ...(c.verdict ? ([[t("arena.match.fatal"), `${m.a}: ${c.verdict.fatal.a} · ${m.b}: ${c.verdict.fatal.b}`], [t("arena.match.judgePick"), c.verdict.pick === "a" ? m.a : m.b]] as [string, ReactNode][]) : []),
+          ...(c.verdict?.seat?.family ? ([[t("arena.match.seat"), [c.verdict.seat.family, c.verdict.seat.billing].filter(Boolean).join(" · ")]] as [string, ReactNode][]) : []),
+          ...(m.appeal ? ([[t("arena.match.appeal"), appealLabel(m.appeal)]] as [string, ReactNode][]) : []),
+          ...(m.jury?.outcome ? ([[t("arena.match.jury"), `${m.jury.outcome}${m.jury.reason ? ` — ${m.jury.reason}` : ""}`]] as [string, ReactNode][]) : []),
         ]}
       />
       {!![...m.notes, ...(m.provisional?.notes ?? [])].length && (
@@ -574,20 +579,20 @@ function MatchDetail({ view, id, onLine, onAgent }: { view: BracketView; id: str
       )}
       {checks && (
         <div>
-          <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-ac-muted">Checks the judge ran</h4>
+          <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-ac-muted">{t("arena.match.checks")}</h4>
           <p className="whitespace-pre-wrap rounded-md bg-ac-raise px-2 py-1.5 font-ac-mono text-[10.5px] text-ac-soft">{checks}</p>
         </div>
       )}
       {critique && (
         <div>
-          <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-ac-muted">Critique</h4>
+          <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-ac-muted">{t("arena.match.critique")}</h4>
           <Markdown source={critique} className="text-[12px]" />
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        <AgentButton id={judge} title={`Judge · ${m.id}`} onAgent={onAgent}>
+        <AgentButton id={judge} title={t("arena.judge.title", { id: m.id })} onAgent={onAgent}>
           <Gavel className="size-3.5" />
-          Judge's transcript
+          {t("arena.match.judgeTranscript")}
         </AgentButton>
       </div>
     </div>
@@ -598,7 +603,7 @@ function LineDetail({ view, model, id, onMatch, onAgent, readLine }: { view: Bra
   const card = model.lines.find((l) => l.line.id === id);
   const [output, setOutput] = useState<{ text?: string; error?: string; loading?: boolean } | null>(null);
   useEffect(() => setOutput(null), [id]);
-  if (!card) return <p className="text-[12px] text-ac-muted">This line is gone from the bracket.</p>;
+  if (!card) return <p className="text-[12px] text-ac-muted">{t("arena.line.gone")}</p>;
   const { line } = card;
   const s = STANDING[card.standing];
   const load = () => {
@@ -614,21 +619,22 @@ function LineDetail({ view, model, id, onMatch, onAgent, readLine }: { view: Bra
       <div className="flex items-center gap-2">
         <span className="font-ac-mono text-[15px] font-semibold text-ac-text">{line.id}</span>
         <Cards n={line.cards} />
-        <span className={cn("ml-auto rounded-full px-1.5 py-px text-[10px] font-medium", s.className)}>{s.label}</span>
+        <span className={cn("ml-auto rounded-full px-1.5 py-px text-[10px] font-medium", s.className)}>{standingLabel(card.standing)}</span>
       </div>
       {line.approach && <p className="rounded-md bg-ac-raise px-2 py-1.5 text-[12px] text-ac-soft">{line.approach}</p>}
       {card.out && (
         <p className="rounded-md bg-ac-alert-tint px-2 py-1.5 text-[11.5px] text-ac-alert-text">
-          Out in round {card.out.round} ({card.out.match}): lost to {card.out.by ?? "?"} {card.out.reason}
-          {card.out.score ? `, ${card.out.score}` : ""}.
+          {card.out.score
+            ? t("arena.line.outInScore", { round: card.out.round, match: card.out.match, by: card.out.by ?? "?", reason: reasonLabel(card.out.reason), score: card.out.score })
+            : t("arena.line.outIn", { round: card.out.round, match: card.out.match, by: card.out.by ?? "?", reason: reasonLabel(card.out.reason) })}
         </p>
       )}
       <Facts
         rows={[
-          ["Record", `${card.wins} won · ${card.losses} lost`],
-          ["Appeal cards", String(line.cards)],
-          ...(line.lostTo.length ? ([["Lost to", line.lostTo.join(", ")]] as [string, ReactNode][]) : []),
-          ...(line.lineage !== line.id ? ([["Lineage", line.lineage]] as [string, ReactNode][]) : []),
+          [t("arena.line.record"), t("arena.line.recordValue", { wins: card.wins, losses: card.losses })],
+          [t("arena.line.cards"), String(line.cards)],
+          ...(line.lostTo.length ? ([[t("arena.line.lostTo"), line.lostTo.join(", ")]] as [string, ReactNode][]) : []),
+          ...(line.lineage !== line.id ? ([[t("arena.line.lineage"), line.lineage]] as [string, ReactNode][]) : []),
         ]}
       />
       {!!card.record.length && (
@@ -636,15 +642,15 @@ function LineDetail({ view, model, id, onMatch, onAgent, readLine }: { view: Bra
           {card.record.map((r) => (
             <button key={r.match} type="button" onClick={() => onMatch(r.match)} className="flex h-7 items-center gap-2 rounded-md px-2 text-left text-[11.5px] hover:bg-ac-raise">
               <span className="font-ac-mono text-ac-muted">{r.match}</span>
-              <span className={cn("rounded px-1 text-[10px] font-bold", r.won === null ? "bg-ac-raise text-ac-muted" : r.won ? "bg-ac-ok-tint text-ac-ok-text" : "bg-ac-alert-tint text-ac-alert-text")}>{r.won === null ? "open" : r.won ? "won" : "lost"}</span>
-              <span className="text-ac-soft">vs {r.vs ?? "bye"}</span>
+              <span className={cn("rounded px-1 text-[10px] font-bold", r.won === null ? "bg-ac-raise text-ac-muted" : r.won ? "bg-ac-ok-tint text-ac-ok-text" : "bg-ac-alert-tint text-ac-alert-text")}>{resultWord(r.won)}</span>
+              <span className="text-ac-soft">{t("arena.match.vs")} {r.vs ?? t("arena.bye")}</span>
             </button>
           ))}
         </div>
       )}
       {line.rationale && (
         <div>
-          <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-ac-muted">Its case</h4>
+          <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-ac-muted">{t("arena.line.case")}</h4>
           <Markdown source={line.rationale} className="text-[12px]" />
         </div>
       )}
@@ -652,17 +658,17 @@ function LineDetail({ view, model, id, onMatch, onAgent, readLine }: { view: Bra
         {line.hasOutput && readLine && (
           <button type="button" onClick={load} className="inline-flex h-7 items-center gap-1.5 rounded-md border border-ac-line px-2 text-[11.5px] text-ac-soft hover:bg-ac-raise hover:text-ac-text">
             <FileText className="size-3.5" />
-            Full output and diff
+            {t("arena.line.fullOutput")}
           </button>
         )}
-        <AgentButton id={line.writing?.agentId} title={`Writing · ${line.id}`} onAgent={onAgent}>
-          Writer's transcript
+        <AgentButton id={line.writing?.agentId} title={t("arena.line.writingTitle", { id: line.id })} onAgent={onAgent}>
+          {t("arena.line.writerTranscript")}
         </AgentButton>
-        <AgentButton id={line.appealing?.agentId} title={`Appeal · ${line.id}`} onAgent={onAgent}>
-          Appeal's transcript
+        <AgentButton id={line.appealing?.agentId} title={t("arena.line.appealTitle", { id: line.id })} onAgent={onAgent}>
+          {t("arena.line.appealTranscript")}
         </AgentButton>
       </div>
-      {output?.loading && <p className="text-[12px] text-ac-muted">Reading {view.dir}/lines/{line.id}.md…</p>}
+      {output?.loading && <p className="text-[12px] text-ac-muted">{t("arena.line.reading", { path: `${view.dir}/lines/${line.id}.md` })}</p>}
       {output?.error && <p className="text-[12px] text-ac-alert-text">{output.error}</p>}
       {output?.text && <Markdown source={output.text} className="text-[12px]" />}
     </div>
@@ -694,36 +700,35 @@ function MatchProgress({ match, pace, agents, nowMs }: { match: BracketMatch; pa
   const arenaRatio = total ? pace.decided / total : 1;
   const matchLine =
     card.state === "bye"
-      ? "Bye — no judge needed"
+      ? t("arena.progress.bye")
       : card.state === "waiting"
-        ? "Waiting for a judge"
+        ? t("arena.progress.waiting")
         : mp.running
-          ? [mp.elapsedMs !== null && `running ${duration(mp.elapsedMs)}`, mp.leftMs !== null ? (mp.leftMs > 0 ? `ca. ${duration(mp.leftMs)} left` : "taking longer than usual") : pace.typicalMs === null && "no judge done yet to go by"].filter(Boolean).join(" · ")
-          : [card.provisional ? "Verdict in, not recorded yet" : "Decided", mp.elapsedMs !== null && `judged in ${duration(mp.elapsedMs)}`].filter(Boolean).join(" · ");
+          ? [mp.elapsedMs !== null && t("arena.progress.running", { time: duration(mp.elapsedMs) }), mp.leftMs !== null ? (mp.leftMs > 0 ? t("arena.progress.left", { time: duration(mp.leftMs) }) : t("arena.progress.longer")) : pace.typicalMs === null && t("arena.progress.noPace")].filter(Boolean).join(" · ")
+          : [card.provisional ? t("arena.progress.verdictIn") : t("arena.progress.decided"), mp.elapsedMs !== null && t("arena.progress.judgedIn", { time: duration(mp.elapsedMs) })].filter(Boolean).join(" · ");
   return (
     <div data-match-progress="" className="flex shrink-0 flex-col gap-2.5 border-b border-ac-line px-3 py-2.5">
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2 text-[11px]">
-          <span className="font-medium text-ac-soft">This match</span>
+          <span className="font-medium text-ac-soft">{t("arena.progress.match")}</span>
           <span className="ml-auto truncate text-ac-muted">{matchLine}</span>
         </div>
-        <Bar label={`Match ${match.id}`} ratio={card.state === "bye" || card.state === "waiting" ? 0 : mp.ratio} tone={mp.running ? "brand" : "ok"} />
+        <Bar label={t("arena.progress.matchBar", { id: match.id })} ratio={card.state === "bye" || card.state === "waiting" ? 0 : mp.ratio} tone={mp.running ? "brand" : "ok"} />
         {mp.running && mp.doing && (
-          <span className="truncate font-ac-mono text-[10.5px] text-ac-soft" title={`Now: ${mp.doing}`}>
+          <span className="truncate font-ac-mono text-[10.5px] text-ac-soft" title={t("arena.progress.now", { doing: mp.doing })}>
             {mp.doing}
           </span>
         )}
       </div>
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2 text-[11px]">
-          <span className="font-medium text-ac-soft">Arena</span>
+          <span className="font-medium text-ac-soft">{t("arena.progress.arena")}</span>
           <span className="text-ac-muted">
-            {pace.decided} of {pace.left ? "at least " : ""}
-            {total} matches decided
+            {tp(pace.left ? "arena.progress.decidedOfAtLeast" : "arena.progress.decidedOf", total, { decided: pace.decided })}
           </span>
-          <span className="ml-auto text-ac-muted">{pace.left === 0 ? "done" : pace.etaMs !== null ? `ca. ${duration(pace.etaMs)} to go` : "time unknown until a judge is done"}</span>
+          <span className="ml-auto text-ac-muted">{pace.left === 0 ? t("arena.progress.done") : pace.etaMs !== null ? t("arena.progress.eta", { time: duration(pace.etaMs) }) : t("arena.progress.etaUnknown")}</span>
         </div>
-        <Bar label="Arena progress" ratio={arenaRatio} tone={pace.left === 0 ? "ok" : "brand"} />
+        <Bar label={t("arena.progress.arenaBar")} ratio={arenaRatio} tone={pace.left === 0 ? "ok" : "brand"} />
       </div>
     </div>
   );

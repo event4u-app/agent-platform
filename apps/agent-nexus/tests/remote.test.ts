@@ -4,12 +4,22 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { readRemote, remoteControlArgs, remoteControlName, rpc, RPC_METHODS, setRemoteControl, setSsh, type RpcDeps } from "../src/remote.js";
+import { liveRemote, readRemote, remoteControlArgs, remoteControlName, rpc, RPC_METHODS, setClips, setRemoteControl, setSsh, windowsBusy, type RpcDeps } from "../src/remote.js";
+
+test("windowsBusy: a lock deleted but not yet closed (EPERM) waits on Windows, and only there", () => {
+  for (const code of ["EPERM", "EACCES", "EBUSY"]) {
+    assert.equal(windowsBusy(Object.assign(new Error(code), { code }), "win32"), true, code);
+    assert.equal(windowsBusy(Object.assign(new Error(code), { code }), "darwin"), false, code);
+    assert.equal(windowsBusy(Object.assign(new Error(code), { code }), "linux"), false, code);
+  }
+  for (const code of ["EEXIST", "ENOENT", "EISDIR", undefined]) assert.equal(windowsBusy(Object.assign(new Error("x"), { code }), "win32"), false, String(code));
+  assert.equal(windowsBusy(undefined, "win32"), false);
+});
 
 const file = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "as-remote-")), "remote.json");
 
 test("everything is off until turned on", () => {
-  assert.deepEqual(readRemote(file()), { remoteControlAccounts: [], ssh: false });
+  assert.deepEqual(readRemote(file()), { remoteControlAccounts: [], ssh: false, clips: false });
 });
 
 test("R1: --remote-control only for Claude, per session or per account, never a permission mode", () => {
@@ -43,13 +53,13 @@ function deps(): RpcDeps & { calls: string[] } {
 
 test("rpc: off by default, and nothing answers while off", async () => {
   const d = deps();
-  const r = await rpc(JSON.stringify({ id: 1, method: "needs.list" }), d, { remoteControlAccounts: [], ssh: false });
+  const r = await rpc(JSON.stringify({ id: 1, method: "needs.list" }), d, { remoteControlAccounts: [], ssh: false, clips: false });
   assert.deepEqual(r, { id: 1, ok: false, error: { code: "off", message: "remote over SSH is off (agent-nexus remote ssh on)" } });
 });
 
 test("rpc: the method table is the whole surface; nothing escalates", async () => {
   const d = deps();
-  const on = { remoteControlAccounts: [], ssh: true };
+  const on = { remoteControlAccounts: [], ssh: true, clips: false };
   assert.deepEqual(Object.keys(RPC_METHODS).sort(), ["approval.allow_once", "approval.deny", "needs.list"]);
   for (const m of ["settings.set", "session.set_mode", "approval.allow_always", "agents.add", "pairing.create", "__proto__", "toString", "constructor"]) {
     const r = await rpc(JSON.stringify({ id: m, method: m, params: { mode: "bypassPermissions" } }), d, on);
@@ -61,7 +71,7 @@ test("rpc: the method table is the whole surface; nothing escalates", async () =
 
 test("rpc: approvals need valid ids and go through the bridge's own decision", async () => {
   const d = deps();
-  const on = { remoteControlAccounts: [], ssh: true };
+  const on = { remoteControlAccounts: [], ssh: true, clips: false };
   const bad = await rpc(JSON.stringify({ id: 2, method: "approval.allow_once", params: { session: "claude/work/../../x", approval: "a1" } }), d, on);
   assert.equal(!bad.ok && bad.error.code, "bad_request");
   const ok = await rpc(JSON.stringify({ id: 3, method: "approval.deny", params: { session: "acp/gemini/s-1", approval: "t9" } }), d, on);
@@ -76,4 +86,47 @@ test("setSsh round-trips", () => {
   const f = file();
   assert.equal(setSsh(true, f).ssh, true);
   assert.equal(readRemote(f).ssh, true);
+});
+
+test("two processes writing remote.json at once lose neither's change", async () => {
+  const { spawn } = await import("node:child_process");
+  const { pathToFileURL, fileURLToPath } = await import("node:url");
+  const mod = pathToFileURL(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src/remote.js")).href;
+  const f = file();
+  const run = (prefix: string) =>
+    new Promise<number | null>((resolve) => {
+      const code = `const m = await import(${JSON.stringify(mod)}); for (let i = 0; i < 60; i++) m.setRemoteControl(${JSON.stringify(prefix)} + i, true, ${JSON.stringify(f)});`;
+      const c = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "ignore", "inherit"] });
+      c.on("close", resolve);
+    });
+  const codes = await Promise.all([run("a"), run("b")]);
+  assert.deepEqual(codes, [0, 0]);
+  const got = readRemote(f).remoteControlAccounts;
+  assert.equal(got.length, 120, `lost ${120 - got.length} writes`);
+  assert.deepEqual(fs.readdirSync(path.dirname(f)).sort(), ["remote.json"], "no temp or lock file left");
+});
+
+test("remote clips off wins over a concurrent ssh toggle", async () => {
+  const { spawn } = await import("node:child_process");
+  const { pathToFileURL, fileURLToPath } = await import("node:url");
+  const mod = pathToFileURL(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src/remote.js")).href;
+  const f = file();
+  setClips(true, f);
+  const run = (code: string) =>
+    new Promise<number | null>((resolve) => {
+      const c = spawn(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(mod)}); ${code}`], { stdio: ["ignore", "ignore", "inherit"] });
+      c.on("close", resolve);
+    });
+  await Promise.all([run(`for (let i = 0; i < 200; i++) m.setSsh(i % 2 === 0, ${JSON.stringify(f)});`), run(`for (let i = 0; i < 20; i++) m.setClips(false, ${JSON.stringify(f)});`)]);
+  assert.equal(readRemote(f).clips, false);
+});
+
+test("liveRemote reads the file again on every access", () => {
+  const f = file();
+  const live = liveRemote(f);
+  assert.equal(live.clips, false);
+  setClips(true, f);
+  assert.equal(live.clips, true);
+  setClips(false, f);
+  assert.equal(live.clips, false);
 });

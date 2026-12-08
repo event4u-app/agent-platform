@@ -27,7 +27,7 @@ import { recordAcpCapabilities } from "../acp-capabilities.js";
 import { agentSearchPath } from "../agent-path.js";
 import { CLASS_LABEL, findAgent, type Agent } from "../agents.js";
 import { cleanStaging, MAX_ATTACHMENT_BYTES, sniffImage, stagingDir } from "../bridge/attachments.js";
-import { bridgeApplier, drainInbox } from "../bridge/inbox.js";
+import { bridgeApplier, clipBlobPath, drainInbox, type DraftOut } from "../bridge/inbox.js";
 import { clearPending, writePending, type PendingItem } from "../bridge/pending.js";
 import { liveSessions } from "../api.js";
 import { appendEvent, bridgeLineage, childrenOf, clearedRecord, eventFile, lastHookCwd, readEvents } from "../hooks.js";
@@ -40,7 +40,7 @@ import { restoreAfterChat } from "./view.js";
 import { hostedBrowserConfig } from "../agent-seat-session.js";
 import { configDir, die, readBinaryPath, readPromptSuggestions, requireProfile, ROOT } from "../profiles.js";
 import { provider as providerOf, type ProviderId } from "../providers.js";
-import { readSessionHeader } from "../sessions.js";
+import { codexSessionMeta, readSessionHeader } from "../sessions.js";
 import { findClaudeImage, fromClaudeText, readClaudeTranscript } from "../timeline/claude.js";
 import { readConfined, sessionFolder, subagentTranscript } from "../lineage.js";
 import { workflowAgentTranscript } from "../workflows.js";
@@ -84,7 +84,9 @@ export function findTarget(arg: string): Target | { error: string } {
   if (!s) return { error: `no Claude or Codex session ${arg}` };
   const [provider, account, sessionId] = s.key.split("/") as [ProviderId, string, string];
   const events = provider === "claude" ? readEvents(eventFile(ROOT, provider, account)) : [];
-  const cwd = lastHookCwd(events, sessionId) ?? readSessionHeader(s.files.transcript).cwd;
+  // A Codex rollout carries its folder in `session_meta.payload.cwd`; a Claude transcript on its lines.
+  const start = (provider === "codex" ? (codexSessionMeta(s.files.transcript)?.cwd ?? null) : null) ?? readSessionHeader(s.files.transcript).cwd;
+  const cwd = lastHookCwd(events, sessionId) ?? start;
   if (!cwd) return { error: `${s.key} names no folder` };
   return { key: s.key, provider, account, sessionId, cwd, transcript: s.files.transcript };
 }
@@ -546,8 +548,10 @@ async function cmdAcpBridge(arg: string | undefined, flags: Record<string, strin
   let send: (c: BridgeCommand) => void = () => {};
   let openNow: () => readonly string[] = () => [];
   let acpBusy: () => boolean = () => false;
+  // A clip pasted from outside goes into the window's composer, never as a turn (clips C7).
+  const toComposer = (d: DraftOut) => out({ bridge: "draft", text: d.text, attachments: d.attachments });
   // Answers and messages from outside the chat (CLI, SSH): the bridge decides, once (spec §13.5); messages between turns only.
-  const inbox = setInterval(() => parseAcpKey(key) && drainInbox(ROOT, key, bridgeApplier(openNow, (c) => send(c), () => acpBusy())), INBOX_POLL_MS);
+  const inbox = setInterval(() => parseAcpKey(key) && drainInbox(ROOT, key, bridgeApplier(openNow, (c) => send(c), () => acpBusy(), toComposer, (sha) => clipBlobPath(ROOT, sha))), INBOX_POLL_MS);
   const finished = new Promise<void>((res) => {
     const b = new AcpBridge({
       key,
@@ -791,7 +795,7 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
   // After a clear the old key's inbox is still read: a sender that knew the earlier part reaches the chat now.
   const inbox = setInterval(() => {
     if (!t.sessionId) return;
-    for (const k of place.drainKeys()) drainInbox(ROOT, k, bridgeApplier(openNow, (c) => send(c), () => busy()));
+    for (const k of place.drainKeys()) drainInbox(ROOT, k, bridgeApplier(openNow, (c) => send(c), () => busy(), (d) => out({ bridge: "draft", text: d.text, attachments: d.attachments }), (sha) => clipBlobPath(ROOT, sha)));
   }, INBOX_POLL_MS);
   let finished: Promise<void>;
   if (t.provider === "codex") {

@@ -23,6 +23,7 @@ import { dataUrl } from "./image-editor/image-source.js";
 import type { Attachment } from "./adapter/useBridge.js";
 
 import { cn } from "../lib/utils.js";
+import { imagesIn, shotSent } from "./shot-link.js";
 import * as ipc from "../ipc.js";
 import { t } from "../i18n/index.js";
 
@@ -148,7 +149,7 @@ function useConversationWiring(c: Conversation, b: BridgeState & BridgeActions, 
   };
 }
 
-export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title, brake = null, readImage = ipc.timelineImage, conversation = windowConversation }: { /** The window's conversation controller (tests pass their own). */ conversation?: Conversation; /** The protection brake on the session's account: a bar says so, and sending waits for another account. */ brake?: Brake | null; /** Reads one image of a history message from the transcript. */ readImage?: typeof ipc.timelineImage; /** The session's title, for the editor sub-view's "Back to …". */ title?: string; /** The stop key's label (keys.stopTurn). */ stopKbd?: string; b: BridgeState & BridgeActions; /** The chat's key before the agent names its own; says which agent asks. */ sessionKey?: string; findFiles?: (query: string) => Promise<string[]>; worktreeOf?: (agentId: string) => string | null }) {
+export function ChatView({ b, sessionKey, tab, findFiles, worktreeOf, stopKbd, title, brake = null, readImage = ipc.timelineImage, conversation = windowConversation }: { /** The window's conversation controller (tests pass their own). */ conversation?: Conversation; /** The chat tab this view shows: it stays when a new chat gets its agent's own key. The composer's draft (text, attachments) belongs to it; absent: the session key. */ tab?: string; /** The protection brake on the session's account: a bar says so, and sending waits for another account. */ brake?: Brake | null; /** Reads one image of a history message from the transcript. */ readImage?: typeof ipc.timelineImage; /** The session's title, for the editor sub-view's "Back to …". */ title?: string; /** The stop key's label (keys.stopTurn). */ stopKbd?: string; b: BridgeState & BridgeActions; /** The chat's key before the agent names its own; says which agent asks. */ sessionKey?: string; findFiles?: (query: string) => Promise<string[]>; worktreeOf?: (agentId: string) => string | null }) {
   const agent = (b.session?.key ?? sessionKey ?? "").startsWith("codex/") ? "Codex" : "Claude";
   const f = useMemo(() => fold(b.events), [b.events]);
   const running = b.status === "ready" && b.turnOpen;
@@ -177,8 +178,10 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
   const byRow = useRef(new Map<string, number>());
   const send = (text: string, attachments: Attachment[], shots: (string | null)[], input?: VoiceInput) => {
     if (shots.length) sent.current.push({ text, shots });
-    if (input) b.send(text, attachments, input);
-    else b.send(text, attachments);
+    // A message that may carry a picture waits for the bridge to say how many images the chat showed (review M4).
+    const done = b.deliver && imagesIn(attachments, true) ? b.deliver(text, attachments, input) : input ? b.send(text, attachments, input) : b.send(text, attachments);
+    // Answers a screenshot request this composer is linked to, once the image reached the chat (9.2).
+    shotSent([sessionKey, b.session?.key], attachments, done);
   };
   const imagesOf = (row: { id: string; text: string; images: number }) => {
     let i = byRow.current.get(row.id);
@@ -214,6 +217,9 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
   const historyKey = b.session?.key ?? null;
   const loadImage = useCallback((id: string, index: number, part?: string) => (historyKey ? historyImage(readImage, part ?? historyKey, id, index) : Promise.resolve(null)), [historyKey, readImage]);
   const openChip = (o: ImageOpen) => open({ src: o.src, name: o.name }, { apply: o.onApply, send: o.onSend });
+  // The view is reused for another chat: that composer starts empty, so the left one's chip hooks are dead (review H2).
+  const draft = tab ?? sessionKey ?? "";
+  useEffect(() => () => void chipHooks.current.delete(owner), [draft]); // eslint-disable-line react-hooks/exhaustive-deps
   // Sent through this render's bridge: only the editor of the session shown here is ever rendered, so this is
   // that session's. A chip's editor sends through its composer (which also takes the chip off) while that
   // composer is mounted; after a remount the chip is gone, and the edited copy is sent as a new image.
@@ -280,7 +286,9 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
       />
       </LinkScope>
       {brake && <BrakeBar sessionKey={b.session?.key ?? sessionKey ?? ""} brake={brake} />}
+      {/* One draft per chat: switching tabs never carries an attachment (or a screenshot answer) into another chat (review H2). */}
       <Composer
+        key={draft}
         running={running}
         queued={b.queued}
         mode={b.mode}
@@ -296,6 +304,8 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
         attachRef={attach}
         onOpenImage={openChip}
         onSlash={agent === "Claude" && chatKey ? (name) => runSlash(chatKey, name, handle) : undefined}
+        drafts={b.drafts}
+        onDraftsTaken={b.takeDrafts}
         sessionKey={sessionKey ?? null}
         insertRef={talk.insertRef}
         conversation={talk.control}

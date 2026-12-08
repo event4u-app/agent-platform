@@ -18,7 +18,7 @@ import { holdUpdates, isUpdateItem } from "../update-later.js";
 import type { Appearance } from "../themes/resolve.js";
 import type { SessionMenuItem, V3Action } from "../window.js";
 import type { MoveHow, NewSessionPlan, SheetMove } from "../dialogs.js";
-import { canFocus, ciPrompt, ciSession, CODEX_RESPAWN_WHY, conflictPrompt, menuFor, NEW_CHAT, nextStep, sessionKey, startChoice, waitsInTerminal } from "./data.js";
+import { canFocus, ciPrompt, ciSession, codexRespawnWhy, conflictPrompt, menuFor, NEW_CHAT, nextStep, sessionKey, startChoice, waitsInTerminal } from "./data.js";
 import { parsePr } from "./feeds.js";
 import { onWindows } from "../platform.js";
 import { PrConfirm, type PrConfirmState } from "./PrConfirm.js";
@@ -51,6 +51,8 @@ export interface DispatchIpc {
   needsAnswer(key: string, approvalId: string, decision: "allow" | "deny"): Promise<void>;
   /** `needs accept|decline <proposal> --json`: an MCP proposal decided (7.5); absent: proposals are not answered here. */
   needsDecide?(id: string, decision: "accept" | "decline"): Promise<ProposalReceipt>;
+  /** `needs shot <id> answered|dismiss --json`: a screenshot request closed (road-to-one-bar 9.2); absent: not closed here. */
+  needsShot?(id: string, op: "answered" | "dismiss"): Promise<void>;
   /** Resolves to the new session's key when the CLI names it. */
   hostStart(provider: ProviderId, cwd: string, profile?: string, choice?: StartChoice): Promise<string | null | void>;
   /** Starts a session in a new window of the user's terminal (`run … --new-window`). */
@@ -191,11 +193,20 @@ function prUrl(row: SessionRow | undefined): string | null {
   const pr = row ? (row.prs ?? []).map(parsePr).find((p) => p !== null) : null;
   return pr?.url || null;
 }
+/** The CLI's English reason a worktree was kept, said in the chosen language; one it does not know stays as given. Pure. */
+export function keptReason(reason: string): string {
+  if (reason === "it has changes") return t("actions.cleanup.why.changes");
+  const live = /^a live session works in it \((.*)\)$/s.exec(reason);
+  if (live) return t("actions.cleanup.why.live", { sessions: live[1] });
+  const git = /^git kept it: (.*)$/s.exec(reason);
+  if (git) return t("actions.cleanup.why.git", { reason: git[1] });
+  return reason;
+}
 /** Clean up's answer in one toast: how many went, and each one kept with its reason. Pure. */
 export function cleanupToast(r: CleanupJson): { tone: "ok" | "info"; text: string } {
   const n = r.removed.length;
   const removed = n ? tp("actions.cleanup.removed", n) : t(r.skipped.length ? "actions.cleanup.removedNone" : "actions.cleanup.nothing");
-  const skipped = r.skipped.map((s) => t("actions.cleanup.skipped", { path: s.path, reason: s.reason }));
+  const skipped = r.skipped.map((s) => t("actions.cleanup.skipped", { path: s.path, reason: keptReason(s.reason) }));
   return { tone: r.skipped.length || !n ? "info" : "ok", text: [removed, ...skipped].join(" ") };
 }
 /** Runs Clean up and says what it did. */
@@ -437,7 +448,7 @@ const CONTINUE = "Continue where you left off.";
 /** Moves one session. A takeover from the user's own terminal needs a terminal
  *  of its own: it comes back as a run, so the caller opens them all together. */
 async function moveOne(key: string, target: string, how: MoveHow, deps: DispatchDeps, via?: "takeover"): Promise<TerminalRun | void> {
-  const [provider] = key.split("/");
+  const [provider, account] = key.split("/");
   if (how === "brief") return void deps.open(sessionSheet(key, deps));
   // A hosted Claude session switched now moves in its window and writes no
   // store (src/link/execute.ts `planMove`, DP2); after the turn stays the arm.
@@ -447,7 +458,8 @@ async function moveOne(key: string, target: string, how: MoveHow, deps: Dispatch
     // Claude: the session may still run in the user's own terminal; end it there
     // between turns so it can move (the CLI refuses mid-turn).
     const stop = provider === "claude" ? ["--stop-source"] : [];
-    return { title: t("actions.continueOn", { target }), args: ["takeover", id, "--to", target, "--provider", provider, ...stop, "--prompt", CONTINUE] };
+    // `--from` names the session's own account, as the service's executor does: the move takes exactly that copy.
+    return { title: t("actions.continueOn", { target }), args: ["takeover", id, "--to", target, "--provider", provider, "--from", account, ...stop, "--prompt", CONTINUE] };
   }
   const to = accountId(provider, target);
   if (how === "after-turn") return deps.act.armRebind?.(vmSessionId(key), to);
@@ -586,6 +598,16 @@ async function onDecide(n: NeedItem, decision: "accept" | "decline", deps: Dispa
   }
   deps.refresh();
 }
+/** A screenshot request closed by its id: dismissed by the person, or answered by the send from its composer. */
+async function onShot(id: string, op: "answered" | "dismiss", deps: DispatchDeps): Promise<void> {
+  if (!deps.ipc.needsShot) return;
+  try {
+    await deps.ipc.needsShot(id, op);
+  } catch (e) {
+    deps.toast({ tone: "alert", text: t("needs.shot.error", { reason: e instanceof Error ? e.message : String(e) }) });
+  }
+  deps.refresh();
+}
 function sessionMenu(key: string, item: SessionMenuItem, deps: DispatchDeps): Promise<void> | void {
   const row = deps.rows().get(key);
   switch (item) {
@@ -628,6 +650,8 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       return onAnswer(a.item, a.decision, deps);
     case "need-decide":
       return onDecide(a.item, a.decision, deps);
+    case "need-shot":
+      return onShot(a.id, a.op, deps);
     case "needs-later-all":
       holdUpdates(a.updates ?? []);
       return run(deps, t("actions.what.later"), Promise.all(deps.needs().filter((n) => !isUpdateItem(n.id)).map((n) => deps.ipc.needsLater(n.id))));
@@ -721,14 +745,14 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       const chat = deps.chatOf?.(a.key);
       if (chat) return chat.setModel(a.model);
       if (!deps.hosted(a.key)) return;
-      if (!a.key.startsWith("claude/")) return deps.toast({ tone: "info", text: CODEX_RESPAWN_WHY });
+      if (!a.key.startsWith("claude/")) return deps.toast({ tone: "info", text: codexRespawnWhy() });
       return respawnFor(deps, a.key, t("actions.what.modelChange"), { model: a.model }, t("actions.respawn.model", { model: cap(a.model) }));
     }
     case "set-thinking": {
       if (deps.chatOf?.(a.key)) return deps.toast({ tone: "info", text: t("actions.thinkingAtStart") });
       if (!deps.hosted(a.key)) return;
       // `host respawn` restarts Claude only; it refuses anything else.
-      if (!a.key.startsWith("claude/")) return deps.toast({ tone: "info", text: CODEX_RESPAWN_WHY });
+      if (!a.key.startsWith("claude/")) return deps.toast({ tone: "info", text: codexRespawnWhy() });
       return respawnFor(deps, a.key, t("actions.what.thinkingChange"), { effort: a.level }, t("actions.respawn.thinking", { level: cap(a.level) }));
     }
     case "blocker":

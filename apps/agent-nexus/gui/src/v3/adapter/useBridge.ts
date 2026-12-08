@@ -38,13 +38,33 @@ export interface BridgeState {
   cleared?: { from: string; key: string; carry?: CarryMark } | null;
   /** One line about a clear or compact the bridge did not do (refused, or the successor failed to start); the chat stays as it was. */
   notice?: { text: string; error: boolean } | null;
+  /** Clips put in from outside (`clip paste --into`, clips C7) the composer has not taken yet, oldest first: it appends each and says so (`takeDrafts`); none is ever sent from here. */
+  drafts?: Draft[];
   /** A clear started with nothing typed after it: the bridge waits for the first message (`clear-waiting`) until `session` or `clear-failed`. */
   clearWaiting?: boolean;
 }
 
+/** Text and clip images for the composer, numbered in arrival order. */
+export interface Draft {
+  seq: number;
+  text: string;
+  attachments: { path: string; name: string }[];
+}
+
+/** The `[{path, name}]` of a draft line; a malformed entry is dropped. Pure. */
+function draftAttachments(v: unknown): { path: string; name: string }[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((a) => (a && typeof a === "object" && typeof (a as { path?: unknown }).path === "string" && typeof (a as { name?: unknown }).name === "string" ? [{ path: (a as { path: string }).path, name: (a as { name: string }).name }] : []));
+}
+
 export interface BridgeActions {
   /** `input`: how the text reached the composer when it was not typed (a dictation); only mode and seen go to the bridge. */
-  send: (text: string, attachments?: Attachment[], input?: { mode: "voice"; seen: boolean }) => void;
+  /** Settles true once the message reached the chat, false when it did not (a stand-in chat may return nothing). */
+  send: (text: string, attachments?: Attachment[], input?: { mode: "voice"; seen: boolean }) => void | Promise<boolean>;
+  /** Sends like `send`, and settles with how many images the chat showed in that message once the bridge put it
+   *  through (sent or sent on from its queue): 0 when the bridge refused it, the write failed, Stop dropped it from
+   *  the queue, or the bridge ended. Absent on a stand-in chat. */
+  deliver?: (text: string, attachments: Attachment[], input?: { mode: "voice"; seen: boolean }) => Promise<number>;
   /** A raw bridge command line (`clear`, `compact`); never text sent to the agent. The hook always offers it; optional so a stand-in chat without one still types. */
   command?: (c: object) => void;
   /** Add to the running turn (Codex steering); the bridge queues it where the agent cannot. */
@@ -63,6 +83,8 @@ export interface BridgeActions {
   loadEarlier: () => Promise<void>;
   /** Every event of the conversation, reading what is not loaded. */
   allEvents: () => Promise<AsEvent[]>;
+  /** The composer put every draft up to `seq` into its text: they leave the queue, so a composer mounted later never puts them in again. */
+  takeDrafts?: (seq: number) => void;
 }
 
 /** An attachment the bridge turns into a content block or a staged `@file`. */
@@ -109,13 +131,13 @@ function carryMark(v: unknown): CarryMark | undefined {
   return { kind: c.kind, ...(typeof c.pins === "number" ? { pins: c.pins } : {}), ...(c.automatic === true ? { automatic: true } : {}) };
 }
 
-export function bridgeLine(line: string): { event?: AsEvent; bridge?: { kind: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: string[]; text?: string; clearedFrom?: string; carry?: CarryMark; reason?: string } } {
+export function bridgeLine(line: string): { event?: AsEvent; bridge?: { kind: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: string[]; text?: string; clearedFrom?: string; carry?: CarryMark; reason?: string; attachments?: { path: string; name: string }[] } } {
   try {
-    const o = JSON.parse(line) as { event?: AsEvent; bridge?: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: unknown; text?: unknown; clearedFrom?: unknown; carry?: unknown; reason?: unknown };
+    const o = JSON.parse(line) as { event?: AsEvent; bridge?: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: unknown; text?: unknown; clearedFrom?: unknown; carry?: unknown; reason?: unknown; attachments?: unknown };
     if (o.event) return { event: o.event };
     if (typeof o.bridge === "string") {
       const commands = Array.isArray(o.commands) ? o.commands.filter((c): c is string => typeof c === "string") : undefined;
-      return { bridge: { kind: o.bridge, message: o.message, count: o.count, mode: o.mode, key: o.key, model: o.model, commands, ...(typeof o.text === "string" ? { text: o.text } : {}), ...(typeof o.reason === "string" ? { reason: o.reason } : {}), ...(typeof o.clearedFrom === "string" ? { clearedFrom: o.clearedFrom } : {}), ...(carryMark(o.carry) ? { carry: carryMark(o.carry)! } : {}) } };
+      return { bridge: { kind: o.bridge, message: o.message, count: o.count, mode: o.mode, key: o.key, model: o.model, commands, ...(typeof o.text === "string" ? { text: o.text } : {}), ...(typeof o.reason === "string" ? { reason: o.reason } : {}), ...(typeof o.clearedFrom === "string" ? { clearedFrom: o.clearedFrom } : {}), ...(carryMark(o.carry) ? { carry: carryMark(o.carry)! } : {}), ...(o.bridge === "draft" ? { attachments: draftAttachments(o.attachments) } : {}) } };
     }
   } catch {
     /* the bridge only writes JSON; anything else is not ours */
@@ -143,19 +165,33 @@ export function withClearedNotice(events: readonly AsEvent[], key: string, carry
 }
 
 export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDeps): BridgeState & BridgeActions {
-  const [s, set] = useState<BridgeState>({ events: [], live: 0, status: "starting", error: null, queued: 0, mode: shownMode(spec?.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null, cleared: null, notice: null });
+  const [s, set] = useState<BridgeState>({ events: [], live: 0, status: "starting", error: null, queued: 0, mode: shownMode(spec?.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null, cleared: null, notice: null, drafts: [] });
+  const draftSeq = useRef(0);
   const proc = useRef<ipc.BridgeProcess | null>(null);
   const specKey = spec ? JSON.stringify(spec) : null;
+  /** Every message written to the bridge and not yet shown, oldest first: the bridge answers them in order, each
+   *  with the user message it shows (sent now or from its queue) or with an error line (refused). An error line
+   *  that answered another command settles the oldest with 0 too: wrong only towards "not shown". */
+  const waiting = useRef<((images: number) => void)[]>([]);
+  /** The bridge's last queue length: Stop drops that many of the newest waiting messages. */
+  const queuedNow = useRef(0);
+  const settle = (images: number) => waiting.current.shift()?.(images);
+  const settleAll = () => {
+    for (const w of waiting.current.splice(0)) w(0);
+  };
 
   useEffect(() => {
     if (!spec) return;
     let alive = true;
-    set({ events: [], live: 0, status: "starting", error: null, queued: 0, mode: shownMode(spec.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null, cleared: null, notice: null });
+    settleAll();
+    queuedNow.current = 0;
+    set({ events: [], live: 0, status: "starting", error: null, queued: 0, mode: shownMode(spec.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null, cleared: null, notice: null, drafts: [] });
     const onLine = (line: string) => {
       if (!alive) return;
       const r = bridgeLine(line);
       if (r.event) {
         const t = r.event.t;
+        if (r.event.t === "message" && r.event.role === "user") settle(r.event.images ?? 0);
         // Before `ready` a bridge only replays what already happened (Codex `thread/read`, ACP `session/load`):
         // shown, but never live, never a running turn, and its cards cannot be answered over this bridge.
         set((p) =>
@@ -165,8 +201,14 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
         );
       }
       else if (r.bridge?.kind === "ready") set((p) => ({ ...p, status: "ready", mode: asChatMode(r.bridge!.mode) ?? p.mode }));
+      // A clip from outside the window: into the composer, never sent from here; the notice says where it came from.
+      // Queued, never one slot: two drafts in the same batch both reach the composer.
+      else if (r.bridge?.kind === "draft") {
+        const draft: Draft = { seq: ++draftSeq.current, text: r.bridge.text ?? "", attachments: r.bridge.attachments ?? [] };
+        set((p) => ({ ...p, drafts: [...(p.drafts ?? []), draft], notice: { text: t("clips.draft.in"), error: false } }));
+      }
       else if (r.bridge?.kind === "suggestion") set((p) => ({ ...p, suggestion: r.bridge!.text?.trim() ? r.bridge!.text! : null }));
-      else if (r.bridge?.kind === "queued") set((p) => ({ ...p, queued: r.bridge!.count ?? 0 }));
+      else if (r.bridge?.kind === "queued") (queuedNow.current = r.bridge.count ?? 0), set((p) => ({ ...p, queued: r.bridge!.count ?? 0 }));
       // The agent says which mode it really runs in (`manual` is the chat's `default`).
       else if (r.bridge?.kind === "session" && r.bridge.key) set((p) => ({ ...p, mode: asChatMode(r.bridge!.mode) ?? p.mode, session: { key: r.bridge!.key!, model: r.bridge!.model ?? null, commands: r.bridge!.commands ?? [] }, clearWaiting: false, ...(r.bridge!.clearedFrom ? { notice: null, ...appended(p, withClearedNotice(p.events, r.bridge!.key!, r.bridge!.carry)), cleared: { from: r.bridge!.clearedFrom, key: r.bridge!.key!, ...(r.bridge!.carry ? { carry: r.bridge!.carry } : {}) } } : {}) }));
       // A refused or failed clear leaves the chat on its session; it only says so (AC4).
@@ -174,8 +216,8 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
       else if (r.bridge?.kind === "compact-refused") set((p) => ({ ...p, notice: { text: compactRefusalText(r.bridge!.reason ?? ""), error: false } }));
       else if (r.bridge?.kind === "clear-waiting") set((p) => ({ ...p, clearWaiting: true }));
       else if (r.bridge?.kind === "clear-failed") set((p) => ({ ...p, clearWaiting: false, notice: { text: t("clearctx.dialog.failed", { reason: r.bridge!.message ?? "" }), error: true } }));
-      else if (r.bridge?.kind === "error") set((p) => failed(p, r.bridge!.message ?? t("sessions.chat.bridgeError")));
-      else if (r.bridge?.kind === "exit") set((p) => ({ ...p, status: p.status === "error" ? "error" : "closed", turnOpen: false, clearWaiting: false }));
+      else if (r.bridge?.kind === "error") settle(0), set((p) => failed(p, r.bridge!.message ?? t("sessions.chat.bridgeError")));
+      else if (r.bridge?.kind === "exit") settleAll(), set((p) => ({ ...p, status: p.status === "error" ? "error" : "closed", turnOpen: false, clearWaiting: false }));
     };
     (async () => {
       // History first, so the live events continue it.
@@ -186,7 +228,7 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
       const child = await deps.open(spec, onLine, (code, stderr) => {
         // A bridge that failed (exit code) is in the debug log with why; a closed chat ends with 0.
         if (code !== 0) recordDebug({ kind: "bridge", what: "chat process ended", key: "key" in spec ? spec.key : undefined, ok: false, error: errorLine(stderr), detail: { code: code ?? "signal" } });
-        if (alive) set((p) => ({ ...p, status: p.status === "error" ? "error" : "closed", turnOpen: false, clearWaiting: false }));
+        if (alive) settleAll(), set((p) => ({ ...p, status: p.status === "error" ? "error" : "closed", turnOpen: false, clearWaiting: false }));
       });
       // Closed while it was starting: nobody would ever close this bridge, and it would hold the session.
       if (!alive) return void child.send({ cmd: "close" }).catch(() => {});
@@ -198,6 +240,7 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
     });
     return () => {
       alive = false;
+      settleAll();
       void proc.current?.send({ cmd: "close" }).catch(() => {});
       proc.current = null;
     };
@@ -205,25 +248,56 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [specKey, deps]);
 
-  const send = useCallback(
-    (c: object) =>
-      void proc.current?.send(c).catch((e: unknown) => {
-        const message = e instanceof Error ? e.message : String(e);
-        // What was sent stays out: only the command's name and why it did not reach the chat.
-        recordDebug({ kind: "bridge", what: `${String((c as { cmd?: unknown }).cmd ?? "command")} did not reach the chat`, ok: false, error: message });
-        set((p) => failed(p, message));
-      }),
+  /** One command to the bridge; settles true once it reached the chat, false (with the error shown) when it did not. */
+  const post = useCallback(
+    (c: object): Promise<boolean> =>
+      proc.current
+        ? proc.current.send(c).then(
+            () => true,
+            (e: unknown) => {
+              const message = e instanceof Error ? e.message : String(e);
+              // What was sent stays out: only the command's name and why it did not reach the chat.
+              recordDebug({ kind: "bridge", what: `${String((c as { cmd?: unknown }).cmd ?? "command")} did not reach the chat`, ok: false, error: message });
+              set((p) => failed(p, message));
+              return false;
+            },
+          )
+        : Promise.resolve(false),
     [],
   );
+  // Every action but a message is fire-and-forget: it returns nothing, so a caller never holds a promise by accident.
+  const send = useCallback((c: object): void => void post(c), [post]);
+  /** A message (or a steer, which the bridge shows as one): waits in line for the user message it becomes. */
+  const message = (c: object, shown: (images: number) => void = () => {}): Promise<boolean> => {
+    const w = (n: number) => shown(n);
+    waiting.current.push(w);
+    return post(c).then((ok) => {
+      if (!ok) {
+        const i = waiting.current.indexOf(w);
+        if (i >= 0) waiting.current.splice(i, 1);
+        shown(0);
+      }
+      return ok;
+    });
+  };
+  const sendCmd = (text: string, attachments?: Attachment[], input?: { mode: "voice"; seen: boolean }) => ({ cmd: "send", text, ...(attachments?.length ? { attachments } : {}), ...(input ? { input: { mode: input.mode, seen: input.seen } } : {}) });
+  // A send leaves a pending-clear note alone: a first send the bridge rejects keeps waiting; the successor's session clears it (3.6).
+  const fresh = () => set((p) => (p.suggestion || p.notice ? { ...p, suggestion: null, notice: null } : p));
   return {
     ...s,
     command: (c) => (set((p) => (p.notice ? { ...p, notice: null } : p)), send(c)),
-    send: (text, attachments, input) => (set((p) => (p.suggestion || p.notice || p.clearWaiting ? { ...p, suggestion: null, notice: null, clearWaiting: false } : p)), send({ cmd: "send", text, ...(attachments?.length ? { attachments } : {}), ...(input ? { input: { mode: input.mode, seen: input.seen } } : {}) })),
-    steer: (text) => send({ cmd: "steer", text }),
+    send: (text, attachments, input) => (fresh(), message(sendCmd(text, attachments, input))),
+    deliver: (text, attachments, input) => (fresh(), new Promise<number>((shown) => void message(sendCmd(text, attachments, input), shown))),
+    steer: (text) => void message({ cmd: "steer", text }),
     approve: (id, always) => send({ cmd: "approve", id, always }),
     deny: (id, message) => send({ cmd: "deny", id, ...(message ? { message } : {}) }),
     answer: (id, answers) => send({ cmd: "answer", id, answers }),
-    interrupt: () => send({ cmd: "interrupt" }),
+    // The bridge empties its queue: the newest waiting messages it held are never shown.
+    interrupt: () => {
+      for (const w of waiting.current.splice(Math.max(0, waiting.current.length - queuedNow.current))) w(0);
+      queuedNow.current = 0;
+      send({ cmd: "interrupt" });
+    },
     review: () => send({ cmd: "review", target: "uncommitted" }),
     setModel: (model) => send({ cmd: "set-model", model }),
     setMode: (mode) => (set((p) => ({ ...p, mode })), send({ cmd: "set-mode", mode })),
@@ -236,6 +310,7 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
       // Live events only ever append, so the history page goes in front of everything loaded.
       set((p) => (p.earlier?.from === at.from ? { ...p, events: [...h.events, ...p.events], earlier: h.from > 0 ? { from: h.from, prompts: h.earlierPrompts } : null, stale: new Set([...p.stale, ...cardIds(h.events)]) } : p));
     },
+    takeDrafts: (seq) => set((p) => (p.drafts?.some((d) => d.seq <= seq) ? { ...p, drafts: p.drafts.filter((d) => d.seq > seq) } : p)),
     allEvents: async () => {
       if (!spec || !("key" in spec) || !s.earlier) return s.events;
       const h = await deps.history(spec.key, s.earlier.from, true);

@@ -20,7 +20,7 @@ import type { IdentityColor, SessionState } from "../vm/types.js";
 import { Act, AccountMark, BatchBar, CheckBox, Chip, PageHeader, ago, checkedAgo, duration, type BatchActions } from "./kit.js";
 import { LeaseNote, LimitBar, isStale, leaseBorrower, leaseTitle, limitWord, staleNext, tightest, tone, type LimitAccount } from "./limits.js";
 import { WebButton } from "./web-seat.js";
-import { t } from "../i18n/index.js";
+import { t, tp } from "../i18n/index.js";
 
 export function PageBody({ eyebrow, title, sub, actions, children }: { eyebrow?: string; title?: string; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
@@ -502,23 +502,23 @@ export interface LibraryRow {
 
 const mb = (b: number) => `${(b / 1_048_576).toFixed(1)} MB`;
 
-function VaultCell({ v }: { v: LibraryRow["vault"] }) {
+export function VaultCell({ v }: { v: LibraryRow["vault"] }) {
   if (v.state === "saved")
     return (
       <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-ac-ok-text">
-        <Vault className="size-3.5" /> kept · {mb(v.bytes)}
+        <Vault className="size-3.5" /> {t("actions.vault.kept", { size: mb(v.bytes) })}
       </span>
     );
   if (v.state === "unavailable")
     return (
-      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-ac-alert-text" title="Pinned before the vault existed; Claude has deleted the transcript">
-        <CircleAlert className="size-3.5" /> transcript gone
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-ac-alert-text" title={t("actions.vault.goneTitle")}>
+        <CircleAlert className="size-3.5" /> {t("actions.vault.gone")}
       </span>
     );
-  if (v.cleanupInDays == null) return <span className="text-xs text-ac-muted">not kept</span>;
+  if (v.cleanupInDays == null) return <span className="text-xs text-ac-muted">{t("actions.vault.notKept")}</span>;
   return (
     <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap text-xs", v.cleanupInDays <= 7 ? "text-ac-warn-text" : "text-ac-muted")}>
-      <Clock className="size-3.5" /> Claude deletes it in {v.cleanupInDays} d
+      <Clock className="size-3.5" /> {tp("actions.vault.deletes", v.cleanupInDays)}
     </span>
   );
 }
@@ -555,10 +555,10 @@ export function LibraryPage({ rows, vaultBytes, autoKeep, nowMs, on }: { rows: L
         <div role="alert" className="mb-3 flex items-center gap-3 rounded-[10px] border border-ac-warn bg-ac-warn-tint px-3 py-2">
           <Clock className="size-4 shrink-0 text-ac-warn-text" />
           <span className="min-w-0 flex-1 text-xs text-ac-warn-text">
-            “{deadline.name}” will be deleted by Claude in {(deadline.vault as { cleanupInDays: number }).cleanupInDays} days.
+            {tp("actions.vault.deadline", (deadline.vault as { cleanupInDays: number }).cleanupInDays, { name: deadline.name })}
           </span>
           <Act kind="accent" onClick={() => on.pin(deadline.key, true)}>
-            <Pin /> Keep it
+            <Pin /> {t("actions.vault.keepIt")}
           </Act>
         </div>
       )}

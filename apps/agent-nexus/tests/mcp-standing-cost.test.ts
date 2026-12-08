@@ -138,7 +138,7 @@ test("every group, alone at tier 3, has a row and stays inside the Budgets", () 
 });
 
 test("every door mcp serve accepts stays inside the Budgets; each group counts against the tool maximum", () => {
-  // parseDoor decides which group sets are served together (act beside at most one other, clips beside at most two), so every set it accepts is measured.
+  // parseDoor decides which group sets are served together (act beside at most one other, clips and shot beside at most two), so every set it accepts is measured.
   const sets = Array.from({ length: (1 << GROUPS.length) - 1 }, (_, i) => GROUPS.filter((_, b) => (i + 1) & (1 << b)));
   let accepted = 0;
   for (const groups of sets) {
@@ -155,6 +155,7 @@ test("every door mcp serve accepts stays inside the Budgets; each group counts a
   assertRow("all-groups", measure({ tier: 3, groups: ["link", "sessions", "catalog"], readOnly: false, scope: null }));
   assertRow("link+act", measure({ tier: 3, groups: ["link", "act"], readOnly: false, scope: null }));
   assertRow("link+sessions+clips", measure({ tier: 3, groups: ["link", "sessions", "clips"], readOnly: false, scope: null }));
+  assertRow("link+sessions+shot", measure({ tier: 3, groups: ["link", "sessions", "shot"], readOnly: false, scope: null }));
 });
 
 test("the rows say what the figure is the cost of, and make no claim about the owner's hosts", () => {

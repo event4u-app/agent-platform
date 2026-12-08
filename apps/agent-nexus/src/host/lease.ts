@@ -12,7 +12,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { cleanForTerminal } from "../clips/terminal-text.js";
+import { pasteText } from "../clips/terminal-text.js";
 import { promptDraft } from "./prompt.js";
 import { parseTmuxVersion, type TmuxHost } from "./tmux-host.js";
 
@@ -282,7 +282,7 @@ export class InputLeases {
    * `emptyInput`, a missing input line, a draft, and a key pressed after the floor was taken refuse it too.
    */
   paste(host: TmuxHost, key: string, holder: Holder, text: string, opts: { emptyInput?: boolean } = {}): void {
-    const clean = cleanForTerminal(text).replace(/\n+$/, "");
+    const clean = pasteText(text);
     if (!clean) throw new TypeFailed(`nothing to paste into ${key}`);
     const { window, tmux, lastKey, seen } = this.takeFloor(host, key, holder);
     // A window's active pane can change between calls: every later call aims at this one pane.

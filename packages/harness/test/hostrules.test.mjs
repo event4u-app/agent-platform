@@ -15,7 +15,10 @@ import { DEFAULT_CONTEXT } from "./fixtures/corpus.mjs";
 
 const environment = JSON.parse(fs.readFileSync(fileURLToPath(new URL("./fixtures/environments.json", import.meta.url)), "utf8"));
 const clone = (v) => JSON.parse(JSON.stringify(v));
-const WELL_FORMED = /^(Bash|Edit|WebFetch)\([^()\n\r"'`\\]+\)$/;
+// A rule may carry the quotes, parentheses, backticks and backslash the generator places as a
+// profile's boundary (always next to a `*`); never one from a value (the hostile-value test).
+const WELL_FORMED_RAW = /^(Bash|Edit|WebFetch)\([^\n\r]+\)$/;
+const wellFormed = (r) => WELL_FORMED_RAW.test(r) && !/[()`\\]/.test(r.slice(r.indexOf("(") + 1, -1).replace(/\*[()`\\]|[)`]\*/g, ""));
 const isSuperset = (big, small) => small.every((r) => big.includes(r));
 
 test("no environment file: the reserved deny set, the built-in production tokens as ask, no allow", () => {
@@ -74,7 +77,9 @@ test("the fixture environment file: production hosts, contexts, profiles, names,
     "WebFetch(domain:db.acme.example)",
     "Bash(*gke_acme_eu1*)",
     "Bash(* --profile acme)",
-    "Bash(*AWS_PROFILE=acme *)",
+    "Bash(AWS_PROFILE=acme *)",
+    "Bash(* AWS_PROFILE=acme *)",
+    'Bash(* --profile "acme"*)',
     "Bash(*=main-site*)",
     "Bash(*=live*)",
     "Bash(*TF_WORKSPACE=default*)",
@@ -135,9 +140,13 @@ test("hostile values in the environment file are refused with a reason, never em
   live.clusterContexts = [...live.clusterContexts, ...hostile];
   live.names = [...live.names, ...hostile];
   live.envFiles = [...live.envFiles, ...hostile];
+  live.cloudProfiles = [...live.cloudProfiles, ...hostile];
   f.productionMarkers = hostile;
   const out = hostRules(f);
-  for (const r of [...out.deny, ...out.ask]) assert.match(r, WELL_FORMED, `malformed rule ${JSON.stringify(r)}`);
+  for (const r of [...out.deny, ...out.ask]) assert.ok(wellFormed(r), `malformed rule ${JSON.stringify(r)}`);
+  // Rules may hold a quote the generator placed, so the shape check alone would let a quoted value through.
+  for (const text of ["evil.example", "a b.example", "q.example", "back\\slash", "$(id)", "`id`", "x;rm", "(paren)"])
+    assert.ok(!out.ask.some((r) => r.includes(text)) && !out.deny.some((r) => r.includes(text)), `a rule carries ${JSON.stringify(text)}`);
   for (const r of out.ask) assert.ok(r.replace(/^\w+\(|\)$/g, "").replace(/[*]/g, "").length >= 3, `widened rule ${r}`);
   for (const h of hostile) assert.ok(out.refused.some((x) => x.value === h && x.reason.length > 0), `${JSON.stringify(h)} not reported`);
   // The clean values survive next to the hostile ones.
@@ -316,10 +325,128 @@ test("every way a command selects the production cloud profile still asks", () =
   assert.deepEqual(askedBy(hostRules(glob), "aws --profile acme-dev s3 ls"), []);
 });
 
-test("a quoted production profile is a gap in the rules, and the effect gate reads it: the classifier targets production", () => {
-  // Rules carry no quote character (see the hostile-value test), so `--profile "acme"` passes N0. N1 parses the shell words.
+// Quoting the value, or the whole word around it, does not hide the profile from N0
+// (review finding, 2026-12-08): the generator places the quote characters itself.
+const QUOTES = [["\"", "\""], ["'", "'"], ["$'", "'"], ['$"', '"']];
+const SELECTORS = [
+  "aws --profile {V} s3 rm s3://acme-uploads --recursive",
+  "gcloud compute instances delete worker-1 --project {V}",
+  "az vm delete --subscription {V} -n web",
+  "aws s3 ls --profile={V}",
+  "gcloud compute instances list --project={V}",
+  "az vm list --subscription={V}",
+  "AWS_PROFILE={V} aws s3 rm s3://acme-uploads --recursive",
+  "AWS_DEFAULT_PROFILE={V} aws s3 ls",
+  "CLOUDSDK_CORE_PROJECT={V} gcloud compute instances list",
+  "CLOUDSDK_ACTIVE_CONFIG_NAME={V} gcloud compute instances list",
+  "GOOGLE_CLOUD_PROJECT={V} terraform apply",
+  "AZURE_SUBSCRIPTION_ID={V} az vm list",
+  "ARM_SUBSCRIPTION_ID={V} terraform apply",
+  "aws-vault exec {V} -- aws s3 rm s3://b --recursive",
+  "gcloud config set project {V}",
+  "gcloud config set core/project {V}",
+  "gcloud config configurations activate {V}",
+  "az account set -s {V}",
+  "assume {V}",
+];
+
+test("a quoted production profile asks: every selector, every quote style, and a quoted or nested word", () => {
   const out = hostRules(environment);
-  for (const cmd of ['aws --profile "acme" s3 rm s3://acme-uploads --recursive', "AWS_PROFILE='acme' aws s3 rm s3://acme-uploads --recursive"]) {
+  // A quote opened before the value is closed right after it: `"acme*` would also match `"acme-dev"`.
+  for (const profiles of [["acme"], ["Acme-Prod"], ["acct:*"], ["acme-prod-*"]]) {
+    const f = clone(environment);
+    f.environments.find((e) => e.class === "production").cloudProfiles = profiles;
+    const values = [...new Set(profiles.flatMap((p) => [p, p.toLowerCase()]).flatMap((p) => [p, p.replace(/:\*$/, "*")]))];
+    for (const r of hostRules(f).ask) for (const v of values) for (const q of ['"', "'"]) if (r.includes(`${q}${v}`)) assert.ok(r.includes(`${q}${v}${q}`), `unclosed quote in ${r}`);
+  }
+  for (const s of SELECTORS) for (const [open, close] of QUOTES) {
+    const cmd = s.replace("{V}", () => `${open}acme${close}`);
+    assert.ok(askedBy(out, cmd).length > 0, `no ask for ${cmd}`);
+  }
+  for (const cmd of [
+    'aws s3 ls --profile="acme"',
+    'env "AWS_PROFILE=acme" terraform apply',
+    'bash -c "aws s3 rm s3://b --profile acme"',
+    "bash -c 'AWS_PROFILE=acme aws s3 ls'",
+    "(AWS_PROFILE=acme aws s3 ls)",
+    "`aws-vault exec acme -- env`",
+    "x;AWS_PROFILE=acme aws s3 ls",
+    "a&&AWS_PROFILE=acme b",
+    "echo|AWS_PROFILE=acme aws s3 ls",
+    "{ AWS_PROFILE=acme aws s3 ls; }",
+    'aws s3 ls --profile "acme"',
+  ])
+    assert.ok(askedBy(out, cmd).length > 0, `no ask for ${cmd}`);
+  // The case and glob variants hold in quoted form too.
+  const upper = clone(environment);
+  upper.environments.find((e) => e.class === "production").cloudProfiles = ["Acme-Prod"];
+  for (const cmd of ['aws --profile "Acme-Prod" s3 ls', "AWS_PROFILE='acme-prod' aws s3 ls"]) assert.ok(askedBy(hostRules(upper), cmd).length > 0, cmd);
+  const glob = clone(environment);
+  glob.environments.find((e) => e.class === "production").cloudProfiles = ["acme-prod-*"];
+  assert.ok(askedBy(hostRules(glob), 'aws --profile "acme-prod-eu" s3 ls').length > 0);
+  assert.deepEqual(askedBy(hostRules(glob), 'aws --profile "acme-dev" s3 ls'), []);
+});
+
+test("the left boundary keeps every selection the old unbounded rule caught: after =, a comma, a path, a backslash; and a closing brace ends the value", () => {
+  const out = hostRules(environment);
+  for (const cmd of [
+    "docker run --env=AWS_PROFILE=acme img aws s3 ls",
+    "gcloud run deploy svc --set-env-vars=FOO=1,AWS_PROFILE=acme",
+    "/usr/local/bin/assume acme",
+    // a backslash before the selector is removed by the shell: env and aws still receive it
+    "env \\AWS_PROFILE=acme aws s3 ls",
+    "aws s3 ls \\--profile=acme",
+    "\\assume acme",
+    "~/bin/aws-vault exec acme -- aws s3 rm s3://b --recursive",
+    ": ${AWS_PROFILE=acme}",
+    "case x in x)AWS_PROFILE=acme aws s3 ls;; esac",
+    "case x in x)assume acme;; esac",
+    "case x in x)gcloud config set project acme;; esac",
+    "gcloud run services update svc --set-env-vars=^@^FOO=1,2@AWS_PROFILE=acme --region us-central1",
+    // syntaxes that glue the variable to a name character: a gcloud custom delimiter, a glued short option
+    "gcloud run services update svc --set-env-vars=^ZZ^FOO=1,2ZZAWS_PROFILE=acme --region us-central1",
+    "gcloud run deploy svc --update-env-vars=^9^A=19AWS_PROFILE=acme",
+    "docker run -eAWS_PROFILE=acme img aws s3 ls",
+  ])
+    assert.ok(askedBy(out, cmd).length > 0, `no ask for ${cmd}`);
+  // Mechanically: after every printable character that cannot be part of the selector's
+  // name, every value ending the old rules read (end, space ; & | > <) still asks.
+  const printable = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).filter((c) => !/[A-Za-z0-9_*-]/.test(c));
+  for (const c of printable)
+    for (const sel of ["AWS_PROFILE=", "ARM_SUBSCRIPTION_ID=", "--profile=", "assume ", "aws-vault exec "])
+      for (const end of ["", " s3 ls", ";x", "&x", "|x", ">x", "<x"]) {
+        const cmd = `x${c}${sel}acme${end}`;
+        assert.ok(askedBy(out, cmd).length > 0, `no ask for ${JSON.stringify(cmd)}`);
+      }
+});
+
+test("only the real selector asks: a longer variable name, a prefixed switcher or flag, a quoted sibling profile do not", () => {
+  // For a profile that is neither a built-in production token (`*=prod*`) nor a glob, whose own forms still match a longer name.
+  const out = hostRules(environment);
+  for (const cmd of [
+    "NOT_AWS_PROFILE=acme aws s3 ls",
+    "MY_AWS_PROFILE=acme",
+    "XAWS_PROFILE=acme aws s3 ls",
+    "XCLOUDSDK_CORE_PROJECT=acme gcloud compute instances list",
+    "my-assume acme",
+    "notaws-vault exec acme -- ls",
+    "aws s3 ls x--profile=acme",
+    'aws --profile "acme-dev" s3 ls',
+    "AWS_PROFILE='acme-staging' aws s3 ls",
+    "aws s3 ls --profile=$'acme-dev'",
+  ])
+    assert.deepEqual(askedBy(out, cmd), [], `asks on ${cmd}`);
+});
+
+test("what rules cannot express is a gap in N0, and the effect gate reads it: the classifier targets production", () => {
+  // A backslash inside the value and split quoting reach the shell as `acme`; a rule matches the text as typed.
+  const out = hostRules(environment);
+  for (const cmd of [
+    "aws --profile ac\\me s3 rm s3://acme-uploads --recursive",
+    "AWS_PROFILE=ac\\me aws s3 rm s3://acme-uploads --recursive",
+    'aws --profile "ac"me s3 rm s3://acme-uploads --recursive',
+    'aws --profile ac""me s3 rm s3://acme-uploads --recursive',
+  ]) {
     assert.deepEqual(askedBy(out, cmd), [], `${cmd}: the gap moved; update this test and the note in hostrules.ts`);
     const c = classify({ tool: "Bash", input: { command: cmd } }, { ...DEFAULT_CONTEXT, environment });
     assert.equal(c.target.class, "production", cmd);

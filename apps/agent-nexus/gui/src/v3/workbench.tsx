@@ -38,6 +38,8 @@ import type { Checkout } from "./checkouts.js";
 // ---------- tab strip ----------
 
 /** Tab: rounded top corners; the active one is framed with a 2 px accent top edge and joins the content below (spec §3.2). */
+/** Why the model and thinking cannot change from the window. */
+export const terminalLockedWhy = (): string => t("actions.lock.terminal");
 export const TAB = "relative flex h-[33px] min-w-0 items-center gap-2 rounded-t-md border-x border-t-2 px-3 text-xs";
 /** The open tab takes the colour of what sits right under it (owner, 2026-11-27): a session's bar, a page's body. */
 export const TAB_ON = "border-ac-line border-t-ac-brand bg-ac-bg text-ac-text";
@@ -582,7 +584,7 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
         </span>
       </BarChip>
       {/* One chip for model and thinking (owner, 2026-11-24): both opened the same popover. The arrow says the thinking level. */}
-      <BarChip title={s.respawnWhy ?? (s.hosted ? "Model and thinking for the next turn" : "Locked: change it in your terminal (/model)")} locked={!s.hosted || !!s.respawnWhy} open={chipOpen === "model" || chipOpen === "thinking"} chip="model" moved={isMoved("model")} onClick={(e) => on.model(shellX(e))}>
+      <BarChip title={s.respawnWhy ?? (s.hosted ? tr("actions.lock.modelNext") : tr("actions.lock.terminalModel"))} locked={!s.hosted || !!s.respawnWhy} open={chipOpen === "model" || chipOpen === "thinking"} chip="model" moved={isMoved("model")} onClick={(e) => on.model(shellX(e))}>
         {/* Unknown: the field's name, muted — never a dash (gap §5b). */}
         {s.model ? <span title={s.modelId ?? undefined}>{s.model}</span> : <span className="text-ac-muted">Model</span>}
         {s.thinking && <ThinkingArrow level={s.thinking} tool={s.tool ?? s.key.split("/")[0]} />}

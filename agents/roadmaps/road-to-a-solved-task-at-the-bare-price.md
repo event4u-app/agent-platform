@@ -138,7 +138,14 @@ Nexus-side and owner-side steps.
         definition (`autoresearch-ads/experts/`), read as input to O8.
       verify: done — 30 of 33 repositories answered; the three on the second
       listing page are 0.3.
-- [ ] **0.3 The three unlisted repositories.** The scan could not load the
+      - **The three from 0.3** (GitHub API, 2026-12-08, `repos/<org>/<repo>`
+        and `repos/<org>/<repo>/license`, read-only): all three are forks, so
+        third-party under Augment's name — use the original if ever needed.
+        `automatic-pull-request-review`: MIT (`LICENSE`), fork of an
+        individual author's action, not Augment's own code. `spark`:
+        Apache-2.0 (`LICENSE`), fork of Apache Spark. `xgboost`: Apache-2.0
+        (`LICENSE`), fork of XGBoost. 33 of 33 answered.
+- [x] **0.3 The three unlisted repositories.** The scan could not load the
       org's second listing page; the third source names them
       (`agents/tmp.old/inbox-2026-12-d/m1/chat.txt:60`, `:66`, `:695-696`):
       `automatic-pull-request-review` (rule-based PR review action, no model —
@@ -147,6 +154,9 @@ Nexus-side and owner-side steps.
       source and unchecked here.
       verify: the three rows appended to 0.2 with a licence each; or the owner
       accepts names without licences (closes AC-4 either way).
+      done (2026-12-08): the three rows are appended to 0.2 with a licence
+      each (MIT, Apache-2.0, Apache-2.0), read from the GitHub licence API;
+      all three are forks of third-party projects. Closes AC-4.
 
 ## Phase 1 — Cost as a registered endpoint (AC repository)
 
@@ -317,7 +327,8 @@ channel) is a vendor-document claim, unverifiable here.
 - [ ] AC-1: the owner's three questions (what Augment offers, what it can that we cannot, what it charges) are answered in 0.1 with every claim labelled.
 - [ ] AC-2: Intent is nowhere in this roadmap or its evidence filed as an Augment product (E1).
 - [ ] AC-3: the analysis went through three loops and ended in this roadmap; the loops are kept in 0.1.
-- [ ] AC-4: the augmentcode-org question has an answer per repository (0.2: 30 of 33; 0.3: the remaining three or the owner's acceptance).
+- [x] AC-4: the augmentcode-org question has an answer per repository (0.2: 30 of 33; 0.3: the remaining three or the owner's acceptance).
+      done: 0.2 answers 30, 0.3 the remaining three with licences (2026-12-08).
 - [ ] AC-5: a pre-registered cost reading exists and was read once (1.2/1.3).
 - [ ] AC-6: retrieval and tier each have a verdict that is not GATED or underpowered, or the owner declined their budget.
 - [ ] AC-7: no file under `apps/agent-config/` is changed from this repository before 6.2; AC steps arrive by catch-up.

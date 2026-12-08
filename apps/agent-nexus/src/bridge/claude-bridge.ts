@@ -20,8 +20,10 @@ import { claudeState, fromClaudeLine } from "../timeline/claude.js";
 import { toolSummary } from "../timeline/events.js";
 import type { AsEvent } from "../timeline/events.js";
 import type { CarryMark } from "../hooks.js";
+import { CHAT_SESSION_ENV } from "../chat-session-env.js";
 
 export type { CarryMark } from "../hooks.js";
+export { CHAT_SESSION_ENV } from "../chat-session-env.js";
 
 /** The modes a chat runs in; never one that skips approvals (see permission-mode.ts). */
 export const PERMISSION_MODES = ["default", "acceptEdits", "plan", "auto"] as const;
@@ -103,6 +105,8 @@ export type BridgeOutput =
   | { bridge: "error"; message: string }
   /** The agent's guess at the next prompt after a turn (`--prompt-suggestions`): shown greyed in the input, never stored. */
   | { bridge: "suggestion"; text: string }
+  /** Text and clip images for the composer, from `clip paste --into` through the inbox (clips C7): appended to what is typed, never sent. */
+  | { bridge: "draft"; text: string; attachments: { path: string; name: string }[] }
   | { event: AsEvent };
 
 export interface ClaudeBridgeOptions {
@@ -314,9 +318,14 @@ export class ClaudeBridge {
   /** One agent process; its output is read by `onData`, its end decided by the caller. */
   private spawnAgent(sessionId: string | null, fresh: boolean | undefined, cwd: string): ChildProcess {
     const spawn = this.o.spawn ?? nodeSpawn;
+    const env: NodeJS.ProcessEnv = { ...process.env, ...this.o.env, CLAUDE_CONFIG_DIR: this.o.configDir };
+    // Only this agent's own session; an unnamed start (a refused mint) gets none, never one inherited.
+    delete env[CHAT_SESSION_ENV];
+    const [provider, account] = this.o.key.split("/");
+    if (sessionId) env[CHAT_SESSION_ENV] = `${provider}/${account}/${sessionId}`;
     const child = spawn(this.o.bin, claudeArgs({ sessionId, fresh, mode: this.mode, model: this.o.model, suggestions: this.o.suggestions, mcpConfig: this.o.mcpConfig }), {
       cwd,
-      env: { ...process.env, ...this.o.env, CLAUDE_CONFIG_DIR: this.o.configDir },
+      env,
       stdio: ["pipe", "pipe", "pipe"],
     });
     // An agent that ended before reading makes the write fail; its exit reports the end.
