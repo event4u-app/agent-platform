@@ -16,10 +16,10 @@
  */
 
 import type { TurnInput } from "../approvals.js";
+import { cleanForTerminal } from "../clips/terminal-text.js";
 import { INBOX_MAX_AGE_MS, submitMessage, takeBack, waitAck } from "../bridge/inbox.js";
 import { readPending } from "../bridge/pending.js";
 import { InputLeases, LeaseHeld, type Holder } from "../host/lease.js";
-import { promptDraft } from "../host/prompt.js";
 import { HostUnavailable, TmuxHost } from "../host/tmux-host.js";
 import { die, ROOT } from "../profiles.js";
 import { typeIntoHosted } from "./continue.js";
@@ -109,12 +109,25 @@ export async function deliver(key: string, text: string, o: { source: string; mo
 }
 
 /**
+ * Spoken text that is nothing but a menu choice: a number of up to three digits, one letter, or yes/no/ja/nein,
+ * with spaces and punctuation around it. A menu that opens after every check (clips.md C7) would take it as the
+ * answer; a sentence it would not.
+ */
+const CHOICE = /^(?:\d{1,3}|\p{L}|yes|no|ja|nein)$/iu;
+function picksAnOption(text: string): boolean {
+  return CHOICE.test(text.replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, ""));
+}
+
+/**
  * Spoken text into a hosted session's input line, submitted by nobody: keystrokes
  * carry no label, so only the owner's own Enter in the terminal sends it. A menu
  * there would take the text as a choice and a draft would absorb it, so both
  * refuse, with `continue`'s sentences.
  */
 function insertIntoHosted(host: TmuxHost, leases: InputLeases, key: string, holder: Holder, text: string): void {
+  // Checked on the text exactly as `paste` will put it there: a control character must not hide a bare choice.
+  const pasted = cleanForTerminal(text).replace(/\n+$/, "");
+  if (picksAnOption(pasted)) throw new Error(`nothing was sent: "${pasted.trim()}" alone could pick an option if a menu opens in ${key}; say it as a sentence, or type it in its window`);
   const window = host.windowOf(key);
   if (!window) throw new Error(`${key} is not hosted by Agent Nexus — type one message in its own terminal to continue it`);
   try {
@@ -124,13 +137,7 @@ function insertIntoHosted(host: TmuxHost, leases: InputLeases, key: string, hold
     throw err;
   }
   try {
-    const screen = host.run(["capture-pane", "-p", "-e", "-J", "-t", window]);
-    if (!screen.ok) throw new Error(`typing into ${key} failed: ${screen.err.trim() || "tmux refused"}`);
-    const input = promptDraft(screen.out);
-    if (input.menu) throw new Error(`nothing was sent: ${key} is waiting for an answer (a permission or a question); answer it in its window first`);
-    if (!input.found) throw new Error(`nothing was sent: ${key} shows no input line to type into right now; type it in its window`);
-    if (input.draft) throw new Error(`nothing was sent: your draft is in the way in ${key} ("${input.draft.length > 40 ? `${input.draft.slice(0, 39)}…` : input.draft}"); send or clear it there first`);
-    leases.paste(host, key, holder, text);
+    leases.paste(host, key, holder, text, { emptyInput: true });
   } finally {
     leases.release(key, holder);
   }
