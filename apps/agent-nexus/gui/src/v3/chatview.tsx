@@ -2,7 +2,7 @@
  *  its own: model and mode are shown elsewhere in the view, and cost is wrong on a subscription (owner, 2026-11-30). */
 
 import type { VoiceInput } from "../voice/autosend.js";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ChatTimeline, copyRows } from "./chat.js";
 import { LinkScope } from "./markdown/link-menu.js";
@@ -13,7 +13,9 @@ import { BrakeBar, type Brake } from "./brake.js";
 import { Composer, type ImageOpen } from "./composer.js";
 import { fold } from "./timeline.js";
 import { openWorkOf, runSlash, usePins, usePublishChat, type ChatHandle } from "./clear-context.js";
-import type { BridgeActions, BridgeState } from "./adapter/useBridge.js";
+import { liveIndices, type BridgeActions, type BridgeState } from "./adapter/useBridge.js";
+import { conversation as windowConversation, feedLive, useConversation, type Conversation, type SpokenFrom } from "../voice/conversation-store.js";
+import type { AsEvent } from "./timeline.js";
 import { DropOverlay, useFileDrop, type Dropped } from "./file-drop.js";
 import { ImageEditor } from "./image-editor/ImageEditor.js";
 import { dataUrl } from "./image-editor/image-source.js";
@@ -21,6 +23,7 @@ import type { Attachment } from "./adapter/useBridge.js";
 
 import { cn } from "../lib/utils.js";
 import * as ipc from "../ipc.js";
+import { t } from "../i18n/index.js";
 
 /** Messages sent from this window with their images' data URLs; the timeline only counts images. */
 interface Sent {
@@ -80,7 +83,71 @@ export function historyImage(read: (key: string, id: string, index: number) => P
 /** What the agent is told when the user skips its question. */
 export const SKIPPED = "The user skipped this question in Agent Nexus; go on without an answer or ask in the chat.";
 
-export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title, brake = null, readImage = ipc.timelineImage }: { /** The protection brake on the session's account: a bar says so, and sending waits for another account. */ brake?: Brake | null; /** Reads one image of a history message from the transcript. */ readImage?: typeof ipc.timelineImage; /** The session's title, for the editor sub-view's "Back to …". */ title?: string; /** The stop key's label (keys.stopTurn). */ stopKbd?: string; b: BridgeState & BridgeActions; /** The chat's key before the agent names its own; says which agent asks. */ sessionKey?: string; findFiles?: (query: string) => Promise<string[]>; worktreeOf?: (agentId: string) => string | null }) {
+/** Per controller and chat: the live count last seen and the last live event, to tell a bridge that started again
+ *  (its events are new objects) from the same one, also across a tab switch. */
+const bridgesSeen = new WeakMap<Conversation, Map<string, { live: number; last: AsEvent | null }>>();
+
+/** True when `b` is not the bridge `seen` was taken from: fewer live events, or the last one seen is no longer where it was. Pure. */
+export function bridgeRestarted(seen: { live: number; last: AsEvent | null }, events: readonly AsEvent[], live: number): boolean {
+  if (live < seen.live) return true;
+  return seen.last !== null && events[events.length - 1 - (live - seen.live)] !== seen.last;
+}
+
+/** Hands the shown chat to the window's conversation controller and feeds it only this bridge's live lines.
+ *  Leaving the session (closing the chat, another tab, unmounting) turns its conversation mode off: the controller
+ *  can only reach the chat shown, so a mode left on would keep the ear and its tick for a chat nobody sees. */
+function useConversationWiring(c: Conversation, b: BridgeState & BridgeActions, key: string | null, name: string) {
+  const latest = useRef({ b, name });
+  latest.current = { b, name };
+  const insertRef = useRef<((text: string, from?: SpokenFrom) => boolean) | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    const detach = c.attach({
+      key,
+      get name() {
+        return latest.current.name;
+      },
+      answer: (id, answers) => latest.current.b.answer(id, answers),
+      interrupt: () => latest.current.b.interrupt(),
+      insert: (text, from) => insertRef.current?.(text, from) ?? false,
+    });
+    return () => {
+      detach();
+      if (c.isOn(key)) c.setMode(key, latest.current.name, false);
+    };
+  }, [c, key]);
+  // The live count this view has already fed, per key; a smaller count is a restarted bridge.
+  const fed = useRef<{ key: string; live: number } | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    let seen = bridgesSeen.get(c);
+    if (!seen) bridgesSeen.set(c, (seen = new Map()));
+    const was = seen.get(key);
+    // A closed chat, or a bridge that started again (now, or while another tab was shown): what it asked is gone with it.
+    if (b.status === "closed" || (was && bridgeRestarted(was, b.events, b.live))) c.forget(key);
+    seen.set(key, { live: b.live, last: b.live > 0 ? (b.events.at(-1) ?? null) : null });
+    const prev = fed.current;
+    // A chat first seen here starts from now: what arrived before was fed by the view that showed it, or not at all.
+    const since = prev?.key !== key ? b.live : b.live < prev.live ? 0 : prev.live;
+    fed.current = { key, live: b.live };
+    const fresh = liveIndices(b.events.length, b.live, since);
+    if (fresh.length) feedLive(c, key, b.events, fresh, b.stale);
+  }, [c, key, b.events, b.live, b.stale, b.status]);
+  const snap = useConversation(c);
+  const on = !!key && !!snap.state.sessions[key]?.on;
+  const mine = snap.note && (snap.note.session === key || (snap.note.session === null && on)) ? snap.note : null;
+  const note = mine?.code ?? null;
+  // Shown while the announced start can still be confirmed: until a later note replaces it, or the mode ends.
+  const start = on && mine?.code === "start.announced" ? (mine.start ?? null) : null;
+  return {
+    insertRef,
+    control: key
+      ? { on, note, start, onToggle: () => c.setMode(key, latest.current.name, !on), onSpeak: () => c.speak(key) }
+      : undefined,
+  };
+}
+
+export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title, brake = null, readImage = ipc.timelineImage, conversation = windowConversation }: { /** The window's conversation controller (tests pass their own). */ conversation?: Conversation; /** The protection brake on the session's account: a bar says so, and sending waits for another account. */ brake?: Brake | null; /** Reads one image of a history message from the transcript. */ readImage?: typeof ipc.timelineImage; /** The session's title, for the editor sub-view's "Back to …". */ title?: string; /** The stop key's label (keys.stopTurn). */ stopKbd?: string; b: BridgeState & BridgeActions; /** The chat's key before the agent names its own; says which agent asks. */ sessionKey?: string; findFiles?: (query: string) => Promise<string[]>; worktreeOf?: (agentId: string) => string | null }) {
   const agent = (b.session?.key ?? sessionKey ?? "").startsWith("codex/") ? "Codex" : "Claude";
   const f = useMemo(() => fold(b.events), [b.events]);
   const running = b.status === "ready" && b.turnOpen;
@@ -93,6 +160,8 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
   // A new chat is also known by the key its agent names.
   usePublishChat(b.session?.key && b.session.key !== chatKey ? b.session.key : undefined, { ready: b.status === "ready", work, command });
   const handle: ChatHandle | null = command ? { ready: b.status === "ready", work, command } : null;
+  const voiceKey = b.session?.key ?? sessionKey ?? null;
+  const talk = useConversationWiring(conversation, b, voiceKey, title ?? voiceKey ?? "");
   const pins = usePins(agent === "Claude" ? (b.session?.key ?? chatKey) : null);
   // Copy conversation sits in the session's ⋯ menu (proposal C).
   // ⌘. (the window's stopTurn) stops this chat's turn from anywhere in the window, under the tab's key.
@@ -152,11 +221,11 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
   const notice =
     b.status === "error" ? (
       <p role="alert" className="shrink-0 border-b border-ac-line bg-ac-alert-tint px-4 py-1.5 text-xs text-ac-alert-text">
-        The chat could not start: {b.error}
+        {t("sessions.chat.startFailed", { error: b.error ?? "" })}
       </p>
     ) : b.status === "closed" ? (
       <p role="status" className="shrink-0 border-b border-ac-line bg-ac-raise px-4 py-1.5 text-xs text-ac-muted">
-        The chat ended. The session stays; open it again to continue.
+        {t("sessions.chat.ended")}
       </p>
     ) : b.notice ? (
       <p role={b.notice.error ? "alert" : "status"} className={cn("shrink-0 border-b border-ac-line px-4 py-1.5 text-xs", b.notice.error ? "bg-ac-alert-tint text-ac-alert-text" : "bg-ac-raise text-ac-muted")}>
@@ -164,18 +233,18 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
       </p>
     ) : b.status === "starting" ? (
       <p role="status" className="shrink-0 border-b border-ac-line bg-ac-raise px-4 py-1.5 text-xs text-ac-muted">
-        Connecting…
+        {t("sessions.chat.connecting")}
       </p>
     ) : null;
   return (
     <div ref={zone} data-chat-drop="" className="relative flex min-h-0 flex-1 flex-col">
-      {dropOver && !editing && <DropOverlay label="Drop to attach to the message" />}
+      {dropOver && !editing && <DropOverlay label={t("sessions.chat.dropToAttach")} />}
       {editing && (
         <ImageEditor
           key={editing.draftKey}
           src={editing.src}
           name={editing.name}
-          parentTitle={title ?? "chat"}
+          parentTitle={title ?? t("sessions.chat.parent")}
           draftKey={editing.draftKey}
           onBack={close}
           onApply={
@@ -204,7 +273,7 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
         notice={notice}
         agent={agent}
         earlier={b.earlier ? { prompts: b.earlier.prompts, load: b.loadEarlier, all: b.allEvents } : null}
-        on={b.status === "ready" ? { approve: b.approve, deny: b.deny, answer: b.answer, skip: (id) => b.deny(id, SKIPPED), worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage, ...(agent === "Claude" && (b.session?.key ?? chatKey) && pins.available ? { pin: pins } : {}) } : { worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage, unanswerable: b.status === "starting" ? "Connecting…" : "This chat is not connected; open it again to answer." }}
+        on={b.status === "ready" ? { approve: b.approve, deny: b.deny, answer: b.answer, skip: (id) => b.deny(id, SKIPPED), worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage, ...(agent === "Claude" && (b.session?.key ?? chatKey) && pins.available ? { pin: pins } : {}) } : { worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage, unanswerable: b.status === "starting" ? t("sessions.chat.connecting") : t("sessions.chat.notConnected") }}
       />
       </LinkScope>
       {brake && <BrakeBar sessionKey={b.session?.key ?? sessionKey ?? ""} brake={brake} />}
@@ -225,6 +294,8 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
         onOpenImage={openChip}
         onSlash={agent === "Claude" && chatKey ? (name) => runSlash(chatKey, name, handle) : undefined}
         sessionKey={sessionKey ?? null}
+        insertRef={talk.insertRef}
+        conversation={talk.control}
       />
       </div>
     </div>

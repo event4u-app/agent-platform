@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { bridgeLine, useBridge, type BridgeDeps } from "./useBridge.js";
+import { bridgeLine, liveIndices, useBridge, type BridgeDeps } from "./useBridge.js";
 import type * as ipc from "../../ipc.js";
 import type { VoiceInput } from "../../voice/autosend.js";
+import { setLangForTests } from "../../i18n/index.js";
 
 afterEach(cleanup);
 
@@ -105,6 +106,21 @@ describe("useBridge", () => {
     unmount();
     await flush();
     expect(f.sent.at(-1)).toEqual({ cmd: "close" });
+  });
+
+  it("a bridge error without its own message is said in the window's language", async () => {
+    setLangForTests("de");
+    try {
+      const f = fake();
+      render(<Probe spec={{ new: { profile: "w", provider: "claude", cwd: "/r" }, mode: "default" }} deps={f.deps} />);
+      await flush();
+      f.emit({ bridge: "error" });
+      await flush();
+      expect(api!.error).toBe("Fehler in der Chat-Verbindung");
+      expect(screen.queryByText(/bridge error/)).toBeNull();
+    } finally {
+      setLangForTests("en");
+    }
   });
 
   it("bridgeLine ignores what is not the bridge's JSON", () => {
@@ -255,5 +271,59 @@ describe("the next-prompt suggestion (prompt-suggestions)", () => {
     expect(JSON.stringify(f.sent[0])).toBe('{"cmd":"send","text":"typed"}');
     expect(f.sent[1]).toEqual({ cmd: "send", text: "spoken", input: { mode: "voice", seen: true } });
     expect(f.sent[2]).toEqual({ cmd: "send", text: "auto", input: { mode: "voice", seen: false } });
+  });
+});
+
+describe("the live count (voice reads only what arrives live)", () => {
+  it("counts appended events only: history and an earlier page in front never move it; a new bridge starts at 0", async () => {
+    const f = fake();
+    f.deps.history = vi.fn(async (_k: string, before?: number) =>
+      before === undefined
+        ? { events: [{ t: "question.requested", id: "hq", questions: [{ question: "Old?", options: ["a", "b"] }] }] as never, from: 4, earlierPrompts: 1 }
+        : { events: [{ t: "turn", id: "e", at: null }] as never, from: 0, earlierPrompts: 0 },
+    );
+    const { rerender } = render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    expect(api!.live).toBe(0);
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    f.emit({ event: { t: "turn", id: "l1", at: null } });
+    f.emit({ event: { t: "question.requested", id: "lq", questions: [{ question: "New?", options: ["x", "y"] }] } });
+    await flush();
+    expect(api!.live).toBe(2);
+    await act(() => api!.loadEarlier());
+    expect(api!.events).toHaveLength(4);
+    expect(api!.live).toBe(2);
+    expect(liveIndices(api!.events.length, api!.live, 0).map((i) => (api!.events[i] as { id: string }).id)).toEqual(["l1", "lq"]);
+    expect(liveIndices(api!.events.length, api!.live, 1)).toEqual([3]);
+    rerender(<Probe spec={{ key: "claude/w/s2", mode: "default" }} deps={f.deps} />);
+    await flush();
+    expect(api!.live).toBe(0);
+  });
+
+  it("a replay the bridge sends before it is ready (Codex thread/read, ACP session/load) is shown but never counted live, and its cards are stale", async () => {
+    const f = fake();
+    f.deps.history = vi.fn(async () => ({ events: [] as never, from: 0, earlierPrompts: 0 }));
+    render(<Probe spec={{ key: "codex/w/t1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ event: { t: "turn", id: "r1", at: null } });
+    f.emit({ event: { t: "question.requested", id: "rq", questions: [{ question: "Replayed?", options: ["a", "b"] }] } });
+    f.emit({ event: { t: "turn.end", ok: true, durationMs: null, costUsd: null } });
+    await flush();
+    expect(api!.events).toHaveLength(3);
+    expect(api!.live).toBe(0);
+    expect(api!.stale.has("rq")).toBe(true);
+    expect(api!.turnOpen).toBe(false);
+    f.emit({ bridge: "ready", key: "codex/w/t1", mode: "default" });
+    f.emit({ event: { t: "question.requested", id: "lq", questions: [{ question: "Live?", options: ["x", "y"] }] } });
+    await flush();
+    expect(api!.live).toBe(1);
+    expect(liveIndices(api!.events.length, api!.live, 0).map((i) => (api!.events[i] as { id: string }).id)).toEqual(["lq"]);
+    expect(api!.stale.has("lq")).toBe(false);
+  });
+
+  it("liveIndices never reaches before the start and is empty when nothing new came", () => {
+    expect(liveIndices(3, 2, 2)).toEqual([]);
+    expect(liveIndices(1, 5, 0)).toEqual([0]);
+    expect(liveIndices(0, 0, 0)).toEqual([]);
   });
 });

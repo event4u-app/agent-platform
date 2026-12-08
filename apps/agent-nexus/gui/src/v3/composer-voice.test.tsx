@@ -37,7 +37,7 @@ HTMLCanvasElement.prototype.getContext = () => null;
 function setup(over: Partial<Parameters<typeof Composer>[0]> = {}) {
   const props = { running: false, queued: 0, mode: "default" as const, onMode: vi.fn(), onSend: vi.fn(), onStop: vi.fn(), ...over };
   const r = render(<Composer {...props} />);
-  return { ...props, r, box: screen.getByLabelText("Message") as HTMLTextAreaElement, mic: screen.getByRole("button", { name: /^(Microphone|Mikrofon)$/ }) };
+  return { ...props, r, box: screen.getByLabelText(/^(Message|Nachricht)$/) as HTMLTextAreaElement, mic: screen.getByRole("button", { name: /^(Microphone|Mikrofon)$/ }) };
 }
 const type = (box: HTMLTextAreaElement, v: string, caret = v.length) => fireEvent.change(box, { target: { value: v, selectionStart: caret } });
 const line = (e: VoiceEvent) => act(() => ear.listeners.forEach((l) => l(e)));
@@ -219,5 +219,23 @@ describe("Composer voice", () => {
     fireEvent.pointerDown(c.mic);
     fireEvent.pointerUp(c.mic);
     expect(ear.command).toHaveBeenLastCalledWith({ cmd: "mute", on: false });
+  });
+
+  it("dictation inserted by conversation mode is sent as voice: unseen right away, seen after it was on screen; typed stays typed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const insertRef: { current: ((text: string, from?: { start: number; engine: string }) => boolean) | null } = { current: null };
+    const c = setup({ insertRef });
+    act(() => void insertRef.current!("run the tests", { start: 7, engine: "file" }));
+    expect(c.box.value).toBe("run the tests");
+    fireEvent.keyDown(c.box, { key: "Enter" });
+    expect(vi.mocked(c.onSend).mock.calls[0]).toEqual(["run the tests", [], [], { mode: "voice", seen: false, start: 7, engine: "file" }]);
+    act(() => void insertRef.current!("and the build", { start: 9, engine: "file" }));
+    later(800);
+    fireEvent.click(screen.getByRole("button", { name: /Send/ }));
+    expect(vi.mocked(c.onSend).mock.calls[1]).toEqual(["and the build", [], [], { mode: "voice", seen: true, start: 9, engine: "file" }]);
+    // Without where it was heard, nothing claims voice.
+    act(() => void insertRef.current!("typed by hand"));
+    fireEvent.keyDown(c.box, { key: "Enter" });
+    expect(vi.mocked(c.onSend).mock.calls[2]).toEqual(["typed by hand", [], []]);
   });
 });

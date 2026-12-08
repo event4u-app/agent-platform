@@ -15,6 +15,9 @@ export type BridgeStatus = "starting" | "ready" | "closed" | "error";
 
 export interface BridgeState {
   events: AsEvent[];
+  /** How many of `events` this bridge appended live: always the last `live` of them, since history only goes in front.
+   *  Never counts a history line; 0 again when the bridge restarts. Voice reads only these (a question from history is never announced). */
+  live: number;
   status: BridgeStatus;
   error: string | null;
   queued: number;
@@ -78,6 +81,12 @@ export function cardIds(events: readonly AsEvent[]): string[] {
   return events.flatMap((e) => (e.t === "approval.requested" || e.t === "question.requested" ? [e.id] : []));
 }
 
+/** The indices of the live events appended since the count was `since`. Pure. */
+export function liveIndices(length: number, live: number, since: number): number[] {
+  const n = Math.min(Math.max(0, live - since), length);
+  return Array.from({ length: n }, (_, i) => length - n + i);
+}
+
 /** Parse one bridge output line. Pure. */
 /** A mode the chat can show and run, or null. Pure. */
 export function asChatMode(m: unknown): ipc.ChatMode | null {
@@ -116,8 +125,11 @@ export function bridgeLine(line: string): { event?: AsEvent; bridge?: { kind: st
  *  conversation where it happened (an answer the agent did not take), so it is never silent. Pure. */
 export function failed(p: BridgeState, message: string): BridgeState {
   if (p.status === "starting") return { ...p, error: message, status: "error" };
-  return { ...p, error: message, events: p.status === "ready" ? [...p.events, { t: "error", message }] : p.events };
+  return p.status === "ready" ? { ...p, error: message, events: [...p.events, { t: "error", message }], live: p.live + 1 } : { ...p, error: message };
 }
+
+/** `next` is `p.events` with lines added at the end: the live count follows. Pure. */
+const appended = (p: BridgeState, next: AsEvent[]) => ({ events: next, live: p.live + next.length - p.events.length });
 
 /** The id the CLI's timeline gives the divider of the clear that started `key` (timeline/chain.ts): live and re-read rows meet on it. */
 const clearedId = (key: string) => `cleared:${key}`;
@@ -129,31 +141,37 @@ export function withClearedNotice(events: readonly AsEvent[], key: string, carry
 }
 
 export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDeps): BridgeState & BridgeActions {
-  const [s, set] = useState<BridgeState>({ events: [], status: "starting", error: null, queued: 0, mode: shownMode(spec?.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null, cleared: null, notice: null });
+  const [s, set] = useState<BridgeState>({ events: [], live: 0, status: "starting", error: null, queued: 0, mode: shownMode(spec?.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null, cleared: null, notice: null });
   const proc = useRef<ipc.BridgeProcess | null>(null);
   const specKey = spec ? JSON.stringify(spec) : null;
 
   useEffect(() => {
     if (!spec) return;
     let alive = true;
-    set({ events: [], status: "starting", error: null, queued: 0, mode: shownMode(spec.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null, cleared: null, notice: null });
+    set({ events: [], live: 0, status: "starting", error: null, queued: 0, mode: shownMode(spec.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null, cleared: null, notice: null });
     const onLine = (line: string) => {
       if (!alive) return;
       const r = bridgeLine(line);
       if (r.event) {
         const t = r.event.t;
-        set((p) => ({ ...p, events: [...p.events, r.event!], turnOpen: t === "turn" ? true : t === "turn.end" ? false : p.turnOpen, suggestion: t === "turn" ? null : p.suggestion }));
+        // Before `ready` a bridge only replays what already happened (Codex `thread/read`, ACP `session/load`):
+        // shown, but never live, never a running turn, and its cards cannot be answered over this bridge.
+        set((p) =>
+          p.status !== "ready"
+            ? { ...p, events: [...p.events, r.event!], stale: new Set([...p.stale, ...cardIds([r.event!])]) }
+            : { ...p, events: [...p.events, r.event!], live: p.live + 1, turnOpen: t === "turn" ? true : t === "turn.end" ? false : p.turnOpen, suggestion: t === "turn" ? null : p.suggestion },
+        );
       }
       else if (r.bridge?.kind === "ready") set((p) => ({ ...p, status: "ready", mode: asChatMode(r.bridge!.mode) ?? p.mode }));
       else if (r.bridge?.kind === "suggestion") set((p) => ({ ...p, suggestion: r.bridge!.text?.trim() ? r.bridge!.text! : null }));
       else if (r.bridge?.kind === "queued") set((p) => ({ ...p, queued: r.bridge!.count ?? 0 }));
       // The agent says which mode it really runs in (`manual` is the chat's `default`).
-      else if (r.bridge?.kind === "session" && r.bridge.key) set((p) => ({ ...p, mode: asChatMode(r.bridge!.mode) ?? p.mode, session: { key: r.bridge!.key!, model: r.bridge!.model ?? null, commands: r.bridge!.commands ?? [] }, ...(r.bridge!.clearedFrom ? { notice: null, events: withClearedNotice(p.events, r.bridge!.key!, r.bridge!.carry), cleared: { from: r.bridge!.clearedFrom, key: r.bridge!.key!, ...(r.bridge!.carry ? { carry: r.bridge!.carry } : {}) } } : {}) }));
+      else if (r.bridge?.kind === "session" && r.bridge.key) set((p) => ({ ...p, mode: asChatMode(r.bridge!.mode) ?? p.mode, session: { key: r.bridge!.key!, model: r.bridge!.model ?? null, commands: r.bridge!.commands ?? [] }, ...(r.bridge!.clearedFrom ? { notice: null, ...appended(p, withClearedNotice(p.events, r.bridge!.key!, r.bridge!.carry)), cleared: { from: r.bridge!.clearedFrom, key: r.bridge!.key!, ...(r.bridge!.carry ? { carry: r.bridge!.carry } : {}) } } : {}) }));
       // A refused or failed clear leaves the chat on its session; it only says so (AC4).
       else if (r.bridge?.kind === "clear-refused") set((p) => ({ ...p, notice: { text: refusalText(r.bridge!.reason ?? ""), error: false } }));
       else if (r.bridge?.kind === "compact-refused") set((p) => ({ ...p, notice: { text: compactRefusalText(r.bridge!.reason ?? ""), error: false } }));
       else if (r.bridge?.kind === "clear-failed") set((p) => ({ ...p, notice: { text: t("clearctx.dialog.failed", { reason: r.bridge!.message ?? "" }), error: true } }));
-      else if (r.bridge?.kind === "error") set((p) => failed(p, r.bridge!.message ?? "bridge error"));
+      else if (r.bridge?.kind === "error") set((p) => failed(p, r.bridge!.message ?? t("sessions.chat.bridgeError")));
       else if (r.bridge?.kind === "exit") set((p) => ({ ...p, status: p.status === "error" ? "error" : "closed", turnOpen: false }));
     };
     (async () => {

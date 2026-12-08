@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { voiceCommand, voiceStart, type VoiceStarted } from "./bridge.js";
+import { voiceHub } from "./hub.js";
 import { DEFAULT_AUTOSEND, decideSend, seenAt, stopsCountdown, type AutoSendSettings, type VoiceInput } from "./autosend.js";
 import { elementState, initialListening, reduceListening, type ElementState, type ListeningInput, type ListeningState } from "./listening.js";
 import { emptyUtterance, insertAtCaret, reduceUtterance, type Utterance } from "./merge.js";
@@ -15,8 +16,11 @@ export interface VoiceDeps {
   /** Starts (or finds) the ear; its lines come back through `onLine` and nowhere else. */
   start: (onLine: (e: VoiceEvent) => void) => Promise<VoiceStarted>;
   command: (c: VoiceCommand) => Promise<void>;
+  /** Takes back what `start` subscribed; called when the hook unmounts. */
+  release?: () => void;
 }
 
+/** Straight to Rust, bypassing the window's hub; the hook's default is the hub's dictation adapter. */
 export const TAURI_VOICE: VoiceDeps = { start: voiceStart, command: voiceCommand };
 
 export interface UseVoiceOptions {
@@ -52,6 +56,8 @@ export interface VoiceHandle {
   draftChanged: (text: string) => void;
   /** The label for a send by key or button: the draft held spoken words; seen only when the latest had SEEN_MIN_MS on screen. Clears it. */
   takeInput: () => VoiceInput | null;
+  /** Spoken words another path (conversation mode) put into the draft: they label the next send as voice, like a final of this mic. */
+  inserted: (from: { start: number; engine: string }) => void;
 }
 
 interface Local {
@@ -91,7 +97,9 @@ export function useVoice(o: UseVoiceOptions): VoiceHandle {
   const [s, dispatch] = useReducer(local, undefined, () => ({ listening: initialListening(o.lang), utterance: emptyUtterance, level: 0, unavailable: null }));
   const opts = useRef(o);
   opts.current = o;
-  const deps = o.deps ?? TAURI_VOICE;
+  // The window's ear is shared with the conversation controller (hub.ts): by default the hook holds it as "dictation".
+  const own = useRef<VoiceDeps | null>(null);
+  const deps = o.deps ?? (own.current ??= voiceHub.dictation());
   const depsRef = useRef(deps);
   depsRef.current = deps;
   // Refs mirror the reducer state so that callbacks fired by ear lines and timers act on the latest.
@@ -278,6 +286,11 @@ export function useVoice(o: UseVoiceOptions): VoiceHandle {
     return () => {
       mounted.current = false;
       stopTimer();
+      // Its subscription is gone: a later press (a remount under StrictMode) subscribes again through start.
+      if (own.current?.release) {
+        own.current.release();
+        phase.current = "idle";
+      }
       if (firstState.current) clearTimeout(firstState.current);
     };
   }, []);
@@ -331,6 +344,10 @@ export function useVoice(o: UseVoiceOptions): VoiceHandle {
       const i = spoken.current;
       spoken.current = null;
       return i ? seenAt(i, insertedAt.current, (opts.current.now ?? Date.now)()) : null;
+    },
+    inserted: (from) => {
+      insertedAt.current = (opts.current.now ?? Date.now)();
+      spoken.current ??= { mode: "voice", seen: false, start: from.start, engine: from.engine };
     },
   };
 }

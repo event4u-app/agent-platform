@@ -15,8 +15,6 @@ export const PENDING: Readonly<Record<string, number>> = {
   "v3/board/WorkflowBoard.tsx": 8,
   "v3/changes.tsx": 71,
   "v3/chat.tsx": 38,
-  "v3/chatview.tsx": 5,
-  "v3/composer.tsx": 16,
   "v3/date-range.tsx": 16,
   "v3/deliberation.tsx": 16,
   "v3/design-fixture/embed.tsx": 4,

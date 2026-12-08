@@ -29,6 +29,7 @@ const history: AsEvent[] = [
 function chat(over: Partial<Chat> & { command?: (c: object) => void } = {}): Chat {
   return {
     events: history,
+    live: 0,
     status: "ready",
     error: null,
     queued: 0,
