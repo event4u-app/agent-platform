@@ -16,7 +16,10 @@ vi.mock("./cli-command.js", () => ({ Command: { create } }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/plugin-autostart", () => ({ enable: asEnable, disable: asDisable, isEnabled: asIsEnabled }));
 
+import { setLangForTests } from "./i18n/index.js";
 import {
+  startCrowd,
+  answerCrowd,
   activateCli,
   listProfiles,
   activeStatus,
@@ -68,6 +71,7 @@ import {
   acForceRestart,
   acRelease,
   selfUpdate,
+  inFolder,
 } from "./ipc.js";
 import {
   listProtection,
@@ -667,5 +671,67 @@ describe("parseCarryPlan: machine codes, missing pins and labels (R1)", () => {
     expect(plan.pins[0]).toMatchObject({ missing: true, label: "keep the API stable", fits: false });
     expect(plan.pins[1]!.missing).toBeUndefined();
     expect(plan.pins[1]!.label).toBeUndefined();
+  });
+});
+
+describe("startCrowd (the native confirmation path)", () => {
+  beforeEach(() => invoke.mockReset());
+  it("sends only the id and the language, never facts or CLI arguments", async () => {
+    invoke.mockResolvedValue({ kind: "ran", code: 0, stdout: "", stderr: "" });
+    setLangForTests("de");
+    expect(await startCrowd("cr-20261207-a1b2c3")).toEqual({ kind: "ran", code: 0, stdout: "", stderr: "" });
+    expect(invoke).toHaveBeenCalledWith("crowd_start", { id: "cr-20261207-a1b2c3", lang: "de" });
+    expect(execute).not.toHaveBeenCalled();
+    setLangForTests("en");
+  });
+  it("a cancelled dialog returns without an error", async () => {
+    invoke.mockResolvedValue({ kind: "cancelled" });
+    expect(await startCrowd("cr-20261207-a1b2c3")).toEqual({ kind: "cancelled" });
+  });
+  it("a run that exits non-zero throws the CLI's first stderr line", async () => {
+    invoke.mockResolvedValue({ kind: "ran", code: 1, stdout: "", stderr: "refused: confirmation expired\nmore" });
+    await expect(startCrowd("cr-20261207-a1b2c3")).rejects.toThrow("refused: confirmation expired");
+  });
+  it("a run that ends without a word (a signal, empty stderr) says so in the window's language", async () => {
+    invoke.mockResolvedValue({ kind: "ran", code: null, stdout: "", stderr: "" });
+    setLangForTests("de");
+    await expect(startCrowd("cr-20261207-a1b2c3")).rejects.toThrow("Der Crowd-Lauf cr-20261207-a1b2c3 wurde nicht gestartet: Die CLI hat ohne Begründung geendet.");
+    setLangForTests("en");
+  });
+  it("answerCrowd keeps decline on the CLI and routes start to the native path", async () => {
+    execute.mockClear();
+    execute.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
+    await answerCrowd("cr-20261207-a1b2c3", "decline");
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["crowd", "answer", "cr-20261207-a1b2c3", "--decline", "--from-window"]);
+    invoke.mockResolvedValue({ kind: "cancelled" });
+    expect(await answerCrowd("cr-20261207-a1b2c3", "start")).toBe("cancelled");
+  });
+});
+
+describe("inFolder (New crowd run's visit path)", () => {
+  it("keeps an absolute path as given and puts a relative one inside the folder with its separator", () => {
+    expect(inFolder("/Users/me/app", "/Users/me/app/visit.js")).toBe("/Users/me/app/visit.js");
+    expect(inFolder("/Users/me/app/", "./visits/home.js")).toBe("/Users/me/app/visits/home.js");
+    expect(inFolder("D:\\work\\app", "visits\\home.js")).toBe("D:\\work\\app\\visits\\home.js");
+    expect(inFolder("D:\\work\\app", "C:\\other\\visit.js")).toBe("C:\\other\\visit.js");
+    expect(inFolder("D:\\work\\app", "\\\\server\\share\\visit.js")).toBe("\\\\server\\share\\visit.js");
+  });
+  it("on a drive-qualified folder, a path from the drive's root gets the folder's drive, in either slash", () => {
+    expect(inFolder("D:\\work\\app", "\\work\\app\\visit.js")).toBe("D:\\work\\app\\visit.js");
+    expect(inFolder("D:\\work\\app", "/work/app/visit.js")).toBe("D:/work/app/visit.js");
+    expect(inFolder("d:/work/app", "/work/app/visit.js")).toBe("d:/work/app/visit.js");
+  });
+  it("Windows forms the review named: drive-relative, forward-slash UNC, a UNC folder's root", () => {
+    expect(inFolder("D:\\work\\app", "D:visits\\home.js")).toBe("D:\\work\\app\\visits\\home.js");
+    expect(inFolder("D:\\work\\app", "C:visits\\home.js")).toBe("C:visits\\home.js");
+    expect(inFolder("D:\\work\\app", "//server/share/visit.js")).toBe("//server/share/visit.js");
+    expect(inFolder("\\\\server\\share\\app", "\\visit.js")).toBe("\\\\server\\share\\visit.js");
+    expect(inFolder("\\\\server\\share\\app", "/visit.js")).toBe("\\\\server\\share/visit.js");
+    expect(inFolder("\\\\server\\share\\app", "visits\\home.js")).toBe("\\\\server\\share\\app\\visits\\home.js");
+  });
+  it("on a POSIX folder a backslash is part of a file name, never a separator", () => {
+    expect(inFolder("/work/app", ".\\visit.js")).toBe("/work/app/.\\visit.js");
+    expect(inFolder("/work/app", "\\visit.js")).toBe("/work/app/\\visit.js");
+    expect(inFolder("/work/app", "./visit.js")).toBe("/work/app/visit.js");
   });
 });

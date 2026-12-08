@@ -386,11 +386,12 @@ const MAIN: (() => unknown)[] = [
   () => ipc.removeLineup("Cheap trio"),
   () => ipc.listCrowds(),
   () => ipc.showCrowd("cr-20261207-a1b2c3"),
-  () => ipc.answerCrowd("cr-20261207-a1b2c3", "start"),
   () => ipc.answerCrowd("cr-20261207-a1b2c3", "decline"),
   () => ipc.stopCrowd("cr-20261207-a1b2c3"),
   () => ipc.crowdOff(),
   () => ipc.crowdOn(),
+  () => ipc.askCrowd({ folder: "/Users/me/code/app", url: "http://127.0.0.1:5173/", visitors: 20, seconds: 60, visit: "visits/home.js", allowHosts: [] }),
+  () => ipc.askCrowd({ folder: "C:\\code\\app", url: "https://staging.example.test/", visitors: 1, seconds: 30, visit: "C:\\code\\app\\visit.js", allowHosts: ["127.0.0.1:8080", "[::1]:9000"] }),
   () => ipc.listWorktrees(),
   () => ipc.treeDefault("/code/my app"),
   () => ipc.setTreeDefaultAll(true),
@@ -600,6 +601,25 @@ describe("the CLI allowlist", () => {
 });
 
 const sources = import.meta.glob<string>(["./**/*.ts", "./**/*.tsx", "!./**/*.test.ts", "!./**/*.test.tsx"], { query: "?raw", import: "default", eager: true });
+
+describe("crowd ask calls (crowd 2.4)", () => {
+  const argsOf = async (f: () => unknown) => (await record("main", [f], ["{}"]))[0]!.args;
+  const base = { url: "http://127.0.0.1:5173/", visitors: 20, seconds: 60, allowHosts: [] as string[] };
+
+  it("asks only: it names the project, ends in --json and never carries --start", async () => {
+    const a = await argsOf(() => ipc.askCrowd({ ...base, folder: "/Users/me/code/app", visit: "visits/home.js", allowHosts: ["127.0.0.1:8080"] }));
+    expect(a).toEqual(["crowd", "ask", "--url", "http://127.0.0.1:5173/", "--visitors", "20", "--seconds", "60", "--visit", "/Users/me/code/app/visits/home.js", "--allow-host", "127.0.0.1:8080", "--project", "/Users/me/code/app", "--json"]);
+    expect(a).not.toContain("--start");
+    expect(a).not.toContain("--from-window");
+  });
+
+  it("a visit file is read against the project folder, not the CLI's own working folder", async () => {
+    expect((await argsOf(() => ipc.askCrowd({ ...base, folder: "/code/app/", visit: "./visits/a.js" }))).slice(8, 10)).toEqual(["--visit", "/code/app/visits/a.js"]);
+    expect((await argsOf(() => ipc.askCrowd({ ...base, folder: "/code/app", visit: "/elsewhere/v.js" }))).slice(8, 10)).toEqual(["--visit", "/elsewhere/v.js"]);
+    expect((await argsOf(() => ipc.askCrowd({ ...base, folder: "C:\\code\\app", visit: "visits\\a.js" }))).slice(8, 10)).toEqual(["--visit", "C:\\code\\app\\visits\\a.js"]);
+    expect((await argsOf(() => ipc.askCrowd({ ...base, folder: "C:\\code\\app", visit: "D:\\v.js" }))).slice(8, 10)).toEqual(["--visit", "D:\\v.js"]);
+  });
+});
 
 describe("swarm calls (swarm review 1, 2, 6)", () => {
   const argsOf = async (f: () => unknown) => (await record("main", [f], ["{}"]))[0]!.args;
