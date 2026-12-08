@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowLeft, ChevronDown, Swords, Users, Workflow as WorkflowIcon, X } from "lucide-react";
 
 import { cn } from "../../lib/utils.js";
-import { t } from "../../i18n/index.js";
+import { t, tp } from "../../i18n/index.js";
 import { CliLacksCommand } from "../../ipc.js";
 import { ago } from "../kit.js";
 import { pollTopic } from "../adapter/engine-notices.js";
@@ -27,10 +27,10 @@ export type BoardTab = `arena:${string}` | `council:${string}` | "council:live" 
 /** The board's tabs, in the order they are drawn. Pure. */
 export function boardTabs(o: Orchestration): { id: BoardTab; label: string; icon: "arena" | "council" | "workflows"; live: boolean }[] {
   const tabs: { id: BoardTab; label: string; icon: "arena" | "council" | "workflows"; live: boolean }[] = [];
-  for (const b of o.brackets) tabs.push({ id: `arena:${b.run}`, label: `Arena · ${b.name ?? b.run}`, icon: "arena", live: b.phase !== "done" && o.live });
-  for (const c of [...o.councils].reverse()) tabs.push({ id: `council:${c.name}`, label: `Council · ${c.name}`, icon: "council", live: (c.open || !!c.live?.listening) && o.live });
-  if (o.councilRunning) tabs.unshift({ id: "council:live", label: "Council · now", icon: "council", live: true });
-  if (o.workflows.length) tabs.push({ id: "workflows", label: `Workflows (${o.workflows.length})`, icon: "workflows", live: o.workflows.some((w) => w.status === "running") });
+  for (const b of o.brackets) tabs.push({ id: `arena:${b.run}`, label: t("arena.tab.arena", { name: b.name ?? b.run }), icon: "arena", live: b.phase !== "done" && o.live });
+  for (const c of [...o.councils].reverse()) tabs.push({ id: `council:${c.name}`, label: t("arena.tab.council", { name: c.name }), icon: "council", live: (c.open || !!c.live?.listening) && o.live });
+  if (o.councilRunning) tabs.unshift({ id: "council:live", label: t("arena.tab.councilNow"), icon: "council", live: true });
+  if (o.workflows.length) tabs.push({ id: "workflows", label: t("arena.tab.workflows", { count: o.workflows.length }), icon: "workflows", live: o.workflows.some((w) => w.status === "running") });
   return tabs;
 }
 
@@ -50,16 +50,16 @@ export function tabDetail(o: Orchestration, id: BoardTab): { detail?: string; at
   if (id.startsWith("arena:")) {
     const b = o.brackets.find((x) => `arena:${x.run}` === id);
     if (!b) return {};
-    const end = b.champion ? (b.decision ?? `champion ${b.champion}`) : `round ${b.round}`;
+    const end = b.champion ? (b.decision ?? t("arena.tab.champion", { name: b.champion })) : t("arena.tab.round", { n: b.round });
     return { detail: [b.taskTitle, end].filter(Boolean).join(" · "), at: time(b.updatedAt) };
   }
   if (id === "workflows") {
     const n = o.workflows.length;
-    return { detail: `${n} run${n === 1 ? "" : "s"} · ${o.workflows.map((w) => w.name).join(", ")}`, at: Math.max(0, ...o.workflows.map((w) => time(w.startedAt) ?? 0)) || undefined };
+    return { detail: tp("arena.tab.runs", n, { names: o.workflows.map((w) => w.name).join(", ") }), at: Math.max(0, ...o.workflows.map((w) => time(w.startedAt) ?? 0)) || undefined };
   }
   const c = o.councils.find((x) => `council:${x.name}` === id);
   if (!c) return {};
-  return { detail: [c.kind === "debate" ? "Debate" : "Run", c.ask ?? c.decision].filter(Boolean).join(" · "), at: time(c.updatedAt) };
+  return { detail: [c.kind === "debate" ? t("arena.tab.debate") : t("arena.tab.run"), c.ask ?? c.decision].filter(Boolean).join(" · "), at: time(c.updatedAt) };
 }
 
 /** The tab to show: the asked one when it exists, else the first. Pure. */
@@ -144,8 +144,8 @@ export function BoardPage({ sessionKey, title, live, focus, read, readLine, tran
 
   let body: ReactNode;
   if (!data && lacking) body = <p className="m-auto max-w-sm text-center text-[13px] text-ac-muted">{t("sessions.board.lacking")}</p>;
-  else if (!data) body = <p className="m-auto text-[13px] text-ac-muted">{error ? `The board could not be read: ${error}` : "Reading what this session orchestrates…"}</p>;
-  else if (!tabs.length) body = <p className="m-auto max-w-sm text-center text-[13px] text-ac-muted">This session runs no workflow, arena or council that Agent Nexus can find.</p>;
+  else if (!data) body = <p className="m-auto text-[13px] text-ac-muted">{error ? t("arena.board.readError", { error }) : t("arena.board.reading")}</p>;
+  else if (!tabs.length) body = <p className="m-auto max-w-sm text-center text-[13px] text-ac-muted">{t("arena.board.none")}</p>;
   else if (bracket)
     body = (
       <ArenaBoard
@@ -161,41 +161,41 @@ export function BoardPage({ sessionKey, title, live, focus, read, readLine, tran
 
   return (
     <div className="relative flex h-full min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden bg-ac-bg">
-      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-ac-line px-3" role="tablist" aria-label={`Board of ${title}`}>
+      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-ac-line px-3" role="tablist" aria-label={t("arena.board.aria", { title })}>
         {onSession ? (
-          <button type="button" onClick={onSession} title={`Back to ${title}`} className="mr-2 inline-flex h-7 max-w-[220px] items-center gap-1 rounded-md px-2 text-[12px] text-ac-muted hover:bg-ac-raise hover:text-ac-text">
+          <button type="button" onClick={onSession} title={t("arena.board.back", { title })} className="mr-2 inline-flex h-7 max-w-[220px] items-center gap-1 rounded-md px-2 text-[12px] text-ac-muted hover:bg-ac-raise hover:text-ac-text">
             <ArrowLeft className="size-3.5 shrink-0" aria-hidden />
             <span className="truncate">{title}</span>
           </button>
         ) : (
           <span className="mr-2 max-w-[220px] truncate text-[12px] text-ac-muted">{title}</span>
         )}
-        {split.shown.map((t) => {
-          const Icon = ICON[t.icon];
+        {split.shown.map((tb) => {
+          const Icon = ICON[tb.icon];
           return (
-            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={cn("inline-flex h-7 min-w-0 max-w-[240px] items-center gap-1.5 rounded-md px-2.5 text-[12px]", tab === t.id ? "bg-ac-raise font-medium text-ac-text" : "text-ac-soft hover:bg-ac-raise")}>
+            <button key={tb.id} type="button" role="tab" aria-selected={tab === tb.id} onClick={() => setTab(tb.id)} className={cn("inline-flex h-7 min-w-0 max-w-[240px] items-center gap-1.5 rounded-md px-2.5 text-[12px]", tab === tb.id ? "bg-ac-raise font-medium text-ac-text" : "text-ac-soft hover:bg-ac-raise")}>
               <Icon className="size-3.5 shrink-0" />
-              <span className="truncate">{t.label}</span>
-              {t.live && <span className="ab-pulse inline-block size-1.5 shrink-0 rounded-full bg-ac-brand" aria-label="live" />}
+              <span className="truncate">{tb.label}</span>
+              {tb.live && <span className="ab-pulse inline-block size-1.5 shrink-0 rounded-full bg-ac-brand" aria-label={t("arena.board.live")} />}
             </button>
           );
         })}
         {split.finished.length > 0 && (
           <button type="button" data-popover-trigger="" aria-expanded={moreOpen} aria-haspopup="dialog" onClick={() => setMoreOpen((o) => !o)} className={cn("ml-auto inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[12px] text-ac-soft hover:bg-ac-raise hover:text-ac-text", moreOpen && "bg-ac-raise text-ac-text")}>
-            {split.finished.length} finished
+            {t("arena.board.finished", { count: split.finished.length })}
             <ChevronDown className={cn("size-3.5 transition-transform", moreOpen && "rotate-180")} />
           </button>
         )}
-        {error && data && <span className={cn("shrink-0 text-[11px] text-ac-warn-text", split.finished.length ? "ml-2" : "ml-auto")}>last read failed — showing the previous state</span>}
+        {error && data && <span className={cn("shrink-0 text-[11px] text-ac-warn-text", split.finished.length ? "ml-2" : "ml-auto")}>{t("arena.board.readFailed")}</span>}
       </div>
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1">{body}</div>
         {agent && transcript && (
-          <aside className="flex w-[46%] min-w-[360px] shrink-0 flex-col border-l border-ac-line bg-ac-bg" aria-label="Agent transcript">
+          <aside className="flex w-[46%] min-w-[360px] shrink-0 flex-col border-l border-ac-line bg-ac-bg" aria-label={t("arena.board.transcript")}>
             <div className="flex h-9 shrink-0 items-center gap-2 border-b border-ac-line px-3">
               <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ac-text">{agent.title}</span>
               <span className="font-ac-mono text-[10.5px] text-ac-muted">{agent.id}</span>
-              <button type="button" aria-label="Close transcript" onClick={() => setAgent(null)} className="inline-flex size-6 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
+              <button type="button" aria-label={t("arena.board.closeTranscript")} onClick={() => setAgent(null)} className="inline-flex size-6 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
                 <X className="size-3.5" />
               </button>
             </div>
@@ -206,26 +206,26 @@ export function BoardPage({ sessionKey, title, live, focus, read, readLine, tran
       {moreOpen && data && split.finished.length > 0 && (
         // A full-height sheet on the right, like Needs you and History (owner, 2026-11-25).
         <Anchored onClose={() => setMoreOpen(false)} className="absolute bottom-0 right-0 top-10 z-20">
-          <div role="dialog" aria-label="Finished runs" className="flex h-full w-[380px] flex-col border-l border-ac-line2 bg-ac-panel" style={{ boxShadow: "var(--ac-shadow)" }}>
+          <div role="dialog" aria-label={t("arena.board.finishedRuns")} className="flex h-full w-[380px] flex-col border-l border-ac-line2 bg-ac-panel" style={{ boxShadow: "var(--ac-shadow)" }}>
             <div className="flex h-10 shrink-0 items-center gap-2 px-4">
-              <span className="ac-caps">Finished runs</span>
+              <span className="ac-caps">{t("arena.board.finishedRuns")}</span>
               <span className="text-[11px] text-ac-muted">{split.finished.length}</span>
-              <button type="button" aria-label="Close" onClick={() => setMoreOpen(false)} className="ml-auto inline-flex size-6 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
+              <button type="button" aria-label={t("arena.close")} onClick={() => setMoreOpen(false)} className="ml-auto inline-flex size-6 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
                 <X className="size-3.5" />
               </button>
             </div>
             <ol className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-              {split.finished.map((t) => {
-                const Icon = ICON[t.icon];
-                const { detail, at } = tabDetail(data, t.id);
+              {split.finished.map((tb) => {
+                const Icon = ICON[tb.icon];
+                const { detail, at } = tabDetail(data, tb.id);
                 return (
-                  <li key={t.id}>
-                    <button type="button" data-finished-run="" onClick={() => (setTab(t.id), setMoreOpen(false))} className="grid w-full grid-cols-[16px_minmax(0,1fr)_auto] items-start gap-x-2.5 rounded-md px-2 py-1.5 text-left hover:bg-ac-raise">
+                  <li key={tb.id}>
+                    <button type="button" data-finished-run="" onClick={() => (setTab(tb.id), setMoreOpen(false))} className="grid w-full grid-cols-[16px_minmax(0,1fr)_auto] items-start gap-x-2.5 rounded-md px-2 py-1.5 text-left hover:bg-ac-raise">
                       <span className="flex h-[18px] items-center text-ac-muted">
                         <Icon className="size-3.5" />
                       </span>
                       <span className="min-w-0">
-                        <span className="block truncate text-[12.5px] leading-[18px] text-ac-text">{t.label}</span>
+                        <span className="block truncate text-[12.5px] leading-[18px] text-ac-text">{tb.label}</span>
                         {detail && <span className="block truncate text-[11px] text-ac-muted">{detail}</span>}
                       </span>
                       {at != null && <span className="whitespace-nowrap text-[11px] leading-[18px] text-ac-faint">{ago(Date.now() - at)}</span>}
