@@ -44,11 +44,13 @@ function setTimes(file, startMs, lastMs) {
 
 /** One transcript: header line (cwd + summary), a few turns, and an assistant
  *  line carrying usage so the context % renders. */
-function transcript({ cwd, summary, turns, model, contextTokens, startMs }) {
+function transcript({ cwd, summary, turns, model, contextTokens, startMs, endMs }) {
   const lines = [{ type: "summary", summary, cwd, leafUuid: "00000000-0000-4000-8000-000000000000" }];
-  let t = startMs;
+  // The CLI reads a session's activity from its last event (never later than the file time): the last
+  // turn lands on `endMs`, the earlier ones spread from the start, in order.
+  const step = (endMs - startMs) / turns.length;
   turns.forEach(([role, text], i) => {
-    t += 2 * MIN;
+    const t = i === turns.length - 1 ? endMs : startMs + step * (i + 1);
     const last = i === turns.length - 1;
     lines.push({
       type: role,
@@ -72,7 +74,12 @@ function transcript({ cwd, summary, turns, model, contextTokens, startMs }) {
   return lines.map((l) => JSON.stringify(l)).join("\n") + "\n";
 }
 
-const SESSIONS = [
+/** A seeded session's transcript: starts `startAgo` ago, its last event `lastAgo` ago. */
+export function sessionTranscript(s, cwd, now) {
+  return transcript({ cwd, summary: s.summary, turns: s.turns, model: s.model, contextTokens: s.contextTokens, startMs: now - s.startAgo, endMs: now - s.lastAgo });
+}
+
+export const SESSIONS = [
   {
     profile: "work",
     project: "agent-config",
@@ -295,7 +302,7 @@ export function seedHome(cliPath, now = Date.now()) {
     const dir = path.join(cfg, "projects", cwd.replace(/[^A-Za-z0-9]/g, "-"));
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `${s.id}.jsonl`);
-    fs.writeFileSync(file, transcript({ cwd, summary: s.summary, turns: s.turns, model: s.model, contextTokens: s.contextTokens, startMs: now - s.startAgo }));
+    fs.writeFileSync(file, sessionTranscript(s, cwd, now));
     setTimes(file, now - s.startAgo, now - s.lastAgo);
     if (s.live) {
       const child = spawn("sleep", ["900"], { cwd, stdio: "ignore", detached: false });
