@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { setLangForTests } from "../i18n/index.js";
 import { InboxPopover, Palette, PeekCard, Switcher, filterPalette, type PaletteEntry } from "./overlays.js";
 
 afterEach(cleanup);
@@ -123,5 +124,28 @@ describe("⌘K palette tabs, as in PhpStorm's Search Everywhere (owner, 2026-11-
     expect(screen.getByRole("tab", { name: /^All/ }).getAttribute("aria-selected")).toBe("true");
     fireEvent.keyDown(box, { key: "Tab", shiftKey: true });
     expect(screen.getByRole("tab", { name: /^Commands/ }).getAttribute("aria-selected")).toBe("true");
+  });
+});
+
+describe("a screenshot ask in today's history (review L10)", () => {
+  afterEach(() => setLangForTests("en"));
+  it("reads in the window's language, not the CLI's English; other kinds stay as the CLI wrote them", () => {
+    setLangForTests("de");
+    render(
+      <InboxPopover
+        nowMs={NOW}
+        focusedId={null}
+        onVerb={vi.fn()}
+        onAllLater={vi.fn()}
+        items={[]}
+        history={[
+          { id: "s", kind: "shot", who: "Fix the login", what: "asks you for a screenshot", doneAt: new Date(NOW - 5 * 60_000).toISOString() },
+          { id: "c", who: "Checkout flow", what: "asked you", doneAt: new Date(NOW - 20 * 60_000).toISOString() },
+        ]}
+      />,
+    );
+    expect(screen.getByText("Fix the login hat dich um einen Screenshot gebeten")).toBeTruthy();
+    expect(screen.queryByText(/asks you for a screenshot/)).toBeNull();
+    expect(screen.getByText("Checkout flow asked you")).toBeTruthy();
   });
 });

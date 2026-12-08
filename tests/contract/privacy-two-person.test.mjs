@@ -32,6 +32,7 @@ import { test } from "node:test";
 
 import {
   ALL,
+  BOTH_SKIP,
   MODULES,
   SESSION,
   canaries,
@@ -120,7 +121,7 @@ for (const module of MODULES) {
   });
 }
 
-test("both products on one home: none of B's canaries reaches A", { timeout: 60_000 }, (t) => {
+test("both products on one home: none of B's canaries reaches A", { timeout: 60_000, skip: BOTH_SKIP }, (t) => {
   assertApart(t, ALL, ALL);
 });
 
@@ -128,7 +129,7 @@ test("both products on one home: none of B's canaries reaches A", { timeout: 60_
 // it with the products (sessions, handoff briefs, the timeline, folder rules) and
 // then commits everything the work tree holds and pushes; A pulls. B's commits
 // reach A, B's session text does not.
-test("a project both share through one remote: B's work reaches A, B's canaries do not", { timeout: 60_000 }, (t) => {
+test("a project both share through one remote: B's work reaches A, B's canaries do not", { timeout: 60_000, skip: BOTH_SKIP }, (t) => {
   const snapshot = machineTempSnapshot();
   const A = makeHome(t, "A");
   const B = makeHome(t, "B");

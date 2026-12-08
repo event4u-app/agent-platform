@@ -18,6 +18,9 @@ export const cli = (module) => path.join(ROOT, "apps", module, "dist", "index.js
 export const ALL = ["agent-switch", "agent-nexus"];
 /** The products a test covers alone: CI runs the contract step once per module. */
 export const MODULES = process.env.CONTRACT_MODULE ? [process.env.CONTRACT_MODULE] : ALL;
+/** Skip reason for a test that needs both products' builds: a single-module run (an install
+ *  of one product) has no second product to start. False when both are in play. */
+export const BOTH_SKIP = process.env.CONTRACT_MODULE ? `CONTRACT_MODULE=${process.env.CONTRACT_MODULE}: a single-product run, there is no second product here` : false;
 
 // What a product may call outside its own files, replaced by failing stand-ins:
 // service managers, keychains, the GUI opener, and the agents themselves.

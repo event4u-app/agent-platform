@@ -13,12 +13,18 @@ import { createHash, randomBytes } from "node:crypto";
 import { ACT_VERBS } from "../src/link/act.js";
 import { RPC_METHODS } from "../src/remote.js";
 import { runnerFor } from "../src/crowd-runner.js";
+import { crowdHostFacts, windowRefusal } from "../src/crowd-answerer.js";
+import { readProcessTable } from "../src/start-mode.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(HERE, "../../dist/index.js");
 const WIN = process.platform === "win32";
 const WINDOWS_REFUSAL = /crowd runs are not supported on Windows yet/;
 const gate = { skip: fs.existsSync(CLI) ? false : "run `npm run build` first (dist/index.js missing)" };
+
+/** The built CLI's window path is refused when this suite itself runs below an agent (roadmap 3.5); null otherwise. */
+const BELOW = windowRefusal({ tty: false, env: process.env, host: crowdHostFacts(readProcessTable(), process.pid) });
+const REFUSED_BELOW = /the window's start is refused here/;
 
 function home(): { home: string; project: string } {
   const h = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "crowd-cli-")));
@@ -104,7 +110,7 @@ test("crowd answer --start from the window is refused by the runner seam when th
   const r = cli(h.home, ["crowd", "answer", id, "--start", "--from-window"], undefined, windowProof(h.home, id));
   assert.equal(r.status, 1);
   // Windows refuses every start before the runner seam (descendants cannot be tracked there).
-  assert.match(r.err, WIN ? WINDOWS_REFUSAL : /Playwright is not installed in this project/);
+  assert.match(r.err, BELOW ? REFUSED_BELOW : WIN ? WINDOWS_REFUSAL : /Playwright is not installed in this project/);
   assert.equal(store(h.home).runs[0].state, "asked");
   assert.equal(store(h.home).runs[0].pid, undefined);
 });
@@ -116,7 +122,7 @@ test("a declined run cannot be started later", gate, () => {
   assert.equal(store(h.home).runs[0].state, "declined");
   const r = cli(h.home, ["crowd", "answer", id, "--start", "--from-window"]);
   assert.equal(r.status, 1);
-  assert.match(r.err, /declined/);
+  assert.match(r.err, BELOW ? REFUSED_BELOW : /declined/);
 });
 
 test("crowd off refuses asks and starts; crowd on needs a terminal or the window", gate, () => {
@@ -128,13 +134,14 @@ test("crowd off refuses asks and starts; crowd on needs a terminal or the window
   assert.match(a.err, /crowd off/);
   const s = cli(h.home, ["crowd", "answer", id, "--start", "--from-window"]);
   assert.equal(s.status, 1);
-  assert.match(s.err, /crowd off/);
+  assert.match(s.err, BELOW ? REFUSED_BELOW : /crowd off/);
   const on = cli(h.home, ["crowd", "on"]);
   assert.equal(on.status, 1);
   assert.match(on.err, /terminal|window/);
-  assert.equal(cli(h.home, ["crowd", "on", "--from-window"]).status, 0);
+  const fromWindow = cli(h.home, ["crowd", "on", "--from-window"]);
+  assert.equal(fromWindow.status, BELOW ? 1 : 0, fromWindow.err);
   const list = JSON.parse(cli(h.home, ["crowd", "list", "--json"]).out);
-  assert.equal(list.off, false);
+  assert.equal(list.off, !!BELOW, "below an agent crowd stays off");
 });
 
 test("crowd list --json and show --json carry runs with their cards", gate, () => {
@@ -192,7 +199,7 @@ test("F1-5: a run whose visit changed since the ask is not started; it stays ask
   fs.writeFileSync(path.join(h.project, "visits", "shop.spec.ts"), "test('changed', async () => {});\n");
   const r = cli(h.home, ["crowd", "answer", id, "--start", "--from-window"], undefined, windowProof(h.home, id));
   assert.equal(r.status, 1);
-  assert.match(r.err, WIN ? WINDOWS_REFUSAL : /visit/);
+  assert.match(r.err, BELOW ? REFUSED_BELOW : WIN ? WINDOWS_REFUSAL : /visit/);
   assert.doesNotMatch(r.err, /Playwright is not installed/);
   assert.equal(store(h.home).runs[0].state, "asked");
 });

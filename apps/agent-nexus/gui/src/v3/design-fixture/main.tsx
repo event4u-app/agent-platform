@@ -7,9 +7,16 @@
 import { createRoot } from "react-dom/client";
 import type { Accent } from "../themes/resolve.js";
 import { Scene } from "./scene.js";
+import { pinLanguage } from "../../i18n/index.js";
+
+/** Machine values the page falls back to, not copy. */
+const DEFAULT_VIEW = "main";
+const DEFAULT_THEME = "darcula";
 
 const q = new URLSearchParams(location.search);
+// The page compares against the English reference boards.
+pinLanguage("en");
 
 createRoot(document.getElementById("root")!).render(
-  <Scene view={q.get("view") ?? "main"} theme={q.get("theme") || "darcula"} accent={(q.get("accent") || "theme") as Accent} health={q.get("health") ?? undefined} away={!!q.get("away")} />,
+  <Scene view={q.get("view") ?? DEFAULT_VIEW} theme={q.get("theme") || DEFAULT_THEME} accent={(q.get("accent") || "theme") as Accent} health={q.get("health") ?? undefined} away={!!q.get("away")} />,
 );

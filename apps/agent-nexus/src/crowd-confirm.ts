@@ -11,6 +11,15 @@
  * deleted after reading, so a used proof is gone (T3). It must be fresh (T4),
  * name this run and carry the run's own facts (T5), and live in a plain folder
  * (T8). Expired or unreadable files are swept on each check.
+ *
+ * What stops a forged proof: the CLI refuses `--from-window` below an agent
+ * before it reads a proof (crowd-answerer.ts windowRefusal), and the crowd seam
+ * (crowd-seam.ts) refuses a Claude agent's tool call that writes into this
+ * folder or names it or the token. Residual: a same-user process outside every
+ * agent's tree with a stripped environment, a write the seam cannot see (a
+ * script file, encoded text, a Codex or agy session, a profile without Agent
+ * Nexus's hooks) can still place a file and set the token; only an OS identity
+ * would close that.
  */
 
 import * as crypto from "node:crypto";

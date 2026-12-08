@@ -208,7 +208,7 @@ one control at the context chip.
 - [x] **4.4** Pins (D10): pin and unpin from a message's menu; budget shown; over
       budget the dialog says which pins do not fit, never drops one silently.
       done (2026-12-08): `pin`/`pins` (root + part key, no text), budget with `fits`/`missing`, pin control on messages, the dialog names the pins that do not fit. Tests: `tests/pins.test.ts`, `gui/src/v3/clear-dialog.test.tsx`, `clear-wiring.test.tsx`.
-- [ ] **4.5** Pins of a removed part. `sessions rm` (trash or `--purge`) deletes the
+- [x] **4.5** Pins of a removed part. `sessions rm` (trash or `--purge`) deletes the
       transcript (`NX:src/commands/sessions.ts:957` → `deleteSession`,
       `NX:src/sessions.ts:809`) and touches no pin; `removePinsOf`
       (`NX:src/pins.ts:60`), named as the way out in `NX:src/pins.ts:7`, has no caller
@@ -218,10 +218,28 @@ one control at the context chip.
       (`NX:src/commands/pins.ts:51`, `NX:src/carry.ts:108`); a trashed part restored
       later finds its pins again. Pins are keyed by the conversation's root, so
       removing one part leaves the pins in the other parts valid.
-      blocked: owner's call — whether a part's pins go with it on `rm`, only on
-      `--purge`, or stay (a restore then keeps them). After it: the call at the chosen
-      point, and a test that the chosen removal leaves no pin with that part's key.
       (Found 2026-12-08, small-items lane round 3; investigated, nothing changed.)
+      decided (2026-12-08, AI council, neutral prompt with the three options verbatim, two
+      subscription seats; the API run got no seat): option 2 — the pins go only when the
+      transcript is gone for good. Seat A: 2, high (medium as literally written: the trash
+      sweep must drop them too); seat B: 2, medium, same condition. Dissent: none on the
+      option; both seats asked for the sweep case and for deletion by exact part key, never
+      by root. Reversible, local, no safety floor, so council-decidable.
+      done (2026-12-08): `removePinsOfParts` (`NX:src/pins.ts`) is called from
+      `sessions rm` (`NX:src/commands/sessions.ts`): a trash move keeps the part's pins (a
+      restore finds them; the text output says so), `--purge` removes them for the profile
+      and every profile sharing the history unless the transcript is left as residue (keyed by
+      the file's own id), and an entry the trash sweep drops (`sweepTrash`'s new `onSwept`)
+      loses its pins in every profile where that id does not live again; pins of the other
+      parts stay; `--json` adds `pinsRemoved` and `pinsSwept` (`null`, with an unpin hint on
+      stderr, when the store does not open); no store file → none is created.
+      Way out stays `pin <key> <id> --off`. Tests: `tests/pins.test.ts` ("removePinsOfParts
+      drops the named parts' pins only …"), `tests/sessions.test.ts` ("sweepTrash reports the
+      session ids it swept"), `tests/cli-e2e.test.ts` ("`sessions rm` keeps the part's pins on
+      a trash move and restore; --purge removes them …", "… drops the pins of a trash entry the
+      retention sweep removes" (the entry gone too), "the sweep keeps the pins of an expired
+      trash entry whose session lives again", and no store created by a plain `rm`); the purge
+      test seen red with the purge call removed, the live-again test red without the check. Docs: `reference/cli.mdx` § `sessions rm`.
 
 ## Phase 5 — On return, and on its own (gated by 0.4; owner K2 = offer + global opt-in)
 
@@ -239,10 +257,14 @@ one control at the context chip.
 
 - [ ] **AC1** After a clear the same tab shows the new part; title and pin unchanged; one list row.
 - [ ] **AC2** Scrolling up crosses the divider into the earlier part; the divider says what was carried.
-- [ ] **AC3** `/clear` in the composer and "Clear context…" on the chip do the same; neither reaches the agent as a prompt.
-- [ ] **AC4** A successor that fails to start leaves the window usable on the old session.
-- [ ] **AC5** No prompt or answer text is added to the store; no new transcript reader outside the timeline.
-- [ ] **AC6** Without agent-config every action works; the dialog says the agent writes the note.
+- [x] **AC3** `/clear` in the composer and "Clear context…" on the chip do the same; neither reaches the agent as a prompt.
+      done (2026-12-08, re-run): both open the one Clear dialog and its confirm sends `{cmd: clear}` over the bridge, never text. Tests: `gui/src/v3/clear-wiring.test.tsx` ("/clear opens the dialog instead of sending …", "/clear typed in the composer reaches command and is never sent as text (AC3)"), `gui/src/v3/clear-dialog.test.tsx` ("Compact sends the bridge command at once; Clear context… opens the dialog", "opens on request, … sends {cmd: clear, carry}"); 39/39 green.
+- [x] **AC4** A successor that fails to start leaves the window usable on the old session.
+      done (2026-12-08, re-run): Tests: `tests/bridge-clear.test.ts` ("3.1/D3 a successor that fails to start leaves the window on the old session; held text goes there", "a spawn error of the successor is a failed clear"), `tests/bridge-clear-confirm.test.ts` (#2/#3: a rejected first turn, a failed hand-over, a lease held elsewhere all leave the chat on its session), `gui/src/v3/clear-wiring.test.tsx` ("a refusal or failure the bridge reported is one line in the chat; the chat stays as it was (AC4)"); 34/34 and 39/39 green.
+- [x] **AC5** No prompt or answer text is added to the store; no new transcript reader outside the timeline.
+      done (2026-12-08, grep): the store gains only `pins (root, message_id, key, pinned_at)` (`NX:src/store/store.ts:45`; `tests/pins.test.ts` "no text column exists") and the `cleared` event's carry mark, normalized to `{kind, pins?, automatic?}` (`carryOf`, `NX:src/store/store.ts:138`). Message text for pins and carry-over is read only through the timeline reader (`transcriptMessages` → `readClaudeTranscript` from `NX:src/timeline/claude.ts`, `NX:src/commands/carry.ts:101-104`); `grep -nE "readFileSync|createReadStream|readSync|readline"` over `src/carry.ts src/pins.ts src/commands/carry.ts src/commands/pins.ts src/conversation-edges.ts` finds no file read of a transcript.
+- [x] **AC6** Without agent-config every action works; the dialog says the agent writes the note.
+      done (2026-12-08, re-run): without agent-config the ladder picks the note and says why (`tests/carry.test.ts` "ladder: without agent-config the note is chosen …"); the dialog shows the handoff rung disabled with its reason, "the agent writes the note itself", and still clears (`gui/src/v3/clear-dialog.test.tsx` "an unavailable rung is shown with its reason …"; "if it failed, 'without carry-over' still clears").
 
 ## Not taken, with the reason
 

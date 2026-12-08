@@ -11,6 +11,7 @@ import type { Overlay, Toast } from "../../vm/store.js";
 import type { Account } from "../../vm/types.js";
 import { BrowserSeatSheet, clickAction, seatStateOf, WEB_ACTIONS, type SeatPick, type WebAction, type WebSeats } from "../web-seat.js";
 import { AgentSeatSection } from "../agent-seat.js";
+import { t } from "../../i18n/index.js";
 import { openSignIn } from "./actions.js";
 
 export interface WebSeatIpc {
@@ -53,7 +54,7 @@ export function useWebSeats(deps: { open: (o: Overlay) => void; toast: (t: Omit<
           reload();
           return d.open({ kind: "browser-seat", accountId: key });
         }
-        io.browserOpen(provider, name, { usage: action === "usage", newWindow: action === "new-window" }).catch((e: unknown) => d.toast({ tone: "alert", text: `Open in the browser failed: ${failed(e)}` }));
+        io.browserOpen(provider, name, { usage: action === "usage", newWindow: action === "new-window" }).catch((e: unknown) => d.toast({ tone: "alert", text: t("seatSlots.openFailed", { error: failed(e) }) }));
       },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -92,7 +93,7 @@ export function BrowserSeatHost({ account, list, reload, close, toast, ipc: give
     done.then(
       () => {
         reload();
-        toast({ tone: "ok", text: `${account.name} opens in ${list?.browsers.find((b) => b.id === p.browser)?.name ?? p.browser} now` });
+        toast({ tone: "ok", text: t("seatSlots.opensIn", { account: account.name, browser: list?.browsers.find((b) => b.id === p.browser)?.name ?? p.browser }) });
       },
       (e: unknown) => setError(failed(e)),
     );

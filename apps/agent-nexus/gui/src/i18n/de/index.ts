@@ -28,6 +28,21 @@ import { conversation } from "./conversation.js";
 import { voice } from "./voice.js";
 import { agentSeat } from "./agentSeat.js";
 import { crowd } from "./crowd.js";
+import { arena } from "./arena.js";
+import { council } from "./council.js";
+import { imageEditor } from "./imageEditor.js";
+import { firstrun } from "./firstrun.js";
+import { loginMail } from "./loginMail.js";
+import { limits } from "./limits.js";
+import { runs } from "./runs.js";
+import { frame } from "./frame.js";
+import { panels } from "./panels.js";
+import { mcpView } from "./mcpView.js";
+import { transcript } from "./transcript.js";
+import { markdown } from "./markdown.js";
+import { prConfirm } from "./prConfirm.js";
+import { seatSlots } from "./seatSlots.js";
+import { fixture } from "./fixture.js";
 import { actions } from "./actions.js";
 
 /** All German namespaces, merged; typed so a missing or extra key fails tsc. */
@@ -61,5 +76,20 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   ...voice,
   ...agentSeat,
   ...crowd,
+  ...arena,
+  ...council,
+  ...imageEditor,
+  ...firstrun,
+  ...loginMail,
+  ...limits,
+  ...runs,
+  ...frame,
+  ...panels,
+  ...mcpView,
+  ...transcript,
+  ...markdown,
+  ...prConfirm,
+  ...seatSlots,
+  ...fixture,
   ...actions,
 };

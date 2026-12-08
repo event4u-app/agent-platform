@@ -102,9 +102,18 @@ desktop apps) behave the same in all three:
 - [ ] **3.2 The MCP server name** stays `agent-switch` (frozen in R10) or gets a
       Nexus name: owner decision, asked once the detection works.
       verify: the decision is recorded in R10 there and here.
-- [ ] **3.3 R10 contract tests against a Nexus-only install**, which has no
+- [x] **3.3 R10 contract tests against a Nexus-only install**, which has no
       `agent-switch` command (`road-to-one-platform-repo.md` 5.1).
       verify: `npm run test:contract` green with only `agent-nexus` on PATH.
+      done (2026-12-08): `CONTRACT_MODULE=agent-nexus CONTRACT_INSTALL=apps/agent-nexus
+      npm run test:contract` with a PATH of only `agent-nexus`, `node`, `git`, `tmux`
+      and the system folders (`command -v agent-switch` empty): 45 tests, 41 pass,
+      0 fail, 4 skipped: agent-config's MCP server (OQ-S8) and the three "both
+      products" tests, which now skip on a single-module run (`BOTH_SKIP` in
+      `tests/contract/privacy-fixture.mjs`; they spawned the Switch checkout build).
+      Without `CONTRACT_MODULE`: 58 tests, 57 pass, 1 skipped. `CONTRACT_INSTALL` names the package of
+      the one module `CONTRACT_MODULE` names (`tests/contract/agent-config-link.test.mjs:9`);
+      without `CONTRACT_MODULE` the suite also asks `agent-switch` of that package.
 
 ## Phase 4 — What of the either/or lane is kept
 
@@ -140,6 +149,24 @@ review.
       Not rewritten: +55 ms sits at the edge of noticeable, and the rewrite changes a
       person's shell file; open until it is judged worth that (lever: rewrite the
       Switch line to `agent-nexus`, or a `dir` fast path in the bridge).
+      council (2026-12-08, subscription seats, 2/2 present; the api run got no seat):
+      options were A rc rewrite, B in-process `dir` fast path, C leave it, D Nexus
+      repairs an `active-cli` that still names Switch's CLI when the bridge forwards.
+      Both members: no A (once bridged, `eval "$(agent-switch shellenv)"` already
+      yields Nexus's wrapper, so the rewrite saves nothing per launch), no B
+      (unmeasured, riskiest), C now, and first a routing test so the claim is
+      observed. Landed: `tests/wrapper-routing.test.mjs` (21 cases, each shell with its own wrapper):
+      either wrapper calls the file `active-cli` names when it is executable,
+      else its own command (`agent-switch` / `agent-nexus`); the bridged
+      `agent-switch shellenv` output equals Nexus's own wrapper. So the +55 ms is
+      paid per launch only while `active-cli` names Switch's CLI (written before
+      Nexus was installed, no app started since) or a shell still holds a wrapper
+      generated without the bridge (gone on restart).
+      Split, open for the owner: D. One member wants it as a narrow backstop
+      (same code as `activate --auto`, atomic, silent, output and exit code of the
+      forwarded command untouched); the other says to find a real install or upgrade
+      path that leaves `active-cli` stale first, since D writes state on a read path
+      and may overwrite a newer choice.
 - [ ] **5.2 The Nexus launcher folder** is still `~/Applications/Agent Switch`
       (shared with Switch). Moving Nexus' launchers to `~/Applications/Agent
       Nexus` needs a migration of existing launchers.

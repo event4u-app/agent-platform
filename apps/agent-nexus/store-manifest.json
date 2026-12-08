@@ -3859,6 +3859,30 @@
       "note": "MCP 7.5: one file per proposal (origin mcp, clientInfo.name, start cwd/account/prompt or message session/text, state, decision, outcome). Text refused at intake on a credential (refuseSecrets), at most 4,000 characters; written whole through cleanJson under the proposals lock; expiry computed on read, never written by an MCP read."
     },
     {
+      "name": "mcp-shots",
+      "path": ".agent-switch/mcp/shots/<id>.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/link/shots.ts"
+      ],
+      "readers": [
+        "src/link/shots.ts",
+        "src/commands/needs.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "asks decided or expired more than 7 days ago are pruned after each decision (needs shot <id> answered|dismiss) and on every needs read that is not an MCP read (ShotStore.prune); uninstall --force removes the whole root",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "session_text": true,
+      "markers": [
+        "shots"
+      ],
+      "note": "MCP 9.2: one file per screenshot ask (account, the caller's resolved session, clientInfo.name, reason, state pending|answered|dismissed, decidedAt). Reason one line of at most 300 characters, no link, refused at intake on a credential (refuseSecrets); written whole through cleanJson under the shots lock; expiry computed on read, never written; every rule re-applied on read. Holds no picture and no path: the answer is the person's own message in that session."
+    },
+    {
       "name": "mcp-starts",
       "path": ".agent-switch/mcp/act-starts.json",
       "root": "home",

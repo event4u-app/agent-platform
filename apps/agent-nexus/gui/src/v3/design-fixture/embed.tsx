@@ -5,6 +5,7 @@
  * user does — clicks, keys, hover — so the canvas never drifts from the app.
  * Built as one IIFE by vite.v3embed.config.ts; embed.html runs it in dev.
  */
+import { pinLanguage } from "../../i18n/index.js";
 import { createRoot, type Root } from "react-dom/client";
 import type { Accent } from "../themes/resolve.js";
 import { Scene, type SceneOptions } from "./scene.js";
@@ -183,14 +184,22 @@ export interface MountOptions {
 const mounts = new WeakMap<Element, { root: Root; run: number }>();
 let runs = 0;
 
+/** Machine values the embed falls back to, not copy. */
+const DEFAULT_VIEW = "main";
+const DEFAULT_THEME = "darcula";
+const DEFAULT_ACCENT = "theme";
+const PLATFORM = "mac";
+
 export function mount(el: Element, o: MountOptions = {}): () => void {
-  const board = BOARDS[o.view ?? "main"] ?? BOARDS.main;
+  // The boards are the English reference and their steps find controls by English names.
+  pinLanguage("en");
+  const board = BOARDS[o.view ?? DEFAULT_VIEW] ?? BOARDS.main;
   const m = mounts.get(el) ?? { root: createRoot(el), run: 0 };
   const id = (m.run = ++runs);
   mounts.set(el, m);
   const alive = () => mounts.get(el)?.run === id;
   // A new key remounts the scene, so the previous board's clicked state never carries over.
-  m.root.render(<Scene key={id} view="main" {...board.scene} theme={o.theme ?? "darcula"} accent={o.accent ?? "theme"} platform="mac" />);
+  m.root.render(<Scene key={id} view={DEFAULT_VIEW} {...board.scene} theme={o.theme ?? DEFAULT_THEME} accent={o.accent ?? DEFAULT_ACCENT} platform={PLATFORM} />);
   // Sessions arrive on the first effect; steps start once the window has painted.
   if (board.steps?.length) void sleep(350).then(() => run(el, board.steps!, alive));
   return () => {

@@ -21,6 +21,7 @@ import { test } from "node:test";
 
 import {
   ALL,
+  BOTH_SKIP,
   MODULES,
   SESSION,
   canaries,
@@ -131,6 +132,6 @@ for (const module of MODULES) {
   });
 }
 
-test("both products on one home: session text stays in A's own stores after a full refresh in each", { timeout: 60_000 }, async (t) => {
+test("both products on one home: session text stays in A's own stores after a full refresh in each", { timeout: 60_000, skip: BOTH_SKIP }, async (t) => {
   await assertStaysWithA(t, ALL);
 });

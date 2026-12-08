@@ -12,6 +12,7 @@ import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import { AccountMark } from "./kit.js";
 import { ChildGroups, ChildLine, childNoun, statusGroup, type RowSession } from "./sessions.js";
 import { ThinkingArrow } from "./workbench.js";
+import { t, tp } from "../i18n/index.js";
 
 export interface RunningSession {
   row: RowSession;
@@ -55,9 +56,9 @@ export function RunningOn({
   return (
     <div className="mt-3 border-t border-ac-line pt-2.5">
       <div className="mb-1.5 flex h-5 items-center gap-2">
-        <span className="ac-caps">Running on {name}</span>
+        <span className="ac-caps">{t("transcript.runningOn.title", { name })}</span>
         <span className="ml-auto text-[11px] text-ac-muted">
-          {sessions.length} {sessions.length === 1 ? "session" : "sessions"}
+          {tp("transcript.runningOn.count", sessions.length)}
         </span>
       </div>
       {/* A dark box like the tray's (owner, 2026-11-24), always the same height: sessions and unfolded subagents scroll inside it. */}
@@ -69,13 +70,13 @@ export function RunningOn({
             <div className="group rounded-md pb-0.5 pl-0.5 pr-1 hover:bg-ac-raise">
               <div className="flex h-7 items-center gap-1.5">
                 {s.children.length ? (
-                  <button type="button" aria-expanded={unfolded} aria-label={`${unfolded ? "Hide" : "Show"} ${childNoun(s)}`} onClick={() => toggle(s.key)} className="inline-flex size-5 shrink-0 items-center justify-center rounded text-ac-muted hover:text-ac-text">
+                  <button type="button" aria-expanded={unfolded} aria-label={t(unfolded ? "transcript.runningOn.hide" : "transcript.runningOn.show", { noun: childNoun(s) })} onClick={() => toggle(s.key)} className="inline-flex size-5 shrink-0 items-center justify-center rounded text-ac-muted hover:text-ac-text">
                     {unfolded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
                   </button>
                 ) : (
                   <span className="size-5 shrink-0" />
                 )}
-                <button type="button" onClick={() => onOpen(s.key)} title={`Open “${s.title}” in its tab`} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
+                <button type="button" onClick={() => onOpen(s.key)} title={t("transcript.runningOn.openTab", { title: s.title })} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
                   <SessionStateIcon state={s.state} />
                   <span className="min-w-0 flex-1 truncate text-[12.5px] text-ac-soft group-hover:text-ac-text">{s.title}</span>
                   <ExternalLink aria-hidden className="size-3.5 shrink-0 text-ac-faint group-hover:text-ac-text" />
@@ -88,7 +89,7 @@ export function RunningOn({
                     type="button"
                     aria-disabled={moveWhy?.(s.key) ? true : undefined}
                     onClick={() => !moveWhy?.(s.key) && onMove(s.key)}
-                    title={moveWhy?.(s.key) ?? `${name} — moving opens the decision sheet, it never switches by itself`}
+                    title={moveWhy?.(s.key) ?? t("transcript.runningOn.moveTip", { name })}
                     className={cn("-ml-1.5 inline-flex h-6 items-center gap-1 rounded-md border border-transparent px-1.5 text-[11px] text-ac-muted", moveWhy?.(s.key) ? "opacity-60" : "hover:border-ac-line2 hover:text-ac-text")}
                   >
                     {s.account.color && <AccountMark color={s.account.color} />}
@@ -97,8 +98,8 @@ export function RunningOn({
                   </button>
                 )}
                 {/* Model and thinking are shown here, not changed (owner, 2026-11-24): that happens in the session's own bar. */}
-                <span data-model-readout="" title={[model ?? "Model unknown", thinking && `thinking ${thinking}`].filter(Boolean).join(" · ")} className={cn("inline-flex h-6 items-center gap-1 px-1.5 text-[11px] text-ac-muted", !onMove && "-ml-1.5")}>
-                  {model ?? "Model"}
+                <span data-model-readout="" title={[model ?? t("transcript.runningOn.modelUnknown"), thinking && t("transcript.runningOn.thinking", { level: thinking })].filter(Boolean).join(" · ")} className={cn("inline-flex h-6 items-center gap-1 px-1.5 text-[11px] text-ac-muted", !onMove && "-ml-1.5")}>
+                  {model ?? t("transcript.runningOn.model")}
                   {thinking && <ThinkingArrow level={thinking} tool={s.key.split("/")[0]} />}
                 </span>
               </div>
@@ -108,7 +109,7 @@ export function RunningOn({
                 <ChildGroups
                   kids={s.children}
                   render={(c) => (
-                    <button type="button" onClick={() => onShowChild(s.key)} title="Show in the Children window" className="group/child flex w-full items-center gap-1 rounded-md pr-1 text-left hover:bg-ac-raise">
+                    <button type="button" onClick={() => onShowChild(s.key)} title={t("transcript.runningOn.showChild")} className="group/child flex w-full items-center gap-1 rounded-md pr-1 text-left hover:bg-ac-raise">
                       <span className="min-w-0 flex-1">
                         <ChildLine c={c} />
                       </span>

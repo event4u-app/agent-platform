@@ -99,19 +99,19 @@ export function TitleBar({
       <div data-tauri-drag-region className="flex flex-1 justify-center self-stretch items-center">
         <button type="button" onClick={onSearch} className="inline-flex h-7 w-[420px] items-center gap-2 rounded-md border border-ac-line2 bg-ac-bg px-2.5 text-xs text-ac-muted">
           <Search className="size-3.5" />
-          <span className="flex-1 truncate text-left">Go to session, branch, PR, or run a command…</span>
+          <span className="flex-1 truncate text-left">{t("frame.search")}</span>
           <Kbd>⌘K</Kbd>
         </button>
       </div>
       {health === "down" && (
         <button type="button" onClick={onRestart} className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md bg-ac-alert-tint px-2 text-xs font-medium text-ac-alert-text">
-          <TriangleAlert className="size-3.5" /> Engine stopped
+          <TriangleAlert className="size-3.5" /> {t("frame.engineStopped")}
         </button>
       )}
       {inbox && (
         <button
           type="button"
-          title="Needs you · ⌘J jumps to the next one"
+          title={t("frame.needsYouTitle")}
           data-popover-trigger=""
           aria-pressed={!!inboxOpen}
           onClick={onInbox}
@@ -123,21 +123,21 @@ export function TitleBar({
           <Inbox className="size-3.5" /> {inbox.count}
         </button>
       )}
-      <Button variant="primary" size="sm" title="New session  ⌘N" onClick={onStart}>
-        <Plus /> Start session
+      <Button variant="primary" size="sm" title={t("frame.newSessionTitle")} onClick={onStart}>
+        <Plus /> {t("frame.startSession")}
       </Button>
       {/* History, then the bell, then Settings — the order v2 has them in. */}
       {onHistory && (
-        <IconButton label="History" data-popover-trigger="" aria-pressed={!!historyOpen} active={!!historyOpen} onClick={onHistory}>
+        <IconButton label={t("frame.history")} data-popover-trigger="" aria-pressed={!!historyOpen} active={!!historyOpen} onClick={onHistory}>
           <History />
         </IconButton>
       )}
       {/* The bell, as in v2: always there, opens Needs you and what finished today. */}
-      <IconButton label="Notifications" data-popover-trigger="" aria-pressed={!!inboxOpen} active={!!inboxOpen} badge={notifications ? (notifications > 9 ? "9+" : notifications) : undefined} onClick={onInbox}>
+      <IconButton label={t("frame.notifications")} data-popover-trigger="" aria-pressed={!!inboxOpen} active={!!inboxOpen} badge={notifications ? (notifications > 9 ? "9+" : notifications) : undefined} onClick={onInbox}>
         <Bell />
       </IconButton>
       <IconButton
-        label="Settings  ⌘,"
+        label={t("frame.settings")}
         onClick={(e) => onSettings(e.metaKey || e.ctrlKey)}
         onAuxClick={(e) => e.button === 1 && (e.preventDefault(), onSettings(true))}
         onContextMenu={onSettingsMenu && ((e) => (e.preventDefault(), onSettingsMenu({ x: e.clientX, y: e.clientY })))}
@@ -183,7 +183,7 @@ export function Stripe({
   const button = (it: StripeItem) => [it.gap ? <span key={`gap:${it.id}`} aria-hidden data-stripe-gap="" className="my-1 h-px w-6 bg-ac-line" /> : null, one(it)];
   const one = (it: StripeItem) => {
     const on = !why && (Array.isArray(active) ? active.includes(it.id) : it.id === active);
-    const label = it.badge ? `${it.label.trim()} · ${it.badge} running` : it.label;
+    const label = it.badge ? t("frame.badgeRunning", { label: it.label.trim(), n: String(it.badge) }) : it.label;
     return (
       <button
         key={it.id}
@@ -210,7 +210,7 @@ export function Stripe({
   };
   return (
     <nav
-      aria-label={side === "left" ? "Tool windows" : "Session panels"}
+      aria-label={side === "left" ? t("frame.nav.left") : t("frame.nav.right")}
       // No line of its own: the stripe is part of the frame the islands sit on (owner, 2026-11-26).
       className="flex w-11 shrink-0 flex-col items-center gap-1 bg-ac-frame py-2"
     >
@@ -227,38 +227,38 @@ export type LeftWindow = "sessions" | "files";
 /** Left stripe: Sessions and Files are the tool windows; the rest open as page tabs. */
 export function leftItems(needsYouHidden: boolean, running: Record<RunKind, number> = { arena: 0, council: 0, panel: 0 }, working = 0, swarms = false, worktrees = false, files = false, projects = false, crowds = false): StripeItem[] {
   return [
-    { id: "sessions", label: "Sessions  ⌘B", icon: <ListTree />, dot: needsYouHidden },
+    { id: "sessions", label: t("frame.left.sessions"), icon: <ListTree />, dot: needsYouHidden },
     // The project tree (road-to-a-project-tree-that-keeps-its-references R15): a tool window like Sessions.
     ...(files ? [{ id: "files", label: `${t("files.stripe")}  ⌘E`, icon: <FolderTree /> }] : []),
     // Stored projects (road-to-projects-that-know-their-repositories 3.1): a page, under the tool windows.
     ...(projects ? [{ id: "projects", label: t("projects.stripe"), icon: <Boxes /> }] : []),
-    { id: "library", label: "Library", icon: <Library /> },
-    { id: "accounts", label: "Accounts", icon: <Layers /> },
-    { id: "tools", label: "Tools", icon: <Wrench /> },
+    { id: "library", label: t("frame.left.library"), icon: <Library /> },
+    { id: "accounts", label: t("frame.left.accounts"), icon: <Layers /> },
+    { id: "tools", label: t("frame.left.tools"), icon: <Wrench /> },
     // The trees of the sessions' repositories (road-to-a-tree-of-its-own-and-one-step-to-ship 4.4).
     ...(worktrees ? [{ id: "worktrees", label: t("worktrees.stripe"), icon: <FolderGit2 /> }] : []),
     // Ended sessions, one click from anywhere (owner, 2026-11-25): All sessions on that tab; no count.
-    { id: "last-7-days", label: "Last 7 days", icon: <CalendarCheck />, gap: true },
-    { id: "older", label: "Older", icon: <Archive /> },
+    { id: "last-7-days", label: t("frame.left.last7"), icon: <CalendarCheck />, gap: true },
+    { id: "older", label: t("frame.left.older"), icon: <Archive /> },
     // Bottom (owner, 2026-11-25): what runs across sessions, each with its running count — Live sessions
     // (owner, 2026-11-30: above Councils, the sessions working now), Councils, Arenas, Panels.
-    { id: "live", label: "Live sessions", icon: <Activity />, badge: working, bottom: true },
+    { id: "live", label: t("frame.left.live"), icon: <Activity />, badge: working, bottom: true },
     // Swarms (owner, 2026-12-02): above the councils, arenas and panels that compare them.
     ...(swarms ? [{ id: "swarms", label: t("swarm.stripe"), icon: <Network />, bottom: true }] : []),
     // Crowd runs (road-to-a-crowd-that-asks-before-it-arrives 2.3): replayed visits, asked before they start.
     ...(crowds ? [{ id: "crowds", label: t("crowd.stripe"), icon: <Gauge />, bottom: true }] : []),
-    { id: "councils", label: "Councils", icon: <Users />, badge: running.council, bottom: true },
-    { id: "arenas", label: "Arenas", icon: <Swords />, badge: running.arena, bottom: true },
-    { id: "panels", label: "Panels", icon: <Gavel />, badge: running.panel, bottom: true },
+    { id: "councils", label: t("frame.left.councils"), icon: <Users />, badge: running.council, bottom: true },
+    { id: "arenas", label: t("frame.left.arenas"), icon: <Swords />, badge: running.arena, bottom: true },
+    { id: "panels", label: t("frame.left.panels"), icon: <Gavel />, badge: running.panel, bottom: true },
   ];
 }
 
 /** `changesNote`: commits that wait for a PR — a dot on Changes, said in its label. */
 export function rightItems(blocker: boolean, changesNote: string | null = null): StripeItem[] {
   return [
-    { id: "summary", label: "Summary  ⌘I", icon: <PanelLeft className="rotate-180" />, dot: blocker },
-    { id: "changes", label: changesNote ? `Changes · ${changesNote}` : "Changes", icon: <FileDiff />, dot: !!changesNote },
-    { id: "children", label: "Children", icon: <Network /> },
+    { id: "summary", label: t("frame.right.summary"), icon: <PanelLeft className="rotate-180" />, dot: blocker },
+    { id: "changes", label: changesNote ? t("frame.right.changesNote", { note: changesNote }) : t("frame.right.changes"), icon: <FileDiff />, dot: !!changesNote },
+    { id: "children", label: t("frame.right.children"), icon: <Network /> },
   ];
 }
 

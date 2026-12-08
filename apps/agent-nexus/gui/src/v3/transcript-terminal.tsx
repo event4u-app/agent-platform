@@ -7,6 +7,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import { conversationNotice } from "./conversation-notice.js";
 import { fold, type AsEvent, type ChatRow } from "./timeline.js";
+import { t, tp } from "../i18n/index.js";
+import { tx } from "../i18n/react.js";
 
 const ansi = (n: number) => ({ color: `var(--as-ansi-${n})` });
 const DIM = ansi(8);
@@ -16,9 +18,9 @@ function Row({ r }: { r: ChatRow }) {
     case "user":
       return (
         <div className="whitespace-pre-wrap">
-          <span style={DIM}>&gt; </span>
+          <span style={DIM}>{"> "}</span>
           {r.text}
-          {r.images > 0 && <span style={DIM}>{` [${r.images} image${r.images === 1 ? "" : "s"}]`}</span>}
+          {r.images > 0 && <span style={DIM}>{` ${tp("transcript.term.images", r.images)}`}</span>}
         </div>
       );
     case "assistant":
@@ -34,7 +36,8 @@ function Row({ r }: { r: ChatRow }) {
           </div>
           {r.diffs.map((d) => (
             <div key={d.path} className="whitespace-pre-wrap" style={DIM}>
-              {"  ⎿  "}Updated {d.path} with <span style={ansi(2)}>+{d.added}</span> <span style={ansi(1)}>−{d.removed}</span>
+              {"  ⎿  "}
+              {tx("transcript.term.updated", { path: d.path, added: <span style={ansi(2)}>+{d.added}</span>, removed: <span style={ansi(1)}>−{d.removed}</span> })}
             </div>
           ))}
           {r.result && (
@@ -50,7 +53,7 @@ function Row({ r }: { r: ChatRow }) {
       return (
         <div className="whitespace-pre-wrap">
           <span style={r.state === "failed" ? ansi(1) : r.state === "running" ? ansi(3) : ansi(6)}>● </span>
-          <span className="font-semibold">Task</span>
+          <span className="font-semibold">{t("transcript.term.task")}</span>
           <span style={DIM}>
             ({r.type} · {r.description})
           </span>
@@ -59,8 +62,8 @@ function Row({ r }: { r: ChatRow }) {
     case "approval":
       return (
         <div className="whitespace-pre-wrap" style={ansi(3)}>
-          {"  ⏵ "}wants to use {r.tool}: {r.summary}
-          {r.resolved && <span style={DIM}>{` — ${r.resolved === "allow" ? "allowed" : "denied"}`}</span>}
+          {"  ⏵ "}{t("transcript.term.wants", { tool: r.tool, summary: r.summary })}
+          {r.resolved && <span style={DIM}>{` — ${r.resolved === "allow" ? t("transcript.term.allowed") : t("transcript.term.denied")}`}</span>}
         </div>
       );
     case "question":
@@ -72,7 +75,7 @@ function Row({ r }: { r: ChatRow }) {
     case "plan":
       return (
         <div className="whitespace-pre-wrap">
-          <span style={ansi(5)}>Plan </span>
+          <span style={ansi(5)}>{t("transcript.term.plan")} </span>
           {r.text}
         </div>
       );
@@ -99,11 +102,11 @@ export function TranscriptTerminal({ events }: { events: readonly AsEvent[] }) {
   return (
     <div
       data-terminal-transcript
-      aria-label="Transcript in terminal style, read-only"
+      aria-label={t("transcript.term.aria")}
       className="min-h-0 flex-1 space-y-[0.75em] overflow-y-auto px-5 py-4 font-ac-mono text-[12.5px] leading-[1.5]"
       style={{ background: "var(--as-term-bg)", color: "var(--as-term-fg)" }}
     >
-      {rows.length === 0 ? <div style={DIM}>Nothing in the transcript yet.</div> : rows.map((r) => <Row key={`${r.k}:${r.id}`} r={r} />)}
+      {rows.length === 0 ? <div style={DIM}>{t("transcript.term.empty")}</div> : rows.map((r) => <Row key={`${r.k}:${r.id}`} r={r} />)}
       <div ref={end} />
     </div>
   );

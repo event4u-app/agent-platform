@@ -89,7 +89,11 @@ relay from the release page in place (`agent-nexus hooks relay <file>`), a
 running Agent Nexus takes the event in about 5 ms instead, and the relay falls
 back to `agent-nexus` when the app is not running. The hooks are
 added next to your own and removed cleanly with `hooks uninstall`. They run in
-the background, so a turn never waits for them. Run `hooks install` again after
+the background, so a turn never waits for them. Two more hooks on Claude answer
+before Claude goes on: the protection brake (see [Limits and protection](/agent-platform/agent-nexus/concepts/limits-and-protection/))
+and the crowd seam, which refuses a tool call that would start a crowd run or
+send load past this machine without you (see `crowd` in the
+[CLI reference](/agent-platform/agent-nexus/reference/cli/)). Run `hooks install` again after
 an update to pick up new events; `hooks status` also brings hooks installed by
 2.11 or older, which made each turn wait, to the background form.
 

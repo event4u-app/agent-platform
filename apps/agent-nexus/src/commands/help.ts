@@ -33,7 +33,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus view <session> chat|terminal [--json]   switch a hosted session between its terminal and the chat view, between turns
   agent-nexus chat <session> [--cwd DIR] [--mode default|acceptEdits|plan|auto] [--model M] | chat --new [account] [--cwd DIR] [--provider claude|codex] [--mode M] [--model M]   a plain line view of one session in the terminal, the reference client of the session contract: prints the stream, asks allow once or deny for an approval (always allow stays in the app), sends the lines you type; /quit or end of input closes it, ^C stops a turn. <session> is a key, id prefix, title, or last (at a keyboard only)
   agent-nexus bridge <session> [--mode inherit|default|acceptEdits|plan|auto] [--model M] | bridge --new [profile] --cwd DIR [--worktree [--base fresh|here] [--name N] | --no-worktree]   the chat view's JSON connection to one session (stdin commands, stdout events)
-  agent-nexus needs [--json] | needs later <id> | needs seen | needs accept|decline <proposal> | needs allow|deny <session> <approval>   everything waiting for you, most urgent first
+  agent-nexus needs [--json] | needs later <id> | needs seen | needs accept|decline <proposal> | needs shot <id> answered|dismiss | needs allow|deny <session> <approval>   everything waiting for you, most urgent first
   agent-nexus timeline <session> [--subagent ID] [--json] [--limit N] [--before N] [--from N] [--if-rev REV]   a session's history as events (prompts, answers, tool calls, edits); a page is N drawn rows, bookkeeping lines only counted; --json names the transcript's rev, and --if-rev REV answers {unchanged: true} without reading an untouched one; --image ID [--index N] prints one image of a user message as {mediaType, data}
   agent-nexus workflows <session> [--json] [--live] [--line RUN/LINE] [--council RUN --say TEXT|--pause|--resume|--stop] [--arena RUN --name TEXT|--decision TEXT]   what a session orchestrates: its Workflow runs, agent-config arenas (brackets) and councils; --council speaks at a live council table; --arena names a run or its decision
   agent-nexus arena name|decide <run> <text> [--cwd DIR] [--force]   name an arena run, or the decision it reached, as the agent running it (a name the user set stays unless --force)
@@ -143,8 +143,8 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus link [on|off|status] [--json]    let agent-config connect (default on)
   agent-nexus link executor [app|service]      who carries out a move answered in the app (default app)
   agent-nexus pace [on|off|status] [--json]    suggest a switch when accounts run at different paces (default on)
-  agent-nexus mcp serve [--tier 0-3] [--groups link,sessions,catalog,act,clips] [--read-only] [--scope <folder>]   the local MCP server agent-config starts over stdio
-  agent-nexus mcp config --host claude|codex|cursor|ssh [--tier 0-3] [--groups link,sessions,catalog,act,clips] [--scope <folder>] [--read-only] [--json]   print the entry a host takes for \`mcp serve\` (default tier 1); writes nothing
+  agent-nexus mcp serve [--tier 0-3] [--groups link,sessions,catalog,act,clips,shot] [--read-only] [--scope <folder>]   the local MCP server agent-config starts over stdio
+  agent-nexus mcp config --host claude|codex|cursor|ssh [--tier 0-3] [--groups link,sessions,catalog,act,clips,shot] [--scope <folder>] [--read-only] [--json]   print the entry a host takes for \`mcp serve\` (default tier 1); writes nothing
   agent-nexus mcp status [--json] | cap [0|1|2|3|off]   the cap on every MCP server (read on each call), recent servers and their audit counts
   agent-nexus rename <old> <new> [--provider P]                               rename a profile (name & keep its tag)
   agent-nexus providers enable|disable|status [--provider P] [--surface cli|ui]   enable/disable a provider (default: Claude + Codex)

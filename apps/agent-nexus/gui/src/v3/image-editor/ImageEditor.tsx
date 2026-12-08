@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ArrowDown01, ArrowUp01, BringToFront, Check, Circle, ClipboardCopy, Copy, Crop, Download, Droplets, Flashlight, Grid3x3, Hash, Highlighter, Image as ImageIcon, Maximize, Minus, MousePointer2, MoveUpRight, Pencil, Redo2, Send, Square, SquareTerminal, Trash2, Type, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 
 import { cn } from "./cn.js";
-import { Button, IconButton, Kbd, SubviewBar, t } from "./host.js";
+import { Button, IconButton, Kbd, SubviewBar, t, tp } from "./host.js";
 import { DockZones, Grip, Panel, Sep, dropTarget, isVertical, stopDown, turned, useBarsPlace, useInset, type BarsPlace, type Dock } from "./bars.js";
 import { copyEditedImage, exportEditedImage } from "./image-source.js";
 import {
@@ -74,10 +74,11 @@ import {
 } from "./annotate.js";
 
 export const COLORS = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#3b82f6", "#a855f7", "#ffffff", "#111111"] as const;
-const COLOR_NAME: Record<string, string> = { "#ef4444": "Red", "#f97316": "Orange", "#facc15": "Yellow", "#22c55e": "Green", "#3b82f6": "Blue", "#a855f7": "Purple", "#ffffff": "White", "#111111": "Black" };
+const COLOR_KEY = { "#ef4444": "imageEditor.color.red", "#f97316": "imageEditor.color.orange", "#facc15": "imageEditor.color.yellow", "#22c55e": "imageEditor.color.green", "#3b82f6": "imageEditor.color.blue", "#a855f7": "imageEditor.color.purple", "#ffffff": "imageEditor.color.white", "#111111": "imageEditor.color.black" } as const;
+const colorName = (c: string): string => t(COLOR_KEY[c as keyof typeof COLOR_KEY]);
 type Size = "s" | "m" | "l";
 const SIZES: readonly Size[] = ["s", "m", "l"];
-const SIZE_NAME: Record<Size, string> = { s: "Thin", m: "Medium", l: "Thick" };
+const SIZE_KEY = { s: "imageEditor.size.thin", m: "imageEditor.size.medium", l: "imageEditor.size.thick" } as const;
 /** In stroke units (`unitOf`), so a preset looks the same on any image. */
 const STROKE: Record<Size, number> = { s: 1, m: 2, l: 3.5 };
 const TEXT: Record<Size, number> = { s: 6, m: 9, l: 13 };
@@ -85,25 +86,24 @@ const COUNTER: Record<Size, number> = { s: 12, m: 18, l: 27 };
 /** The highlighter's own default; its colour is kept apart from the other tools'. */
 const HIGHLIGHT_DEFAULT = "#facc15";
 
-export const TOOLS: { id: Tool; label: string; key: string; icon: ReactNode }[] = [
-  { id: "select", label: "Select", key: "v", icon: <MousePointer2 /> },
-  { id: "arrow", label: "Arrow", key: "a", icon: <MoveUpRight /> },
-  { id: "rect", label: "Rectangle", key: "r", icon: <Square /> },
-  { id: "ellipse", label: "Ellipse", key: "o", icon: <Circle /> },
-  { id: "line", label: "Line", key: "l", icon: <Minus /> },
-  { id: "pen", label: "Pen", key: "p", icon: <Pencil /> },
-  { id: "highlight", label: "Highlighter", key: "h", icon: <Highlighter /> },
-  { id: "text", label: "Text", key: "t", icon: <Type /> },
-  { id: "counter", label: "Numbered step", key: "n", icon: <Hash /> },
-  { id: "pixelate", label: "Pixelate", key: "x", icon: <Grid3x3 /> },
-  { id: "blur", label: "Blur", key: "b", icon: <Droplets /> },
-  { id: "spotlight", label: "Spotlight", key: "s", icon: <Flashlight /> },
-  { id: "crop", label: "Crop", key: "c", icon: <Crop /> },
+export const TOOLS: { id: Tool; key: string; icon: ReactNode }[] = [
+  { id: "select", key: "v", icon: <MousePointer2 /> },
+  { id: "arrow", key: "a", icon: <MoveUpRight /> },
+  { id: "rect", key: "r", icon: <Square /> },
+  { id: "ellipse", key: "o", icon: <Circle /> },
+  { id: "line", key: "l", icon: <Minus /> },
+  { id: "pen", key: "p", icon: <Pencil /> },
+  { id: "highlight", key: "h", icon: <Highlighter /> },
+  { id: "text", key: "t", icon: <Type /> },
+  { id: "counter", key: "n", icon: <Hash /> },
+  { id: "pixelate", key: "x", icon: <Grid3x3 /> },
+  { id: "blur", key: "b", icon: <Droplets /> },
+  { id: "spotlight", key: "s", icon: <Flashlight /> },
+  { id: "crop", key: "c", icon: <Crop /> },
 ];
 /** The tool bar's groups (design draft): select · shapes · text and steps · highlighter · hide · crop. */
 const TOOL_GROUPS: Tool[][] = [["select"], ["arrow", "rect", "ellipse", "line", "pen"], ["text", "counter"], ["highlight"], ["pixelate", "blur", "spotlight"], ["crop"]];
-const KIND_NAME: Record<Kind, string> = { arrow: "Arrow", rect: "Rectangle", ellipse: "Ellipse", line: "Line", pen: "Pen stroke", highlight: "Highlight", text: "Text", counter: "Numbered step", pixelate: "Pixelated area", blur: "Blurred area", spotlight: "Spotlight" };
-const ARROW_NAME: Record<ArrowStyle, string> = { straight: "Arrow", open: "Open arrow", double: "Double arrow", curved: "Curved arrow" };
+const ARROW_KEY = { straight: "imageEditor.arrow.straight", open: "imageEditor.arrow.open", double: "imageEditor.arrow.double", curved: "imageEditor.arrow.curved" } as const satisfies Record<ArrowStyle, string>;
 
 /** The highlighter's text line: each pixel row's contrast over the drawn area, read from the image itself (at most
  *  600 px wide, so a 6K screenshot stays quick). Null where the pixels cannot be read (no canvas). */
@@ -152,7 +152,7 @@ function snapToText(m: Mark, img: CanvasImageSource): Mark {
 }
 
 /** The arrow's four looks, drawn as small icons so they read at a glance. */
-function ArrowStylePicker({ value, onPick, label = "Arrow style" }: { value: ArrowStyle; onPick: (a: ArrowStyle) => void; label?: string }) {
+function ArrowStylePicker({ value, onPick, label = t("imageEditor.arrowStyle") }: { value: ArrowStyle; onPick: (a: ArrowStyle) => void; label?: string }) {
   const icon: Record<ArrowStyle, ReactNode> = {
     straight: <path d="M3 13 L13 3 M13 3 L7 4 L12 9 Z" fill="currentColor" />,
     open: <path d="M3 13 L13 3 M8 3 L13 3 L13 8" fill="none" />,
@@ -162,7 +162,7 @@ function ArrowStylePicker({ value, onPick, label = "Arrow style" }: { value: Arr
   return (
     <span role="radiogroup" aria-label={label} className="inline-flex items-center gap-0.5">
       {ARROW_STYLES.map((a) => (
-        <button key={a} type="button" role="radio" aria-checked={value === a} aria-label={ARROW_NAME[a]} title={ARROW_NAME[a]} onClick={() => onPick(a)} className={cn("inline-flex size-7 items-center justify-center rounded-md", value === a ? "bg-ac-brand-tint text-ac-brand-text" : "text-ac-soft hover:bg-ac-raise hover:text-ac-text")}>
+        <button key={a} type="button" role="radio" aria-checked={value === a} aria-label={t(ARROW_KEY[a])} title={t(ARROW_KEY[a])} onClick={() => onPick(a)} className={cn("inline-flex size-7 items-center justify-center rounded-md", value === a ? "bg-ac-brand-tint text-ac-brand-text" : "text-ac-soft hover:bg-ac-raise hover:text-ac-text")}>
           <svg viewBox="0 0 16 16" className="size-4" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             {icon[a]}
           </svg>
@@ -173,7 +173,7 @@ function ArrowStylePicker({ value, onPick, label = "Arrow style" }: { value: Arr
 }
 
 const CURSOR: Record<Handle, string> = { a: "move", b: "move", c: "move", nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize", n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize" };
-const HANDLE_NAME: Record<Handle, string> = { a: "start", b: "end", c: "bend", nw: "top left", n: "top", ne: "top right", e: "right", se: "bottom right", s: "bottom", sw: "bottom left", w: "left" };
+const HANDLE_KEY = { a: "imageEditor.handle.a", b: "imageEditor.handle.b", c: "imageEditor.handle.c", nw: "imageEditor.handle.nw", n: "imageEditor.handle.n", ne: "imageEditor.handle.ne", e: "imageEditor.handle.e", se: "imageEditor.handle.se", s: "imageEditor.handle.s", sw: "imageEditor.handle.sw", w: "imageEditor.handle.w" } as const satisfies Record<Handle, string>;
 
 export interface ImageEditorProps {
   /** A data URL. */
@@ -893,7 +893,7 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
     commitText();
     setBusy(true);
     setError(null);
-    // A frame first, so "Preparing…" shows before a large image is encoded.
+    // A frame first, so the "Preparing…" label shows before a large image is encoded.
     setTimeout(() => {
       try {
         const png = exportPng(img, docRef.current);
@@ -901,7 +901,7 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
         done();
         then(png);
       } catch {
-        setError("The edited image could not be made. Try again, or go back and send the original.");
+        setError(t("imageEditor.error.make"));
       } finally {
         setBusy(false);
       }
@@ -919,13 +919,13 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
       rememberOrigin(png, { src: drawnOn, doc: docRef.current });
       if (what === "copy") {
         await copyEditedImage(png);
-        setNote("Copied");
+        setNote(t("imageEditor.note.copied"));
       } else {
         const path = await exportEditedImage(png, name);
-        setNote(`Saved to ${path.split(/[\\/]/).slice(-2).join("/")}`);
+        setNote(t("imageEditor.note.saved", { path: path.split(/[\\/]/).slice(-2).join("/") }));
       }
     } catch (err) {
-      setError(what === "copy" ? "The image could not be copied." : `The image could not be saved: ${(err as Error)?.message ?? err}`);
+      setError(what === "copy" ? t("imageEditor.error.copy") : t("imageEditor.error.save", { message: String((err as Error)?.message ?? err) }));
     }
   };
   useEffect(() => {
@@ -946,15 +946,15 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
     onBack();
   };
 
-  const toolLabel = TOOLS.find((t) => t.id === tool)?.label ?? "";
+  const toolLabel = t(`imageEditor.tool.${tool}`);
   const pct = Math.round(view * 100);
   const hs = 9 / view;
   const showSel = sel && !(typing && typing.id === sel.id);
   const stepNo = sel?.kind === "counter" ? counterNumbers(doc.marks).get(sel.id) : undefined;
-  const selName = sel ? (stepNo ? `Step ${stepNo}` : KIND_NAME[sel.kind]) : "";
+  const selName = sel ? (stepNo ? t("imageEditor.step", { n: stepNo }) : t(`imageEditor.kind.${sel.kind}`)) : "";
   const cropHandles = tool === "crop" && doc.crop ? BOX_HANDLES.map((h) => ({ h, at: handlePoint(doc.crop!, h) })) : [];
   // Measured with the canvas font the mark is painted in, so capitals, wide glyphs and CJK are never cut off.
-  const typingWidth = typing ? Math.ceil(Math.max(measure("Type", typing.size), ...typing.text.split("\n").map((l) => measure(l, typing.size))) * view + typing.size * view * 0.6 + 4) : 0;
+  const typingWidth = typing ? Math.ceil(Math.max(measure(t("imageEditor.text.placeholder"), typing.size), ...typing.text.split("\n").map((l) => measure(l, typing.size))) * view + typing.size * view * 0.6 + 4) : 0;
   const handlesLive = !!sel && (tool === "select" || selBy === "pick");
 
   // ---- Bars (design draft 2026-11-30: they move, dock top / left / right, turn vertical) ----
@@ -964,6 +964,8 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
   const [place, setPlace] = useBarsPlace(showcase?.bars);
   const [dragging, setDragging] = useState<{ which: "tools" | "options"; at: Pt; target: Dock | null } | null>(null);
   const vertical = isVertical(place.tools);
+  /** An ARIA token, not language. */
+  const orientation = vertical ? "vertical" : "horizontal";
   const dock = place.tools.dock;
   const inset = useInset(toolsBox, dock, [vertical, place.options.attached, tool, sel?.kind, !!doc.crop]);
   const [colorsOpen, setColorsOpen] = useState(false);
@@ -971,35 +973,35 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
 
   const toolHint =
     tool === "select"
-      ? "Click a mark or Tab to walk them · drag to move · ⌫ deletes"
+      ? t("imageEditor.hint.select")
       : tool === "arrow"
         ? arrowStyle === "curved"
-          ? "Curved: drag the middle handle"
-          : "⇧ keeps it to 45°"
+          ? t("imageEditor.hint.curved")
+          : t("imageEditor.hint.snap45")
         : tool === "highlight"
-          ? "Snaps to the text line when you let go"
+          ? t("imageEditor.hint.highlight")
           : tool === "pixelate" || tool === "blur" || tool === "spotlight"
-            ? "Drag over the part to hide or show"
+            ? t("imageEditor.hint.hide")
             : tool === "text" || tool === "counter"
-              ? "Click or drag on the image"
+              ? t("imageEditor.hint.place")
               : tool === "crop"
-                ? "Drag to crop"
+                ? t("imageEditor.hint.crop")
                 : "";
   const withColour = tool !== "select" && tool !== "pixelate" && tool !== "blur" && tool !== "spotlight" && tool !== "crop";
   const withSize = withColour && tool !== "highlight";
   const optionsVertical = place.options.attached ? vertical : false;
 
   const colourGroup = (
-    <div role="radiogroup" aria-label={forHighlight ? "Highlight colour" : "Colour"} className={cn("grid shrink-0 gap-1.5 p-1", optionsVertical ? "grid-cols-4" : "grid-flow-col")}>
+    <div role="radiogroup" aria-label={forHighlight ? t("imageEditor.colour.highlight") : t("imageEditor.colour")} className={cn("grid shrink-0 gap-1.5 p-1", optionsVertical ? "grid-cols-4" : "grid-flow-col")}>
       {COLORS.map((c) => (
-        <button key={c} type="button" role="radio" aria-checked={shownColor === c} aria-label={COLOR_NAME[c]} title={COLOR_NAME[c]} onClick={() => pickColor(c)} className={cn("size-4 rounded-full border", shownColor === c ? "border-ac-text ring-2 ring-ac-brand-line" : "border-ac-line2")} style={{ background: c }} />
+        <button key={c} type="button" role="radio" aria-checked={shownColor === c} aria-label={colorName(c)} title={colorName(c)} onClick={() => pickColor(c)} className={cn("size-4 rounded-full border", shownColor === c ? "border-ac-text ring-2 ring-ac-brand-line" : "border-ac-line2")} style={{ background: c }} />
       ))}
     </div>
   );
   const sizeGroup = (
-    <div role="radiogroup" aria-label="Size" className="flex shrink-0 gap-0.5">
+    <div role="radiogroup" aria-label={t("imageEditor.size")} className="flex shrink-0 gap-0.5">
       {SIZES.map((sz) => (
-        <button key={sz} type="button" role="radio" aria-checked={size === sz} aria-label={SIZE_NAME[sz]} title={SIZE_NAME[sz]} onClick={() => pickSize(sz)} className={cn("inline-flex h-6 w-7 items-center justify-center rounded-md", size === sz ? "bg-ac-panel" : "hover:bg-ac-panel")}>
+        <button key={sz} type="button" role="radio" aria-checked={size === sz} aria-label={t(SIZE_KEY[sz])} title={t(SIZE_KEY[sz])} onClick={() => pickSize(sz)} className={cn("inline-flex h-6 w-7 items-center justify-center rounded-md", size === sz ? "bg-ac-panel" : "hover:bg-ac-panel")}>
           <span className="rounded-full bg-ac-soft" style={{ width: 14, height: { s: 2, m: 4, l: 7 }[sz] }} />
         </button>
       ))}
@@ -1008,10 +1010,10 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
   const cropGroup = doc.crop ? (
     <>
       <span className="px-1 text-ac-soft">
-        Crop {Math.round(doc.crop.w)} × {Math.round(doc.crop.h)}
+        {t("imageEditor.crop.size", { w: Math.round(doc.crop.w), h: Math.round(doc.crop.h) })}
       </span>
       <Button size="sm" variant="ghost" onClick={() => change((d) => ({ ...d, crop: null }))}>
-        Remove crop
+        {t("imageEditor.crop.remove")}
       </Button>
     </>
   ) : null;
@@ -1019,7 +1021,7 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
     <>
       {place.options.attached ? null : (
         <Grip
-          label="Move the options"
+          label={t("imageEditor.options.move")}
           area={area}
           bar={optionsBox}
           onDrag={(at) => setDragging(at ? { which: "options", at, target: null } : null)}
@@ -1043,7 +1045,7 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
       {tool === "crop" && cropGroup}
       {toolHint && !(tool === "crop" && doc.crop) && <span className={cn("px-1.5 text-[11.5px] text-ac-muted", optionsVertical ? "w-[132px] whitespace-normal" : "whitespace-nowrap")}>{toolHint}</span>}
       {place.options.attached && (
-        <button type="button" aria-label="Detach the options" title="Drag the options off on their own" onPointerDown={(e) => {
+        <button type="button" aria-label={t("imageEditor.options.detach")} title={t("imageEditor.options.detachTip")} onPointerDown={(e) => {
           // A drag from here takes the options off the tool bar, to where it is dropped.
           if (e.button !== 0) return;
           e.preventDefault();
@@ -1074,9 +1076,9 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
   const optionsShown = withColour || !!toolHint || (tool === "crop" && !!doc.crop);
 
   const toolsBar = (
-    <Panel vertical={vertical} role="toolbar" aria-label="Tools" aria-orientation={vertical ? "vertical" : "horizontal"}>
+    <Panel vertical={vertical} role="toolbar" aria-label={t("imageEditor.tools")} aria-orientation={orientation}>
       <Grip
-        label="Move the tool bar"
+        label={t("imageEditor.tools.move")}
         vertical={vertical}
         area={area}
         bar={toolsBox}
@@ -1091,26 +1093,26 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
         <span key={gi} className={cn("flex items-center gap-0.5", vertical ? "flex-col" : "flex-row")}>
           {gi > 0 && <Sep vertical={vertical} />}
           {g.map((id) => {
-            const t = TOOLS.find((x) => x.id === id)!;
+            const tl = TOOLS.find((x) => x.id === id)!;
             return (
               <button
-                key={t.id}
+                key={tl.id}
                 type="button"
-                aria-label={t.label}
-                aria-pressed={tool === t.id}
-                aria-keyshortcuts={t.key.toUpperCase()}
-                title={`${t.label}  ${t.key.toUpperCase()}`}
-                onClick={() => pickTool(t.id)}
-                className={cn("inline-flex h-[30px] w-8 shrink-0 items-center justify-center rounded-md [&_svg]:size-4", tool === t.id ? "bg-ac-brand-tint text-ac-brand-text ring-1 ring-inset ring-ac-brand-line" : "text-ac-soft hover:bg-ac-panel hover:text-ac-text")}
+                aria-label={t(`imageEditor.tool.${tl.id}`)}
+                aria-pressed={tool === tl.id}
+                aria-keyshortcuts={tl.key.toUpperCase()}
+                title={`${t(`imageEditor.tool.${tl.id}`)}  ${tl.key.toUpperCase()}`}
+                onClick={() => pickTool(tl.id)}
+                className={cn("inline-flex h-[30px] w-8 shrink-0 items-center justify-center rounded-md [&_svg]:size-4", tool === tl.id ? "bg-ac-brand-tint text-ac-brand-text ring-1 ring-inset ring-ac-brand-line" : "text-ac-soft hover:bg-ac-panel hover:text-ac-text")}
               >
-                {t.icon}
+                {tl.icon}
               </button>
             );
           })}
         </span>
       ))}
       <Sep vertical={vertical} />
-      <button type="button" aria-label={vertical ? "Make the tool bar horizontal" : "Make the tool bar vertical"} title="Vertical / horizontal" onClick={() => setPlace((p) => ({ ...p, tools: turned(p.tools) }))} className="inline-flex h-[30px] w-[26px] shrink-0 items-center justify-center rounded-md text-ac-faint hover:bg-ac-panel hover:text-ac-soft">
+      <button type="button" aria-label={vertical ? t("imageEditor.tools.horizontal") : t("imageEditor.tools.vertical")} title={t("imageEditor.tools.turn")} onClick={() => setPlace((p) => ({ ...p, tools: turned(p.tools) }))} className="inline-flex h-[30px] w-[26px] shrink-0 items-center justify-center rounded-md text-ac-faint hover:bg-ac-panel hover:text-ac-soft">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
           <rect x="3" y="9" width="12" height="6" rx="1.5" />
           <path d="M18 4v10M15.5 11.5 18 14l2.5-2.5" />
@@ -1119,7 +1121,7 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
     </Panel>
   );
   const optionsPanel = optionsShown && (
-    <Panel vertical={optionsVertical} className={cn("rounded-[10px] bg-ac-panel px-1.5 py-1", optionsVertical && "items-start")} aria-label="Options">
+    <Panel vertical={optionsVertical} className={cn("rounded-[10px] bg-ac-panel px-1.5 py-1", optionsVertical && "items-start")} aria-label={t("imageEditor.options")}>
       {optionsBody}
     </Panel>
   );
@@ -1147,16 +1149,16 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
       className="absolute z-10 -translate-x-1/2"
       style={{ left: (selBounds.x + selBounds.w / 2) * view, top: selBarAbove ? selBounds.y * view - 46 : (selBounds.y + selBounds.h) * view + 12 }}
     >
-      <Panel aria-label={`${selName} options`} className="rounded-[10px] p-0.5">
+      <Panel aria-label={t("imageEditor.selOptions", { name: selName })} className="rounded-[10px] p-0.5">
         {selColour && (
           <>
-            <button type="button" aria-label="Colour of the selection" aria-expanded={colorsOpen} title="Colour" onClick={() => setColorsOpen((o) => !o)} className="mx-1 inline-flex size-6 items-center justify-center rounded-md hover:bg-ac-panel">
+            <button type="button" aria-label={t("imageEditor.sel.colour")} aria-expanded={colorsOpen} title={t("imageEditor.colour")} onClick={() => setColorsOpen((o) => !o)} className="mx-1 inline-flex size-6 items-center justify-center rounded-md hover:bg-ac-panel">
               <span className="size-4 rounded-full border border-ac-text ring-2 ring-ac-brand-line" style={{ background: selColour }} />
             </button>
             {colorsOpen && (
-              <div role="radiogroup" aria-label="Selection colour" className="flex gap-1 px-1">
+              <div role="radiogroup" aria-label={t("imageEditor.sel.colourGroup")} className="flex gap-1 px-1">
                 {COLORS.map((c) => (
-                  <button key={c} type="button" role="radio" aria-checked={selColour === c} aria-label={COLOR_NAME[c]} title={COLOR_NAME[c]} onClick={() => (restyleSel({ color: c }), setColorsOpen(false))} className="size-4 rounded-full border border-ac-line2" style={{ background: c }} />
+                  <button key={c} type="button" role="radio" aria-checked={selColour === c} aria-label={colorName(c)} title={colorName(c)} onClick={() => (restyleSel({ color: c }), setColorsOpen(false))} className="size-4 rounded-full border border-ac-line2" style={{ background: c }} />
                 ))}
               </div>
             )}
@@ -1165,16 +1167,16 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
         )}
         {sel.kind === "arrow" && (
           <>
-            <ArrowStylePicker value={(sel as { style?: ArrowStyle }).style ?? "straight"} onPick={pickArrow} label="Style of the selected arrow" />
+            <ArrowStylePicker value={(sel as { style?: ArrowStyle }).style ?? "straight"} onPick={pickArrow} label={t("imageEditor.sel.arrowStyle")} />
             <Sep />
           </>
         )}
         {sel.kind === "counter" && (
           <>
-            <IconButton label="Earlier step" className="size-7" onClick={() => shiftSel(-1)}>
+            <IconButton label={t("imageEditor.step.earlier")} className="size-7" onClick={() => shiftSel(-1)}>
               <ArrowUp01 />
             </IconButton>
-            <IconButton label="Later step" className="size-7" onClick={() => shiftSel(1)}>
+            <IconButton label={t("imageEditor.step.later")} className="size-7" onClick={() => shiftSel(1)}>
               <ArrowDown01 />
             </IconButton>
             <Sep />
@@ -1182,19 +1184,19 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
         )}
         {sel.kind === "text" && (
           <>
-            <IconButton label="Edit text  ↵" className="size-7" onClick={() => startEdit(sel)}>
+            <IconButton label={t("imageEditor.editText")} className="size-7" onClick={() => startEdit(sel)}>
               <Type />
             </IconButton>
             <Sep />
           </>
         )}
-        <IconButton label="Duplicate  ⌘D" className="size-7" onClick={duplicateSel}>
+        <IconButton label={t("imageEditor.duplicate")} className="size-7" onClick={duplicateSel}>
           <Copy />
         </IconButton>
-        <IconButton label="Bring to front  ⌘]" className="size-7" onClick={() => reorderSel("front")}>
+        <IconButton label={t("imageEditor.front")} className="size-7" onClick={() => reorderSel("front")}>
           <BringToFront />
         </IconButton>
-        <IconButton label="Delete  ⌫" className="size-7 text-ac-alert-text hover:text-ac-alert-text" onClick={deleteSel}>
+        <IconButton label={t("imageEditor.delete")} className="size-7 text-ac-alert-text hover:text-ac-alert-text" onClick={deleteSel}>
           <Trash2 />
         </IconButton>
       </Panel>
@@ -1203,11 +1205,11 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
 
   const toTerminal = target === "terminal";
   return (
-    <section aria-label={`Edit image ${name}`} data-image-editor="" className="flex min-h-0 flex-1 flex-col" onKeyDown={onKey}>
+    <section aria-label={t("imageEditor.editImage", { name })} data-image-editor="" className="flex min-h-0 flex-1 flex-col" onKeyDown={onKey}>
       <SubviewBar parentTitle={parentTitle} onBack={back} icon={<ImageIcon className="size-3.5 shrink-0 text-ac-muted" aria-hidden />} label={name}>
         {img && (
           <span className="ml-2 shrink-0 font-ac-mono text-[11px] text-ac-faint">
-            {W} × {H} · {doc.marks.length} {doc.marks.length === 1 ? "mark" : "marks"}
+            {W} × {H} · {tp("imageEditor.marks", doc.marks.length)}
           </span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-0.5">
@@ -1223,25 +1225,25 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
             </span>
           ) : (
             <>
-              <IconButton label="Undo  ⌘Z" disabled={!canUndo(hist)} onClick={doUndo}>
+              <IconButton label={t("imageEditor.undo")} disabled={!canUndo(hist)} onClick={doUndo}>
                 <Undo2 />
               </IconButton>
-              <IconButton label="Redo  ⇧⌘Z" disabled={!canRedo(hist)} onClick={doRedo}>
+              <IconButton label={t("imageEditor.redo")} disabled={!canRedo(hist)} onClick={doRedo}>
                 <Redo2 />
               </IconButton>
               <span className="mx-1 h-4 w-px bg-ac-line" />
               <span className="flex items-center rounded-md border border-ac-line">
-                <IconButton label="Zoom out  ⌘−" className="size-7" disabled={!img} onClick={() => zoomTo(zoomStep(view, -1))}>
+                <IconButton label={t("imageEditor.zoomOut")} className="size-7" disabled={!img} onClick={() => zoomTo(zoomStep(view, -1))}>
                   <ZoomOut />
                 </IconButton>
-                <button type="button" disabled={!img} aria-label={`Zoom ${pct}%, fit to the view`} title="Fit to the view  ⌘0" onClick={() => setZoom("fit")} className={cn("h-7 min-w-[48px] px-1 font-ac-mono text-[11.5px] hover:bg-ac-raise", zoom === "fit" ? "text-ac-muted" : "text-ac-text")}>
+                <button type="button" disabled={!img} aria-label={t("imageEditor.zoomFit", { pct })} title={t("imageEditor.fit")} onClick={() => setZoom("fit")} className={cn("h-7 min-w-[48px] px-1 font-ac-mono text-[11.5px] hover:bg-ac-raise", zoom === "fit" ? "text-ac-muted" : "text-ac-text")}>
                   {pct}%
                 </button>
-                <IconButton label="Zoom in  ⌘+" className="size-7" disabled={!img} onClick={() => zoomTo(zoomStep(view, 1))}>
+                <IconButton label={t("imageEditor.zoomIn")} className="size-7" disabled={!img} onClick={() => zoomTo(zoomStep(view, 1))}>
                   <ZoomIn />
                 </IconButton>
               </span>
-              <IconButton label="Fit to the view  ⌘0" disabled={!img} onClick={() => setZoom("fit")}>
+              <IconButton label={t("imageEditor.fit")} disabled={!img} onClick={() => setZoom("fit")}>
                 <Maximize />
               </IconButton>
             </>
@@ -1249,20 +1251,20 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
         </span>
       </SubviewBar>
       <div ref={area} className="relative flex min-h-0 flex-1 flex-col">
-        <div ref={stage} tabIndex={0} aria-label="Image canvas" className="relative min-h-0 flex-1 overflow-auto bg-ac-bg bg-[radial-gradient(var(--ac-line)_1px,transparent_1px)] [background-size:16px_16px] outline-none">
+        <div ref={stage} tabIndex={0} aria-label={t("imageEditor.canvas")} className="relative min-h-0 flex-1 overflow-auto bg-ac-bg bg-[radial-gradient(var(--ac-line)_1px,transparent_1px)] [background-size:16px_16px] outline-none">
           <div className="flex min-h-full w-max min-w-full items-center justify-center p-4" style={{ paddingTop: Math.max(16, inset.top + 12), paddingLeft: Math.max(16, inset.left + 12), paddingRight: Math.max(16, inset.right + 12) }}>
             {failed ? (
               <p role="alert" className="text-[13px] text-ac-alert-text">
-                This image could not be opened.
+                {t("imageEditor.failed")}
               </p>
             ) : !img ? (
-              <p className="text-[13px] text-ac-muted">Loading…</p>
+              <p className="text-[13px] text-ac-muted">{t("imageEditor.loading")}</p>
             ) : (
               <div className="relative shrink-0" style={{ width: cssW, height: cssH, cursor, touchAction: "none" }} onPointerDown={down} onPointerMove={moveH} onPointerUp={up} onPointerCancel={cancelDrag} onDoubleClick={(e) => {
                 const t = hitTest(doc.marks, toImage(e), tol, measure);
                 if (t?.kind === "text") startEdit(t);
               }}>
-                <canvas ref={canvas} data-editor-canvas="" role="img" aria-label={`${name} — ${toolLabel} tool`} className="block size-full rounded-md shadow-[0_12px_36px_rgba(0,0,0,0.45)]" />
+                <canvas ref={canvas} data-editor-canvas="" role="img" aria-label={t("imageEditor.canvasTool", { name, tool: toolLabel })} className="block size-full rounded-md shadow-[0_12px_36px_rgba(0,0,0,0.45)]" />
                 {(showSel || cropHandles.length > 0) && (
                   <svg data-selection="" aria-hidden className="pointer-events-none absolute inset-0 overflow-visible" width={cssW} height={cssH} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
                     {showSel && sel && (sel.kind === "arrow" || sel.kind === "line" ? <path d={pathOf(sel).map((q, i) => `${i ? "L" : "M"}${q.x} ${q.y}`).join(" ")} fill="none" vectorEffect="non-scaling-stroke" strokeWidth={1} strokeDasharray="4 3" style={{ stroke: "var(--ac-brand)" }} /> : <SelBox r={boundsOf(sel, measure)} pad={4 / view} />)}
@@ -1276,11 +1278,11 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
                 {typing && (
                   <textarea
                     ref={textBox}
-                    aria-label="Text on the image"
+                    aria-label={t("imageEditor.text.onImage")}
                     value={typing.text}
                     rows={typing.text.split("\n").length}
                     spellCheck={false}
-                    placeholder="Type"
+                    placeholder={t("imageEditor.text.placeholder")}
                     onChange={(e) => typingRef.current && setTyping({ ...typingRef.current, text: e.target.value })}
                     onBlur={onTextBlur}
                     onPointerDown={(e) => e.stopPropagation()}
@@ -1323,15 +1325,15 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
         )}
       </div>
       <p role="status" className="sr-only">
-        {sel ? `${selName} (${doc.marks.findIndex((m) => m.id === sel.id) + 1} of ${doc.marks.length}) selected. Arrow keys move it, Option and arrow keys resize it, Delete removes it, Tab selects the next.` : ""}
+        {sel ? t("imageEditor.selected", { name: selName, i: doc.marks.findIndex((m) => m.id === sel.id) + 1, n: doc.marks.length }) : ""}
       </p>
       <div className="flex shrink-0 items-end gap-2.5 border-t border-ac-line bg-ac-panel px-3 py-2.5">
         {onSend ? (
           <textarea
-            aria-label={toTerminal ? "Text typed after the path" : "Message with the image"}
+            aria-label={toTerminal ? t("imageEditor.msg.terminalLabel") : t("imageEditor.msg.label")}
             value={message}
             rows={2}
-            placeholder={toTerminal ? "Text typed after the path (optional) — ⇧↵ new line" : "Say what to look at — it goes with the image · ⇧↵ new line"}
+            placeholder={toTerminal ? t("imageEditor.msg.terminalPlaceholder") : t("imageEditor.msg.placeholder")}
             onChange={(e) => setMessage(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -1342,7 +1344,7 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
             className="min-h-[52px] flex-1 resize-none rounded-[10px] border border-ac-line2 bg-ac-bg px-2.5 py-1.5 text-[13px] text-ac-text outline-none placeholder:text-ac-faint focus:border-ac-brand-line"
           />
         ) : (
-          <span className="flex-1 self-center text-[11.5px] text-ac-muted">{dirty ? "The original stays as it was." : "Draw on the image, then use it."}</span>
+          <span className="flex-1 self-center text-[11.5px] text-ac-muted">{dirty ? t("imageEditor.hint.original") : t("imageEditor.hint.draw")}</span>
         )}
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           {error ? (
@@ -1354,38 +1356,38 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
               <Check className="size-3.5" aria-hidden /> {note}
             </p>
           ) : (
-            <p className="text-[11.5px] text-ac-faint">{toTerminal ? "The terminal keeps running behind this view" : "Marks stay editable until you send"}</p>
+            <p className="text-[11.5px] text-ac-faint">{toTerminal ? t("imageEditor.foot.terminal") : t("imageEditor.foot.session")}</p>
           )}
           <div className="flex gap-1.5">
             {toTerminal ? (
               <>
                 {onApply && (
                   <Button variant="secondary" disabled={!img || busy} onClick={apply}>
-                    Paste path only
+                    {t("imageEditor.pastePath")}
                   </Button>
                 )}
                 {onSend && (
-                  <Button variant="primary" aria-label="Type into terminal" title="Types the path and your text; ⌘↵ also presses Enter" disabled={!img || busy} onClick={() => send(false)}>
-                    <SquareTerminal /> {busy ? "Preparing…" : "Type into terminal"} <Kbd>⌘↵</Kbd>
+                  <Button variant="primary" aria-label={t("imageEditor.typeInto")} title={t("imageEditor.typeIntoTip")} disabled={!img || busy} onClick={() => send(false)}>
+                    <SquareTerminal /> {busy ? t("imageEditor.preparing") : t("imageEditor.typeInto")} <Kbd>⌘↵</Kbd>
                   </Button>
                 )}
               </>
             ) : (
               <>
                 <Button variant="secondary" disabled={!img || busy} onClick={() => void keep("copy")}>
-                  <ClipboardCopy /> Copy
+                  <ClipboardCopy /> {t("imageEditor.copy")}
                 </Button>
                 <Button variant="secondary" disabled={!img || busy} onClick={() => void keep("save")}>
-                  <Download /> Save to Downloads
+                  <Download /> {t("imageEditor.save")}
                 </Button>
                 {onApply && (
                   <Button variant="secondary" disabled={!img || busy} onClick={apply}>
-                    Use in message
+                    {t("imageEditor.use")}
                   </Button>
                 )}
                 {onSend && (
-                  <Button variant="primary" aria-label="Send image and message" disabled={!img || busy} onClick={() => send(false)}>
-                    <Send /> {busy ? "Preparing…" : "Send to session"} <Kbd>⌘↵</Kbd>
+                  <Button variant="primary" aria-label={t("imageEditor.sendLabel")} disabled={!img || busy} onClick={() => send(false)}>
+                    <Send /> {busy ? t("imageEditor.preparing") : t("imageEditor.sendSession")} <Kbd>⌘↵</Kbd>
                   </Button>
                 )}
               </>
@@ -1403,6 +1405,6 @@ function SelBox({ r, pad }: { r: Rect; pad: number }) {
 
 function HandleDot({ id, at, size, round, cursorOf }: { id: string; at: Pt; size: number; round?: boolean; cursorOf?: Handle }) {
   const h = (cursorOf ?? id) as Handle;
-  const common = { "data-handle": id, "aria-label": `Resize ${HANDLE_NAME[h] ?? ""}`, className: "pointer-events-auto", vectorEffect: "non-scaling-stroke" as const, strokeWidth: 1.5, fill: "#ffffff", style: { stroke: "var(--ac-brand)", cursor: CURSOR[h] ?? "move" } };
+  const common = { "data-handle": id, "aria-label": t("imageEditor.resize", { where: HANDLE_KEY[h] ? t(HANDLE_KEY[h]) : "" }), className: "pointer-events-auto", vectorEffect: "non-scaling-stroke" as const, strokeWidth: 1.5, fill: "#ffffff", style: { stroke: "var(--ac-brand)", cursor: CURSOR[h] ?? "move" } };
   return round ? <circle cx={at.x} cy={at.y} r={size / 2} {...common} /> : <rect x={at.x - size / 2} y={at.y - size / 2} width={size} height={size} rx={size / 5} {...common} />;
 }

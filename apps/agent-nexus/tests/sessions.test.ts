@@ -698,6 +698,21 @@ test("deleteSession refuses a transcript that resolves OUTSIDE the profile tree"
   }
 });
 
+test("sweepTrash reports the session ids it swept", () => {
+  const root = tmp();
+  try {
+    const cfg = path.join(root, "cfg");
+    const trash = path.join(cfg, ".agent-switch-trash");
+    fs.mkdirSync(path.join(trash, `1000-${UID}`), { recursive: true });
+    fs.mkdirSync(path.join(trash, `9000000000000-${UID.replace(/^./, "9")}`), { recursive: true });
+    const seen: string[] = [];
+    assert.equal(sweepTrash(cfg, 1000 + 8 * 24 * 60 * 60 * 1000, undefined, (id) => seen.push(id)), 1);
+    assert.deepEqual(seen, [UID]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("sweepTrash drops entries older than the TTL, keeps fresh ones", () => {
   const root = tmp();
   try {
