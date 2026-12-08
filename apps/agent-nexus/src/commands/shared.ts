@@ -384,6 +384,17 @@ export async function confirmAction(question: string, yes: boolean): Promise<boo
   return /^y(es)?$/i.test(answer.trim());
 }
 
+/**
+ * Ask before deleting something a person cannot get back (an agent seat's
+ * sign-ins). Unlike {@link confirmAction}, off a terminal it refuses: a script
+ * or the app must pass `--yes` to say it confirmed.
+ */
+export async function confirmOrRefuse(question: string, yes: boolean): Promise<boolean> {
+  if (yes) return true;
+  if (!process.stdin.isTTY) die("not a terminal, so nobody was asked: nothing was deleted. Pass --yes to confirm.");
+  return confirmAction(question, false);
+}
+
 export function authStatusFor(providerId: ProviderId, name: string): AuthStatus {
   const s = rawAuthStatusFor(providerId, name);
   const shared = sharesDefaultLogin(providerId, name);

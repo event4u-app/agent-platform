@@ -123,4 +123,49 @@ describe("owner card (harness 4.6)", () => {
     render(<NeedRow n={n} onVerb={vi.fn()} />);
     expect(screen.queryByRole("group", { name: "What this would do" })).toBeNull();
   });
+
+  describe("a browser call with uncertain writes (road-to-a-browser-the-agent-enters-by-its-own-door 4.4)", () => {
+    const CLICK: OwnerCard = {
+      ...RM,
+      tool: "mcp__playwright__browser_click",
+      summary: "click",
+      verbs: ["write"],
+      loss: null,
+      lossState: "none",
+      undoable: "unknown",
+      quote: null,
+      doubt: [],
+      reach: null,
+      browser: { family: "playwright", verb: "click", cls: "C", leg: "public", place: { origin: "https://example.com", class: "unknown", listed: false }, origins: 0, verdict: "ask", openUncertain: 2 },
+    };
+
+    it("says how many writes are uncertain and that none is retried", () => {
+      render(<OwnerCardView card={CLICK} />);
+      const row = screen.getByRole("status", { name: "2 browser writes in this session are uncertain — not retried" });
+      expect(row.textContent).toBe("2 uncertain — not retried");
+    });
+
+    it("one, and in German", () => {
+      render(<OwnerCardView card={{ ...CLICK, browser: { ...CLICK.browser!, openUncertain: 1 } }} />);
+      expect(screen.getByRole("status", { name: "1 browser write in this session is uncertain — not retried" })).toBeTruthy();
+      cleanup();
+      setLangForTests("de");
+      render(<OwnerCardView card={CLICK} />);
+      const row = screen.getByRole("status", { name: "2 Browser-Schreibvorgänge in dieser Sitzung sind ungewiss — nicht wiederholt" });
+      expect(row.textContent).toBe("2 ungewiss — nicht wiederholt");
+    });
+
+    it("none uncertain, or no browser part: no marker", () => {
+      render(<OwnerCardView card={{ ...CLICK, browser: { ...CLICK.browser!, openUncertain: 0 } }} />);
+      expect(screen.queryByRole("status", { name: /uncertain/ })).toBeNull();
+      cleanup();
+      render(<OwnerCardView card={RM} />);
+      expect(screen.queryByRole("status", { name: /uncertain/ })).toBeNull();
+    });
+
+    it("the chat's approval card shows it from the card the bridge sends", () => {
+      render(<ChatTimeline events={[{ t: "approval.requested", id: "r1", tool: CLICK.tool, summary: "click", input: {}, card: CLICK }]} on={{ approve: vi.fn(), deny: vi.fn() }} />);
+      expect(screen.getByRole("status", { name: "2 browser writes in this session are uncertain — not retried" })).toBeTruthy();
+    });
+  });
 });

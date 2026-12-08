@@ -6,7 +6,8 @@
  * before and only the person answers it.
  *
  * The record (`<root>/approvals/approvals.jsonl`, store `approvals`): one line
- * per request once its card is final, one per answer. A line holds no command
+ * per request once its card is final, one per answer, and one per browser write
+ * whose response never came (browser roadmap 4.4). A line holds no command
  * text, no summary and no quote: only the classification (class, verbs, target
  * class and source, loss counts, doubts) and a hash of the command to correlate
  * requests. Every line still passes the store guard; while the guard does not
@@ -19,12 +20,14 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { intendQuote, lossFolder, lossFromStatus, ownerCard, realFolder, statusPaths, classifyRequest, type Doubt, type LossCount, type LossState, type OwnerCard, type OwnerTurn, type Reach, type TurnInput } from "./approvals.js";
+import { intendQuote, lossFolder, lossFromStatus, ownerCard, realFolder, statusPaths, classifyRequest, type BrowserCard, type Doubt, type LossCount, type LossState, type OwnerCard, type OwnerTurn, type Reach, type TurnInput } from "./approvals.js";
+import { BrowserSessionGate, type BrowserSessionOptions, type UncertainWrite } from "./browser-gate.js";
+import { isProviderId } from "./providers.js";
 import { withFileLockSync } from "./locks.js";
 import { ROOT } from "./profiles.js";
 import { cleanJson, refuseSecrets, StoreRefused } from "./store-guard.js";
 import type { AsEvent } from "./timeline/events.js";
-import { nextTaint, taintEvent, classify, type EffectClass, type Taint, type TargetClass, type TargetSource, type VerdictKind, type Verb } from "./vendor/harness/index.js";
+import { browserTool, nextTaint, taintEvent, classify, type EffectClass, type Taint, type TargetClass, type TargetSource, type VerdictKind, type Verb } from "./vendor/harness/index.js";
 
 export const APPROVALS_STORE = "approvals";
 /** The record is rotated to `approvals.jsonl.1` past this size; one older file is kept. */
@@ -59,6 +62,8 @@ export interface RequestedRecord {
   taint: Taint;
   /** How long classifying took, in milliseconds (4.1: the interposer adds no noticeable latency). */
   classifyMs: number;
+  /** A browser tool call: the browser gate's decision (origins, classes, verdict, counts; never page text or values). */
+  browser?: BrowserCard;
 }
 
 export interface ResolvedRecord {
@@ -74,7 +79,18 @@ export interface ResolvedRecord {
   waitedMs: number | null;
 }
 
-export type ApprovalRecord = RequestedRecord | ResolvedRecord;
+/** A browser write whose response never came (4.4, BD14): its effect is never replayed. Origin, verb and class only. */
+export interface UncertainRecord {
+  v: 2;
+  kind: "uncertain";
+  at: string;
+  key: string;
+  agent: BridgeAgent;
+  id: string;
+  browser: Omit<UncertainWrite, "id">;
+}
+
+export type ApprovalRecord = RequestedRecord | ResolvedRecord | UncertainRecord;
 
 /** The command a request is about, for its hash: the shell line, or the input as JSON. */
 const commandText = (input: Record<string, unknown>, summary: string): string =>
@@ -108,6 +124,7 @@ export function requestedRecord(o: { at: string; key: string; agent: BridgeAgent
     shadow: c.shadow,
     taint: o.taint,
     classifyMs: o.classifyMs,
+    ...(c.browser ? { browser: c.browser } : {}),
   };
 }
 
@@ -266,6 +283,12 @@ export interface InterposerOptions {
    * count as the owner's; every other user message is echoed.
    */
   echoes?: boolean;
+  /**
+   * The session's browser context (leg, account). Default: the account read
+   * from the session key (`provider/account/…`), the public leg, the account's
+   * agent seat as the origin list.
+   */
+  browser?: BrowserSessionOptions;
 }
 
 interface Open {
@@ -297,11 +320,60 @@ export class ApprovalInterposer {
   private readonly write: (rec: ApprovalRecord) => void;
   private readonly status: StatusReader;
   private readonly now: () => number;
+  private browserGate: BrowserSessionGate | null = null;
 
   constructor(private readonly o: InterposerOptions) {
     this.write = o.write ?? ((r) => appendApproval(r));
     this.status = o.status ?? gitStatus;
     this.now = o.now ?? Date.now;
+  }
+
+  /** The session's browser gate, made at its first browser call. */
+  private browser(): BrowserSessionGate {
+    if (!this.browserGate) {
+      let opts: BrowserSessionOptions = this.o.browser ?? {};
+      if (!this.o.browser) {
+        const [provider, account] = this.o.key().split("/");
+        if (provider && account && isProviderId(provider)) opts = { provider, account };
+      }
+      this.browserGate = new BrowserSessionGate({ project: this.o.cwd, ...opts });
+    }
+    return this.browserGate;
+  }
+
+  /** The browser decision for a call (cached per id), or null when it is no browser tool. */
+  private browserCard(id: string, tool: string, input: Record<string, unknown>): BrowserCard | null {
+    if (!browserTool(tool, input)) return null;
+    const g = this.browser();
+    return (g.decisionOf(id) ?? g.decide(id, tool, input, { taint: this.taint }))?.card ?? null;
+  }
+
+  /** Calls started without an answer: their response is not coming. Each becomes an uncertain line. */
+  private dropUnanswered(): void {
+    if (!this.browserGate) return;
+    for (const id of this.browserGate.unanswered()) {
+      const u = this.browserGate.finished(id, "none", new Date(this.now()).toISOString());
+      if (!u) continue;
+      const { id: _id, ...browser } = u;
+      try {
+        this.write({ v: 2, kind: "uncertain", at: new Date(this.now()).toISOString(), key: this.o.key(), agent: this.o.agent, id, browser });
+      } catch {
+        // a full disk never blocks a turn
+      }
+    }
+  }
+
+  /**
+   * The agent ended (the bridge's exit): a browser call it started and never
+   * answered will not be answered now, so it is uncertain from this moment, not
+   * from a next owner turn that may never come (4.4). Once per call.
+   */
+  end(): void {
+    try {
+      this.dropUnanswered();
+    } catch {
+      // the exit is said either way
+    }
   }
 
   /** The owner turns seen so far, for tests and the quote check. */
@@ -320,6 +392,8 @@ export class ApprovalInterposer {
       if (e.t === "turn") {
         this.nextInput = e.input;
         this.quote = undefined;
+        this.dropUnanswered();
+        this.browserGate?.ownerTurn();
       } else if (e.t === "message" && e.role === "user") {
         if (this.o.echoes) {
           const own = this.sentTurns.has(e.id);
@@ -329,12 +403,16 @@ export class ApprovalInterposer {
         } else this.turns.push({ text: e.text, ...(this.nextInput ? { input: this.nextInput } : {}) });
         this.nextInput = undefined;
         this.taint = nextTaint(this.taint, { kind: "owner" });
+        this.browserGate?.ownerTurn();
       } else if (e.t === "tool.started") {
         this.inputs.set(e.id, e.input);
         const command = typeof e.input.command === "string" ? e.input.command : "";
         const q = command ? intendQuote(command) : null;
         if (q) this.quote = q;
+        if (this.browserCard(e.id, e.name, e.input)) this.browser().started(e.id);
         this.taint = nextTaint(this.taint, taintEvent(classify({ tool: e.name, input: e.input }, { project: this.o.cwd, cwd: this.o.cwd, ...(this.o.roots?.length ? { roots: [...this.o.roots] } : {}) })));
+      } else if (e.t === "tool.finished") {
+        this.browserGate?.finished(e.id, e.ok ? "ok" : "error");
       }
     } catch {
       // watching never breaks the stream
@@ -352,6 +430,12 @@ export class ApprovalInterposer {
       const started = performance.now();
       const used = Object.keys(input).length ? input : (this.inputs.get(id) ?? input);
       const card = ownerCard({ tool, summary, input: used, cwd: this.o.cwd, ...(this.o.roots?.length ? { roots: this.o.roots } : {}), reach, taint: this.taint, ...(this.quote ? { quote: this.quote } : {}), turns: this.turns });
+      try {
+        const b = this.browserCard(id, tool, used);
+        if (b) card.browser = b;
+      } catch {
+        // the card goes out without the browser part
+      }
       const classifyMs = performance.now() - started;
       this.open.set(id, { card, tool, input: used, summary, reach, ...(this.quote ? { quote: this.quote } : {}), at: this.now(), classifyMs, recorded: false });
       return card;
@@ -390,6 +474,7 @@ export class ApprovalInterposer {
           // A status that does not parse is no fact: said as not computed, never left computing.
           card = ownerCard({ ...base, lossFailed: true });
         }
+        if (cur.card.browser) card.browser = cur.card.browser;
         cur.card = card;
         if (!cur.recorded) update(card);
       } catch {

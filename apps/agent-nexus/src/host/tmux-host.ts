@@ -25,6 +25,7 @@ import * as path from "node:path";
 import { buildHookEntry, HOOK_EVENTS, relayPath } from "../hooks.js";
 import { withFileLockSync } from "../locks.js";
 import { programStatusFile } from "../program-status.js";
+import { existingSessionBrowserArgs, removeSessionBrowser } from "../agent-seat-session.js";
 import { readTmuxRegistry, tmuxArg, tmuxDir, type TmuxRegistry } from "../tmux.js";
 
 export const HOST_SESSION = "host";
@@ -324,7 +325,10 @@ export class TmuxHost {
     if (!o.account || o.account.includes("/")) throw new Error(`bad account ${o.account}`);
     const nextKey = `${cur.provider}/${o.account}/${cur.sessionId}`;
     const settings = cur.provider === "claude" ? this.ensureHookSettings(hookBin) : null;
-    const argv = TmuxHost.programArgv({ ...o, provider: cur.provider }, cur.sessionId, settings);
+    // The session's own browser tool file (src/agent-seat-session.ts), if it has one, comes back
+    // with every restart (a chat handing the window back, a model change, a takeover).
+    const browser = cur.provider === "claude" && !(o.args ?? []).some((a) => a.startsWith("--mcp-config")) ? existingSessionBrowserArgs(this.root, cur.sessionId) : [];
+    const argv = TmuxHost.programArgv({ ...o, provider: cur.provider, args: [...browser, ...(o.args ?? [])] }, cur.sessionId, settings);
     const r = this.tmux(["respawn-pane", "-k", "-t", cur.window, "-c", tmuxDir(o.cwd), ...TmuxHost.envArgs({ ...o, provider: cur.provider }, nextKey), "--", ...argv]);
     if (!r.ok) throw new Error(`tmux could not restart the session: ${r.err}`);
     this.pipeProgramStatus(cur.provider, cur.window, cur.sessionId, hookBin);
@@ -425,6 +429,8 @@ export class TmuxHost {
     if (!s) return false;
     this.tmux(["kill-window", "-t", s.window]);
     fs.rmSync(programStatusFile(this.root, s.sessionId), { force: true });
+    // The session's browser tool file and temporary browser folder (src/agent-seat-session.ts), if any.
+    removeSessionBrowser(this.root, s.sessionId);
     this.changeRegistry((now) => {
       delete now[key];
     });

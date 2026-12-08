@@ -28,6 +28,8 @@ import {
 
 // The typed reach (road-to-parts-that-say-what-they-can-do 3.1) lives with the event model; re-exported for the card.
 import type { Reach } from "./timeline/events.js";
+import type { BrowserCard } from "./browser-gate.js";
+export type { BrowserCard } from "./browser-gate.js";
 export { REACHES, type Reach } from "./timeline/events.js";
 export { claudeReach } from "./timeline/claude.js";
 
@@ -92,6 +94,12 @@ export interface OwnerCard {
   reach: Reach | null;
   /** What the gate would say; recorded, never acted on (4.1 is recording only). */
   shadow: VerdictKind;
+  /**
+   * A browser tool call: the browser gate's decision with leg, landing origin and
+   * class (browser roadmap Phase 4); set by the interposer, never by `ownerCard`.
+   * The window shows `openUncertain` on the card (gui/src/v3/owner-card.tsx, 4.4); the rest is data only.
+   */
+  browser?: BrowserCard;
 }
 
 // ---- quote (8.4, D8) ----

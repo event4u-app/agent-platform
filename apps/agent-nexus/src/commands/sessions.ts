@@ -74,6 +74,8 @@ import { cacheForRow, contextForRow, desktopScan, formatContext } from "./shared
 import { compactCacheLine, formatCache } from "../cache-words.js";
 import { loadProjects } from "../projects.js";
 import { resolveRoot } from "../project-resolve.js";
+import { sessionBrowserFacts } from "../agent-seat-session.js";
+import { agentSeatOf } from "../agent-seat.js";
 
 /** Relative age like "3m" / "2h" / "5d" for the sessions table. */
 function ageOf(mtimeMs: number): string {
@@ -751,6 +753,32 @@ export async function cmdSessions(
       if (res.kind === "ambiguous") return { project: { ambiguous: res.projects.map((x) => ({ id: x.project.id, name: x.project.name })) } };
       return {};
     };
+    // Step 3.4: a session Nexus gave the public leg's browser tool says so, with its account's origin count.
+    const seats = new Map<string, ReturnType<typeof agentSeatOf>>();
+    const seatOf = (account: string) => {
+      if (!seats.has(account)) {
+        let seat: ReturnType<typeof agentSeatOf> = null;
+        try {
+          seat = agentSeatOf(providerId, account);
+        } catch {
+          /* an unreadable seat file: no count */
+        }
+        seats.set(account, seat);
+      }
+      return seats.get(account) ?? null;
+    };
+    // …and how far the gate reaches for it: recorded while parked for a chat, advisory in its terminal (stop rule 0.6).
+    let parkedIds: Set<string> | null = null;
+    const parkedNow = (sessionId: string) => {
+      if (!parkedIds) {
+        try {
+          parkedIds = new Set(TmuxHost.available() ? new TmuxHost(ROOT).list().filter((h) => h.parked).map((h) => h.sessionId) : []);
+        } catch {
+          parkedIds = new Set();
+        }
+      }
+      return parkedIds.has(sessionId);
+    };
     const json = all.map((r) => {
       const c = contextForRow(providerId, r);
       const key = `${providerId}/${r.profile}/${r.sessionId}`;
@@ -786,6 +814,7 @@ export async function cmdSessions(
         ...(providerId === "claude" && r.file ? boardFields(r.file, r.live, r.cwd ?? undefined, marks) : {}),
         ...(parent ? { parent } : r.codexThreadSource ? { root: false, relation: "unknown" } : relationUnknown(r.cwd, false, TEMP_ROOTS) ? { relation: "unknown" } : {}),
         ...launches.of(r),
+        ...sessionBrowserFacts(ROOT, providerId, r.sessionId, r.profile, seatOf, parkedNow),
       };
     });
     (json as unknown[]).push(...launches.extra);
