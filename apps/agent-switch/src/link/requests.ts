@@ -5,8 +5,10 @@
  * A request asks the user to move work to another account. Either tool may
  * raise it and either may record the user's decision; the FIRST decision wins
  * and every later one reads it back instead of overwriting it, which is what
- * makes "decided in one tool" true in both. Only agent-switch executes, and
- * `claim` hands an approved request to exactly one executor.
+ * makes "decided in one tool" true in both. Only agent-switch executes:
+ * `claim` hands an approved request to the service's executor, and
+ * `claimDecided` lets the app record its approval and take the move itself in
+ * one write — so a request is moved once, by whichever claimed it first.
  *
  * One file per request, written whole under one directory lock. The id is
  * derived from (account, session, window, reset), so raising twice in one
@@ -25,6 +27,16 @@ export const REQUEST_SCHEMA = 1;
 const PRUNE_AFTER_MS = 7 * 24 * 3_600_000;
 /** A request whose window has no reset time stays open this long. */
 const DEFAULT_TTL_MS = 5 * 3_600_000;
+/**
+ * An executing request whose claim is older than this never reported back: its
+ * executor crashed or was closed mid-move. It is settled to `failed` on the next
+ * read, so the question does not stay "in progress" for ever. The service's own
+ * moves time out after two minutes and the app's rebind or brief takes seconds
+ * to a few minutes; fifteen minutes leaves room for a slow machine without
+ * leaving a dead claim on screen for the rest of the window.
+ */
+export const EXECUTING_STALE_MS = 15 * 60_000;
+const STALE_DETAIL = "the move did not report back";
 
 export type RequestState = "open" | "approved" | "declined" | "snoozed" | "executing" | "done" | "failed" | "expired";
 export type MoveHow = "after-turn" | "now" | "handoff";
@@ -71,6 +83,11 @@ export interface SwitchRequest {
   candidates: Candidate[];
   state: RequestState;
   decision?: { kind: "approve" | "decline" | "snooze"; target?: string; how?: MoveHow; by: string; at: string };
+  /** When an executor took the move (state `executing`); the stale bound counts from here. */
+  claimedAt?: string;
+  /** Who took the move through {@link RequestStore.claimDecided}; absent when the
+   *  service claimed it. Only this claimer may report how a claimed move ended. */
+  claimedBy?: string;
   /** `resume`: the command that opens the moved work when it could not open by itself. */
   outcome?: { at: string; ok: boolean; detail: string; newSession?: string; resume?: string };
 }
@@ -139,12 +156,23 @@ export class RequestStore {
     fs.renameSync(tmp, this.file(r.id));
   }
 
-  /** An open request past its expiry is expired, written back so every reader agrees — unless `write` is false (a read that must change nothing). */
+  /** An open request past its expiry is expired, and an executing one whose
+   *  claim is older than {@link EXECUTING_STALE_MS} has failed; either is written
+   *  back so every reader agrees — unless `write` is false (a read that must change nothing). */
   private settle(r: SwitchRequest, write = true): SwitchRequest {
     if (r.state === "open" && Date.parse(r.expiresAt) <= this.now()) {
       const e: SwitchRequest = { ...r, state: "expired", rev: r.rev + 1 };
       if (write) this.write(e);
       return e;
+    }
+    if (r.state === "executing") {
+      // A claim written before claims were stamped is timed from its decision.
+      const since = Date.parse(r.claimedAt ?? r.decision?.at ?? r.raisedAt);
+      if (!Number.isNaN(since) && this.now() - since > EXECUTING_STALE_MS) {
+        const f: SwitchRequest = { ...r, state: "failed", outcome: { at: new Date(this.now()).toISOString(), ok: false, detail: STALE_DETAIL }, rev: r.rev + 1 };
+        if (write) this.write(f);
+        return f;
+      }
     }
     return r;
   }
@@ -258,21 +286,49 @@ export class RequestStore {
     });
   }
 
+  /**
+   * The deciding tool approves and takes the move itself, in one write: open →
+   * `executing` with the decision. Applied only while the request is open, so a
+   * request agent-config approved a moment earlier (which the service will run)
+   * comes back unchanged and the caller moves nothing. The service never picks a
+   * claimed request up; the caller closes it with {@link finish}. The target is
+   * the account the caller moves to, which need not be one of the candidates.
+   */
+  claimDecided(id: string, d: Extract<Decision, { kind: "approve" }>): { request: SwitchRequest; applied: boolean } {
+    refuseSecretsIn("switch-requests", { by: d.by, target: d.target });
+    return this.locked(() => {
+      const found = this.read(id);
+      if (!found) throw new Error(`no switch request ${id}`);
+      const r = this.settle(found);
+      if (r.state !== "open") return { request: r, applied: false };
+      const at = new Date(this.now()).toISOString();
+      const next: SwitchRequest = { ...r, state: "executing", decision: { kind: "approve", target: d.target, how: d.how, by: d.by, at }, claimedAt: at, claimedBy: d.by, rev: r.rev + 1 };
+      this.write(next);
+      return { request: next, applied: true };
+    });
+  }
+
   /** Hand an approved request to one executor; null when it is not (or no longer) approved. */
   claim(id: string): SwitchRequest | null {
     return this.locked(() => {
       const r = this.read(id);
       if (!r || r.state !== "approved") return null;
-      const next: SwitchRequest = { ...r, state: "executing", rev: r.rev + 1 };
+      const next: SwitchRequest = { ...r, state: "executing", claimedAt: new Date(this.now()).toISOString(), rev: r.rev + 1 };
       this.write(next);
       return next;
     });
   }
 
-  finish(id: string, o: { ok: boolean; detail: string; newSession?: string; resume?: string }): SwitchRequest | null {
+  /** Close an executing request with what happened; null when it is not (or no
+   *  longer) executing. `by`: the caller reports a move it claimed itself, so the
+   *  request must carry that claimer — a service claim (no claimer) or another
+   *  tool's claim is left alone. The service's own executor passes no `by`. */
+  finish(id: string, o: { ok: boolean; detail: string; newSession?: string; resume?: string; by?: string }): SwitchRequest | null {
     return this.locked(() => {
-      const r = this.read(id);
+      const found = this.read(id);
+      const r = found ? this.settle(found) : null;
       if (!r || r.state !== "executing") return null;
+      if (o.by !== undefined && r.claimedBy !== o.by) return null;
       // The detail is the executor's last output line, which nobody can be asked
       // about: redacted (privacy D9). While the guard is broken the text is held
       // in quarantine and the request still finishes, with no detail.

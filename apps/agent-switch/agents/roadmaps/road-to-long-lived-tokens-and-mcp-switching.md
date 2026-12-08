@@ -104,6 +104,7 @@ So the restriction neither clearly covers this case nor clearly allows it.
       written answer is filed under `docs/` as evidence. A "no" ends Phases 1 and 2.
       Phase 3 then exposes only what agent-switch can do without holding a token:
       choosing an account and running `exec` on a Keychain login.
+      blocked: an external written answer from Anthropic; only the owner can ask.
 - [ ] **0.2 ADR amending the non-goal.** Only on a clear "yes" to 0.1. The ADR:
       - narrows "No holding … of logins" to an explicit exception: an owner-supplied
         `setup-token` token, stored in the OS secret store, passed only to the
@@ -113,11 +114,34 @@ So the restriction neither clearly covers this case nor clearly allows it.
 
       This decision belongs to the owner, not the council: it weakens a recorded
       floor.
-- [ ] **0.3 Reopen D6 (MCP).** The revisit condition in D6 is met: agent-config now
+      blocked: owner-reserved (lowers a recorded floor), and waits on a clear yes to 0.1.
+- [x] **0.3 Reopen D6 (MCP).** The revisit condition in D6 is met: agent-config now
       names a call `--json` cannot serve, which is an agent choosing and switching
       accounts mid-session through its tool interface. Put the reopen to the council
       with D6's text, ADR-006 and this roadmap. Done when the verdict is recorded
       with its scope and its revisit-if.
+      done: council 2026-12-07 (anthropic + openai, subscription seats, 2/2
+      present; the api-mode run before it had no seat answer). Prompt: neutral
+      brief with four options — (1) keep MCP to the shipped link tools, (2) reopen
+      for read-only `accounts_list`/`accounts_pick` only, (3) read-only plus acting
+      `accounts_use`/`sessions_handoff` behind an out-of-agent confirmation and the
+      guard, (4) other. Prompt and answers:
+      `agents/runtime/council/prompt-tokens-0.3.md`,
+      `agents/runtime/council/responses/tokens-0.3-mcp-switching.md` (gitignored,
+      this machine). **Verdict: option 2, narrowed.** D6 is already amended in fact
+      by the shipped stdio `mcp serve` (link roadmap D3/D4); the reopen covers only
+      read-only account tools: `accounts_list` (no token-present field) and
+      `accounts_pick` (a profile name, never a config dir, with the data's age).
+      **Not covered:** `accounts_use`, `sessions_handoff`, any token field. Why: no
+      confirmation channel outside both agent and host exists yet — an MCP-level
+      confirmation is moot while the same agent can run `agent-switch use` from a
+      shell — and acting intent already has a path (switch request → person
+      decides → service acts). **Revisit-if:** a confirmation channel outside agent
+      and host is proven; a quoted agent-config call cannot be served by a
+      generalised `switch_request`; or the token ADR (0.2) lands. Recorded side
+      findings for the owner: `switch_decide` is agent-callable, so "the person's
+      answer" rests on the agent relaying it truthfully (`notMine` limits it to the
+      caller's own account/session); and the shell path bypasses any MCP gate.
 
 ## Phase 1 — Tokens per profile (2.x)
 
@@ -128,6 +152,7 @@ So the restriction neither clearly covers this case nor clearly allows it.
       (1.1) and never echoes it. The GUI's sign-in offers the same as a checkbox.
       Done when a test with a stub `claude` shows the token goes from stdout into
       the store and appears in no log, history or terminal echo.
+      blocked: gated on 0.1 and 0.2.
 - [ ] **1.1 `agent-switch token set|clear|status <profile>`.**
       - `set` reads the token from stdin only, never from an argument. It rejects a
         value that is not a single `sk-ant-oat` token and stores it in the
@@ -135,18 +160,22 @@ So the restriction neither clearly covers this case nor clearly allows it.
       - `status` shows presence, age and days left, never the value.
       - Done when tests cover the set/clear round trip, an argv token being
         refused, and `status --json` carrying no token.
+      blocked: holds a token — waits on 0.1 (Anthropic's answer) and the owner's ADR in 0.2.
 - [ ] **1.2 Injection in `launch()`.** For a Claude profile that has a token,
       `launch()` sets `CLAUDE_CODE_OAUTH_TOKEN`. It always removes
       `ANTHROPIC_API_KEY` and the other override variables from the child env,
       because they would take precedence. Done when an env-snapshot test shows the
       token reaches `run`, `exec` and `login` only, and `ANTHROPIC_API_KEY` is
       absent.
+      blocked: holds a token — waits on 0.1 (Anthropic's answer) and the owner's ADR in 0.2.
 - [ ] **1.3 `doctor` knows the difference.** A token that `launch()` injected
       counts as the profile's own login. A `CLAUDE_CODE_OAUTH_TOKEN` already set in
       the user's shell still warns. Done when doctor tests cover both cases.
+      blocked: holds a token — waits on 0.1 (Anthropic's answer) and the owner's ADR in 0.2.
 - [ ] **1.4 Expiry warning.** The status line and the GUI show the token's age and
       warn 30 days before a year is up. Done when the test fixtures cover fresh,
       warning and expired tokens.
+      blocked: holds a token — waits on 0.1 (Anthropic's answer) and the owner's ADR in 0.2.
 
 ## Phase 2 — Scripts and the agent-config bench (2.x)
 
@@ -158,9 +187,11 @@ So the restriction neither clearly covers this case nor clearly allows it.
 
       Done when an integration test with a stub binary shows the variable arrives
       by name and the pick is recorded.
+      blocked: holds a token — waits on 0.1 (Anthropic's answer) and the owner's ADR in 0.2.
 - [ ] **2.2 Headroom for a sweep.** `agent-switch dir --json --require-token`
       returns the account with the most headroom among profiles that have a
       token, or a clear "none". Done when a test covers the pick and the empty case.
+      blocked: holds a token — waits on 0.1 (Anthropic's answer) and the owner's ADR in 0.2.
 - [ ] **2.3 agent-config switches over.** In the agent-config repo,
       `bench_ab_v2_run --isolation container` resolves its account through
       `agent-switch exec` when `agent-switch` is on PATH and falls back to its own
@@ -170,6 +201,7 @@ So the restriction neither clearly covers this case nor clearly allows it.
       Done when agent-config's container tests cover both paths and show no
       unconfirmed switch.
       Tracked there as a follow-up to `road-to-benchmarks-in-clean-containers`.
+      blocked: work in the agent-config repository (writer-frozen here), and on 2.1/2.2.
 
 ## Phase 3 — MCP switching (v3, only after 0.3)
 
@@ -184,13 +216,29 @@ So the restriction neither clearly covers this case nor clearly allows it.
 
       No tool returns a credential, an env or a command line. Done when protocol
       tests show every tool's output schema has no field that can hold a token.
+      partly done (2026-12-07, within the 0.3 verdict): `accounts_list` and
+      `accounts_pick` ship on the existing stdio `agent-switch mcp serve`
+      (`src/link/accounts.ts`, `src/link/mcp.ts`; there is no engine socket server
+      — the link server is a same-user stdio child, link roadmap D3/D4). Both
+      read-only, under `link.autoConnect`; `accounts_pick` returns a profile name,
+      never a config dir, and writes nothing (no pick log). Tests:
+      `tests/link-accounts.test.ts` (allowlisted output keys, no token/env/path in
+      any answer with a fake token in env and profile files, bad `provider` /
+      `exclude` refused, link off → not listed, stdio run changes nothing under
+      the state root). `docs/contracts/mcp.md` register + verb `pick`.
+      blocked: `accounts.use` and `sessions.handoff` are outside the 0.3 verdict
+      (no confirmation channel outside agent and host); they wait on its
+      revisit-if.
 - [ ] **3.2 Guarding the switch.** `accounts.use` and `sessions.handoff` change
       what the user's next session runs on, so they ask for the same confirmation
       the GUI does and go through the existing `guard`. Done when a test shows a
       call without confirmation changes nothing.
+      blocked: guards `accounts.use` / `sessions.handoff`, which the 0.3 verdict
+      left out; nothing to guard until that verdict is revisited.
 - [ ] **3.3 agent-config consumes it.** agent-config's subagent and bench code uses
       `accounts.pick` when the MCP server is configured, otherwise `exec`. Done
       when that is documented in agent-config's MCP tool list.
+      blocked: work in the agent-config repository (writer-frozen here).
 
 ## Ordering
 
