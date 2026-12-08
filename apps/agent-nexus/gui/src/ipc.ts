@@ -222,27 +222,64 @@ export type ClipMarksSaved = { ok: true; bytes: number } | { ok: false; reason: 
 /** `clip marks set <id> --stdin --json`: the marks as one JSON line on stdin, never on argv (they can be larger than
  *  one argument may be). A refusal (`secret`, `off`, `not-image`, `too-large`, …) comes back as `{ok:false}`. */
 export async function saveClipMarks(id: number, doc: unknown): Promise<ClipMarksSaved> {
-  const cmd = Command.create("agent-nexus", ["clip", "marks", "set", clipId(id), "--stdin", "--json"]);
+  const args = ["clip", "marks", "set", clipId(id), "--stdin", "--json"];
+  const cmd = Command.create("agent-nexus", args);
   let out = "";
+  let err = "";
+  let heard: (() => void) | null = null;
   cmd.stdout.on("data", (d: string) => {
     out += d;
+    heard?.();
+  });
+  cmd.stderr.on("data", (d: string) => {
+    err += d;
+    heard?.();
   });
   const closed = new Promise<void>((res) => cmd.on("close", () => res()));
   const child = await cmd.spawn();
-  // One line: the CLI reads up to the first line break (the pipe cannot be closed from here).
-  await child.write(`${JSON.stringify(doc)}\n`);
-  await closed;
-  // A CLI without the command answers with its usage text (CliLacksCommand for the commands run through runCli).
-  if (USAGE_TEXT.test(out.trimStart())) return { ok: false, reason: "lacking", message: "" };
+  // One line: the CLI reads up to the first line break (the pipe cannot be closed from here). A CLI without the
+  // command answers and exits without reading it, so the write may fail: its answer still decides, never the write.
+  let wrote = true;
   try {
-    const body = JSON.parse(out.trim().split("\n").pop() ?? "") as { ok?: boolean; bytes?: number; reason?: string; message?: string };
-    if (body.ok === true) return { ok: true, bytes: Number(body.bytes) || 0 };
-    if (body.ok === false) return { ok: false, reason: String(body.reason ?? "failed"), message: String(body.message ?? "") };
+    await child.write(`${JSON.stringify(doc)}\n`);
   } catch {
-    /* no answer line */
+    wrote = false;
   }
+  // A child that is gone closes; one whose write failed is waited for only as long as it takes to close.
+  await (wrote ? closed : Promise.race([closed, new Promise<void>((res) => setTimeout(res, CLOSE_GRACE_MS))]));
+  // `close` can come before the last chunks of output: wait until what arrived decides the call (a whole JSON answer
+  // line, or the usage text of a CLI without the command), never longer than a moment. A warning on stderr decides nothing.
+  const decided = () => clipMarksAnswer(out) !== null || lacksCommand({ stdout: out, stderr: err }, args) !== null;
+  if (!decided()) await new Promise<void>((res) => {
+    const t = setTimeout(res, LATE_OUTPUT_MS);
+    heard = () => {
+      if (!decided()) return;
+      clearTimeout(t);
+      res();
+    };
+  });
+  heard = null;
+  if (lacksCommand({ stdout: out, stderr: err }, args)) return { ok: false, reason: "lacking", message: "" };
+  const body = clipMarksAnswer(out);
+  if (body?.ok === true) return { ok: true, bytes: Number(body.bytes) || 0 };
+  if (body?.ok === false) return { ok: false, reason: String(body.reason ?? "failed"), message: String(body.message ?? "") };
   return { ok: false, reason: "failed", message: "" };
 }
+
+/** The answer `clip marks set` printed: its last stdout line, once it is a whole JSON object; null before (or never). */
+function clipMarksAnswer(out: string): { ok?: boolean; bytes?: number; reason?: string; message?: string } | null {
+  try {
+    const body = JSON.parse(lastLine(out)) as unknown;
+    return body && typeof body === "object" && !Array.isArray(body) ? (body as { ok?: boolean }) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** How long a spawned call whose stdin write failed is given to close. */
+const CLOSE_GRACE_MS = 2000;
+/** How long output may trail a `close` that came first. */
+const LATE_OUTPUT_MS = 200;
 
 /** `remote ssh on|off`. */
 export async function setRemoteSsh(on: boolean): Promise<void> {
@@ -805,7 +842,8 @@ async function runProjectCli(args: string[]): Promise<Record<string, unknown>> {
   const o = v && typeof v === "object" ? (v as Record<string, unknown>) : null;
   if (o && o.ok === false) throw new ProjectCliError(typeof o.error === "string" ? o.error : "failed", typeof o.message === "string" ? o.message : "");
   if (out.code !== 0 || !o) {
-    if (!out.stderr?.trim() && USAGE_TEXT.test((out.stdout ?? "").trimStart())) throw new CliLacksCommand(args.filter((a) => !a.startsWith("-")).join(" "));
+    const lacking = lacksCommand(out, args);
+    if (lacking !== null) throw new CliLacksCommand(lacking);
     throw new Error(out.stderr || `agent-nexus ${args.join(" ")} failed`);
   }
   return o;
@@ -1277,8 +1315,9 @@ export async function reportVisibility(visible: boolean): Promise<void> {
   }
 }
 
-/** The CLI does not have the command: it printed its usage text instead (exit 1, nothing on
- *  stderr): the CLI predates the command (older-cli.ts), and the caller shows its absent state. */
+/** The CLI does not have the command: it printed its whole usage text instead (exit 1, nothing on
+ *  stderr), or, having the parent but not the subcommand, its parent's usage line on stderr
+ *  ({@link parentUsageLacks}). The CLI predates the command (older-cli.ts), and the caller shows its absent state. */
 export class CliLacksCommand extends Error {
   constructor(readonly command: string) {
     super(`agent-nexus ${command}: not in this CLI`);
@@ -1289,10 +1328,108 @@ export class CliLacksCommand extends Error {
 /** The first line of the CLI's usage text, under either name it has shipped as. */
 const USAGE_TEXT = /^agent-(nexus|switch) — /;
 
+/** The head of a usage text on stderr: `usage: agent-nexus <command> …`, or `usage:` alone with the commands on the
+ *  indented lines below it (`die` adds `error: `). */
+const USAGE_HEAD = /^(?:error: )?usage:(?:\s+(.*))?$/;
+/** One command in a usage text, the program name taken off. */
+const USAGE_PROGRAM = /^agent-(?:nexus|switch) (.+)$/;
+/** A subcommand word, and the head of an alternative naming one or several (`get|set|clear`). */
+const SUB_WORD = /^[a-z][a-z0-9-]*$/;
+const SUB_WORDS = /^[a-z][a-z0-9-]*(?:\|[a-z][a-z0-9-]*)*$/;
+
+/** The commands of the first usage text on stderr, program name taken off: the head line's and every indented line's
+ *  right below it. Null when there is none, or a line of it is not a command (wrapped prose, a placeholder). Pure. */
+function usageBlock(stderr: string): string[] | null {
+  const lines = (stderr ?? "").replace(/\r/g, "").split("\n");
+  const at = lines.findIndex((l) => USAGE_HEAD.test(l.trim()));
+  if (at < 0) return null;
+  const parts: string[] = [];
+  const head = USAGE_HEAD.exec(lines[at]!.trim())![1];
+  if (head !== undefined) parts.push(head);
+  for (const l of lines.slice(at + 1)) {
+    if (!/^\s+\S/.test(l)) break;
+    parts.push(l.trim());
+  }
+  const block: string[] = [];
+  for (const part of parts) {
+    const m = USAGE_PROGRAM.exec(part);
+    if (!m) return null;
+    block.push(m[1]!);
+  }
+  return block.length ? block : null;
+}
+
+/** `a | b (c | d) | e` → `a`, `b (c | d)`, `e`: a `|` inside brackets belongs to an option, not to the list. Pure. */
+function topAlternatives(line: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === "[" || c === "(" || c === "<") depth++;
+    else if ((c === "]" || c === ")" || c === ">") && depth > 0) depth--;
+    else if (depth === 0 && line.startsWith(" | ", i)) {
+      out.push(line.slice(from, i));
+      from = i + 3;
+      i += 2;
+    }
+  }
+  out.push(line.slice(from));
+  return out;
+}
+
+/**
+ * The command a CLI lacks when it answered `words` (the call's words, flags left out) with the usage text of a
+ * parent it has: a CLI that has `clip` but not `clip marks` prints `usage: agent-nexus clip add … | list … | paste …`,
+ * whose alternatives name no `marks`. The whole usage text is read: alternatives on one line (` | `) and on the
+ * indented lines below the head (`files`, `project`). Returns `clip marks`, or null when an alternative anywhere in
+ * it has the subcommand (today's CLI refusing bad arguments), when it is not a parent's list of subcommands (an
+ * alternative starts with a placeholder or `…`: the next word may be a value; a line is not a command), or when
+ * there is no usage text at all. Pure.
+ */
+export function parentUsageLacks(stderr: string, words: readonly string[]): string | null {
+  const block = usageBlock(stderr);
+  if (!block) return null;
+  for (let k = words.length - 1; k >= 1; k--) {
+    const parent = words.slice(0, k).join(" ");
+    const lines = block.filter((l) => l.startsWith(`${parent} `));
+    if (!lines.length) continue;
+    const sub = words[k]!;
+    if (!SUB_WORD.test(sub)) return null;
+    for (const line of lines) {
+      for (const raw of topAlternatives(line.slice(parent.length + 1))) {
+        // An alternative may repeat the parent (`protection set …`).
+        const alt = raw.trim().startsWith(`${parent} `) ? raw.trim().slice(parent.length + 1) : raw.trim();
+        const head = alt.split(" ")[0] ?? "";
+        // Flags only (`protection [--json]`): the parent on its own, no subcommand.
+        if (head.startsWith("[-")) continue;
+        if (!SUB_WORDS.test(head)) return null;
+        if (head.split("|").includes(sub)) return null;
+      }
+    }
+    return words.slice(0, k + 1).join(" ");
+  }
+  return null;
+}
+
+/**
+ * The command the CLI lacks, from its answer to `args`: its whole usage text (it lacks the top-level command; on
+ * stdout with nothing on stderr, or on stderr alone), or a parent's usage line ({@link parentUsageLacks}). Null
+ * when the answer is anything else. `top` keeps the name to that many words when the whole text answered.
+ */
+function lacksCommand(out: { stdout?: string; stderr?: string }, args: readonly string[], top = Infinity): string | null {
+  const words = args.filter((a) => !a.startsWith("-"));
+  const stdout = (out.stdout ?? "").trimStart();
+  const stderr = (out.stderr ?? "").trimStart();
+  if ((!stderr && USAGE_TEXT.test(stdout)) || (!stdout && USAGE_TEXT.test(stderr))) return words.slice(0, top).join(" ");
+  return parentUsageLacks(stderr, words);
+}
+
 async function runCli(args: string[]): Promise<string> {
   const out = await cli(args).execute();
   if (out.code !== 0) {
-    if (!out.stderr?.trim() && USAGE_TEXT.test((out.stdout ?? "").trimStart())) throw new CliLacksCommand(args.filter((a) => !a.startsWith("-")).join(" "));
+    const lacking = lacksCommand(out, args);
+    if (lacking !== null) throw new CliLacksCommand(lacking);
     throw new Error(out.stderr || `agent-nexus ${args.join(" ")} failed`);
   }
   return out.stdout;
@@ -1719,7 +1856,7 @@ export async function voiceSend(key: string, text: string): Promise<VoiceSendRes
   try {
     return JSON.parse(out.stdout) as VoiceSendResult;
   } catch {
-    if (!out.stderr?.trim() && USAGE_TEXT.test((out.stdout ?? "").trimStart())) throw new CliLacksCommand("voice send");
+    if (lacksCommand(out, ["voice", "send"]) !== null) throw new CliLacksCommand("voice send");
     throw new Error(out.stderr || "agent-nexus voice send failed");
   }
 }
@@ -1746,7 +1883,7 @@ export async function voiceStart(o: { project: string; agent?: string; prompt: s
   try {
     return JSON.parse(out.stdout) as VoiceStartResult;
   } catch {
-    if (!out.stderr?.trim() && USAGE_TEXT.test((out.stdout ?? "").trimStart())) throw new CliLacksCommand("voice start");
+    if (lacksCommand(out, ["voice", "start"]) !== null) throw new CliLacksCommand("voice start");
     throw new Error(out.stderr || "agent-nexus voice start failed");
   }
 }
@@ -3498,7 +3635,8 @@ async function filesCall<T>(args: string[]): Promise<T | FileRefusal> {
       /* not JSON after all: reported below */
     }
   }
-  if (!out.stderr?.trim() && USAGE_TEXT.test((out.stdout ?? "").trimStart())) throw new CliLacksCommand(args.filter((a) => !a.startsWith("-")).slice(0, 2).join(" "));
+  const lacking = lacksCommand(out, args, 2);
+  if (lacking !== null) throw new CliLacksCommand(lacking);
   throw new Error(errorLine(out.stderr) || `agent-nexus ${args.slice(0, 2).join(" ")} failed`);
 }
 

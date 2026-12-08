@@ -23,8 +23,13 @@ const UNKNOWN_WINDOW_H = 30 * 24;
 /** Needs closer than this (relative) count as level. */
 export const LEVEL_TOLERANCE = 0.05;
 
+/** An account with less than this left in any window is kept for its own use
+ *  while another account has room: a start sent that close to a limit tends to
+ *  hit it. Re-measure with scripts/measure-pick-replay.mjs before changing it. */
+export const RESERVE_PCT = 10;
+
 export type Weighed =
-  | { usable: true; need: number; rest: number; resetH: number | null; window: string; key: string; peak: number }
+  | { usable: true; need: number; rest: number; resetH: number | null; window: string; key: string; peak: number; peakWindow: string }
   | { usable: false; why: string };
 
 function longest(windows: UsageWindow[]): UsageWindow | null {
@@ -44,8 +49,9 @@ export function weigh(snapshot: UsageSnapshot, now: number, thresholdPct: number
   const resetH = w.resetsAt && !isNaN(Date.parse(w.resetsAt)) ? Math.max(1, (Date.parse(w.resetsAt) - now) / HOUR_MS) : null;
   // The fullest window breaks a level tie: equal room this week, but one is about
   // to hit its 5h limit.
-  const peak = Math.max(...snapshot.windows.map((x) => (typeof x.utilization === "number" ? x.utilization : 0)));
-  return { usable: true, need: rest / (resetH ?? WINDOW_H[w.key] ?? UNKNOWN_WINDOW_H), rest, resetH, window: windowName(w), key: w.key, peak };
+  const fullest = snapshot.windows.reduce((a, b) => ((typeof b.utilization === "number" ? b.utilization : 0) > (typeof a.utilization === "number" ? a.utilization : 0) ? b : a));
+  const peak = typeof fullest.utilization === "number" ? fullest.utilization : 0;
+  return { usable: true, need: rest / (resetH ?? WINDOW_H[w.key] ?? UNKNOWN_WINDOW_H), rest, resetH, window: windowName(w), key: w.key, peak, peakWindow: windowName(fullest) };
 }
 
 const WINDOW_NAME: Record<string, string> = { five_hour: "5h", seven_day: "7d", monthly: "30d" };
@@ -53,6 +59,10 @@ const WINDOW_NAME: Record<string, string> = { five_hour: "5h", seven_day: "7d", 
 /** Named by key: a window read back from the usage history carries its key as label. */
 function windowName(w: UsageWindow): string {
   return WINDOW_NAME[w.key] ?? w.label;
+}
+
+export function inReserve(w: Extract<Weighed, { usable: true }>): boolean {
+  return 100 - w.peak < RESERVE_PCT;
 }
 
 export function level(a: number, b: number): boolean {
