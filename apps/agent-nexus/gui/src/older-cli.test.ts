@@ -4,13 +4,16 @@
 // 1582c34b9 (`list --json` run for real; the rest from its source), not derived from the list.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const shell = vi.hoisted(() => ({ answers: new Map<string, unknown>(), calls: [] as string[][] }));
+const shell = vi.hoisted(() => ({ answers: new Map<string, unknown>(), raws: new Map<string, { code: number; stdout: string; stderr: string }>(), calls: [] as string[][] }));
 vi.mock("./cli-command.js", () => ({
   Command: {
     create: (_prog: string, args: string[]) => ({
       execute: async () => {
         shell.calls.push(args);
         const key = readoutOf(args);
+        // A call a test answers byte for byte (a refusal on stderr, say): matched on the readout.
+        const raw = shell.raws.get(key);
+        if (raw) return { ...raw, signal: null };
         if (shell.answers.has(key)) return { code: 0, signal: null, stdout: JSON.stringify(shell.answers.get(key)), stderr: "" };
         // As the 2.12.0 CLI answers: a command it has refuses an unknown subcommand with that
         // command's usage line on stderr; a command it lacks prints the whole usage text, exit 1.
@@ -52,7 +55,12 @@ import { hasLayer } from "./v3/review.js";
 import type { SessionRow } from "./transforms.js";
 import { createElement as h, Fragment, type ReactElement } from "react";
 import { cleanup, fireEvent, render, screen as view, waitFor } from "@testing-library/react";
-import { t } from "./i18n/index.js";
+import { setLangForTests, t } from "./i18n/index.js";
+import { ClipsSettings } from "./v3/settings-clips.js";
+import { ClearDialogHost } from "./v3/clear-dialog.js";
+import { closeClearDialog, forgetChats, publishChat, requestClearDialog, usePins } from "./v3/clear-context.js";
+import { CLI_2_12_0_COMMANDS, CLI_ABSENCE_PENDING } from "./older-cli.js";
+import { act, renderHook } from "@testing-library/react";
 import * as ipc from "./ipc.js";
 import { ASProvider, useAS } from "./vm/store.js";
 import { emptyViewModel } from "./vm/load.js";
@@ -219,9 +227,13 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   shell.calls = [];
+  shell.raws = new Map();
 });
 afterEach(() => {
   cleanup();
+  setLangForTests("en");
+  forgetChats();
+  closeClearDialog();
   vi.useRealTimers();
 });
 
@@ -344,6 +356,7 @@ const switchNamed = (name: string) => view.getByRole("switch", { name }) as HTML
 const SHOP: ipc.ProjectJson = { id: "p-1a2b3c4d", name: "Shop", revision: 1, pinned: false, archived: false, order: 0, members: [{ kind: "repo", path: "/code/api", remote: null, main: true, present: true }] };
 const PROJECTS_NAV = { sessions: [], waiting: new Set<string>(), nowMs: 0, accounts: { claude: [], codex: [], antigravity: [] }, open: () => {}, start: () => {}, files: () => {}, selected: null };
 
+const CLEAR_KEY = "claude/work/s1";
 const LINEUPS = { read: ipc.listLineups, save: ipc.saveLineup, remove: ipc.removeLineup };
 
 /** What the GUI shows for each command the 2.12.0 CLI lacks: its row's `absent`, and no error. */
@@ -495,6 +508,62 @@ const LACKS: Record<string, () => Promise<void>> = {
     expect(document.querySelector("[data-taken]")).toBeNull();
     expect(toast).not.toHaveBeenCalled();
   },
+  "clip settings": async () => {
+    for (const lang of ["en", "de"] as const) {
+      setLangForTests(lang);
+      inWindow(h(ClipsSettings));
+      await asked("clip settings");
+      await waitFor(() => expect(view.getByText(t("clips.lacking"))).toBeTruthy());
+      // The line says the CLI cannot do it and to update; no read error, no CLI sentence in either language.
+      expect(document.body.textContent).not.toMatch(/not in this CLI|konnten nicht gelesen|Couldn't read/);
+      expect(t("clips.lacking")).toMatch(lang === "en" ? /Update/ : /Aktualisiere/);
+      cleanup();
+    }
+  },
+  carry: async () => {
+    for (const lang of ["en", "de"] as const) {
+      setLangForTests(lang);
+      // The chat's bridge as the 2.12.0 CLI (and 87c966c1a) runs it: its command switch has no `clear` case, so a
+      // clear sent to it does nothing and no line comes back. Clear and carry reached main together (PR #56).
+      const sent: object[] = [];
+      publishChat(CLEAR_KEY, { ready: true, work: { turn: false, approval: false, question: false, queued: 0, subagents: 0 }, command: (c) => void sent.push(c) });
+      inWindow(h(ClearDialogHost, { s: { key: CLEAR_KEY, contextPct: 40 } }));
+      act(() => requestClearDialog(CLEAR_KEY));
+      await asked(`carry ${CLEAR_KEY}`);
+      await waitFor(() => expect(view.getByText(t("clearctx.dialog.carryLacking"))).toBeTruthy());
+      expect(t("clearctx.dialog.carryLacking")).toMatch(lang === "en" ? /cannot clear.*Update/ : /nicht leeren.*Aktualisiere/);
+      expect(document.body.textContent).not.toMatch(/not in this CLI|could not be read|nicht lesen/);
+      // Nothing claims a clear that cannot happen: no confirm, no "without carry-over", nothing sent, the dialog stays.
+      expect(view.queryByRole("button", { name: t("clearctx.dialog.confirm") })).toBeNull();
+      expect(view.queryByText(t("clearctx.dialog.carryNone"))).toBeNull();
+      expect(sent).toEqual([]);
+      expect(view.getByText(t("clearctx.dialog.carryLacking"))).toBeTruthy();
+      cleanup();
+      forgetChats();
+      closeClearDialog();
+    }
+  },
+  pin: async () => {
+    // A CLI that reads pins but has no `pin`: the pin drawn on the click is taken back, and none is offered again.
+    shell.answers = new Map([...Object.entries(OLD), [`pins ${CLEAR_KEY}`, { pins: [] }]]);
+    const { result } = renderHook(() => usePins(CLEAR_KEY));
+    await waitFor(() => expect(result.current.available).toBe(true));
+    act(() => result.current.toggle("a1"));
+    await waitFor(() => expect(result.current.available).toBe(false));
+    expect(shell.calls.some((c) => c[0] === "pin")).toBe(true);
+    expect([...result.current.pinned]).toEqual([]);
+  },
+  pins: async () => {
+    shell.answers = new Map(Object.entries(OLD));
+    const { result } = renderHook(() => usePins(CLEAR_KEY));
+    await asked(`pins ${CLEAR_KEY}`);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(result.current.available).toBe(false);
+    act(() => result.current.toggle("a1"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect([...result.current.pinned]).toEqual([]);
+    expect(shell.calls.some((c) => c[0] === "pin")).toBe(false);
+  },
   "swarm lineup list": async () => {
     inWindow(h(SwarmFields, { draft: { picks: {}, thinking: { claude: "", codex: "" }, prompt: "" }, set: () => {}, options: [], thinkingLevels: { claude: [], codex: [] }, hostable: true, lineups: LINEUPS }));
     await asked("swarm lineup list");
@@ -616,5 +685,155 @@ describe("commands an older CLI lacks", () => {
     inWindow(h(QuietHoursRow), CURRENT);
     await asked("quiet-hours status");
     expect(switchNamed(t("settings.notifications.quiet")).disabled).toBe(false);
+  });
+});
+
+// ---- Every command ipc.ts runs is one the 2.12.0 CLI had, or is listed (road-to-... 1.7) ----
+
+/** The array literal that starts at `open` (a `[`), up to its matching `]`; strings may hold brackets. */
+function arrayAt(src: string, open: number): string {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = open; i < src.length; i++) {
+    const c = src[i]!;
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = null;
+    } else if (c === '"' || c === "'" || c === "`") quote = c;
+    else if (c === "[") depth++;
+    else if (c === "]" && --depth === 0) return src.slice(open, i + 1);
+  }
+  return src.slice(open);
+}
+
+/**
+ * The CLI calls in `src`: the leading words of every argument list a call is made with (`clip settings`, `carry`), with
+ * the lines they start on. Calls span lines and quote either way. Static: words built at run time are not seen.
+ */
+function commandsInIpc(src: string): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  const word = /^[a-z][a-z0-9-]*$/;
+  const opener = /\b(?:cli|runCli|cliCall|runProjectCli)\(\s*\[|Command\.create\([^,()]*,\s*\[|\b(?:const|let) args\b[^=\n]*=\s*\[|(?:\breturn|=>|=)\s*\[/g;
+  for (const m of src.matchAll(opener)) {
+    const at = m.index! + m[0].length - 1;
+    const strings = [...arrayAt(src, at).matchAll(/(["'])((?:\\.|(?!\1)[^\\\n])*)\1/g)].map((x) => x[2]!);
+    // A bare `= [` or `return [` is an argument list only when it carries a flag, and is not a constant table.
+    const builder = !/\(\s*\[$|args\b[^=\n]*=\s*\[$/.test(m[0]);
+    const line = src.slice(src.lastIndexOf("\n", m.index!) + 1, m.index!);
+    if (builder && (!strings.some((x) => x.startsWith("--")) || /readonly/.test(line))) continue;
+    const head = arrayAt(src, at).slice(1).trimStart();
+    if (!/^["']/.test(head) || !word.test(strings[0] ?? "")) continue;
+    const words = [strings[0]!, ...(word.test(strings[1] ?? "") && /^["'][^"']*["']\s*,\s*["']/.test(head) ? [strings[1]!] : [])];
+    const n = src.slice(0, m.index).split("\n").length;
+    for (const k of [words[0]!, words.join(" ")]) out.set(k, [...new Set([...(out.get(k) ?? []), n])]);
+  }
+  return out;
+}
+
+/**
+ * The calls in `used` an older CLI answers with its usage text and nothing in older-cli.ts names. A command the 2.12.0
+ * CLI lacked is named by a row or pending entry of its own; when its rows name subcommands (`clip settings`), each
+ * subcommand run is named, two words compared. Pure.
+ */
+function unlistedCalls(used: Map<string, number[]>, rows: readonly string[], pending: readonly string[]): string[] {
+  const names = [...rows, ...pending];
+  const whole = new Set(names.filter((n) => !n.includes(" ")));
+  const subs = new Set(names.filter((n) => n.includes(" ")).map((n) => n.split(" ").slice(0, 2).join(" ")));
+  const subbed = new Set([...subs].map((n) => n.split(" ")[0]!));
+  return [...used]
+    .filter(([c]) => !CLI_2_12_0_COMMANDS.includes(c.split(" ")[0]!) && !whole.has(c.split(" ")[0]!))
+    .filter(([c]) => (c.includes(" ") ? subbed.has(c.split(" ")[0]!) && !subs.has(c) : !subbed.has(c)))
+    .map(([c, at]) => `\`${c}\` (ipc.ts:${at.join(", ")})`);
+}
+
+describe("the scan of ipc.ts", () => {
+  it("sees a call over several lines, in either quotes, and its subcommand", () => {
+    const used = commandsInIpc(`await runCli(\n    ["frobnicate", "--json"],\n  );\nawait runCli(['clip', 'frob', '--json']);\nconst x = runCli(["carry", key, "--json"]);`);
+    expect([...used.keys()].sort()).toEqual(["carry", "clip", "clip frob", "frobnicate"]);
+    expect(used.get("frobnicate")).toEqual([1]);
+  });
+
+  it("a subcommand of a command whose rows name subcommands is unlisted until its own row names it", () => {
+    const used = new Map([["clip", [1]], ["clip settings", [1]], ["clip frob", [2]], ["carry", [3]]]);
+    expect(unlistedCalls(used, ["clip settings", "carry"], [])).toEqual(["`clip frob` (ipc.ts:2)"]);
+    expect(unlistedCalls(new Map([["frobnicate", [4]]]), [], [])).toEqual(["`frobnicate` (ipc.ts:4)"]);
+  });
+});
+
+describe("the commands ipc.ts runs", () => {
+  const used = commandsInIpc(SOURCES["./ipc.ts"]);
+  const rows = OLDER_CLI.filter((r) => !r.field).map((r) => r.readout);
+  const pending = CLI_ABSENCE_PENDING.map((r) => r.command);
+
+  it("the scan sees the calls it is meant to see", () => {
+    for (const c of ["list", "sessions", "swarm", "clip", "clip settings", "clip marks", "carry", "pin", "pins", "project", "mail"]) expect(used.has(c), c).toBe(true);
+  });
+
+  it("each is in the 2.12.0 CLI or listed in older-cli.ts", () => {
+    expect(
+      unlistedCalls(used, rows, pending),
+      "the 2.12.0 CLI has no such command: add a row to gui/src/older-cli.ts with its `since` and what the place that calls it shows, and a case in LACKS",
+    ).toEqual([]);
+  });
+
+  it("a command listed as pending is one ipc.ts still runs and the 2.12.0 CLI lacked", () => {
+    for (const r of CLI_ABSENCE_PENDING) {
+      expect(used.has(r.command), `${r.command} is no longer run: drop it from CLI_ABSENCE_PENDING`).toBe(true);
+      expect(CLI_2_12_0_COMMANDS.includes(r.command.split(" ")[0]!), r.command).toBe(false);
+    }
+  });
+
+  it("no row's command is one the 2.12.0 CLI has, unless the row is a subcommand it lacked", () => {
+    for (const r of OLDER_CLI.filter((x) => !x.field && x.since === "next" && !r_sub(x.readout))) expect(CLI_2_12_0_COMMANDS.includes(r.readout.split(" ")[0]), r.readout).toBe(false);
+  });
+});
+function r_sub(readout: string): boolean {
+  return readout.split(" ").length > 1 && CLI_2_12_0_COMMANDS.includes(readout.split(" ")[0]);
+}
+
+describe("clips, carry-over and pins against today's CLI and the older one", () => {
+  it("today's CLI: Clips reads its settings and shows no absent line", async () => {
+    inWindow(h(ClipsSettings), { "clip settings": { on: true, retentionDays: 30, ignoreApps: [], limits: { textBytes: 1048576, fileBytes: 20971520 } } });
+    await asked("clip settings");
+    await waitFor(() => expect(view.getByRole("switch", { name: t("clips.keep") })).toBeTruthy());
+    expect(view.queryByText(t("clips.lacking"))).toBeNull();
+  });
+
+  it("today's CLI: the clear dialog offers what the CLI offers and no absent line", async () => {
+    publishChat(CLEAR_KEY, { ready: true, work: { turn: false, approval: false, question: false, queued: 0, subagents: 0 }, command: () => {} });
+    inWindow(h(ClearDialogHost, { s: { key: CLEAR_KEY, contextPct: 40 } }), { [`carry ${CLEAR_KEY}`]: { ladder: [{ kind: "note", available: true, reason: "ok", code: "note.available" }], chosen: "note", pins: [], budget: { tokens: 100, used: 0 } } });
+    act(() => requestClearDialog(CLEAR_KEY));
+    await asked(`carry ${CLEAR_KEY}`);
+    await waitFor(() => expect(document.querySelector("[data-clear-carried] [role=radiogroup]")).toBeTruthy());
+    expect(view.queryByText(t("clearctx.dialog.carryLacking"))).toBeNull();
+  });
+
+  it("the older CLI: no pin is drawn after a toggle, and none is offered", async () => LACKS.pins());
+
+  it("today's CLI: a stored pin stays drawn, a refused one goes", async () => {
+    shell.answers = new Map([[`pins ${CLEAR_KEY}`, { pins: [] }], [`pin ${CLEAR_KEY} a1`, {}]]);
+    const stored = renderHook(() => usePins(CLEAR_KEY));
+    await waitFor(() => expect(stored.result.current.available).toBe(true));
+    // The CLI keeps the pin: the read-back after the toggle lists it.
+    shell.answers.set(`pins ${CLEAR_KEY}`, { pins: [{ id: "a1", key: CLEAR_KEY, tokens: 3 }] });
+    act(() => stored.result.current.toggle("a1"));
+    await waitFor(() => expect(shell.calls.some((c) => c[0] === "pin")).toBe(true));
+    // The write is followed by a read-back: what is drawn is what the CLI stored, not what was clicked.
+    await waitFor(() => expect(shell.calls.filter((c) => c[0] === "pins")).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect([...stored.result.current.pinned]).toEqual(["a1"]);
+    expect(stored.result.current.available).toBe(true);
+    cleanup();
+
+    // Refused: the CLI exits 1 with its reason on stderr and the read-back has nothing.
+    shell.answers = new Map([[`pins ${CLEAR_KEY}`, { pins: [] }]]);
+    shell.raws = new Map([[`pin ${CLEAR_KEY} a1`, { code: 1, stdout: "", stderr: `error: no message a1 in ${CLEAR_KEY}` }]]);
+    const refused = renderHook(() => usePins(CLEAR_KEY));
+    await waitFor(() => expect(refused.result.current.available).toBe(true));
+    act(() => refused.result.current.toggle("a1"));
+    await waitFor(() => expect(shell.calls.some((c) => c[0] === "pin")).toBe(true));
+    await new Promise((r) => setTimeout(r, 0));
+    expect([...refused.result.current.pinned]).toEqual([]);
+    expect(refused.result.current.available).toBe(true);
   });
 });

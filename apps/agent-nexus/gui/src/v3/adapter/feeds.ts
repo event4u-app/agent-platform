@@ -3,6 +3,7 @@
  *  is ignored, a missing one becomes empty. */
 
 import type { DoneItem } from "../overlays.js";
+import { CAPABILITIES, parseCapabilities, supports, type Capabilities, type Capability } from "../../../../src/protocol/messages.js";
 
 export interface EngineHealth {
   running: boolean;
@@ -10,6 +11,11 @@ export interface EngineHealth {
   hostedRunning: number;
   /** The background service runs another Agent Nexus or Agent Switch install, so a restart there cannot start this engine. */
   elsewhere?: true;
+  /** The running engine's protocol, as the CLI printed it. */
+  protocol?: number;
+  /** What the running engine says it can do; null from an engine that predates the map.
+   *  Absent when the CLI did not print the field (a CLI from before it, older-cli.ts). */
+  capabilities?: Capabilities | null;
 }
 
 export interface HostedRow {
@@ -91,7 +97,26 @@ const num = (v: unknown, d = 0): number => (typeof v === "number" && Number.isFi
 
 export function parseEngine(v: unknown): EngineHealth {
   const o = obj(v);
-  return { running: o.running === true, reason: str(o.reason), hostedRunning: num(o.hostedRunning), ...(o.service === "other-cli" ? { elsewhere: true as const } : {}) };
+  return {
+    running: o.running === true,
+    reason: str(o.reason),
+    hostedRunning: num(o.hostedRunning),
+    ...(o.service === "other-cli" ? { elsewhere: true as const } : {}),
+    ...(typeof o.protocol === "number" ? { protocol: o.protocol } : {}),
+    ...("capabilities" in o ? { capabilities: parseCapabilities(o) } : {}),
+  };
+}
+
+/** What the running engine cannot do of what this app's CLI expects, as `capabilityNote` says
+ *  it in the CLI: `missing: null` when the engine predates the map, the missing keys in catalog
+ *  order otherwise; null when it can do all of it or is not running. A CLI that did not print
+ *  `capabilities` is older than the map itself, so its own engine is the one it expects and the
+ *  window cannot tell more: no shortfall (what such a CLI lacks is older-cli.ts's to say). Pure. */
+export function engineShortfall(e: EngineHealth): { missing: Capability[] | null } | null {
+  if (!e.running || e.capabilities === undefined) return null;
+  if (e.capabilities === null) return { missing: null };
+  const missing = (Object.keys(CAPABILITIES) as Capability[]).filter((k) => supports(e.capabilities, k) !== "supported");
+  return missing.length ? { missing } : null;
 }
 
 export function parseHostList(v: unknown): HostList {

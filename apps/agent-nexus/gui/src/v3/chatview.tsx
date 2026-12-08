@@ -202,7 +202,7 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
         notice={notice}
         agent={agent}
         earlier={b.earlier ? { prompts: b.earlier.prompts, load: b.loadEarlier, all: b.allEvents } : null}
-        on={b.status === "ready" ? { approve: b.approve, deny: b.deny, answer: b.answer, skip: (id) => b.deny(id, SKIPPED), worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage, ...(agent === "Claude" && (b.session?.key ?? chatKey) ? { pin: pins } : {}) } : { worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage, unanswerable: b.status === "starting" ? "Connecting…" : "This chat is not connected; open it again to answer." }}
+        on={b.status === "ready" ? { approve: b.approve, deny: b.deny, answer: b.answer, skip: (id) => b.deny(id, SKIPPED), worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage, ...(agent === "Claude" && (b.session?.key ?? chatKey) && pins.available ? { pin: pins } : {}) } : { worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage, unanswerable: b.status === "starting" ? "Connecting…" : "This chat is not connected; open it again to answer." }}
       />
       </LinkScope>
       {brake && <BrakeBar sessionKey={b.session?.key ?? sessionKey ?? ""} brake={brake} />}

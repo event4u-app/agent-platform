@@ -48,6 +48,7 @@ export const clearctx = {
   "clearctx.dialog.carryNoneBody": "The agent starts empty. Pins are not carried either.",
   "clearctx.dialog.agentWrites": "agent-config is not available here, so the agent writes the note itself, in one last turn before the clear.",
   "clearctx.dialog.planLoading": "Reading what can be carried…",
+  "clearctx.dialog.carryLacking": "This Agent Nexus CLI cannot clear a conversation yet. Update it to clear the context here.",
   "clearctx.dialog.planFailed": "What can be carried could not be read: {reason}. You can still clear without carry-over.",
   "clearctx.dialog.unavailable": "Not available: {reason}",
   "clearctx.kind.handoff": "Handoff from agent-config",

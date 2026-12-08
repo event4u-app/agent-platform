@@ -1,6 +1,6 @@
 /** The v3 tray card on real data. The tray window may only run its read-only
- *  calls (src-tauri/cli-allowlist.json, window "tray"), so it reads the queue and the hosted
- *  sessions and nothing else; every action opens or drives the main window; a Needs-you verb goes to its item there. */
+ *  calls (src-tauri/cli-allowlist.json, window "tray"), so it reads the queue, the hosted
+ *  sessions and the engine status and nothing else; every action opens or drives the main window; a Needs-you verb goes to its item there. */
 
 import { useEffect, useState, type CSSProperties } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -19,6 +19,8 @@ import { DEFAULT_APPEARANCE } from "../themes/resolve.js";
 import { allNeeds } from "../tools.js";
 import { useHeldUpdates } from "../update-later.js";
 import { V3Tray, type TrayTool } from "../tray.js";
+import type { V3Data } from "../window.js";
+import type { Readiness } from "../../vm/types.js";
 import { WebSeatsContext, type WebSeats } from "../web-seat.js";
 import { toV3Data } from "./data.js";
 import { useV3Feeds, type FeedDeps } from "./useFeeds.js";
@@ -30,7 +32,8 @@ const notInTray = () => Promise.reject(new Error("not read in the tray"));
 export const TRAY_DEPS: FeedDeps = {
   needs: ipc.listNeeds,
   host: ipc.hostList,
-  engine: notInTray,
+  // Read-only: the head says "Check health" while an older engine runs (1.6); a stopped engine leaves the head to the health check.
+  engine: ipc.engineStatus,
   library: notInTray,
   openTargets: notInTray,
   agents: notInTray,
@@ -77,6 +80,13 @@ export async function readPicks(resolve: (p: TrayTool) => Promise<ipc.DirResolut
 
 /** The tray may not read seats or open a browser: every web action goes to the main window, which checks it. */
 export const TRAY_WEB: WebSeats = { seatOf: () => undefined, act: (accountId, action) => void webFromTray(accountId, action) };
+
+/** The tray head's Ready (undefined before the first load): the health check's readiness, and
+ *  not while an older engine runs (1.6) — the window says what it cannot do. Pure. */
+export function trayReady(loaded: boolean, readiness: Readiness, health: V3Data["health"]): boolean | undefined {
+  if (!loaded) return undefined;
+  return readiness === "ready" && !(health.state === "ready" && health.older);
+}
 
 function V3TrayFrame() {
   const s = useAS();
@@ -139,7 +149,7 @@ function V3TrayFrame() {
         accounts={d.trayAccounts}
         nowMs={d.nowMs}
         loading={!s.loaded && !s.fromSnapshot}
-        ready={s.loaded ? s.readiness === "ready" : undefined}
+        ready={trayReady(s.loaded, s.readiness, d.health)}
         lastActiveOf={(k) => d.table.find((t) => t.key === k)?.lastActiveMs ?? null}
         appFor={app}
         picks={picks}

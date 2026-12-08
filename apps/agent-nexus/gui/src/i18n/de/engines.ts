@@ -35,4 +35,7 @@ export const engines: { readonly [K in keyof typeof en]: string } = {
     "Die Nutzungslimits für {profile} ließen sich seit {minutes} Min. nicht abrufen. Die letzten bekannten Werte bleiben stehen.",
   "engines.besideSwitch.body": "Agent Switch ist auch installiert und reicht seine Befehle an Agent Nexus weiter. Eines der beiden reicht: Du kannst es mit {remove} entfernen oder beide behalten.",
   "engines.besideSwitch.bodyApp": "Agent Switch ist auch installiert. Eines der beiden reicht: Du kannst seine App entfernen oder beide behalten.",
+  "engines.older.unknown": "Hier läuft eine ältere Engine, die nicht sagt, was sie kann. Starte sie neu, damit die dieser Version läuft: {command}.",
+  "engines.older.missing": "Hier läuft eine ältere Engine, die Folgendes nicht kann: {missing}. Starte sie neu, damit die dieser Version läuft: {command}.",
+  "engines.older.restart": "Engine neu starten",
 };

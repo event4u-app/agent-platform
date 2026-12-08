@@ -796,6 +796,13 @@ export function engineDownText(sinceMs: number, nowMs: number, hostedRunning: nu
   return `The engine stopped ${mins} min ago.${hosted(";")} Agent Nexus reconnects when it is back.`;
 }
 
+/** The line for a running engine older than this version (1.6): what it cannot do, or that it
+ *  does not say, and the restart — the window's form of the CLI's `capabilityNote`. Pure. */
+export function olderEngineText(missing: readonly string[] | null): string {
+  const command = "agent-nexus engine restart";
+  return missing ? t("engines.older.missing", { missing: missing.join(", "), command }) : t("engines.older.unknown", { command });
+}
+
 // ---------- terminal look ----------
 
 /** The resolved theme's terminal tokens as an xterm theme (spec §2, §6.4). Pure. */
