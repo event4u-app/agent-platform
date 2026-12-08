@@ -8,6 +8,7 @@ import type { ClipSettingKey, ClipSettings, ClipSettingsResult } from "../ipc.js
 import { Button } from "../ui/Button.js";
 import { SettingGroup, SettingRow } from "../ui/Setting.js";
 import { Switch } from "../ui/Switch.js";
+import { ClipDevices } from "./settings-clip-devices.js";
 
 const MB = 1024 * 1024;
 /** The ceilings a limit can only be lowered from (clips contract: text 1 MB, a file 20 MB). */
@@ -34,7 +35,7 @@ function translateRefusal(raw: string): string | null {
 
 const mbText = (bytes: number) => String(Math.round((bytes / MB) * 1000) / 1000);
 
-export function ClipsSettings({ read = ipc.clipSettings, write = ipc.setClipSetting }: { read?: () => Promise<ClipSettings>; write?: (key: ClipSettingKey, value: string) => Promise<ClipSettingsResult> }) {
+export function ClipsSettings({ read = ipc.clipSettings, write = ipc.setClipSetting, devices = true }: { read?: () => Promise<ClipSettings>; write?: (key: ClipSettingKey, value: string) => Promise<ClipSettingsResult>; devices?: boolean }) {
   useLang();
   const [s, setS] = useState<ClipSettings | null>(null);
   const [error, setError] = useState<ReactNode | null>(null);
@@ -183,6 +184,7 @@ export function ClipsSettings({ read = ipc.clipSettings, write = ipc.setClipSett
         </SettingRow>
       </SettingGroup>
       <p className="px-1 text-xs text-ac-muted">{t("clips.honestLimit")}</p>
+      {devices && <ClipDevices />}
     </>
   );
 }

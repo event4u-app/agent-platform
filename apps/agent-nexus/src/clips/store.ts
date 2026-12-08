@@ -12,7 +12,7 @@
 // The folder and clips.db live as long as the store: purge empties them in
 // place instead of replacing them, so a handle opened before a purge still
 // shares the one database (and its lock) with every handle opened after it.
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -20,12 +20,28 @@ import { guardWrite, requireGuard, type WriteGuard } from "../vendor/secret-guar
 import type { ClipsDb, OpenClipsDb } from "./db.js";
 import { ClipsBusy, ClipsError } from "./errors.js";
 import { checkTexts, fileTexts, hasMarker, ignoredApp } from "./guard.js";
+import { clipKey, MAX_FUTURE_MS, mergeOps, opDigest, ownMembers, parseOp, preferOp, SYNC_SOURCE_APP, uidForName, validCollectionName, type Op } from "./oplog.js";
 import { type ClipSettings, MAX_FILE_BYTES, mergeSettings, readSettings, SETTINGS_TEMP, settingsBody, writeSettings, writeSettingsBody, writeTemp } from "./settings.js";
 
 export { ClipsBusy, ClipsError, type ClipsErrorReason } from "./errors.js";
 export { CLIP_MARKERS, CLIPS_STORE } from "./guard.js";
 export { type ClipSettings, DEFAULT_SETTINGS, MAX_FILE_BYTES, MAX_TEXT_BYTES } from "./settings.js";
 export type { ClipsDb, ClipsSqlValue, OpenClipsDb } from "./db.js";
+export { clipKey, mergeOps, parseOp, SYNC_SOURCE_APP, uidForName, type MergedCollection, type Op } from "./oplog.js";
+
+/** What applying another device's ops did: ops new here, ops refused (by category only), member clips this store lacks. */
+export interface Applied {
+  applied: number;
+  /** bad-input: not exactly one op · own-device: claims this store's device id · future: stamped more than a day ahead · secret: its name. */
+  refused: { reason: "bad-input" | "own-device" | "future" | "secret"; categories?: string[] }[];
+  missing: string[];
+}
+
+/** An op kept out of an export, by category only. */
+export interface Withheld {
+  reason: "secret";
+  categories?: string[];
+}
 
 export type ClipKind = "text" | "file" | "image";
 
@@ -135,6 +151,8 @@ CREATE TABLE IF NOT EXISTS aliases (name TEXT PRIMARY KEY, clip_id INTEGER NOT N
 CREATE TABLE IF NOT EXISTS stack (pos INTEGER PRIMARY KEY AUTOINCREMENT, clip_id INTEGER NOT NULL REFERENCES clips(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS marks (clip_id INTEGER PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE, doc TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS collection_ops (device TEXT NOT NULL, seq INTEGER NOT NULL, at INTEGER NOT NULL, op TEXT NOT NULL, coll TEXT NOT NULL, name TEXT, ckey TEXT, PRIMARY KEY (device, seq));
+CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
 type Row = {
@@ -294,6 +312,7 @@ export class ClipStore {
     }
     this.db = db;
     this.db.exec(SCHEMA);
+    this.addCollectionUid();
     this.purgesAtOpen = this.purges();
     let mode: "fts" | "like" = "like";
     if (opts.fts !== false) {
@@ -329,6 +348,19 @@ export class ClipStore {
           { prune: false },
         ),
     };
+  }
+
+  /** Collections get a uid shared across devices (the op log names them by it); a store from before it gets the column. */
+  private addCollectionUid(): void {
+    if (!this.db.all<{ name: string }>("PRAGMA table_info(collections)").some((c) => c.name === "uid")) {
+      try {
+        this.db.exec("ALTER TABLE collections ADD COLUMN uid TEXT");
+      } catch (e) {
+        // Another process added it in between.
+        if (!/duplicate column/i.test(String((e as Error)?.message ?? ""))) throw e;
+      }
+    }
+    this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS collections_uid ON collections(uid)");
   }
 
   private purges(): number {
@@ -545,6 +577,8 @@ export class ClipStore {
     return this.write(() => {
       const r = this.db.get<{ sha: string | null }>("SELECT sha FROM clips WHERE id = ?", id);
       if (!r) return false;
+      // Its collections lose it on every device: the removal is an op, so a sync does not bring the clip back.
+      for (const m of this.db.all<{ cid: number }>("SELECT collection_id AS cid FROM collection_clips WHERE clip_id = ?", id)) this.logRemoval(Number(m.cid), id);
       this.deleteRow(id);
       if (r.sha) this.dropCandidates.add(r.sha);
       return true;
@@ -598,7 +632,7 @@ export class ClipStore {
     try {
       this.write(
         () => {
-          this.db.exec("DELETE FROM marks; DELETE FROM stack; DELETE FROM aliases; DELETE FROM collection_clips; DELETE FROM collections; DELETE FROM clips;");
+          this.db.exec("DELETE FROM marks; DELETE FROM stack; DELETE FROM aliases; DELETE FROM collection_clips; DELETE FROM collections; DELETE FROM clips; DELETE FROM collection_ops; DELETE FROM sync_meta;");
           this.db.run("INSERT INTO meta (key, value) VALUES ('purges', 1) ON CONFLICT(key) DO UPDATE SET value = value + 1");
           this.emptyFts();
           // Before COMMIT: if COMMIT fails, rows and blobs stay together and clips are already off.
@@ -697,11 +731,14 @@ export class ClipStore {
   // ---- collections ----
 
   createCollection(name: string): number {
-    const n = collectionName(name);
+    const n = this.guardedName(name);
     return this.write(() => {
       if (this.db.get("SELECT 1 AS x FROM collections WHERE name = ?", n)) throw new ClipsError("exists", `a collection named ${JSON.stringify(n)} exists`);
-      this.db.run("INSERT INTO collections (name) VALUES (?)", n);
-      return Number(this.db.get<{ id: number }>("SELECT last_insert_rowid() AS id")!.id);
+      const uid = this.freeUid(n);
+      this.db.run("INSERT INTO collections (name, uid) VALUES (?, ?)", n, uid);
+      const id = Number(this.db.get<{ id: number }>("SELECT last_insert_rowid() AS id")!.id);
+      this.logOp("create", uid, { n });
+      return id;
     });
   }
 
@@ -713,28 +750,303 @@ export class ClipStore {
   }
 
   renameCollection(id: number, name: string): void {
-    const n = collectionName(name);
+    const n = this.guardedName(name);
     this.write(() => {
       const other = this.db.get<{ id: number }>("SELECT id FROM collections WHERE name = ?", n);
       if (other && Number(other.id) !== id) throw new ClipsError("exists", `a collection named ${JSON.stringify(n)} exists`);
-      if (this.db.run("UPDATE collections SET name = ? WHERE id = ?", n, id).changes === 0) throw new ClipsError("not-found", `no collection ${id}`);
+      if (!this.db.get("SELECT 1 AS x FROM collections WHERE id = ?", id)) throw new ClipsError("not-found", `no collection ${id}`);
+      const uid = this.ensureUid(id);
+      this.db.run("UPDATE collections SET name = ? WHERE id = ?", n, id);
+      this.logOp("rename", uid, { n });
     });
   }
 
   deleteCollection(id: number): boolean {
-    return this.write(() => this.db.run("DELETE FROM collections WHERE id = ?", id).changes > 0);
+    return this.write(() => {
+      if (!this.db.get("SELECT 1 AS x FROM collections WHERE id = ?", id)) return false;
+      const uid = this.ensureUid(id);
+      this.db.run("DELETE FROM collections WHERE id = ?", id);
+      this.logOp("delete", uid);
+      return true;
+    });
   }
 
   addToCollection(collection: number, clip: number): void {
     this.write(() => {
       if (!this.db.get("SELECT 1 AS x FROM collections WHERE id = ?", collection)) throw new ClipsError("not-found", `no collection ${collection}`);
       this.mustExist(clip);
-      this.db.run("INSERT OR IGNORE INTO collection_clips (collection_id, clip_id) VALUES (?, ?)", collection, clip);
+      const uid = this.ensureUid(collection);
+      if (this.db.run("INSERT OR IGNORE INTO collection_clips (collection_id, clip_id) VALUES (?, ?)", collection, clip).changes > 0) this.logOp("add", uid, { k: this.keyOf(clip) });
     });
   }
 
   removeFromCollection(collection: number, clip: number): boolean {
-    return this.write(() => this.db.run("DELETE FROM collection_clips WHERE collection_id = ? AND clip_id = ?", collection, clip).changes > 0);
+    return this.write(() => {
+      if (!this.db.get("SELECT 1 AS x FROM collection_clips WHERE collection_id = ? AND clip_id = ?", collection, clip)) return false;
+      this.logRemoval(collection, clip);
+      this.db.run("DELETE FROM collection_clips WHERE collection_id = ? AND clip_id = ?", collection, clip);
+      return true;
+    });
+  }
+
+  // ---- the collection op log (docs/contracts/clips.md § "Devices and collection merge (C9)") ----
+
+  /** Every op this store holds, in the order it wrote or received them. */
+  collectionOps(): Op[] {
+    this.open();
+    return this.db
+      .all<{ device: string; seq: number; at: number; op: Op["o"]; coll: string; name: string | null; ckey: string | null }>("SELECT device, seq, at, op, coll, name, ckey FROM collection_ops ORDER BY rowid")
+      .map((r) => ({ d: r.device, s: Number(r.seq), t: Number(r.at), o: r.op, c: r.coll, ...(r.name !== null ? { n: r.name } : {}), ...(r.ckey !== null ? { k: r.ckey } : {}) }));
+  }
+
+  /** The ops to send another device (`exportOpsChecked` without the report). */
+  exportOps(): Op[] {
+    return this.exportOpsChecked().ops;
+  }
+
+  /**
+   * The ops to send another device: every collection given its uid and log first, then only ops that parse as
+   * one and whose name passes the guard now (a rule added since, or a name from before the guard); the rest
+   * are withheld and reported by category, never the value.
+   */
+  exportOpsChecked(): { ops: Op[]; withheld: Withheld[] } {
+    this.write(() => this.ensureAllUids(), { prune: false });
+    const ops: Op[] = [];
+    const withheld: Withheld[] = [];
+    for (const o of this.collectionOps()) {
+      if (parseOp(o) === undefined) continue;
+      if (o.n !== undefined) {
+        const checked = checkTexts(this.guard, [o.n]);
+        if (!checked.ok) {
+          withheld.push({ reason: "secret", categories: checked.categories });
+          continue;
+        }
+      }
+      ops.push(o);
+    }
+    return { ops, withheld };
+  }
+
+  /**
+   * Applies another device's ops in one write. Each is parsed strictly (`bad-input`); one under this store's
+   * own device id is refused (`own-device`: only this store writes its ops), one stamped more than a day past
+   * this store's clock too (`future`), and a name passes the guard (`secret`); a refusal names the category,
+   * never the value. A new op is kept; one under an id this store holds with other content replaces it when it
+   * is the one `preferOp` keeps, so both sides end with the same log. With `maxOps`, a log that would end
+   * longer is refused whole (`ClipsError` too-large) and nothing is written. The collections here are then
+   * rebuilt from the whole log. Clips are matched by content; a member clip this store lacks is reported in
+   * `missing`, never invented. Refused while clips are off (`ClipsError` off), and then nothing is written.
+   */
+  applyOps(raw: readonly unknown[], opts: { maxOps?: number } = {}): Applied {
+    const refused: Applied["refused"] = [];
+    const ops: Op[] = [];
+    this.open();
+    const own = this.knownDeviceId();
+    const latest = this.now() + MAX_FUTURE_MS;
+    for (const x of raw) {
+      const op = parseOp(x);
+      if (!op) {
+        refused.push({ reason: "bad-input" });
+        continue;
+      }
+      if (own !== undefined && op.d === own) {
+        refused.push({ reason: "own-device" });
+        continue;
+      }
+      if (op.t > latest) {
+        refused.push({ reason: "future" });
+        continue;
+      }
+      if (op.n !== undefined) {
+        const checked = checkTexts(this.guard, [op.n]);
+        if (!checked.ok) {
+          refused.push({ reason: "secret", categories: checked.categories });
+          continue;
+        }
+      }
+      ops.push(op);
+    }
+    return this.write(() => {
+      if (!fs.existsSync(this.settingsFile) || !readSettings(this.settingsFile).on) throw off();
+      this.ensureAllUids();
+      // The device id may have been made meanwhile (by the uids above, or another writer): check again inside the write.
+      const mine = this.knownDeviceId();
+      const fresh = ops.filter((o) => o.d !== mine);
+      for (let i = fresh.length; i < ops.length; i++) refused.push({ reason: "own-device" });
+      if (opts.maxOps !== undefined) {
+        const ids = new Set(fresh.filter((o) => !this.db.get("SELECT 1 AS x FROM collection_ops WHERE device = ? AND seq = ?", o.d, o.s)).map((o) => `${o.d}:${o.s}`));
+        const total = Number(this.db.get<{ n: number }>("SELECT count(*) AS n FROM collection_ops")!.n) + ids.size;
+        if (total > opts.maxOps) throw new ClipsError("too-large", `the collection log would hold more than ${opts.maxOps} ops; nothing was saved`);
+      }
+      let applied = 0;
+      for (const o of fresh) {
+        const had = this.db.get<{ at: number; op: Op["o"]; coll: string; name: string | null; ckey: string | null }>("SELECT at, op, coll, name, ckey FROM collection_ops WHERE device = ? AND seq = ?", o.d, o.s);
+        if (!had) {
+          applied += this.db.run("INSERT INTO collection_ops (device, seq, at, op, coll, name, ckey) VALUES (?, ?, ?, ?, ?, ?, ?)", o.d, o.s, o.t, o.o, o.c, o.n ?? null, o.k ?? null).changes;
+          continue;
+        }
+        const old: Op = { d: o.d, s: o.s, t: Number(had.at), o: had.op, c: had.coll, ...(had.name !== null ? { n: had.name } : {}), ...(had.ckey !== null ? { k: had.ckey } : {}) };
+        if (opDigest(old) === opDigest(o) || preferOp(old, o) === old) continue;
+        applied += this.db.run("UPDATE collection_ops SET at = ?, op = ?, coll = ?, name = ?, ckey = ? WHERE device = ? AND seq = ?", o.t, o.o, o.c, o.n ?? null, o.k ?? null, o.d, o.s).changes;
+      }
+      return { applied, refused, missing: this.materialize() };
+    });
+  }
+
+  /**
+   * The member keys this store may send another device: a member clip it holds that its own add put into a
+   * live collection (`ownMembers`), or that arrived through a sync (another paired device sent it, so it is
+   * collection content, not private history). A peer's ops alone never make a clip here sendable.
+   */
+  sendableKeys(): string[] {
+    this.open();
+    const own = ownMembers(this.collectionOps(), this.knownDeviceId());
+    return this.memberKeys().have.filter((k) => {
+      if (own.has(k)) return true;
+      const [kind, digest] = k.split(":");
+      return !!this.db.get("SELECT 1 AS x FROM clips WHERE kind = ? AND digest = ? AND source_app = ?", kind, digest, SYNC_SOURCE_APP);
+    });
+  }
+
+  /** Rebuilds the collections from the log again (after member clips arrived); the member clips still missing. */
+  reconcileCollections(): string[] {
+    return this.write(() => {
+      if (!fs.existsSync(this.settingsFile) || !readSettings(this.settingsFile).on) throw off();
+      this.ensureAllUids();
+      return this.materialize();
+    });
+  }
+
+  /** The keys of the clips the log puts into a collection: those this store holds, and those it lacks. */
+  memberKeys(): { have: string[]; missing: string[] } {
+    this.open();
+    const have: string[] = [];
+    const missing: string[] = [];
+    for (const k of new Set(mergeOps(this.collectionOps()).flatMap((c) => c.members))) (this.clipByKey(k) ? have : missing).push(k);
+    return { have: have.sort(), missing: missing.sort() };
+  }
+
+  /** The clip with this content (`<kind>:<sha256>`), the oldest when several have it. */
+  clipByKey(key: string): Clip | undefined {
+    this.open();
+    const m = /^(text|file|image):([0-9a-f]{64})$/.exec(key);
+    if (!m) return undefined;
+    const r = this.db.get<Row>(`SELECT ${COLS} FROM clips c WHERE c.kind = ? AND c.digest = ? ORDER BY c.id LIMIT 1`, m[1], m[2]);
+    return r ? toClip(r) : undefined;
+  }
+
+  private guardedName(name: string): string {
+    const n = collectionName(name);
+    const checked = checkTexts(this.guard, [n]);
+    if (!checked.ok) throw new ClipsError("secret", `a collection name ${checked.message.replace(/^[A-Z]/, (c) => c.toLowerCase())}`);
+    return n;
+  }
+
+  /** This store's device id, or undefined before its first op. */
+  private knownDeviceId(): string | undefined {
+    return this.db.get<{ value: string }>("SELECT value FROM sync_meta WHERE key = 'device'")?.value ?? undefined;
+  }
+
+  /** This store's device id, made on first use (inside a write). */
+  private deviceId(): string {
+    const had = this.db.get<{ value: string }>("SELECT value FROM sync_meta WHERE key = 'device'")?.value;
+    if (had) return had;
+    const id = randomBytes(8).toString("hex");
+    this.db.run("INSERT INTO sync_meta (key, value) VALUES ('device', ?)", id);
+    return id;
+  }
+
+  /**
+   * Appends one op of this device, inside the caller's write. Its counter is the next of this device's own;
+   * its time is this clock, but never at or below the latest op this store holds for that collection: an
+   * owner's later local action sorts after every op it has seen, also one a peer stamped ahead of this clock
+   * (accepted up to a day ahead, see `applyOps`).
+   */
+  private logOp(o: Op["o"], uid: string, extra: { n?: string; k?: string } = {}): void {
+    const d = this.deviceId();
+    const s = Number(this.db.get<{ n: number }>("SELECT coalesce(max(seq), 0) + 1 AS n FROM collection_ops WHERE device = ?", d)!.n);
+    const seen = Number(this.db.get<{ t: number }>("SELECT coalesce(max(at), -1) AS t FROM collection_ops WHERE coll = ?", uid)!.t);
+    this.db.run("INSERT INTO collection_ops (device, seq, at, op, coll, name, ckey) VALUES (?, ?, ?, ?, ?, ?, ?)", d, s, Math.max(this.now(), seen + 1), o, uid, extra.n ?? null, extra.k ?? null);
+  }
+
+  private keyOf(clip: number): string {
+    const r = this.db.get<{ kind: string; digest: string }>("SELECT kind, digest FROM clips WHERE id = ?", clip)!;
+    return clipKey(r.kind, r.digest);
+  }
+
+  /** A remove op for `clip` in `collection`, unless another member there has the same content. */
+  private logRemoval(collection: number, clip: number): void {
+    const uid = this.ensureUid(collection);
+    const r = this.db.get<{ kind: string; digest: string }>("SELECT kind, digest FROM clips WHERE id = ?", clip)!;
+    const twin = this.db.get("SELECT 1 AS x FROM collection_clips cc JOIN clips c ON c.id = cc.clip_id WHERE cc.collection_id = ? AND cc.clip_id <> ? AND c.kind = ? AND c.digest = ?", collection, clip, r.kind, r.digest);
+    if (!twin) this.logOp("remove", uid, { k: clipKey(r.kind, r.digest) });
+  }
+
+  /** The uid for a new collection of this name: the name's own, unless a renamed collection here holds it. */
+  private freeUid(name: string): string {
+    const uid = uidForName(name);
+    return this.db.get("SELECT 1 AS x FROM collections WHERE uid = ?", uid) ? randomBytes(16).toString("hex") : uid;
+  }
+
+  /**
+   * A collection made before the op log gets its uid, a create and an add per member, once. Its name passes
+   * the guard first: a name the guard refuses (kept before the guard covered names) is never written into the
+   * log; the collection gets a random uid and the name `Collection <first 6 of the uid>`, here and in the log.
+   */
+  private ensureUid(id: number): string {
+    const r = this.db.get<{ uid: string | null; name: string }>("SELECT uid, name FROM collections WHERE id = ?", id)!;
+    if (r.uid) return r.uid;
+    const safe = validCollectionName(r.name) && checkTexts(this.guard, [r.name]).ok;
+    const uid = safe ? this.freeUid(r.name) : randomBytes(16).toString("hex");
+    let name = r.name;
+    if (!safe) {
+      name = `Collection ${uid.slice(0, 6)}`;
+      for (let i = 2; this.db.get("SELECT 1 AS x FROM collections WHERE name = ? AND id <> ?", name, id); i++) name = `Collection ${uid.slice(0, 6)} ${i}`;
+    }
+    this.db.run("UPDATE collections SET uid = ?, name = ? WHERE id = ?", uid, name, id);
+    this.logOp("create", uid, { n: name });
+    for (const m of this.db.all<{ kind: string; digest: string }>("SELECT DISTINCT c.kind AS kind, c.digest AS digest FROM collection_clips cc JOIN clips c ON c.id = cc.clip_id WHERE cc.collection_id = ? ORDER BY c.kind, c.digest", id))
+      this.logOp("add", uid, { k: clipKey(m.kind, m.digest) });
+    return uid;
+  }
+
+  private ensureAllUids(): void {
+    for (const r of this.db.all<{ id: number }>("SELECT id FROM collections WHERE uid IS NULL ORDER BY id")) this.ensureUid(Number(r.id));
+  }
+
+  /**
+   * Makes the collections tables what the log says, inside the caller's write; logs nothing. A member is the clip
+   * already in the collection with that content, else the oldest clip with it; the keys no clip here has come back.
+   */
+  private materialize(): string[] {
+    const merged = mergeOps(this.collectionOps());
+    const want = new Map(merged.map((m) => [m.uid, m]));
+    const rows = this.db.all<{ id: number; uid: string }>("SELECT id, uid FROM collections");
+    for (const r of rows) if (!want.has(r.uid)) this.db.run("DELETE FROM collections WHERE id = ?", r.id);
+    // Names are unique: park every kept one on a name no person types before giving out the merged names.
+    for (const r of rows) if (want.has(r.uid)) this.db.run("UPDATE collections SET name = ? WHERE id = ?", `\u0001${r.uid}`, r.id);
+    const missing = new Set<string>();
+    for (const m of merged) {
+      let id = rows.find((r) => r.uid === m.uid)?.id;
+      if (id === undefined) {
+        this.db.run("INSERT INTO collections (name, uid) VALUES (?, ?)", m.name, m.uid);
+        id = Number(this.db.get<{ id: number }>("SELECT last_insert_rowid() AS id")!.id);
+      } else this.db.run("UPDATE collections SET name = ? WHERE id = ?", m.name, id);
+      const keys = new Set(m.members);
+      const present = new Set<string>();
+      for (const c of this.db.all<{ clip_id: number; kind: string; digest: string }>("SELECT cc.clip_id AS clip_id, c.kind AS kind, c.digest AS digest FROM collection_clips cc JOIN clips c ON c.id = cc.clip_id WHERE cc.collection_id = ?", id)) {
+        const k = clipKey(c.kind, c.digest);
+        if (keys.has(k)) present.add(k);
+        else this.db.run("DELETE FROM collection_clips WHERE collection_id = ? AND clip_id = ?", id, c.clip_id);
+      }
+      for (const k of keys) {
+        if (present.has(k)) continue;
+        const local = this.clipByKey(k);
+        if (local) this.db.run("INSERT OR IGNORE INTO collection_clips (collection_id, clip_id) VALUES (?, ?)", id, local.id);
+        else missing.add(k);
+      }
+    }
+    return [...missing].sort();
   }
 
   // ---- aliases ----
@@ -932,6 +1244,6 @@ function clampLimit(n: number): number {
 
 function collectionName(name: string): string {
   const n = typeof name === "string" ? name.trim() : "";
-  if (!n || n.length > 100) throw new ClipsError("bad-name", "a collection name is 1-100 characters");
+  if (!validCollectionName(n)) throw new ClipsError("bad-name", "a collection name is 1-100 characters without control characters");
   return n;
 }
