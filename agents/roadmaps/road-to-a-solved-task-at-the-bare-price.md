@@ -250,12 +250,19 @@ channel) is a vendor-document claim, unverifiable here.
 - [ ] **4.2 Version handshake probe** (Intent candidate C3): an older GUI
       against a newer engine and the reverse.
       verify: the two observed behaviours with the message each side showed; a defect becomes a step in the roadmap that owns `PL:apps/agent-nexus/src/protocol/`. The defects land in `apps/agent-nexus/agents/roadmaps/road-to-parts-that-say-what-they-can-do.md` Phase 1.
-- [ ] **4.3 Pass the advisor through like effort** (round `-h`): the start choice
+- [x] **4.3 Pass the advisor through like effort** (round `-h`): the start choice
       carries an optional advisor model for Claude and emits `--advisor <model>` beside
       `--effort` (`NX:src/start-choice.ts:43`); hidden for a provider that has no such
       flag, read from the capability map. No default change: unset means today's start.
       verify: start-choice tests for Claude with and without an advisor and for Codex
       (no flag emitted); the remembered choice round-trips.
+      done: `advisor` in the capability map (Claude only; Claude Code 2.1.332 has the hidden `--advisor <model>`);
+      `choiceArgs` emits `--advisor M` after `--effort`, refuses it for a tool without the capability; `run`, `run -p`,
+      `run -c|-r` and `host start` take `--advisor`; the launch classifier knows it; `project set-default --tool claude
+      --advisor A` stores it in `startDefaults`; the new-session dialog shows the choice only for a tool with the
+      capability and remembers it. Tests: `NX:tests/start-choice.test.ts`, `project-defaults.test.ts`,
+      `launches.test.ts`, `provider-capabilities.test.ts`, `NX:gui/src/v3/dialogs.test.tsx`, `projects-start.test.tsx`,
+      `data.test.ts`, `settings-store.test.ts`.
 
 ## Phase 5 — Owner decisions
 
