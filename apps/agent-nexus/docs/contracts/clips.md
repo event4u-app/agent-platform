@@ -19,7 +19,7 @@ second host exists.
 
 ```
 <root>/clips/            0700   root = $AGENT_SWITCH_HOME or os.homedir()/.agent-switch (as src/profiles.ts)
-  clips.db               0600   SQLite (WAL, secure_delete; -wal and -shm beside it): clips, collections, aliases, stack, marks, collection op log, full-text index
+  clips.db               0600   SQLite (WAL, secure_delete; -wal and -shm beside it): clips, collections, aliases, stack, marks, text checks, collection op log, full-text index
   blobs/<sha256>         0600   file and image bytes, content-addressed
   settings.json          0600   on, retentionDays, ignoreApps, limits
 ```
@@ -181,7 +181,8 @@ in the editor again brings them back as objects.
   of a mark is left in `clips.db`, `-wal` or `-shm` afterwards; `uninstall
   --force` removes the folder.
 - **Stated limit:** the guard sees text; a credential drawn by hand with the
-  pen is a picture, not text (text in pictures is step 7.5).
+  pen is part of the picture only once it is rendered, and the marks are not
+  rendered for text recognition (§ "Text in pictures" reads the clip's bytes).
 
 ## Guard (C4)
 
@@ -222,6 +223,86 @@ default rule set. The same limit applies to clip text and to names (and to the
 source app, mime and file contents). The detector's writer is agent-config
 (`packages/secret-guard`, vendored here as `src/vendor/secret-guard/`), not
 this product; a missing format is fixed there.
+
+## Text in pictures (C4, step 7.5)
+
+A picture can show a credential (a screenshot of a terminal or a token page).
+On-device text recognition reads it and feeds C4 (spike 0.11,
+`agents/evidence/2026-12-08-on-device-ocr.md`).
+
+- **Which clips:** an `image` clip, a `file` clip whose type is `image/*` or whose
+  name ends in an image extension, and any file clip whose bytes start like a
+  PNG, JPEG, GIF, WebP, BMP, TIFF or an ISO media file with a HEIF/HEIC/AVIF
+  brand as its major brand or among its compatible brands (at most the first 64
+  brands of the `ftyp` box are read). The gate follows these formats, not "any
+  bytes the recognizer could decode": a format outside the list (a PDF, an ICO,
+  a PSD) is a plain file, guarded as text only (stated limit).
+- **The recognizer** is given by the host (`OpenOptions.recognizeText`,
+  `src/clips-ocr.ts` through `src/clips-host.ts`; `src/clips/` imports nothing
+  else). On macOS it runs a precompiled helper (`scripts/nexus-ocr.swift`, Vision
+  `accurate`, language correction off) with the picture on **stdin** (never a
+  temp file, never on argv), a fixed argument, a small environment, a 20 s
+  timeout (SIGKILL) and a 1 MiB output cap; the helper refuses more than 64 MB
+  of input and pictures over 80 million pixels. The helper is
+  `$AGENT_NEXUS_OCR_HELPER` (an absolute path; `off` for none), else `nexus-ocr`
+  beside the compiled `dist/clips-ocr.js`; it is never looked up on `PATH` and
+  never compiled on the person's machine. Elsewhere, with no helper, or when it
+  fails, times out, says too much or answers anything but
+  `{"v":1,"lines":[strings]}`, the answer is **null: not checked**, never "no
+  text". More than 2,000 lines or a line over 4,096 characters is also null,
+  never cut to fit (a token past the cut would pass as checked); the helper
+  exits non-zero instead of dropping lines.
+- **At add,** after the cheap refusals (clips off, over the file limit, an
+  ignored app, a pasteboard marker: no picture that would not be kept is read)
+  and before the write lock (recognition can take seconds): the lines go
+  through the guard raw, normalized (look-alike characters mapped: `Ø`/`ø`/`Θ`
+  and `@` inside a run of letters and digits to `0`, Cyrillic and Greek
+  look-alikes to Latin, dashes to `-`; `AKlA`/`AK1A` to `AKIA`, `Alza` to
+  `AIza`), normalized and upper-cased (a base32 key read in the wrong case), and
+  as each two neighbouring lines joined with a space (a keyword on the line
+  above) and without one (a token wrapped over two lines). A hit refuses the
+  add `secret` (category only) and writes nothing: no row, blob, index entry or
+  check. Otherwise the clip is kept, and a row in `text_checks` records that
+  text recognition read it. With no recognizer it is kept **not checked**. While
+  clips are off the recognizer is not run.
+- **Before a picture leaves the machine or enters a session** (`clip send`,
+  `clip paste --into` a chat, `clip devices sync` on either side): the
+  recognizer, when there is one, reads it again (the rules may have grown; a
+  picture kept without one may be read now). A credential refuses `secret`
+  **also with `--yes`**: C4 sends no hit. The hit is recorded with the clip
+  (`text_checks.hit`, its categories only): from then on that clip, and any clip
+  with the same bytes, is refused `secret` without reading again, also where
+  no recognizer runs and also with `--yes`; a later clean read never clears it. A picture it read clean goes. When
+  nothing could read it now, the recorded check decides: a picture not checked
+  is refused `unchecked-image` with the command that confirms it (`clip send
+  <ID> <HOST> --yes`, `clip paste <ID> --into <SESSION> --yes`, `clip devices
+  sync <HOST> --yes`); with `--yes` it goes. The far side of a sync never has a
+  confirm: it keeps its unchecked pictures (reported `unchecked-image` in
+  `refused.there`); run the sync on that machine with `--yes`. A sync reads at
+  most for 60 s per message and side (a read starts only while the time spent
+  plus one read's 20 s timeout stays within it), so a side answers well within
+  the 120 s ssh call; a picture past the budget is kept, or sent, as not
+  checked (`unchecked-image` without `--yes`), and the report counts what was
+  really kept and sent. `clip receive`
+  and a sync's received clips go through the receiving store's own add, so its
+  recognizer applies there.
+- **What does not move a picture:** `remote-list` and `devices show` carry
+  names and sizes only, never bytes; MCP's `clip_add` keeps text only and no
+  tool reads clips; `clip get --out` writes to this machine.
+- **`text_checks`:** one row per picture clip read: when, and whether a
+  credential was found (`hit`, with the categories only). No recognized text
+  is ever stored. A table from before the `hit` column gets it on open.
+- **The way out:** `text_checks` rows go with their clip on `rm`, prune and
+  purge (and `ON DELETE CASCADE`); a store from before this table gets it on
+  open, and its pictures count as not checked.
+- **Stated limits:** text recognition is best effort. It misses small, low
+  contrast, blurred, rotated, partly covered or split text, unusual fonts, every
+  frame but the first, a QR code, and a token mangled past the normalization
+  (spike 0.11: 6 of 7 synthetic tokens exact). A picture is "checked as far as
+  text recognition sees it", never "clean". No helper ships yet (release work),
+  so today every picture is not checked and asks before it leaves. A check
+  recorded at add is not redone on a machine without a recognizer, so a guard
+  rule added since is applied to a picture only where a recognizer runs.
 
 ## Into a hosted terminal (C7)
 
@@ -723,6 +804,15 @@ there and presses Send.
 | Pairing alone opens a machine | devices add | the list grants nothing: `remote clips on` and clips on are needed on both machines, checked before ssh and before stdin is read | `clips-devices.test.ts`, `clips-devices-sshd.test.ts` |
 | A purged op log lingers | purge | `collection_ops` and `sync_meta` emptied in the purge transaction, secure delete, WAL truncated | `clips-oplog.test.ts` |
 | A search pattern runs away | search | FTS5 query is passed as a quoted phrase string, never as SQL | `clips-store.test.ts` |
+| A picture showing a token is kept | add of a picture | recognized lines guarded raw, normalized, upper-cased and as joined neighbours; a hit writes nothing | `clips-ocr.test.ts` |
+| A picture showing a token leaves the machine or enters a chat | send, paste into a chat, sync (both sides) | read again before it goes; a hit is refused even with `--yes`; a picture nothing could read goes only with `--yes`; the far side of a sync keeps its own | `clips-ocr.test.ts`, `clips-chat.test.ts`, `clips-send-sshd.test.ts` |
+| No recognizer, a crash or a hang passes a picture as clean | text in pictures | null is "not checked", never "no text"; a throwing recognizer, a non-zero exit, a signal, the timeout, an output over the cap or a bad answer are null | `clips-ocr.test.ts`, `clips-ocr-host.test.ts` |
+| A hostile picture makes the helper hang or eat memory | text in pictures | 20 s timeout with SIGKILL, 1 MiB output cap; the helper refuses over 64 MB of input and over 80 million pixels; recognition runs outside the write lock and only after the cheap refusals | `clips-ocr-host.test.ts`, `clips-ocr.test.ts` |
+| A token past an output limit passes as checked | text in pictures | over 2,000 lines or a line over 4,096 characters is "not checked", never cut; the helper exits non-zero rather than drop lines | `clips-ocr.test.ts`, `clips-ocr-host.test.ts` |
+| A send-time hit is forgotten and an older check lets the picture go later | send | the hit is recorded with the clip and refuses every later send of those bytes, with or without a recognizer, also with `--yes` | `clips-ocr.test.ts` |
+| A HEIF named `data.bin` with no type skips the gate | add, send | ISO brands read from the major and compatible brands of `ftyp` | `clips-ocr.test.ts` |
+| Slow reads make a sync outlast its ssh call after writes | sync | 60 s of reading per message and side; the rest kept or sent as not checked | `clips-ocr.test.ts` |
+| A path or option is injected into the helper | text in pictures | the picture goes on stdin, the only argument is `recognize`, no shell; the helper is an absolute path to an executable regular file, never searched on `PATH` | `clips-ocr-host.test.ts` |
 
 ## What the store does not defend against
 
@@ -830,25 +920,29 @@ there exits 1, a usage error exits 2.
   `marks set` (allowlist `clip-marks-get`, `clip-marks-set`).
 - `transforms`, `transform <ID|ALIAS> <TRANSFORM> [--sep S]` print a preview and
   write nothing; a non-text clip is refused with `not-text`.
-- `paste <ID|ALIAS> --into <SESSION>` is the C7 path, never Enter, never a turn.
+- `paste <ID|ALIAS> --into <SESSION> [--yes]` is the C7 path, never Enter, never a turn.
   A chat open in the window (its bridge holds the lease) → the clip goes into
   its composer through the bridge inbox (§ Into a chat): `{v:1, ok:true, clip,
   into, via:"chat"}`; a text clip over 64 Ki characters is `too-large`, a file
-  clip that is not an image is `not-image`, a bridge that does not take it
+  clip that is not an image is `not-image`, a picture with a credential in its
+  recognized text is `secret` and one text recognition did not check is
+  `unchecked-image` without `--yes` (§ "Text in pictures"), a bridge that does not take it
   within 5 s is `not-applied` (taken back, nothing put in). Else a hosted
   session → resolve the session ref, take the input lease, `InputLeases.paste`,
   release in `finally`: `{v:1, ok:true, clip, into}`; a file clip is
   `not-text`, a held lease `lease-held`. Else refused, nothing written:
   `no-bridge` (a chat session not open in the window: open the chat in the
   window first) or `not-hosted`. A clip is marked used only once it went in.
-- `send <ID|ALIAS> <HOST>` and `receive`: § "To another machine (C9)". Not run
-  by the app (no allowlist entry).
+- `send <ID|ALIAS> <HOST> [--yes]` and `receive`: § "To another machine (C9)";
+  `--yes` lets a picture text recognition did not check go (§ "Text in
+  pictures"). Not run by the app (no allowlist entry).
 - `devices [list]`, `devices add|rm <HOST>`, `devices show <HOST> [--limit N]`,
-  `devices sync <HOST>`; on the far side `remote-list [--limit N]` and `sync`:
+  `devices sync <HOST> [--yes]` (`--yes`: § "Text in pictures"); on the far side `remote-list [--limit N]` and `sync`:
   § "Devices and collection merge (C9)". The app runs `devices list`, `devices
   add|rm`, `devices show … --limit N` and `devices sync` (allowlist
   `clip-devices`, `clip-devices-set`, `clip-devices-show`, `clip-devices-sync`;
   Settings › Clips › Other machines, `gui/src/v3/settings-clip-devices.tsx`),
-  never `remote-list` or `sync`.
+  never `remote-list` or `sync`, and never `--yes`: a sync from the app keeps
+  this machine's unchecked pictures here and says how many.
 - `collection create|rename` refuses a name with control characters
   (`bad-name`) or one the guard refuses (`secret`, category only).

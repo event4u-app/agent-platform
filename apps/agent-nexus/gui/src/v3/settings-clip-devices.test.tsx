@@ -69,6 +69,19 @@ describe("Settings › Clips › Other machines", () => {
     expect(screen.getByText(/1 clip or change was refused/)).toBeTruthy();
   });
 
+  it("pictures held back because text recognition did not check them are said, with the command that sends them", async () => {
+    const synced = { ok: true as const, opsIn: 0, clipsIn: 0, clipsOut: 0, refused: 2, missing: 2, unchecked: 2 };
+    render(<ClipDevices deps={deps({ sync: vi.fn(async () => synced) })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sync collections with me@laptop" }));
+    expect(await screen.findByText(/2 pictures here were not checked for text and stayed here/)).toBeTruthy();
+    expect(screen.getByText(/agent-nexus clip devices sync me@laptop --yes/)).toBeTruthy();
+    cleanup();
+    setLangForTests("de");
+    render(<ClipDevices deps={deps({ sync: vi.fn(async () => ({ ...synced, unchecked: 1 })) })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sammlungen mit me@laptop abgleichen" }));
+    expect(await screen.findByText(/1 Bild hier wurde nicht auf Text geprüft und bleibt hier/)).toBeTruthy();
+  });
+
   it("a refusal is said in words, with what the CLI said beside it", async () => {
     const d = deps({ sync: vi.fn(async () => ({ ok: false as const, reason: "off", message: "me@laptop: receiving clips over SSH is off" })) });
     render(<ClipDevices deps={d} />);

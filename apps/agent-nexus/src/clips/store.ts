@@ -19,7 +19,7 @@ import * as path from "node:path";
 import { guardWrite, requireGuard, type WriteGuard } from "../vendor/secret-guard/index.js";
 import type { ClipsDb, OpenClipsDb } from "./db.js";
 import { ClipsBusy, ClipsError } from "./errors.js";
-import { checkTexts, fileTexts, hasMarker, ignoredApp } from "./guard.js";
+import { checkTexts, fileTexts, hasMarker, ignoredApp, isPictureBytes, MAX_OCR_LINE, MAX_OCR_LINES, ocrTexts } from "./guard.js";
 import { clipKey, MAX_FUTURE_MS, mergeOps, opDigest, ownMembers, parseOp, preferOp, SYNC_SOURCE_APP, uidForName, validCollectionName, type Op } from "./oplog.js";
 import { type ClipSettings, MAX_FILE_BYTES, mergeSettings, readSettings, SETTINGS_TEMP, settingsBody, writeSettings, writeSettingsBody, writeTemp } from "./settings.js";
 
@@ -59,6 +59,33 @@ export interface Clip {
   lastUsedAt: number | null;
 }
 
+/**
+ * A bound on text recognition across several reads (one sync message): a read starts only while the time spent
+ * plus one read's worst case (`perCallMs`, the host's timeout) stays within `totalMs`. A picture past it is
+ * treated as one nothing could read: kept or sent as not checked.
+ */
+export class RecognitionBudget {
+  private spent = 0;
+  constructor(
+    readonly totalMs: number,
+    readonly perCallMs: number,
+    private readonly now: () => number = Date.now,
+  ) {}
+  /** Runs `read` when the budget allows another read, else returns null without calling it. */
+  run<T>(read: () => T): T | null {
+    if (this.spent + this.perCallMs > this.totalMs) return null;
+    const t0 = this.now();
+    try {
+      return read();
+    } finally {
+      this.spent += Math.max(0, this.now() - t0);
+    }
+  }
+  get spentMs(): number {
+    return this.spent;
+  }
+}
+
 export interface AddInput {
   kind: ClipKind;
   text?: string;
@@ -71,6 +98,8 @@ export interface AddInput {
   markers?: readonly string[];
   /** false: always a new clip. A caller whose source app is self-reported (an MCP client) passes false. */
   dedupe?: boolean;
+  /** Text recognition for a picture runs within this budget (a sync); past it the picture is kept not checked. */
+  budget?: RecognitionBudget;
 }
 
 export type RefusalReason = "secret" | "marker" | "ignored-app" | "too-large" | "busy" | "off" | "bad-input";
@@ -81,6 +110,19 @@ export type AddResult = { ok: true; clip: Clip } | { ok: false; reason: RefusalR
 export const MAX_MARKS_BYTES = 1_048_576;
 
 export type MarksResult = { ok: true; bytes: number } | { ok: false; reason: "secret" | "too-large" | "bad-input" | "off" | "busy" | "not-image"; message: string; categories?: string[] };
+
+/**
+ * On-device text recognition, given by the host (src/clips/ imports nothing from the rest of Nexus): the lines
+ * read in a picture, or null when nothing could be read (no recognizer here, it failed, it timed out). Null is
+ * "not checked", never "no text". Runs synchronously and before the write lock is taken.
+ */
+export type Recognizer = (bytes: Uint8Array, mime: string | null) => readonly string[] | null;
+
+/** What text recognition says about a clip about to leave the machine (`pictureCheck`). */
+export type PictureCheck =
+  | { picture: false }
+  | { picture: true; state: "checked" | "unchecked" }
+  | { picture: true; state: "secret"; message: string; categories: string[] };
 
 export interface ListOptions {
   limit: number;
@@ -106,6 +148,8 @@ export interface OpenOptions {
    * created, settings.json is not; a settings change may write it unless a purge ran since this open.
    */
   create?: boolean;
+  /** Text recognition for pictures; absent or null: every picture is kept as not checked. */
+  recognizeText?: Recognizer | null;
 }
 
 export interface Collection {
@@ -153,6 +197,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS marks (clip_id INTEGER PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE, doc TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS collection_ops (device TEXT NOT NULL, seq INTEGER NOT NULL, at INTEGER NOT NULL, op TEXT NOT NULL, coll TEXT NOT NULL, name TEXT, ckey TEXT, PRIMARY KEY (device, seq));
 CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS text_checks (clip_id INTEGER PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE, checked_at INTEGER NOT NULL, hit INTEGER NOT NULL DEFAULT 0, categories TEXT);
 `;
 
 type Row = {
@@ -266,6 +311,7 @@ export class ClipStore {
   private readonly db: ClipsDb;
   private readonly now: () => number;
   private readonly guard: WriteGuard;
+  private readonly recognize: Recognizer | null;
   private readonly blobs: string;
   private readonly settingsFile: string;
   private readonly mayWriteSettings: boolean;
@@ -279,6 +325,7 @@ export class ClipStore {
     this.dir = opts.dir;
     this.now = opts.now ?? Date.now;
     this.guard = requireGuard("guard" in opts ? opts.guard : guardWrite);
+    this.recognize = opts.recognizeText ?? null;
     this.blobs = path.join(this.dir, "blobs");
     this.settingsFile = path.join(this.dir, "settings.json");
     const dbFile = path.join(this.dir, "clips.db");
@@ -313,6 +360,7 @@ export class ClipStore {
     this.db = db;
     this.db.exec(SCHEMA);
     this.addCollectionUid();
+    this.addTextCheckHit();
     this.purgesAtOpen = this.purges();
     let mode: "fts" | "like" = "like";
     if (opts.fts !== false) {
@@ -363,6 +411,19 @@ export class ClipStore {
     this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS collections_uid ON collections(uid)");
   }
 
+  /** A text_checks table from before send-time hits were kept gets the columns. */
+  private addTextCheckHit(): void {
+    const cols = this.db.all<{ name: string }>("PRAGMA table_info(text_checks)").map((c) => c.name);
+    for (const [col, def] of [["hit", "INTEGER NOT NULL DEFAULT 0"], ["categories", "TEXT"]] as const) {
+      if (cols.includes(col)) continue;
+      try {
+        this.db.exec(`ALTER TABLE text_checks ADD COLUMN ${col} ${def}`);
+      } catch (e) {
+        if (!/duplicate column/i.test(String((e as Error)?.message ?? ""))) throw e;
+      }
+    }
+  }
+
   private purges(): number {
     return Number(this.db.get<{ v: number }>("SELECT value AS v FROM meta WHERE key = 'purges'")?.v ?? 0);
   }
@@ -409,6 +470,10 @@ export class ClipStore {
       } else bytes = input.file;
     }
     if (hasMarker(input.markers)) return { ok: false, reason: "marker", message: "the copy is marked concealed or transient by the app it came from; nothing was saved" };
+    // A picture's text is read before the write lock: recognition can take seconds, the lock is held by nobody meanwhile.
+    // The cheap refusals come first (they run again under the lock): no read for a picture that would not be kept.
+    const picture = !!bytes && (isImage({ kind: input.kind, mime, name }) || isPictureBytes(bytes));
+    const seen = picture && this.mayKeep(bytes!, input.sourceApp) ? this.readText(bytes!, mime, input.budget) : null;
 
     try {
       return {
@@ -430,7 +495,11 @@ export class ClipStore {
           if (bytes) texts.push(...fileTexts(bytes));
           const checked = checkTexts(this.guard, texts);
           if (!checked.ok) refuse("secret", checked.message, checked.categories);
-          return this.insert(input, bytes, name, mime);
+          if (seen) {
+            const inPicture = checkTexts(this.guard, ocrTexts(seen));
+            if (!inPicture.ok) refuse("secret", `The text recognized in the picture: ${inPicture.message}`, inPicture.categories);
+          }
+          return this.insert(input, bytes, name, mime, picture && seen !== null);
         }),
       };
     } catch (e) {
@@ -442,7 +511,7 @@ export class ClipStore {
     }
   }
 
-  private insert(input: AddInput, bytes: Uint8Array | undefined, name: string | null, mime: string | null): Clip {
+  private insert(input: AddInput, bytes: Uint8Array | undefined, name: string | null, mime: string | null, textChecked = false): Clip {
     const now = this.now();
     const sha = bytes ? sha256(bytes) : null;
     const digest = sha ?? sha256(input.text!);
@@ -462,6 +531,7 @@ export class ClipStore {
       // The earlier clip's blob may be gone or damaged; these are the right bytes, so the hit repairs it.
       if (bytes && sha) this.putBlob(sha, bytes);
       this.db.run("UPDATE clips SET created_at = ? WHERE id = ?", now, same.id);
+      if (textChecked) this.markTextChecked(Number(same.id), now);
       return this.get(Number(same.id))!;
     }
     if (bytes && sha) this.putBlob(sha, bytes);
@@ -479,7 +549,128 @@ export class ClipStore {
     );
     const id = Number(this.db.get<{ id: number }>("SELECT last_insert_rowid() AS id")!.id);
     if (this.searchMode === "fts") this.db.run("INSERT INTO clips_fts (rowid, text, name) VALUES (?, ?, ?)", id, input.kind === "text" ? input.text! : "", name ?? "");
+    if (textChecked) this.markTextChecked(id, now);
     return this.get(id)!;
+  }
+
+  private markTextChecked(id: number, at: number): void {
+    // A hit recorded for this clip stays: a later clean read never clears it.
+    this.db.run("INSERT INTO text_checks (clip_id, checked_at) VALUES (?, ?) ON CONFLICT(clip_id) DO UPDATE SET checked_at = excluded.checked_at", id, at);
+  }
+
+  /** Clips on, the picture within the file limit and not from an ignored app: the cheap refusals before a read. */
+  private mayKeep(bytes: Uint8Array, sourceApp: string | undefined): boolean {
+    try {
+      if (!fs.existsSync(this.settingsFile)) return false;
+      const settings = readSettings(this.settingsFile);
+      return settings.on && bytes.length <= settings.limits.fileBytes && !ignoredApp(sourceApp, settings.ignoreApps);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * The recognizer's lines, or null: none here, it threw, it gave no list of strings, it gave more lines or a
+   * longer line than is checked (never cut to fit: a token past the cut would pass), or `budget` is spent.
+   */
+  private readText(bytes: Uint8Array, mime: string | null, budget?: RecognitionBudget): string[] | null {
+    const recognize = this.recognize;
+    if (!recognize) return null;
+    const read = (): string[] | null => {
+      try {
+        const lines = recognize(bytes, mime);
+        if (!Array.isArray(lines) || lines.length > MAX_OCR_LINES) return null;
+        if (!lines.every((l) => typeof l === "string" && l.length <= MAX_OCR_LINE)) return null;
+        return [...lines];
+      } catch {
+        return null;
+      }
+    };
+    return budget ? budget.run(read) : read();
+  }
+
+  /** A credential hit recorded for this clip or another with the same bytes: its categories, else undefined. */
+  private recordedHit(clip: Clip): string[] | undefined {
+    const r = this.db.get<{ categories: string | null }>(
+      "SELECT t.categories AS categories FROM text_checks t JOIN clips c ON c.id = t.clip_id WHERE t.hit = 1 AND (c.id = ? OR (c.sha IS NOT NULL AND c.sha = ?)) LIMIT 1",
+      clip.id,
+      clip.sha,
+    );
+    if (!r) return undefined;
+    try {
+      const cats = JSON.parse(r.categories ?? "[]");
+      return Array.isArray(cats) ? cats.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Keeps a send-time hit with the clip, so a later send without a recognizer never passes on an older check. */
+  private recordHit(id: number, categories: string[]): void {
+    try {
+      this.write(
+        () => {
+          if (!this.db.get("SELECT 1 AS x FROM clips WHERE id = ?", id)) return;
+          this.db.run(
+            "INSERT INTO text_checks (clip_id, checked_at, hit, categories) VALUES (?, ?, 1, ?) ON CONFLICT(clip_id) DO UPDATE SET checked_at = excluded.checked_at, hit = 1, categories = excluded.categories",
+            id,
+            this.now(),
+            JSON.stringify(categories),
+          );
+        },
+        { prune: false },
+      );
+    } catch {
+      // Busy or closed: this send is refused anyway; the next one reads again or falls back (stated limit).
+    }
+  }
+
+  // ---- text in pictures (step 7.5) ----
+
+  /**
+   * Whether text recognition checked picture clip `id`: "checked" (it read the picture at add and found no
+   * credential), "unchecked" (no recognizer then, or it failed; also every picture kept before text checks),
+   * or null for a clip that is not a picture or not there.
+   */
+  textCheck(id: number): "checked" | "unchecked" | "secret" | null {
+    this.open();
+    const c = this.get(id);
+    if (!c || !this.isPicture(c)) return null;
+    if (this.recordedHit(c)) return "secret";
+    return this.db.get("SELECT 1 AS x FROM text_checks WHERE clip_id = ?", id) ? "checked" : "unchecked";
+  }
+
+  /**
+   * Before `bytes` of clip `clip` leave the machine or enter a session: not a picture; or the recognizer read
+   * it now and found a credential ("secret", never sent, also with a confirm) or none ("checked"); or, with no
+   * recognizer or a failed read now, what the add recorded ("checked" or "unchecked", which asks).
+   */
+  pictureCheck(clip: Clip, bytes: Uint8Array, opts: { budget?: RecognitionBudget } = {}): PictureCheck {
+    this.open();
+    if (clip.kind === "text" || !(isImage(clip) || isPictureBytes(bytes))) return { picture: false };
+    const secret = (categories: string[], message: string): PictureCheck => ({ picture: true, state: "secret", message: `The text recognized in the picture: ${message}`, categories });
+    const known = this.recordedHit(clip);
+    if (known) return secret(known, `a credential (${known.join(", ") || "unknown kind"}) was found in it before. Nothing was saved; it never leaves this machine (remove it with \`agent-nexus clip rm ${clip.id}\`).`);
+    const seen = this.readText(bytes, clip.mime, opts.budget);
+    if (seen) {
+      const r = checkTexts(this.guard, ocrTexts(seen));
+      if (!r.ok) {
+        this.recordHit(clip.id, r.categories);
+        return secret(r.categories, r.message);
+      }
+      return { picture: true, state: "checked" };
+    }
+    return { picture: true, state: this.db.get("SELECT 1 AS x FROM text_checks WHERE clip_id = ?", clip.id) ? "checked" : "unchecked" };
+  }
+
+  private isPicture(c: Clip): boolean {
+    if (c.kind === "text") return false;
+    if (isImage(c)) return true;
+    try {
+      return isPictureBytes(this.readBlob(c.sha ?? ""));
+    } catch {
+      return false;
+    }
   }
 
   private putBlob(sha: string, bytes: Uint8Array): void {
@@ -632,7 +823,7 @@ export class ClipStore {
     try {
       this.write(
         () => {
-          this.db.exec("DELETE FROM marks; DELETE FROM stack; DELETE FROM aliases; DELETE FROM collection_clips; DELETE FROM collections; DELETE FROM clips; DELETE FROM collection_ops; DELETE FROM sync_meta;");
+          this.db.exec("DELETE FROM text_checks; DELETE FROM marks; DELETE FROM stack; DELETE FROM aliases; DELETE FROM collection_clips; DELETE FROM collections; DELETE FROM clips; DELETE FROM collection_ops; DELETE FROM sync_meta;");
           this.db.run("INSERT INTO meta (key, value) VALUES ('purges', 1) ON CONFLICT(key) DO UPDATE SET value = value + 1");
           this.emptyFts();
           // Before COMMIT: if COMMIT fails, rows and blobs stay together and clips are already off.
@@ -1209,6 +1400,7 @@ export class ClipStore {
   private deleteRow(id: number): void {
     if (this.searchMode === "fts") this.db.run("DELETE FROM clips_fts WHERE rowid = ?", id);
     this.db.run("DELETE FROM marks WHERE clip_id = ?", id);
+    this.db.run("DELETE FROM text_checks WHERE clip_id = ?", id);
     this.db.run("DELETE FROM clips WHERE id = ?", id);
   }
 

@@ -15,7 +15,7 @@ import { InputLeases, LeaseHeld, NotHolder, TypeFailed, type Holder } from "../h
 import { TmuxHost } from "../host/tmux-host.js";
 import { ROOT } from "../profiles.js";
 
-const USAGE = `agent-nexus clip add [TEXT] [--stdin] [--file PATH] [--name N] [--from-app ID] [--marker M]... | list [--limit N] [--starred] [--collection NAME] | get <ID|ALIAS> [--out FILE [--force]] | search <QUERY> | star <ID> [--off] | rm <ID> | prune | purge --yes | on | off | settings [set <KEY> <VALUE>] | collection list|create|rename|delete|add|remove | alias list|set|rm | stack list|push|next|clear | marks get|set|clear <ID|ALIAS> [--stdin] | transforms | transform <ID|ALIAS> <TRANSFORM> [--sep S] | paste <ID|ALIAS> --into <SESSION> | send <ID|ALIAS> <HOST> | receive [--json] | devices [list] | devices add|rm|sync <HOST> | devices show <HOST> [--limit N] | remote-list [--limit N] | sync [--json]`;
+const USAGE = `agent-nexus clip add [TEXT] [--stdin] [--file PATH] [--name N] [--from-app ID] [--marker M]... | list [--limit N] [--starred] [--collection NAME] | get <ID|ALIAS> [--out FILE [--force]] | search <QUERY> | star <ID> [--off] | rm <ID> | prune | purge --yes | on | off | settings [set <KEY> <VALUE>] | collection list|create|rename|delete|add|remove | alias list|set|rm | stack list|push|next|clear | marks get|set|clear <ID|ALIAS> [--stdin] | transforms | transform <ID|ALIAS> <TRANSFORM> [--sep S] | paste <ID|ALIAS> --into <SESSION> [--yes] | send <ID|ALIAS> <HOST> [--yes] | receive [--json] | devices [list] | devices add|rm <HOST> | devices sync <HOST> [--yes] | devices show <HOST> [--limit N] | remote-list [--limit N] | sync [--json]`;
 
 const VALUE_FLAGS = new Set(["file", "name", "from-app", "marker", "out", "limit", "collection", "into", "sep"]);
 
@@ -490,7 +490,7 @@ async function marks(a: Args): Promise<void> {
 
 async function paste(a: Args, store: ClipStore | null): Promise<void> {
   const into = flag(a, "into");
-  if (!a.pos[1] || !into) throw new UsageError("clip paste <ID|ALIAS> --into <SESSION>");
+  if (!a.pos[1] || !into) throw new UsageError("clip paste <ID|ALIAS> --into <SESSION> [--yes]");
   const c = store ? ref(store, a.pos[1]) : undefined;
   if (!store || !c) return notFound(a, a.pos[1]);
   const { refToKey } = await import("./session-ref.js");
@@ -575,6 +575,13 @@ async function intoChat(a: Args, store: ClipStore, c: Clip, key: string): Promis
       throw err;
     }
     if (!sniffImage(bytes)) return fail(a, "not-image", `clip ${c.id} is a file that is not an image; only text and image clips go into a chat (copy it instead)`);
+    // Text in pictures (C4, step 7.5): a credential read in it never goes in; a picture nothing could read asks.
+    const pic = store.pictureCheck(c, bytes);
+    if (pic.picture && pic.state === "secret") return fail(a, "secret", pic.message.replace("Nothing was saved", "Nothing was put in"), 2, { categories: pic.categories });
+    if (pic.picture && pic.state === "unchecked" && !has(a, "yes")) {
+      const { uncheckedMessage } = await import("../clips/guard.js");
+      return fail(a, "unchecked-image", uncheckedMessage(`clip ${c.id}`, `agent-nexus clip paste ${c.id} --into ${key} --yes`));
+    }
     // The digest, never a path: the bridge builds and checks the blob's path itself.
     attachments.push({ sha256: c.sha!, name: c.name || `clip ${c.id}` });
   }
@@ -639,14 +646,14 @@ async function run(a: Args): Promise<void> {
     case "send":
     case "receive": {
       const remote = await import("./clip-remote.js");
-      const r = sub === "send" ? await remote.clipSend(a.pos.slice(1), reader, ref) : await remote.clipReceive(reader);
+      const r = sub === "send" ? await remote.clipSend(a.pos.slice(1), reader, ref, { confirmUnchecked: has(a, "yes") }) : await remote.clipReceive(reader);
       return emit(a, r.body, r.human, r.code);
     }
     case "devices":
     case "remote-list":
     case "sync": {
       const devices = await import("./clip-devices.js");
-      const r = sub === "devices" ? await devices.clipDevices(a.pos.slice(1), flag(a, "limit"), reader) : sub === "remote-list" ? devices.clipRemoteList(flag(a, "limit"), reader) : await devices.clipSync(reader);
+      const r = sub === "devices" ? await devices.clipDevices(a.pos.slice(1), flag(a, "limit"), reader, { confirmUnchecked: has(a, "yes") }) : sub === "remote-list" ? devices.clipRemoteList(flag(a, "limit"), reader) : await devices.clipSync(reader);
       return emit(a, r.body, r.human, r.code);
     }
     case "transforms":

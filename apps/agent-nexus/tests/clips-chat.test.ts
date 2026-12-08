@@ -22,7 +22,8 @@ function fixture() {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "asw-clips-chat-"));
   const home = path.join(base, "home");
   fs.mkdirSync(home);
-  const env = { ...process.env, AGENT_SWITCH_HOME: home, HOME: home, USERPROFILE: home, NO_COLOR: "1" };
+  // No text recognition (a CI machine has none): every picture here is "not checked" and asks for --yes.
+  const env = { ...process.env, AGENT_SWITCH_HOME: home, HOME: home, USERPROFILE: home, NO_COLOR: "1", AGENT_NEXUS_OCR_HELPER: "off" };
   const run = (args: string[]) => {
     const r = spawnSync(process.execPath, [CLI, "clip", ...args], { encoding: "utf8", env });
     return { status: r.status, stdout: r.stdout, json: () => JSON.parse(r.stdout) };
@@ -71,7 +72,15 @@ test("an image clip goes in as an attachment by its blob path; a non-image file 
   fs.writeFileSync(png, PNG);
   const img = f.run(["add", "--file", png, "--json"]).json().clip;
   f.holdAsBridge();
-  const r = await f.runWithBridge(["paste", String(img.id), "--into", KEY, "--json"], { drain: true });
+  // Text recognition did not check the picture: it asks first, nothing goes in (step 7.5).
+  const asked = await f.runWithBridge(["paste", String(img.id), "--into", KEY, "--json"], { drain: true });
+  assert.equal(asked.status, 2, asked.stdout);
+  const body = JSON.parse(asked.stdout);
+  assert.equal(body.reason, "unchecked-image");
+  assert.match(body.message, new RegExp(`clip paste ${img.id} --into \\S+ --yes`));
+  assert.deepEqual(asked.drafts, []);
+  assert.deepEqual(f.inboxLeft(), []);
+  const r = await f.runWithBridge(["paste", String(img.id), "--into", KEY, "--yes", "--json"], { drain: true });
   assert.equal(r.status, 0, r.stdout);
   assert.equal(r.drafts.length, 1);
   assert.equal(r.drafts[0]!.text, "");

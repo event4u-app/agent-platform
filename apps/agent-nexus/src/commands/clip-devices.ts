@@ -12,7 +12,8 @@ import type { Readable } from "node:stream";
 import { ClipsError } from "../clips/errors.js";
 import { checkTexts } from "../clips/guard.js";
 import { CLIP_KEY, opDigest, parseOp, SYNC_SOURCE_APP, type Op } from "../clips/oplog.js";
-import type { ClipKind, ClipStore } from "../clips/store.js";
+import { RecognitionBudget, type ClipKind, type ClipStore } from "../clips/store.js";
+import { OCR_TIMEOUT_MS } from "../clips-ocr.js";
 import { ROOT } from "../profiles.js";
 import { liveRemote, replaceRetrying, withRemoteLock, type RemoteSettings } from "../remote.js";
 import { guardWrite, requireGuard } from "../vendor/secret-guard/index.js";
@@ -206,6 +207,14 @@ export function serveRemoteList(o: { remote: RemoteSettings; open: () => ClipSto
 
 // ---- sync: the op log both ways, then only the member clips one side lacks ----
 
+/**
+ * Text recognition per sync message and side: a picture is read only while the time spent plus one read's worst
+ * case (the host's timeout) stays within this, so a side answers well inside the 120 s ssh call even when every
+ * read hits the timeout. A picture past it is kept or sent as not checked (`unchecked-image` without `--yes`).
+ */
+export const SYNC_OCR_BUDGET_MS = 60_000;
+const syncBudget = () => new RecognitionBudget(SYNC_OCR_BUDGET_MS, OCR_TIMEOUT_MS);
+
 export const MAX_SYNC_OPS = 20_000;
 export const MAX_SYNC_CLIPS = 64;
 /** The clip bytes one message carries; members past it wait for the next sync. */
@@ -221,8 +230,12 @@ export type Refused = { reason: string; categories?: string[] };
 
 const keyList = (x: unknown, max: number): string[] | undefined => (Array.isArray(x) && x.length <= max && x.every((k) => typeof k === "string" && CLIP_KEY.test(k)) ? (x as string[]) : undefined);
 
-/** Frames for these member keys, each through `outgoing` (the guard again, the caps); a refusal names its category only. */
-function framesFor(store: ClipStore, keys: readonly string[]): { frames: unknown[]; refused: Refused[]; more: number } {
+/**
+ * Frames for these member keys, each through `outgoing` (the guard again, the caps, text in pictures); a refusal
+ * names its category only. `confirmUnchecked`: pictures text recognition did not check go too (only from the side the
+ * person ran `devices sync --yes` on; the far side never has a confirm and keeps them).
+ */
+function framesFor(store: ClipStore, keys: readonly string[], confirmUnchecked: boolean, budget: RecognitionBudget): { frames: unknown[]; refused: Refused[]; more: number } {
   const frames: unknown[] = [];
   const refused: Refused[] = [];
   let bytes = 0;
@@ -236,7 +249,7 @@ function framesFor(store: ClipStore, keys: readonly string[]): { frames: unknown
     }
     let out: ReturnType<typeof outgoing>;
     try {
-      out = outgoing(store, clip);
+      out = outgoing(store, clip, { confirmUnchecked, budget });
     } catch {
       refused.push({ reason: "bad-blob" });
       continue;
@@ -263,7 +276,7 @@ const TOO_MANY_BYTES: Refusal = { ok: false, reason: "too-large", message: `the 
  * cap is refused whole before the first write. Then each frame is added on its own: a frame whose add fails
  * (also by throwing) is reported by reason and the others are kept.
  */
-function keepFrames(store: ClipStore, frames: readonly unknown[], wanted: ReadonlySet<string>): { kept: number; refused: Refused[] } | Refusal {
+function keepFrames(store: ClipStore, frames: readonly unknown[], wanted: ReadonlySet<string>, budget: RecognitionBudget): { kept: number; refused: Refused[] } | Refusal {
   const refused: Refused[] = [];
   const take: { kind: ClipKind; bytes: Uint8Array; name?: string; mime?: string }[] = [];
   let total = 0;
@@ -290,7 +303,7 @@ function keepFrames(store: ClipStore, frames: readonly unknown[], wanted: Readon
   let kept = 0;
   for (const d of take) {
     const name = safeName(d.name);
-    const meta = { ...(name ? { name } : {}), ...(d.mime ? { mime: d.mime } : {}), sourceApp: SYNC_SOURCE_APP };
+    const meta = { ...(name ? { name } : {}), ...(d.mime ? { mime: d.mime } : {}), sourceApp: SYNC_SOURCE_APP, budget };
     try {
       const r = d.kind === "text" ? store.add({ kind: "text", text: Buffer.from(d.bytes).toString("utf8"), ...meta }) : store.add({ kind: d.kind, file: d.bytes, ...meta });
       if (r.ok) kept++;
@@ -338,7 +351,7 @@ export type OpsReply = { v: 1; ok: true; ops: Op[]; want: string[]; offer: strin
 export type ClipsReply = { v: 1; ok: true; kept: number; refused: Refused[]; clips: unknown[]; more: number };
 
 /** `clip sync` on the far side: refuses `off` before reading stdin; one message per call. */
-export async function serveSync(input: Readable, o: { remote: RemoteSettings; open: () => ClipStore | null }): Promise<OpsReply | ClipsReply | Refusal> {
+export async function serveSync(input: Readable, o: { remote: RemoteSettings; open: () => ClipStore | null; budget?: RecognitionBudget }): Promise<OpsReply | ClipsReply | Refusal> {
   if (!o.remote.clips) return OFF_THERE;
   const store = o.open();
   if (!store || !store.settings.get().on) return CLIPS_OFF;
@@ -387,9 +400,11 @@ export async function serveSync(input: Readable, o: { remote: RemoteSettings; op
   if (!fetch) return bad("the sync message asks for clips by something other than their key");
   // Fixed before the frames are kept; a clip the peer just sent is the peer's own anyway.
   const sendable = new Set(store.sendableKeys());
-  const kept = keepFrames(store, m.clips, new Set(store.memberKeys().missing));
+  // One budget for every picture this message reads, kept and given, so the answer comes within the caller's ssh timeout.
+  const budget = o.budget ?? syncBudget();
+  const kept = keepFrames(store, m.clips, new Set(store.memberKeys().missing), budget);
   if (isRefusal(kept)) return kept;
-  const give = framesFor(store, fetch.filter((k) => sendable.has(k)));
+  const give = framesFor(store, fetch.filter((k) => sendable.has(k)), false, budget);
   return { v: 1, ok: true, kept: kept.kept, refused: [...kept.refused, ...give.refused], clips: give.frames, more: give.more };
 }
 
@@ -398,6 +413,10 @@ export interface SyncOptions {
   host: string;
   remote: RemoteSettings;
   devices: readonly string[];
+  /** `--yes`: this side's pictures text recognition did not check go too. */
+  confirmUnchecked?: boolean;
+  /** Tests only: the text-recognition budget of this side (default `syncBudget()`). */
+  budget?: RecognitionBudget;
   call?: Call;
   ssh?: { command: string; args: string[] };
 }
@@ -444,7 +463,8 @@ export async function syncDevice(o: SyncOptions): Promise<Synced | Refusal> {
   // member it refuses every time never keeps the ones after it from arriving.
   const fetch = applied.missing.filter((k) => offered.has(k)).slice(0, MAX_SYNC_FETCH);
   const now = new Set(o.store.sendableKeys());
-  const give = framesFor(o.store, want.filter((k) => sendable.has(k) && now.has(k)));
+  const budget = o.budget ?? syncBudget();
+  const give = framesFor(o.store, want.filter((k) => sendable.has(k) && now.has(k)), o.confirmUnchecked === true, budget);
   here.push(...give.refused);
   let received = 0;
   let missing = applied.missing.length;
@@ -455,7 +475,7 @@ export async function syncDevice(o: SyncOptions): Promise<Synced | Refusal> {
     if (!Array.isArray(r2.clips) || r2.clips.length > MAX_SYNC_CLIPS) return badReply(o.host, "more clips than one sync carries");
     thereRefused.push(...refusedList(r2.refused));
     if (!o.remote.clips) return OFF_HERE;
-    const kept = keepFrames(o.store, r2.clips, new Set(fetch));
+    const kept = keepFrames(o.store, r2.clips, new Set(fetch), budget);
     if (isRefusal(kept)) here.push({ reason: kept.reason });
     else {
       received = kept.kept;
@@ -494,7 +514,7 @@ export const humanRows = (rows: readonly RemoteRow[]): string =>
 // ---- the CLI ----
 
 const usage = (text: string): Outcome => ({ body: { v: 1, ok: false, reason: "usage", message: `usage: ${text}` }, human: `usage: ${text}`, code: 2 });
-const DEVICES_USAGE = "agent-nexus clip devices [list] | add <HOST> | rm <HOST> | show <HOST> [--limit N] | sync <HOST> [--json]";
+const DEVICES_USAGE = "agent-nexus clip devices [list] | add <HOST> | rm <HOST> | show <HOST> [--limit N] | sync <HOST> [--yes] [--json]";
 
 function describeRefused(r: readonly Refused[]): string {
   const counts = new Map<string, number>();
@@ -503,7 +523,7 @@ function describeRefused(r: readonly Refused[]): string {
 }
 
 /** `clip devices …`; `open` opens the store without creating it (null while clips were never on). */
-export async function clipDevices(pos: string[], limit: string | undefined, open: () => ClipStore | null): Promise<Outcome> {
+export async function clipDevices(pos: string[], limit: string | undefined, open: () => ClipStore | null, opts: { confirmUnchecked?: boolean } = {}): Promise<Outcome> {
   const [sub = "list", host, ...extra] = pos;
   if (extra.length) return usage(DEVICES_USAGE);
   if (sub === "list") {
@@ -532,10 +552,14 @@ export async function clipDevices(pos: string[], limit: string | undefined, open
     const store = open();
     try {
       if (!store) return refusal(CLIPS_OFF);
-      const r = await syncDevice({ store, host, remote: liveRemote(), devices: readDevices() });
+      const r = await syncDevice({ store, host, remote: liveRemote(), devices: readDevices(), confirmUnchecked: opts.confirmUnchecked === true });
       if (!r.ok) return refusal(r);
       const refused = [...r.refused.here, ...r.refused.there];
-      const human = `Synced collections with ${host}: ${r.received.ops} ops and ${r.received.clips} clips in, ${r.sent.clips} clips out; ${r.collections} collections here.${refused.length ? ` Refused: ${describeRefused(refused)}.` : ""}${r.missing ? ` ${r.missing} member clips are on neither side yet.` : ""}`;
+      const unchecked = r.refused.here.filter((x) => x.reason === "unchecked-image").length;
+      const ask = unchecked
+        ? ` ${unchecked} picture${unchecked === 1 ? "" : "s"} here that text recognition did not check stayed here; look at ${unchecked === 1 ? "it" : "them"}, then run \`agent-nexus clip devices sync ${host} --yes\` to send ${unchecked === 1 ? "it" : "them"} anyway.`
+        : "";
+      const human = `Synced collections with ${host}: ${r.received.ops} ops and ${r.received.clips} clips in, ${r.sent.clips} clips out; ${r.collections} collections here.${refused.length ? ` Refused: ${describeRefused(refused)}.` : ""}${ask}${r.missing ? ` ${r.missing} member clips are on neither side yet.` : ""}`;
       return { body: { v: 1, ...r }, human, code: 0 };
     } finally {
       store?.close();

@@ -64,6 +64,8 @@ export const clips = {
   "clips.devices.refused_other": "{count} clips or changes were refused (by their kind only, never their content).",
   "clips.devices.missing_one": "{count} clip in a collection is on neither machine yet.",
   "clips.devices.missing_other": "{count} clips in collections are on neither machine yet.",
+  "clips.devices.unchecked_one": "{count} picture here was not checked for text and stayed here, as it may show a credential; look at it, then run agent-nexus clip devices sync {host} --yes in a terminal to send it.",
+  "clips.devices.unchecked_other": "{count} pictures here were not checked for text and stayed here, as they may show a credential; look at them, then run agent-nexus clip devices sync {host} --yes in a terminal to send them.",
   "clips.devices.err.off": "Clips over SSH are off on one of the two machines; turn them on there with agent-nexus remote clips on, and the clip history with agent-nexus clip on.",
   "clips.devices.err.notPaired": "{host} is not paired.",
   "clips.devices.err.badHost": "A host is a name from your ssh config or user@host, without spaces, not starting with a dash.",

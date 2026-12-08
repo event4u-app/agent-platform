@@ -9,8 +9,8 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import type { Readable } from "node:stream";
 
-import { checkTexts, fileTexts } from "../clips/guard.js";
-import { MAX_FILE_BYTES, MAX_TEXT_BYTES, type Clip, type ClipKind, type ClipStore } from "../clips/store.js";
+import { checkTexts, fileTexts, uncheckedMessage } from "../clips/guard.js";
+import { MAX_FILE_BYTES, MAX_TEXT_BYTES, type Clip, type ClipKind, type ClipStore, type RecognitionBudget } from "../clips/store.js";
 import { liveRemote, type RemoteSettings } from "../remote.js";
 import { guardWrite, requireGuard } from "../vendor/secret-guard/index.js";
 
@@ -216,9 +216,20 @@ export interface SendOptions {
   /** Tests only: the program and leading args that stand in for `ssh`. */
   ssh?: { command: string; args: string[] };
   timeoutMs?: number;
+  /** `--yes`: a picture text recognition did not check may go (one it reads a credential in never goes). */
+  confirmUnchecked?: boolean;
 }
 
-export function outgoing(store: ClipStore, clip: Clip): Outgoing | Refusal {
+export interface OutgoingOptions {
+  /** A picture text recognition did not check goes anyway: the person looked at it and said so (`--yes`). */
+  confirmUnchecked?: boolean;
+  /** The command that confirms, named in the refusal. */
+  confirm?: string;
+  /** Text recognition at send time runs within this budget (a sync); past it the recorded check decides. */
+  budget?: RecognitionBudget;
+}
+
+export function outgoing(store: ClipStore, clip: Clip, opts: OutgoingOptions = {}): Outgoing | Refusal {
   const bytes = clip.kind === "text" ? new Uint8Array(Buffer.from(clip.text ?? "", "utf8")) : store.readBlob(clip.sha!);
   const cap = clip.kind === "text" ? MAX_TEXT_BYTES : MAX_FILE_BYTES;
   if (bytes.length > cap) return { ok: false, reason: "too-large", message: `clip ${clip.id} is over the ${cap}-byte limit; nothing was sent` };
@@ -228,6 +239,12 @@ export function outgoing(store: ClipStore, clip: Clip): Outgoing | Refusal {
   if (clip.mime) texts.push(clip.mime);
   const checked = checkTexts(requireGuard(guardWrite), texts);
   if (!checked.ok) return { ok: false, reason: "secret", message: checked.message.replace("Nothing was saved", "Nothing was sent"), categories: checked.categories };
+  // Text in pictures (C4, step 7.5): read again now when a recognizer is here; a credential never leaves, not even
+  // with the confirm; a picture nothing could read leaves only with it.
+  const pic = store.pictureCheck(clip, bytes, opts.budget ? { budget: opts.budget } : {});
+  if (pic.picture && pic.state === "secret") return { ok: false, reason: "secret", message: pic.message.replace("Nothing was saved", "Nothing was sent"), categories: pic.categories };
+  if (pic.picture && pic.state === "unchecked" && !opts.confirmUnchecked)
+    return { ok: false, reason: "unchecked-image", message: uncheckedMessage(`clip ${clip.id}`, opts.confirm ?? `agent-nexus clip send ${clip.id} <HOST> --yes`) };
   return { kind: clip.kind, bytes, ...(clip.name ? { name: clip.name } : {}), ...(clip.mime ? { mime: clip.mime } : {}) };
 }
 
@@ -257,7 +274,7 @@ function precheck(host: string, remote: RemoteSettings): Refusal | undefined {
 export async function sendClip(o: SendOptions): Promise<Sent | Refusal> {
   const pre = precheck(o.host, o.remote);
   if (pre) return pre;
-  const out = outgoing(o.store, o.clip);
+  const out = outgoing(o.store, o.clip, { confirmUnchecked: o.confirmUnchecked === true, confirm: `agent-nexus clip send ${o.clip.id} ${o.host} --yes` });
   if ("ok" in out) return out;
   const frame = encodeFrame(out) + "\n";
   const timeoutMs = o.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -376,9 +393,9 @@ export interface Outcome {
 export const refusal = (r: Refusal, code = 2): Outcome => ({ body: { v: 1, ok: false, reason: r.reason, message: r.message, ...(r.categories ? { categories: r.categories } : {}) }, human: r.message, code });
 
 /** `clip send <ID|ALIAS> <HOST>`; `find` resolves a clip ref in the store `open` gives. */
-export async function clipSend(pos: string[], open: () => ClipStore | null, find: (s: ClipStore, ref: string) => Clip | undefined): Promise<Outcome> {
+export async function clipSend(pos: string[], open: () => ClipStore | null, find: (s: ClipStore, ref: string) => Clip | undefined, opts: { confirmUnchecked?: boolean } = {}): Promise<Outcome> {
   const [ref, host] = pos;
-  if (!ref || !host || pos.length > 2) return { body: { v: 1, ok: false, reason: "usage", message: "usage: agent-nexus clip send <ID|ALIAS> <HOST> [--json]" }, human: "usage: agent-nexus clip send <ID|ALIAS> <HOST> [--json]", code: 2 };
+  if (!ref || !host || pos.length > 2) return { body: { v: 1, ok: false, reason: "usage", message: "usage: agent-nexus clip send <ID|ALIAS> <HOST> [--yes] [--json]" }, human: "usage: agent-nexus clip send <ID|ALIAS> <HOST> [--yes] [--json]", code: 2 };
   const remote = liveRemote();
   const pre = precheck(host, remote);
   if (pre) return refusal(pre);
@@ -386,7 +403,7 @@ export async function clipSend(pos: string[], open: () => ClipStore | null, find
   try {
     const clip = store ? find(store, ref) : undefined;
     if (!store || !clip) return refusal({ ok: false, reason: "not-found", message: `no clip ${ref}` }, 1);
-    const r = await sendClip({ store, clip, host, remote });
+    const r = await sendClip({ store, clip, host, remote, confirmUnchecked: opts.confirmUnchecked === true });
     if (!r.ok) return refusal(r);
     return { body: { v: 1, ...r }, human: `Sent clip ${r.clip} to ${host}; it is clip ${r.remote.id} ${r.remote.collection ? `in ${r.remote.collection}` : "outside Inbox"} there.`, code: 0 };
   } finally {

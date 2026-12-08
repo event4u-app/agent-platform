@@ -3884,7 +3884,7 @@
     {
       "name": "clips-db",
       "path": ".agent-switch/clips/clips.db",
-      "format": "sqlite (0600): clips, collections, collection_clips, aliases, stack, marks (the image editor's marks of an image clip, JSON), collection_ops (the collection change log synced with paired devices: device id, counter, time, op, collection uid, name, clip key), sync_meta (this store's device id), clips_fts (FTS5 over clip text and file name)",
+      "format": "sqlite (0600): clips, collections, collection_clips, aliases, stack, marks (the image editor's marks of an image clip, JSON), text_checks (picture clip id, time, and a hit flag with the guard categories: on-device text recognition read it at add and found no credential, or found one at send time, which then refuses every later send of those bytes; no recognized text is kept), collection_ops (the collection change log synced with paired devices: device id, counter, time, op, collection uid, name, clip key), sync_meta (this store's device id), clips_fts (FTS5 over clip text and file name)",
       "writer": [
         "src/clips/store.ts"
       ],
@@ -3902,7 +3902,7 @@
       "markers": [
         "clips.db"
       ],
-      "note": "Copied text and file names. Every add passes the size caps, the pasteboard markers, the ignore list and guardWrite(\"nexus.clips\") (fail-closed through requireGuard) on the text, name, source app and file contents before the row and its index entry are written; a refusal writes nothing. The image editor's marks of an image clip (`clip marks set`) pass guardWrite on every string in them, keys included, before their row is written; a marks row goes with its clip (rm, prune, purge). SQLite (WAL mode) is the one-writer lock: every write runs inside BEGIN IMMEDIATE (busy_timeout, then refused busy); the OS releases it when a process dies. secure_delete is on, so deleted rows are overwritten in the file. The file lives as long as the folder (purge empties it, never replaces it), so a handle opened before a purge shares the one database and lock with any store opened after. SQLite's -wal and -shm beside it carry this row."
+      "note": "Copied text and file names. Every add passes the size caps, the pasteboard markers, the ignore list and guardWrite(\"nexus.clips\") (fail-closed through requireGuard) on the text, name, source app and file contents before the row and its index entry are written; a refusal writes nothing. The image editor's marks of an image clip (`clip marks set`) pass guardWrite on every string in them, keys included, before their row is written; a marks row goes with its clip (rm, prune, purge). A picture's text, read on the device by the host's recognizer (src/clips-ocr.ts, step 7.5), passes guardWrite raw and normalized before the row is written; a hit writes nothing, and only the fact that it was read (text_checks) is kept, never the text; a text_checks row goes with its clip (rm, prune, purge). SQLite (WAL mode) is the one-writer lock: every write runs inside BEGIN IMMEDIATE (busy_timeout, then refused busy); the OS releases it when a process dies. secure_delete is on, so deleted rows are overwritten in the file. The file lives as long as the folder (purge empties it, never replaces it), so a handle opened before a purge shares the one database and lock with any store opened after. SQLite's -wal and -shm beside it carry this row."
     },
     {
       "name": "clips-blobs",

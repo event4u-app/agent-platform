@@ -65,7 +65,11 @@ and writes the clip to its stdin, never on the command line, so `agent-nexus`
 must be on the PATH a command run over SSH gets there. BatchMode means it never
 asks for a password: use a key or an agent. Before it leaves, the clip passes
 the credential check again; on arrival it passes the other machine's own check,
-and a refusal keeps nothing there. A received clip lands in the collection
+and a refusal keeps nothing there. A picture is read with on-device text
+recognition first where the machine has it: one showing a credential never
+leaves, and one nothing could read (no recognizer, as on Linux) is held back
+until you look at it and send it with `--yes` (`clip send 42 devbox --yes`, or
+`clip devices sync devbox --yes` for a sync). A received clip lands in the collection
 **Inbox** (made when missing), from the source `remote:ssh`, and like every
 clip in a collection it is kept until you remove it: `clip rm`, removing it from
 Inbox, `clip collection delete Inbox` or `clip purge --yes`. Receiving never
