@@ -265,6 +265,13 @@ const MAIN: (() => unknown)[] = [
   () => ipc.browserLink("claude", "work", "chrome", "Profile 2"),
   () => ipc.browserNewFolder("claude", "work", null, false),
   () => ipc.browserNewFolder("codex", "work", "chrome", true),
+  () => ipc.agentSeatShow("claude", "work"),
+  () => ipc.agentSeatNew("claude", "work"),
+  () => ipc.agentSeatOpen("claude", "work"),
+  () => ipc.agentSeatOpen("codex", "work", "https://example.com/login"),
+  () => ipc.agentSeatOriginAdd("claude", "work", "https://*.example.com"),
+  () => ipc.agentSeatOriginRm("claude", "work", "http://localhost:3000"),
+  () => ipc.agentSeatRemove("claude", "work"),
   () => ipc.endLease("home"),
   () => ipc.redeemReset("codex", "work"),
   () => ipc.getProviders(),
@@ -552,6 +559,17 @@ describe("the CLI allowlist", () => {
       expect(set(path, "x") || set(path, {}) || unset(path), path.join(".")).toBe(false);
     for (const r of ["1abc", "Bash(x)\nRead", "Read()", " Read"]) expect(rule(r), JSON.stringify(r)).toBe(false);
     for (const list of ["deny", "ask"]) expect(!!shapeFor({ window: "main", args: ["claude-settings", "rule", list, "Read", "on"] }), list).toBe(false);
+  });
+
+  it("no shape lets a window act on a site or take the signed-in leg (owner decision BQ2 is open)", () => {
+    const words = (a: unknown): string[] =>
+      typeof a === "string" ? [a] : Array.isArray(a) ? a.flatMap(words) : a && typeof a === "object" ? Object.values(a).flatMap(words) : [];
+    for (const s of list.commands) {
+      const w = words(s.args);
+      expect(w.includes("--act") || w.includes("--leg") || w.includes("signed-in") || w.includes("--public-leg"), s.id).toBe(false);
+    }
+    for (const value of ["--act", "-a", "--leg"])
+      expect(!!shapeFor({ window: "main", args: ["browser", "agent-seat", "origins", "add", "work", value, "--provider", "claude", "--json"] }), value).toBe(false);
   });
 
   it("the pet window makes no CLI call", () => {

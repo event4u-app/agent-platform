@@ -12,6 +12,9 @@ relates:
   - slug: road-to-open-in-with-the-right-account
     relation: extends
     note: "Parked; the same question for IDEs. It should reuse seatOf's shape."
+  - slug: road-to-a-browser-the-agent-enters-by-its-own-door
+    relation: informs
+    note: "Adds an agent seat beside this user seat; its step 6.2 waits on BQ7 there. Never automates this seat."
 ---
 
 # Road to a browser that opens as the account

@@ -10,6 +10,7 @@ import { splitAccountId } from "../../vm/actions.js";
 import type { Overlay, Toast } from "../../vm/store.js";
 import type { Account } from "../../vm/types.js";
 import { BrowserSeatSheet, clickAction, seatStateOf, WEB_ACTIONS, type SeatPick, type WebAction, type WebSeats } from "../web-seat.js";
+import { AgentSeatSection } from "../agent-seat.js";
 import { openSignIn } from "./actions.js";
 
 export interface WebSeatIpc {
@@ -96,5 +97,5 @@ export function BrowserSeatHost({ account, list, reload, close, toast, ipc: give
       (e: unknown) => setError(failed(e)),
     );
   };
-  return <BrowserSeatSheet a={{ key: account.id, tool: account.tool, name: account.name, identity: account.identity }} color={account.color} list={list} error={error} onPick={pick} onClose={close} />;
+  return <BrowserSeatSheet a={{ key: account.id, tool: account.tool, name: account.name, identity: account.identity }} color={account.color} list={list} error={error} onPick={pick} onClose={close} extra={<AgentSeatSection provider={account.tool as ProviderId} name={account.name} toast={toast} />} />;
 }

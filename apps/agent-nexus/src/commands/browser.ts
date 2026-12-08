@@ -59,8 +59,12 @@ export async function cmdBrowser(providerId: ProviderId, sub: string | undefined
       return cmdBrowserUnlink(providerId, positional[0]);
     case "new-folder":
       return cmdBrowserNewFolder(providerId, positional[0], flags);
+    case "agent-seat":
+      return (await import("./browser-agent-seat.js")).cmdBrowserAgentSeat(providerId, positional[0], positional.slice(1), flags);
+    case "tool-entry":
+      return (await import("./browser-tool-entry.js")).cmdBrowserToolEntry(providerId, positional[0], flags);
     default:
-      die("usage: agent-nexus browser open <account> [url] [--usage] [--new-window] [--browser B] [--provider P] | list [--json] | link <account> <browser> <profile-directory> | unlink <account> | new-folder <account> [--browser B] [--yes]");
+      die("usage: agent-nexus browser open <account> [url] [--usage] [--new-window] [--browser B] [--provider P] | list [--json] | link <account> <browser> <profile-directory> | unlink <account> | new-folder <account> [--browser B] [--yes] | agent-seat new|show|remove|unlock|open|origins … | tool-entry <account> [--leg public|signed-in] [--json] | tool-entry --public-leg off|<tool>|status");
   }
 }
 

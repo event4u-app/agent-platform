@@ -8,7 +8,7 @@
  * what the button reads and does (`WebSeatsContext`); without it no button shows.
  */
 
-import { createContext, useContext, useState, type MouseEvent } from "react";
+import { createContext, useContext, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AppWindow, Gauge, Globe, LogIn, Settings2 } from "lucide-react";
 import { cn } from "../lib/utils.js";
@@ -282,6 +282,39 @@ export function profileTakenBy(
   return other ? other.name : null;
 }
 
+/** A row of a seat group: the same look as a pick, with a trailing control when it has one. */
+export function SeatRow({
+  title,
+  detail,
+  danger,
+  trailing,
+}: {
+  title: ReactNode;
+  detail?: ReactNode;
+  danger?: boolean;
+  trailing?: ReactNode;
+}) {
+  return (
+    <div data-seat-row="" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-ac-soft">
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{title}</span>
+        {detail && <span className={cn("block text-[11px]", danger ? "text-ac-alert-text" : "text-ac-muted")}>{detail}</span>}
+      </span>
+      {trailing}
+    </div>
+  );
+}
+
+/** A bordered group of seat rows under a heading (a browser, the agent's browser). */
+export function SeatGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section data-seat-group="" aria-label={label} className="rounded-[10px] border border-ac-line p-1.5">
+      <div className="flex h-6 items-center px-2 text-[11px] font-semibold text-ac-soft">{label}</div>
+      {children}
+    </section>
+  );
+}
+
 function Pick({
   on,
   title,
@@ -301,6 +334,7 @@ function Pick({
   return (
     <button
       type="button"
+      data-seat-row=""
       role="radio"
       aria-checked={!!on}
       aria-disabled={off || undefined}
@@ -344,6 +378,7 @@ export function BrowserSeatSheet({
   color,
   list,
   error,
+  extra,
   onPick,
   onClose,
 }: {
@@ -351,6 +386,8 @@ export function BrowserSeatSheet({
   color: IdentityColor;
   list: BrowserListJson | null;
   error?: string | null;
+  /** More below the browsers (the agent's browser). */
+  extra?: ReactNode;
   onPick: (p: SeatPick, replace: boolean) => void;
   onClose: () => void;
 }) {
@@ -413,14 +450,7 @@ export function BrowserSeatSheet({
             const ownOn =
               seat?.kind === "own-folder" && seat.browser === b.id && !problem;
             return (
-              <section
-                key={b.id}
-                aria-label={b.name}
-                className="rounded-[10px] border border-ac-line p-1.5"
-              >
-                <div className="flex h-6 items-center px-2 text-[11px] font-semibold text-ac-soft">
-                  {b.name}
-                </div>
+              <SeatGroup key={b.id} label={b.name}>
                 <div role="radiogroup" aria-label={b.name}>
                   <Pick
                     on={ownOn}
@@ -478,9 +508,10 @@ export function BrowserSeatSheet({
                       );
                     })}
                 </div>
-              </section>
+              </SeatGroup>
             );
           })}
+        {extra}
         <p className="text-[11px] text-ac-faint">
           Browser data separation is a convenience, not a security boundary. A
           linked profile stays yours: agent-nexus never writes or deletes it.

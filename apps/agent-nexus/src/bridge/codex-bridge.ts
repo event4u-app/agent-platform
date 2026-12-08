@@ -140,7 +140,7 @@ export class CodexBridge {
     this.ix = o.approvals === undefined ? new ApprovalInterposer({ agent: "codex", key: () => (this.threadId ? `${o.key.split("/").slice(0, 2).join("/")}/${this.threadId}` : o.key), cwd: o.cwd, ...(o.roots?.length ? { roots: o.roots } : {}), echoes: true }) : o.approvals;
     o.server.onNotification = (m, p) => this.notify(m, p);
     o.server.onRequest = (id, m, p) => this.request(id, m, p);
-    o.server.onExit = (code) => o.out({ bridge: "exit", code });
+    o.server.onExit = (code) => (this.ix?.end(), o.out({ bridge: "exit", code }));
   }
 
   private emit(e: AsEvent): void {
