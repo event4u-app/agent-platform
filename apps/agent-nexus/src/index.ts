@@ -37,6 +37,7 @@ const mod = {
   deliberation: () => import("./commands/deliberation.js"),
   desktop: () => import("./commands/desktop.js"),
   diff: () => import("./commands/diff.js"),
+  clip: () => import("./commands/clip.js"),
   doctor: () => import("./doctor.js"),
   engine: () => import("./commands/engine.js"),
   fileService: () => import("./commands/files.js"),
@@ -219,6 +220,7 @@ async function main(): Promise<void> {
     case "whoami": return (await mod.profiles()).cmdWhoami(providerId, positional[0]);
     case "dir": return (await mod.routing()).cmdDir(providerId, !!flags.guard, !!flags.json, !!flags.plain, typeof flags.exclude === "string" ? flags.exclude.split(",").map((x) => x.trim()).filter(Boolean) : [], !!flags.launch);
     case "continue": return (await mod.continue()).cmdContinue(await (await mod.sessionRef()).refToKey(positional[0], (c) => c.hosted === true, {}, { window: true }), typeof flags.text === "string" ? flags.text : undefined);
+    case "clip": return (await mod.clip()).cmdClip(rest);
     case "send": return (await mod.send()).cmdSend(await (await mod.sessionRef()).refToDoorKey(positional[0]), positional[1], flags);
     case "answer": return (await mod.send()).cmdAnswer(await (await mod.sessionRef()).refToDoorKey(positional[0]), positional[1], positional[2], flags);
     case "strategy": return (await mod.routing()).cmdStrategy(providerId, positional[0], !!flags.json);
