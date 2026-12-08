@@ -109,7 +109,8 @@ pattern of `swarms.json`; the harness kill switch (`:220`).
 
 Steps live there: D19, 1.10 `Load`, 1.11 hosts, 1.12 decision table, 9.7
 recognition, O10 amended. This file checks only that they landed.
-- [ ] **1.1 Harness steps landed.** verify: the four ids `[x]` there.
+- [x] **1.1 Harness steps landed.** verify: the four ids `[x]` there.
+      done (2026-12-07): `road-to-one-harness-under-every-product.md` 1.10 (`Load`), 1.11 (hosts), 1.12 (decision table) and 9.7 (recognition) are `[x]`.
 
 ## Phase 2 — Run record and question (Nexus)
 

@@ -31,6 +31,7 @@ function deps(over: Partial<McpDeps> = {}): McpDeps {
         candidates: [{ target: "claude/home", provider: "claude", fill: 5, resetsAt: null, how: ["after-turn", "now"] }],
       }),
     decide: (s, a) => s.decide(a.id, a.decision === "approve" ? { kind: "approve", target: a.target ?? "claude/home", how: a.how ?? "after-turn", by: a.by } : { kind: a.decision, by: a.by }),
+    accounts: { limits: () => ({ v: 1, at: new Date(T0).toISOString(), accounts: [] }), active: () => null, names: () => [], resolve: () => ({ name: null, why: [] }), home: os.homedir(), root: os.tmpdir() },
     ...over,
   };
 }
@@ -55,10 +56,10 @@ test("notifications get no answer; unknown methods get -32601", () => {
   assert.equal((h({ jsonrpc: "1.0", id: 4, method: "ping" }) as any).error.code, -32600);
 });
 
-test("tools/list offers the seven tools; only reads are read-only", () => {
+test("tools/list offers the nine tools; only reads are read-only", () => {
   const h = createMcpHandler(deps());
   const tools = (h({ jsonrpc: "2.0", id: 1, method: "tools/list" }) as any).result.tools as { name: string; annotations: { readOnlyHint: boolean } }[];
-  assert.deepEqual(tools.map((t) => t.name).sort(), ["limits_get", "link_status", "session_whoami", "switch_decide", "switch_list", "switch_request", "switch_status"]);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ["accounts_list", "accounts_pick", "limits_get", "link_status", "session_whoami", "switch_decide", "switch_list", "switch_request", "switch_status"]);
   const writes = tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort();
   assert.deepEqual(writes, ["switch_decide", "switch_request"]);
 });
@@ -146,7 +147,7 @@ test("`mcp serve` answers a full handshake over stdio and honours `link off`", g
   ];
   const on = await session(home, msgs);
   assert.deepEqual(on.map((m) => m.id), [1, 2, 3, 4, null]);
-  assert.equal(on[1].result.tools.length, 7);
+  assert.equal(on[1].result.tools.length, 9);
   assert.equal(on[2].result.structuredContent.contract, 1, "additive fields keep contract 1; agent-config treats any other number as absent");
   assert.ok(Array.isArray(on[3].result.structuredContent.accounts));
   assert.equal(on[3].result.structuredContent.v, 1);

@@ -29,6 +29,12 @@ const SHAPES = [
   "PoolProposal",
   "PoolRow",
   "ProviderId",
+  "SwitchRequestRow",
+  "ToolingEntry",
+  "ToolingId",
+  "ToolingIdentity",
+  "UsageHistoryProfile",
+  "UsageHistorySample",
 ];
 
 const declared = () => [...read("shapes.ts").matchAll(/^export (?:interface|type) (\w+)/gm)].map((m) => m[1]).sort();

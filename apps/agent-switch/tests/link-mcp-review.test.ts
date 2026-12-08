@@ -37,6 +37,7 @@ function deps(over: Partial<McpDeps> = {}, store = new RequestStore(tmp(), () =>
         candidates: [{ target: "claude/home", provider: "claude", fill: 5, resetsAt: null, how: ["after-turn", "now"] }],
       }),
     decide: (s, a) => s.decide(a.id, a.decision === "approve" ? { kind: "approve", target: a.target ?? "claude/home", how: a.how ?? "after-turn", by: a.by } : { kind: a.decision, by: a.by }),
+    accounts: { limits: () => ({ v: 1, at: new Date(T0).toISOString(), accounts: [] }), active: () => null, names: () => [], resolve: () => ({ name: null, why: [] }), home: os.homedir(), root: os.tmpdir() },
     ...over,
   };
 }
