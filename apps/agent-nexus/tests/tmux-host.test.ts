@@ -141,6 +141,8 @@ test("respawn keeps the window and the session id, moves the key to the new acco
     const win = spawnSync("tmux", ["-L", socket, "show-options", "-g", "-w"], { encoding: "utf8" }).stdout;
     assert.match(win, /^fill-character " "$/m, win);
     assert.match(win, /^aggressive-resize on$/m, win);
+    const shell = spawnSync("tmux", ["-L", socket, "show-options", "-g", "default-shell"], { encoding: "utf8" }).stdout;
+    assert.doesNotMatch(shell, /\btrue\b/, `later panes get the person's shell as SHELL again: ${shell}`);
     spawnSync("tmux", ["-L", socket, "kill-session", "-t", "=view-app1"]);
     assert.equal(host.list()[0].alive, true, "closing the view leaves the session running");
     assert.throws(() => host.view(moved.key, "../x"));
@@ -313,6 +315,44 @@ test("a view of a hosted session shows only that session: no status line, and Ct
   assert.deepEqual(attach.slice(1, 5), ["-L", "rec", "-f", "/dev/null"]);
   const set = calls.flatMap((c) => c.slice(4).join(" ").split(" ; ")).filter((x) => x.startsWith("set-option"));
   for (const opt of ["status off", "prefix None", "prefix2 None"]) assert.ok(set.includes(`set-option -t =view-app1: ${opt}`), `the view sets ${opt}: ${JSON.stringify(set)}`);
+});
+
+test("no tmux call starts a default login shell: every new session, window or respawn names its program", { skip: process.platform === "win32" ? "the recording tmux stand-in is a shell script" : false }, () => {
+  // A window without a program runs the person's login shell. A view's grouped `new-session -t` spawns one
+  // and drops it at once; on macOS that shell then hangs for good opening its closed pty and holds a tty.
+  const root = tmp();
+  const t = recordingTmux(root);
+  // No session exists on this stand-in, so every start and the view create one.
+  fs.writeFileSync(t.bin, fs.readFileSync(t.bin, "utf8").replace("echo @7", 'for a; do [ "$a" = has-session ] && exit 1; done\necho @7'));
+  const host = new TmuxHost(root, { socket: "rec", tmux: t.bin });
+  const opts = { provider: "claude" as const, account: "work", configDir: "/cfg", cwd: root, bin: "claude" };
+  const s = host.start(opts, "agent-nexus");
+  host.start(opts, "agent-nexus");
+  host.view(s.key, "app1");
+  host.respawn(s.key, { ...opts, account: "side" }, "agent-nexus");
+  host.park(`claude/side/${s.sessionId}`, ["sh", "-c", "read x"]);
+  const invocations = t.calls().map((c) => c.slice(4).join("\u0000").split("\u0000;\u0000").map((part) => part.split("\u0000")));
+  const spawning = invocations.flatMap((inv) => inv.map((c, i) => ({ c, before: inv.slice(0, i) }))).filter(({ c }) => ["new-session", "new-window", "split-window", "respawn-pane", "respawn-window"].includes(c[0]!));
+  const grouped = spawning.filter(({ c }) => c[0] === "new-session" && c.includes("-t"));
+  assert.ok(grouped.some(({ c }) => c.includes("view-app1")), `the view's grouped session is checked: ${JSON.stringify(spawning)}`);
+  for (const { c, before } of spawning) {
+    if (grouped.some((g) => g.c === c)) {
+      // tmux refuses a program with -t, and still spawns a first window: its default-shell must be one that exits.
+      const set = before.find((b) => b[0] === "set-option" && b.includes("default-shell"));
+      assert.ok(set && fs.existsSync(set.at(-1)!) && path.basename(set.at(-1)!) === "true", `a grouped session spawns no login shell: ${JSON.stringify([...before, c])}`);
+      continue;
+    }
+    const dash = c.indexOf("--");
+    // Two or more words: tmux runs them itself, not through `$SHELL -c`.
+    assert.ok(dash >= 0 && c.length - dash - 1 >= 2, `names its program directly: ${JSON.stringify(c)}`);
+  }
+  // tmux exports default-shell as SHELL into every later pane: an agent's `$SHELL -c` must not become `true`.
+  const commands = invocations.flat();
+  const unsets = (c: string[]) => c.some((a) => a.startsWith("-") && a.includes("u"));
+  const last = (pred: (c: string[]) => boolean) => commands.map((c, i) => (pred(c) ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+  const lastSet = last((c) => c[0] === "set-option" && c.includes("default-shell") && !unsets(c));
+  const lastUnset = last((c) => c[0] === "set-option" && c.includes("default-shell") && unsets(c));
+  assert.ok(lastSet >= 0 && lastUnset > lastSet, `the quiet default-shell is taken back after the view: ${JSON.stringify(commands.filter((c) => c.includes("default-shell")))}`);
 });
 
 test("a hosted Codex window gets a read-only pipe to the program-status reader; Claude does not", { skip: process.platform === "win32" ? "the recording tmux stand-in is a shell script" : false }, () => {
