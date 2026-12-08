@@ -4,10 +4,18 @@
 // 1582c34b9 (`list --json` run for real; the rest from its source), not derived from the list.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const shell = vi.hoisted(() => ({ answers: new Map<string, unknown>(), raws: new Map<string, { code: number; stdout: string; stderr: string }>(), calls: [] as string[][] }));
+/** A spawned call's streams, for a test that plays a child byte by byte (`spawn`). */
+type SpawnIo = { out(d: string): void; err(d: string): void; close(code: number): void };
+const shell = vi.hoisted(() => ({
+  answers: new Map<string, unknown>(),
+  raws: new Map<string, { code: number; stdout: string; stderr: string }>(),
+  calls: [] as string[][],
+  /** When set, a spawned child's `write` runs this instead of answering through `execute`. */
+  spawn: null as null | ((args: string[], io: SpawnIo) => Promise<void>),
+}));
 vi.mock("./cli-command.js", () => ({
   Command: {
-    create: (_prog: string, args: string[]) => withSpawn({
+    create: (_prog: string, args: string[]) => withSpawn(args, {
       execute: async () => {
         shell.calls.push(args);
         const key = readoutOf(args);
@@ -26,13 +34,31 @@ vi.mock("./cli-command.js", () => ({
   },
 }));
 /** `execute` as a spawned child too (ipc.ts writes a line to it on stdin): its stdout and close arrive after the write. */
-function withSpawn(c: { execute: () => Promise<{ stdout: string }> }) {
+function withSpawn(args: string[], c: { execute: () => Promise<{ code: number | null; stdout: string; stderr: string }> }) {
   const onOut: Array<(d: string) => void> = [];
-  const onClose: Array<() => void> = [];
+  const onErr: Array<(d: string) => void> = [];
+  const onClose: Array<(e: { code: number | null; signal: null }) => void> = [];
+  const io: SpawnIo = {
+    out: (d) => onOut.forEach((f) => f(d)),
+    err: (d) => onErr.forEach((f) => f(d)),
+    close: (code) => onClose.forEach((f) => f({ code, signal: null })),
+  };
   return Object.assign(c, {
     stdout: { on: (_e: string, f: (d: string) => void) => void onOut.push(f) },
-    on: (_e: string, f: () => void) => void onClose.push(f),
-    spawn: async () => ({ write: async () => { const r = await c.execute(); onOut.forEach((f) => f(r.stdout)); onClose.forEach((f) => f()); } }),
+    stderr: { on: (_e: string, f: (d: string) => void) => void onErr.push(f) },
+    on: (_e: string, f: (e: { code: number | null; signal: null }) => void) => void onClose.push(f),
+    spawn: async () => ({
+      write: async () => {
+        if (shell.spawn) {
+          shell.calls.push(args);
+          return shell.spawn(args, io);
+        }
+        const r = await c.execute();
+        if (r.stdout) io.out(r.stdout);
+        if (r.stderr) io.err(r.stderr);
+        io.close(r.code ?? 0);
+      },
+    }),
   });
 }
 vi.mock("@tauri-apps/api/core", () => ({ invoke: async () => { throw new Error("no tauri in tests"); }, Channel: class {} }));
@@ -250,6 +276,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   shell.calls = [];
   shell.raws = new Map();
+  shell.spawn = null;
 });
 afterEach(() => {
   cleanup();
@@ -1185,5 +1212,224 @@ describe("clips, carry-over and pins against today's CLI and the older one", () 
     await new Promise((r) => setTimeout(r, 0));
     expect([...refused.result.current.pinned]).toEqual([]);
     expect(refused.result.current.available).toBe(true);
+  });
+});
+
+// ---- A CLI between 2.12.0 and today: it has the parent command but not the subcommand ----
+
+/** What `clip marks …` printed on stderr (exit 2) from the CLI that had `clip` before `clip marks` (fa0a2f4c3~1). */
+const CLIP_BEFORE_MARKS =
+  "usage: agent-nexus clip add [TEXT] [--stdin] [--file PATH] [--name N] [--from-app ID] [--marker M]... | list [--limit N] [--starred] [--collection NAME] | get <ID|ALIAS> [--out FILE [--force]] | search <QUERY> | star <ID> [--off] | rm <ID> | prune | purge --yes | on | off | settings [set <KEY> <VALUE>] | collection list|create|rename|delete|add|remove | alias list|set|rm | stack list|push|next|clear | transforms | transform <ID|ALIAS> <TRANSFORM> [--sep S] | paste <ID|ALIAS> --into <SESSION> [--json]";
+/** What `browser agent-seat …` printed on stderr (die: exit 1) from the CLI that had `browser` before it (d7de40675~1). */
+const BROWSER_BEFORE_AGENT_SEAT =
+  "error: usage: agent-nexus browser open <account> [url] [--usage] [--new-window] [--browser B] [--provider P] | list [--json] | link <account> <browser> <profile-directory> | unlink <account> | new-folder <account> [--browser B] [--yes]";
+/** What `protection default` printed on stderr (die: exit 1) from the 2.12.0 CLI (1582c34b9, src/commands/usage.ts). */
+const PROTECTION_2_12_0 =
+  "error: usage: agent-switch protection [--json] | protection set <provider/name> [--on|--off] [--threshold <1-100>] | protection wait <on|off|default> <claude/name>";
+/** The first lines of the whole usage text a CLI without the top-level command prints on stdout. */
+const WHOLE_USAGE = "agent-switch — switch accounts for Claude Code, Codex, and Antigravity (macOS · Linux · Windows)\n\nProvider defaults to claude…\n";
+
+/** `die(USAGE)` from `files` in the CLI just before `files usages` (84a6c62d1~1, src/commands/files.ts): the verbs on lines of their own. */
+const FILES_BEFORE_USAGES = `error: ${"usage:\n  agent-nexus files list --root DIR [--path P] [--limit N] [--git] [--json]\n  agent-nexus files stat --root DIR --path P [--json]\n  agent-nexus files read --root DIR --path P [--max-bytes N] [--json]\n  agent-nexus files search --root DIR [--root DIR…] --query Q [--mode name|text|regex] [--path P] [--include-ignored] [--case] [--limit N] [--deadline-ms N] [--json]\n  agent-nexus files new-file|new-folder --root DIR --path P [--anyway] [--json]\n  agent-nexus files duplicate --root DIR --path P [--to P2] [--anyway] [--json]\n  agent-nexus files rename --root DIR --path P --name NAME [--anyway] [--json]\n  agent-nexus files move --root DIR --path P [--path P…] [--to-root DIR] --to FOLDER [--anyway] [--json]\n  agent-nexus files delete --root DIR --path P [--path P…] [--anyway] [--json]\n  agent-nexus files undo [--entry ID] [--anyway] [--json]\n  agent-nexus files recover [--anyway] [--json]\n  agent-nexus files journal [drop ID | clear] [--json]\n  agent-nexus files open --root DIR [--path P] --with vscode|cursor|phpstorm|idea|finder|terminal [--dry-run] [--json]"}`;
+/** The same text from today's CLI (src/commands/files.ts), which has `files usages`. */
+const FILES_TODAY = `error: ${"usage:\n  agent-nexus files list --root DIR [--path P] [--limit N] [--git] [--json]\n  agent-nexus files stat --root DIR --path P [--json]\n  agent-nexus files read --root DIR --path P [--max-bytes N] [--json]\n  agent-nexus files search --root DIR [--root DIR…] --query Q [--mode name|text|regex] [--path P] [--include-ignored] [--case] [--limit N] [--deadline-ms N] [--json]\n  agent-nexus files usages --root DIR --path P [--root DIR…] [--members] [--limit N] [--deadline-ms N] [--json]\n  agent-nexus files new-file|new-folder --root DIR --path P [--anyway] [--json]\n  agent-nexus files duplicate --root DIR --path P [--to P2] [--anyway] [--json]\n  agent-nexus files rename --root DIR --path P --name NAME [--anyway] [--json]\n  agent-nexus files move --root DIR --path P [--path P…] [--to-root DIR] --to FOLDER [--anyway] [--json]\n  agent-nexus files delete --root DIR --path P [--path P…] [--anyway] [--json]\n  agent-nexus files undo [--entry ID] [--anyway] [--json]\n  agent-nexus files recover [--anyway] [--json]\n  agent-nexus files journal [drop ID | clear] [--json]\n  agent-nexus files open --root DIR [--path P] --with vscode|cursor|phpstorm|idea|finder|terminal [--dry-run] [--json]"}`;
+/** `die(USAGE)` from today's `project` (src/commands/project.ts): `project rename` named only on a later line. */
+const PROJECT_TODAY = `error: ${"usage: agent-nexus project list [--all] [--json]\n       agent-nexus project show <project> [--json]\n       agent-nexus project add <dir> [--name N] [--main DIR] [--one|--separate] [--json]\n       agent-nexus project rename <project> <name> [--revision N] [--json]\n       agent-nexus project set-main <project> <dir> [--start-folder D] [--revision N] [--json]\n       agent-nexus project add-repo|add-folder|remove-member <project> <dir> [--revision N] [--json]\n       agent-nexus project pin|archive <project> [--off] [--revision N] [--json]\n       agent-nexus project relink <project> (<member> <dir> | --auto --expect V) [--json]\n       agent-nexus project import-ide <project> --expect V [--json]\n       agent-nexus project resolve [<dir>] [--project P] [--repo R] [--start] [--json]\n       agent-nexus project git <project> [--fetch <member>] [--json]\n       agent-nexus project set-default <project> [--repo R] [--tool T [--model M] [--effort E] [--advisor A] [--account A] [--tree on|off]] [--where terminal|hosted] [--clear] [--revision N] [--json]\n       agent-nexus project remove <project> [--revision N] [--json]"}`;
+
+describe("parentUsageLacks", () => {
+  it("names the subcommand a CLI answered with its parent's usage line for", () => {
+    expect(ipc.parentUsageLacks(`${CLIP_BEFORE_MARKS}\n`, ["clip", "marks", "get", "7"])).toBe("clip marks");
+    expect(ipc.parentUsageLacks(`${CLIP_BEFORE_MARKS}\r\n`, ["clip", "marks", "set", "7"])).toBe("clip marks");
+    expect(ipc.parentUsageLacks(BROWSER_BEFORE_AGENT_SEAT, ["browser", "agent-seat", "show", "work", "claude"])).toBe("browser agent-seat");
+    expect(ipc.parentUsageLacks(PROTECTION_2_12_0, ["protection", "default"])).toBe("protection default");
+  });
+
+  it("a usage line that has the subcommand is an ordinary refusal of bad arguments", () => {
+    // Today's CLI given bad arguments for a subcommand it has.
+    expect(ipc.parentUsageLacks("usage: agent-nexus clip marks get|set|clear <ID|ALIAS> (set reads the marks as one JSON line from --stdin)", ["clip", "marks", "get", "7"])).toBeNull();
+    expect(ipc.parentUsageLacks("usage: agent-nexus clip marks set <ID|ALIAS> --stdin", ["clip", "marks", "set", "7"])).toBeNull();
+    expect(ipc.parentUsageLacks(CLIP_BEFORE_MARKS, ["clip", "settings", "set", "x", "1"])).toBeNull();
+    expect(ipc.parentUsageLacks(BROWSER_BEFORE_AGENT_SEAT, ["browser", "new-folder", "work"])).toBeNull();
+    expect(ipc.parentUsageLacks(PROTECTION_2_12_0, ["protection", "set", "claude/work"])).toBeNull();
+    expect(ipc.parentUsageLacks("usage: agent-switch app-visibility visible|hidden", ["app-visibility", "visible"])).toBeNull();
+  });
+
+  it("reads a usage text of several lines whole: an alternative on any line counts", () => {
+    // Today's CLI given `project rename <project>` without the new name: its first line names only `project list`.
+    expect(ipc.parentUsageLacks(`${PROJECT_TODAY}\n`, ["project", "rename", "app"])).toBeNull();
+    expect(ipc.parentUsageLacks(`${PROJECT_TODAY.replace(/\n/g, "\r\n")}\r\n`, ["project", "rename", "app"])).toBeNull();
+    expect(ipc.parentUsageLacks(PROJECT_TODAY, ["project", "archive", "app"])).toBeNull();
+    expect(ipc.parentUsageLacks(PROJECT_TODAY, ["project", "frobnicate", "app"])).toBe("project frobnicate");
+    // Today's `files` has `usages`; the one before 84a6c62d1 did not, and said so with its verbs one per line.
+    expect(ipc.parentUsageLacks(`${FILES_TODAY}\n`, ["files", "usages", "/r", "a.ts"])).toBeNull();
+    expect(ipc.parentUsageLacks(`${FILES_BEFORE_USAGES}\n`, ["files", "usages", "/r", "a.ts"])).toBe("files usages");
+    expect(ipc.parentUsageLacks(`${FILES_BEFORE_USAGES.replace(/\n/g, "\r\n")}\r\n`, ["files", "usages", "/r", "a.ts"])).toBe("files usages");
+    // A flag it did not know comes first (`die(message + USAGE)`), the usage block after it.
+    expect(ipc.parentUsageLacks(`error: unknown option --members\n${FILES_BEFORE_USAGES.slice("error: ".length)}\n`, ["files", "usages", "/r", "a.ts"])).toBe("files usages");
+    expect(ipc.parentUsageLacks(FILES_BEFORE_USAGES, ["files", "journal"])).toBeNull();
+    expect(ipc.parentUsageLacks(FILES_BEFORE_USAGES, ["files", "new-folder", "/r"])).toBeNull();
+  });
+
+  it("a several-line usage text with a line it cannot read says nothing", () => {
+    expect(ipc.parentUsageLacks("error: usage:\n  agent-nexus files list --root DIR\n  agent-nexus files …", ["files", "usages"])).toBeNull();
+    expect(ipc.parentUsageLacks("error: usage:\n  agent-nexus files list --root DIR\n  (and more, see the docs)", ["files", "usages"])).toBeNull();
+    expect(ipc.parentUsageLacks("error: usage:\n  agent-nexus files <action> --root DIR", ["files", "usages"])).toBeNull();
+  });
+
+  it("cannot tell, and says nothing, when the line is not a parent's list of subcommands", () => {
+    // A placeholder where the subcommand would be: the next word is a value, not a subcommand.
+    expect(ipc.parentUsageLacks("usage: agent-nexus browser link <account> <browser> <profile-directory>", ["browser", "link", "work"])).toBeNull();
+    expect(ipc.parentUsageLacks("usage: agent-switch protection …", ["protection", "default"])).toBeNull();
+    expect(ipc.parentUsageLacks("error: something else broke", ["clip", "marks", "get"])).toBeNull();
+    expect(ipc.parentUsageLacks("", ["clip", "marks", "get"])).toBeNull();
+    // Another command's usage line.
+    expect(ipc.parentUsageLacks(CLIP_BEFORE_MARKS, ["browser", "agent-seat", "show"])).toBeNull();
+    expect(ipc.parentUsageLacks(CLIP_BEFORE_MARKS, ["clip"])).toBeNull();
+  });
+});
+
+describe("a CLI that has the parent command but not the subcommand", () => {
+  it("clip marks: reading finds none, a save says once that this CLI cannot keep marks, then stops", async () => {
+    shell.answers = new Map(Object.entries(OLD));
+    shell.raws = new Map([
+      ["clip marks get 7", { code: 2, stdout: "", stderr: `${CLIP_BEFORE_MARKS}\n` }],
+      ["clip marks set 7", { code: 2, stdout: "", stderr: `${CLIP_BEFORE_MARKS}\n` }],
+    ]);
+    await expect(ipc.clipMarks(7)).rejects.toBeInstanceOf(ipc.CliLacksCommand);
+    expect(await loadClipMarks(7)).toBeNull();
+    expect(await ipc.saveClipMarks(7, { marks: [], crop: null })).toEqual({ ok: false, reason: "lacking", message: "" });
+    shell.calls = [];
+    const said: string[] = [];
+    const keep = keepClipMarks(7, (x) => said.push(x), 0);
+    keep.save({ marks: [], crop: null });
+    await keep.flush();
+    keep.save({ marks: [], crop: null });
+    await keep.flush();
+    expect(said).toEqual([t("clips.marks.refused", { why: t("clips.marks.lacking") })]);
+    expect(shell.calls.filter((c) => c[1] === "marks" && c[2] === "set")).toHaveLength(1);
+  });
+
+  it("clip marks with today's CLI refusing bad arguments: an ordinary failure", async () => {
+    shell.raws = new Map([["clip marks get 7", { code: 2, stdout: "", stderr: "usage: agent-nexus clip marks get|set|clear <ID|ALIAS> (set reads the marks as one JSON line from --stdin)\n" }]]);
+    const e = await ipc.clipMarks(7).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(Error);
+    expect(e).not.toBeInstanceOf(ipc.CliLacksCommand);
+  });
+
+  it("browser agent-seat: the agent's browser section draws nothing", async () => {
+    shell.raws = new Map([["browser agent-seat show work", { code: 1, stdout: "", stderr: `${BROWSER_BEFORE_AGENT_SEAT}\n` }]]);
+    await expect(ipc.agentSeatShow("claude", "work")).rejects.toBeInstanceOf(ipc.CliLacksCommand);
+    const { container } = inWindow(h(AgentSeatSection, { provider: "claude", name: "work", toast: vi.fn() }));
+    await waitFor(() => expect(shell.calls.filter((c) => c[1] === "agent-seat")).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(container.textContent).toBe("");
+    expect(view.queryAllByRole("button")).toEqual([]);
+    expect(alerts).toEqual([]);
+  });
+
+  it("protection default from the 2.12.0 CLI as it really answers: lacking, and the row says the default was not read", async () => {
+    shell.raws = new Map([["protection default", { code: 1, stdout: "", stderr: `${PROTECTION_2_12_0}\n` }]]);
+    await expect(ipc.getProtectionDefault()).rejects.toBeInstanceOf(ipc.CliLacksCommand);
+    inWindow(h(ProtectNewRow));
+    await asked("protection default");
+    await waitFor(() => expect(view.getByText(t("settings.protection.newNotRead"))).toBeTruthy());
+    expect(alerts).toEqual([]);
+  });
+});
+
+describe("saveClipMarks against a CLI that answers without reading stdin", () => {
+  const DOC = { marks: [], crop: null };
+  const lacking = { ok: false, reason: "lacking", message: "" };
+
+  it("the write fails after the CLI printed its whole usage text: lacking, not a failure", async () => {
+    shell.spawn = async (_args, io) => {
+      io.out(WHOLE_USAGE);
+      io.close(1);
+      throw new Error("Broken pipe (os error 32)");
+    };
+    expect(await ipc.saveClipMarks(7, DOC)).toEqual(lacking);
+  });
+
+  it("the write fails after the parent's usage line on stderr: lacking", async () => {
+    shell.spawn = async (_args, io) => {
+      io.err(`${CLIP_BEFORE_MARKS}\n`);
+      io.close(2);
+      throw new Error("Broken pipe (os error 32)");
+    };
+    expect(await ipc.saveClipMarks(7, DOC)).toEqual(lacking);
+  });
+
+  it("the write fails before the child closed, and its answer comes after: lacking", async () => {
+    shell.spawn = async (_args, io) => {
+      setTimeout(() => {
+        io.out(WHOLE_USAGE);
+        io.close(1);
+      }, 5);
+      throw new Error("Broken pipe (os error 32)");
+    };
+    expect(await ipc.saveClipMarks(7, DOC)).toEqual(lacking);
+  });
+
+  it("close arrives before the last chunk: the answer is still read", async () => {
+    shell.spawn = async (_args, io) => {
+      io.close(0);
+      setTimeout(() => io.out('{"ok":true,"bytes":12}\n'), 5);
+    };
+    expect(await ipc.saveClipMarks(7, DOC)).toEqual({ ok: true, bytes: 12 });
+  });
+
+  it("a warning on stderr before close does not end the wait for the answer on stdout", async () => {
+    shell.spawn = async (_args, io) => {
+      io.err("warning: clip store is large\n");
+      io.close(0);
+      setTimeout(() => io.out('{"ok":true,"bytes":12}\n'), 5);
+    };
+    expect(await ipc.saveClipMarks(7, DOC)).toEqual({ ok: true, bytes: 12 });
+  });
+
+  it("an answer arriving after close in two chunks is read whole", async () => {
+    shell.spawn = async (_args, io) => {
+      io.close(0);
+      setTimeout(() => io.out('{"ok":true,'), 5);
+      setTimeout(() => io.out('"bytes":12}\n'), 15);
+    };
+    expect(await ipc.saveClipMarks(7, DOC)).toEqual({ ok: true, bytes: 12 });
+  });
+
+  it("files usages on the CLI before it: lacking", async () => {
+    shell.raws = new Map([["files usages", { code: 1, stdout: "", stderr: `${FILES_BEFORE_USAGES}\n` }]]);
+    await expect(ipc.filesUsages("/r", "a.ts")).rejects.toBeInstanceOf(ipc.CliLacksCommand);
+  });
+
+  it("the whole usage text on stderr: lacking", async () => {
+    shell.spawn = async (_args, io) => {
+      io.err(WHOLE_USAGE);
+      io.close(1);
+    };
+    expect(await ipc.saveClipMarks(7, DOC)).toEqual(lacking);
+  });
+
+  it("a write that fails with no answer at all is a failure, said as such", async () => {
+    shell.spawn = async (_args, io) => {
+      io.close(1);
+      throw new Error("Broken pipe (os error 32)");
+    };
+    expect(await ipc.saveClipMarks(7, DOC)).toEqual({ ok: false, reason: "failed", message: "" });
+  });
+
+  it("keepClipMarks stops sending after a lacking answer whose write failed", async () => {
+    shell.spawn = async (_args, io) => {
+      io.out(WHOLE_USAGE);
+      io.close(1);
+      throw new Error("Broken pipe (os error 32)");
+    };
+    const said: string[] = [];
+    const keep = keepClipMarks(7, (x) => said.push(x), 0);
+    keep.save(DOC);
+    await keep.flush();
+    keep.save(DOC);
+    await keep.flush();
+    expect(said).toEqual([t("clips.marks.refused", { why: t("clips.marks.lacking") })]);
+    expect(shell.calls.filter((c) => c[1] === "marks" && c[2] === "set")).toHaveLength(1);
   });
 });
