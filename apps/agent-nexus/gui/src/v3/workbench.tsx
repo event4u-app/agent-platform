@@ -31,6 +31,8 @@ import { CommandMenu } from "./command-menu.js";
 import { emptyPrompt } from "./bang-commands.js";
 import { t, t as tr } from "../i18n/index.js";
 import { TrustChip, type SessionTrustView } from "./trust-chip.js";
+import { BarCheckouts } from "./checkout-sections.js";
+import type { Checkout } from "./checkouts.js";
 
 // ---------- tab strip ----------
 
@@ -328,6 +330,8 @@ export interface SessionPlace {
   changed?: number | null;
   ahead?: number;
   behind?: number;
+  /** The checkouts the session reaches, when several (road-to-projects-that-know-their-repositories 4.2); absent: one. */
+  checkouts?: Checkout[];
 }
 
 /**
@@ -396,7 +400,7 @@ export function StatusBar({ place, home, extra }: { place: SessionPlace; /** The
           </span>
         </button>
       )}
-      {place.branch && sep}
+      {(place.branch || place.checkouts) && sep}
       {place.branch && (
         <span className="inline-flex min-w-0 shrink-0 items-center gap-1.5" title={place.worktree ? `Branch ${place.branch} · in a worktree` : `Branch ${place.branch}`}>
           <GitBranch aria-hidden className="size-3.5 shrink-0" />
@@ -406,6 +410,7 @@ export function StatusBar({ place, home, extra }: { place: SessionPlace; /** The
           {!!place.behind && <span title={`${place.behind} behind upstream`}>↓{place.behind}</span>}
         </span>
       )}
+      <BarCheckouts checkouts={place.checkouts} />
       <span className="ml-auto flex shrink-0 items-center gap-2.5">
         {place.changed != null && place.changed > 0 && (
           <span className="shrink-0" title={`${place.changed} changed file${place.changed === 1 ? "" : "s"}`}>

@@ -18,6 +18,8 @@ import { Segmented } from "../ui/Segmented.js";
 import { Act, CheckBox, CountBadge, Tip } from "./kit.js";
 import { Window, REVIEW_LATER, type ChangedFile } from "./panels.js";
 import { moreFiles } from "./review.js";
+import { fileRef, type Checkout } from "./checkouts.js";
+import { t, tp } from "../i18n/index.js";
 
 /** One git stash: `stash@{n}`, its message, how old, how many files. */
 export interface StashEntry {
@@ -108,21 +110,7 @@ export function withoutPrText(w: { ahead: number; branch: string }): string {
   return `${w.ahead} commit${w.ahead === 1 ? "" : "s"} on ${w.branch} without a PR`;
 }
 
-export function ChangesWindow({
-  files,
-  more = 0,
-  source = { kind: "git" },
-  stashes = [],
-  shelves = [],
-  onReview,
-  onCommit,
-  onHide,
-  onRun,
-  reviewAvailable,
-  commitAvailable = true,
-  withoutPr,
-  onCreatePr,
-}: {
+export interface ChangesPaneProps {
   files: ChangedFile[];
   more?: number;
   source?: ChangesSource;
@@ -130,15 +118,64 @@ export function ChangesWindow({
   shelves?: ShelfEntry[];
   onReview: (file?: string) => void;
   onCommit: () => void;
-  onHide: () => void;
   onRun?: (op: ChangesOp) => void;
   reviewAvailable: boolean;
   commitAvailable?: boolean;
+  /** One checkout of a session that reaches several (road-to-projects-that-know-their-repositories 4.2): every
+   *  row and selection carries it, and its Stash says it is the repository's. Absent: the session's one checkout. */
+  checkout?: Checkout;
+}
+
+export function ChangesWindow({
+  onHide,
+  withoutPr,
+  onCreatePr,
+  ...pane
+}: ChangesPaneProps & {
+  onHide: () => void;
   /** Commits pushed without a PR: named on top, over every tab, with Create PR (owner, 2026-11-27). */
   withoutPr?: { ahead: number; branch: string } | null;
   onCreatePr?: () => void;
 }) {
+  const git = (pane.source ?? { kind: "git" }).kind === "git";
+  return (
+    <Window title="Changes" aside={git ? "git" : "local"} onHide={onHide}>
+      {withoutPr && onCreatePr && <WithoutPr withoutPr={withoutPr} onCreatePr={onCreatePr} />}
+      <ChangesPane {...pane} />
+    </Window>
+  );
+}
+
+/** "8 commits on dev/v3 without a PR", with Create PR: over every tab, and over every checkout's section. */
+export function WithoutPr({ withoutPr, onCreatePr }: { withoutPr: { ahead: number; branch: string }; onCreatePr: () => void }) {
+  return (
+    <div className="mx-2.5 mt-2.5 flex items-center gap-2 rounded-[10px] border border-ac-line bg-ac-bg px-3 py-2">
+      <GitPullRequest className="size-3.5 shrink-0 text-ac-muted" aria-hidden />
+      <span className="min-w-0 flex-1 text-xs leading-snug text-ac-soft">{withoutPrText(withoutPr)}</span>
+      <Act kind="accent" onClick={onCreatePr}>
+        Create PR…
+      </Act>
+    </div>
+  );
+}
+
+/** The Changes window's body: the tabs, the toolbar and the files of one checkout. */
+export function ChangesPane({
+  files,
+  more = 0,
+  source = { kind: "git" },
+  stashes = [],
+  shelves = [],
+  onReview,
+  onCommit,
+  onRun,
+  reviewAvailable,
+  commitAvailable = true,
+  checkout,
+}: ChangesPaneProps) {
   const git = source.kind === "git";
+  /** A row's id: its path, carrying the checkout when the session reaches several. */
+  const ref = (path: string) => (checkout ? fileRef(checkout.toplevel, path) : path);
   const [tab, setTab] = useState<Tab>("changes");
   const [asTree, setAsTree] = useState(true);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
@@ -147,7 +184,7 @@ export function ChangesWindow({
   const [ask, setAsk] = useState<null | { op: "rollback" | "shelve" | "stash" | "snapshot"; message: string }>(null);
   const [confirmDrop, setConfirmDrop] = useState<string | null>(null);
   const tree = useMemo(() => changeTree(files), [files]);
-  const checked = files.filter((f) => !unchecked.has(f.path)).map((f) => f.path);
+  const checked = files.filter((f) => !unchecked.has(ref(f.path))).map((f) => f.path);
   const added = files.reduce((n, f) => n + f.added, 0);
   const removed = files.reduce((n, f) => n + f.removed, 0);
   const run = (op: ChangesOp) => onRun?.(op);
@@ -157,16 +194,16 @@ export function ChangesWindow({
   const toggle = (paths: string[], on: boolean) =>
     setUnchecked((u) => {
       const n = new Set(u);
-      for (const p of paths) (on ? n.delete(p) : n.add(p));
+      for (const p of paths) (on ? n.delete(ref(p)) : n.add(ref(p)));
       return n;
     });
-  const allOn = (paths: string[]) => paths.length > 0 && paths.every((p) => !unchecked.has(p));
+  const allOn = (paths: string[]) => paths.length > 0 && paths.every((p) => !unchecked.has(ref(p)));
 
   const fileRow = (f: ChangedFile, depth: number, flat: boolean) => {
     const dir = flat && f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/") + 1) : "";
     return (
-      <div key={f.path} role="treeitem" aria-level={depth + 1} aria-selected={false} className="group mx-1 flex h-6 items-center gap-1.5 rounded-md pr-2 hover:bg-ac-raise" style={{ paddingLeft: 8 + depth * 14 + (asTree ? 14 : 0) }}>
-        <CheckBox size={14} checked={!unchecked.has(f.path)} onChange={() => toggle([f.path], unchecked.has(f.path))} label={`Include ${f.path}`} />
+      <div key={ref(f.path)} role="treeitem" aria-level={depth + 1} aria-selected={false} className="group mx-1 flex h-6 items-center gap-1.5 rounded-md pr-2 hover:bg-ac-raise" style={{ paddingLeft: 8 + depth * 14 + (asTree ? 14 : 0) }}>
+        <CheckBox size={14} checked={!unchecked.has(ref(f.path))} onChange={() => toggle([f.path], unchecked.has(ref(f.path)))} label={`Include ${f.path}`} />
         <StatusLetter s={f.status} />
         <button
           type="button"
@@ -186,17 +223,17 @@ export function ChangesWindow({
   };
 
   const dirRow = (d: DirNode, depth: number): ReactNode => {
-    const open = !closed.has(d.path);
+    const open = !closed.has(ref(d.path));
     const under = filesUnder(d);
     const on = allOn(under);
-    const some = !on && under.some((p) => !unchecked.has(p));
+    const some = !on && under.some((p) => !unchecked.has(ref(p)));
     return (
-      <div key={d.path} role="none">
+      <div key={ref(d.path)} role="none">
         <div role="treeitem" aria-level={depth + 1} aria-expanded={open} aria-selected={false} className="mx-1 flex h-6 items-center gap-1.5 rounded-md pr-2 hover:bg-ac-raise" style={{ paddingLeft: 8 + depth * 14 }}>
           <button
             type="button"
             aria-label={`${open ? "Collapse" : "Expand"} ${d.path}`}
-            onClick={() => setClosed((c) => { const n = new Set(c); open ? n.add(d.path) : n.delete(d.path); return n; })}
+            onClick={() => setClosed((c) => { const n = new Set(c); open ? n.add(ref(d.path)) : n.delete(ref(d.path)); return n; })}
             className="-ml-0.5 inline-flex size-3.5 shrink-0 items-center justify-center text-ac-muted"
           >
             {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
@@ -243,7 +280,7 @@ export function ChangesWindow({
       <Tool label="Expand all" why={asTree ? null : "only in the folder tree"} onClick={() => setClosed(new Set())}>
         <ChevronsUpDown />
       </Tool>
-      <Tool label="Collapse all" why={asTree ? null : "only in the folder tree"} onClick={() => setClosed(new Set(dirsUnder(tree)))}>
+      <Tool label="Collapse all" why={asTree ? null : "only in the folder tree"} onClick={() => setClosed(new Set(dirsUnder(tree).map(ref)))}>
         <ChevronsDownUp />
       </Tool>
     </div>
@@ -258,13 +295,13 @@ export function ChangesWindow({
   };
   const askBox = ask && (
     <form
-      aria-label={ask.op === "rollback" ? "Confirm roll back" : ask.op}
+      aria-label={ask.op === "rollback" ? t("changes.rollback.confirm") : ask.op}
       onSubmit={(e) => (e.preventDefault(), submit())}
       className="mx-2.5 mt-2 flex flex-col gap-2 rounded-md border border-ac-line2 bg-ac-raise p-2.5"
     >
       {ask.op === "rollback" ? (
         <p className="text-xs text-ac-soft">
-          {git ? `Roll back ${plural(checked.length, "file")} to HEAD? Their changes are lost; Shelve keeps a copy first.` : `Restore ${plural(checked.length, "file")} from the last snapshot? Their current content is lost.`}
+          {tp(git ? "changes.rollback.git" : "changes.rollback.local", checked.length)}
         </p>
       ) : (
         <label className="flex flex-col gap-1 text-[11px] text-ac-muted">
@@ -275,9 +312,9 @@ export function ChangesWindow({
       )}
       <div className="flex gap-2">
         <Act kind={ask.op === "rollback" ? "danger" : "accent"} onClick={submit}>
-          {ask.op === "rollback" ? (git ? "Roll back" : "Restore") : ask.op === "shelve" ? "Shelve" : ask.op === "stash" ? "Stash" : "Take snapshot"}
+          {ask.op === "rollback" ? t(git ? "changes.rollback.do" : "changes.rollback.restore") : ask.op === "shelve" ? "Shelve" : ask.op === "stash" ? "Stash" : "Take snapshot"}
         </Act>
-        <Act onClick={() => setAsk(null)}>Cancel</Act>
+        <Act onClick={() => setAsk(null)}>{t("common.cancel")}</Act>
       </div>
     </form>
   );
@@ -377,12 +414,13 @@ export function ChangesWindow({
 
   const stashTab = (
     <div className="py-1.5">
+      {checkout && <p className="px-3.5 pb-1.5 text-[11px] leading-relaxed text-ac-muted">{t("projects.checkout.stashNote", { name: checkout.name })}</p>}
       {stashes.length === 0 && <p className="px-3.5 py-1 text-xs text-ac-muted">No stashes.</p>}
       {stashes.map((s) => [
         entryRow(
           s.ref,
           s.message,
-          `${s.ref} · ${plural(s.files, "file")} · ${s.ago}${s.branch ? ` · on ${s.branch}` : ""}`,
+          `${s.ref} · ${plural(s.files, "file")} · ${s.ago}${s.branch ? ` · on ${s.branch}` : ""}${checkout ? ` · ${t("projects.checkout.stashRow", { name: checkout.name })}` : ""}`,
           <>
             <Act kind="accent" disabled={!!noRun} title={noRun ?? "Apply and keep the stash"} onClick={() => run({ op: "stash-apply", ref: s.ref })}>
               Apply
@@ -401,16 +439,7 @@ export function ChangesWindow({
   );
 
   return (
-    <Window title="Changes" aside={git ? "git" : "local"} onHide={onHide}>
-      {withoutPr && onCreatePr && (
-        <div className="mx-2.5 mt-2.5 flex items-center gap-2 rounded-[10px] border border-ac-line bg-ac-bg px-3 py-2">
-          <GitPullRequest className="size-3.5 shrink-0 text-ac-muted" aria-hidden />
-          <span className="min-w-0 flex-1 text-xs leading-snug text-ac-soft">{withoutPrText(withoutPr)}</span>
-          <Act kind="accent" onClick={onCreatePr}>
-            Create PR…
-          </Act>
-        </div>
-      )}
+    <>
       <div className="px-2.5 pb-1 pt-2.5">
         <Segmented<Tab>
           label="Changes view"
@@ -427,6 +456,6 @@ export function ChangesWindow({
         />
       </div>
       {tab === "changes" ? changesTab : tab === "shelf" ? shelfTab : stashTab}
-    </Window>
+    </>
   );
 }

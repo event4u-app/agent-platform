@@ -19,6 +19,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { readPending } from "../bridge/pending.js";
+import { canonical, pathKey } from "../git-facts.js";
 import { die, ROOT } from "../profiles.js";
 import { turnInFlight } from "../telemetry.js";
 import { readClaudeTranscript } from "../timeline/claude.js";
@@ -26,6 +27,7 @@ import { parseUnifiedDiff, type DiffHunk } from "../timeline/events.js";
 import { target, type Target } from "./bridge.js";
 import { byPath, MAX_CHANGED_FILES } from "./changes.js";
 import { sessionsWithGit } from "./pr.js";
+import { repoFlag, scopeOrRefuse } from "../repo-scope.js";
 
 export const SCOPES = ["uncommitted", "turn", "session", "worktree", "staged"] as const;
 export type Scope = (typeof SCOPES)[number];
@@ -278,6 +280,20 @@ function baseFor(cwd: string, t: Target, scope: Scope): { base: string | null; b
   return { base: mb.out.trim(), baseRef: main, note: null };
 }
 
+/**
+ * `p` (absolute, or relative to `top`) as a path inside the checkout `top`, `/`-separated; null when it lies
+ * outside. Both sides canonical (links followed, a deleted file by its folder), compared by path segment and
+ * without case on Windows, so a sibling folder sharing a prefix is not inside.
+ */
+export function insideCheckout(top: string, p: string, platform: NodeJS.Platform = process.platform): string | null {
+  const root = canonical(top);
+  const real = canonical(path.resolve(root, p));
+  const base = root.endsWith(path.sep) ? root : root + path.sep;
+  if (!pathKey(real, platform).startsWith(pathKey(base, platform))) return null;
+  const rel = real.slice(base.length);
+  return rel ? rel.split(platform === "win32" ? /[\\/]/ : path.sep).join("/") : null;
+}
+
 /** The review of one session in one scope. `maxLines` bounds the hunks sent (files past it keep their counts); `maxFiles` the files listed, in `changes` order; `only` reads just that file, for an action. */
 export function review(t: Target, scope: Scope, opts: { maxLines?: number; maxFiles?: number; only?: string } = {}): Review {
   const top = git(t.cwd, ["rev-parse", "--show-toplevel"]);
@@ -292,7 +308,9 @@ export function review(t: Target, scope: Scope, opts: { maxLines?: number; maxFi
       const lastTurn = events.map((e) => e.t).lastIndexOf("turn");
       for (const e of events.slice(Math.max(0, lastTurn))) {
         if (e.t !== "diff") continue;
-        const rel = path.isAbsolute(e.path) ? path.relative(cwd, e.path) : e.path;
+        // Only this checkout's edits (a session reaching several shows each in its own); relative to it.
+        const rel = insideCheckout(cwd, e.path);
+        if (rel === null) continue;
         merge(files, new Map([[rel, { status: "M" as const, hunks: e.hunks.map((h) => ({ ...h, layer: "turn" as const, hash: hunkHash(rel, h), header: `@@ -${h.oldStart} +${h.newStart} @@` })) }]]), "turn");
       }
     }
@@ -390,6 +408,11 @@ export function fingerprint(t: Target, scope: Scope): string {
 
 const undoDir = (key: string) => path.join(ROOT, "undo", crypto.createHash("sha256").update(key).digest("hex").slice(0, 32));
 
+/** A session's target, `repo` set when `--repo` named a checkout other than the one it works in (4.1). */
+export type DiffTarget = Target & { repo?: string };
+/** One undo slot per session and checkout: a discard in one checkout is never put back in another. */
+const slotKey = (t: DiffTarget) => (t.repo ? `${t.key}\0${t.repo}` : t.key);
+
 /** One hunk as a patch `git apply` takes. Pure. */
 export function hunkPatch(file: string, h: DiffHunk, newFile = false): string {
   const oldLen = h.lines.filter((l) => !l.startsWith("+")).length;
@@ -440,7 +463,7 @@ function runGit(cwd: string, args: string[], what: string): void {
 
 /** Stage, unstage or discard one hunk (`expect`, its hash) or the whole file. A whole-file action given the
  *  file's hash as shown (`fileHash`) is refused when the file changed since. */
-export function act(t: Target, action: Action, file: string, expect: string | null, fileHash?: string): { done: string; undo: boolean } {
+export function act(t: DiffTarget, action: Action, file: string, expect: string | null, fileHash?: string): { done: string; undo: boolean } {
   const cwd = git(t.cwd, ["rev-parse", "--show-toplevel"]).out.trim();
   if (!cwd) throw new ReviewRefused(`${t.key} does not work in a git repository`);
   preflight(t, cwd);
@@ -457,7 +480,7 @@ export function act(t: Target, action: Action, file: string, expect: string | nu
   const check = git(cwd, [...args.slice(0, -1), "--check", "-"], patch);
   if (!check.ok) throw new ReviewRefused(`git would not apply it: ${check.err.split("\n")[0]}`);
   if (action === "discard") {
-    const { dir, id } = undoSlot(t.key);
+    const { dir, id } = undoSlot(slotKey(t));
     fs.writeFileSync(path.join(dir, `${id}.patch`), patch, { mode: 0o600 });
     fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ kind: "patch", file }), { mode: 0o600 });
   }
@@ -467,7 +490,7 @@ export function act(t: Target, action: Action, file: string, expect: string | nu
 }
 
 /** A whole file through git's file commands, so what the file is (deleted, new, binary, a link) is kept. */
-function actFile(t: Target, cwd: string, action: Action, file: string, cur: ReviewFile | undefined): { done: string; undo: boolean } {
+function actFile(t: DiffTarget, cwd: string, action: Action, file: string, cur: ReviewFile | undefined): { done: string; undo: boolean } {
   const layer: Layer = action === "unstage" ? "staged" : "unstaged";
   if (!cur?.layers.includes(layer)) throw new ReviewRefused(`nothing ${layer} in ${file}`);
   if (action === "stage") {
@@ -481,7 +504,7 @@ function actFile(t: Target, cwd: string, action: Action, file: string, cur: Revi
     else runGit(cwd, ["rm", "--cached", "-q", "--", ...paths], `could not unstage ${file}`);
     return { done: `unstaged ${file}`, undo: false };
   }
-  const { dir, id } = undoSlot(t.key);
+  const { dir, id } = undoSlot(slotKey(t));
   const kept = keepCopy(cwd, file, dir, id);
   if (cur.status === "?") {
     // Discarding a new file deletes it.
@@ -501,8 +524,8 @@ function actFile(t: Target, cwd: string, action: Action, file: string, cur: Revi
 }
 
 /** Put the last discard back. */
-export function undo(t: Target): string {
-  const dir = undoDir(t.key);
+export function undo(t: DiffTarget): string {
+  const dir = undoDir(slotKey(t));
   const ids = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
   const id = ids.at(-1);
   if (!id) throw new ReviewRefused("nothing to undo");
@@ -570,16 +593,21 @@ function samePathKey(p: string): string {
 }
 
 export function cmdDiff(arg: string | undefined, action: string | undefined, flags: Record<string, string | boolean>): void {
-  if (!arg) die("usage: agent-nexus diff <session> [--scope uncommitted|turn|session|worktree|staged] [--json [--since FINGERPRINT]] · diff <session> stage|unstage|discard --file F [--hunk HASH | --file-hash HASH] · diff <session> undo · diff <session> commit --message M");
-  const t = target(arg);
+  const usage = "usage: agent-nexus diff <session> [--scope uncommitted|turn|session|worktree|staged] [--json [--since FINGERPRINT]] [--repo TOPLEVEL] · diff <session> stage|unstage|discard --file F [--hunk HASH | --file-hash HASH] · diff <session> undo · diff <session> commit --message M";
+  if (!arg) die(usage);
+  const found = target(arg);
   const json = !!flags.json;
+  // `--repo`: one of the checkouts the session reaches, refused before any git runs on anything else (4.1).
+  const reached = scopeOrRefuse(found, repoFlag(flags, usage), json);
+  if (!reached) return;
+  const t: DiffTarget = reached.folder ? { ...found, cwd: reached.folder, ...(reached.start ? {} : { repo: reached.folder }) } : found;
   const say = (o: Record<string, unknown>, text: string) => console.log(json ? JSON.stringify(o) : text);
   try {
     if (!action) {
       const scope = (typeof flags.scope === "string" ? flags.scope : "worktree") as Scope;
       if (!SCOPES.includes(scope)) die(`--scope is one of ${SCOPES.join(", ")}`);
       const shared = sharedWorktree(t, sessionsWithGit(20).map((x) => ({ key: x.key, toplevel: x.git?.toplevel ?? null, live: x.row.live })));
-      if (json) return void console.log(JSON.stringify(reviewJson(t, scope, { since: typeof flags.since === "string" ? flags.since : undefined, shared })));
+      if (json) return void console.log(JSON.stringify({ ...reviewJson(t, scope, { since: typeof flags.since === "string" ? flags.since : undefined, shared }), repositories: reached.repositories() }));
       const r = review(t, scope, { maxFiles: MAX_CHANGED_FILES });
       if (shared.length) console.log(`Also working here: ${shared.join(", ")} — stage and discard affect them too.`);
       if (r.baseRef) console.log(`Compared with ${r.baseRef}${r.base ? ` (${r.base.slice(0, 7)})` : ""}.`);
@@ -605,7 +633,9 @@ export function cmdDiff(arg: string | undefined, action: string | undefined, fla
   } catch (err) {
     if (!(err instanceof ReviewRefused)) throw err;
     if (json) {
-      console.log(JSON.stringify({ ok: false, error: err.message }));
+      // A read in a folder that is no repository still names the repositories it reaches (4.4).
+      const repositories = action ? [] : reached.repositories();
+      console.log(JSON.stringify({ ok: false, error: err.message, ...(repositories.length ? { repositories } : {}) }));
       process.exitCode = 2;
       return;
     }

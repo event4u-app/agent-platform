@@ -105,6 +105,18 @@ test("2.1: a field this build does not know inside the defaults survives a write
   assert.equal(other.startDefaults, undefined);
 });
 
+test("4.3: the advisor is a remembered name for Claude, round-trips through the file, and is refused for a tool without one", () => {
+  const w = world();
+  const a = setStartDefaults(w.p.id, { tool: "claude", model: "sonnet", advisor: "opus" }, { file: w.file });
+  assert.deepEqual(a.startDefaults?.tools, { claude: { model: "sonnet", advisor: "opus" } });
+  assert.deepEqual(readProjects(w.file).projects[0]!.startDefaults?.tools, { claude: { model: "sonnet", advisor: "opus" } });
+  assert.equal(code(() => setStartDefaults(w.p.id, { tool: "codex", advisor: "opus" }, { file: w.file })), "bad-value");
+  assert.equal(code(() => setStartDefaults(w.p.id, { tool: "claude", advisor: "--x y" }, { file: w.file })), "bad-value");
+  assert.equal(code(() => setStartDefaults(w.p.id, { advisor: "opus" }, { file: w.file })), "bad-value");
+  const kept = setStartDefaults(w.p.id, { tool: "claude", effort: "low" }, { file: w.file });
+  assert.deepEqual(kept.startDefaults?.tools?.claude, { model: "sonnet", advisor: "opus", effort: "low" });
+});
+
 test("2.1 CLI: project set-default with --revision, and project show --json carries startDefaults", { skip: built }, () => {
   const w = world();
   const run = (...a: string[]) => {

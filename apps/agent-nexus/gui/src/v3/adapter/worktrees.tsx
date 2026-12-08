@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import * as ipc from "../../ipc.js";
 import { t } from "../../i18n/index.js";
 import { WorktreesPage } from "../worktrees.js";
+import { useStoredProjects } from "./projects.js";
 
 export interface WorktreesSlotProps {
   open: (key: string) => void;
@@ -21,11 +22,14 @@ export interface WorktreesSlotProps {
   openIn?: typeof ipc.openSessionIn;
   /** The repositories of the project in the header's scope (projects J13); absent: every one. */
   only?: string[];
+  /** The stored projects the trees are listed under (4.5); absent: read from the CLI. */
+  readProjects?: typeof ipc.listProjects;
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message.split("\n")[0]! : String(e));
 
-export function WorktreesSlot({ open, openUrl, toast, confirm, read = ipc.listWorktrees, remove = ipc.removeWorktree, openIn = ipc.openSessionIn, only }: WorktreesSlotProps) {
+export function WorktreesSlot({ open, openUrl, toast, confirm, read = ipc.listWorktrees, remove = ipc.removeWorktree, openIn = ipc.openSessionIn, only, readProjects }: WorktreesSlotProps) {
+  const { projects } = useStoredProjects(readProjects);
   const [repos, setRepos] = useState<ipc.WorktreesJson | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(
@@ -42,6 +46,7 @@ export function WorktreesSlot({ open, openUrl, toast, confirm, read = ipc.listWo
     <WorktreesPage
       repos={repos && only ? repos.filter((r) => only.includes(r.repository)) : repos}
       error={error}
+      projects={projects}
       on={{
         openSession: open,
         openEditor: (key) => opened(openIn(key)),

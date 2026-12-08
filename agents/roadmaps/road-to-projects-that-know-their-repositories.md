@@ -154,6 +154,8 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
       whether a folder can be added mid-session.
       verify: a capability row per provider in the capability map
       (`NX: road-to-parts-that-say-what-they-can-do`).
+      blocked: needs real Claude, Codex and Antigravity sessions started with `--add-dir` (paid accounts,
+      the owner's machine); no test may start a real agent (AC8). Re-checked 2026-12-07.
 - [x] **0.3 Store audit.** Launch record: schema bump with a column migration vs a side table
       keyed by launch id (G18); old binaries reading a newer store (they refuse today,
       `store.ts:196-198`). `projects.json`: atomic replace, revision check, crash between
@@ -276,6 +278,8 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
       a cross-account `takeover` start a session with no launch record of its own, so they carry the checkout (which
       is the whole reach today) but not the project id and revision; that carry needs the window roadmap's 1.1
       (`conversationOf`), whose fixture this verify names and which does not exist yet.
+      blocked: `NX: road-to-a-window-that-keeps-its-conversation` 1.1 is still open (no `conversationOf` in
+      `NX:src`, re-checked 2026-12-07), and per-provider reach waits for 0.2.
 - [x] **2.4** The harness context takes the reached checkouts (J7): `NX:src/approvals.ts`
       passes them; `packages/harness` accepts a list of roots and keeps class C outside it.
       verify: AC6; mixed-effect fixture takes the strictest class.
@@ -353,21 +357,56 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
 
 ## Phase 4 — The session's Git knows its checkouts
 
-- [ ] **4.1** Git facts per reached checkout; `changes`, `diff`, `ship` answer with a
+- [x] **4.1** Git facts per reached checkout; `changes`, `diff`, `ship` answer with a
       `repositories` list (additive; one entry is today's answer) (G6).
       verify: old `--json` consumers' fixtures unchanged for a one-repository session.
-- [ ] **4.2** Bar Git button, flyout, details and Changes per checkout (J9); the same file name
+      done: `NX:src/checkouts.ts` (`sessionCheckouts`: the launch's reach, a plain folder scanned depth ≤ 3, ≤ 100
+      checkouts, no symlink followed, dependency and hidden folders skipped) and `NX:src/repo-scope.ts`; `changes`,
+      `diff`, `ship --json` carry `repositories: [{toplevel, name, start, branch, changed}]`, `--repo <toplevel>` acts on
+      one reached checkout and anything else is refused (`not-reached`) before git runs; `sessions --json` rows carry
+      `repositories` only with ≥ 2 checkouts or a parent folder (git read through the daemon's deferred memo); MCP
+      `ship_plan` drops entries outside `--scope`; Turn scope keeps only the chosen checkout's edits. Tests:
+      `NX:tests/checkouts.test.ts` (16), `changes.test.ts`, `diff-review.test.ts`, `ship.test.ts`, `ship-mcp.test.ts`
+      (one-repository answers deep-equal to the old shape plus one entry; refusals with nothing written).
+- [x] **4.2** Bar Git button, flyout, details and Changes per checkout (J9); the same file name
       in two repositories never collides (refs carry the checkout).
       verify: AC4's first half.
-- [ ] **4.3** Ship over several repositories (J11, J12).
+      done: the bar shows the start checkout's branch and "+N"; details, the Live flyout, Changes (own tabs, Shelf,
+      Stash — "belongs to the repository, not the tree") and Review get one section per checkout, every read and
+      action with `--repo`; Review's Create PR / Ship act on the chosen checkout; keys carry toplevel + path
+      (`NX:gui/src/v3/checkouts.ts`, `checkout-sections.tsx`, allowlist `--repo` on the changes/diff/ship shapes).
+      Tests: `NX:gui/src/v3/checkouts.test.tsx` (26, incl. one file name in two repositories; a one-checkout session
+      renders as before), `ship-set.test.tsx` (G4), `cli-allowlist.test.ts`.
+- [x] **4.3** Ship over several repositories (J11, J12).
       Waits for tree 3.4 (the push passes the harness), so the gate applies per repository.
       verify: AC4, AC5; fake runners only.
-- [ ] **4.4** A session started in a parent folder of several repositories gets a section per
+      done: `ship <session> --repos T1:T2… [--yes --expect-set H]` (`NX:src/commands/ship-set.ts`): every entry must be a
+      reached checkout (else nothing runs); one hash binds each repository's plan (branch, head, remote, ref, push URL,
+      PR repo, content, base, stages, effects), the order and the exact message and body; each repository runs through
+      `ship()` (its harness push gate) in the order shown; before each, the checkout is resolved again (a swapped link
+      is refused) and its plan compared value by value; a refusal stops the rest, nothing is rolled back; a set holding
+      a push that needs the owner is refused whole unless the owner runs it; later PRs link the earlier ones. The window's
+      set sheet (`NX:gui/src/v3/adapter/ShipSetSheet.tsx`): ticks, editable order, effect details before the owner's
+      acknowledgement, one confirmation naming the count, bound to what it showed when it opened (AC5), outcome per
+      repository. Tests: `NX:tests/ship-set.test.ts` (17: not-reached refused with no git run, stale hash, order in the
+      hash, AC4 A shipped / B's hook rewrote / C not attempted and a rerun repeats nothing outward, owner refusal, F1
+      link swap, F11 unborn HEAD), `NX:gui/src/v3/adapter/ship-set.test.tsx` (22, incl. AC4 and AC5).
+- [x] **4.4** A session started in a parent folder of several repositories gets a section per
       repository it reaches instead of `null` (G6).
       verify: fixture with two repositories under one folder.
-- [ ] **4.5** Tree sets (J8); handoff, continue and resume open the same set; the Worktrees page
+      done: the reach root that is no repository is scanned (4.1); `changes`/`diff`/`ship --json` and `sessions --json`
+      list both repositories, the window shows a section each and "N repositories" in the bar. Tests: the parent-folder
+      cases in `NX:tests/checkouts.test.ts`, `changes.test.ts`, `diff-review.test.ts`, `NX:gui/src/v3/checkouts.test.tsx`.
+- [x] **4.5** Tree sets (J8); handoff, continue and resume open the same set; the Worktrees page
       lists by project.
       verify: a failure in the second repository keeps the first tree and names the missing one.
+      done: `NX:src/tree-set.ts` (`newTreeSet`: one name and branch, each tree from its own base, a failure keeps what
+      was made and is named in `missing`); `run` and `host start` make a set when the start's reach has more than one
+      checkout and record the trees as the reach (one checkout: today's single tree); resume / continue keep the
+      reach; Worktrees groups by stored project and lists a reached second repository's trees. Each tree is removed by
+      `worktrees remove`. No start reaches two checkouts yet (per-provider reach waits for 0.2 / 2.3), so the set path
+      is covered by tests only. Tests: `NX:tests/tree-set.test.ts` (6; the keep-on-failure test seen red with made trees
+      removed), `launch-reach.test.ts`, `worktrees.test.ts`, `NX:gui/src/v3/worktrees.test.tsx`.
 
 ## Phase 5 — agent-config reads the same project
 
@@ -380,6 +419,7 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
       checkout to the main checkout before matching; `_is_valid_sibling` already accepts a worktree (`existsSync`
       on `.git`), and its comment (`AC:src/scripts/_lib/linked_projects.ts:21`) and
       `AC:docs/guides/cross-repo-linked-projects.md` should say "a `.git` entry". Open: an AC maintainer read.
+      blocked: the change lands in agent-config's own repository (`AC:` is writer-frozen here until cutover 6.2).
 
 ## Acceptance criteria
 

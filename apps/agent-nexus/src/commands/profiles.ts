@@ -60,7 +60,7 @@ import { serviceInstall, serviceTarget } from "../service.js";
 import { fileURLToPath } from "node:url";
 import { removeLaunchersFor, renameLaunchersFor } from "../launchers.js";
 import { newSessionArgs, recordManagedSession, tmuxAvailable, tmuxSessionName } from "../tmux.js";
-import { checkTreeName, choiceArgs, freshStart, gitToplevel, madeLine, newWorktree, placeStart, type StartChoice, type TreeBase } from "../start-choice.js";
+import { checkTreeName, choiceArgs, freshStart, gitToplevel, placeStart, type StartChoice, type TreeBase } from "../start-choice.js";
 import { sessionsSharing, sharedLine } from "./worktree-default.js";
 import { commandPlan, terminalName } from "../terminals.js";
 import { openSettingsFile, readOpenSettings, realEnv } from "../open-in.js";
@@ -68,6 +68,7 @@ import { routedStart } from "./routing.js";
 import { runLaunch, transcriptOf } from "./launches.js";
 import { REACH_ENV } from "../launches.js";
 import { resolveStart, startReach } from "../project-resolve.js";
+import { startTrees, treeReach, type StartTrees } from "../tree-set.js";
 import { readProjects, ProjectError, type Project } from "../projects.js";
 import {
   CLAUDE_HOME,
@@ -680,7 +681,7 @@ export function cmdRun(
   const extra = passthrough;
   try {
     // The tool's own flags come first: whatever follows `--` can still override them.
-    passthrough = [...choiceArgs(providerId, { ...(own.model !== undefined ? { model: own.model } : {}), ...(own.effort !== undefined ? { effort: own.effort } : {}) }), ...passthrough];
+    passthrough = [...choiceArgs(providerId, { ...(own.model !== undefined ? { model: own.model } : {}), ...(own.effort !== undefined ? { effort: own.effort } : {}), ...(own.advisor !== undefined ? { advisor: own.advisor } : {}) }), ...passthrough];
   } catch (e) {
     die((e as Error).message);
   }
@@ -718,7 +719,7 @@ export function cmdRun(
     }
     const line = [
       selfCommand(),
-      ...["run", n, "--provider", providerId, ...(inProject ? ["--project", inProject.id] : []), "--cwd", process.cwd(), ...(own.model !== undefined ? ["--model", own.model] : []), ...(own.effort !== undefined ? ["--effort", own.effort] : []), ...(tree ? ["--worktree"] : placed.why === "not-git" ? [] : ["--no-worktree"]), ...(tree && own.base ? ["--base", own.base] : []), ...(tree && own.treeName !== undefined ? ["--name", own.treeName] : []), ...(wantTmux ? ["--tmux"] : []), ...(forced ? ["--force"] : []), ...(extra.length ? ["--", ...extra] : [])].map(shellQuote),
+      ...["run", n, "--provider", providerId, ...(inProject ? ["--project", inProject.id] : []), "--cwd", process.cwd(), ...(own.model !== undefined ? ["--model", own.model] : []), ...(own.effort !== undefined ? ["--effort", own.effort] : []), ...(own.advisor !== undefined ? ["--advisor", own.advisor] : []), ...(tree ? ["--worktree"] : placed.why === "not-git" ? [] : ["--no-worktree"]), ...(tree && own.base ? ["--base", own.base] : []), ...(tree && own.treeName !== undefined ? ["--name", own.treeName] : []), ...(wantTmux ? ["--tmux"] : []), ...(forced ? ["--force"] : []), ...(extra.length ? ["--", ...extra] : [])].map(shellQuote),
     ].join(" ");
     const c = commandPlan(readOpenSettings(openSettingsFile(ROOT)).terminal, process.cwd(), line, realEnv);
     if (!c || spawnSync(c.plan.program, c.plan.args, { stdio: "ignore" }).status !== 0) die(`no terminal could be opened; run this in yours:\n  ${line}`);
@@ -726,18 +727,21 @@ export function cmdRun(
     return;
   }
 
+  // J8: a start that reaches several checkouts gets a tree in each (one name), the start tree first.
+  const reachBefore = startReach({ project: inProject }, process.cwd());
+  let trees: StartTrees | null = null;
   try {
     if (tree) {
-      const made = newWorktree(process.cwd(), providerId, { ...(own.base ? { base: own.base } : {}), ...(own.treeName !== undefined ? { name: own.treeName } : {}) });
-      console.error(madeLine(made));
-      process.chdir(made.cwd);
+      trees = startTrees(process.cwd(), providerId, { ...(own.base ? { base: own.base } : {}), ...(own.treeName !== undefined ? { name: own.treeName } : {}) }, reachBefore?.reach);
+      for (const l of trees.lines) console.error(l);
+      process.chdir(trees.start.cwd);
     }
   } catch (e) {
     die((e as Error).message);
   }
 
   // An interactive Claude start is recorded (and gets its id from here); anything else runs untouched.
-  const reach = startReach({ project: inProject }, process.cwd());
+  const reach = trees ? treeReach(reachBefore, trees) : startReach({ project: inProject }, process.cwd());
   const rec = providerId === "claude" ? runLaunch(n, passthrough, process.env, reach ?? undefined) : { args: passthrough, writer: null };
   passthrough = rec.args;
   if (wantTmux) {

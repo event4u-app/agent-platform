@@ -71,7 +71,7 @@ checkout, else the folder (J2). Nothing has to be set up.
   "tool": "codex",
   "where": "hosted",
   "tools": {
-    "claude": { "model": "opus", "effort": "high", "account": "work", "tree": true },
+    "claude": { "model": "opus", "effort": "high", "advisor": "opus", "account": "work", "tree": true },
     "codex": { "model": "gpt-5", "tree": false }
   }
 }
@@ -82,7 +82,7 @@ checkout, else the folder (J2). Nothing has to be set up.
 | `repo` | A member's `path`: the repository the dialog preselects. `run` and `host start` still land in the main member unless `--repo` names another (J4). Removing that member drops it; re-linking moves it. |
 | `tool` | `claude`, `codex` or `antigravity`: the tool the dialog preselects. |
 | `where` | `terminal` or `hosted`. |
-| `tools.<tool>` | That tool's remembered choice: `model`, `effort` (the thinking level), `account` (an account name), `tree` (`true`: a worktree of its own; `false`: in the folder; absent: the repository's worktree-default). |
+| `tools.<tool>` | That tool's remembered choice: `model`, `effort` (the thinking level), `advisor` (the advisor model, a name; only a tool whose capability record has `advisor`, today Claude, takes one, and `set-default` refuses it for another; absent: no advisor, the start is as before), `account` (an account name), `tree` (`true`: a worktree of its own; `false`: in the folder; absent: the repository's worktree-default). |
 
 Every field is optional. Only names and switches are stored: no prompt text, no
 credential (each value passes the secret guard and a narrow character rule). A
@@ -90,8 +90,8 @@ key this build does not know, at any depth, is kept as it was. An older binary
 keeps the whole object as an unknown key.
 
 Written by `agent-nexus project set-default <project> --revision N [--repo R]
-[--tool T [--model M] [--effort E] [--account A] [--tree on|off]] [--where
-terminal|hosted] [--clear] --json`. A choice (`--model`, `--effort`,
+[--tool T [--model M] [--effort E] [--advisor A] [--account A] [--tree on|off]] [--where
+terminal|hosted] [--clear] --json`. A choice (`--model`, `--effort`, `--advisor`,
 `--account`, `--tree`) needs `--tool` and is merged into that tool's entry;
 naming `--tool` also makes it the default tool. `--clear` alone removes
 `startDefaults`; `--clear --tool T` removes that tool's entry (the default tool

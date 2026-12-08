@@ -9,7 +9,7 @@ import { createElement } from "react";
 import { t, tp } from "../../i18n/index.js";
 import { ProjectCliError, type ProjectDefaultChoice, type ProposalReceipt, type SwarmJson } from "../../ipc.js";
 import type { SwarmStart } from "../swarm.js";
-import { compactArgs, sessionArgs, ShipRefusedError, type ChangesOpArgs, type CleanupJson, type PrConfirmJson, type PrPlanJson, type ShipConfirmJson, type ShipNext, type ShipPlanJson, type StartChoice, type SwitchRequestRow } from "../../ipc.js";
+import { compactArgs, sessionArgs, ShipRefusedError, type ChangesOpArgs, type CleanupJson, type PrConfirmJson, type PrPlanJson, type ShipConfirmJson, type ShipNext, type ShipPlanJson, type ShipSetAnswerJson, type ShipSetPlanJson, type StartChoice, type SwitchRequestRow } from "../../ipc.js";
 import { requestKind, requestsForMoves } from "../../vm/switch-requests.js";
 import type { Overlay, TerminalRun, Toast } from "../../vm/store.js";
 import type { ProviderId } from "../../transforms.js";
@@ -27,6 +27,8 @@ import type { AsEvent } from "../timeline.js";
 import type { TKey } from "../../i18n/index.js";
 import { signInQueue } from "../../sign-in-queue.js";
 import { projectErrorText } from "../project-errors.js";
+import { checkoutKey, checkoutsOf } from "../checkouts.js";
+import { shipSetSession } from "./ShipSetSheet.js";
 /** The CLI calls the dispatcher makes (a subset of `ipc.ts`, injectable for tests). */
 export interface DispatchIpc {
   focusSessionTerminal(key: string): Promise<void>;
@@ -75,13 +77,17 @@ export interface DispatchIpc {
   /** Pushes what was confirmed and creates the PR (refused when it changed since); the PR's URL. */
   prCreate(key: string, confirmed: PrConfirmJson): Promise<string>;
   /** What Ship would commit, push and open, and where each stage stands; absent: there is no Ship. */
-  shipPlan?(key: string): Promise<ShipPlanJson>;
+  shipPlan?(key: string, repo?: string): Promise<ShipPlanJson>;
   /** Ships what was confirmed (refused when it changed since): the stages it ran and the PR's URL. */
-  ship?(key: string, confirmed: ShipConfirmJson): Promise<{ ran: string[]; url: string | null }>;
+  ship?(key: string, confirmed: ShipConfirmJson, repo?: string): Promise<{ ran: string[]; url: string | null }>;
+  /** One bound plan per checkout, in the order given (projects 4.3); absent: a several-checkout session ships one checkout at a time. */
+  shipSetPlan?(key: string, toplevels: string[], opts?: { message?: string }): Promise<ShipSetPlanJson>;
+  /** Ships the set bound to `expectSet`, one repository after another; per repository what happened. */
+  shipSet?(key: string, toplevels: string[], expectSet: string, opts?: { message?: string }): Promise<ShipSetAnswerJson>;
   /** A session's latest events: Ship's Suggest reads the agent's answer here. */
   sessionTimeline?(key: string, at?: { limit?: number }): Promise<{ events: AsEvent[] }>;
   /** The Changes window's Rollback, Shelve, Stash, Snapshot and their undo. */
-  changesOp(key: string, op: ChangesOpArgs): Promise<void>;
+  changesOp(key: string, op: ChangesOpArgs, repo?: string): Promise<void>;
   engineRestart(): Promise<void>;
   renameSession(key: string, name: string): Promise<void>;
   openSessionIn(key: string, target?: string): Promise<void>;
@@ -208,6 +214,7 @@ async function setDefault(plan: NewSessionPlan, revision: number, deps: Dispatch
     tool: plan.tool,
     ...(choice.model ? { model: choice.model } : {}),
     ...(choice.effort ? { effort: choice.effort } : {}),
+    ...(choice.advisor ? { advisor: choice.advisor } : {}),
     ...(plan.account ? { account: plan.account } : {}),
     tree: plan.worktree,
     where: plan.where,
@@ -357,13 +364,18 @@ function shipSuggest(key: string, deps: DispatchDeps): ShipSuggest {
 }
 /** One sheet with the plan and one confirmation (ADR-012 decision 7); the button says what it does as git
  *  stands. An open PR opens. A refusal that brings a new plan (a commit hook changed files) shows it again. */
-async function shipSession(key: string, deps: DispatchDeps, again?: { plan: ShipPlanJson; message: string }): Promise<void> {
+async function shipSession(key: string, deps: DispatchDeps, again?: { plan: ShipPlanJson; message: string }, repo?: string): Promise<void> {
   const { shipPlan, ship } = deps.ipc;
+  // A session reaching several checkouts, or a folder holding repositories, ships them as one set (projects 4.3, J11);
+  // one checkout's Review (`repo`) ships that checkout alone.
+  const checkouts = again || repo ? null : checkoutsOf(deps.rows().get(key) ?? {});
+  if (checkouts && (checkouts.length >= 2 || !checkouts.some((c) => c.start)) && deps.ipc.shipSetPlan && deps.ipc.shipSet)
+    return shipSetSession(key, checkouts, deps, (url) => void openSessionLink(key, url, deps));
   if (!shipPlan || !ship) return;
   let plan = again?.plan;
   if (!plan) {
     try {
-      plan = await shipPlan(key);
+      plan = repo ? await shipPlan(key, repo) : await shipPlan(key);
     } catch (e) {
       return deps.toast({ tone: "alert", text: t("ship.failed", { reason: e instanceof Error ? e.message : String(e) }) });
     }
@@ -386,7 +398,7 @@ async function shipSession(key: string, deps: DispatchDeps, again?: { plan: Ship
       // The base and the stages the sheet showed are bound too: a PR that closed or a moved base refuses.
       const stages = (["commit", "push", "pr"] as const).filter((s) => shipTodo(p.stages[s])).join(",");
       const confirmed: ShipConfirmJson = { branch: p.branch!, head: p.head!, remote: p.remote, ref: p.ref!, pushUrl: p.pushUrl!, repo: p.repo!, content: p.content, base: p.base!, stages, message: state.message, title: state.title.trim() || p.title, body: state.body, effects: p.effects };
-      void ship(key, confirmed).then(
+      void (repo ? ship(key, confirmed, repo) : ship(key, confirmed)).then(
         (r) => {
           deps.toast({ tone: "ok", text: r.ran.length ? t("ship.done", { what: r.url ?? r.ran.join(", ") }) : t("ship.doneNothing") });
           if (r.url && /^https:\/\//.test(r.url)) void openSessionLink(key, r.url, deps);
@@ -396,7 +408,7 @@ async function shipSession(key: string, deps: DispatchDeps, again?: { plan: Ship
           deps.refresh();
           if (e instanceof ShipRefusedError && e.plan) {
             deps.toast({ tone: "info", text: t("ship.again") });
-            return void shipSession(key, deps, { plan: e.plan, message: state.message });
+            return void shipSession(key, deps, { plan: e.plan, message: state.message }, repo);
           }
           deps.toast({ tone: "alert", text: t("ship.failed", { reason: e instanceof Error ? e.message : String(e) }) });
         },
@@ -716,18 +728,21 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
     case "blocker":
       return blocker(a.key, deps);
     case "create-pr":
-      return createPr(a.key, deps);
+      // `pr create` cannot name a checkout; one checkout's Create PR goes through that checkout's Ship (push and PR).
+      return a.repo ? shipSession(a.key, deps, undefined, a.repo) : createPr(a.key, deps);
     case "ship":
-      return shipSession(a.key, deps);
+      return shipSession(a.key, deps, undefined, a.repo);
     case "open-pr": {
       const url = prUrl(deps.rows().get(a.key));
       return url ? openSessionLink(a.key, url, deps) : undefined;
     }
     case "changes": {
-      const { type: _t, key, ...op } = a;
-      if (op.op === "refresh") return deps.refreshChanges?.(key);
+      // `repo`: one checkout's section of a session that reaches several (4.2); its list is the one read again.
+      const { type: _t, key, repo, ...op } = a;
+      const listKey = repo ? checkoutKey(key, repo) : key;
+      if (op.op === "refresh") return deps.refreshChanges?.(listKey);
       const label = { rollback: "Rollback", shelve: "Shelve", stash: "Stash", snapshot: "Snapshot", "stash-apply": "Apply stash", "stash-pop": "Pop stash", "stash-drop": "Drop stash", unshelve: "Unshelve", "shelf-drop": "Delete from the Shelf" }[op.op];
-      return run(deps, label, deps.ipc.changesOp(key, op).finally(() => deps.refreshChanges?.(key)));
+      return run(deps, label, (repo ? deps.ipc.changesOp(key, op, repo) : deps.ipc.changesOp(key, op)).finally(() => deps.refreshChanges?.(listKey)));
     }
     case "review":
     case "commit":

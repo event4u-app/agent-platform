@@ -43,6 +43,7 @@ import { resolveBinary } from "./providers.js";
 import { TREE_BRANCH_PREFIX, TREES_DIR } from "./start-choice.js";
 import { githubRepo, prsForHead, type Cache as PrCache } from "./pr-facts.js";
 import type { SessionGitRow } from "./commands/pr.js";
+import { canonical } from "./git-facts.js";
 
 export type TreeMaker = "nexus" | "nexus-earlier" | "claude" | "agent-config" | "other";
 export const TREE_MAKERS: readonly TreeMaker[] = ["nexus", "nexus-earlier", "claude", "agent-config", "other"];
@@ -389,4 +390,8 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
   }
   deps.record?.({ path: native, branch: row.branch, action: "worktree removed", reason: "clean and merged, asked in Agent Nexus", ok: true });
   return { ...at, removed: true };
+}
+/** Rows with each tree's path as the system spells it: git prints `C:/…` on Windows, sessions and checkouts are canonical. */
+export function nativeTreeRows(rows: readonly TreeRow[]): TreeRow[] {
+  return rows.map((r) => ({ ...r, path: canonical(r.path) }));
 }

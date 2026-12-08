@@ -10,6 +10,7 @@ import * as path from "node:path";
 
 import { die, ROOT } from "../profiles.js";
 import { sessionsWithGit } from "./pr.js";
+import { repoFlag, scopeOrRefuse, type SessionWhere } from "../repo-scope.js";
 import { baseOf, dropEntry, findEntry, inside, listShelf, listStashes, localChanges, restoreEntry, rollbackGit, rollbackLocal, shelve, snapshot, stashOp } from "./shelf.js";
 
 export interface ChangedFile {
@@ -109,16 +110,19 @@ export function changesIn(toplevel: string): ChangedFile[] | null {
 const OPS = ["rollback", "shelve", "unshelve", "shelf-drop", "snapshot", "stash", "stash-apply", "stash-pop", "stash-drop"] as const;
 type Op = (typeof OPS)[number];
 const USAGE =
-  "usage: agent-nexus changes <session> [--json] · changes <session> rollback|shelve|stash [--text MSG] <file>… · changes <session> snapshot [--text MSG] · changes <session> unshelve|shelf-drop <id> · changes <session> stash-apply|stash-pop|stash-drop <stash@{n}>";
+  "usage: agent-nexus changes <session> [--json] [--repo TOPLEVEL] · changes <session> rollback|shelve|stash [--text MSG] <file>… · changes <session> snapshot [--text MSG] · changes <session> unshelve|shelf-drop <id> · changes <session> stash-apply|stash-pop|stash-drop <stash@{n}>";
 
-/** The session's folder: its git toplevel, or — without git — the folder it runs in. */
-function folderOf(session: string): { key: string; root: string; git: boolean } {
+/** The session's folder: its git toplevel, or — without git — the folder it runs in; and where it works, for its reach. */
+function folderOf(session: string): { key: string; root: string; git: boolean; where: SessionWhere } {
   const id = session.split("/").pop()!;
   const row = sessionsWithGit(50).find((r) => r.key === session || r.row.sessionId === id);
   if (!row) die(`no recent Claude or Codex session ${session}`);
-  if (row.git) return { key: row.key, root: row.git.toplevel, git: true };
-  if (!row.row.cwd) die(`${row.key} has no known folder`);
-  return { key: row.key, root: row.row.cwd, git: false };
+  const [provider, account] = row.key.split("/");
+  const cwd = row.git?.cwd ?? row.row.cwd;
+  if (!cwd) die(`${row.key} has no known folder`);
+  const where = { provider, account, sessionId: row.row.sessionId, cwd };
+  if (row.git) return { key: row.key, root: row.git.toplevel, git: true, where };
+  return { key: row.key, root: cwd, git: false, where };
 }
 
 /**
@@ -129,7 +133,11 @@ function folderOf(session: string): { key: string; root: string; git: boolean } 
 export function cmdChanges(args: readonly string[], flags: Record<string, string | boolean>): void {
   const [session, op, ...rest] = args;
   if (!session) die(USAGE);
-  const f = folderOf(session);
+  const found = folderOf(session);
+  // `--repo`: one of the checkouts the session reaches, refused before any git runs on anything else (4.1).
+  const scope = scopeOrRefuse(found.where, repoFlag(flags, USAGE), !!flags.json);
+  if (!scope) return;
+  const f = scope.folder ? { ...found, root: scope.folder, git: true } : found;
   const shelfRoot = path.join(ROOT, "shelf");
   if (op) {
     if (!(OPS as readonly string[]).includes(op)) die(USAGE);
@@ -145,7 +153,7 @@ export function cmdChanges(args: readonly string[], flags: Record<string, string
   const shelves = shelf.map((e) => ({ id: e.id, message: e.message, created: e.created, kind: e.kind, full: !!e.full, files: e.files.length }));
   if (f.git) {
     const { files, more } = changeInventory(f.root) ?? { files: [], more: 0 };
-    if (flags.json) return void console.log(JSON.stringify({ key: f.key, worktree: f.root, source: { kind: "git" }, files, more, shelves, stashes: listStashes(f.root) }, null, 2));
+    if (flags.json) return void console.log(JSON.stringify({ key: f.key, worktree: f.root, source: { kind: "git" }, files, more, shelves, stashes: listStashes(f.root), repositories: scope.repositories() }, null, 2));
     if (files.length === 0) console.log(`No changes in ${f.root}.`);
     for (const x of files) console.log(`${x.status} ${x.path}  +${x.added} -${x.removed}`);
     if (more) console.log(`${more} more ${more === 1 ? "file" : "files"} not listed.`);
@@ -155,7 +163,7 @@ export function cmdChanges(args: readonly string[], flags: Record<string, string
   const all = localChanges(shelfRoot, f.root);
   const files = (all ?? []).slice(0, MAX_CHANGED_FILES);
   const more = (all?.length ?? 0) - files.length;
-  if (flags.json) return void console.log(JSON.stringify({ key: f.key, worktree: f.root, source: { kind: "local", snapshot: base ? base.created : null }, files, more, shelves, stashes: [] }, null, 2));
+  if (flags.json) return void console.log(JSON.stringify({ key: f.key, worktree: f.root, source: { kind: "local", snapshot: base ? base.created : null }, files, more, shelves, stashes: [], repositories: scope.repositories() }, null, 2));
   if (!base) return void console.log(`${f.root} is not a git repository and has no snapshot yet: agent-nexus changes ${f.key} snapshot`);
   if (files.length === 0) console.log(`No changes in ${f.root} since the snapshot.`);
   for (const x of files) console.log(`${x.status} ${x.path}  +${x.added} -${x.removed}`);

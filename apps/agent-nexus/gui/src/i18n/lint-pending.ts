@@ -13,7 +13,7 @@ export const PENDING: Readonly<Record<string, number>> = {
   "v3/board/BoardPage.tsx": 18,
   "v3/board/CouncilBoard.tsx": 57,
   "v3/board/WorkflowBoard.tsx": 8,
-  "v3/changes.tsx": 79,
+  "v3/changes.tsx": 71,
   "v3/chat.tsx": 38,
   "v3/chatview.tsx": 5,
   "v3/composer.tsx": 16,

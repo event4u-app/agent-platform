@@ -89,3 +89,22 @@ describe("the Changes window", () => {
     expect((screen.getByRole("button", { name: /^Shelve/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe("Rollback in German (proj4 G14)", () => {
+  it("asks, warns and offers its buttons in German", async () => {
+    const { setLangForTests } = await import("../i18n/index.js");
+    setLangForTests("de");
+    try {
+      const onRun = vi.fn();
+      render(<ChangesWindow files={files} onRun={onRun} onReview={() => {}} onCommit={() => {}} onHide={() => {}} reviewAvailable commitAvailable stashes={[]} shelves={[]} />);
+      fireEvent.click(screen.getByRole("button", { name: /^Roll back 4 files/ }));
+      const form = screen.getByRole("form", { name: "Zurückrollen bestätigen" });
+      expect(form.textContent).toContain("4 Dateien auf HEAD zurückrollen? Ihre Änderungen gehen verloren; Zurücklegen behält vorher eine Kopie.");
+      expect(within(form).getByRole("button", { name: "Abbrechen" })).toBeTruthy();
+      fireEvent.click(within(form).getByRole("button", { name: "Zurückrollen" }));
+      expect(onRun).toHaveBeenLastCalledWith({ op: "rollback", files: files.map((f) => f.path) });
+    } finally {
+      setLangForTests("en");
+    }
+  });
+});

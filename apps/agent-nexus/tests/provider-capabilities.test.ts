@@ -23,13 +23,13 @@ test("the record's keys are the 5.1 questions, in one place (snapshot)", () => {
   assert.deepEqual([...PROVIDER_CAPABILITY_KEYS], [
     "usage", "liveSessions", "chat", "switchLive", "move", "takeover", "models", "signIn", "browserChoice",
     "terminalFocus", "preview", "trashUndo", "freeReset", "agentConfig", "remoteControl", "promptCache",
-    "hostWaits", "deliberation", "plainStart",
+    "hostWaits", "deliberation", "plainStart", "advisor",
   ]);
 });
 
 test("each provider's record (snapshot): what it can do is true, everything else false", () => {
   assert.deepEqual(on(PROVIDER_CAPABILITIES.claude), [
-    "agentConfig", "browserChoice", "chat", "deliberation", "freeReset", "hostWaits", "liveSessions", "models", "move",
+    "advisor", "agentConfig", "browserChoice", "chat", "deliberation", "freeReset", "hostWaits", "liveSessions", "models", "move",
     "plainStart", "preview", "promptCache", "remoteControl", "signIn", "switchLive", "takeover", "terminalFocus", "usage",
   ]);
   assert.deepEqual(on(PROVIDER_CAPABILITIES.codex), ["chat", "models", "move", "plainStart", "signIn", "takeover", "trashUndo", "usage"]);
