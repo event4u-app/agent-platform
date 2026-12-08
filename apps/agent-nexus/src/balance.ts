@@ -24,8 +24,8 @@ const UNKNOWN_WINDOW_H = 30 * 24;
 export const LEVEL_TOLERANCE = 0.05;
 
 /** An account with less than this left in any window is kept for its own use
- *  while another account has room. Measured on the pick ledger, see roadmap
- *  road-to-a-balance-rule-measured-on-its-ledger. */
+ *  while another account has room: a start sent that close to a limit tends to
+ *  hit it. Re-measure with scripts/measure-pick-replay.mjs before changing it. */
 export const RESERVE_PCT = 10;
 
 export type Weighed =
