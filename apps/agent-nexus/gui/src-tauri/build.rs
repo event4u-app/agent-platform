@@ -39,6 +39,7 @@ const COMMANDS: &[&str] = &[
     "voice_mute",
     "voice_stop",
     "voice_state",
+    "crowd_start",
 ];
 
 fn main() {

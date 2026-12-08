@@ -173,6 +173,8 @@ export function ASProvider({
   overlayRef.current = overlay;
   const terminalBusy = useRef(false);
 
+  const toastTimers = useRef(new Set<number>());
+  useEffect(() => () => toastTimers.current.forEach((h) => window.clearTimeout(h)), []);
   const dismissToast = useCallback((id: number) => setToasts((ts) => ts.filter((t) => t.id !== id)), []);
   const toast = useCallback(
     (t: Omit<Toast, "id">) => {
@@ -180,7 +182,11 @@ export function ASProvider({
       if (t.tone === "alert" || t.tone === "warn") recordDebug({ kind: "error", what: `toast ${t.tone}`, ok: false, error: t.text });
       const id = ++toastSeq.current;
       setToasts((ts) => [...ts.slice(-(MAX_TOASTS - 1)), { ...t, id }]);
-      window.setTimeout(() => dismissToast(id), TOAST_MS);
+      const h = window.setTimeout(() => {
+        toastTimers.current.delete(h);
+        dismissToast(id);
+      }, TOAST_MS);
+      toastTimers.current.add(h);
     },
     [dismissToast],
   );

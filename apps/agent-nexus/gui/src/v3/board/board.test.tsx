@@ -424,3 +424,45 @@ describe("splitTabs", () => {
     expect(splitTabs(tabs, null).finished).toHaveLength(3);
   });
 });
+
+describe("the board in German", () => {
+  it("every frame around a board state is German: reading, read error, empty", async () => {
+    const { setLangForTests } = await import("../../i18n/index.js");
+    setLangForTests("de");
+    try {
+      render(<BoardPage sessionKey="k" title="t" live read={() => new Promise(() => undefined)} />);
+      expect(screen.getByText("Es wird gelesen, was diese Sitzung orchestriert…")).toBeTruthy();
+      cleanup();
+      render(<BoardPage sessionKey="k" title="t" live read={async () => Promise.reject(new Error("boom"))} />);
+      expect(await screen.findByText("Das Board konnte nicht gelesen werden: boom")).toBeTruthy();
+      cleanup();
+      render(<BoardPage sessionKey="k" title="Meine" live read={async () => orch({ workflows: [], brackets: [], councils: [] })} onSession={() => undefined} />);
+      expect(await screen.findByText(/Diese Sitzung führt keinen Workflow/)).toBeTruthy();
+      expect(screen.getByRole("tablist").getAttribute("aria-label")).toBe("Board von Meine");
+    } finally {
+      setLangForTests("en");
+    }
+  });
+  it("the finished-runs sheet shows its times in German: soon-ago and `vor 2h`", async () => {
+    const { setLangForTests } = await import("../../i18n/index.js");
+    const iso = (agoMs: number) => new Date(Date.now() - agoMs).toISOString();
+    const data = orch({ live: false, workflows: [run({ status: "completed", startedAt: iso(2 * 3_600_000) })], brackets: [], councils: [council({ updatedAt: iso(5_000) })] });
+    const sheet = async () => {
+      render(<BoardPage sessionKey="k" title="t" live={false} read={async () => data} onSession={() => undefined} />);
+      fireEvent.click(await screen.findByRole("button", { name: /\b1\b/, expanded: false }));
+      return within(await screen.findByRole("dialog", { name: /Finished runs|Beendete Läufe/ }));
+    };
+    setLangForTests("de");
+    try {
+      const d = await sheet();
+      const text = d.getAllByRole("button").map((b) => b.textContent).join("|");
+      expect(text).toMatch(/vor 2h/);
+      expect(text).not.toMatch(/\bago\b|\bnow\b/);
+    } finally {
+      cleanup();
+      setLangForTests("en");
+    }
+    const e = await sheet();
+    expect(e.getAllByRole("button").map((b) => b.textContent).join("|")).toMatch(/2h ago/);
+  });
+});

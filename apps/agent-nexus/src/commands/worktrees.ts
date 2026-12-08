@@ -10,8 +10,7 @@ import { spawnSync } from "node:child_process";
 import { appendActivity } from "../activity.js";
 import { sessionCheckouts } from "../checkouts.js";
 import { gitFacts } from "../git-facts.js";
-import { findLaunch } from "../launches.js";
-import { launchFile } from "./launches.js";
+import { carriedLaunch, defaultCarryDeps, type CarryDeps } from "../launch-carry.js";
 import { die, ROOT } from "../profiles.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache, type PullRequest } from "../pr-facts.js";
 import { sessionsWithGit, type SessionGitRow } from "./pr.js";
@@ -26,14 +25,13 @@ export interface RepoTrees {
   worktrees: (TreeJson & { pr: { number: number; url: string; lifecycle: string; ci: string } | null })[];
 }
 
-/** A session's reach from its launch record (`provider/account/sessionId`); none without one. */
-export function launchReachOf(key: string): readonly string[] {
-  const [provider, account, ...id] = key.split("/");
-  return (provider && account && id.length ? findLaunch(launchFile(), provider, account, id.join("/")) : null)?.reach ?? [];
+/** A session's reach from its launch record or the one it continues (`provider/account/sessionId`); none without one. `deps` keeps one list call's reads. */
+export function launchReachOf(key: string, deps: CarryDeps = defaultCarryDeps()): readonly string[] {
+  return carriedLaunch(key, deps)?.record.reach ?? [];
 }
 
 /** The trees of every repository a recent session works in or reaches through its launch, grouped by the main checkout. */
-export function listTrees(rows: readonly SessionGitRow[] = sessionsWithGit(), ac: AcRunner | null = agentConfig, reachOf: (key: string) => readonly string[] = launchReachOf): RepoTrees[] {
+export function listTrees(rows: readonly SessionGitRow[] = sessionsWithGit(), ac: AcRunner | null = agentConfig, reachOf: (key: string) => readonly string[] = ((deps) => (key: string) => launchReachOf(key, deps))(defaultCarryDeps())): RepoTrees[] {
   const byRepo = new Map<string, SessionGitRow[]>();
   const remotes = new Map<string, string>();
   for (const r of rows) {

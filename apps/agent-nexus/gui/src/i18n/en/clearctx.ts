@@ -87,6 +87,7 @@ export const clearctx = {
   // Pin button on a message
   "clearctx.pin.add": "Pin to carry over",
   "clearctx.pin.remove": "Unpin",
+  "clearctx.waiting": "Clear waits for your next message",
   // The global setting (5.2)
   "clearctx.setting.label": "Clear context on its own when the cache is cold and context is high",
   "clearctx.setting.detail":

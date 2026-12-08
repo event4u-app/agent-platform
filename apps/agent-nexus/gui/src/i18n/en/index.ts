@@ -31,6 +31,7 @@ import { crowd } from "./crowd.js";
 import { review } from "./review.js";
 import { resume } from "./resume.js";
 import { palette } from "./palette.js";
+import { actions } from "./actions.js";
 
 export const en = {
   ...common,
@@ -65,4 +66,5 @@ export const en = {
   ...review,
   ...resume,
   ...palette,
+  ...actions,
 } as const;

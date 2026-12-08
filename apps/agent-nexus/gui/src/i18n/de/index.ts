@@ -31,6 +31,7 @@ import { crowd } from "./crowd.js";
 import { review } from "./review.js";
 import { resume } from "./resume.js";
 import { palette } from "./palette.js";
+import { actions } from "./actions.js";
 
 /** All German namespaces, merged; typed so a missing or extra key fails tsc. */
 export const de: { readonly [K in keyof typeof en]: string } = {
@@ -66,4 +67,5 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   ...review,
   ...resume,
   ...palette,
+  ...actions,
 };

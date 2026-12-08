@@ -37,6 +37,7 @@ jobs:
       agent-config: ${{ steps.affected.outputs.agent-config }}
       full-platforms: ${{ steps.affected.outputs.full-platforms }}
       tests: ${{ steps.tests.outputs.tests }}
+      voice: ${{ steps.voice.outputs.voice }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -74,6 +75,24 @@ jobs:
             pull_request) node scripts/select-tests.mjs --base "$PR_BASE" --head HEAD ;;
             *) node scripts/select-tests.mjs --all ;;
           esac
+      # The voice crate's rows (module-ci.yml) run when its folder, the workflow
+      # files or the toolchain / cargo config change; a push to main, the nightly
+      # run and a manual run say true as well (the rows still need the nexus job,
+      # which the nightly run always selects). Anything unreadable runs them.
+      - id: voice
+        name: Voice crate affected
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          voice=true
+          if [ "$EVENT" = pull_request ]; then
+            if files="$(git diff --name-only "$PR_BASE" HEAD)"; then
+              if ! printf '%s\n' "$files" | grep -Eq '^(apps/agent-nexus/voice/|\.github/workflows/(ci|module-ci)\.yml$|\.github/actions/|\.node-version$|(^|/)\.cargo/|(^|/)rust-toolchain(\.toml)?$)'; then voice=false; fi
+            fi
+          fi
+          echo "voice=$voice" >> "$GITHUB_OUTPUT"
+          echo "voice crate rows: $voice"
 
   platform:
     name: platform scripts (${{ matrix.os }}${{ matrix.node && format(' · node {0}', matrix.node) || '' }})
@@ -136,6 +155,7 @@ jobs:
       tests: ${{ toJSON(fromJSON(needs.changes.outputs.tests)['agent-nexus'].node) }}
       gui-tests: ${{ toJSON(fromJSON(needs.changes.outputs.tests)['agent-nexus'].gui) }}
       relay: true
+      voice: ${{ needs.changes.outputs.voice == 'true' }}
       design-tokens: true
 
   # agent-config's required checks (config-ci.yml); its other workflows

@@ -125,6 +125,8 @@ export interface CrowdPageProps {
   /** Crowd runs are turned off: nothing is asked or started. */
   off: boolean;
   error?: string | null;
+  /** A short, non-error note (the native dialog was not confirmed, so the card stays asked). */
+  note?: string | null;
   /** The CLI has no `crowd` (older-cli.ts). */
   lacking?: boolean;
   nowMs: number;
@@ -166,7 +168,7 @@ function RunRow({ r, card, nowMs, onAnswer, onStop }: { r: CrowdRunJson; card?: 
   );
 }
 
-export function CrowdPage({ runs, cards, off, error, lacking = false, nowMs, onAnswer, onStop, onOff, onOn }: CrowdPageProps) {
+export function CrowdPage({ runs, cards, off, error, note = null, lacking = false, nowMs, onAnswer, onStop, onOff, onOn }: CrowdPageProps) {
   const unfinished = (runs ?? []).filter((r) => crowdActive(r.state));
   const cardOf = (id: string) => cards.find((c) => c.id === id);
   return (
@@ -185,6 +187,11 @@ export function CrowdPage({ runs, cards, off, error, lacking = false, nowMs, onA
       {error && (
         <p role="alert" className="mb-3 rounded-[10px] border border-ac-alert bg-ac-alert-tint px-3 py-2 text-[12px] text-ac-alert-text">
           {t("crowd.page.loadError", { error })}
+        </p>
+      )}
+      {note && (
+        <p role="status" className="mb-3 rounded-[10px] border border-ac-line bg-ac-panel px-3 py-2 text-[12px] text-ac-text">
+          {note}
         </p>
       )}
       {off && !lacking && (
