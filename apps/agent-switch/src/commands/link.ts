@@ -7,7 +7,7 @@
 import { liveSessions } from "../api.js";
 import { profileFromConfigDir } from "../hooks.js";
 import { createMcpHandler, serveStdio } from "../link/mcp.js";
-import { decideSwitch, describeRequest, readLimits, requestSwitch } from "../link/ops.js";
+import { claimSwitch, decideSwitch, describeRequest, finishSwitch, readLimits, requestSwitch } from "../link/ops.js";
 import type { MoveHow, Raiser } from "../link/requests.js";
 import { requestStore } from "../link/store.js";
 import { forSession, requestSummary, requestView } from "../link/summary.js";
@@ -39,7 +39,9 @@ const USAGE =
   "       agent-switch switch show <id> [--json]\n" +
   "       agent-switch switch request (--account provider/name | --session provider/account/id) [--by ac] [--json]\n" +
   "       agent-switch switch decide <id> approve [--to provider/name] [--how after-turn|now|handoff] [--by <who>] [--executed <what>] [--json]\n" +
-  "       agent-switch switch decide <id> decline|snooze [--by <who>] [--json]";
+  "       agent-switch switch decide <id> approve [--to provider/name] [--how after-turn|now|handoff] --claim [--by <who>] [--json]\n" +
+  "       agent-switch switch decide <id> decline|snooze [--by <who>] [--json]\n" +
+  "       agent-switch switch finish <id> --ok|--failed [--by <who>] [--detail <text>] [--json]";
 
 const HOWS: readonly MoveHow[] = ["after-turn", "now", "handoff"];
 const ACTIVE = new Set(["open", "approved", "executing"]);
@@ -78,11 +80,30 @@ export function cmdSwitch(sub: string | undefined, positional: string[], flags: 
       if (how !== undefined && !HOWS.includes(how as MoveHow)) die(`--how is one of ${HOWS.join(", ")}`);
       const executed = flags.executed === undefined ? undefined : typeof flags.executed === "string" ? flags.executed : "";
       if (executed !== undefined && decision !== "approve") die("--executed records an approval the caller already carried out");
+      if (flags.claim) {
+        // The caller takes the move itself; it closes it with `switch finish`.
+        if (decision !== "approve") die("--claim takes an approved move for the caller; it goes with approve only");
+        if (executed !== undefined) die("--claim and --executed do not go together: claim first, then `switch finish`");
+        const { request, applied } = claimSwitch(store, { id, target: str("to"), how: how as MoveHow | undefined, by: str("by") ?? "as-cli" });
+        const text = applied
+          ? `Claimed: ${describeRequest(request)} — finish it with \`agent-switch switch finish ${request.id} --ok|--failed\``
+          : `Not changed — the request is already ${request.state}${request.decision ? ` (by ${request.decision.by})` : ""}: ${describeRequest(request)}`;
+        return out(flags, { applied, request }, text);
+      }
       const { request, applied } = decideSwitch(store, { id, decision, target: str("to"), how: how as MoveHow | undefined, by: str("by") ?? "as-cli", executed });
       const text = applied
         ? `Decided: ${describeRequest(request)}`
         : `Not changed — the request is already ${request.state}${request.decision ? ` (by ${request.decision.by})` : ""}: ${describeRequest(request)}`;
       return out(flags, { applied, request }, text);
+    }
+    if (sub === "finish") {
+      const id = positional[0] ?? die(USAGE);
+      if (!!flags.ok === !!flags.failed) die("say how the move ended: --ok or --failed");
+      const detail = typeof flags.detail === "string" ? flags.detail : "";
+      // Only the tool that claimed the move reports it — same default caller as
+      // `decide --claim`; the app passes `--by as-gui` to both.
+      const request = finishSwitch(store, { id, ok: !!flags.ok, detail: detail || (flags.ok ? "moved" : "the move failed"), by: str("by") ?? "as-cli" });
+      return out(flags, { request }, `Finished: ${describeRequest(request)}`);
     }
   } catch (e) {
     die((e as Error).message);
@@ -159,6 +180,7 @@ export async function cmdMcpServe(): Promise<void> {
       store: requestStore,
       request: requestSwitch,
       decide: decideSwitch,
+      accounts: (await import("../link/accounts-live.js")).liveAccountsDeps(),
     }),
   );
 }

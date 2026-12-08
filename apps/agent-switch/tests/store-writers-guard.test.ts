@@ -170,6 +170,7 @@ test("switch-requests: a decision's words with a credential are refused; the exe
     assert.throws(() => s.decide(request.id, { kind: "approve", target: "claude/home", how: "now", by: "as-gui" }, `moved ${p.text}`), (e) =>
       assertRefused(e, p, "switch-requests"),
     );
+    assert.throws(() => s.claimDecided(request.id, { kind: "approve", target: "claude/home", how: "now", by: p.text }), (e) => assertRefused(e, p, "switch-requests"));
     assert.equal(s.get(request.id)!.state, "open", "a refused decision writes nothing");
     s.decide(request.id, { kind: "approve", target: "claude/home", how: "now", by: "as-gui" });
     assert.ok(s.claim(request.id));

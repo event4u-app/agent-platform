@@ -17,4 +17,10 @@ export type {
   PoolProposal,
   PoolRow,
   ProviderId,
+  SwitchRequestRow,
+  ToolingEntry,
+  ToolingId,
+  ToolingIdentity,
+  UsageHistoryProfile,
+  UsageHistorySample,
 } from "./shapes.ts";

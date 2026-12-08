@@ -432,12 +432,17 @@ now), the other did not, so R17 stands.
       importer changed; both GUI bundles are byte-identical before and after;
       changing `ActivityEntry.ok` failed `tsc` in both GUIs. Tests:
       `packages/protocol/test/shapes.test.mjs`, `tests/protocol-vendor.test.mjs`.
-      Open: seven more identical shapes (`Tooling*`, `UsageHistory*`,
-      `SwitchRequestRow`, `SelfUpdateResult` — the last waits for 3.2);
-      `AutoSwitch*` needs `ProfileLabel`, which is derived from a runtime const.
-      Open question: the capability keys have one consumer (Switch has no
-      engine, T18), so moving them contradicts this step's first sentence;
-      they stay in Nexus until the owner says which half wins.
+      progress (2026-12-07, second slice): `ToolingId`, `ToolingIdentity`,
+      `ToolingEntry`, `UsageHistorySample`, `UsageHistoryProfile` and
+      `SwitchRequestRow` (byte-identical in both `ipc.ts`) moved the same way,
+      23 shapes now; renaming `ToolingEntry.hint` failed `tsc` in both GUIs
+      (`src/vm/build.test.ts`). Same tests.
+      Open: `SelfUpdateResult` waits for 3.2; `AutoSwitch*` needs `ProfileLabel`,
+      which is derived from a runtime const.
+      Capability keys stay in Nexus: they have one consumer (Switch has no
+      engine, T18), so moving them contradicts this step's first sentence
+      ("only the shapes both products use"); they move when a second consumer
+      imports them, or when the owner says the verify line's half wins.
 - [ ] **6.3 `packages/accounts`** (was `packages/core`; renamed by the owner's OQ-S3
       answer of 2026-12-05, `road-to-one-session-behind-every-door.md`) per R5,
       module by module in the order of 6.1.
