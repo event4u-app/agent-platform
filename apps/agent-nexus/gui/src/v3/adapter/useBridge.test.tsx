@@ -132,6 +132,30 @@ describe("a clear announces its successor (road-to-a-window-that-keeps-its-conve
     expect(api!.session?.key).toBe("claude/w/s2");
   });
 
+  it("a clear that waits for the first message is pending until the successor's session, a failure or the end (3.6)", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "session", key: "claude/w/s1", model: "m", commands: [] });
+    expect(api!.clearWaiting).toBeFalsy();
+    f.emit({ bridge: "clear-waiting" });
+    await flush();
+    expect(api!.clearWaiting).toBe(true);
+    f.emit({ bridge: "session", key: "claude/w/s2", model: "m", mode: "default", commands: [], clearedFrom: "claude/w/s1" });
+    await flush();
+    expect(api!.clearWaiting).toBe(false);
+    f.emit({ bridge: "clear-waiting" });
+    await flush();
+    f.emit({ bridge: "clear-failed", message: "nope" });
+    await flush();
+    expect(api!.clearWaiting).toBe(false);
+    f.emit({ bridge: "clear-waiting" });
+    await flush();
+    f.emit({ bridge: "exit", code: 0 });
+    await flush();
+    expect(api!.clearWaiting).toBe(false);
+  });
+
   it("bridgeLine reads clearedFrom and a well-formed carry; a malformed carry is dropped", () => {
     const b = bridgeLine(JSON.stringify({ bridge: "session", key: "k2", clearedFrom: "k1", carry: { kind: "note", pins: 1 } })).bridge!;
     expect(b.clearedFrom).toBe("k1");

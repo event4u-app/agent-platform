@@ -13,6 +13,7 @@ import { Composer, type ImageOpen } from "./composer.js";
 import { fold } from "./timeline.js";
 import { openWorkOf, runSlash, usePins, usePublishChat, type ChatHandle } from "./clear-context.js";
 import type { BridgeActions, BridgeState } from "./adapter/useBridge.js";
+import { ClearWaitingNote } from "./clear-waiting.js";
 import { DropOverlay, useFileDrop, type Dropped } from "./file-drop.js";
 import { ImageEditor } from "./image-editor/ImageEditor.js";
 import { dataUrl } from "./image-editor/image-source.js";
@@ -160,6 +161,8 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
       <p role={b.notice.error ? "alert" : "status"} className={cn("shrink-0 border-b border-ac-line px-4 py-1.5 text-xs", b.notice.error ? "bg-ac-alert-tint text-ac-alert-text" : "bg-ac-raise text-ac-muted")}>
         {b.notice.text}
       </p>
+    ) : b.clearWaiting ? (
+      <ClearWaitingNote waiting />
     ) : b.status === "starting" ? (
       <p role="status" className="shrink-0 border-b border-ac-line bg-ac-raise px-4 py-1.5 text-xs text-ac-muted">
         Connecting…
