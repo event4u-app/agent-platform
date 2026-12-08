@@ -18,8 +18,9 @@ import {
 } from "../src/agent-seat-session.js";
 
 const tmp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-entry-")));
-const SESSION_DIR = path.join(os.tmpdir(), "asw-entry-fixed", "host", "browser", "s1");
-const ACCOUNT_DIR = path.join(os.tmpdir(), "asw-entry-fixed", "claude", "work");
+// The entry is built for the platform it is given (darwin/linux here), so its fixed paths are POSIX on every host.
+const SESSION_DIR = path.posix.join("/tmp", "asw-entry-fixed", "host", "browser", "s1");
+const ACCOUNT_DIR = path.posix.join("/tmp", "asw-entry-fixed", "claude", "work");
 const seat = { browser: "chrome", path: "agent-browser" as const, createdBy: "chrome", origins: [{ origin: "https://example.com", mode: "read" as const }], evaluate: false as const, openedByUser: null };
 
 test("the table: every tool is pinned, unverified, and cites the file its flags were read from", () => {
@@ -50,7 +51,7 @@ for (const t of BROWSER_TOOLS) {
     assert.equal(e.pin, t.pin);
     assert.equal(e.command, "npx");
     assert.ok(e.args.includes(`${t.pkg}@${t.pin}`), "the version is pinned in the command");
-    assert.ok(e.args.includes(path.join(SESSION_DIR, "browser")), "the data folder is the session's own");
+    assert.ok(e.args.includes(path.posix.join(SESSION_DIR, "browser")), "the data folder is the session's own");
     const joined = e.args.join(" ");
     assert.ok(!joined.includes("agent-browser"), "never the agent seat's folder on the public leg");
     assert.ok(!joined.includes(ACCOUNT_DIR), "never the account folder");
