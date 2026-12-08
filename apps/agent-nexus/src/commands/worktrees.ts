@@ -8,6 +8,10 @@
 import { spawnSync } from "node:child_process";
 
 import { appendActivity } from "../activity.js";
+import { sessionCheckouts } from "../checkouts.js";
+import { gitFacts } from "../git-facts.js";
+import { findLaunch } from "../launches.js";
+import { launchFile } from "./launches.js";
 import { die, ROOT } from "../profiles.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache, type PullRequest } from "../pr-facts.js";
 import { sessionsWithGit, type SessionGitRow } from "./pr.js";
@@ -22,19 +26,40 @@ export interface RepoTrees {
   worktrees: (TreeJson & { pr: { number: number; url: string; lifecycle: string; ci: string } | null })[];
 }
 
-/** The trees of every repository a recent session works in, grouped by the main checkout. */
-export function listTrees(rows: readonly SessionGitRow[] = sessionsWithGit(), ac: AcRunner | null = agentConfig): RepoTrees[] {
+/** A session's reach from its launch record (`provider/account/sessionId`); none without one. */
+export function launchReachOf(key: string): readonly string[] {
+  const [provider, account, ...id] = key.split("/");
+  return (provider && account && id.length ? findLaunch(launchFile(), provider, account, id.join("/")) : null)?.reach ?? [];
+}
+
+/** The trees of every repository a recent session works in or reaches through its launch, grouped by the main checkout. */
+export function listTrees(rows: readonly SessionGitRow[] = sessionsWithGit(), ac: AcRunner | null = agentConfig, reachOf: (key: string) => readonly string[] = launchReachOf): RepoTrees[] {
   const byRepo = new Map<string, SessionGitRow[]>();
+  const remotes = new Map<string, string>();
   for (const r of rows) {
     if (!r.git) continue;
     const key = r.git.repoRoot || r.git.toplevel;
     byRepo.set(key, [...(byRepo.get(key) ?? []), r]);
   }
+  // Each further checkout the session's launch reaches (road-to-projects-that-know-their-repositories 2.3): its repository too, without the session on its trees.
+  for (const r of rows) {
+    if (!r.git) continue;
+    const reach = reachOf(r.key);
+    if (!reach.length) continue;
+    for (const c of sessionCheckouts({ cwd: r.git.toplevel, reach })) {
+      if (c.start) continue;
+      const f = gitFacts(c.toplevel);
+      if (!f) continue;
+      const key = f.repoRoot || f.toplevel;
+      if (!byRepo.has(key)) byRepo.set(key, []);
+      if (f.remote && !remotes.has(key)) remotes.set(key, f.remote);
+    }
+  }
   const cache = readPrCache(prCacheFile(ROOT));
   return [...byRepo.entries()].map(([main, sessions]) => {
     const out = spawnSync("git", ["-C", main, "worktree", "list", "--porcelain"], { encoding: "utf8", timeout: 5000 }).stdout ?? "";
     const verdicts = acVerdicts(main, ac);
-    const repo = githubRepo(sessions.find((s) => s.git?.remote)?.git?.remote ?? null);
+    const repo = githubRepo(sessions.find((s) => s.git?.remote)?.git?.remote ?? remotes.get(main) ?? null);
     const pr = (head: string | null): PullRequest | undefined => (repo ? prsForHead(cache, repo, head)[0] : undefined);
     return {
       repository: main,
