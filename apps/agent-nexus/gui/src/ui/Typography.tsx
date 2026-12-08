@@ -11,7 +11,7 @@ export function Kbd({ children, className }: { children: ReactNode; className?: 
   return (
     <kbd
       className={cn(
-        "rounded border border-ac-line2 bg-ac-raise px-1.5 py-px font-ac-mono text-[10px] leading-4 text-ac-muted",
+        "rounded border border-ac-line2 bg-ac-raise px-1.5 py-px font-ac-mono text-[11px] leading-4 text-ac-muted",
         className,
       )}
     >

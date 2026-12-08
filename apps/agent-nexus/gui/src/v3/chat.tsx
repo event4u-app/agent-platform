@@ -109,7 +109,7 @@ export function SubagentRow({ row, worktree }: { row: Extract<ChatRow, { k: "sub
           {worktree}
         </span>
       )}
-      <span className="ml-auto shrink-0 text-[10.5px] text-ac-faint">subagent · from transcript</span>
+      <span className="ml-auto shrink-0 text-[11px] text-ac-faint">subagent · from transcript</span>
     </div>
   );
 }
@@ -384,7 +384,7 @@ export function EarlierTurns({ prompts, load }: { prompts: number; load: () => P
   return (
     <div className="flex h-7 shrink-0 items-center gap-2 border-b border-ac-line px-3 text-[11px] text-ac-muted">
       <span>{state === "failed" ? "The earlier turns could not be read." : "The conversation starts earlier."}</span>
-      <button type="button" disabled={state === "loading"} onClick={go} className="inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-ac-text hover:bg-ac-raise disabled:opacity-50 [&_svg]:size-3.5">
+      <button type="button" disabled={state === "loading"} onClick={go} className="inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-ac-text hover:bg-ac-raise disabled:opacity-70 [&_svg]:size-3.5">
         <ChevronUp />
         {state === "loading" ? "Reading…" : earlierLabel(prompts)}
       </button>
@@ -423,7 +423,7 @@ export function CopyConversation({ rows, full }: { rows: readonly ChatRow[]; ful
       title={done ? "Copied as Markdown" : full ? "Copy the whole conversation as Markdown — the earlier turns are read first" : "Copy the whole conversation as Markdown"}
       disabled={!rows.length}
       onClick={() => void copyRows(rows, full).then(() => setDone(true), () => {})}
-      className="inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-[11px] text-ac-muted hover:bg-ac-raise hover:text-ac-text disabled:opacity-50 [&_svg]:size-3.5"
+      className="inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-[11px] text-ac-muted hover:bg-ac-raise hover:text-ac-text disabled:opacity-70 [&_svg]:size-3.5"
     >
       {done ? <Check /> : <ClipboardCopy />}
       {label}
@@ -497,7 +497,7 @@ export function PromptStrip({ recent, first, loadFirst, latest = true, numbers }
         <MessageSquare className={cn("size-4 shrink-0", latest ? "text-ac-info-text" : "text-ac-muted")} aria-hidden />
         <div className="min-w-0 flex-1">
           {/* Says which message it is (owner, 2026-11-29): the last one you sent, or one further up as the view is scrolled. */}
-          <span data-prompt-label="" className="block text-[10px] leading-3 text-ac-faint">
+          <span data-prompt-label="" className="block text-[11px] leading-3 text-ac-faint">
             {latest ? "Your last message" : "Your earlier message"}
             {no && ` (#${no[no.length - 1]})`}
           </span>
@@ -519,7 +519,7 @@ export function PromptStrip({ recent, first, loadFirst, latest = true, numbers }
             return (
               <Fragment key={m.k}>
                 {skipped !== 0 && (
-                  <li role="separator" aria-label={skipped ? `${skipped} ${skipped === 1 ? "message" : "messages"} left out` : "Messages left out"} className="flex items-center gap-2 py-0.5 text-[10px] leading-3 text-ac-faint">
+                  <li role="separator" aria-label={skipped ? `${skipped} ${skipped === 1 ? "message" : "messages"} left out` : "Messages left out"} className="flex items-center gap-2 py-0.5 text-[11px] leading-3 text-ac-faint">
                     <span className="h-px flex-1 bg-ac-line" />
                     <span aria-hidden>{skipped ? `⋯ ${skipped} more` : "⋯"}</span>
                     <span className="h-px flex-1 bg-ac-line" />
@@ -527,12 +527,12 @@ export function PromptStrip({ recent, first, loadFirst, latest = true, numbers }
                 )}
             <li className={cn("flex py-1.5 text-xs leading-snug", i > 0 && skipped === 0 && "border-t border-ac-line")}>
               {/* Its number in the chat, in the icon's column so the texts stay aligned with the strip's (owner, 2026-11-30). */}
-              <span data-prompt-no="" aria-hidden={!m.n} className={cn("w-7 shrink-0 whitespace-nowrap pr-1.5 text-right text-[10px] tabular-nums leading-[16.5px] text-ac-faint", m.k === "first" && "pt-3.5")}>
+              <span data-prompt-no="" aria-hidden={!m.n} className={cn("w-7 shrink-0 whitespace-nowrap pr-1.5 text-right text-[11px] tabular-nums leading-[16.5px] text-ac-faint", m.k === "first" && "pt-3.5")}>
                 {m.n ? `#${m.n}` : ""}
               </span>
               <span className="min-w-0 flex-1">
                 {/* The same small, faint label as the strip's "Your last message" (owner, 2026-11-29). */}
-                {m.k === "first" && <span data-prompt-label="" className="mb-0.5 block text-[10px] leading-3 text-ac-faint">First message</span>}
+                {m.k === "first" && <span data-prompt-label="" className="mb-0.5 block text-[11px] leading-3 text-ac-faint">First message</span>}
                 <span data-prompt-body="" className="block whitespace-pre-wrap text-ac-soft">
                   {m.t}
                 </span>

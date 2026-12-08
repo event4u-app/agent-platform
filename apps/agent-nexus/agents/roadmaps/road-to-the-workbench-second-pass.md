@@ -49,5 +49,6 @@ Met 2026-12-08 (it sits in `archive/`); promoted from `later/` the same day.
 ## Phase 6 — Fit and read
 
 - [ ] 6.1 A narrow window keeps the terminal usable (sidebar collapses, chips move into ⋯).
-- [ ] 6.2 Readability floor: no text under 11px, no 60%-opacity text, labelled icon-only buttons.
+- [x] 6.2 Readability floor: no text under 11px, no 60%-opacity text, labelled icon-only buttons.
+  done (2026-12-08, feat/v3-i18n-round3c): every `text-[<11px]` in `gui/src/v3` and the `gui/src/ui` primitives it renders through is now `text-[11px]`; text at 60% opacity or less (resting, disabled, read-only, the `Act` blocked state, `ui/Button` and `ui/Switch` disabled) is now 70%; `board.css` `.ct-empty` 0.6 → 0.75 and `.ab-out` 0.55 → 0.7. The icon-only button audit found none without a name (`IconButton` requires `label`). Pinned by `gui/src/v3/readability-floor.test.ts` (CSS read from disk, its sensitivity shown by reverting `.ct-empty`); its `EXEMPT` list names the six places that stay, each without text or transient (bar fills, an aria-hidden drop zone and theme miniature, the tab-drag dim, the path-trace dim). Reading of the floor (my call, no audit text in the tree): text at ≤60% in any persistent state, disabled included; `opacity-0` reveals and animation keyframes are out of scope. Not yet looked at in the running app.
 - [ ] 6.3 Unread state and a last-message preview in the session list (Orca pattern; row age moved to road-to-a-workbench-that-tells-the-truth 7.7).

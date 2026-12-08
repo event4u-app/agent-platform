@@ -338,7 +338,7 @@ function ChildCells({ c }: { c: ChildModel }) {
       {c.account && <AccountMark color={c.account.color} />}
       <span className="min-w-0 flex-1 truncate text-ac-soft">{label}</span>
       {(c.source === "unknown" || c.source === "counted") && (
-        <span className={cn("shrink-0 text-[10.5px]", c.source === "unknown" ? "text-ac-warn-text" : "text-ac-muted")}>{c.source === "unknown" ? "relation unknown ⓘ" : "counted"}</span>
+        <span className={cn("shrink-0 text-[11px]", c.source === "unknown" ? "text-ac-warn-text" : "text-ac-muted")}>{c.source === "unknown" ? "relation unknown ⓘ" : "counted"}</span>
       )}
       {trailing(asRow(c), { counts: false })}
     </>
@@ -448,7 +448,7 @@ export function ChildGroups({ kids, render }: { kids: readonly ChildModel[]; ren
             >
               {open ? <ChevronDown className="size-3 shrink-0" /> : <ChevronRight className="size-3 shrink-0" />}
               <span className="font-medium text-ac-soft">{g.id}</span>
-              <span data-group-count="" className="ml-auto inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-ac-raise px-1.5 text-[10.5px] tabular-nums leading-none text-ac-soft">{g.rows.length}</span>
+              <span data-group-count="" className="ml-auto inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-ac-raise px-1.5 text-[11px] tabular-nums leading-none text-ac-soft">{g.rows.length}</span>
             </button>
             {/* Rows start under their group's label, as rows sit under a group header in the session list (owner, 2026-11-24). */}
             {open && g.rows.map((c) => <div key={c.id} data-child-indent="" className="pl-[24px]">{render(c)}</div>)}
@@ -555,7 +555,7 @@ export function ChildTree({ kids, parent, depth = 1, rails = [], ...h }: { kids:
                 {/* Reads like the group headers: name, then its count (owner, 2026-11-24). */}
                 <span className="font-medium text-ac-soft">Idle</span>
                 {/* Inside the active block (raised) the pill steps a shade deeper, so it stays visible. */}
-                <span data-group-count="" className="ml-auto inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-ac-line px-1.5 text-[10.5px] tabular-nums leading-none text-ac-soft">{idle.length}</span>
+                <span data-group-count="" className="ml-auto inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-ac-line px-1.5 text-[11px] tabular-nums leading-none text-ac-soft">{idle.length}</span>
               </button>
             </div>
           );
@@ -943,7 +943,7 @@ export function SessionsZone({
           >
             {pausedOpen ? <ChevronDown className="size-3 shrink-0" /> : <ChevronRight className="size-3 shrink-0" />}
             <span className="min-w-0 truncate font-medium text-ac-soft">Paused</span>
-            <span data-group-count="" className="ml-auto inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-ac-raise px-1.5 text-[10.5px] tabular-nums leading-none text-ac-soft">{pausedRows.length}</span>
+            <span data-group-count="" className="ml-auto inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-ac-raise px-1.5 text-[11px] tabular-nums leading-none text-ac-soft">{pausedRows.length}</span>
           </button>,
           ...(pausedOpen
             ? pausedRows.map((s) => (
@@ -1014,7 +1014,7 @@ export function SessionsZone({
               {isFolded(g) ? <ChevronRight className="size-3 shrink-0" /> : <ChevronDown className="size-3 shrink-0" />}
               {group === "project" ? <Folder className="size-3.5 shrink-0" /> : group === "tool" ? <SquareTerminal className="size-3.5 shrink-0" /> : null}
               <span className="min-w-0 truncate font-medium text-ac-soft">{g || (group === "project" ? "No project" : "Other")}</span>
-              <span data-group-count="" className="ml-auto inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-ac-raise px-1.5 text-[10.5px] tabular-nums leading-none text-ac-soft">{rowsOf(g).length}</span>
+              <span data-group-count="" className="ml-auto inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-ac-raise px-1.5 text-[11px] tabular-nums leading-none text-ac-soft">{rowsOf(g).length}</span>
             </button>
           ),
           ...(isFolded(g) ? [] : worktreesOf(g)).flatMap(({ wt, rows: all }, i) => {
@@ -1076,7 +1076,7 @@ export function SessionsZone({
             <button key={g.id} type="button" onClick={() => onDoneToday(g.id === "Older" ? "older" : "week")} title={`Open All sessions · ${g.id}`} className="flex h-6 w-full items-center gap-1.5 rounded-md px-1.5 text-left text-[11.5px] text-ac-muted hover:bg-ac-raise hover:text-ac-text">
               <ChevronRight className="size-3 shrink-0" />
               <span className="font-medium text-ac-soft">{g.id}</span>
-              <span data-group-count="" className="ml-auto inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-ac-raise px-1.5 text-[10.5px] tabular-nums leading-none text-ac-soft">{g.count}</span>
+              <span data-group-count="" className="ml-auto inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-ac-raise px-1.5 text-[11px] tabular-nums leading-none text-ac-soft">{g.count}</span>
             </button>
           ))}
         </div>

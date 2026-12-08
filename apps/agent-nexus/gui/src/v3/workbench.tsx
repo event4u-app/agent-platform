@@ -234,7 +234,7 @@ export function TabStrip({
             {t.kind === "session" ? <SessionStateIcon state={t.state} /> : t.icon}
             {pin ? (
               // Pinned: compact, no close. A page shows its icon only; a session its state and a two-letter mark, so two pinned sessions tell apart.
-              t.kind === "session" && <span aria-hidden className="font-ac-mono text-[10px] font-semibold">{monogram(name)}</span>
+              t.kind === "session" && <span aria-hidden className="font-ac-mono text-[11px] font-semibold">{monogram(name)}</span>
             ) : (
               <span className={cn("truncate", isMain && "font-medium")}>{name}</span>
             )}
@@ -242,7 +242,7 @@ export function TabStrip({
               // The shortcut sits in the slot; hover or keyboard focus swaps it for the × (spec §6.1: closing keeps the session).
               // The × is pointer-only and hidden from the a11y tree: a tab may hold no control, and Delete closes it.
               <span className="relative ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-end">
-                {idx <= 9 && <span className={cn("font-ac-mono text-[10px] text-ac-muted", !isMain && "group-hover:invisible group-focus-visible:invisible")}>⌘{idx}</span>}
+                {idx <= 9 && <span className={cn("font-ac-mono text-[11px] text-ac-muted", !isMain && "group-hover:invisible group-focus-visible:invisible")}>⌘{idx}</span>}
                 {!isMain && <span aria-hidden data-tab-close onClick={(e) => (e.stopPropagation(), onClose(t.id))} className="absolute inset-y-0 right-0 inline-flex cursor-pointer items-center rounded opacity-0 hover:bg-ac-raise group-hover:opacity-100 group-focus-visible:opacity-100">
                   <X className="size-3 text-ac-muted hover:text-ac-text" />
                 </span>}
@@ -410,7 +410,7 @@ export function StatusBar({ place, home, extra }: { place: SessionPlace; /** The
         <span className="inline-flex min-w-0 shrink-0 items-center gap-1.5" title={place.worktree ? `Branch ${place.branch} · in a worktree` : `Branch ${place.branch}`}>
           <GitBranch aria-hidden className="size-3.5 shrink-0" />
           <span className="max-w-[220px] truncate font-ac-mono">{place.branch}</span>
-          {place.worktree && <span className="inline-flex h-4 items-center rounded border border-ac-line2 px-1 pb-px text-[10px] leading-none text-ac-soft">worktree</span>}
+          {place.worktree && <span className="inline-flex h-4 items-center rounded border border-ac-line2 px-1 pb-px text-[11px] leading-none text-ac-soft">worktree</span>}
           {!!place.ahead && <span title={`${place.ahead} ahead of upstream`}>↑{place.ahead}</span>}
           {!!place.behind && <span title={`${place.behind} behind upstream`}>↓{place.behind}</span>}
         </span>
@@ -485,7 +485,7 @@ function BarChip({ children, title, locked, open, chip, moved, onClick }: { chil
       className={cn(
         "inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs",
         open ? "bg-ac-raise text-ac-text shadow-[inset_0_0_0_1px_var(--ac-line2)]" : "text-ac-soft",
-        locked ? "cursor-not-allowed opacity-60" : !open && "hover:bg-ac-raise hover:text-ac-text",
+        locked ? "cursor-not-allowed opacity-70" : !open && "hover:bg-ac-raise hover:text-ac-text",
       )}
     >
       {children}
@@ -564,7 +564,7 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
               aria-disabled={off || undefined}
               title={why ?? (s.hosted ? `${label} · switches between turns` : `${label} · read-only here — you type in your terminal`)}
               onClick={off ? undefined : () => on.view(id)}
-              className={cn("inline-flex h-full items-center gap-1.5 rounded-md px-2 text-xs", s.view === id ? "bg-ac-raise font-medium text-ac-text" : "text-ac-muted", off && "opacity-60")}
+              className={cn("inline-flex h-full items-center gap-1.5 rounded-md px-2 text-xs", s.view === id ? "bg-ac-raise font-medium text-ac-text" : "text-ac-muted", off && "opacity-70")}
             >
               {icon}
               {label}
@@ -580,7 +580,7 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
           <span className="relative h-1.5 w-8 rounded-full bg-ac-raise">
             <span className={cn("absolute inset-y-0 left-0 rounded-full", t === "alert" ? "bg-ac-alert" : t === "warn" ? "bg-ac-warn" : "bg-ac-ok")} style={{ width: `${s.account.fiveH ?? 0}%` }} />
           </span>
-          {s.account.fiveH != null && <span className={cn("font-ac-mono text-[10.5px]", t === "ok" || t === "none" ? "text-ac-muted" : t === "warn" ? "text-ac-warn-text" : "text-ac-alert-text")}>{s.account.fiveH}%</span>}
+          {s.account.fiveH != null && <span className={cn("font-ac-mono text-[11px]", t === "ok" || t === "none" ? "text-ac-muted" : t === "warn" ? "text-ac-warn-text" : "text-ac-alert-text")}>{s.account.fiveH}%</span>}
         </span>
       </BarChip>
       {/* One chip for model and thinking (owner, 2026-11-24): both opened the same popover. The arrow says the thinking level. */}
