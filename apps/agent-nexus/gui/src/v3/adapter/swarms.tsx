@@ -32,6 +32,8 @@ export interface SwarmsSlotProps {
   evaluate?: typeof ipc.evaluateSwarm;
   remove?: typeof ipc.removeSwarm;
   status?: typeof ipc.swarmStatus;
+  take?: typeof ipc.takeSwarm;
+  end?: typeof ipc.endSwarm;
   /** A member's first events, where its task is (the CLI's own read: `--from 0 --before 40`). */
   timeline?: (key: string) => Promise<{ events: AsEvent[] }>;
   nowMs?: () => number;
@@ -58,6 +60,13 @@ const running = (s: ipc.SwarmJson) => !s.endedAt && s.members.some((m) => m.stat
 
 const message = (e: unknown) => (e instanceof Error ? e.message.split("\n")[0]! : String(e));
 
+/** The CLI's refusals of `swarm end --keep N` carry a code (review 2.9): worded here; any other error keeps its own text. */
+function endRefusal(e: unknown): string {
+  const text = message(e);
+  const code = /\b(keep-stale|not-taken):/.exec(text)?.[1];
+  return code === "keep-stale" ? t("swarm.toast.keepStale") : code === "not-taken" ? t("swarm.toast.notTaken") : text;
+}
+
 /** Whether New session offers New swarm: not on a CLI without `swarm` (older-cli.ts). Read once;
  *  any other failure keeps it offered, as the Swarms page shows that failure itself. */
 export function useNewSwarm(read: typeof ipc.listSwarms = ipc.listSwarms): boolean {
@@ -71,11 +80,12 @@ export function useNewSwarm(read: typeof ipc.listSwarms = ipc.listSwarms): boole
   return offered;
 }
 
-export function SwarmsSlot({ onNew, open, exists, openNew, toast, refresh, read = ipc.listSwarms, evaluate = ipc.evaluateSwarm, remove = ipc.removeSwarm, status = ipc.swarmStatus, timeline = firstEvents, nowMs = Date.now }: SwarmsSlotProps) {
+export function SwarmsSlot({ onNew, open, exists, openNew, toast, refresh, read = ipc.listSwarms, evaluate = ipc.evaluateSwarm, remove = ipc.removeSwarm, status = ipc.swarmStatus, take = ipc.takeSwarm, end = ipc.endSwarm, timeline = firstEvents, nowMs = Date.now }: SwarmsSlotProps) {
   const [swarms, setSwarms] = useState<ipc.SwarmJson[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lacking, setLacking] = useState(false);
   const [live, setLive] = useState<Record<string, ipc.SwarmStatusJson>>({});
+  const [modes, setModes] = useState<{ modes?: ipc.SwarmModeStates; modeReasons?: Partial<Record<ipc.SwarmMode, string>>; modeMissing?: Partial<Record<ipc.SwarmMode, ipc.SwarmModeMissing>> }>({});
   const [tasks, setTasks] = useState<Record<string, string>>({});
   const tries = useRef(new Map<string, number>());
   const findTask = useCallback(
@@ -96,6 +106,7 @@ export function SwarmsSlot({ onNew, open, exists, openNew, toast, refresh, read 
       read().then(
         async (r) => {
           setSwarms(r.swarms);
+          setModes({ ...(r.modes ? { modes: r.modes } : {}), ...(r.modeReasons ? { modeReasons: r.modeReasons } : {}), ...(r.modeMissing ? { modeMissing: r.modeMissing } : {}) });
           setError(null);
           setLacking(false);
           // One status read per running swarm; a failed read keeps the last one it had.
@@ -124,6 +135,9 @@ export function SwarmsSlot({ onNew, open, exists, openNew, toast, refresh, read 
       lacking={lacking}
       status={live}
       tasks={tasks}
+      {...(modes.modes ? { modes: modes.modes } : {})}
+      {...(modes.modeReasons ? { modeReasons: modes.modeReasons } : {})}
+      {...(modes.modeMissing ? { modeMissing: modes.modeMissing } : {})}
       nowMs={nowMs()}
       open={open}
       exists={exists}
@@ -136,6 +150,39 @@ export function SwarmsSlot({ onNew, open, exists, openNew, toast, refresh, read 
           if (key) (openNew ?? open)(key);
         } catch (e) {
           toast({ tone: "alert", text: `${t("swarm.toast.compare")}: ${message(e)}` });
+          await load();
+          throw e;
+        }
+      }}
+      onTake={async (id, n) => {
+        try {
+          const r = await take(id, n);
+          await load();
+          return { lines: r.rest, ...(r.steps ? { steps: r.steps } : {}), taken: r.taken };
+        } catch (e) {
+          // A CLI without `swarm take` offers no button (its status has no `taken`); should one slip through, nothing is said.
+          if (!(e instanceof ipc.CliLacksCommand)) toast({ tone: "alert", text: `${t("swarm.toast.take")}: ${message(e)}` });
+          throw e;
+        }
+      }}
+      onOthersPlan={async (id, n) => {
+        try {
+          const r = await end(id, false, n);
+          return { lines: r.plan, ...(r.steps ? { steps: r.steps } : {}) };
+        } catch (e) {
+          toast({ tone: "alert", text: `${t("swarm.toast.endOthers")}: ${endRefusal(e)}` });
+          throw e;
+        }
+      }}
+      onEndOthers={async (id, n) => {
+        try {
+          const r = await end(id, true, n);
+          // A tree the removal kept (git's own reason, as it is) is named, so the person knows it is still there (review 2.6).
+          for (const k of r.kept ?? []) toast({ tone: "alert", text: t("swarm.toast.keptTree", { path: k.path, reason: k.reason }) });
+          refresh?.();
+          await load();
+        } catch (e) {
+          toast({ tone: "alert", text: `${t("swarm.toast.endOthers")}: ${endRefusal(e)}` });
           await load();
           throw e;
         }

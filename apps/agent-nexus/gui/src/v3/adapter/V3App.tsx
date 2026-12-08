@@ -147,6 +147,9 @@ function PromptSheet({ req, onClose }: { req: Prompt; onClose: () => void }) {
   );
 }
 
+/** One object, so the dialog reads the line-ups once, not on every render. */
+const SWARM_LINEUPS = { read: ipc.listLineups, save: ipc.saveLineup, remove: ipc.removeLineup };
+
 export interface ThemeState {
   appearance: Appearance;
   setAppearance: (a: Appearance) => void;
@@ -607,6 +610,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     swarms: (nav) => <SwarmsSlot {...nav} openNew={openTab} toast={s.toast} refresh={refresh} />,
     newSwarm,
     swarmPlace: ipc.placeSwarm,
+    swarmLineups: SWARM_LINEUPS,
     // The project tree and its viewer (road-to-a-project-tree-that-keeps-its-references 1.2–1.5, 2.2, 2.3).
     files: (nav) => <FilesSlot {...nav} toast={s.toast} confirm={(r) => new Promise<boolean>((done) => s.open({ kind: "confirm", title: r.title, body: r.body, confirm: r.ok, danger: r.danger, onConfirm: () => done(true) }))} />,
     fileView: (ref, nav) => <FileViewSlot key={`${ref.root}\u0000${ref.path}`} root={ref.root} path={ref.path} line={ref.line} seq={ref.seq} targets={nav.targets} defaultTarget={nav.defaultTarget} toast={s.toast} />,

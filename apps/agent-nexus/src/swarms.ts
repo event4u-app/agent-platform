@@ -16,6 +16,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { PLAIN_CHOICE } from "./choice-token.js";
 import { withFileLockSync } from "./locks.js";
 import { ROOT, ensureRoot } from "./profiles.js";
 import { isProviderId, type ProviderId } from "./providers.js";
@@ -77,6 +78,10 @@ export interface Swarm {
   members: SwarmMemberRecord[];
   evaluations: SwarmEvaluation[];
   bundle?: SwarmBundleKey;
+  /** The comparison mode picked at the start (a saved line-up's, or the dialog's): one of three words, never free text. The card opens on it. */
+  compare?: EvaluationMode;
+  /** The member the owner took (4.7): its 1-based number, the same as `missing` and `swarm status`'s `n`, and when. Nothing else is learned from it. */
+  taken?: { member: number; at: string };
   /** Set by `swarm end --yes`: the swarm no longer runs, so retention may trim it. */
   endedAt?: string;
 }
@@ -89,12 +94,15 @@ const MODES: readonly EvaluationMode[] = ["council", "arena", "panel"];
 const STATES: readonly MemberState[] = ["planned", "started", "failed"];
 const SHA = /^[0-9a-f]{7,64}$/;
 
+const choice = (v: unknown): string => (typeof v === "string" && PLAIN_CHOICE.test(v) ? v : "");
+
 function memberOf(v: any): SwarmMemberRecord | null {
   if (!v || typeof v !== "object" || !isProviderId(v.tool)) return null;
   return {
     tool: v.tool,
-    model: str(v.model),
-    effort: str(v.effort),
+    // A model or level that is not one word may be text meant for elsewhere: it is read as the tool's default.
+    model: choice(v.model),
+    effort: choice(v.effort),
     account: typeof v.account === "string" ? v.account : null,
     state: STATES.includes(v.state) ? v.state : "failed",
     ...(typeof v.key === "string" ? { key: v.key } : {}),
@@ -118,10 +126,17 @@ function bundleOf(v: any, members: number): SwarmBundleKey | undefined {
   return { dir: v.dir, seed: v.seed, order, at: str(v.at) };
 }
 
+function takenOf(v: any, members: number): { member: number; at: string } | undefined {
+  if (!v || typeof v !== "object" || !Number.isInteger(v.member) || v.member < 1 || v.member > members || typeof v.at !== "string") return undefined;
+  return { member: v.member, at: v.at };
+}
+
 function swarmOf(v: any): Swarm | null {
   if (!v || typeof v !== "object" || typeof v.id !== "string" || !v.id) return null;
   const members = (Array.isArray(v.members) ? v.members : []).map(memberOf).filter((m: SwarmMemberRecord | null): m is SwarmMemberRecord => m !== null);
   const bundle = bundleOf(v.bundle, members.length);
+  const taken = takenOf(v.taken, members.length);
+  const compare = v.compare === "council" || v.compare === "arena" || v.compare === "panel" ? (v.compare as EvaluationMode) : undefined;
   return {
     id: v.id,
     createdAt: str(v.createdAt),
@@ -132,6 +147,8 @@ function swarmOf(v: any): Swarm | null {
     members,
     evaluations: (Array.isArray(v.evaluations) ? v.evaluations : []).map(evaluationOf).filter((e: SwarmEvaluation | null): e is SwarmEvaluation => e !== null),
     ...(bundle ? { bundle } : {}),
+    ...(compare ? { compare } : {}),
+    ...(taken ? { taken } : {}),
     ...(typeof v.endedAt === "string" ? { endedAt: v.endedAt } : {}),
   };
 }
@@ -256,6 +273,16 @@ export function updateSwarm(id: string, change: (s: Swarm) => Swarm, file: strin
     write(all, file);
     return all[i]!;
   });
+}
+
+/**
+ * Claims a swarm for `swarm end --yes` under the store's lock (swarm review 2.1):
+ * `check` sees the record as it is now and throws to refuse; otherwise the swarm
+ * is marked ended before anything is ended, so a `take` that comes later sees it
+ * ended and is refused. Null when the swarm is gone.
+ */
+export function claimEnd(id: string, check: (s: Swarm) => void, file: string = SWARMS_FILE, now: Date = new Date()): Swarm | null {
+  return updateSwarm(id, (x) => (check(x), { ...x, endedAt: now.toISOString() }), file);
 }
 
 export function removeSwarm(id: string, file: string = SWARMS_FILE): boolean {

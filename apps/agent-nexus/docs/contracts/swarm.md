@@ -15,7 +15,9 @@ answer or a comparison note:
 - per swarm: `id`, `createdAt`, `folder`, `taskSha` (sha-256 of the trimmed task),
   `worktree`, `members`, `evaluations`, and once written `bundle`
   (`{ dir, seed, order, at }` — `order[k]` is the member index behind label k),
-  and `endedAt` after `swarm end --yes`;
+  `compare` (`council`/`arena`/`panel`, from `swarm start --compare`; any other
+  value is dropped on read), `taken` (`{ member, at }`, see `swarm take`), and
+  `endedAt` after `swarm end --yes`;
 - per member: `tool`, `model`, `effort`, `account`, `state`
   (`planned`/`started`/`failed`), `key`, `cwd`, `startedAt`, `thread` (Codex),
   `startSha` (the commit its folder was on when it started), `error`;
@@ -28,6 +30,22 @@ without them by the next `swarm` command. A file that exists but cannot be read
 is never written over: the write fails and names the file. Finished swarms
 beyond the last 50 are dropped oldest first; running ones (a member started, no
 `endedAt`) are kept, at most 200 swarms in all.
+
+## `swarm start` — what the members are checked for
+
+`--members` takes `tool[:model][@effort]`: a model and a thinking level are each
+one word of letters, digits and `. _ : [ ] -`, starting with a letter or digit —
+the check a plain start makes (`src/choice-token.ts`) — and both are optional.
+Anything else is refused before anything starts, so text meant for the prompt is
+never stored as a model. The same check applies to saved line-ups, and
+`swarms.json` reads a stored model or level that fails it as the tool's default.
+Residual limit: one word cannot be told from a model id, so a word such as
+`CustomerAcquisition` typed as a model is still kept.
+`--compare council|arena|panel` stores the comparison mode on the swarm; the app
+opens the swarm's card on it while that mode is offered. The app always sends
+`--worktree` or `--no-worktree` for a swarm: with neither flag a folder that is a
+tree already keeps every member in it (`in-tree`), so several would share one
+checkout.
 
 ## `swarm start --dry-run --json`
 
@@ -59,7 +77,10 @@ Read now, never stored.
       "why": "timeline: its turn is running", "change": "patch", "label": "B" }
   ],
   "gate": { "ready": false, "waiting": [{ "n": 1, "state": "working" }] },
-  "modes": { "council": "advisory", "arena": "advisory", "panel": "advisory" },
+  "modes": { "council": "advisory", "arena": "unavailable", "panel": "advisory" },
+  "modeReasons": { "arena": "the claude profile work has no commands/arena.md" },
+  "modeMissing": { "arena": { "code": "missing-file", "tool": "claude", "account": "work", "file": "commands/arena.md" } },
+  "taken": null,
   "bundle": { "dir": "/repo/agents/runtime/swarm/sw-20261207-a1b2c3", "at": "…" } }
 ```
 
@@ -74,9 +95,24 @@ Read now, never stored.
 `why` names the fact. `change`: `unavailable` when several members share one
 folder (`textOnly`) or no start commit was recorded. `gate.ready`: every started
 member is `done` or `gone`. `label`: its label in the current bundle, else null.
-`modes`: whether Agent Nexus checks a comparison ran as described — every mode is
-`advisory` until Phase 4 of the swarm roadmap. `swarm list --json` carries the
-same `modes` next to `hostable` and the stored swarms.
+`modes`: per comparison mode `advisory` or `unavailable` (nothing is `enforced`
+yet). The capability probe (`src/swarm-modes.ts`) looks for the command each mode
+needs in the config folder of the profile `swarm evaluate` would start, which is
+`--provider` when given, else Claude when an account resolves for the folder,
+else Codex: `commands/council/default.md`, `commands/arena.md`,
+`commands/panel/review.md`. A missing file makes that mode `unavailable`, and
+`modeReasons[mode]` names the file and the profile; no account at all makes all
+three unavailable. A Codex profile whose config folder has no such file says
+Codex has no command Agent Nexus can find. The value shape of `modes` is
+unchanged (an older app reads it as before); `modeReasons` is new and only holds
+unavailable modes. `modeMissing` says the same as data, for a reader that words
+it in its own language: `{ code: "no-account", tool }`, or `{ code:
+"missing-file" | "not-findable", tool, account, file }` (`not-findable` for
+Codex); `modeReasons` stays for older readers. Only a regular file counts (a
+symlink to one included); a folder of that name does not. `taken`: `{ member,
+at }` or null. `swarm list --json` carries `modes`, `modeReasons` and
+`modeMissing` for the profile that would be used from the current folder, next
+to `hostable` and the stored swarms.
 
 ## `swarm bundle <id> [--seed S] [--json]`
 
@@ -120,9 +156,13 @@ folder whose prompt names labels only and points at `swarm results <id> --blind`
 and the bundle folder; it asks for `/council:default`, `/arena` or
 `/panel:review` and says the mode is advisory. `--message` goes into that prompt
 and is never stored. Prints `{ "key", "labels", "missing"? }` (`missing`: labels
-of members not done).
+of members not done). A mode that is `unavailable` for the evaluating profile is
+refused with its reason before anything is written: no bundle, no session, no
+stored evaluation. The session starts on the account the modes were probed for
+(`host start <account> --provider <tool>`), so it runs where its command was
+found.
 
-## `swarm end <id> [--yes] [--json]`
+## `swarm end <id> [--yes] [--keep N] [--json]`
 
 ```json
 { "ended": ["claude/work/…"], "removed": ["/repo/.worktrees/a"],
@@ -130,8 +170,72 @@ of members not done).
   "plan": [], "bundleRemoved": true }
 ```
 
+Without `--yes` it also prints `steps`: `{ "end": [session keys], "remove":
+[tree paths], "bundle": path | null }`, the same plan as `plan` as data, so the
+app can word it in its own language.
+
 Ends the members' hosted sessions; removes each member's own tree only through
 the one removal (`src/worktrees.ts` `removeTree`, ADR-012 9) and names the rest;
 removes the bundle and marks the swarm ended. Without `--yes` nothing happens and
 `plan` lists what would, the bundle included. `swarm remove <id>` takes the swarm
 off the list with its bundle; sessions and trees stay.
+
+`--keep N` (after `swarm take`) leaves member `N` alone: its session is not ended
+and its tree is not removed, however clean; without the flag the whole swarm is
+ended, as before. `N` must be the stored taken member: when it is not (it was
+taken again elsewhere since the caller showed it), or no member was taken, it is
+refused and nothing is ended. The app sends the member it shows as taken. The
+check and the claim (the swarm marked ended) happen under one lock of
+`swarms.json`, the lock `swarm take` writes under; ending sessions and removing
+trees follow outside it. So a take that lands after the caller's check refuses
+the end, and a take after the claim is refused (`take` takes no member of an
+ended swarm): the member ended is never one taken since. The two refusals lead
+with a code the app words itself: `not-taken: …` and `keep-stale: …`. The swarm is
+still marked ended, so retention may trim its record; the taken member's session
+and tree are the owner's from then on.
+
+## `swarm take <id> <n> [--json]`
+
+The owner took member `n` (1-based, the `n` of `swarm status`; it must have
+started). Stores `taken: { member: n, at: <iso time> }` on the swarm and nothing
+else; taking again replaces it. Nothing is learned from it and nothing routes by
+it (D7). It offers ending the rest and does not do it:
+
+```json
+{ "id": "sw-…", "taken": { "member": 2, "at": "2026-12-07T10:00:00.000Z" },
+  "rest": ["would end claude/work/…", "would remove its bundle /repo/agents/runtime/swarm/sw-…"],
+  "steps": { "end": ["claude/work/…"], "remove": [], "bundle": "/repo/agents/runtime/swarm/sw-…" } }
+```
+
+`rest` is exactly the plan of `swarm end <id> --keep <n>` without `--yes`, from
+the same code: the other members' sessions and trees, and the bundle. `steps` is
+that plan as data (see `swarm end`). Run `swarm end <id> --keep <n> --yes` to do
+it.
+
+## Saved line-ups
+
+`swarm-lineups.json` (schema 1) holds `{ name, shape: "compete", members:
+[{ tool, model, effort }], mode }` per line-up, in the order saved. No prompt, no
+role, no account, no folder: any other key is dropped on read and on write. The
+`name` is the one free text: typed by the owner, one line, at most 40 characters,
+trimmed, not starting with `-` (it could not be removed: the CLI would read it as
+a flag) and holding no tab or other control character (the app's allowlist would
+refuse it on remove), refused otherwise, and a credential in it refuses the write. `model` and
+`effort` are checked as for `swarm start`; a stored member that fails the check
+drops its line-up on read. The app's dialog keeps one thinking level per tool:
+loading a line-up whose agents of one tool saved different levels says so,
+naming the tool and the level used; an empty saved level sets the tool back to
+its default, and a level the dialog does not offer is said on screen with the
+level kept. A file that
+exists but cannot be read is never written over.
+
+| Command | Does |
+|---|---|
+| `swarm lineup list [--json]` | `{ "lineups": [{ "name", "shape", "members", "mode" }] }` |
+| `swarm lineup save --name N --members tool[:model][@effort],… --mode council\|arena\|panel [--json]` | saves (the same name replaces) and prints the line-up |
+| `swarm lineup remove <name>` | removes it; refused when there is none |
+
+`lineup list` does not mark a model that a provider no longer offers: the CLI has
+no list of a provider's models. The app compares each member's model with the
+model list it already shows and marks a missing one as gone; an empty model (the
+tool's own default) is never gone.

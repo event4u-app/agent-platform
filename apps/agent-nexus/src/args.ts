@@ -36,6 +36,8 @@ const VALUE_FLAGS = new Set([
   // `host start --parent-swarm ID --parent-label TEXT`: a swarm member's head in the lineage contract (swarm 2.4).
   "parent-swarm",
   "parent-label",
+  // `swarm start --compare council|arena|panel`: the comparison mode the swarm's card opens on (swarm review 6).
+  "compare",
   // `swarm bundle --seed S`: the label shuffle's seed (swarm 3.2).
   "seed",
   "text",

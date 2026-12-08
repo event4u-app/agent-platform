@@ -340,7 +340,7 @@ async function main(): Promise<void> {
     case "pace": return (await mod.link()).cmdPace(positional[0], !!flags.json);
     case "protection": return (await mod.usage()).cmdProtection(positional[0], positional.slice(1), flags);
     case "pool": case "pools": return (await mod.routing()).cmdPool(positional[0], positional.slice(1), flags);
-    case "swarm": case "swarms": return (await mod.swarm()).cmdSwarm(positional[0], positional[1], flags);
+    case "swarm": case "swarms": return (await mod.swarm()).cmdSwarm(positional[0], positional[1], flags, undefined, undefined, undefined, positional.slice(2));
     case "gui-settings": return (await mod.settings()).cmdGuiSettings(positional[0], positional.slice(1), flags);
     case "debug-log": return (await mod.debugLog()).cmdDebugLog(positional[0], positional.slice(1), flags);
     case "privacy": return (await mod.privacy()).cmdPrivacy(positional[0], flags);

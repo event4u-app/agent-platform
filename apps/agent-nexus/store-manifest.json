@@ -343,7 +343,30 @@
       "markers": [
         "swarms.json"
       ],
-      "note": "Schema 2 (road-to-a-swarm-judged-by-its-work 1.1, D8): ids, shas, labels and choices only. The task is kept as taskSha and read back from a member's transcript; a comparison's note goes into the comparing session's prompt and is never stored. A schema-1 file (prompt and notes, PR #26) is rewritten without them by migrateSwarms on the next swarm command. A damaged file is moved aside as swarms.json.broken-<time>; one that cannot be read is never written over (1.4). Privacy 2.2: every write passes cleanJson."
+      "note": "Schema 2 (road-to-a-swarm-judged-by-its-work 1.1, D8): ids, shas, labels and choices only. The task is kept as taskSha and read back from a member's transcript; a comparison's note goes into the comparing session's prompt and is never stored. A schema-1 file (prompt and notes, PR #26) is rewritten without them by migrateSwarms on the next swarm command. A damaged file is moved aside as swarms.json.broken-<time>; one that cannot be read is never written over (1.4). Privacy 2.2: every write passes cleanJson. A member's model and effort are kept only as one word (src/choice-token.ts, as a plain start takes them), on write and on read; other text reads as the tool's default. compare is one of council, arena, panel. Residual limit: a single word cannot be told from a model id, so a word like CustomerAcquisition typed as a model would still be kept."
+    },
+    {
+      "name": "swarm-lineups",
+      "path": ".agent-switch/swarm-lineups.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/swarm-lineups.ts"
+      ],
+      "readers": [
+        "src/swarm-lineups.ts",
+        "src/commands/swarm.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "swarm lineup remove <name>; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "swarm-lineups.json"
+      ],
+      "note": "road-to-a-swarm-judged-by-its-work 6.3: per line-up a name, the shape (compete), the members (tool, model, effort) and the comparison mode. No prompt, role, account or folder: unknown keys are dropped on read and write. The name is the one free text, typed by the owner: one line, at most 40 characters, no leading dash, no control character, refused otherwise, and a credential in it refuses the write (privacy 2.2). A member's model and effort are one word (src/choice-token.ts); a member that is not drops its line-up on read. Residual limit: a single word cannot be told from a model id. A file that cannot be read is never written over."
     },
     {
       "name": "swarm-bundles",

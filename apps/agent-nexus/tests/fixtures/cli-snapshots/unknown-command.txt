@@ -106,7 +106,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus protection wait on|off|default <claude/name>   Claude Code's own auto-continue at the limit (wait, stop, or Claude's default)
   agent-nexus protection wait on|off|default --all [--yes]  The same for every Claude profile: previews each settings file (shared links once), writes only with --yes
   agent-nexus pool [list|create|rename|delete|add|remove|suggest] [--json]    optional groups a folder rule can point at
-  agent-nexus swarm [start|list|status|bundle|results|evaluate|end|remove]   one task to several hosted agents, then a council, arena or panel over what they changed
+  agent-nexus swarm [start|list|status|bundle|results|evaluate|end|take|lineup|remove]   one task to several hosted agents, then a council, arena or panel over what they changed
   agent-nexus auth-status [--provider P] [--json]   per-profile login state from the provider's store (no tokens)
   agent-nexus activity [--limit N] [--json]   what agent-nexus itself did, and why
   agent-nexus debug-log [--json] | status | on|off|clear | reveal   the app's last 100 actions and errors, for bug reports (no prompts or file contents)
