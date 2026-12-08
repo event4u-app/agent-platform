@@ -121,6 +121,7 @@ export const accounts = {
   "accounts.actions.logoutBody": "Its stored login is removed. The account stays in Agent Nexus with its settings, sessions and e-mail; signing in again checks it is the same account.",
   "accounts.actions.logoutConfirm": "Sign out",
   "accounts.actions.logoutFailed": "Couldn't sign {name} out",
+  "accounts.actions.logoutLacking": "This Agent Nexus CLI cannot sign {name} out yet. Update it to use Sign out.",
   "accounts.actions.redeemTitle": "Redeem a reset credit?",
   "accounts.actions.redeemBody_one": "Resets {name}'s usage window now. {count} credit left before this one. Credits can't be given back.",
   "accounts.actions.redeemBody_other": "Resets {name}'s usage window now. {count} credits left before this one. Credits can't be given back.",

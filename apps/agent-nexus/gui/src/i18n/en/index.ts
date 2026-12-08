@@ -25,6 +25,7 @@ import { clips } from "./clips.js";
 import { changes } from "./changes.js";
 import { clearctx } from "./clearctx.js";
 import { conversation } from "./conversation.js";
+import { voice } from "./voice.js";
 import { agentSeat } from "./agentSeat.js";
 import { crowd } from "./crowd.js";
 import { actions } from "./actions.js";
@@ -56,6 +57,7 @@ export const en = {
   ...changes,
   ...clearctx,
   ...conversation,
+  ...voice,
   ...agentSeat,
   ...crowd,
   ...actions,

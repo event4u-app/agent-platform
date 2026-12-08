@@ -1,0 +1,73 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseCommand, type VoiceLang } from "../src/voice/grammar.js";
+import { COMMANDS } from "../src/voice/grammar-data.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const dir = [path.resolve(here, "fixtures/voice-grammar"), path.resolve(here, "../../tests/fixtures/voice-grammar")].find((p) => fs.existsSync(p))!;
+
+interface Case { text: string; expect: Record<string, unknown> }
+const load = (lang: VoiceLang): Case[] => JSON.parse(fs.readFileSync(path.join(dir, `${lang}.json`), "utf8").replace(/\r\n/g, "\n"));
+
+for (const lang of ["de", "en"] as const) {
+  const cases = load(lang);
+
+  test(`voice grammar ${lang}: at least 25 sentences cover every kind`, () => {
+    assert.ok(cases.length >= 25);
+    const kinds = new Set(cases.map((c) => c.expect.kind));
+    for (const k of ["status", "hush", "interrupt", "start", "conversation", "mute", "later", "dictation", "refused"]) assert.ok(kinds.has(k), k);
+  });
+
+  test(`voice grammar ${lang}: every fixture sentence parses as expected`, () => {
+    for (const c of cases) {
+      const got = parseCommand(c.text, lang);
+      if (c.expect.kind === "dictation") assert.deepEqual(got, { kind: "dictation", text: c.text }, c.text);
+      else if (c.expect.kind === "refused") {
+        assert.equal(got.kind, "refused", c.text);
+        assert.equal((got as { category: string }).category, c.expect.category, c.text);
+        assert.match((got as { reason: string }).reason, /screen|key/, c.text);
+      } else assert.deepEqual(got, c.expect, c.text);
+    }
+  });
+
+  test(`voice grammar ${lang}: interrupt always needs confirmation, status never calls a model`, () => {
+    for (const c of cases) {
+      const got = parseCommand(c.text, lang);
+      if (got.kind === "interrupt") assert.equal(got.needsConfirm, true, c.text);
+      if (got.kind === "status") assert.equal(got.callsModel, false, c.text);
+    }
+  });
+
+  test(`voice grammar ${lang}: nothing that allows, approves or changes mode, model or account is a command`, () => {
+    for (const c of cases) {
+      const got = parseCommand(c.text, lang);
+      if (c.expect.kind === "refused" || c.expect.kind === "dictation") assert.ok(got.kind === "refused" || got.kind === "dictation", c.text);
+    }
+  });
+}
+
+test("voice grammar: dictation is the input unchanged", () => {
+  const raw = "  Mach das   bitte schneller, ÄÖÜ ß!  ";
+  assert.deepEqual(parseCommand(raw, "de"), { kind: "dictation", text: raw });
+  assert.deepEqual(parseCommand("", "en"), { kind: "dictation", text: "" });
+});
+
+test("voice grammar: a start prompt keeps its original case and umlauts", () => {
+  assert.deepEqual(parseCommand("Starte eine Sitzung in Nexus mit Claude: Prüfe die ÜBERSETZUNG", "de"), {
+    kind: "start", project: "Nexus", agent: "Claude", prompt: "Prüfe die ÜBERSETZUNG",
+  });
+});
+
+test("voice grammar: the grammar is data, with patterns in both languages for each entry", () => {
+  for (const e of COMMANDS) {
+    assert.ok(e.de.length > 0 && e.en.length > 0, e.id);
+  }
+  assert.equal(new Set(COMMANDS.map((e) => e.id)).size, COMMANDS.length);
+});
+
+test("voice grammar: a sentence of the other language is not matched as a command", () => {
+  assert.equal(parseCommand("Brich Backend ab", "en").kind, "dictation");
+});

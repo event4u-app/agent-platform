@@ -9,6 +9,15 @@ import * as path from "node:path";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "asw-state-"));
 process.env.AGENT_SWITCH_HOME = dir;
 process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
+// A commit in a test repository can start `git maintenance run --auto` detached; its lock files then
+// appear and vanish while a test walks or compares the folder. No background git in a test run.
+const gitConfig: Array<[string, string]> = [["maintenance.auto", "false"], ["gc.auto", "0"]];
+const base = Number(process.env.GIT_CONFIG_COUNT ?? 0) || 0;
+gitConfig.forEach(([k, v], i) => {
+  process.env[`GIT_CONFIG_KEY_${base + i}`] = k;
+  process.env[`GIT_CONFIG_VALUE_${base + i}`] = v;
+});
+process.env.GIT_CONFIG_COUNT = String(base + gitConfig.length);
 // `login` from a plain terminal would hand its sign-in to a running or installed app (src/sign-in-requests.ts).
 process.env.AGENT_NEXUS_APP_SIGNIN = "off";
 

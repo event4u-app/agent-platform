@@ -70,6 +70,7 @@ const REFUSED: Record<string, TKey> = {
   "not-image": "clips.marks.notImage",
   "too-large": "clips.marks.tooLarge",
   busy: "clips.marks.busy",
+  lacking: "clips.marks.lacking",
 };
 
 /**
@@ -83,9 +84,13 @@ export function keepClipMarks(id: number, onRefused: (text: string) => void, wai
   let pending: Doc | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<void> | null = null;
+  // A CLI without `clip marks` is told once; nothing more is sent to it.
+  let lacking = false;
   const once = async (doc: Doc) => {
+    if (lacking) return;
     try {
       const r = await saveClipMarks(id, doc);
+      if (!r.ok && r.reason === "lacking") lacking = true;
       if (!r.ok) onRefused(REFUSED[r.reason] ? t("clips.marks.refused", { why: t(REFUSED[r.reason]!) }) : t("clips.marks.failed"));
     } catch {
       onRefused(t("clips.marks.failed"));

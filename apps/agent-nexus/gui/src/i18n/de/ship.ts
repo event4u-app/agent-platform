@@ -48,6 +48,7 @@ export const ship: { [K in keyof typeof en]: string } = {
   "ship.suggestTimeout": "der Agent hat nicht rechtzeitig geantwortet",
   "ship.suggestUnread": "die Antwort hatte nicht die erbetene Form",
   "ship.failed": "Ausliefern fehlgeschlagen: {reason}",
+  "ship.lacking": "Diese CLI kann die Arbeit einer Sitzung noch nicht ausliefern. Aktualisiere die CLI, um Ausliefern zu nutzen.",
   "ship.done": "Ausgeliefert: {what}",
   "ship.doneNothing": "Nichts mehr auszuliefern",
   "ship.nothing": "Nichts auszuliefern: keine Änderungen, und alles ist gepusht.",

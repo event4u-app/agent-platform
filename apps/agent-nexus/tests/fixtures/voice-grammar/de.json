@@ -1,0 +1,389 @@
+[
+ {
+  "text": "Was läuft?",
+  "expect": {
+   "kind": "status",
+   "scope": "running",
+   "session": null,
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Was läuft gerade?",
+  "expect": {
+   "kind": "status",
+   "scope": "running",
+   "session": null,
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Wie ist der Stand",
+  "expect": {
+   "kind": "status",
+   "scope": "running",
+   "session": null,
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Status",
+  "expect": {
+   "kind": "status",
+   "scope": "running",
+   "session": null,
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Wer wartet auf mich?",
+  "expect": {
+   "kind": "status",
+   "scope": "waiting",
+   "session": null,
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Wartet jemand auf mich",
+  "expect": {
+   "kind": "status",
+   "scope": "waiting",
+   "session": null,
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Gibt es offene Fragen?",
+  "expect": {
+   "kind": "status",
+   "scope": "waiting",
+   "session": null,
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Status von Backend",
+  "expect": {
+   "kind": "status",
+   "scope": "session",
+   "session": "Backend",
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Wie weit ist Müller Portal?",
+  "expect": {
+   "kind": "status",
+   "scope": "session",
+   "session": "Müller Portal",
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Was macht die Migration",
+  "expect": {
+   "kind": "status",
+   "scope": "session",
+   "session": "die Migration",
+   "callsModel": false
+  }
+ },
+ {
+  "text": "Stopp",
+  "expect": {
+   "kind": "hush"
+  }
+ },
+ {
+  "text": "stopp bitte",
+  "expect": {
+   "kind": "hush"
+  }
+ },
+ {
+  "text": "Sei still",
+  "expect": {
+   "kind": "hush"
+  }
+ },
+ {
+  "text": "Sei bitte ruhig!",
+  "expect": {
+   "kind": "hush"
+  }
+ },
+ {
+  "text": "Ruhe",
+  "expect": {
+   "kind": "hush"
+  }
+ },
+ {
+  "text": "Brich Backend ab",
+  "expect": {
+   "kind": "interrupt",
+   "session": "Backend",
+   "needsConfirm": true
+  }
+ },
+ {
+  "text": "Brich bitte Backend ab",
+  "expect": {
+   "kind": "interrupt",
+   "session": "Backend",
+   "needsConfirm": true
+  }
+ },
+ {
+  "text": "Breche Müller Portal ab.",
+  "expect": {
+   "kind": "interrupt",
+   "session": "Müller Portal",
+   "needsConfirm": true
+  }
+ },
+ {
+  "text": "Brich ab",
+  "expect": {
+   "kind": "interrupt",
+   "session": null,
+   "needsConfirm": true
+  }
+ },
+ {
+  "text": "Frontend abbrechen",
+  "expect": {
+   "kind": "interrupt",
+   "session": "Frontend",
+   "needsConfirm": true
+  }
+ },
+ {
+  "text": "Starte eine Sitzung in Nexus",
+  "expect": {
+   "kind": "start",
+   "project": "Nexus",
+   "agent": null,
+   "prompt": null
+  }
+ },
+ {
+  "text": "Starte eine Sitzung in Nexus mit Claude",
+  "expect": {
+   "kind": "start",
+   "project": "Nexus",
+   "agent": "Claude",
+   "prompt": null
+  }
+ },
+ {
+  "text": "Starte eine Sitzung in Nexus mit Codex: Schreibe Tests für den Parser.",
+  "expect": {
+   "kind": "start",
+   "project": "Nexus",
+   "agent": "Codex",
+   "prompt": "Schreibe Tests für den Parser."
+  }
+ },
+ {
+  "text": "Starte eine neue Sitzung in Agent Switch: mach die Übersetzung fertig",
+  "expect": {
+   "kind": "start",
+   "project": "Agent Switch",
+   "agent": null,
+   "prompt": "mach die Übersetzung fertig"
+  }
+ },
+ {
+  "text": "Gesprächsmodus an",
+  "expect": {
+   "kind": "conversation",
+   "on": true
+  }
+ },
+ {
+  "text": "Beende den Gesprächsmodus",
+  "expect": {
+   "kind": "conversation",
+   "on": false
+  }
+ },
+ {
+  "text": "Gesprächsmodus aus",
+  "expect": {
+   "kind": "conversation",
+   "on": false
+  }
+ },
+ {
+  "text": "Stumm",
+  "expect": {
+   "kind": "mute",
+   "on": true
+  }
+ },
+ {
+  "text": "Mikrofon aus",
+  "expect": {
+   "kind": "mute",
+   "on": true
+  }
+ },
+ {
+  "text": "Mikrofon an",
+  "expect": {
+   "kind": "mute",
+   "on": false
+  }
+ },
+ {
+  "text": "Stumm aus",
+  "expect": {
+   "kind": "mute",
+   "on": false
+  }
+ },
+ {
+  "text": "Später",
+  "expect": {
+   "kind": "later"
+  }
+ },
+ {
+  "text": "Frag mich später nochmal",
+  "expect": {
+   "kind": "later"
+  }
+ },
+ {
+  "text": "Brich nicht ab",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Brich Backend nicht ab",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Sei nicht still",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Stopp nicht",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Erlauben",
+  "expect": {
+   "kind": "refused",
+   "category": "approval"
+  }
+ },
+ {
+  "text": "Immer erlauben",
+  "expect": {
+   "kind": "refused",
+   "category": "approval"
+  }
+ },
+ {
+  "text": "Ja, erlaube das",
+  "expect": {
+   "kind": "refused",
+   "category": "approval"
+  }
+ },
+ {
+  "text": "Genehmige es",
+  "expect": {
+   "kind": "refused",
+   "category": "approval"
+  }
+ },
+ {
+  "text": "Wechsel das Modell",
+  "expect": {
+   "kind": "refused",
+   "category": "model"
+  }
+ },
+ {
+  "text": "Wechsle auf Opus",
+  "expect": {
+   "kind": "refused",
+   "category": "model"
+  }
+ },
+ {
+  "text": "Wechsel den Account",
+  "expect": {
+   "kind": "refused",
+   "category": "account"
+  }
+ },
+ {
+  "text": "Ändere das Konto",
+  "expect": {
+   "kind": "refused",
+   "category": "account"
+  }
+ },
+ {
+  "text": "Plan Modus",
+  "expect": {
+   "kind": "refused",
+   "category": "mode"
+  }
+ },
+ {
+  "text": "Schalte in den Planmodus",
+  "expect": {
+   "kind": "refused",
+   "category": "mode"
+  }
+ },
+ {
+  "text": "Erlaube dem Nutzer, sich mit seiner Mailadresse anzumelden und danach die Einstellungen zu öffnen",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Schreib mir bitte eine Funktion, die Zahlen sortiert",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Was ist der Unterschied zwischen einem Mutex und einem Semaphor?",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Ja",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Der Test läuft nicht durch",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Hallo, kannst du die README aktualisieren?",
+  "expect": {
+   "kind": "dictation"
+  }
+ }
+]

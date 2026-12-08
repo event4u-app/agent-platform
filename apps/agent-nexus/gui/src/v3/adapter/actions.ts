@@ -7,7 +7,7 @@ import { accountId, accountIdFromMember, sessionFromRow } from "../../vm/build.j
 import { splitAccountId, type Actions } from "../../vm/actions.js";
 import { createElement } from "react";
 import { t, tp } from "../../i18n/index.js";
-import { ProjectCliError, type ProjectDefaultChoice, type ProposalReceipt, type SwarmJson } from "../../ipc.js";
+import { CliLacksCommand, ProjectCliError, type ProjectDefaultChoice, type ProposalReceipt, type SwarmJson } from "../../ipc.js";
 import type { SwarmStart } from "../swarm.js";
 import { compactArgs, sessionArgs, ShipRefusedError, type ChangesOpArgs, type CleanupJson, type PrConfirmJson, type PrPlanJson, type ShipConfirmJson, type ShipNext, type ShipPlanJson, type ShipSetAnswerJson, type ShipSetPlanJson, type StartChoice, type SwitchRequestRow } from "../../ipc.js";
 import { requestKind, requestsForMoves } from "../../vm/switch-requests.js";
@@ -170,7 +170,9 @@ function openSessionLink(key: string, url: string, deps: DispatchDeps): Promise<
   if (!deps.linksAsAccount?.()) return deps.openUrl(url);
   const [provider, account] = key.split("/");
   if (!account) return deps.openUrl(url);
-  return run(deps, t("actions.what.browser"), deps.ipc.browserOpen(provider as ProviderId, account, { url }));
+  // A CLI without `browser` (older-cli.ts) cannot open it as the account: the link opens as always.
+  const opened = deps.ipc.browserOpen(provider as ProviderId, account, { url }).catch((e: unknown) => (e instanceof CliLacksCommand ? deps.openUrl(url) : Promise.reject(e)));
+  return run(deps, t("actions.what.browser"), opened);
 }
 /** Claude's `--model` aliases. */
 const vmSessionId = (key: string) => {
@@ -386,6 +388,8 @@ async function shipSession(key: string, deps: DispatchDeps, again?: { plan: Ship
     try {
       plan = repo ? await shipPlan(key, repo) : await shipPlan(key);
     } catch (e) {
+      // A CLI without `ship` (older-cli.ts): say so; no sheet opens.
+      if (e instanceof CliLacksCommand) return deps.toast({ tone: "info", text: t("ship.lacking") });
       return deps.toast({ tone: "alert", text: t("ship.failed", { reason: e instanceof Error ? e.message : String(e) }) });
     }
   }

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { bridgeLine, useBridge, type BridgeDeps } from "./useBridge.js";
 import type * as ipc from "../../ipc.js";
+import type { VoiceInput } from "../../voice/autosend.js";
 
 afterEach(cleanup);
 
@@ -282,5 +283,21 @@ describe("the next-prompt suggestion (prompt-suggestions)", () => {
     f.emit({ bridge: "compact-refused", reason: "from-the-future" });
     await flush();
     expect(api!.notice?.text).toBe("Compact did not run: the chat is busy.");
+  });
+  it("a spoken send carries its label as the session contract's input (mode, seen); a typed send is unchanged", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    await flush();
+    api!.send("typed", []);
+    // The composer's full label; the bridge gets only what the session contract carries.
+    const spoken: VoiceInput = { mode: "voice", seen: true, start: 42, engine: "file" };
+    api!.send("spoken", [], spoken);
+    api!.send("auto", [], { ...spoken, seen: false });
+    await flush();
+    expect(JSON.stringify(f.sent[0])).toBe('{"cmd":"send","text":"typed"}');
+    expect(f.sent[1]).toEqual({ cmd: "send", text: "spoken", input: { mode: "voice", seen: true } });
+    expect(f.sent[2]).toEqual({ cmd: "send", text: "auto", input: { mode: "voice", seen: false } });
   });
 });
