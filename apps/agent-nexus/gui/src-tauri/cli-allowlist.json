@@ -162,7 +162,7 @@
     { "id": "voice-send", "windows": ["main"], "args": ["voice", "send", { "v": "KEY" }, { "v": "TEXT1" }, "--json"] },
     { "id": "voice-start", "windows": ["main"], "args": ["voice", "start", "--project", { "v": "NAME" }, { "opt": ["--agent", { "v": "NAME" }] }, "--prompt", { "v": "TEXT1" }, { "opt": ["--confirm", { "v": "VOICE_TOKEN" }] }, "--json"] },
     { "id": "takeover-hosted", "windows": ["main"], "args": ["takeover", { "v": "ID" }, "--to", { "v": "PROFILE" }, "--provider", { "v": "PROVIDER" }, "--in-place", "--hosted", { "v": "KEY" }, "--prompt", "Continue where you left off."] },
-    { "id": "browser-list", "windows": ["main"], "args": ["browser", "list", "--json"] },
+    { "id": "browser-list", "windows": ["main", "tray"], "args": ["browser", "list", "--json"] },
     { "id": "browser-open", "windows": ["main"], "args": ["browser", "open", { "v": "PROFILE" }, { "opt": [{ "v": "URL" }] }, { "opt": ["--usage"] }, { "opt": ["--new-window"] }, "--provider", { "v": "PROVIDER" }] },
     { "id": "browser-link", "windows": ["main"], "args": ["browser", "link", { "v": "PROFILE" }, { "v": "ID" }, { "v": "NAME" }, "--provider", { "v": "PROVIDER" }] },
     { "id": "browser-new-folder", "windows": ["main"], "args": ["browser", "new-folder", { "v": "PROFILE" }, { "opt": ["--browser", { "v": "ID" }] }, { "opt": ["--yes"] }, "--provider", { "v": "PROVIDER" }] },

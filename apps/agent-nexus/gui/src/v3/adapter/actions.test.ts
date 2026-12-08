@@ -454,6 +454,22 @@ describe("dispatchV3", () => {
     expect(d.toast).toHaveBeenCalledWith(expect.objectContaining({ tone: "alert" }));
   });
 
+  it.each([
+    ["Windows", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", false],
+    ["macOS", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)", true],
+    ["Linux", "Mozilla/5.0 (X11; Linux x86_64)", true],
+  ])("a stored links-as-account preference is ignored on Windows, where `browser open` is refused (%s)", async (_os, ua, viaBrowser) => {
+    const spy = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ua);
+    try {
+      const d = deps([]);
+      await dispatchV3({ type: "open-pr", key: "claude/work/a" }, { ...d, linksAsAccount: () => true });
+      expect(d.ipc.browserOpen).toHaveBeenCalledTimes(viaBrowser ? 1 : 0);
+      expect(d.openUrl).toHaveBeenCalledTimes(viaBrowser ? 0 : 1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("a lent login's Needs-you item ends the lease instead of opening the sign-in (profile 4.3); End now does the same (3.6)", async () => {
     const d = deps();
     await dispatchV3({ type: "need", item: need({ kind: "signin", subject: "claude/home", who: "home", what: "is lent to work", ending: "lent", version: "lent:work", verb: "End lease" }) }, d);

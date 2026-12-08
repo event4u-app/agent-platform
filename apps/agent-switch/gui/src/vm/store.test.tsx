@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
 import { emptyViewModel } from "./load.js";
 import { ASProvider, TERMINAL_BUSY_TOAST, useAS, type Store } from "./store.js";
@@ -126,5 +126,22 @@ describe("store — reload ordering", () => {
     });
     expect(s().loading).toBe(false);
     expect(s().error).toBe("newer");
+  });
+});
+
+describe("store — a toast's dismiss timer", () => {
+  afterEach(cleanup);
+
+  it("is cleared when the provider unmounts, so nothing fires after the window is gone", () => {
+    vi.useFakeTimers();
+    try {
+      const s = harness();
+      act(() => s().toast({ tone: "info", text: "saved" }));
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      cleanup();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
