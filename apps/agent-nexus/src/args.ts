@@ -109,6 +109,8 @@ const VALUE_FLAGS = new Set([
   "expect-set",
   // `ship <session> --expect-effects HASH`: what the owner acknowledged the push carries (D10).
   "expect-effects",
+  // `sessions resume <session> --yes --expect-target T`: the plan (where it runs) the person saw.
+  "expect-target",
   "subagent",
   // `timeline <session> --image ID --index N`: one image of a user message.
   "image",

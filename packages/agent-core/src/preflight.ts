@@ -9,10 +9,28 @@
 export type How = "continue" | "fork" | "account" | "brief";
 export type Target = "same_cwd" | "worktree" | "new_worktree";
 
+/** Which check a line is, stable across wording, so a host can say it in its own language. */
+export type CheckId =
+  | "folder.exists"
+  | "folder.gone"
+  | "branch.exists"
+  | "branch.goneReachable"
+  | "branch.goneLost"
+  | "tree.cleanWorktree"
+  | "tree.cleanMain"
+  | "tree.dirtyWorktree"
+  | "tree.dirtyMain"
+  | "account.notSignedIn"
+  | "account.ready"
+  | "account.readyPct";
+
 export interface Check {
   ok: boolean;
-  /** One line, in words. */
+  /** One line, in English; `id` and `params` are what a host translates from. */
   text: string;
+  id: CheckId;
+  /** The values the line names (`cwd`, `branch`, `account`, `pct`). */
+  params?: Record<string, string | number>;
 }
 
 export interface Preflight {
@@ -62,7 +80,7 @@ export function preflight(i: PreflightInput, git: GitProbe, paths: PathOps): Pre
   const checks: Check[] = [];
   const cwd = i.cwd;
   const folder = !!cwd && git.exists(cwd);
-  checks.push({ ok: folder, text: folder ? `Folder ${cwd} exists` : `Folder ${cwd ?? "(unknown)"} is gone` });
+  checks.push({ ok: folder, text: folder ? `Folder ${cwd} exists` : `Folder ${cwd ?? "(unknown)"} is gone`, id: folder ? "folder.exists" : "folder.gone", params: { cwd: cwd ?? "" } });
   let target: Target = "same_cwd";
   let base = cwd;
   let branchOk = true;
@@ -71,20 +89,29 @@ export function preflight(i: PreflightInput, git: GitProbe, paths: PathOps): Pre
   if (folder && i.branch) {
     branchOk = git.branchExists(cwd!, i.branch);
     commitOk = !i.headSha || git.commitReachable(cwd!, i.headSha);
+    const bp = { branch: i.branch };
     checks.push(branchOk
-      ? { ok: true, text: `Branch ${i.branch} still exists` }
-      : { ok: commitOk, text: commitOk ? `Branch ${i.branch} is gone, its commit is still reachable` : `Branch ${i.branch} is gone and so is its commit` });
+      ? { ok: true, text: `Branch ${i.branch} still exists`, id: "branch.exists", params: bp }
+      : { ok: commitOk, text: commitOk ? `Branch ${i.branch} is gone, its commit is still reachable` : `Branch ${i.branch} is gone and so is its commit`, id: commitOk ? "branch.goneReachable" : "branch.goneLost", params: bp });
     dirty = git.dirty(cwd!);
-    checks.push({ ok: !dirty, text: dirty ? `${i.worktree ? "The worktree" : "The main checkout"} has changes that are not committed` : `${i.worktree ? "The worktree" : "The main checkout"} is clean` });
+    const tree = i.worktree ? "Worktree" : "Main";
+    checks.push({ ok: !dirty, text: dirty ? `${i.worktree ? "The worktree" : "The main checkout"} has changes that are not committed` : `${i.worktree ? "The worktree" : "The main checkout"} is clean`, id: `tree.${dirty ? "dirty" : "clean"}${tree}` });
   }
   const acct = i.how === "account" ? (i.toAccount ?? i.account) : i.account;
   const ready = i.account_ready.signedIn && (i.account_ready.tightestPct === null || i.account_ready.tightestPct < 100);
-  checks.push({ ok: ready, text: !i.account_ready.signedIn ? `Account ${acct} is not signed in` : `Account ${acct} ready${i.account_ready.tightestPct !== null ? ` (${i.account_ready.tightestPct}% of its tightest window used)` : ""}` });
+  const pct = i.account_ready.tightestPct;
+  checks.push({
+    ok: ready,
+    text: !i.account_ready.signedIn ? `Account ${acct} is not signed in` : `Account ${acct} ready${pct !== null ? ` (${pct}% of its tightest window used)` : ""}`,
+    id: !i.account_ready.signedIn ? "account.notSignedIn" : pct !== null ? "account.readyPct" : "account.ready",
+    params: i.account_ready.signedIn && pct !== null ? { account: acct, pct } : { account: acct },
+  });
 
   let suggestion = "Resume where it ran.";
   const commands: string[][] = [];
   // A session's own tree keeps its changes: they are its work, so it resumes there and no second tree is made (ADR-012 6).
-  if (folder && !i.worktree && i.headSha && commitOk && (!branchOk || dirty)) {
+  // Another account is a takeover, which takes no folder: a tree made for it would stay unused when the takeover is refused.
+  if (folder && i.how !== "account" && !i.worktree && i.headSha && commitOk && (!branchOk || dirty)) {
     target = "new_worktree";
     base = paths.join(paths.dirname(cwd!), `${paths.basename(cwd!)}-resume-${i.sessionId.slice(0, 8)}`);
     suggestion = "A new worktree at the session's last commit, so your open changes stay untouched.";

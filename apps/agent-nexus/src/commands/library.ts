@@ -43,7 +43,7 @@ import { gitFacts } from "../git-facts.js";
 import { handoffDir } from "../handoff.js";
 import { identity } from "../profiles.js";
 import { codexSessionMeta, readSessionHeader } from "../sessions.js";
-import { codexResumeCommand, preflight, shellLine, type How, type Preflight } from "../resume.js";
+import { codexResumeCommand, preflight, shellLine, type How, type Preflight, type Target } from "../resume.js";
 import { cachedUsage } from "./shared.js";
 import { removeDeps } from "./worktrees.js";
 import { acVerdicts, agentConfig, archivedTree, removeTree, type AcRunner, type ArchivedTree } from "../worktrees.js";
@@ -619,13 +619,15 @@ export function claudePreflight(s: { key: string; files: SessionFiles; account: 
   });
 }
 
+const EXPECT_TARGETS: readonly Target[] = ["same_cwd", "worktree", "new_worktree"];
+
 /**
  * `agent-nexus sessions resume <session> [--how continue|fork|account|brief]
  * [--to <account>] [--json] [--yes]` — the preflight, the suggestion and the
  * exact commands (spec §8.4). Without --yes it only shows them.
  */
 export function cmdResume(arg: string | undefined, flags: Record<string, string | boolean>): void {
-  if (!arg) die("usage: agent-nexus sessions resume <session> [--how continue|fork|account|brief] [--to <account>] [--yes]");
+  if (!arg) die("usage: agent-nexus sessions resume <session> [--how continue|fork|account|brief] [--to <account>] [--yes [--expect-target same_cwd|worktree|new_worktree]]");
   const how = (typeof flags.how === "string" ? flags.how : "continue") as How;
   if (!["continue", "fork", "account", "brief"].includes(how)) die("--how is one of continue, fork, account, brief");
   const s = resolveSession(arg);
@@ -633,7 +635,11 @@ export function cmdResume(arg: string | undefined, flags: Record<string, string 
   if (!s || !fs.existsSync(s.files.transcript)) die(`no Claude session ${arg} with a transcript${s ? "; restore it from the vault first: agent-nexus sessions vault " + s.key + " restore" : ""}`);
   const toAccount = typeof flags.to === "string" ? flags.to : undefined;
   if (how === "account" && !toAccount) die("--how account needs --to <account>");
+  const expect = flags["expect-target"];
+  if (expect !== undefined && (typeof expect !== "string" || !EXPECT_TARGETS.includes(expect as Target))) die("--expect-target is one of same_cwd, worktree, new_worktree");
   const p = claudePreflight(s, how, toAccount);
+  // The window confirmed a plan it showed: with --yes, a plan that differs now (the checkout got dirty, the branch went) is not run.
+  if (flags.yes && expect !== undefined && p.target !== expect) die(`the plan changed since you saw it: you saw ${expect}, it is now ${p.target}. Nothing was run; open Resume again.`);
   if (flags.json) {
     console.log(JSON.stringify({ key: s.key, ...p, commandLines: p.commands.map(shellLine) }, null, 2));
     return;
