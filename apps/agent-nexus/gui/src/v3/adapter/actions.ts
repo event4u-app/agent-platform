@@ -162,7 +162,7 @@ export interface DispatchDeps {
 export function openSignIn(accountId: string, deps: Pick<DispatchDeps, "open" | "toast">): void {
   const [tool, name] = splitAccountId(accountId);
   const ahead = signInQueue.request(tool, accountId, () => deps.open({ kind: "reauth", accountId }));
-  if (ahead) deps.toast({ tone: "info", text: `${name} signs in after ${splitAccountId(ahead)[1]} — one ${tool === "codex" ? "Codex" : "Claude"} sign-in window at a time` });
+  if (ahead) deps.toast({ tone: "info", text: t("actions.signIn.waits", { name, ahead: splitAccountId(ahead)[1], tool: tool === "codex" ? "Codex" : "Claude" }) });
 }
 /** A session's link (its PR, its checks): in the session account's browser when
  *  Settings › Open in says so (road-to-a-browser-that-opens-as-the-account 5.1); else as always. */
@@ -170,7 +170,7 @@ function openSessionLink(key: string, url: string, deps: DispatchDeps): Promise<
   if (!deps.linksAsAccount?.()) return deps.openUrl(url);
   const [provider, account] = key.split("/");
   if (!account) return deps.openUrl(url);
-  return run(deps, "Open in the account's browser", deps.ipc.browserOpen(provider as ProviderId, account, { url }));
+  return run(deps, t("actions.what.browser"), deps.ipc.browserOpen(provider as ProviderId, account, { url }));
 }
 /** Claude's `--model` aliases. */
 const vmSessionId = (key: string) => {
@@ -190,12 +190,12 @@ function prUrl(row: SessionRow | undefined): string | null {
 /** Clean up's answer in one toast: how many went, and each one kept with its reason. Pure. */
 export function cleanupToast(r: CleanupJson): { tone: "ok" | "info"; text: string } {
   const n = r.removed.length;
-  const removed = n ? `Removed ${n} worktree${n === 1 ? "" : "s"}.` : r.skipped.length ? "Removed no worktree." : "No merged worktree to remove.";
-  const skipped = r.skipped.map((s) => `Skipped ${s.path}: ${s.reason}.`);
+  const removed = n ? tp("actions.cleanup.removed", n) : t(r.skipped.length ? "actions.cleanup.removedNone" : "actions.cleanup.nothing");
+  const skipped = r.skipped.map((s) => t("actions.cleanup.skipped", { path: s.path, reason: s.reason }));
   return { tone: r.skipped.length || !n ? "info" : "ok", text: [removed, ...skipped].join(" ") };
 }
 /** Runs Clean up and says what it did. */
-const cleanUp = (deps: DispatchDeps, keys?: string[]) => run(deps, "Clean up", deps.ipc.cleanupMerged(keys).then((r) => deps.toast(cleanupToast(r))));
+const cleanUp = (deps: DispatchDeps, keys?: string[]) => run(deps, t("actions.what.cleanUp"), deps.ipc.cleanupMerged(keys).then((r) => deps.toast(cleanupToast(r))));
 
 /** `dir` is `root` or below it: a start the person aimed below a member (a folder in the tree) stays there. Pure. */
 export function within(dir: string, root: string): boolean {
@@ -253,7 +253,7 @@ function startPlan(p: NewSessionPlan, deps: DispatchDeps): Promise<void> {
   // main tab right away: it has no transcript before its first prompt, so it would sit unseen in Other.
   return run(
     deps,
-    "Start",
+    t("actions.what.start"),
     started.then((key) => {
       deps.rememberStart?.(p);
       if (p.where === "hosted" && typeof key === "string") deps.openTab?.(key);
@@ -266,7 +266,7 @@ async function run(deps: DispatchDeps, what: string, p: Promise<unknown>): Promi
     await p;
     deps.refresh();
   } catch (e) {
-    deps.toast({ tone: "alert", text: `${what} failed: ${e instanceof Error ? e.message : String(e)}` });
+    deps.toast({ tone: "alert", text: t("actions.failed", { what, reason: e instanceof Error ? e.message : String(e) }) });
   }
 }
 const cap = (w: string) => w[0].toUpperCase() + w.slice(1);
@@ -276,7 +276,7 @@ async function respawnFor(deps: DispatchDeps, key: string, what: string, change:
   try {
     await deps.ipc.hostRespawn(key, change);
   } catch (e) {
-    deps.toast({ tone: "alert", text: `${what} failed: ${e instanceof Error ? e.message : String(e)}` });
+    deps.toast({ tone: "alert", text: t("actions.failed", { what, reason: e instanceof Error ? e.message : String(e) }) });
     return;
   }
   deps.nextTurn?.(key, change);
@@ -288,16 +288,16 @@ async function respawnFor(deps: DispatchDeps, key: string, what: string, change:
 function sendPrompt(key: string, text: string, deps: DispatchDeps): Promise<void> | false {
   const chat = deps.chatOf?.(key);
   if (chat?.send) return Promise.resolve(chat.send(text));
-  if (deps.hosted(key)) return run(deps, "Send", deps.ipc.continueSession(key, text));
+  if (deps.hosted(key)) return run(deps, t("actions.what.send"), deps.ipc.continueSession(key, text));
   return false;
 }
 async function copyPrompt(text: string, deps: DispatchDeps): Promise<void> {
   const copy = deps.copyText ?? ((t: string) => navigator.clipboard.writeText(t));
   try {
     await copy(text);
-    deps.toast({ tone: "info", text: "Prompt copied — paste it into the session's terminal" });
+    deps.toast({ tone: "info", text: t("actions.promptCopied") });
   } catch (e) {
-    deps.toast({ tone: "alert", text: `Copy failed: ${e instanceof Error ? e.message : String(e)}` });
+    deps.toast({ tone: "alert", text: t("actions.copyFailed", { reason: e instanceof Error ? e.message : String(e) }) });
   }
 }
 function blocker(key: string, deps: DispatchDeps): Promise<void> | void {
@@ -308,7 +308,7 @@ function blocker(key: string, deps: DispatchDeps): Promise<void> | void {
   const n = nextStep(row, waits);
   if (!n) return;
   if (n.prompt) return sendPrompt(key, n.prompt, deps) || copyPrompt(n.prompt, deps);
-  if (n.does === "focus") return run(deps, "Focus", deps.ipc.focusSessionTerminal(key));
+  if (n.does === "focus") return run(deps, t("actions.what.focus"), deps.ipc.focusSessionTerminal(key));
   const url = prUrl(row);
   if (url) return openSessionLink(key, n.does === "open-checks" ? `${url}/checks` : url, deps);
 }
@@ -319,28 +319,28 @@ async function createPr(key: string, deps: DispatchDeps): Promise<void> {
   try {
     plan = await deps.ipc.prCreatePlan(key);
   } catch (e) {
-    return deps.toast({ tone: "alert", text: `Create PR failed: ${e instanceof Error ? e.message : String(e)}` });
+    return deps.toast({ tone: "alert", text: t("actions.pr.failed", { reason: e instanceof Error ? e.message : String(e) }) });
   }
   if (plan.existing) {
     void openSessionLink(key, plan.existing.url, deps);
-    return deps.toast({ tone: "info", text: `PR #${plan.existing.number} is already open for ${plan.ref?.replace(/^refs\/heads\//, "") ?? plan.branch} — opened it` });
+    return deps.toast({ tone: "info", text: t("actions.pr.existing", { number: plan.existing.number, branch: plan.ref?.replace(/^refs\/heads\//, "") ?? plan.branch ?? "" }) });
   }
-  if (plan.problem) return deps.toast({ tone: "alert", text: `Create PR: ${plan.problem.message} — ${plan.problem.fix}` });
+  if (plan.problem) return deps.toast({ tone: "alert", text: t("actions.pr.problem", { message: plan.problem.message, fix: plan.problem.fix }) });
   const shown: PrConfirmState = { plan, title: plan.title };
   deps.open({
     kind: "confirm",
-    title: "Create a pull request?",
+    title: t("actions.pr.title"),
     body: createElement(PrConfirm, { initial: plan, state: shown, replan: (base: string) => deps.ipc.prCreatePlan(key, base) }),
-    confirm: "Push and create PR",
+    confirm: t("actions.pr.confirm"),
     onConfirm: () => {
       const p = shown.plan;
-      if (p.problem) return deps.toast({ tone: "alert", text: `Create PR: ${p.problem.message} — ${p.problem.fix}` });
+      if (p.problem) return deps.toast({ tone: "alert", text: t("actions.pr.problem", { message: p.problem.message, fix: p.problem.fix }) });
       const confirmed: PrConfirmJson = { branch: p.branch!, head: p.head!, remote: p.remote, ref: p.ref!, pushUrl: p.pushUrl!, repo: p.repo!, base: p.base!, title: shown.title.trim() || p.title };
       void run(
         deps,
-        "Create PR",
+        t("actions.what.createPr"),
         deps.ipc.prCreate(key, confirmed).then((url) => {
-          deps.toast({ tone: "ok", text: `Pull request created: ${url}` });
+          deps.toast({ tone: "ok", text: t("actions.pr.created", { url }) });
           if (/^https:\/\//.test(url)) void openSessionLink(key, url, deps);
         }),
       );
@@ -441,7 +441,7 @@ async function moveOne(key: string, target: string, how: MoveHow, deps: Dispatch
     // Claude: the session may still run in the user's own terminal; end it there
     // between turns so it can move (the CLI refuses mid-turn).
     const stop = provider === "claude" ? ["--stop-source"] : [];
-    return { title: `Continue on ${target}`, args: ["takeover", id, "--to", target, "--provider", provider, ...stop, "--prompt", CONTINUE] };
+    return { title: t("actions.continueOn", { target }), args: ["takeover", id, "--to", target, "--provider", provider, ...stop, "--prompt", CONTINUE] };
   }
   const to = accountId(provider, target);
   if (how === "after-turn") return deps.act.armRebind?.(vmSessionId(key), to);
@@ -449,7 +449,7 @@ async function moveOne(key: string, target: string, how: MoveHow, deps: Dispatch
   const chat = deps.chatOf?.(key);
   if (chat?.send) return chat.send(CONTINUE);
   if (deps.hosted(key)) return deps.ipc.continueSession(key);
-  deps.toast({ tone: "info", text: `Now on ${target} — type one message in its terminal to continue` });
+  deps.toast({ tone: "info", text: t("actions.nowOn", { target }) });
 }
 /** The app carried the moves out itself (D2 for hosted sessions): it records
  *  each answer so agent-config stops asking. A brief moves nothing yet. A lost
@@ -486,7 +486,7 @@ async function handOver(how: "after-turn" | "now", moves: readonly SheetMove[], 
     const applied = await deps.ipc.decideSwitchRequest(r.id, "approve", { to: r.to, how: mode }).catch(() => false);
     if (applied === true) handed.add(r.key);
   }
-  if (handed.size) deps.toast({ tone: "info", text: `The background service moves ${handed.size === 1 ? "this session" : `${handed.size} sessions`}; you get a notice when it is done` });
+  if (handed.size) deps.toast({ tone: "info", text: tp("actions.serviceMoves", handed.size) });
   return moves.filter((m) => !handed.has(m.key));
 }
 
@@ -502,7 +502,7 @@ function onNeed(n: NeedItem, deps: DispatchDeps): Promise<void> | void {
   if (n.kind === "approval" || n.kind === "question") {
     // Open in › Focus terminal off: nothing brings a terminal forward; the session's tab opens instead.
     if (n.verb === "Open session" || !(deps.focusTerminal?.() ?? true)) return deps.openTab?.(n.subject);
-    return run(deps, "Focus", deps.ipc.focusSessionTerminal(n.subject));
+    return run(deps, t("actions.what.focus"), deps.ipc.focusSessionTerminal(n.subject));
   }
   if (n.kind === "ci") {
     // Only the session the item names (several can share a PR); without it, the PR's page opens.
@@ -517,7 +517,7 @@ function onNeed(n: NeedItem, deps: DispatchDeps): Promise<void> | void {
     }
     const typeable = !!row && (!!deps.chatOf?.(sessionKey(row))?.send || deps.hosted(sessionKey(row)));
     if (!m || (typeable && !pr)) {
-      deps.toast({ tone: "alert", text: "This item no longer matches the session's pull request — refresh Needs you and try again" });
+      deps.toast({ tone: "alert", text: t("actions.needMismatch") });
       return;
     }
     const url = pr?.url || `https://github.com/${m[1]}/pull/${m[2]}`;
@@ -527,21 +527,21 @@ function onNeed(n: NeedItem, deps: DispatchDeps): Promise<void> | void {
   // A stored project's offers (projects 1.4, 1.5): acted on only at the version shown; a changed set refuses.
   if (n.kind === "update" && n.subject.startsWith(PROJECT_RELINK) && deps.ipc.relinkProject) {
     const id = n.subject.slice(PROJECT_RELINK.length);
-    return run(deps, "Re-link", deps.ipc.relinkProject(id, n.version).then(() => (deps.toast({ tone: "ok", text: t("needs.project.relinked", { project: n.who }) }), deps.refresh())));
+    return run(deps, t("actions.what.relink"), deps.ipc.relinkProject(id, n.version).then(() => (deps.toast({ tone: "ok", text: t("needs.project.relinked", { project: n.who }) }), deps.refresh())));
   }
   if (n.kind === "update" && n.subject.startsWith(PROJECT_DRIFT) && deps.ipc.importProjectIde) {
     const id = n.subject.slice(PROJECT_DRIFT.length);
-    return run(deps, "Import", deps.ipc.importProjectIde(id, n.version).then(() => (deps.toast({ tone: "ok", text: t("needs.project.imported", { project: n.who }) }), deps.refresh())));
+    return run(deps, t("actions.what.import"), deps.ipc.importProjectIde(id, n.version).then(() => (deps.toast({ tone: "ok", text: t("needs.project.imported", { project: n.who }) }), deps.refresh())));
   }
   if (n.kind === "update" && n.subject === "worktree-default" && deps.ipc.setTreeDefaultAll) {
     // The one-time offer (ADR-012 3 as amended): Turn on is the default for every repository; it is not offered again.
-    return run(deps, "Turn on", deps.ipc.setTreeDefaultAll(true).then(() => (deps.toast({ tone: "ok", text: t("worktrees.default.on") }), deps.refresh())));
+    return run(deps, t("actions.what.turnOn"), deps.ipc.setTreeDefaultAll(true).then(() => (deps.toast({ tone: "ok", text: t("worktrees.default.on") }), deps.refresh())));
   }
   if (n.kind === "signin") {
     // A lent login (4.3): the one action that fixes it ends the lease; the borrower is in the item's version.
     if (n.ending === "lent") {
       const borrower = n.version.startsWith("lent:") ? n.version.slice(5) : "";
-      if (borrower) return run(deps, "End lease", deps.ipc.endLease(borrower).then(() => deps.toast({ tone: "ok", text: `${n.who} is back on its own login; ${borrower} on its own account` })));
+      if (borrower) return run(deps, t("actions.what.endLease"), deps.ipc.endLease(borrower).then(() => deps.toast({ tone: "ok", text: t("actions.leaseLent", { who: n.who, borrower }) })));
     }
     const id = accountIdFromMember(n.subject);
     if (id) openSignIn(id, deps);
@@ -557,7 +557,7 @@ function onAnswer(n: NeedItem, decision: "allow" | "always" | "deny", deps: Disp
   if (chat?.approve && chat.deny) return decision === "deny" ? chat.deny(n.version) : chat.approve(n.version, decision === "always");
   // From outside the chat only allow-once and deny exist: "always" widens a rule and stays in the chat.
   if (decision === "always") return;
-  return run(deps, decision === "deny" ? "Deny" : "Allow", deps.ipc.needsAnswer(n.subject, n.version, decision));
+  return run(deps, t(decision === "deny" ? "actions.what.deny" : "actions.what.allow"), deps.ipc.needsAnswer(n.subject, n.version, decision));
 }
 /** What a proposal's answer did, in one toast: accepted with its outcome, declined, expired, or already decided. Pure. */
 export function proposalToast(decision: "accept" | "decline", r: ProposalReceipt, kind: "start" | "message"): Omit<Toast, "id"> {
@@ -584,9 +584,9 @@ function sessionMenu(key: string, item: SessionMenuItem, deps: DispatchDeps): Pr
   const row = deps.rows().get(key);
   switch (item) {
     case "Rename…":
-      return deps.prompt({ title: "Rename session", initial: row?.library?.name ?? row?.summary ?? "", onSubmit: (v) => void run(deps, "Rename", deps.ipc.renameSession(key, v)) });
+      return deps.prompt({ title: t("actions.rename.title"), initial: row?.library?.name ?? row?.summary ?? "", onSubmit: (v) => void run(deps, t("actions.what.rename"), deps.ipc.renameSession(key, v)) });
     case "Pin":
-      return run(deps, "Pin", deps.ipc.setLibraryFlag(key, "pin", true));
+      return run(deps, t("actions.what.pin"), deps.ipc.setLibraryFlag(key, "pin", true));
     case "Take over here…":
       return deps.takeOver?.(key);
     case "Move to another account…":
@@ -595,7 +595,7 @@ function sessionMenu(key: string, item: SessionMenuItem, deps: DispatchDeps): Pr
     case "Hand off…":
       return deps.open(sessionSheet(key, deps, "handoff"));
     case "Compact":
-      return deps.open({ kind: "terminal", run: { args: compactArgs(key), title: "Compact" } });
+      return deps.open({ kind: "terminal", run: { args: compactArgs(key), title: t("clearctx.compact") } });
     case "Detach":
       return;
     case "End…":
@@ -613,18 +613,18 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       return deps.refresh();
     // The summary stays on every read until it is clicked here: a poll is not a look.
     case "away":
-      return run(deps, "Away summary", deps.ipc.needsSeen());
+      return run(deps, t("actions.what.away"), deps.ipc.needsSeen());
     case "need-later":
       // A tool update is the app's own item: the CLI does not know it, so it is held here until the next version.
       if (isUpdateItem(a.id)) return void (a.version && holdUpdates([{ id: a.id, version: a.version }]), deps.refresh());
-      return run(deps, "Later", deps.ipc.needsLater(a.id));
+      return run(deps, t("actions.what.later"), deps.ipc.needsLater(a.id));
     case "need-answer":
       return onAnswer(a.item, a.decision, deps);
     case "need-decide":
       return onDecide(a.item, a.decision, deps);
     case "needs-later-all":
       holdUpdates(a.updates ?? []);
-      return run(deps, "Later", Promise.all(deps.needs().filter((n) => !isUpdateItem(n.id)).map((n) => deps.ipc.needsLater(n.id))));
+      return run(deps, t("actions.what.later"), Promise.all(deps.needs().filter((n) => !isUpdateItem(n.id)).map((n) => deps.ipc.needsLater(n.id))));
     case "start": {
       deps.draftStart?.(null);
       // A start in a stored project lands where its resolution says (J4, J14): the main member, its start folder,
@@ -654,7 +654,7 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       const left = how === "brief" ? Promise.resolve([...a.moves]) : handOver(how, a.moves, deps);
       return run(
         deps,
-        "Move",
+        t("actions.what.move"),
         left.then((mine) =>
           Promise.all(mine.map(({ key, target, via }) => moveOne(key, target, how, deps, via))).then((runs) => {
             // The app has one overlay slot: every takeover rides in one terminal sheet.
@@ -672,7 +672,7 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       // A pace suggestion put off is answered too, so agent-config stops asking and it is not raised again before its reset.
       const paced = (deps.requests?.() ?? []).filter((r) => requestKind(r) === "pace" && r.state === "open" && same(r.account) && Date.parse(r.expiresAt) > Date.now());
       for (const r of paced) void deps.ipc.decideSwitchRequest?.(r.id, "snooze")?.catch(() => {});
-      return run(deps, "Keep", Promise.all(limits.map((n) => deps.ipc.needsLater(n.id))));
+      return run(deps, t("actions.what.keep"), Promise.all(limits.map((n) => deps.ipc.needsLater(n.id))));
     }
     case "session-menu":
       return sessionMenu(a.key, a.item, deps);
@@ -680,50 +680,50 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
     case "context":
       return deps.open({ kind: "terminal", run: { args: compactArgs(a.key, { clear: a.kind === "clear" }), title: t(a.kind === "clear" ? "clearctx.clear" : "clearctx.compact") } });
     case "end":
-      return run(deps, "End", deps.ipc.hostEnd(a.key));
+      return run(deps, t("actions.what.end"), deps.ipc.hostEnd(a.key));
     case "batch": {
-      if (a.op === "onPin") return run(deps, "Pin", Promise.all(a.keys.map((k) => deps.ipc.setLibraryFlag(k, "pin", true))));
-      if (a.op === "onArchive") return run(deps, "Archive", Promise.all(a.keys.map((k) => deps.ipc.setLibraryFlag(k, "archive", true))));
+      if (a.op === "onPin") return run(deps, t("actions.what.pin"), Promise.all(a.keys.map((k) => deps.ipc.setLibraryFlag(k, "pin", true))));
+      if (a.op === "onArchive") return run(deps, t("actions.what.archive"), Promise.all(a.keys.map((k) => deps.ipc.setLibraryFlag(k, "archive", true))));
       if (a.op === "onClean") {
         if (!a.keys.length) return;
         const n = a.keys.length;
         const keys = [...a.keys];
-        return deps.open({ kind: "confirm", title: `Clean up the worktrees of ${n} selected session${n === 1 ? "" : "s"}?`, body: "Removes the worktrees of the selected sessions whose PR is merged. A worktree with changes is skipped; other worktrees stay.", confirm: "Clean up", onConfirm: () => void cleanUp(deps, keys) });
+        return deps.open({ kind: "confirm", title: tp("actions.cleanSelected.title", n), body: t("actions.cleanSelected.body"), confirm: t("actions.cleanUp.confirm"), onConfirm: () => void cleanUp(deps, keys) });
       }
       if (a.op === "onEnd") {
         const keys = a.keys.filter(deps.hosted);
-        if (!keys.length) return deps.toast({ tone: "info", text: "Only sessions hosted in Agent Nexus can be ended here" });
-        return deps.open({ kind: "confirm", title: `End ${keys.length} session${keys.length === 1 ? "" : "s"}?`, body: "The programs stop. Transcripts stay.", confirm: "End", danger: true, onConfirm: () => void run(deps, "End", Promise.all(keys.map((k) => deps.ipc.hostEnd(k)))) });
+        if (!keys.length) return deps.toast({ tone: "info", text: t("actions.onlyHosted") });
+        return deps.open({ kind: "confirm", title: tp("actions.end.title", keys.length), body: t("actions.end.body"), confirm: t("actions.end.confirm"), danger: true, onConfirm: () => void run(deps, t("actions.what.end"), Promise.all(keys.map((k) => deps.ipc.hostEnd(k)))) });
       }
       return;
     }
     case "clean-up":
-      return deps.open({ kind: "confirm", title: "Clean up merged worktrees?", body: "Removes the worktrees of sessions whose PR is merged. A worktree with changes is skipped.", confirm: "Clean up", onConfirm: () => void cleanUp(deps) });
+      return deps.open({ kind: "confirm", title: t("actions.cleanAll.title"), body: t("actions.cleanAll.body"), confirm: t("actions.cleanUp.confirm"), onConfirm: () => void cleanUp(deps) });
     case "view":
       return deps.switchView?.(a.key, a.view);
     case "open-in": {
       const p = a.pick;
       if (p.kind === "pr") return openSessionLink(a.key, p.url, deps);
-      if (p.kind === "focus") return run(deps, "Focus", deps.ipc.focusSessionTerminal(a.key));
-      if (p.kind === "attach") return run(deps, "Attach", deps.ipc.hostAttachInTerminal(a.key));
+      if (p.kind === "focus") return run(deps, t("actions.what.focus"), deps.ipc.focusSessionTerminal(a.key));
+      if (p.kind === "attach") return run(deps, t("actions.what.attach"), deps.ipc.hostAttachInTerminal(a.key));
       // The app opens on the session's own account; it never resumes the conversation (spike S9).
-      if (p.kind === "app") return run(deps, "Open", deps.ipc.openApp(p.app, a.key.split("/")[1] ?? ""));
-      if (p.kind === "target") return run(deps, "Open", deps.ipc.openSessionIn(a.key, p.target));
-      return run(deps, "Open", deps.ipc.openSessionIn(a.key));
+      if (p.kind === "app") return run(deps, t("actions.what.open"), deps.ipc.openApp(p.app, a.key.split("/")[1] ?? ""));
+      if (p.kind === "target") return run(deps, t("actions.what.open"), deps.ipc.openSessionIn(a.key, p.target));
+      return run(deps, t("actions.what.open"), deps.ipc.openSessionIn(a.key));
     }
     case "set-model": {
       const chat = deps.chatOf?.(a.key);
       if (chat) return chat.setModel(a.model);
       if (!deps.hosted(a.key)) return;
       if (!a.key.startsWith("claude/")) return deps.toast({ tone: "info", text: CODEX_RESPAWN_WHY });
-      return respawnFor(deps, a.key, "Model change", { model: a.model }, `${cap(a.model)} from the next turn`);
+      return respawnFor(deps, a.key, t("actions.what.modelChange"), { model: a.model }, t("actions.respawn.model", { model: cap(a.model) }));
     }
     case "set-thinking": {
-      if (deps.chatOf?.(a.key)) return deps.toast({ tone: "info", text: "Thinking is set when the chat starts; switch to the terminal view to change it" });
+      if (deps.chatOf?.(a.key)) return deps.toast({ tone: "info", text: t("actions.thinkingAtStart") });
       if (!deps.hosted(a.key)) return;
       // `host respawn` restarts Claude only; it refuses anything else.
       if (!a.key.startsWith("claude/")) return deps.toast({ tone: "info", text: CODEX_RESPAWN_WHY });
-      return respawnFor(deps, a.key, "Thinking change", { effort: a.level }, `${cap(a.level)} thinking from the next turn`);
+      return respawnFor(deps, a.key, t("actions.what.thinkingChange"), { effort: a.level }, t("actions.respawn.thinking", { level: cap(a.level) }));
     }
     case "blocker":
       return blocker(a.key, deps);
@@ -741,7 +741,7 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       const { type: _t, key, repo, ...op } = a;
       const listKey = repo ? checkoutKey(key, repo) : key;
       if (op.op === "refresh") return deps.refreshChanges?.(listKey);
-      const label = { rollback: "Rollback", shelve: "Shelve", stash: "Stash", snapshot: "Snapshot", "stash-apply": "Apply stash", "stash-pop": "Pop stash", "stash-drop": "Drop stash", unshelve: "Unshelve", "shelf-drop": "Delete from the Shelf" }[op.op];
+      const label = t({ rollback: "actions.what.rollback", shelve: "actions.what.shelve", stash: "actions.what.stash", snapshot: "actions.what.snapshot", "stash-apply": "actions.what.stashApply", "stash-pop": "actions.what.stashPop", "stash-drop": "actions.what.stashDrop", unshelve: "actions.what.unshelve", "shelf-drop": "actions.what.shelfDrop" }[op.op] as TKey);
       return run(deps, label, (repo ? deps.ipc.changesOp(key, op, repo) : deps.ipc.changesOp(key, op)).finally(() => deps.refreshChanges?.(listKey)));
     }
     case "review":
@@ -750,7 +750,7 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       return;
     case "account":
       if (a.op === "add") return deps.open({ kind: "add-account" });
-      if (a.op === "refresh") return run(deps, "Refresh", deps.act.refreshUsage?.() ?? Promise.resolve());
+      if (a.op === "refresh") return run(deps, t("actions.what.refresh"), deps.act.refreshUsage?.() ?? Promise.resolve());
       if (!a.key) return;
       if (a.op === "sign-in") return openSignIn(a.key, deps);
       if (a.op === "terminal") {
@@ -759,46 +759,46 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       }
       return deps.open({ kind: "account", id: a.key });
     case "end-lease":
-      return run(deps, "End lease", deps.ipc.endLease(a.borrower).then(() => deps.toast({ tone: "ok", text: `${a.borrower} is back on its own account` })));
+      return run(deps, t("actions.what.endLease"), deps.ipc.endLease(a.borrower).then(() => deps.toast({ tone: "ok", text: t("actions.leaseEnded", { borrower: a.borrower }) })));
     case "links-as-account-setting":
       return deps.setLinksAsAccount?.(a.value);
     case "library":
-      if (a.op === "auto-keep") return run(deps, "Auto-keep", deps.ipc.setAutoKeep(a.value));
+      if (a.op === "auto-keep") return run(deps, t("actions.what.autoKeep"), deps.ipc.setAutoKeep(a.value));
       if (a.op === "resume") {
-        const resume = () => deps.open({ kind: "terminal", run: { args: ["sessions", "resume", a.key, "--yes"], title: "Resume" } });
+        const resume = () => deps.open({ kind: "terminal", run: { args: ["sessions", "resume", a.key, "--yes"], title: t("actions.resume") } });
         // `sessions resume` needs the transcript: a vault-only entry is restored from the vault first.
         if (!a.fromVault) return resume();
         const key = a.key;
         return deps.ipc.vaultRestore
-          ? deps.ipc.vaultRestore(key).then(resume, (e) => deps.toast({ tone: "alert", text: `Restore from the vault failed: ${e instanceof Error ? e.message : String(e)}` }))
+          ? deps.ipc.vaultRestore(key).then(resume, (e) => deps.toast({ tone: "alert", text: t("actions.failed", { what: t("actions.what.restoreVault"), reason: e instanceof Error ? e.message : String(e) }) }))
           : resume();
       }
-      return run(deps, a.op === "pin" ? "Pin" : "Archive", deps.ipc.setLibraryFlag(a.key, a.op, a.value));
+      return run(deps, t(a.op === "pin" ? "actions.what.pin" : "actions.what.archive"), deps.ipc.setLibraryFlag(a.key, a.op, a.value));
     case "launch":
-      return deps.ipc.dismissLaunch ? run(deps, "Dismiss", deps.ipc.dismissLaunch(a.id)) : undefined;
+      return deps.ipc.dismissLaunch ? run(deps, t("actions.what.dismiss"), deps.ipc.dismissLaunch(a.id)) : undefined;
     case "palette":
       if (a.entry.id === NEW_CHAT) return deps.newChat?.();
       return;
     case "appearance":
       return deps.setAppearance(a.value);
     case "open-default":
-      return run(deps, "Default editor", deps.ipc.setOpenDefault(a.target, a.repo));
+      return run(deps, t("actions.what.defaultEditor"), deps.ipc.setOpenDefault(a.target, a.repo));
     case "open-terminal":
-      return run(deps, "Terminal", deps.ipc.setOpenTerminal(a.id));
+      return run(deps, t("actions.what.terminal"), deps.ipc.setOpenTerminal(a.id));
     case "focus-terminal-setting":
       return deps.setFocusTerminal(a.value);
     case "agent-enabled":
-      return run(deps, a.value ? "Agent on" : "Agent off", deps.ipc.setAgentEnabled(a.id, a.value));
+      return run(deps, t(a.value ? "actions.what.agentOn" : "actions.what.agentOff"), deps.ipc.setAgentEnabled(a.id, a.value));
     case "remote-rc":
-      return run(deps, "Remote Control", deps.ipc.setRemoteControl(a.account, a.value));
+      return run(deps, t("actions.what.remoteControl"), deps.ipc.setRemoteControl(a.account, a.value));
     case "remote-ssh":
-      return run(deps, "Remote over SSH", deps.ipc.setRemoteSsh(a.value));
+      return run(deps, t("actions.what.remoteSsh"), deps.ipc.setRemoteSsh(a.value));
     case "terminal-sync":
-      return run(deps, a.value ? "Terminal starts run in Agent Nexus" : "Terminal starts stay in the terminal", deps.ipc.setTerminalSync(a.value));
+      return run(deps, t(a.value ? "actions.what.terminalSyncOn" : "actions.what.terminalSyncOff"), deps.ipc.setTerminalSync(a.value));
     case "agent-install":
-      return deps.open({ kind: "terminal", run: { args: ["agents", "install", a.id], title: `Install ${a.id}` } });
+      return deps.open({ kind: "terminal", run: { args: ["agents", "install", a.id], title: t("actions.install", { id: a.id }) } });
     case "restart-engine":
-      return run(deps, "Engine restart", deps.ipc.engineRestart());
+      return run(deps, t("actions.what.engineRestart"), deps.ipc.engineRestart());
     default: {
       const never: never = a;
       return never;

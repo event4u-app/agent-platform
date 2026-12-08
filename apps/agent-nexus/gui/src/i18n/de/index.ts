@@ -27,6 +27,7 @@ import { clearctx } from "./clearctx.js";
 import { conversation } from "./conversation.js";
 import { agentSeat } from "./agentSeat.js";
 import { crowd } from "./crowd.js";
+import { actions } from "./actions.js";
 
 /** All German namespaces, merged; typed so a missing or extra key fails tsc. */
 export const de: { readonly [K in keyof typeof en]: string } = {
@@ -58,4 +59,5 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   ...conversation,
   ...agentSeat,
   ...crowd,
+  ...actions,
 };
