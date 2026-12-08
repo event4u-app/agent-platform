@@ -6,7 +6,7 @@ origin: analyze:inbox
 relates:
   - slug: road-to-a-browser-that-opens-as-the-account
     relation: extends
-    note: "Owns the user's seat. This file adds a second seat beside it; its step 6.2 waits on BQ7 here."
+    note: "Owns the user's seat (done, archived). This file adds a second seat beside it; its step 6.2 closed on BQ7 option 1 (2026-12-08)."
   - slug: road-to-one-harness-under-every-product
     relation: depends-on
     note: "Phase 4 here wires Nexus to its Phase 9 (entry condition changed 2026-12-04) and Phase 1."
@@ -102,7 +102,7 @@ MCP server (`NX:src/link/mcp.ts:6-9`), "unknown counts as production" (harness D
 | BD6 | Effect classes | As harness D20. |
 | BD7 | Leaks | One leg per turn (harness 9.4). |
 | BD8 | Who signs in | A person, in the agent seat, opened without automation. A wall met by an agent parks a question. |
-| BD9 | v1 discovery contract | Not run until BQ7 (seat roadmap 6.2). |
+| BD9 | v1 discovery contract | Withdrawn (BQ7 option 1, seat roadmap 6.2 done 2026-12-08). |
 | BD10 | What an adapter's read must give | Text budget per read; element references that die on navigation and carry the document generation (merged from the other plan); no password field values; frame origin per element where available. |
 | BD11 | What sets a default | The fixture course only; no vendor number flips a default. |
 | BD12 | Where the code lives | `NX:src/` until a second importer exists (harness D2); B8 not solved here. |

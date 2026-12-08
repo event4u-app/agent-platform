@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-seat-"));
 process.env.AGENT_SWITCH_HOME = home;
@@ -315,4 +316,18 @@ test("planSignIn (3.1): no seat or a 'none' seat keeps today's sign-in; a seat g
   }
   const refused = planSignIn(ownChrome, "/p", deps([BRAVE], ["/p/browser"]));
   assert.deepEqual(refused && !refused.ok && refused.refusal, { code: "browser-missing", browser: "chrome" });
+});
+
+test("BQ7 option 1: the Agent Browser discovery is withdrawn, the kind stays refused, nothing runs agent-browser (6.2)", () => {
+  const nx = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.."); // dist-test/tests → the app
+  const contract = fs.readFileSync(path.join(nx, "docs/contracts/browser-seat.md"), "utf8");
+  assert.doesNotMatch(contract, /agent-browser --json/, "no discovery command in the contract");
+  assert.doesNotMatch(contract, /agent-browser open/, "no open command in the contract");
+  assert.match(contract, /withdrawn/i, "the contract says the discovery is withdrawn");
+  const ab = planOpen({ seat: { kind: "agent-browser", browser: "agent-browser", profile: "x", witness: null }, profileDir: "/p", url: "u", newWindow: false, deps: deps() });
+  assert.deepEqual(!ab.ok && ab.refusal, { code: "agent-browser-unbuilt" });
+  // No spawn or exec of a binary named agent-browser anywhere in the CLI's sources.
+  const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith(".ts") ? [path.join(d, e.name)] : []));
+  const spawns = walk(path.join(nx, "src")).filter((f) => /(spawn|exec|execFile|spawnSync|execFileSync)(Sync)?\(\s*["'`]agent-browser["'`]/.test(fs.readFileSync(f, "utf8")));
+  assert.deepEqual(spawns, []);
 });
