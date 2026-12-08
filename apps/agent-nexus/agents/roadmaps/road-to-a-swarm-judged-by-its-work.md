@@ -99,8 +99,12 @@ measurement says a swarm buys a solved task a single session did not.
 ## Phase 0 — Answers, spikes, one measurement
 
 - [ ] **0.1 Owner answers O-Q1..O-Q6.** verify: a dated line per answer here.
+      2026-12-07, AI council (two seats, subscription-authed after the API run had no seat present; prompt neutral, options verbatim; record `NX:agents/runtime/council/responses/swarm-oq-2026-12-07-sub.md`, local): O-Q1 → **1**, O-Q2 → **1**, O-Q4 → **1**, O-Q5 → **2** (against the recommendation), O-Q6 → **1**; both seats agree on all five. Each verdict and its reason is at its question under § Decisions open for the owner. O-Q3 (the margin) is the owner's and stays open, so 0.1 stays open.
+      blocked: O-Q3 (owner).
 - [ ] **0.2 Spikes** (a "no" is a result): (a) hosted Codex SessionStart delivers `session_id` with `AGENT_SWITCH_HOST_PANE`, per approved account; (b) a hosted Claude in plan mode and Codex in read-only sandbox can read a bundle folder and cannot write the project; (c) `/council:default files:` over N labelled results compares per label; (d) `agent-config bracket scan` accepts lines it did not dispatch. verify: four records under `agents/evidence/swarm-spikes/`.
+      blocked: needs hosted Claude and Codex sessions on signed-in accounts and a real council/bracket run (real, paid sessions); no test may start one.
 - [ ] **0.3 One registered measurement**: ≥20 tasks with deterministic pass checks; arms: one session on the strongest model; `/arena --n 4` in one session; a compete swarm of three over two families with a blind pick; endpoint dollars per solved task (cost roadmap D4) and solved share. verify: protocol, margin (O-Q3) and verdict words committed before the first run; "not shown" reads as no.
+      blocked: needs ≥20 tasks run in real, paid sessions over three arms, and O-Q3 (the owner's margin) before the first run.
 
 ## Phase 1 — The floor PR #26 stepped off (one PR)
 
@@ -116,10 +120,12 @@ measurement says a swarm buys a solved task a single session did not.
       done: `runSelf` takes `timeoutMs` (SIGKILL, "did not finish within N s"); every member start bounded by `MEMBER_START_TIMEOUT_MS` (120 s). Tests: `swarm.test.ts` "startSwarm (1.5)" ×2 (a stand-in that never exits is failed within the bound, the other member starts).
 - [x] **1.6 Honest mode labels** (F4, harness D18): `/arena` command; every mode `advisory` until its Phase 4 step. verify: prompt snapshots.
       done: prompts name `/council:default`, `/arena`, `/panel:review`; `MODE_STATUS` all `advisory`, in the prompt and in `list`/`status --json`. Tests: `swarm.test.ts` "evaluationPrompt (1.6)" ×2, snapshots `tests/fixtures/swarm-prompts/swarm-prompt-{council,arena,panel}.txt`.
-- [ ] **1.7 Same-folder start says what it means** (F9): >1 member without worktrees names the consequence; in a git folder the box is preselected (O-Q2). verify: GUI test for both states; strings via `t()` in en and de.
+- [x] **1.7 Same-folder start says what it means** (F9): >1 member without worktrees names the consequence; in a git folder the box is preselected (O-Q2). verify: GUI test for both states; strings via `t()` in en and de.
+      done: O-Q2 → 1 (council 2026-12-07, § 0.1). In swarm mode the New-session dialog (`gui/src/v3/dialogs.tsx`) ticks the worktree box in a git folder whatever the repository default for sessions says; an untick stands and still sends `--no-worktree` against a default that is on. More than one agent with the box unticked, or in a folder that is not a git repository, shows a note that all agents work in the same folder on the same files and their changes cannot be told apart (non-git: worktrees need a git repository); one agent, no note. Keys `swarm.dialog.sameFolder`, `swarm.dialog.needsGit` (en, de). Tests: `gui/src/v3/swarm.test.tsx` "New swarm › same-folder start says what it means (swarm roadmap 1.7)" ×5 (4 seen red first; one agent passes trivially).
 - [x] **1.8 Placement before start** (F12, D5): the dialog shows `--dry-run` output incl. "routing would ask; first candidate taken". verify: GUI test with each dry-run kind.
       done: `usePlacement` + `Placement` in `gui/src/v3/swarm.tsx` read `placeSwarm` (`swarm start --dry-run`) a moment after the folder or the agents change (stale answers dropped), passed through `V3Slots.swarmPlace`; per agent its account and `best`/`shared`/`asked` (with the candidates)/error, en and de. Tests: `gui/src/v3/swarm.test.tsx` "New swarm › placement before start (swarm roadmap 1.8)" ×3 (every dry-run kind, loading and unreadable placement leave the start possible, German).
 - [ ] **1.9 One real run**, GUI to pick, two members, recorded (the run PR #26 named as not done). verify: recording + text-free `swarms.json` stored as evidence.
+      blocked: needs a real two-member run on the owner's accounts, recorded.
 
 ## Phase 2 — State that is read, not stored
 
@@ -132,6 +138,7 @@ measurement says a swarm buys a solved task a single session did not.
 - [x] **2.4 Lineage kind `swarm`** (F14) in `docs/lineage-contract.md`. verify: members group under one head.
       done: `LINEAGE_KINDS` gains `swarm`; `host start --parent-swarm ID --parent-label T` (`swarmLineageEnv`), passed by every member start; `childrenWithHooks` looks a bare head up once; `docs/lineage-contract.md`. Tests: `lineage.test.ts` "swarm members (swarm 2.4)", `swarm.test.ts` memberStartArgs/startSwarm.
 - [ ] **2.5 Codex binding from the hook** (F7, after 0.2a): `bound` or `guessed` (with an upper bound, never remembered). verify: two Codex members, one account, one folder: hooks on both bound; off both guessed.
+      blocked: after 0.2a (a hosted Codex SessionStart spike on a real account).
 - [x] **2.6 `swarm end <id>`** (F10): ends sessions; removes only clean worktrees with no commit beyond start, through the one removal function of `PL:agents/roadmaps/road-to-a-tree-of-its-own-and-one-step-to-ship.md` 4.3 (no rule of its own); lists the rest. verify: a worktree with one uncommitted file survives and is named.
       done: `endSwarm` removes trees only through `removeTree` (no rule of its own, never `--force`, never a branch); `--yes` also removes the bundle and sets `endedAt`. Tests: `swarm.test.ts` "endSwarm (swarm 2.6)" (the tree with one uncommitted file survives and is named), `swarm-command.test.ts` "swarm end".
 
@@ -150,27 +157,42 @@ measurement says a swarm buys a solved task a single session did not.
 
 ## Phase 4 — Comparison by contract
 
-- [ ] **4.1 Capability probe**: a mode is offered only when the evaluating profile's AC root has its command, else `unavailable` with reason. verify: profile without AC shows three unavailable modes and starts nothing.
+- [x] **4.1 Capability probe**: a mode is offered only when the evaluating profile's AC root has its command, else `unavailable` with reason. verify: profile without AC shows three unavailable modes and starts nothing.
+      done: `NX:src/swarm-modes.ts` — `evaluatingProfile` (the one choice `evaluate`, `status` and `list` share: `--provider`, else Claude when an account resolves for the folder, else Codex) and `probeModes`: a mode is offered (`advisory`; nothing is `enforced` yet) only when the profile's config has the command as a regular file (`commands/council/default.md`, `commands/arena.md`, `commands/panel/review.md`), else `unavailable` with `modeReasons` (text) and `modeMissing` (code, tool, account, file); a Codex profile reads unavailable (its own config has no `commands/`). `evaluate` refuses an unavailable mode before any status read, bundle, `host start` or record, and starts the judge on the probed account. GUI: an unavailable mode is a disabled choice with its status word and reason in words (en, de), the card opens on the first offered mode. Tests: `tests/swarm-modes.test.ts` (8), `swarm-command.test.ts` "a profile without agent-config shows three unavailable modes … and starts nothing", "evaluate refuses an unavailable mode…", "the judge starts on the account the modes were probed for"; `gui/src/v3/swarm.test.tsx` 4.1 cases (three unavailable start nothing, German).
 - [ ] **4.2 Council by its input** (after 0.2c). verify: the council run lists labels, not members.
+      blocked: after 0.2c and AC handover H3 (agent-config repository).
 - [ ] **4.3 Arena over existing lines** (H1); `advisory` until H1 lands. verify: a bracket run whose lines are the labels, none generated, project checks ran on each.
+      blocked: needs AC handover H1 (`bracket init --lines-from`) in the agent-config repository.
 - [ ] **4.4 Panel by a points file.** verify: tally names labels and keeps dissent.
+      blocked: needs AC handover H3 (panel by a points file) in the agent-config repository.
 - [ ] **4.5 Judge cannot write; not a contestant where avoidable** (after 0.2b). verify: a write attempt is refused; Claude+Codex swarm shows "every family competed".
+      blocked: after 0.2b (real hosted sessions in plan mode / read-only sandbox).
 - [ ] **4.6 Pick on the card** through the existing bracket/council readers. verify: same run looks the same on Swarms and Arenas/Councils pages.
-- [ ] **4.7 "Take this one"**: stored as member index + time; offers 2.6 for the rest. verify: nothing else stored.
+      blocked: needs runs from 4.2–4.4 to read.
+- [x] **4.7 "Take this one"**: stored as member index + time; offers 2.6 for the rest. verify: nothing else stored.
+      done: `swarm take <id> <n>` stores only `taken: {member (1-based), at}` and prints the plan of ending the others — the same `planEnd` the confirmed end runs, bundle included, also as structured `steps`; `swarm end <id> --keep <n> [--yes]` ends the rest and refuses (ending nothing) when n is not the stored taken member, so a stale confirmation cannot end the member a window shows as taken. GUI: Take this one per started member, the member marked, a confirmation listing what ends ("Not now" calls nothing), End the others later from the card; en, de. Tests: `swarm-command.test.ts` take (record = before + `taken` with exactly `member`, `at`), take refusals, `end --keep` (stale refused), `swarm.test.ts` taken parse; `swarm.test.tsx` 4.7 cases; allowlist `swarm-take`, `swarm-end --keep SWARM_N`.
 - [ ] **4.8 Taint handover**: the judge session is registered as tainted when the harness gate reaches Nexus. verify: a line in the harness roadmap's Phase 4.
+      blocked: waits on the harness taint gate reaching Nexus (road-to-one-harness-under-every-product Phase 4).
 
 ## Phase 5 — Split and relay (only if 0.3 reads "better")
 
 - [ ] **5.1 `shape` and `swarm start --plan <file>`**; allow-list cases. verify: conformance cases in both allow-list tests; no task text in `swarms.json`.
+      blocked: stop rule: Phase 5 starts only once 0.3 is on record as "better".
 - [ ] **5.2 Split** (H2): declared paths, owner confirms, worktrees required; code reports overlaps and out-of-declaration paths; Nexus merges nothing. verify: planted overlap named; start without worktrees refused.
+      blocked: stop rule (0.3) and AC handover H2.
 - [ ] **5.3 Relay**: other-family reviewer, read-only, ≤2 rounds, next stage on the owner's click. verify: one family signed in → review stage says so; third round refused.
+      blocked: stop rule (0.3).
 - [ ] **5.4 Shape picker** in New swarm. verify: by eye against New session at the reference widths; en/de strings.
+      blocked: stop rule (0.3).
 
 ## Phase 6 — Merge and line-ups
 
 - [ ] **6.1 Merge for text-only swarms**, shipped only if a small registered comparison shows it at least level with the best single member. verify: records; a merge losing to a member reports that member.
+      blocked: needs a registered comparison over real sessions.
 - [ ] **6.2 Better parts as findings** for code swarms. verify: findings name labels; no patch applied by Nexus.
-- [ ] **6.3 Saved line-ups**: name, shape, members, comparison mode; no prompts, no roles. verify: file holds no prompt; a gone model is shown as gone.
+      blocked: needs 4.2–4.6 (a judged run whose findings name labels).
+- [x] **6.3 Saved line-ups**: name, shape, members, comparison mode; no prompts, no roles. verify: file holds no prompt; a gone model is shown as gone.
+      done (compete shape): `NX:src/swarm-lineups.ts`, `swarm-lineups.json` (lock, store guard, unreadable fails loud, store-manifest row `swarm-lineups`, way out `swarm lineup remove <name>`): `{name, shape: "compete", members: [{tool, model, effort}], mode}` only; name one line, 1–40 characters, no leading `-`; model and thinking level are tokens (`parseMembers`, every start too), so no task text fits. `swarm lineup list|save|remove`; `swarm start --compare <mode>` keeps the chosen mode on the swarm as one word. GUI (New swarm): pick a line-up (fills agents, thinking, comparison), save as line-up (agents and mode only, never the message), remove with a confirmation; a member whose model the dialog no longer offers is marked gone and left out, said on screen; different thinking levels of one tool said on screen. Tests: `tests/swarm-lineups.test.ts` (file holds no prompt, unknown keys dropped, token checks), `swarm-command.test.ts` lineup CLI and `--compare`, `store-writers.test.ts` swarm-lineups; `swarm.test.tsx` 6.3 cases (gone model, no message sent, German).
 
 ## Acceptance criteria
 
@@ -229,15 +251,25 @@ measurement says a swarm buys a solved task a single session did not.
 3. Ten presets as the target architecture.
 Recommendation: 1 — AC already runs the in-session forms (`SKILL.md:95-98`) and the research cited by both drafts finds multi-agent gains often minimal.
 
+Council 2026-12-07: **1**. Reason: 0.3 exists to decide whether more shapes ship, so nothing beyond three is committed before it reports; option 2 makes 0.3 decorative. Risk noted: deferred triggers must be measurable 0.3 outcomes, and "merge outcome" means the owner merges (or a new member session under normal approvals), never Nexus.
+
 **O-Q2 — Worktrees preselected for a swarm in a git folder?** 1. Yes. 2. No, warn only. Recommendation: 1.
+
+Council 2026-12-07: **1**, for shapes whose members run in parallel (compete today). Reason: without isolation no change can be attributed to a member, so there is nothing valid to judge; a warning leaves the broken state the default. Risk noted: a worktree omits untracked, ignored and uncommitted files; relay needs a hand-off, not a fresh tree per member; a non-git folder still collides and gets a warning (1.7).
 
 **O-Q3 — What gain in solved share justifies what price (0.3)?** Your number, written before the run. 1. ≥10 points solved share at ≤2× dollars per solved task. 2. Any significant gain at ≤1.5×. 3. Your own number. Recommendation: 3, with 1 as the default if you give none.
 
 **O-Q4 — Extra confirmation above how many members?** 1. >4. 2. >2. 3. Never. Recommendation: 1.
 
+Council 2026-12-07: **1**. Reason: >2 fires on ordinary three-member swarms and trains click-through; never leaves accidental fan-out unchecked. Risk noted: member count is a weak proxy for cost — a metered member may warrant the confirmation regardless of count; the confirmation must not read as pre-approving member actions.
+
 **O-Q5 — May `swarms.json` keep a short title you type?** 1. Yes, typed, never derived from the task. 2. No. Recommendation: 1.
 
+Council 2026-12-07: **2** — no typed title; a generated, content-free label (shape, date, member count, short id; folder name read at display time, not stored). Reason: a typed title is free text in a file the floor says holds none, and owners will type the task into it; ids, enums and timestamps keep the floor testable by schema. A title would need a written amendment of the privacy floor first.
+
 **O-Q6 — When every signed-in family competed: blind judge from a competing family, or a metered third seat?** 1. Blind judge; metered seat only when configured. 2. Always require a third family. Recommendation: 1.
+
+Council 2026-12-07: **1**, the verdict labelled as coming from a competing family. Reason: option 2 puts independent judging behind a paid seat. Risk noted: blinding leaks through style; the judge sees work artefacts only, in random order, and its family relation is recorded as an enum so 0.3 can test self-preference; the single-family case is not covered.
 
 (Kept from the Claude draft but not separately asked: arena shown as `advisory` until H1; German shape names Wettbewerb / Aufteilung / Staffel — settled with the i18n tables.)
 

@@ -83,6 +83,22 @@ describe("the Live sessions page", () => {
   });
 });
 
+describe("session info of a cleared conversation (road-to-a-window-that-keeps-its-conversation 2.4)", () => {
+  it("shows how often the context was cleared beside Compacted; a never-cleared one shows nothing", async () => {
+    const rows = [s("claude/work/1", { state: "working", clears: 2, parts: ["claude/work/1", "claude/work/9", "claude/work/10"] }), s("claude/work/2")];
+    const read = vi.fn(async () => events);
+    render(<LivePage sessions={rows} bar={bar} runs={runs} nowMs={0} onOpen={vi.fn()} read={read} />);
+    await act(async () => fireEvent.click(document.querySelector<HTMLElement>('[data-live-session="claude/work/1"]')!));
+    let conv = within(screen.getByRole("region", { name: "Conversation" }));
+    expect(conv.getByText("Context cleared").nextElementSibling?.textContent).toBe("2 times");
+    expect(conv.getByText("Compacted")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await act(async () => fireEvent.click(document.querySelector<HTMLElement>('[data-live-session="claude/work/2"]')!));
+    conv = within(screen.getByRole("region", { name: "Conversation" }));
+    expect(conv.queryByText("Context cleared")).toBeNull();
+  });
+});
+
 describe("its stripe button", () => {
   it("sits right above Councils at the bottom, counting the sessions that work", () => {
     const items = leftItems(false, undefined, 3);

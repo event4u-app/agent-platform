@@ -12,6 +12,7 @@ import { Act } from "./kit.js";
 import type { Attachment } from "./adapter/useBridge.js";
 import { useFileDrop, type Dropped } from "./file-drop.js";
 import { dataUrl, readImagePath } from "./image-editor/image-source.js";
+import { slashAction } from "./clear-context.js";
 
 export type Mode = "default" | "acceptEdits" | "plan" | "auto";
 export const MODE_LABEL: Record<Mode, string> = { default: "Ask before edits", acceptEdits: "Edit without asking", plan: "Plan only", auto: "Auto mode" };
@@ -90,7 +91,10 @@ export function Composer({
   nextPrompt,
   attachRef,
   onOpenImage,
+  onSlash,
 }: {
+  /** `/clear` or `/compact` typed alone runs the action instead of being sent: returns why it did not run (one sentence), or null when it did. Absent: they are sent as text. */
+  onSlash?: (name: "clear" | "compact") => string | null;
   /** An image chip's thumbnail was clicked: open it in the editor (a sub-view of the tab). Without it the thumbnail is only shown. */
   onOpenImage?: (open: ImageOpen) => void;
   /** Set to the function that takes files dropped anywhere in the chat; the chat's own zone then replaces the input's. */
@@ -195,9 +199,17 @@ export function Composer({
     setSuggest([]);
     area.current?.focus();
   };
+  const [refused, setRefused] = useState<string | null>(null);
+  useEffect(() => setRefused(null), [text]);
   const submit = () => {
     const t = text.trim();
     if ((!t && !chips.length) || disabled) return;
+    const slash = onSlash && !chips.length ? slashAction(t) : null;
+    if (slash) {
+      const why = onSlash!(slash);
+      if (why) return setRefused(why);
+      return setText("");
+    }
     onSend(t, chips.map((c) => c.attachment), chips.filter((c) => c.kind === "image").map((c) => c.preview ?? null));
     setText("");
     setChips([]);
@@ -214,7 +226,9 @@ export function Composer({
       const n = suggest.length;
       return setSel((i) => (Math.min(i, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
     }
-    if (suggest.length && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) {
+    // A typed `/clear` or `/compact` is already the whole command: Enter runs it rather than completing it.
+    const whole = !!onSlash && e.key === "Enter" && !e.shiftKey && !!slashAction(text);
+    if (suggest.length && !whole && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) {
       e.preventDefault();
       return pick(suggest[Math.min(sel, suggest.length - 1)]);
     }
@@ -277,6 +291,11 @@ export function Composer({
               </button>
             ))}
           </div>
+        )}
+        {refused && (
+          <p role="status" data-composer-refused="" className="px-3 pt-2 text-[12px] text-ac-warn-text">
+            {refused}
+          </p>
         )}
         <textarea
           ref={area}

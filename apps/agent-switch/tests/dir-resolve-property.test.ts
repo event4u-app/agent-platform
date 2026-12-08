@@ -241,6 +241,8 @@ function check(w: World): ReturnType<typeof R.resolveForDir> {
   // No rule: a plain start never refuses, and never picks outside the known accounts.
   assert.equal(res.blocked, undefined, "a plain start was refused");
   if (res.name !== null) assert.ok(w.names?.includes(res.name) || res.name === w.active, `plain start picked a stranger ${res.name}`);
+  // A disabled account (or one the caller excluded, which `dir --exclude` passes as disabled) never takes the start.
+  if (res.name !== null) assert.ok(!w.profs[res.name]?.disabled, `plain start picked the disabled account ${res.name}`);
   if (w.names && w.names.some((n) => usable(w, n) && freshRoom(w, n))) {
     assert.ok(res.name !== null && usable(w, res.name) && freshRoom(w, res.name), `plain start picked ${res.name} without fresh room over an account that has it`);
   }
@@ -316,4 +318,25 @@ test("dir property: making usage unknown or stale never makes a member more like
     }
   });
   assert.ok(flips >= 30, `usage decay exercised only ${flips} times`);
+});
+
+test("dir: with no rule and no fresh usage, a disabled or excluded active profile is not the fallback", () => {
+  const base = {
+    providerId: "claude" as const,
+    mapping: null,
+    active: "work",
+    exists: () => true,
+    signedIn: () => true,
+    pool: () => null,
+    usage: () => ({ snapshot: null, capturedMs: null }),
+    now: NOW,
+  };
+  for (const names of [["home", "work"], undefined]) {
+    const r = R.resolveForDir({ ...base, names, disabled: (n) => n === "work" });
+    assert.notEqual(r.name, "work", `names=${JSON.stringify(names)}: the disabled active profile took the start`);
+    assert.equal(r.blocked, undefined, "a plain start never refuses");
+    assert.ok(r.why.some((w) => /claude\/work is out for this start/.test(w)), r.why.join(" | "));
+  }
+  // Enabled, it stays the fallback.
+  assert.equal(R.resolveForDir({ ...base, names: ["home", "work"] }).name, "work");
 });

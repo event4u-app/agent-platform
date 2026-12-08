@@ -122,6 +122,8 @@ pub enum TermOp {
     },
     Compact {
         target: String,
+        #[serde(default)]
+        clear: bool,
     },
     Tooling {
         action: ToolingAction,
@@ -281,9 +283,13 @@ impl TermOp {
                 text("brief path", brief, false)?;
                 vec![s("handoff"), s("seed"), s("--to"), to.clone(), s("--provider"), s(provider.as_str()), s("--brief"), brief.clone()]
             }
-            TermOp::Compact { target } => {
+            TermOp::Compact { target, clear } => {
                 profile(target).or_else(|_| session_key(target))?;
-                vec![s("compact"), target.clone()]
+                let mut a = vec![s("compact"), target.clone()];
+                if *clear {
+                    a.extend([s("--clear"), s("--confirmed")]);
+                }
+                a
             }
             TermOp::Tooling { action, tool } => {
                 word("tool", tool)?;

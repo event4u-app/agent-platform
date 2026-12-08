@@ -3,7 +3,12 @@
  *
  * Library: per session key (ADR-007) a name, tags, pinned, archived and
  * auto-kept — in the event store, never in the app's localStorage. Archived is
- * not trash: an archived session stays on disk and can come back.
+ * not trash: an archived session stays on disk and can come back. A conversation
+ * across clears has one entry, at its root key (road-to-a-window-that-keeps-its-
+ * conversation D5): `conversationEntry` reads it — an entry an older version wrote
+ * under a later part is read too — and `updateConversation` writes it, moving
+ * such an entry to the root on the way. Vault copies stay per part key: a kept
+ * conversation is copied with every part (F9).
  *
  * Vault: a verified copy of every kept session (pinned, or auto-kept because it
  * has an open PR) under `<root>/vault/`, so Claude's own cleanup cannot take it:
@@ -88,6 +93,62 @@ export function updateLibrary(store: Store, key: string, change: Partial<Pick<Li
 }
 
 export const kept = (e: LibraryEntry | null) => !!e && (e.pinned || e.autoKept);
+
+/** A conversation as the library reads it: its root key and its parts, oldest first (the session core's `Conversation`). */
+export interface ConversationKeys {
+  root: string;
+  parts: readonly string[];
+}
+
+/** A key that is no part of a longer conversation. */
+export const onePart = (key: string): ConversationKeys => ({ root: key, parts: [key] });
+
+/**
+ * The conversation's entry (D5), under its root key. An entry stored under a later part (written before
+ * entries moved to the root) is read with it: the root's name wins, else the newest part's; tags join;
+ * pinned and auto-kept hold when any part has them; archived is the root's, else whether any part is.
+ */
+export function conversationEntry(store: Store, conv: ConversationKeys): LibraryEntry | null {
+  const root = libraryEntry(store, conv.root);
+  const later = conv.parts.filter((k) => k !== conv.root).map((k) => libraryEntry(store, k)).filter((e): e is LibraryEntry => e !== null).reverse();
+  if (!later.length) return root;
+  const all = root ? [root, ...later] : later;
+  return {
+    key: conv.root,
+    name: all.find((e) => e.name)?.name ?? null,
+    tags: [...new Set(all.flatMap((e) => e.tags))].slice(0, 20),
+    pinned: all.some((e) => e.pinned),
+    archived: root ? root.archived : later.some((e) => e.archived),
+    autoKept: all.some((e) => e.autoKept),
+    updatedAt: all.map((e) => e.updatedAt).sort().pop()!,
+  };
+}
+
+/** Change the conversation's entry, at its root. Entries under later parts move into it first. */
+export function updateConversation(store: Store, conv: ConversationKeys, change: Parameters<typeof updateLibrary>[2]): LibraryEntry {
+  const later = conv.parts.filter((k) => k !== conv.root && libraryEntry(store, k) !== null);
+  if (later.length) {
+    const merged = conversationEntry(store, conv)!;
+    const optedOut = [conv.root, ...later].some((k) => keepOptedOut(store, k));
+    store.db.run(
+      `INSERT INTO library (key, name, tags, pinned, archived, auto_kept, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET name = excluded.name, tags = excluded.tags, pinned = excluded.pinned, archived = excluded.archived, auto_kept = excluded.auto_kept, updated_at = excluded.updated_at`,
+      conv.root,
+      merged.name,
+      JSON.stringify(merged.tags),
+      merged.pinned ? 1 : 0,
+      merged.archived ? 1 : 0,
+      merged.autoKept ? 1 : 0,
+      merged.updatedAt,
+    );
+    for (const k of later) {
+      store.db.run("DELETE FROM library WHERE key = ?", k);
+      setKeepOptOut(store, k, false);
+    }
+    if (optedOut) setKeepOptOut(store, conv.root, true);
+  }
+  return updateLibrary(store, conv.root, change);
+}
 
 // The person cleared this session's copy: auto-keep leaves it alone until they keep it again.
 // Created here, not in the store schema, so an older store file gains it on first use.
@@ -330,10 +391,11 @@ function vaultDelete(store: Store, root: string, key: string): boolean {
   return true;
 }
 
-/** Apply the retention rule: prune what `retentionPlan` names, never a kept copy or one whose original is gone. */
-export function vaultPrune(store: Store, root: string, rule: VaultRetention, nowMs = Date.now()): { removed: string[]; bytes: number } {
+/** Apply the retention rule: prune what `retentionPlan` names, never a kept copy (a part of a kept conversation) or one whose original is gone. */
+export function vaultPrune(store: Store, root: string, rule: VaultRetention, nowMs = Date.now(), conversationOf: (key: string) => ConversationKeys = onePart): { removed: string[]; bytes: number } {
   const rows = vaultRows(store);
   const keep = new Set(libraryAll(store).filter(kept).map((e) => e.key));
+  for (const r of rows) if (kept(conversationEntry(store, conversationOf(r.key)))) keep.add(r.key); // every part of a kept conversation
   for (const r of rows) {
     const src = copySource(vaultDir(root, r.key)).transcript;
     if (!src || !fs.existsSync(src)) keep.add(r.key); // may be the last copy left
@@ -395,11 +457,11 @@ function rmdirIfEmpty(dir: string | null): void {
  * (with any interrupted copy) and the rows; anything else in the vault stays,
  * and nothing is deleted through a symlink. Every folder is checked before
  * anything changes. A cleared session that was kept is released (unpinned,
- * auto-keep off), and every cleared session is opted out of auto-keep until
+ * auto-keep off; a part releases its conversation), and every cleared session is opted out of auto-keep until
  * the person keeps it again, so the background round does not copy it back.
  * The provider's transcripts are not touched.
  */
-export function vaultClear(store: Store, root: string, scope: VaultScope): { removed: string[]; released: string[]; bytes: number } {
+export function vaultClear(store: Store, root: string, scope: VaultScope, conversationOf: (key: string) => ConversationKeys = onePart): { removed: string[]; released: string[]; bytes: number } {
   const rows = vaultScope(store, scope);
   const known = new Set(rows.map((r) => r.key));
   const accounts: [string, string][] = [];
@@ -415,11 +477,13 @@ export function vaultClear(store: Store, root: string, scope: VaultScope): { rem
   const removed = [...new Set([...rows.map((r) => r.key), ...plans.flatMap((x) => x.keys)])];
   const released: string[] = [];
   for (const key of removed) {
-    if (kept(libraryEntry(store, key))) {
-      updateLibrary(store, key, { pinned: false, autoKept: false });
-      released.push(key);
+    // A part's copy releases its conversation, at the root (D5).
+    const conv = conversationOf(key);
+    if (kept(conversationEntry(store, conv))) {
+      updateConversation(store, conv, { pinned: false, autoKept: false });
+      released.push(conv.root);
     }
-    setKeepOptOut(store, key, true);
+    setKeepOptOut(store, conv.root, true);
   }
   for (const plan of plans) {
     for (const f of plan.folders) fs.rmSync(f, { recursive: true, force: true });

@@ -16,7 +16,10 @@ import { tone } from "./limits.js";
 import { XtermBox } from "../redesign/screens/terminal-sheet.js";
 import type { TermBackend } from "../terminal.js";
 import type { SessionCache } from "../transforms.js";
-import { sessionHints, type Hint } from "./hints.js";
+import { ContextChip } from "./context-chip.js";
+import { ClearDialogHost } from "./clear-dialog.js";
+import { useAutoClear } from "./clear-context.js";
+import { sessionHints, type Hint, type HintAction } from "./hints.js";
 import { DropOverlay, shellPath, useFileDrop } from "./file-drop.js";
 import { ImageEditor } from "./image-editor/ImageEditor.js";
 import { readImagePath, saveEditedImage } from "./image-editor/image-source.js";
@@ -503,7 +506,8 @@ function fitChips(box: HTMLElement): BarChipId[] {
   return moved;
 }
 
-export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { s: BarSession; openIn: ReactNode; chipOpen?: "model" | "thinking" | null; menuOpen?: boolean; /** Why the account chip cannot open the decision sheet now; absent: it can. */ accountWhy?: string | null; on: { view: (v: "terminal" | "chat") => void; account: () => void; model: (x: number) => void; /** Unused since model and thinking share one chip; kept so callers need not change. */ thinking?: (x: number) => void; /** `moved`: the chips that left the bar, so ⋯ offers them. */ menu: (trigger: HTMLElement, moved: BarChipId[]) => void; /** End… one click away (owner, 2026-11-25): a red ✕ beside ⋯; absent: none. */ end?: () => void; /** Ship…: commit, push and PR in one sheet; absent: none. */ ship?: () => void } }) {
+export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { s: BarSession; openIn: ReactNode; chipOpen?: "model" | "thinking" | null; menuOpen?: boolean; /** Why the account chip cannot open the decision sheet now; absent: it can. */ accountWhy?: string | null; on: { view: (v: "terminal" | "chat") => void; account: () => void; model: (x: number) => void; /** Unused since model and thinking share one chip; kept so callers need not change. */ thinking?: (x: number) => void; /** `moved`: the chips that left the bar, so ⋯ offers them. */ menu: (trigger: HTMLElement, moved: BarChipId[]) => void; /** End… one click away (owner, 2026-11-25): a red ✕ beside ⋯; absent: none. */ end?: () => void; /** Ship…: commit, push and PR in one sheet; absent: none. */ ship?: () => void; /** A hosted terminal session's Compact / confirmed Clear context, run in the terminal sheet; absent: the context chip offers none there. */ context?: (kind: "clear" | "compact") => void } }) {
+  useAutoClear(s);
   const t = tone(s.account.fiveH, s.account.protect);
   // 8.6: a chip that does not fit leaves the bar and moves into ⋯, never clipped.
   const clip = useRef<HTMLDivElement>(null);
@@ -575,11 +579,8 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
         {s.model ? <span title={s.modelId ?? undefined}>{s.model}</span> : <span className="text-ac-muted">Model</span>}
         {s.thinking && <ThinkingArrow level={s.thinking} tool={s.tool ?? s.key.split("/")[0]} />}
       </BarChip>
-      {s.contextPct != null && (
-        <span data-bar-chip="ctx" {...away(isMoved("ctx"))} className="ml-1 shrink-0 whitespace-nowrap font-ac-mono text-[11px] text-ac-muted" title="Context used">
-          ctx {Math.round(s.contextPct)}%
-        </span>
-      )}
+      {/* The chip is the clear control (D6): share, tokens and cache in its popover, with Compact and Clear context…. */}
+      <ContextChip s={s} moved={isMoved("ctx")} onTerminal={on.context} />
       {s.trust && (
         <span className="ml-2 inline-flex shrink-0">
           <TrustChip trust={s.trust} />
@@ -623,6 +624,7 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
           <X />
         </IconButton>
       )}
+      <ClearDialogHost s={s} onTerminal={on.context} />
     </div>
   );
 }
@@ -699,7 +701,7 @@ export function BlockerStrip({ text, action, blocked, summaryOpen, onAction, onD
  * time, re-read every few seconds (the cache hint counts down); a dismissed hint
  * stays away until its situation changes.
  */
-export function HintStrip({ s, dismissed, onDismiss, onAction, canCompact = true, actionWhy }: { s: BarSession; dismissed: ReadonlySet<string>; onDismiss: (stateKey: string) => void; onAction: (h: Hint) => void; /** Compact reaches only sessions Agent Nexus hosts: elsewhere the hint keeps its words (/compact) and offers no button. */ canCompact?: boolean; /** Why a hint's action cannot run now; absent: it can. */ actionWhy?: (h: Hint) => string | null }) {
+export function HintStrip({ s, dismissed, onDismiss, onAction, canCompact = true, canClear = true, actionWhy }: { s: BarSession; dismissed: ReadonlySet<string>; onDismiss: (stateKey: string) => void; /** `kind`: which of the hint's buttons was pressed (Clear, Compact, Move). */ onAction: (h: Hint, kind?: HintAction) => void; /** Compact reaches only sessions Agent Nexus hosts: elsewhere the hint keeps its words (/compact) and offers no button. */ canCompact?: boolean; /** Clear context reaches Claude chats this window hosts; elsewhere the hint keeps its words (/clear) and offers no button. */ canClear?: boolean; /** Why a hint's action cannot run now; absent: it can. */ actionWhy?: (h: Hint) => string | null }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 5_000);
@@ -713,11 +715,11 @@ export function HintStrip({ s, dismissed, onDismiss, onAction, canCompact = true
       <Lightbulb className={cn("size-4 shrink-0", h.tone === "warn" ? "text-ac-warn-text" : "text-ac-info-text")} />
       <span className="min-w-0 flex-1 text-xs leading-snug text-ac-soft">{h.text}</span>
       {hints.length > 1 && <span className="shrink-0 text-[11px] text-ac-faint">+{hints.length - 1}</span>}
-      {h.action && (h.action.kind !== "compact" || canCompact) && (
-        <Act kind="accent" blocked={actionWhy?.(h)} onClick={() => onAction(h)}>
-          {h.action.label}
+      {(h.actions ?? (h.action ? [h.action] : [])).filter((a) => (a.kind !== "compact" || canCompact) && (a.kind !== "clear" || canClear)).map((a, i) => (
+        <Act key={a.kind} kind={i === 0 ? "accent" : undefined} blocked={actionWhy?.(h)} onClick={() => onAction(h, a.kind)}>
+          {a.label}
         </Act>
-      )}
+      ))}
       <IconButton label="Dismiss hint" className="size-6" onClick={() => onDismiss(`${s.key}|${h.stateKey}`)}>
         <X />
       </IconButton>

@@ -425,3 +425,17 @@ describe("the first read, before any data (skeleton)", () => {
     expect(screen.getByText(/No sessions running/)).toBeTruthy();
   });
 });
+
+describe("a successor the bridge started (lineage source bridge)", () => {
+  it("is read as a bridge child and says so in words, in both languages", () => {
+    const kids = childrenFromCli({ children: [{ kind: "cleared", sessionKey: "claude/w/y", state: "running", source: "bridge" }] });
+    expect(kids[0]!.source).toBe("bridge");
+    expect(childTitle(kids[0]!)).toMatch(/via bridge$/);
+    setLangForTests("de");
+    try {
+      expect(childTitle(kids[0]!)).toMatch(/über die Bridge$/);
+    } finally {
+      setLangForTests("en");
+    }
+  });
+});

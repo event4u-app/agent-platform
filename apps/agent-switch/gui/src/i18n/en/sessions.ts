@@ -221,6 +221,8 @@ export const sessions = {
   "sessions.near.howAria": "How to go on",
   "sessions.near.how": "How do you want to go on?",
   "sessions.near.default": "Default",
+  "sessions.near.answeredElsewhere": "This question was already answered elsewhere — nothing was moved here.",
+  "sessions.near.claimFailed": "Couldn't take this switch: {error}",
   "sessions.near.askedByAgentConfig": "agent-config asked",
   "sessions.near.switchToLabel": "Switch to",
   "sessions.near.continueOnLabel": "Continue on",

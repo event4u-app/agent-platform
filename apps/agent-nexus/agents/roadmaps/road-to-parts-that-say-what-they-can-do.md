@@ -168,14 +168,20 @@ field. What Intent proves elsewhere goes into the roadmaps that own the work
 
 ## Acceptance criteria
 
-- [ ] A1 every offered "always" has a typed reach; none is offered without.
-- [ ] A2 a GUI one release older and one newer than the CLI both start and
+- [x] A1 every offered "always" has a typed reach; none is offered without.
+      done: 2026-12-07 — tests timeline-claude, bridge, acp-bridge, session-contract, approvals (node, with protocol-catalog and engine-capabilities: 83/83) and gui chat-truth, needs, design-gap, adapter/actions, vm/actions (176/176); the three GUI places that offer "always" are gated on reach: `NX:gui/src/v3/chat.tsx:152` (`row.rule && row.reach`, else `approvals.noReach`), `NX:gui/src/v3/needs.tsx:71` (`hasReach`), `NX:gui/src/v3/window.tsx:970` (⇧↵ only with `hasReach`); MCP proposals never offer it (`window.tsx:762`).
+- [x] A2 a GUI one release older and one newer than the CLI both start and
       show sessions (1.1 probe, 1.4 fixture).
-- [ ] A3 `OPS` and the capability keys cannot change without a red test.
-- [ ] A4 an ACP host that reports usage shows it; one that does not shows
+      done: 2026-12-07 — newer GUI × older CLI: `NX:gui/src/older-cli.test.ts` 55/55 (the 2.12.0 answers through the view model, every gated row); older app × newer CLI: the 1.1 probe (33/33 readouts) — that record is local and not on disk in this checkout, so its `done:` line is the trace; `NX:tests/engine-capabilities.test.ts` 8/8.
+- [x] A3 `OPS` and the capability keys cannot change without a red test.
+      done: 2026-12-07 — `teleport` added to `OPS` and `CAPABILITIES` in `NX:src/protocol/messages.ts`: `NX:tests/protocol-catalog.test.ts` 2 of 4 red ("OPS is the catalog's op list", "CAPABILITIES is the catalog's map, keys and versions", each naming what to update); restored, 4/4 green, no diff.
+- [x] A4 an ACP host that reports usage shows it; one that does not shows
       nothing invented.
-- [ ] A5 no package, no listener, no file under `apps/agent-config/` added.
-- [ ] A6 every new visible text is in every language (`PL:AGENTS.md`).
+      done: 2026-12-07 — `NX:tests/acp-bridge.test.ts` "usage_update (fixture)", "no cost, or … another currency", "not carried into the next turn" (`costUsd: null` without a stated USD cost); GUI `NX:gui/src/v3/live.test.tsx` (`conversationStats` gives `tokens: null`/`costUsd: null` with no usage, the counts with usage; live, data, chatview, provider-capabilities 114/114). No GUI test renders an ACP-specific usage case; the readout is provider-neutral.
+- [x] A5 no package, no listener, no file under `apps/agent-config/` added.
+      done: 2026-12-07 — `git diff --stat origin/main -- apps/agent-config` empty; the roadmap's commits (`git log -S provider-capabilities`: 405b3a401, 494711148, 424e5a3dd; merge 797a382f8) touch nothing under `apps/agent-config/` and add no `package.json`, `packages/` folder, `listen(` or `createServer(`.
+- [x] A6 every new visible text is in every language (`PL:AGENTS.md`).
+      done: 2026-12-07 — gui `src/i18n` parity (8) and lint (2) green, root `tests/i18n.test.mjs` 5/5; `approvals.noReach` in `gui/src/i18n/en/approvals.ts:15` and `de/approvals.ts:16`.
 - [x] A7 the arrivals in harness, bare price, agent-config-in-the-platform and
       one-platform-repo are in those files.
       done: 2026-12-07 — harness (Arrivals, I6/I9/I10/I11 verify lines, 4.6 reach), bare price (Arrivals, O9, O11, 4.1/4.2), one-platform-repo (Arrivals, 6.2, O6) were already there; agent-config-in-the-platform gained its Arrivals line and step 1.7 (branch rules as a file, blocked on owner step 1.6).

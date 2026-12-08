@@ -46,6 +46,7 @@ const VALUE_FLAGS = new Set([
   "account",
   "how",
   "executed",
+  "detail",
 ]);
 
 export interface ParsedArgs {

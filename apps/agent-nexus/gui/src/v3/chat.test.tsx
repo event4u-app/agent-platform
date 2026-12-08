@@ -57,6 +57,30 @@ describe("ChatTimeline", () => {
     expect(document.querySelectorAll("[data-row=notice]")).toHaveLength(2);
   });
 
+  it("a clear is a divider: what the agent lost, what was carried; the rows above stay (D4, 2.2)", () => {
+    const events = [
+      { t: "turn", id: "u1", at: null },
+      { t: "message", id: "u1", role: "user", text: "Before the clear", images: 0 },
+      { t: "notice", id: "c1", kind: "cleared", text: "", carry: { kind: "handoff", pins: 2, automatic: true } },
+      { t: "notice", id: "c2", kind: "cleared", text: "" },
+      { t: "turn", id: "u2", at: null },
+      { t: "message", id: "u2", role: "user", text: "After the clear", images: 0 },
+    ] as AsEvent[];
+    render(<ChatTimeline events={events} />);
+    expect(screen.getByText("Before the clear")).toBeTruthy();
+    expect(screen.getByText("After the clear")).toBeTruthy();
+    const dividers = [...document.querySelectorAll("[data-row=notice][data-kind=cleared]")];
+    expect(dividers).toHaveLength(2);
+    expect(dividers[0]!.textContent).toContain("Context cleared here — the agent does not have what is above");
+    expect(dividers[0]!.textContent).toContain("Carried over: handoff · 2 pinned messages · automatically");
+    expect(dividers[1]!.textContent).toContain("Carried over: nothing");
+  });
+
+  it("a part gone from disk says so, never a silently shorter history (F9, 2.3)", () => {
+    render(<ChatTimeline events={[{ t: "notice", id: "m1", kind: "part-missing", text: "" }] as AsEvent[]} />);
+    expect(screen.getByText("An earlier part is no longer on disk").closest("[data-row=notice]")).toBeTruthy();
+  });
+
   it("a running Task row asks for its worktree by the Task call's id, before the subagent's id is known (arena r2 04 F4)", () => {
     const events = [{ t: "subagent.started", id: "toolu_1", type: "general-purpose", description: "Phase 1" }] as AsEvent[];
     const worktreeOf = vi.fn((id: string) => (id === "toolu_1" ? "agent-a7" : null));

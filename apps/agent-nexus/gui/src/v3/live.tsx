@@ -11,6 +11,7 @@ import { Activity, Bot, Flame, Gavel, GitBranch, Minimize2, Snowflake, Swords, U
 import { cn } from "../lib/utils.js";
 import { Segmented } from "../ui/Segmented.js";
 import { SessionStateIcon } from "../ui/SessionStateIcon.js";
+import { t, tp } from "../i18n/index.js";
 import { formatCacheLine, formatTokensK, type SessionCache } from "../transforms.js";
 import { AccountMark, Act, ago, duration, pct } from "./kit.js";
 import { AppMono } from "./menus.js";
@@ -48,6 +49,8 @@ export interface LiveCard {
   startedMs: number | null;
   lastActiveMs: number | null;
   quiet: string | null;
+  /** How often the context was cleared in this conversation (0: never). */
+  clears: number;
 }
 
 const walk = (kids: readonly ChildModel[], f: (c: ChildModel) => void) => kids.forEach((c) => (f(c), walk(c.children ?? [], f)));
@@ -90,6 +93,7 @@ export function liveCards(sessions: readonly RowSession[], bar: (key: string) =>
       startedMs: b?.startedMs ?? null,
       lastActiveMs: s.lastActiveMs ?? null,
       quiet: s.quiet ?? null,
+      clears: s.clears ?? 0,
     };
   });
 }
@@ -456,6 +460,7 @@ function SessionInfo({ c, nowMs, read, onClose, onOpen }: { c: LiveCard; nowMs: 
                 </Fact>
                 {st.subagents > 0 && <Fact label="Subagents">{n(st.subagents)} started</Fact>}
                 {st.compactions > 0 && <Fact label="Compacted">{st.compactions === 1 ? "once" : `${n(st.compactions)} times`}</Fact>}
+                {c.clears > 0 && <Fact label={t("conversation.info.label")}>{tp("conversation.info.cleared", c.clears, { count: n(c.clears) })}</Fact>}
                 {st.errors > 0 && <Fact label="Errors"><span className="text-ac-alert-text">{n(st.errors)}</span></Fact>}
                 {st.workMs != null && <Fact label="Agent at work">{duration(st.workMs)}</Fact>}
               </>

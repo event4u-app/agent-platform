@@ -24,6 +24,7 @@ import * as path from "node:path";
 import { guardHooksInstalled, withGuardHooks } from "./guard.js";
 import { cleanJson, onRearm } from "./store-guard.js";
 import type { ResumeFacts } from "./telemetry.js";
+import type { CarryMark } from "./vendor/agent-core/index.js";
 
 /** The hook events we install. `source`/matcher values confirmed in spikes/t6
  *  (the stdin field is `source`, not `matcher`). `Stop` fires when Claude ends a
@@ -253,6 +254,16 @@ export function clearedFrom(rec: HookEventRecord, earlier: readonly HookEventRec
   return undefined;
 }
 
+/** What a clear carried over (road-to-a-window-that-keeps-its-conversation C1): a count and a kind, never text. The session core's type. */
+export type { CarryMark };
+
+/**
+ * The kinds a bridge records itself, for a session it started: a clear it ran (the successor it
+ * respawned). Not an env kind: a process that only inherited variables cannot claim to be a clear
+ * (D2: a `cleared` edge is recorded by the hook or by the bridge that started the successor).
+ */
+export const BRIDGE_LINEAGE_KINDS = ["cleared"] as const;
+
 export interface Lineage {
   /** The parent's session key (`provider/account/sessionId`) or bare session id. */
   parent: string;
@@ -261,8 +272,37 @@ export interface Lineage {
   /** The parent's tool, when the parent named it. */
   agent?: string;
   /** `lineage`: the parent set AGENT_SWITCH_PARENT_*; `host`: started inside an AS-hosted window
-   *  or resumed by AS; `hook`: the host's own hook data (a `/clear` in the same process). */
-  source: "lineage" | "host" | "hook";
+   *  or resumed by AS; `hook`: the host's own hook data (a `/clear` in the same process);
+   *  `bridge`: the chat bridge that started this session (a clear from the window). */
+  source: "lineage" | "host" | "hook" | "bridge";
+  /** `cleared` from a bridge: what was carried over. */
+  carry?: CarryMark;
+}
+
+const CARRY_KINDS = new Set<CarryMark["kind"]>(["handoff", "note", "none"]);
+
+/** A carry mark reduced to what may be stored: a known kind, a whole pin count, a flag. Pure. */
+export function cleanCarry(c: Partial<CarryMark> | null | undefined): CarryMark | undefined {
+  if (!c || typeof c !== "object") return undefined;
+  const kind = CARRY_KINDS.has(c.kind as CarryMark["kind"]) ? (c.kind as CarryMark["kind"]) : "none";
+  const pins = typeof c.pins === "number" && Number.isInteger(c.pins) && c.pins >= 0 && c.pins <= 10_000 ? c.pins : undefined;
+  return { kind, ...(pins !== undefined ? { pins } : {}), ...(c.automatic === true ? { automatic: true } : {}) };
+}
+
+/**
+ * The edge a bridge records for a session it started; undefined for a kind a bridge may not
+ * record or a parent that is not a full session key. Pure.
+ */
+export function bridgeLineage(parent: string, kind: (typeof BRIDGE_LINEAGE_KINDS)[number], carry: Partial<CarryMark> | null | undefined): Lineage | undefined {
+  if (!(BRIDGE_LINEAGE_KINDS as readonly string[]).includes(kind)) return undefined;
+  if (!PARENT_RE.test(parent) || !parent.includes("/")) return undefined;
+  const mark = cleanCarry(carry);
+  return { parent, kind, source: "bridge", ...(mark ? { carry: mark } : {}) };
+}
+
+/** The ring record a bridge writes for a successor it started: a `SessionStart` of source `clear`. Pure. */
+export function clearedRecord(sessionId: string, lineage: Lineage, cwd: string | undefined, at: string): HookEventRecord {
+  return { event: "SessionStart", source: "clear", sessionId, ...(cwd ? { cwd } : {}), lineage, at };
 }
 
 const PARENT_RE = /^(?:[a-z][a-z0-9-]*\/[^/\s]{1,64}\/)?[A-Za-z0-9][A-Za-z0-9-]{3,63}$/;
@@ -493,6 +533,17 @@ const STALE_LOCK_MS = 30_000;
 /** Kept "needs you" lines older than this are dropped at the next rotation. */
 const PIN_MAX_AGE_MS = 7 * 24 * 3600_000;
 const PINNED_EVENTS = new Set(["Notification", "StopFailure"]);
+/**
+ * Recorded clears kept per account across rotations (review #4): about 200 bytes
+ * each, so the kept file stays under half a megabyte. Past this the oldest go —
+ * thousands of clears later, not after a busy afternoon of hook traffic.
+ */
+const MAX_KEPT_CLEARS = 2_000;
+
+/** A SessionStart carrying a `cleared` lineage: a conversation edge (src/conversation-edges.ts). Pure. */
+function isRecordedClear(e: HookEventRecord): boolean {
+  return e.event === "SessionStart" && e.lineage?.kind === "cleared" && typeof e.lineage.parent === "string" && e.lineage.parent !== "";
+}
 
 /**
  * Append one event. Lossless under concurrent hook processes: the record is a
@@ -571,14 +622,17 @@ function rotate(file: string, rotateBytes: number): void {
     // Another writer may have rotated between our append and the lock.
     if (fs.statSync(file).size < rotateBytes) return;
     const pins = new Map<string, HookEventRecord>();
-    for (const e of readLines(`${file}.pin`)) if (e.sessionId) pins.set(e.sessionId, e);
-    for (const e of readLines(`${file}.1`)) {
+    // A recorded clear is who a session is (the conversation chain): kept, in order, whatever came after it.
+    const clears = new Map<string, HookEventRecord>();
+    for (const e of [...readLines(`${file}.pin`), ...readLines(`${file}.1`)]) {
       if (!e.sessionId) continue;
-      if (PINNED_EVENTS.has(e.event)) pins.set(e.sessionId, e);
+      if (isRecordedClear(e)) {
+        if (!clears.has(e.sessionId)) clears.set(e.sessionId, e);
+      } else if (PINNED_EVENTS.has(e.event)) pins.set(e.sessionId, e);
       else pins.delete(e.sessionId);
     }
     const cutoff = Date.now() - PIN_MAX_AGE_MS;
-    const kept = [...pins.values()].filter((e) => Date.parse(e.at) >= cutoff);
+    const kept = [...[...clears.values()].slice(-MAX_KEPT_CLEARS), ...[...pins.values()].filter((e) => Date.parse(e.at) >= cutoff)];
     const tmp = `${file}.pin.tmp`;
     fs.writeFileSync(tmp, kept.map((e) => JSON.stringify(e) + "\n").join(""), { mode: 0o600 });
     fs.renameSync(tmp, `${file}.pin`);

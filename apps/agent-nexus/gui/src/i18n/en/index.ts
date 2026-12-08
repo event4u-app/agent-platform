@@ -22,6 +22,8 @@ import { needs } from "./needs.js";
 import { files } from "./files.js";
 import { projects } from "./projects.js";
 import { clips } from "./clips.js";
+import { clearctx } from "./clearctx.js";
+import { conversation } from "./conversation.js";
 
 export const en = {
   ...common,
@@ -47,4 +49,6 @@ export const en = {
   ...files,
   ...projects,
   ...clips,
+  ...clearctx,
+  ...conversation,
 } as const;

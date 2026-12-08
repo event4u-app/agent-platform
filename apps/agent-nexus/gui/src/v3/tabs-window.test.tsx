@@ -169,3 +169,30 @@ describe("tabs: pin, close, reopen, sort (owner request 2026-11-05)", () => {
     expect(tab("Themes").getAttribute("data-pinned")).toBe("true");
   });
 });
+
+describe("a clear moves the chat to its successor (AC1)", () => {
+  it("the tab on the old part key keeps its place, title and pin; one tab, no new one", () => {
+    const d = data();
+    const rows = (key: string) => [d.sessions[0], { ...d.sessions[0], key: "s2", title: "Checkout flow" }, { ...d.sessions[0], key, title: "Themes" }];
+    const props = (cleared: { from: string; key: string }[], key: string) => ({ data: { ...d, health: { state: "ready" as const }, sessions: rows(key) }, slots, act: vi.fn(), platform: "mac" as const, layout: { load: () => ({ tabs: ["s1", "s2", "s3"], pinned: ["s3"], active: "s3" }) as Partial<WindowLayout> as WindowLayout, save: vi.fn() }, cleared });
+    const { rerender } = render(<V3Window {...props([], "s3")} />);
+    expect(titles()).toEqual(["Event store", "Themes", "Checkout flow"]);
+    rerender(<V3Window {...props([{ from: "s3", key: "s3b" }], "s3b")} />);
+    expect(titles()).toEqual(["Event store", "Themes", "Checkout flow"]);
+    expect(tab("Themes").getAttribute("data-pinned")).toBe("true");
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(tab("Themes").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("after a clear the conversation stays: the row under the root answers for the successor key (review 1)", () => {
+    const d = data();
+    const root = { ...d.sessions[0], key: "s3", title: "Themes", parts: ["s3", "s3b"], clears: 1 };
+    const bar = vi.fn((k: string) => (k === "s3" ? d.bar("s3") : null));
+    const props = (cleared: { from: string; key: string }[]) => ({ data: { ...d, bar, health: { state: "ready" as const }, sessions: [d.sessions[0], root] }, slots, act: vi.fn(), platform: "mac" as const, layout: { load: () => ({ tabs: ["s1", "s3"], active: "s3" }) as Partial<WindowLayout> as WindowLayout, save: vi.fn() }, cleared });
+    const { rerender } = render(<V3Window {...props([])} />);
+    rerender(<V3Window {...props([{ from: "s3", key: "s3b" }])} />);
+    expect(titles()).toEqual(["Event store", "Themes"]);
+    expect(tab("Themes").getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByText("Pick a session")).toBeNull();
+  });
+});

@@ -8,7 +8,8 @@
  * connect" setting is read on every request — off, the server answers but
  * offers no tools.
  *
- * Tools read limits and raise or decide switch requests. None moves a session.
+ * Tools read limits and accounts and raise or decide switch requests. None moves
+ * a session or switches a profile; the account tools only read (src/link/accounts.ts).
  * `switch_decide` records the USER's decision; it is marked non-read-only so a
  * host asks before calling it, and agent-config never auto-allows it.
  */
@@ -18,6 +19,7 @@ import type { RequestStore, SwitchRequest } from "./requests.js";
 import type { DecideArgs, RequestArgs } from "./ops.js";
 import type { MoveHow } from "./requests.js";
 import { forSession, requestView } from "./summary.js";
+import { listAccounts, pickAccount, type AccountsDeps } from "./accounts.js";
 import { redactSecrets } from "../activity.js";
 import { redactForWrite } from "../vendor/secret-guard/index.js";
 
@@ -32,6 +34,8 @@ export interface McpDeps {
   store: () => RequestStore;
   request: (store: RequestStore, a: RequestArgs) => { request: SwitchRequest; created: boolean };
   decide: (store: RequestStore, a: DecideArgs) => { request: SwitchRequest; applied: boolean };
+  /** What the read-only account tools read; none of it writes. */
+  accounts: AccountsDeps;
   now?: () => number;
 }
 
@@ -48,13 +52,18 @@ const WITHHELD = "[withheld: the credential check is not working]";
  */
 function capped<T extends Pick<SwitchRequest, "outcome">>(r: T): T {
   if (!r.outcome) return r;
+  return { ...r, outcome: { ...r.outcome, detail: masked(r.outcome.detail) } };
+}
+
+/** Free text as it leaves over MCP: credentials masked, cut to {@link DETAIL_MAX_CHARS}, withheld when the guard fails. */
+function masked(text: string): string {
   let clean: string;
   try {
-    clean = redactForWrite("mcp-answer", redactSecrets(r.outcome.detail)).text;
+    clean = redactForWrite("mcp-answer", redactSecrets(text)).text;
   } catch {
     clean = WITHHELD;
   }
-  return { ...r, outcome: { ...r.outcome, detail: clean.length > DETAIL_MAX_CHARS ? clean.slice(0, DETAIL_MAX_CHARS) : clean } };
+  return clean.length > DETAIL_MAX_CHARS ? clean.slice(0, DETAIL_MAX_CHARS) : clean;
 }
 
 /**
@@ -84,6 +93,7 @@ interface Tool {
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const obj = (properties: Json = {}, required: string[] = []): Json => ({ type: "object", properties, required, additionalProperties: false });
 const str = (description: string, extra: Json = {}): Json => ({ type: "string", description, ...extra });
+const PROVIDERS = ["claude", "codex", "antigravity"] as const;
 
 function tools(d: McpDeps): Tool[] {
   const need = (args: Json, k: string): string => {
@@ -110,6 +120,33 @@ function tools(d: McpDeps): Tool[] {
       inputSchema: obj({ provider: str("Only this provider: claude, codex or antigravity.", { enum: ["claude", "codex", "antigravity"] }) }),
       annotations: READ,
       call: (a) => d.limits(opt(a, "provider")),
+    },
+    {
+      name: "accounts_list",
+      title: "Accounts",
+      description:
+        "Every account (provider/name) from agent-switch's cache: whether it is disabled, the provider's active profile, free to take work now (usable), its fullest window's fill and reset (fullest), whether the numbers are stale and how old they are (observedAt, ageMin). Read-only: switches nothing. No network.",
+      inputSchema: obj({ provider: str("Only this provider: claude, codex or antigravity.", { enum: [...PROVIDERS] }) }),
+      annotations: READ,
+      call: (a) => listAccounts(d.accounts, { provider: a.provider }),
+    },
+    {
+      name: "accounts_pick",
+      title: "Pick an account",
+      description:
+        "The account a new session of `provider` would start on, and why — the same choice as `agent-switch dir --json`. Folder rules are read for this server's working folder, which is the agent's project folder. exclude leaves the named profiles of that provider out of this answer. Read-only: switches nothing, starts nothing, records nothing; blocked says a folder rule refuses every start.",
+      inputSchema: obj(
+        {
+          provider: str("claude, codex or antigravity", { enum: [...PROVIDERS] }),
+          exclude: { type: "array", items: { type: "string", pattern: "^[A-Za-z0-9_-]{1,64}$" }, maxItems: 32, description: "Profile names of that provider to leave out." },
+        },
+        ["provider"],
+      ),
+      annotations: READ,
+      call: (a) => {
+        const r = pickAccount(d.accounts, { provider: a.provider, exclude: a.exclude });
+        return { ...r, why: r.why.map(masked), blocked: r.blocked === null ? null : masked(r.blocked), note: r.note === null ? null : masked(r.note) };
+      },
     },
     {
       name: "session_whoami",
@@ -252,7 +289,8 @@ export function createMcpHandler(d: McpDeps): (msg: Rpc) => Json | null {
           const result = tool.call((p.arguments as Json) ?? {}, client);
           return reply(msg.id, { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: Array.isArray(result) ? { items: result } : result, isError: false });
         } catch (e) {
-          return reply(msg.id, { content: [{ type: "text", text: (e as Error).message }], isError: true });
+          // An error text leaves masked like an answer: it may quote what a tool read.
+          return reply(msg.id, { content: [{ type: "text", text: masked(e instanceof Error ? e.message : String(e)) }], isError: true });
         }
       }
       default:

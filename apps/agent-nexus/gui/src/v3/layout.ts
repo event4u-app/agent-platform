@@ -5,7 +5,7 @@
  */
 
 import { liveOrder, type RowSession } from "./sessions.js";
-import { sessionOf } from "./tabs.js";
+import { isPageTab, sessionOf } from "./tabs.js";
 
 export interface WindowLayout {
   tabs: string[];
@@ -72,11 +72,16 @@ export function parseLayout(raw: string | null): Partial<WindowLayout> | null {
  * The tabs the window opens on: the saved ones that still exist, else the
  * first live session (needs you → CI failing → working), else none. Pure.
  */
-export function startTabs(saved: Partial<WindowLayout> | null, sessions: readonly RowSession[]): { tabs: string[]; active: string | null } {
+export function startTabs(saved: Partial<WindowLayout> | null, sessions: readonly RowSession[]): { tabs: string[]; pinned?: string[]; active: string | null } {
   const known = new Set(sessions.map((s) => s.key));
+  // A tab saved on any part of a cleared conversation is the conversation's tab (D5): it migrates to the root.
+  const rootOf = new Map(sessions.flatMap((s) => (s.parts ?? []).map((p) => [p, s.key] as const)));
+  const root = (id: string) => (isPageTab(id) ? id : `${rootOf.get(sessionOf(id)) ?? sessionOf(id)}${id.slice(sessionOf(id).length)}`);
   // A copy (`<key>#2`) comes back while its session is still there.
-  const tabs = (saved?.tabs ?? []).filter((k) => known.has(sessionOf(k)));
-  if (tabs.length) return { tabs, active: saved?.active && tabs.includes(saved.active) ? saved.active : tabs[0] };
+  const tabs = [...new Set((saved?.tabs ?? []).map(root))].filter((k) => known.has(sessionOf(k)));
+  const pinned = saved?.pinned ? [...new Set(saved.pinned.map(root))] : undefined;
+  const active = saved?.active ? root(saved.active) : null;
+  if (tabs.length) return { tabs, ...(pinned ? { pinned } : {}), active: active && tabs.includes(active) ? active : tabs[0] };
   const first = liveOrder(sessions)[0];
   return first ? { tabs: [first.key], active: first.key } : { tabs: [], active: null };
 }

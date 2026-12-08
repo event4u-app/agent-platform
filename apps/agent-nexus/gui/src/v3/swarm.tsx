@@ -7,15 +7,15 @@
  * come in as props; nothing here starts anything itself.
  */
 
-import { useEffect, useState } from "react";
-import { ExternalLink, Gavel, Minus, Network, Plus, Swords, Trash2, Users } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, ExternalLink, Gavel, Minus, Network, Plus, Swords, Trash2, Users, X } from "lucide-react";
 
 import { cn } from "../lib/utils.js";
 import { Button, IconButton } from "../ui/Button.js";
 import { Segmented } from "../ui/Segmented.js";
 import { ago } from "../ui/format.js";
 import { t, tp } from "../i18n/index.js";
-import type { SwarmJson, SwarmLiveState, SwarmMode, SwarmPlacementJson, SwarmStatusJson } from "../ipc.js";
+import type { SwarmEndSteps, SwarmJson, SwarmLineupJson, SwarmLiveState, SwarmMode, SwarmModeMissing, SwarmModeStates, SwarmPlacementJson, SwarmStatusJson } from "../ipc.js";
 import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import type { SessionState } from "../vm/types.js";
 import { CheckBox, Label } from "./kit.js";
@@ -35,10 +35,12 @@ export interface SwarmMemberPlan {
 export interface SwarmStart {
   folder: string;
   worktree: boolean;
-  /** The repository default the dialog showed: unticked where it is on starts the members in the folder (`--no-worktree`). */
+  /** The repository default the dialog showed. The start sends `--worktree` or `--no-worktree` either way (swarm review 2). */
   treeDefault?: boolean;
   prompt: string;
   members: SwarmMemberPlan[];
+  /** The comparison mode a line-up (or the line-up section's choice) set; the swarm's card opens on it. Absent: none was picked. */
+  compare?: SwarmMode;
 }
 
 /** The swarm view's own choices; the folder and the worktree box are the dialog's. */
@@ -47,6 +49,8 @@ export interface SwarmDraft {
   picks: Record<string, number>;
   thinking: Record<SwarmTool, string>;
   prompt: string;
+  /** The comparison mode picked in the line-up section (a line-up's, or chosen there). Absent: none. */
+  compare?: SwarmMode;
 }
 
 export const MAX_MEMBERS = 12;
@@ -125,7 +129,7 @@ function Placement({ view, options }: { view: PlacementView; options: readonly S
 const total = (d: SwarmDraft) => Object.values(d.picks).reduce((a, n) => a + Math.max(0, n), 0);
 
 /** The New swarm view: which agents, their thinking, the shared message. */
-export function SwarmFields({ draft, set, options, thinkingLevels, hostable, placement }: { draft: SwarmDraft; set: (d: SwarmDraft) => void; options: readonly SwarmOption[]; thinkingLevels: Record<SwarmTool, string[]>; hostable: boolean; placement?: PlacementView | null }) {
+export function SwarmFields({ draft, set, options, thinkingLevels, hostable, placement, lineups }: { draft: SwarmDraft; set: (d: SwarmDraft) => void; options: readonly SwarmOption[]; thinkingLevels: Record<SwarmTool, string[]>; hostable: boolean; placement?: PlacementView | null; lineups?: SwarmLineups }) {
   const count = total(draft);
   const pick = (key: string, n: number) => {
     // Never past the cap: a newly ticked model waits until another one is fewer.
@@ -138,6 +142,7 @@ export function SwarmFields({ draft, set, options, thinkingLevels, hostable, pla
   const usedTools = SWARM_TOOLS.filter((tool) => options.some((o) => o.tool === tool && (draft.picks[o.key] ?? 0) > 0) && thinkingLevels[tool].length > 0);
   return (
     <>
+      {lineups && <LineupSection lineups={lineups} draft={draft} set={set} options={options} thinkingLevels={thinkingLevels} />}
       <div className="mt-4">
         <Label aside={tp("swarm.dialog.membersAside", count)}>{t("swarm.dialog.members")}</Label>
         <div role="group" aria-label={t("swarm.dialog.members")} className="grid grid-cols-2 gap-1.5">
@@ -194,6 +199,181 @@ export function SwarmFields({ draft, set, options, thinkingLevels, hostable, pla
   );
 }
 
+// ---------- saved line-ups (road-to-a-swarm-judged-by-its-work 6.3) ----------
+
+/** What the New swarm view needs to keep line-ups: the CLI's three commands, passed in. */
+export interface SwarmLineups {
+  read: () => Promise<SwarmLineupJson[]>;
+  save: (o: { name: string; members: SwarmMemberPlan[]; mode: SwarmMode }) => Promise<void>;
+  remove: (name: string) => Promise<void>;
+}
+
+/** A line-up member whose model the dialog's model list no longer has. An empty model (the tool's own default) is never gone. Pure. */
+export function lineupMemberGone(m: { tool: SwarmTool; model: string }, options: readonly SwarmOption[]): boolean {
+  return m.model !== "" && !options.some((o) => o.tool === m.tool && o.model === m.model);
+}
+
+/**
+ * The draft a line-up makes: its agents that still exist, its comparison mode, the thinking it saved for
+ * each tool the dialog offers that level for, and the models left out as gone. Thinking is one level per
+ * tool here, so a tool whose agents saved different levels is named in `flattened` with the level they all
+ * get now and the ones saved — said on screen, never silent (swarm review 8). Pure.
+ */
+export function applyLineup(l: SwarmLineupJson, draft: SwarmDraft, options: readonly SwarmOption[], thinkingLevels: Record<SwarmTool, string[]>): { draft: SwarmDraft; gone: string[]; flattened: { tool: SwarmTool; effort: string; saved: string[] }[]; unoffered: { tool: SwarmTool; effort: string; saved: string }[] } {
+  const picks: Record<string, number> = {};
+  const thinking = { ...draft.thinking };
+  const gone: string[] = [];
+  const seen = new Set<SwarmTool>();
+  const saved = new Map<SwarmTool, string[]>();
+  const unoffered: { tool: SwarmTool; effort: string; saved: string }[] = [];
+  for (const m of l.members) {
+    if (lineupMemberGone(m, options)) {
+      if (!gone.includes(m.model)) gone.push(m.model);
+      continue;
+    }
+    const key = `${m.tool}:${m.model}`;
+    picks[key] = (picks[key] ?? 0) + 1;
+    const levels = saved.get(m.tool) ?? [];
+    if (!levels.includes(m.effort)) saved.set(m.tool, [...levels, m.effort]);
+    if (!seen.has(m.tool)) {
+      seen.add(m.tool);
+      // An empty level is the tool's own default; a level the dialog does not offer keeps the current one, said on screen (review 2.4).
+      if (!m.effort || thinkingLevels[m.tool].includes(m.effort)) thinking[m.tool] = m.effort;
+      else unoffered.push({ tool: m.tool, effort: thinking[m.tool] ?? "", saved: m.effort });
+    }
+  }
+  const flattened = [...saved].filter(([, levels]) => levels.length > 1).map(([tool, levels]) => ({ tool, effort: thinking[tool] ?? "", saved: levels }));
+  return { draft: { ...draft, picks, thinking, compare: l.mode }, gone, flattened, unoffered };
+}
+
+/** A thinking level as the dialog shows it; the tool's default where none was saved. */
+const levelLabel = (tool: SwarmTool, l: string) => (l ? l[0]!.toUpperCase() + l.slice(1) : t("swarm.dialog.default", { tool: TOOL_NAME[tool] }));
+
+const lineupMemberName = (m: { tool: SwarmTool; model: string }) => (m.model ? `${TOOL_NAME[m.tool]} · ${m.model}` : t("swarm.dialog.default", { tool: TOOL_NAME[m.tool] }));
+
+/** Saved line-ups: pick one, save the current agents under a name, remove one. Shown only when the CLI has them. */
+function LineupSection({ lineups, draft, set, options, thinkingLevels }: { lineups: SwarmLineups; draft: SwarmDraft; set: (d: SwarmDraft) => void; options: readonly SwarmOption[]; thinkingLevels: Record<SwarmTool, string[]> }) {
+  const [list, setList] = useState<SwarmLineupJson[] | null>(null);
+  // The comparison mode is the draft's, so the start carries it (swarm review 6).
+  const mode: SwarmMode = draft.compare ?? "council";
+  const setMode = (m: SwarmMode) => set({ ...draft, compare: m });
+  const [name, setName] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const reload = () => lineups.read().then(setList, () => setList(null));
+  // A CLI without line-ups, or a read that failed says nothing here: either way the section is simply not there.
+  useEffect(() => {
+    let live = true;
+    lineups.read().then(
+      (l) => live && setList(l),
+      () => live && setList(null),
+    );
+    return () => void (live = false);
+  }, [lineups]);
+  if (list === null) return null;
+  const message = (e: unknown) => (e instanceof Error ? e.message.split("\n")[0]! : String(e));
+  const members = swarmMembers(draft, options);
+  const trimmed = name.trim();
+  const flagLike = trimmed.startsWith("-");
+  const use = (l: SwarmLineupJson) => {
+    const r = applyLineup(l, draft, options, thinkingLevels);
+    set(r.draft);
+    const notes = [
+      ...(r.gone.length > 0 ? [t("swarm.lineup.skipped", { models: r.gone.join(", ") })] : []),
+      ...r.unoffered.map((u) => t("swarm.lineup.notOffered", { tool: TOOL_NAME[u.tool], saved: levelLabel(u.tool, u.saved), effort: levelLabel(u.tool, u.effort) })),
+      ...r.flattened.map((f) => t("swarm.lineup.flattened", { tool: TOOL_NAME[f.tool], effort: levelLabel(f.tool, f.effort), saved: f.saved.map((x) => levelLabel(f.tool, x)).join(", ") })),
+    ];
+    setNote(notes.length > 0 ? notes.join(" ") : null);
+  };
+  const save = () => {
+    setBusy(true);
+    setError(null);
+    void lineups.save({ name: trimmed, members, mode }).then(
+      () => (setName(""), reload()),
+      (e: unknown) => setError(t("swarm.lineup.saveFailed", { error: message(e) })),
+    ).finally(() => setBusy(false));
+  };
+  const remove = (n: string) => {
+    setRemoving(null);
+    setError(null);
+    void lineups.remove(n).then(reload, (e: unknown) => setError(t("swarm.lineup.removeFailed", { error: message(e) })));
+  };
+  return (
+    <div className="mt-4" data-lineups>
+      <Label aside={t("swarm.lineup.aside")}>{t("swarm.lineup.title")}</Label>
+      {list.length === 0 ? (
+        <p className="text-[11.5px] text-ac-muted">{t("swarm.lineup.none")}</p>
+      ) : (
+        <ul className="space-y-1">
+          {list.map((l) => (
+            <li key={l.name} className="flex items-center gap-2 rounded-md border border-ac-line px-2 py-1.5 text-[12px]">
+              <Button variant="ghost" size="sm" aria-label={t("swarm.lineup.use", { name: l.name })} onClick={() => use(l)}>
+                {l.name}
+              </Button>
+              <span className="min-w-0 flex-1 truncate text-ac-muted">
+                {l.members.map((m, i) => {
+                  const gone = lineupMemberGone(m, options);
+                  return (
+                    <span key={i} {...(gone ? { "data-gone": "true" } : {})} className={cn(gone && "text-ac-alert-text")}>
+                      {i > 0 ? ", " : ""}
+                      {gone ? t("swarm.lineup.goneModel", { model: m.model, tool: TOOL_NAME[m.tool] }) : lineupMemberName(m)}
+                    </span>
+                  );
+                })}
+                {" · "}
+                {modeLabel(l.mode)}
+              </span>
+              {removing === l.name ? (
+                <span className="inline-flex shrink-0 items-center gap-1">
+                  <Button variant="danger" size="sm" onClick={() => remove(l.name)}>
+                    {t("swarm.lineup.removeConfirm")}
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setRemoving(null)}>
+                    {t("swarm.lineup.keep")}
+                  </Button>
+                </span>
+              ) : (
+                <IconButton label={t("swarm.lineup.remove", { name: l.name })} className="size-6 [&_svg]:size-3" onClick={() => setRemoving(l.name)}>
+                  <X />
+                </IconButton>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {note && (
+        <p role="status" className="mt-1.5 text-[11.5px] text-ac-warn-text">
+          {note}
+        </p>
+      )}
+      <div className="mt-2">
+        <Segmented label={t("swarm.lineup.mode")} size="sm" value={mode} onChange={setMode} options={MODES.map((m) => ({ value: m, label: modeLabel(m) }))} />
+      </div>
+      <div className="mt-2 flex items-center gap-2">
+        <input
+          aria-label={t("swarm.lineup.name")}
+          placeholder={t("swarm.lineup.namePlaceholder")}
+          value={name}
+          maxLength={40}
+          onChange={(e) => setName(e.target.value.replace(/[\r\n]+/g, " "))}
+          className="h-8 min-w-0 flex-1 rounded-md border border-ac-line2 bg-ac-bg px-2.5 text-[12.5px] text-ac-text outline-none placeholder:text-ac-faint focus:border-ac-brand-line"
+        />
+        <Button variant="secondary" size="sm" disabled={busy || trimmed === "" || flagLike || members.length === 0} onClick={save}>
+          {t("swarm.lineup.save")}
+        </Button>
+      </div>
+      {flagLike && <p className="mt-1 text-[11px] text-ac-muted">{t("swarm.lineup.nameFlag")}</p>}
+      {error && (
+        <p role="alert" className="mt-1.5 text-[11.5px] text-ac-alert-text">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Can the draft start: agents ticked, a message, a folder, hosting. Pure. */
 export function swarmReady(d: SwarmDraft, hostable: boolean, folder: string): boolean {
   const n = total(d);
@@ -206,6 +386,11 @@ const MODE_ICON: Record<SwarmMode, typeof Users> = { council: Users, arena: Swor
 const MODES: readonly SwarmMode[] = ["council", "arena", "panel"];
 const modeLabel = (m: SwarmMode) => (m === "council" ? t("swarm.mode.council") : m === "arena" ? t("swarm.mode.arena") : t("swarm.mode.panel"));
 const modeDetail = (m: SwarmMode) => (m === "council" ? t("swarm.mode.councilDetail") : m === "arena" ? t("swarm.mode.arenaDetail") : t("swarm.mode.panelDetail"));
+const MODE_STATE: Record<"enforced" | "advisory" | "unavailable", () => string> = {
+  enforced: () => t("swarm.mode.state.enforced"),
+  advisory: () => t("swarm.mode.state.advisory"),
+  unavailable: () => t("swarm.mode.state.unavailable"),
+};
 const LIVE_LABEL: Record<SwarmLiveState, () => string> = {
   working: () => t("swarm.live.working"),
   "needs-you": () => t("swarm.live.needsYou"),
@@ -244,9 +429,40 @@ export interface SwarmsPageProps {
   status?: Readonly<Record<string, SwarmStatusJson>>;
   /** The task per swarm id, as read from a member's transcript (1.1); never stored. Absent: no task line. */
   tasks?: Readonly<Record<string, string>>;
+  /** How each comparison mode stands for the profile that would run it (`swarm list`), and why one is not offered (4.1). Absent: all offered. A swarm's own status read wins. */
+  modes?: SwarmModeStates;
+  modeReasons?: Partial<Record<SwarmMode, string>>;
+  /** The same reasons as data (review 9), worded here; absent (older-cli.ts): `modeReasons` is shown as it is. */
+  modeMissing?: Partial<Record<SwarmMode, SwarmModeMissing>>;
+  /** Take this one (4.7): records member `n` (1-based) and gives what ending the others would do. Absent: no button. */
+  onTake?: (id: string, n: number) => Promise<SwarmPlanView & { taken?: { member: number; at: string } }>;
+  /** What ending the others, keeping member `n` (the one shown as taken), would do, read now. */
+  onOthersPlan?: (id: string, n: number) => Promise<SwarmPlanView>;
+  /** Ends every member but member `n`, the one shown as taken (`swarm end --keep N --yes`); the CLI refuses when another was taken since. */
+  onEndOthers?: (id: string, n: number) => Promise<void>;
 }
 
-export function SwarmsPage({ swarms, error, lacking = false, nowMs, open, exists = () => true, onNew, onCompare, onRemove, status = {}, tasks = {} }: SwarmsPageProps) {
+/** What ending the others would do: the CLI's lines, and the same as data when the CLI gives it (review 9). */
+export interface SwarmPlanView {
+  lines: string[];
+  steps?: SwarmEndSteps;
+}
+
+/** A plan's items in the person's language; the CLI's own lines where it gave no data. Keys and paths are shown as they are. */
+function planItems(p: SwarmPlanView): string[] {
+  if (!p.steps) return p.lines;
+  return [...p.steps.end.map((key) => t("swarm.take.planEnd", { key })), ...p.steps.remove.map((path) => t("swarm.take.planRemove", { path })), ...(p.steps.bundle ? [t("swarm.take.planBundle", { path: p.steps.bundle })] : [])];
+}
+
+/** Why a mode is unavailable, worded from the data; the CLI's English where there is none (older-cli.ts). */
+function missingText(m: SwarmModeMissing | undefined, reason: string | null): string | null {
+  if (!m) return reason;
+  const tool = TOOL_NAME[m.tool];
+  if (m.code === "no-account") return t("swarm.mode.missing.noAccount", { tool });
+  return m.code === "not-findable" ? t("swarm.mode.missing.notFindable", { tool, account: m.account, file: m.file }) : t("swarm.mode.missing.missingFile", { tool, account: m.account, file: m.file });
+}
+
+export function SwarmsPage({ swarms, error, lacking = false, nowMs, open, exists = () => true, onNew, onCompare, onRemove, status = {}, tasks = {}, modes, modeReasons, modeMissing, onTake, onOthersPlan, onEndOthers }: SwarmsPageProps) {
   const waiting = swarms ? waitingMembers(swarms, status) : [];
   return (
     <PageBody
@@ -295,20 +511,67 @@ export function SwarmsPage({ swarms, error, lacking = false, nowMs, open, exists
       )}
       <div className="flex flex-col gap-3">
         {swarms?.map((s) => (
-          <SwarmCard key={s.id} s={s} live={status[s.id]} task={tasks[s.id] ?? s.prompt ?? null} nowMs={nowMs} open={open} exists={exists} onCompare={onCompare} onRemove={onRemove} />
+          <SwarmCard key={s.id} s={s} live={status[s.id]} task={tasks[s.id] ?? s.prompt ?? null} nowMs={nowMs} open={open} exists={exists} onCompare={onCompare} onRemove={onRemove} modes={modes} modeReasons={modeReasons} modeMissing={modeMissing} onTake={onTake} onOthersPlan={onOthersPlan} onEndOthers={onEndOthers} />
         ))}
       </div>
     </PageBody>
   );
 }
 
-function SwarmCard({ s, live, task, nowMs, open, exists, onCompare, onRemove }: { s: SwarmJson; live?: SwarmStatusJson; task: string | null; nowMs: number; open: (key: string) => void; exists: (key: string) => boolean; onCompare: SwarmsPageProps["onCompare"]; onRemove: (id: string) => void }) {
-  const [mode, setMode] = useState<SwarmMode>("council");
+function SwarmCard({ s, live, task, nowMs, open, exists, onCompare, onRemove, modes, modeReasons, modeMissing, onTake, onOthersPlan, onEndOthers }: { s: SwarmJson; live?: SwarmStatusJson; task: string | null; nowMs: number; open: (key: string) => void; exists: (key: string) => boolean; onCompare: SwarmsPageProps["onCompare"]; onRemove: (id: string) => void; modes?: SwarmModeStates | undefined; modeReasons?: Partial<Record<SwarmMode, string>> | undefined; modeMissing?: SwarmsPageProps["modeMissing"]; onTake?: SwarmsPageProps["onTake"]; onOthersPlan?: SwarmsPageProps["onOthersPlan"]; onEndOthers?: SwarmsPageProps["onEndOthers"] }) {
+  // A mode is offered only where its command is: this swarm's own read first, then the list's; neither: offered.
+  const stateOf = (m: SwarmMode) => live?.modes?.[m] ?? modes?.[m] ?? "advisory";
+  // The status read and the list each come with their own data and English; the status read wins, as for the state.
+  const reasonOf = (m: SwarmMode) => (live?.modes ? missingText(live.modeMissing?.[m], live.modeReasons?.[m] ?? null) : null) ?? missingText(modeMissing?.[m], modeReasons?.[m] ?? null);
+  const [picked, setMode] = useState<SwarmMode | null>(null);
+  // The card opens on the mode the swarm was started with (a line-up's) while it is offered, else the first offered one.
+  const startedWith = s.compare && stateOf(s.compare) !== "unavailable" ? s.compare : undefined;
+  const mode: SwarmMode = picked ?? startedWith ?? MODES.find((m) => stateOf(m) !== "unavailable") ?? "council";
+  const modeOff = stateOf(mode) === "unavailable";
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  // Take this one (4.7): the stored mark outlives the swarm; a take made here shows at once, before the next read.
+  const [takenHere, setTakenHere] = useState<{ member: number; at: string } | null>(null);
+  // The preview carries the member it was read for; confirming sends exactly that one (review 2.2).
+  const [rest, setRest] = useState<(SwarmPlanView & { n: number }) | null>(null);
+  const [ending, setEnding] = useState(false);
+  // Only the newest preview request may show; an answer to an older one is dropped.
+  const asked = useRef(0);
+  // The stored mark wins over a take made here once it is as new or newer: a take from the CLI shows (review 2.3).
+  const polled = live?.taken !== undefined ? live.taken : (s.taken ?? null);
+  const taken = (takenHere && !(polled && polled.at >= takenHere.at) ? takenHere.member : polled?.member) ?? null;
+  const canTake = !!onTake && !s.endedAt && live?.taken !== undefined;
+  const take = (n: number) => {
+    const ask = ++asked.current;
+    void onTake!(s.id, n).then(
+      ({ taken: t0, ...plan }) => {
+        if (ask !== asked.current) return;
+        setTakenHere({ member: n, at: t0?.at ?? new Date().toISOString() });
+        setRest({ ...plan, n });
+      },
+      () => {},
+    );
+  };
+  // Both name the member this card shows as taken, so a take made elsewhere since is refused, not ended (review 1).
+  const askEnd = () => {
+    if (taken === null || !onOthersPlan) return;
+    const ask = ++asked.current;
+    const n = taken;
+    void onOthersPlan(s.id, n).then((plan) => ask === asked.current && setRest({ ...plan, n }), () => {});
+  };
+  const notNow = () => (asked.current++, setRest(null));
+  const endOthers = () => {
+    if (!rest) return;
+    setEnding(true);
+    void onEndOthers!(s.id, rest.n).then(
+      () => (setEnding(false), setRest(null)),
+      () => setEnding(false),
+    );
+  };
   const started = s.members.filter((m) => m.state === "started").length;
   const at = Date.parse(s.createdAt);
   const compare = () => {
+    if (modeOff) return;
     setBusy(true);
     void onCompare(s.id, mode, note).then(
       () => (setBusy(false), setNote("")),
@@ -349,6 +612,16 @@ function SwarmCard({ s, live, task, nowMs, open, exists, onCompare, onRemove }: 
                 {now && m.state !== "failed" ? LIVE_LABEL[now.state]() : stateLabel(m.state)}
                 {m.state === "failed" && m.error ? ` · ${m.error}` : m.cwd && s.worktree ? ` · ${m.cwd}` : ""}
               </span>
+              {taken === i + 1 && (
+                <span data-taken="true" className="inline-flex shrink-0 items-center gap-1 rounded-md border border-ac-brand-line bg-ac-brand-tint px-1.5 py-0.5 text-[11px] text-ac-brand-text">
+                  <Check aria-hidden className="size-3" /> {t("swarm.take.taken")}
+                </span>
+              )}
+              {canTake && m.state === "started" && taken !== i + 1 && (
+                <Button variant="ghost" size="sm" title={t("swarm.take.tip")} onClick={() => take(i + 1)}>
+                  {t("swarm.take.button")}
+                </Button>
+              )}
               {can && (
                 <Button variant="ghost" size="sm" title={t("swarm.page.openTip")} onClick={() => open(m.key!)}>
                   {t("swarm.page.open")} <ExternalLink />
@@ -358,14 +631,53 @@ function SwarmCard({ s, live, task, nowMs, open, exists, onCompare, onRemove }: 
           );
         })}
       </ul>
+      {taken !== null && !s.endedAt && !!onEndOthers && (
+        <div className="border-t border-ac-line px-4 py-2.5 text-xs">
+          {rest === null ? (
+            <Button variant="secondary" size="sm" onClick={askEnd}>
+              {t("swarm.take.endOthers")}
+            </Button>
+          ) : (
+            <div role="group" aria-label={t("swarm.take.confirmTitle")}>
+              <p className="text-ac-text">{t("swarm.take.confirmTitle")}</p>
+              {planItems(rest).length === 0 ? (
+                <p className="mt-1 text-ac-muted">{t("swarm.take.nothing")}</p>
+              ) : (
+                <ul className="mt-1 space-y-0.5 font-ac-mono text-[11px] text-ac-muted">
+                  {planItems(rest).map((l, i) => (
+                    <li key={i}>{l}</li>
+                  ))}
+                </ul>
+              )}
+              <div className="mt-2 flex gap-2">
+                <Button variant="danger" size="sm" disabled={ending} onClick={endOthers}>
+                  {t("swarm.take.endOthers")}
+                </Button>
+                <Button variant="ghost" size="sm" disabled={ending} onClick={notNow}>
+                  {t("swarm.take.notNow")}
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       <div className="border-t border-ac-line bg-ac-rail px-4 py-3">
         <Label>{t("swarm.page.compare")}</Label>
         {started === 0 ? (
           <p className="text-[11.5px] text-ac-muted">{t("swarm.page.noneStarted")}</p>
         ) : (
           <>
-            <Segmented label={t("swarm.page.mode")} size="sm" value={mode} onChange={setMode} options={MODES.map((m) => ({ value: m, label: modeLabel(m) }))} />
+            <Segmented label={t("swarm.page.mode")} size="sm" value={mode} onChange={setMode} options={MODES.map((m) => ({ value: m, label: modeLabel(m), ...(stateOf(m) === "unavailable" ? { disabled: true, why: reasonOf(m) ?? t("swarm.mode.state.unavailable") } : {}) }))} />
             <p className="mt-1.5 text-[11px] text-ac-muted">{modeDetail(mode)}</p>
+            <ul aria-label={t("swarm.mode.list")} className="mt-1.5 space-y-0.5 text-[11px]">
+              {MODES.map((m) => (
+                <li key={m} data-mode={m} data-mode-state={stateOf(m)} className="flex items-baseline gap-1.5">
+                  <span className="text-ac-soft">{modeLabel(m)}</span>
+                  <span className={stateOf(m) === "unavailable" ? "text-ac-alert-text" : "text-ac-muted"}>{MODE_STATE[stateOf(m)]()}</span>
+                  {stateOf(m) === "unavailable" && reasonOf(m) && <span className="min-w-0 flex-1 text-ac-muted">{reasonOf(m)}</span>}
+                </li>
+              ))}
+            </ul>
             <textarea
               aria-label={t("swarm.page.note")}
               placeholder={t("swarm.page.notePlaceholder")}
@@ -375,7 +687,7 @@ function SwarmCard({ s, live, task, nowMs, open, exists, onCompare, onRemove }: 
               className="mt-2 w-full resize-y rounded-md border border-ac-line2 bg-ac-bg px-2.5 py-2 text-[12.5px] text-ac-text outline-none placeholder:text-ac-faint focus:border-ac-brand-line"
             />
             <div className="mt-2 flex justify-end">
-              <Button variant="primary" size="sm" disabled={busy} onClick={compare}>
+              <Button variant="primary" size="sm" disabled={busy || modeOff} onClick={compare}>
                 {busy ? t("swarm.page.running") : t("swarm.page.run", { mode: modeLabel(mode) })}
               </Button>
             </div>

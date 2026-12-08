@@ -26,6 +26,40 @@ const SERVICE_ENTRIES = [
   ...isolations.flatMap((i) => i.services.systemd.map((unit) => path.join(realHome, ".config", "systemd", "user", unit))),
 ];
 
+/** Stop every tmux server whose socket lives under `dir` (a test that failed or
+ *  timed out before its own teardown leaves its server and panes running). */
+function stopTmuxServers(dir, env) {
+  if (process.platform === "win32") return [];
+  const kind = (file) => {
+    try {
+      return fs.lstatSync(file);
+    } catch {
+      return null;
+    }
+  };
+  const failed = [];
+  let folders = [];
+  try {
+    folders = fs.readdirSync(dir).filter((f) => f.startsWith("tmux-") && kind(path.join(dir, f))?.isDirectory());
+  } catch {
+    return failed;
+  }
+  for (const folder of folders) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(path.join(dir, folder));
+    } catch {
+      continue;
+    }
+    // Only real sockets (never a link that could lead to a person's own server), with no config read.
+    for (const file of entries.map((name) => path.join(dir, folder, name)).filter((f) => kind(f)?.isSocket())) {
+      const r = spawnSync("tmux", ["-S", file, "-f", "/dev/null", "kill-server"], { stdio: "ignore", timeout: 10_000, env });
+      if (r.error) failed.push(`${file}: ${r.error.message}`);
+    }
+  }
+  return failed;
+}
+
 const fingerprint = (file) => {
   try {
     return createHash("sha256").update(fs.readFileSync(file)).digest("hex");
@@ -61,7 +95,8 @@ fs.writeFileSync(path.join(base, "system", ".agent-platform-test-isolated"), "")
 const gitconfig = path.join(base, "gitconfig");
 fs.writeFileSync(gitconfig, "[user]\n\tname = test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n");
 
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !REAL_PROFILE_VARS.test(k)));
+// TMUX / TMUX_PANE: a bare `tmux` inside a pane talks to that pane's server, before TMUX_TMPDIR counts.
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !REAL_PROFILE_VARS.test(k) && k !== "TMUX" && k !== "TMUX_PANE"));
 const socket = `as-test-${process.pid}`;
 Object.assign(env, {
   HOME: home,
@@ -74,6 +109,9 @@ Object.assign(env, {
   // Files) and asks launchctl, systemctl, schtasks and reg; here it sees none.
   AGENT_PLATFORM_PROBE_ROOT: path.join(base, "system"),
   GIT_CONFIG_GLOBAL: gitconfig,
+  // Every tmux server a test starts puts its socket here, whatever its name, so
+  // the end of the run finds and stops each one and removes the sockets with it.
+  TMUX_TMPDIR: base,
   // Download caches only; they hold nothing of an installed product.
   npm_config_cache: env.npm_config_cache ?? path.join(realHome, ".npm"),
   CARGO_HOME: env.CARGO_HOME ?? path.join(realHome, ".cargo"),
@@ -87,7 +125,9 @@ env[pathKey] = `${stubs}${path.delimiter}${env[pathKey] ?? ""}`;
 
 const before = SERVICE_ENTRIES.map(fingerprint);
 const result = spawnSync(command, args, { cwd, env, stdio: "inherit", shell: process.platform === "win32" });
-spawnSync("tmux", ["-L", socket, "kill-server"], { stdio: "ignore" });
+spawnSync("tmux", ["-L", socket, "kill-server"], { stdio: "ignore", env });
+const unstopped = stopTmuxServers(base, env);
+if (unstopped.length) console.error(`test-isolated: could not stop a test's tmux server: ${unstopped.join("; ")}`);
 
 if (fs.existsSync(calls)) {
   const counts = {};

@@ -22,6 +22,8 @@ import { needs } from "./needs.js";
 import { files } from "./files.js";
 import { projects } from "./projects.js";
 import { clips } from "./clips.js";
+import { clearctx } from "./clearctx.js";
+import { conversation } from "./conversation.js";
 
 /** All German namespaces, merged; typed so a missing or extra key fails tsc. */
 export const de: { readonly [K in keyof typeof en]: string } = {
@@ -48,4 +50,6 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   ...files,
   ...projects,
   ...clips,
+  ...clearctx,
+  ...conversation,
 };

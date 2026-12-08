@@ -197,8 +197,45 @@ type Command =
   | { cmd: "review"; target: "uncommitted" | { baseBranch: string } }
   | { cmd: "set-model"; model: string }
   | { cmd: "set-mode"; mode: "default" | "acceptEdits" | "plan" | "auto" }
-  | { cmd: "close"; reason?: "user" };                            // "user": closed on purpose, reads as done
+  | { cmd: "close"; reason?: "user" }                             // "user": closed on purpose, reads as done
+  | { cmd: "clear"; carry?: BridgeCarry }                          // Claude only; a new session goes on the conversation
+  | { cmd: "compact" };                                            // Claude only: the agent's own /compact
+
+interface BridgeCarry {
+  kind: "handoff" | "note" | "none";
+  notePrompt?: string;        // note: this one turn runs first; the clear follows its end
+  notePath?: string;          // the file the note turn writes; read for its size only
+  maxNoteBytes?: number;      // a larger (or empty) note is not carried: kind "none"
+  firstPromptPrefix?: string; // in memory only, put in front of the first message to the successor
+  pins?: number;              // a count, for the divider
+  automatic?: boolean;        // cleared by the global setting, not by a click
+}
 ```
+
+**Clear** (road-to-a-window-that-keeps-its-conversation 3.1, D3). Refused — never
+queued — while a turn runs, an approval or a question is open, messages wait,
+subagents run, or the input is held elsewhere (`clear-refused`). Otherwise, for
+`note` the note turn runs on the session first, and the clear goes on only when
+that turn succeeded and wrote the note file (a note left from an earlier clear is
+not this one); otherwise it answers `clear-failed`. Then a successor session starts
+under a new id, in the folder the session works in now (a linked worktree stays).
+Nothing moves until the successor is confirmed: once it stayed up for 3 s it gets the
+first message typed meanwhile (or the next one) as its first turn, and its `init`
+confirms it, under the id it names. The old agent runs on, untouched, until then.
+On confirmation the bridge takes the successor's input lease, moves its launch
+record, records the `cleared` edge (docs/lineage-contract.md) — in that order, each
+undone if a later one fails — then lets the old session's lease and pending file go,
+writes `session` with `clearedFrom` and `carry`, and ends the old agent. Text sent
+meanwhile waits in memory (the prefix in front of the first message to the
+successor). A successor that exits or refuses its first turn before its `init`, or a
+hand-over that fails, answers `clear-failed`; the chat goes on in the old session and
+gets that text, as it was typed. A clear with nothing typed after it stays under way
+until the first message. An earlier part's inbox is still read for the chat, until
+another bridge takes that part's lease.
+**Compact** sends the agent's own `/compact` as a command: it runs as a turn, with no
+user message in the timeline, and keeps the session id. Refused the same way, as
+`compact-refused`. Codex and ACP answer a clear with an `error` and a compaction with
+`compact-refused`, reason `unsupported` (not available yet).
 
 A line that is not JSON answers `{bridge:"error", message:"not a JSON command"}`.
 
@@ -223,7 +260,10 @@ Every line may carry `v`, the contract's major version.
 | Line | When | Fields |
 |---|---|---|
 | `{bridge:"ready", key, mode}` | The agent is started. Claude: first line. Codex, ACP: after the history and after `session` for a new thread. | `key`: the key it started under; `mode`: the permission mode (`default` for Codex and ACP) |
-| `{bridge:"session", key, model, mode, commands}` | The agent named the session: Claude at its first `init`, once; Codex and ACP for a new session only. A resumed Codex or ACP session gets none. | `model`, `mode`: string or null; `commands`: the agent's slash commands (Claude), else `[]` |
+| `{bridge:"session", key, model, mode, commands, clearedFrom?, carry?}` | The agent named the session: Claude at its first `init`; the same id again (a resume, a compaction) writes nothing. Claude again when the session is followed by another — a clear the bridge started, or a new id the agent named itself. Codex and ACP for a new session only. A resumed Codex or ACP session gets none. | `model`, `mode`: string or null; `commands`: the agent's slash commands (Claude), else `[]`; `clearedFrom`: the key of the session before (a successor only); `carry`: `{kind: handoff\|note\|none, pins?, automatic?}`, what a clear carried (a clear the bridge started only) |
+| `{bridge:"clear-refused", reason}` | A `clear` cannot run now; nothing was queued | `reason`: `turn`, `approval`, `question`, `queued`, `subagents` or `lease` |
+| `{bridge:"clear-failed", message}` | The successor of a `clear` did not start, was not confirmed, or could not be handed over; the chat stays on the session it had | `message`: a sentence for a person |
+| `{bridge:"compact-refused", reason}` | A `compact` cannot run now; nothing was queued | `reason`: a `clear-refused` reason, or `unsupported` (an agent whose chat has no compaction yet) |
 | `{bridge:"queued", count}` | A message waits for the turn to end, or the queue changed after a turn | `count`: whole number ≥ 0 |
 | `{bridge:"suggestion", text}` | Claude predicted the next prompt (`--prompt-suggestions`); shown greyed, never stored | |
 | `{bridge:"error", message}` | A command was refused, the agent failed to start, or the session could not be opened | `message`: a sentence for a person (see Errors) |
@@ -236,6 +276,12 @@ the event model v1). The same events make up the pages of
 `timeline <session> --json`. Nothing is dropped: an item the mapper does not
 know becomes `unknown` with its kind. Optional fields are absent, never `null`,
 unless the table says null.
+
+Any event may carry `part` (a session key): `timeline` sets it on every event of
+a conversation read across clears, naming the part the event came from (a
+`cleared` notice names the part it opens, `part-missing` the part that is gone).
+It is absent on a one-part read and on every live bridge line. A client names
+that part when it pins a message or asks for its image.
 
 | `t` | Fields | Notes |
 |---|---|---|
@@ -258,7 +304,7 @@ unless the table says null.
 | `turn.end` | `ok`, `durationMs` (or null), `costUsd` (or null) | `costUsd`: only what the host states — Claude's `total_cost_usd`; an ACP agent's `usage_update.cost` sent during the turn when its currency is USD (ACP: the session's cost so far). Null otherwise; never estimated, never converted. |
 | `usage` | `id`, `input`, `output`, `cacheRead`, `cacheWrite` | Claude: once per assistant message. ACP: once per turn, from the prompt response's `usage` (`id`: the turn's), only when the agent reports `inputTokens` and `outputTokens`. |
 | `error` | `message` | An error the agent reported inside the conversation |
-| `notice` | `id`, `kind` (`task`\|`compacted`), `text` | A line the agent's program adds in the user role |
+| `notice` | `id`, `kind` (`task`\|`compacted`\|`cleared`\|`part-missing`), `text`, `carry?` | `task`, `compacted`: a line the agent's program adds in the user role. `cleared`, `part-missing`: written by `timeline` for a conversation across clears, never stored — `cleared` between two parts (the context was cleared there; `carry`, on this kind only: `{kind: handoff\|note\|none, pins?, automatic?}` from the recorded edge), `part-missing` in place of a part whose transcript is gone |
 | `unknown` | `kind` | E.g. `unparsable`, `codex-request:<method>`, `acp:<sessionUpdate>`. The ACP bridge counts its `acp:*` and `acp-request:*` kinds per agent (`<root>/acp-unknown.json`, counts only); `agent-nexus doctor` lists them. |
 
 ### Input provenance

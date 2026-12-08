@@ -8,7 +8,9 @@
  *   swarm bundle <id> [--seed S] [--json]
  *   swarm results <id> [--blind] [--json]
  *   swarm evaluate <id> --mode council|arena|panel [--message TEXT] [--provider claude|codex] [--partial] --json
- *   swarm end <id> [--yes] [--json]
+ *   swarm end <id> [--yes] [--keep N] [--json]
+ *   swarm take <id> <n> [--json]
+ *   swarm lineup list [--json] | save --name N --members tool[:model][@effort],… --mode M [--json] | remove <name>
  *   swarm remove <id>
  *
  * Every member is an ordinary hosted start (`host start`, run as a child of this
@@ -35,7 +37,7 @@ import { die, ROOT } from "../profiles.js";
 import { isProviderId, type ProviderId } from "../providers.js";
 import { TmuxHost, hostingMode } from "../host/tmux-host.js";
 import { parseMembers, placeMembers, type SwarmMember } from "../swarm-plan.js";
-import { addSwarm, findSwarm, migrateSwarms, readSwarms, removeSwarm, SwarmNotSaved, taskSha, updateSwarm, type EvaluationMode, type Swarm, type SwarmMemberRecord } from "../swarms.js";
+import { addSwarm, claimEnd, findSwarm, migrateSwarms, readSwarms, removeSwarm, SwarmNotSaved, taskSha, updateSwarm, type EvaluationMode, type Swarm, type SwarmMemberRecord } from "../swarms.js";
 import { bundleRoot, labelOf, memberPatch, newSeed, patchSize, readBundle, removeBundle, scrub, shuffleOrder, writeBundle, type BundleEntry, type GitRun, git as gitRun } from "../swarm-bundle.js";
 import { programStatusFile, readProgramStatus, type ProgramState } from "../program-status.js";
 import { resolveDir } from "./routing.js";
@@ -44,16 +46,19 @@ import { askedTree, placeStart, treeOptions, TREE_BRANCH_PREFIX, type TreeBase }
 import { removeTree, type RemoveResult } from "../worktrees.js";
 import { removeDeps } from "./worktrees.js";
 import { ceilingHere, startModeArgs } from "../start-mode.js";
+import { evaluatingProfile, probeModes, type ModeCheck, type ModeMissing } from "../swarm-modes.js";
+import { lineupName, readLineups, removeLineup, saveLineup } from "../swarm-lineups.js";
 
-const USAGE = "usage: agent-nexus swarm start --cwd DIR --members tool[:model][@effort],… --prompt TEXT [--worktree [--base fresh|here] [--name N]] [--permission-mode M] [--dry-run] --json | list --json | status <id> [--json] | bundle <id> [--seed S] [--json] | results <id> [--blind] [--json] | evaluate <id> --mode council|arena|panel [--message TEXT] [--provider claude|codex] [--partial] --json | end <id> [--yes] [--json] | remove <id>";
+const USAGE = "usage: agent-nexus swarm start --cwd DIR --members tool[:model][@effort],… --prompt TEXT [--worktree [--base fresh|here] [--name N]] [--permission-mode M] [--compare council|arena|panel] [--dry-run] --json | list --json | status <id> [--json] | bundle <id> [--seed S] [--json] | results <id> [--blind] [--json] | evaluate <id> --mode council|arena|panel [--message TEXT] [--provider claude|codex] [--partial] --json | end <id> [--yes] [--keep N] [--json] | take <id> <n> [--json] | lineup list [--json] | lineup save --name N --members tool[:model][@effort],… --mode council|arena|panel [--json] | lineup remove <name> | remove <id>";
 
 /** How long one member's `host start` may take before it is stopped and the member counted failed (1.5). */
 export const MEMBER_START_TIMEOUT_MS = 120_000;
 
 /**
  * Whether Agent Nexus checks that a comparison mode ran as described
- * (harness D18): every mode is `advisory` until its step in Phase 4 of the
- * swarm roadmap makes it `enforced` (or `unavailable` where it cannot run).
+ * (harness D18): every mode that can run is `advisory` until its step in Phase 4
+ * of the swarm roadmap makes it `enforced`. Whether a mode can run at all is
+ * the probe's answer (src/swarm-modes.ts), per evaluating profile.
  */
 export const MODE_STATUS: Record<EvaluationMode, "enforced" | "advisory" | "unavailable"> = { council: "advisory", arena: "advisory", panel: "advisory" };
 
@@ -88,6 +93,8 @@ export interface SwarmEnd {
   kept: { path: string; reason: string }[];
   /** Without `yes`: what it would do. */
   plan: string[];
+  /** Without `yes`: the same plan as data (review 9) — the sessions it would end, the trees it would remove, the bundle — so a reader can word it in its own language. */
+  steps?: { end: string[]; remove: string[]; bundle: string | null };
   /** The swarm's bundle was removed (3.5). */
   bundleRemoved?: boolean;
 }
@@ -100,11 +107,12 @@ export interface SwarmEnd {
  * again, goes; the rest stay and are named. Without
  * `yes` it only says what it would do.
  */
-export function endSwarm(s: Swarm, o: { yes: boolean }, deps: { end: (key: string) => void; remove: (dir: string, o: { yes: boolean }) => RemoveResult }): SwarmEnd {
-  const res: SwarmEnd = { ended: [], removed: [], kept: [], plan: [] };
-  const started = s.members.filter((m) => m.state === "started" && m.key);
+export function endSwarm(s: Swarm, o: { yes: boolean; keep?: number }, deps: { end: (key: string) => void; remove: (dir: string, o: { yes: boolean }) => RemoveResult }): SwarmEnd {
+  const res: SwarmEnd = { ended: [], removed: [], kept: [], plan: [], ...(o.yes ? {} : { steps: { end: [], remove: [], bundle: null } }) };
+  // `keep` is a member number (1-based): its session is not ended and its tree stays (4.7).
+  const started = s.members.filter((m, i) => m.state === "started" && m.key && i + 1 !== o.keep);
   for (const m of started) {
-    if (!o.yes) res.plan.push(`would end ${m.key}`);
+    if (!o.yes) (res.plan.push(`would end ${m.key}`), res.steps!.end.push(m.key!));
     else {
       try {
         deps.end(m.key!);
@@ -121,11 +129,16 @@ export function endSwarm(s: Swarm, o: { yes: boolean }, deps: { end: (key: strin
     const top = spawnSync("git", ["-C", m.cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: 5000 });
     if (top.status === 0) trees.add(path.resolve(top.stdout.trim()));
   }
+  const kept = o.keep ? s.members[o.keep - 1] : undefined;
+  if (kept?.cwd && isDir(kept.cwd)) {
+    const top = spawnSync("git", ["-C", kept.cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: 5000 });
+    if (top.status === 0) trees.delete(path.resolve(top.stdout.trim()));
+  }
   for (const dir of trees) {
     if (path.resolve(dir) === path.resolve(s.folder)) continue;
     const r = deps.remove(dir, { yes: o.yes });
     if (r.removed) res.removed.push(r.path);
-    else if (r.plan) res.plan.push(r.plan);
+    else if (r.plan) (res.plan.push(r.plan), res.steps?.remove.push(r.path));
     else res.kept.push({ path: r.path, reason: r.refused ?? "kept" });
   }
   return res;
@@ -149,14 +162,14 @@ export interface StartDeps {
 }
 
 /** Places and starts every member, writing the swarm before the first start and after each one. */
-export function startSwarm(o: { folder: string; prompt: string; worktree: boolean; members: SwarmMember[]; tree?: { base?: TreeBase; name?: string }; mode?: string }, deps: StartDeps): Swarm {
+export function startSwarm(o: { folder: string; prompt: string; worktree: boolean; members: SwarmMember[]; tree?: { base?: TreeBase; name?: string }; mode?: string; compare?: EvaluationMode }, deps: StartDeps): Swarm {
   const placed = placeMembers(o.members, (tool, exclude) => deps.resolve(tool, false, o.folder, exclude));
   const records: SwarmMemberRecord[] = o.members.map((m, i) => {
     const p = placed[i]!;
     return { tool: m.tool, model: m.model, effort: m.effort, account: p.account, state: p.account ? "planned" : "failed", ...(p.error ? { error: p.error } : {}) };
   });
   // Hashed as the members get it: `promptArgs` trims the first prompt.
-  const swarm = addSwarm({ folder: o.folder, task: o.prompt.trim(), worktree: o.worktree, members: records }, deps.file);
+  const swarm = addSwarm({ folder: o.folder, task: o.prompt.trim(), worktree: o.worktree, members: records, ...(o.compare ? { compare: o.compare } : {}) }, deps.file);
   const head = deps.head ?? headOf;
   const timeoutMs = deps.timeoutMs ?? MEMBER_START_TIMEOUT_MS;
   o.members.forEach((m, i) => {
@@ -390,13 +403,27 @@ export interface SwarmStatus {
   members: MemberStatus[];
   gate: { ready: boolean; waiting: { n: number; state: LiveState }[] };
   modes: Record<EvaluationMode, "enforced" | "advisory" | "unavailable">;
+  /** Why each unavailable mode is (4.1), in English. */
+  modeReasons: Partial<Record<EvaluationMode, string>>;
+  /** The same as data, for a reader that words it itself (review 9). */
+  modeMissing: Partial<Record<EvaluationMode, ModeMissing>>;
+  taken: { member: number; at: string } | null;
   bundle: { dir: string; at: string } | null;
 }
+
+/** The modes of the profile `swarm evaluate` would start from this folder (4.1). */
+function modesFor(folder: string, provider: unknown, probe: ProbeFn): ModeCheck {
+  const p = evaluatingProfile(folder, provider, resolveDir);
+  return probe(p.tool, p.account);
+}
+
+type ProbeFn = (tool: ProviderId, account: string | null) => ModeCheck;
 
 const labelsOf = (s: Swarm): Map<number, string> => new Map((s.bundle?.order ?? []).map((idx, k) => [idx, labelOf(k)]));
 
 /** `swarm status <id> --json`: every member's state as read now, the comparison gate and the modes' status. */
-export function swarmStatus(s: Swarm, deps: ReadDeps, reads: MemberRead[] = readMembers(s, deps)): SwarmStatus {
+export function swarmStatus(s: Swarm, deps: ReadDeps & { modes?: ModeCheck }, reads: MemberRead[] = readMembers(s, deps)): SwarmStatus {
+  const modes = deps.modes ?? modesFor(s.folder, undefined, probeModes);
   const labels = labelsOf(s);
   const only = textOnly(s);
   return {
@@ -421,7 +448,10 @@ export function swarmStatus(s: Swarm, deps: ReadDeps, reads: MemberRead[] = read
       label: labels.get(i) ?? null,
     })),
     gate: comparisonGate(s, reads.map((r) => r.live)),
-    modes: { ...MODE_STATUS },
+    modes: { ...modes.modes },
+    modeReasons: { ...modes.modeReasons },
+    modeMissing: { ...modes.modeMissing },
+    taken: s.taken ?? null,
     bundle: s.bundle ? { dir: s.bundle.dir, at: s.bundle.at } : null,
   };
 }
@@ -631,7 +661,77 @@ function hostable(): boolean {
 
 const STATE_WORDS: Record<LiveState, string> = { working: "working", "needs-you": "needs you", done: "done", "turn-failed": "turn failed", gone: "gone" };
 
-export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, self: Self = runSelf, canHost: () => boolean = hostable): void {
+/** What ending a swarm does, the members' hosted sessions through the host by key and their trees through the one removal. */
+function endDeps(canHost: () => boolean): { end: (key: string) => void; remove: (dir: string, o: { yes: boolean }) => RemoveResult } {
+  const host = canHost() ? new TmuxHost(ROOT) : null;
+  return { end: (k) => { if (!host) throw new Error("not hosted"); host.end(k); }, remove: (dir, o) => removeTree(dir, o, removeDeps()) };
+}
+
+/**
+ * The plan of `swarm end` without `--yes` — the one both `end` and `take`
+ * print (review 3), so the rest `take` offers is what the confirmed end does:
+ * the sessions, the trees and the bundle. Ends nothing.
+ */
+function planEnd(s: Swarm, keep: number | undefined): SwarmEnd {
+  const res = endSwarm(s, { yes: false, ...(keep ? { keep } : {}) }, { end: () => {}, remove: (dir, o) => removeTree(dir, o, removeDeps()) });
+  if (s.bundle && fs.existsSync(s.bundle.dir)) {
+    res.plan.push(`would remove its bundle ${s.bundle.dir}`);
+    res.steps!.bundle = s.bundle.dir;
+  }
+  return res;
+}
+
+/** Why `swarm end --keep N` ended nothing; `code` leads the message, so the app can word it (review 2.9). */
+export class SwarmEndRefused extends Error {
+  constructor(readonly code: "not-taken" | "keep-stale" | "gone", message: string) {
+    super(`${code}: ${message}`);
+    this.name = "SwarmEndRefused";
+  }
+}
+
+/** Throws when member `n` is not the swarm's stored taken member. */
+function checkKeep(s: Swarm, n: number): void {
+  if (!s.taken) throw new SwarmEndRefused("not-taken", "no member was taken in this swarm: run swarm take first. Nothing was ended");
+  if (s.taken.member !== n) throw new SwarmEndRefused("keep-stale", `member ${n} is not the taken one: member ${s.taken.member} is (taken again since?). Nothing was ended`);
+}
+
+/** `--keep N`: a member number that is the stored taken one; anything else ends the process before anything is ended. */
+function keptMember(s: Swarm, v: string | boolean): number {
+  const n = typeof v === "string" && /^[0-9]+$/.test(v) ? Number(v) : 0;
+  if (n < 1) die("--keep takes the member number of the taken member, a whole number from 1");
+  try {
+    checkKeep(s, n);
+  } catch (e) {
+    die((e as Error).message);
+  }
+  return n;
+}
+
+/**
+ * `swarm end <id> --yes [--keep N]`. The check of `keep` and the claim (the swarm
+ * marked ended) happen under one lock of swarms.json, the lock `take` writes under
+ * (review 2.1): a take that landed after the caller's own check refuses the end,
+ * ending nothing; a take after the claim is refused, so the member ended is never
+ * the one taken since. Ending and removing then run outside the lock (they may
+ * take longer than a lock is held). `hook` lets a test land a take in between.
+ */
+export function endSwarmNow(id: string, keep: number | undefined, deps: { end: (key: string) => void; remove: (dir: string, o: { yes: boolean }) => RemoveResult; hook?: { afterCheck?: () => void; afterClaim?: () => void } }): SwarmEnd {
+  deps.hook?.afterCheck?.();
+  const s = claimEnd(id, (x) => (keep !== undefined ? checkKeep(x, keep) : undefined));
+  if (!s) throw new SwarmEndRefused("gone", `no swarm ${id}`);
+  deps.hook?.afterClaim?.();
+  // Each member is ended the way `host end` ends it: through the host, by its key.
+  const res = endSwarm(s, { yes: true, ...(keep ? { keep } : {}) }, deps);
+  // 3.5: the bundle ends with the swarm; the swarm is marked ended, so retention may trim it.
+  res.bundleRemoved = removeBundle(s.bundle?.dir);
+  updateSwarm(s.id, (x) => {
+    const { bundle: _gone, ...rest } = x;
+    return rest;
+  });
+  return res;
+}
+
+export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, self: Self = runSelf, canHost: () => boolean = hostable, probe: ProbeFn = probeModes, rest: string[] = []): void {
   // A schema-1 file still holds the prompt and the notes; any swarm command strips them first (1.1).
   try {
     migrateSwarms();
@@ -653,7 +753,10 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
   };
   if (sub === "list") {
     const swarms = readSwarms();
-    if (flags.json) return void console.log(JSON.stringify({ hostable: canHost(), modes: MODE_STATUS, swarms }));
+    if (flags.json) {
+      const here = modesFor(process.cwd(), undefined, probe);
+      return void console.log(JSON.stringify({ hostable: canHost(), modes: here.modes, modeReasons: here.modeReasons, modeMissing: here.modeMissing, swarms }));
+    }
     if (!swarms.length) return void console.log("No swarms yet.");
     for (const s of swarms) console.log(`${s.id}  ${s.createdAt}  ${s.members.length} member(s)  ${s.folder}${s.endedAt ? "  (ended)" : ""}`);
     return;
@@ -672,6 +775,9 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     } catch (e) {
       die((e as Error).message);
     }
+    // The comparison mode to open the card on (a saved line-up's): one of three words, refused before anything starts.
+    const compare = flags.compare;
+    if (compare !== undefined && compare !== "council" && compare !== "arena" && compare !== "panel") die("--compare is council, arena or panel");
     const mode = typeof flags["permission-mode"] === "string" ? flags["permission-mode"] : undefined;
     if (mode !== undefined) {
       // Refused before anything is written or started; each member's own start checks again.
@@ -698,14 +804,14 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     }
     if (!canHost()) die("a swarm runs hosted in Agent Nexus, which needs tmux (macOS: brew install tmux · Debian/Ubuntu: apt install tmux)");
     // Where the members work (ADR-012 3): as asked, else the repository default.
-    const s = startSwarm({ folder, prompt, worktree: placeStart(folder, wanted).tree, members, tree, ...(mode !== undefined ? { mode } : {}) }, { self, resolve: resolveDir });
+    const s = startSwarm({ folder, prompt, worktree: placeStart(folder, wanted).tree, members, tree, ...(mode !== undefined ? { mode } : {}), ...(compare ? { compare } : {}) }, { self, resolve: resolveDir });
     if (flags.json) return void console.log(JSON.stringify(s));
     for (const m of s.members) console.log(`${m.tool}${m.model ? `:${m.model}` : ""} on ${m.account ?? "—"}: ${m.state === "started" ? m.key : m.error}`);
     return;
   }
   if (sub === "status") {
     const s = one();
-    const st = swarmStatus(s, { self, remember: rememberIn(s.id) });
+    const st = swarmStatus(s, { self, remember: rememberIn(s.id), modes: modesFor(s.folder, undefined, probe) });
     if (flags.json) return void console.log(JSON.stringify(st));
     for (const m of st.members) console.log(`${m.n}  ${m.tool}${m.model ? `:${m.model}` : ""}  ${STATE_WORDS[m.state]}  (${m.why})`);
     console.log(st.gate.ready ? "\nEvery member is done or gone: ready to compare." : `\nWaiting for ${st.gate.waiting.map((w) => `${w.n} (${STATE_WORDS[w.state]})`).join(", ")}.`);
@@ -741,19 +847,23 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     if (mode !== "council" && mode !== "arena" && mode !== "panel") die("--mode is council, arena or panel");
     if (!s.members.some((m) => m.state === "started")) die("no member of this swarm started, so there is nothing to compare");
     if (!isDir(s.folder)) die(`the swarm's folder is gone: ${s.folder}`);
+    // 4.1: a mode the evaluating profile has no command for is refused before anything is written or started.
+    // Claude runs the comparison unless asked otherwise; with no Claude account to start on, Codex does.
+    const checked = modesFor(s.folder, flags.provider, probe);
+    if (checked.modes[mode] === "unavailable") die(`the ${mode} comparison is unavailable: ${checked.modeReasons[mode] ?? "its command is missing"}`);
     // 2.3: a comparison is over finished work; --partial starts it anyway and says who is missing.
-    const st = swarmStatus(s, { self, remember: rememberIn(s.id) });
+    const st = swarmStatus(s, { self, remember: rememberIn(s.id), modes: checked });
     if (!st.gate.ready && flags.partial !== true) die(`not every member is done: ${st.gate.waiting.map((w) => `member ${w.n} (${STATE_WORDS[w.state]})`).join(", ")}. Wait for ${st.gate.waiting.length === 1 ? "it" : "them"}, or pass --partial to compare without waiting`);
     const b = bundleSwarm(findSwarm(s.id) ?? s, { self, remember: rememberIn(s.id) });
     const labelOfMember = labelsOf(b.swarm);
     const missing = st.gate.waiting.map((w) => labelOfMember.get(w.n - 1)).filter((l): l is string => !!l);
-    // Claude runs the comparison unless asked otherwise; with no Claude account to start on, Codex does.
-    const tool: ProviderId = flags.provider === "codex" || flags.provider === "claude" ? flags.provider : resolveDir("claude", false, s.folder).name ? "claude" : "codex";
+    const tool: ProviderId = checked.tool;
     const note = typeof flags.message === "string" ? flags.message : "";
     const rel = path.relative(s.folder, b.dir);
     const bundleDir = rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : b.dir;
     const prompt = evaluationPrompt(b.swarm, mode, note, { resultsCommand: `${selfCommand()} swarm results ${s.id} --blind`, bundleDir, labels: b.labels, missing });
-    const r = self(["host", "start", "--provider", tool, "--cwd", s.folder, "--prompt", prompt, "--json"], { timeoutMs: MEMBER_START_TIMEOUT_MS });
+    // The account the modes were probed on is the one the judge starts on, so it runs where its command was found.
+    const r = self(["host", "start", ...(checked.account ? [checked.account] : []), "--provider", tool, "--cwd", s.folder, "--prompt", prompt, "--json"], { timeoutMs: MEMBER_START_TIMEOUT_MS });
     let key: string | undefined;
     try {
       const k = (JSON.parse(r.out) as { key?: unknown }).key;
@@ -772,25 +882,82 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
   if (sub === "end") {
     const s = one();
     const yes = flags.yes === true;
-    // Each member is ended the way `host end` ends it: through the host, by its key.
-    const host = canHost() ? new TmuxHost(ROOT) : null;
-    const res = endSwarm(s, { yes }, { end: (k) => { if (!host) throw new Error("not hosted"); host.end(k); }, remove: (dir, o) => removeTree(dir, o, removeDeps()) });
-    if (yes) {
-      // 3.5: the bundle ends with the swarm; the swarm is marked ended, so retention may trim it.
-      res.bundleRemoved = removeBundle(s.bundle?.dir);
-      updateSwarm(s.id, (x) => {
-        const { bundle: _gone, ...rest } = x;
-        return { ...rest, endedAt: new Date().toISOString() };
-      });
-    } else if (s.bundle && fs.existsSync(s.bundle.dir)) res.plan.push(`would remove its bundle ${s.bundle.dir}`);
+    // 4.7: `--keep N` leaves the member the owner took: its session and its tree. N names the member the
+    // caller showed as taken; when that is not the stored one (taken again elsewhere), nothing is ended.
+    const keep = flags.keep === undefined ? undefined : keptMember(s, flags.keep);
+    if (!yes) {
+      const res = planEnd(s, keep);
+      if (flags.json) return void console.log(JSON.stringify(res));
+      for (const l of res.plan) console.log(l);
+      for (const k of res.kept) console.log(`kept ${k.path}: ${k.reason}`);
+      if (res.plan.length) console.log(`\nRun again with --yes to end the swarm${keep ? ` but member ${keep}` : ""}.`);
+      return;
+    }
+    let res: SwarmEnd;
+    try {
+      res = endSwarmNow(s.id, keep, endDeps(canHost));
+    } catch (e) {
+      if (e instanceof SwarmEndRefused) die(e.message);
+      throw e;
+    }
     if (flags.json) return void console.log(JSON.stringify(res));
-    for (const l of res.plan) console.log(l);
     for (const k of res.ended) console.log(`ended ${k}`);
     for (const p of res.removed) console.log(`removed ${p} (its branch stays)`);
     for (const k of res.kept) console.log(`kept ${k.path}: ${k.reason}`);
     if (res.bundleRemoved) console.log("removed its bundle");
-    if (res.plan.length) console.log("\nRun again with --yes to end the swarm.");
     return;
+  }
+  if (sub === "take") {
+    const n = rest[0];
+    if (!arg || n === undefined) die("usage: agent-nexus swarm take <id> <n> [--json]");
+    const s = findSwarm(arg) ?? die(`no swarm ${arg}`);
+    const member = /^[0-9]+$/.test(n) ? Number(n) : 0;
+    if (member < 1) die("the member number is a whole number from 1");
+    const m = s.members[member - 1];
+    if (!m) die(`no member ${member} in ${s.id}`);
+    if (m.state !== "started") die(`member ${member} did not start, so there is nothing to take`);
+    const taken = { member, at: new Date().toISOString() };
+    // Under the lock `swarm end --yes` claims under: a swarm already ended (or being ended) takes no new member (review 2.1).
+    let ended = false;
+    updateSwarm(s.id, (x) => (x.endedAt ? ((ended = true), x) : { ...x, taken }));
+    if (ended) die(`${s.id} has ended, so no member can be taken`);
+    // The rest is offered, never done: exactly the plan of `swarm end <id> --keep <n>` without --yes.
+    const plan = planEnd({ ...s, taken }, member);
+    if (flags.json) return void console.log(JSON.stringify({ id: s.id, taken, rest: plan.plan, steps: plan.steps }));
+    console.log(`Took member ${member} of ${s.id}.`);
+    if (plan.plan.length) {
+      for (const l of plan.plan) console.log(l);
+      console.log(`\nTo end the rest and keep member ${member}: agent-nexus swarm end ${s.id} --keep ${member} --yes`);
+    }
+    return;
+  }
+  if (sub === "lineup") {
+    if (arg === "list") {
+      const lineups = readLineups();
+      if (flags.json) return void console.log(JSON.stringify({ lineups }));
+      if (!lineups.length) return void console.log("No saved line-ups.");
+      for (const l of lineups) console.log(`${l.name}  ${l.mode}  ${l.members.map((m) => `${m.tool}${m.model ? `:${m.model}` : ""}${m.effort ? `@${m.effort}` : ""}`).join(", ")}`);
+      return;
+    }
+    if (arg === "save") {
+      if (typeof flags.members !== "string" || typeof flags.mode !== "string") die("usage: agent-nexus swarm lineup save --name N --members tool[:model][@effort],… --mode council|arena|panel [--json]");
+      try {
+        const name = lineupName(flags.name);
+        const members = parseMembers(flags.members, isProviderId);
+        const saved = saveLineup({ name, shape: "compete", members, mode: flags.mode as EvaluationMode });
+        if (flags.json) return void console.log(JSON.stringify(saved));
+        return void console.log(`Saved line-up ${saved.name}.`);
+      } catch (e) {
+        die((e as Error).message);
+      }
+    }
+    if (arg === "remove") {
+      const name = rest[0];
+      if (!name) die("usage: agent-nexus swarm lineup remove <name>");
+      if (!removeLineup(name)) die(`no line-up ${name}`);
+      return void console.log(`Removed line-up ${name.trim()}.`);
+    }
+    die("usage: agent-nexus swarm lineup list [--json] | save --name N --members tool[:model][@effort],… --mode council|arena|panel [--json] | remove <name>");
   }
   if (sub === "remove") {
     if (!arg) die(USAGE);

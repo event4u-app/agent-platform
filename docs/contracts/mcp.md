@@ -33,7 +33,7 @@ A tool is named `<area>_<verb>`: lowercase ASCII, one underscore, matching
 `^[a-z][a-z0-9]*_[a-z][a-z0-9]*$`. The area is the thing the tool reads or
 acts on (`session`, `switch`, `limits`); the verb is what it does.
 
-Verbs *(read by the test)*: `get`, `list`, `find`, `read`, `status`, `whoami`, `plan`, `request`, `propose`, `add`, `decide`, `act`, `start`, `wait`, `send`, `answer`, `interrupt`, `end`, `stop`.
+Verbs *(read by the test)*: `get`, `list`, `find`, `read`, `status`, `whoami`, `plan`, `request`, `propose`, `add`, `decide`, `act`, `start`, `wait`, `send`, `answer`, `interrupt`, `end`, `stop`, `pick`.
 
 `status`, `whoami` and `plan` are not verbs in the strict sense. They stay
 because `link_status`, `session_whoami` and `ship_plan` are names other tools
@@ -273,6 +273,8 @@ counted in for the 12-tool budget (§ Budgets).
 | `session_whoami` | 0 | `link` | nexus, switch | link contract 1 |
 | `switch_list` | 0 | `link` | nexus, switch | link contract 1 |
 | `switch_status` | 0 | `link` | nexus, switch | link contract 1 |
+| `accounts_list` | 0 | `link` | switch | read-only (tokens roadmap 0.3 verdict): per account id, provider, name, disabled, active, usable, fullest window, stale, data age; no field can hold a token, env, path or command line |
+| `accounts_pick` | 0 | `link` | switch | read-only: the `dir --json` choice for the server's working folder as a profile name, never a config dir; writes nothing (no pick log); paths in `why`/`blocked`/`note` scrubbed |
 | `ship_plan` | 0 | `link` | nexus | ADR-012 decision 10: a plan only |
 | `switch_request` | 1 | `link` | nexus, switch | link contract 1; opens a request, moves nothing |
 | `switch_decide` | 2 | `link` | nexus, switch | link contract 1; an approval makes the product move the session (see the audit below); both decide only the caller's own requests |

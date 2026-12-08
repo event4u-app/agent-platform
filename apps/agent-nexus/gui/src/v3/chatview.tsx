@@ -11,11 +11,13 @@ import { useTurnStop } from "./turn-stop.js";
 import { BrakeBar, type Brake } from "./brake.js";
 import { Composer, type ImageOpen } from "./composer.js";
 import { fold } from "./timeline.js";
+import { openWorkOf, runSlash, usePins, usePublishChat, type ChatHandle } from "./clear-context.js";
 import type { BridgeActions, BridgeState } from "./adapter/useBridge.js";
 import { DropOverlay, useFileDrop, type Dropped } from "./file-drop.js";
 import { ImageEditor } from "./image-editor/ImageEditor.js";
 import { dataUrl } from "./image-editor/image-source.js";
 import type { Attachment } from "./adapter/useBridge.js";
+
 import { cn } from "../lib/utils.js";
 import * as ipc from "../ipc.js";
 
@@ -81,6 +83,16 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
   const agent = (b.session?.key ?? sessionKey ?? "").startsWith("codex/") ? "Codex" : "Claude";
   const f = useMemo(() => fold(b.events), [b.events]);
   const running = b.status === "ready" && b.turnOpen;
+  // Clear context and compact (3.2–3.4): the session bar's chip, its dialog and the hint strip read this chat's state by key.
+  const chatKey = sessionKey ?? b.session?.key;
+  const work = useMemo(() => openWorkOf(b.events, { turnOpen: b.turnOpen, queued: b.queued, stale: b.stale }), [b.events, b.turnOpen, b.queued, b.stale]);
+  // Absent only for a stand-in chat that cannot take the line: then /clear stays text and nothing is published.
+  const command = b.command;
+  usePublishChat(chatKey, { ready: b.status === "ready", work, command });
+  // A new chat is also known by the key its agent names.
+  usePublishChat(b.session?.key && b.session.key !== chatKey ? b.session.key : undefined, { ready: b.status === "ready", work, command });
+  const handle: ChatHandle | null = command ? { ready: b.status === "ready", work, command } : null;
+  const pins = usePins(agent === "Claude" ? (b.session?.key ?? chatKey) : null);
   // Copy conversation sits in the session's ⋯ menu (proposal C).
   // ⌘. (the window's stopTurn) stops this chat's turn from anywhere in the window, under the tab's key.
   useTurnStop(sessionKey ?? b.session?.key, running ? b.interrupt : null);
@@ -128,7 +140,7 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
   const openSent = (src: string, n: number) => open({ src, name: `Image ${n}` });
   // Only a session with a transcript has history to read; a new chat's key is not one yet.
   const historyKey = b.session?.key ?? null;
-  const loadImage = useCallback((id: string, index: number) => (historyKey ? historyImage(readImage, historyKey, id, index) : Promise.resolve(null)), [historyKey, readImage]);
+  const loadImage = useCallback((id: string, index: number, part?: string) => (historyKey ? historyImage(readImage, part ?? historyKey, id, index) : Promise.resolve(null)), [historyKey, readImage]);
   const openChip = (o: ImageOpen) => open({ src: o.src, name: o.name }, { apply: o.onApply, send: o.onSend });
   // Sent through this render's bridge: only the editor of the session shown here is ever rendered, so this is
   // that session's. A chip's editor sends through its composer (which also takes the chip off) while that
@@ -143,6 +155,10 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
     ) : b.status === "closed" ? (
       <p role="status" className="shrink-0 border-b border-ac-line bg-ac-raise px-4 py-1.5 text-xs text-ac-muted">
         The chat ended. The session stays; open it again to continue.
+      </p>
+    ) : b.notice ? (
+      <p role={b.notice.error ? "alert" : "status"} className={cn("shrink-0 border-b border-ac-line px-4 py-1.5 text-xs", b.notice.error ? "bg-ac-alert-tint text-ac-alert-text" : "bg-ac-raise text-ac-muted")}>
+        {b.notice.text}
       </p>
     ) : b.status === "starting" ? (
       <p role="status" className="shrink-0 border-b border-ac-line bg-ac-raise px-4 py-1.5 text-xs text-ac-muted">
@@ -186,7 +202,7 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
         notice={notice}
         agent={agent}
         earlier={b.earlier ? { prompts: b.earlier.prompts, load: b.loadEarlier, all: b.allEvents } : null}
-        on={b.status === "ready" ? { approve: b.approve, deny: b.deny, answer: b.answer, skip: (id) => b.deny(id, SKIPPED), worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage } : { worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage, unanswerable: b.status === "starting" ? "Connecting…" : "This chat is not connected; open it again to answer." }}
+        on={b.status === "ready" ? { approve: b.approve, deny: b.deny, answer: b.answer, skip: (id) => b.deny(id, SKIPPED), worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage, ...(agent === "Claude" && (b.session?.key ?? chatKey) ? { pin: pins } : {}) } : { worktreeOf, stale: b.stale, imagesOf, openImage: openSent, loadImage, unanswerable: b.status === "starting" ? "Connecting…" : "This chat is not connected; open it again to answer." }}
       />
       </LinkScope>
       {brake && <BrakeBar sessionKey={b.session?.key ?? sessionKey ?? ""} brake={brake} />}
@@ -205,6 +221,7 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
         nextPrompt={running ? null : b.suggestion}
         attachRef={attach}
         onOpenImage={openChip}
+        onSlash={agent === "Claude" && chatKey ? (name) => runSlash(chatKey, name, handle) : undefined}
       />
       </div>
     </div>

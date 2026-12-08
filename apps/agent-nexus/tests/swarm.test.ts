@@ -269,7 +269,7 @@ test("swarmStatus (2.1, 2.3): five states read from the host list, the program r
       "claude/a/sess-5": [{ t: "turn", id: "t" }],
     },
   );
-  const st = swarmStatus(s, { self, report: () => null });
+  const st = swarmStatus(s, { self, report: () => null, modes: { tool: "claude", account: "a", modes: { council: "advisory", arena: "advisory", panel: "advisory" }, modeReasons: {}, modeMissing: {} } });
   assert.deepEqual(st.members.map((m) => m.state), ["working", "needs-you", "done", "turn-failed", "gone", "gone"]);
   assert.deepEqual(st.gate, { ready: false, waiting: [{ n: 1, state: "working" }, { n: 2, state: "needs-you" }, { n: 4, state: "turn-failed" }] });
   assert.deepEqual(st.modes, { council: "advisory", arena: "advisory", panel: "advisory" });
@@ -499,4 +499,29 @@ test("endSwarm (swarm 2.6): ends the members, removes their clean unused trees t
   const dry: string[] = [];
   endSwarm(swarm, { yes: false }, { end: (k) => void dry.push(k), remove: (dir, o) => removeTree(dir, o, { ac: null }) });
   assert.deepEqual(dry, []);
+});
+
+test("store (4.7): `taken` is the member number and a time; anything malformed is dropped on read", () => {
+  const file = tmpFile();
+  const base = { createdAt: "t", folder: "/f", taskSha: "a".repeat(64), worktree: false, evaluations: [], members: [{ tool: "claude", state: "started" }, { tool: "codex", state: "started" }] };
+  const doc = (taken: unknown) => fs.writeFileSync(file, JSON.stringify({ schema: 2, swarms: [{ id: "a", ...base, taken }] }));
+  doc({ member: 2, at: "2026-12-07T10:00:00Z", note: "free text", prompt: "x" });
+  assert.deepEqual(readSwarms(file)[0]!.taken, { member: 2, at: "2026-12-07T10:00:00Z" }, "only member and at survive");
+  for (const bad of [{ member: 0, at: "t" }, { member: 3, at: "t" }, { member: 1.5, at: "t" }, { member: "1", at: "t" }, { member: 1 }, "1", null]) {
+    doc(bad);
+    assert.equal(readSwarms(file)[0]!.taken, undefined, JSON.stringify(bad));
+  }
+});
+
+test("parseMembers (review 7): a model or thinking level that is no token is refused, so a task cannot ride in as one", () => {
+  assert.throws(() => parseMembers("claude:Summarize the confidential memo@high", isProviderId), /model/);
+  assert.throws(() => parseMembers("claude:opus@think hard", isProviderId), /thinking/);
+  assert.deepEqual(parseMembers("claude:claude-opus-4-1[1m]@xhigh,codex:gpt-5.1-codex", isProviderId).map((x) => x.model), ["claude-opus-4-1[1m]", "gpt-5.1-codex"]);
+});
+
+test("parseMembers (review 2.7): the same check as a plain start — a long model id a plain start takes is taken here too", () => {
+  const long = "m".repeat(200);
+  assert.equal(parseMembers(`claude:${long}`, isProviderId)[0]!.model, long);
+  assert.equal(parseMembers("claude:opus@HIGH", isProviderId)[0]!.effort, "HIGH");
+  assert.throws(() => parseMembers("claude:-x", isProviderId), /model/);
 });

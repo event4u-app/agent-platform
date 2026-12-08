@@ -37,6 +37,7 @@ a root, never under a guessed parent. A session never becomes its own parent.
 | `takeover` resuming a session on another account (same id or a fork) | `continued_from` the original | "via host" |
 | A subagent (`SubagentStart` hook) | `subagent` of its session | "via hook" |
 | `/clear` in the same Claude process (`CLAUDE_PID`) | `cleared` from the session before | "via hook" |
+| A clear the bridge started (the chat window's "Clear context"): it starts the successor itself, under a new id, and writes a `SessionStart` of source `clear` with the edge once the successor is confirmed by its own `init` (with `claude -p`, that comes with its first turn); a successor that fails before that leaves no edge and the window stays on the old session. The edge carries `carry` — `{kind: handoff\|note\|none, pins?, automatic?}`, what was carried over, never its text | `cleared` from the session before | "via bridge" |
 | A subagent the hooks did not report: Claude Code's own `agent-<id>.jsonl` (and `agent-<id>.meta.json`) under the session's `<sessionId>/subagents/` folder | `subagent` of that session | "files" |
 | A subagent file that cannot be read safely: a link out of the session's folder, not a regular file (a FIFO, a device), or a name that is not a plain agent id | a count only | "counted" |
 
@@ -45,7 +46,11 @@ session id and is shown as an event on that session, not as an edge. A `/clear`
 starts a new session id in the same Claude process: Claude Code gives its hooks
 that process as `CLAUDE_PID`, so the new session is linked as `cleared` from the
 last session of the same process ("via hook"). Without a pid on both sides there
-is no link.
+is no link. A clear from the chat window starts the successor in the bridge, which
+records the edge itself ("via bridge"). `cleared` is not an
+`AGENT_SWITCH_PARENT_KIND` value: a process that only inherited variables cannot
+claim to be a clear, and reads as `other`. The kind is open to every provider's
+bridge; today only the Claude bridge clears (Codex and ACP after their probes).
 
 ## Where it shows
 

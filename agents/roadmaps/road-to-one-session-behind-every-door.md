@@ -173,12 +173,12 @@ door can widen its own permission.
 - [x] **5.3 `nexus chat`** using only the contract.
       verify: no import from bridge internals.
       done: as `agent-nexus chat <ref>|--new` until OQ-S1 names the short bin; `NX:src/chat-view.ts` (pure) and `NX:src/commands/chat.ts` over the SDK copy; allow-once/deny only, the four modes only; `NX:tests/chat-view|chat-loop|chat-imports.test.ts` (the last fails on any bridge, host or sessions import).
-- [ ] **5.4 `packages/agent-sdk`:** a typed client over 5.1's contract (start,
+- [x] **5.4 `packages/agent-sdk`:** a typed client over 5.1's contract (start,
       resume, send, answer, list, stream), talking to `agent-nexus … --json`; no
       second implementation of the session core.
       verify: `nexus chat` (5.3) is rebuilt on it; a sample client imports only
       `@event4u/agent-sdk`.
-      done: Nexus bundles `src/vendor/agent-sdk` (`tests/agent-sdk-vendor.test.mjs`: drift, no copy in Switch, no `dependencies`); `chat` is built on it; the sample client imports only `@event4u/agent-sdk`.
+      done: Nexus bundles `src/vendor/agent-sdk` (`tests/agent-sdk-vendor.test.mjs`: drift, no copy in Switch, no `dependencies`); `chat` is built on it; the sample client imports only `@event4u/agent-sdk`. Re-checked 2026-12-07: `tests/agent-sdk-vendor.test.mjs` 6, `tests/agent-sdk-contract-parity.test.mjs` 4, `NX:tests/chat-imports.test.ts` 3, `chat-view` 9, `chat-loop` 15, `packages/agent-sdk` 37 green.
 
 ## Phase 6 — One MCP convention
 
@@ -248,19 +248,26 @@ register; terminal attach stays between turns (2.4, AC3).
 ## Acceptance criteria
 
 - [ ] **AC1** `nexus` in a project folder starts a session on the folder-rule account; the app shows it.
+      open (2026-12-07): no `nexus` bin and no terminal front door — 1.1 waits for OQ-S1, 1.2 is not built.
 - [ ] **AC2** Close the terminal, run `nexus -c` in the same folder: the same session at the same state.
+      open (2026-12-07): works as `agent-nexus run -c` (`NX:tests/continue.test.ts`, `session-ref` 18); the literal `nexus -c` needs 1.1 (OQ-S1), and the real-terminal close-and-continue check of 2.4 is still owed.
 - [ ] **AC3** A session opens in the app as a chat and continues in the terminal, between turns.
+      open (2026-12-07): the between-turns rules are tested (`NX:tests/bridge-inbox.test.ts` 18, `send-answer` 10, `continue` 1), but no app-to-terminal run with a real session is recorded; needs the owner's machine.
 - [x] **AC4** `nexus -p … --output-format json` has the same shape for Claude and Codex.
       done: as `agent-nexus run -p` (OQ-S1); `NX:tests/headless.test.ts` claude turn / codex turn.
 - [ ] **AC5** `send` reaches a hosted and a chat session; a stale answer is refused.
+      evidence: `NX:tests/send-answer.test.ts` (10: route chat holder → host → refused, byte-identical delivery between turns, answer allow/deny), `NX:tests/continue.test.ts` (`typeIntoHosted` against a tmux echoer), `NX:tests/bridge-inbox.test.ts` (18: expired after 120 s, second answer and withdrawn request refused), `packages/agent-core` 51. No end-to-end `send` to a hosted session: route test plus `typeIntoHosted`.
+      open (2026-12-07): a test that drives `deliver` (`NX:src/commands/send.ts`) into a hosted tmux pane and checks the text lands in that session only is drafted but has not run green — tmux could not fork (pty limit reached on the working machine); it lands once it has been seen green and seen red with the key and text swapped.
 - [x] **AC6** No headless run and no MCP call widens permissions; denied approvals appear in the result.
       done: `NX:tests/headless.test.ts` (denied approvals in the result, no elevated mode) and `NX:tests/mcp-act.test.ts` (no mode, model or force in the start argv; no tool answers an approval; tier, cap and scope at every call).
 - [x] **AC7** `nexus chat` uses only the contract document.
       done: as `agent-nexus chat`; `NX:tests/chat-imports.test.ts`.
 - [x] **AC8** No "never" verb is reachable over MCP; a proposal does nothing without the owner.
       done: `NX:tests/mcp-act.test.ts` (every never verb, seven spellings, tiers 0–3); `mcp-catalog.test.ts` for 7.5 (a proposal waits for `needs accept`).
-- [ ] **AC9** `agent-nexus` behaves unchanged; a Switch-only install gets no new command; agent-config connects as before.
-- [ ] **AC10** No new package beyond `agent-core`, `agent-sdk` and the `accounts` rename (OQ-S3), no port, service or runtime dependency; management-command startup regresses ≤10 % or 30 ms.
+- [x] **AC9** `agent-nexus` behaves unchanged; a Switch-only install gets no new command; agent-config connects as before.
+      done (2026-12-07): `NX:tests/cli-snapshot.test.ts` 33, `docs-cli-reference` 2, `single-load` 28, `built-artifact` 14; no new bin in either `package.json`, no agent-core/agent-sdk copy in Switch (`tests/boundaries.test.mjs` 41, `tests/agent-core-vendor.test.mjs` 6); `tests/contract/agent-config-link.test.mjs` 12, `tests/nexus-reads-ac.test.mjs` 13, `tests/contract/mcp-conformance.test.mjs` 15 (+1 skipped, AC's server until its writer freeze).
+- [x] **AC10** No new package beyond `agent-core`, `agent-sdk` and the `accounts` rename (OQ-S3), no port, service or runtime dependency; management-command startup regresses ≤10 % or 30 ms.
+      done (2026-12-07): this roadmap adds only `agent-core`, `agent-sdk` and the `accounts` rename (`harness`, `harness-seats`, `protocol`, `secret-guard` come from other roadmaps); Nexus has no `dependencies` key; no listener in agent-core, agent-sdk, `src/link` or chat/send (MCP is stdio). Startup against the pin `3039c6608` rebuilt (no recorded baseline), 40 alternating runs, isolated HOME, median: `--version` 74.9 → 43.1 ms, `help` 79.3 → 44.4, `accounts list` 95.2 → 69.3, `mcp status --json` 84.1 → 66.1, `sessions --json` 87.0 → 97.2 (+10.2 ms, within 30 ms); the last three exit 1 in the empty HOME, so they time load plus the error path.
 
 ## Stop rules
 

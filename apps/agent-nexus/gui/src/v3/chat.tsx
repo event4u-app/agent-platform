@@ -3,7 +3,7 @@
  *  caller passes the approval and question handlers (a bridged session). */
 
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, ChevronUp, ClipboardCopy, FolderGit2, Hand, ListChecks, MessageCircleQuestion, MessageSquare, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, ChevronUp, ClipboardCopy, Eraser, FolderGit2, Hand, ListChecks, MessageCircleQuestion, MessageSquare, TriangleAlert } from "lucide-react";
 
 import { cn } from "../lib/utils.js";
 import { Button } from "../ui/Button.js";
@@ -11,7 +11,9 @@ import { TextInput } from "../ui/TextInput.js";
 import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import { t } from "../i18n/index.js";
 import { sessionMarkdown } from "./chat-export.js";
+import { conversationNotice } from "./conversation-notice.js";
 import { OwnerCardView } from "./owner-card.js";
+import { Pinnable, type PinHandlers } from "./pin-button.js";
 import { Act } from "./kit.js";
 import { LinkedText, Markdown } from "./markdown/Markdown.js";
 import { localImage } from "./local-image.js";
@@ -252,16 +254,16 @@ export function QuestionCard({ row, unanswerable = IN_TERMINAL, onAnswer, onSkip
 
 /** A user message from the history whose images this window never had: read from the transcript once its bubble is
  *  drawn (the loader caches them), so a long conversation does not fetch every image up front. */
-function HistoryBubble({ id, text, images, load, onOpen }: { id: string; text: string; images: number; load: (id: string, index: number) => Promise<string | null>; onOpen?: (src: string, n: number) => void }) {
+function HistoryBubble({ id, part, text, images, load, onOpen }: { id: string; part?: string; text: string; images: number; load: (id: string, index: number, part?: string) => Promise<string | null>; onOpen?: (src: string, n: number) => void }) {
   const [shots, setShots] = useState<(string | null)[] | null>(null);
   useEffect(() => {
     let live = true;
     setShots(null);
-    void Promise.all(Array.from({ length: images }, (_, i) => load(id, i).catch(() => null))).then((s) => live && setShots(s));
+    void Promise.all(Array.from({ length: images }, (_, i) => load(id, i, part).catch(() => null))).then((s) => live && setShots(s));
     return () => {
       live = false;
     };
-  }, [id, images, load]);
+  }, [id, part, images, load]);
   return (
     <Bubble images={images} shots={shots ?? undefined} loading={shots === null} onOpen={onOpen}>
       {text && <LinkedText text={text} />}
@@ -273,7 +275,7 @@ function ChatRowView({ row, on, agent }: { row: ChatRow; on: ChatHandlers; agent
   switch (row.k) {
     case "user": {
       const shots = row.images ? on.imagesOf?.(row) : undefined;
-      const bubble = !shots && row.images > 0 && on.loadImage ? <HistoryBubble id={row.id} text={row.text} images={row.images} load={on.loadImage} onOpen={on.openImage} /> : <Bubble images={row.images} shots={shots} onOpen={on.openImage}>{row.text && <LinkedText text={row.text} />}</Bubble>;
+      const bubble = !shots && row.images > 0 && on.loadImage ? <HistoryBubble id={row.id} part={row.part} text={row.text} images={row.images} load={on.loadImage} onOpen={on.openImage} /> : <Bubble images={row.images} shots={shots} onOpen={on.openImage}>{row.text && <LinkedText text={row.text} />}</Bubble>;
       if (!row.via) return bubble;
       return (
         <div data-row="user" className="flex flex-col items-end gap-0.5">
@@ -312,7 +314,21 @@ function ChatRowView({ row, on, agent }: { row: ChatRow; on: ChatHandlers; agent
           <TriangleAlert className="size-3.5" /> {row.message}
         </div>
       );
-    case "notice":
+    case "notice": {
+      // A clear and a missing part are worded here (the CLI stores no text for them); the rows above a clear stay unchanged (D4).
+      const own = conversationNotice(row.kind, row.kind === "cleared" ? row.carry : undefined);
+      if (own)
+        return (
+          <div data-row="notice" data-kind={row.kind} className="flex items-center gap-2 text-[11px] text-ac-faint" title={own.tip}>
+            <span className="h-px flex-1 bg-ac-line" />
+            {row.kind === "cleared" ? <Eraser className="size-3 shrink-0" /> : <TriangleAlert className="size-3 shrink-0" />}
+            <span className="max-w-[70%] text-center">
+              {own.text}
+              {own.detail && <span className="block text-ac-muted">{own.detail}</span>}
+            </span>
+            <span className="h-px flex-1 bg-ac-line" />
+          </div>
+        );
       return (
         <div data-row="notice" className="flex items-center gap-2 text-[11px] text-ac-faint" title={row.kind === "task" ? "Added by the agent's program when a background task finished; not a message of yours" : "Added by the agent's program: the earlier conversation was summarized"}>
           <span className="h-px flex-1 bg-ac-line" />
@@ -321,6 +337,7 @@ function ChatRowView({ row, on, agent }: { row: ChatRow; on: ChatHandlers; agent
           <span className="h-px flex-1 bg-ac-line" />
         </div>
       );
+    }
   }
 }
 
@@ -341,7 +358,9 @@ export interface ChatHandlers {
   /** Open an image of a message large (the image editor). */
   openImage?: (src: string, n: number) => void;
   /** Image `index` of a history message, read from the session's transcript as a data URL; null when it cannot be. */
-  loadImage?: (id: string, index: number) => Promise<string | null>;
+  loadImage?: (id: string, index: number, part?: string) => Promise<string | null>;
+  /** Pin a message to carry it over a clear (D10): a small control on each user and assistant message; absent: none. */
+  pin?: PinHandlers;
 }
 
 /** What a card from before the chat opened says: the new connection cannot answer it, a message can. */
@@ -554,7 +573,11 @@ export function ChatTimeline({ events, on = {}, notice, copyBar = true, agent, e
         <p className="m-auto text-[13px] text-ac-muted">Nothing in this session yet.</p>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
-          <VirtualList label="Conversation" className="relative min-h-0 flex-1 overflow-y-auto px-6 py-4" items={f.rows} keyOf={(r) => `${r.k}:${r.id}`} render={(r) => <ChatRowView row={r} on={on} agent={agent} />} onTop={setTop} />
+          <VirtualList label="Conversation" className="relative min-h-0 flex-1 overflow-y-auto px-6 py-4" items={f.rows} keyOf={(r) => `${r.k}:${r.id}`} render={(r) => (
+            <Pinnable row={r} pin={on.pin}>
+              <ChatRowView row={r} on={on} agent={agent} />
+            </Pinnable>
+          )} onTop={setTop} />
         </div>
       )}
     </div>
