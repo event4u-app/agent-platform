@@ -68,25 +68,63 @@ check everything everywhere, so a narrowed PR is never the last word.
 
 ## Phase 2 — tests by file (step C)
 
-- [ ] **2.1 Import graph per product:** one script that maps each test file of
+- [x] **2.1 Import graph per product:** one script that maps each test file of
   Nexus and Switch (`node --test`, Vitest in `gui/`) to the source files it
   reaches, from the TypeScript import graph. Compare with AC's code graph
   (`code-graph`) before writing a second one; take the one that answers in under
   10 s on the whole product.
-- [ ] **2.2 Selected test run on PRs:** the Linux lane runs only the test files
+  done: `scripts/select-tests.mjs` (`buildGraph`, `reachAll`). AC's graph was
+  compared first: `code-graph build` takes ~5 s on Nexus, but `tests-for
+  src/git-facts.ts` returns the 4 tests that import it directly, while 15 source
+  files import it; it has no transitive answer and would need AC's CLI built in
+  CI. The root script scans imports by regex (an extra edge is safe, a missed
+  one is not) and builds each suite in 20–160 ms. A test whose closure spawns
+  node (`process.execPath`), loads a computed module, reads files from its test
+  side or has an import it cannot resolve is *reach-all*: it runs on every
+  product change (Nexus node 233/286, Switch node 62/88, both GUIs 13 %).
+  Tests: `tests/select-tests.test.mjs`.
+- [x] **2.2 Selected test run on PRs:** the Linux lane runs only the test files
   whose closure contains a changed file; a change to a shared helper, a fixture,
   `package.json` or the test runner runs them all.
-- [ ] **2.3 Nightly comparison:** the nightly run records which tests failed;
+  done: the changes job writes `tests` (`select-tests.mjs --base`), the module
+  test job runs `select-tests.mjs --run node`. Everything runs for root tooling
+  (`package.json`, lockfile, `scripts/`, `.github/`, `tests/`, `packages/`), a
+  vendored copy, any `package.json`/`tsconfig*`/vite config, the isolate import
+  or vitest setup, a deleted file, a file of another product, a non-code product
+  file, and any configuration the script does not recognise. The product's own
+  notes (`agents/`, top-level `*.md`) run the reach-all tests only; a test
+  checks no product source finds them from its own location. The coverage floor
+  is measured on a full suite only, so a narrowed PR leaves it to main and the
+  night. Tests: `tests/select-tests.test.mjs`, `tests/workflows.test.mjs`.
+- [x] **2.3 Nightly comparison:** the nightly run records which tests failed;
   a failure in a test a PR selection skipped since the last green night is
   reported as a selection miss with the PR named.
-- [ ] **2.4 Vitest:** `vitest related` (or `--changed`) for `gui/` behind the
+  done: the nightly run keeps a JUnit file per suite (both Linux node legs, the
+  GUI job); the "Platform result" job, after its verdict, runs
+  `scripts/selection-misses.mjs` over the PRs merged since the last green night,
+  recomputes each PR's selection with tonight's graph, and warns per test that
+  selection would skip. No report at all is said as such, never as a clean
+  night. Proof that a miss is caught: the end-to-end test in
+  `tests/selection-misses.test.mjs` (PR #7's selection skips the failed test →
+  named; a squash PR that ran all → not named). Not covered: a failure only on
+  macOS or Windows (a platform question, not a selection one) and package suites.
+- [x] **2.4 Vitest:** `vitest related` (or `--changed`) for `gui/` behind the
   same rule.
+  done: `select-tests.mjs --run gui` passes the selected files to `vitest run`.
+  Not `vitest related`: it follows imports only, so it would skip tests that
+  read sources as text (`i18n/lint.test.ts` reads every `.tsx`); the same graph
+  and reach-all rule as the node suite decide instead.
 
 ## Phase 3 — gaps found on the way
 
-- [ ] **3.1 Package unit tests in CI (F6):** run `pnpm test` of each
+- [x] **3.1 Package unit tests in CI (F6):** run `pnpm test` of each
   `packages/*` project in the product job that carries it, selected by the
   edges from 1.2.
+  done: every package's tests already ran in the platform job since 8c55f0a0d;
+  they now run by selection (`select-tests.mjs --run packages`): a changed
+  package and the packages that depend on it, everything for shared tooling or
+  a full run. They stay in the platform job (under a second each), so no
+  product job grows. Tests: `tests/select-tests.test.mjs`.
 - [x] **3.2 agent-config's macOS shards (F7):** the narrowing already existed
   (`platform-scope` job, `src/scripts/ci_platform_scope.ts`), but has been dead
   since 2026-12-01: the job runs the script on plain node, which cannot resolve
@@ -100,8 +138,13 @@ check everything everywhere, so a narrowed PR is never the last word.
   red step is `lint_canonical_terms`, whose baseline had not moved for 57 days
   (limit 56) — nightly run 47810571570, PR #44's run 47847945451. AC reaffirmed
   it on 2026-12-07 (c315f9b209); arrives here by the same catch-up.
-- [ ] **3.3 Merge queue:** evaluate GitHub's merge queue for `main`, so the full
+- [x] **3.3 Merge queue:** evaluate GitHub's merge queue for `main`, so the full
   platform run happens once per merge group instead of once per push to main.
+  done: evaluation in `docs/evidence/merge-queue-2026-12-08.md` — not now:
+  `main` has no required check, and a full group run waits for macOS runners
+  (first macOS job 78 min after start in run 47979000451), which would make
+  macOS gate every merge. Turning it on, or the cheaper "coalesce pushes to
+  main" option there, is the owner's call (a repository setting).
 
 ## Risks
 
