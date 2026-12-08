@@ -64,6 +64,16 @@ starts on the one with the most left.
    - `rebind` switches the account of a running Claude session (macOS), now or
      when its turn ends.
 
+## Optional area: clips and the bar (in progress)
+
+Working across several AI coding sessions means moving snippets, files and
+screenshots between them all day. Nexus grows one bar for launch, copy, drop
+and shot, with a clip history, so that traffic stays next to the sessions it
+feeds. The area is off until you turn it on and keeps everything on your
+machine; nothing shaped like a credential is written (`src/clips/`,
+`docs/contracts/clips.md`). It serves the developer Nexus is already for; it
+is not a fifth pain and not a reason to choose Nexus by itself.
+
 ## Trust line
 
 Your logins stay where the provider put them, and they only ever travel to the
