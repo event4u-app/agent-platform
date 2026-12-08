@@ -35,6 +35,14 @@ import { firstrun } from "./firstrun.js";
 import { loginMail } from "./loginMail.js";
 import { limits } from "./limits.js";
 import { runs } from "./runs.js";
+import { frame } from "./frame.js";
+import { panels } from "./panels.js";
+import { mcpView } from "./mcpView.js";
+import { transcript } from "./transcript.js";
+import { markdown } from "./markdown.js";
+import { prConfirm } from "./prConfirm.js";
+import { seatSlots } from "./seatSlots.js";
+import { fixture } from "./fixture.js";
 
 export const en = {
   ...common,
@@ -73,4 +81,12 @@ export const en = {
   ...loginMail,
   ...limits,
   ...runs,
+  ...frame,
+  ...panels,
+  ...mcpView,
+  ...transcript,
+  ...markdown,
+  ...prConfirm,
+  ...seatSlots,
+  ...fixture,
 } as const;
