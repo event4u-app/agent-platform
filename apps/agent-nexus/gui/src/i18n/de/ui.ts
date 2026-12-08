@@ -37,4 +37,6 @@ export const ui: { readonly [K in keyof typeof en]: string } = {
   "ui.command.copy": "Befehl kopieren",
   "ui.command.play": "Den Agenten bitten, diesen Befehl auszuführen",
   "ui.command.promptBusy": "Die Eingabe ist nicht leer, oder das ist nicht die Eingabe von Claude Code — schick ab oder leere, was dort steht, und versuch es noch einmal",
+  "ui.ago.now": "jetzt",
+  "ui.ago.ago": "vor {age}",
 };

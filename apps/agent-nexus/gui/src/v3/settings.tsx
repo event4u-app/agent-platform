@@ -7,6 +7,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { useContext, useState } from "react";
 import { Check, Cpu, ExternalLink, Globe, KeyRound, Lock, Monitor, Moon, Plus, Server, Sun, Wifi } from "lucide-react";
 import { cn } from "../lib/utils.js";
+import { t } from "../i18n/index.js";
 import { AcRoot } from "../ui/AcRoot.js";
 import { Button } from "../ui/Button.js";
 import { Segmented } from "../ui/Segmented.js";
@@ -16,6 +17,7 @@ import { Switch } from "../ui/Switch.js";
 import { Chip, Marker, PageHeader } from "./kit.js";
 import { Anchored, monogram } from "./menus.js";
 import { WebSeatsContext } from "./web-seat.js";
+import { onWindows } from "./platform.js";
 import { THEMES, themeById, type ThemeDef, type ThemeGroup } from "./themes/registry.js";
 import { resolveTheme, type Accent, type Appearance } from "./themes/resolve.js";
 
@@ -227,7 +229,7 @@ export function targetWhere(t: OpenTarget): string {
 /** The default select's value while no default is set (an option value cannot be empty). */
 const NO_DEFAULT = "none";
 
-export function OpenInSettings({ targets, agentApps = [], defaultTarget, perRepo, focusTerminal, linksAsAccount = false, terminalSync = null, terminal = null, terminals = [], on }: { targets: OpenTarget[]; agentApps?: { id: string; label: string; tool: string }[]; defaultTarget: string | null; perRepo: Record<string, string>; focusTerminal: boolean; /** A session's links open in its account's browser (default off). */ linksAsAccount?: boolean; /** `terminal-sync`, as last read; null before the first read. */ terminalSync?: boolean | null; terminal?: string | null; terminals?: { id: string; name: string; installed: boolean }[]; on: { setDefault: (target: string, repo?: string) => void; setTerminal?: (id: string) => void; focusTerminal: (v: boolean) => void; terminalSync?: (v: boolean) => void; linksAsAccount?: (v: boolean) => void } }) {
+export function OpenInSettings({ targets, agentApps = [], defaultTarget, perRepo, focusTerminal, linksAsAccount = false, windows = onWindows(), terminalSync = null, terminal = null, terminals = [], on }: { targets: OpenTarget[]; agentApps?: { id: string; label: string; tool: string }[]; defaultTarget: string | null; perRepo: Record<string, string>; focusTerminal: boolean; /** A session's links open in its account's browser (default off). */ linksAsAccount?: boolean; /** Windows: `browser open` is not supported there, so the links switch is not offered. */ windows?: boolean; /** `terminal-sync`, as last read; null before the first read. */ terminalSync?: boolean | null; terminal?: string | null; terminals?: { id: string; name: string; installed: boolean }[]; on: { setDefault: (target: string, repo?: string) => void; setTerminal?: (id: string) => void; focusTerminal: (v: boolean) => void; terminalSync?: (v: boolean) => void; linksAsAccount?: (v: boolean) => void } }) {
   // A CLI without `browser` (older-cli.ts) cannot open a link as the account: the switch is not offered.
   const browserAbsent = useContext(WebSeatsContext)?.absent === true;
   const usable = targets.filter((t) => t.installed);
@@ -274,9 +276,9 @@ export function OpenInSettings({ targets, agentApps = [], defaultTarget, perRepo
           <Row title="Focus terminal" detail="Lets Agent Nexus bring a Claude session's own terminal to the front (Open in, Focus terminal). Works with Terminal and iTerm2; macOS asks once for Automation access (error −1743 is explained, not hidden). Off: Agent Nexus never brings a terminal to the front.">
             <Switch checked={focusTerminal} onChange={on.focusTerminal} label="Focus terminal" />
           </Row>
-          {on.linksAsAccount && !browserAbsent && (
-            <Row title="Open a session's links in its account's browser" detail="A session's pull request and checks open in the browser seat of the account it runs on (Browser for this account), signed in as that account. Off: they open in your default browser.">
-              <Switch checked={linksAsAccount} onChange={on.linksAsAccount} label="Open a session's links in its account's browser" />
+          {on.linksAsAccount && !browserAbsent && !windows && (
+            <Row title={t("settings.openIn.linksAsAccount.title")} detail={t("settings.openIn.linksAsAccount.detail")}>
+              <Switch checked={linksAsAccount} onChange={on.linksAsAccount} label={t("settings.openIn.linksAsAccount.title")} />
             </Row>
           )}
         </Card>

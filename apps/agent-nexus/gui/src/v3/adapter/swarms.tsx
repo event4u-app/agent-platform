@@ -67,10 +67,10 @@ function endRefusal(e: unknown): string {
   return code === "keep-stale" ? t("swarm.toast.keepStale") : code === "not-taken" ? t("swarm.toast.notTaken") : text;
 }
 
-/** Whether New session offers New swarm: not on a CLI without `swarm` (older-cli.ts). Read once;
- *  any other failure keeps it offered, as the Swarms page shows that failure itself. */
+/** Whether New session offers New swarm: not before `swarm list` answered, and not on a CLI without
+ *  `swarm` (older-cli.ts). Read once; any other failure keeps it offered, as the Swarms page shows that failure itself. */
 export function useNewSwarm(read: typeof ipc.listSwarms = ipc.listSwarms): boolean {
-  const [offered, setOffered] = useState(true);
+  const [offered, setOffered] = useState(false);
   useEffect(() => {
     read().then(
       () => setOffered(true),
