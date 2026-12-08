@@ -10,6 +10,7 @@
 mod ac;
 mod browsers;
 mod cli;
+mod crowd_confirm;
 mod image_file;
 mod image_save;
 mod nav;
@@ -193,6 +194,9 @@ fn main() {
         // Desktop notifications (usage-fetch failures, successful auto-switches).
         // The GUI falls back to its in-window bell/flyout when permission is denied.
         .plugin(tauri_plugin_notification::init())
+        // Native message dialogs, used from Rust only (crowd_confirm.rs): no
+        // capability grants `dialog:*`, so no page script reaches the plugin.
+        .plugin(tauri_plugin_dialog::init())
         // Launch-at-login toggle (Settings → General). LaunchAgent on macOS.
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -236,7 +240,8 @@ fn main() {
             cli::cli_execute,
             cli::cli_spawn,
             cli::cli_write,
-            cli::cli_kill
+            cli::cli_kill,
+            crowd_confirm::crowd_start
         ])
         .on_window_event(|window, event| {
             // The tray popover closes as soon as it loses focus.

@@ -48,6 +48,7 @@
     "allow-cli-execute",
     "allow-cli-spawn",
     "allow-cli-write",
-    "allow-cli-kill"
+    "allow-cli-kill",
+    "allow-crowd-start"
   ]
 }

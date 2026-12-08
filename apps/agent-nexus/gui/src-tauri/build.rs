@@ -34,6 +34,7 @@ const COMMANDS: &[&str] = &[
     "cli_spawn",
     "cli_write",
     "cli_kill",
+    "crowd_start",
 ];
 
 fn main() {

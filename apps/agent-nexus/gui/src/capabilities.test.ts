@@ -59,6 +59,7 @@ const MAIN = [
   "cli_kill",
   "cli_spawn",
   "cli_write",
+  "crowd_start",
   "image_export",
   "image_read",
   "image_save",
@@ -153,6 +154,13 @@ describe("Nexus capabilities", () => {
     for (const c of capabilities)
       for (const p of ids(c)) if (p.startsWith("shell:")) expect(p, c.identifier).toBe("shell:allow-open");
     expect(ids(capabilities.find((c) => c.identifier === "pet")!).filter((p) => p.startsWith("shell:"))).toEqual([]);
+  });
+
+  it("only the main window may start a crowd run, and nothing grants the dialog plugin to a webview", () => {
+    const holders = capabilities.filter((c) => ids(c).includes("allow-crowd-start"));
+    expect(holders.map((c) => c.identifier)).toEqual(["default"]);
+    expect(holders[0]!.windows).toEqual(["main"]);
+    for (const c of capabilities) expect(ids(c).filter((p) => p.startsWith("dialog:")), c.identifier).toEqual([]);
   });
 
   it("every command the GUI invokes is registered and granted to some window", () => {
