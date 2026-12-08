@@ -189,10 +189,18 @@ mod tests {
         assert!(!s.is_speaking());
     }
 
+    /// The voice is never looked up on PATH: on macOS it is an absolute path,
+    /// and elsewhere nothing is run at all (`/usr/bin/say` has no drive on
+    /// Windows, so it is not absolute there and must never be spawned).
     #[test]
     fn the_os_voice_is_an_absolute_program_path() {
-        let c = os_voice_command();
-        assert!(std::path::Path::new(c.get_program()).is_absolute(), "{:?}", c.get_program());
+        if cfg!(target_os = "macos") {
+            let c = os_voice_command();
+            assert!(std::path::Path::new(c.get_program()).is_absolute(), "{:?}", c.get_program());
+        } else {
+            let e = os_voice("hello").err().expect("an OS voice was spawned off macOS");
+            assert_eq!(e.kind(), std::io::ErrorKind::NotFound);
+        }
     }
 
     #[test]
