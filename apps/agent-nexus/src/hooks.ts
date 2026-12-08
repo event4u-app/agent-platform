@@ -540,6 +540,11 @@ const PINNED_EVENTS = new Set(["Notification", "StopFailure"]);
  */
 const MAX_KEPT_CLEARS = 2_000;
 
+/** A SessionStart carrying a `continued_from` lineage: a cross-account takeover edge (src/launch-carry.ts). Pure. */
+function isRecordedTakeover(e: HookEventRecord): boolean {
+  return e.event === "SessionStart" && e.lineage?.kind === "continued_from" && typeof e.lineage.parent === "string" && e.lineage.parent !== "";
+}
+
 /** A SessionStart carrying a `cleared` lineage: a conversation edge (src/conversation-edges.ts). Pure. */
 function isRecordedClear(e: HookEventRecord): boolean {
   return e.event === "SessionStart" && e.lineage?.kind === "cleared" && typeof e.lineage.parent === "string" && e.lineage.parent !== "";
@@ -624,15 +629,20 @@ function rotate(file: string, rotateBytes: number): void {
     const pins = new Map<string, HookEventRecord>();
     // A recorded clear is who a session is (the conversation chain): kept, in order, whatever came after it.
     const clears = new Map<string, HookEventRecord>();
+    // A recorded takeover is kept the same way: one per (session, parent), since a session can move back and forth.
+    const takeovers = new Map<string, HookEventRecord>();
     for (const e of [...readLines(`${file}.pin`), ...readLines(`${file}.1`)]) {
       if (!e.sessionId) continue;
-      if (isRecordedClear(e)) {
+      if (isRecordedTakeover(e)) {
+        const k = `${e.sessionId}\0${e.lineage?.parent}`;
+        if (!takeovers.has(k)) takeovers.set(k, e);
+      } else if (isRecordedClear(e)) {
         if (!clears.has(e.sessionId)) clears.set(e.sessionId, e);
       } else if (PINNED_EVENTS.has(e.event)) pins.set(e.sessionId, e);
       else pins.delete(e.sessionId);
     }
     const cutoff = Date.now() - PIN_MAX_AGE_MS;
-    const kept = [...[...clears.values()].slice(-MAX_KEPT_CLEARS), ...[...pins.values()].filter((e) => Date.parse(e.at) >= cutoff)];
+    const kept = [...[...clears.values()].slice(-MAX_KEPT_CLEARS), ...[...takeovers.values()].slice(-MAX_KEPT_CLEARS), ...[...pins.values()].filter((e) => Date.parse(e.at) >= cutoff)];
     const tmp = `${file}.pin.tmp`;
     fs.writeFileSync(tmp, kept.map((e) => JSON.stringify(e) + "\n").join(""), { mode: 0o600 });
     fs.renameSync(tmp, `${file}.pin`);

@@ -35,6 +35,8 @@ export interface BridgeState {
   cleared?: { from: string; key: string; carry?: CarryMark } | null;
   /** One line about a clear or compact the bridge did not do (refused, or the successor failed to start); the chat stays as it was. */
   notice?: { text: string; error: boolean } | null;
+  /** A clear started with nothing typed after it: the bridge waits for the first message (`clear-waiting`) until `session` or `clear-failed`. */
+  clearWaiting?: boolean;
 }
 
 export interface BridgeActions {
@@ -148,13 +150,14 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
       else if (r.bridge?.kind === "suggestion") set((p) => ({ ...p, suggestion: r.bridge!.text?.trim() ? r.bridge!.text! : null }));
       else if (r.bridge?.kind === "queued") set((p) => ({ ...p, queued: r.bridge!.count ?? 0 }));
       // The agent says which mode it really runs in (`manual` is the chat's `default`).
-      else if (r.bridge?.kind === "session" && r.bridge.key) set((p) => ({ ...p, mode: asChatMode(r.bridge!.mode) ?? p.mode, session: { key: r.bridge!.key!, model: r.bridge!.model ?? null, commands: r.bridge!.commands ?? [] }, ...(r.bridge!.clearedFrom ? { notice: null, events: withClearedNotice(p.events, r.bridge!.key!, r.bridge!.carry), cleared: { from: r.bridge!.clearedFrom, key: r.bridge!.key!, ...(r.bridge!.carry ? { carry: r.bridge!.carry } : {}) } } : {}) }));
+      else if (r.bridge?.kind === "session" && r.bridge.key) set((p) => ({ ...p, mode: asChatMode(r.bridge!.mode) ?? p.mode, session: { key: r.bridge!.key!, model: r.bridge!.model ?? null, commands: r.bridge!.commands ?? [] }, clearWaiting: false, ...(r.bridge!.clearedFrom ? { notice: null, events: withClearedNotice(p.events, r.bridge!.key!, r.bridge!.carry), cleared: { from: r.bridge!.clearedFrom, key: r.bridge!.key!, ...(r.bridge!.carry ? { carry: r.bridge!.carry } : {}) } } : {}) }));
       // A refused or failed clear leaves the chat on its session; it only says so (AC4).
       else if (r.bridge?.kind === "clear-refused") set((p) => ({ ...p, notice: { text: refusalText(r.bridge!.reason ?? ""), error: false } }));
       else if (r.bridge?.kind === "compact-refused") set((p) => ({ ...p, notice: { text: compactRefusalText(r.bridge!.reason ?? ""), error: false } }));
-      else if (r.bridge?.kind === "clear-failed") set((p) => ({ ...p, notice: { text: t("clearctx.dialog.failed", { reason: r.bridge!.message ?? "" }), error: true } }));
+      else if (r.bridge?.kind === "clear-waiting") set((p) => ({ ...p, clearWaiting: true }));
+      else if (r.bridge?.kind === "clear-failed") set((p) => ({ ...p, clearWaiting: false, notice: { text: t("clearctx.dialog.failed", { reason: r.bridge!.message ?? "" }), error: true } }));
       else if (r.bridge?.kind === "error") set((p) => failed(p, r.bridge!.message ?? "bridge error"));
-      else if (r.bridge?.kind === "exit") set((p) => ({ ...p, status: p.status === "error" ? "error" : "closed", turnOpen: false }));
+      else if (r.bridge?.kind === "exit") set((p) => ({ ...p, status: p.status === "error" ? "error" : "closed", turnOpen: false, clearWaiting: false }));
     };
     (async () => {
       // History first, so the live events continue it.
@@ -165,7 +168,7 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
       const child = await deps.open(spec, onLine, (code, stderr) => {
         // A bridge that failed (exit code) is in the debug log with why; a closed chat ends with 0.
         if (code !== 0) recordDebug({ kind: "bridge", what: "chat process ended", key: "key" in spec ? spec.key : undefined, ok: false, error: errorLine(stderr), detail: { code: code ?? "signal" } });
-        if (alive) set((p) => ({ ...p, status: p.status === "error" ? "error" : "closed", turnOpen: false }));
+        if (alive) set((p) => ({ ...p, status: p.status === "error" ? "error" : "closed", turnOpen: false, clearWaiting: false }));
       });
       // Closed while it was starting: nobody would ever close this bridge, and it would hold the session.
       if (!alive) return void child.send({ cmd: "close" }).catch(() => {});
@@ -197,7 +200,7 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
   return {
     ...s,
     command: (c) => (set((p) => (p.notice ? { ...p, notice: null } : p)), send(c)),
-    send: (text, attachments, input) => (set((p) => (p.suggestion || p.notice ? { ...p, suggestion: null, notice: null } : p)), send({ cmd: "send", text, ...(attachments?.length ? { attachments } : {}), ...(input ? { input: { mode: input.mode, seen: input.seen } } : {}) })),
+    send: (text, attachments, input) => (set((p) => (p.suggestion || p.notice || p.clearWaiting ? { ...p, suggestion: null, notice: null, clearWaiting: false } : p)), send({ cmd: "send", text, ...(attachments?.length ? { attachments } : {}), ...(input ? { input: { mode: input.mode, seen: input.seen } } : {}) })),
     steer: (text) => send({ cmd: "steer", text }),
     approve: (id, always) => send({ cmd: "approve", id, always }),
     deny: (id, message) => send({ cmd: "deny", id, ...(message ? { message } : {}) }),

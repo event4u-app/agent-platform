@@ -35,6 +35,7 @@ import { firstrun } from "./firstrun.js";
 import { loginMail } from "./loginMail.js";
 import { limits } from "./limits.js";
 import { runs } from "./runs.js";
+import { actions } from "./actions.js";
 
 /** All German namespaces, merged; typed so a missing or extra key fails tsc. */
 export const de: { readonly [K in keyof typeof en]: string } = {
@@ -74,4 +75,5 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   ...loginMail,
   ...limits,
   ...runs,
+  ...actions,
 };

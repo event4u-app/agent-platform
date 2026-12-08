@@ -35,6 +35,7 @@ import { firstrun } from "./firstrun.js";
 import { loginMail } from "./loginMail.js";
 import { limits } from "./limits.js";
 import { runs } from "./runs.js";
+import { actions } from "./actions.js";
 
 export const en = {
   ...common,
@@ -73,4 +74,5 @@ export const en = {
   ...loginMail,
   ...limits,
   ...runs,
+  ...actions,
 } as const;

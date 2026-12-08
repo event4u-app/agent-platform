@@ -490,6 +490,7 @@ const TRAY: (() => unknown)[] = [
   () => ipc.storedUsage(),
   () => ipc.resolvePlainStart("claude"),
   () => ipc.resolvePlainStart("codex"),
+  () => ipc.browserList(),
 ];
 
 // The last answer is an install whose launch-at-login is unset; the OS then does not confirm it (isEnabled: false).

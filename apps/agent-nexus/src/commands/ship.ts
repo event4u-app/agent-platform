@@ -34,6 +34,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { carriedLaunch, defaultCarryDeps } from "../launch-carry.js";
 import { findLaunch } from "../launches.js";
 import { die } from "../profiles.js";
 import { readSessionHeader } from "../sessions.js";
@@ -833,14 +834,14 @@ function planLines(p: ShipPlan): string[] {
 
 /** Where the session started and who else works in its checkout, from the launch record, the transcript and the live sessions. */
 export function shipContext(t: Target, others?: string[]): ShipContext {
-  const rec = t.sessionId ? findLaunch(launchFile(), t.provider, t.account, t.sessionId) : null;
+  const rec = t.sessionId ? (findLaunch(launchFile(), t.provider, t.account, t.sessionId) ?? carriedLaunch(`${t.provider}/${t.account}/${t.sessionId}`, defaultCarryDeps())?.record ?? null) : null;
   const startCwd = rec?.cwd ?? (t.transcript ? readSessionHeader(t.transcript).cwd : null);
   return { cwd: t.cwd, startCwd, others: others ?? sharedWorktree(t, sessionsWithGit(20).map((x) => ({ key: x.key, toplevel: x.git?.toplevel ?? null, live: x.row.live }))) };
 }
 
 /** The plan for one session, for a reader that must not exit (the MCP read tier): throws instead of dying. */
-export function shipPlanFor(key: string, opts: ShipOptions = {}): ShipPlan {
-  const t = findTarget(key);
+export function shipPlanFor(key: string, opts: ShipOptions = {}, resolved?: Target | { error: string }): ShipPlan {
+  const t = resolved ?? findTarget(key);
   if ("error" in t) throw new Error(t.error);
   const repositories = repositoriesOf(sessionCheckouts({ cwd: t.cwd, reach: sessionReach(t) }), (top) => gitFacts(top));
   return { ...shipPlan(shipContext(t), runPr, opts), repositories };

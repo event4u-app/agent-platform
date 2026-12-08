@@ -82,6 +82,7 @@ export const clearctx: { readonly [K in keyof typeof en]: string } = {
   "clearctx.pins.unpinHint": "Löse einen Pin über das Menü seiner Nachricht, um Platz zu schaffen.",
   "clearctx.pin.add": "Zum Mitnehmen anpinnen",
   "clearctx.pin.remove": "Pin lösen",
+  "clearctx.waiting": "Das Leeren wartet auf deine nächste Nachricht",
   "clearctx.setting.label": "Kontext von selbst leeren, wenn der Cache kalt und der Kontext hoch ist",
   "clearctx.setting.detail":
     "Standardmäßig aus. Für alle Konten. Nie während eine Antwort läuft oder etwas wartet; die Trennlinie sagt, dass das Leeren automatisch war. Braucht einen Claude-Chat, der in diesem Fenster offen ist.",
