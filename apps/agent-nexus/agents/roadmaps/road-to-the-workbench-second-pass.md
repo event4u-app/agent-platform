@@ -1,0 +1,53 @@
+---
+complexity: standard
+status: open
+tree_pin: 2e027fe
+---
+
+# Roadmap: the workbench, second pass
+
+> **Source:** the three audits of 2026-11-23 (requirements vs. code, usability of
+> 40 views, Orca comparison) and the council's cut (decision D3 in
+> `road-to-a-workbench-that-tells-the-truth`): new capabilities and broad visual
+> consistency follow once every existing action tells the truth.
+
+## Resume condition
+
+Start when `road-to-a-workbench-that-tells-the-truth` is archived.
+Met 2026-12-08 (it sits in `archive/`); promoted from `later/` the same day.
+
+## Phase 2 — Resume with a preflight
+
+- [x] 2.1 A Resume dialog: what will happen, in which folder/branch, on which account; options new worktree, fork, other account (spec §8.4).
+      done: 2026-12-08 — Library and palette Resume open `v3/resume-dialog.tsx` (preflight via `sessions resume --json`, checks by id in en/de, way Continue/Fork/Other account/New with brief, command preview, primary named by the outcome); the terminal runs `--how/--to/--expect-target`, refused when the plan changed since it was shown; other-account no longer creates a worktree first (agent-core). Tests: `resume-dialog.test.tsx`, `adapter/actions.test.ts`, `term-op.test.ts`, `term-ops.cases.json` (Rust `op_tests`), `cli-allowlist.cases.json`, `cli-e2e.test.ts`, agent-core preflight tests.
+
+## Phase 3 — Review that batches
+
+- [x] 3.1 Line comments collect into one prompt sent with "Send to agent", also from the terminal view.
+      done: 2026-12-08 — drafts per session and checkout in a window store (`v3/review-drafts.ts`, kept across chat/terminal view switches), one prompt from `v3/review-prompt.ts` (only the person's words and file/hunk references, controls stripped, one line for a terminal, 8000-character cap refused, never cut) sent to the chat, the hosted terminal, or the clipboard; a failed send keeps the drafts; tmux no longer drops a trailing `;` (`host/lease.ts`). Tests: `review-prompt.test.ts`, `review-drafts.test.ts`, `review.test.tsx`, `useBridge.test.tsx`, `tests/host-lease.test.ts`. A "comments waiting" line inside the terminal view itself is not added.
+- [x] 3.2 j/k between files; compare base selectable.
+      done: 2026-12-08 — j/k step through the file tree; Branch vs main picks its base from the CLI's `bases` (`diff --scope worktree --base REF`, only a listed candidate, resolved to its full ref; `baseDefault` null when there is no main line). Tests: `review.test.tsx`, `tests/diff-review.test.ts`, `ipc-v3.test.ts`, `cli-allowlist.cases.json`.
+
+- [x] 3.3 An idle review re-reads on window focus (today a stale page refuses an action by its file hash, but still shows the old state until the next action).
+      done: 2026-12-08 — window focus or becoming visible re-reads through the fingerprinted poll while no turn runs. Tests: `review.test.tsx` (host focus/visibility cases).
+- [ ] 3.4 Clean up offers to delete the merged worktree's `agent-switch/<name>` branch too — as its own confirmed choice, never by default.
+      > inbox-2026-12-e: conflicts with W9 of `PL:agents/roadmaps/road-to-a-tree-of-its-own-and-one-step-to-ship.md` (never a branch); resolve there before promoting this step.
+      blocked: owner question — W9 of `road-to-a-tree-of-its-own-and-one-step-to-ship` says removal never deletes a branch; this step asks to offer exactly that. Which rule wins is the owner's call (2026-12-08).
+
+## Phase 4 — Palette that acts
+
+- [x] 4.1 Commands: move, resume, end, start, and ⌘↵ for the secondary action.
+      done: 2026-12-08 — palette commands Move/Resume/End for the active session and Start a new session (key hints from the keymap; a move that cannot open is left out); ⌘↵ runs the row's secondary (new tab, or Resume… for a kept session) and the footer names it. Tests: `palette-commands.test.ts`, `overlays.test.tsx`, `tabs-palette.test.tsx`.
+
+## Phase 5 — The canvas proposals B–E, as directions
+
+- [x] 5.1 Status groups with counts in the session list (B): Needs you · Running · Idle by default, count pills, "N more" after five rows; a session a Needs-you row shows is not listed twice.
+- [x] 5.2 Slimmer session header: where-it-runs as a chip, secondary actions in ⋯ (C): Focus terminal, Take over (with what it changes) and Copy conversation lead ⋯; the strip over a your-terminal session is gone.
+- [x] 5.3 One shared limit row for sidebar, tray, decide sheet and accounts (D): one set of cells (bar · used · reset); the strip's rows have the same columns, 5h unless another window is near its limit.
+- [x] 5.4 All sessions: two-line rows, status tabs, hidden empty filters (E); a shared account/model is said once; List/Projects follows the Sessions window's Group menu.
+
+## Phase 6 — Fit and read
+
+- [ ] 6.1 A narrow window keeps the terminal usable (sidebar collapses, chips move into ⋯).
+- [ ] 6.2 Readability floor: no text under 11px, no 60%-opacity text, labelled icon-only buttons.
+- [ ] 6.3 Unread state and a last-message preview in the session list (Orca pattern; row age moved to road-to-a-workbench-that-tells-the-truth 7.7).
