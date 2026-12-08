@@ -1700,6 +1700,56 @@ export async function continueSession(key: string, text?: string): Promise<void>
   await runCli(["continue", key, ...(text ? ["--text", text] : [])]);
 }
 
+/** `voice send --json`'s answer (the session core's door result). */
+export interface VoiceSendResult {
+  status: "delivered" | "queued" | "refused" | "expired";
+  via: "chat" | "host" | null;
+  reason: string;
+  input?: { mode: "voice"; seen: boolean } | null;
+}
+
+/**
+ * Spoken text into a running session (`voice send <key> <text> --json`), never
+ * marked as seen; a refusal is an answer, not a throw. A turn the owner read and
+ * sent goes through the window's own bridge input instead.
+ */
+export async function voiceSend(key: string, text: string): Promise<VoiceSendResult> {
+  const out = await cli(["voice", "send", key, text, "--json"]).execute();
+  try {
+    return JSON.parse(out.stdout) as VoiceSendResult;
+  } catch {
+    if (!out.stderr?.trim() && USAGE_TEXT.test((out.stdout ?? "").trimStart())) throw new CliLacksCommand("voice send");
+    throw new Error(out.stderr || "agent-nexus voice send failed");
+  }
+}
+
+/** `voice start --json`'s answer: an announcement, a question, a start's receipt, or why not. */
+export interface VoiceStartResult {
+  status: "announced" | "question" | "refused" | "started" | "failed" | "pending";
+  reason?: string;
+  project?: { id: string; name: string };
+  folder?: string;
+  agent?: string;
+  account?: string;
+  token?: string;
+  expiresAt?: string;
+  ask?: "project" | "agent" | "account";
+  candidates?: { id: string; name: string }[];
+  key?: string | null;
+  replay?: boolean;
+}
+
+/** Announce a spoken start, or with `confirm` start it (`voice start --project P [--agent A] --prompt T [--confirm TOKEN] --json`). */
+export async function voiceStart(o: { project: string; agent?: string; prompt: string; confirm?: string }): Promise<VoiceStartResult> {
+  const out = await cli(["voice", "start", "--project", o.project, ...(o.agent ? ["--agent", o.agent] : []), "--prompt", o.prompt, ...(o.confirm ? ["--confirm", o.confirm] : []), "--json"]).execute();
+  try {
+    return JSON.parse(out.stdout) as VoiceStartResult;
+  } catch {
+    if (!out.stderr?.trim() && USAGE_TEXT.test((out.stdout ?? "").trimStart())) throw new CliLacksCommand("voice start");
+    throw new Error(out.stderr || "agent-nexus voice start failed");
+  }
+}
+
 /** Move a hosted session (`provider/account/id`) to `target` in its own window
  *  and resume it there with the continuation (`takeover --in-place --hosted`). */
 export async function takeoverHosted(key: string, target: string): Promise<void> {

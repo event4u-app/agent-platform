@@ -455,6 +455,16 @@ const LACKS: Record<string, () => Promise<void>> = {
     expect(view.queryByRole("switch", { name: t("settings.claude.follow.confirm") })).toBeNull();
     expect(shell.calls.filter((c) => c[0] === "sync").map((c) => c[1])).toEqual(["status"]);
   },
+  // Neither voice call has a caller in the window yet; the door itself says "lacking" instead of a raw error.
+  voice: async () => {
+    shell.answers = new Map(Object.entries(OLD));
+    shell.calls = [];
+    const send = ipc.voiceSend("claude/work/s1", "run the tests");
+    await expect(send).rejects.toBeInstanceOf(ipc.CliLacksCommand);
+    await expect(send).rejects.not.toThrow(/failed|Usage|agent-nexus —/);
+    await expect(ipc.voiceStart({ project: "api", prompt: "fix it" })).rejects.toBeInstanceOf(ipc.CliLacksCommand);
+    expect(shell.calls.filter((c) => c[0] === "voice").map((c) => c[1])).toEqual(["send", "start"]);
+  },
   "debug-log status": async () => LACKS["debug-log reveal"](),
   "debug-log reveal": async () => {
     inWindow(h(DebugLogRow));

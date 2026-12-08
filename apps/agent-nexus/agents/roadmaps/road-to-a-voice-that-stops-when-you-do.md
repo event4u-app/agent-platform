@@ -80,6 +80,8 @@ here makes an action possible that needs a confirmation today.
 
 - [ ] **0.1 Owner answers** OQ-V1 to OQ-V6; each open one blocks only its steps.
       verify: the Decisions table records answer and date.
+      council 2026-12-08 (two seats, anthropic/fable and openai/codex-default, subscription; neutral prompt with the options verbatim, no recommendation shown; the api run got no seat): OQ-V2 → option 1 by both seats, read as "both phrases gated on 0.6; 'default' is the phrase preselected after the per-machine opt-in, never wake on by default". OQ-V5 → split (fable: 1 behind a flag; codex: 2 until a with/without-hint comparison exists) → escalated to the owner, 3.10 stays blocked. OQ-V6 → split (fable: 1, ending on the first unanswered window or on lock/sleep rather than a 10-min clock; codex: 2 for delayed questions) → escalated to the owner; until then the conversation controller ships with delayed self-opening off. Both seats name one open point for the owner: how captured speech may become a submitted turn without an owner action (bystander speech as prompt injection into a session with permissive approvals); this lane's answer is insert-by-default and `seen:false` on every automatic send.
+      blocked: OQ-V1, OQ-V3 and OQ-V4 are the owner's (OQ-V4 names the owner's devices and whether vendor clouds hear titles, a privacy floor); OQ-V5 and OQ-V6 came back split from the council.
 - [ ] **0.2 Test corpus** outside the repo, with consent: (a) 60 German work
       sentences with English terms and real project names, (b) 30 with pauses
       of 1–5 s, (c) 20 with negation, (d) ≥72 h without the wake word,
@@ -111,92 +113,136 @@ here makes an action possible that needs a confirmation today.
       (`arm`, `listen`, `stop`, `cancel`, `mute`, `say`).
       verify: `voice --from-file x.wav` emits the same events as the mic; no
       write access outside the model dir.
-- [ ] **1.2 Event contract** as I/O-free types beside `NX:src/protocol/`
+      progress: `NX:voice/` (`nexus-voice`, std only): `Source`/`Recognizer` port, `FileSource` (PCM16 mono WAV) + transcript recognizer, energy VAD, the stdin commands and JSON lines of `docs/contracts/voice.md`; one module writes files, only inside `--dir` (`voice/tests/confinement.rs`: a grep for write APIs elsewhere, and a run whose only created file is `owner.json`, gone after quit); `voice/tests/ear.rs` drives the binary from synthetic WAVs.
+      blocked: "the same events as the mic" needs a microphone engine; it is chosen by 0.5 (D2) and slots in behind the port. Until then `listen` without a file answers `no_device`.
+- [x] **1.2 Event contract** as I/O-free types beside `NX:src/protocol/`
       (`voice.state|partial|final|wake|error`).
       verify: one fixture per event; GUI and CLI read the same file; no audio
       in any line; the engine protocol (T7) unchanged.
-- [ ] **1.3 One owner** via a lease (tray and window share one process).
+      done: `NX:src/protocol/voice.ts` (types, strict `parseVoiceEvent`, `encodeVoiceCommand`; any unknown field or string over 4096 refused), byte-identical in `gui/src/voice/protocol.ts`; one fixture per event in `NX:tests/fixtures/voice/` plus refused ones (an audio field, an oversized blob), read by `tests/voice-protocol.test.ts`, `gui/src/voice/protocol.test.ts` and the ear's `emitted_lines_have_the_shapes_of_the_shared_fixtures`; the engine op list is pinned unchanged.
+- [x] **1.3 One owner** via a lease (tray and window share one process).
       verify: a second start names the owner and opens no mic.
-- [ ] **1.4 App wiring** through Tauri commands; the webview gets events only.
+      done: `NX:voice/src/lease.rs`: `<ROOT>/voice/owner.json` taken with an exclusive create before any source opens, beat every 1 s, stale after 5 s, takeover race-safe (8 threads × 20 rounds, one winner); a second ear prints `owner_busy` naming pid, kind and since, exits 3 and opens nothing (`voice/tests/ear.rs`). Tray and window share the app's one ear (`gui/src-tauri/src/voice.rs`).
+- [x] **1.4 App wiring** through Tauri commands; the webview gets events only.
       verify: CSP unchanged, pinned by a test.
+      done: `NX:gui/src-tauri/src/voice.rs`: `voice_start` (no argument from the webview; Rust launches only a regular file beside the app's own executable, never a symlink, PATH or `<ROOT>/bin`), `voice_command` (a closed enum, re-encoded by Rust), `voice_mute`, `voice_stop`, the ear stopped on app exit; every line is checked field by field in Rust; the main window hears the ear only over a channel Rust alone writes (a `voice://line` event from any webview never reaches the draft, `composer-voice-channel.test.tsx`), tray and pet get the event for display only; main has five commands, the tray may only mute and read the state, the pet only read it, no `remote` (`capabilities.test.ts`); the production CSP and devCsp are pinned as literals and no GUI source may use a mic or speech API (`csp.test.ts`). The ear is not bundled until 0.4 settles signing.
 - [ ] **1.5 Permission and mute:** `NSMicrophoneUsageDescription`, an
       explanation before the system prompt; mute closes the device; lock,
       sleep, device change and revocation end cleanly.
       verify: muted → no system mic indicator; nothing hangs.
+      progress: `NSMicrophoneUsageDescription` in `Info.plist` (English only); mute closes the source in the ear (`ear.rs` tests), from the window, the tray and the CLI flag (`voice mute`).
+      blocked: the explanation before the system prompt, the system mic indicator, lock/sleep/device change and revocation need the microphone engine (0.5) and the owner's machine; neither Tauri nor the app exposes a lock or sleep hook today.
 - [ ] **1.6 Nothing stays:** no audio on disk; the diagnostic switch ≤24 h.
       verify: a file-system watcher finds no audio file; with the switch exactly one, gone after expiry.
+      progress: no audio on disk: the ear's only write is its lease (`voice/tests/confinement.rs`, file snapshots before, during and after a run); the webview never touches audio (`csp.test.ts`).
+      blocked: the diagnostic switch contradicts AC1 ("No step … writes audio to disk"); it is not built until the owner says which holds.
 - [ ] **1.7 Models on first use** with size, checksum and delete; none in npm or Switch.
       verify: installer and `agent-switch` do not grow; an aborted download leaves no partial file.
+      progress: `NX:src/voice/models.ts`: https only with manual redirect checks, size cap, sha256, `.partial` then atomic rename, an aborted or wrong download leaves no file, delete one or all, path confinement (`tests/voice-models.test.ts`, 38 tests); `voice models list|rm` as the way out; store rows `voice-owner`, `voice-models`, `voice-mute`; the npm `files` list and Agent Switch carry no model.
+      blocked: the catalogue is empty until 0.5 names the model (D2); installer size is checked when 0.4 ships the ear.
 
 ## Phase 2 — Speak instead of type, and start sessions
 
 Needs road-to-one-session-behind-every-door Phase 3 for 2.6.
 
-- [ ] **2.1 One mic element** (D12) in the composer: hold and tap on one key; level; device choice.
+- [x] **2.1 One mic element** (D12) in the composer: hold and tap on one key; level; device choice.
       verify: same states and colours in every window; the a11y test is green;
       `i18n/lint.test.ts` is green with de and en keys.
+      done: `NX:gui/src/voice/mic.tsx` in the composer (`v3/composer.tsx`), hold and tap on one key (300 ms), level meter, a device picker shown only with more than one device (the device list comes with the engine); `MIC_TONES`/`MIC_STATES` shared by composer, tray and pet; axe-clean in all 8 states (`mic.test.tsx`, `composer-voice.test.tsx`); `i18n/{en,de}/voice.ts`, lint green with no pending entry.
 - [ ] **2.2 Design pass** of the element in all states on the v3 design page before building.
       verify: a screenshot per state at the step.
-- [ ] **2.3 Live text:** partials dimmed at the caret, final at the end; never send a partial.
+      blocked: a design pass is the owner's review of a screenshot per state on the v3 design page; the element exists (`gui/src/voice/mic.tsx`, tones in one table `MIC_TONES`) so the pass can change it, but the judgement is the owner's.
+- [x] **2.3 Live text:** partials dimmed at the caret, final at the end; never send a partial.
       verify: a typed–spoken–typed fixture gives one line in order.
+      done: `NX:gui/src/voice/merge.ts`: partials dimmed at the caret and never in the draft value, the final inserted at the caret; typed–spoken–typed gives one line in order (`merge.test.ts`, `composer-voice.test.tsx`).
 - [ ] **2.4 End of listening** per 0.7; hard stop at 60 s without a word or
       10 min; Esc discards and restores; a "Done" button.
       verify: corpus (b) under target.
-- [ ] **2.5 Insert by default**; auto-send ≥3 words (D4).
+      progress: `NX:gui/src/voice/listening.ts` (Esc discards and restores, Done sends `stop`) and the ear's end of listening (silence, 60 s without a word, 10 min) in `voice/src/endpoint.rs`.
+      blocked: "corpus (b) under target" needs 0.2 and 0.7.
+- [x] **2.5 Insert by default**; auto-send ≥3 words (D4).
       verify: one word is never sent alone.
+      done: `NX:gui/src/voice/autosend.ts`: insert by default; auto-send only when set, ≥3 words, with a visible countdown that "wait"/"warte" or any key stops; an automatic send is `seen:false`, a send by key or button `seen:true` and only through the window's own bridge; one word is never sent alone (`autosend.test.ts`, `composer-voice.test.tsx`).
 - [ ] **2.6 Voice to running sessions** through `send`/`answer` from the session core.
       verify: chat and hosted session both receive text with its origin; a hosted
       session with a draft refuses with the sentence from T4.
+      progress: `agent-nexus voice send <session> <text>` (`NX:src/voice/deliver.ts`): a chat through its inbox labelled `{mode:"voice",seen:false}`, a hosted session gets the text pasted through the input lease without Enter (the owner submits), refused with `continue`'s sentence on a draft or menu, refused from inside an agent session; "erlauben"/"allow" arrive as text and never answer an approval (`tests/voice-send.test.ts`).
+      blocked: a hosted terminal's keystrokes carry no origin, so half the verify needs a label channel into hosted sessions; the window does not yet call `voice send` for a session other than its open chat.
 - [ ] **2.7 Start a session by voice:** project name against known folders,
       agent/model against the allowed ones; announce folder, account and
       agent; then start with a first prompt through the session core's `start` (idempotency key).
       verify: two similar project names lead to a question; no start without
       the announcement; the receipt comes from the start, a failure is spoken as a failure.
+      progress: `agent-nexus voice start --project … [--agent …] --prompt …` then `--confirm <token>` (`NX:src/voice/start.ts`): known projects only, similar names give a question, the announcement names folder, account and agent, the token binds those values and the prompt hash for 2 min and is the headless idempotency key, a replay starts nothing, a failure returns `failed`; no mode, model or account flag (`tests/voice-start.test.ts`). The first turn is labelled `voice`, unseen.
+      blocked: speaking the announcement and the receipt needs the conversation controller wired into the app (Phase 3).
 - [ ] **2.8 Project vocabulary** as recognition hints; post-correction only on these names.
       verify: name WER falls against 0.5; sentences without names are unchanged.
+      progress: vocabulary post-correction onto the listed names only, other sentences byte-unchanged (`voice/src/text.rs`); `vocab` reaches the ear.
+      blocked: "name WER falls against 0.5" needs 0.5 and a real recognizer.
 - [ ] **2.9 Known ghosts** (capisco's hallucinated phrases on noise) per language.
       verify: noise fixtures give no word; a turn made only of ghost phrases counts as empty.
+      progress: ghost phrases per language (`voice/data/ghosts.{de,en}.txt`, an own list, not measured); a turn of only ghost phrases is an empty final (`text.rs`, `ear.rs`).
+      blocked: "noise fixtures give no word" needs a real recognizer (0.5); the file engine hears only its transcript.
 - [ ] **2.10 Comparison** with 0.3 on (a).
       verify: better on names, or equal and faster; otherwise pure dictation
       recommends the OS path, and 2.6/2.7 stay (the OS cannot start a session).
+      blocked: needs 0.3 and corpus (a) on the owner's machine.
 
 ## Phase 3 — Conversation: questions that are heard
 
 - [ ] **3.1 Speech side:** `voice say` with the OS voice; quiet hours as for
       notifications (`NX:src/quiet-hours.ts`); output rule D11.
       verify: silent in quiet hours; no code block and no secret hit spoken on a loudspeaker.
+      progress: the ear speaks through the OS voice (`say -f -`, no shell, sentence by sentence, `hush`); `NX:src/voice/speech-filter.ts` keeps quiet hours and drops code, paths, URLs and secret hits on a speaker (`tests/voice-speech-filter.test.ts`).
+      blocked: the filter is not yet between a session and the ear in the app.
 - [ ] **3.2 Conversation mode** (D8) as a visible state per session.
       verify: outside the mode no announcement opens the mic (all event kinds).
+      progress: rule built in the pure reducer `NX:src/voice/conversation.ts` (`tests/voice-conversation.test.ts`, `voice-conversation-real.test.ts` with the real grammar); not yet driven by session lines and the ear in the app.
 - [ ] **3.3 Announce questions** (`question.requested`, prose questions) with numbered options.
       verify: exactly one announcement; none once answered on screen.
+      progress: rule built in the pure reducer `NX:src/voice/conversation.ts` (`tests/voice-conversation.test.ts`, `voice-conversation-real.test.ts` with the real grammar); not yet driven by session lines and the ear in the app.
 - [ ] **3.4 Follow-up window** with self-echo comparison.
       verify: its own replayed announcement yields no answer.
+      progress: rule built in the pure reducer `NX:src/voice/conversation.ts` (`tests/voice-conversation.test.ts`, `voice-conversation-real.test.ts` with the real grammar); not yet driven by session lines and the ear in the app. Delayed self-opening ships off (OQ-V6).
 - [ ] **3.5 Answer bound to its question id**; a number, ordinal or wording selects an option in code.
       verify: "die zweite", "zwei" and the wording hit the same option; an answer
       to a settled question returns refused.
+      progress: rule built in the pure reducer `NX:src/voice/conversation.ts` (`tests/voice-conversation.test.ts`, `voice-conversation-real.test.ts` with the real grammar); not yet driven by session lines and the ear in the app.
 - [ ] **3.6 Two stops** (D6).
       verify: "stopp" ends output and the agent keeps running; "brich … ab" names the target and waits.
+      progress: rule built in the pure reducer `NX:src/voice/conversation.ts` (`tests/voice-conversation.test.ts`, `voice-conversation-real.test.ts` with the real grammar); not yet driven by session lines and the ear in the app.
 - [ ] **3.7 Approvals by voice** per OQ-V3.
       verify: "erlauben" without the held key changes nothing and says why.
+      blocked: OQ-V3 is the owner's; until then every approval by voice is refused in code (grammar `refused`, the conversation reducer never emits an answer for an approval, `voice send` has no answer path).
 - [ ] **3.8 Harness rule** (harness step 8.4) once accepted there.
       verify: corpus (c): no lost negation reaches class C without read-back.
+      progress: no voice turn reaches class C as the owner's words unless sent from the window's own bridge after it was on screen; the CLI and the inbox can only write `seen:false` (`tests/voice-send.test.ts`, `packages/agent-core` `act.test.mjs`).
+      blocked: the corpus (c) check needs 0.2.
 - [ ] **3.9 Progress:** a short announcement at the end of a turn; never "done" without its event.
       verify: a failed turn is announced as failed.
+      progress: rule built in the pure reducer `NX:src/voice/conversation.ts` (`tests/voice-conversation.test.ts`, `voice-conversation-real.test.ts` with the real grammar); not yet driven by session lines and the ear in the app.
 - [ ] **3.10 Voice hint to the agent** per OQ-V5.
       verify: the owner's text is unchanged; the hint is in the start log; no hint without "yes".
+      blocked: OQ-V5 came back split from the council (see 0.1); the owner decides.
 
 ## Phase 4 — Reach Nexus without finding a window
 
 - [ ] **4.1 Global key**, configurable with a collision check, not ⌘Space.
       verify: works from another app; takes no focus while only speaking.
-- [ ] **4.2 Target by code:** named session, else the last asker, else the open one; named before sending; never all.
+      blocked: needs the owner's machine to check collisions and focus from another app; Wayland is deferred.
+- [x] **4.2 Target by code:** named session, else the last asker, else the open one; named before sending; never all.
       verify: two similar names lead to a question.
-- [ ] **4.3 Grammar as data** with fixtures per language.
+      done: `NX:src/voice/target.ts` `pickTarget`: named, else the last asker, else the open one, never all; two similar names or a tie give a question (`tests/voice-target.test.ts`).
+- [x] **4.3 Grammar as data** with fixtures per language.
       verify: status questions call no model; a sentence outside the grammar becomes dictation.
-- [ ] **4.4 Tray and pet** show the same element.
+      done: `NX:src/voice/grammar-data.ts` (de and en as data) and `grammar.ts`; status intents carry `callsModel:false`; anything else is dictation unchanged; negations never parse as a command; approvals and mode/model/account changes are refused (`tests/voice-grammar.test.ts` with `tests/fixtures/voice-grammar/{de,en}.json`).
+- [x] **4.4 Tray and pet** show the same element.
       verify: a state change appears in both within 1 s.
+      done: `NX:gui/src/voice/status.tsx` in the tray (`V3TrayApp`) and the pet (`pet/voice.tsx`) from the same `voice://line`, and from `voice_state` when they open late; for each state both render identically on the same line; the tray can only mute, never unmute (`status.test.tsx`).
 - [ ] **4.5 CLI** `agent-nexus voice status|doctor|mute`.
       verify: `doctor` names device, permission, model and owner.
+      progress: `agent-nexus voice status|doctor|mute|models` (`NX:src/voice/control.ts`, `tests/voice-control.test.ts`); `doctor` names model and owner.
+      blocked: device and permission are known only to the app with a microphone engine; `doctor` says "checked by the app" until then.
 
 ## Phase 5 — "Hey Nexus" (opens only after 0.6 passes and OQ-V2 is answered)
 
@@ -320,6 +366,7 @@ Recommendation: 2. It keeps the invariant and still makes "start in ‹project�
 2. "Hey Nexus" only.
 3. No wake word; key and button only.
 Recommendation: 1.
+Council 2026-12-08: option 1, both seats (see 0.1); both phrases still pass 0.6 first, and wake stays off until enabled.
 
 **OQ-V3 — Positive approvals by voice.**
 1. Allow-once while a key is held, after the announcement.
