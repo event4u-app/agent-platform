@@ -272,6 +272,8 @@
     { "window": "main", "args": ["takeover", "abc-123", "--to", "work", "--provider", "claude", "--in-place", "--hosted", "claude/a/abc-123", "--prompt", "Something else"], "allowed": false },
     { "window": "main", "args": ["update", "2.13.0"], "allowed": true },
     { "window": "main", "args": ["update", "latest"], "allowed": false },
+    { "window": "tray", "args": ["browser", "list", "--json"], "allowed": true },
+    { "window": "tray", "args": ["browser", "open", "work", "--provider", "claude"], "allowed": false },
     { "window": "main", "args": ["browser", "open", "work", "https://claude.ai/settings/usage", "--usage", "--provider", "claude"], "allowed": true },
     { "window": "main", "args": ["browser", "open", "work", "file:///etc/passwd", "--provider", "claude"], "allowed": false },
     { "window": "main", "args": ["browser", "agent-seat", "show", "work", "--provider", "claude", "--json"], "allowed": true },

@@ -19,16 +19,20 @@ export interface DeliberationState {
   source: "session" | "global" | "default";
 }
 
-export const modeText = (m: DeliberationMode): { label: string; detail: string } => ({ label: t(`council.deliberation.mode.${m}`), detail: t(`council.deliberation.mode.${m}Detail`) });
+/** One mode's words, in the language shown now. */
+export const modeText = (m: DeliberationMode): { label: string; detail: string } => ({
+  label: t(`settings.agents.delib.${m}.label`),
+  detail: t(`settings.agents.delib.${m}.detail`),
+});
 
 /** Settings › Agents: the one setting every chat starts from. `error`: agent-config cannot answer (missing or too old). */
 export function DeliberationSettings({ state, error, lacking, onChange }: { state: DeliberationState | null; error?: string | null; lacking?: boolean; onChange: (mode: DeliberationMode) => void }) {
   return (
-    <Group title={t("council.deliberation.title")} detail={t("council.deliberation.groupDetail")}>
+    <Group title={t("settings.agents.delib.name")} detail={t("settings.agents.delib.groupDetail")}>
       <div className="rounded-[10px] border border-ac-line bg-ac-panel px-4">
-        <Row title={t("council.deliberation.rowTitle")} detail={lacking ? t("settings.agents.deliberationLacking") : error ? t("council.deliberation.unavailable", { error }) : state ? modeText(state.mode).detail : t("council.deliberation.reading")}>
+        <Row title={t("settings.agents.delib.rowTitle")} detail={lacking ? t("settings.agents.deliberationLacking") : error ? t("settings.agents.delib.notAvailable", { error }) : state ? modeText(state.mode).detail : t("settings.agents.delib.reading")}>
           <Segmented
-            label={t("council.deliberation.title")}
+            label={t("settings.agents.delib.name")}
             value={state?.mode ?? "off"}
             onChange={onChange}
             options={(["off", "offer", "auto"] as const).map((m) => ({ value: m, label: modeText(m).label, disabled: !state || !!error || !!lacking, why: lacking ? undefined : (error ?? undefined) }))}
@@ -46,6 +50,7 @@ export function DeliberationSettings({ state, error, lacking, onChange }: { stat
 export function DeliberationChip({ state, global, onChange }: { state: DeliberationState; global: DeliberationMode | null; onChange: (mode: DeliberationMode | "inherit") => void }) {
   const [open, setOpen] = useState(false);
   const own = state.source === "session";
+  const cur = modeText(state.mode);
   return (
     <span className="relative inline-flex shrink-0">
       <button
@@ -53,27 +58,27 @@ export function DeliberationChip({ state, global, onChange }: { state: Deliberat
         {...POPOVER_TRIGGER}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={t(own ? "council.deliberation.chipAriaOwn" : "council.deliberation.chipAria", { mode: modeText(state.mode).label })}
-        title={t(own ? "council.deliberation.chipTitleOwn" : "council.deliberation.chipTitleGlobal", { mode: modeText(state.mode).label, detail: modeText(state.mode).detail })}
+        aria-label={t(own ? "settings.agents.delib.chipAriaOwn" : "settings.agents.delib.chipAria", { mode: cur.label })}
+        title={t(own ? "settings.agents.delib.chipTitleOwn" : "settings.agents.delib.chipTitleGlobal", { mode: cur.label, detail: cur.detail })}
         onClick={() => setOpen((o) => !o)}
         className={cn("inline-flex h-5 items-center gap-1 rounded px-1.5 hover:bg-ac-raise hover:text-ac-text", own && "text-ac-soft", open && "bg-ac-raise text-ac-text")}
       >
         <Scale aria-hidden className="size-3.5" />
-        <span>{modeText(state.mode).label}</span>
+        <span>{cur.label}</span>
         {own && <span aria-hidden className="size-1 rounded-full bg-ac-brand" />}
         <ChevronDown aria-hidden className="size-3" />
       </button>
       {open && (
         <Anchored onClose={() => setOpen(false)} className="absolute bottom-full right-0 z-30 mb-1">
           <Menu
-            label={t("council.deliberation.menuLabel")}
+            label={t("settings.agents.delib.menuLabel")}
             autoFocus
             width={300}
             items={[
-              { section: t("council.deliberation.menuSection"), label: "" },
+              { section: t("settings.agents.delib.menuSection"), label: "" },
               ...(["off", "offer", "auto"] as const).map((m) => ({ id: m, label: modeText(m).label, hint: modeText(m).detail, checked: own && state.mode === m, onClick: () => (setOpen(false), onChange(m)) })),
               { divider: true, label: "" },
-              { id: "inherit", label: global ? t("council.deliberation.sameAsGlobalMode", { mode: modeText(global).label }) : t("council.deliberation.sameAsGlobal"), checked: !own, onClick: () => (setOpen(false), onChange("inherit")) },
+              { id: "inherit", label: global ? t("settings.agents.delib.sameAsGlobalMode", { mode: modeText(global).label }) : t("settings.agents.delib.sameAsGlobal"), checked: !own, onClick: () => (setOpen(false), onChange("inherit")) },
             ]}
           />
         </Anchored>
