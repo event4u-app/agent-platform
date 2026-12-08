@@ -9,7 +9,7 @@ import { createElement } from "react";
 import { t, tp } from "../../i18n/index.js";
 import { ProjectCliError, type ProjectDefaultChoice, type ProposalReceipt, type SwarmJson } from "../../ipc.js";
 import type { SwarmStart } from "../swarm.js";
-import { sessionArgs, ShipRefusedError, type ChangesOpArgs, type CleanupJson, type PrConfirmJson, type PrPlanJson, type ShipConfirmJson, type ShipNext, type ShipPlanJson, type ShipSetAnswerJson, type ShipSetPlanJson, type StartChoice, type SwitchRequestRow } from "../../ipc.js";
+import { compactArgs, sessionArgs, ShipRefusedError, type ChangesOpArgs, type CleanupJson, type PrConfirmJson, type PrPlanJson, type ShipConfirmJson, type ShipNext, type ShipPlanJson, type ShipSetAnswerJson, type ShipSetPlanJson, type StartChoice, type SwitchRequestRow } from "../../ipc.js";
 import { requestKind, requestsForMoves } from "../../vm/switch-requests.js";
 import type { Overlay, TerminalRun, Toast } from "../../vm/store.js";
 import type { ProviderId } from "../../transforms.js";
@@ -595,7 +595,7 @@ function sessionMenu(key: string, item: SessionMenuItem, deps: DispatchDeps): Pr
     case "Hand off…":
       return deps.open(sessionSheet(key, deps, "handoff"));
     case "Compact":
-      return deps.open({ kind: "terminal", run: { args: ["compact", key], title: "Compact" } });
+      return deps.open({ kind: "terminal", run: { args: compactArgs(key), title: "Compact" } });
     case "Detach":
       return;
     case "End…":
@@ -676,6 +676,9 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
     }
     case "session-menu":
       return sessionMenu(a.key, a.item, deps);
+    // A hosted terminal session's Compact, or Clear context once its dialog confirmed it (`compact <key> --clear --confirmed`).
+    case "context":
+      return deps.open({ kind: "terminal", run: { args: compactArgs(a.key, { clear: a.kind === "clear" }), title: t(a.kind === "clear" ? "clearctx.clear" : "clearctx.compact") } });
     case "end":
       return run(deps, "End", deps.ipc.hostEnd(a.key));
     case "batch": {

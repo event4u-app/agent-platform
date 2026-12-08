@@ -9,6 +9,7 @@
  */
 
 import type { OwnerCard, TurnInput } from "../approvals.js";
+import type { CarryMark } from "../vendor/agent-core/index.js";
 
 export interface DiffHunk {
   oldStart: number;
@@ -32,7 +33,9 @@ export interface Question {
   multiSelect?: boolean;
 }
 
-export type AsEvent =
+/** `part`: the conversation part an event came from — set by `timeline` on every event of a read across
+ *  clears (window roadmap R3), so a pin or an image names its source part; absent on a one-part read. */
+export type AsEvent = { part?: string } & (
   /** A user prompt starts a turn. `input`: how it arrived when the owner did not type it (8.4); absent: typed. */
   | { t: "turn"; id: string; at: string | null; input?: TurnInput }
   | { t: "message"; id: string; role: "user" | "assistant"; text: string; images: number }
@@ -65,7 +68,13 @@ export type AsEvent =
   /** A line the agent's program adds itself in the user role (a background task finished, the
    *  conversation was compacted): drawn as a small system row, never as a prompt. */
   | { t: "notice"; id: string; kind: "task" | "compacted"; text: string }
-  | { t: "unknown"; kind: string };
+  /** A conversation across clears (window roadmap C3), written by the timeline reader, never stored:
+   *  `cleared` stands between two parts (`carry`: what the clear carried, from its edge); `part-missing`
+   *  stands in place of a part whose transcript is gone. */
+  | { t: "notice"; id: string; kind: "cleared"; text: string; carry?: CarryMark }
+  | { t: "notice"; id: string; kind: "part-missing"; text: string }
+  | { t: "unknown"; kind: string }
+);
 
 export type AsEventType = AsEvent["t"];
 

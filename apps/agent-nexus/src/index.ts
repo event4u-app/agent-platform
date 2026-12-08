@@ -27,6 +27,7 @@ const mod = {
   appVisibility: () => import("./app-visibility.js"),
   apps: () => import("./apps.js"),
   bridge: () => import("./commands/bridge.js"),
+  carry: () => import("./commands/carry.js"),
   browser: () => import("./commands/browser.js"),
   changes: () => import("./commands/changes.js"),
   chat: () => import("./commands/chat.js"),
@@ -51,6 +52,7 @@ const mod = {
   needs: () => import("./commands/needs.js"),
   openIn: () => import("./commands/open-in.js"),
   otherProduct: () => import("./other-product.js"),
+  pins: () => import("./commands/pins.js"),
   pr: () => import("./commands/pr.js"),
   prCreate: () => import("./commands/pr-create.js"),
   privacy: () => import("./commands/privacy.js"),
@@ -292,6 +294,9 @@ async function main(): Promise<void> {
       const arg = hostedOnly || positional[0] === "adopt" ? await (await mod.sessionRef()).refToKey(positional[1], hostedOnly ? (c) => c.hosted === true : () => true, {}, { window: true }) : positional[1];
       return (await mod.host()).cmdHost(providerId, positional[0], arg, flags);
     }
+    case "carry": return (await mod.carry()).cmdCarry(await (await mod.sessionRef()).refToKey(positional[0]), flags);
+    case "pin": return (await mod.pins()).cmdPin(await (await mod.sessionRef()).refToKey(positional[0]), positional[1], flags);
+    case "pins": return (await mod.pins()).cmdPins(await (await mod.sessionRef()).refToKey(positional[0]), flags);
     case "alerts": return (await mod.sessions()).cmdAlerts(positional[0], flags);
     case "compact": return (await mod.sessions()).cmdCompact(providerId, positional[0]?.includes("/") ? await (await mod.sessionRef()).refToKey(positional[0], () => true, {}, { window: true }) : positional[0], flags);
     case "takeover": {
@@ -335,7 +340,7 @@ async function main(): Promise<void> {
     case "pace": return (await mod.link()).cmdPace(positional[0], !!flags.json);
     case "protection": return (await mod.usage()).cmdProtection(positional[0], positional.slice(1), flags);
     case "pool": case "pools": return (await mod.routing()).cmdPool(positional[0], positional.slice(1), flags);
-    case "swarm": case "swarms": return (await mod.swarm()).cmdSwarm(positional[0], positional[1], flags);
+    case "swarm": case "swarms": return (await mod.swarm()).cmdSwarm(positional[0], positional[1], flags, undefined, undefined, undefined, positional.slice(2));
     case "gui-settings": return (await mod.settings()).cmdGuiSettings(positional[0], positional.slice(1), flags);
     case "debug-log": return (await mod.debugLog()).cmdDebugLog(positional[0], positional.slice(1), flags);
     case "privacy": return (await mod.privacy()).cmdPrivacy(positional[0], flags);

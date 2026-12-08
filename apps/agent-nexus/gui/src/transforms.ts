@@ -80,6 +80,21 @@ export interface SessionContext {
   confidence: "high" | "low";
 }
 
+/** A conversation: the sessions a clear chained together (`conversationOf`, agent-core). Keys are `provider/account/sessionId`. */
+export interface Conversation {
+  root: string;
+  parts: string[];
+  tip: string;
+  clears: number;
+}
+
+/** What was carried over a clear; the CLI writes it on the edge. */
+export interface CarryMark {
+  kind: "handoff" | "note" | "none";
+  pins?: number;
+  automatic?: boolean;
+}
+
 /** One row from `agent-nexus sessions --json` (Claude sessions inventory). */
 export interface SessionRow {
   provider: ProviderId;
@@ -96,6 +111,9 @@ export interface SessionRow {
   recentlyActive?: boolean;
   summary?: string | null;
   context?: SessionContext | null;
+  /** The conversation this row stands for: the parts a /clear chained, oldest first, the tip the window runs.
+   *  Absent: the row is its own one-part conversation (src/older-cli.ts). */
+  conversation?: Conversation;
   /** "desktop-app" = run from Claude Desktop (`sessions` attributes it by account). */
   surface?: string;
   /** Waiting on a prompt (last hook event Notification, nothing written since). */

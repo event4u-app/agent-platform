@@ -456,6 +456,20 @@ export function bindSession(file: string, id: string, sessionId: string): boolea
   return bestEffort(file, "bind", (db) => db.run("UPDATE launches SET session_id = ? WHERE id = ? AND session_id IS NULL", sessionId, id).changes > 0) ?? false;
 }
 
+/**
+ * A clear from the window (road-to-a-window-that-keeps-its-conversation D3): the launch goes on in its
+ * successor session, so its record moves there. Only from the session it is bound to now: a record
+ * another bridge moved meanwhile is never taken over.
+ */
+export function moveLaunch(file: string, id: string, from: string, to: string): boolean {
+  return bestEffort(file, "move", (db) => db.run("UPDATE launches SET session_id = ? WHERE id = ? AND session_id = ?", to, id, from).changes > 0) ?? false;
+}
+
+/** Undo a `bindSession` whose hand-over did not finish: only while the record is still bound to that session. */
+export function unbindSession(file: string, id: string, sessionId: string): boolean {
+  return bestEffort(file, "unbind", (db) => db.run("UPDATE launches SET session_id = NULL WHERE id = ? AND session_id = ?", id, sessionId).changes > 0) ?? false;
+}
+
 export function recordResumeError(file: string, id: string, message: string, now = new Date()): boolean {
   // Free error text from the provider's CLI: it passes the store guard first.
   const text = cleanForStore("store", message.slice(-1000));

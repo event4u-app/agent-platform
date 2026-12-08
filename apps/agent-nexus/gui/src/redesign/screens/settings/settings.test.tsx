@@ -348,6 +348,19 @@ describe("General", () => {
   });
 });
 
+describe("Settings › General: clear context on its own", () => {
+  it("is off by default, one switch for every account, and the change is stored", () => {
+    localStorage.removeItem("agent-nexus-auto-clear-context");
+    mount("general");
+    const sw = screen.getByRole("switch", { name: "Clear context on its own when the cache is cold and context is high" });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(sw);
+    expect(localStorage.getItem("agent-nexus-auto-clear-context")).toBe("on");
+    fireEvent.click(screen.getByRole("switch", { name: "Clear context on its own when the cache is cold and context is high" }));
+    expect(localStorage.getItem("agent-nexus-auto-clear-context")).toBe("off");
+  });
+});
+
 describe("Sign-ins", () => {
   it("reads Keep accounts signed in from the CLI and writes a change back", async () => {
     mount("sign-ins");

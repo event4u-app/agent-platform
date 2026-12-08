@@ -1939,9 +1939,97 @@ export function takeoverArgs(sessionId: string, to: string, keepSource = false, 
 
 /** Args for `compact <profile>`, run in the embedded terminal (same pattern as
  *  takeover) — types `/compact` into the profile's managed tmux pane and prints
- *  a line. `/clear` is intentionally not exposed here (destructive). Pure. */
-export function compactArgs(profile: string): string[] {
-  return ["compact", profile];
+ *  a line. With `clear` it is the clear dialog's confirmed `/clear`. Pure. */
+export function compactArgs(profile: string, opts: { clear?: boolean } = {}): string[] {
+  // The clear dialog is the confirmation: `--confirmed` replaces the CLI's own `--force` question.
+  return opts.clear ? ["compact", profile, "--clear", "--confirmed"] : ["compact", profile];
+}
+
+// ---- clear context: carry-over and pins (road-to-a-window-that-keeps-its-conversation 3.3, 4.4) ----
+
+export type CarryKind = "handoff" | "note" | "none";
+
+/** One rung of the carry-over ladder, with why it is or is not available. The reason is the CLI's own English line. */
+export interface CarryStep {
+  kind: CarryKind;
+  available: boolean;
+  reason: string;
+  /** What the rung costs the person, when it costs anything ("one more turn"). */
+  cost?: string;
+  /** The CLI's machine code for the reason (`handoff.no-agent-config`, ...); the window words it, an unknown one shows `reason`. */
+  code?: string;
+}
+
+/** A pinned message: a reference into a transcript, counted in tokens; `fits` is false past the budget. */
+export interface CarryPin {
+  id: string;
+  key: string;
+  tokens: number;
+  fits?: boolean;
+  /** The transcript no longer has the message. */
+  missing?: boolean;
+  /** The first words of the message, for the dialog only (the CLI never stores them). */
+  label?: string;
+}
+
+/** `carry <key> --json`: what a clear would carry, and why. Read-only. */
+export interface CarryPlan {
+  ladder: CarryStep[];
+  chosen: CarryKind;
+  pins: CarryPin[];
+  budget: { tokens: number; used: number };
+}
+
+/** What the bridge is handed with `{cmd: "clear"}` (the CLI prepares it). */
+export interface BridgeCarry {
+  kind: CarryKind;
+  notePrompt?: string;
+  notePath?: string;
+  maxNoteBytes?: number;
+  firstPromptPrefix?: string;
+  pins?: number;
+  automatic?: boolean;
+}
+
+const CARRY_KINDS: readonly string[] = ["handoff", "note", "none"];
+
+/** Reads a `carry --json` answer; a missing or malformed part falls back to "carry nothing", never throws. Pure. */
+export function parseCarryPlan(raw: unknown): CarryPlan {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const ladder = (Array.isArray(o.ladder) ? o.ladder : []).flatMap((r): CarryStep[] => {
+    const x = r as Record<string, unknown> | null;
+    if (!x || typeof x.kind !== "string" || !CARRY_KINDS.includes(x.kind)) return [];
+    return [{ kind: x.kind as CarryKind, available: x.available === true, reason: typeof x.reason === "string" ? x.reason : "", ...(typeof x.cost === "string" ? { cost: x.cost } : {}), ...(typeof x.code === "string" ? { code: x.code } : {}) }];
+  });
+  const pins = (Array.isArray(o.pins) ? o.pins : []).flatMap((r): CarryPin[] => {
+    const x = r as Record<string, unknown> | null;
+    if (!x || typeof x.id !== "string" || typeof x.key !== "string") return [];
+    return [{ id: x.id, key: x.key, tokens: typeof x.tokens === "number" ? x.tokens : 0, ...(typeof x.fits === "boolean" ? { fits: x.fits } : {}), ...(x.missing === true ? { missing: true } : {}), ...(typeof x.label === "string" && x.label ? { label: x.label } : {}) }];
+  });
+  const b = (o.budget && typeof o.budget === "object" ? o.budget : {}) as Record<string, unknown>;
+  const chosen = typeof o.chosen === "string" && CARRY_KINDS.includes(o.chosen) ? (o.chosen as CarryKind) : "none";
+  return { ladder, chosen, pins, budget: { tokens: typeof b.tokens === "number" ? b.tokens : 0, used: typeof b.used === "number" ? b.used : 0 } };
+}
+
+/** `carry <key> --json`. */
+export async function carryPlan(key: string): Promise<CarryPlan> {
+  return parseCarryPlan(JSON.parse(await runCli(["carry", key, "--json"])));
+}
+
+/** `carry <key> --prepare --kind <kind> --json`: does the side effects the kind needs and returns what the bridge is handed. */
+export async function carryPrepare(key: string, kind: CarryKind): Promise<BridgeCarry> {
+  const o = JSON.parse(await runCli(["carry", key, "--prepare", "--kind", kind, "--json"])) as Partial<BridgeCarry> | null;
+  return { ...(o ?? {}), kind: o && typeof o.kind === "string" && CARRY_KINDS.includes(o.kind) ? o.kind : kind };
+}
+
+/** `pin <key> <messageId> [--off]`: a reference to the message, never its text. */
+export async function pinMessage(key: string, messageId: string, on: boolean): Promise<void> {
+  await runCli(["pin", key, messageId, ...(on ? [] : ["--off"]), "--json"]);
+}
+
+/** `pins <key> --json`: the conversation's pins. */
+export async function listPins(key: string): Promise<CarryPin[]> {
+  return parseCarryPlan({ pins: (JSON.parse(await runCli(["pins", key, "--json"])) as { pins?: unknown }).pins }).pins;
 }
 
 export async function getNotifyConfig(): Promise<NotifyConfig> {
@@ -2620,14 +2708,37 @@ export interface SwarmJson {
   evaluations: { mode: SwarmMode; note?: string; at: string; key?: string; missing?: number[]; error?: string }[];
   /** Set by `swarm end --yes`. */
   endedAt?: string;
+  /** The member the owner took (`swarm take`; 1-based). Absent when the CLI predates it (older-cli.ts). */
+  taken?: SwarmTakenJson | null;
+  /** The comparison mode picked at the start (`swarm start --compare`); the card opens on it. Absent: none was picked, or the CLI predates it. */
+  compare?: SwarmMode;
   /** Where the bundle is (`swarm bundle`), when one was written. */
   bundle?: { dir: string; at: string };
 }
 
+/** `swarm take`'s record: the 1-based member and when. */
+export interface SwarmTakenJson {
+  member: number;
+  at: string;
+}
+
+/** How each comparison mode stands for the profile that would run it, and why one is not offered. Absent when the CLI predates it (older-cli.ts). */
+export type SwarmModeStates = Partial<Record<SwarmMode, "enforced" | "advisory" | "unavailable">>;
+
+/** Why a mode is unavailable, as data (src/swarm-modes.ts `ModeMissing`): the window words it; `account` and `file` are shown as they are. */
+export type SwarmModeMissing = { code: "no-account"; tool: "claude" | "codex" } | { code: "missing-file" | "not-findable"; tool: "claude" | "codex"; account: string; file: string };
+
+/** What ending a swarm would do, as data (`swarm end` / `swarm take` `steps`): session keys, tree paths, the bundle's path. */
+export interface SwarmEndSteps {
+  end: string[];
+  remove: string[];
+  bundle: string | null;
+}
+
 /** `swarm list --json`: every remembered swarm, newest first, and whether this computer can host one. */
-export async function listSwarms(): Promise<{ hostable: boolean; swarms: SwarmJson[] }> {
-  const o = JSON.parse(await runCli(["swarm", "list", "--json"])) as Partial<{ hostable: boolean; swarms: SwarmJson[] }>;
-  return { hostable: o.hostable !== false, swarms: Array.isArray(o.swarms) ? o.swarms : [] };
+export async function listSwarms(): Promise<{ hostable: boolean; modes?: SwarmModeStates; modeReasons?: Partial<Record<SwarmMode, string>>; modeMissing?: Partial<Record<SwarmMode, SwarmModeMissing>>; swarms: SwarmJson[] }> {
+  const o = JSON.parse(await runCli(["swarm", "list", "--json"])) as Partial<{ hostable: boolean; modes: SwarmModeStates; modeReasons: Partial<Record<SwarmMode, string>>; modeMissing: Partial<Record<SwarmMode, SwarmModeMissing>>; swarms: SwarmJson[] }>;
+  return { hostable: o.hostable !== false, ...(o.modes ? { modes: o.modes } : {}), ...(o.modeReasons ? { modeReasons: o.modeReasons } : {}), ...(o.modeMissing ? { modeMissing: o.modeMissing } : {}), swarms: Array.isArray(o.swarms) ? o.swarms : [] };
 }
 
 /** A member as `--members` takes it: `tool[:model][@effort]`. Pure. */
@@ -2635,15 +2746,13 @@ export function swarmMemberArg(m: { tool: "claude" | "codex"; model: string; eff
   return `${m.tool}${m.model ? `:${m.model}` : ""}${m.effort ? `@${m.effort}` : ""}`;
 }
 
-/** `swarm start …`: every member started hosted with the prompt; resolves to the swarm as stored. */
-/** A flag only when the choice differs from the repository default; an inherited default sends nothing (ADR-012). */
-export function treeFlag(worktree: boolean, treeDefault = false): string[] {
-  if (worktree === treeDefault) return [];
-  return worktree ? ["--worktree"] : ["--no-worktree"];
-}
-
-export async function startSwarm(o: { folder: string; prompt: string; worktree: boolean; treeDefault?: boolean; members: { tool: "claude" | "codex"; model: string; effort: string }[] }): Promise<SwarmJson> {
-  return JSON.parse(await runCli(["swarm", "start", "--cwd", o.folder, "--members", o.members.map(swarmMemberArg).join(","), "--prompt", o.prompt, ...treeFlag(o.worktree, o.treeDefault), "--json"]));
+/**
+ * `swarm start …`: every member started hosted with the prompt; resolves to the swarm as stored.
+ * Unlike a single start it always says where the members work (swarm review 2): with neither flag a
+ * folder that is a tree already keeps every member in it (`in-tree`), so several would share one checkout.
+ */
+export async function startSwarm(o: { folder: string; prompt: string; worktree: boolean; compare?: SwarmMode; members: { tool: "claude" | "codex"; model: string; effort: string }[] }): Promise<SwarmJson> {
+  return JSON.parse(await runCli(["swarm", "start", "--cwd", o.folder, "--members", o.members.map(swarmMemberArg).join(","), "--prompt", o.prompt, o.worktree ? "--worktree" : "--no-worktree", ...(o.compare ? ["--compare", o.compare] : []), "--json"]));
 }
 
 /** `swarm evaluate <id> --mode M [--message TEXT] [--partial]`: a new session compares the members' bundled results under labels; resolves to its key. Refused (an error) while a member is not done, unless `partial`. */
@@ -2686,6 +2795,12 @@ export interface SwarmStatusJson {
   /** A comparison may start when `ready`; `waiting` names the members (1-based) that are not done or gone. */
   gate: { ready: boolean; waiting: { n: number; state: SwarmLiveState }[] };
   modes: Record<SwarmMode, "enforced" | "advisory" | "unavailable">;
+  /** Why a mode is `unavailable`, in the CLI's English; absent when the CLI predates it (older-cli.ts). */
+  modeReasons?: Partial<Record<SwarmMode, string>>;
+  /** The same as data, worded by the window; absent when the CLI predates it (older-cli.ts): the English is shown. */
+  modeMissing?: Partial<Record<SwarmMode, SwarmModeMissing>>;
+  /** The member the owner took, or null; absent when the CLI predates it (older-cli.ts) (no Take button then). */
+  taken?: SwarmTakenJson | null;
   bundle: { dir: string; at: string } | null;
 }
 
@@ -2716,11 +2831,45 @@ export interface SwarmEndJson {
   removed: string[];
   kept: { path: string; reason: string }[];
   plan: string[];
+  /** Without `--yes`: the plan as data. Absent when the CLI predates it (older-cli.ts): `plan` is shown as it is. */
+  steps?: SwarmEndSteps;
   bundleRemoved?: boolean;
 }
 
-export async function endSwarm(id: string, yes: boolean): Promise<SwarmEndJson> {
-  return JSON.parse(await runCli(["swarm", "end", id, ...(yes ? ["--yes"] : []), "--json"]));
+/**
+ * `swarm end <id> [--yes] [--keep N]`. `keep` is the member the window shows as taken (1-based): the CLI
+ * refuses, ending nothing, when that is no longer the stored taken member (taken again elsewhere).
+ */
+export async function endSwarm(id: string, yes: boolean, keep?: number): Promise<SwarmEndJson> {
+  return JSON.parse(await runCli(["swarm", "end", id, ...(yes ? ["--yes"] : []), ...(keep ? ["--keep", String(keep)] : []), "--json"]));
+}
+
+/** `swarm take <id> <n> --json`: records member `n` (1-based) as the one taken; `rest` (and `steps`, as data) is what ending the others would do. Does nothing else. */
+export async function takeSwarm(id: string, n: number): Promise<{ id: string; taken: SwarmTakenJson; rest: string[]; steps?: SwarmEndSteps }> {
+  const o = JSON.parse(await runCli(["swarm", "take", id, String(n), "--json"])) as { id: string; taken: SwarmTakenJson; rest?: string[]; steps?: SwarmEndSteps };
+  return { ...o, rest: Array.isArray(o.rest) ? o.rest : [] };
+}
+
+/** A saved line-up (`swarm-lineups.json`): agents and the comparison mode, never a message, account or folder. */
+export interface SwarmLineupJson {
+  name: string;
+  shape: "compete";
+  members: { tool: "claude" | "codex"; model: string; effort: string }[];
+  mode: SwarmMode;
+}
+
+export async function listLineups(): Promise<SwarmLineupJson[]> {
+  const o = JSON.parse(await runCli(["swarm", "lineup", "list", "--json"])) as { lineups?: SwarmLineupJson[] };
+  return Array.isArray(o.lineups) ? o.lineups : [];
+}
+
+/** `swarm lineup save`: the same name replaces. Takes the agents and the mode only. */
+export async function saveLineup(o: { name: string; members: { tool: "claude" | "codex"; model: string; effort: string }[]; mode: SwarmMode }): Promise<void> {
+  await runCli(["swarm", "lineup", "save", "--name", o.name, "--members", o.members.map(swarmMemberArg).join(","), "--mode", o.mode, "--json"]);
+}
+
+export async function removeLineup(name: string): Promise<void> {
+  await runCli(["swarm", "lineup", "remove", name]);
 }
 
 /** `swarm remove <id>`: off the list; its sessions and worktrees stay. */

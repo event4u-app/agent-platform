@@ -34,6 +34,20 @@ describe("sessionMarkdown (3.1)", () => {
     expect(md).toContain("_Conversation compacted here_");
   });
 
+  it("a clear and a missing part are copied as plain lines, so the copy covers the whole chain (2.4)", () => {
+    const rows = fold([
+      { t: "notice", id: "m", kind: "part-missing", text: "" },
+      { t: "message", id: "u1", role: "user", text: "old", images: 0 },
+      { t: "notice", id: "c", kind: "cleared", text: "", carry: { kind: "note", pins: 1 } },
+      { t: "message", id: "u2", role: "user", text: "new", images: 0 },
+    ] as AsEvent[]).rows;
+    const md = sessionMarkdown(rows);
+    expect(md).toContain("_An earlier part is no longer on disk_");
+    expect(md).toContain("_Context cleared here — the agent does not have what is above. Carried over: note · 1 pinned message_");
+    expect(md.indexOf("old")).toBeLessThan(md.indexOf("Context cleared here"));
+    expect(md.indexOf("Context cleared here")).toBeLessThan(md.indexOf("new"));
+  });
+
   it("a fence inside a diff cannot close the export's fence", () => {
     const rows: ChatRow[] = [{ k: "tool", id: "t", name: "Edit", summary: "README.md", state: "ok", result: null, diffs: [{ path: "README.md", added: 1, removed: 0, hunks: [{ oldStart: 1, newStart: 1, lines: ["+```ts", "+x", "+```"] }] }] }];
     const md = sessionMarkdown(rows);

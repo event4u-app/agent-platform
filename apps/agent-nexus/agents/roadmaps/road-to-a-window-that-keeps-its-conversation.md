@@ -96,89 +96,116 @@ one control at the context chip.
       second `system/init` arrives with a new id, whether `SessionStart(clear)`
       reaches the hook with `CLAUDE_PID`, and the lowest Claude Code version.
       verify: a fixture under `NX:tests/fixtures/timeline`.
+      blocked: needs a real Claude session (paid run).
 - [ ] **0.2** Codex app-server: `thread/start` beside an idle thread; whether
       `thread/compact/start` is in the pinned schema. ACP: `session/new` on an
       open connection. verify: one fixture each.
+      blocked: needs a real Codex app-server and an ACP agent session.
 - [ ] **0.3** agent-config end to end in a Nexus chat: `agent-config handoff
       --session <id>`, then a clear; the next turn sees the pointer; two chats in
       one checkout keep apart (its peer gate).
+      blocked: needs a real Nexus chat with agent-config installed.
 - [ ] **0.4** Five real sessions above 60 % context, each three ways: compact,
       clear with the agent-config handoff, clear with an agent-written note;
       record next-turn input tokens, cache state, files read again. The result
       decides Phase 5.
+      blocked: needs five real sessions above 60 % context (paid runs).
 
 ## Phase 1 — The window keeps its conversation
 
-- [ ] **1.1** `conversationOf(key)` and `tipOf(root)` over the lineage projection;
+- [x] **1.1** `conversationOf(key)` and `tipOf(root)` over the lineage projection;
       `sessions --json` carries `conversation`; `resolveSession` takes any part's
       key and returns the tip. verify: property test, no cycles, a chain of four.
-- [ ] **1.2** A tab opened on any part shows the tip; persisted tab ids are stored
+      done (2026-12-08): packages/agent-core `conversationOf`/`tipOf`/`conversationIndex` (vendored), `src/conversation-edges.ts`; `sessions --json` carries `conversation`; `resolveSession` and refs go to the tip. Tests: `packages/agent-core/test/conversation.test.mjs` (chain of four, loops, 300 seeded forests), `tests/conversation-edges.test.ts`. Edges survive ring rotation (kept in the ring's `.pin` generation): "review #4 …".
+- [x] **1.2** A tab opened on any part shows the tip; persisted tab ids are stored
       by root and migrate on load. verify: tab tests for open, duplicate, pin, reopen.
-- [ ] **1.3** Library reads and writes go to the root (D5); a kept conversation
+      done (2026-12-08): tabs stored by the conversation root (`migrateTabs`), a successor announce repoints the tab (`repointTab`), every bar/title lookup resolves a part through its root row (`conversationKey`). Tests: `gui/src/v3/tabs.test.ts`, `layout.test.ts`, `tabs-window.test.tsx` ("a clear moves the chat to its successor (AC1)").
+- [x] **1.3** Library reads and writes go to the root (D5); a kept conversation
       is copied to the vault with every part (F9). verify: rename, clear, name stays.
-- [ ] **1.4** A `cleared` successor is never a list row of its own, also in "All
+      done (2026-12-08): every library read/write at the root, old part entries found by fallback and moved on the next write; vault copies and restores every part; vault clear uses the resolver. Tests: `tests/library-conversation.test.ts` ("rename, clear, name stays", vault all parts, "review #14 …").
+- [x] **1.4** A `cleared` successor is never a list row of its own, also in "All
       sessions"; the row's state is the tip's. verify: list snapshot.
-- [ ] **1.5** The bridge announces every `init`; a new id after a clear is a
+      done (2026-12-08): a cleared successor is no row; the root row shows the tip's state. Test: `tests/conversation-edges.test.ts` (list snapshot), `tests/cli-e2e.test.ts`.
+- [x] **1.5** The bridge announces every `init`; a new id after a clear is a
       successor; lease, queue and launch record move in the order of D3; both
       once-only guards (F2) go. verify: bridge tests with a two-init fixture.
-- [ ] **1.6** `cleared` becomes a kind the bridge may record for a successor it
+      done (2026-12-08): the bridge reads every `init`: a seen id is a no-op, a new id is a successor committed only when confirmed by its own `init`; lease → launch → edge → release in that order, each undone on failure (`SessionPlace`); both once-only guards are gone. Tests: `tests/bridge-clear.test.ts`, `tests/bridge-clear-confirm.test.ts` (#2, #3, #6, #7).
+- [x] **1.6** `cleared` becomes a kind the bridge may record for a successor it
       started (Codex, ACP after 0.2); `NX:docs/lineage-contract.md` gets the row.
-- [ ] **1.7** A clear keeps the working tree (tree roadmap W6 / 2.3 lists clear
+      done (2026-12-08): `cleared` is a kind the bridge records for a successor it started (`BRIDGE_LINEAGE_KINDS`, source "bridge", with `carry`); the store keeps it; row in `docs/lineage-contract.md`. Tests: `tests/bridge-clear.test.ts` (1.6), `tests/conversation-store.test.ts`. Codex/ACP clears wait for 0.2.
+- [x] **1.7** A clear keeps the working tree (tree roadmap W6 / 2.3 lists clear
       as a continuation).
+      done (2026-12-08): the respawned successor starts in the old session's working folder (last hook cwd). Test: `tests/bridge-clear.test.ts` ("3.1/1.7 respawn in the folder …").
 
 ## Phase 2 — One history
 
-- [ ] **2.1** `timeline <key>` reads the chain oldest part first, a notice
+- [x] **2.1** `timeline <key>` reads the chain oldest part first, a notice
       `kind: "cleared"` between parts; `--before` pages across it. No stored text.
-- [ ] **2.2** The divider: "Context cleared here — the agent does not have what is
+      done (2026-12-08): `timeline <any part>` reads the chain oldest first with a `cleared` notice (carry from the edge) between parts, `--before` pages across them, every event names its `part`. Tests: `tests/timeline-chain.test.ts`.
+- [x] **2.2** The divider: "Context cleared here — the agent does not have what is
       above" plus what was carried (handoff, note, nothing; pins named).
-- [ ] **2.3** A part whose transcript is gone draws "an earlier part is no longer
+      done (2026-12-08): the divider in the chat (live on the successor announce and from the timeline, one id `cleared:<key>`). Tests: `gui/src/v3/chat.test.tsx`, `adapter/useBridge.test.tsx`.
+- [x] **2.3** A part whose transcript is gone draws "an earlier part is no longer
       on disk", never a silent shorter history (F9).
-- [ ] **2.4** Session info shows "Context cleared: n times" beside "Compacted";
+      done (2026-12-08): `part-missing` notice from the CLI (vault copy used when there is one) and drawn in the chat. Tests: `tests/timeline-chain.test.ts`, `gui/src/v3/chat.test.tsx`.
+- [x] **2.4** Session info shows "Context cleared: n times" beside "Compacted";
       copy and in-chat search cover the chain. All strings via `t()`, en and de.
+      done (2026-12-08): session info "Context cleared: n times"; export copies both notices; strings in `i18n/{en,de}/conversation.ts`. Tests: `gui/src/v3/live.test.tsx`, `chat-export.test.tsx`. No in-chat search code exists; the divider is DOM text.
 
 ## Phase 3 — Clear and compact from the window
 
 - [ ] **3.1** Bridge commands `clear` and `compact` (Claude: the provider's command
       or a respawn with a minted id, decided by 0.1; Codex: `thread/start`, and
       `thread/compact/start` if 0.2 finds it).
-- [ ] **3.2** `/clear` and `/compact` typed in the composer run 3.1, never sent as
+      Claude part done (2026-12-08) on fixtures: `clear` via the respawn path with a minted id, `compact` sends `/compact`; tests `tests/bridge-clear.test.ts`, `tests/bridge-clear-confirm.test.ts`.
+      blocked: the Codex/ACP parts (`thread/start`, `thread/compact/start`, `session/new`) need probe 0.2; whether `/compact` runs over stream-json and the Claude version floor need probe 0.1.
+- [x] **3.2** `/clear` and `/compact` typed in the composer run 3.1, never sent as
       text. Refused with one sentence each: turn running, approval or question
       open, messages queued, subagents running, input held elsewhere. A clear is
       never queued.
-- [ ] **3.3** The context chip (D6): share, tokens, cache line; "Compact" and
+      done (2026-12-08): `/clear` and `/compact` typed in the composer run the action, refused with one sentence per reason, never queued. Tests: `gui/src/v3/composer.test.tsx`, `clear-wiring.test.tsx`, `clear-context.test.ts`.
+- [x] **3.3** The context chip (D6): share, tokens, cache line; "Compact" and
       "Clear context…". The dialog names what stays (window, history, name, tree,
       pins), what goes (the agent's memory of the chat), what is carried (D7)
       and the cold-cache line (F12).
-- [ ] **3.4** The hint strip offers both actions where its text names both (F4).
-- [ ] **3.5** Hosted terminal sessions get the same two actions through
+      done (2026-12-08): context chip with Compact / Clear context…, dialog with stays/goes/carried, ladder by code, pins and budget, cold-cache line. Tests: `gui/src/v3/clear-dialog.test.tsx`. Claude chats only (D9).
+- [x] **3.4** The hint strip offers both actions where its text names both (F4).
+      done (2026-12-08): the hint strip offers Clear and Compact where its text names both. Tests: `gui/src/v3/hints.test.ts`, `hint-strip.test.tsx`.
+- [x] **3.5** Hosted terminal sessions get the same two actions through
       `compact <key> [--clear]`; the dialog's answer replaces `--force`; a session
       in the user's own terminal stays read-only.
+      done (2026-12-08): `compact <key> --clear --confirmed` (the dialog's answer), found through any part of the conversation; a session in the user's own terminal stays read-only. Tests: `tests/cli-e2e.test.ts` ("`compact --clear` clears the context only when confirmed"), `tests/hosted-conversation.test.ts`.
 
 ## Phase 4 — What is carried
 
-- [ ] **4.1** The ladder of D7 as one function with a reason per step, shown in the
+- [x] **4.1** The ladder of D7 as one function with a reason per step, shown in the
       dialog.
-- [ ] **4.2** agent-config path: run its generator for the tip before the clear;
+      done (2026-12-08): `carryPlan` ladder with a reason and a code per step; `carry <key> --json`. Tests: `tests/carry.test.ts`.
+- [x] **4.2** agent-config path: run its generator for the tip before the clear;
       its own hook injects. Nexus reads nothing.
-- [ ] **4.3** Note path: one turn asking for a note with fixed sections (goal,
+      done (2026-12-08): `carry --prepare --kind handoff` runs agent-config's generator for the tip (safe Windows spawn), reads nothing back. Tests: `tests/carry.test.ts`, `tests/carry-command.test.ts`.
+- [x] **4.3** Note path: one turn asking for a note with fixed sections (goal,
       the user's constraints verbatim, done, in progress, blocked, decisions,
       files, pins, what must not be lost), written to the 0600 handoff folder and
       referenced by path in the first prompt; on a later clear the agent updates
       the note it was given; a note larger than a fixed share of the replaced
       context is not used.
-- [ ] **4.4** Pins (D10): pin and unpin from a message's menu; budget shown; over
+      done (2026-12-08): note path: fixed-section prompt, 0600 file in the 0700 handoff folder (links refused), update on a later clear, size limit; the bridge carries it only when the turn succeeded and the file changed. Tests: `tests/carry.test.ts`, `tests/bridge-clear-confirm.test.ts` (#5).
+- [x] **4.4** Pins (D10): pin and unpin from a message's menu; budget shown; over
       budget the dialog says which pins do not fit, never drops one silently.
+      done (2026-12-08): `pin`/`pins` (root + part key, no text), budget with `fits`/`missing`, pin control on messages, the dialog names the pins that do not fit. Tests: `tests/pins.test.ts`, `gui/src/v3/clear-dialog.test.tsx`, `clear-wiring.test.tsx`.
 
 ## Phase 5 — On return, and on its own (gated by 0.4; owner K2 = offer + global opt-in)
 
 - [ ] **5.1** Cold cache and context above the hint threshold: the send button
       offers "Clear context and send" or "Compact and send", with "keep
       everything this time".
-- [ ] **5.2** One **global** setting (not per account; owner, K2): do 5.1 without
+      blocked: gated on probe 0.4 (its result decides Phase 5).
+- [x] **5.2** One **global** setting (not per account; owner, K2): do 5.1 without
       asking. Default off; never mid-turn, never with something open (3.2); the
       divider says it was automatic. verify: settings test; a fixture session
       above the threshold with a cold cache is cleared only with the setting on.
+      done (2026-12-08): one global setting (default off) and `autoClearDue`; re-checked right before the clear. Tests: `gui/src/v3/auto-clear.test.tsx`, `settings-store.test.ts`, `settings.test.tsx`.
 
 ## Acceptance criteria
 

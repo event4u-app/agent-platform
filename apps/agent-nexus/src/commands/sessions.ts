@@ -32,6 +32,7 @@ import {
   trashedSessionExists,
 } from "../sessions.js";
 import { turnInFlight } from "../telemetry.js";
+import { KEY_RE } from "../debug-log.js";
 import { readPreview, type SessionPreview } from "../session-preview.js";
 import {
   installHooks,
@@ -59,6 +60,8 @@ import { githubRepo, prCacheFile, prsForHead, readPrCache } from "../pr-facts.js
 import { Store, storeFile } from "../store/store.js";
 import { launchFields } from "./launches.js";
 import { libraryFacts } from "./library.js";
+import { clearedEdges, foldConversations, readClearedEdges } from "../conversation-edges.js";
+import { conversationIndex, type ClearedEdge } from "../vendor/agent-core/index.js";
 import { takeInHook } from "../hook-intake.js";
 import { codexHomeTrust, codexHooksNeedMigration, installCodexHooks, readCodexHooks, uninstallCodexHooks, type CodexTrust } from "../codex-hooks.js";
 import { readTelemetryConfig, writeTelemetryConfig } from "../notify.js";
@@ -368,7 +371,19 @@ const TEMP_ROOTS = [...new Set([os.tmpdir(), "/tmp", "/private/tmp", "/var/folde
 const IDLE_GUARD_MS: Record<string, number> = { claude: 15_000, codex: 5_000 };
 
 /**
- * `agent-nexus compact <profile> [--clear] [--dry-run] [--force] [--provider P]`
+ * Why a `compact --clear` does not go ahead, or null. A clear is confirmed by
+ * the app's dialog (`--confirmed`, road-to-a-window-that-keeps-its-conversation
+ * 3.5) or by a CLI user's `--force`; only `--force` also overrides the idle
+ * guard, so a confirmed clear never lands in a running turn. The words are
+ * "Clear context": the window and its conversation stay. Pure.
+ */
+export function clearRefusal(flags: Record<string, string | boolean>): string | null {
+  if (!flags.clear || flags.confirmed || flags.force) return null;
+  return "Clear context: the agent starts again without what it has seen in this chat; the window keeps the conversation and its history stays on disk. Re-run with --confirmed (or --force) to clear it, or use /compact to keep a summary instead.";
+}
+
+/**
+ * `agent-nexus compact <profile> [--clear [--confirmed]] [--dry-run] [--force] [--provider P]`
  * — type `/compact` (or `/clear`, gated) into the profile's agent-switch-MANAGED
  * tmux pane. MANAGED panes only (registry check); never a user's own terminal.
  * Refuses while a turn is in flight (idle guard) unless --force. Own-session.
@@ -393,10 +408,9 @@ export function cmdCompact(providerId: ProviderId, name?: string, flags: Record<
     );
   }
 
-  // 2. /clear is destructive — gate behind --force (no interactive confirm in a one-shot CLI).
-  if (clear && !force) {
-    die("/clear discards the whole conversation. Re-run with --force if you really mean it (or use /compact to summarize instead).");
-  }
+  // 2. Clear context only when confirmed (no interactive confirm in a one-shot CLI).
+  const refused = clearRefusal(flags);
+  if (refused) die(refused);
 
   // 3. idle guard — never type into a running turn.
   const cfg = configDir(providerId, profile);
@@ -425,20 +439,39 @@ export function cmdCompact(providerId: ProviderId, name?: string, flags: Record<
 }
 
 /**
+ * What `compact <key>` types into: the conversation's tip (`key`, whose transcript the idle guard
+ * reads) and the hosted window, registered under whichever part it started as (`window`, null when
+ * none of the parts is hosted). The key is checked before it names any file: a Claude or Codex key
+ * whose account holds no path parts. Pure apart from the two readers it is handed.
+ */
+export function compactTarget(asked: string, readEdges: (provider: string, account: string) => ClearedEdge[], windowOf: (key: string) => string | null): { key: string; window: string | null } | { error: string } {
+  const [provider, account] = asked.split("/");
+  if ((provider !== "claude" && provider !== "codex") || !KEY_RE.test(asked) || asked.endsWith("/new") || account === "." || account === "..") return { error: `not a hosted session key: ${asked}` };
+  const conv = conversationIndex(readEdges(provider, account))(asked);
+  const window = [conv.tip, ...[...conv.parts].reverse()].find((k) => windowOf(k) !== null) ?? null;
+  return { key: conv.tip, window };
+}
+
+/**
  * `compact <provider/account/session>` on a v3 hosted session: the same gates as
  * above, and the text goes in through the input lease — so it is refused while
  * the app (or anyone else) is typing into that session.
  */
-function compactHosted(key: string, flags: Record<string, string | boolean>): void {
-  const [providerId, account, sessionId] = key.split("/");
-  if ((providerId !== "claude" && providerId !== "codex") || !account || !sessionId) die(`not a hosted session key: ${key}`);
+function compactHosted(asked: string, flags: Record<string, string | boolean>): void {
   const clear = !!flags.clear;
   const force = !!flags.force;
   const literal = clear ? "/clear" : "/compact";
   if (!TmuxHost.available()) die("hosted sessions need tmux");
   const host = new TmuxHost(ROOT);
-  if (!host.windowOf(key)) die(`no hosted session ${key}. List them with: agent-nexus host list`);
-  if (clear && !force) die("/clear discards the whole conversation. Re-run with --force if you really mean it (or use /compact to summarize instead).");
+  // Any part of a conversation names the session that runs now (its tip) and the window it runs in.
+  const found = compactTarget(asked, (p, a) => readClearedEdges(p, [a]), (k) => host.windowOf(k));
+  if ("error" in found) die(found.error);
+  const key = found.key;
+  const [providerId, account, sessionId] = key.split("/") as [ProviderId, string, string];
+  // A session in the user's own terminal stays read-only: Nexus types only into windows it hosts.
+  if (!found.window) die(`no hosted session ${key}: a session in your own terminal stays read-only here; run ${literal} in it yourself. List hosted ones with: agent-nexus host list`);
+  const refused = clearRefusal(flags);
+  if (refused) die(refused);
   const cfg = configDir(providerId, account);
   const rows = providerId === "codex" ? listCodexSessions(cfg, 50) : listSessions(cfg, 50);
   // A hosted Codex window's id is not its rollout's: the guard reads the rollout the window writes.
@@ -457,19 +490,25 @@ function compactHosted(key: string, flags: Record<string, string | boolean>): vo
   }
   const leases = new InputLeases(ROOT);
   const me = { id: `cli-${process.pid}`, pid: process.pid, kind: "cli" };
+  // The window's key and the session that runs in it: a chat on either is someone typing.
+  const held: string[] = [];
   try {
-    leases.acquire(key, me);
+    for (const k of new Set([found.window, key])) {
+      leases.acquire(k, me);
+      held.push(k);
+    }
   } catch (err) {
+    for (const k of held) leases.release(k, me);
     if (err instanceof LeaseHeld) die(`${key} is being typed into by ${err.lease.holder.kind}; wait, or hand the input over there.`);
     throw err;
   }
   try {
-    leases.type(host, key, me, literal, { enter: true });
+    leases.type(host, found.window, me, literal, { enter: true });
   } catch (err) {
     if (err instanceof TypeFailed) die(err.message);
     throw err;
   } finally {
-    leases.release(key, me);
+    for (const k of held) leases.release(k, me);
   }
   console.log(`Sent ${literal} to ${key}.`);
 }
@@ -750,21 +789,28 @@ export async function cmdSessions(
       };
     });
     (json as unknown[]).push(...launches.extra);
+    // 1.4: one row per conversation; a `cleared` successor is never a row of its own.
+    const convIndex = conversationIndex(clearedEdges(providerId, allEvents));
+    const rowsOut = foldConversations(json, convIndex, (rootKey) => {
+      const up = helpers.parentOf.get(rootKey);
+      // The conversation's entry (D5): at its root, or under a later part where an older version wrote it.
+      return { ...(up ? { parent: up } : {}), ...(store ? { library: libraryFacts(store, rootKey, null, Date.now(), convIndex(rootKey)).library } : {}) };
+    });
     store?.close();
     marks.save();
     if (flags.tree) {
-      type Row = (typeof json)[number];
+      type Row = (typeof rowsOut)[number];
       const keyOf = (r: Row) => `${providerId}/${r.profile}/${r.sessionId}`;
       const nest = (n: TreeNode<Row>): unknown => ({ ...n.row, sessions: n.children.map(nest) });
       // A Codex subagent thread is no root; without a parent it can name, it is grouped apart.
       const isRoot = (r: Row) => (r as { root?: boolean }).root !== false;
-      const tree: unknown[] = buildTree(json.filter(isRoot), keyOf, (r) => (r as { parent?: string }).parent).map(nest);
-      const loose = json.filter((r) => !isRoot(r));
+      const tree: unknown[] = buildTree(rowsOut.filter(isRoot), keyOf, (r) => (r as { parent?: string }).parent).map(nest);
+      const loose = rowsOut.filter((r) => !isRoot(r));
       if (loose.length) tree.push({ relation: "unknown", sessions: loose });
       console.log(JSON.stringify(tree, null, 2));
       return;
     }
-    console.log(JSON.stringify(json, null, 2));
+    console.log(JSON.stringify(rowsOut, null, 2));
     return;
   }
   const providerFlag = providerId === "claude" ? "" : ` --provider ${providerId}`;

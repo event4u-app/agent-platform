@@ -6,7 +6,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import * as ipc from "../../ipc.js";
 import type { AsEvent } from "../timeline.js";
+import type { CarryMark } from "../../transforms.js";
 import { errorLine, recordDebug } from "../../debug-log.js";
+import { t } from "../../i18n/index.js";
+import { compactRefusalText, refusalText } from "../clear-context.js";
 
 export type BridgeStatus = "starting" | "ready" | "closed" | "error";
 
@@ -28,10 +31,16 @@ export interface BridgeState {
   turnOpen: boolean;
   /** The agent's guess at the next prompt (`--prompt-suggestions`): greyed in the input until a turn starts or something is sent. */
   suggestion?: string | null;
+  /** The last clear this chat went through: the session it left, the successor it runs now, what was carried. The tab stays; only the key it runs changes. */
+  cleared?: { from: string; key: string; carry?: CarryMark } | null;
+  /** One line about a clear or compact the bridge did not do (refused, or the successor failed to start); the chat stays as it was. */
+  notice?: { text: string; error: boolean } | null;
 }
 
 export interface BridgeActions {
   send: (text: string, attachments?: Attachment[]) => void;
+  /** A raw bridge command line (`clear`, `compact`); never text sent to the agent. The hook always offers it; optional so a stand-in chat without one still types. */
+  command?: (c: object) => void;
   /** Add to the running turn (Codex steering); the bridge queues it where the agent cannot. */
   steer: (text: string) => void;
   approve: (id: string, always: boolean) => void;
@@ -80,13 +89,21 @@ function shownMode(m: ipc.BridgeSpec["mode"] | undefined): ipc.ChatMode {
   return asChatMode(m) ?? "default";
 }
 
-export function bridgeLine(line: string): { event?: AsEvent; bridge?: { kind: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: string[]; text?: string } } {
+/** The carry a successor announces, or undefined when it is not a well-formed mark. Pure. */
+function carryMark(v: unknown): CarryMark | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const c = v as { kind?: unknown; pins?: unknown; automatic?: unknown };
+  if (c.kind !== "handoff" && c.kind !== "note" && c.kind !== "none") return undefined;
+  return { kind: c.kind, ...(typeof c.pins === "number" ? { pins: c.pins } : {}), ...(c.automatic === true ? { automatic: true } : {}) };
+}
+
+export function bridgeLine(line: string): { event?: AsEvent; bridge?: { kind: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: string[]; text?: string; clearedFrom?: string; carry?: CarryMark; reason?: string } } {
   try {
-    const o = JSON.parse(line) as { event?: AsEvent; bridge?: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: unknown; text?: unknown };
+    const o = JSON.parse(line) as { event?: AsEvent; bridge?: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: unknown; text?: unknown; clearedFrom?: unknown; carry?: unknown; reason?: unknown };
     if (o.event) return { event: o.event };
     if (typeof o.bridge === "string") {
       const commands = Array.isArray(o.commands) ? o.commands.filter((c): c is string => typeof c === "string") : undefined;
-      return { bridge: { kind: o.bridge, message: o.message, count: o.count, mode: o.mode, key: o.key, model: o.model, commands, ...(typeof o.text === "string" ? { text: o.text } : {}) } };
+      return { bridge: { kind: o.bridge, message: o.message, count: o.count, mode: o.mode, key: o.key, model: o.model, commands, ...(typeof o.text === "string" ? { text: o.text } : {}), ...(typeof o.reason === "string" ? { reason: o.reason } : {}), ...(typeof o.clearedFrom === "string" ? { clearedFrom: o.clearedFrom } : {}), ...(carryMark(o.carry) ? { carry: carryMark(o.carry)! } : {}) } };
     }
   } catch {
     /* the bridge only writes JSON; anything else is not ours */
@@ -101,15 +118,24 @@ export function failed(p: BridgeState, message: string): BridgeState {
   return { ...p, error: message, events: p.status === "ready" ? [...p.events, { t: "error", message }] : p.events };
 }
 
+/** The id the CLI's timeline gives the divider of the clear that started `key` (timeline/chain.ts): live and re-read rows meet on it. */
+const clearedId = (key: string) => `cleared:${key}`;
+
+/** The live divider of a clear: the one row the CLI would draw for it, added once. Pure. */
+export function withClearedNotice(events: readonly AsEvent[], key: string, carry?: CarryMark): AsEvent[] {
+  if (events.some((e) => e.t === "notice" && e.id === clearedId(key))) return [...events];
+  return [...events, { t: "notice", id: clearedId(key), kind: "cleared", text: "", ...(carry ? { carry } : {}) }];
+}
+
 export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDeps): BridgeState & BridgeActions {
-  const [s, set] = useState<BridgeState>({ events: [], status: "starting", error: null, queued: 0, mode: shownMode(spec?.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null });
+  const [s, set] = useState<BridgeState>({ events: [], status: "starting", error: null, queued: 0, mode: shownMode(spec?.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null, cleared: null, notice: null });
   const proc = useRef<ipc.BridgeProcess | null>(null);
   const specKey = spec ? JSON.stringify(spec) : null;
 
   useEffect(() => {
     if (!spec) return;
     let alive = true;
-    set({ events: [], status: "starting", error: null, queued: 0, mode: shownMode(spec.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null });
+    set({ events: [], status: "starting", error: null, queued: 0, mode: shownMode(spec.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null, cleared: null, notice: null });
     const onLine = (line: string) => {
       if (!alive) return;
       const r = bridgeLine(line);
@@ -121,7 +147,11 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
       else if (r.bridge?.kind === "suggestion") set((p) => ({ ...p, suggestion: r.bridge!.text?.trim() ? r.bridge!.text! : null }));
       else if (r.bridge?.kind === "queued") set((p) => ({ ...p, queued: r.bridge!.count ?? 0 }));
       // The agent says which mode it really runs in (`manual` is the chat's `default`).
-      else if (r.bridge?.kind === "session" && r.bridge.key) set((p) => ({ ...p, mode: asChatMode(r.bridge!.mode) ?? p.mode, session: { key: r.bridge!.key!, model: r.bridge!.model ?? null, commands: r.bridge!.commands ?? [] } }));
+      else if (r.bridge?.kind === "session" && r.bridge.key) set((p) => ({ ...p, mode: asChatMode(r.bridge!.mode) ?? p.mode, session: { key: r.bridge!.key!, model: r.bridge!.model ?? null, commands: r.bridge!.commands ?? [] }, ...(r.bridge!.clearedFrom ? { notice: null, events: withClearedNotice(p.events, r.bridge!.key!, r.bridge!.carry), cleared: { from: r.bridge!.clearedFrom, key: r.bridge!.key!, ...(r.bridge!.carry ? { carry: r.bridge!.carry } : {}) } } : {}) }));
+      // A refused or failed clear leaves the chat on its session; it only says so (AC4).
+      else if (r.bridge?.kind === "clear-refused") set((p) => ({ ...p, notice: { text: refusalText(r.bridge!.reason ?? ""), error: false } }));
+      else if (r.bridge?.kind === "compact-refused") set((p) => ({ ...p, notice: { text: compactRefusalText(r.bridge!.reason ?? ""), error: false } }));
+      else if (r.bridge?.kind === "clear-failed") set((p) => ({ ...p, notice: { text: t("clearctx.dialog.failed", { reason: r.bridge!.message ?? "" }), error: true } }));
       else if (r.bridge?.kind === "error") set((p) => failed(p, r.bridge!.message ?? "bridge error"));
       else if (r.bridge?.kind === "exit") set((p) => ({ ...p, status: p.status === "error" ? "error" : "closed", turnOpen: false }));
     };
@@ -165,7 +195,8 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
   );
   return {
     ...s,
-    send: (text, attachments) => (set((p) => (p.suggestion ? { ...p, suggestion: null } : p)), send({ cmd: "send", text, ...(attachments?.length ? { attachments } : {}) })),
+    command: (c) => (set((p) => (p.notice ? { ...p, notice: null } : p)), send(c)),
+    send: (text, attachments) => (set((p) => (p.suggestion || p.notice ? { ...p, suggestion: null, notice: null } : p)), send({ cmd: "send", text, ...(attachments?.length ? { attachments } : {}) })),
     steer: (text) => send({ cmd: "steer", text }),
     approve: (id, always) => send({ cmd: "approve", id, always }),
     deny: (id, message) => send({ cmd: "deny", id, ...(message ? { message } : {}) }),
@@ -186,7 +217,9 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
     allEvents: async () => {
       if (!spec || !("key" in spec) || !s.earlier) return s.events;
       const h = await deps.history(spec.key, s.earlier.from, true);
-      return [...h.events, ...s.events];
+      // The CLI's re-read already carries the dividers of the clears: the live copy of one goes.
+      const seen = new Set(h.events.flatMap((e) => (e.t === "notice" && e.kind === "cleared" ? [e.id] : [])));
+      return [...h.events, ...s.events.filter((e) => !(e.t === "notice" && e.kind === "cleared" && seen.has(e.id)))];
     },
   };
 }

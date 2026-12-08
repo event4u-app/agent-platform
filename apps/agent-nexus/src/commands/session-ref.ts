@@ -37,6 +37,8 @@ import { hostedAliveFor, linkHosted, listAcross, type ListRow } from "../vendor/
 import { codexSessionMeta, listCodexSessions, listSessions, locateCodexSession, locateSession, readSessionHeader } from "../sessions.js";
 import { Store, storeFile } from "../store/store.js";
 import { claudePreflight, resolveSession } from "./library.js";
+import { foldCandidates, readClearedEdges } from "../conversation-edges.js";
+import { conversationIndex } from "../vendor/agent-core/index.js";
 import { cmdRun } from "./profiles.js";
 
 /** Sessions read per account: enough for `last`, a prefix and a title, without reading every transcript there is. */
@@ -179,7 +181,11 @@ export async function gatherCandidates(scope: RefScope = {}, want: GatherFor = {
   const out = listAcross(sessions, hosted, codexRows, (d) => real(d, seen));
   const names = await libraryNames();
   for (const c of out) c.title = names.get(c.key) ?? c.title;
-  return out;
+  // A conversation across clears is one candidate, its tip (road-to-a-window-that-keeps-its-conversation 1.1).
+  const accounts = new Map<string, Set<string>>();
+  for (const c of out) accounts.set(c.provider, (accounts.get(c.provider) ?? new Set()).add(c.account));
+  const edges = [...accounts].flatMap(([provider, set]) => readClearedEdges(provider, [...set]));
+  return edges.length ? foldCandidates(out, conversationIndex(edges), names) : out;
 }
 
 function context(): RefContext {

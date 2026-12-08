@@ -21,6 +21,8 @@ import {
   setUpdateNotifiedVersion,
   getStartChoice,
   setStartChoice,
+  getAutoClearContext,
+  setAutoClearContextFlag,
 } from "./settings-store.js";
 
 const KEY = "agent-switch-refresh-interval-min";
@@ -181,5 +183,17 @@ describe("start choice per project", () => {
     expect(getStartChoice("/r")).toBeNull();
     localStorage.setItem("agent-switch-start-choice", JSON.stringify({ "/r": { tool: "vim", model: 1, where: "moon" } }));
     expect(getStartChoice("/r")).toBeNull();
+  });
+});
+
+describe("clear context on its own (road-to-a-window-that-keeps-its-conversation 5.2)", () => {
+  it("is off until the person turns it on: only the literal on enables it, and it is one setting for every account", () => {
+    expect(getAutoClearContext()).toBe(false);
+    localStorage.setItem("agent-nexus-auto-clear-context", "yes");
+    expect(getAutoClearContext()).toBe(false);
+    setAutoClearContextFlag(true);
+    expect(getAutoClearContext()).toBe(true);
+    setAutoClearContextFlag(false);
+    expect(getAutoClearContext()).toBe(false);
   });
 });

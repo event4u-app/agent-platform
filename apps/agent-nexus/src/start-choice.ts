@@ -17,6 +17,7 @@ import type { ProviderId } from "./providers.js";
 import { CODEX_SUBCOMMANDS } from "./terminal-sync.js";
 import { treeDefaultFor } from "./worktree-default.js";
 import { fetched } from "./provenance.js";
+import { PLAIN_CHOICE } from "./choice-token.js";
 
 /** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
 export const FETCHED = fetched("git remote: the base branch a new worktree starts from");
@@ -29,8 +30,8 @@ export interface StartChoice {
   advisor?: string;
 }
 
-/** A model or level is one word: it is placed on the tool's command line. */
-const PLAIN = /^[A-Za-z0-9][\w.:\[\]-]*$/;
+/** A model or level is one word: it is placed on the tool's command line (src/choice-token.ts). */
+const PLAIN = PLAIN_CHOICE;
 
 /** The tool's own arguments for the choice. Throws when the tool has no such choice. */
 export function choiceArgs(providerId: ProviderId, c: StartChoice): string[] {

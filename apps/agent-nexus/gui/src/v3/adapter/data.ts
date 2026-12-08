@@ -205,7 +205,7 @@ function childState(o: Record<string, unknown>, rowOf?: (key: string) => Session
   return { state: o.state === "running" ? "working" : "done" };
 }
 
-const CHILD_SOURCES = new Set<ChildSource>(["hook", "files", "lineage", "host", "counted", "unknown"]);
+const CHILD_SOURCES = new Set<ChildSource>(["hook", "files", "lineage", "bridge", "host", "counted", "unknown"]);
 const toolOf = (provider: string | undefined): ChildTool => (provider === "codex" ? "codex" : provider === "antigravity" ? "antigravity" : "claude");
 
 /** What a child tree needs beyond the rows: account colours, the Needs-you subjects, the clock. */
@@ -448,6 +448,16 @@ export function folderGitState(folder: string, rows: readonly SessionRow[]): str
 /** The session a CI item is about: the one it names, or — from a CLI that named
  *  the item by a session key (older-cli.ts) — that key. Never another session found on the
  *  same PR: a fix sent there would go to work the user did not pick. Pure. */
+/**
+ * The key a conversation's row is listed under: after a clear the window works on a successor part, but
+ * `sessions` carries the whole conversation under its root. Any part key resolves to that row; a key no row
+ * names stays as it is.
+ */
+export function conversationKey(sessions: readonly { key: string; parts?: readonly string[] }[], key: string): string {
+  if (sessions.some((x) => x.key === key)) return key;
+  return sessions.find((x) => x.parts?.includes(key))?.key ?? key;
+}
+
 export function ciSession(n: { subject: string; session?: string }, byKey: ReadonlyMap<string, SessionRow>): SessionRow | undefined {
   return byKey.get(n.session ?? n.subject);
 }
@@ -560,6 +570,8 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     });
     return cs ? { checkouts: cs } : {};
   };
+  // A conversation's later parts answer with the row it is listed under (a clear moved the chat to a successor).
+  for (const r of read) for (const part of r.conversation?.parts ?? []) if (!byKey.has(part)) byKey.set(part, r);
   const accounts = new Map(vm.accounts.map((a) => [a.id, a]));
   const accountOf = (r: SessionRow) => accounts.get(accountId(r.provider, r.profile));
   const colorOf = (r: SessionRow): IdentityColor => accountOf(r)?.color ?? "blue";
@@ -623,6 +635,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     if (when !== "active" && r.live) endedLive.add(key);
     return {
       key,
+      ...(r.conversation && r.conversation.parts.length > 1 ? { parts: r.conversation.parts, clears: r.conversation.clears } : {}),
       title: titleOf(r),
       state: view.state,
       stateSource: view.stateSource ?? null,

@@ -22,7 +22,7 @@ import { Anchored } from "./menus.js";
 import { useModalFocus } from "./focus.js";
 import { t, tp } from "../i18n/index.js";
 import type { ProjectStartDefaults } from "../ipc.js";
-import { SwarmFields, swarmMembers, swarmOptions, swarmReady, usePlacement, type PlaceSwarm, type SwarmDraft, type SwarmStart } from "./swarm.js";
+import { SwarmFields, swarmMembers, swarmOptions, swarmReady, usePlacement, type PlaceSwarm, type SwarmDraft, type SwarmLineups, type SwarmStart } from "./swarm.js";
 
 export function Modal({ title, kicker, badge, sub, width = 600, children, footer, onClose }: { title: string; kicker?: string; badge?: ReactNode; sub?: ReactNode; width?: number; children: ReactNode; footer: ReactNode; onClose: () => void }) {
   const scrim = useRef<HTMLDivElement>(null);
@@ -250,7 +250,7 @@ export function NewSessionDialog({
   onStart: (p: NewSessionPlan) => void;
   onClose: () => void;
   /** Present: the dialog offers New swarm beside New session. */
-  swarm?: { onStart: (s: SwarmStart) => void; /** `swarm start --dry-run` (1.8): where each agent would start, shown before the start. */ place?: PlaceSwarm };
+  swarm?: { onStart: (s: SwarmStart) => void; /** `swarm start --dry-run` (1.8): where each agent would start, shown before the start. */ place?: PlaceSwarm; /** Saved line-ups (6.3); absent, or the CLI has none: no section. */ lineups?: SwarmLineups };
   initialMode?: "session" | "swarm";
   /** Opens a session Agent Nexus hosts — joining it instead of starting a second writer in its checkout. */
   onJoin?: (key: string) => void;
@@ -297,7 +297,9 @@ export function NewSessionDialog({
     onChange?.(hostable || next.where !== "hosted" ? next : { ...next, where: "terminal" });
   };
   const treeRead = facts.tree?.git ? facts.tree : null;
-  const worktree = treeTouched || !treeRead ? p.worktree : treeRead.on;
+  const swarmingNow = mode === "swarm" && !!swarm;
+  // A swarm runs its agents side by side, so in a git folder the box starts ticked whatever the repository default for single sessions says.
+  const worktree = treeTouched || !treeRead ? p.worktree : swarmingNow ? true : treeRead.on;
   const setWorktree = (on: boolean) => (setTreeTouched(true), set({ worktree: on, ...(treeRead ? { treeDefault: treeRead.on } : {}) }));
   const toolName = TOOL_NAME[p.tool];
   const asks = !!facts.ask;
@@ -315,7 +317,7 @@ export function NewSessionDialog({
   start.current = () => {
     if (!ready) return;
     const placed = { worktree, ...(treeRead ? { treeDefault: treeRead.on } : {}) };
-    if (swarming) return swarm!.onStart({ folder, worktree, ...(treeRead ? { treeDefault: treeRead.on } : {}), prompt: draft.prompt.trim(), members: swarmMembers(draft, swarmOpts) });
+    if (swarming) return swarm!.onStart({ folder, worktree, ...(treeRead ? { treeDefault: treeRead.on } : {}), prompt: draft.prompt.trim(), members: swarmMembers(draft, swarmOpts), ...(draft.compare ? { compare: draft.compare } : {}) });
     onStart({ ...withoutAdvisor(p, facts.advisorTools), ...placed, folder });
   };
   useEffect(() => {
@@ -473,6 +475,12 @@ export function NewSessionDialog({
               </p>
             )}
           </div>
+          {swarming && swarmMembers(draft, swarmOpts).length > 1 && (facts.tree?.git === false || (facts.tree?.git === true && !worktree) || (!facts.tree && !worktree)) && (
+            <p role="note" className="mt-1 text-[11px] text-ac-alert-text">
+              {t("swarm.dialog.sameFolder")}
+              {facts.tree?.git === false ? ` ${t("swarm.dialog.needsGit")}` : ""}
+            </p>
+          )}
           {facts.shared && facts.shared.length > 0 && <SharedCheckout shared={facts.shared} inTree={worktree} onTree={() => setWorktree(true)} onJoin={onJoin} />}
         </div>
         {!swarming && (
@@ -508,7 +516,7 @@ export function NewSessionDialog({
         )}
       </div>
       {swarming ? (
-        <SwarmFields draft={draft} set={setDraft} options={swarmOpts} thinkingLevels={{ claude: facts.thinkingLevels.claude, codex: facts.thinkingLevels.codex }} hostable={hostable} placement={placement} />
+        <SwarmFields draft={draft} set={setDraft} options={swarmOpts} thinkingLevels={{ claude: facts.thinkingLevels.claude, codex: facts.thinkingLevels.codex }} hostable={hostable} placement={placement} {...(swarm?.lineups ? { lineups: swarm.lineups } : {})} />
       ) : (
         <>
       <div className="mt-4">

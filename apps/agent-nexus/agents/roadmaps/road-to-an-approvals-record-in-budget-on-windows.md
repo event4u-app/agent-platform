@@ -29,7 +29,9 @@ raising the bound.
 - [ ] **1.1 Where the 2.5 ms go:** time the lock, the append and the rotation check
       separately on a Windows runner (a CI step that prints, never asserts).
       verify: the split in the run log, linked here.
+      evidence 2026-12-07 (lane swarm): the write is already off the request path — `appendApproval` checks the store guard and queues the line; `flushApprovals` writes a tick's lines under one lock after the tick (`NX:src/approvals-record.ts` `queueLine`, `appendLines`, `setImmediate(flushApprovals)`). The print step exists now as a test that prints and never asserts: `NX:tests/approvals-record-timing.test.ts` (diagnostic line "approvals timing on <platform> …": guard, lock, stat, append, lockedLine, requestPath per call over 200), so every runner, Windows included, prints the split in `npm test`'s output with no workflow change. macOS (node 26.7): guard 0.005 ms, lock 0.303 ms, stat 0.004 ms, append 0.131 ms, lockedLine 0.583 ms, requestPath 0.005 ms — the lock dominates, and it is no longer paid per request. Open: the Windows numbers come from the next CI run of this PR; whether 1.1 closes or is superseded by the earlier change is the owner's call.
 - [ ] **1.2 Take the write off the request path** where the split shows it dominates (for
       example append without a lock per line when one process owns the file, or batch the
       lines of one turn), keeping "each line passes the store guard" and the rotation rule.
       verify: the test unchanged and green on Windows in three runs in a row.
+      blocked: needs three green Windows CI runs in a row; the write already left the request path, so what remains is the evidence.

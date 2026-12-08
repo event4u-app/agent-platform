@@ -36,6 +36,18 @@ CREATE INDEX IF NOT EXISTS launches_session ON launches (provider, account, sess
 CREATE TABLE IF NOT EXISTS launch_reach (launch_id TEXT PRIMARY KEY, project_id TEXT, project_revision INTEGER, reach TEXT NOT NULL);
 `;
 
+/**
+ * Pinned messages (road-to-a-window-that-keeps-its-conversation D10): a reference into a transcript
+ * already on disk — the conversation's root key, the message id and the part's key — never the text.
+ * Additive and unversioned: an older binary ignores the table.
+ */
+export const PINS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS pins (
+  root TEXT NOT NULL, message_id TEXT NOT NULL, key TEXT NOT NULL, pinned_at TEXT NOT NULL,
+  PRIMARY KEY (root, message_id)
+);
+`;
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (
   id        INTEGER PRIMARY KEY,
@@ -95,7 +107,8 @@ CREATE TABLE IF NOT EXISTS attention (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, subject TEXT NOT NULL, created_at TEXT NOT NULL,
   snoozed_until_change TEXT, done_at TEXT
 );
-${LAUNCHES_SCHEMA}`;
+${LAUNCHES_SCHEMA}
+${PINS_SCHEMA}`;
 
 /** The fields a stored event may carry. Anything else is dropped at ingest. */
 const ALLOWED: Record<string, "string" | "resume" | "lineage"> = {
@@ -121,6 +134,14 @@ export interface IngestInput {
 
 export class IngestRejected extends Error {}
 
+/** What a clear carried (window roadmap C2): a known kind, a whole pin count, a flag — never text. Pure. */
+function carryOf(v: unknown): { kind: string; pins?: number; automatic?: boolean } | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const o = v as Record<string, unknown>;
+  if (o.kind !== "handoff" && o.kind !== "note" && o.kind !== "none") return undefined;
+  return { kind: o.kind, ...(Number.isInteger(o.pins) && (o.pins as number) >= 0 ? { pins: o.pins as number } : {}), ...(typeof o.automatic === "boolean" ? { automatic: o.automatic } : {}) };
+}
+
 /** Check and reduce one record to what the store may hold. Pure. */
 export function checkRecord(input: IngestInput): { kind: string; session: string | null; at: string; data: Record<string, unknown> } {
   const r = input.record;
@@ -136,8 +157,9 @@ export function checkRecord(input: IngestInput): { kind: string; session: string
     if (kind === "string" && typeof v === "string") data[k] = v.slice(0, MAX_STRING);
     if (kind === "lineage" && v && typeof v === "object") {
       const o = v as Record<string, unknown>;
-      if (typeof o.parent === "string" && typeof o.kind === "string" && (o.source === "lineage" || o.source === "host" || o.source === "hook")) {
-        data.lineage = { parent: o.parent.slice(0, 200), kind: o.kind.slice(0, 20), source: o.source, ...(typeof o.label === "string" ? { label: o.label.slice(0, 80) } : {}) };
+      if (typeof o.parent === "string" && typeof o.kind === "string" && (o.source === "lineage" || o.source === "host" || o.source === "hook" || o.source === "bridge")) {
+        const carry = carryOf(o.carry);
+        data.lineage = { parent: o.parent.slice(0, 200), kind: o.kind.slice(0, 20), source: o.source, ...(typeof o.label === "string" ? { label: o.label.slice(0, 80) } : {}), ...(carry ? { carry } : {}) };
       }
     }
     if (kind === "resume" && v && typeof v === "object") {

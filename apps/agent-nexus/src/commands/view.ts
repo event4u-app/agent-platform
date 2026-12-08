@@ -15,11 +15,13 @@ import * as path from "node:path";
 import { configDir, die, readBinaryPath, ROOT } from "../profiles.js";
 import { provider as providerOf } from "../providers.js";
 import { chatMode, findTranscript, lastPermissionMode } from "../bridge/permission-mode.js";
-import { logDebug } from "../debug-log.js";
+import { KEY_RE, logDebug } from "../debug-log.js";
 import { alive as pidAlive, InputLeases } from "../host/lease.js";
 import { TmuxHost, type HostedSession } from "../host/tmux-host.js";
 import { turnInFlight } from "../telemetry.js";
 import { listSessions } from "../sessions.js";
+import { readClearedEdges } from "../conversation-edges.js";
+import { conversationIndex } from "../vendor/agent-core/index.js";
 
 export class ViewRefused extends Error {}
 
@@ -68,13 +70,37 @@ export interface ViewDeps {
   /** Hand a parked session over from a chat bridge this app lost track of (a reloaded window):
    *  it closes after any running turn and leaves the window parked. True when it has gone. */
   adoptChat?: (key: string, writer: string) => boolean;
+  /** The parts of the conversation `key` is in, oldest first (road-to-a-window-that-keeps-its-conversation C1); default: the key alone. */
+  partsOf?: (key: string) => readonly string[];
+}
+
+const partsOf = (d: ViewDeps, key: string): readonly string[] => {
+  const parts = d.partsOf?.(key) ?? [key];
+  return parts.includes(key) ? parts : [...parts, key];
+};
+
+/**
+ * The hosted window of the conversation `key` is in: registered under the part it started as, which a
+ * clear (in its terminal, or in a chat on it) leaves behind. Its own key first, then the newest part. Pure.
+ */
+export function hostedOf<S extends Pick<HostedSession, "key">>(key: string, hostedRows: readonly S[], parts: readonly string[]): S | undefined {
+  return hostedRows.find((x) => x.key === key) ?? [...parts].reverse().map((p) => hostedRows.find((x) => x.key === p)).find((x) => x !== undefined);
 }
 
 function hosted(d: ViewDeps, key: string): HostedSession {
-  const s = d.host.list().find((x) => x.key === key);
+  const s = hostedOf(key, d.host.list(), partsOf(d, key));
   if (!s) throw new ViewRefused("Chat needs a session hosted in Agent Nexus");
   if (!SHARED_CONVERSATION.has(s.provider)) throw new ViewRefused(`${s.provider} sessions keep the view they started in`);
   return s;
+}
+
+/** A writer on any part of the window's conversation, with the part it holds; `except` is the caller itself. */
+function writerOf(d: ViewDeps, s: HostedSession, except?: string): { key: string; writer: string } | null {
+  for (const key of [...partsOf(d, s.key)].reverse()) {
+    const w = d.writer(key);
+    if (w && w !== except) return { key, writer: w };
+  }
+  return null;
 }
 
 /** Terminal → chat: park the window. The caller then starts the bridge. Already parked (the chat
@@ -82,16 +108,16 @@ function hosted(d: ViewDeps, key: string): HostedSession {
 export function toChat(d: ViewDeps, key: string): HostedSession {
   const s = hosted(d, key);
   if (s.parked) {
-    const w = d.writer(key);
+    const w = writerOf(d, s);
     if (!w) return s;
-    if (!d.adoptChat?.(key, w)) throw new ViewRefused(`${key} is open in a chat elsewhere (${w}), or that chat is still in a turn — try again after it`);
+    if (!d.adoptChat?.(w.key, w.writer)) throw new ViewRefused(`${key} is open in a chat elsewhere (${w.writer}), or that chat is still in a turn — try again after it`);
     return hosted(d, key);
   }
   if (d.turnRunning(key)) throw new ViewRefused("a turn is running — switch after this turn");
-  const w = d.writer(key);
+  const w = writerOf(d, s);
   // A chat bridge this app lost track of, still holding the session beside its terminal: handed over first.
-  if (w && !d.adoptChat?.(key, w)) throw new ViewRefused(`${key} already has a writer (${w})`);
-  return d.host.park(key, d.parked(key));
+  if (w && !d.adoptChat?.(w.key, w.writer)) throw new ViewRefused(`${key} already has a writer (${w.writer})`);
+  return d.host.park(s.key, d.parked(s.key));
 }
 
 /** Chat → terminal: bring the program back, resuming the conversation. Idempotent.
@@ -101,16 +127,19 @@ export function toChat(d: ViewDeps, key: string): HostedSession {
 export function toTerminal(d: ViewDeps, key: string, opts: { takeOver?: boolean; asHolder?: string } = {}): HostedSession {
   let s = hosted(d, key);
   if (!s.parked) return s;
-  const w = d.writer(key);
-  if (w && w !== opts.asHolder) {
-    if (!opts.takeOver || !d.endChat) throw new ViewRefused(`the chat still holds ${key} (${w}); close the chat first`);
-    if (d.turnRunning(key)) throw new ViewRefused("a turn is running in the chat — switch after this turn");
-    if (!d.endChat(key, w)) throw new ViewRefused(`the chat on ${key} (${w}) has not closed yet — a turn may still be running; it switches to the terminal when the chat ends`);
+  const w = writerOf(d, s, opts.asHolder);
+  if (w) {
+    if (!opts.takeOver || !d.endChat) throw new ViewRefused(`the chat still holds ${w.key} (${w.writer}); close the chat first`);
+    if (d.turnRunning(w.key)) throw new ViewRefused("a turn is running in the chat — switch after this turn");
+    if (!d.endChat(w.key, w.writer)) throw new ViewRefused(`the chat on ${w.key} (${w.writer}) has not closed yet — a turn may still be running; it switches to the terminal when the chat ends`);
     // The bridge brings the terminal back itself when it ends.
     s = hosted(d, key);
     if (!s.parked) return s;
   }
-  const back = d.host.respawn(key, { provider: s.provider, account: s.account, configDir: d.configDir(s.provider, s.account), cwd: s.cwd, bin: d.bin(s.provider), args: resumeArgs(s.provider, s.sessionId, d.hasConversation(key), d.lastMode?.(key) ?? null) });
+  // The window comes back in the session that runs now: the newest part with a conversation (a clear moved it on).
+  const resumeKey = [...partsOf(d, s.key)].reverse().find((k) => d.hasConversation(k));
+  const sessionId = resumeKey ? (resumeKey.split("/")[2] ?? s.sessionId) : s.sessionId;
+  const back = d.host.respawn(s.key, { provider: s.provider, account: s.account, configDir: d.configDir(s.provider, s.account), cwd: s.cwd, bin: d.bin(s.provider), args: resumeArgs(s.provider, sessionId, resumeKey !== undefined, d.lastMode?.(resumeKey ?? s.key) ?? null) });
   d.host.unparked(back.key);
   return { ...back, parked: undefined };
 }
@@ -145,6 +174,12 @@ export function realViewDeps(): ViewDeps {
       return chatMode(lastPermissionMode(findTranscript(configDir("claude", account), id)));
     },
     endChat: (key, writer) => endBridge(leases, key, { expect: writer }),
+    partsOf: (key) => {
+      const [provider, account] = key.split("/");
+      // A key is checked before it names a file: no path parts in its account.
+      if (provider !== "claude" || !KEY_RE.test(key) || account === "." || account === "..") return [key];
+      return conversationIndex(readClearedEdges(provider, [account]))(key).parts;
+    },
     adoptChat: (key, writer) => endBridge(leases, key, { expect: writer, signal: (pid) => process.kill(pid, "SIGUSR2"), only: sameApp }),
   };
 }
@@ -191,9 +226,10 @@ export function restoreAfterChat(key: string, deps?: ViewDeps, asHolder?: string
   try {
     if (!deps && !TmuxHost.available()) return null;
     const d = deps ?? realViewDeps();
-    const s = d.host.list().find((x) => x.key === key);
+    // A chat that cleared ends under a later part than the one its window is registered under.
+    const s = hostedOf(key, d.host.list(), partsOf(d, key));
     if (!s?.parked) return null;
-    return toTerminal(d, key, { asHolder }).key;
+    return toTerminal(d, s.key, { asHolder }).key;
   } catch {
     return null;
   }

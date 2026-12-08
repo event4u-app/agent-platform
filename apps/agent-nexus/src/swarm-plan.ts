@@ -10,6 +10,7 @@
  * pure and testable.
  */
 
+import { PLAIN_CHOICE } from "./choice-token.js";
 import type { ProviderId } from "./providers.js";
 
 export interface SwarmMember {
@@ -77,6 +78,17 @@ export function placeMembers(members: readonly SwarmMember[], resolve: Resolve):
 }
 
 /** `claude:opus@high,codex,claude:sonnet` → members. Throws on an unknown tool. Pure. */
+/**
+ * Throws when the model or the thinking level is not the one word a plain start
+ * takes (src/choice-token.ts), so free text — a task typed into the wrong field —
+ * is never stored as a model. Empty is the tool's default. Never echoes the value:
+ * it may be text that was meant for elsewhere.
+ */
+export function checkMemberTokens(m: { model: string; effort: string }, where: string): void {
+  if (m.model !== "" && !PLAIN_CHOICE.test(m.model)) throw new Error(`a model in ${where} is no model id: one word of letters, digits and . _ : [ ] -`);
+  if (m.effort !== "" && !PLAIN_CHOICE.test(m.effort)) throw new Error(`a thinking level in ${where} is no thinking level: one word of letters, digits and . _ : [ ] -`);
+}
+
 export function parseMembers(v: string, isTool: (s: string) => s is ProviderId): SwarmMember[] {
   const members = v
     .split(",")
@@ -91,6 +103,7 @@ export function parseMembers(v: string, isTool: (s: string) => s is ProviderId):
       const model = i < 0 ? "" : head.slice(i + 1).trim();
       if (!isTool(tool)) throw new Error(`unknown tool "${tool}" in --members`);
       if (tool !== "claude" && tool !== "codex") throw new Error(`a swarm runs claude and codex members; ${tool} cannot take a first prompt`);
+      checkMemberTokens({ model, effort }, "--members");
       return { tool, model, effort };
     });
   if (members.length === 0) throw new Error("--members needs at least one tool[:model]");

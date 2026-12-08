@@ -205,6 +205,27 @@ export function setMinimizeToDockFlag(on: boolean): void {
   }
 }
 
+const AUTO_CLEAR_CONTEXT_KEY = "agent-nexus-auto-clear-context";
+
+/** Whether the window clears a chat's context on its own when the prompt cache is cold and the context is high
+ *  (road-to-a-window-that-keeps-its-conversation 5.2). One setting for every account. Default OFF: only the
+ *  literal "on" enables it. */
+export function getAutoClearContext(): boolean {
+  try {
+    return localStorage.getItem(AUTO_CLEAR_CONTEXT_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function setAutoClearContextFlag(on: boolean): void {
+  try {
+    localStorage.setItem(AUTO_CLEAR_CONTEXT_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
 const UPDATE_NOTIFIED_VERSION_KEY = "agent-switch-update-notified-version";
 
 /** The newest version we have already toasted the user about, so an automatic

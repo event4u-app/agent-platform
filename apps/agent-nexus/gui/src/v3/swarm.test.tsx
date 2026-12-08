@@ -417,3 +417,519 @@ describe("Swarms slot › status and task (swarm roadmap 2.2, 1.1)", () => {
     expect(readStatus).not.toHaveBeenCalled();
   });
 });
+
+describe("New swarm › same-folder start says what it means (swarm roadmap 1.7)", () => {
+  const gitTree = (on: boolean) => ({ tree: { on, source: "repo" as const, git: true } });
+  const open = (f: Partial<NewSessionFacts>, onSwarm = vi.fn()) => {
+    render(<NewSessionDialog initial={plan} facts={facts(f)} onStart={vi.fn()} onClose={vi.fn()} swarm={{ onStart: onSwarm }} initialMode="swarm" />);
+    return onSwarm;
+  };
+  const box = (name = "Each agent in its own worktree") => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+  const twoAgents = (name = "One Claude · Opus more") => fireEvent.click(screen.getByRole("button", { name }));
+  const warning = /same folder/;
+
+  it("a git folder starts with the worktree box ticked, whatever the repository default says", () => {
+    open(gitTree(false));
+    expect(box().checked).toBe(true);
+    expect(screen.queryByText(warning)).toBeNull();
+  });
+
+  it("an untick with two agents warns and sends worktree false against the repository default (--no-worktree)", () => {
+    const onSwarm = open(gitTree(true));
+    twoAgents();
+    expect(screen.queryByText(warning)).toBeNull();
+    fireEvent.click(box());
+    expect(box().checked).toBe(false);
+    expect(screen.getByText(warning)).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "go" } });
+    fireEvent.click(screen.getByRole("button", { name: /Start swarm/ }));
+    expect(onSwarm).toHaveBeenCalledWith(expect.objectContaining({ worktree: false, treeDefault: true }));
+  });
+
+  it("a non-git folder with two agents warns and names the git reason", () => {
+    open({ tree: { on: false, source: "install", git: false } });
+    twoAgents();
+    expect(screen.getByText(warning)).toBeTruthy();
+    expect(screen.getByText(/need a git repository/)).toBeTruthy();
+  });
+
+  it("one agent gets no warning, even unticked", () => {
+    open(gitTree(true));
+    fireEvent.click(box());
+    expect(screen.queryByText(warning)).toBeNull();
+  });
+
+  it("the warning reads in German", () => {
+    setLangForTests("de");
+    try {
+      open(gitTree(true));
+      twoAgents("Ein Claude · Opus mehr");
+      fireEvent.click(box("Jeder Agent in einem eigenen Worktree"));
+      expect(screen.getByText(/selben Ordner/)).toBeTruthy();
+    } finally {
+      setLangForTests("en");
+    }
+  });
+});
+
+// ---------- road-to-a-swarm-judged-by-its-work 4.1, 4.7, 6.3 ----------
+
+const noop = { open: vi.fn(), onNew: vi.fn(), onRemove: vi.fn() };
+const allModes = (v: "advisory" | "unavailable") => ({ council: v, arena: v, panel: v });
+
+describe("Swarms page › a mode is offered only when its command is there (4.1)", () => {
+  it("a profile without the commands shows three unavailable modes with their reasons, and starts nothing", () => {
+    const onCompare = vi.fn(async () => {});
+    const sw = swarm();
+    const reasons = { council: "no council command in this profile", arena: "no arena command in this profile", panel: "no panel command in this profile" };
+    render(<SwarmsPage swarms={[sw]} modes={allModes("unavailable")} modeReasons={reasons} nowMs={0} onCompare={onCompare} {...noop} />);
+    for (const name of ["Council", "Arena", "Panel"]) {
+      const b = screen.getByRole("radio", { name }) as HTMLButtonElement;
+      expect(b.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(b);
+    }
+    // The reason is text on the card, not only a tooltip.
+    const list = screen.getByRole("list", { name: "Comparison modes" });
+    for (const r of Object.values(reasons)) expect(within(list).getByText(new RegExp(r))).toBeTruthy();
+    expect(within(list).getAllByText(/unavailable/i)).toHaveLength(3);
+    const run = screen.getByRole("button", { name: /Compare with/ }) as HTMLButtonElement;
+    expect(run.disabled).toBe(true);
+    fireEvent.click(run);
+    expect(onCompare).not.toHaveBeenCalled();
+  });
+
+  it("available modes show advisory; the status read of the swarm wins over the list's", () => {
+    const sw = schema2();
+    const st = status({ modes: { council: "advisory", arena: "unavailable", panel: "advisory" }, modeReasons: { arena: "arena needs its command" } });
+    render(<SwarmsPage swarms={[sw]} status={{ [sw.id]: st }} modes={allModes("advisory")} nowMs={0} onCompare={vi.fn()} {...noop} />);
+    const list = screen.getByRole("list", { name: "Comparison modes" });
+    expect(within(list).getAllByText("advisory")).toHaveLength(2);
+    expect(within(list).getByText(/arena needs its command/)).toBeTruthy();
+    expect((screen.getByRole("radio", { name: "Arena" })).getAttribute("aria-disabled")).toBe("true");
+    expect((screen.getByRole("radio", { name: "Council" })).getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("an older CLI without modes offers all three, as before", () => {
+    render(<SwarmsPage swarms={[swarm()]} nowMs={0} onCompare={vi.fn()} {...noop} />);
+    for (const name of ["Council", "Arena", "Panel"]) expect(screen.getByRole("radio", { name }).getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("with the first mode unavailable the card opens on the first available one and runs it", async () => {
+    const onCompare = vi.fn(async () => {});
+    render(<SwarmsPage swarms={[swarm()]} modes={{ council: "unavailable", arena: "advisory", panel: "advisory" }} modeReasons={{ council: "none" }} nowMs={0} onCompare={onCompare} {...noop} />);
+    fireEvent.click(screen.getByRole("button", { name: "Compare with Arena" }));
+    await waitFor(() => expect(onCompare).toHaveBeenCalledWith("sw-20261202-abc123", "arena", ""));
+  });
+
+  it("in German", () => {
+    setLangForTests("de");
+    try {
+      render(<SwarmsPage swarms={[swarm()]} modes={allModes("unavailable")} modeReasons={{ council: "kein Befehl" }} nowMs={0} onCompare={vi.fn()} {...noop} />);
+      const list = screen.getByRole("list", { name: "Vergleichsarten" });
+      expect(within(list).getAllByText(/nicht verfügbar/)).toHaveLength(3);
+    } finally {
+      setLangForTests("en");
+    }
+  });
+});
+
+describe("Swarms page › Take this one (4.7)", () => {
+  const sw = () => schema2({ members: [swarm().members[0]!, { ...swarm().members[0]!, tool: "codex", model: "", key: "codex/cx/2" }] });
+  const st = (over: Partial<SwarmStatusJson> = {}) => status({ taken: null, members: [{ ...status().members[0]!, state: "done" }, { ...status().members[0]!, n: 2, tool: "codex", model: "", key: "codex/cx/2", state: "done" }], ...over });
+
+  it("each started member has the button; it calls take with the 1-based number and marks that member", async () => {
+    const onTake = vi.fn(async () => ({ lines: ["would end codex/cx/2"] }));
+    const s = sw();
+    render(<SwarmsPage swarms={[s]} status={{ [s.id]: st() }} nowMs={0} onCompare={vi.fn()} onTake={onTake} onEndOthers={vi.fn()} onOthersPlan={vi.fn()} {...noop} />);
+    const buttons = screen.getAllByRole("button", { name: "Take this one" });
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[1]!);
+    expect(onTake).toHaveBeenCalledWith(s.id, 2);
+    await waitFor(() => expect(document.querySelector("[data-taken='true']")).toBeTruthy());
+    const rows = Array.from(document.querySelectorAll("li[data-member-state]"));
+    expect(rows[1]!.querySelector("[data-taken='true']")).toBeTruthy();
+    expect(rows[0]!.querySelector("[data-taken='true']")).toBeNull();
+    // The rest lines are in the confirmation.
+    expect(screen.getByText("would end codex/cx/2")).toBeTruthy();
+  });
+
+  it("End the others asks first, then calls end keeping the member it shows; cancel calls nothing", async () => {
+    const onEndOthers = vi.fn(async () => {});
+    const onTake = vi.fn(async () => ({ lines: ["would end claude/work/1"] }));
+    const s = sw();
+    render(<SwarmsPage swarms={[s]} status={{ [s.id]: st() }} nowMs={0} onCompare={vi.fn()} onTake={onTake} onEndOthers={onEndOthers} onOthersPlan={vi.fn()} {...noop} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Take this one" })[1]!);
+    await screen.findByText("would end claude/work/1");
+    expect(onEndOthers).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(screen.queryByText("would end claude/work/1")).toBeNull();
+    expect(onEndOthers).not.toHaveBeenCalled();
+    // The offer stays reachable from the taken member's card, and confirming ends the rest.
+    const again = vi.fn(async () => ({ lines: ["would end claude/work/1"] }));
+    cleanup();
+    render(<SwarmsPage swarms={[s]} status={{ [s.id]: st({ taken: { member: 2, at: "2026-12-07T10:00:00.000Z" } }) }} nowMs={0} onCompare={vi.fn()} onTake={onTake} onEndOthers={onEndOthers} onOthersPlan={again} {...noop} />);
+    fireEvent.click(screen.getByRole("button", { name: "End the others" }));
+    await screen.findByText("would end claude/work/1");
+    expect(again).toHaveBeenCalledWith(s.id, 2);
+    fireEvent.click(screen.getByRole("button", { name: "End the others" }));
+    await waitFor(() => expect(onEndOthers).toHaveBeenCalledWith(s.id, 2));
+  });
+
+  it("the taken member is marked from the status read alone, so it survives a re-render", () => {
+    const s = sw();
+    const taken = { member: 1, at: "2026-12-07T10:00:00.000Z" };
+    const { rerender } = render(<SwarmsPage swarms={[s]} status={{ [s.id]: st({ taken }) }} nowMs={0} onCompare={vi.fn()} onTake={vi.fn()} onEndOthers={vi.fn()} onOthersPlan={vi.fn()} {...noop} />);
+    expect(document.querySelectorAll("[data-taken='true']")).toHaveLength(1);
+    rerender(<SwarmsPage swarms={[{ ...s }]} status={{ [s.id]: st({ taken }) }} nowMs={1} onCompare={vi.fn()} onTake={vi.fn()} onEndOthers={vi.fn()} onOthersPlan={vi.fn()} {...noop} />);
+    expect(document.querySelectorAll("[data-taken='true']")).toHaveLength(1);
+    expect(document.querySelectorAll("li[data-member-state]")[0]!.querySelector("[data-taken='true']")).toBeTruthy();
+  });
+
+  it("an ended swarm keeps the mark from the stored taken and offers nothing more", () => {
+    const s = { ...sw(), endedAt: "2026-12-07T11:00:00.000Z", taken: { member: 1, at: "2026-12-07T10:00:00.000Z" } };
+    render(<SwarmsPage swarms={[s]} nowMs={0} onCompare={vi.fn()} onTake={vi.fn()} onEndOthers={vi.fn()} onOthersPlan={vi.fn()} {...noop} />);
+    expect(document.querySelectorAll("[data-taken='true']")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Take this one" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "End the others" })).toBeNull();
+  });
+
+  it("an older CLI (status without `taken`) shows no Take button", () => {
+    const s = sw();
+    const { taken: _t, ...old } = st();
+    render(<SwarmsPage swarms={[s]} status={{ [s.id]: old as SwarmStatusJson }} nowMs={0} onCompare={vi.fn()} onTake={vi.fn()} onEndOthers={vi.fn()} onOthersPlan={vi.fn()} {...noop} />);
+    expect(screen.queryByRole("button", { name: "Take this one" })).toBeNull();
+  });
+
+  it("the slot wires take, plan and end --keep N with the member shown, and a failure is a toast", async () => {
+    const s = sw();
+    const read = vi.fn(async () => ({ hostable: true, swarms: [s] }));
+    const statusRead = vi.fn(async () => st());
+    const take = vi.fn(async () => ({ id: s.id, taken: { member: 1, at: "x" }, rest: ["would end codex/cx/2"] }));
+    const end = vi.fn(async () => ({ ended: [], removed: [], kept: [], plan: ["would end codex/cx/2"] }));
+    const toast = vi.fn();
+    render(<SwarmsSlot onNew={vi.fn()} open={vi.fn()} exists={() => true} toast={toast} read={read as never} status={statusRead} take={take as never} end={end as never} timeline={async () => ({ events: [] })} />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Take this one" }))[0]!);
+    expect(take).toHaveBeenCalledWith(s.id, 1);
+    await screen.findByText("would end codex/cx/2");
+    fireEvent.click(screen.getByRole("button", { name: "End the others" }));
+    await waitFor(() => expect(end).toHaveBeenCalledWith(s.id, true, 1));
+    take.mockRejectedValueOnce(new Error("member 2 has not started"));
+    // Member 1 is the taken one now, so the only button left is member 2's.
+    fireEvent.click(await screen.findByRole("button", { name: "Take this one" }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ tone: "alert", text: expect.stringContaining("member 2 has not started") }));
+  });
+
+  it("in German", () => {
+    setLangForTests("de");
+    try {
+      const s = sw();
+      render(<SwarmsPage swarms={[s]} status={{ [s.id]: st({ taken: { member: 1, at: "x" } }) }} nowMs={0} onCompare={vi.fn()} onTake={vi.fn()} onEndOthers={vi.fn()} onOthersPlan={vi.fn()} {...noop} />);
+      expect(screen.getByRole("button", { name: "Die anderen beenden" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Den nehmen" })).toBeTruthy();
+    } finally {
+      setLangForTests("en");
+    }
+  });
+});
+
+describe("New swarm › saved line-ups (6.3)", () => {
+  const lineup = { name: "Cheap trio", shape: "compete" as const, mode: "arena" as const, members: [{ tool: "claude" as const, model: "opus", effort: "max" }, { tool: "codex" as const, model: "gpt-5", effort: "low" }, { tool: "codex" as const, model: "gpt-5", effort: "low" }] };
+  const open = (over: { read?: () => Promise<unknown>; save?: ReturnType<typeof vi.fn>; remove?: ReturnType<typeof vi.fn> } = {}) => {
+    const lineups = { read: (over.read ?? (async () => [lineup])) as never, save: (over.save ?? vi.fn(async () => {})) as never, remove: (over.remove ?? vi.fn(async () => {})) as never };
+    const onStart = vi.fn();
+    render(<NewSessionDialog initial={plan} facts={facts()} onStart={vi.fn()} onClose={vi.fn()} swarm={{ onStart, lineups }} initialMode="swarm" />);
+    return { lineups, onStart };
+  };
+
+  it("picking a line-up fills the agents, their thinking and the comparison mode", async () => {
+    const { onStart } = open();
+    fireEvent.click(await screen.findByRole("button", { name: "Use Cheap trio" }));
+    expect((screen.getByRole("checkbox", { name: "Claude · Opus" }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("checkbox", { name: "Codex · GPT-5" }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText("2", { selector: "span.font-ac-mono" })).toBeTruthy();
+    expect(within(screen.getByRole("radiogroup", { name: "Thinking · Claude" })).getByRole("radio", { name: "Max" }).getAttribute("aria-checked")).toBe("true");
+    expect(within(screen.getByRole("radiogroup", { name: "Thinking · Codex" })).getByRole("radio", { name: "Low" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "Arena" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "go" } });
+    fireEvent.click(screen.getByRole("button", { name: /Start swarm \(3\)/ }));
+    // Review 6: the line-up's comparison mode reaches the start, so the swarm's card opens on it.
+    expect(onStart.mock.calls[0]![0].compare).toBe("arena");
+    expect(onStart.mock.calls[0]![0].members).toEqual([{ tool: "claude", model: "opus", effort: "max" }, { tool: "codex", model: "gpt-5", effort: "low" }, { tool: "codex", model: "gpt-5", effort: "low" }]);
+  });
+
+  it("a gone model is shown as gone and is not silently substituted", async () => {
+    const gone = { ...lineup, members: [{ tool: "claude" as const, model: "opus", effort: "high" }, { tool: "claude" as const, model: "fable-9", effort: "high" }, { tool: "codex" as const, model: "", effort: "" }] };
+    open({ read: async () => [gone] });
+    const item = (await screen.findByRole("button", { name: "Use Cheap trio" })).closest("li") as HTMLElement;
+    const marks = item.querySelectorAll("[data-gone='true']");
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.textContent).toMatch(/fable-9/);
+    expect(marks[0]!.textContent).toMatch(/gone/i);
+    fireEvent.click(within(item).getByRole("button", { name: "Use Cheap trio" }));
+    // The gone agent is left out and the note says so; the default Codex (empty model) is never gone.
+    expect(screen.getByRole("status").textContent).toMatch(/fable-9/);
+    expect((screen.getByRole("checkbox", { name: "Claude · Opus" }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("checkbox", { name: "Codex · default" }) as HTMLInputElement).checked).toBe(true);
+    expect(document.querySelectorAll("[data-swarm-option] [data-gone]").length).toBe(0);
+    expect((screen.getByRole("button", { name: /Start swarm/ }) as HTMLButtonElement).textContent).toMatch(/\(2\)/);
+  });
+
+  it("saves the current agents and mode under a name of at most 40 characters on one line, and never the message", async () => {
+    const save = vi.fn(async () => {});
+    open({ save, read: async () => [] });
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Codex · GPT-5" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Panel" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "SECRET TASK TEXT" } });
+    const name = screen.getByRole("textbox", { name: "Line-up name" }) as HTMLInputElement;
+    expect(name.maxLength).toBe(40);
+    fireEvent.change(name, { target: { value: "  two\nlines  " } });
+    expect(name.value).not.toMatch(/\n/);
+    fireEvent.change(name, { target: { value: "  Cheap duo  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save as line-up" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save).toHaveBeenCalledWith({ name: "Cheap duo", members: [{ tool: "claude", model: "opus", effort: "high" }, { tool: "codex", model: "gpt-5", effort: "high" }], mode: "panel" });
+    expect(JSON.stringify(save.mock.calls)).not.toMatch(/SECRET/);
+  });
+
+  it("Save is off without a name and for one the CLI would read as a flag", async () => {
+    open({ read: async () => [] });
+    await screen.findByRole("textbox", { name: "Line-up name" });
+    const save = screen.getByRole("button", { name: "Save as line-up" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(screen.getByRole("textbox", { name: "Line-up name" }), { target: { value: "-x" } });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(screen.getByRole("textbox", { name: "Line-up name" }), { target: { value: "x-" } });
+    expect(save.disabled).toBe(false);
+  });
+
+  it("removing asks first; confirming removes by name, keeping removes nothing", async () => {
+    const remove = vi.fn(async () => {});
+    open({ remove });
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Cheap trio" }));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Cheap trio" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove line-up" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("Cheap trio"));
+  });
+
+  it("a CLI without line-ups or a failed read shows no section and no error", async () => {
+    const { CliLacksCommand } = await import("../ipc.js");
+    open({ read: async () => { throw new CliLacksCommand("swarm lineup list"); } });
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Line-up name" })).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
+    cleanup();
+    open({ read: async () => { throw new Error("boom"); } });
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Line-up name" })).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("without a lineups handler the dialog has no line-up section", () => {
+    render(<NewSessionDialog initial={plan} facts={facts()} onStart={vi.fn()} onClose={vi.fn()} swarm={{ onStart: vi.fn() }} initialMode="swarm" />);
+    expect(screen.queryByRole("textbox", { name: "Line-up name" })).toBeNull();
+  });
+
+  it("in German", async () => {
+    setLangForTests("de");
+    try {
+      open();
+      expect(await screen.findByRole("button", { name: "Cheap trio verwenden" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Als Aufstellung speichern" })).toBeTruthy();
+    } finally {
+      setLangForTests("en");
+    }
+  });
+});
+
+describe("swarm commands reach the CLI as the allowlist takes them", () => {
+  it("take, end --keep N and the line-up commands are allowed shapes; a name that starts like a flag is not", () => {
+    expect(isAllowed("main", ["swarm", "take", "sw-20261202-abc123", "2", "--json"])).toBe(true);
+    expect(isAllowed("main", ["swarm", "end", "sw-20261202-abc123", "--yes", "--keep", "2", "--json"])).toBe(true);
+    expect(isAllowed("main", ["swarm", "lineup", "save", "--name", "Cheap trio", "--members", "claude:opus@max,codex", "--mode", "arena", "--json"])).toBe(true);
+    expect(isAllowed("main", ["swarm", "lineup", "save", "--name", "-flag", "--members", "codex", "--mode", "arena", "--json"])).toBe(false);
+  });
+});
+
+// ---------- independent review of 1.7 / 4.1 / 4.7 / 6.3 ----------
+
+describe("swarm review fixes", () => {
+  it("6: a swarm started with a comparison mode opens its card on that mode; an unavailable one falls back to the first available", () => {
+    render(<SwarmsPage swarms={[swarm({ compare: "panel" })]} nowMs={0} onCompare={vi.fn()} {...noop} />);
+    expect(screen.getByRole("button", { name: "Compare with Panel" })).toBeTruthy();
+    cleanup();
+    render(<SwarmsPage swarms={[swarm({ compare: "panel" })]} modes={{ council: "advisory", arena: "advisory", panel: "unavailable" }} nowMs={0} onCompare={vi.fn()} {...noop} />);
+    expect(screen.getByRole("button", { name: "Compare with Council" })).toBeTruthy();
+  });
+
+  it("6: without a line-up nothing is sent as the comparison mode; picking one in the section is", () => {
+    const onStart = vi.fn();
+    render(<NewSessionDialog initial={plan} facts={facts()} onStart={vi.fn()} onClose={vi.fn()} swarm={{ onStart }} initialMode="swarm" />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "go" } });
+    fireEvent.click(screen.getByRole("button", { name: /Start swarm/ }));
+    expect(onStart.mock.calls[0]![0].compare).toBeUndefined();
+  });
+
+  it("8: a line-up whose agents of one tool saved different thinking says which level they all run at now", async () => {
+    const mixed = { name: "Split", shape: "compete" as const, mode: "council" as const, members: [{ tool: "claude" as const, model: "opus", effort: "high" }, { tool: "claude" as const, model: "opus", effort: "low" }] };
+    const lineups = { read: async () => [mixed], save: vi.fn(async () => {}), remove: vi.fn(async () => {}) };
+    render(<NewSessionDialog initial={plan} facts={facts()} onStart={vi.fn()} onClose={vi.fn()} swarm={{ onStart: vi.fn(), lineups }} initialMode="swarm" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Use Split" }));
+    const note = screen.getByRole("status").textContent ?? "";
+    expect(note).toMatch(/Claude/);
+    expect(note).toMatch(/High/);
+    expect(note).toMatch(/Low/);
+  });
+
+  it("8: one thinking level per tool says nothing", async () => {
+    const same = { name: "Same", shape: "compete" as const, mode: "council" as const, members: [{ tool: "claude" as const, model: "opus", effort: "high" }, { tool: "claude" as const, model: "sonnet", effort: "high" }] };
+    const lineups = { read: async () => [same], save: vi.fn(async () => {}), remove: vi.fn(async () => {}) };
+    render(<NewSessionDialog initial={plan} facts={facts()} onStart={vi.fn()} onClose={vi.fn()} swarm={{ onStart: vi.fn(), lineups }} initialMode="swarm" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Use Same" }));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("9: a mode's reason and the plan of ending the others read in German, with keys, paths and files as they are", async () => {
+    setLangForTests("de");
+    try {
+      const missing = { arena: { code: "missing-file" as const, tool: "claude" as const, account: "work", file: "commands/arena.md" }, council: { code: "no-account" as const, tool: "codex" as const } };
+      const s = schema2({ members: [swarm().members[0]!, { ...swarm().members[0]!, tool: "codex", model: "", key: "codex/cx/2" }] });
+      const st = status({ taken: null, modes: { council: "unavailable", arena: "unavailable", panel: "advisory" }, modeReasons: { arena: "the claude profile work has no commands/arena.md", council: "no codex account to run the comparison on" }, modeMissing: missing, members: [{ ...status().members[0]!, state: "done" }, { ...status().members[0]!, n: 2, tool: "codex", model: "", key: "codex/cx/2", state: "done" }] });
+      const onTake = vi.fn(async () => ({ lines: ["would end codex/cx/2", "would remove its bundle /b/1"], steps: { end: ["codex/cx/2"], remove: ["/repo.worktrees/codex-2"], bundle: "/b/1" } }));
+      render(<SwarmsPage swarms={[s]} status={{ [s.id]: st }} nowMs={0} onCompare={vi.fn()} onTake={onTake} onEndOthers={vi.fn()} onOthersPlan={vi.fn()} {...noop} />);
+      const list = screen.getByRole("list", { name: "Vergleichsarten" });
+      expect(within(list).queryByText(/has no/)).toBeNull();
+      expect(within(list).getByText(/work/).textContent).toMatch(/commands\/arena\.md/);
+      expect(within(list).getByText(/Codex-Konto/)).toBeTruthy();
+      fireEvent.click(screen.getAllByRole("button", { name: "Den nehmen" })[0]!);
+      await screen.findByText(/codex\/cx\/2/);
+      const plan = screen.getByRole("group", { name: /beim Beenden der anderen/ });
+      expect(plan.textContent).not.toMatch(/would/);
+      expect(plan.textContent).toMatch(/Sitzung codex\/cx\/2 beenden/);
+      expect(plan.textContent).toMatch(/\/repo\.worktrees\/codex-2/);
+      expect(plan.textContent).toMatch(/\/b\/1/);
+    } finally {
+      setLangForTests("en");
+    }
+  });
+
+  it("9: an older CLI without the structured fields shows its own lines and reasons as they are", async () => {
+    const s = schema2({ members: [swarm().members[0]!, { ...swarm().members[0]!, tool: "codex", model: "", key: "codex/cx/2" }] });
+    const st = status({ taken: null, modes: { council: "advisory", arena: "unavailable", panel: "advisory" }, modeReasons: { arena: "old reason text" }, members: [{ ...status().members[0]!, state: "done" }, { ...status().members[0]!, n: 2, tool: "codex", model: "", key: "codex/cx/2", state: "done" }] });
+    render(<SwarmsPage swarms={[s]} status={{ [s.id]: st }} nowMs={0} onCompare={vi.fn()} onTake={vi.fn(async () => ({ lines: ["would end codex/cx/2"] }))} onEndOthers={vi.fn()} onOthersPlan={vi.fn()} {...noop} />);
+    expect(within(screen.getByRole("list", { name: "Comparison modes" })).getByText("old reason text")).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Take this one" })[0]!);
+    expect(await screen.findByText("would end codex/cx/2")).toBeTruthy();
+  });
+});
+
+// ---------- second review round ----------
+
+describe("swarm review fixes, round 2", () => {
+  const sw = () => schema2({ members: [swarm().members[0]!, { ...swarm().members[0]!, tool: "codex", model: "", key: "codex/cx/2" }] });
+  const st = (over: Partial<SwarmStatusJson> = {}) => status({ taken: null, members: [{ ...status().members[0]!, state: "done" }, { ...status().members[0]!, n: 2, tool: "codex", model: "", key: "codex/cx/2", state: "done" }], ...over });
+  const deferred = <T,>() => {
+    let resolve!: (v: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return { promise, resolve };
+  };
+
+  it("2: a preview that answers an older request is dropped, and confirming ends keeping the member the shown preview is for", async () => {
+    const d1 = deferred<{ lines: string[] }>();
+    const d2 = deferred<{ lines: string[] }>();
+    const onTake = vi.fn((_id: string, n: number) => (n === 1 ? d1.promise : d2.promise));
+    const onEndOthers = vi.fn(async () => {});
+    const s = sw();
+    render(<SwarmsPage swarms={[s]} status={{ [s.id]: st() }} nowMs={0} onCompare={vi.fn()} onTake={onTake} onEndOthers={onEndOthers} onOthersPlan={vi.fn()} {...noop} />);
+    const [one, two] = screen.getAllByRole("button", { name: "Take this one" });
+    fireEvent.click(one!);
+    fireEvent.click(two!);
+    await act(async () => d2.resolve({ lines: ["plan keeping 2"] }));
+    await act(async () => d1.resolve({ lines: ["plan keeping 1"] }));
+    expect(screen.getByText("plan keeping 2")).toBeTruthy();
+    expect(screen.queryByText("plan keeping 1")).toBeNull();
+    fireEvent.click(within(screen.getByRole("group", { name: /Ending the others/ })).getByRole("button", { name: "End the others" }));
+    await waitFor(() => expect(onEndOthers).toHaveBeenCalledWith(s.id, 2));
+  });
+
+  it("2: a preview read for member 2 keeps sending 2 when the poll moves the mark meanwhile; the CLI then refuses it as stale", async () => {
+    const onEndOthers = vi.fn(async () => {});
+    const s = sw();
+    const at = "2026-12-07T10:00:00.000Z";
+    const { rerender } = render(<SwarmsPage swarms={[s]} status={{ [s.id]: st({ taken: { member: 2, at } }) }} nowMs={0} onCompare={vi.fn()} onTake={vi.fn()} onEndOthers={onEndOthers} onOthersPlan={vi.fn(async () => ({ lines: ["plan keeping 2"] }))} {...noop} />);
+    fireEvent.click(screen.getByRole("button", { name: "End the others" }));
+    await screen.findByText("plan keeping 2");
+    rerender(<SwarmsPage swarms={[s]} status={{ [s.id]: st({ taken: { member: 1, at: "2026-12-07T11:00:00.000Z" } }) }} nowMs={0} onCompare={vi.fn()} onTake={vi.fn()} onEndOthers={onEndOthers} onOthersPlan={vi.fn()} {...noop} />);
+    fireEvent.click(within(screen.getByRole("group", { name: /Ending the others/ })).getByRole("button", { name: "End the others" }));
+    await waitFor(() => expect(onEndOthers).toHaveBeenCalledWith(s.id, 2));
+  });
+
+  it("3: after a take here, a newer take read from the CLI wins the mark; an older one does not", async () => {
+    const s = sw();
+    const onTake = vi.fn(async () => ({ lines: [], taken: { member: 1, at: "2026-12-07T10:00:00.000Z" } }));
+    const page = (taken: { member: number; at: string } | null) => <SwarmsPage swarms={[s]} status={{ [s.id]: st({ taken }) }} nowMs={0} onCompare={vi.fn()} onTake={onTake} onEndOthers={vi.fn()} onOthersPlan={vi.fn()} {...noop} />;
+    const { rerender } = render(page(null));
+    fireEvent.click(screen.getAllByRole("button", { name: "Take this one" })[0]!);
+    await waitFor(() => expect(document.querySelectorAll("li[data-member-state]")[0]!.querySelector("[data-taken='true']")).toBeTruthy());
+    rerender(page({ member: 2, at: "2026-12-07T09:00:00.000Z" }));
+    expect(document.querySelectorAll("li[data-member-state]")[0]!.querySelector("[data-taken='true']")).toBeTruthy();
+    rerender(page({ member: 2, at: "2026-12-07T11:00:00.000Z" }));
+    expect(document.querySelectorAll("li[data-member-state]")[1]!.querySelector("[data-taken='true']")).toBeTruthy();
+    expect(document.querySelectorAll("[data-taken='true']")).toHaveLength(1);
+  });
+
+  const openLineup = (members: { tool: "claude" | "codex"; model: string; effort: string }[]) => {
+    const l = { name: "L", shape: "compete" as const, mode: "council" as const, members };
+    const onStart = vi.fn();
+    render(<NewSessionDialog initial={plan} facts={facts()} onStart={vi.fn()} onClose={vi.fn()} swarm={{ onStart, lineups: { read: async () => [l], save: vi.fn(async () => {}), remove: vi.fn(async () => {}) } }} initialMode="swarm" />);
+    return onStart;
+  };
+
+  it("4: an empty saved thinking level sets the tool back to its default", async () => {
+    const onStart = openLineup([{ tool: "claude", model: "opus", effort: "" }]);
+    fireEvent.click(await screen.findByRole("button", { name: "Use L" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "go" } });
+    fireEvent.click(screen.getByRole("button", { name: /Start swarm/ }));
+    expect(onStart.mock.calls[0]![0].members).toEqual([{ tool: "claude", model: "opus", effort: "" }]);
+  });
+
+  it("4: a saved level the dialog does not offer is said on screen, naming the level kept", async () => {
+    openLineup([{ tool: "claude", model: "opus", effort: "ultra" }]);
+    fireEvent.click(await screen.findByRole("button", { name: "Use L" }));
+    const note = screen.getByRole("status").textContent ?? "";
+    expect(note).toMatch(/Claude/);
+    expect(note).toMatch(/Ultra/);
+    expect(note).toMatch(/High/);
+  });
+
+  it("6: a tree that stayed after End the others is named with its reason, the path as it is", async () => {
+    const s = sw();
+    const toast = vi.fn();
+    const end = vi.fn(async () => ({ ended: ["codex/cx/2"], removed: [], kept: [{ path: "/repo.worktrees/codex-2", reason: "has uncommitted changes" }], plan: [] }));
+    render(<SwarmsSlot onNew={vi.fn()} open={vi.fn()} exists={() => true} toast={toast} read={vi.fn(async () => ({ hostable: true, swarms: [s] })) as never} status={vi.fn(async () => st({ taken: { member: 1, at: "x" } }))} take={vi.fn() as never} end={end as never} timeline={async () => ({ events: [] })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "End the others" }));
+    fireEvent.click(within(await screen.findByRole("group", { name: /Ending the others/ })).getByRole("button", { name: "End the others" }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringMatching(/\/repo\.worktrees\/codex-2.*has uncommitted changes/) })));
+  });
+
+  it("9: the CLI's stale-keep and not-taken refusals are worded here, in German too; other errors keep their text", async () => {
+    const s = sw();
+    const toast = vi.fn();
+    const end = vi.fn(async (_id: string, yes: boolean) => {
+      if (!yes) return { ended: [], removed: [], kept: [], plan: ["would end codex/cx/2"] };
+      throw new Error("error: keep-stale: member 1 is not the taken one: member 2 is (taken again since?). Nothing was ended");
+    });
+    setLangForTests("de");
+    try {
+      render(<SwarmsSlot onNew={vi.fn()} open={vi.fn()} exists={() => true} toast={toast} read={vi.fn(async () => ({ hostable: true, swarms: [s] })) as never} status={vi.fn(async () => st({ taken: { member: 1, at: "x" } }))} take={vi.fn() as never} end={end as never} timeline={async () => ({ events: [] })} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Die anderen beenden" }));
+      fireEvent.click(within(await screen.findByRole("group", { name: /beim Beenden der anderen/ })).getByRole("button", { name: "Die anderen beenden" }));
+      await waitFor(() => expect(toast).toHaveBeenCalled());
+      const text = toast.mock.calls.at(-1)![0].text as string;
+      expect(text).not.toMatch(/taken again/);
+      expect(text).toMatch(/inzwischen/i);
+    } finally {
+      setLangForTests("en");
+    }
+  });
+});

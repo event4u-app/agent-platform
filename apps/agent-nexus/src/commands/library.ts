@@ -14,12 +14,14 @@ import { Store, storeFile } from "../store/store.js";
 import { StoreUnavailable } from "../store/driver.js";
 import {
   cleanupPeriodDays,
+  conversationEntry,
   kept,
   keepOptedOut,
   keptState,
   libraryAll,
   libraryEntry,
   searchSessions,
+  updateConversation,
   updateLibrary,
   vaultBytes,
   vaultClear,
@@ -30,6 +32,7 @@ import {
   vaultDir,
   vaultEntry,
   vaultRestore,
+  type ConversationKeys,
   type LibraryEntry,
   type SessionFiles,
 } from "../library.js";
@@ -44,6 +47,30 @@ import { codexResumeCommand, preflight, shellLine, type How, type Preflight } fr
 import { cachedUsage } from "./shared.js";
 import { removeDeps } from "./worktrees.js";
 import { acVerdicts, agentConfig, archivedTree, removeTree, type AcRunner, type ArchivedTree } from "../worktrees.js";
+import { readClearedEdges } from "../conversation-edges.js";
+import { conversationIndex, conversationOf, type Conversation } from "../vendor/agent-core/index.js";
+
+/**
+ * Which conversation a key is a part of, over the recorded clears of its account (read once per
+ * account). Library entries are the conversation's, at its root (window roadmap D5).
+ */
+export function conversationLookup(): (key: string) => Conversation {
+  const byAccount = new Map<string, (key: string) => Conversation>();
+  return (key) => {
+    const [provider, account] = key.split("/");
+    const at = `${provider}/${account}`;
+    let index = byAccount.get(at);
+    if (!index) {
+      const known = (provider === "claude" || provider === "codex") && !!account && account !== "." && account !== "..";
+      index = conversationIndex(known ? readClearedEdges(provider, [account]) : []);
+      byAccount.set(at, index);
+    }
+    return index(key);
+  };
+}
+
+/** The conversation a resolved session is a part of; a session without one is its own. */
+const convOf = (s: { key: string; conversation?: Conversation }): ConversationKeys => s.conversation ?? { root: s.key, parts: [s.key] };
 
 /** library.json: the auto-keep switch and the vault's retention rule. */
 const SETTINGS = () => path.join(ROOT, "library.json");
@@ -89,7 +116,7 @@ function cmdVaultClear(store: Store, account: string | undefined, flags: Record<
   }
   let r: ReturnType<typeof vaultClear>;
   try {
-    r = vaultClear(store, ROOT, scope);
+    r = vaultClear(store, ROOT, scope, conversationLookup());
   } catch (err: any) {
     return die(`nothing removed: ${err.message}`);
   }
@@ -127,8 +154,40 @@ async function openStore(): Promise<Store> {
   }
 }
 
-/** A session id (or full key) → its key and files, searching every Claude, then Codex account. */
-export function resolveSession(idOrKey: string): { key: string; files: SessionFiles; account: string } | null {
+/**
+ * A session id (or full key) → its key and files, searching every Claude, then
+ * Codex account. Any part of a conversation names its tip, the session that runs
+ * now (road-to-a-window-that-keeps-its-conversation 1.1, D1); a tip not on disk
+ * yet falls back to the newest part that is. `part: true` keeps the part asked for.
+ */
+export function resolveSession(idOrKey: string, opts: { part?: boolean } = {}): { key: string; files: SessionFiles; account: string; conversation?: Conversation } | null {
+  const found = resolvePart(idOrKey);
+  if (opts.part) return found;
+  if (!found) return goneTip(idOrKey);
+  const [provider, account] = found.key.split("/");
+  const conversation = conversationOf(found.key, readClearedEdges(provider, [account]));
+  for (const key of [...conversation.parts].reverse()) {
+    if (key === found.key) break;
+    const tip = resolvePart(key);
+    if (tip) return { ...tip, conversation };
+  }
+  return { ...found, conversation };
+}
+
+/** A full key whose own transcript is gone still names its conversation (2.3): the newest part on disk. */
+function goneTip(idOrKey: string): { key: string; files: SessionFiles; account: string; conversation: Conversation } | null {
+  const [provider, account, id] = idOrKey.split("/");
+  if ((provider !== "claude" && provider !== "codex") || !account || !id || !/^[A-Za-z0-9-]{4,64}$/.test(id) || account === "." || account === "..") return null;
+  const conversation = conversationOf(idOrKey, readClearedEdges(provider, [account]));
+  if (conversation.parts.length < 2) return null;
+  for (const key of [...conversation.parts].reverse()) {
+    const part = key === idOrKey ? null : resolvePart(key);
+    if (part) return { ...part, conversation };
+  }
+  return null;
+}
+
+function resolvePart(idOrKey: string): { key: string; files: SessionFiles; account: string } | null {
   const parts = idOrKey.split("/");
   const id = parts[parts.length - 1];
   if (!/^[A-Za-z0-9-]{4,64}$/.test(id)) return null;
@@ -175,7 +234,11 @@ export async function cmdLibrary(action: string, arg: string | undefined, value:
   try {
     if (action === "search") {
       const rows = sessionsWithGit(50);
-      const lib = new Map(libraryAll(store).map((e) => [e.key, e]));
+      const look = conversationLookup();
+      const lib = new Map(rows.flatMap((r) => {
+        const e = conversationEntry(store, look(r.key));
+        return e ? [[r.key, e] as const] : [];
+      }));
       const cache = readPrCache(prCacheFile(ROOT));
       const searchable = rows.map((r) => ({
         key: r.key,
@@ -207,17 +270,27 @@ export async function cmdLibrary(action: string, arg: string | undefined, value:
     if (!arg) die(`usage: agent-nexus sessions ${action} <session>${["name", "tag", "untag"].includes(action) ? " <value>" : ""}`);
     const s = resolveSession(arg);
     if (!s) die(`no Claude session ${arg}`);
+    // Name, pin, tags, archive and keep are the conversation's, at its root (window roadmap 1.3, D5).
+    const conv = convOf(s);
     if (action === "vault") {
       if (value === "restore") {
-        vaultRestore(store, s.key, s.files);
-        console.log(`Restored ${s.key} from the vault.`);
+        // Every part whose transcript is gone and that the vault holds comes back.
+        const back: string[] = [];
+        for (const k of conv.parts) {
+          const p = k === s.key ? s : resolveSession(k, { part: true });
+          if (!p || !vaultEntry(store, k) || fs.existsSync(p.files.transcript)) continue;
+          vaultRestore(store, k, p.files);
+          back.push(k);
+        }
+        if (!back.length) vaultRestore(store, s.key, s.files); // says why nothing came back
+        console.log(`Restored ${back.join(", ")} from the vault.`);
         return;
       }
-      if (!fs.existsSync(s.files.transcript)) die(`${s.key} has no transcript to copy`);
-      const r = vaultCopy(store, ROOT, s.key, s.files);
+      const copied = vaultParts(store, conv, { force: true });
+      if (!copied.keys.length) die(`${s.key} has no transcript to copy`);
       // A copy the person asked for is kept: pinned, so the retention rule never prunes it.
-      updateLibrary(store, s.key, { pinned: true });
-      console.log(`Copied ${s.key} into the vault (${r.bytes} bytes, verified); pinned, so it stays until you unpin it or clear the vault.`);
+      updateConversation(store, conv, { pinned: true });
+      console.log(`Copied ${copied.keys.join(", ")} into the vault (${copied.bytes} bytes, verified); pinned, so it stays until you unpin it or clear the vault.`);
       return;
     }
     const change: Parameters<typeof updateLibrary>[2] =
@@ -229,9 +302,9 @@ export async function cmdLibrary(action: string, arg: string | undefined, value:
       action === "tag" ? { addTag: value ?? die("usage: agent-nexus sessions tag <session> <tag>") } :
       action === "untag" ? { removeTag: value ?? die("usage: agent-nexus sessions untag <session> <tag>") } :
       die(`unknown library action ${action}`);
-    const e = updateLibrary(store, s.key, change);
-    // A new pin is copied right away; later turns are copied by the background round.
-    if (action === "pin" && fs.existsSync(s.files.transcript) && !vaultEntry(store, s.key)) vaultCopy(store, ROOT, s.key, s.files);
+    const e = updateConversation(store, conv, change);
+    // A new pin is copied right away, every part of it; later turns are copied by the background round.
+    if (action === "pin") vaultParts(store, conv, { force: false });
     // Archiving offers the session's own tree through 4.2's item, or says why it stays (4.5).
     // `watched`: 4.2's item reads only Needs you's own scan, so a tree past it is named, not reported offered.
     const tree = action === "archive" ? archivedTree(s.key, sessionsWithGit(50), readPrCache(prCacheFile(ROOT)), agentConfig, { watched: new Set(sessionsWithGit().map((r) => r.key)) }) : null;
@@ -250,6 +323,27 @@ export function archiveTreeLine(t: ArchivedTree): string {
   return t.offered
     ? `Its tree ${t.path} can go now: offered under Needs you › System (nothing is removed until you confirm there).`
     : `Its tree ${t.path} stays: ${t.reason}.`;
+}
+
+/**
+ * Copy the parts of a conversation into the vault (F9): with `force` every part on disk, else the
+ * parts not copied yet or changed since. A part being written right now is left to the next round.
+ */
+function vaultParts(store: Store, conv: ConversationKeys, opts: { force: boolean }): { keys: string[]; bytes: number } {
+  const out = { keys: [] as string[], bytes: 0 };
+  for (const k of conv.parts) {
+    const p = resolveSession(k, { part: true });
+    if (!p || !fs.existsSync(p.files.transcript)) continue;
+    const v = vaultEntry(store, k);
+    if (!opts.force && v && fs.statSync(p.files.transcript).mtimeMs <= v.sourceMtime) continue;
+    try {
+      out.bytes += vaultCopy(store, ROOT, k, p.files).bytes;
+      out.keys.push(k);
+    } catch (err) {
+      if (opts.force) throw err;
+    }
+  }
+  return out;
 }
 
 function describe(e: LibraryEntry): string {
@@ -301,17 +395,20 @@ export async function libraryRound(nowMs = Date.now(), deps: RoundDeps = {}): Pr
     const cache = deps.cache ?? readPrCache(prCacheFile(ROOT));
     const rows = deps.rows ?? sessionsWithGit(20);
     const auto = autoKeepOn();
+    const look = conversationLookup();
     const archivedNow: string[] = [];
     for (const r of rows) {
       const prs = prsForRow(r, cache);
-      const e = libraryEntry(store, r.key);
+      // Keep and archive are the conversation's (D5): one entry, at its root, whichever part the row is.
+      const conv = look(r.key);
+      const e = conversationEntry(store, conv);
       const open = prs.some((p) => p.lifecycle === "OPEN" || p.lifecycle === "DRAFT");
-      if (auto && open && !e?.autoKept && !keepOptedOut(store, r.key)) (updateLibrary(store, r.key, { autoKept: true }), out.autoKept++);
-      if (e?.autoKept && !open && prs.length) (updateLibrary(store, r.key, { autoKept: false }), out.released++);
+      if (auto && open && !e?.autoKept && !keepOptedOut(store, conv.root)) (updateConversation(store, conv, { autoKept: true }), out.autoKept++);
+      if (e?.autoKept && !open && prs.length) (updateConversation(store, conv, { autoKept: false }), out.released++);
       const merged = prs.find((p) => p.lifecycle === "MERGED");
-      if (merged && nowMs - Date.parse(merged.updatedAt) > DAY && !autoArchived(store, r.key)) {
-        updateLibrary(store, r.key, { archived: true });
-        store.db.run("INSERT OR IGNORE INTO library_auto_archived (key, at) VALUES (?, ?)", r.key, new Date(nowMs).toISOString());
+      if (merged && nowMs - Date.parse(merged.updatedAt) > DAY && !autoArchived(store, conv.root) && !autoArchived(store, r.key)) {
+        updateConversation(store, conv, { archived: true });
+        store.db.run("INSERT OR IGNORE INTO library_auto_archived (key, at) VALUES (?, ?)", conv.root, new Date(nowMs).toISOString());
         out.archived++;
         archivedNow.push(r.key);
       }
@@ -329,19 +426,15 @@ export async function libraryRound(nowMs = Date.now(), deps: RoundDeps = {}): Pr
       if (t.offered) out.trees.offered.push({ key, path: t.path });
       else out.trees.named.push({ key, path: t.path, reason: t.reason ?? "" });
     }
-    for (const e of libraryAll(store).filter(kept)) {
-      const s = resolveSession(e.key);
-      if (!s || !fs.existsSync(s.files.transcript)) continue;
-      const v = vaultEntry(store, e.key);
-      if (v && fs.statSync(s.files.transcript).mtimeMs <= v.sourceMtime) continue;
-      try {
-        vaultCopy(store, ROOT, e.key, s.files);
-        out.copied++;
-      } catch {
-        // a transcript being written right now: the next round copies it
-      }
+    // Every part of a kept conversation whose transcript changed since its copy (F9).
+    const roots = new Set<string>();
+    for (const e of libraryAll(store)) {
+      const conv = look(e.key);
+      if (roots.has(conv.root) || !kept(conversationEntry(store, conv))) continue;
+      roots.add(conv.root);
+      out.copied += vaultParts(store, conv, { force: false }).keys.length;
     }
-    out.pruned = vaultPrune(store, ROOT, vaultRetention(readSettings()), nowMs).removed.length;
+    out.pruned = vaultPrune(store, ROOT, vaultRetention(readSettings()), nowMs, look).removed.length;
   } finally {
     store.close();
   }
@@ -367,13 +460,23 @@ export function headerFacts(key: string, transcript: string | null, vaultPath: s
 export function libraryList(store: Store, nowMs = Date.now()) {
   const recent = new Map(sessionsWithGit(50).map((r) => [r.key, r]));
   const cache = readPrCache(prCacheFile(ROOT));
-  const entries = libraryAll(store).map((e) => {
+  const look = conversationLookup();
+  // One entry per conversation, under its root; the facts are the session that runs now (its tip).
+  const seen = new Set<string>();
+  const convEntries = libraryAll(store).flatMap((stored) => {
+    const conv = look(stored.key);
+    if (seen.has(conv.root)) return [];
+    seen.add(conv.root);
+    return [conversationEntry(store, conv)!];
+  });
+  const entries = convEntries.map((e) => {
     const s = resolveSession(e.key);
-    const r = recent.get(e.key);
+    const at = s?.key ?? e.key;
+    const r = recent.get(at);
     const pr = r ? prsForRow(r, cache)[0] : undefined;
-    const f = libraryFacts(store, e.key, s?.files ?? null, nowMs);
+    const f = libraryFacts(store, at, s?.files ?? null, nowMs);
     const mtime = s && fs.existsSync(s.files.transcript) ? fs.statSync(s.files.transcript).mtimeMs : null;
-    const own = r ? null : headerFacts(e.key, s?.files.transcript ?? null, vaultEntry(store, e.key)?.path ?? null);
+    const own = r ? null : headerFacts(at, s?.files.transcript ?? null, vaultEntry(store, at)?.path ?? null);
     const ownCwd = own?.cwd && fs.existsSync(own.cwd) ? own.cwd : null;
     return {
       ...e,
@@ -389,9 +492,9 @@ export function libraryList(store: Store, nowMs = Date.now()) {
   return { autoKeep: autoKeepOn(), vaultBytes: vaultBytes(store), entries };
 }
 
-/** The Library page's facts per session: entry, kept state, deadline. */
-export function libraryFacts(store: Store, key: string, files: SessionFiles | null, nowMs = Date.now()) {
-  const e = libraryEntry(store, key);
+/** The Library page's facts per session: entry (the conversation's, `conv`, when it is one of several parts), kept state, deadline. */
+export function libraryFacts(store: Store, key: string, files: SessionFiles | null, nowMs = Date.now(), conv?: ConversationKeys) {
+  const e = conv ? conversationEntry(store, conv) : libraryEntry(store, key);
   const v = vaultEntry(store, key);
   const exists = !!files && fs.existsSync(files.transcript);
   const cfg = files ? path.resolve(files.fileHistory, "..", "..") : null;
