@@ -347,8 +347,45 @@ rule 1 strikes the phase if it misses; nothing here is built before it.
       door had no byte budget left); refused while clips are off, answers
       `{id, bytes}` only, refusals name the category; no read tool until O8
       (`tests/clips-mcp.test.ts`, `mcp-conformance`, `docs/contracts/mcp.md`).
-- [ ] **9.2 Ask the owner for a screenshot** as a "Needs you" item; an agent
+- [x] **9.2 Ask the owner for a screenshot** as a "Needs you" item; an agent
       never starts a capture.
+      **Council 2026-12-08, 2 of 2 (subscription seats, `needsshot-9-2`):
+      option A.** An MCP tool `shot_request` (tier 1, own opt-in group
+      `shot`, not `clips`) bound to the caller's resolved session; a "shot"
+      item in that session's tile with an app-written title and warning, the
+      agent's reason quoted (short, plain text); the answer is that session's
+      own composer — the person picks the file, sees it and presses Send.
+      Nothing image-shaped returns over MCP, no `shot_get`, no clip read
+      (O8 untouched). Rules re-applied when the item is read (the store is a
+      writable file); one pending ask per session; leaves on dismiss, on the
+      send that answers it, when the session ends, or after 24 h. Not chosen:
+      B (a new image channel to the session) until refused asks show the gap
+      — refusals are counted by reason; C (CLI, weaker identity), D (guessing
+      from transcripts), E (waiting for 6.3/2.3). Split, decided by the
+      agent: completion is tied to the send started from the item (Codex
+      seat), not to any image sent in the session (Fable seat). Strongest
+      counter: the item lends app chrome to agent-written text — the lure is
+      the risk, so the app writes the title and shows where the picture goes.
+      Revisit if: refusals for sessions without a composer are common → B.
+      done (2026-12-08): `src/link/shots.ts` (store `<root>/mcp/shots/`,
+      0700/0600, rules re-applied on read, one ask per session shown, 24 h
+      expiry on read, re-read before the decision is written, prune incl.
+      `.tmp`; row `mcp-shots`), `src/link/shot-request.ts` (`shot_request`,
+      group `shot`; caller bound to the chat's bridge by the process tree,
+      refusals `no-session`/`no-composer`/`not-bound`/… counted in the audit
+      line), the chat bridge names its session in `AGENT_NEXUS_CHAT_SESSION`
+      (`src/chat-session-env.ts`), `needs shot <id> answered|dismiss`
+      (allowlist `needs-shot` with cases), never in MCP `needs_list`; window:
+      `v3/needs.tsx` shot row (app-written title and warning, reason quoted
+      as plain text), `v3/shot-link.ts` (Attach only in a chat here; answered
+      only when that chat shows the sent image), en and de; contract
+      `docs/contracts/mcp.md` § Asking for a screenshot with the coverage
+      matrix (`tests/shot-mcp.test.ts`, `tests/needs-shot-item.test.ts`,
+      `tests/chat-session-env.test.ts`, `gui/src/v3/shot-link.test.tsx`,
+      `needs.test.tsx`, `useBridge.test.tsx`, `overlays.test.tsx`,
+      `cli-allowlist.test.ts`, `mcp-conformance`). Not shown live against a
+      running Claude chat (whether `mcp serve` is the bridge's grandchild is
+      covered by injected-ancestry tests only).
 
 ## Phase 10 — Gated
 
