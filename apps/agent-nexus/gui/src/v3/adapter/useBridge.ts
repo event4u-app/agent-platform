@@ -40,7 +40,8 @@ export interface BridgeState {
 }
 
 export interface BridgeActions {
-  send: (text: string, attachments?: Attachment[]) => void;
+  /** `input`: how the text reached the composer when it was not typed (a dictation); only mode and seen go to the bridge. */
+  send: (text: string, attachments?: Attachment[], input?: { mode: "voice"; seen: boolean }) => void;
   /** A raw bridge command line (`clear`, `compact`); never text sent to the agent. The hook always offers it; optional so a stand-in chat without one still types. */
   command?: (c: object) => void;
   /** Add to the running turn (Codex steering); the bridge queues it where the agent cannot. */
@@ -199,7 +200,7 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
   return {
     ...s,
     command: (c) => (set((p) => (p.notice ? { ...p, notice: null } : p)), send(c)),
-    send: (text, attachments) => (set((p) => (p.suggestion || p.notice || p.clearWaiting ? { ...p, suggestion: null, notice: null, clearWaiting: false } : p)), send({ cmd: "send", text, ...(attachments?.length ? { attachments } : {}) })),
+    send: (text, attachments, input) => (set((p) => (p.suggestion || p.notice || p.clearWaiting ? { ...p, suggestion: null, notice: null, clearWaiting: false } : p)), send({ cmd: "send", text, ...(attachments?.length ? { attachments } : {}), ...(input ? { input: { mode: input.mode, seen: input.seen } } : {}) })),
     steer: (text) => send({ cmd: "steer", text }),
     approve: (id, always) => send({ cmd: "approve", id, always }),
     deny: (id, message) => send({ cmd: "deny", id, ...(message ? { message } : {}) }),

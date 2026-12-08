@@ -456,4 +456,5 @@ export const settings = {
   "settings.claude.rules.none": "None",
   "settings.claude.rules.add": "Add rule",
   "settings.claude.rules.denyAsk": "The file also has {deny} deny and {ask} ask rules. They apply to every account; edit them in the file.",
+  "settings.agents.deliberationLacking": "This Agent Nexus CLI cannot set the council, arena and panel offer yet. Update it to change it.",
 } as const;

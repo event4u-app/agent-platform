@@ -5,5 +5,8 @@
   <!-- Login mail › Mail on this Mac: without this, macOS refuses Apple Events to Mail without asking. Tauri merges this file into the bundle's Info.plist. -->
   <key>NSAppleEventsUsageDescription</key>
   <string>Agent Nexus reads Claude's login mail in Mail so a sign-in opens by itself. It opens only mail from Anthropic to the account and moves just that mail to the trash.</string>
+  <!-- The ear (nexus-voice) opens the microphone; macOS shows this text the first time it asks. -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Agent Nexus listens only while you speak to it. It recognises your speech on this computer and stores no audio.</string>
 </dict>
 </plist>

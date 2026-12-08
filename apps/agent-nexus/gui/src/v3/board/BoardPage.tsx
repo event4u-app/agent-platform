@@ -9,6 +9,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowLeft, ChevronDown, Swords, Users, Workflow as WorkflowIcon, X } from "lucide-react";
 
 import { cn } from "../../lib/utils.js";
+import { t } from "../../i18n/index.js";
+import { CliLacksCommand } from "../../ipc.js";
 import { ago } from "../kit.js";
 import { pollTopic } from "../adapter/engine-notices.js";
 import { Anchored } from "../menus.js";
@@ -92,6 +94,8 @@ export interface BoardPageProps {
 export function BoardPage({ sessionKey, title, live, focus, read, readLine, transcript, speak, onSession, rename }: BoardPageProps) {
   const [data, setData] = useState<Orchestration | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The CLI has no `workflows` (older-cli.ts): the board says so instead of a read error. */
+  const [lacking, setLacking] = useState(false);
   const [tab, setTab] = useState<BoardTab | null>(null);
   const [agent, setAgent] = useState<{ id: string; title: string } | null>(null);
   const liveRef = useRef(live);
@@ -105,8 +109,9 @@ export function BoardPage({ sessionKey, title, live, focus, read, readLine, tran
           if (!alive) return;
           setData(o);
           setError(null);
+          setLacking(false);
         },
-        (e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)),
+        (e: unknown) => alive && (setLacking(e instanceof CliLacksCommand), setError(e instanceof Error ? e.message : String(e))),
       );
     void tick();
     // Hidden window: read four times less often. A session event (views-that-are-told 2.3) reads at
@@ -138,7 +143,8 @@ export function BoardPage({ sessionKey, title, live, focus, read, readLine, tran
   const council = tab?.startsWith("council:") && tab !== "council:live" ? (data?.councils.find((c) => `council:${c.name}` === tab) ?? null) : null;
 
   let body: ReactNode;
-  if (!data) body = <p className="m-auto text-[13px] text-ac-muted">{error ? `The board could not be read: ${error}` : "Reading what this session orchestrates…"}</p>;
+  if (!data && lacking) body = <p className="m-auto max-w-sm text-center text-[13px] text-ac-muted">{t("sessions.board.lacking")}</p>;
+  else if (!data) body = <p className="m-auto text-[13px] text-ac-muted">{error ? `The board could not be read: ${error}` : "Reading what this session orchestrates…"}</p>;
   else if (!tabs.length) body = <p className="m-auto max-w-sm text-center text-[13px] text-ac-muted">This session runs no workflow, arena or council that Agent Nexus can find.</p>;
   else if (bracket)
     body = (

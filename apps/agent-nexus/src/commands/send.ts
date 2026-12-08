@@ -16,14 +16,15 @@
  */
 
 import type { TurnInput } from "../approvals.js";
-import { INBOX_MAX_AGE_MS, OUTSIDE_INPUT, submitMessage, takeBack, waitAck } from "../bridge/inbox.js";
+import { INBOX_MAX_AGE_MS, submitMessage, takeBack, waitAck } from "../bridge/inbox.js";
 import { readPending } from "../bridge/pending.js";
-import { InputLeases } from "../host/lease.js";
+import { InputLeases, LeaseHeld, type Holder } from "../host/lease.js";
+import { promptDraft } from "../host/prompt.js";
 import { HostUnavailable, TmuxHost } from "../host/tmux-host.js";
 import { die, ROOT } from "../profiles.js";
 import { typeIntoHosted } from "./continue.js";
 import { answerApproval } from "./remote.js";
-import { answerRefusal, doorExit, fromAck, holdsChat, routeOf, unreachable, type DoorResult } from "../vendor/agent-core/index.js";
+import { answerRefusal, doorExit, fromAck, holdsChat, messageInput, routeOf, unreachable, type DoorResult } from "../vendor/agent-core/index.js";
 
 /**
  * The route, the door's answer and its exit code are the session core's
@@ -63,30 +64,38 @@ async function readStdin(): Promise<string> {
 }
 
 /**
- * The send path, shared by `send` and an accepted MCP proposal: a chat takes the
- * text through its inbox (labelled `remote`, or `mcp` for a proposal), a hosted
- * session has it typed through the input lease, anything else is refused.
- * `labelOnly` refuses the hosted route; `facts` replaces the lookup (tests).
+ * The send path, shared by `send`, an accepted MCP proposal and `voice send`: a chat takes the
+ * text through its inbox (labelled `remote`, `mcp` for a proposal, `voice` for spoken text; never seen: only the window's own bridge input is), a hosted
+ * session has it typed through the input lease (spoken text is put into the input line without Enter), anything else is refused.
+ * `labelOnly` refuses the hosted route; `facts` and `host` replace the lookup and the tmux host (tests).
  */
-export async function deliver(key: string, text: string, o: { source: string; mode?: "remote" | "mcp"; wait: boolean; waitMs?: number; labelOnly?: boolean; facts?: { chat: boolean; hosted: boolean } }): Promise<DoorResult> {
+export async function deliver(key: string, text: string, o: { source: string; mode?: "remote" | "mcp" | "voice"; wait: boolean; waitMs?: number; labelOnly?: boolean; facts?: { chat: boolean; hosted: boolean }; host?: TmuxHost }): Promise<DoorResult> {
   const route = routeOf(o.facts ?? facts(key));
   if (route === "refuse") return unreachable("send", key);
   // The label-only route (an MCP caller, 8.3): keystrokes carry no label, so a hosted terminal is refused, never typed into.
   if (route === "host" && o.labelOnly)
     return { v: 1, op: "send", key, via: "host", status: "refused", code: "not_offered", reason: "a hosted session takes keystrokes, which carry no label; text from an MCP caller goes only to a chat, where its turn is marked as not typed by the person", input: null };
+  if (route === "host" && o.mode === "voice") {
+    try {
+      insertIntoHosted(o.host ?? new TmuxHost(ROOT), new InputLeases(ROOT), key, { id: `cli-${process.pid}`, pid: process.pid, kind: "cli" }, text);
+    } catch (err) {
+      return { v: 1, op: "send", key, via: "host", status: "refused", code: "lease_held", reason: (err as Error).message };
+    }
+    return { v: 1, op: "send", key, via: "host", status: "delivered", reason: "put into the input line without Enter; it waits for the owner's Enter there", input: null };
+  }
   if (route === "host") {
     try {
-      typeIntoHosted(new TmuxHost(ROOT), new InputLeases(ROOT), key, { id: `cli-${process.pid}`, pid: process.pid, kind: "cli" }, text);
+      typeIntoHosted(o.host ?? new TmuxHost(ROOT), new InputLeases(ROOT), key, { id: `cli-${process.pid}`, pid: process.pid, kind: "cli" }, text);
     } catch (err) {
       return { v: 1, op: "send", key, via: "host", status: "refused", code: "lease_held", reason: (err as Error).message };
     }
     // A terminal program takes keystrokes, not a turn's label: nothing marks this text as sent from outside.
     return { v: 1, op: "send", key, via: "host", status: "delivered", reason: "typed through the input lease", input: null };
   }
-  const input: TurnInput = o.mode === "mcp" ? { mode: "mcp", seen: false } : OUTSIDE_INPUT;
+  const input: TurnInput = messageInput({ mode: o.mode });
   let nonce: string;
   try {
-    nonce = submitMessage(ROOT, key, { text, source: o.source, ...(o.mode === "mcp" ? { mode: "mcp" as const } : {}) });
+    nonce = submitMessage(ROOT, key, { text, source: o.source, ...(o.mode === "mcp" || o.mode === "voice" ? { mode: o.mode } : {}) });
   } catch (err) {
     return { v: 1, op: "send", key, via: "chat", status: "refused", code: "bad_command", reason: (err as Error).message };
   }
@@ -97,6 +106,34 @@ export async function deliver(key: string, text: string, o: { source: string; mo
   const back = await takeBack(ROOT, key, nonce);
   if (back === null) return { v: 1, op: "send", key, via: "chat", status: "refused", code: "not_open", reason: "the chat took the message but did not acknowledge it; check the chat for whether it was delivered", input };
   return fromAck("send", key, back === "withdrawn" ? null : back, { input });
+}
+
+/**
+ * Spoken text into a hosted session's input line, submitted by nobody: keystrokes
+ * carry no label, so only the owner's own Enter in the terminal sends it. A menu
+ * there would take the text as a choice and a draft would absorb it, so both
+ * refuse, with `continue`'s sentences.
+ */
+function insertIntoHosted(host: TmuxHost, leases: InputLeases, key: string, holder: Holder, text: string): void {
+  const window = host.windowOf(key);
+  if (!window) throw new Error(`${key} is not hosted by Agent Nexus — type one message in its own terminal to continue it`);
+  try {
+    leases.acquire(key, holder);
+  } catch (err) {
+    if (err instanceof LeaseHeld) throw new Error(`${key} is being typed into by ${err.lease.holder.kind}; wait, or hand the input over there`);
+    throw err;
+  }
+  try {
+    const screen = host.run(["capture-pane", "-p", "-e", "-J", "-t", window]);
+    if (!screen.ok) throw new Error(`typing into ${key} failed: ${screen.err.trim() || "tmux refused"}`);
+    const input = promptDraft(screen.out);
+    if (input.menu) throw new Error(`nothing was sent: ${key} is waiting for an answer (a permission or a question); answer it in its window first`);
+    if (!input.found) throw new Error(`nothing was sent: ${key} shows no input line to type into right now; type it in its window`);
+    if (input.draft) throw new Error(`nothing was sent: your draft is in the way in ${key} ("${input.draft.length > 40 ? `${input.draft.slice(0, 39)}…` : input.draft}"); send or clear it there first`);
+    leases.paste(host, key, holder, text);
+  } finally {
+    leases.release(key, holder);
+  }
 }
 
 export async function cmdSend(key: string | undefined, textArg: string | undefined, flags: Record<string, string | boolean>): Promise<void> {

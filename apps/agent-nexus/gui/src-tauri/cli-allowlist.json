@@ -31,6 +31,7 @@
     "OFFER": "[0-9a-f]{16}",
     "EFFORT": "[A-Za-z][A-Za-z0-9-]{0,31}",
     "SWARM_N": "[1-9][0-9]?",
+    "VOICE_TOKEN": "vs1\\.[0-9a-z]{1,12}\\.[0-9a-f]{16}\\.[0-9a-f]{32}",
     "LINEUP_NAME": "[^\\x00-\\x1f\\x7f-][^\\x00-\\x1f\\x7f]{0,39}",
     "SWARM_MEMBERS": "(?:claude|codex)(?::[A-Za-z0-9][A-Za-z0-9_.:\\[\\]-]{0,127})?(?:@[a-z]{1,16})?(?:,(?:claude|codex)(?::[A-Za-z0-9][A-Za-z0-9_.:\\[\\]-]{0,127})?(?:@[a-z]{1,16})?){0,11}"
   },
@@ -158,6 +159,8 @@
     { "id": "autoswitch-status", "windows": ["main"], "args": ["autoswitch", "status", "--json"] },
     { "id": "autoswitch-set", "windows": ["main"], "args": ["autoswitch", { "one": ["on", "off"] }, "--provider", { "v": "PROVIDER" }, { "opt": ["--threshold", { "v": "PCT" }] }, { "opt": ["--tag", { "v": "ID" }] }] },
     { "id": "continue", "windows": ["main"], "args": ["continue", { "v": "KEY" }, { "opt": ["--text", { "v": "TEXT1" }] }] },
+    { "id": "voice-send", "windows": ["main"], "args": ["voice", "send", { "v": "KEY" }, { "v": "TEXT1" }, "--json"] },
+    { "id": "voice-start", "windows": ["main"], "args": ["voice", "start", "--project", { "v": "NAME" }, { "opt": ["--agent", { "v": "NAME" }] }, "--prompt", { "v": "TEXT1" }, { "opt": ["--confirm", { "v": "VOICE_TOKEN" }] }, "--json"] },
     { "id": "takeover-hosted", "windows": ["main"], "args": ["takeover", { "v": "ID" }, "--to", { "v": "PROFILE" }, "--provider", { "v": "PROVIDER" }, "--in-place", "--hosted", { "v": "KEY" }, "--prompt", "Continue where you left off."] },
     { "id": "browser-list", "windows": ["main"], "args": ["browser", "list", "--json"] },
     { "id": "browser-open", "windows": ["main"], "args": ["browser", "open", { "v": "PROFILE" }, { "opt": [{ "v": "URL" }] }, { "opt": ["--usage"] }, { "opt": ["--new-window"] }, "--provider", { "v": "PROVIDER" }] },
