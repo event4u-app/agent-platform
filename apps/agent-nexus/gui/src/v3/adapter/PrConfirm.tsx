@@ -5,6 +5,8 @@
 import { useRef, useState } from "react";
 
 import type { PrPlanJson } from "../../ipc.js";
+import { t, tp } from "../../i18n/index.js";
+import { tx } from "../../i18n/react.js";
 import { Select } from "../../ui/Select.js";
 import { TextInput } from "../../ui/TextInput.js";
 
@@ -34,7 +36,7 @@ export function PrConfirm({ initial, state, replan }: { initial: PrPlanJson; sta
     setLoading(true);
     setError(null);
     // Until the plan for the new base is back, confirming must not send the old one.
-    state.plan = { ...plan, base, problem: { message: `the plan for ${base} is still being read`, fix: "wait a moment, then confirm" } };
+    state.plan = { ...plan, base, problem: { message: t("prConfirm.reading", { base }), fix: t("prConfirm.readingFix") } };
     replan(base).then(
       (p) => n === seq.current && (show(p), setLoading(false)),
       (e: unknown) => {
@@ -42,7 +44,7 @@ export function PrConfirm({ initial, state, replan }: { initial: PrPlanJson; sta
         const message = e instanceof Error ? e.message : String(e);
         setError(message);
         setLoading(false);
-        state.plan = { ...plan, base, problem: { message, fix: "pick another base" } };
+        state.plan = { ...plan, base, problem: { message, fix: t("prConfirm.pickAnother") } };
       },
     );
   };
@@ -53,28 +55,35 @@ export function PrConfirm({ initial, state, replan }: { initial: PrPlanJson; sta
   return (
     <div className="flex flex-col gap-3 text-[13px] text-ac-soft">
       <p className="[text-wrap:pretty]">
-        Pushes <span className="font-ac-mono text-ac-text">{plan.head?.slice(0, 7)}</span> ({plan.branch}, {n} commit{n === 1 ? "" : "s"}) to {plan.remote} as <span className="font-ac-mono text-ac-text">{plan.ref}</span>
-        {plan.setsUpstream ? " (sets its upstream)" : ""}
-        {plan.pushUrl ? (
-          <>
-            {" "}at <span className="font-ac-mono text-ac-text">{plan.pushUrl}</span>
-          </>
-        ) : null}
-        , then opens a pull request{plan.repo ? (
-          <>
-            {" "}in <span className="font-ac-mono text-ac-text">{plan.repo}</span>
-          </>
-        ) : null}{" "}
-        with gh.
+        {tx("prConfirm.push", {
+          head: <span className="font-ac-mono text-ac-text">{plan.head?.slice(0, 7)}</span>,
+          branch: plan.branch,
+          commits: tp("prConfirm.commits", n),
+          remote: plan.remote,
+          ref: <span className="font-ac-mono text-ac-text">{plan.ref}</span>,
+          upstream: plan.setsUpstream ? ` ${t("prConfirm.upstream")}` : null,
+          at: plan.pushUrl ? (
+            <>
+              {" "}
+              {t("prConfirm.at")} <span className="font-ac-mono text-ac-text">{plan.pushUrl}</span>
+            </>
+          ) : null,
+          repo: plan.repo ? (
+            <>
+              {" "}
+              {t("prConfirm.in")} <span className="font-ac-mono text-ac-text">{plan.repo}</span>
+            </>
+          ) : null,
+        })}
       </p>
       <div className="flex flex-col gap-1">
-        <span className="text-xs text-ac-muted">Into, on {plan.baseRemote}</span>
-        <Select ariaLabel="Base branch" value={plan.base ?? ""} disabled={loading} onChange={pickBase} options={bases.map((b) => ({ value: b, label: b }))} />
+        <span className="text-xs text-ac-muted">{t("prConfirm.into", { remote: plan.baseRemote })}</span>
+        <Select ariaLabel={t("prConfirm.baseAria")} value={plan.base ?? ""} disabled={loading} onChange={pickBase} options={bases.map((b) => ({ value: b, label: b }))} />
       </div>
       <label className="flex flex-col gap-1">
-        <span className="text-xs text-ac-muted">Title</span>
+        <span className="text-xs text-ac-muted">{t("prConfirm.title")}</span>
         <TextInput
-          aria-label="PR title"
+          aria-label={t("prConfirm.titleAria")}
           className="w-full text-[13px]"
           value={title}
           maxLength={200}
@@ -86,9 +95,7 @@ export function PrConfirm({ initial, state, replan }: { initial: PrPlanJson; sta
         />
       </label>
       {plan.uncommitted > 0 && (
-        <p>
-          {plan.uncommitted} uncommitted {plan.uncommitted === 1 ? "file stays" : "files stay"} out of it.
-        </p>
+        <p>{tp("prConfirm.uncommitted", plan.uncommitted)}</p>
       )}
       {problem && (
         <p role="alert" className="text-ac-alert-text">
