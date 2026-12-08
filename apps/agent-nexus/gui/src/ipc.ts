@@ -1885,9 +1885,97 @@ export function takeoverArgs(sessionId: string, to: string, keepSource = false, 
 
 /** Args for `compact <profile>`, run in the embedded terminal (same pattern as
  *  takeover) — types `/compact` into the profile's managed tmux pane and prints
- *  a line. `/clear` is intentionally not exposed here (destructive). Pure. */
-export function compactArgs(profile: string): string[] {
-  return ["compact", profile];
+ *  a line. With `clear` it is the clear dialog's confirmed `/clear`. Pure. */
+export function compactArgs(profile: string, opts: { clear?: boolean } = {}): string[] {
+  // The clear dialog is the confirmation: `--confirmed` replaces the CLI's own `--force` question.
+  return opts.clear ? ["compact", profile, "--clear", "--confirmed"] : ["compact", profile];
+}
+
+// ---- clear context: carry-over and pins (road-to-a-window-that-keeps-its-conversation 3.3, 4.4) ----
+
+export type CarryKind = "handoff" | "note" | "none";
+
+/** One rung of the carry-over ladder, with why it is or is not available. The reason is the CLI's own English line. */
+export interface CarryStep {
+  kind: CarryKind;
+  available: boolean;
+  reason: string;
+  /** What the rung costs the person, when it costs anything ("one more turn"). */
+  cost?: string;
+  /** The CLI's machine code for the reason (`handoff.no-agent-config`, ...); the window words it, an unknown one shows `reason`. */
+  code?: string;
+}
+
+/** A pinned message: a reference into a transcript, counted in tokens; `fits` is false past the budget. */
+export interface CarryPin {
+  id: string;
+  key: string;
+  tokens: number;
+  fits?: boolean;
+  /** The transcript no longer has the message. */
+  missing?: boolean;
+  /** The first words of the message, for the dialog only (the CLI never stores them). */
+  label?: string;
+}
+
+/** `carry <key> --json`: what a clear would carry, and why. Read-only. */
+export interface CarryPlan {
+  ladder: CarryStep[];
+  chosen: CarryKind;
+  pins: CarryPin[];
+  budget: { tokens: number; used: number };
+}
+
+/** What the bridge is handed with `{cmd: "clear"}` (the CLI prepares it). */
+export interface BridgeCarry {
+  kind: CarryKind;
+  notePrompt?: string;
+  notePath?: string;
+  maxNoteBytes?: number;
+  firstPromptPrefix?: string;
+  pins?: number;
+  automatic?: boolean;
+}
+
+const CARRY_KINDS: readonly string[] = ["handoff", "note", "none"];
+
+/** Reads a `carry --json` answer; a missing or malformed part falls back to "carry nothing", never throws. Pure. */
+export function parseCarryPlan(raw: unknown): CarryPlan {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const ladder = (Array.isArray(o.ladder) ? o.ladder : []).flatMap((r): CarryStep[] => {
+    const x = r as Record<string, unknown> | null;
+    if (!x || typeof x.kind !== "string" || !CARRY_KINDS.includes(x.kind)) return [];
+    return [{ kind: x.kind as CarryKind, available: x.available === true, reason: typeof x.reason === "string" ? x.reason : "", ...(typeof x.cost === "string" ? { cost: x.cost } : {}), ...(typeof x.code === "string" ? { code: x.code } : {}) }];
+  });
+  const pins = (Array.isArray(o.pins) ? o.pins : []).flatMap((r): CarryPin[] => {
+    const x = r as Record<string, unknown> | null;
+    if (!x || typeof x.id !== "string" || typeof x.key !== "string") return [];
+    return [{ id: x.id, key: x.key, tokens: typeof x.tokens === "number" ? x.tokens : 0, ...(typeof x.fits === "boolean" ? { fits: x.fits } : {}), ...(x.missing === true ? { missing: true } : {}), ...(typeof x.label === "string" && x.label ? { label: x.label } : {}) }];
+  });
+  const b = (o.budget && typeof o.budget === "object" ? o.budget : {}) as Record<string, unknown>;
+  const chosen = typeof o.chosen === "string" && CARRY_KINDS.includes(o.chosen) ? (o.chosen as CarryKind) : "none";
+  return { ladder, chosen, pins, budget: { tokens: typeof b.tokens === "number" ? b.tokens : 0, used: typeof b.used === "number" ? b.used : 0 } };
+}
+
+/** `carry <key> --json`. */
+export async function carryPlan(key: string): Promise<CarryPlan> {
+  return parseCarryPlan(JSON.parse(await runCli(["carry", key, "--json"])));
+}
+
+/** `carry <key> --prepare --kind <kind> --json`: does the side effects the kind needs and returns what the bridge is handed. */
+export async function carryPrepare(key: string, kind: CarryKind): Promise<BridgeCarry> {
+  const o = JSON.parse(await runCli(["carry", key, "--prepare", "--kind", kind, "--json"])) as Partial<BridgeCarry> | null;
+  return { ...(o ?? {}), kind: o && typeof o.kind === "string" && CARRY_KINDS.includes(o.kind) ? o.kind : kind };
+}
+
+/** `pin <key> <messageId> [--off]`: a reference to the message, never its text. */
+export async function pinMessage(key: string, messageId: string, on: boolean): Promise<void> {
+  await runCli(["pin", key, messageId, ...(on ? [] : ["--off"]), "--json"]);
+}
+
+/** `pins <key> --json`: the conversation's pins. */
+export async function listPins(key: string): Promise<CarryPin[]> {
+  return parseCarryPlan({ pins: (JSON.parse(await runCli(["pins", key, "--json"])) as { pins?: unknown }).pins }).pins;
 }
 
 export async function getNotifyConfig(): Promise<NotifyConfig> {

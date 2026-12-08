@@ -667,7 +667,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     <ClaimGate engines={<V3Engines chatsHere={() => chatsRunning.current} />}>
     <WebSeatsContext.Provider value={web.seats}>
       <LinkScope investigate={investigateLink}>
-        <V3Window data={data} slots={slots} act={act} focus={focus} needFocus={needFocus} newSession={newSession} inbox={inbox} layout={localLayout} keys={keys} autoOpenLimits={getLimitAutoOpen()} />
+        <V3Window data={data} slots={slots} cleared={[...chats.states.values()].flatMap((c) => (c.cleared ? [{ from: c.cleared.from, key: c.cleared.key }] : []))} act={act} focus={focus} needFocus={needFocus} newSession={newSession} inbox={inbox} layout={localLayout} keys={keys} autoOpenLimits={getLimitAutoOpen()} />
       </LinkScope>
       {chats.runners}
       <OverlayHost />

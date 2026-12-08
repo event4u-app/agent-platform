@@ -15,6 +15,9 @@ import {
   moveTab,
   nextActive,
   openTab,
+  migrateTabs,
+  repointTab,
+  openAnother,
   pinTab,
   reopenTab,
   seedTabs,
@@ -203,5 +206,36 @@ describe("the main tab cannot be closed (owner, 2026-11-25)", () => {
     expect(closeOthers(s, "b").order).toEqual(["a", "p", "b"]);
     expect(closeUnpinned(s).order).toEqual(["a", "p"]);
     expect(closable(s, ["a", "b"])).toEqual(["b"]);
+  });
+});
+
+describe("a tab belongs to the conversation (road-to-a-window-that-keeps-its-conversation 1.2)", () => {
+  const rootOf = (k: string) => ({ "c/w/b": "c/w/a", "c/w/c": "c/w/a" })[k] ?? k;
+
+  it("migrates saved tab ids to the conversation root, keeps copies' suffix, drops duplicates, keeps pins and the closed list", () => {
+    const s: TabState = { order: ["c/w/a", "c/w/b", "c/w/c#2", "page:tools", "c/w/z"], pinned: ["c/w/c#2"], closed: [{ id: "c/w/c#3", index: 1, pinned: false }] };
+    const m = migrateTabs(s, rootOf);
+    expect(m.order).toEqual(["c/w/a", "c/w/a#2", "page:tools", "c/w/z"]);
+    expect(m.pinned).toEqual(["c/w/a#2"]);
+    expect(m.closed).toEqual([{ id: "c/w/a#3", index: 1, pinned: false }]);
+    expect(migrateTabs(m, rootOf)).toEqual(m);
+  });
+
+  it("opens a tab saved on a later part as the conversation's one tab; duplicate and reopen work on the root", () => {
+    const m = migrateTabs(strip("c/w/b", "c/w/z"), rootOf);
+    expect(m.order).toEqual(["c/w/a", "c/w/z"]);
+    const dup = openAnother(m, "c/w/a");
+    expect(dup.id).toBe("c/w/a#2");
+    const closed = closeTab(dup.state, "c/w/a#2");
+    expect(reopenTab(closed, all).id).toBe("c/w/a#2");
+  });
+
+  it("repoints a tab to the successor: same place, pin and copies kept, one entry", () => {
+    const s = pinTab(openTab(strip("x", "k1", "k1#2"), "y"), "k1#2");
+    const r = repointTab(s, "k1", "k2");
+    expect(r.order).toEqual(s.order.map((id) => id.replace("k1", "k2")));
+    expect(r.pinned).toEqual(["k2#2"]);
+    expect(repointTab(s, "nope", "k2")).toBe(s);
+    expect(repointTab(s, "k1", "k1")).toBe(s);
   });
 });

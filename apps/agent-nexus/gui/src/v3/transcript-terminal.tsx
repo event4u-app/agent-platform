@@ -5,6 +5,7 @@
  * user types in their own terminal. Nothing here is a real PTY.
  */
 import { useEffect, useMemo, useRef } from "react";
+import { conversationNotice } from "./conversation-notice.js";
 import { fold, type AsEvent, type ChatRow } from "./timeline.js";
 
 const ansi = (n: number) => ({ color: `var(--as-ansi-${n})` });
@@ -84,7 +85,7 @@ function Row({ r }: { r: ChatRow }) {
     case "notice":
       return (
         <div className="whitespace-pre-wrap" style={DIM}>
-          {`  ✻ ${r.text}`}
+          {`  ✻ ${conversationNotice(r.kind, r.kind === "cleared" ? r.carry : undefined)?.text ?? r.text}`}
         </div>
       );
   }

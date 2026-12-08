@@ -268,6 +268,7 @@ export const sessions = {
   "sessions.children.swarm_other": "{count} swarm agents",
   "sessions.children.related_one": "{count} related session",
   "sessions.children.related_other": "{count} related sessions",
+  "sessions.via.bridge": "via bridge",
   "sessions.kind.swarm": "swarm agent",
   "sessions.notices.markRead": "Mark all read",
   "sessions.notices.today": "Today",

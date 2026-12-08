@@ -82,6 +82,14 @@ describe("images of history messages", () => {
     await waitFor(() => expect(document.querySelector("[data-chat-body]")?.getAttribute("aria-hidden")).toBe("true"));
   });
 
+  it("are read from the part the message came from (review 9), else the chat's key", async () => {
+    const readImage = vi.fn(async (_k: string, _id: string, _i: number) => "data:image/png;base64,AA");
+    const events = history.map((e) => (e.t === "message" && e.role === "user" ? ({ ...e, part: "claude/w/old" } as AsEvent) : e));
+    render(<ChatView b={chat(events)} readImage={readImage} />);
+    await waitFor(() => expect(thumbs()).toHaveLength(2));
+    expect(readImage.mock.calls.map((c) => c[0])).toEqual(["claude/w/old", "claude/w/old"]);
+  });
+
   it("say how many could not be read, and only those", async () => {
     const readImage = vi.fn(async (_k: string, id: string, i: number) => {
       if (i === 1) throw new Error("gone");
