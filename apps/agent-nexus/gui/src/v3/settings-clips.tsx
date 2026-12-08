@@ -38,6 +38,7 @@ export function ClipsSettings({ read = ipc.clipSettings, write = ipc.setClipSett
   useLang();
   const [s, setS] = useState<ClipSettings | null>(null);
   const [error, setError] = useState<ReactNode | null>(null);
+  const [lacking, setLacking] = useState(false);
   const [days, setDays] = useState("");
   const [textMb, setTextMb] = useState("");
   const [fileMb, setFileMb] = useState("");
@@ -58,9 +59,14 @@ export function ClipsSettings({ read = ipc.clipSettings, write = ipc.setClipSett
 
   useEffect(() => {
     let live = true;
+    // Another reader is another CLI: nothing read or refused before stands for it.
+    confirmed.current = null;
+    setS(null);
+    setError(null);
+    setLacking(false);
     read().then(
       (v) => live && take(v),
-      (e: unknown) => live && setError(t("clips.readFailed", { error: e instanceof Error ? e.message : String(e) })),
+      (e: unknown) => live && (e instanceof ipc.CliLacksCommand ? setLacking(true) : setError(t("clips.readFailed", { error: e instanceof Error ? e.message : String(e) }))),
     );
     return () => {
       live = false;
@@ -113,6 +119,7 @@ export function ClipsSettings({ read = ipc.clipSettings, write = ipc.setClipSett
     return result;
   };
 
+  if (!s && lacking) return <p className="text-[13px] text-ac-muted">{t("clips.lacking")}</p>;
   if (!s) return error ? <p role="alert" className="text-[13px] text-ac-alert-text">{error}</p> : <p className="text-[13px] text-ac-muted">{t("clips.loading")}</p>;
 
   const commit = (key: ClipSettingKey, draft: string, current: string, toValue: (d: string) => string = (d) => d.trim()) => {

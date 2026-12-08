@@ -32,6 +32,7 @@ export interface OlderCliRow {
 }
 
 export const OLDER_CLI: readonly OlderCliRow[] = [
+  { readout: "engine status", field: "capabilities", since: "next", absent: "the window cannot tell an older engine and shows no line" },
   { readout: "list", field: "color", since: "2.1.0", absent: "the default identity colour", as: null },
   { readout: "list", field: "disabled", since: "2.1.0", absent: "the account counts as enabled", as: false },
   { readout: "list", field: "agentConfigRoot", since: "next", absent: "the own/shared agent-config switch is not offered", hidden: true },
@@ -75,17 +76,27 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "sync status", since: "next", absent: "the updates card is not shown" },
   { readout: "sync run", since: "next", absent: "not offered: Sync now sits on the updates card" },
   { readout: "sync approve", since: "next", absent: "not offered: Approve sits on the updates card" },
+  { readout: "sync confirm", since: "next", absent: "not offered: its switch sits on the updates card" },
   { readout: "debug-log status", since: "next", absent: "the debug-log row is not offered" },
   { readout: "debug-log reveal", since: "next", absent: "not offered: its button sits on the debug-log row" },
   { readout: "beside-switch", since: "next", absent: "Agent Switch counts as not installed: no hint bar" },
   { readout: "browser list", since: "next", absent: "no web button (opening came with it)" },
+  { readout: "browser open", since: "next", absent: "not offered: the web button is not drawn, and Settings › Open in leaves out the switch for links in the account's browser (a link then opens as always)" },
+  { readout: "browser link", since: "next", absent: "not offered: the seat sheet opens only from the web button" },
+  { readout: "browser new-folder", since: "next", absent: "not offered: the seat sheet opens only from the web button" },
+  { readout: "browser agent-seat", since: "next", absent: "not offered: the agent's browser section sits in the seat sheet, and draws nothing of its own when asked" },
   { readout: "notify-mute status", since: "next", absent: "the app's own mutes hold; nothing is written to the CLI" },
   { readout: "quiet-hours status", since: "next", absent: "the quiet-hours switch stays disabled" },
   { readout: "mail status", since: "next", absent: "Login mail says the CLI does not read login mail yet; no mailbox can be added" },
+  { readout: "mail add", since: "next", absent: "not offered: the add form is left out with the mailbox list" },
+  { readout: "mail test", since: "next", absent: "not offered: Test sits on a mailbox row" },
+  { readout: "mail remove", since: "next", absent: "not offered: Remove sits on a mailbox row" },
   { readout: "resume-request take", since: "next", absent: "no carry-on request arrives" },
   { readout: "sign-in-request take", since: "next", absent: "no sign-in request arrives" },
+  { readout: "sign-in-request finish", since: "next", absent: "never asked: it answers a request `sign-in-request take` handed over, and none arrives" },
   { readout: "pace status", since: "next", absent: "the pace switch stays disabled" },
   { readout: "privacy status", since: "next", absent: "Stored data says the list of stores could not be read" },
+  { readout: "privacy rearm", since: "next", absent: "not offered: its button sits on the quarantine row of the list `privacy status` draws" },
   { readout: "prompt-suggestions status", since: "next", absent: "the prompt-suggestions switch stays disabled" },
   { readout: "protection default", since: "next", absent: "Protect new accounts says the default was not read; its controls stay disabled" },
   { readout: "swarm list", since: "next", absent: "Swarms says a newer CLI is needed; New swarm is not offered" },
@@ -99,10 +110,64 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "swarm take", field: "steps", since: "next", absent: "the plan of ending the others is shown in the CLI's English lines", as: undefined },
   { readout: "swarm end", field: "steps", since: "next", absent: "the plan of ending the others is shown in the CLI's English lines", as: undefined },
   { readout: "swarm take", since: "next", absent: "no Take this one button; should a call reach an older CLI nothing is said" },
+  { readout: "swarm start", since: "next", absent: "New swarm is not offered, so no swarm is started or previewed" },
+  { readout: "swarm evaluate", since: "next", absent: "no swarm card is drawn, so there is no comparison to start" },
+  { readout: "swarm status", since: "next", absent: "no swarm card is drawn, so no member state is read" },
+  { readout: "swarm results", since: "next", absent: "no window screen reads a swarm's results; no swarm card is drawn" },
+  { readout: "swarm bundle", since: "next", absent: "no window screen writes a swarm bundle; no swarm card is drawn" },
+  { readout: "swarm end", since: "next", absent: "no swarm card is drawn, so there is nothing to end" },
+  { readout: "swarm remove", since: "next", absent: "no swarm card is drawn, so there is nothing to remove" },
   { readout: "swarm lineup list", since: "next", absent: "New swarm has no line-ups section: nothing to pick, no Save as line-up" },
   { readout: "crowd list", since: "next", absent: "Crowd runs says a newer CLI is needed; the page is not offered" },
+  { readout: "crowd show", since: "next", absent: "no window screen reads one crowd run; the page that lists them is not offered" },
+  { readout: "crowd answer", since: "next", absent: "the page that holds the question card says a newer CLI is needed; no answer is offered" },
+  { readout: "crowd stop", since: "next", absent: "the page that lists runs says a newer CLI is needed; no Stop is offered" },
+  { readout: "crowd on", since: "next", absent: "the page says a newer CLI is needed; no Turn on is offered" },
+  { readout: "crowd off", since: "next", absent: "the page says a newer CLI is needed; no Turn off is offered" },
   { readout: "project list", since: "next", absent: "no stored project: no header switcher, the Projects page says there is none, the dialog offers folders only" },
+  { readout: "project show", since: "next", absent: "no window screen reads one project; the projects come from the list, which is empty" },
+  { readout: "project resolve", since: "next", absent: "no stored project, so a start never goes through a project's resolution" },
+  { readout: "project set-default", since: "next", absent: "no stored project, so no Set as default is offered" },
+  { readout: "project relink", since: "next", absent: "the offer to re-link a project is made by the CLI's needs, which an older one never lists" },
+  { readout: "project import-ide", since: "next", absent: "the offer to import a project's IDE folders is made by the CLI's needs, which an older one never lists" },
   { readout: "project git", since: "next", absent: "the project's Git view says the CLI cannot read it yet" },
+  { readout: "clip settings", since: "next", absent: "Settings › Clips says this CLI cannot keep a clip history yet and to update it; no switch or limit is shown" },
+  { readout: "carry", since: "next", absent: "the clear dialog says this CLI cannot clear a conversation yet and to update it, and offers no clear: its chat bridge has no `clear` either (both reached main in one merge), so a clear sent to it would do nothing" },
+  { readout: "pins", since: "next", absent: "no pin control on a message: nothing is drawn that cannot be stored" },
+  { readout: "clip marks", since: "next", absent: "the editor starts with no marks and its first save says once that this CLI cannot keep marks yet and to update it; later saves are not sent" },
+  { readout: "agent-config-root", since: "next", absent: "not offered: its switch sits on an account whose `list` row names agentConfigRoot, which the CLI that has the command prints" },
+  { readout: "logout", since: "next", absent: "Sign out … is offered (an older CLI cannot be told apart beforehand); its confirm says this CLI cannot sign out yet and to update it, no error" },
+  { readout: "pin", since: "next", absent: "no pin control on a message; a pin the CLI refuses as unknown is taken back" },
+  { readout: "launches", since: "next", absent: "no session reads as paused (no launch record), so no Dismiss is drawn" },
+  { readout: "worktree-default", since: "next", absent: "New session shows no repository default line; no one-time offer arrives (its `needs` item is the CLI's); the project settings sit on the Projects page, hidden by `project list`" },
+  { readout: "ship", since: "next", absent: "Ship says this CLI cannot ship yet and to update it; no sheet opens, nothing is sent" },
+  { readout: "workflows", since: "next", absent: "the session board says this CLI cannot read what a session orchestrates yet and to update it; no tab, no council say, no arena rename and no line output is offered" },
+  { readout: "deliberation", since: "next", absent: "Settings › Agents says this CLI cannot set the council, arena and panel offer yet and to update it, with the choice disabled; a chat's status bar shows no chip" },
+];
+
+/**
+ * The top-level commands of the 2.12.0 CLI, with their aliases: the `case` labels of its dispatcher (the same
+ * commit older-cli.test.ts writes OLD from, 1582c34b9, `src/index.ts`). A command ipc.ts runs that is not in this
+ * list and has no row above is one an older CLI answers with its usage text (CliLacksCommand).
+ */
+export const CLI_2_12_0_COMMANDS: readonly string[] = [
+  "activate", "activity", "add", "agents", "alerts", "app-settings", "app-visibility", "apps", "auth-status", "auto-reset", "autoswitch", "bridge",
+  "browsers", "changes", "check-update", "check-updates", "claude-settings", "color", "colour", "compact", "config", "continue", "current", "deactivate",
+  "desktop", "diff", "dir", "disable", "doctor", "enable", "engine", "exec", "files", "focus", "guard", "gui", "gui-settings", "handoff", "help",
+  "hooks", "host", "import", "keep-signed-in", "label", "launcher", "launchers", "limits", "link", "list", "ls", "login", "map", "mappings", "mark-shared",
+  "mcp", "needs", "notifications", "notify", "open", "open-default", "open-targets", "open-terminal", "os-notify", "picks", "pool", "pools", "pr",
+  "protection", "providers", "rebind", "remote", "remove", "rename", "reset", "rm", "run", "service", "sessions", "share", "shellenv", "sign-in-browser",
+  "status", "store", "strategy", "switch", "takeover", "timeline", "tooling", "uninstall", "unmap", "update", "upgrade", "usage", "use", "version",
+  "view", "web", "whoami", "worktrees",
+];
+
+/**
+ * Commands ipc.ts runs that the 2.12.0 CLI lacked and whose places do not yet show an absent state of their own:
+ * an older CLI's usage text reaches them as a failed call. Listed so the check in older-cli.test.ts names every
+ * command the GUI depends on a newer CLI for; a row above (with its case in LACKS) replaces an entry here. Where rows name
+ * subcommands of a command (`clip settings`), an entry names a subcommand the same way (`clip marks`).
+ */
+export const CLI_ABSENCE_PENDING: readonly { command: string; since: string; places: string }[] = [
 ];
 
 /** The rows for one readout's fields. Pure. */

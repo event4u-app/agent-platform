@@ -485,6 +485,7 @@ const TRAY: (() => unknown)[] = [
   () => ipc.listLaunchers(),
   () => ipc.listNeeds(),
   () => ipc.hostList(),
+  () => ipc.engineStatus(),
   () => ipc.listSwitchRequests(),
   () => ipc.storedUsage(),
   () => ipc.resolvePlainStart("claude"),

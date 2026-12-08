@@ -208,4 +208,15 @@ describe("Settings › Open in: a session's links as its account (browser 5.1)",
     fireEvent.click(sw);
     expect(linksAsAccount).toHaveBeenCalledWith(true);
   });
+
+  it("is not offered when the CLI has no `browser`: the link could not open there", () => {
+    const seats: WebSeats = { absent: true, seatOf: () => undefined, act: () => {} };
+    render(
+      <WebSeatsContext.Provider value={seats}>
+        <OpenInSettings targets={[]} defaultTarget={null} perRepo={{}} focusTerminal on={{ setDefault() {}, focusTerminal() {}, linksAsAccount() {} }} />
+      </WebSeatsContext.Provider>,
+    );
+    expect(screen.queryByRole("switch", { name: "Open a session's links in its account's browser" })).toBeNull();
+    expect(screen.getByRole("switch", { name: "Focus terminal" })).toBeTruthy();
+  });
 });

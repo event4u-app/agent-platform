@@ -6,7 +6,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
 vi.mock("@tauri-apps/plugin-autostart", () => ({ enable: vi.fn(), disable: vi.fn(), isEnabled: vi.fn(async () => false) }));
 
 import { forwardedOverlay, type ForwardedOverlay } from "../../redesign/tray/bridge.js";
-import { trayHandlers } from "./V3TrayApp.js";
+import { trayHandlers, trayReady } from "./V3TrayApp.js";
 import { routeTrayOverlay } from "./V3App.js";
 
 describe("tray actions reach their target in the main window", () => {
@@ -38,5 +38,15 @@ describe("tray actions reach their target in the main window", () => {
     expect(h.start).toHaveBeenCalled();
     expect(h.open).toHaveBeenCalledWith({ kind: "reauth", accountId: "codex:cx" });
     expect(forwardedOverlay({ kind: "reauth" })).toBeNull();
+  });
+});
+
+describe("tray head", () => {
+  it("the tray head's Ready: the health check's readiness, and not while an older engine runs (1.6)", () => {
+    expect(trayReady(false, "ready", { state: "ready" })).toBeUndefined();
+    expect(trayReady(true, "ready", { state: "ready" })).toBe(true);
+    expect(trayReady(true, "degraded", { state: "ready" })).toBe(false);
+    expect(trayReady(true, "ready", { state: "ready", older: { missing: null } })).toBe(false);
+    expect(trayReady(true, "ready", { state: "ready", older: { missing: ["watch"] } })).toBe(false);
   });
 });
