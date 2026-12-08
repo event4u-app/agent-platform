@@ -36,6 +36,7 @@ jobs:
       agent-nexus: ${{ steps.affected.outputs.agent-nexus }}
       agent-config: ${{ steps.affected.outputs.agent-config }}
       full-platforms: ${{ steps.affected.outputs.full-platforms }}
+      tests: ${{ steps.tests.outputs.tests }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,6 +60,19 @@ jobs:
             pull_request) node scripts/affected-products.mjs --base "$PR_BASE" --head HEAD ;;
             push) node scripts/affected-products.mjs --base "$BEFORE" --head HEAD --all-platforms ;;
             *) node scripts/affected-products.mjs --all ;;
+          esac
+      # Tests by file: on a pull request each suite runs only the test files the
+      # change can reach (scripts/select-tests.mjs; anything it cannot place runs
+      # the whole suite). A push to main, the nightly run and a manual run run all.
+      - id: tests
+        name: Tests by file
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          case "$EVENT" in
+            pull_request) node scripts/select-tests.mjs --base "$PR_BASE" --head HEAD ;;
+            *) node scripts/select-tests.mjs --all ;;
           esac
 
   platform:
@@ -89,8 +103,11 @@ jobs:
       - name: Install the workspace
         run: pnpm install --frozen-lockfile
       - run: node --test tests/*.test.mjs
-      # Each shared package's own tests (the products only see the vendored copies).
-      - run: pnpm --filter "./packages/*" --if-present run test
+      # Each shared package's own tests (the products only see the vendored copies):
+      # on a pull request the changed packages and those that depend on them.
+      - run: node scripts/select-tests.mjs --run packages
+        env:
+          SELECTION: ${{ toJSON(fromJSON(needs.changes.outputs.tests).packages) }}
       - run: node scripts/check-identity.mjs
       - run: node scripts/check-boundaries.mjs
       - run: node scripts/check-stores.mjs
@@ -106,6 +123,8 @@ jobs:
     with:
       module: agent-switch
       full-platforms: ${{ needs.changes.outputs.full-platforms == 'true' }}
+      tests: ${{ toJSON(fromJSON(needs.changes.outputs.tests)['agent-switch'].node) }}
+      gui-tests: ${{ toJSON(fromJSON(needs.changes.outputs.tests)['agent-switch'].gui) }}
 
   nexus:
     needs: changes
@@ -114,6 +133,8 @@ jobs:
     with:
       module: agent-nexus
       full-platforms: ${{ needs.changes.outputs.full-platforms == 'true' }}
+      tests: ${{ toJSON(fromJSON(needs.changes.outputs.tests)['agent-nexus'].node) }}
+      gui-tests: ${{ toJSON(fromJSON(needs.changes.outputs.tests)['agent-nexus'].gui) }}
       relay: true
       design-tokens: true
 
@@ -134,8 +155,13 @@ jobs:
     if: always()
     needs: [changes, platform, switch, nexus, config]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the nightly report finds the last green night
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ github.event_name == 'schedule' && '0' || '1' }} # the nightly report reads the merges since the last green night
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
@@ -143,3 +169,26 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           SELECTED: ${{ needs.changes.outputs.products }}
+      # Nightly: a failed test that a pull request's selection skipped since the
+      # last green night is a selection miss, named with the pull request
+      # (scripts/selection-misses.mjs). A report, after the verdict.
+      - uses: actions/download-artifact@v4
+        if: always() && github.event_name == 'schedule'
+        with:
+          pattern: junit-*
+          path: junit
+          merge-multiple: true
+      - name: Selection misses
+        if: always() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          since="$(gh run list --workflow ci.yml --event schedule --status success --limit 1 --json headSha --jq '.[0].headSha // ""')"
+          args=()
+          shopt -s nullglob
+          for p in agent-nexus agent-switch; do
+            for f in junit/$p-node-*.xml; do args+=(--junit "$f"); done
+            if [ -e "junit/$p-gui.xml" ]; then args+=(--junit-suite "$p:gui" --junit "junit/$p-gui.xml"); fi
+          done
+          node scripts/selection-misses.mjs --since "$since" "${args[@]}"
