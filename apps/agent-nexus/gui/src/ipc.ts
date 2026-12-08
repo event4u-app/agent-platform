@@ -48,8 +48,8 @@ import {
   type AutostartStatus,
 } from "./autostart.js";
 import { claimPetWelcome as claimPetWelcomeWith } from "./pet/welcome.js";
-import type { AcApiResponse, AcError, AcStatus, ActivityEntry, ActivityEntryKind, DesktopInstanceRow, DoctorCheckRow, FollowStatus, FollowTarget, GuardPolicy, GuardStatus, LauncherRow, NotifyConfig, PoolListRow, PoolProposal, PoolRow, SwitchRequestRow, ToolingEntry, ToolingId, ToolingIdentity, UsageHistoryProfile, UsageHistorySample } from "./vendor/protocol/index.js";
-export type { AcApiResponse, AcError, AcStatus, ActivityEntry, ActivityEntryKind, DesktopInstanceRow, DoctorCheckRow, FollowStatus, FollowTarget, GuardPolicy, GuardStatus, LauncherRow, NotifyConfig, PoolListRow, PoolProposal, PoolRow, SwitchRequestRow, ToolingEntry, ToolingId, ToolingIdentity, UsageHistoryProfile, UsageHistorySample } from "./vendor/protocol/index.js";
+import type { AcApiResponse, AcError, AcStatus, ActivityEntry, ActivityEntryKind, AutoSwitch, AutoSwitchMap, DesktopInstanceRow, DoctorCheckRow, FollowStatus, FollowTarget, GuardPolicy, GuardStatus, LauncherRow, NotifyConfig, PoolListRow, PoolProposal, PoolRow, SwitchRequestRow, ToolingEntry, ToolingId, ToolingIdentity, UsageHistoryProfile, UsageHistorySample } from "./vendor/protocol/index.js";
+export type { AcApiResponse, AcError, AcStatus, ActivityEntry, ActivityEntryKind, AutoSwitch, AutoSwitchMap, DesktopInstanceRow, DoctorCheckRow, FollowStatus, FollowTarget, GuardPolicy, GuardStatus, LauncherRow, NotifyConfig, PoolListRow, PoolProposal, PoolRow, SwitchRequestRow, ToolingEntry, ToolingId, ToolingIdentity, UsageHistoryProfile, UsageHistorySample } from "./vendor/protocol/index.js";
 
 function currentLabel(): string {
   try {
@@ -1662,16 +1662,6 @@ export async function setAgentConfigRoot(name: string, own: boolean): Promise<vo
 export async function setProfileColor(provider: ProviderId, name: string, color: string | null): Promise<void> {
   await runCli(["color", name, color ?? "none", "--provider", provider]);
 }
-
-export interface AutoSwitch {
-  enabled: boolean;
-  threshold: number;
-  tag: AutoSwitchTag;
-}
-
-/** Auto-switch is per provider; `status --json` returns every provider's config
- *  so the UI can show each tab's state at once. */
-export type AutoSwitchMap = Record<ProviderId, AutoSwitch>;
 
 export async function getAutoSwitch(): Promise<AutoSwitchMap> {
   return JSON.parse(await runCli(["autoswitch", "status", "--json"]));
