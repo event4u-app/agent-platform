@@ -21,6 +21,8 @@ import type { RunKind, RunRow } from "./runs.js";
 import type { AsEvent } from "./timeline.js";
 import type { IdentityColor } from "../vm/types.js";
 import "./board/board.css";
+import { CheckoutList } from "./checkout-sections.js";
+import type { Checkout } from "./checkouts.js";
 
 export interface LiveCard {
   key: string;
@@ -43,6 +45,8 @@ export interface LiveCard {
   ahead: number | null;
   behind: number | null;
   cwd: string | null;
+  /** The checkouts the session reaches, when several (4.2); absent: one. */
+  checkouts?: Checkout[];
   pr: { number: number; ci: string } | null;
   subagents: { running: number; total: number };
   runs: Partial<Record<RunKind, number>>;
@@ -87,6 +91,7 @@ export function liveCards(sessions: readonly RowSession[], bar: (key: string) =>
       ahead: b?.place?.ahead ?? null,
       behind: b?.place?.behind ?? null,
       cwd: b?.place?.cwd ?? null,
+      ...(b?.place?.checkouts ? { checkouts: b.place.checkouts } : {}),
       pr: s.pr ? { number: s.pr.number, ci: s.pr.ci } : null,
       subagents: sub,
       runs: mine,
@@ -509,6 +514,11 @@ function SessionInfo({ c, nowMs, read, onClose, onOpen }: { c: LiveCard; nowMs: 
             </Fact>
           )}
           {runs.length > 0 && <Fact label="Running under it">{runs.map((k) => `${c.runs[k]} ${RUN_WORD[k]}`).join(" · ")}</Fact>}
+          {c.checkouts && (
+            <div className="py-1">
+              <CheckoutList checkouts={c.checkouts} />
+            </div>
+          )}
           {c.cwd && (
             <Fact label="Folder" title={c.cwd}>
               <span className="font-ac-mono text-[11px]">{c.cwd}</span>

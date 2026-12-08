@@ -23,7 +23,7 @@ import { stopBetweenTurns } from "./takeover.js";
 import { turnInFlight } from "../telemetry.js";
 import { commandPlan, terminalName } from "../terminals.js";
 import { routedStart } from "./routing.js";
-import { askedTree, choiceArgs, madeLine, newWorktree, placeStart, removeWorktree, treeOptions, type MadeWorktree } from "../start-choice.js";
+import { askedTree, choiceArgs, placeStart, removeWorktree, treeOptions, type MadeWorktree } from "../start-choice.js";
 import { sessionsSharing, sharedLine } from "./worktree-default.js";
 import { selfCommand, syncClaudeProfile } from "./shared.js";
 import { promptArgs } from "../swarm-plan.js";
@@ -32,9 +32,10 @@ import { ceilingHere, codexConfigMode, startModeArgs } from "../start-mode.js";
 import { settingsDefaultMode } from "../bridge/permission-mode.js";
 import { endRefusal } from "../vendor/agent-core/index.js";
 import { resolveStart, startReach } from "../project-resolve.js";
+import { startTrees, treeReach, type StartTrees } from "../tree-set.js";
 import { ProjectError, readProjects, type Project } from "../projects.js";
 
-const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR | --project P [--repo R] | --repo R] [--model M] [--effort E] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--remote-control] [--title T] [--parent-swarm ID [--parent-label T]] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
+const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR | --project P [--repo R] | --repo R] [--model M] [--effort E] [--advisor M] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--remote-control] [--title T] [--parent-swarm ID [--parent-label T]] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
 
 const HOST_HELP = `usage: ${HOST_USAGE}
 
@@ -46,6 +47,7 @@ Sessions hosted in Agent Nexus's own tmux server keep running when the window cl
                               or a main repository that is gone stops the start (agent-nexus project resolve shows why)
       --repo R                the member to start in (with --project), or the folder (without)
       --model M --effort E    the model and thinking level, as for run
+      --advisor M             a second model that advises the main one (Claude only; refused for a tool without it)
       --worktree              in a new git worktree of the folder (taken back when the start fails before the agent runs and nothing is in it)
       --no-worktree           in the folder itself; neither flag: the repository's worktree-default decides
       --prompt TEXT           the first prompt, handed to the tool as it starts
@@ -118,7 +120,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       const bin = readBinaryPath(providerId) ?? provider(providerId).binary;
       let choice: string[] = [];
       try {
-        choice = choiceArgs(providerId, { ...(typeof flags.model === "string" ? { model: flags.model } : {}), ...(typeof flags.effort === "string" ? { effort: flags.effort } : {}) });
+        choice = choiceArgs(providerId, { ...(typeof flags.model === "string" ? { model: flags.model } : {}), ...(typeof flags.effort === "string" ? { effort: flags.effort } : {}), ...(typeof flags.advisor === "string" ? { advisor: flags.advisor } : {}) });
       } catch (e) {
         die((e as Error).message);
       }
@@ -146,14 +148,18 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       const args = [...remoteControlArgs(providerId, profile, flags["remote-control"] === true, typeof flags.title === "string" ? flags.title : path.basename(asked), readRemote()), ...choice, ...modeArgs, ...first];
       // The account is routed by the folder asked for; the worktree is made last, and taken back when the start fails.
       let made: MadeWorktree | null = null;
+      let trees: StartTrees | null = null;
+      const reachBefore = startReach({ project: inProject }, asked);
       // Where it works (ADR-012 3): as asked, else the repository default (src/start-choice.ts `placeStart`).
       const placed = placeStart(asked, wanted);
       try {
         if (placed.tree) {
           // The tree is named after the task: the title asked for, else the first prompt.
           const task = typeof flags.title === "string" ? flags.title : typeof flags.prompt === "string" ? flags.prompt : undefined;
-          made = newWorktree(asked, providerId, { ...treeOptions(flags), ...(task !== undefined ? { task } : {}) });
-          console.error(madeLine(made));
+          // J8: a start that reaches several checkouts gets a tree in each (one name), the start tree first.
+          trees = startTrees(asked, providerId, { ...treeOptions(flags), ...(task !== undefined ? { task } : {}) }, reachBefore?.reach);
+          made = trees.start;
+          for (const l of trees.lines) console.error(l);
         }
       } catch (e) {
         die((e as Error).message);
@@ -166,13 +172,13 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       const cwd = made?.cwd ?? asked;
       let s;
       try {
-        const reach = startReach({ project: inProject }, cwd);
+        const reach = trees ? treeReach(reachBefore, trees) : startReach({ project: inProject }, cwd);
         s = host.start({ provider: providerId, account: profile, configDir: configDir(providerId, profile), cwd, bin, env: { ...sessionAgentConfigEnv(providerId, profile), ...lineageEnv }, ...(args.length ? { args } : {}), ...(reach ? { reach } : {}) }, selfCommand());
       } catch (e) {
         // Taken back only when the agent never ran in it and nothing is in it; otherwise it stays, and is named.
-        if (made) {
-          const back = e instanceof ProgramStarted ? { removed: false as const, why: "the agent started in it" } : removeWorktree(made);
-          if (!back.removed) console.error(`Kept the tree ${made.dir} on ${made.branch} (${back.why}).`);
+        for (const t of trees?.made ?? (made ? [made] : [])) {
+          const back = e instanceof ProgramStarted ? { removed: false as const, why: "the agent started in it" } : removeWorktree(t);
+          if (!back.removed) console.error(`Kept the tree ${t.dir} on ${t.branch} (${back.why}).`);
         }
         throw e;
       }

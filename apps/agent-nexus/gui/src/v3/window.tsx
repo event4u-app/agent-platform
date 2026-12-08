@@ -34,7 +34,9 @@ import type { AsEvent } from "./timeline.js";
 import { InboxPopover, Palette, PeekCard, type DoneItem, type PaletteEntry } from "./overlays.js";
 import { AccountsPage, AllSessionsPage, LibraryPage, type AccountsView, type LibraryRow, type PageAccount, type TableSession, type StatusTab } from "./pages.js";
 import { ChildrenWindow, SummaryWindow, type ChangedFile, type SummaryFacts } from "./panels.js";
-import { ChangesWindow, type ChangesOp, type ChangesSource, type ShelfEntry, type StashEntry } from "./changes.js";
+import { ChangesPane, ChangesWindow, WithoutPr, type ChangesOp, type ChangesSource, type ShelfEntry, type StashEntry } from "./changes.js";
+import { ChangesCheckouts } from "./checkout-sections.js";
+import { checkoutKey, type Checkout } from "./checkouts.js";
 import type { ReviewFocus } from "./review.js";
 import { DEFAULT_SORT, SessionsZone, statusGroup, sortLive, childNoun, childOpens, findChild, type RowSession } from "./sessions.js";
 import { Segmented } from "../ui/Segmented.js";
@@ -107,6 +109,8 @@ export interface V3Data {
   changes: (key: string) => ChangedFile[];
   /** Changed files past the Changes list's cap (it names them as a count). */
   changesMore?: (key: string) => number;
+  /** The checkouts the session reaches when several, or when its folder holds repositories (4.2, 4.4); null: one. */
+  checkouts?: (key: string) => Checkout[] | null;
   /** Commits pushed without a PR: a dot on the Changes button and Create PR in that window. */
   withoutPr?: (key: string) => { ahead: number; branch: string } | null;
   /** Where a session's changes come from: git (vs HEAD) or a folder without git (vs its last local snapshot); git when absent. */
@@ -200,9 +204,9 @@ export type V3Action =
   | { type: "set-model"; key: string; model: string }
   | { type: "set-thinking"; key: string; level: string }
   | { type: "blocker"; key: string }
-  | { type: "create-pr" | "open-pr" | "review" | "commit" | "ship"; key: string }
+  | { type: "create-pr" | "open-pr" | "review" | "commit" | "ship"; key: string; /** One checkout's Review of a session that reaches several (4.2). */ repo?: string }
   /** The Changes window's toolbar, Shelf and Stash (owner, 2026-11-27). */
-  | ({ type: "changes"; key: string } & ChangesOp)
+  | ({ type: "changes"; key: string; /** One checkout of a session that reaches several (4.2). */ repo?: string } & ChangesOp)
   | { type: "account"; op: "add" | "refresh" | "use" | "sign-in" | "terminal" | "more"; key?: string }
   | { type: "library"; op: "auto-keep"; value: boolean }
   | { type: "library"; op: "pin" | "archive"; key: string; value: boolean }
@@ -433,8 +437,8 @@ export function V3Window({
   /** The tab All sessions opens on, and a counter that remounts it when Last 7 days or Older asks again. */
   const [tableTab, setTableTab] = useState<{ status: StatusTab; n: number }>({ status: "all", n: 0 });
   /** The session's Review tab, at `file` when one was picked; every open is new, so the review goes back to Uncommitted. */
-  const openReview = (key: string, file?: string) => {
-    setReviewFocus((m) => new Map(m).set(key, { ...(file ? { file } : {}), seq: (m.get(key)?.seq ?? 0) + 1 }));
+  const openReview = (key: string, file?: string, repo?: string) => {
+    setReviewFocus((m) => new Map(m).set(key, { ...(file ? { file } : {}), ...(repo ? { repo } : {}), seq: (m.get(key)?.seq ?? 0) + 1 }));
     openPage(`review:${key}`);
   };
   /** The board of a session, at the row that opened it; the tab is the session's one board. */
@@ -1199,8 +1203,36 @@ export function V3Window({
     if (!activeSession) return null;
     if (frame.right === "summary") {
       const f = data.summary(activeSession);
-      return f && <SummaryWindow f={f} onNext={() => act({ type: "blocker", key: activeSession })} onCreatePr={() => act({ type: "create-pr", key: activeSession })} onOpenPr={() => act({ type: "open-pr", key: activeSession })} onHide={() => frame.setRight(null)} moreOpen={moreOpen} onToggleMore={() => setMoreOpen((v) => !v)} onReview={slots.review ? () => openReview(activeSession) : undefined} />;
+      return f && <SummaryWindow f={f} onNext={() => act({ type: "blocker", key: activeSession })} onCreatePr={() => act({ type: "create-pr", key: activeSession })} onOpenPr={() => act({ type: "open-pr", key: activeSession })} onHide={() => frame.setRight(null)} moreOpen={moreOpen} onToggleMore={() => setMoreOpen((v) => !v)} onReview={slots.review ? () => openReview(activeSession) : undefined} onReviewCheckout={slots.review ? (repo) => openReview(activeSession, undefined, repo) : undefined} />;
     }
+    const checkouts = frame.right === "changes" ? (data.checkouts?.(activeSession) ?? null) : null;
+    // A session that reaches several checkouts: one section per checkout, each reading and acting on its own (4.2).
+    if (checkouts)
+      return (
+        <ChangesCheckouts
+          checkouts={checkouts}
+          onHide={() => frame.setRight(null)}
+          top={withoutPr && <WithoutPr withoutPr={withoutPr} onCreatePr={() => act({ type: "create-pr", key: activeSession })} />}
+          pane={(c) => {
+            const k = checkoutKey(activeSession, c.toplevel);
+            return (
+              <ChangesPane
+                checkout={c}
+                files={data.changes(k)}
+                more={data.changesMore?.(k) ?? 0}
+                source={data.changesSource?.(k)}
+                stashes={data.stashes?.(k) ?? []}
+                shelves={data.shelves?.(k) ?? []}
+                reviewAvailable={!!slots.review}
+                commitAvailable={data.commitAvailable ?? true}
+                onReview={(file) => (slots.review ? openReview(activeSession, file, c.toplevel) : act({ type: "review", key: activeSession }))}
+                onCommit={() => (slots.review ? openReview(activeSession, undefined, c.toplevel) : act({ type: "commit", key: activeSession }))}
+                onRun={data.changesOps === false ? undefined : (op) => act({ type: "changes", key: activeSession, repo: c.toplevel, ...op })}
+              />
+            );
+          }}
+        />
+      );
     if (frame.right === "changes") return <ChangesWindow files={data.changes(activeSession)} more={data.changesMore?.(activeSession) ?? 0} reviewAvailable={!!slots.review} commitAvailable={data.commitAvailable ?? true} onReview={(file) => (slots.review ? openReview(activeSession, file) : act({ type: "review", key: activeSession }))} onCommit={() => (slots.review ? openReview(activeSession) : act({ type: "commit", key: activeSession }))} onHide={() => frame.setRight(null)} source={data.changesSource?.(activeSession)} stashes={data.stashes?.(activeSession) ?? []} shelves={data.shelves?.(activeSession) ?? []} withoutPr={withoutPr} onCreatePr={() => act({ type: "create-pr", key: activeSession })} onRun={data.changesOps === false ? undefined : (op) => act({ type: "changes", key: activeSession, ...op })} />;
     const s = sessionFor(activeSession);
     return s && <ChildrenWindow noun={childNoun(s)} children={s.children} onHide={() => frame.setRight(null)} subagents={!!openSubagent} onOpen={(c) => (childOpens(c) ? openSession(c.id) : openSubagent?.(activeSession, c.id))} />;

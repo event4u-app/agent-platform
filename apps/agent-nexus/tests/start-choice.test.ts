@@ -25,6 +25,27 @@ test("choiceArgs: Antigravity has no model or thinking choice, so asking for one
   assert.throws(() => choiceArgs("antigravity", { effort: "high" }), /Antigravity/);
 });
 
+test("choiceArgs: Claude emits --advisor beside --effort; unset emits nothing", () => {
+  assert.deepEqual(choiceArgs("claude", { model: "opus", effort: "high", advisor: "opus" }), ["--model", "opus", "--effort", "high", "--advisor", "opus"]);
+  assert.deepEqual(choiceArgs("claude", { advisor: "opus" }), ["--advisor", "opus"]);
+  assert.deepEqual(choiceArgs("claude", { model: "sonnet", effort: "low" }), ["--model", "sonnet", "--effort", "low"]);
+});
+
+test("choiceArgs: a provider without the advisor capability emits no flag and refuses one asked for", () => {
+  assert.deepEqual(choiceArgs("codex", { model: "gpt-5" }), ["--model", "gpt-5"]);
+  assert.throws(() => choiceArgs("codex", { advisor: "opus" }), /advisor/);
+  assert.throws(() => choiceArgs("antigravity", { advisor: "opus" }), /Antigravity/);
+});
+
+test("choiceArgs: an advisor that is not a plain word is refused", () => {
+  assert.throws(() => choiceArgs("claude", { advisor: "--dangerously-skip-permissions" }), /advisor/);
+});
+
+test("run and host start parse --advisor", () => {
+  assert.equal(parseRun(["work", "--advisor", "opus"]).advisor, "opus");
+  assert.equal(parseArgs(["host", "start", "--advisor", "opus"]).flags.advisor, "opus");
+});
+
 test("choiceArgs: a value that is not a plain word is refused", () => {
   assert.throws(() => choiceArgs("claude", { model: "--dangerously-skip-permissions" }), /model/);
   assert.throws(() => choiceArgs("codex", { effort: 'high" x="y' }), /thinking/);

@@ -37,6 +37,7 @@ describe("v3 IPC calls", () => {
     [() => ipc.sessionChanges("k"), ["changes", "k", "--json"]],
     [() => ipc.hostStart("claude", "/r", "work"), ["host", "start", "work", "--provider", "claude", "--cwd", "/r", "--json"]],
     [() => ipc.hostStart("claude", "/r", "work", { model: "opus", effort: "high", worktree: true }), ["host", "start", "work", "--provider", "claude", "--cwd", "/r", "--model", "opus", "--effort", "high", "--worktree", "--json"]],
+    [() => ipc.hostStart("claude", "/r", undefined, { effort: "high", advisor: "opus" }), ["host", "start", "--provider", "claude", "--cwd", "/r", "--effort", "high", "--advisor", "opus", "--json"]],
     [() => ipc.hostStart("codex", "/r", undefined, { effort: "low" }), ["host", "start", "--provider", "codex", "--cwd", "/r", "--effort", "low", "--json"]],
     [() => ipc.hostEnd("k"), ["host", "end", "k", "--yes"]],
     [() => ipc.hostRespawn("k", { effort: "high" }), ["host", "respawn", "k", "--effort", "high"]],

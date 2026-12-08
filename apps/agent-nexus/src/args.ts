@@ -70,6 +70,7 @@ const VALUE_FLAGS = new Set([
   "how",
   "with",
   "effort",
+  "advisor",
   "model",
   // `host start|swarm start --permission-mode M`: never above the starter's mode (src/start-mode.ts).
   "permission-mode",
@@ -103,6 +104,11 @@ const VALUE_FLAGS = new Set([
   "expect-content",
   "expect-base",
   "expect-stages",
+  // `ship <session> --repos T1:T2 --expect-set HASH`: a set over several reached checkouts and its one confirmation.
+  "repos",
+  "expect-set",
+  // `ship <session> --expect-effects HASH`: what the owner acknowledged the push carries (D10).
+  "expect-effects",
   "subagent",
   // `timeline <session> --image ID --index N`: one image of a user message.
   "image",
@@ -242,6 +248,8 @@ export interface RunArgs {
   force?: true;
   model?: string;
   effort?: string;
+  /** `--advisor M`: a second model that advises the main one (a tool whose capability map says so). */
+  advisor?: string;
   /** Start in a new worktree of the folder (src/start-choice.ts). */
   worktree?: true;
   /** `--no-worktree`: this start works in the folder itself, whatever the repository default says. */
@@ -357,13 +365,13 @@ export function parseRun(rest: string[]): RunArgs {
     args.splice(i, 2);
   }
   if (where.repo !== undefined && cwd !== undefined) throw new Error("--repo and --cwd both name the folder: give one");
-  const choice: Pick<RunArgs, "model" | "effort"> = {};
-  for (const flag of ["--model", "--effort"] as const) {
+  const choice: Pick<RunArgs, "model" | "effort" | "advisor"> = {};
+  for (const flag of ["--model", "--effort", "--advisor"] as const) {
     const i = own(flag);
     if (i < 0) continue;
     const v = args[i + 1];
     if (!v || v === "--") throw new Error(`${flag} needs a value`);
-    choice[flag === "--model" ? "model" : "effort"] = v;
+    choice[flag === "--model" ? "model" : flag === "--effort" ? "effort" : "advisor"] = v;
     args.splice(i, 2);
   }
   const tree: Pick<RunArgs, "base" | "treeName"> = {};

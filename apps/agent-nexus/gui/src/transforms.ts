@@ -140,6 +140,9 @@ export interface SessionRow {
   cache?: SessionCache | null;
   /** Git facts of the folder the session works in now; null outside a repo. */
   git?: SessionGit | null;
+  /** The checkouts the session reaches (road-to-projects-that-know-their-repositories 4.1): present only with two or more,
+   *  or when its folder is not a repository but holds repositories. Absent: today's single-checkout session. */
+  repositories?: SessionRepository[];
   /** The stored project the row is in, or the projects it could be in (road-to-projects-that-know-their-repositories 1.3).
    *  Absent: in no stored project, so the window derives it from the folder (when absent: older-cli.ts). */
   project?: { id: string; name: string; member: string } | { ambiguous: { id: string; name: string }[] };
@@ -175,6 +178,15 @@ export interface SessionRuntime {
   observedAt: number;
   /** The host still says busy, but nothing changed for ten minutes. */
   unconfirmed?: true;
+}
+
+/** `sessions --json` → `repositories[]`: one reached checkout; `start` is the one the session started in,
+ *  `git` null when git could not read it. */
+export interface SessionRepository {
+  toplevel: string;
+  name: string;
+  start: boolean;
+  git: (Omit<SessionGit, "cwd" | "cwdSource"> & Partial<Pick<SessionGit, "cwd" | "cwdSource">>) | null;
 }
 
 /** `sessions --json` → `git`; `cwdSource` says where the folder came from. */

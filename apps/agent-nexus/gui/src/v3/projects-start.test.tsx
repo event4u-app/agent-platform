@@ -212,6 +212,25 @@ describe("2.2 shared fixture: the dialog asks the resolution what the CLI is ask
   });
 });
 
+describe("4.3 the advisor in the project's start defaults", () => {
+  const withAdvisor: ProjectChoice = { ...SHOP, defaults: { tool: "claude", tools: { claude: { model: "sonnet", effort: "high", advisor: "opus" } } } };
+
+  it("prefill takes the stored advisor, and Set as default writes it back by name", async () => {
+    const plan = planInProject(base, withAdvisor);
+    expect(plan.advisor).toBe("opus");
+    expect(planInProject(base, SHOP).advisor).toBeUndefined();
+    const set = vi.fn(async () => ({}));
+    await dispatchV3({ type: "project-default", plan, revision: 4 }, { ipc: { setProjectDefault: set }, toast: vi.fn(), reloadProjects: vi.fn() } as unknown as DispatchDeps);
+    expect(set).toHaveBeenCalledWith(SHOP.id, 4, expect.objectContaining({ tool: "claude", model: "sonnet", effort: "high", advisor: "opus" }));
+  });
+
+  it("a plan without an advisor writes none", async () => {
+    const set = vi.fn(async () => ({}));
+    await dispatchV3({ type: "project-default", plan: planInProject(base, SHOP), revision: 4 }, { ipc: { setProjectDefault: set }, toast: vi.fn(), reloadProjects: vi.fn() } as unknown as DispatchDeps);
+    expect((set.mock.calls as unknown[][])[0]![2]).not.toHaveProperty("advisor");
+  });
+});
+
 describe("2.1 start defaults in the project record (`project set-default`)", () => {
   const withDefaults: ProjectChoice = { ...SHOP, defaults: { repo: WEB, tool: "codex", where: "terminal", tools: { codex: { model: "gpt-5", effort: "medium", account: "cx", tree: true } } } };
   const factsD = (p: ProjectChoice = withDefaults) =>

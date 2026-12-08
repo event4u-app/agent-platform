@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { inventoryVerdicts, parseWorktreeList, removeTree, treeMaker, treesCanGo, type RemoveDeps } from "../src/worktrees.js";
+import { inventoryVerdicts, nativeTreeRows, parseWorktreeList, removeTree, treeMaker, treesCanGo, type RemoveDeps } from "../src/worktrees.js";
 import { newWorktree } from "../src/start-choice.js";
 
 const MAIN = "/code/app";
@@ -258,3 +258,33 @@ function RealGit(cwd: string, args: string[]) {
     return { status: x.status ?? 1, stdout: x.stdout ?? "", stderr: x.stderr ?? "" };
   }
 }
+
+test("listTrees: a repository the session reaches through its launch (a second checkout) is listed with its trees", async () => {
+  const { listTrees } = await import("../src/commands/worktrees.js");
+  const { gitFacts } = await import("../src/git-facts.js");
+  const a = repo();
+  const b = repo();
+  const tree = path.join(path.dirname(b.repo), "app-tree");
+  b.g("worktree", "add", "-q", "-b", "side", tree);
+  const facts = gitFacts(a.repo)!;
+  const row = { key: "claude/p/11111111-2222-3333-4444-555555555555", row: { live: false } as never, git: { ...facts, cwd: a.repo, cwdSource: "test" } };
+  const seen: string[] = [];
+  const reachOf = (key: string) => (seen.push(key), [a.repo, b.repo]);
+  const out = listTrees([row], null, reachOf);
+  assert.deepEqual(seen, [row.key], "the reach is read from the session's launch");
+  assert.deepEqual(out.map((r) => r.repository), [facts.repoRoot, fs.realpathSync.native(b.repo)]);
+  const second = out[1];
+  assert.deepEqual(second.worktrees.map((w) => [w.path, w.main]), [[fs.realpathSync.native(b.repo), true], [fs.realpathSync.native(tree), false]]);
+  // The session works in A, not in B's trees.
+  assert.deepEqual(second.worktrees.flatMap((w) => w.sessions), []);
+  // Without a launch reach only the session's own repository is listed.
+  assert.deepEqual(listTrees([row], null, () => []).map((r) => r.repository), [facts.repoRoot]);
+});
+
+test("nativeTreeRows: a tree path as git prints it (forward slashes on Windows; here a link) becomes the native, canonical one", () => {
+  const real = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-native-")));
+  const alias = `${real}-alias`;
+  fs.symlinkSync(real, alias, "junction");
+  const rows = nativeTreeRows(parseWorktreeList(`worktree ${alias}\nHEAD abc\nbranch refs/heads/main\n`));
+  assert.deepEqual(rows.map((r) => [r.path, r.branch, r.main]), [[real, "main", true]]);
+});

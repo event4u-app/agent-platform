@@ -44,6 +44,8 @@ import type { SessionRow } from "../../transforms.js";
 import { engineSuspect, useV3Feeds } from "./useFeeds.js";
 import { useChats } from "./chats.js";
 import { ReviewHost } from "./ReviewHost.js";
+import { ReviewCheckouts } from "../checkout-sections.js";
+import { splitCheckoutKey } from "../checkouts.js";
 import { McpHost } from "./McpHost.js";
 import { afterChatClosed, loadOwnViews, OWN_VIEWS_STORAGE, rememberOwnView, ResumeGate, resumesChat, viewStep, type OwnView } from "./viewSwitch.js";
 import { keyOf, recordDebug } from "../../debug-log.js";
@@ -274,9 +276,10 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     const at = changesAt.current.get(key) ?? 0;
     if (!force && Date.now() - at < CHANGES_FRESH_MS) return;
     changesAt.current.set(key, Date.now());
+    // A checkout key (a session that reaches several, 4.2) reads that checkout's list only.
+    const { key: session, repo } = splitCheckoutKey(key);
     setTimeout(() => {
-      ipc
-        .sessionChanges(key)
+      (repo ? ipc.sessionChanges(session, repo) : ipc.sessionChanges(session))
         .then(({ files, more, source, shelves, stashes }) => {
           setChanges((m) => new Map(m).set(key, files));
           setChangesMore((m) => new Map(m).set(key, more));
@@ -449,7 +452,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     // Keyed by the repository, so a start from a worktree or a subfolder prefills the next one in the project.
     // A start in a stored project writes nothing: its defaults change only through "Set as default" (2.1).
     rememberStart: (p) => {
-      if (!p.project) setStartChoice(startKey(p.folder, rows), { tool: p.tool, model: p.model, thinking: p.thinking, where: p.where });
+      if (!p.project) setStartChoice(startKey(p.folder, rows), { tool: p.tool, model: p.model, thinking: p.thinking, where: p.where, ...(p.advisor ? { advisor: p.advisor } : {}) });
       setStartsMade((n) => n + 1);
     },
     reloadProjects: stored.reload,
@@ -642,21 +645,25 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
       const row = byKey.get(key);
       const running = (chat ? chat.status === "ready" && chat.turnOpen : false) || (row ? sessionFromRow(row, s.now).state === "working" : false);
       // One host per session: a tab switch never carries one session's cards, undo or scope into another's.
-      return (
+      // A session that reaches several checkouts reviews one checkout at a time, each its own host (4.2).
+      const checkouts = data.checkouts?.(key);
+      const host = (repo?: string) => (
         <ReviewHost
-          key={chat?.session?.key ?? key}
+          key={`${chat?.session?.key ?? key}${repo ? `\u0000${repo}` : ""}`}
           sessionKey={chat?.session?.key ?? key}
+          repo={repo}
           title={data.sessions.find((x) => x.key === key)?.title ?? row?.summary ?? key}
           running={running}
           comment={chat && chat.status === "ready" ? (text) => chat.send(text) : undefined}
           agentReview={chat && key.startsWith("codex/") ? chat.review : undefined}
           toast={(t) => s.toast({ tone: t.tone, text: t.text })}
           askMessage={(onSubmit) => setPrompt({ title: "Commit message", initial: "", onSubmit })}
-          createPr={row && hasOpenPr(row) ? undefined : () => act({ type: "create-pr", key })}
-          ship={() => act({ type: "ship", key })}
+          createPr={!repo && row && hasOpenPr(row) ? undefined : () => act(repo ? { type: "create-pr", key, repo } : { type: "create-pr", key })}
+          ship={() => act(repo ? { type: "ship", key, repo } : { type: "ship", key })}
           focus={focus}
         />
       );
+      return checkouts ? <ReviewCheckouts checkouts={checkouts} focusRepo={focus?.repo} focusSeq={focus?.seq} render={(c) => host(c.toplevel)} /> : host();
     },
     usageHistory: <UsageHistory history={history} />,
     pools: <PoolsSection />,

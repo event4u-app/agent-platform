@@ -38,6 +38,8 @@ export interface ReviewActions {
 /** One open of the review, at `file` when one was picked. `seq` changes on every open, so opening the same file again re-applies it. */
 export interface ReviewFocus {
   file?: string;
+  /** The checkout the file is in, for a session that reaches several (4.2). */
+  repo?: string;
   seq: number;
 }
 

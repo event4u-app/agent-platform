@@ -12,7 +12,7 @@ import { ExternalLink, FolderGit2, GitPullRequest, Lock, SquareTerminal, Trash2,
 import { cn } from "../lib/utils.js";
 import { IconButton } from "../ui/Button.js";
 import { t, tp, type TKey } from "../i18n/index.js";
-import type { WorktreeJson, WorktreesJson } from "../ipc.js";
+import type { ProjectJson, WorktreeJson, WorktreesJson } from "../ipc.js";
 import { PageBody } from "./pages.js";
 
 export interface WorktreesActions {
@@ -34,41 +34,82 @@ export function verdictText(w: Pick<WorktreeJson, "removable" | "reasons">): str
   return t("worktrees.unknown");
 }
 
-export function WorktreesPage({ repos, error, on }: { repos: WorktreesJson | null; error: string | null; on: WorktreesActions }) {
+const samePath = (p: string) => {
+  const n = p.replace(/\\/g, "/").replace(/\/+$/, "");
+  return /^[a-z]:/i.test(n) ? n.toLowerCase() : n;
+};
+
+/**
+ * The repositories by stored project (projects J8): a repository belongs to a
+ * project when its main checkout is a member path; a repository in no project
+ * stays under its own name, after the projects (J2). A repository in several
+ * projects is listed under the first. Pure.
+ */
+export function groupByProject(repos: WorktreesJson, projects: readonly ProjectJson[] | null | undefined): { project: ProjectJson | null; repos: WorktreesJson }[] {
+  const live = (projects ?? []).filter((p) => !p.archived);
+  const taken = new Set<string>();
+  const groups: { project: ProjectJson | null; repos: WorktreesJson }[] = [];
+  for (const p of live) {
+    const paths = new Set(p.members.map((m) => samePath(m.path)));
+    const mine = repos.filter((r) => !taken.has(r.repository) && paths.has(samePath(r.repository)));
+    mine.forEach((r) => taken.add(r.repository));
+    if (mine.length) groups.push({ project: p, repos: mine });
+  }
+  const rest = repos.filter((r) => !taken.has(r.repository));
+  if (rest.length) groups.push({ project: null, repos: rest });
+  return groups;
+}
+
+export function WorktreesPage({ repos, error, on, projects }: { repos: WorktreesJson | null; error: string | null; on: WorktreesActions; projects?: readonly ProjectJson[] | null }) {
+  const groups = repos ? groupByProject(repos, projects) : [];
   return (
     <PageBody title={t("worktrees.page.title")} sub={t("worktrees.page.sub")}>
       {error && <p className="mb-3 rounded-md border border-ac-line bg-ac-panel px-3 py-2 text-xs text-ac-alert-text">{error}</p>}
       {repos === null && !error && <p className="py-8 text-center text-xs text-ac-muted">{t("worktrees.page.loading")}</p>}
       {repos?.length === 0 && <p className="py-8 text-center text-xs text-ac-muted">{t("worktrees.page.empty")}</p>}
-      <div className="flex flex-col gap-3">
-        {repos?.map((r) => {
-          const main = r.worktrees.find((w) => w.main);
-          const trees = r.worktrees.filter((w) => !w.main);
-          return (
-            <section key={r.repository} aria-label={r.repository} className="rounded-[10px] border border-ac-line bg-ac-panel">
-              <header className="flex items-center gap-2 border-b border-ac-line px-4 py-2.5">
-                <FolderGit2 aria-hidden className="size-4 shrink-0 text-ac-brand-text" />
-                <span className="min-w-0 flex-1 truncate font-ac-mono text-[12px] text-ac-text">{r.repository}</span>
-                <span className="shrink-0 text-[11px] text-ac-muted">
-                  {t("worktrees.page.main")}
-                  {main?.branch ? ` · ${main.branch}` : ""}
-                </span>
-              </header>
-              {r.verdicts === "unknown" && trees.length > 0 && <p className="border-b border-ac-line px-4 py-1.5 text-[11px] text-ac-muted">{t("worktrees.page.verdictsUnknown")}</p>}
-              {trees.length === 0 ? (
-                <p className="px-4 py-3 text-[11.5px] text-ac-muted">{t("worktrees.page.noTrees")}</p>
-              ) : (
-                <ul className="divide-y divide-ac-line">
-                  {trees.map((w) => (
-                    <TreeRow key={w.path} w={w} on={on} />
-                  ))}
-                </ul>
-              )}
-            </section>
-          );
-        })}
+      <div className="flex flex-col gap-4">
+        {groups.map((g) => (
+          <div key={g.project?.id ?? "none"} className="flex flex-col gap-3">
+            {g.project && (
+              <h2 className="text-[12px] font-medium text-ac-text">
+                {g.project.name}
+                <span className="ml-2 text-[11px] font-normal text-ac-muted">{tp("worktrees.page.repos", g.repos.length)}</span>
+              </h2>
+            )}
+            {g.repos.map((r) => (
+              <RepoSection key={r.repository} r={r} on={on} />
+            ))}
+          </div>
+        ))}
       </div>
     </PageBody>
+  );
+}
+
+function RepoSection({ r, on }: { r: WorktreesJson[number]; on: WorktreesActions }) {
+  const main = r.worktrees.find((w) => w.main);
+  const trees = r.worktrees.filter((w) => !w.main);
+  return (
+    <section aria-label={r.repository} className="rounded-[10px] border border-ac-line bg-ac-panel">
+      <header className="flex items-center gap-2 border-b border-ac-line px-4 py-2.5">
+        <FolderGit2 aria-hidden className="size-4 shrink-0 text-ac-brand-text" />
+        <span className="min-w-0 flex-1 truncate font-ac-mono text-[12px] text-ac-text">{r.repository}</span>
+        <span className="shrink-0 text-[11px] text-ac-muted">
+          {t("worktrees.page.main")}
+          {main?.branch ? ` · ${main.branch}` : ""}
+        </span>
+      </header>
+      {r.verdicts === "unknown" && trees.length > 0 && <p className="border-b border-ac-line px-4 py-1.5 text-[11px] text-ac-muted">{t("worktrees.page.verdictsUnknown")}</p>}
+      {trees.length === 0 ? (
+        <p className="px-4 py-3 text-[11.5px] text-ac-muted">{t("worktrees.page.noTrees")}</p>
+      ) : (
+        <ul className="divide-y divide-ac-line">
+          {trees.map((w) => (
+            <TreeRow key={w.path} w={w} on={on} />
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

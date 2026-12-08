@@ -787,3 +787,41 @@ test("every repository-supplied string the preview prints is escaped: a file nam
   assert.ok(out.includes("a\\u001b[2Kred\\u0007.txt"), out);
   assert.doesNotMatch(out, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]/);
 });
+
+// road-to-projects-that-know-their-repositories 4.1 over the built CLI: the plan's `repositories` and `--repo`.
+const R = await import("./repos-helpers.js");
+
+test("ship --json plan, one repository: today's plan plus one `repositories` entry", R.gate, () => {
+  const w = R.workspace({ cwd: "app" });
+  const { status, o } = R.json(w.run("ship", R.ID, "--json"));
+  assert.equal(status, 0);
+  assert.deepEqual(R.withoutRepositories(o), JSON.parse(JSON.stringify(shipPlanRaw({ cwd: w.app, startCwd: w.app, others: [] }))));
+  assert.deepEqual(o.repositories, [{ toplevel: w.app, name: "app", start: true, branch: "main", changed: 1 }]);
+});
+
+test("ship --repo: the plan is for that checkout (not where the session started: only its staged set)", R.gate, () => {
+  const w = R.workspace({ cwd: "app", reach: ["app", "api"] });
+  R.git(w.api, "add", "b.txt");
+  const { status, o } = R.json(w.run("ship", R.ID, "--json", "--repo", w.api));
+  assert.equal(status, 0);
+  assert.equal(o.shared, "checkout");
+  assert.deepEqual(o.files, [{ path: "b.txt", status: "M" }]);
+  assert.deepEqual((o.repositories as { name: string; start: boolean }[]).map((r) => [r.name, r.start]), [["app", true], ["api", false]]);
+});
+
+test("ship --repo refuses a checkout the session does not reach, for the plan and for --yes; nothing is committed", R.gate, () => {
+  const w = R.workspace({ cwd: "app", reach: ["app"] });
+  R.git(w.outside, "add", "c.txt");
+  const before = R.git(w.outside, "rev-parse", "HEAD");
+  for (const bad of [w.outside, w.api, path.join(w.app, "..")]) {
+    for (const args of [["--json"], ["--yes", "--no-pr", "--message", "m", "--json"]]) {
+      const r = R.json(w.run("ship", R.ID, ...args, "--repo", bad));
+      assert.equal(r.status, 2, `${bad} ${args.join(" ")}`);
+      assert.deepEqual(r.o, { ok: false, error: `not-reached: ${bad} is not a checkout this session reaches`, code: "not-reached" });
+    }
+    const text = w.run("ship", R.ID, "--repo", bad);
+    assert.notEqual(text.status, 0);
+    assert.match(text.stderr, /not-reached/);
+  }
+  assert.equal(R.git(w.outside, "rev-parse", "HEAD"), before);
+});

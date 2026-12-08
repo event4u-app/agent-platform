@@ -41,6 +41,46 @@ const SHOWN = 8;
 export const shipTodo = (s: ShipStage) => s === "not done" || s === "unknown";
 export const firstLine = (s: string) => s.trim().split("\n")[0] ?? "";
 
+/** Where the push goes: the ref, the URL and the declared target; or that the remote already has it. Shared with the set sheet. */
+export function ShipPushLine({ plan: p }: { plan: ShipPlanJson }) {
+  return shipTodo(p.stages.push) ? (
+    <p className="[text-wrap:pretty]">
+      {t("ship.push", { branch: p.rename?.to ?? p.branch ?? "", remote: p.remote })} <span className="font-ac-mono text-ac-text">{p.ref}</span>
+      {p.pushUrl && <span className="font-ac-mono text-ac-muted"> ({p.pushUrl})</span>}
+      {p.floor.target && (
+        <span className="block text-xs text-ac-muted">{t("ship.target", { host: p.floor.target.host ?? t("ship.target.here"), where: t(TARGET[p.floor.target.class] ?? "ship.target.unknown") })}</span>
+      )}
+    </p>
+  ) : (
+    <p>{t("ship.pushed", { remote: p.remote })}</p>
+  );
+}
+
+/** What the owner acknowledges: the floor's verdict and each later item with its file, the CLI's reason and the statements. */
+export function ShipLaterDetails({ plan: p }: { plan: ShipPlanJson }) {
+  return (
+    <>
+      {p.floor.verdict !== "run" && <p>{t(FLOOR[p.floor.code] ?? "ship.floor.other", { host: p.floor.target?.host ?? t("ship.target.here") })}</p>}
+      <ul className="flex flex-col gap-1.5">
+        {p.later.map((e, i) => (
+          <li key={i} className="flex flex-col gap-0.5">
+            <span>
+              {t(LATER[e.kind])}
+              {e.file && <span className="font-ac-mono text-xs text-ac-muted"> {e.file}</span>}
+            </span>
+            {e.reason && <span className="text-xs text-ac-muted">{e.reason}</span>}
+            {e.show.map((l, j) => (
+              <code key={j} className="block whitespace-pre-wrap break-all font-ac-mono text-xs text-ac-text">
+                {l}
+              </code>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 export function ShipSheet({ initial, state, suggest }: { initial: ShipPlanJson; state: ShipSheetState; suggest: ShipSuggest }) {
   const p = initial;
   const [message, setMessage] = useState(state.message);
@@ -115,17 +155,7 @@ export function ShipSheet({ initial, state, suggest }: { initial: ShipPlanJson; 
         <p>{t("ship.nothingToCommit")}</p>
       )}
       {p.rename && <p>{t("ship.rename", { name: p.rename.to })}</p>}
-      {shipTodo(p.stages.push) ? (
-        <p className="[text-wrap:pretty]">
-          {t("ship.push", { branch: p.rename?.to ?? p.branch ?? "", remote: p.remote })} <span className="font-ac-mono text-ac-text">{p.ref}</span>
-          {p.pushUrl && <span className="font-ac-mono text-ac-muted"> ({p.pushUrl})</span>}
-          {p.floor.target && (
-            <span className="block text-xs text-ac-muted">{t("ship.target", { host: p.floor.target.host ?? t("ship.target.here"), where: t(TARGET[p.floor.target.class] ?? "ship.target.unknown") })}</span>
-          )}
-        </p>
-      ) : (
-        <p>{t("ship.pushed", { remote: p.remote })}</p>
-      )}
+      <ShipPushLine plan={p} />
       {p.existing ? (
         <p>{t("ship.prOpen", { number: p.existing.number })}</p>
       ) : (
@@ -198,22 +228,7 @@ export function ShipSheet({ initial, state, suggest }: { initial: ShipPlanJson; 
       {p.effects && (
         <div className="flex flex-col gap-1.5 rounded-md border border-ac-line2 bg-ac-bg px-2.5 py-2">
           <p className="font-medium text-ac-warn-text">{t("ship.later.title")}</p>
-          {p.floor.verdict !== "run" && <p>{t(FLOOR[p.floor.code] ?? "ship.floor.other", { host: p.floor.target?.host ?? t("ship.target.here") })}</p>}
-          <ul className="flex flex-col gap-1.5">
-            {p.later.map((e, i) => (
-              <li key={i} className="flex flex-col gap-0.5">
-                <span>
-                  {t(LATER[e.kind])}
-                  {e.file && <span className="font-ac-mono text-xs text-ac-muted"> {e.file}</span>}
-                </span>
-                {e.show.map((l, j) => (
-                  <code key={j} className="block whitespace-pre-wrap break-all font-ac-mono text-xs text-ac-text">
-                    {l}
-                  </code>
-                ))}
-              </li>
-            ))}
-          </ul>
+          <ShipLaterDetails plan={p} />
           <label className="flex items-center gap-2">
             <input
               type="checkbox"

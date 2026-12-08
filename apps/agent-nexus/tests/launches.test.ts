@@ -195,6 +195,9 @@ test("classifyStart: only a known interactive start is minted for; anything else
   assert.deepEqual(classifyStart(["--model", "opus", "--effort", "high", "fix the build"]), { interactive: true, resumes: false, existing: null });
   assert.deepEqual(classifyStart(["--permission-mode", "plan", "--dangerously-skip-permissions", "--add-dir", "/x", "--name", "n"]), { interactive: true, resumes: false, existing: null });
   assert.deepEqual(classifyStart(["--model=opus"]), { interactive: true, resumes: false, existing: null });
+  // A start with an advisor model (start-choice adds `--advisor` after `--effort`) is still a start.
+  assert.deepEqual(classifyStart(["--model", "opus", "--effort", "high", "--advisor", "sonnet"]), { interactive: true, resumes: false, existing: null });
+  assert.deepEqual(classifyStart(["--advisor=sonnet", "fix the build"]), { interactive: true, resumes: false, existing: null });
   assert.deepEqual(classifyStart(["--resume", UUID]), { interactive: true, resumes: true, existing: UUID });
   assert.deepEqual(classifyStart(["-r", UUID, "go on"]), { interactive: true, resumes: true, existing: UUID });
   assert.deepEqual(classifyStart(["--resume"]), { interactive: true, resumes: true, existing: null });

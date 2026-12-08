@@ -177,7 +177,13 @@ const APPEND_LOOK = 200;
  * AS started that the bounded scan did not reach (newest first, at most 50).
  * Read-only: derives, never writes. An unreadable store gives provenance only.
  */
-export function launchFields(provider: ProviderId, rows: readonly ScannedRow[], profiles: readonly string[], root = ROOT, now = Date.now()): { of: (r: ScannedRow) => Record<string, unknown>; extra: Record<string, unknown>[] } {
+export function launchFields(
+  provider: ProviderId,
+  rows: readonly ScannedRow[],
+  profiles: readonly string[],
+  root = ROOT,
+  now = Date.now(),
+): { of: (r: ScannedRow) => Record<string, unknown>; extra: Record<string, unknown>[]; reachOf: (r: ScannedRow) => string[] | null } {
   const records = readLaunchesFrom(launchFile(root)).filter((r) => r.provider === provider && profiles.includes(r.account));
   const byKey = new Map<string, LaunchRecord>();
   for (const r of records) if (r.sessionId && !byKey.has(sessionKey(r.provider, r.account, r.sessionId))) byKey.set(sessionKey(r.provider, r.account, r.sessionId), r);
@@ -235,5 +241,7 @@ export function launchFields(provider: ProviderId, rows: readonly ScannedRow[], 
       // one bad record never blocks the list
     }
   }
-  return { of, extra };
+  /** The checkouts the row's launch reaches, its start checkout first (projects 4.1); null without a launch record. */
+  const reachOf = (r: ScannedRow): string[] | null => byKey.get(sessionKey(provider, r.profile, r.sessionId))?.reach ?? null;
+  return { of, extra, reachOf };
 }
