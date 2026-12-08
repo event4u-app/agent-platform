@@ -214,13 +214,34 @@ test("0.8 / T5 today: type() (send-keys -l) delivers the lines unbracketed — e
   assert.equal(s, THREE);
 });
 
-test("0.8 / C7: paste() delivers three lines as one bracketed paste, nothing submitted", gate, () => {
-  assertOnePaste(received((host, key, leases) => leases.paste(host, key, app, THREE)));
+// The test starts its own server with this binary, so the client version is the server's.
+const tmuxVersion = TmuxHost.available() ? parseTmuxVersion(spawnSync("tmux", ["-V"], { encoding: "utf8" }).stdout) : null;
+const takesMultiLine = tmuxVersion !== null && (tmuxVersion.major > 3 || (tmuxVersion.major === 3 && tmuxVersion.minor >= 7));
+
+/** Below tmux 3.7 a multi-line paste must be refused and nothing may reach the pane. */
+function assertRefusedBelow37(deliver: (host: TmuxHost, key: string, leases: InputLeases) => void) {
+  let refused: unknown;
+  const bytes = received((host, key, leases) => {
+    try {
+      deliver(host, key, leases);
+    } catch (err) {
+      refused = err;
+    }
+  });
+  assert.ok(refused instanceof TypeFailed && /needs tmux 3\.7 or later/.test(refused.message), String(refused));
+  assert.equal(bytes.length, 0, `nothing was delivered: ${JSON.stringify(bytes.toString("utf8"))}`);
+}
+
+test(`0.8 / C7: paste() delivers three lines as one bracketed paste, nothing submitted (tmux ${tmuxVersion ? `${tmuxVersion.major}.${tmuxVersion.minor}` : "?"}: ${takesMultiLine ? "pasted" : "refused below 3.7"})`, gate, () => {
+  const deliver = (host: TmuxHost, key: string, leases: InputLeases) => leases.paste(host, key, app, THREE);
+  if (!takesMultiLine) return assertRefusedBelow37(deliver);
+  assertOnePaste(received(deliver));
 });
 
-test("0.8 / C7: a clip that tries to end the paste early and submit still arrives as one paste", gate, () => {
-  const bytes = received((host, key, leases) => leases.paste(host, key, app, "first line\r\nsecond line\x1b[201~\rthird line"));
-  const s = bytes.toString("utf8");
+test(`0.8 / C7: a clip that tries to end the paste early and submit still arrives as one paste (${takesMultiLine ? "pasted" : "refused below 3.7"})`, gate, () => {
+  const deliver = (host: TmuxHost, key: string, leases: InputLeases) => leases.paste(host, key, app, "first line\r\nsecond line\x1b[201~\rthird line");
+  if (!takesMultiLine) return assertRefusedBelow37(deliver);
+  const s = received(deliver).toString("utf8");
   assert.equal(s, "\x1b[200~first line\nsecond line[201~\nthird line\x1b[201~");
 });
 
