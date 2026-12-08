@@ -11,7 +11,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { answerRun, crowdOn } from "../src/commands/crowd.js";
-import { crowdHostFacts, terminalRefusal, type AnswererFacts } from "../src/crowd-answerer.js";
+import { crowdHostFacts, terminalRefusal, windowRefusal, type AnswererFacts } from "../src/crowd-answerer.js";
 import { addRun, findRun, readCrowd, setOff, updateRun, type CrowdRun } from "../src/crowd-runs.js";
 import { NO_FACTS, parsePs, processFacts } from "../src/start-mode.js";
 
@@ -219,4 +219,63 @@ test("crowd on from a terminal below an agent is refused and crowd stays off; a 
   setOff(true, file);
   await quiet(async () => crowdOn({ "from-window": true }, { file, answererFacts: () => with_({ tty: false, host: null }) }));
   assert.equal(!!readCrowd(file).off, false);
+});
+
+// ---- the window path below an agent (roadmap 3.5) -------------------------------------------
+
+test("windowRefusal: below an agent, in a pane, each marker or the app's own terminal is refused; tty does not matter", () => {
+  const cases: [AnswererFacts, RegExp][] = [
+    [with_({ tty: false, host: { ...NO_FACTS, underAgent: true } }), /below an agent/],
+    [with_({ tty: false, host: { ...NO_FACTS, inPane: true } }), /Agent Nexus pane/],
+    [with_({ tty: false, env: { CLAUDECODE: "1" } }), /CLAUDECODE/],
+    [with_({ tty: false, env: { CODEX_THREAD_ID: "t" } }), /CODEX_THREAD_ID/],
+    [with_({ tty: false, env: { CODEX_SANDBOX: "seatbelt" } }), /CODEX_SANDBOX/],
+    [with_({ tty: false, env: { AGENT_SWITCH_ORIGIN: "pty" } }), /app's own terminal/],
+    [with_({ tty: true, host: { ...NO_FACTS, underAgent: true } }), /below an agent/],
+  ];
+  for (const [f, why] of cases) {
+    const r = windowRefusal(f);
+    assert.ok(r, JSON.stringify(f));
+    assert.match(r!, /the window's start is refused here/);
+    assert.match(r!, why);
+  }
+  assert.equal(windowRefusal(with_({ tty: false })), null, "the app's own call, off a terminal");
+  assert.equal(windowRefusal(with_({ tty: false, host: null })), null, "an unreadable table alone does not shut the window (Windows has none)");
+});
+
+test("answerRun --start --from-window below an agent is refused before the proof is used; the proof file stays", { skip: posix }, async () => {
+  const { file, run } = asked();
+  const dir = path.join(path.dirname(file), "crowd-confirm");
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const proofFile = path.join(dir, `${run.id}.json`);
+  fs.writeFileSync(proofFile, JSON.stringify({ schema: 1, run: run.id }), { mode: 0o600 });
+  let launched = 0;
+  const said = await refused(() =>
+    answerRun(
+      run.id,
+      { start: true, "from-window": true },
+      { file, confirmDir: dir, runnerCheck: () => null, answererFacts: () => with_({ tty: false, env: { CLAUDECODE: "1" } }), launch: () => void launched++, waitMs: 200 },
+      "a".repeat(64),
+    ),
+  );
+  assert.match(said, new RegExp(`${run.id} not started: the window's start is refused here: this process runs below an agent \\(CLAUDECODE is set\\); it stays asked`));
+  assert.equal(launched, 0);
+  assert.equal(fs.existsSync(proofFile), true, "the person's proof is not burnt by the agent's call");
+  assert.equal(findRun(run.id, file)!.state, "asked");
+});
+
+test("answerRun --decline --from-window below an agent still declines", async () => {
+  const { file, run } = asked();
+  await quiet(() => answerRun(run.id, { decline: true, "from-window": true }, { file, answererFacts: () => with_({ tty: false, host: { ...NO_FACTS, underAgent: true } }) }));
+  assert.equal(findRun(run.id, file)!.state, "declined");
+});
+
+test("crowd on --from-window below an agent is refused and crowd stays off", async () => {
+  const file = path.join(tmp("crowd-on-window-"), "crowd-runs.json");
+  setOff(true, file);
+  for (const f of [with_({ tty: false, host: { ...NO_FACTS, underAgent: true } }), with_({ tty: false, env: { AGENT_SWITCH_ORIGIN: "pty" } })]) {
+    const said = await refused(() => crowdOn({ "from-window": true }, { file, answererFacts: () => f }));
+    assert.match(said, /crowd stays off: the window's start is refused here/);
+    assert.equal(!!readCrowd(file).off, true);
+  }
 });

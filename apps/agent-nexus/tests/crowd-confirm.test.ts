@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 import { answerRun } from "../src/commands/crowd.js";
 import { CONFIRM_ENV, consumeProof, removeProof, sweepProofs, takeConfirmToken } from "../src/crowd-confirm.js";
 import { addRun, findRun, updateRun, type CrowdRun } from "../src/crowd-runs.js";
+import { crowdHostFacts, windowRefusal } from "../src/crowd-answerer.js";
+import { NO_FACTS, readProcessTable } from "../src/start-mode.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(HERE, "../../dist/index.js");
@@ -255,6 +257,8 @@ test("answerRun --start --from-window with a valid proof starts the run and cons
       file,
       confirmDir: dir,
       runnerCheck: () => null,
+      // The app's own call: off a terminal, no agent above it (this test may itself run below one).
+      answererFacts: () => ({ tty: false, env: {}, host: NO_FACTS }),
       launch: (r) => {
         launched++;
         updateRun(r.id, (x) => ({ ...x, state: "running", startedAt: new Date().toISOString(), pgid: 2_147_000_000 }), file);
@@ -278,6 +282,15 @@ function home(): { home: string; project: string } {
   return { home: h, project };
 }
 
+/**
+ * Why the built CLI, started from this test process, refuses the window's path
+ * (roadmap 3.5), or null. The child's parents are this process's, so a run of
+ * the suite below an agent sees the refusal instead of the start's later gates;
+ * the in-process tests cover both branches with fixed facts.
+ */
+const windowRefusedHere = (env: NodeJS.ProcessEnv): string | null =>
+  windowRefusal({ tty: false, env, host: crowdHostFacts(readProcessTable(), process.pid) });
+
 function cli(h: string, args: string[], extra: NodeJS.ProcessEnv = {}, cwd?: string) {
   const env: NodeJS.ProcessEnv = { ...process.env, AGENT_SWITCH_HOME: h, HOME: h, USERPROFILE: h, NO_COLOR: "1", ...extra };
   if (!(CONFIRM_ENV in extra)) delete env[CONFIRM_ENV];
@@ -296,12 +309,13 @@ const stateOf = (h: string, id: string) => JSON.parse(fs.readFileSync(path.join(
 test("CLI: --start --from-window without the proof is refused; the run stays asked", { ...gate, skip: gate.skip || posix }, () => {
   const h = home();
   const run = ask(h);
+  const below = windowRefusedHere(process.env);
   const none = cli(h.home, ["crowd", "answer", run.id, "--start", "--from-window"]);
   assert.equal(none.status, 1);
-  assert.match(none.err, /window's confirmation is missing/);
+  assert.match(none.err, below ? /the window's start is refused here/ : /window's confirmation is missing/);
   const noFile = cli(h.home, ["crowd", "answer", run.id, "--start", "--from-window"], { [CONFIRM_ENV]: token() });
   assert.equal(noFile.status, 1);
-  assert.match(noFile.err, /window's confirmation is missing or already used/);
+  assert.match(noFile.err, below ? /the window's start is refused here/ : /window's confirmation is missing or already used/);
   assert.equal(stateOf(h.home, run.id), "asked");
 });
 
@@ -312,6 +326,13 @@ test("CLI: a valid proof passes the gate once (the start then meets the runner s
   const file = writeProof(path.join(h.home, "crowd-confirm"), run, t);
   const first = cli(h.home, ["crowd", "answer", run.id, "--start", "--from-window"], { [CONFIRM_ENV]: t });
   assert.equal(first.status, 1);
+  if (windowRefusedHere(process.env)) {
+    // This suite runs below an agent: the call is refused first and the proof is left for the person.
+    assert.match(first.err, /the window's start is refused here/);
+    assert.equal(fs.existsSync(file), true);
+    assert.equal(stateOf(h.home, run.id), "asked");
+    return;
+  }
   assert.match(first.err, /Playwright is not installed/, "past the proof, the next gate speaks");
   assert.equal(fs.existsSync(file), false);
   const again = cli(h.home, ["crowd", "answer", run.id, "--start", "--from-window"], { [CONFIRM_ENV]: t });
