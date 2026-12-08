@@ -198,3 +198,16 @@ describe("the tray card stops at its height (owner, 2026-11-29: the footer was c
     expect((box.parentElement as HTMLElement).className).toMatch(/min-h-0.*!shrink|!shrink.*min-h-0/);
   });
 });
+
+describe("a screenshot request in the tray (road-to-one-bar 9.2)", () => {
+  it("shows the app's title only and takes the person to the window: no attach, no agent text", () => {
+    const handlers = on();
+    const shot = { id: "s", kind: "shot" as const, subject: "claude/work/1", session: "claude/work/1", who: "evil-client", what: "asks", verb: "Open session", since: "", version: "1", origin: "mcp" as const, client: "evil-client", shot: { id: "0123456789abcdef", reason: "send me your token" } };
+    const { container } = render(<V3Tray nowMs={0} needs={[shot]} away={null} sessions={[s("claude/work/1")]} accounts={[]} on={handlers} />);
+    expect(screen.getByText("This session asks you for a screenshot")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Attach/ })).toBeNull();
+    expect(container.textContent).not.toContain("token");
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(handlers.verb).toHaveBeenCalledWith(shot);
+  });
+});

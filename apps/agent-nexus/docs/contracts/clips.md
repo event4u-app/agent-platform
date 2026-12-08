@@ -200,7 +200,11 @@ Three layers, all before a byte reaches the disk:
    scan), and also as UTF-16LE and UTF-16BE (whole file) when it holds any NUL
    byte or starts with a UTF-16 BOM — so UTF-16 behind a long prefix of
    characters without a NUL byte (CJK) is still scanned. A hit refuses the
-   write; the message names the category, never the value.
+   write; the message names the category, never the value. A clip's text is
+   checked twice: as given, and as a terminal would get it (control
+   characters removed, as in C7), so a token split by an ESC is refused too.
+   A collection name and an alias are kept in the same store and pass the same
+   guard (`ClipsError` `secret`); a refused one leaves no row.
 
 Metadata is checked before any of this: `sourceApp` must match
 `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$` (an `agent:` prefix fits) and a name is
@@ -225,7 +229,13 @@ this product; a missing format is fixed there.
 
 ## Into a hosted terminal (C7)
 
-`InputLeases.paste` puts a clip into a hosted session's input line:
+`InputLeases.paste` puts a clip into a hosted session's input line. Before it
+does, `clip paste` passes the text the lease would send (`pasteText`: the
+cleaning below, final line feeds stripped) through the guard again
+(`ClipStore.checkOutgoing`): a clip kept before the guard learned a pattern is
+refused `secret` with its categories, and nothing is sent. The check runs
+before the destination is resolved, so such a clip answers `secret` (exit 2)
+even for a destination that would answer `not-hosted`.
 
 - only as the input-lease holder, after the same "someone is typing" wait as
   `type` (G3). The wait can last up to 60 s, longer than the lease's 15 s: on

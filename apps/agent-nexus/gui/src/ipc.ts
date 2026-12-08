@@ -1383,6 +1383,14 @@ export async function needsDecide(id: string, decision: "accept" | "decline"): P
   return { state: r.state, ...(r.outcome && typeof r.outcome.ok === "boolean" ? { outcome: { ok: r.outcome.ok, detail: String(r.outcome.detail ?? ""), ...(typeof r.outcome.session === "string" ? { session: r.outcome.session } : {}) } } : {}) };
 }
 
+/** `needs shot <id> answered|dismiss --json`: a screenshot request (road-to-one-bar 9.2) is closed, either by the
+ *  send that answered it from its session's composer or by the person. A refusal throws with the CLI's error. */
+export async function needsShot(id: string, op: "answered" | "dismiss"): Promise<void> {
+  const out = await cli(["needs", "shot", id, op, "--json"]).execute();
+  const refused = jsonRefusal(out.stdout);
+  if (out.code !== 0 || refused !== null) throw new Error(refused ?? (lastLine(out.stderr) || `agent-nexus needs shot ${op} failed`));
+}
+
 /** `needs seen`: the "while you were away" summary was looked at; it stays until then. */
 export async function needsSeen(): Promise<void> {
   await runCli(["needs", "seen"]);

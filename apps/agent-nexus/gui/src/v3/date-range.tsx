@@ -8,6 +8,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "../lib/utils.js";
+import { getLang, locale, t } from "../i18n/index.js";
 import { Anchored } from "./menus.js";
 
 export interface TimeRange {
@@ -17,6 +18,8 @@ export interface TimeRange {
 export const ANY_TIME: TimeRange = { from: null, to: null };
 
 const DAY = 86_400_000;
+/** English keeps the day-first British order ("22 Nov"); other languages follow their own locale. */
+const loc = () => (getLang() === "en" ? "en-GB" : locale());
 const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
 
 /** The quick picks, as ranges ending now or at a midnight; month and quarter are the previous calendar ones. Pure. */
@@ -26,21 +29,21 @@ export function presets(nowMs: number): { id: string; label: string; range: Time
   const monthStart = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
   const quarterStart = new Date(d.getFullYear(), d.getMonth() - (d.getMonth() % 3), 1).getTime();
   return [
-    { id: "any", label: "Any time", range: ANY_TIME },
-    { id: "today", label: "Today", range: { from: today, to: null } },
-    { id: "yesterday", label: "Yesterday", range: { from: midnight(today - DAY / 2), to: today - 1 } },
-    { id: "3d", label: "Last 3 days", range: { from: midnight(today - 2 * DAY), to: null } },
-    { id: "7d", label: "Last 7 days", range: { from: midnight(today - 6 * DAY), to: null } },
-    { id: "30d", label: "Last 30 days", range: { from: midnight(today - 29 * DAY), to: null } },
-    { id: "month", label: "Last month", range: { from: new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime(), to: monthStart - 1 } },
-    { id: "quarter", label: "Last quarter", range: { from: new Date(d.getFullYear(), d.getMonth() - (d.getMonth() % 3) - 3, 1).getTime(), to: quarterStart - 1 } },
+    { id: "any", label: t("runs.range.any"), range: ANY_TIME },
+    { id: "today", label: t("runs.range.today"), range: { from: today, to: null } },
+    { id: "yesterday", label: t("runs.range.yesterday"), range: { from: midnight(today - DAY / 2), to: today - 1 } },
+    { id: "3d", label: t("runs.range.3d"), range: { from: midnight(today - 2 * DAY), to: null } },
+    { id: "7d", label: t("runs.range.7d"), range: { from: midnight(today - 6 * DAY), to: null } },
+    { id: "30d", label: t("runs.range.30d"), range: { from: midnight(today - 29 * DAY), to: null } },
+    { id: "month", label: t("runs.range.month"), range: { from: new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime(), to: monthStart - 1 } },
+    { id: "quarter", label: t("runs.range.quarter"), range: { from: new Date(d.getFullYear(), d.getMonth() - (d.getMonth() % 3) - 3, 1).getTime(), to: quarterStart - 1 } },
   ];
 }
 
 /** Whether a time falls in the range (both ends included; an open end lets everything through). Pure. */
 export const inRange = (ms: number | null, r: TimeRange): boolean => (r.from == null || (ms != null && ms >= r.from)) && (r.to == null || (ms != null && ms <= r.to));
 
-const fmt = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const fmt = (ms: number) => new Date(ms).toLocaleString(loc(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** The trigger's words: a quick pick's name, or "from – to" with an open end said as such. Pure. */
 export function rangeLabel(r: TimeRange, nowMs: number): string {
@@ -50,12 +53,12 @@ export function rangeLabel(r: TimeRange, nowMs: number): string {
     // Whole days (00:00 to 23:59) say only their dates, so the trigger stays short.
     const whole = r.from === midnight(r.from) && r.to === new Date(midnight(r.to)).setHours(23, 59, 59, 999);
     if (whole) {
-      const day = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+      const day = (ms: number) => new Date(ms).toLocaleDateString(loc(), { day: "numeric", month: "short" });
       return midnight(r.from) === midnight(r.to) ? day(r.from) : `${day(r.from)} – ${day(r.to)}`;
     }
     return `${fmt(r.from)} – ${fmt(r.to)}`;
   }
-  return r.from != null ? `Since ${fmt(r.from)}` : `Until ${fmt(r.to!)}`;
+  return r.from != null ? t("runs.range.since", { when: fmt(r.from) }) : t("runs.range.until", { when: fmt(r.to!) });
 }
 
 /** The 6×7 days of the month that holds `month` (any time in it), weeks from Monday. Pure. */
@@ -98,8 +101,8 @@ export function DateRange({ label, value, onChange, nowMs, width = 168 }: { labe
         type="button"
         data-popover-trigger=""
         aria-expanded={open}
-        aria-label={`${label}: ${text}`}
-        title={`${label}: ${text}`}
+        aria-label={t("runs.range.labelValue", { label, text })}
+        title={t("runs.range.labelValue", { label, text })}
         onClick={() => setOpen((o) => !o)}
         style={{ width }}
         className={cn(
@@ -120,7 +123,8 @@ export function DateRange({ label, value, onChange, nowMs, width = 168 }: { labe
   );
 }
 
-const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+/** Two-letter weekday heads from Monday, in the shown language. */
+const weekdays = () => Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(loc(), { weekday: "short" }).replace(/\.$/, "").slice(0, 2));
 
 function TimeField({ label, ms, onChange }: { label: string; ms: number | null; onChange: (ms: number) => void }) {
   const [text, setText] = useState<string | null>(null);
@@ -136,9 +140,9 @@ function TimeField({ label, ms, onChange }: { label: string; ms: number | null; 
     <label className="flex min-w-0 flex-1 flex-col gap-1">
       <span className="text-[11px] text-ac-muted">{label}</span>
       <span className={cn("flex h-8 items-center gap-2 rounded-md border border-ac-line2 bg-ac-bg px-2.5 text-xs", ms == null ? "text-ac-faint" : "text-ac-text")}>
-        <span className="min-w-0 flex-1 truncate">{ms == null ? "open" : new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
+        <span className="min-w-0 flex-1 truncate">{ms == null ? t("runs.range.open") : new Date(ms).toLocaleDateString(loc(), { day: "numeric", month: "short", year: "numeric" })}</span>
         <input
-          aria-label={`${label} time`}
+          aria-label={t("runs.range.timeLabel", { label })}
           disabled={ms == null}
           value={shown}
           placeholder="--:--"
@@ -162,7 +166,7 @@ function RangePanel({ label, value, nowMs, picks, onChange, onDone }: { label: s
   const from = value.from == null ? null : midnight(value.from);
   const to = value.to == null ? null : midnight(value.to);
   return (
-    <div role="dialog" aria-label={`${label} range`} className="flex w-[468px] rounded-xl border border-ac-line2 bg-ac-panel shadow-[var(--ac-shadow)]">
+    <div role="dialog" aria-label={t("runs.range.dialog", { label })} className="flex w-[468px] rounded-xl border border-ac-line2 bg-ac-panel shadow-[var(--ac-shadow)]">
       <div className="w-[132px] shrink-0 border-r border-ac-line p-1">
         {picks.map((p) => {
           const on = p.range.from === value.from && p.range.to === value.to;
@@ -176,17 +180,17 @@ function RangePanel({ label, value, nowMs, picks, onChange, onDone }: { label: s
       </div>
       <div className="min-w-0 flex-1 p-3">
         <div className="mb-2 flex h-7 items-center">
-          <button type="button" aria-label="Previous month" onClick={() => step(-1)} className="inline-flex size-7 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
+          <button type="button" aria-label={t("runs.range.prevMonth")} onClick={() => step(-1)} className="inline-flex size-7 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
             <ChevronLeft className="size-4" />
           </button>
-          <span className="flex-1 text-center text-[12.5px] font-medium text-ac-text">{new Date(month).toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</span>
-          <button type="button" aria-label="Next month" onClick={() => step(1)} className="inline-flex size-7 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
+          <span className="flex-1 text-center text-[12.5px] font-medium text-ac-text">{new Date(month).toLocaleDateString(loc(), { month: "long", year: "numeric" })}</span>
+          <button type="button" aria-label={t("runs.range.nextMonth")} onClick={() => step(1)} className="inline-flex size-7 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
             <ChevronRight className="size-4" />
           </button>
         </div>
-        <div role="grid" aria-label="Days" className="grid grid-cols-7 gap-y-0.5 text-center">
+        <div role="grid" aria-label={t("runs.range.days")} className="grid grid-cols-7 gap-y-0.5 text-center">
           {/* Whole-width cells: the days between the two picked ones read as one band. */}
-          {WEEKDAYS.map((w) => (
+          {weekdays().map((w) => (
             <span key={w} className="pb-1 text-[10.5px] font-medium text-ac-faint">
               {w}
             </span>
@@ -202,7 +206,7 @@ function RangePanel({ label, value, nowMs, picks, onChange, onDone }: { label: s
                 type="button"
                 role="gridcell"
                 aria-selected={edge || between || undefined}
-                aria-label={new Date(d).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}
+                aria-label={new Date(d).toLocaleDateString(loc(), { weekday: "long", day: "numeric", month: "long" })}
                 disabled={future}
                 onClick={() => onChange(pickDay(value, d))}
                 className={cn(
@@ -218,8 +222,8 @@ function RangePanel({ label, value, nowMs, picks, onChange, onDone }: { label: s
           })}
         </div>
         <div className="mt-3 flex gap-2">
-          <TimeField label="From" ms={value.from} onChange={(ms) => onChange({ ...value, from: ms })} />
-          <TimeField label="To" ms={value.to} onChange={(ms) => onChange({ ...value, to: ms })} />
+          <TimeField label={t("runs.range.from")} ms={value.from} onChange={(ms) => onChange({ ...value, from: ms })} />
+          <TimeField label={t("runs.range.to")} ms={value.to} onChange={(ms) => onChange({ ...value, to: ms })} />
         </div>
       </div>
     </div>

@@ -11,6 +11,7 @@ import { clipsDir, openClips } from "../clips-host.js";
 import { ClipsBusy, ClipsError, MAX_MARKS_BYTES, type Clip, type ClipSettings, type ClipStore } from "../clips/store.js";
 import { readSettings } from "../clips/settings.js";
 import { applyTransform, TRANSFORMS } from "../clips/transforms.js";
+import { pasteText } from "../clips/terminal-text.js";
 import { InputLeases, LeaseHeld, NotHolder, TypeFailed, type Holder } from "../host/lease.js";
 import { TmuxHost } from "../host/tmux-host.js";
 import { ROOT } from "../profiles.js";
@@ -493,6 +494,15 @@ async function paste(a: Args, store: ClipStore | null): Promise<void> {
   if (!a.pos[1] || !into) throw new UsageError("clip paste <ID|ALIAS> --into <SESSION>");
   const c = store ? ref(store, a.pos[1]) : undefined;
   if (!store || !c) return notFound(a, a.pos[1]);
+  // A text clip the guard refuses now answers `secret` on every route, before the destination is looked up.
+  // Checked as the terminal would get it: a control character inside a token is stripped on the way.
+  if (c.kind === "text") {
+    const out = store.checkOutgoing(pasteText(c.text ?? ""));
+    if (!out.ok) {
+      const why = out.categories.length ? `looks like it holds a credential (${out.categories.join(", ")})` : "could not be checked for credentials";
+      return fail(a, "secret", `clip ${c.id} ${why}; nothing was sent`, 2, { categories: out.categories });
+    }
+  }
   const { refToKey } = await import("./session-ref.js");
   const key = (await refToKey(into, () => true, {}, { window: true })) ?? into;
   // A chat open in the window owns the session's input (its bridge holds the lease): the clip goes into its composer.
@@ -565,6 +575,11 @@ async function intoChat(a: Args, store: ClipStore, c: Clip, key: string): Promis
     text = cleanForTerminal(c.text ?? "");
     if (!text.trim()) return fail(a, "empty", `clip ${c.id} has nothing to put in the message`);
     if (text.length > inbox.MESSAGE_MAX) return fail(a, "too-large", `clip ${c.id} is longer than a chat message takes (${inbox.MESSAGE_MAX} characters); copy it instead`);
+    const out = store.checkOutgoing(text);
+    if (!out.ok) {
+      const why = out.categories.length ? `looks like it holds a credential (${out.categories.join(", ")})` : "could not be checked for credentials";
+      return fail(a, "secret", `clip ${c.id} ${why}; nothing was put in`, 2, { categories: out.categories });
+    }
   } else {
     const { sniffImage } = await import("../bridge/attachments.js");
     let bytes: Uint8Array;

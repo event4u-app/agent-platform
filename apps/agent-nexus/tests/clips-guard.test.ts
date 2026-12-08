@@ -245,3 +245,63 @@ test("BOM-less UTF-16 behind a long CJK prefix is still scanned as UTF-16 (LE an
   assert.deepEqual(fs.readdirSync(path.join(dir, "blobs")), []);
   assert.deepEqual(holding(dir, [PAT_TOKEN.toLowerCase()]), []);
 });
+
+test("a credential as a collection name is refused, never echoed, and leaves nothing on disk", () => {
+  const { store, dir } = mk();
+  const id = store.createCollection("work");
+  for (const write of [() => store.createCollection(PAT_TOKEN), () => store.renameCollection(id, `x ${PAT_TOKEN}`)]) {
+    assert.throws(write, (e: Error & { reason?: string }) => e.reason === "secret" && !e.message.includes(PAT_TOKEN));
+  }
+  assert.deepEqual(store.listCollections().map((c) => c.name), ["work"]);
+  store.close();
+  assert.deepEqual(holding(dir, [PAT_TOKEN.toLowerCase()]), []);
+});
+
+test("a missing guard refuses a collection name too", () => {
+  const { store } = mk({ guard: null as never });
+  assert.throws(() => store.createCollection("work"), (e: Error & { reason?: string }) => e.reason === "secret");
+  store.close();
+});
+
+/** A token with an ESC inside it: the guard sees no token, the terminal (ESC stripped) gets one. */
+const ESC_SPLIT = `token ${PAT_TOKEN.slice(0, 2)}\x1b${PAT_TOKEN.slice(2)}`;
+
+test("a credential split by a control character is refused at add, as the terminal would see it", () => {
+  const { store, dir } = mk();
+  const r = store.add({ kind: "text", text: ESC_SPLIT });
+  assert.equal(!r.ok && r.reason, "secret");
+  assert.ok(!r.ok && !r.message.includes(PAT_TOKEN));
+  store.close();
+  assert.deepEqual(holding(dir, [PAT_TOKEN.slice(2).toLowerCase()]), []);
+});
+
+/** Alias-shaped runs of the found/ corpus the guard refuses on their own: the credentials an alias could carry. */
+const ALIAS_SHAPED = [
+  ...new Set(
+    FOUND.flatMap((f) => f.text.match(/[A-Za-z0-9][A-Za-z0-9._-]{11,31}/g) ?? []).filter((t) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(t) && !/^\d+$/.test(t)),
+  ),
+];
+
+test("a credential as an alias is refused, never echoed, and leaves nothing on disk", () => {
+  const { store, dir } = mk();
+  const clip = store.add({ kind: "text", text: "harmless words" });
+  assert.ok(clip.ok);
+  const secrets = ALIAS_SHAPED.filter((t) => !store.checkOutgoing(t).ok);
+  assert.ok(secrets.length > 0, "the corpus has an alias-shaped credential");
+  for (const s of secrets) {
+    assert.throws(
+      () => store.setAlias(s, clip.ok ? clip.clip.id : 0),
+      (e: Error & { reason?: string }) => e.reason === "secret" && !e.message.includes(s),
+      s.slice(0, 4),
+    );
+  }
+  assert.deepEqual(store.listAliases(), []);
+  store.close();
+  assert.deepEqual(holding(dir, secrets.map((s) => s.toLowerCase())), []);
+});
+
+test("a missing guard refuses an alias too", () => {
+  const { store } = mk({ guard: null as never });
+  assert.throws(() => store.setAlias("hi", 1), (e: Error & { reason?: string }) => e.reason === "secret");
+  store.close();
+});

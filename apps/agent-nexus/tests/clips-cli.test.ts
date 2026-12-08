@@ -8,6 +8,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { openClipStore } from "../src/clips/store.js";
+import { openDriverSync } from "../src/store/driver.js";
+
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dist/index.js");
 const gate = { skip: fs.existsSync(CLI) ? false : "run `npm run build` first (dist/index.js missing)" };
 
@@ -534,4 +537,59 @@ test("get of a file clip: --json is metadata only, the human form points at --ou
   const human = f.run(["get", id]);
   assert.match(human.stderr, /--out/);
   assert.ok(!human.stdout.includes("FILEBYTES"));
+});
+
+/** The corpus's GitHub token, put together CRLF-safe as clips-guard.test reads it. */
+const CORPUS_PAT = (() => {
+  const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../tests/fixtures/secrets/found/github-pat.txt");
+  return fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n").split("{{cut}}").join("").match(/[A-Za-z0-9_]{30,}/)![0];
+})();
+
+test("paste: a kept clip the guard refuses now (kept before a pattern update) is not sent, and the value is not echoed", gate, () => {
+  const f = fixture();
+  f.run(["on"]);
+  // A store whose guard did not know the pattern yet: the clip is in the database as an older guard let it in.
+  const older = openClipStore({ dir: f.clips, open: openDriverSync, guard: (store) => ({ ok: true, store }) });
+  const kept = older.add({ kind: "text", text: `token ${CORPUS_PAT}` });
+  older.close();
+  assert.ok(kept.ok);
+  const r = f.run(["paste", String(kept.ok ? kept.clip.id : 0), "--into", "claude/work/00000000-0000-4000-8000-000000000000", "--json"]);
+  assert.equal(r.status, 2);
+  const j = r.json();
+  assert.equal(j.ok, false);
+  assert.equal(j.reason, "secret");
+  assert.ok(Array.isArray(j.categories) && j.categories.length > 0);
+  assert.ok(!r.stdout.includes(CORPUS_PAT) && !r.stderr.includes(CORPUS_PAT));
+});
+
+test("paste: a credential split by ESC is checked as the terminal would get it (ESC stripped), and nothing is sent", gate, () => {
+  const f = fixture();
+  f.run(["on"]);
+  const older = openClipStore({ dir: f.clips, open: openDriverSync, guard: (store) => ({ ok: true, store }) });
+  const kept = older.add({ kind: "text", text: `token ${CORPUS_PAT.slice(0, 2)}\x1b${CORPUS_PAT.slice(2)}` });
+  older.close();
+  assert.ok(kept.ok);
+  const r = f.run(["paste", String(kept.ok ? kept.clip.id : 0), "--into", "claude/work/00000000-0000-4000-8000-000000000000", "--json"]);
+  assert.equal(r.status, 2);
+  const j = r.json();
+  assert.equal(j.reason, "secret");
+  assert.ok(Array.isArray(j.categories) && j.categories.length > 0);
+  assert.ok(!r.stdout.includes(CORPUS_PAT.slice(2)) && !r.stderr.includes(CORPUS_PAT.slice(2)));
+});
+
+test("alias set: a credential as the alias is refused with secret and alias list stays empty", gate, () => {
+  const f = fixture();
+  f.run(["on"]);
+  const id = String(f.run(["add", "--stdin", "--json"], "harmless words").json().clip.id);
+  const aws = fs
+    .readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../tests/fixtures/secrets/found/aws-access-key.txt"), "utf8")
+    .replace(/\r\n/g, "\n")
+    .split("{{cut}}")
+    .join("")
+    .match(/AKIA[A-Z0-9]{16}/)![0];
+  const r = f.run(["alias", "set", aws, id, "--json"]);
+  assert.equal(r.status, 2);
+  assert.equal(r.json().reason, "secret");
+  assert.ok(!r.stdout.includes(aws) && !r.stderr.includes(aws));
+  assert.equal(f.run(["alias", "list", "--json"]).json().aliases.length, 0);
 });

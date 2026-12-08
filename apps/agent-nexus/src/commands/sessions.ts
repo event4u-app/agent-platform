@@ -58,6 +58,7 @@ import { gitFacts, gitFactsAsync, type GitFacts } from "../git-facts.js";
 import { scanCheckouts, sessionCheckouts, type Checkout } from "../checkouts.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache } from "../pr-facts.js";
 import { Store, storeFile } from "../store/store.js";
+import { countPinsOfPart, removePinsOfParts } from "../pins.js";
 import { launchFields } from "./launches.js";
 import { libraryFacts } from "./library.js";
 import { clearedEdges, foldConversations, readClearedEdges } from "../conversation-edges.js";
@@ -933,12 +934,12 @@ export function cmdSessionsPreview(
  * freshness), multi-profile ambiguity refusal, shared-history acknowledgment.
  * `--yes` is mandatory (the GUI passes it after its own confirmation).
  */
-export function cmdSessionsRm(
+export async function cmdSessionsRm(
   providerId: ProviderId,
   providerExplicit: boolean,
   sessionId?: string,
   flags: Record<string, string | boolean> = {},
-): void {
+): Promise<void> {
   if (providerExplicit && providerId !== "claude" && providerId !== "codex") {
     die(`sessions rm supports claude and codex (not ${providerId})`);
   }
@@ -954,7 +955,7 @@ export function cmdSessionsRm(
   const json = !!flags.json;
   if (!flags.yes) die("refusing to delete without --yes (the GUI passes it after its own confirmation)");
 
-  if (providerId === "codex") return sessionsRmCodex(sessionId, flags, purge, json);
+  if (providerId === "codex") return void sessionsRmCodex(sessionId, flags, purge, json);
 
   const candidates = typeof flags.from === "string"
     ? [requireProfile("claude", flags.from, "sessions rm --from")]
@@ -984,17 +985,47 @@ export function cmdSessionsRm(
   }
 
   const res = deleteSession(loc, { purge });
-  sweepTrash(cfg);
+  // Pins follow the transcript: kept on a trash move (a restore finds them), dropped once the text is gone for good.
+  // The id is the file's own (a case-insensitive volume finds it under another spelling of the argument).
+  const fileId = path.basename(loc.jsonl, ".jsonl");
+  const partKeys = purge && res.mode === "purge" && !res.residue.includes(loc.jsonl) ? [profile, ...sharers].map((p) => `claude/${p}/${fileId}`) : [];
+  // A swept entry's pins go for every profile where that id does not live now; sharing may have changed since the trash move.
+  const sweptKeys: string[] = [];
+  const profiles = listProfiles("claude");
+  sweepTrash(cfg, undefined, undefined, (id) => {
+    for (const p of profiles) if (!locateSession(configDir("claude", p), id)) sweptKeys.push(`claude/${p}/${id}`);
+  });
+  let pinsRemoved: number | null = 0;
+  let pinsSwept: number | null = 0;
+  let pinsKept = 0;
+  // No store file means no pins: opening one here would create it.
+  const file = storeFile(ROOT);
+  const store = fs.existsSync(file) ? await Store.open(file).catch((e: Error) => e) : null;
+  if (store instanceof Error) {
+    pinsRemoved = pinsSwept = null;
+    console.error(`pins not checked (the store did not open: ${store.message}); unpin by hand: agent-nexus pins <session>, then agent-nexus pin <session> <id> --off`);
+  } else if (store) {
+    try {
+      pinsRemoved = removePinsOfParts(store, partKeys);
+      pinsSwept = removePinsOfParts(store, sweptKeys);
+      if (res.mode === "trash") pinsKept = countPinsOfPart(store, `claude/${profile}/${fileId}`);
+    } finally {
+      store.close();
+    }
+  }
   if (json) {
-    console.log(JSON.stringify({ provider: "claude", profile, sessionId, ...res }, null, 2));
+    console.log(JSON.stringify({ provider: "claude", profile, sessionId, ...res, pinsRemoved, pinsSwept }, null, 2));
     return;
   }
   if (res.mode === "trash") {
     console.log(`Trashed claude session ${sessionId} from "${profile}". Restore: agent-nexus sessions restore ${res.trashId} --from ${profile}`);
+    if (pinsKept > 0) console.log(`  ${pinsKept} pin(s) of this part are kept and come back with a restore`);
   } else {
     console.log(`Purged claude session ${sessionId} from "${profile}" (irreversible).`);
     if (res.residue.length) console.log(`  could not remove: ${res.residue.join(", ")}`);
+    if (pinsRemoved) console.log(`  removed ${pinsRemoved} pin(s) of this part`);
   }
+  if (pinsSwept) console.log(`  removed ${pinsSwept} pin(s) of trashed sessions past their 7 days`);
 }
 
 /** Codex delete path — native `codex archive`/`delete` in the profile's

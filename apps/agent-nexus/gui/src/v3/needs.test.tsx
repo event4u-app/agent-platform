@@ -128,3 +128,66 @@ describe("an MCP proposal (road-to-one-session-behind-every-door 7.5)", () => {
     expect(keysFor(start)).toBe("Accept or decline with the buttons · L later");
   });
 });
+
+describe("a screenshot request (road-to-one-bar 9.2)", () => {
+  const SHOT = "0123456789abcdef";
+  const shot = (over: Partial<NeedItem> = {}): NeedItem =>
+    item("s", "shot", { subject: "claude/work/aaaa1111", session: "claude/work/aaaa1111", who: "evil-client", what: "asks for a screenshot", verb: "Open session", origin: "mcp", client: "evil-client", shot: { id: SHOT, reason: "Show me the **login** form [here](https://x.test)" }, ...over });
+
+  it("the app writes the title and the warning naming the session by its own label; the reason is quoted as the session's words", () => {
+    const { container } = render(<NeedsZone full items={[shot()]} away={null} onVerb={vi.fn()} onShot={vi.fn()} canAttach={() => true} labelOf={() => "Fix the login"} onMore={vi.fn()} onAway={vi.fn()} />);
+    const row = container.querySelector('[data-need="s"]')!;
+    expect(row.querySelector("svg"), "an icon like every other kind").toBeTruthy();
+    expect(screen.getByText("This session asks you for a screenshot")).toBeTruthy();
+    expect(screen.getByText("The picture goes only to Fix the login. Check it shows nothing private: no tokens, mails or other people's data.")).toBeTruthy();
+    const words = screen.getByRole("group", { name: "Written by the agent in Fix the login, not by you" });
+    expect(words.textContent).toContain("Show me the **login** form [here](https://x.test)");
+    // Plain text: no link, no bold.
+    expect(row.querySelector("a")).toBeNull();
+    expect(row.querySelector("strong")).toBeNull();
+    // The client's self-chosen name is never the author: not in the title, not in the warning, not as the group's name.
+    expect(screen.queryByRole("group", { name: /evil-client/ })).toBeNull();
+    expect(screen.getByText("This session asks you for a screenshot").textContent).not.toContain("evil-client");
+  });
+
+  it("a reason over several lines or with direction marks is shown on one line, at most 300 characters", () => {
+    render(<NeedsZone full items={[shot({ shot: { id: SHOT, reason: "line one\nline‮ two " + "x".repeat(400) } })]} away={null} onVerb={vi.fn()} onShot={vi.fn()} canAttach={() => true} labelOf={() => "S"} onMore={vi.fn()} onAway={vi.fn()} />);
+    const q = screen.getByRole("group", { name: "Written by the agent in S, not by you" }).querySelector("q")!;
+    expect(q.textContent!.startsWith("line one line two x")).toBe(true);
+    expect(q.textContent!.length).toBeLessThanOrEqual(300);
+    expect(q.textContent).not.toMatch(/[\n‮]/);
+  });
+
+  it("Attach and Dismiss answer it where its session's composer is reachable; Dismiss only where it is not", () => {
+    const onShot = vi.fn();
+    const onVerb = vi.fn();
+    const n = shot();
+    const { container, unmount } = render(<NeedsZone full items={[n]} away={null} onVerb={onVerb} onShot={onShot} canAttach={() => true} labelOf={() => "S"} onMore={vi.fn()} onAway={vi.fn()} />);
+    expect([...container.querySelectorAll('[data-need="s"] button')].map((b) => b.textContent)).toEqual(["Attach a picture…", "Dismiss"]);
+    fireEvent.click(screen.getByRole("button", { name: "Attach a picture…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(onShot.mock.calls).toEqual([[n, "attach"], [n, "dismiss"]]);
+    expect(onVerb).not.toHaveBeenCalled();
+    unmount();
+    const other = render(<NeedsZone full items={[n]} away={null} onVerb={onVerb} onShot={onShot} canAttach={() => false} labelOf={() => "S"} onMore={vi.fn()} onAway={vi.fn()} />);
+    expect([...other.container.querySelectorAll('[data-need="s"] button')].map((b) => b.textContent)).toEqual(["Dismiss"]);
+  });
+
+  it("without answers here (the tray), only the app's title and one button to the window: no reason, no attach", () => {
+    const onVerb = vi.fn();
+    // The CLI also puts the reason in `detail`: it never reaches a tooltip either.
+    const n = shot({ detail: "Show me the login form" });
+    const { container } = render(<NeedsZone tray items={[item("a", "approval"), n]} away={null} onVerb={onVerb} onMore={vi.fn()} onAway={vi.fn()} />);
+    expect(screen.getByText("This session asks you for a screenshot")).toBeTruthy();
+    expect(container.textContent).not.toContain("login");
+    expect(container.innerHTML).not.toContain("login");
+    expect(container.textContent).not.toContain("evil-client");
+    expect(screen.queryByRole("button", { name: "Attach a picture…" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(onVerb).toHaveBeenCalledWith(n);
+  });
+
+  it("its keys say the buttons answer it", () => {
+    expect(keysFor(shot())).toBe("Attach or dismiss with the buttons · L later");
+  });
+});

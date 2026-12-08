@@ -194,7 +194,7 @@ describe("the next-prompt suggestion (prompt-suggestions)", () => {
     expect(api!.suggestion).toBeNull();
     f.emit({ bridge: "suggestion", text: "commit it" });
     await flush();
-    act(() => api!.send("something else"));
+    act(() => void api!.send("something else"));
     await flush();
     expect(api!.suggestion).toBeNull();
   });
@@ -226,7 +226,7 @@ describe("the next-prompt suggestion (prompt-suggestions)", () => {
     expect(api!.session?.key).toBe("claude/w/s1");
     expect(api!.cleared).toBeNull();
     // The next message the person sends takes the line away.
-    act(() => api!.send("hi"));
+    act(() => void api!.send("hi"));
     expect(api!.notice).toBeNull();
   });
 
@@ -279,6 +279,59 @@ describe("the next-prompt suggestion (prompt-suggestions)", () => {
     expect(JSON.stringify(f.sent[0])).toBe('{"cmd":"send","text":"typed"}');
     expect(f.sent[1]).toEqual({ cmd: "send", text: "spoken", input: { mode: "voice", seen: true } });
     expect(f.sent[2]).toEqual({ cmd: "send", text: "auto", input: { mode: "voice", seen: false } });
+  });
+});
+
+describe("deliver: how many images the chat showed for one send (review M4)", () => {
+  it("settles with the image count of the user message the bridge shows for it, 0 when it refused it or Stop dropped it from the queue", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    await flush();
+    const png = [{ image: { mediaType: "image/png", data: "iVBORw0KGgo=" } }];
+    let shown: number | null = null;
+    void api!.deliver!("a", png).then((n) => (shown = n));
+    await flush();
+    expect(f.sent).toEqual([{ cmd: "send", text: "a", attachments: png }]);
+    expect(shown).toBeNull();
+    act(() => f.emit({ event: { t: "message", id: "l1", role: "user", text: "a", images: 1 } }));
+    await flush();
+    expect(shown).toBe(1);
+
+    let refused: number | null = null;
+    void api!.deliver!("b", png).then((n) => (refused = n));
+    await flush();
+    act(() => f.emit({ bridge: "error", message: "the image is larger than 5 MB" }));
+    await flush();
+    expect(refused).toBe(0);
+
+    // A text send ahead of it is matched first: its message does not settle the picture's send.
+    api!.send("text first", []);
+    let queued: number | null = null;
+    void api!.deliver!("c", png).then((n) => (queued = n));
+    await flush();
+    act(() => f.emit({ event: { t: "message", id: "l2", role: "user", text: "text first", images: 0 } }));
+    act(() => f.emit({ bridge: "queued", count: 1 }));
+    await flush();
+    expect(queued).toBeNull();
+    act(() => api!.interrupt());
+    await flush();
+    expect(queued).toBe(0);
+  });
+
+  it("a bridge that ends settles every waiting send with 0", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    await flush();
+    let shown: number | null = null;
+    void api!.deliver!("a", [{ image: { mediaType: "image/png", data: "iVBORw0KGgo=" } }]).then((n) => (shown = n));
+    await flush();
+    act(() => f.emit({ bridge: "exit", code: 0 }));
+    await flush();
+    expect(shown).toBe(0);
   });
 });
 

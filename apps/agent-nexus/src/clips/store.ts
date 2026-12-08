@@ -19,8 +19,9 @@ import * as path from "node:path";
 import { guardWrite, requireGuard, type WriteGuard } from "../vendor/secret-guard/index.js";
 import type { ClipsDb, OpenClipsDb } from "./db.js";
 import { ClipsBusy, ClipsError } from "./errors.js";
-import { checkTexts, fileTexts, hasMarker, ignoredApp } from "./guard.js";
+import { checkTexts, fileTexts, hasMarker, ignoredApp, type TextCheck } from "./guard.js";
 import { clipKey, MAX_FUTURE_MS, mergeOps, opDigest, ownMembers, parseOp, preferOp, SYNC_SOURCE_APP, uidForName, validCollectionName, type Op } from "./oplog.js";
+import { cleanForTerminal } from "./terminal-text.js";
 import { type ClipSettings, MAX_FILE_BYTES, mergeSettings, readSettings, SETTINGS_TEMP, settingsBody, writeSettings, writeSettingsBody, writeTemp } from "./settings.js";
 
 export { ClipsBusy, ClipsError, type ClipsErrorReason } from "./errors.js";
@@ -423,7 +424,8 @@ export class ClipStore {
           if (bytes && bytes.length > limits.fileBytes) refuse("too-large", `the file is over the ${limits.fileBytes}-byte limit; nothing was saved`);
           if (ignoredApp(input.sourceApp, settings.ignoreApps)) refuse("ignored-app", "the copy came from an app on the clips ignore list; nothing was saved");
           const texts: string[] = [];
-          if (input.kind === "text") texts.push(input.text!);
+          // Also as a terminal would get it: a control character inside a token hides it from the guard, and paste strips it.
+          if (input.kind === "text") texts.push(input.text!, cleanForTerminal(input.text!));
           if (name) texts.push(name);
           if (input.sourceApp) texts.push(input.sourceApp);
           if (input.mime) texts.push(input.mime);
@@ -742,6 +744,14 @@ export class ClipStore {
     });
   }
 
+  /**
+   * Text about to leave for a host, a model or an agent passes the guard again on the way out: a clip kept
+   * before a pattern was added is refused now. The result carries categories only, never the value.
+   */
+  checkOutgoing(text: string): TextCheck {
+    return checkTexts(this.guard, [text]);
+  }
+
   listCollections(): Collection[] {
     this.open();
     return this.db
@@ -935,6 +945,7 @@ export class ClipStore {
     return r ? toClip(r) : undefined;
   }
 
+  /** A collection name is kept in the store, so it passes the guard like a clip's own name. */
   private guardedName(name: string): string {
     const n = collectionName(name);
     const checked = checkTexts(this.guard, [n]);
@@ -1054,6 +1065,8 @@ export class ClipStore {
   setAlias(name: string, clip: number): void {
     if (typeof name !== "string" || !ALIAS.test(name) || /^\d+$/.test(name))
       throw new ClipsError("bad-name", "an alias is 1-32 letters, digits, '.', '_' or '-', starting with a letter or digit, and not only digits");
+    const checked = checkTexts(this.guard, [name]);
+    if (!checked.ok) throw new ClipsError("secret", checked.message);
     this.write(() => {
       this.mustExist(clip);
       this.db.run("INSERT INTO aliases (name, clip_id) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET clip_id = excluded.clip_id", name, clip);

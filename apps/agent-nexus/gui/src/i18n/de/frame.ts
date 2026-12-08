@@ -1,0 +1,30 @@
+import type { frame as en } from "../en/frame.js";
+
+/** German copy — `frame` namespace (see en/frame.ts). Informal "du"; every English key, no extras. */
+export const frame: { readonly [K in keyof typeof en]: string } = {
+  "frame.search": "Zu Sitzung, Branch oder PR springen oder einen Befehl ausführen …",
+  "frame.engineStopped": "Engine angehalten",
+  "frame.needsYouTitle": "Wartet auf dich · ⌘J springt zum nächsten",
+  "frame.newSessionTitle": "Neue Sitzung  ⌘N",
+  "frame.startSession": "Sitzung starten",
+  "frame.history": "Verlauf",
+  "frame.notifications": "Benachrichtigungen",
+  "frame.settings": "Einstellungen  ⌘,",
+  "frame.badgeRunning": "{label} · {n} aktiv",
+  "frame.nav.left": "Werkzeugfenster",
+  "frame.nav.right": "Sitzungsfelder",
+  "frame.left.sessions": "Sitzungen  ⌘B",
+  "frame.left.library": "Bibliothek",
+  "frame.left.accounts": "Konten",
+  "frame.left.tools": "Tools",
+  "frame.left.last7": "Letzte 7 Tage",
+  "frame.left.older": "Älter",
+  "frame.left.live": "Live-Sitzungen",
+  "frame.left.councils": "Councils",
+  "frame.left.arenas": "Arenen",
+  "frame.left.panels": "Panels",
+  "frame.right.summary": "Übersicht  ⌘I",
+  "frame.right.changes": "Änderungen",
+  "frame.right.changesNote": "Änderungen · {note}",
+  "frame.right.children": "Untergeordnete",
+};

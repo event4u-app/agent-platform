@@ -12,7 +12,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { open as shellOpen } from "@tauri-apps/plugin-shell";
 import { Check, Mail, Plus, Trash2 } from "lucide-react";
 
-import { t } from "../i18n/index.js";
+import { t, type TKey } from "../i18n/index.js";
 import * as ipc from "../ipc.js";
 import type { BuiltInApps, MailAddEvent, MailAppState, MailboxKind, MailboxRow, MailboxSpec } from "../ipc.js";
 import { Button } from "../ui/Button.js";
@@ -22,20 +22,23 @@ import { CheckBox, Chip } from "./kit.js";
 import { Group, Row } from "./settings.js";
 
 /** IMAP servers people actually use; "other" asks for the server. Hints say where the password comes from. */
-export const IMAP_PROVIDERS: { value: string; label: string; hint: string }[] = [
-  { value: "gmail", label: "Gmail", hint: "An app password: Google account › Security › App passwords (needs 2-step verification)." },
-  { value: "icloud", label: "iCloud Mail", hint: "An app-specific password: appleid.apple.com › Sign-In and Security." },
-  { value: "gmx", label: "GMX", hint: "Your GMX password; turn on POP3/IMAP access in GMX's settings first." },
-  { value: "webde", label: "WEB.DE", hint: "Your WEB.DE password; turn on POP3/IMAP access in WEB.DE's settings first." },
-  { value: "yahoo", label: "Yahoo Mail", hint: "An app password from Yahoo's account security page." },
-  { value: "firemail", label: "Firemail", hint: "Your Firemail password." },
-  { value: "outlook", label: "Outlook / Microsoft 365", hint: "Only where password sign-in for IMAP is still allowed; Microsoft has turned it off in most places. Mail on this Mac is the better way." },
-  { value: "other", label: "Other server", hint: "Server, port and TLS from your provider's help pages." },
+export const IMAP_PROVIDERS: { value: string; name: string | null; hintKey: TKey }[] = [
+  { value: "gmail", name: "Gmail", hintKey: "loginMail.provider.gmail.hint" },
+  { value: "icloud", name: "iCloud Mail", hintKey: "loginMail.provider.icloud.hint" },
+  { value: "gmx", name: "GMX", hintKey: "loginMail.provider.gmx.hint" },
+  { value: "webde", name: "WEB.DE", hintKey: "loginMail.provider.webde.hint" },
+  { value: "yahoo", name: "Yahoo Mail", hintKey: "loginMail.provider.yahoo.hint" },
+  { value: "firemail", name: "Firemail", hintKey: "loginMail.provider.firemail.hint" },
+  { value: "outlook", name: "Outlook / Microsoft 365", hintKey: "loginMail.provider.outlook.hint" },
+  { value: "other", name: null, hintKey: "loginMail.provider.other.hint" },
 ];
+
+/** A provider's name in the picker: product names stay as they are, "other" is translated. */
+const providerLabel = (p: { name: string | null }) => p.name ?? t("loginMail.provider.other.label");
 
 export const NO_BUILTIN: BuiltInApps = { microsoft: false, google: false };
 
-const KIND_LABEL: Record<MailboxKind, string> = { "mail-app": "Mail on this Mac", microsoft: "Microsoft 365 / Outlook", google: "Gmail", imap: "IMAP" };
+const kindLabel = (k: MailboxKind): string => (k === "mail-app" ? t("loginMail.kind.mailApp") : k === "microsoft" ? "Microsoft 365 / Outlook" : k === "google" ? "Gmail" : t("loginMail.kind.imap"));
 
 const Card = ({ children }: { children: ReactNode }) => <div className="rounded-[10px] border border-ac-line bg-ac-panel px-4">{children}</div>;
 
@@ -129,19 +132,19 @@ export function LoginMailView({
   return (
     <>
       <Group
-        title="Login mail"
-        detail="When you sign an account in again, Agent Nexus waits in these mailboxes for Claude's login mail and opens its link in that account's browser. It opens only mail from anthropic.com to the account's address and moves just that mail to the trash afterwards."
+        title={t("loginMail.group.title")}
+        detail={t("loginMail.group.detail")}
       >
         {lacking ? (
           <p className="text-xs text-ac-muted">{t("settings.loginMail.lacking")}</p>
         ) : failed ? (
-          <p className="text-xs text-ac-muted">Could not read the mailboxes: {failed}</p>
+          <p className="text-xs text-ac-muted">{t("loginMail.readFailed", { error: failed })}</p>
         ) : rows === null ? (
-          <p className="text-xs text-ac-muted">Reading…</p>
+          <p className="text-xs text-ac-muted">{t("loginMail.reading")}</p>
         ) : (
           <Card>
             {rows.length === 0 ? (
-              <Row title="No mailbox yet" detail="Signing in works as always: you open the login mail's link yourself.">
+              <Row title={t("loginMail.none.title")} detail={t("loginMail.none.detail")}>
                 <span />
               </Row>
             ) : (
@@ -156,17 +159,17 @@ export function LoginMailView({
 }
 
 function mailAppDetail(s: MailAppState | null): string {
-  if (!s) return "Apple Mail's accounts";
+  if (!s) return t("loginMail.mailApp.default");
   if (s.error) return s.error;
-  if (!s.running || !s.accounts) return "Mail is not running; it starts hidden at the next sign-in";
-  return s.accounts.length ? `Accounts: ${s.accounts.join(", ")}` : "Mail has no active account";
+  if (!s.running || !s.accounts) return t("loginMail.mailApp.notRunning");
+  return s.accounts.length ? t("loginMail.mailApp.accounts", { accounts: s.accounts.join(", ") }) : t("loginMail.mailApp.noAccount");
 }
 
 function MailboxLine({ r, mailApp, on }: { r: MailboxRow; mailApp: MailAppState | null; on: LoginMailActions }) {
   const [test, setTest] = useState<{ ok: boolean; message?: string } | "busy" | null>(null);
   const appMail = r.kind === "mail-app";
-  const title = appMail ? KIND_LABEL["mail-app"] : (r.address ?? r.id);
-  const detail = appMail ? mailAppDetail(mailApp) : r.kind === "imap" ? `IMAP · ${r.user} · ${r.host}:${r.port}` : KIND_LABEL[r.kind];
+  const title = appMail ? kindLabel("mail-app") : (r.address ?? r.id);
+  const detail = appMail ? mailAppDetail(mailApp) : r.kind === "imap" ? `IMAP · ${r.user} · ${r.host}:${r.port}` : kindLabel(r.kind);
   return (
     <div className="border-b border-ac-line py-3 last:border-b-0" data-mailbox={r.id}>
       <div className="flex items-center justify-between gap-4">
@@ -176,22 +179,22 @@ function MailboxLine({ r, mailApp, on }: { r: MailboxRow; mailApp: MailAppState 
             <span className="truncate">{title}</span>
             {!r.signedIn && (
               <Chip kind="status" tone="warn">
-                not signed in
+                {t("loginMail.line.notSignedIn")}
               </Chip>
             )}
           </div>
           <div className="mt-0.5 text-xs text-ac-muted">{detail}</div>
-          {test && test !== "busy" && <div className={test.ok ? "mt-1 text-xs text-ac-ok" : "mt-1 text-xs text-ac-warn"}>{test.ok ? (test.message ?? "It works.") : test.message}</div>}
+          {test && test !== "busy" && <div className={test.ok ? "mt-1 text-xs text-ac-ok" : "mt-1 text-xs text-ac-warn"}>{test.ok ? (test.message ?? t("loginMail.line.works")) : test.message}</div>}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <Button
             size="sm"
             disabled={test === "busy"}
-            onClick={() => (setTest("busy"), void on.test(r.id).then((t) => setTest(t.ok ? { ok: true, message: t.detail ? `${t.detail}.` : undefined } : { ok: false, message: t.message })))}
+            onClick={() => (setTest("busy"), void on.test(r.id).then((res) => setTest(res.ok ? { ok: true, message: res.detail ? `${res.detail}.` : undefined } : { ok: false, message: res.message })))}
           >
-            {test === "busy" ? "Testing…" : "Test"}
+            {test === "busy" ? t("loginMail.line.testing") : t("loginMail.line.test")}
           </Button>
-          <Button size="sm" variant="ghost" aria-label={`Remove ${title}`} onClick={() => void on.remove(r.id)}>
+          <Button size="sm" variant="ghost" aria-label={t("loginMail.line.remove", { name: title })} onClick={() => void on.remove(r.id)}>
             <Trash2 />
           </Button>
         </div>
@@ -214,78 +217,78 @@ function AddMailbox({ rows, apps, on }: { rows: MailboxRow[]; apps: BuiltInApps;
     setPending({ state: "busy", text });
     const last = await on
       .add(s, (e) => {
-        if (e.event === "open-url") (on.openUrl(e.url), setPending({ state: "busy", text: "Finish the sign-in in your browser…", url: e.url }));
+        if (e.event === "open-url") (on.openUrl(e.url), setPending({ state: "busy", text: t("loginMail.busy.finishInBrowser"), url: e.url }));
         else if (e.event === "info") setPending((p) => (p.state === "busy" ? { ...p, text: e.text } : p));
       })
       .catch((e: unknown): MailAddEvent => ({ event: "error", message: e instanceof Error ? e.message : String(e) }));
     // The password leaves the page whatever the outcome.
     setD((x) => ({ ...x, password: "" }));
     if (last.event === "done") {
-      setPending({ state: "added", name: last.mailbox.kind === "mail-app" ? KIND_LABEL["mail-app"] : (last.mailbox.address ?? last.mailbox.id) });
+      setPending({ state: "added", name: last.mailbox.kind === "mail-app" ? kindLabel("mail-app") : (last.mailbox.address ?? last.mailbox.id) });
       if (s.kind === "imap") (setD(EMPTY_IMAP), setImapOpen(false));
-    } else setPending({ state: "error", message: last.event === "error" ? last.message : "The sign-in ended without an answer." });
+    } else setPending({ state: "error", message: last.event === "error" ? last.message : t("loginMail.noAnswer") });
   };
 
   return (
-    <Group title="Add a mailbox" detail="Personal mailboxes are fine: only Claude's login mail to the account is ever opened.">
+    <Group title={t("loginMail.add.title")} detail={t("loginMail.add.detail")}>
       <Card>
         {!hasMailApp && (
-          <Row title="Mail on this Mac" detail="Uses the accounts you already have in Apple Mail, Exchange and Microsoft 365 included. Nothing to type; macOS asks once whether Agent Nexus may use Mail.">
-            <Button size="sm" variant="primary" disabled={busy} onClick={() => void run({ kind: "mail-app" }, "Asking Mail…")}>
-              Use Mail
+          <Row title={t("loginMail.kind.mailApp")} detail={t("loginMail.add.mac.detail")}>
+            <Button size="sm" variant="primary" disabled={busy} onClick={() => void run({ kind: "mail-app" }, t("loginMail.busy.askingMail"))}>
+              {t("loginMail.add.mac.button")}
             </Button>
           </Row>
         )}
         {apps.microsoft && (
-          <Row title="Sign in with Microsoft" detail="Outlook and Microsoft 365, on Microsoft's own sign-in page.">
-            <Button size="sm" disabled={busy} onClick={() => void run({ kind: "microsoft" }, "Opening Microsoft's sign-in…")}>
-              Sign in…
+          <Row title={t("loginMail.add.microsoft.title")} detail={t("loginMail.add.microsoft.detail")}>
+            <Button size="sm" disabled={busy} onClick={() => void run({ kind: "microsoft" }, t("loginMail.busy.openingMicrosoft"))}>
+              {t("loginMail.add.signIn")}
             </Button>
           </Row>
         )}
         {apps.google && (
-          <Row title="Sign in with Google" detail="Gmail, on Google's own sign-in page.">
-            <Button size="sm" disabled={busy} onClick={() => void run({ kind: "google" }, "Opening Google's sign-in…")}>
-              Sign in…
+          <Row title={t("loginMail.add.google.title")} detail={t("loginMail.add.google.detail")}>
+            <Button size="sm" disabled={busy} onClick={() => void run({ kind: "google" }, t("loginMail.busy.openingGoogle"))}>
+              {t("loginMail.add.signIn")}
             </Button>
           </Row>
         )}
-        <Row title="IMAP mailbox" detail="Any provider with IMAP and a password or app password; kept in the macOS keychain.">
+        <Row title={t("loginMail.add.imap.title")} detail={t("loginMail.add.imap.detail")}>
           <Button size="sm" disabled={busy} aria-expanded={imapOpen} onClick={() => setImapOpen(!imapOpen)}>
-            {imapOpen ? "Cancel" : "Add…"}
+            {imapOpen ? t("loginMail.add.cancel") : t("loginMail.add.open")}
           </Button>
         </Row>
         {imapOpen && (
           <div className="space-y-3 border-b border-ac-line pb-4 last:border-b-0">
-            <Field label="Provider" hint={provider.hint}>
-              <Select value={d.provider} onChange={(v) => set({ provider: v })} options={IMAP_PROVIDERS.map((p) => ({ value: p.value, label: p.label }))} />
+            <Field label={t("loginMail.field.provider")} hint={t(provider.hintKey)}>
+              <Select value={d.provider} onChange={(v) => set({ provider: v })} options={IMAP_PROVIDERS.map((p) => ({ value: p.value, label: providerLabel(p) }))} />
             </Field>
             {d.provider === "other" && (
               <div className="grid grid-cols-[1fr_96px_auto] items-end gap-3">
-                <Field label="IMAP server">
-                  <TextInput mono value={d.host} onChange={(e) => set({ host: e.target.value })} placeholder="imap.example.com" aria-label="IMAP server" />
+                <Field label={t("loginMail.field.imapServer")}>
+                  <TextInput mono value={d.host} onChange={(e) => set({ host: e.target.value })} placeholder={t("loginMail.field.hostPlaceholder")} aria-label={t("loginMail.field.imapServer")} />
                 </Field>
-                <Field label="Port">
-                  <TextInput mono inputMode="numeric" value={d.port} onChange={(e) => set({ port: e.target.value })} aria-label="Port" />
+                <Field label={t("loginMail.field.port")}>
+                  <TextInput mono inputMode="numeric" value={d.port} onChange={(e) => set({ port: e.target.value })} aria-label={t("loginMail.field.port")} />
                 </Field>
                 <div className="mb-2 text-xs text-ac-soft">
-                  <CheckBox checked={d.tls} onChange={() => set({ tls: !d.tls })} label="TLS">
-                    TLS
+                  <CheckBox checked={d.tls} onChange={() => set({ tls: !d.tls })} label={t("loginMail.field.tls")}>
+                    {t("loginMail.field.tls")}
                   </CheckBox>
                 </div>
               </div>
             )}
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Mail address">
-                <TextInput value={d.user} onChange={(e) => set({ user: e.target.value })} placeholder="name@example.com" autoComplete="off" aria-label="Mail address" />
+              <Field label={t("loginMail.field.address")}>
+                <TextInput value={d.user} onChange={(e) => set({ user: e.target.value })} placeholder={t("loginMail.field.addressPlaceholder")} autoComplete="off" aria-label={t("loginMail.field.address")} />
               </Field>
-              <Field label="Password">
-                <TextInput type="password" autoComplete="off" value={d.password} onChange={(e) => set({ password: e.target.value })} aria-label="Password" />
+              <Field label={t("loginMail.field.password")}>
+                <TextInput type="password" autoComplete="off" value={d.password} onChange={(e) => set({ password: e.target.value })} aria-label={t("loginMail.field.password")} />
               </Field>
             </div>
             <div className="flex justify-end">
-              <Button variant="primary" disabled={!spec || busy} onClick={() => spec && void run(spec, "Signing in…")}>
-                <Plus /> Sign in and add
+              <Button variant="primary" disabled={!spec || busy} onClick={() => spec && void run(spec, t("loginMail.busy.signingIn"))}>
+                <Plus /> {t("loginMail.add.submit")}
               </Button>
             </div>
           </div>
@@ -296,7 +299,7 @@ function AddMailbox({ rows, apps, on }: { rows: MailboxRow[]; apps: BuiltInApps;
           {pending.text}{" "}
           {pending.url && (
             <button type="button" className="text-ac-brand underline" onClick={() => on.openUrl(pending.url!)}>
-              Open it again
+              {t("loginMail.add.openAgain")}
             </button>
           )}
         </p>
@@ -308,7 +311,7 @@ function AddMailbox({ rows, apps, on }: { rows: MailboxRow[]; apps: BuiltInApps;
       )}
       {pending.state === "added" && (
         <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-ac-ok" role="status">
-          <Check className="size-3.5" /> {pending.name} is set up.
+          <Check className="size-3.5" /> {t("loginMail.add.done", { name: pending.name })}
         </p>
       )}
     </Group>
