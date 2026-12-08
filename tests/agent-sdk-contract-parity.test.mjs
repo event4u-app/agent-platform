@@ -19,6 +19,8 @@ const nexus = await import(pathToFileURL(path.join(ROOT, "apps/agent-nexus/src/c
 const read = (f) => fs.readFileSync(path.join(FIX, f), "utf8").split("\n").filter(Boolean);
 const RECORDED = read("claude-chat.jsonl");
 const OFF = read("off-contract.jsonl");
+// The lines a window's clear adds (road-to-a-window-that-keeps-its-conversation C2, C3).
+const CLEARED = read("cleared-chat.jsonl");
 
 /** Each recorded line with one field (top level or in its event) dropped, nulled, mistyped, or one field added. */
 function mutations(text) {
@@ -41,7 +43,7 @@ function mutations(text) {
   return out;
 }
 
-const CORPUS = [...RECORDED, ...OFF, ...RECORDED.flatMap(mutations)];
+const CORPUS = [...RECORDED, ...OFF, ...CLEARED, ...RECORDED.flatMap(mutations), ...CLEARED.flatMap(mutations)];
 
 /** The corpus lines on which two line checks disagree. */
 function parityDiff(a, b, lines = CORPUS) {
@@ -51,6 +53,7 @@ function parityDiff(a, b, lines = CORPUS) {
 test("the corpus is the recorded chat, the off-contract lines and their mutations", () => {
   assert.ok(RECORDED.length >= 20 && OFF.length >= 20 && CORPUS.length >= 800, `${CORPUS.length}`);
   assert.ok(RECORDED.every((l) => nexus.checkLine(l).length === 0), "every recorded line is a contract line for Nexus");
+  assert.ok(CLEARED.every((l) => nexus.checkLine(l).length === 0), "every line a clear adds is a contract line for Nexus");
 });
 
 test("a planted difference on either side turns the comparison red", () => {
