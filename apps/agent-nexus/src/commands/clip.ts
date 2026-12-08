@@ -11,6 +11,7 @@ import { clipsDir, openClips } from "../clips-host.js";
 import { ClipsBusy, ClipsError, MAX_MARKS_BYTES, type Clip, type ClipSettings, type ClipStore } from "../clips/store.js";
 import { readSettings } from "../clips/settings.js";
 import { applyTransform, TRANSFORMS } from "../clips/transforms.js";
+import { pasteText } from "../clips/terminal-text.js";
 import { InputLeases, LeaseHeld, NotHolder, TypeFailed, type Holder } from "../host/lease.js";
 import { TmuxHost } from "../host/tmux-host.js";
 import { ROOT } from "../profiles.js";
@@ -494,6 +495,12 @@ async function paste(a: Args, store: ClipStore | null): Promise<void> {
   const c = store ? ref(store, a.pos[1]) : undefined;
   if (!store || !c) return notFound(a, a.pos[1]);
   if (c.kind !== "text") return fail(a, "not-text", `clip ${c.id} is a ${c.kind}; only text clips paste into a terminal`);
+  // The bytes the lease sends, not the stored text: a control character inside a token is stripped on the way.
+  const out = store.checkOutgoing(pasteText(c.text ?? ""));
+  if (!out.ok) {
+    const why = out.categories.length ? `looks like it holds a credential (${out.categories.join(", ")})` : "could not be checked for credentials";
+    return fail(a, "secret", `clip ${c.id} ${why}; nothing was sent`, 2, { categories: out.categories });
+  }
   const { refToKey } = await import("./session-ref.js");
   const key = (await refToKey(into, () => true, {}, { window: true })) ?? into;
   const notHosted = () => fail(a, "not-hosted", `${key} is not hosted by Agent Nexus; pasting into chat sessions is not supported yet`);
