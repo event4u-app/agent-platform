@@ -61,6 +61,11 @@ export type RefusalReason = "secret" | "marker" | "ignored-app" | "too-large" | 
 
 export type AddResult = { ok: true; clip: Clip } | { ok: false; reason: RefusalReason; message: string; categories?: string[] };
 
+/** The image editor's marks are kept with an image clip; the store keeps the guarded JSON as parsed (re-serialised), not the raw text. */
+export const MAX_MARKS_BYTES = 1_048_576;
+
+export type MarksResult = { ok: true; bytes: number } | { ok: false; reason: "secret" | "too-large" | "bad-input" | "off" | "busy" | "not-image"; message: string; categories?: string[] };
+
 export interface ListOptions {
   limit: number;
   offset?: number;
@@ -129,6 +134,7 @@ CREATE TABLE IF NOT EXISTS collection_clips (
 CREATE TABLE IF NOT EXISTS aliases (name TEXT PRIMARY KEY, clip_id INTEGER NOT NULL REFERENCES clips(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS stack (pos INTEGER PRIMARY KEY AUTOINCREMENT, clip_id INTEGER NOT NULL REFERENCES clips(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS marks (clip_id INTEGER PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE, doc TEXT NOT NULL, updated_at INTEGER NOT NULL);
 `;
 
 type Row = {
@@ -168,6 +174,21 @@ function ensureDir(dir: string): void {
   fs.chmodSync(dir, 0o700);
 }
 
+/**
+ * Brings the store's folder (and `blobs/`) back to 0700 and `clips.db` with its `-wal`/`-shm` to 0600, as the
+ * creating open does, for a write through a store opened without creating (a restored folder may carry looser
+ * modes). Windows has no POSIX modes: there it changes nothing and says false.
+ */
+export function tightenModes(dir: string, platform: NodeJS.Platform = process.platform): boolean {
+  if (platform === "win32") return false;
+  for (const d of [dir, path.join(dir, "blobs")]) if (fs.existsSync(d)) fs.chmodSync(d, 0o700);
+  for (const f of ["clips.db", "clips.db-wal", "clips.db-shm"]) {
+    const p = path.join(dir, f);
+    if (fs.existsSync(p)) fs.chmodSync(p, 0o600);
+  }
+  return true;
+}
+
 function isBusy(e: unknown): boolean {
   const err = e as { errcode?: number; code?: string; message?: string };
   return (err?.errcode !== undefined && (err.errcode & 0xff) === 5) || err?.code === "SQLITE_BUSY" || /database is locked|SQLITE_BUSY/i.test(String(err?.message ?? ""));
@@ -179,6 +200,9 @@ class Refused extends Error {
     super(result.message);
   }
 }
+
+/** Marks for a clip that is not an image: rolled back, nothing written. */
+class NotImage extends Error {}
 
 const refuse = (reason: RefusalReason, message: string, categories?: string[]): never => {
   throw new Refused({ ok: false, reason, message, ...(categories ? { categories } : {}) });
@@ -574,7 +598,7 @@ export class ClipStore {
     try {
       this.write(
         () => {
-          this.db.exec("DELETE FROM stack; DELETE FROM aliases; DELETE FROM collection_clips; DELETE FROM collections; DELETE FROM clips;");
+          this.db.exec("DELETE FROM marks; DELETE FROM stack; DELETE FROM aliases; DELETE FROM collection_clips; DELETE FROM collections; DELETE FROM clips;");
           this.db.run("INSERT INTO meta (key, value) VALUES ('purges', 1) ON CONFLICT(key) DO UPDATE SET value = value + 1");
           this.emptyFts();
           // Before COMMIT: if COMMIT fails, rows and blobs stay together and clips are already off.
@@ -611,6 +635,63 @@ export class ClipStore {
     if (this.closed) return;
     this.closed = true;
     this.db.close();
+  }
+
+  // ---- marks: the image editor's objects, kept beside an image clip ----
+
+  /**
+   * Keeps `doc` (a JSON object, the editor's marks) with image clip `id`, replacing earlier marks. Every string in
+   * it, keys included and escapes decoded, passes the guard first: a hit, a doc over the cap or not an object,
+   * clips off, or a clip that is not an image writes nothing. A clip that is not there is ClipsError not-found.
+   */
+  setMarks(id: number, doc: string): MarksResult {
+    this.open();
+    if (typeof doc !== "string") return { ok: false, reason: "bad-input", message: "marks are a JSON object; nothing was saved" };
+    const bytes = Buffer.byteLength(doc, "utf8");
+    if (bytes > MAX_MARKS_BYTES) return { ok: false, reason: "too-large", message: `the marks are over the ${MAX_MARKS_BYTES}-byte limit; nothing was saved` };
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(doc);
+    } catch {
+      parsed = undefined;
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { ok: false, reason: "bad-input", message: "marks are a JSON object; nothing was saved" };
+    const texts = stringsOf(parsed);
+    const checked = checkTexts(this.guard, [texts.join("\n"), ...texts]);
+    if (!checked.ok) return { ok: false, reason: "secret", message: checked.message, categories: checked.categories };
+    // What was guarded is what is kept: the parsed value written again, never the raw text, which can carry more
+    // (a repeated key keeps only its last value in the parse, while every earlier one is still in the text).
+    const kept = JSON.stringify(parsed);
+    tightenModes(this.dir);
+    try {
+      this.write(() => {
+        // Under the lock, as an add: an `off` or a purge by another process since this store opened applies.
+        if (!fs.existsSync(this.settingsFile) || !readSettings(this.settingsFile).on) refuse("off", "clips are off (or their folder was removed); the marks were not saved");
+        // Retention first, so a clip it removes in this write is not-found rather than marks saved and pruned away.
+        this.pruneNow(this.now());
+        const c = this.db.get<{ kind: ClipKind; mime: string | null; name: string | null }>("SELECT kind, mime, name FROM clips WHERE id = ?", id);
+        if (!c) throw new ClipsError("not-found", `no clip ${id}`);
+        if (!isImage(c)) throw new NotImage();
+        this.db.run("INSERT INTO marks (clip_id, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT(clip_id) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at", id, kept, this.now());
+      }, { prune: false });
+    } catch (e) {
+      if (e instanceof Refused) return { ok: false, reason: "off", message: e.result.message };
+      if (e instanceof NotImage) return { ok: false, reason: "not-image", message: `clip ${id} is not an image; only images keep marks` };
+      if (e instanceof ClipsBusy) return { ok: false, reason: "busy", message: e.message };
+      throw e;
+    }
+    return { ok: true, bytes: Buffer.byteLength(kept, "utf8") };
+  }
+
+  /** The marks kept with clip `id`, as saved; null when it has none (or is not there). */
+  getMarks(id: number): string | null {
+    this.open();
+    return this.db.get<{ doc: string }>("SELECT doc FROM marks WHERE clip_id = ?", id)?.doc ?? null;
+  }
+
+  /** Removes the marks of clip `id`; also while clips are off. */
+  clearMarks(id: number): boolean {
+    return this.write(() => this.db.run("DELETE FROM marks WHERE clip_id = ?", id).changes > 0);
   }
 
   // ---- collections ----
@@ -815,6 +896,7 @@ export class ClipStore {
 
   private deleteRow(id: number): void {
     if (this.searchMode === "fts") this.db.run("DELETE FROM clips_fts WHERE rowid = ?", id);
+    this.db.run("DELETE FROM marks WHERE clip_id = ?", id);
     this.db.run("DELETE FROM clips WHERE id = ?", id);
   }
 
@@ -825,6 +907,23 @@ export class ClipStore {
 
 function tooLarge(message: string): AddResult {
   return { ok: false, reason: "too-large", message: `${message}; nothing was saved` };
+}
+
+const IMAGE_NAME = /\.(?:png|jpe?g|gif|webp|heic|tiff?|bmp)$/i;
+
+/** An image clip, a file clip with an image type, or a file clip named like an image (`clip add --file` sets no type). */
+const isImage = (c: { kind: ClipKind; mime: string | null; name: string | null }): boolean => c.kind === "image" || (c.kind === "file" && (/^image\//i.test(c.mime ?? "") || IMAGE_NAME.test(c.name ?? "")));
+
+/** Every string in a parsed JSON value, object keys included. */
+function stringsOf(v: unknown, out: string[] = []): string[] {
+  if (typeof v === "string") out.push(v);
+  else if (Array.isArray(v)) for (const x of v) stringsOf(x, out);
+  else if (v && typeof v === "object")
+    for (const [k, x] of Object.entries(v)) {
+      out.push(k);
+      stringsOf(x, out);
+    }
+  return out;
 }
 
 function clampLimit(n: number): number {

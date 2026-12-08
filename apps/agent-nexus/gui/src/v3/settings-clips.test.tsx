@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { setLangForTests } from "../i18n/index.js";
 import { en } from "../i18n/en/index.js";
 import { de } from "../i18n/de/index.js";
-import type { ClipSettings, ClipSettingsResult } from "../ipc.js";
+import { CliLacksCommand, type ClipSettings, type ClipSettingsResult } from "../ipc.js";
 import { ClipsSettings } from "./settings-clips.js";
 
 const MB = 1024 * 1024;
@@ -134,6 +134,22 @@ describe("Settings › Clips", () => {
   it("a failed read says so", async () => {
     render(<ClipsSettings read={async () => { throw new Error("boom"); }} write={vi.fn()} />);
     expect((await screen.findByRole("alert")).textContent).toContain("boom");
+  });
+
+  it("a new reader starts over: settings read before are not left editable under a CLI that lacks them", async () => {
+    const { rerender } = render(<ClipsSettings read={async () => BASE} write={vi.fn()} />);
+    await screen.findByRole("switch", { name: "Keep a clip history" });
+    rerender(<ClipsSettings read={async () => { throw new CliLacksCommand("clip settings"); }} write={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText(en["clips.lacking"])).toBeTruthy());
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("a new reader starts over: an earlier CLI's missing command does not hide this reader's error", async () => {
+    const { rerender } = render(<ClipsSettings read={async () => { throw new CliLacksCommand("clip settings"); }} write={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText(en["clips.lacking"])).toBeTruthy());
+    rerender(<ClipsSettings read={async () => { throw new Error("boom"); }} write={vi.fn()} />);
+    expect((await screen.findByRole("alert")).textContent).toContain("boom");
+    expect(screen.queryByText(en["clips.lacking"])).toBeNull();
   });
 
   it("German exists for every clips key, with the same placeholders", () => {

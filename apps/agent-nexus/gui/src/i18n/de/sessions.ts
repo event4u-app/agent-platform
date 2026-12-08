@@ -275,4 +275,5 @@ export const sessions: { readonly [K in keyof typeof en]: string } = {
   "sessions.notices.today": "Heute",
   "sessions.notices.earlier": "Früher",
   "sessions.notices.empty": "Keine Benachrichtigungen. Hinweise erscheinen hier und, wenn du es erlaubst, als Desktop-Benachrichtigungen.",
+  "sessions.board.lacking": "Diese Agent-Nexus-CLI kann noch nicht lesen, was eine Sitzung orchestriert. Aktualisiere sie, um das Board zu öffnen.",
 };

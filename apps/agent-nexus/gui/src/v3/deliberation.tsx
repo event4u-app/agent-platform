@@ -8,6 +8,7 @@ import { useState } from "react";
 import { ChevronDown, Scale } from "lucide-react";
 
 import { cn } from "../lib/utils.js";
+import { t } from "../i18n/index.js";
 import { Segmented } from "../ui/Segmented.js";
 import { Anchored, Menu, POPOVER_TRIGGER } from "./menus.js";
 import { Group, Row } from "./settings.js";
@@ -25,16 +26,16 @@ export const MODE_TEXT: Record<DeliberationMode, { label: string; detail: string
 };
 
 /** Settings › Agents: the one setting every chat starts from. `error`: agent-config cannot answer (missing or too old). */
-export function DeliberationSettings({ state, error, onChange }: { state: DeliberationState | null; error?: string | null; onChange: (mode: DeliberationMode) => void }) {
+export function DeliberationSettings({ state, error, lacking, onChange }: { state: DeliberationState | null; error?: string | null; lacking?: boolean; onChange: (mode: DeliberationMode) => void }) {
   return (
     <Group title="Council, arena, panel" detail="agent-config's deliberation tools: a council asks other model families, an arena lets competing solutions fight it out, a panel has independent judges vote. Off unless you turn it on — for everyone here, or for one chat in its status bar.">
       <div className="rounded-[10px] border border-ac-line bg-ac-panel px-4">
-        <Row title="When a question warrants one" detail={error ? `Not available: ${error}` : state ? MODE_TEXT[state.mode].detail : "Reading agent-config…"}>
+        <Row title="When a question warrants one" detail={lacking ? t("settings.agents.deliberationLacking") : error ? `Not available: ${error}` : state ? MODE_TEXT[state.mode].detail : "Reading agent-config…"}>
           <Segmented
             label="Council, arena, panel"
             value={state?.mode ?? "off"}
             onChange={onChange}
-            options={(["off", "offer", "auto"] as const).map((m) => ({ value: m, label: MODE_TEXT[m].label, disabled: !state || !!error, why: error ?? undefined }))}
+            options={(["off", "offer", "auto"] as const).map((m) => ({ value: m, label: MODE_TEXT[m].label, disabled: !state || !!error || !!lacking, why: lacking ? undefined : (error ?? undefined) }))}
           />
         </Row>
       </div>

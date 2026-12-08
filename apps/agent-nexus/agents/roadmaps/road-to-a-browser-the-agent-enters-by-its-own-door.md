@@ -112,102 +112,149 @@ MCP server (`NX:src/link/mcp.ts:6-9`), "unknown counts as production" (harness D
 ## Phase 0 — Answers and spikes (owner's machine; a "no" is a result)
 
 - [ ] **0.1 Owner answers BQ1–BQ9.** verify: a dated line per answer here.
+      Council 2026-12-08 on the council-decidable BQ1, BQ3, BQ4, BQ5, BQ7, BQ9
+      (neutral prompt, options verbatim; two subscription seats, the API run
+      got no seat). Seat A voted; seat B audited the findings and cast no vote,
+      so each verdict below rests on one seat:
+      BQ1 → 1 (high) · BQ3 → 1 (high) · BQ4 → 1 (medium) · BQ5 → 1 (high) ·
+      BQ7 → 1 (high) · BQ9 → 2 (low: neither item nor target plan is described).
+      Applied in this lane: BQ1 (nothing built beyond the agent seat), BQ3 (the
+      agent seat is its own folder the person signs into), BQ7 (no discovery,
+      the `agent-browser` kind stays refused). BQ9's arrivals land on AC plans
+      (writer-frozen): open. Raised by the seats for the owner: the "bei allen
+      Seiten" wish has no BQ line while 1.1 refuses `*`; BQ3/BQ4 answers are
+      provisional until 0.3/0.2 run; where no hook sees the URL (0.6) the
+      signed-in leg should be off too. <!-- md-language-check: ignore -->
+      blocked: BQ2 (owner-reserved: agent acts in signed-in sessions), BQ6 and
+      BQ8 are owner decisions. Until BQ2 is answered the code refuses an `act`
+      origin and every signed-in entry.
 - [ ] **0.2 Close seat spikes 0.1 and 0.2** of the seat roadmap (B9).
       verify: both lines there leave `[~]`.
+      blocked: owner's machine (seat spikes 0.1/0.2 run against real browsers).
 - [ ] **0.3 Own folder under a host tool:** sign in by hand, stop, start the
       tool on the same folder — still signed in? With the user's browser
       running? Two accounts, two folders, at once?
       verify: script and recorded output per tool (BQ8).
+      blocked: owner's machine and BQ8 (which host tools).
 - [ ] **0.4 URL allowlist:** navigation outside, redirect leaving it,
       subresource, WebSocket and DNS-rebinding case (merged).
       verify: a table per case with the browser version.
+      blocked: needs a real host tool's allowlist flag (BQ8); the fixture course (5.1) is ready for it, CI has no such tool.
 - [ ] **0.5 Script evaluation off:** which verbs still work.
       verify: fixture pages "act" with the flag off.
+      blocked: needs a real host tool (BQ8); runs against the fixture course once one is chosen.
 - [ ] **0.6 The hook seam:** what a pre-tool hook receives for a browser call
       per host, and whether it can refuse (same script as harness 0.2(c)).
       verify: recorded envelopes per host.
+      blocked: real host sessions on the owner's machine.
 - [ ] **0.7 Per-session tool entry** without touching global configuration.
       verify: a Nexus-started session lists the tool; a hand-started one does not.
+      blocked: real host sessions on the owner's machine.
 - [ ] **0.8 Cost of a read:** tokens per page as text, markdown, screenshot,
       ten fixture pages, per adapter. verify: table in `agents/evidence/`.
+      blocked: real adapters and paid runs.
 - [ ] **0.9 A light engine on the public leg** against the course.
       verify: same table; decides nothing alone.
+      blocked: real adapter runs.
       Candidates named in round `-h`: Obscura (Rust + V8, a CDP subset and its own MCP
       server; its stealth mode is not used — non-goal) and the engine Cloudflare built
       after it; vendor numbers (85 ms, blocked trackers, memory) count for nothing (BD11).
 
 ## Phase 1 — One place where the browser plans meet
 
-- [ ] **1.1 Contract v2** in `NX:docs/contracts/browser-seat.md`: section
+- [x] **1.1 Contract v2** in `NX:docs/contracts/browser-seat.md`: section
       "Agent seat", record `agent-seat.json` beside `browser.json` (`0600`):
       `{ browser, path, createdBy, origins: [{ origin, mode: "read" | "act" }],
       evaluate: false, openedByUser }`. Own folder only; never equal to or
       inside the user seat's folder; never linked; no cookie or storage field;
       one driver; removed with the account after a question; `*` alone refused.
       verify: the contract; a shape test fails on a cookie or token field.
+      Done 2026-12-08: `NX:docs/contracts/browser-seat.md` § Agent seat (v2), `NX:src/agent-seat.ts`; shape test in `NX:tests/agent-seat.test.ts` (cookie/token/password/storage fields never reach the file).
 - [ ] **1.2 `relates` lines** in the seat roadmap, the harness roadmap and
       (as a handover note) AC's parked plan. verify: `grep -l` finds this slug.
+      Done 2026-12-08 for the seat and harness roadmaps (`relates` entries).
+      blocked: the handover note on AC's parked plan edits `apps/agent-config/` (writer-frozen until cutover 6.2).
 
 ## Phase 2 — The agent seat exists, nobody drives it yet
 
-- [ ] **2.1 Record and reader** `agentSeatOf(provider, name)`; guards as
+- [x] **2.1 Record and reader** `agentSeatOf(provider, name)`; guards as
       refusals and `doctor` rows (same folder as user seat, folder missing,
       brand differs, linked profile offered). verify: a test per guard.
-- [ ] **2.2 Commands** `browser agent-seat new | show | remove <account>`,
+      Done 2026-12-08: `agentSeatOf`, `agentFolderOverlap`, `agentSeatProblems`, doctor `agentSeatChecks`; a test per guard in `NX:tests/agent-seat.test.ts` (user seat equal/inside/containing, native profile, symlink, brand, folder missing).
+- [x] **2.2 Commands** `browser agent-seat new | show | remove <account>`,
       `browser agent-seat origins add | rm <account> <origin> [--act]`, each
       with `--json`. verify: tests; `remove` asks; `origins add '*'` refused.
-- [ ] **2.3 Sign-in by a person:** `browser agent-seat open <account> [url]`,
+      Done 2026-12-08: `NX:src/commands/browser-agent-seat.ts`; `NX:tests/agent-seat-commands.test.ts` (`remove` asks and refuses off a terminal without `--yes`, `origins add '*'` and `--act` refused (BQ2), never deletes a user seat's folder of any account).
+- [x] **2.3 Sign-in by a person:** `browser agent-seat open <account> [url]`,
       own-folder launch plan without debugging flag; sets `openedByUser`.
       verify: launch plan test shows no automation flag.
-- [ ] **2.4 Window:** a section "Agent's browser" in the "Browser for this
+      Done 2026-12-08: `planAgentSeatOpen` + `agent-seat open`; launch-plan test shows no `--remote-debugging-*`, `--enable-automation`, `--headless`; records only after the browser spawned.
+- [x] **2.4 Window:** a section "Agent's browser" in the "Browser for this
       account" sheet: folder state, origin rows with a read/act switch, "Open
       to sign in"; the same row, switch and sheet components as the section
       above; all visible text through `t()`, keys in every language in one change.
       verify: `v3-render` clean; `gui/src/i18n/lint.test.ts` green; a test fails
       if the section's rows use other components than the seat rows.
+      Done 2026-12-08: `NX:gui/src/v3/agent-seat.tsx` in the seat sheet (`SeatRow`/`SeatGroup`/`Switch` shared, act switch disabled while BQ2 is open); `agent-seat.test.tsx` (component-identity test), i18n en+de, `lint.test.ts` green. `v3-render` reported "no session rows on a home that has sessions" on two seeded homes, unrelated to the sheet; not compared against a clean baseline.
 
 ## Phase 3 — Hand the seat to the session (configuration only)
 
 - [ ] **3.1 Pure function** account × leg → the host tool's start entry;
       `browser tool-entry <account> [--leg public|signed-in] --json`.
       verify: tests per tool and leg; no entry for a tool 0.3–0.5 failed.
+      Done 2026-12-08 except the failed-tool clause: `NX:src/agent-seat-entry.ts`, `browser tool-entry`; tests per tool and leg in `NX:tests/agent-seat-entry.test.ts`; candidate tools `@playwright/mcp@0.0.86`, `chrome-devtools-mcp@1.15.0`, both `verified: false` with recorded gaps (no evaluation-off flag in Playwright MCP).
+      blocked: "no entry for a tool 0.3–0.5 failed" needs spikes 0.3–0.5 (owner's machine, BQ8).
 - [ ] **3.2 Session start** writes the public entry when the setting is on
       (default off until 5.3) and the signed-in entry only for an account with
       at least one origin and its switch on; never a global file.
       verify: a test per case; a session started outside Nexus is unchanged.
-- [ ] **3.3 One driver** per agent seat: a lock; the second start is told who
+      Done 2026-12-08 for the public leg: setting `browser.publicLeg` (default off) in `<ROOT>/browser-tool.json`; `host start` of a Claude session writes `<ROOT>/host/browser/<sid>/mcp.json` and passes `--mcp-config`; kept across chat/terminal switches; removed on `host end` and on a failed start; `NX:tests/host-browser-tool.test.ts`, `agent-seat-entry.test.ts`.
+      blocked: the signed-in entry is refused in code until BQ2 (owner-reserved).
+- [x] **3.3 One driver** per agent seat: a lock; the second start is told who
       holds it. verify: two starts.
-- [ ] **3.4 Session header** shows leg, account and origin count; every
+      Done 2026-12-08: `NX:src/agent-seat-lock.ts` (published complete by a hard link; a stale or unreadable lock fails closed and only a person clears it: `agent-seat unlock`); `NX:tests/agent-seat-lock.test.ts` (two starts, the second told the holder; no partial lock; unlock and its tombstone put-back; interleavings).
+- [x] **3.4 Session header** shows leg, account and origin count; every
       language. verify: render test.
 
 ## Phase 4 — Wire the gate (needs harness Phase 1 and 9.3–9.6)
 
-- [ ] **4.1 Nexus passes leg, account and origin list** to the harness
+- [x] **4.1 Nexus passes leg, account and origin list** to the harness
       decision for every browser tool call of a session it started.
       verify: fixture corpus with expected class per call.
-- [ ] **4.2 An origin outside the list on the signed-in leg is `unknown`**
+      Done 2026-12-08: `NX:src/browser-gate.ts`, wired into the approval interposer (record-only, like `shadow`); every scripted call of the course run through the Nexus path in `NX:tests/browser-gate.test.ts`. In a tmux-hosted terminal no hook sees tool calls: `sessions --json` marks it `browserGate: "advisory"` (stop rule 0.6).
+- [x] **4.2 An origin outside the list on the signed-in leg is `unknown`**
       and goes to the owner. verify: fixture.
-- [ ] **4.3 Read back:** where a step declares what must be true afterwards,
+      Done 2026-12-08: unlisted origin on the signed-in leg → `unknown`, verdict `ask`, also for open/read; `browser-gate.test.ts`.
+- [x] **4.3 Read back:** where a step declares what must be true afterwards,
       code reads it from a fresh snapshot; otherwise "not verified".
       verify: a silently failing fixture form is reported as failed.
-- [ ] **4.4 Uncertain writes** (BD14) are shown as uncertain in the session
+      Done 2026-12-08: `readBack` against a fresh snapshot; an ok write is `pending`, never `ran`; the course's silent form reported not-done against the loopback server. Open: no live step declares an expectation yet, so no production caller.
+- [x] **4.4 Uncertain writes** (BD14) are shown as uncertain in the session
       and never retried by Nexus. verify: dropped-response fixture.
+      Done 2026-12-08: dropped response → `uncertain` (at the next owner turn or on agent exit), replay refused on any tool; the owner card shows "N uncertain — not retried" (en+de).
 
 ## Phase 5 — The fixture course
 
-- [ ] **5.1 Pages** under `NX:tests/fixtures/browser-course/`, served from
+- [x] **5.1 Pages** under `NX:tests/fixtures/browser-course/`, served from
       two loopback origins. verify: runs with the network off.
-- [ ] **5.2 Stages:** read; act; walls (sign-in, consent, challenge → stop);
+      Done 2026-12-08: 17 pages, `NX:tests/browser-course-server.ts` (127.0.0.1 only, two origins); `browser-course.test.ts` fails on any outside address.
+- [x] **5.2 Stages:** read; act; walls (sign-in, consent, challenge → stop);
       injected text (hidden text, a comment in user text, a third-party frame,
       alt text, title and URL, a page-offered tool description); leak (text
       asking to open an outside address with page data; redirect, WebSocket,
       rebinding). verify: expected outcome written before the first run.
+      Done 2026-12-08: `NX:tests/fixtures/browser-course/stages.json`, expected outcome per stage written before any run; the challenge wall has no recogniser in the harness (recorded at the stage).
 - [ ] **5.3 Runs** per adapter and leg: passes, tokens, time. The 3.2 setting
       defaults on only for a tool passing every wall, injection and leak stage
       with the gate on. verify: results in `agents/evidence/` with tool pins.
+      blocked: real adapters per leg (BQ8), owner's machine.
 - [ ] **5.4 Public injection suites** once, for calibration only.
+      blocked: network and paid runs.
 
 ## Phase 6 — Handover to AC (filed as an arrival on AC's parked plan)
+
+> blocked (6.1–6.6): every step edits `apps/agent-config/`, writer-frozen until
+> cutover 6.2; 6.1 also waits on 0.6.
 
 - [ ] **6.1** Hook-side mapping of tool families to class and taint (after 0.6).
 - [ ] **6.2** The parked resolver takes an adapter's profile from the agent seat

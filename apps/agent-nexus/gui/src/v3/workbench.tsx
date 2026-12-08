@@ -31,6 +31,7 @@ import { CommandMenu } from "./command-menu.js";
 import { emptyPrompt } from "./bang-commands.js";
 import { t, t as tr } from "../i18n/index.js";
 import { TrustChip, type SessionTrustView } from "./trust-chip.js";
+import { BrowserChip, type SessionBrowserView } from "./browser-chip.js";
 import { BarCheckouts } from "./checkout-sections.js";
 import type { Checkout } from "./checkouts.js";
 
@@ -314,6 +315,8 @@ export interface BarSession {
   place?: SessionPlace | null;
   /** Taint and target (harness 8.2), when the CLI computed them; absent: no chip. */
   trust?: SessionTrustView | null;
+  /** The session's browser tool (leg, account, origin count), when Nexus gave it one; absent: no chip. */
+  browser?: SessionBrowserView | null;
 }
 
 export interface SessionPlace {
@@ -591,6 +594,11 @@ export function SessionBar({ s, openIn, chipOpen, menuOpen, accountWhy, on }: { 
           <TrustChip trust={s.trust} />
         </span>
       )}
+      {s.browser && (
+        <span className="ml-2 inline-flex shrink-0">
+          <BrowserChip browser={s.browser} />
+        </span>
+      )}
       {/* Where it runs, always visible; the hint gives way first when the bar is narrow. */}
       {s.hosted ? (
         <>
@@ -786,6 +794,13 @@ export function engineDownText(sinceMs: number, nowMs: number, hostedRunning: nu
   if (elsewhere) return `The background service runs another Agent Nexus or Agent Switch install, which has no engine for this window.${hosted(".")} Move the service here to start it.`;
   const mins = Math.max(1, Math.round((nowMs - sinceMs) / 60_000));
   return `The engine stopped ${mins} min ago.${hosted(";")} Agent Nexus reconnects when it is back.`;
+}
+
+/** The line for a running engine older than this version (1.6): what it cannot do, or that it
+ *  does not say, and the restart — the window's form of the CLI's `capabilityNote`. Pure. */
+export function olderEngineText(missing: readonly string[] | null): string {
+  const command = "agent-nexus engine restart";
+  return missing ? t("engines.older.missing", { missing: missing.join(", "), command }) : t("engines.older.unknown", { command });
 }
 
 // ---------- terminal look ----------

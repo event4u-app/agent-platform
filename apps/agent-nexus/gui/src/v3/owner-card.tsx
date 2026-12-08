@@ -27,6 +27,21 @@ export interface OwnerCard {
   reach: Reach | null;
   /** What the gate would say; recorded only, never shown (4.1 decides nothing). */
   shadow: string;
+  /** A browser tool call (src/browser-gate.ts `BrowserCard`): origins, classes, verdict and counts; never page text. */
+  browser?: BrowserCardView;
+}
+
+/** Mirrors `BrowserCard` in `src/browser-gate.ts`. */
+export interface BrowserCardView {
+  family: string;
+  verb: string;
+  cls: string;
+  leg: "public" | "signed-in";
+  place: { origin: string | null; class: string; listed: boolean };
+  origins: number;
+  verdict: string;
+  /** State-changing browser calls of this session whose outcome is unknown (4.4, BD14); Nexus never retries them. */
+  openUncertain: number;
 }
 
 /** A key built from a value the CLI sends; an unknown value falls back to `fallback`. */
@@ -100,6 +115,13 @@ export function OwnerCardView({ card, compact = false }: { card: OwnerCard; /** 
                 <li key={d}>{t(known(`approvals.doubt.${d}`, "approvals.doubt.unknown-shape"))}</li>
               ))}
             </ul>
+          </Row>
+        )}
+        {(card.browser?.openUncertain ?? 0) > 0 && (
+          <Row label={t("approvals.card.browser")}>
+            <span role="status" aria-label={tp("approvals.browser.uncertainLong", card.browser!.openUncertain)} className="text-ac-warn-text">
+              {tp("approvals.browser.uncertain", card.browser!.openUncertain)}
+            </span>
           </Row>
         )}
         <Row label={t("approvals.card.reach")}>{t(card.reach ? known(`approvals.reach.${card.reach}`, "approvals.reach.none") : "approvals.reach.none")}</Row>

@@ -8,14 +8,14 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { clipsDir, openClips } from "../clips-host.js";
-import { ClipsBusy, ClipsError, type Clip, type ClipSettings, type ClipStore } from "../clips/store.js";
+import { ClipsBusy, ClipsError, MAX_MARKS_BYTES, type Clip, type ClipSettings, type ClipStore } from "../clips/store.js";
 import { readSettings } from "../clips/settings.js";
 import { applyTransform, TRANSFORMS } from "../clips/transforms.js";
 import { InputLeases, LeaseHeld, NotHolder, TypeFailed, type Holder } from "../host/lease.js";
 import { TmuxHost } from "../host/tmux-host.js";
 import { ROOT } from "../profiles.js";
 
-const USAGE = `agent-nexus clip add [TEXT] [--stdin] [--file PATH] [--name N] [--from-app ID] [--marker M]... | list [--limit N] [--starred] [--collection NAME] | get <ID|ALIAS> [--out FILE [--force]] | search <QUERY> | star <ID> [--off] | rm <ID> | prune | purge --yes | on | off | settings [set <KEY> <VALUE>] | collection list|create|rename|delete|add|remove | alias list|set|rm | stack list|push|next|clear | transforms | transform <ID|ALIAS> <TRANSFORM> [--sep S] | paste <ID|ALIAS> --into <SESSION> [--json]`;
+const USAGE = `agent-nexus clip add [TEXT] [--stdin] [--file PATH] [--name N] [--from-app ID] [--marker M]... | list [--limit N] [--starred] [--collection NAME] | get <ID|ALIAS> [--out FILE [--force]] | search <QUERY> | star <ID> [--off] | rm <ID> | prune | purge --yes | on | off | settings [set <KEY> <VALUE>] | collection list|create|rename|delete|add|remove | alias list|set|rm | stack list|push|next|clear | marks get|set|clear <ID|ALIAS> [--stdin] | transforms | transform <ID|ALIAS> <TRANSFORM> [--sep S] | paste <ID|ALIAS> --into <SESSION> [--json]`;
 
 const VALUE_FLAGS = new Set(["file", "name", "from-app", "marker", "out", "limit", "collection", "into", "sep"]);
 
@@ -141,6 +141,35 @@ async function readStdin(cap: number): Promise<string | { reason: string; messag
     parts.push(b);
   }
   return Buffer.concat(parts).toString("utf8");
+}
+
+/**
+ * One line of stdin (the app writes one and cannot close the pipe), or all of it when no line break comes; stops
+ * reading once the cap is passed.
+ */
+async function readStdinLine(cap: number): Promise<string | { reason: string; message: string }> {
+  const parts: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of process.stdin) {
+    const b = chunk as Buffer;
+    const nl = b.indexOf(0x0a);
+    const piece = nl >= 0 ? b.subarray(0, nl) : b;
+    total += piece.length;
+    // One byte of slack while reading: a CRLF line's `\r` is the line ending, not the marks, and may sit past the cap.
+    if (total > cap + 1) {
+      process.stdin.destroy();
+      return tooLarge("the marks", cap);
+    }
+    parts.push(piece);
+    if (nl >= 0) {
+      process.stdin.destroy();
+      break;
+    }
+  }
+  let line = Buffer.concat(parts);
+  if (line.length > 0 && line[line.length - 1] === 0x0d) line = line.subarray(0, line.length - 1);
+  if (line.length > cap) return tooLarge("the marks", cap);
+  return line.toString("utf8");
 }
 
 /** O_NONBLOCK so opening a FIFO cannot hang; the fd is checked, never the path, so nothing swaps in between. */
@@ -428,6 +457,37 @@ function stack(a: Args, store: ClipStore | null): void {
   throw new UsageError("clip stack list | push ID... | next | clear");
 }
 
+/** `clip marks get|set|clear <ID|ALIAS>`: the image editor's marks kept with an image clip (clips contract § Marks). */
+async function marks(a: Args): Promise<void> {
+  const sub = a.pos[1];
+  if (!["get", "set", "clear"].includes(sub ?? "") || !a.pos[2]) throw new UsageError("clip marks get|set|clear <ID|ALIAS> (set reads the marks as one JSON line from --stdin)");
+  if (sub === "set" && !has(a, "stdin")) throw new UsageError("clip marks set <ID|ALIAS> --stdin");
+  let doc: string | undefined;
+  if (sub === "set") {
+    const r = await readStdinLine(MAX_MARKS_BYTES);
+    if (typeof r !== "string") return fail(a, r.reason, r.message);
+    doc = r;
+  }
+  const store = reader();
+  try {
+    const c = store ? ref(store, a.pos[2]) : undefined;
+    if (!store || !c) return notFound(a, a.pos[2]);
+    if (sub === "get") {
+      const kept = store.getMarks(c.id);
+      return emit(a, { v: 1, ok: true, id: c.id, marks: kept === null ? null : JSON.parse(kept) }, kept ?? `clip ${c.id} has no marks`);
+    }
+    if (sub === "clear") {
+      const cleared = store.clearMarks(c.id);
+      return emit(a, { v: 1, ok: true, id: c.id, cleared }, cleared ? `Cleared the marks of clip ${c.id}.` : `Clip ${c.id} had no marks.`);
+    }
+    const r = store.setMarks(c.id, doc!);
+    if (!r.ok) return fail(a, r.reason, r.message, 2, r.categories ? { categories: r.categories } : {});
+    emit(a, { v: 1, ok: true, id: c.id, bytes: r.bytes }, `Saved the marks of clip ${c.id}.`);
+  } finally {
+    store?.close();
+  }
+}
+
 async function paste(a: Args, store: ClipStore | null): Promise<void> {
   const into = flag(a, "into");
   if (!a.pos[1] || !into) throw new UsageError("clip paste <ID|ALIAS> --into <SESSION>");
@@ -505,6 +565,8 @@ async function run(a: Args): Promise<void> {
         s.close();
       }
     }
+    case "marks":
+      return marks(a);
     case "transforms":
       return emit(a, { v: 1, ok: true, transforms: TRANSFORMS }, TRANSFORMS.map((t) => `${t.id.padEnd(14)} ${t.label}`).join("\n"));
     case "purge": {

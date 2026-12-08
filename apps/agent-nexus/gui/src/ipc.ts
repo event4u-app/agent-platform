@@ -204,6 +204,45 @@ export async function setClipSetting(key: ClipSettingKey, value: string): Promis
   return { ok: false, error };
 }
 
+/** A clip id as the CLI and the allowlist take it (`NUM`). */
+function clipId(id: number): string {
+  if (!Number.isInteger(id) || id < 1 || id > 999_999_999) throw new Error(`not a clip id: ${id}`);
+  return String(id);
+}
+
+/** `clip marks get <id> --json`: the image editor's marks kept with an image clip, as saved; null when it has none. */
+export async function clipMarks(id: number): Promise<unknown> {
+  const body = JSON.parse(await runCli(["clip", "marks", "get", clipId(id), "--json"])) as { marks?: unknown } | null;
+  return body?.marks ?? null;
+}
+
+export type ClipMarksSaved = { ok: true; bytes: number } | { ok: false; reason: string; message: string };
+
+/** `clip marks set <id> --stdin --json`: the marks as one JSON line on stdin, never on argv (they can be larger than
+ *  one argument may be). A refusal (`secret`, `off`, `not-image`, `too-large`, …) comes back as `{ok:false}`. */
+export async function saveClipMarks(id: number, doc: unknown): Promise<ClipMarksSaved> {
+  const cmd = Command.create("agent-nexus", ["clip", "marks", "set", clipId(id), "--stdin", "--json"]);
+  let out = "";
+  cmd.stdout.on("data", (d: string) => {
+    out += d;
+  });
+  const closed = new Promise<void>((res) => cmd.on("close", () => res()));
+  const child = await cmd.spawn();
+  // One line: the CLI reads up to the first line break (the pipe cannot be closed from here).
+  await child.write(`${JSON.stringify(doc)}\n`);
+  await closed;
+  // A CLI without the command answers with its usage text (CliLacksCommand for the commands run through runCli).
+  if (USAGE_TEXT.test(out.trimStart())) return { ok: false, reason: "lacking", message: "" };
+  try {
+    const body = JSON.parse(out.trim().split("\n").pop() ?? "") as { ok?: boolean; bytes?: number; reason?: string; message?: string };
+    if (body.ok === true) return { ok: true, bytes: Number(body.bytes) || 0 };
+    if (body.ok === false) return { ok: false, reason: String(body.reason ?? "failed"), message: String(body.message ?? "") };
+  } catch {
+    /* no answer line */
+  }
+  return { ok: false, reason: "failed", message: "" };
+}
+
 /** `remote ssh on|off`. */
 export async function setRemoteSsh(on: boolean): Promise<void> {
   await runCli(["remote", "ssh", on ? "on" : "off"]);
@@ -1679,6 +1718,7 @@ export async function voiceSend(key: string, text: string): Promise<VoiceSendRes
   try {
     return JSON.parse(out.stdout) as VoiceSendResult;
   } catch {
+    if (!out.stderr?.trim() && USAGE_TEXT.test((out.stdout ?? "").trimStart())) throw new CliLacksCommand("voice send");
     throw new Error(out.stderr || "agent-nexus voice send failed");
   }
 }
@@ -1705,6 +1745,7 @@ export async function voiceStart(o: { project: string; agent?: string; prompt: s
   try {
     return JSON.parse(out.stdout) as VoiceStartResult;
   } catch {
+    if (!out.stderr?.trim() && USAGE_TEXT.test((out.stdout ?? "").trimStart())) throw new CliLacksCommand("voice start");
     throw new Error(out.stderr || "agent-nexus voice start failed");
   }
 }
@@ -3456,3 +3497,52 @@ export const filesOpen = (root: string, path: string, target: FileOpenTarget) =>
 /** `files usages --root R --path P [--members] --json`: every reference to a file or folder, read-only. */
 export const filesUsages = (root: string, path: string, o: { members?: boolean } = {}) =>
   filesCall<UsagesResult>(["files", "usages", "--root", root, "--path", path, ...(o.members ? ["--members"] : []), "--json"]);
+
+// ---- The agent's own browser (road-to-a-browser-the-agent-enters-by-its-own-door) ----
+
+/** `browser agent-seat show <account> --json`. `actAllowed` is false until the owner decides acting on signed-in sites. */
+export interface AgentSeatJson {
+  provider: ProviderId;
+  account: string;
+  seat: {
+    browser: string;
+    path: string;
+    createdBy: string;
+    origins: { origin: string; mode: "read" | "act" }[];
+    evaluate: boolean;
+    openedByUser: string | null;
+  } | null;
+  /** The record file exists, even when it is invalid and `seat` is null. */
+  recordExists?: boolean;
+  folder: string;
+  folderExists: boolean;
+  problems: { code: string; message: string }[];
+  lock: { pid: number; session: string; startedAt: string } | null;
+  actAllowed: boolean;
+}
+
+export async function agentSeatShow(provider: ProviderId, name: string): Promise<AgentSeatJson> {
+  return JSON.parse(await runCli(["browser", "agent-seat", "show", name, "--provider", provider, "--json"])) as AgentSeatJson;
+}
+
+export async function agentSeatNew(provider: ProviderId, name: string): Promise<void> {
+  await runCli(["browser", "agent-seat", "new", name, "--provider", provider, "--json"]);
+}
+
+/** Opens the agent's browser for the person to sign in. */
+export async function agentSeatOpen(provider: ProviderId, name: string, url?: string): Promise<void> {
+  await runCli(["browser", "agent-seat", "open", name, ...(url ? [url] : []), "--provider", provider]);
+}
+
+/** Always a read origin from here: the window never sends `--act`. */
+export async function agentSeatOriginAdd(provider: ProviderId, name: string, origin: string): Promise<void> {
+  await runCli(["browser", "agent-seat", "origins", "add", name, origin, "--provider", provider, "--json"]);
+}
+
+export async function agentSeatOriginRm(provider: ProviderId, name: string, origin: string): Promise<void> {
+  await runCli(["browser", "agent-seat", "origins", "rm", name, origin, "--provider", provider, "--json"]);
+}
+
+export async function agentSeatRemove(provider: ProviderId, name: string): Promise<void> {
+  await runCli(["browser", "agent-seat", "remove", name, "--yes", "--provider", provider, "--json"]);
+}

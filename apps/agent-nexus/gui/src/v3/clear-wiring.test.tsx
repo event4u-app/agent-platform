@@ -1,18 +1,19 @@
 /** The chat view's side of clear context: /clear and /compact in the composer, the pins on messages, the handle it publishes. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 
 const { listPins, pinMessage, carryPlan, carryPrepare } = vi.hoisted(() => ({
   carryPrepare: vi.fn(async (_k: string, kind: string) => ({ kind })),
-  listPins: vi.fn(async () => [] as { id: string; key: string; tokens: number }[]),
-  pinMessage: vi.fn(async () => {}),
+  listPins: vi.fn(async (_key: string) => [] as { id: string; key: string; tokens: number }[]),
+  pinMessage: vi.fn(async (_key: string, _id: string, _on: boolean) => {}),
   carryPlan: vi.fn(async () => ({ ladder: [], chosen: "none", pins: [], budget: { tokens: 0, used: 0 } })),
 }));
 vi.mock("../ipc.js", async (orig) => ({ ...(await orig<typeof import("../ipc.js")>()), listPins, pinMessage, carryPlan, carryPrepare }));
 
 import { ChatView } from "./chatview.js";
 import { ClearDialogHost } from "./clear-dialog.js";
-import { chatHandleOf, closeClearDialog, forgetChats } from "./clear-context.js";
+import { chatHandleOf, closeClearDialog, forgetChats, usePins } from "./clear-context.js";
+import { CliLacksCommand } from "../ipc.js";
 import { Pinnable } from "./pin-button.js";
 import type { Chat } from "./adapter/chats.js";
 import type { AsEvent } from "./timeline.js";
@@ -59,8 +60,8 @@ const enter = (text: string) => {
 };
 
 beforeEach(() => {
-  listPins.mockClear();
-  pinMessage.mockClear();
+  listPins.mockReset().mockImplementation(async () => []);
+  pinMessage.mockReset().mockImplementation(async () => {});
 });
 afterEach(() => {
   cleanup();
@@ -219,5 +220,86 @@ describe("pins on messages (4.4)", () => {
     expect(container.innerHTML).toBe("text");
     rerender(<Pinnable row={{ k: "user", id: "x" }}>text</Pinnable>);
     expect(container.innerHTML).toBe("text");
+  });
+});
+
+/** A promise the test settles by hand. */
+function later<T>() {
+  let ok!: (v: T) => void;
+  let no!: (e: unknown) => void;
+  const p = new Promise<T>((a, b) => ((ok = a), (no = b)));
+  return { p, ok, no };
+}
+type Pins = { id: string; key: string; tokens: number }[];
+const lacks = (c: string) => new CliLacksCommand(c);
+
+describe("pins against an older CLI (older-cli.ts `pin`, `pins`)", () => {
+  it("nothing is offered until the first read answered: a toggle before it draws and sends nothing", async () => {
+    const first = later<Pins>();
+    listPins.mockImplementationOnce(() => first.p);
+    const { result } = renderHook(() => usePins(KEY));
+    expect(result.current.available).toBe(false);
+    act(() => result.current.toggle("m-user"));
+    expect([...result.current.pinned]).toEqual([]);
+    expect(pinMessage).not.toHaveBeenCalled();
+    await act(async () => first.ok([]));
+    expect(result.current.available).toBe(true);
+  });
+
+  it("a successful read for another conversation offers pins again after a CLI said it lacks them", async () => {
+    listPins.mockImplementation(async (k: string) => {
+      if (k === "claude/work/a") throw lacks("pins");
+      return [];
+    });
+    const { result, rerender } = renderHook(({ k }) => usePins(k), { initialProps: { k: "claude/work/a" } });
+    await waitFor(() => expect(listPins).toHaveBeenCalledWith("claude/work/a"));
+    await act(async () => {});
+    expect(result.current.available).toBe(false);
+    rerender({ k: "claude/work/b" });
+    await waitFor(() => expect(result.current.available).toBe(true));
+  });
+
+  it("a late answer to chat A's toggle does not touch chat B's pins or availability", async () => {
+    const pin = later<void>();
+    listPins.mockImplementation(async (k: string) => (k === "claude/work/b" ? [{ id: "b1", key: k, tokens: 2 }] : []));
+    pinMessage.mockImplementationOnce(() => pin.p);
+    const { result, rerender } = renderHook(({ k }) => usePins(k), { initialProps: { k: "claude/work/a" } });
+    await waitFor(() => expect(result.current.available).toBe(true));
+    act(() => result.current.toggle("a1"));
+    rerender({ k: "claude/work/b" });
+    await waitFor(() => expect([...result.current.pinned]).toEqual(["b1"]));
+    // A's CLI answers late that it lacks `pin`: B is not told so, and keeps what it read.
+    await act(async () => pin.no(lacks("pin")));
+    expect(result.current.available).toBe(true);
+    expect([...result.current.pinned]).toEqual(["b1"]);
+  });
+
+  it("a late read-back of chat A's toggle does not overwrite chat B's pins", async () => {
+    const back = later<Pins>();
+    listPins.mockImplementation(async (k: string) => (k === "claude/work/b" ? [{ id: "b1", key: k, tokens: 2 }] : []));
+    const { result, rerender } = renderHook(({ k }) => usePins(k), { initialProps: { k: "claude/work/a" } });
+    await waitFor(() => expect(result.current.available).toBe(true));
+    listPins.mockImplementationOnce(() => back.p);
+    await act(async () => result.current.toggle("a1"));
+    await waitFor(() => expect(listPins).toHaveBeenCalledTimes(2));
+    rerender({ k: "claude/work/b" });
+    await waitFor(() => expect([...result.current.pinned]).toEqual(["b1"]));
+    await act(async () => back.ok([{ id: "a1", key: "claude/work/a", tokens: 1 }]));
+    expect([...result.current.pinned]).toEqual(["b1"]);
+  });
+
+  it("ChatView draws no pin control while the CLI lacks `pins`, and draws it with one that has it", async () => {
+    listPins.mockImplementation(async () => {
+      throw lacks("pins");
+    });
+    render(<ChatView b={chat()} sessionKey={KEY} />);
+    await waitFor(() => expect(listPins).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryAllByRole("button", { name: "Pin to carry over" })).toHaveLength(0);
+    expect(screen.getByText("keep the API stable")).toBeTruthy();
+    cleanup();
+    listPins.mockImplementation(async () => []);
+    render(<ChatView b={chat()} sessionKey={KEY} />);
+    expect(await screen.findAllByRole("button", { name: "Pin to carry over" })).toHaveLength(2);
   });
 });

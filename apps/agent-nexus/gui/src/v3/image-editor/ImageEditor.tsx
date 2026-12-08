@@ -7,10 +7,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ArrowDown01, ArrowUp01, BringToFront, Check, Circle, ClipboardCopy, Copy, Crop, Download, Droplets, Flashlight, Grid3x3, Hash, Highlighter, Image as ImageIcon, Maximize, Minus, MousePointer2, MoveUpRight, Pencil, Redo2, Send, Square, SquareTerminal, Trash2, Type, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 
-import { cn } from "../../lib/utils.js";
-import { Button, IconButton } from "../../ui/Button.js";
-import { Kbd } from "../../ui/Typography.js";
-import { SubviewBar } from "../workbench.js";
+import { cn } from "./cn.js";
+import { Button, IconButton, Kbd, SubviewBar, t } from "./host.js";
 import { DockZones, Grip, Panel, Sep, dropTarget, isVertical, stopDown, turned, useBarsPlace, useInset, type BarsPlace, type Dock } from "./bars.js";
 import { copyEditedImage, exportEditedImage } from "./image-source.js";
 import {
@@ -196,8 +194,12 @@ export interface ImageEditorProps {
   /** Where the marks and the message are kept while the view is away (another tab, a remount): the same key
    *  brings them back. Back with "Discard marks", Send and Use in message clear it. */
   draftKey?: string;
-  /** Marks to start with when there is no draft and the image is not one this editor made (the design canvas). */
+  /** Marks to start with when there is no draft and the image is not one this editor made (the design canvas, or the
+   *  marks kept with a clip). */
   seed?: Doc;
+  /** Hears the marks after every committed change (a drag once it is let go, undo and redo too), as objects — for a
+   *  host that keeps them, such as beside a clip. Not called for the marks the editor opened with. */
+  onMarks?: (doc: Doc) => void;
   /** The design canvas: a mark shown selected (with the select tool) and where the bars start, not stored. */
   showcase?: { selected?: string; bars?: BarsPlace };
 }
@@ -290,7 +292,7 @@ function useMeasure(): Measure {
 
 const isField = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.isContentEditable);
 
-export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, draftKey, seed, target = "session", showcase }: ImageEditorProps) {
+export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, draftKey, seed, onMarks, target = "session", showcase }: ImageEditorProps) {
   const measure = useMeasure();
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [failed, setFailed] = useState(false);
@@ -327,6 +329,14 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
   const docRef = useRef(doc);
   docRef.current = doc;
   const change = useCallback((fn: (d: Doc) => Doc) => setHist((h) => commit(h, fn(current(h)))), []);
+  const onMarksRef = useRef(onMarks);
+  onMarksRef.current = onMarks;
+  const reported = useRef(base);
+  useEffect(() => {
+    if (base === reported.current) return;
+    reported.current = base;
+    onMarksRef.current?.(base);
+  }, [base]);
 
   const [tool, setTool] = useState<Tool>(showcase?.selected ? "select" : "arrow");
   const [color, setColor] = useState<string>(COLORS[0]);
@@ -1203,12 +1213,12 @@ export function ImageEditor({ src, name, parentTitle, onBack, onApply, onSend, d
         <span className="ml-auto flex shrink-0 items-center gap-0.5">
           {leaving ? (
             <span role="alert" className="flex items-center gap-2 text-[12px] text-ac-soft">
-              Leave without your marks?
+              {t("clips.editor.leaveQuestion")}
               <Button size="sm" variant="danger" onClick={discard}>
-                Discard marks
+                {t("clips.editor.discard")}
               </Button>
               <Button size="sm" variant="secondary" onClick={() => setLeaving(false)} autoFocus>
-                Keep editing
+                {t("clips.editor.keepEditing")}
               </Button>
             </span>
           ) : (

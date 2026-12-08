@@ -258,14 +258,31 @@ export function useAutoClear(s: { key: string; tool?: string; contextPct: number
 // ---------- pins hook ----------
 
 /** The pinned message ids of the conversation `key` and a toggle; reads the CLI, stores nothing. */
-export function usePins(key: string | null | undefined): { pinned: ReadonlySet<string>; toggle: (messageId: string, part?: string) => void } {
+export function usePins(key: string | null | undefined): {
+  pinned: ReadonlySet<string>;
+  toggle: (messageId: string, part?: string) => void;
+  /** True once the CLI answered a read of the pins; false until then and once it said it has no `pin`/`pins` (older-cli.ts): no pin is offered. */
+  available: boolean;
+} {
   const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
+  const [available, setAvailable] = useState(false);
+  // The conversation shown now: an answer for an earlier one (a tab switch while it ran) changes nothing.
+  const current = useRef(key);
+  current.current = key;
   useEffect(() => {
+    setPinned(new Set());
+    setAvailable(false);
     if (!key) return;
     let live = true;
     ipc.listPins(key).then(
-      (p) => live && setPinned(new Set(p.map((x) => x.id))),
-      () => {},
+      (p) => {
+        if (!live) return;
+        setPinned(new Set(p.map((x) => x.id)));
+        setAvailable(true);
+      },
+      (e: unknown) => {
+        if (live && e instanceof ipc.CliLacksCommand) setAvailable(false);
+      },
     );
     return () => {
       live = false;
@@ -273,17 +290,36 @@ export function usePins(key: string | null | undefined): { pinned: ReadonlySet<s
   }, [key]);
   const toggle = useCallback(
     (id: string, part?: string) => {
-      if (!key) return;
+      if (!key || !available) return;
+      const mine = () => current.current === key;
       const on = !pinned.has(id);
       // Optimistic, and read back from the CLI whatever it answered: a refused pin does not stay drawn.
       setPinned((p) => new Set(on ? [...p, id] : [...p].filter((x) => x !== id)));
+      // A CLI without the command cannot store it: what was drawn is taken back, and no pin is offered again.
+      const lacking = () => {
+        if (!mine()) return;
+        setAvailable(false);
+        setPinned((p) => new Set(on ? [...p].filter((x) => x !== id) : [...p, id]));
+      };
       void ipc
         .pinMessage(part ?? key, id, on)
-        .catch(() => {})
-        .then(() => ipc.listPins(key))
-        .then((p) => setPinned(new Set(p.map((x) => x.id))), () => {});
+        .then(
+          () => true,
+          (e: unknown) => !(e instanceof ipc.CliLacksCommand) || (lacking(), false),
+        )
+        .then((went) => (went && mine() ? ipc.listPins(key) : null))
+        .then(
+          (p) => {
+            if (!p || !mine()) return;
+            setPinned(new Set(p.map((x) => x.id)));
+            setAvailable(true);
+          },
+          (e: unknown) => {
+            if (e instanceof ipc.CliLacksCommand) lacking();
+          },
+        );
     },
-    [key, pinned],
+    [key, pinned, available],
   );
-  return { pinned, toggle };
+  return { pinned, toggle, available };
 }

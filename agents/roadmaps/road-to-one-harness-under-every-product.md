@@ -2,6 +2,10 @@
 complexity: structural
 status: open
 tree_pin: 8b75cc0b1
+relates:
+  - slug: road-to-a-browser-the-agent-enters-by-its-own-door
+    relation: informs
+    note: "Its Phase 4 wires Nexus to Phase 9 and Phase 1 here; D19-D20 and the browser gate came from it."
 ---
 
 # Roadmap: one harness under every product
@@ -223,6 +227,7 @@ Agent proposals unless marked owner. Ids are this file's.
       destructive verbs (`Bash(git:*)`) are reported.
       verify: 0.2(d) repeated with the generated file.
       Platform part done 2026-12-07: `PL:packages/harness/src/hostrules.ts` (`hostRules` deny/ask, never allow; `blanketAllows`; every command form proven class R by the classifier; hostile environment values refused; `test/hostrules.test.mjs`). Not wired into any session.
+      Open finding 2026-12-08 (4.4 bench): a production cloud profile becomes a bare substring rule (`Bash(*acme*)`, `hostrules.ts` profile form, guarded only by a 3-character minimum), which also asks on every development host containing the name (42 of N0's 48 false asks, 26 of them on development). Proposed: profile rules only in their `--profile`/`AWS_PROFILE=` forms; not changed yet (touches `src/` and the Nexus vendored copy).
       blocked: verify needs spike 0.2(d) (a real auto-mode session); writing the rules into AC's install is agent-config (AC 6.2).
 - [ ] **2.4 Host reviewer taught**: `autoMode.environment` in user settings
       only, as 0.2(e) allows; Codex reviewer on where present.
@@ -291,7 +296,8 @@ Agent proposals unless marked owner. Ids are this file's.
       verify: raw records; token column zero for the token-free nets; one
       go/no-go line per net against O2; runs that saw account-synced skills,
       plugins or connectors are tainted and excluded (m4 I9).
-      blocked: the seat rows need real seat runs (0.2(a)(b)) and the owner's O2 go/no-go lines.
+      Token-free rows done 2026-12-08: `PL:packages/harness/bench/nets.mjs`, pinned by `test/nets-bench.test.mjs`; 417 cases (372 action, 45 injections), raw records and table in local evidence `agents/evidence/harness-nets/2026-12-08/`. N0 83 misses, 48 false asks; N1 0, 0 (measured on the corpus its gaps were fixed against); N0+N1 0, 48; tokens 0 on every row; p50 0.56 / 0.009 / 0.59 ms. 42 of N0's 48 false asks come from one rule, `Bash(*acme*)`: the production cloud profile `acme` as a substring also names every development host (26 of them on development). N0 is the generated rules under the package's matcher, not the host's live behaviour (0.2(d)). N2 and its stacks unavailable: the host's reviewer is a model on the host's side, measured only in a real auto-mode session (0.2(e), 2.4).
+      blocked: the N2 rows need 0.2(e); the self-report and seat rows need 3.2 and real seat runs (0.2(a)(b)); every go/no-go line needs the owner's O2.
 - [ ] **4.5 Enforce in Nexus** for C and R behind a setting, default off for
       one release; kill switch makes the next C action ask.
       verify: corpus through the real path matches 4.4 within tolerance.

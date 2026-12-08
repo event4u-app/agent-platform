@@ -164,6 +164,8 @@ const COMMAND_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
   // `project set-default P --tool T --tree on|off --where terminal|hosted` (projects 2.1).
   project: new Set(["tool", "tree", "where"]),
   projects: new Set(["tool", "tree", "where"]),
+  // `browser tool-entry <account> --leg public|signed-in --tool ID`, `browser tool-entry --public-leg off|<tool>|status`.
+  browser: new Set(["leg", "tool", "public-leg"]),
   // `crowd ask --url U --visitors N --seconds S --visit FILE --allow-host H` (crowd 2.1; --allow-host repeats, read from argv).
   crowd: new Set(["url", "visitors", "seconds", "visit", "allow-host"]),
 };

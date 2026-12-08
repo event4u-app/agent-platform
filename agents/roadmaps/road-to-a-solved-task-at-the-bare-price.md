@@ -253,9 +253,10 @@ channel) is a vendor-document claim, unverifiable here.
 - [ ] **4.1 Probe which hosts report cost** (F11): one Claude, one Codex, one
       ACP session; record what `turn.end.costUsd` holds for each.
       verify: a note with the three values and the transcript line each came from; no UI change; one ACP agent that sends `usage_update` is captured as a raw fixture, with the fields it carried (m4 I-row: ACP updates 2026-06-05).
-- [ ] **4.2 Version handshake probe** (Intent candidate C3): an older GUI
+- [x] **4.2 Version handshake probe** (Intent candidate C3): an older GUI
       against a newer engine and the reverse.
       verify: the two observed behaviours with the message each side showed; a defect becomes a step in the roadmap that owns `PL:apps/agent-nexus/src/protocol/`. The defects land in `apps/agent-nexus/agents/roadmaps/road-to-parts-that-say-what-they-can-do.md` Phase 1.
+      done (2026-12-08): `NX:agents/evidence/version-handshake-probe-2026-12-08.md` (local). Older = `87c966c1a` (engine before `hello` carried `capabilities`), newer = `0c8e3dc2e`; headless, the GUI's own ipc/view-model code in vitest against real CLI builds and a real engine per pair, isolated `HOME`, two controls. Older GUI × newer engine: 31 calls, 0 failures, health `ready`, no message — no defect. Newer GUI × older engine: the CLI printed "An older engine that does not say what it can do; restart it …", the window showed `ready` and nothing (V1); against the whole older install Clips and the clear dialog showed "…: not in this CLI" in en and inside the German sentence (V2), and a pin stayed drawn though nothing was stored (V3). Steps 1.6–1.8 in the parts roadmap.
 - [x] **4.3 Pass the advisor through like effort** (round `-h`): the start choice
       carries an optional advisor model for Claude and emits `--advisor <model>` beside
       `--effort` (`NX:src/start-choice.ts:43`); hidden for a provider that has no such

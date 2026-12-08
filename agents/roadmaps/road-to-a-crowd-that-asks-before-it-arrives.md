@@ -163,8 +163,9 @@ recognition, O10 amended. This file checks only that they landed.
 - [ ] **2.4 Live view and stop** on the swarm page pattern, own entry under
       "What to start". verify: stop ends the fixture run within its grace time.
       partial: the Crowd runs page, live view, Stop / Stop again and the kill switch are in (tests/crowd-supervise.test.ts
-      stop tests, tests/crowd-runner.test.ts real-Chromium fixture run, gui/src/v3/crowd.test.tsx). Open: the entry
-      under "What to start" lives in `overlays.tsx`, which another lane owns this round.
+      stop tests, tests/crowd-runner.test.ts real-Chromium fixture run, gui/src/v3/crowd.test.tsx). The "What to start"
+      entry was built, then withdrawn before merge, because webview code could ask and answer alone. It returns once a
+      start from the window needs a native confirmation outside the webview (Tauri dialog plugin), owner choice.
 
 ## Phase 3 — Handover to AC (arrival on AC's roadmaps)
 

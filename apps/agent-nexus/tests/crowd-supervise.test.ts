@@ -793,7 +793,8 @@ test("F3-10: a FIFO swapped in for the records file does not block the superviso
     const back = findRun(r.id, file)!;
     assert.equal(back.state, "ended");
     assert.equal(back.stopReason, "runner-failed");
-    assert.match(back.note ?? "", /not a file/);
+    // Two detectors can see the swap first: the supervisor ("…replaced by something that is not a file") or the record reader ("…not a regular file").
+    assert.match(back.note ?? "", /not a (regular )?file/);
   } finally {
     if (!exited) sup.kill("SIGKILL");
     const pg = findRun(r.id, file)?.pgid;

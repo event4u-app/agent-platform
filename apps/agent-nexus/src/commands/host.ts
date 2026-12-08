@@ -6,6 +6,7 @@
 
 import { sessionAgentConfigEnv } from "../agent-config-root.js";
 import { spawnSync } from "node:child_process";
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as readline from "node:readline";
@@ -34,6 +35,7 @@ import { endRefusal } from "../vendor/agent-core/index.js";
 import { resolveStart, startReach } from "../project-resolve.js";
 import { startTrees, treeReach, type StartTrees } from "../tree-set.js";
 import { ProjectError, readProjects, type Project } from "../projects.js";
+import { PUBLIC_LEG_SETTING, readPublicLeg, removeSessionBrowser, sessionBrowserArgs, STALE_SESSION_BROWSER_MS, sweepSessionBrowsers } from "../agent-seat-session.js";
 
 const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR | --project P [--repo R] | --repo R] [--model M] [--effort E] [--advisor M] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--remote-control] [--title T] [--parent-swarm ID [--parent-label T]] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
 
@@ -145,7 +147,6 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       // R1: Claude Remote Control when asked for this session or on for the account (off by default).
       // A first prompt (a swarm's task) goes last, as the tool's positional prompt.
       const first = typeof flags.prompt === "string" ? promptArgs(flags.prompt) : [];
-      const args = [...remoteControlArgs(providerId, profile, flags["remote-control"] === true, typeof flags.title === "string" ? flags.title : path.basename(asked), readRemote()), ...choice, ...modeArgs, ...first];
       // The account is routed by the folder asked for; the worktree is made last, and taken back when the start fails.
       let made: MadeWorktree | null = null;
       let trees: StartTrees | null = null;
@@ -170,11 +171,37 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
         if (line) console.error(line);
       }
       const cwd = made?.cwd ?? asked;
+      // 3.2 (road-to-a-browser-the-agent-enters-by-its-own-door): the public leg's browser tool, when
+      // `browser.publicLeg` names one (default off). Only Claude takes a per-session MCP file
+      // (`--mcp-config`); Codex and Antigravity get nothing. Never a global host file; the folder
+      // goes at `host end`, and folders of sessions the registry no longer knows go here.
+      // Written last, after the worktree, so nothing before the session registers can leave it behind (a
+      // failed start below takes it back).
+      sweepSessionBrowsers(ROOT, new Set(host.list().map((h) => h.sessionId)), STALE_SESSION_BROWSER_MS);
+      const browserTool = providerId === "claude" ? readPublicLeg(path.join(ROOT, PUBLIC_LEG_SETTING)) : null;
+      const browserSessionId = browserTool ? crypto.randomUUID() : undefined;
+      let browserArgs: string[] = [];
+      if (browserSessionId) {
+        try {
+          browserArgs = sessionBrowserArgs({ provider: providerId, root: ROOT, sessionId: browserSessionId, tool: browserTool, account: profile }).args;
+        } catch (e) {
+          // Refused (or not writable): its folder and any tree made for this start are taken back.
+          removeSessionBrowser(ROOT, browserSessionId);
+          for (const t of trees?.made ?? (made ? [made] : [])) {
+            const back = removeWorktree(t);
+            if (!back.removed) console.error(`Kept the tree ${t.dir} on ${t.branch} (${back.why}).`);
+          }
+          die((e as Error).message);
+        }
+      }
+      const args = [...remoteControlArgs(providerId, profile, flags["remote-control"] === true, typeof flags.title === "string" ? flags.title : path.basename(asked), readRemote()), ...choice, ...modeArgs, ...browserArgs, ...first];
       let s;
       try {
         const reach = trees ? treeReach(reachBefore, trees) : startReach({ project: inProject }, cwd);
-        s = host.start({ provider: providerId, account: profile, configDir: configDir(providerId, profile), cwd, bin, env: { ...sessionAgentConfigEnv(providerId, profile), ...lineageEnv }, ...(args.length ? { args } : {}), ...(reach ? { reach } : {}) }, selfCommand());
+        s = host.start({ provider: providerId, account: profile, configDir: configDir(providerId, profile), cwd, bin, env: { ...sessionAgentConfigEnv(providerId, profile), ...lineageEnv }, ...(args.length ? { args } : {}), ...(reach ? { reach } : {}), ...(browserSessionId ? { sessionId: browserSessionId } : {}) }, selfCommand());
       } catch (e) {
+        // Taken back when the program never ran; a started one keeps it until its end or the next sweep.
+        if (browserSessionId && !(e instanceof ProgramStarted)) removeSessionBrowser(ROOT, browserSessionId);
         // Taken back only when the agent never ran in it and nothing is in it; otherwise it stays, and is named.
         for (const t of trees?.made ?? (made ? [made] : [])) {
           const back = e instanceof ProgramStarted ? { removed: false as const, why: "the agent started in it" } : removeWorktree(t);
@@ -232,6 +259,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       const row = rows.find((r) => r.sessionId === cur.sessionId);
       if (row?.file && !flags.force && turnInFlight(row.file, Date.now(), 15_000)) die(`a turn is running in ${cur.key}; the change applies from the next turn — try again when it ends, or pass --force`);
       // Before its first turn there is nothing to resume: the program starts again under its id.
+      // The session's own browser tool file (3.2) comes back with it: TmuxHost.respawn adds it.
       const args = [...resumeArgs("claude", cur.sessionId, hasClaudeTranscript(cfg, cur.sessionId)), ...(cur.remoteControl ? ["--remote-control", cur.remoteControl] : [])];
       if (typeof flags.model === "string") args.push("--model", flags.model);
       if (typeof flags.effort === "string") args.push("--effort", flags.effort);

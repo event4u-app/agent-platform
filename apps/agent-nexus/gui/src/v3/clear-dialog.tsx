@@ -23,7 +23,9 @@ export interface ClearFacts {
   cache?: SessionCache | null;
 }
 
-export type PlanState = { state: "loading" } | { state: "ready"; plan: ipc.CarryPlan } | { state: "failed"; reason: string };
+export type PlanState = { state: "loading" } | { state: "ready"; plan: ipc.CarryPlan } | { state: "failed"; reason: string }
+  /** The CLI predates `carry` (older-cli.ts), and so its chat bridge predates `clear`: nothing a clear sent to it would do, so none is offered. */
+  | { state: "lacking" };
 
 /** "132k of 1000k tokens", or just the used tokens; null when nothing is known. Pure. */
 export function tokensLine(f: Pick<ClearFacts, "contextTokens" | "windowTokens">): string | null {
@@ -65,9 +67,11 @@ export function ClearDialog({ facts, plan, terminal, busy, error, now = Date.now
           <Button variant="ghost" onClick={onClose}>
             {t("dialogs.cancel")}
           </Button>
-          <Button variant="primary" disabled={busy || (!terminal && plan.state === "loading")} onClick={() => onConfirm(terminal ? "none" : kind)}>
-            {busy ? t("clearctx.dialog.working") : t("clearctx.dialog.confirm")}
-          </Button>
+          {(terminal || plan.state !== "lacking") && (
+            <Button variant="primary" disabled={busy || (!terminal && plan.state === "loading")} onClick={() => onConfirm(terminal ? "none" : kind)}>
+              {busy ? t("clearctx.dialog.working") : t("clearctx.dialog.confirm")}
+            </Button>
+          )}
         </>
       }
     >
@@ -89,6 +93,7 @@ export function ClearDialog({ facts, plan, terminal, busy, error, now = Date.now
           <div data-clear-carried="">
             <Label>{t("clearctx.dialog.carried")}</Label>
             {plan.state === "loading" && <p className="text-ac-muted">{t("clearctx.dialog.planLoading")}</p>}
+            {plan.state === "lacking" && <p>{t("clearctx.dialog.carryLacking")}</p>}
             {plan.state === "failed" && <p className="text-ac-warn-text">{t("clearctx.dialog.planFailed", { reason: plan.reason })}</p>}
             {plan.state === "ready" && (
               <div role="radiogroup" aria-label={t("clearctx.dialog.carried")} className="flex flex-col gap-1.5">
@@ -99,12 +104,14 @@ export function ClearDialog({ facts, plan, terminal, busy, error, now = Date.now
             )}
             {/* AC6: without agent-config every action works; the note is the agent's. */}
             {plan.state === "ready" && !noCarry && kind === "note" && handoff?.available !== true && <p className="mt-1.5 text-ac-muted">{t("clearctx.dialog.agentWrites")}</p>}
-            <div className="mt-2">
-              <CheckBox checked={noCarry} onChange={() => setNoCarry((v) => !v)} label={t("clearctx.dialog.carryNone")}>
-                {t("clearctx.dialog.carryNone")}
-              </CheckBox>
-              {noCarry && <p className="ml-6 mt-0.5 text-[11.5px] text-ac-muted">{t("clearctx.dialog.carryNoneBody")}</p>}
-            </div>
+            {plan.state !== "lacking" && (
+              <div className="mt-2">
+                <CheckBox checked={noCarry} onChange={() => setNoCarry((v) => !v)} label={t("clearctx.dialog.carryNone")}>
+                  {t("clearctx.dialog.carryNone")}
+                </CheckBox>
+                {noCarry && <p className="ml-6 mt-0.5 text-[11.5px] text-ac-muted">{t("clearctx.dialog.carryNoneBody")}</p>}
+              </div>
+            )}
           </div>
         )}
 
@@ -192,7 +199,7 @@ export function ClearDialogHost({ s, onTerminal }: { s: ClearFacts & { key: stri
     setPlan({ state: "loading" });
     ipc.carryPlan(s.key).then(
       (p) => live && setPlan({ state: "ready", plan: p }),
-      (e: unknown) => live && setPlan({ state: "failed", reason: e instanceof Error ? e.message : String(e) }),
+      (e: unknown) => live && setPlan(e instanceof ipc.CliLacksCommand ? { state: "lacking" } : { state: "failed", reason: e instanceof Error ? e.message : String(e) }),
     );
     return () => {
       live = false;

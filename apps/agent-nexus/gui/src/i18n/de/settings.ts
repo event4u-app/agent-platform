@@ -468,4 +468,5 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.claude.rules.none": "Keine",
   "settings.claude.rules.add": "Regel hinzufügen",
   "settings.claude.rules.denyAsk": "Die Datei hat außerdem {deny} Verbots- und {ask} Nachfrage-Regeln. Sie gelten für alle Konten; bearbeite sie in der Datei.",
+  "settings.agents.deliberationLacking": "Diese Agent-Nexus-CLI kann Council, Arena und Panel noch nicht einstellen. Aktualisiere sie, um das zu ändern.",
 };
