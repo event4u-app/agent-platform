@@ -1,0 +1,14 @@
+# own list (common subtitle/outro hallucinations), not measured
+# One phrase per line. Compared case- and punctuation-insensitively; numbers are ignored.
+Thanks for watching
+Thank you for watching
+Thank you so much for watching
+Thanks for watching and see you next time
+Please subscribe
+Please subscribe to my channel
+Subscribe to my channel
+Like and subscribe
+Don't forget to like and subscribe
+Please like and subscribe
+Subtitles by the Amara.org community
+Transcription by CastingWords
