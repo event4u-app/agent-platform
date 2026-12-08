@@ -33,7 +33,7 @@ A tool is named `<area>_<verb>`: lowercase ASCII, one underscore, matching
 `^[a-z][a-z0-9]*_[a-z][a-z0-9]*$`. The area is the thing the tool reads or
 acts on (`session`, `switch`, `limits`); the verb is what it does.
 
-Verbs *(read by the test)*: `get`, `list`, `find`, `read`, `status`, `whoami`, `plan`, `request`, `propose`, `decide`, `act`, `start`, `wait`, `send`, `answer`, `interrupt`, `end`, `stop`.
+Verbs *(read by the test)*: `get`, `list`, `find`, `read`, `status`, `whoami`, `plan`, `request`, `propose`, `add`, `decide`, `act`, `start`, `wait`, `send`, `answer`, `interrupt`, `end`, `stop`.
 
 `status`, `whoami` and `plan` are not verbs in the strict sense. They stay
 because `link_status`, `session_whoami` and `ship_plan` are names other tools
@@ -100,7 +100,7 @@ yet: see Known deviations.
 
 ### Switches and cap (Agent Nexus)
 
-`agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions,catalog,act] [--read-only] [--scope <folder>]`
+`agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions,catalog,act,clips] [--read-only] [--scope <folder>]`
 (steps 7.1, 7.2). The switches are chosen at registration and fixed for the
 server's life:
 
@@ -117,8 +117,10 @@ server's life:
 - **`--groups`** — `link` (the link contract's tools and `ship_plan`; the
   default), `sessions` (the read group, step 7.3), `catalog` (§ Catalog and
   proposals, steps 7.4 and 7.5) and `act` (§ Acting tiers, Phase 8; never a
-  default). `act` is served beside at most one other group, so `tools/list`
-  stays inside its byte budget (§ Budgets); a second server serves the rest.
+  default) and `clips` (`clip_add` only, step 9.1; never a default). `act` is
+  served beside at most one other group and `clips` beside at most two, so
+  `tools/list` stays inside its byte budget (§ Budgets); a second server
+  serves the rest.
 - **`--read-only`** — only tools with `readOnlyHint: true`, and tier 0 at the
   call: a read-only tool above tier 0 (`session_wait`) is refused too.
 - **`--scope <folder>`** — the read group sees only sessions whose folder lies
@@ -287,6 +289,7 @@ counted in for the 12-tool budget (§ Budgets).
 | `session_wait` | 2 | `act` | nexus | acting (8.1): a child's state and result, at most 5 s; text foreign |
 | `session_stop` | 2 | `act` | nexus | acting (8.1, 8.2): ends a child or a hosted session |
 | `nexus_act` | 3 | `act` | nexus | acting catalog (8.4): one verb of a fixed table by exact name; tier 2 for the caller's own session |
+| `clip_add` | 1 | `clips` | nexus | clips (9.1): adds a text clip only when the person turned clips on; text passes the clip guard, a refusal names the reason only; answers `{ id, bytes }`, never the text; never deduplicated, so two identical adds keep two clips; no tool reads clips (O8) |
 | `projects_list` | 0 | `sessions` | nexus | projects 3.5: behind the catalog only (`nexus_read`), not a main tool; members' paths, nothing outside them |
 | `approval_answer` | never | — | — | answering an agent's permission prompt |
 | `account_add` | never | — | — | accounts |
@@ -353,15 +356,16 @@ and the 16 KiB per answer.
 
 | Budget | Limit | Today |
 |---|---|---|
-| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4, catalog 4, act 5; Switch 7 (one group) |
-| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 9,952 (`--groups link,sessions,catalog`), 8,840 (`--groups link,act`); Switch 4,419 bytes |
-| `initialize` instructions | ≤ 1,024 bytes | Nexus 505 (no switches), 809 (`link,sessions,catalog`), 650 (`link,act`); Switch 508 bytes |
+| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4, catalog 4, act 5, clips 1; Switch 7 (one group) |
+| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 9,952 (`--groups link,sessions,catalog`), 8,840 (`--groups link,act`), 8,425 (`--groups link,sessions,clips`); Switch 4,419 bytes |
+| `initialize` instructions | ≤ 1,024 bytes | Nexus 505 (no switches), 809 (`link,sessions,catalog`), 650 (`link,act`), 725 (`link,sessions,clips`); Switch 508 bytes |
 
-The test asks Nexus with no switches and with each of the widest doors `mcp
-serve` accepts (`link,sessions,catalog` and `link,act`; with every group the
-list would be 13,495 bytes, which is why `act` takes at most one neighbour):
-each group counts against the 12 (by the register's Group column) and each
-door's whole `tools/list` against the bytes.
+The test asks Nexus with no switches and with every group set `mcp serve`
+accepts (with every group the list would be over 14,000 bytes, which is why
+`act` takes at most one neighbour and `clips` at most two; `clip_add` alone is
+629 bytes, more than the 288 left beside `link,sessions,catalog`): each group
+counts against the 12 (by the register's Group column) and each door's whole
+`tools/list` against the bytes.
 
 **Standing cost, measured (step 6.4, 2026-12-07).** agent-config's method: the
 whole `tools/list` result as JSON, characters ÷ 4 as tokens, descriptions
@@ -378,6 +382,8 @@ measured against the table above before it ships.
 | Nexus, group `act` | 5 | 1,152 ≈ 288 | 3,554 ≈ 888 | 650 bytes |
 | Nexus, every group but `act` | 16 | 3,331 ≈ 833 | 9,952 ≈ 2,486 | 809 bytes |
 | Nexus, `link,act` | 13 | 3,265 ≈ 816 | 8,840 ≈ 2,208 | 650 bytes |
+| Nexus, group `clips` | 1 | 203 ≈ 51 | 629 ≈ 157 | 595 bytes |
+| Nexus, `link,sessions,clips` | 13 | 3,118 ≈ 780 | 8,425 ≈ 2,104 | 725 bytes |
 | Switch (one group) | 7 | 1,638 ≈ 410 | 4,419 ≈ 1,103 | 508 bytes |
 
 The Switch row is read from its built CLI and held to the byte budget by the

@@ -177,7 +177,7 @@ export async function cmdMcpServe(flags: Record<string, string | boolean> = {}):
   try {
     door = parseDoor(flags);
   } catch (e) {
-    die(`${(e as Error).message}\nusage: agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions,catalog,act] [--read-only] [--scope <folder>]`);
+    die(`${(e as Error).message}\nusage: agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions,catalog,act,clips] [--read-only] [--scope <folder>]`);
   }
   await serveStdio(
     createMcpHandler({

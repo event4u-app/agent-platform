@@ -17,7 +17,7 @@ import { withFileLockSync } from "../locks.js";
 import { ROOT } from "../profiles.js";
 
 export type Tier = 0 | 1 | 2 | 3;
-export const GROUPS = ["link", "sessions", "catalog", "act"] as const;
+export const GROUPS = ["link", "sessions", "catalog", "act", "clips"] as const;
 export type Group = (typeof GROUPS)[number];
 
 export interface Door {
@@ -52,6 +52,7 @@ export function parseDoor(flags: Record<string, string | boolean | undefined>): 
     groups = GROUPS.filter((g) => names.includes(g));
     // tools/list stays inside its per-server byte budget (docs/contracts/mcp.md § Budgets): link,act is the widest door with act.
     if (groups.includes("act") && groups.length > 2) throw new Error("--groups: act is served beside at most one other group, so the tool list stays inside its budget (docs/contracts/mcp.md § Budgets); register a second server for the rest");
+    if (groups.includes("clips") && groups.length > 3) throw new Error("--groups: clips is served beside at most two other groups, so the tool list stays inside its budget (docs/contracts/mcp.md § Budgets); register a second server for the rest");
   }
   let scope: string | null = null;
   if (flags.scope !== undefined) {
