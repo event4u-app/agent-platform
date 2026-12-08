@@ -231,6 +231,8 @@ export async function saveClipMarks(id: number, doc: unknown): Promise<ClipMarks
   // One line: the CLI reads up to the first line break (the pipe cannot be closed from here).
   await child.write(`${JSON.stringify(doc)}\n`);
   await closed;
+  // A CLI without the command answers with its usage text (CliLacksCommand for the commands run through runCli).
+  if (USAGE_TEXT.test(out.trimStart())) return { ok: false, reason: "lacking", message: "" };
   try {
     const body = JSON.parse(out.trim().split("\n").pop() ?? "") as { ok?: boolean; bytes?: number; reason?: string; message?: string };
     if (body.ok === true) return { ok: true, bytes: Number(body.bytes) || 0 };

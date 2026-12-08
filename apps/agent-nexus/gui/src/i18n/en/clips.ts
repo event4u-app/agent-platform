@@ -32,6 +32,7 @@ export const clips = {
   "clips.marks.notImage": "only pictures keep marks.",
   "clips.marks.tooLarge": "there are too many marks to keep.",
   "clips.marks.busy": "the clip store is busy. Draw on and they are saved with the next change.",
+  "clips.marks.lacking": "this Agent Nexus CLI cannot keep marks yet. Update it to keep them.",
   "clips.marks.failed": "The marks were not saved.",
   "clips.editor.leaveQuestion": "Leave without your marks?",
   "clips.editor.discard": "Discard marks",
