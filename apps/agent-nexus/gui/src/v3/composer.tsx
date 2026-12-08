@@ -10,21 +10,22 @@ import { cn } from "../lib/utils.js";
 import { Button } from "../ui/Button.js";
 import { Act } from "./kit.js";
 import type { Attachment, Draft } from "./adapter/useBridge.js";
-import { t } from "../i18n/index.js";
 import { useFileDrop, type Dropped } from "./file-drop.js";
 import { dataUrl, readImagePath } from "./image-editor/image-source.js";
 import { slashAction } from "./clear-context.js";
-import { getLang, t as tr } from "../i18n/index.js";
+import { getLang, t, t as tr, tp, type TKey } from "../i18n/index.js";
 import { registerPicker, takePendingPick, useShotLink } from "./shot-link.js";
 import { Mic, voiceReason } from "../voice/mic.js";
 import { useVoice } from "../voice/use-voice.js";
-import { display } from "../voice/merge.js";
+import { display, insertAtCaret } from "../voice/merge.js";
+import { ConversationToggle, type ConversationControl } from "../voice/conversation-toggle.js";
+import type { SpokenFrom } from "../voice/conversation-store.js";
 import type { AutoSendSettings, VoiceInput } from "../voice/autosend.js";
 
 export type { Draft } from "./adapter/useBridge.js";
 
 export type Mode = "default" | "acceptEdits" | "plan" | "auto";
-export const MODE_LABEL: Record<Mode, string> = { default: "Ask before edits", acceptEdits: "Edit without asking", plan: "Plan only", auto: "Auto mode" };
+export const MODE_LABEL: Record<Mode, TKey> = { default: "sessions.composer.mode.default", acceptEdits: "sessions.composer.mode.acceptEdits", plan: "sessions.composer.mode.plan", auto: "sessions.composer.mode.auto" };
 
 export interface Chip {
   id: string;
@@ -64,7 +65,7 @@ export async function chipOf(f: File): Promise<Chip> {
   for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
   const data = btoa(bin);
   const image = f.type.startsWith("image/");
-  return { id: `${f.name}-${f.size}-${f.lastModified}`, label: f.name || "pasted image", kind: image ? "image" : "file", size: f.size, attachment: image ? { image: { mediaType: f.type, data } } : { file: { name: f.name, data } }, ...(image ? { preview: dataUrl(f.type, data) } : {}) };
+  return { id: `${f.name}-${f.size}-${f.lastModified}`, label: f.name || t("sessions.composer.pastedImage"), kind: image ? "image" : "file", size: f.size, attachment: image ? { image: { mediaType: f.type, data } } : { file: { name: f.name, data } }, ...(image ? { preview: dataUrl(f.type, data) } : {}) };
 }
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i;
@@ -105,7 +106,13 @@ export function Composer({
   onDraftsTaken,
   voiceSettings,
   sessionKey,
+  insertRef,
+  conversation,
 }: {
+  /** Set to the function that puts text at the caret (never sends); it returns false only when no composer is mounted. */
+  insertRef?: MutableRefObject<((text: string, from?: SpokenFrom) => boolean) | null>;
+  /** This session's conversation mode (3.2): the switch, its note, and the key that opens the mic inside it. */
+  conversation?: ConversationControl;
   /** Clips put in from outside the window (`clip paste --into`, clips C7) not yet taken, oldest first: each is appended to what is typed, never sent from here. */
   drafts?: readonly Draft[];
   /** Every draft up to `seq` is now in the text: the queue lets go of them, so a composer mounted later does not put them in again. */
@@ -280,6 +287,21 @@ export function Composer({
     session: sessionKey ?? null,
   });
   useEffect(() => voice.draftChanged(text), [text]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A spoken dictation from conversation mode (D4): it goes in at the caret like any final, and is never sent.
+  useEffect(() => {
+    if (!insertRef) return;
+    insertRef.current = (spoken, from) => {
+      const put = insertAtCaret(draftRef.current.text, draftRef.current.caret, spoken);
+      draftRef.current = put;
+      // Sent later from here, these words are still a spoken turn (seen once they had time on screen).
+      if (from) voice.inserted(from);
+      setText(put.text);
+      setCaret(put.caret);
+      requestAnimationFrame(() => area.current?.setSelectionRange(put.caret, put.caret));
+      return true;
+    };
+    return () => void (insertRef.current = null);
+  });
   const submit = (body = text, auto?: VoiceInput) => {
     const t = body.trim();
     if ((!t && !chips.length) || disabled) return;
@@ -348,7 +370,7 @@ export function Composer({
           {chips.map((c) => (
             <span key={c.id} className={cn("inline-flex h-6 items-center gap-1.5 rounded-md border border-ac-line2 bg-ac-raise px-2 text-[11.5px] text-ac-soft", c.label.startsWith("@") && "font-ac-mono")}>
               {c.kind === "image" && c.preview && onOpenImage ? (
-                <button type="button" aria-label={`Open ${c.label} to look at or mark up`} title="Open to look at or mark up" onClick={() => onOpenImage(openOf(c))} className="-ml-1 inline-flex items-center gap-1.5 hover:text-ac-text">
+                <button type="button" aria-label={t("sessions.composer.openImage", { name: c.label })} title={t("sessions.composer.openImageTitle")} onClick={() => onOpenImage(openOf(c))} className="-ml-1 inline-flex items-center gap-1.5 hover:text-ac-text">
                   <img src={c.preview} alt="" className="size-[18px] rounded object-cover" />
                   {c.label}
                 </button>
@@ -363,7 +385,7 @@ export function Composer({
                 </>
               )}
               {c.size !== null && <span className="text-ac-faint">{kb(c.size)}</span>}
-              <button type="button" aria-label={`Remove ${c.label}`} onClick={() => setChips((x) => x.filter((y) => y.id !== c.id))} className="text-ac-faint hover:text-ac-text">
+              <button type="button" aria-label={t("sessions.composer.remove", { name: c.label })} onClick={() => setChips((x) => x.filter((y) => y.id !== c.id))} className="text-ac-faint hover:text-ac-text">
                 <X className="size-3" />
               </button>
             </span>
@@ -372,7 +394,7 @@ export function Composer({
       )}
       <div ref={box} className={cn("relative rounded-[10px] border bg-ac-bg focus-within:border-ac-brand-line", drag ? "border-ac-brand-line" : "border-ac-line2")}>
         {suggest.length > 0 && (
-          <div role="listbox" aria-label={tok?.kind === "/" ? "Commands" : "Files"} className="absolute bottom-full left-2 mb-1 w-[360px] rounded-xl border border-ac-line2 bg-ac-panel p-1" style={{ boxShadow: "var(--ac-shadow)" }}>
+          <div role="listbox" aria-label={t(tok?.kind === "/" ? "sessions.composer.commands" : "sessions.composer.files")} className="absolute bottom-full left-2 mb-1 w-[360px] rounded-xl border border-ac-line2 bg-ac-panel p-1" style={{ boxShadow: "var(--ac-shadow)" }}>
             {suggest.map((s, i) => (
               <button key={s} type="button" role="option" aria-selected={i === sel} onMouseEnter={() => setSel(i)} onMouseDown={(e) => (e.preventDefault(), pick(s))} className={cn("flex h-7 w-full items-center rounded-md px-2 text-left font-ac-mono text-[12px] text-ac-soft", i === sel ? "bg-ac-raise text-ac-text" : "hover:bg-ac-raise")}>
                 {tok?.kind === "/" ? `/${s}` : s}
@@ -401,7 +423,7 @@ export function Composer({
         )}
         <textarea
           ref={area}
-          aria-label="Message"
+          aria-label={t("sessions.composer.message")}
           data-composer
           value={text}
           disabled={disabled}
@@ -410,37 +432,38 @@ export function Composer({
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={onKey}
           onPaste={onPaste}
-          placeholder={ghost ? `${ghost}  ·  Tab` : running ? "Queue a message — sent when this turn ends · @ files · / commands · drop images" : "Message — @ files · / commands · drop images"}
+          placeholder={ghost ? `${ghost}  ·  Tab` : t(running ? "sessions.composer.placeholderQueued" : "sessions.composer.placeholder")}
           className="block min-h-[54px] w-full resize-none bg-transparent px-3 py-2 text-[13px] text-ac-text outline-none placeholder:text-ac-faint"
         />
         <div className="flex items-center gap-2 px-2 pb-2">
           <input ref={picker} type="file" multiple hidden onChange={(e) => (e.target.files && void add(e.target.files), (e.target.value = ""))} />
           <Button size="sm" variant="ghost" onClick={() => picker.current?.click()}>
-            <Paperclip /> Attach
+            <Paperclip /> {t("sessions.composer.attach")}
           </Button>
           <span className="relative">
             <button type="button" aria-haspopup="menu" aria-expanded={modeOpen} onClick={() => setModeOpen((v) => !v)} className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs text-ac-soft hover:bg-ac-raise">
-              <span className="text-ac-muted">Mode</span> {MODE_LABEL[mode]} <ChevronDown className="size-3 text-ac-faint" />
+              <span className="text-ac-muted">{t("sessions.composer.mode")}</span> {t(MODE_LABEL[mode])} <ChevronDown className="size-3 text-ac-faint" />
             </button>
             {modeOpen && (
               <div role="menu" className="absolute bottom-full left-0 mb-1 w-[200px] rounded-xl border border-ac-line2 bg-ac-panel p-1" style={{ boxShadow: "var(--ac-shadow)" }}>
                 {(Object.keys(MODE_LABEL) as Mode[]).map((m) => (
                   <button key={m} type="button" role="menuitemradio" aria-checked={m === mode} onClick={() => (setModeOpen(false), onMode(m))} className="flex h-8 w-full items-center rounded-md px-2.5 text-left text-[13px] text-ac-soft hover:bg-ac-raise">
-                    {MODE_LABEL[m]}
+                    {t(MODE_LABEL[m])}
                   </button>
                 ))}
               </div>
             )}
           </span>
-          {queued > 0 && <span className="text-[11px] text-ac-muted">{queued} queued</span>}
+          {queued > 0 && <span className="text-[11px] text-ac-muted">{tp("sessions.composer.queued", queued)}</span>}
           <span className="ml-auto flex items-center gap-1.5">
             {voice.unavailable && <span className="text-[11px] text-ac-muted">{voiceReason(voice.unavailable)}</span>}
+            {conversation && <ConversationToggle {...conversation} />}
             <Mic state={voice.state} level={voice.level} seconds={voice.seconds} onPress={voice.press} onRelease={voice.release} onKey={(k) => void voice.key(k)} onDone={voice.done} />
             <Act onClick={onStop} disabled={!running}>
-              <Square /> Stop <span className="font-ac-mono text-[10px] opacity-70">{stopKbd}</span>
+              <Square /> {t("sessions.composer.stop")} <span className="font-ac-mono text-[10px] opacity-70">{stopKbd}</span>
             </Act>
             <Act kind="accent" kbd="↵" onClick={() => submit()} disabled={disabled || (!text.trim() && !chips.length)}>
-              <Send /> {running ? "Queue" : "Send"}
+              <Send /> {t(running ? "sessions.composer.queue" : "sessions.composer.send")}
             </Act>
           </span>
         </div>

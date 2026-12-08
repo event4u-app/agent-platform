@@ -67,6 +67,7 @@ const REASONS: Record<string, TKey> = {
   io: "voice.error.io",
   voice_io: "voice.error.io",
   voice_busy: "voice.error.busy",
+  voice_in_use: "voice.error.in_use",
 };
 export const voiceReason = (why: string): string => t(Object.hasOwn(REASONS, why) ? REASONS[why]! : "voice.startFailed");
 

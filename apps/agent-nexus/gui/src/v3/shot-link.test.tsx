@@ -31,6 +31,7 @@ afterEach(() => {
 function chat(over: Partial<Chat> = {}): Chat {
   return {
     events: [],
+    live: 0,
     status: "ready",
     error: null,
     queued: 0,

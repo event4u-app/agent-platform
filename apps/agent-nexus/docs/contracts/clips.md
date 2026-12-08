@@ -336,16 +336,34 @@ even for a destination that would answer `not-hosted`.
   buffer is made (`nothing was sent: the pane of <key> could not be found`);
 - the clip goes in on stdin into a uniquely named tmux buffer
   (`nexus-clip-<16 hex>`), then the lease is re-checked (and renewed) — a lease
-  handed over or gone stale since the wait sends nothing (`NotHolder`) — and the
-  very next tmux call delivers it. On any failure or refusal along the way the
-  buffer is deleted;
-- a single-line clip (no line feed left after cleaning) is pasted with
+  handed over or gone stale since the wait sends nothing (`NotHolder`); with
+  `emptyInput` (`voice send`) a key pressed since the wait refuses it here too.
+  Every check that is not the screen read runs before it: the pane's screen is
+  read (`capture-pane -p -e -J -t <%id>`) and the very next tmux call delivers
+  it. A screen showing an open menu (a permission or a question) refuses
+  the paste (`nothing was sent: <key> is waiting for an answer …`): pasted
+  characters there can be taken as a choice. On any failure or refusal along the
+  way the buffer is deleted;
+- that delivering call looks for the menu again, on the server, in the same
+  command as the paste:
+  `if-shell -F -t <%id> '#{?#{C/r:<selected option>},#{C/r:<other option>},0}' 'display-message -p nexus-clip-menu ; delete-buffer -b <buffer>' '<paste>'`.
+  `#{C/r:…}` searches the pane's visible lines with a regular expression (tmux
+  3.0 and later): `<selected option>` is a line with the prompt mark before a
+  numbered option (`❯ 1. Yes`), `<other option>` a line holding a numbered option
+  (`  2. No`). Found, the server prints `nexus-clip-menu` and deletes the buffer,
+  and the caller reports the menu sentence above. The search cannot ask for the
+  two lines to be close, as the screen read does, so a draft that starts with
+  `1. ` under a numbered list is refused as a menu. A server older than 3.0 reads
+  the search as no menu; the screen read before it still stands;
+- `<paste>` for a single-line clip (no line feed left after cleaning) is
   `paste-buffer -p -r -d -b <buffer> -t <%id>`: it cannot submit, bracketed or
-  not;
+  not. `-p` brackets it whenever the program asked for bracketed paste, so a
+  program that did gets a paste, not keystrokes; what a menu does with a paste
+  is the program's own;
 - tmux brackets a paste only when the program behind the pane turned bracketed
   paste on; without it every line feed arrives as a typed Enter. So a clip that
-  still has a line feed goes through one command that the tmux server
-  evaluates as a whole:
+  still has a line feed has as `<paste>` a second check that the tmux server
+  evaluates in the same command:
   `if-shell -F -t <%id> '#{bracket_paste_flag}' 'paste-buffer -p -r -d -b <buffer> -t <%id>' 'display-message -p nexus-clip-refused ; delete-buffer -b <buffer>'`.
   `-F` makes the condition a format, never a shell command; it holds when the
   flag is neither empty nor `0`. Bracketed (`-p`), the clip arrives as one
@@ -368,12 +386,15 @@ even for a destination that would answer `not-hosted`.
   before any buffer is made, with `nothing was sent: <key> does not take a
   multi-line paste; copy the clip instead (needs tmux 3.7 or later)`:
   fail-closed, the person copies it instead. Single-line clips are unaffected;
-- **Residual:** the check and the paste run in one command on the server, so no
-  tmux state can change between them. What remains is the terminal's own lag: a
-  program that has written "bracketed paste off" to its terminal while tmux
-  has not read it yet still counts as on, and would get the clip's line feeds
-  inside paste brackets it no longer honours. No terminal multiplexer can close
-  that gap;
+- **Residual:** the checks and the paste run in one command on the server, and
+  tmux reads no pane output while it runs one command, so no tmux state can
+  change between them. What remains is the terminal's own lag, for both
+  checks: a program that has written a menu, or "bracketed paste off", to its
+  terminal while tmux has not read it yet is not seen; and a program reads its
+  input when it likes, so a menu it opens after the paste arrived but before
+  it read the paste gets the pasted characters. No format can see a program's
+  state, and no terminal multiplexer can close that gap; `voice send` narrows
+  it by refusing text that is nothing but a menu choice (voice.md);
 - renewing the lease replaces the lease file only while it still holds what
   was read (written to a temporary file, compared, renamed, re-read): a
   handover that landed after the read is not overwritten, and one that lands

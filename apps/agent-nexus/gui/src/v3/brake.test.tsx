@@ -18,7 +18,7 @@ const brake = { account: "MathiasB", pct: 98, window: "5h", threshold: 98, reset
 
 function chat(): Chat {
   return {
-    events: fx.stream as AsEvent[], status: "ready", error: null, queued: 0, mode: "default",
+    events: fx.stream as AsEvent[], live: 0, status: "ready", error: null, queued: 0, mode: "default",
     session: { key: "claude/MathiasB/s", model: null, commands: [] }, earlier: null, stale: new Set(),
     loadEarlier: vi.fn(async () => {}), allEvents: vi.fn(async () => []), send: vi.fn(), steer: vi.fn(), approve: vi.fn(), deny: vi.fn(),
     answer: vi.fn(), interrupt: vi.fn(), review: vi.fn(), setModel: vi.fn(), setMode: vi.fn(), close: vi.fn(), turnOpen: false,

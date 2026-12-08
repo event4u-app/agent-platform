@@ -199,6 +199,18 @@ bracketed paste (the clips path), and never presses Enter: the owner submits it
 in the terminal, and the turn the agent then sees is the owner's own keystroke.
 An open menu (a permission or a question) or a draft in the input line refuses
 it with `continue`'s sentences, so spoken words never pick a menu option. The
+screen is read inside the paste, after the wait for a quiet terminal, after
+the text is loaded into its buffer and after the check for a key pressed there
+meanwhile, so the next tmux call is the paste: a menu or a draft that appears
+while the text is on its way, or such a key, refuses it too, and the buffer is
+deleted. The paste itself is one server-side command that searches the screen
+for a menu once more (clips.md C7), so a menu drawn after the read is refused as
+well. What no check sees is a menu the agent opens after the paste arrived but
+before it read it; so text that is nothing but a menu choice (a number of up to
+three digits, one letter, yes, no, ja, nein, with spaces and punctuation around
+it, judged on the text as it would be pasted, control characters removed) is
+refused before anything is sent, and a sentence such as "ja, mach weiter"
+goes in. The
 result is `{via:"host", status:"delivered", input:null}` with a reason saying it
 waits for the owner's Enter. Plain `send` is unchanged: it types the text and
 presses Enter. A spoken message to a chat is written only when `bridge/`,
@@ -226,3 +238,43 @@ it was minted for; the confirm removes the entry before the start runs. A token 
 nothing. A replay after a start answers the first start from the headless start
 store. Way out: entries expire and are pruned on every write, and the
 `store-manifest.json` row `voice-start-tokens`.
+
+## Conversation mode in the window
+
+The window's conversation controller (`gui/src/voice/conversation-store.ts`)
+drives the pure reducer `src/voice/conversation.ts` with the open chat's session
+lines and the ear's lines, and carries out what it asks for.
+
+- **One ear, two owners.** The composer's dictation and the conversation share
+  the app's one ear through `gui/src/voice/hub.ts`. Words go to the owner whose
+  `listen` started the current utterance. While one owner's utterance is pending
+  or running, the other owner's `listen` is refused (`voice_in_use`) and its
+  `stop`/`cancel` are not sent. When the last subscriber leaves, the hub stops
+  the ear, so the microphone closes.
+- **Explicit, per chat.** The mode is a switch beside the mic; outside it
+  nothing is said and no mic opens. It turns on only once the quiet-hours window
+  is known; a failed query turns it on silent with a note. Leaving the chat,
+  closing it, the bridge restarting, or the document becoming hidden
+  (`visibilitychange`, `pagehide`) ends it; a closed or restarted chat is
+  forgotten (`session.gone`), so a question from a dead bridge is never read out
+  again. The mic opens only on Talk (the self-opening window of D8 ships off
+  until OQ-V6).
+- **Only live lines.** Only events a ready bridge appends count (`live`);
+  history pages and a reopened chat's replay are never read out.
+- **Questions.** A `question.requested` is read out once with its numbered
+  options; a spoken number, ordinal or wording answers it through the open
+  chat's bridge, bound to its id. A negated answer selects nothing. A question
+  in an assistant's prose is read out but never answered: the chosen option goes
+  into the composer as text. Approvals are never answered by voice.
+- **Confirmations.** A start announcement or an interrupt confirmation is
+  confirmable only after its speech finished: a `voice.said` for its last
+  sentence, with no OS-voice error before it, and not cut by a `hush`. A "yes"
+  before that, or one with a negation or cancel word, confirms nothing. An
+  interrupt confirmation ends with the turn it named; a start result is paired
+  with its request by `rid`. While a start waits for "yes", the window shows its
+  agent, project, folder and account.
+- **Dictation.** Spoken text in the mode goes into the composer at the caret and
+  is never sent; sent later from the composer, it carries `input.mode:"voice"`.
+- **Speaking.** Every spoken text passes `src/voice/speech-filter.ts` on a
+  speaker: quiet hours, no code, no secret hit, no path (a Windows or spaced
+  path takes the rest of its sentence).

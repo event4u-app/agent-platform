@@ -1,0 +1,96 @@
+/**
+ * The per-session conversation-mode switch beside the mic (3.2, D8): on and off
+ * are visible, "Talk" opens the mic by key while the mode is on, and the
+ * controller's latest note for this session is one short line. Presentational.
+ */
+import { MessagesSquare } from "lucide-react";
+import { t, type TKey } from "../i18n/index.js";
+import type { StartDetail } from "./conversation-store.js";
+
+const NOTES: Record<string, TKey> = {
+  "mode.on": "voice.note.mode.on",
+  "mode.off": "voice.note.mode.off",
+  "mode.idle": "voice.note.mode.idle",
+  "mode.locked": "voice.note.mode.locked",
+  "answer.settled": "voice.note.answer.settled",
+  "approval.screen_only": "voice.note.approval.screen_only",
+  "interrupt.cancelled": "voice.note.interrupt.cancelled",
+  "interrupt.no_target": "voice.note.interrupt.no_target",
+  "refused.approval": "voice.note.refused.approval",
+  "refused.mode": "voice.note.refused.mode",
+  "refused.model": "voice.note.refused.model",
+  "refused.account": "voice.note.refused.account",
+  "start.announced": "voice.note.start.announced",
+  "start.question": "voice.note.start.question",
+  "start.started": "voice.note.start.started",
+  "start.failed": "voice.note.start.failed",
+  "start.refused": "voice.note.start.refused",
+  "start.pending": "voice.note.start.pending",
+  "start.cancelled": "voice.note.start.cancelled",
+  "start.no_prompt": "voice.note.start.no_prompt",
+  "voice.not_open": "voice.note.voice.not_open",
+  "voice.not_wired": "voice.note.voice.not_wired",
+  "ear.unavailable": "voice.note.ear.unavailable",
+  "quiet.unknown": "voice.note.quiet.unknown",
+  "voice.busy": "voice.note.voice.busy",
+};
+
+/** A controller note code as one sentence in the window's language; an unknown code reads as a generic line. */
+export function noteText(code: string): string {
+  if (Object.hasOwn(NOTES, code)) return t(NOTES[code]!);
+  return t(code.startsWith("refused.") ? "voice.note.refused" : "voice.note.unknown");
+}
+
+export interface ConversationControl {
+  on: boolean;
+  /** The latest note code for this session, or null. */
+  note: string | null;
+  /** An announced start waiting for "yes": what it would start, shown because a speaker leaves the folder out. */
+  start?: StartDetail | null;
+  onToggle: () => void;
+  onSpeak: () => void;
+}
+
+const START_FIELDS = [
+  ["agent", "voice.start.card.agent"],
+  ["project", "voice.start.card.project"],
+  ["folder", "voice.start.card.folder"],
+  ["account", "voice.start.card.account"],
+] as const satisfies readonly (readonly [keyof StartDetail, TKey])[];
+
+export function ConversationToggle({ on, note, start = null, onToggle, onSpeak }: ConversationControl) {
+  return (
+    <span className="inline-flex items-center gap-1.5" data-conversation={on ? "on" : "off"}>
+      {start && (
+        <span role="group" aria-label={t("voice.start.card.aria")} data-conversation-start="" className="inline-flex max-w-[360px] flex-wrap gap-x-2 rounded-lg border border-ac-line2 bg-ac-raise px-2 py-1 text-[11px] text-ac-soft">
+          {START_FIELDS.map(([k, label]) => (
+            <span key={k} className="truncate" title={start[k]}>
+              <span className="text-ac-faint">{t(label)}</span> {start[k]}
+            </span>
+          ))}
+        </span>
+      )}
+      {note && (
+        <span role="status" aria-live="polite" data-conversation-note="" className="max-w-[260px] truncate text-[11px] text-ac-muted" title={noteText(note)}>
+          {noteText(note)}
+        </span>
+      )}
+      <button
+        type="button"
+        aria-pressed={on}
+        aria-label={t("voice.conversation.aria")}
+        title={t("voice.conversation.title")}
+        onClick={onToggle}
+        className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2 text-xs ${on ? "border-ac-brand-line bg-ac-brand-tint text-ac-brand-text" : "border-ac-line2 bg-ac-raise text-ac-faint"}`}
+      >
+        <MessagesSquare className="size-4" aria-hidden />
+        <span aria-hidden="true">{t(on ? "voice.conversation.on" : "voice.conversation.off")}</span>
+      </button>
+      {on && (
+        <button type="button" title={t("voice.conversation.talk.title")} onClick={onSpeak} className="h-8 rounded-lg border border-ac-line2 px-2 text-xs text-ac-soft">
+          {t("voice.conversation.talk")}
+        </button>
+      )}
+    </span>
+  );
+}

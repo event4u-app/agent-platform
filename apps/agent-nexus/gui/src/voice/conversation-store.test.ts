@@ -1,0 +1,517 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createHub } from "./hub.js";
+import { createConversation, lineOf, pageHidden, type OpenChat } from "./conversation-store.js";
+import type { VoiceEvent, VoiceLang } from "./protocol.js";
+import type { VoiceStartResult } from "../ipc.js";
+
+// Noon, local time: quiet hours are read in local time.
+const NOON = new Date(2026, 0, 5, 12, 0, 0).getTime();
+
+function fakeEar() {
+  const ear = {
+    sink: null as ((e: VoiceEvent) => void) | null,
+    start: vi.fn(async (cb: (e: VoiceEvent) => void) => {
+      ear.sink = cb;
+      cb({ v: 1, t: "voice.state", state: "off" });
+      return { pid: 1, already: false, dropped: 0 };
+    }),
+    command: vi.fn(async (_c: unknown) => {}),
+    line: (e: VoiceEvent) => ear.sink?.(e),
+  };
+  return ear;
+}
+
+function setup(o: { lang?: VoiceLang; quiet?: string | null; quietHours?: () => Promise<string | null>; start?: (x: unknown) => Promise<VoiceStartResult>; lockSignals?: (onLock: () => void) => () => void } = {}) {
+  const ear = fakeEar();
+  const hub = createHub(ear);
+  let now = NOON;
+  const voiceStart = vi.fn(o.start ?? (async () => ({ status: "failed", reason: "unset" }) as VoiceStartResult));
+  const c = createConversation({
+    hub,
+    voiceStart: voiceStart as never,
+    quietHours: o.quietHours ?? (async () => o.quiet ?? null),
+    now: () => now,
+    lang: () => o.lang ?? "en",
+    ...(o.lockSignals ? { lockSignals: o.lockSignals } : {}),
+  });
+  made.push(c);
+  const chat: OpenChat & { answer: ReturnType<typeof vi.fn>; interrupt: ReturnType<typeof vi.fn>; insert: ReturnType<typeof vi.fn> } = {
+    key: "claude/w/s1",
+    name: "Alpha",
+    answer: vi.fn(),
+    interrupt: vi.fn(),
+    insert: vi.fn(() => true),
+  };
+  const detach = c.attach(chat);
+  const sayIds = () => ear.command.mock.calls.map((x) => x[0] as { cmd: string; id?: string }).filter((x) => x.cmd === "say").map((x) => x.id!);
+  const says = () => ear.command.mock.calls.map((x) => x[0] as { cmd: string; text?: string }).filter((x) => x.cmd === "say").map((x) => x.text!);
+  const cmds = (name: string) => ear.command.mock.calls.filter((x) => (x[0] as { cmd: string }).cmd === name);
+  const final = (text: string) => {
+    now += 100;
+    ear.line({ v: 1, t: "voice.final", utt: `u${now}`, text, lang: o.lang ?? "en", engine: "t", start: now, reason: "silence" });
+  };
+  const advance = (ms: number) => (now += ms);
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  return { ear, hub, c, chat, detach, says, sayIds, cmds, final, advance, flush, voiceStart, at: () => now };
+}
+
+const question = { t: "question.requested" as const, id: "q1", questions: [{ question: "Which database?", options: ["Postgres", "SQLite"] }] };
+
+const made: { reset: () => void }[] = [];
+afterEach(() => {
+  for (const c of made.splice(0)) c.reset();
+  vi.useRealTimers();
+});
+
+describe("the conversation controller over the real reducer and grammar", () => {
+  it("3.2: outside conversation mode a question opens no mic and says nothing", async () => {
+    const s = setup();
+    s.c.line("claude/w/s1", question);
+    s.c.line("claude/w/s1", { t: "approval.requested", id: "a1", tool: "Bash" });
+    s.c.line("claude/w/s1", { t: "turn.end", ok: true });
+    s.c.speak("claude/w/s1");
+    await s.flush();
+    expect(s.ear.start).not.toHaveBeenCalled();
+    expect(s.ear.command).not.toHaveBeenCalled();
+  });
+
+  it("a question still open when the mode turns on again is read out once quiet hours are known, outside them", async () => {
+    const s = setup();
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.line("claude/w/s1", question);
+    s.c.setMode("claude/w/s1", "Alpha", false);
+    await s.flush();
+    const before = s.says().filter((x) => x.startsWith("Question in")).length;
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    await s.flush();
+    expect(s.says().filter((x) => x.startsWith("Question in")).length).toBe(before + 1);
+  });
+
+  it("the mode does not speak before quiet hours are known, and a failed query keeps it silent with a note", async () => {
+    let fail!: (e: unknown) => void;
+    const s = setup({ quietHours: () => new Promise<string | null>((_, rej) => (fail = rej)) });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.line("claude/w/s1", question);
+    expect(s.says()).toEqual([]);
+    fail(new Error("x"));
+    await s.flush();
+    await s.flush();
+    expect(s.says()).toEqual([]);
+    expect(s.c.snapshot().note?.code).toBe("quiet.unknown");
+  });
+
+  it("a pending turn-on survives another chat turning off, and a chat forgotten meanwhile never turns on", async () => {
+    let answer!: (w: string | null) => void;
+    const s = setup({ quietHours: () => new Promise<string | null>((r) => (answer = r)) });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    s.c.setMode("claude/w/s2", "Beta", false);
+    answer(null);
+    await s.flush();
+    expect(s.c.isOn("claude/w/s1")).toBe(true);
+    s.c.setMode("claude/w/s3", "Gamma", true);
+    s.c.forget("claude/w/s3");
+    answer(null);
+    await s.flush();
+    expect(s.c.isOn("claude/w/s3")).toBe(false);
+  });
+
+  it("3.3: in conversation mode exactly one announcement with numbered options, none after it was answered on screen", async () => {
+    const s = setup();
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    expect(s.ear.start).toHaveBeenCalledTimes(1);
+    // The ear speaks sentence by sentence: one announcement is one run of say lines, opened by "Question in".
+    const announcements = () => s.says().filter((x) => x.startsWith("Question in"));
+    s.c.line("claude/w/s1", question);
+    const once = s.says().length;
+    s.c.line("claude/w/s1", question);
+    expect(s.says()).toHaveLength(once);
+    expect(announcements()).toHaveLength(1);
+    expect(s.says().join(" ")).toContain("1: Postgres");
+    expect(s.says().join(" ")).toContain("2: SQLite");
+    const q2 = { ...question, id: "q2" };
+    s.c.line("claude/w/s1", { t: "question.resolved", id: "q2", answers: {} });
+    s.c.line("claude/w/s1", q2);
+    expect(s.says()).toHaveLength(once);
+  });
+
+  it("3.4: its own replayed announcement heard back yields no answer", async () => {
+    const s = setup();
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.line("claude/w/s1", question);
+    s.c.speak("claude/w/s1");
+    s.final(s.says().join(" "));
+    expect(s.chat.answer).not.toHaveBeenCalled();
+    expect(s.chat.insert).not.toHaveBeenCalled();
+  });
+
+  for (const spoken of ["die zweite", "zwei", "SQLite"]) {
+    it(`3.5: "${spoken}" answers the same option through the open chat's bridge`, async () => {
+      const s = setup({ lang: "de" });
+      s.c.setMode("claude/w/s1", "Alpha", true);
+      await s.flush();
+      s.c.line("claude/w/s1", question);
+      s.c.speak("claude/w/s1");
+      expect(s.cmds("listen")).toEqual([[{ cmd: "listen", lang: "de" }]]);
+      s.final(spoken);
+      expect(s.chat.answer).toHaveBeenCalledTimes(1);
+      expect(s.chat.answer).toHaveBeenCalledWith("q1", { "Which database?": "SQLite" });
+    });
+  }
+
+  it("3.5: an answer to a question settled on screen meanwhile is refused", async () => {
+    const s = setup({ lang: "de" });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.line("claude/w/s1", question);
+    s.c.speak("claude/w/s1");
+    s.c.line("claude/w/s1", { t: "question.resolved", id: "q1", answers: { "Which database?": "Postgres" } });
+    s.final("zwei");
+    expect(s.chat.answer).not.toHaveBeenCalled();
+    expect(s.c.snapshot().note).toEqual({ session: "claude/w/s1", code: "answer.settled" });
+  });
+
+  it('3.6: "stopp" only hushes; "brich ab" asks, and only "ja" interrupts, once', async () => {
+    const s = setup({ lang: "de" });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.line("claude/w/s1", question);
+    s.c.speak("claude/w/s1");
+    s.final("stopp");
+    expect(s.cmds("hush")).toHaveLength(1);
+    expect(s.chat.interrupt).not.toHaveBeenCalled();
+    s.c.speak("claude/w/s1");
+    const before = s.says().length;
+    s.final("brich ab");
+    expect(s.says().length).toBeGreaterThan(before);
+    expect(s.says().slice(before).join(" ")).toContain("Alpha");
+    expect(s.chat.interrupt).not.toHaveBeenCalled();
+    // The ear reports the confirmation question as spoken; only then does a yes count.
+    for (const id of s.sayIds().slice(before)) s.ear.line({ v: 1, t: "voice.said", id });
+    s.advance(1000);
+    s.c.speak("claude/w/s1");
+    s.final("ja");
+    expect(s.chat.interrupt).toHaveBeenCalledTimes(1);
+  });
+
+  it("3.9: a failed turn is announced as failed, a good one as done", async () => {
+    const s = setup();
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.line("claude/w/s1", { t: "turn.end", ok: false });
+    s.c.line("claude/w/s1", { t: "turn.end", ok: true });
+    expect(s.says()).toEqual(["Alpha failed.", "Alpha is done."]);
+  });
+
+  it("3.1: in quiet hours nothing is said", async () => {
+    const s = setup({ quiet: "11:00-13:00" });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.line("claude/w/s1", question);
+    s.c.line("claude/w/s1", { t: "turn.end", ok: false });
+    expect(s.says()).toEqual([]);
+  });
+
+  it("3.1: nothing is said before the quiet-hours window is known; once known (none), speech follows", async () => {
+    let answer: (w: string | null) => void = () => {};
+    const s = setup({ quietHours: () => new Promise((r) => (answer = r)) });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    s.c.line("claude/w/s1", { t: "turn.end", ok: true });
+    s.c.line("claude/w/s1", question);
+    expect(s.says()).toEqual([]);
+    answer(null);
+    await s.flush();
+    s.c.line("claude/w/s1", { t: "turn.end", ok: false });
+    expect(s.says()).toEqual(["Alpha failed."]);
+  });
+
+  it("3.1: a quiet-hours query that fails means silent, with a visible note, never unrestricted", async () => {
+    const s = setup({ quietHours: () => Promise.reject(new Error("settings unreadable")) });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    expect(s.c.snapshot().note).toEqual({ session: "claude/w/s1", code: "quiet.unknown" });
+    s.c.line("claude/w/s1", question);
+    s.c.line("claude/w/s1", { t: "turn.end", ok: false });
+    expect(s.says()).toEqual([]);
+  });
+
+  it("3.1: a code block in a question is never in a spoken text on a speaker", async () => {
+    const s = setup();
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.line("claude/w/s1", { t: "question.requested", id: "q9", questions: [{ question: "Run this?\n```sh\nrm -rf build\n```", options: ["Yes", "No"] }] });
+    expect(s.says().length).toBeGreaterThan(0);
+    for (const text of s.says()) expect(text).not.toContain("rm -rf");
+  });
+
+  it("dictation goes to the open chat's composer, insert only; nothing is answered or interrupted", async () => {
+    const s = setup();
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.speak("claude/w/s1");
+    s.final("please also update the readme");
+    // Where the words came from goes with them, so a send from the composer is labelled as voice.
+    expect(s.chat.insert).toHaveBeenCalledWith("please also update the readme", { start: s.at(), engine: "t" });
+    expect(s.chat.answer).not.toHaveBeenCalled();
+    expect(s.chat.interrupt).not.toHaveBeenCalled();
+  });
+
+  it("an approval is never answered by voice", async () => {
+    const s = setup();
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.line("claude/w/s1", { t: "approval.requested", id: "a1", tool: "Bash" });
+    s.c.speak("claude/w/s1");
+    s.final("allow");
+    expect(s.chat.answer).not.toHaveBeenCalled();
+    expect(s.chat.insert).not.toHaveBeenCalled();
+    expect(s.c.snapshot().note?.code).toMatch(/^(approval\.screen_only|refused\.approval)$/);
+  });
+
+  it("an answer for a chat that is not the open one only leaves a note", async () => {
+    const s = setup({ lang: "de" });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.line("claude/w/s1", question);
+    s.c.speak("claude/w/s1");
+    s.detach();
+    s.final("zwei");
+    expect(s.chat.answer).not.toHaveBeenCalled();
+    expect(s.c.snapshot().note?.code).toBe("voice.not_open");
+  });
+
+  it("way out: turning the mode off stops the ticks and the subscription", async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    const ticks = vi.spyOn(s.c, "dispatch");
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await vi.advanceTimersByTimeAsync(1000);
+    const during = ticks.mock.calls.filter((x) => (x[0] as { t: string }).t === "tick").length;
+    expect(during).toBeGreaterThanOrEqual(3);
+    s.c.setMode("claude/w/s1", "Alpha", false);
+    ticks.mockClear();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ticks.mock.calls.filter((x) => (x[0] as { t: string }).t === "tick")).toEqual([]);
+    expect(s.c.isOn("claude/w/s1")).toBe(false);
+  });
+
+  it("2.7: a start by voice is announced, starts only on yes with the token after the announcement was heard, and the receipt is the success text", async () => {
+    const results: VoiceStartResult[] = [
+      { status: "announced", token: "tok-1", project: { id: "p1", name: "web" }, folder: "/w/web", agent: "claude", account: "work" },
+      { status: "started", key: "claude/work/new1", project: { id: "p1", name: "web" } },
+    ];
+    const s = setup({ start: async () => results.shift()! });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.speak("claude/w/s1");
+    s.final("start a session in web: fix the tests");
+    await s.flush();
+    expect(s.voiceStart).toHaveBeenCalledTimes(1);
+    expect(s.voiceStart.mock.calls[0]![0]).toMatchObject({ project: "web", prompt: "fix the tests" });
+    // The window shows what would start, so "yes" is never given to something unseen (the folder is not spoken on a speaker).
+    expect(s.c.snapshot().note).toEqual({
+      session: "claude/w/s1",
+      code: "start.announced",
+      start: { agent: "claude", project: "web", folder: "/w/web", account: "work" },
+    });
+    const announced = s.sayIds();
+    expect(announced.length).toBeGreaterThan(0);
+    // The ear reports the announcement as spoken; only then is it confirmable.
+    for (const id of announced) s.ear.line({ v: 1, t: "voice.said", id });
+    s.advance(1000);
+    s.c.speak("claude/w/s1");
+    s.final("yes");
+    await s.flush();
+    expect(s.voiceStart).toHaveBeenCalledTimes(2);
+    expect(s.voiceStart.mock.calls[1]![0]).toMatchObject({ confirm: "tok-1" });
+    expect(s.says().at(-1)).toBe("Started web.");
+    expect(s.c.snapshot().note?.code).toBe("start.started");
+    expect(s.c.snapshot().note?.start).toBeUndefined();
+  });
+
+  it("a voice.error from the ear reaches the reducer, not only finals and saids", async () => {
+    const s = setup();
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    const seen = vi.spyOn(s.c, "dispatch");
+    s.ear.line({ v: 1, t: "voice.error", code: "io", message: "speaker gone" });
+    expect(seen).toHaveBeenCalledWith({ t: "ear", at: s.at(), ev: { v: 1, t: "voice.error", code: "io", message: "speaker gone" } });
+  });
+
+  it("a listen the hub refuses because dictation is recording leaves a visible note instead of nothing", async () => {
+    const s = setup();
+    s.ear.command.mockImplementation(async (c: unknown) => {
+      if ((c as { cmd: string }).cmd === "listen") throw new Error("voice_in_use");
+    });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.speak("claude/w/s1");
+    await s.flush();
+    expect(s.c.snapshot().note).toEqual({ session: "claude/w/s1", code: "voice.busy" });
+  });
+
+  it("2.7: a start that fails is spoken as a failure", async () => {
+    const s = setup({ start: async () => Promise.reject(new Error("cli gone")) });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.speak("claude/w/s1");
+    s.final("start a session in web: fix the tests");
+    await s.flush();
+    await s.flush();
+    expect(s.c.snapshot().note?.code).toMatch(/^start\.(failed|refused)$/);
+  });
+});
+
+describe("overlapping starts", () => {
+  it("A then B: A's late announcement never becomes confirmable for B; each result carries its own effect's rid", async () => {
+    const waiting: ((r: VoiceStartResult) => void)[] = [];
+    const s = setup({ start: () => new Promise<VoiceStartResult>((r) => waiting.push(r)) });
+    const seen = vi.spyOn(s.c, "dispatch");
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.speak("claude/w/s1");
+    s.final("start a session in web: fix the tests");
+    s.c.speak("claude/w/s1");
+    s.final("start a session in api: run the linter");
+    expect(waiting).toHaveLength(2);
+    // A answers after B was asked: it is shown, but never confirmable for B.
+    waiting[0]!({ status: "announced", token: "tok-A", project: { id: "p1", name: "web" }, folder: "/w/web", agent: "claude", account: "work" });
+    await s.flush();
+    for (const id of s.sayIds()) s.ear.line({ v: 1, t: "voice.said", id });
+    expect(s.c.snapshot().state.sessions["claude/w/s1"]?.pendingStart ?? null).toBeNull();
+    // B's own answer is.
+    waiting[1]!({ status: "announced", token: "tok-B", project: { id: "p2", name: "api" }, folder: "/w/api", agent: "claude", account: "work" });
+    await s.flush();
+    for (const id of s.sayIds()) s.ear.line({ v: 1, t: "voice.said", id });
+    expect(s.c.snapshot().state.sessions["claude/w/s1"]?.pendingStart?.token).toBe("tok-B");
+    s.advance(1000);
+    s.c.speak("claude/w/s1");
+    s.final("yes");
+    await s.flush();
+    const confirms = s.voiceStart.mock.calls.map((x) => (x[0] as { confirm?: string }).confirm).filter(Boolean);
+    expect(confirms).toEqual(["tok-B"]);
+    const rids = (seen.mock.calls.map((x) => x[0]).filter((e) => e.t === "start.result") as { rid: string }[]).map((e) => e.rid);
+    expect(rids.slice(0, 2)).toHaveLength(2);
+    expect(rids[0]).not.toBe(rids[1]);
+  });
+});
+
+describe("a locked or hidden window ends conversation mode", () => {
+  const announced: VoiceStartResult = { status: "announced", token: "tok-1", project: { id: "p1", name: "web" }, folder: "/w/web", agent: "claude", account: "work" };
+  const hide = (hidden: boolean) => Object.defineProperty(document, "visibilityState", { value: hidden ? "hidden" : "visible", configurable: true });
+  afterEach(() => hide(false));
+
+  it("a hidden document drops a start waiting for yes, and a later yes starts nothing", async () => {
+    const s = setup({ start: async () => announced, lockSignals: pageHidden(document, window) });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.speak("claude/w/s1");
+    s.final("start a session in web: fix the tests");
+    await s.flush();
+    await s.flush();
+    for (const id of s.sayIds()) s.ear.line({ v: 1, t: "voice.said", id });
+    expect(s.c.snapshot().state.sessions["claude/w/s1"]?.pendingStart?.heard).toBe(true);
+    hide(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(s.c.isOn("claude/w/s1")).toBe(false);
+    expect(s.c.snapshot().state.sessions["claude/w/s1"]?.pendingStart ?? null).toBeNull();
+    hide(false);
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.speak("claude/w/s1");
+    s.final("yes");
+    await s.flush();
+    expect(s.voiceStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("a visible document and a page that stays keep the mode; pagehide ends it", async () => {
+    const s = setup({ lockSignals: pageHidden(document, window) });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(s.c.isOn("claude/w/s1")).toBe(true);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(s.c.isOn("claude/w/s1")).toBe(false);
+  });
+
+  it("way out: the lock watch exists only while a session is in conversation mode, once", async () => {
+    const offs: number[] = [];
+    let ons = 0;
+    const s = setup({ lockSignals: () => (ons++, () => void offs.push(ons)) });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    s.c.setMode("claude/w/s2", "Beta", true);
+    await s.flush();
+    expect(ons).toBe(1);
+    s.c.setMode("claude/w/s1", "Alpha", false);
+    expect(offs).toEqual([]);
+    s.c.setMode("claude/w/s2", "Beta", false);
+    expect(offs).toEqual([1]);
+  });
+});
+
+describe("Talk with an ear that died", () => {
+  it("starts the ear again and listens, after the ear exited and the next command found it not running", async () => {
+    const s = setup();
+    let dead = false;
+    s.ear.start.mockImplementation(async (cb: (e: VoiceEvent) => void) => {
+      dead = false;
+      s.ear.sink = cb;
+      return { pid: 2, already: false, dropped: 0 };
+    });
+    s.ear.command.mockImplementation(async () => {
+      if (dead) throw new Error("voice_not_running");
+    });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    expect(s.ear.start).toHaveBeenCalledTimes(1);
+    // The ear exits without a line the hub would read as fatal.
+    dead = true;
+    s.c.speak("claude/w/s1");
+    await s.flush();
+    await s.flush();
+    expect(s.ear.start).toHaveBeenCalledTimes(2);
+    const listens = s.cmds("listen");
+    expect(listens.length).toBeGreaterThanOrEqual(1);
+    expect(s.c.snapshot().note?.code).not.toBe("ear.unavailable");
+    expect(s.hub.listenOwner()).toBe("conversation");
+    s.final("please also update the readme");
+    expect(s.chat.insert).toHaveBeenCalledWith("please also update the readme", expect.anything());
+  });
+
+  it("starts the ear first when a fatal ear error dropped it", async () => {
+    const s = setup();
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.ear.line({ v: 1, t: "voice.error", code: "io", message: "ear gone" });
+    s.c.speak("claude/w/s1");
+    await s.flush();
+    expect(s.ear.start).toHaveBeenCalledTimes(2);
+  });
+
+  it("an ear that cannot start again says so", async () => {
+    const s = setup();
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.ear.start.mockImplementation(async () => Promise.reject(new Error("voice_unavailable")));
+    s.ear.command.mockImplementation(async () => Promise.reject(new Error("voice_not_running")));
+    s.c.speak("claude/w/s1");
+    await s.flush();
+    await s.flush();
+    expect(s.c.snapshot().note).toEqual({ session: "claude/w/s1", code: "ear.unavailable" });
+  });
+});
+
+describe("lineOf", () => {
+  it("maps the session events the reducer reads and nothing else", () => {
+    expect(lineOf({ t: "turn.end", ok: false, durationMs: 3, costUsd: null })).toEqual({ t: "turn.end", ok: false, durationMs: 3, costUsd: null });
+    expect(lineOf({ t: "approval.requested", id: "a", tool: "Bash", summary: "ls", input: {} })).toEqual({ t: "approval.requested", id: "a", tool: "Bash", summary: "ls" });
+    expect(lineOf({ t: "approval.resolved", id: "a", decision: "allow" })).toEqual({ t: "approval.resolved", id: "a" });
+    expect(lineOf({ t: "error", message: "x" })).toEqual({ t: "error", message: "x" });
+    expect(lineOf({ t: "turn", id: "t1", at: null })).toEqual({ t: "turn", id: "t1" });
+    expect(lineOf({ t: "thinking", id: "x" })).toBeNull();
+  });
+});

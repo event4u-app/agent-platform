@@ -26,6 +26,22 @@ export const DRAFT_WAIT_MS = 60_000;
 
 /** What the server prints when it refused a multi-line paste; the paste branch prints nothing. */
 const REFUSED = "nexus-clip-refused";
+/** What the server prints when its own screen search found a menu; the paste branch prints nothing. */
+const MENU_OPEN = "nexus-clip-menu";
+
+/**
+ * The menu `promptDraft` sees, as a search the tmux SERVER runs over the pane's visible lines (`#{C/r:…}`,
+ * POSIX extended regex, tmux 3.0 and later): a line with the prompt mark before a numbered option
+ * (`❯ 1. Yes`) and a line holding a numbered option of its own (`  2. No`). Unlike `promptDraft` it cannot
+ * ask for the two to be near each other, so a draft that starts with `1. ` under a numbered list counts
+ * as a menu: a refusal too many, never a paste too many. No `,` `}` `#` or `'`: the format and the
+ * command string would split there.
+ */
+const SELECTED_OPTION = "^([[:space:]]|│|┃|\\|)*(>|›|❯)[[:space:]]+[0-9]+\\.[[:space:]]";
+const OTHER_OPTION = "^([[:space:]]|│|┃|\\|)*[0-9]+\\.[[:space:]]";
+/** True (a line number) while the pane shows a menu; 0 otherwise. A server without the search reads it as no menu. */
+const MENU_ON_SCREEN = `#{?#{C/r:${SELECTED_OPTION}},#{C/r:${OTHER_OPTION}},0}`;
+const MENU_SENTENCE = (key: string) => `nothing was sent: ${key} is waiting for an answer (a permission or a question); answer it in its window first`;
 
 /**
  * Whether the tmux SERVER has `#{bracket_paste_flag}` (3.7 and later). An older server does
@@ -241,7 +257,7 @@ export class InputLeases {
     if (opts.enter) {
       // -e keeps the styling, which tells a dimmed placeholder from typed text.
       const input = promptDraft(tmux(["capture-pane", "-p", "-e", "-J", "-t", window]));
-      if (input.menu) throw new TypeFailed(`nothing was sent: ${key} is waiting for an answer (a permission or a question); answer it in its window first`);
+      if (input.menu) throw new TypeFailed(MENU_SENTENCE(key));
       if (!input.found) throw new TypeFailed(`nothing was sent: ${key} shows no input line to type into right now; type it in its window`);
       if (input.draft) throw new TypeFailed(`nothing was sent: your draft is in the way in ${key} ("${input.draft.length > 40 ? `${input.draft.slice(0, 39)}…` : input.draft}"); send or clear it there first`);
     }
@@ -261,11 +277,14 @@ export class InputLeases {
    * Put a clip into a hosted session's input line (clips contract C7): only as the lease
    * holder, after the same G3 wait as `type`, with control characters and final line feeds
    * stripped, as one bracketed paste. Enter is never sent: the person submits.
+   * An open menu refuses it: pasted characters there can be taken as a choice. It is looked for
+   * twice: in the screen read, and by the server in the same command as the paste. With
+   * `emptyInput`, a missing input line, a draft, and a key pressed after the floor was taken refuse it too.
    */
-  paste(host: TmuxHost, key: string, holder: Holder, text: string): void {
+  paste(host: TmuxHost, key: string, holder: Holder, text: string, opts: { emptyInput?: boolean } = {}): void {
     const clean = pasteText(text);
     if (!clean) throw new TypeFailed(`nothing to paste into ${key}`);
-    const { window, tmux } = this.takeFloor(host, key, holder);
+    const { window, tmux, lastKey, seen } = this.takeFloor(host, key, holder);
     // A window's active pane can change between calls: every later call aims at this one pane.
     const [pane = "", serverVersion = ""] = tmux(["display-message", "-p", "-t", window, "#{pane_id} #{version}"]).trim().split(/\s+/);
     if (!/^%\d+$/.test(pane)) throw new TypeFailed(`nothing was sent: the pane of ${key} could not be found; copy the clip instead`);
@@ -276,24 +295,31 @@ export class InputLeases {
     // On stdin, never in argv: tmux would read `;` and key names in an argument.
     tmux(["load-buffer", "-b", buffer, "-"], clean);
     try {
+      // Every check that is not the screen read runs before it, so the read and the paste are consecutive tmux calls.
       this.stillHolder(key, holder);
-      if (!clean.includes("\n")) {
-        // One line with its final line feeds stripped cannot submit, bracketed or not.
-        tmux(["paste-buffer", "-p", "-r", "-d", "-b", buffer, "-t", pane]);
-        return;
+      if (opts.emptyInput && lastKey() > seen) throw new TypeFailed(`nothing was sent: someone typed in it while it was being sent (${key}); it is left for you`);
+      // Read last, after the G3 wait and the load: a menu can open during either.
+      const input = promptDraft(tmux(["capture-pane", "-p", "-e", "-J", "-t", pane]));
+      if (input.menu) throw new TypeFailed(MENU_SENTENCE(key));
+      if (opts.emptyInput) {
+        if (!input.found) throw new TypeFailed(`nothing was sent: ${key} shows no input line to type into right now; type it in its window`);
+        if (input.draft) throw new TypeFailed(`nothing was sent: your draft is in the way in ${key} ("${input.draft.length > 40 ? `${input.draft.slice(0, 39)}…` : input.draft}"); send or clear it there first`);
       }
-      // tmux brackets a paste only when the program asked for it; without that, each line feed is a submitted line.
-      // Flag check and paste are one command, evaluated by the server: the program cannot switch the mode in between.
-      // -F reads the condition as a format (no shell); empty or 0 counts as off.
       // -p bracketed (one paste, however many lines), -r keeps \n (tmux would turn it into \r), -d deletes the buffer.
+      const paste = `paste-buffer -p -r -d -b ${buffer} -t ${pane}`;
+      // One line with its final line feeds stripped cannot submit, bracketed or not. Several lines need the program's
+      // bracketed paste, or each line feed is a submitted line; -F reads the flag as a format (no shell), empty or 0 is off.
+      const pasteChecked = clean.includes("\n") ? `if-shell -F -t ${pane} '#{bracket_paste_flag}' '${paste}' 'display-message -p ${REFUSED} ; delete-buffer -b ${buffer}'` : paste;
+      // The server searches the screen again in the same command as the paste: tmux reads no pane output between the
+      // two, so a menu it has drawn after the read above is seen here. What it has not drawn yet is not (clips.md C7).
       const out = tmux([
-        "if-shell", "-F", "-t", pane, "#{bracket_paste_flag}",
-        `paste-buffer -p -r -d -b ${buffer} -t ${pane}`,
-        `display-message -p ${REFUSED} ; delete-buffer -b ${buffer}`,
+        "if-shell", "-F", "-t", pane, MENU_ON_SCREEN,
+        `display-message -p ${MENU_OPEN} ; delete-buffer -b ${buffer}`,
+        pasteChecked,
       ]);
-      if (out.split("\n").some((l) => l.trim() === REFUSED)) {
-        throw new TypeFailed(`nothing was sent: ${key} does not take a multi-line paste; copy the clip instead`);
-      }
+      const printed = out.split("\n").map((l) => l.trim());
+      if (printed.includes(MENU_OPEN)) throw new TypeFailed(MENU_SENTENCE(key));
+      if (printed.includes(REFUSED)) throw new TypeFailed(`nothing was sent: ${key} does not take a multi-line paste; copy the clip instead`);
     } catch (err) {
       host.run(["delete-buffer", "-b", buffer]);
       throw err;

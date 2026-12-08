@@ -26,9 +26,19 @@ const FENCE = /```[\s\S]*?(?:```|$)/g;
 const PEM = /-----BEGIN [A-Z0-9 ]+-----[\s\S]*?(?:-----END [A-Z0-9 ]+-----|$)/g;
 const INLINE_CODE = /`([^`\n]+)`/g;
 const URL_RE = /\bhttps?:\/\/\S+|\bwww\.\S+/gi;
+// A path is dropped whole: a quoted one up to its closing quote. An unquoted one can end in a name with a
+// space (`C:\Projects\Acquisition Plan`), and no rule tells its last word from the next word of the sentence,
+// so it takes the rest of its sentence: up to `.` `;` or `)` followed by a space or the line end, or the line end.
+// That is every Windows drive or UNC path, and a POSIX path that already crossed a space in a folder name;
+// one without a space stops at its last component, so prose such as "/tmp is full" stays. Over-redaction is
+// the safe direction on a speaker.
+const POSIX_SEG = String.raw`[\p{L}\p{N}_.@-]`;
+const TO_SENTENCE_END = String.raw`[^\n]*?(?=[.;)](?:[ \t]|$)|$)`;
 const PATH_RES = [
-  /(?<![\w/.])[A-Za-z]:\\[^\s]+/g,
-  /(?<![\w/.])~?\/[\w.@-]+(?:\/[\w.@-]+)+\/?/g,
+  /(["'])(?:~?\/|\.{1,2}\/|[A-Za-z]:\\|\\\\)[^\n]*?\1/g,
+  new RegExp(String.raw`(?<![\w/.\\])(?:[A-Za-z]:\\|\\\\[^\s\\"'<>|]+\\)${TO_SENTENCE_END}`, "gm"),
+  new RegExp(String.raw`(?<![\p{L}\p{N}_/.])~?\/(?:${POSIX_SEG}+\/)*${POSIX_SEG}+(?: ${POSIX_SEG}+)+\/${TO_SENTENCE_END}`, "gmu"),
+  new RegExp(String.raw`(?<![\p{L}\p{N}_/.])~?\/(?:${POSIX_SEG}+\/)+${POSIX_SEG}+\/?`, "gu"),
   /(?<![\w/.])\.{1,2}\/[\w./@-]+/g,
   /(?<![\w/.])[\w.@-]+(?:\/[\w.@-]+)+\.\w{1,8}\b/g,
 ];

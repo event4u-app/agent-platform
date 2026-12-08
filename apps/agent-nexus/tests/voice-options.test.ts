@@ -51,3 +51,27 @@ test("an answer to a settled question returns refused", () => {
   assert.equal(answerFor("q3", ["q1", "q2"]).kind, "refused");
   assert.equal(answerFor("q1", new Set<string>()).kind, "refused");
 });
+
+test("a negated answer never selects the option it negates, in en and de", () => {
+  const deploy = ["Deploy", "Keep current"];
+  for (const said of ["don't deploy", "do not deploy", "not deploy", "no deploy", "never deploy", "dont deploy", "deploy not", "no, deploy"]) {
+    assert.equal(selectOption(said, "en", deploy), null, said);
+  }
+  const deDeploy = ["Deployen", "Aktuell lassen"];
+  for (const said of ["nicht deployen", "kein deployen", "keine deployen", "nein deployen", "nie deployen", "niemals deployen"]) {
+    assert.equal(selectOption(said, "de", deDeploy), null, said);
+  }
+  for (const said of ["nicht die zweite", "die zweite nicht", "keine zwei", "nicht 2"]) assert.equal(selectOption(said, "de", de), null, said);
+  for (const said of ["not the second", "not two", "don't take the second", "never 2", "the second, no"]) assert.equal(selectOption(said, "en", en), null, said);
+  // The un-negated answers still select.
+  assert.equal(selectOption("deploy", "en", deploy), 0);
+  assert.equal(selectOption("keep current", "en", deploy), 1);
+});
+
+test("a negation that is part of the option's own words still selects it", () => {
+  const opts = ["Deploy", "Don't deploy"];
+  assert.equal(selectOption("don't deploy", "en", opts), 1);
+  assert.equal(selectOption("nicht deployen", "de", ["Deployen", "Nicht deployen"]), 1);
+  assert.equal(selectOption("no", "en", ["Yes", "No"]), 1);
+  assert.equal(selectOption("nein", "de", ["Ja", "Nein"]), 1);
+});
