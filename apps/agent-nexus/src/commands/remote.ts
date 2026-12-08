@@ -3,6 +3,7 @@
  * `remote rc on|off <account>` — R1: new hosted Claude sessions of that account
  *   start with Claude Remote Control.
  * `remote ssh on|off` — R2: let `remote rpc` answer.
+ * `remote clips on|off` — let `clip send` dial and `clip receive` take a clip.
  * `remote rpc` — JSON lines on stdin/stdout for `ssh <host> agent-nexus remote rpc`.
  * `needs allow|deny <session> <approval>` — answer an open approval of a chat
  *   the app runs, through that chat's bridge (one decision, spec §13.5).
@@ -13,7 +14,7 @@ import * as readline from "node:readline";
 import { readPending } from "../bridge/pending.js";
 import { submitAnswer, takeBack, waitAck } from "../bridge/inbox.js";
 import { die, ROOT } from "../profiles.js";
-import { readRemote, rpc, setRemoteControl, setSsh, type RpcDeps } from "../remote.js";
+import { readRemote, rpc, setClips, setRemoteControl, setSsh, type RpcDeps } from "../remote.js";
 import { gatherCandidates } from "./needs.js";
 import { attentionFile, buildQueue, readAttention } from "../attention.js";
 
@@ -44,6 +45,7 @@ export async function cmdRemote(sub: string | undefined, a: string | undefined, 
         console.log(`R1 Claude Remote Control: ${s.remoteControlAccounts.length ? `on for ${s.remoteControlAccounts.join(", ")}` : "off"} — Anthropic's channel decides devices and revocation`);
         console.log(`R2 SSH (agent-nexus remote rpc): ${s.ssh ? "on" : "off"} — an SSH login is the owner`);
         console.log("R3 end-to-end relay: not available");
+        console.log(`Clips over SSH (clip send/receive): ${s.clips ? "on" : "off"} — your own ssh, nothing listens`);
         return;
       }
       case "rc":
@@ -54,6 +56,10 @@ export async function cmdRemote(sub: string | undefined, a: string | undefined, 
         if (a !== "on" && a !== "off") die("usage: agent-nexus remote ssh on|off");
         setSsh(a === "on");
         return void console.log(`remote rpc over SSH ${a}`);
+      case "clips":
+        if (a !== "on" && a !== "off") die("usage: agent-nexus remote clips on|off");
+        setClips(a === "on");
+        return void console.log(`clip send and clip receive over SSH ${a}`);
       case "rpc": {
         const rl = readline.createInterface({ input: process.stdin });
         for await (const line of rl) {
@@ -64,7 +70,7 @@ export async function cmdRemote(sub: string | undefined, a: string | undefined, 
         return;
       }
       default:
-        die("usage: agent-nexus remote [status] [--json] | remote rc on|off <account> | remote ssh on|off | remote rpc");
+        die("usage: agent-nexus remote [status] [--json] | remote rc on|off <account> | remote ssh on|off | remote clips on|off | remote rpc");
     }
   } catch (e) {
     die(e instanceof Error ? e.message : String(e));

@@ -10,11 +10,18 @@
  *    authentication, and an SSH login is the owner — it could run any command.
  *    `remote rpc` is a narrow convenience surface, not a sandbox.
  *  - R3 relay, and the phone web client inside the tailnet: not built.
+ *  - Clips over SSH: `agent-nexus clip send <host>` dials the owner's own `ssh`,
+ *    the other side runs `agent-nexus clip receive`; both refuse while `clips`
+ *    is off (docs/contracts/clips.md § "To another machine").
+ *    The same flag gates `clip devices show|sync` with a paired host (its live
+ *    clip list, and collections merged by their op log; § "Devices and
+ *    collection merge (C9)").
  *
  * What no remote path offers: changing a permission mode, model, setting,
  * agent or account; "always allow"; starting or ending a session.
  */
 
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -27,6 +34,8 @@ export interface RemoteSettings {
   remoteControlAccounts: string[];
   /** R2: `remote rpc` answers over SSH. */
   ssh: boolean;
+  /** `clip send` dials and `clip receive` takes a clip. */
+  clips: boolean;
 }
 
 const ACCOUNT = /^[A-Za-z0-9._-]{1,64}$/;
@@ -39,28 +48,122 @@ export function readRemote(file: string = REMOTE_FILE): RemoteSettings {
     /* absent → everything off */
   }
   const accts = Array.isArray(raw.remoteControlAccounts) ? raw.remoteControlAccounts.filter((a): a is string => typeof a === "string" && ACCOUNT.test(a)) : [];
-  return { remoteControlAccounts: [...new Set(accts)], ssh: raw.ssh === true };
+  return { remoteControlAccounts: [...new Set(accts)], ssh: raw.ssh === true, clips: raw.clips === true };
 }
 
+/** The settings read from the file again on every access: a switch turned off mid-call is seen at the next check. */
+export function liveRemote(file: string = REMOTE_FILE): RemoteSettings {
+  return {
+    get remoteControlAccounts() {
+      return readRemote(file).remoteControlAccounts;
+    },
+    get ssh() {
+      return readRemote(file).ssh;
+    },
+    get clips() {
+      return readRemote(file).clips;
+    },
+  };
+}
+
+/** A temp file of its own (pid and a random part), then one rename: a reader never sees half a file. */
 export function writeRemote(s: RemoteSettings, file: string = REMOTE_FILE): void {
   if (file === REMOTE_FILE) ensureRoot();
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(s, null, 2) + "\n", { mode: 0o600 });
+  const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ remoteControlAccounts: s.remoteControlAccounts, ssh: s.ssh, clips: s.clips }, null, 2) + "\n", { mode: 0o600, flag: "wx" });
   fs.renameSync(tmp, file);
+}
+
+const LOCK_WAIT_MS = 5_000;
+/** A lock older than this is a writer that died without its `finally`; a write takes milliseconds. */
+const LOCK_STALE_MS = 10_000;
+const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** The lock's holder is gone: its pid no longer runs, or the lock is older than any write takes. */
+function staleLock(lock: string): string | undefined {
+  try {
+    const body = fs.readFileSync(lock, "utf8");
+    const pid = Number(body.split(" ")[0]);
+    if (Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid) {
+      try {
+        process.kill(pid, 0);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ESRCH") return body;
+      }
+    }
+    return Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS ? body : undefined;
+  } catch {
+    return undefined; // gone already, or not readable yet: try to take it again
+  }
+}
+
+/**
+ * Serializes read-modify-write of remote.json across processes: `<file>.lock`, created O_CREAT|O_EXCL,
+ * holds the writer's pid; removed in `finally`, and a lock whose pid is gone or that is older than
+ * LOCK_STALE_MS is cleared. Without it `remote ssh on` could restore `clips: true` over a concurrent
+ * `remote clips off`. `clip devices add|rm` serialize `clip-devices.json` the same way.
+ */
+export function withRemoteLock<T>(file: string, fn: () => T): T {
+  if (file === REMOTE_FILE) ensureRoot();
+  const lock = `${file}.lock`;
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    let fd: number;
+    try {
+      fd = fs.openSync(lock, "wx", 0o600);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      const stale = staleLock(lock);
+      if (stale !== undefined) {
+        // Only the lock that was judged stale is removed, not one a third writer took meanwhile.
+        try {
+          if (fs.readFileSync(lock, "utf8") === stale) fs.unlinkSync(lock);
+        } catch {
+          /* someone else cleared it */
+        }
+        continue;
+      }
+      if (Date.now() > deadline) throw new Error(`${path.basename(file)} is being changed by another agent-nexus; try again`);
+      pause(2 + Math.floor(Math.random() * 8));
+      continue;
+    }
+    try {
+      fs.writeSync(fd, `${process.pid} ${Date.now()} ${randomUUID()}\n`);
+    } finally {
+      fs.closeSync(fd);
+    }
+    try {
+      return fn();
+    } finally {
+      try {
+        fs.unlinkSync(lock);
+      } catch {
+        /* already gone */
+      }
+    }
+  }
+}
+
+/** One read-modify-write of remote.json under the writer lock. */
+function updateRemote(file: string, change: (s: RemoteSettings) => RemoteSettings): RemoteSettings {
+  return withRemoteLock(file, () => {
+    const s = change(readRemote(file));
+    writeRemote(s, file);
+    return s;
+  });
 }
 
 export function setRemoteControl(account: string, on: boolean, file: string = REMOTE_FILE): RemoteSettings {
   if (!ACCOUNT.test(account)) throw new Error(`not an account name: ${account}`);
-  const s = readRemote(file);
-  s.remoteControlAccounts = on ? [...new Set([...s.remoteControlAccounts, account])] : s.remoteControlAccounts.filter((a) => a !== account);
-  writeRemote(s, file);
-  return s;
+  return updateRemote(file, (s) => ({ ...s, remoteControlAccounts: on ? [...new Set([...s.remoteControlAccounts, account])] : s.remoteControlAccounts.filter((a) => a !== account) }));
 }
 
 export function setSsh(on: boolean, file: string = REMOTE_FILE): RemoteSettings {
-  const s = { ...readRemote(file), ssh: on };
-  writeRemote(s, file);
-  return s;
+  return updateRemote(file, (s) => ({ ...s, ssh: on }));
+}
+
+export function setClips(on: boolean, file: string = REMOTE_FILE): RemoteSettings {
+  return updateRemote(file, (s) => ({ ...s, clips: on }));
 }
 
 /** A Remote Control name from a title: letters, digits, space, `._-`, 1–60. Pure. */
