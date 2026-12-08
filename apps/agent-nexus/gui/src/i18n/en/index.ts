@@ -47,6 +47,12 @@ import { review } from "./review.js";
 import { resume } from "./resume.js";
 import { palette } from "./palette.js";
 import { actions } from "./actions.js";
+import { pages } from "./pages.js";
+import { kit } from "./kit.js";
+import { menus } from "./menus.js";
+import { scene } from "./scene.js";
+import { webSeat } from "./webSeat.js";
+import { overlays } from "./overlays.js";
 
 export const en = {
   ...common,
@@ -97,4 +103,10 @@ export const en = {
   ...resume,
   ...palette,
   ...actions,
+  ...pages,
+  ...kit,
+  ...menus,
+  ...scene,
+  ...webSeat,
+  ...overlays,
 } as const;
