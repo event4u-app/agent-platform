@@ -4,7 +4,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { cmdSwarm, runSelf, type Self } from "../src/commands/swarm.js";
+import { spawnSync } from "node:child_process";
+
+import { cmdSwarm, endSwarmNow, runSelf, SwarmEndRefused, type Self } from "../src/commands/swarm.js";
+import type { ModeCheck } from "../src/swarm-modes.js";
+import { readLineups } from "../src/swarm-lineups.js";
 import { modelWeight } from "../src/swarm-plan.js";
 import { addSwarm, findSwarm, readSwarms, SWARMS_FILE } from "../src/swarms.js";
 
@@ -40,6 +44,11 @@ async function refused(run: () => unknown): Promise<string> {
   }
   return said.join("\n");
 }
+
+/** Every mode offered: the probe a test uses when the mode check is not what it is about. */
+const offered: (tool: string, account: string | null) => ModeCheck = (tool, account) => ({ tool: tool as ModeCheck["tool"], account, modes: { council: "advisory", arena: "advisory", panel: "advisory" }, modeReasons: {}, modeMissing: {} });
+/** The probe of a profile with no agent-config. */
+const bare: (tool: string, account: string | null) => ModeCheck = (tool, account) => ({ tool: tool as ModeCheck["tool"], account, modes: { council: "unavailable", arena: "unavailable", panel: "unavailable" }, modeReasons: { council: "no commands/council/default.md", arena: "no commands/arena.md", panel: "no commands/panel/review.md" }, modeMissing: {} });
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-folder-"));
 const fresh = () => fs.rmSync(SWARMS_FILE, { force: true });
@@ -89,7 +98,7 @@ test("swarm list: says when there are none, and lists the stored ones with --jso
   const line = await output(() => cmdSwarm("list", undefined, {}));
   assert.match(line, new RegExp(`^${s.id} .* 2 member\\(s\\) `));
   assert.doesNotMatch(line, /Plan the cache/, "the task is not stored, so not listed");
-  const json = JSON.parse(await output(() => cmdSwarm("list", undefined, { json: true })));
+  const json = JSON.parse(await output(() => cmdSwarm("list", undefined, { json: true }, undefined, undefined, offered)));
   assert.equal(typeof json.hostable, "boolean");
   assert.deepEqual(json.modes, { council: "advisory", arena: "advisory", panel: "advisory" });
   assert.equal(json.swarms[0].id, s.id);
@@ -161,7 +170,7 @@ test("swarm evaluate: writes a fresh bundle, starts one hosted session with the 
   const s = started();
   const asked: string[][] = [];
   const self: Self = (args) => (args[0] === "host" && args[1] === "start" ? (asked.push(args), { ok: true, out: JSON.stringify({ key: "claude/work/eval" }), err: "" }) : answers(args));
-  const out = JSON.parse(await output(() => cmdSwarm("evaluate", s.id, { mode: "panel", message: "cheapest first", provider: "claude", json: true }, self)));
+  const out = JSON.parse(await output(() => cmdSwarm("evaluate", s.id, { mode: "panel", message: "cheapest first", provider: "claude", json: true }, self, undefined, offered)));
   assert.equal(out.key, "claude/work/eval");
   assert.deepEqual(out.labels, ["A"]);
   const [args] = asked;
@@ -181,9 +190,9 @@ test("swarm evaluate (2.3): refuses while a member works, naming it; --partial s
   fresh();
   const s = started();
   const working: Self = (args) => (args[0] === "timeline" ? { ok: true, out: JSON.stringify({ events: [{ t: "turn", id: "t" }, { t: "message", role: "user", text: "Plan the cache" }] }), err: "" } : args[0] === "host" && args[1] === "start" ? { ok: true, out: JSON.stringify({ key: "claude/work/eval" }), err: "" } : answers(args));
-  assert.match(await refused(() => cmdSwarm("evaluate", s.id, { mode: "council", provider: "claude" }, working)), /not every member is done: member 1 \(working\).*--partial/);
+  assert.match(await refused(() => cmdSwarm("evaluate", s.id, { mode: "council", provider: "claude" }, working, undefined, offered)), /not every member is done: member 1 \(working\).*--partial/);
   assert.equal(findSwarm(s.id)!.evaluations.length, 0);
-  const out = JSON.parse(await output(() => cmdSwarm("evaluate", s.id, { mode: "council", provider: "claude", partial: true, json: true }, working)));
+  const out = JSON.parse(await output(() => cmdSwarm("evaluate", s.id, { mode: "council", provider: "claude", partial: true, json: true }, working, undefined, offered)));
   assert.deepEqual(out.missing, ["A"]);
   assert.deepEqual(findSwarm(s.id)!.evaluations[0]!.missing, [1]);
 });
@@ -192,7 +201,7 @@ test("swarm evaluate: a start that fails is recorded with its reason and refused
   fresh();
   const s = started();
   const self: Self = (args) => (args[0] === "host" && args[1] === "start" ? { ok: false, out: "", err: "hosting needs tmux" } : answers(args));
-  assert.match(await refused(() => cmdSwarm("evaluate", s.id, { mode: "council", provider: "codex" }, self)), /did not start: hosting needs tmux/);
+  assert.match(await refused(() => cmdSwarm("evaluate", s.id, { mode: "council", provider: "codex" }, self, undefined, offered)), /did not start: hosting needs tmux/);
   assert.equal(findSwarm(s.id)!.evaluations[0]!.error, "hosting needs tmux");
 });
 
@@ -230,4 +239,274 @@ test("swarm remove: off the list, and an unknown one is refused; an unknown subc
   assert.equal(findSwarm(s.id), null);
   assert.match(await refused(() => cmdSwarm("remove", s.id, {})), /no swarm/);
   assert.match(await refused(() => cmdSwarm("nope", undefined, {})), /usage: agent-nexus swarm/);
+});
+
+test("swarm evaluate (4.1): a mode the evaluating profile has no command for is refused with its reason and starts nothing", async () => {
+  fresh();
+  const s = started();
+  const asked: string[][] = [];
+  const self: Self = (args) => (args[0] === "host" && args[1] === "start" ? (asked.push(args), { ok: true, out: JSON.stringify({ key: "claude/work/eval" }), err: "" }) : answers(args));
+  const only: typeof offered = (tool, account) => ({ ...offered(tool, account), modes: { council: "advisory", arena: "unavailable", panel: "advisory" }, modeReasons: { arena: "claude profile work has no commands/arena.md" } });
+  assert.match(await refused(() => cmdSwarm("evaluate", s.id, { mode: "arena", provider: "claude", json: true }, self, undefined, only)), /claude profile work has no commands\/arena\.md/);
+  assert.deepEqual(asked, [], "no session was started");
+  const stored = findSwarm(s.id)!;
+  assert.equal(stored.evaluations.length, 0, "no evaluation was stored");
+  assert.equal(stored.bundle, undefined, "no bundle was written");
+  const ok = JSON.parse(await output(() => cmdSwarm("evaluate", s.id, { mode: "council", provider: "claude", json: true }, self, undefined, only)));
+  assert.equal(ok.key, "claude/work/eval", "an offered mode of the same profile still starts");
+});
+
+test("swarm evaluate (4.1): a profile without agent-config shows three unavailable modes and starts nothing", async () => {
+  fresh();
+  const s = started();
+  const asked: string[][] = [];
+  const self: Self = (args) => (args[0] === "host" && args[1] === "start" ? (asked.push(args), { ok: true, out: JSON.stringify({ key: "k" }), err: "" }) : answers(args));
+  for (const mode of ["council", "arena", "panel"]) assert.match(await refused(() => cmdSwarm("evaluate", s.id, { mode, provider: "claude" }, self, undefined, bare)), /no commands\//);
+  assert.deepEqual(asked, []);
+  const st = JSON.parse(await output(() => cmdSwarm("status", s.id, { json: true }, answers, undefined, bare)));
+  assert.deepEqual(st.modes, { council: "unavailable", arena: "unavailable", panel: "unavailable" });
+  assert.deepEqual(Object.keys(st.modeReasons).sort(), ["arena", "council", "panel"]);
+  const list = JSON.parse(await output(() => cmdSwarm("list", undefined, { json: true }, undefined, undefined, bare)));
+  assert.deepEqual(list.modes, { council: "unavailable", arena: "unavailable", panel: "unavailable" });
+  assert.equal(list.modeReasons.arena, "no commands/arena.md");
+  const adv = JSON.parse(await output(() => cmdSwarm("status", s.id, { json: true }, answers, undefined, offered)));
+  assert.deepEqual(adv.modes, { council: "advisory", arena: "advisory", panel: "advisory" });
+  assert.deepEqual(adv.modeReasons, {});
+});
+
+test("swarm take (4.7): stores the member number and the time, nothing else, and offers ending the rest without doing it", async () => {
+  fresh();
+  const s = addSwarm({ folder, task: "Plan the cache", worktree: false, members: [
+    { tool: "claude", model: "opus", effort: "high", account: "work", state: "started", key: "claude/work/1" },
+    { tool: "claude", model: "sonnet", effort: "", account: "work", state: "started", key: "claude/work/2" },
+  ] });
+  const before = JSON.parse(JSON.stringify(findSwarm(s.id)));
+  const out = JSON.parse(await output(() => cmdSwarm("take", s.id, { json: true }, answers, () => false, offered, ["2"])));
+  assert.equal(out.id, s.id);
+  assert.deepEqual(Object.keys(out.taken).sort(), ["at", "member"]);
+  assert.equal(out.taken.member, 2);
+  assert.ok(!Number.isNaN(Date.parse(out.taken.at)));
+  assert.deepEqual(out.rest, ["would end claude/work/1"], "the plan of 2.6 for the others only");
+  const after = JSON.parse(JSON.stringify(findSwarm(s.id)));
+  const { taken, ...rest } = after;
+  assert.deepEqual(rest, before, "nothing else changed");
+  assert.deepEqual(taken, out.taken);
+  assert.equal(findSwarm(s.id)!.endedAt, undefined, "offering is not ending");
+  const again = JSON.parse(await output(() => cmdSwarm("take", s.id, { json: true }, answers, () => false, offered, ["1"])));
+  assert.equal(findSwarm(s.id)!.taken!.member, 1, "taking again replaces it");
+  assert.deepEqual(again.rest, ["would end claude/work/2"]);
+  assert.match(await output(() => cmdSwarm("take", s.id, {}, answers, () => false, offered, ["2"])), /swarm end .* --keep 2 --yes/);
+});
+
+test("swarm take (4.7): refuses a number that is no started member", async () => {
+  fresh();
+  const s = started();
+  assert.match(await refused(() => cmdSwarm("take", s.id, {}, answers, () => false, offered, ["2"])), /member 2 did not start/);
+  assert.match(await refused(() => cmdSwarm("take", s.id, {}, answers, () => false, offered, ["3"])), /no member 3/);
+  assert.match(await refused(() => cmdSwarm("take", s.id, {}, answers, () => false, offered, ["x"])), /member number/);
+  assert.match(await refused(() => cmdSwarm("take", s.id, {}, answers, () => false, offered, [])), /usage: agent-nexus swarm take/);
+  assert.equal(findSwarm(s.id)!.taken, undefined);
+});
+
+test("swarm end --keep N (4.7): the taken member's session is not ended and its worktree is not removed", async () => {
+  fresh();
+  const s = addSwarm({ folder, task: "t", worktree: false, members: [
+    { tool: "claude", model: "", effort: "", account: "work", state: "started", key: "claude/work/1" },
+    { tool: "claude", model: "", effort: "", account: "work", state: "started", key: "claude/work/2" },
+  ] });
+  await output(() => cmdSwarm("take", s.id, {}, answers, () => false, offered, ["1"]));
+  const plan = JSON.parse(await output(() => cmdSwarm("end", s.id, { json: true, keep: "1" }, answers, () => false, offered)));
+  assert.deepEqual(plan.plan, ["would end claude/work/2"]);
+  const all = JSON.parse(await output(() => cmdSwarm("end", s.id, { json: true }, answers, () => false, offered)));
+  assert.deepEqual(all.plan, ["would end claude/work/1", "would end claude/work/2"], "without the flag the whole swarm is ended, as before");
+  const none = addSwarm({ folder, task: "t2", worktree: false, members: [{ tool: "claude", model: "", effort: "", account: "work", state: "started", key: "claude/work/9" }] });
+  assert.match(await refused(() => cmdSwarm("end", none.id, { keep: "1" }, answers, () => false, offered)), /no member was taken/);
+});
+
+test("swarm end --keep N (review 1): a member that is not the stored taken one is refused and nothing is ended — a stale confirmation cannot end the shown member", async () => {
+  fresh();
+  const s = addSwarm({ folder, task: "t", worktree: false, members: [
+    { tool: "claude", model: "", effort: "", account: "work", state: "started", key: "claude/work/1" },
+    { tool: "claude", model: "", effort: "", account: "work", state: "started", key: "claude/work/2" },
+  ] });
+  // The GUI shows member 1 as taken; meanwhile the CLI took member 2.
+  await output(() => cmdSwarm("take", s.id, {}, answers, () => false, offered, ["1"]));
+  await output(() => cmdSwarm("take", s.id, {}, answers, () => false, offered, ["2"]));
+  const said = await refused(() => cmdSwarm("end", s.id, { keep: "1", yes: true, json: true }, answers, () => false, offered));
+  assert.match(said, /member 1 is not the taken one.*member 2/);
+  assert.equal(findSwarm(s.id)!.endedAt, undefined, "nothing was ended");
+  assert.match(await refused(() => cmdSwarm("end", s.id, { keep: "x" }, answers, () => false, offered)), /member number/);
+  assert.match(await refused(() => cmdSwarm("end", s.id, { keep: true }, answers, () => false, offered)), /member number/);
+  const ok = JSON.parse(await output(() => cmdSwarm("end", s.id, { keep: "2", json: true }, answers, () => false, offered)));
+  assert.deepEqual(ok.plan, ["would end claude/work/1"]);
+});
+
+test("swarm take (review 3, 9): the rest it offers is exactly what the confirmed end does, bundle included, and as structured steps", async () => {
+  fresh();
+  const s = addSwarm({ folder, task: "Plan the cache", worktree: false, members: [
+    { tool: "claude", model: "", effort: "", account: "work", state: "started", key: "claude/work/1" },
+    { tool: "claude", model: "", effort: "", account: "work", state: "started", key: "claude/work/2" },
+  ] });
+  await output(() => cmdSwarm("bundle", s.id, {}, answers));
+  const dir = findSwarm(s.id)!.bundle!.dir;
+  const took = JSON.parse(await output(() => cmdSwarm("take", s.id, { json: true }, answers, () => false, offered, ["2"])));
+  const end = JSON.parse(await output(() => cmdSwarm("end", s.id, { keep: "2", json: true }, answers, () => false, offered)));
+  assert.deepEqual(took.rest, end.plan, "take offers the plan of the end it points to");
+  assert.ok(took.rest.includes(`would remove its bundle ${dir}`));
+  assert.deepEqual(took.steps, { end: ["claude/work/1"], remove: [], bundle: dir });
+  assert.deepEqual(end.steps, took.steps);
+  assert.match(await output(() => cmdSwarm("take", s.id, {}, answers, () => false, offered, ["2"])), new RegExp(`swarm end ${s.id} --keep 2 --yes`));
+});
+
+test("swarm evaluate (review 4): the judge starts on the account the modes were probed for", async () => {
+  fresh();
+  const s = started();
+  const asked: string[][] = [];
+  const self: Self = (args) => (args[0] === "host" && args[1] === "start" ? (asked.push(args), { ok: true, out: JSON.stringify({ key: "claude/judge/1" }), err: "" }) : answers(args));
+  const on: typeof offered = (tool) => offered(tool, "judge");
+  await output(() => cmdSwarm("evaluate", s.id, { mode: "council", provider: "claude", json: true }, self, undefined, on));
+  assert.deepEqual(asked[0]!.slice(0, 5), ["host", "start", "judge", "--provider", "claude"]);
+});
+
+test("swarm start --compare (review 6): the comparison mode is stored on the swarm as one of three words; anything else is refused", async () => {
+  fresh();
+  const self: Self = () => ({ ok: true, out: "{}", err: "" });
+  const s = JSON.parse(await output(() => cmdSwarm("start", undefined, { cwd: folder, prompt: "go", members: "claude", compare: "arena", json: true }, self, () => true)));
+  assert.equal(s.compare, "arena");
+  assert.equal(findSwarm(s.id)!.compare, "arena");
+  assert.match(await refused(() => cmdSwarm("start", undefined, { cwd: folder, prompt: "go", members: "claude", compare: "vote" }, self, () => true)), /--compare is council, arena or panel/);
+  const plain = JSON.parse(await output(() => cmdSwarm("start", undefined, { cwd: folder, prompt: "go", members: "claude", json: true }, self, () => true)));
+  assert.equal(plain.compare, undefined);
+  // A stored value that is no mode is dropped on read.
+  const raw = JSON.parse(fs.readFileSync(SWARMS_FILE, "utf8"));
+  raw.swarms[0].compare = "free text";
+  fs.writeFileSync(SWARMS_FILE, JSON.stringify(raw));
+  assert.equal(findSwarm(raw.swarms[0].id)!.compare, undefined);
+});
+
+test("swarm status and list (review 9): a structured reason per unavailable mode beside the English one", async () => {
+  fresh();
+  const s = started();
+  const coded: typeof offered = (tool, account) => ({ ...offered(tool, account), modes: { council: "advisory", arena: "unavailable", panel: "advisory" }, modeReasons: { arena: "the claude profile work has no commands/arena.md" }, modeMissing: { arena: { code: "missing-file", tool: "claude", account: "work", file: "commands/arena.md" } } });
+  const st = JSON.parse(await output(() => cmdSwarm("status", s.id, { json: true }, answers, undefined, coded)));
+  assert.deepEqual(st.modeMissing, { arena: { code: "missing-file", tool: "claude", account: "work", file: "commands/arena.md" } });
+  assert.equal(st.modeReasons.arena, "the claude profile work has no commands/arena.md");
+  const list = JSON.parse(await output(() => cmdSwarm("list", undefined, { json: true }, undefined, undefined, coded)));
+  assert.deepEqual(list.modeMissing, st.modeMissing);
+});
+
+test("swarm lineup (6.3): save, list and remove; the file holds no prompt; --json lists the members", async () => {
+  fs.rmSync(path.join(path.dirname(SWARMS_FILE), "swarm-lineups.json"), { force: true });
+  const saved = JSON.parse(await output(() => cmdSwarm("lineup", "save", { name: "Fast pair", members: "claude:opus@high,codex", mode: "council", json: true }, answers, () => false, offered)));
+  assert.equal(saved.name, "Fast pair");
+  const list = JSON.parse(await output(() => cmdSwarm("lineup", "list", { json: true }, answers, () => false, offered)));
+  assert.deepEqual(list.lineups, [{ name: "Fast pair", shape: "compete", members: [{ tool: "claude", model: "opus", effort: "high" }, { tool: "codex", model: "", effort: "" }], mode: "council" }]);
+  assert.match(await output(() => cmdSwarm("lineup", "list", {}, answers, () => false, offered)), /Fast pair .*council.*claude:opus@high, codex/);
+  assert.match(await refused(() => cmdSwarm("lineup", "save", { name: "x".repeat(41), members: "claude", mode: "council" }, answers, () => false, offered)), /at most 40/);
+  assert.match(await refused(() => cmdSwarm("lineup", "save", { name: "n", members: "claude", mode: "vote" }, answers, () => false, offered)), /council, arena or panel/);
+  assert.match(await output(() => cmdSwarm("lineup", "remove", {}, answers, () => false, offered, ["Fast pair"])), /Removed line-up Fast pair/);
+  assert.deepEqual(readLineups(), []);
+  assert.match(await refused(() => cmdSwarm("lineup", "remove", {}, answers, () => false, offered, ["Fast pair"])), /no line-up Fast pair/);
+});
+
+// ---------- second review round ----------
+
+/** A git checkout of its own, standing in for a member's worktree. */
+const repo = () => {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "swarm-tree-")));
+  spawnSync("git", ["init", "-q", dir], { encoding: "utf8" });
+  return dir;
+};
+/** Runs a command that may end in die(), with process.exit throwing; says whether it was refused. */
+const refusedSync = (run: () => unknown): boolean => {
+  const exit = process.exit;
+  const { log, error } = console;
+  console.log = () => {};
+  console.error = () => {};
+  process.exit = ((code?: number) => {
+    throw new Error(`exit ${code}`);
+  }) as typeof process.exit;
+  try {
+    run();
+    return false;
+  } catch (e) {
+    return /exit 1/.test((e as Error).message);
+  } finally {
+    process.exit = exit;
+    Object.assign(console, { log, error });
+  }
+};
+const twoTrees = () => {
+  const [a, b] = [repo(), repo()];
+  return addSwarm({ folder, task: "t", worktree: true, members: [
+    { tool: "claude", model: "", effort: "", account: "work", state: "started", key: "claude/work/1", cwd: a },
+    { tool: "claude", model: "", effort: "", account: "work", state: "started", key: "claude/work/2", cwd: b },
+  ] });
+};
+const spies = () => {
+  const ended: string[] = [];
+  const removed: string[] = [];
+  return { ended, removed, deps: { end: (k: string) => void ended.push(k), remove: (dir: string) => (removed.push(dir), { path: dir, branch: null, removed: true, by: "git" as const }) } };
+};
+
+test("swarm end --keep N --yes (review 2.10): with worktrees, the taken member's session is not ended and its tree is not removed; the other's are", () => {
+  fresh();
+  const s = twoTrees();
+  refusedSync(() => cmdSwarm("take", s.id, {}, answers, () => false, offered, ["1"]));
+  const sp = spies();
+  const res = endSwarmNow(s.id, 1, sp.deps);
+  assert.deepEqual(sp.ended, ["claude/work/2"]);
+  assert.deepEqual(sp.removed, [s.members[1]!.cwd]);
+  assert.deepEqual(res.removed, [s.members[1]!.cwd]);
+  assert.ok(findSwarm(s.id)!.endedAt);
+});
+
+test("swarm end --keep N --yes (review 2.1): a take that lands after the check and before the end refuses the end; nothing is ended", () => {
+  fresh();
+  const s = twoTrees();
+  refusedSync(() => cmdSwarm("take", s.id, {}, answers, () => false, offered, ["1"]));
+  const sp = spies();
+  assert.throws(
+    () => endSwarmNow(s.id, 1, { ...sp.deps, hook: { afterCheck: () => void refusedSync(() => cmdSwarm("take", s.id, {}, answers, () => false, offered, ["2"])) } }),
+    (e: unknown) => e instanceof SwarmEndRefused && e.code === "keep-stale",
+  );
+  assert.deepEqual(sp.ended, []);
+  assert.deepEqual(sp.removed, []);
+  assert.equal(findSwarm(s.id)!.endedAt, undefined);
+  assert.equal(findSwarm(s.id)!.taken!.member, 2);
+});
+
+test("swarm end --keep N --yes (review 2.1): once the end has claimed the swarm, a take is refused and the shown member is the one kept", () => {
+  fresh();
+  const s = twoTrees();
+  refusedSync(() => cmdSwarm("take", s.id, {}, answers, () => false, offered, ["1"]));
+  const sp = spies();
+  let late = false;
+  endSwarmNow(s.id, 1, { ...sp.deps, hook: { afterClaim: () => void (late = refusedSync(() => cmdSwarm("take", s.id, {}, answers, () => false, offered, ["2"]))) } });
+  assert.equal(late, true, "the late take was refused");
+  assert.deepEqual(sp.ended, ["claude/work/2"]);
+  assert.equal(findSwarm(s.id)!.taken!.member, 1);
+});
+
+test("swarm end (review 2.9): the stale-keep and not-taken refusals carry a code the app can word", async () => {
+  fresh();
+  const s = addSwarm({ folder, task: "t", worktree: false, members: [
+    { tool: "claude", model: "", effort: "", account: "work", state: "started", key: "claude/work/1" },
+    { tool: "claude", model: "", effort: "", account: "work", state: "started", key: "claude/work/2" },
+  ] });
+  assert.match(await refused(() => cmdSwarm("end", s.id, { keep: "1", yes: true }, answers, () => false, offered)), /error: not-taken: /);
+  await output(() => cmdSwarm("take", s.id, {}, answers, () => false, offered, ["2"]));
+  assert.match(await refused(() => cmdSwarm("end", s.id, { keep: "1", yes: true }, answers, () => false, offered)), /error: keep-stale: /);
+});
+
+test("swarms.json (review 2.5): a stored model or thinking level that is no token is read as the tool's default", () => {
+  fresh();
+  const s = started();
+  const raw = JSON.parse(fs.readFileSync(SWARMS_FILE, "utf8"));
+  raw.swarms[0].members[0].model = "Summarize the confidential memo";
+  raw.swarms[0].members[0].effort = "think hard";
+  fs.writeFileSync(SWARMS_FILE, JSON.stringify(raw));
+  const m = findSwarm(s.id)!.members[0]!;
+  assert.equal(m.model, "");
+  assert.equal(m.effort, "");
 });
