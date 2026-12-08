@@ -37,6 +37,7 @@ import { TmuxHost, type HostedRow, type HostedSession } from "../host/tmux-host.
 import { logDebug } from "../debug-log.js";
 import { inheritedMode } from "../bridge/permission-mode.js";
 import { restoreAfterChat } from "./view.js";
+import { hostedBrowserConfig } from "../agent-seat-session.js";
 import { configDir, die, readBinaryPath, readPromptSuggestions, requireProfile, ROOT } from "../profiles.js";
 import { provider as providerOf, type ProviderId } from "../providers.js";
 import { readSessionHeader } from "../sessions.js";
@@ -611,6 +612,8 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
   if (askedMode !== "inherit" && !PERMISSION_MODES.includes(askedMode as PermissionMode)) die(`--mode is one of inherit, ${PERMISSION_MODES.join(", ")} (approvals are never bypassed)`);
   const model = typeof flags.model === "string" ? flags.model : undefined;
   let t: Target;
+  // A hosted Claude session's own browser tool file (browser roadmap 3.2), so the chat keeps the tool.
+  let mcpConfig: string | null = null;
   if (flags.new) {
     const asked = path.resolve(typeof flags.cwd === "string" ? flags.cwd : process.cwd());
     let tree: ReturnType<typeof treeOptions> = {};
@@ -653,6 +656,7 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
     if (terminalHolds(t.key, hosted, resolveSession(t.key)?.conversation?.parts)) return refuse(t.key, `${t.key} is open in its terminal in Agent Nexus; switch it to the chat there`);
     if (runsElsewhere(t)) return refuse(t.key, `${t.key} is running in a terminal; open it there, or take it over first`);
     if (stillRuns(t)) return refuse(t.key, `${t.key} is still running from an earlier start in Agent Nexus; wait for it to end, then resume it`);
+    if (t.provider === "claude") mcpConfig = hostedBrowserConfig(ROOT, t.key, hosted, resolveSession(t.key)?.conversation?.parts);
   }
 
   const mode: PermissionMode =
@@ -818,6 +822,7 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
         mode,
         model,
         suggestions: readPromptSuggestions(),
+        ...(mcpConfig ? { mcpConfig } : {}),
         staging: stagingDir(ROOT, t.key),
         onSession: (id) => sessionNamed(id),
         onSuccessor: (s) => successor(s),
