@@ -50,6 +50,8 @@ export const PROVIDER_CAPABILITY_KEYS = [
   "deliberation",
   /** The plain `<cli>` start uses a chosen account. */
   "plainStart",
+  /** A second model can advise the main one at start (Claude Code's `--advisor <model>`). */
+  "advisor",
 ] as const;
 
 export type ProviderCapability = (typeof PROVIDER_CAPABILITY_KEYS)[number];
@@ -66,7 +68,7 @@ export function providerCapabilities(on: readonly ProviderCapability[]): Provide
 export const PROVIDER_CAPABILITIES = {
   claude: providerCapabilities([
     "usage", "liveSessions", "chat", "switchLive", "move", "takeover", "models", "signIn", "browserChoice", "terminalFocus",
-    "preview", "freeReset", "agentConfig", "remoteControl", "promptCache", "hostWaits", "deliberation", "plainStart",
+    "preview", "freeReset", "agentConfig", "remoteControl", "promptCache", "hostWaits", "deliberation", "plainStart", "advisor",
   ]),
   codex: providerCapabilities(["usage", "chat", "move", "takeover", "models", "signIn", "trashUndo", "plainStart"]),
   antigravity: providerCapabilities([]),

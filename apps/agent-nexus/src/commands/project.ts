@@ -49,7 +49,7 @@ const USAGE = [
   "       agent-nexus project import-ide <project> --expect V [--json]",
   "       agent-nexus project resolve [<dir>] [--project P] [--repo R] [--start] [--json]",
   "       agent-nexus project git <project> [--fetch <member>] [--json]",
-  "       agent-nexus project set-default <project> [--repo R] [--tool T [--model M] [--effort E] [--account A] [--tree on|off]] [--where terminal|hosted] [--clear] [--revision N] [--json]",
+  "       agent-nexus project set-default <project> [--repo R] [--tool T [--model M] [--effort E] [--advisor A] [--account A] [--tree on|off]] [--where terminal|hosted] [--clear] [--revision N] [--json]",
   "       agent-nexus project remove <project> [--revision N] [--json]",
 ].join("\n");
 
@@ -175,6 +175,7 @@ function cmdSetDefault(ref: string | undefined, flags: Record<string, string | b
     ...(str("where") !== undefined ? { where: str("where") as StartWhere } : {}),
     ...(str("model") !== undefined ? { model: str("model")! } : {}),
     ...(str("effort") !== undefined ? { effort: str("effort")! } : {}),
+    ...(str("advisor") !== undefined ? { advisor: str("advisor")! } : {}),
     ...(str("account") !== undefined ? { account: str("account")! } : {}),
     ...(tree !== undefined ? { tree: tree === "on" } : {}),
     ...(flags.clear === true ? { clear: true } : {}),

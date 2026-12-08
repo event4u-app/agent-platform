@@ -23,6 +23,7 @@ import { withFileLockSync } from "./locks.js";
 import { keepUnknown } from "./keep-unknown.js";
 import { normalizePath } from "./mappings.js";
 import { ROOT, ensureRoot } from "./profiles.js";
+import { PROVIDER_CAPABILITIES } from "./protocol/provider-capabilities.js";
 import { refuseSecrets } from "./store-guard.js";
 import type { Candidate } from "./attention.js";
 
@@ -64,6 +65,8 @@ export type StartWhere = (typeof START_WHERE)[number];
 export interface ToolStart {
   model?: string;
   effort?: string;
+  /** The advisor model (a name), for a tool whose capability map says `advisor`. */
+  advisor?: string;
   account?: string;
   /** Start in a worktree of its own (true) or in the folder (false); absent: the repository's worktree-default. */
   tree?: boolean;
@@ -86,6 +89,7 @@ function toolStartOf(v: unknown): ToolStart {
   return {
     ...(typeof v.model === "string" && MODEL.test(v.model) ? { model: v.model } : {}),
     ...(typeof v.effort === "string" && EFFORT.test(v.effort) ? { effort: v.effort } : {}),
+    ...(typeof v.advisor === "string" && MODEL.test(v.advisor) ? { advisor: v.advisor } : {}),
     ...(typeof v.account === "string" && ACCOUNT.test(v.account) ? { account: v.account } : {}),
     ...(typeof v.tree === "boolean" ? { tree: v.tree } : {}),
   };
@@ -454,6 +458,7 @@ export interface StartDefaultsPatch {
   where?: StartWhere;
   model?: string;
   effort?: string;
+  advisor?: string;
   account?: string;
   tree?: boolean;
   /** Alone: remove every default; with `tool`: that tool's choices only. */
@@ -468,17 +473,19 @@ function checked(re: RegExp, v: string, what: string): string {
 
 /** The explicit "set as default" (2.1): the only write of a project's start defaults. */
 export function setStartDefaults(ref: string, patch: StartDefaultsPatch, opts: WriteOpts = {}): Project {
-  const choice = patch.model !== undefined || patch.effort !== undefined || patch.account !== undefined || patch.tree !== undefined;
+  const choice = patch.model !== undefined || patch.effort !== undefined || patch.advisor !== undefined || patch.account !== undefined || patch.tree !== undefined;
   if (patch.tool !== undefined && !START_TOOLS.includes(patch.tool)) throw new ProjectError("bad-value", `the tool is one of ${START_TOOLS.join(", ")}`);
   if (patch.where !== undefined && !START_WHERE.includes(patch.where)) throw new ProjectError("bad-value", `where is one of ${START_WHERE.join(", ")}`);
   if (patch.clear) {
     if (choice || patch.repo !== undefined || patch.where !== undefined) throw new ProjectError("bad-value", "--clear takes nothing but --tool");
   } else {
-    if (choice && patch.tool === undefined) throw new ProjectError("bad-value", "a model, effort, account or tree choice belongs to a tool: name it with --tool");
+    if (choice && patch.tool === undefined) throw new ProjectError("bad-value", "a model, effort, advisor, account or tree choice belongs to a tool: name it with --tool");
     if (!choice && patch.tool === undefined && patch.repo === undefined && patch.where === undefined) throw new ProjectError("bad-value", "nothing to set: give --repo, --tool, --where or --clear");
   }
   const model = patch.model !== undefined ? checked(MODEL, patch.model, "model name") : undefined;
   const effort = patch.effort !== undefined ? checked(EFFORT, patch.effort, "thinking level") : undefined;
+  if (patch.advisor !== undefined && patch.tool !== undefined && !PROVIDER_CAPABILITIES[patch.tool].advisor) throw new ProjectError("bad-value", `${patch.tool} has no advisor model`);
+  const advisor = patch.advisor !== undefined ? checked(MODEL, patch.advisor, "advisor model name") : undefined;
   const account = patch.account !== undefined ? checked(ACCOUNT, patch.account, "account name") : undefined;
   return updateProject(ref, (p) => {
     if (patch.clear) {
@@ -500,7 +507,7 @@ export function setStartDefaults(ref: string, patch: StartDefaultsPatch, opts: W
       next.tool = patch.tool;
       if (choice) {
         const was = cur.tools?.[patch.tool] ?? {};
-        next.tools = { ...(cur.tools ?? {}), [patch.tool]: { ...was, ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}), ...(account !== undefined ? { account } : {}), ...(patch.tree !== undefined ? { tree: patch.tree } : {}) } };
+        next.tools = { ...(cur.tools ?? {}), [patch.tool]: { ...was, ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}), ...(advisor !== undefined ? { advisor } : {}), ...(account !== undefined ? { account } : {}), ...(patch.tree !== undefined ? { tree: patch.tree } : {}) } };
       }
     }
     return { ...p, startDefaults: next };

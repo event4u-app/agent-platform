@@ -297,7 +297,7 @@ export function defaultLivenessDeps(root: string, configDirOf: (provider: string
 
 // --- which `run` invocations are a session start --------------------------------------------
 
-const VALUE_FLAGS = new Set(["--model", "--effort", "--permission-mode", "--add-dir", "--name", "--settings", "--mcp-config", "--append-system-prompt", "--system-prompt", "--fallback-model", "--agent", "--setting-sources"]);
+const VALUE_FLAGS = new Set(["--model", "--effort", "--advisor", "--permission-mode", "--add-dir", "--name", "--settings", "--mcp-config", "--append-system-prompt", "--system-prompt", "--fallback-model", "--agent", "--setting-sources"]);
 const BOOL_FLAGS = new Set(["--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--verbose", "--ide", "--strict-mcp-config", "--chrome", "--no-chrome"]);
 const SUBCOMMANDS = new Set(["mcp", "update", "doctor", "config", "install", "plugin", "agents", "setup-token", "migrate-installer"]);
 const SESSION_ID = /^[0-9A-Fa-f][0-9A-Fa-f-]{7,63}$/;

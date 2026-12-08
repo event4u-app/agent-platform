@@ -362,5 +362,6 @@ export async function cmdRunPick(r: RunArgs): Promise<void> {
     ...(r.force ? { force: true } : {}),
     ...(r.model !== undefined ? { model: r.model } : {}),
     ...(r.effort !== undefined ? { effort: r.effort } : {}),
+    ...(r.advisor !== undefined ? { advisor: r.advisor } : {}),
   });
 }

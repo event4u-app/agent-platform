@@ -12,6 +12,7 @@ import * as path from "node:path";
 
 import { logDebug } from "./debug-log.js";
 import { classifyStart } from "./launches.js";
+import { PROVIDER_CAPABILITIES } from "./protocol/provider-capabilities.js";
 import type { ProviderId } from "./providers.js";
 import { CODEX_SUBCOMMANDS } from "./terminal-sync.js";
 import { treeDefaultFor } from "./worktree-default.js";
@@ -24,6 +25,8 @@ export interface StartChoice {
   model?: string;
   /** The thinking level, in the tool's own words (`high`, `max`, `minimal`…). */
   effort?: string;
+  /** A second model that advises the main one, for a tool whose capability map says `advisor`. */
+  advisor?: string;
 }
 
 /** A model or level is one word: it is placed on the tool's command line. */
@@ -33,14 +36,17 @@ const PLAIN = /^[A-Za-z0-9][\w.:\[\]-]*$/;
 export function choiceArgs(providerId: ProviderId, c: StartChoice): string[] {
   if (c.model !== undefined && !PLAIN.test(c.model)) throw new Error(`not a model name: ${c.model}`);
   if (c.effort !== undefined && !PLAIN.test(c.effort)) throw new Error(`not a thinking level: ${c.effort}`);
+  if (c.advisor !== undefined && !PLAIN.test(c.advisor)) throw new Error(`not an advisor model name: ${c.advisor}`);
   if (providerId === "antigravity") {
-    if (c.model !== undefined || c.effort !== undefined) throw new Error("Antigravity starts on its own model; it takes no model or thinking choice");
+    if (c.model !== undefined || c.effort !== undefined || c.advisor !== undefined) throw new Error("Antigravity starts on its own model; it takes no model, thinking or advisor choice");
     return [];
   }
+  if (c.advisor !== undefined && !PROVIDER_CAPABILITIES[providerId].advisor) throw new Error(`${providerId} has no advisor model; it takes no --advisor`);
   const model = c.model !== undefined ? ["--model", c.model] : [];
-  if (c.effort === undefined) return model;
+  const advisor = c.advisor !== undefined ? ["--advisor", c.advisor] : [];
+  if (c.effort === undefined) return [...model, ...advisor];
   // Codex reads thinking as a config value; Claude has its own flag.
-  return providerId === "codex" ? [...model, "-c", `model_reasoning_effort="${c.effort}"`] : [...model, "--effort", c.effort];
+  return providerId === "codex" ? [...model, "-c", `model_reasoning_effort="${c.effort}"`] : [...model, "--effort", c.effort, ...advisor];
 }
 
 /** Where a tree starts: `fresh` = the remote's default branch, fetched; `here` = the folder's HEAD (ADR-012 4). */
@@ -392,7 +398,7 @@ function nearestIn(dir: string, prefix: string): string {
 
 /** The main checkout of the repository `cwd` is in (also from inside a linked
  *  worktree), or null for a bare repository. */
-function mainCheckout(cwd: string): string | null {
+export function mainCheckout(cwd: string): string | null {
   const r = spawnSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 30_000 });
   if (r.status !== 0) return null;
   const common = r.stdout.trim();
