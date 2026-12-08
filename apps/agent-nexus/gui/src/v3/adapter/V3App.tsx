@@ -45,6 +45,8 @@ import type { SessionRow } from "../../transforms.js";
 import { engineSuspect, useV3Feeds } from "./useFeeds.js";
 import { useChats } from "./chats.js";
 import { ReviewHost } from "./ReviewHost.js";
+import { reviewSender } from "../review-prompt.js";
+import { windowReviewDrafts } from "../review-drafts.js";
 import { ReviewCheckouts } from "../checkout-sections.js";
 import { splitCheckoutKey } from "../checkouts.js";
 import { McpHost } from "./McpHost.js";
@@ -654,6 +656,15 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
       // One host per session: a tab switch never carries one session's cards, undo or scope into another's.
       // A session that reaches several checkouts reviews one checkout at a time, each its own host (4.2).
       const checkouts = data.checkouts?.(key);
+      // Review comments go the same way as every prompt the window sends: this window's chat, the terminal Agent Nexus hosts, the clipboard.
+      const sender = reviewSender({
+        key,
+        chat: chat && chat.status === "ready" ? chat : null,
+        hosted: hostedKeys.has(key),
+        continueSession: ipc.continueSession,
+        copy: (text) => navigator.clipboard.writeText(text),
+        toast: (t) => s.toast(t),
+      });
       const host = (repo?: string) => (
         <ReviewHost
           key={`${chat?.session?.key ?? key}${repo ? `\u0000${repo}` : ""}`}
@@ -661,10 +672,12 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
           repo={repo}
           title={data.sessions.find((x) => x.key === key)?.title ?? row?.summary ?? key}
           running={running}
-          comment={chat && chat.status === "ready" ? (text) => chat.send(text) : undefined}
+          send={sender.send}
+          sendTarget={sender.target}
+          drafts={windowReviewDrafts}
           agentReview={chat && key.startsWith("codex/") ? chat.review : undefined}
           toast={(t) => s.toast({ tone: t.tone, text: t.text })}
-          askMessage={(onSubmit) => setPrompt({ title: "Commit message", initial: "", onSubmit })}
+          askMessage={(onSubmit) => setPrompt({ title: t("review.commitMessage"), initial: "", onSubmit })}
           createPr={!repo && row && hasOpenPr(row) ? undefined : () => act(repo ? { type: "create-pr", key, repo } : { type: "create-pr", key })}
           ship={() => act(repo ? { type: "ship", key, repo } : { type: "ship", key })}
           focus={focus}

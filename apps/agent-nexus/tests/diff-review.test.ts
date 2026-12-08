@@ -414,6 +414,94 @@ test("a whole-file action carries the hash of what was shown and is refused when
   assert.match(d.act(t, "discard", "keep.txt", null, now.hash).done, /discarded keep\.txt/);
 });
 
+/** repo() plus a branch `mid` at the feature commit and one more commit on feat after it. */
+function repoWithMid() {
+  const x = repo();
+  x.g("branch", "mid", "feat");
+  fs.writeFileSync(path.join(x.r, "x.txt"), "x\n");
+  x.g("add", "x.txt");
+  x.g("commit", "-qm", "after mid");
+  return x;
+}
+
+test("worktree bases: the default first, then the other local branches, never the current one; --base compares against a listed one", () => {
+  const { r, g } = repoWithMid();
+  const t = target(r);
+  const j = d.reviewJson(t, "worktree", { shared: [] });
+  assert.equal(j.baseRef, "main");
+  const bases = j.bases as string[];
+  assert.equal(bases[0], "main");
+  assert.deepEqual([...bases].sort(), ["main", "mid"]);
+  const mainBase = g("merge-base", "main", "HEAD").trim();
+  assert.equal(j.base, mainBase);
+  const viaMid = d.reviewJson(t, "worktree", { shared: [], base: "mid" });
+  assert.equal(viaMid.baseRef, "mid");
+  assert.equal(viaMid.base, g("rev-parse", "mid").trim());
+  assert.notEqual(viaMid.base, mainBase);
+  assert.deepEqual(viaMid.bases, bases);
+  assert.equal("bases" in d.reviewJson(t, "uncommitted", { shared: [] }), false);
+});
+
+test("worktree bases: an unlisted ref, an option, a path or the current branch is refused, so is any other scope", () => {
+  const { r } = repoWithMid();
+  const t = target(r);
+  for (const bad of ["HEAD~1", "-x", "--output=/tmp/pwned", "origin/nope", "feat", "main ", "refs/heads/main", ""]) {
+    assert.match(refusal(() => d.reviewJson(t, "worktree", { shared: [], base: bad })), /base must be one of: main/, JSON.stringify(bad));
+  }
+  assert.match(refusal(() => d.reviewJson(t, "uncommitted", { shared: [], base: "main" })), /--base needs --scope worktree/);
+});
+
+test("worktree bases: the fingerprint differs per base, so a switch is never answered unchanged", () => {
+  const { r } = repoWithMid();
+  const t = target(r);
+  const a = d.reviewJson(t, "worktree", { shared: [] });
+  const b = d.reviewJson(t, "worktree", { shared: [], base: "mid" });
+  assert.notEqual(a.fingerprint, b.fingerprint);
+  assert.notEqual(d.reviewJson(t, "worktree", { shared: [], base: "mid", since: a.fingerprint as string }).unchanged, true);
+  assert.equal(d.reviewJson(t, "worktree", { shared: [], base: "mid", since: b.fingerprint as string }).unchanged, true);
+  assert.equal(d.fingerprint(t, "worktree", "main"), d.fingerprint(t, "worktree"));
+});
+
+test("worktree bases: baseDefault names the ref used without --base; null when there is no main line", () => {
+  const { r, g } = repoWithMid();
+  const t = target(r);
+  assert.equal(d.reviewJson(t, "worktree", { shared: [] }).baseDefault, "main");
+  assert.equal("baseDefault" in d.reviewJson(t, "uncommitted", { shared: [] }), false);
+  g("branch", "-m", "main", "trunk");
+  g("checkout", "-q", "mid");
+  const j = d.reviewJson(t, "worktree", { shared: [] });
+  assert.equal(j.baseDefault, null);
+  assert.ok(!(j.bases as string[]).includes("mid"));
+  assert.ok((j.bases as string[]).includes("trunk"));
+});
+
+test("worktree bases: a new branch changes the fingerprint, so the picker is never answered unchanged and stale", () => {
+  const { r, g } = repoWithMid();
+  const t = target(r);
+  const a = d.reviewJson(t, "worktree", { shared: [] });
+  g("branch", "fresh", "main");
+  const b = d.reviewJson(t, "worktree", { shared: [], since: a.fingerprint as string });
+  assert.notEqual(b.unchanged, true);
+  assert.ok((b.bases as string[]).includes("fresh"));
+});
+
+test("worktree bases: a tag named like the base does not hijack it; the branch is compared", () => {
+  const { r, g } = repoWithMid();
+  g("branch", "dev", "main");
+  g("tag", "dev", "feat"); // ambiguous short name `dev`, pointing elsewhere
+  const t = target(r);
+  const j = d.reviewJson(t, "worktree", { shared: [], base: "dev" });
+  assert.equal(j.baseRef, "dev");
+  assert.equal(j.base, g("merge-base", "refs/heads/dev", "HEAD").trim());
+  assert.notEqual(j.base, g("merge-base", "refs/tags/dev", "HEAD").trim());
+  // The fingerprint follows the branch: moving the tag changes nothing, moving the branch does.
+  const fp = d.fingerprint(t, "worktree", "dev");
+  g("tag", "-f", "dev", "main");
+  assert.equal(d.fingerprint(t, "worktree", "dev"), fp);
+  g("branch", "-f", "dev", "mid");
+  assert.notEqual(d.fingerprint(t, "worktree", "dev"), fp);
+});
+
 // road-to-projects-that-know-their-repositories 4.1 and 4.4 over the built CLI: `repositories` and `--repo`.
 const R = await import("./repos-helpers.js");
 

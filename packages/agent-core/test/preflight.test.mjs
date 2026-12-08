@@ -93,3 +93,28 @@ test("a Codex session resumes as it is: `codex resume <id>` on its own account, 
   assert.deepEqual(codexResumeCommand("main", "01a1a070-0000-4000-8000-000000000001", "/code/app"), ["agent-nexus", "run", "--provider", "codex", "main", "--cwd", "/code/app", "--", "resume", "01a1a070-0000-4000-8000-000000000001"]);
   assert.deepEqual(codexResumeCommand("main", "01a1a070", null), ["agent-nexus", "run", "--provider", "codex", "main", "--", "resume", "01a1a070"], "no folder known: where the command runs");
 });
+
+test("another account moves the session as it is: no worktree is made for a takeover that may be refused", () => {
+  for (const over of [{ branchExists: false }, { dirty: true }]) {
+    const p = preflight(input({ how: "account", toAccount: "side" }), probe(over));
+    assert.equal(p.target, "same_cwd");
+    assert.deepEqual(p.commands, [["agent-nexus", "takeover", "7f3c2a91-4b1e", "--to", "side"]]);
+    assert.equal(p.cwd, "/code/app");
+  }
+  // The other ways still get their worktree.
+  assert.equal(preflight(input({ how: "fork" }), probe({ dirty: true })).target, "new_worktree");
+});
+
+test("every check carries a stable id and its values, so a host can say it in its own language", () => {
+  const ids = (i, over) => preflight(i, probe(over)).checks.map((c) => [c.id, c.params]);
+  assert.deepEqual(ids(input(), {}), [
+    ["folder.exists", { cwd: "/code/app" }],
+    ["branch.exists", { branch: "feat/x" }],
+    ["tree.cleanMain", undefined],
+    ["account.readyPct", { account: "work", pct: 40 }],
+  ]);
+  assert.deepEqual(ids(input({ worktree: true }), { dirty: true, branchExists: false }).map((c) => c[0]), ["folder.exists", "branch.goneReachable", "tree.dirtyWorktree", "account.readyPct"]);
+  assert.deepEqual(ids(input({ account_ready: { signedIn: false, tightestPct: null } }), { exists: false }), [["folder.gone", { cwd: "/code/app" }], ["account.notSignedIn", { account: "work" }]]);
+  assert.equal(preflight(input({ account_ready: { signedIn: true, tightestPct: null } }), probe()).checks.at(-1).id, "account.ready");
+  assert.equal(preflight(input(), probe({ branchExists: false, commitReachable: false })).checks[1].id, "branch.goneLost");
+});

@@ -43,6 +43,9 @@ import { markdown } from "./markdown.js";
 import { prConfirm } from "./prConfirm.js";
 import { seatSlots } from "./seatSlots.js";
 import { fixture } from "./fixture.js";
+import { review } from "./review.js";
+import { resume } from "./resume.js";
+import { palette } from "./palette.js";
 import { actions } from "./actions.js";
 
 export const en = {
@@ -90,5 +93,8 @@ export const en = {
   ...prConfirm,
   ...seatSlots,
   ...fixture,
+  ...review,
+  ...resume,
+  ...palette,
   ...actions,
 } as const;

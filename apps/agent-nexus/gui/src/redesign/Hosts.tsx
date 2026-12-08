@@ -19,6 +19,7 @@ import { Accounts } from "./screens/accounts.js";
 import { AddAccountDialog } from "./screens/add-account.js";
 import { ReauthDialog } from "./screens/reauth.js";
 import { t } from "../i18n/index.js";
+import { ResumeDialogHost } from "../v3/resume-dialog.js";
 
 /** The current place (bundle `bR`). */
 export function ScreenHost() {
@@ -93,5 +94,10 @@ export function OverlayHost() {
   if (o.kind === "add-account") return <AddAccountDialog tool={o.tool} />;
   // The v3 window draws its own "Browser for this account" sheet.
   if (o.kind === "browser-seat") return null;
+  if (o.kind === "resume") {
+    const [tool, own] = o.key.split("/");
+    const accounts = s.accounts.filter((a) => a.tool === tool && !a.disabled && a.name !== own).map((a) => ({ name: a.name }));
+    return <ResumeDialogHost key={o.key} sessionKey={o.key} accounts={accounts} run={(args) => s.open({ kind: "terminal", run: { args, title: t("resume.kicker") } })} onClose={s.close} />;
+  }
   return <ReauthDialog key={`${o.accountId}:${o.requestId ?? ""}`} accountId={o.accountId} requestId={o.requestId} />;
 }

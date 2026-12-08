@@ -22,6 +22,13 @@
     { "op": { "kind": "tooling", "action": "upgrade", "tool": "claude" }, "argv": ["tooling", "upgrade", "claude"] },
     { "op": { "kind": "hostAttach", "key": "claude/work/s-1" }, "argv": ["host", "attach", "claude/work/s-1"] },
     { "op": { "kind": "sessionsResume", "key": "codex/work/s-1" }, "argv": ["sessions", "resume", "codex/work/s-1", "--yes"] },
+    { "op": { "kind": "sessionsResume", "key": "claude/work/s-1", "how": "fork" }, "argv": ["sessions", "resume", "claude/work/s-1", "--how", "fork", "--yes"] },
+    { "op": { "kind": "sessionsResume", "key": "claude/work/s-1", "how": "brief" }, "argv": ["sessions", "resume", "claude/work/s-1", "--how", "brief", "--yes"] },
+    { "op": { "kind": "sessionsResume", "key": "claude/work/s-1", "how": "continue" }, "argv": ["sessions", "resume", "claude/work/s-1", "--how", "continue", "--yes"] },
+    { "op": { "kind": "sessionsResume", "key": "claude/work/s-1", "how": "account", "to": "home" }, "argv": ["sessions", "resume", "claude/work/s-1", "--how", "account", "--to", "home", "--yes"] },
+    { "op": { "kind": "sessionsResume", "key": "claude/work/s-1", "expectTarget": "same_cwd" }, "argv": ["sessions", "resume", "claude/work/s-1", "--expect-target", "same_cwd", "--yes"] },
+    { "op": { "kind": "sessionsResume", "key": "claude/work/s-1", "how": "fork", "expectTarget": "new_worktree" }, "argv": ["sessions", "resume", "claude/work/s-1", "--how", "fork", "--expect-target", "new_worktree", "--yes"] },
+    { "op": { "kind": "sessionsResume", "key": "claude/work/s-1", "how": "account", "to": "home", "expectTarget": "worktree" }, "argv": ["sessions", "resume", "claude/work/s-1", "--how", "account", "--to", "home", "--expect-target", "worktree", "--yes"] },
     { "op": { "kind": "agentsInstall", "id": "gemini" }, "argv": ["agents", "install", "gemini"] },
     { "op": { "kind": "openApp", "app": "claude-desktop", "profile": "home" }, "argv": ["open", "claude-desktop", "home"] }
   ],
@@ -42,6 +49,13 @@
     { "kind": "compact", "target": "../x" },
     { "kind": "tooling", "action": "uninstall", "tool": "claude" },
     { "kind": "hostAttach", "key": "work" },
+    { "kind": "sessionsResume", "key": "claude/work/s-1", "how": "teleport" },
+    { "kind": "sessionsResume", "key": "claude/work/s-1", "to": "home" },
+    { "kind": "sessionsResume", "key": "claude/work/s-1", "how": "fork", "to": "home" },
+    { "kind": "sessionsResume", "key": "claude/work/s-1", "how": "account", "to": "--yes" },
+    { "kind": "sessionsResume", "key": "claude/work/s-1", "how": "account" },
+    { "kind": "sessionsResume", "key": "claude/work/s-1", "expectTarget": "elsewhere" },
+    { "kind": "sessionsResume", "key": "claude/work/s-1", "expectTarget": "--yes" },
     { "kind": "openApp", "app": "-a", "profile": "home" }
   ]
 }

@@ -98,7 +98,7 @@ const SCENARIOS: [string, V3Action, { confirm?: boolean; submit?: boolean; clipb
   ["auto-keep", { type: "library", op: "auto-keep", value: true }],
   ["library pin", { type: "library", op: "pin", key: sess, value: true }],
   ["library archive", { type: "library", op: "archive", key: sess, value: true }],
-  ["library resume", { type: "library", op: "resume", key: sess }],
+  // A plain resume only opens the Resume dialog, which brings its own text; the vault one can still toast here.
   ["library resume vault", { type: "library", op: "resume", key: sess, fromVault: true }],
   ["launch dismiss", { type: "launch", op: "dismiss", id: "l" }],
   ["open-default", { type: "open-default", target: "code" }],

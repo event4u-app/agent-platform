@@ -552,6 +552,53 @@ test("`sessions resume`: a dirty checkout gets a new worktree at the session's l
   }
 });
 
+/** node's folder and a folder with git but no provider CLI. The preflight reads the checkout with git; without it a
+ *  dirty checkout reads as no repo and the plan as same_cwd. On Windows git is not in /usr/bin but in `Git\cmd`. */
+function pathWithGitNoProvider(): string {
+  const names = (n: string) => (process.platform === "win32" ? [`${n}.exe`, `${n}.cmd`] : [n]);
+  const has = (dir: string, n: string) => names(n).some((f) => fs.existsSync(path.join(dir, f)));
+  const dirs = (process.env.PATH ?? process.env.Path ?? "").split(path.delimiter).filter(Boolean);
+  const git = ["/usr/bin", ...dirs].find((d) => has(d, "git") && !has(d, "claude") && !has(d, "codex"));
+  assert.ok(git, "a folder on PATH has git and no provider CLI");
+  return [...new Set([path.dirname(process.execPath), git, "/usr/bin", "/bin"])].join(path.delimiter);
+}
+
+/** A dirty checkout with one Claude session in it: the preflight's target is new_worktree. */
+function dirtyResumeFixture(home: string) {
+  const repo = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-res-")));
+  const g = (...a: string[]) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(repo, "a"), "1");
+  g("add", ".");
+  g("commit", "-qm", "one");
+  fs.writeFileSync(path.join(repo, "a"), "work in progress");
+  seed(home, "claude", "work");
+  const dir = path.join(home, "claude", "work", "config", "projects", "-repo");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "7777-expect.jsonl"), JSON.stringify({ type: "user", cwd: repo }) + "\n");
+  return repo;
+}
+
+test("`sessions resume --yes --expect-target`: a changed plan is refused before anything runs; a bad value is refused", gate, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  try {
+    const repo = dirtyResumeFixture(home);
+    // No provider CLI on this PATH: even a plan that wrongly ran could not start a session.
+    const env = { ...process.env, AGENT_SWITCH_HOME: home, PATH: pathWithGitNoProvider() };
+    const r = spawnSync("node", [CLI, "sessions", "resume", "7777-expect", "--yes", "--expect-target", "same_cwd"], { env, encoding: "utf8" });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /the plan changed since you saw it: .*same_cwd.*new_worktree.* open Resume again/i);
+    assert.equal(fs.existsSync(`${repo}-resume-7777-exp`), false, "no worktree was made");
+    const bad = spawnSync("node", [CLI, "sessions", "resume", "7777-expect", "--yes", "--expect-target", "elsewhere"], { env, encoding: "utf8" });
+    assert.notEqual(bad.status, 0);
+    assert.match(bad.stderr, /--expect-target is one of same_cwd, worktree, new_worktree/);
+    // Without --yes the plan is only shown, so the expectation is not checked.
+    assert.equal(spawnSync("node", [CLI, "sessions", "resume", "7777-expect", "--expect-target", "same_cwd"], { env: { ...process.env, AGENT_SWITCH_HOME: home }, encoding: "utf8" }).status, 0);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("open: targets for a session's worktree root, a default per repo, and nothing outside its folder", gate, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
   try {

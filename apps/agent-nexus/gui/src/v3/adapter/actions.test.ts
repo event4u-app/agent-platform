@@ -165,18 +165,25 @@ describe("dispatchV3", () => {
   });
 
   // A vault-only entry has no transcript for `sessions resume`: it is restored from the vault first.
-  it("resume of an entry kept only in the vault restores it first, then resumes", async () => {
+  it("resume of an entry kept only in the vault restores it first, then opens the Resume dialog", async () => {
     const d = deps();
     const vaultRestore = vi.fn(async () => {});
     (d.ipc as Record<string, unknown>).vaultRestore = vaultRestore;
     await dispatchV3({ type: "library", op: "resume", key: "k", fromVault: true }, d);
     expect(vaultRestore).toHaveBeenCalledWith("k");
-    expect(d.open).toHaveBeenLastCalledWith({ kind: "terminal", run: { args: ["sessions", "resume", "k", "--yes"], title: "Resume" } });
+    expect(d.open).toHaveBeenLastCalledWith({ kind: "resume", key: "k" });
     vaultRestore.mockRejectedValueOnce(new Error("the vault copy of k does not match its hash"));
     d.open.mockClear();
     await dispatchV3({ type: "library", op: "resume", key: "k", fromVault: true }, d);
     expect(d.open).not.toHaveBeenCalled();
     expect(d.toast).toHaveBeenLastCalledWith({ tone: "alert", text: "Restore from the vault failed: the vault copy of k does not match its hash" });
+  });
+
+  it("resume of a session on disk opens the Resume dialog and runs nothing", async () => {
+    const d = deps();
+    await dispatchV3({ type: "library", op: "resume", key: "claude/work/s-1" }, d);
+    expect(d.open).toHaveBeenCalledWith({ kind: "resume", key: "claude/work/s-1" });
+    expect(d.open).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "terminal" }));
   });
 
   it("keep an account also puts off its pace suggestion, in the queue and as an answer", async () => {
@@ -633,7 +640,7 @@ describe("dispatchV3", () => {
     await dispatchV3({ type: "library", op: "auto-keep", value: false }, d);
     expect(d.ipc.setAutoKeep).toHaveBeenCalledWith(false);
     dispatchV3({ type: "library", op: "resume", key: "k" }, d);
-    expect(d.open).toHaveBeenLastCalledWith({ kind: "terminal", run: { args: ["sessions", "resume", "k", "--yes"], title: "Resume" } });
+    expect(d.open).toHaveBeenLastCalledWith({ kind: "resume", key: "k" });
     dispatchV3({ type: "appearance", value: DEFAULT_APPEARANCE }, d);
     expect(d.setAppearance).toHaveBeenCalledWith(DEFAULT_APPEARANCE);
     await dispatchV3({ type: "open-default", target: "finder", repo: "/r" }, d);

@@ -261,8 +261,11 @@ export class InputLeases {
       if (!input.found) throw new TypeFailed(`nothing was sent: ${key} shows no input line to type into right now; type it in its window`);
       if (input.draft) throw new TypeFailed(`nothing was sent: your draft is in the way in ${key} ("${input.draft.length > 40 ? `${input.draft.slice(0, 39)}…` : input.draft}"); send or clear it there first`);
     }
-    // -l: the text is typed as-is, never read as tmux key names.
-    if (text) tmux(["send-keys", "-t", window, "-l", text]);
+    // -l: the text is typed as-is, never read as tmux key names. tmux still reads an argument ending in `;` as a
+    // command separator and drops that `;` (an inner one stays): each trailing `;` goes alone as `\;`, which tmux types.
+    const body = text.replace(/;+$/, "");
+    if (body) tmux(["send-keys", "-t", window, "-l", body]);
+    for (let i = body.length; i < text.length; i++) tmux(["send-keys", "-t", window, "-l", "\\;"]);
     if (opts.enter) {
       // A key between the text and Enter would be submitted with it: take back only what was typed here.
       if (lastKey() > seen) {

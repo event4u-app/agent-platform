@@ -70,6 +70,43 @@ describe("v3 IPC calls", () => {
     expect(await ipc.sessionReview("k", "uncommitted")).toMatchObject({ more: 4 });
   });
 
+  it("the review's base is sent only for Branch vs main, and its bases are read defensively", async () => {
+    const body = { files: [], shared: [], base: null, baseRef: "main", note: null, omitted: 0, fingerprint: "f" };
+    execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ ...body, bases: ["main", "side"] }), stderr: "" });
+    expect(await ipc.sessionReview("k", "worktree", "fp", "/r", "side")).toMatchObject({ bases: ["main", "side"] });
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["diff", "k", "--repo", "/r", "--scope", "worktree", "--json", "--since", "fp", "--base", "side"]);
+    await ipc.sessionReview("k", "uncommitted", undefined, undefined, "side");
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["diff", "k", "--scope", "uncommitted", "--json"]);
+    await ipc.sessionReview("k", "worktree");
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["diff", "k", "--scope", "worktree", "--json"]);
+    execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ ...body, bases: ["main", 3] }), stderr: "" });
+    expect("bases" in ((await ipc.sessionReview("k", "worktree")) as object)).toBe(false);
+  });
+
+  it("the review's baseDefault is a ref or null, anything else is left out", async () => {
+    const body = { files: [], shared: [], base: null, baseRef: "main", note: null, omitted: 0, fingerprint: "f" };
+    execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ ...body, baseDefault: "main" }), stderr: "" });
+    expect(await ipc.sessionReview("k", "worktree")).toMatchObject({ baseDefault: "main" });
+    execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ ...body, baseDefault: null }), stderr: "" });
+    expect(await ipc.sessionReview("k", "worktree")).toMatchObject({ baseDefault: null });
+    execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ ...body, baseDefault: 3 }), stderr: "" });
+    expect("baseDefault" in ((await ipc.sessionReview("k", "worktree")) as object)).toBe(false);
+  });
+
+  it("a resume check keeps its stable id and values; malformed ones are dropped from the extras", async () => {
+    const body = { key: "k", target: "same_cwd", suggestion: "", cwd: null, commandLines: [], checks: [
+      { ok: true, text: "a", id: "folder.exists", params: { cwd: "/r", pct: 4, bad: { x: 1 } } },
+      { ok: false, text: "b" },
+      { ok: true, text: "c", id: 7, params: "no" },
+    ] };
+    execute.mockResolvedValue({ code: 0, stdout: JSON.stringify(body), stderr: "" });
+    expect((await ipc.resumePreflight("k")).checks).toEqual([
+      { ok: true, text: "a", id: "folder.exists", params: { cwd: "/r", pct: 4 } },
+      { ok: false, text: "b" },
+      { ok: true, text: "c" },
+    ]);
+  });
+
   it("needs carries its history", async () => {
     execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ items: [], away: null, history: [{ id: "1", kind: "ci", who: "w", what: "x", doneAt: "t" }] }), stderr: "" });
     expect((await ipc.listNeeds()).history).toHaveLength(1);

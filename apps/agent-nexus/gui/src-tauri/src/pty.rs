@@ -63,6 +63,46 @@ pub enum ToolingAction {
     Upgrade,
 }
 
+/// How `sessions resume` carries a session on (the CLI's `--how`).
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ResumeHow {
+    Continue,
+    Fork,
+    Account,
+    Brief,
+}
+
+impl ResumeHow {
+    fn as_str(self) -> &'static str {
+        match self {
+            ResumeHow::Continue => "continue",
+            ResumeHow::Fork => "fork",
+            ResumeHow::Account => "account",
+            ResumeHow::Brief => "brief",
+        }
+    }
+}
+
+/// Where the resume preflight said the session would run: the plan the person confirmed.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResumeTarget {
+    SameCwd,
+    Worktree,
+    NewWorktree,
+}
+
+impl ResumeTarget {
+    fn as_str(self) -> &'static str {
+        match self {
+            ResumeTarget::SameCwd => "same_cwd",
+            ResumeTarget::Worktree => "worktree",
+            ResumeTarget::NewWorktree => "new_worktree",
+        }
+    }
+}
+
 /// Everything the embedded terminal can run.
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
@@ -134,6 +174,12 @@ pub enum TermOp {
     },
     SessionsResume {
         key: String,
+        #[serde(default)]
+        how: Option<ResumeHow>,
+        #[serde(default)]
+        to: Option<String>,
+        #[serde(default)]
+        expect_target: Option<ResumeTarget>,
     },
     AgentsInstall {
         id: String,
@@ -300,9 +346,26 @@ impl TermOp {
                 session_key(key)?;
                 vec![s("host"), s("attach"), key.clone()]
             }
-            TermOp::SessionsResume { key } => {
+            TermOp::SessionsResume { key, how, to, expect_target } => {
                 session_key(key)?;
-                vec![s("sessions"), s("resume"), key.clone(), s("--yes")]
+                let mut a = vec![s("sessions"), s("resume"), key.clone()];
+                // `--to` belongs to "another account" and to nothing else; that way needs it.
+                match (how, to) {
+                    (Some(ResumeHow::Account), Some(acc)) => {
+                        profile(acc)?;
+                        a.extend([s("--how"), s("account"), s("--to"), acc.clone()]);
+                    }
+                    (Some(ResumeHow::Account), None) => return Err(s("refused: resuming on another account needs the account")),
+                    (_, Some(_)) => return Err(s("refused: an account is only for resuming on another account")),
+                    (Some(h), None) => a.extend([s("--how"), s(h.as_str())]),
+                    (None, None) => {}
+                }
+                // The plan the window showed: the CLI refuses to run when it is another one now.
+                if let Some(t) = expect_target {
+                    a.extend([s("--expect-target"), s(t.as_str())]);
+                }
+                a.push(s("--yes"));
+                a
             }
             TermOp::AgentsInstall { id } => {
                 word("agent", id)?;

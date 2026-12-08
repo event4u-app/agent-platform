@@ -582,7 +582,8 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
         error={null}
         undoable={false}
         focus={focus}
-        on={{ setScope: noop, stage: noop, unstage: noop, discard: noop, undo: noop, comment: noop, commit: noop, createPr: noop }}
+        comments={{ drafts: [], target: "chat", sending: false, error: null, add: noop, edit: noop, remove: noop, send: noop }}
+        on={{ setScope: noop, stage: noop, unstage: noop, discard: noop, undo: noop, commit: noop, createPr: noop }}
       />
     ),
     body: (key) =>

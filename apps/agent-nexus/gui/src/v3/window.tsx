@@ -52,6 +52,7 @@ import { AFTER_TURN_DOWN_WHY, BlockerStrip, terminalLockedWhy, HintStrip, ModelP
 import { AccountMark, Act, CountBadge, inShell, type BatchActions } from "./kit.js";
 import { Anchored, Menu, OpenInButton, OpenInMenu, POPOVER_TRIGGER, monogram, type MenuItem, type OpenFacts, type OpenPick } from "./menus.js";
 import { startTabs, type LayoutStore } from "./layout.js";
+import { decorateSessions, paletteCommands, resumeOf } from "./palette-commands.js";
 import { actionFor, DEFAULT_KEYS, label as keyLabel, type Action, type Binding } from "./keys.js";
 import { EMPTY_TABS, canReopen, canShift, closable, closeOthers, closeTab, closeToLeft, closeToRight, closeUnpinned, shiftTab, isPageTab, mainTab, moveTab, nextActive, openAnother, openInDefault, openTab, pinTab, reopenTab, repointTab, seedTabs, sessionOf, unpinTab, type TabState } from "./tabs.js";
 import { hasReach, NeedRow, needSession, nextFocus } from "./needs.js";
@@ -1468,14 +1469,30 @@ export function V3Window({
     overlay === "palette" ? (
       <Palette
         entries={[
-          ...(scoped ? data.palette.filter((e) => e.group !== "sessions" || inScope(e.id)) : data.palette),
+          ...decorateSessions(scoped ? data.palette.filter((e) => e.group !== "sessions" || inScope(e.id)) : data.palette, data.table, data.library),
           // The stored projects (3.5), when there is a page to open them on.
           ...(slots.projects ? (data.projects ?? []).map((pr): PaletteEntry => ({ id: `project:${pr.id}`, group: "projects", title: pr.name, meta: pr.members.map((m) => m.path.replace(/[\\/]+$/, "").split(/[\\/]/).pop()).join(" · ") })) : []),
-          ...PAGE_COMMANDS.map((c) => (c.id === "page:settings" ? { ...c, hint: keyLabel(keys.settings, platform) } : c))]}
+          ...PAGE_COMMANDS.map((c) => (c.id === "page:settings" ? { ...c, hint: keyLabel(keys.settings, platform) } : c)),
+          ...paletteCommands({
+            active: activeSession ? { key: activeSession, title: sessionFor(activeSession)?.title ?? tableFor(activeSession)?.title ?? activeSession, live: !!tableFor(activeSession)?.live } : null,
+            canMove: !!activeSession && !moveWhy(activeSession),
+            resume: activeSession ? resumeOf(activeSession, data.table, data.library) : null,
+            hints: { move: keyLabel(keys.moveSession, platform), start: keyLabel(keys.newSession, platform) },
+          }),
+        ]}
         platform={platform}
         onClose={close}
-        onOpen={(entry, newTab) => {
+        onOpen={(entry, newTab, secondary) => {
           close();
+          const resume = (key: string) => {
+            const how = resumeOf(key, data.table, data.library);
+            if (how) act({ type: "library", op: "resume", key, ...(how.fromVault ? { fromVault: true } : {}) });
+          };
+          if (entry.id === "cmd:move" && activeSession) return openMove(activeSession);
+          if (entry.id === "cmd:end" && activeSession) return setOverlay({ end: activeSession });
+          if (entry.id === "cmd:resume" && activeSession) return resume(activeSession);
+          if (entry.id === "cmd:new") return openNew();
+          if (secondary === "resume") return resume(entry.id);
           // From the palette, All sessions opens on every status.
           if (entry.id === "page:sessions-table") setTableTab((t) => ({ status: "all", n: t.n + 1 }));
           const session = (key: string) => (newTab ? openInNewTab(key) : openSession(key));

@@ -260,6 +260,11 @@
     { "window": "main", "args": ["changes", "claude/a/1111", "rollback", "--repo", "/code/p/api", "src/a.ts"], "allowed": false },
     { "window": "tray", "args": ["changes", "claude/a/1111", "--repo", "/code/p/api", "--json"], "allowed": false },
     { "window": "main", "args": ["diff", "claude/a/1111", "--repo", "/code/p/api", "--scope", "uncommitted", "--json"], "allowed": true },
+    { "window": "main", "args": ["diff", "claude/a/1111", "--scope", "worktree", "--json", "--since", "fp1", "--base", "origin/main"], "allowed": true },
+    { "window": "main", "args": ["diff", "claude/a/1111", "--repo", "/code/p/api", "--scope", "worktree", "--json", "--base", "feat/x"], "allowed": true },
+    { "window": "main", "args": ["diff", "claude/a/1111", "--scope", "worktree", "--json", "--base"], "allowed": false },
+    { "window": "main", "args": ["diff", "claude/a/1111", "--scope", "worktree", "--json", "--base", "--output=x"], "allowed": false },
+    { "window": "main", "args": ["diff", "claude/a/1111", "--scope", "worktree", "--base", "main", "--json"], "allowed": false },
     { "window": "main", "args": ["diff", "claude/a/1111", "--repo", "/code/p/api", "discard", "--file", "src/a.ts", "--file-hash", "fh-1", "--json"], "allowed": true },
     { "window": "main", "args": ["diff", "claude/a/1111", "--repo", "/code/p/api", "commit", "--message", "m", "--json"], "allowed": true },
     { "window": "main", "args": ["ship", "claude/a/1111", "--repo", "/code/p/api", "--json"], "allowed": true },
@@ -415,6 +420,13 @@
     { "window": "tray", "args": ["dir", "--provider", "claude", "--json"], "allowed": false },
     { "window": "tray", "args": ["dir", "--provider", "antigravity", "--plain", "--json"], "allowed": false },
     { "window": "tray", "args": ["activity", "--limit", "200", "--json"], "allowed": true },
-    { "window": "tray", "args": ["activity", "--json"], "allowed": false }
+    { "window": "tray", "args": ["activity", "--json"], "allowed": false },
+    { "window": "main", "args": ["sessions", "resume", "claude/work/s-1", "--json"], "allowed": true },
+    { "window": "main", "args": ["sessions", "resume", "claude/work/s-1", "--how", "fork", "--json"], "allowed": true },
+    { "window": "main", "args": ["sessions", "resume", "claude/work/s-1", "--how", "account", "--to", "home", "--json"], "allowed": true },
+    { "window": "main", "args": ["sessions", "resume", "claude/work/s-1", "--how", "teleport", "--json"], "allowed": false },
+    { "window": "main", "args": ["sessions", "resume", "claude/work/s-1", "--how", "fork", "--yes", "--json"], "allowed": false },
+    { "window": "main", "args": ["sessions", "resume", "claude/work/s-1", "--yes"], "allowed": false },
+    { "window": "tray", "args": ["sessions", "resume", "claude/work/s-1", "--json"], "allowed": false }
   ]
 }

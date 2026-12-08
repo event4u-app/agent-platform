@@ -488,6 +488,50 @@ export async function vaultRestore(key: string): Promise<void> {
   await runCli(["sessions", "vault", key, "restore"]);
 }
 
+/** One line of the resume preflight: a fact about the folder, branch, checkout or account. */
+export interface ResumeCheck {
+  ok: boolean;
+  /** The CLI's own words (English): the fallback when `id` is not one the app knows. */
+  text: string;
+  /** Which check this is, stable across wording; with `params`, what the app translates from. */
+  id?: string;
+  params?: Record<string, string | number>;
+}
+/** `sessions resume <session> --json`: what resuming would do, without doing it (spec §8.4).
+ *  A Codex session reports only `cwd` and the command; `target` is absent there. */
+export interface ResumePreflight {
+  key: string;
+  checks: ResumeCheck[];
+  target: "same_cwd" | "worktree" | "new_worktree" | null;
+  suggestion: string;
+  cwd: string | null;
+  commandLines: string[];
+}
+
+/** `sessions resume <session> [--how H] [--to ACCOUNT] --json`: the read-only preflight. It never carries `--yes`;
+ *  running the commands is the terminal's (`TermOp::SessionsResume`). A CLI refusal throws with its message. */
+export async function resumePreflight(key: string, how: "continue" | "fork" | "account" | "brief" = "continue", to?: string): Promise<ResumePreflight> {
+  const args = ["sessions", "resume", key];
+  if (how !== "continue") args.push("--how", how);
+  if (to !== undefined) args.push("--to", to);
+  const raw: unknown = JSON.parse(await runCli([...args, "--json"]));
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  const checks = Array.isArray(o.checks)
+    ? o.checks.flatMap((c): ResumeCheck[] => {
+        if (!c || typeof c !== "object" || typeof (c as ResumeCheck).text !== "string") return [];
+        const { ok, text, id, params } = c as { ok?: unknown; text: string; id?: unknown; params?: unknown };
+        const values =
+          params && typeof params === "object" && !Array.isArray(params)
+            ? Object.fromEntries(Object.entries(params).filter((e): e is [string, string | number] => typeof e[1] === "string" || typeof e[1] === "number"))
+            : null;
+        return [{ ok: ok === true, text, ...(typeof id === "string" ? { id, ...(values && Object.keys(values).length > 0 ? { params: values } : {}) } : {}) }];
+      })
+    : [];
+  const target = o.target === "same_cwd" || o.target === "worktree" || o.target === "new_worktree" ? o.target : null;
+  return { key: typeof o.key === "string" ? o.key : key, checks, target, suggestion: typeof o.suggestion === "string" ? o.suggestion : "", cwd: typeof o.cwd === "string" ? o.cwd : null, commandLines: strs(o.commandLines) };
+}
+
 /** `timeline <session> --json`: one page of the session's history as AS events — `limit` drawn
  *  rows before index `before`, or every event from index `from` on. `earlierPrompts`: prompts
  *  before the page; `hidden`: the bookkeeping lines left out, by kind. `rev` names the transcript
@@ -650,15 +694,15 @@ export interface ReviewFileJson {
 }
 export type ReviewJson =
   | { unchanged: true; fingerprint: string }
-  | { unchanged?: false; files: ReviewFileJson[]; shared: string[]; base: string | null; baseRef: string | null; note: string | null; omitted: number; more?: number; fingerprint: string | null };
+  | { unchanged?: false; files: ReviewFileJson[]; shared: string[]; base: string | null; baseRef: string | null; note: string | null; omitted: number; more?: number; fingerprint: string | null; bases?: string[]; baseDefault?: string | null };
 
 /** `--repo <toplevel>` right after the session: the one checkout of a session that reaches several
  *  (road-to-projects-that-know-their-repositories 4.2); nothing for a session with one checkout. */
 const repoArgs = (repo?: string): string[] => (repo ? ["--repo", repo] : []);
 
-/** `diff <session> [--repo R] --scope S --json [--since FP]`: the Review page's files, or `unchanged` when `since` still holds. */
-export async function sessionReview(key: string, scope: ReviewScope, since?: string, repo?: string): Promise<ReviewJson> {
-  const out = await cli(["diff", key, ...repoArgs(repo), "--scope", scope, "--json", ...(since ? ["--since", since] : [])]).execute();
+/** `diff <session> [--repo R] --scope S --json [--since FP] [--base REF]`: the Review page's files, or `unchanged` when `since` still holds. `base` (one of the review's `bases`) only for Branch vs main. */
+export async function sessionReview(key: string, scope: ReviewScope, since?: string, repo?: string, base?: string): Promise<ReviewJson> {
+  const out = await cli(["diff", key, ...repoArgs(repo), "--scope", scope, "--json", ...(since ? ["--since", since] : []), ...(base && scope === "worktree" ? ["--base", base] : [])]).execute();
   let o: Record<string, unknown> = {};
   try {
     o = JSON.parse(out.stdout.trim().split("\n").pop() ?? "{}");
@@ -678,6 +722,8 @@ export async function sessionReview(key: string, scope: ReviewScope, since?: str
     omitted: typeof o.omitted === "number" ? o.omitted : 0,
     more: typeof o.more === "number" ? o.more : 0,
     fingerprint: str(o.fingerprint),
+    ...(Array.isArray(o.bases) && o.bases.every((b) => typeof b === "string") ? { bases: o.bases as string[] } : {}),
+    ...(o.baseDefault === null || typeof o.baseDefault === "string" ? { baseDefault: o.baseDefault } : {}),
   };
 }
 

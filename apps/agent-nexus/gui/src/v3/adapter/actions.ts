@@ -795,13 +795,13 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
     case "library":
       if (a.op === "auto-keep") return run(deps, t("actions.what.autoKeep"), deps.ipc.setAutoKeep(a.value));
       if (a.op === "resume") {
-        const resume = () => deps.open({ kind: "terminal", run: { args: ["sessions", "resume", a.key, "--yes"], title: t("actions.resume") } });
-        // `sessions resume` needs the transcript: a vault-only entry is restored from the vault first.
-        if (!a.fromVault) return resume();
+        // The dialog reads the preflight, which needs the transcript: a vault-only entry is restored from the vault first.
         const key = a.key;
+        const show = () => deps.open({ kind: "resume", key });
+        if (!a.fromVault) return show();
         return deps.ipc.vaultRestore
-          ? deps.ipc.vaultRestore(key).then(resume, (e) => deps.toast({ tone: "alert", text: t("actions.failed", { what: t("actions.what.restoreVault"), reason: e instanceof Error ? e.message : String(e) }) }))
-          : resume();
+          ? deps.ipc.vaultRestore(key).then(show, (e) => deps.toast({ tone: "alert", text: t("resume.restoreFailed", { reason: e instanceof Error ? e.message : String(e) }) }))
+          : show();
       }
       return run(deps, t(a.op === "pin" ? "actions.what.pin" : "actions.what.archive"), deps.ipc.setLibraryFlag(a.key, a.op, a.value));
     case "launch":

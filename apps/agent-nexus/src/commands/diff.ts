@@ -173,12 +173,59 @@ export function splitDiff(text: string, layer: Layer): Map<string, Part> {
   return out;
 }
 
+/** A short branch name as its full ref (a local branch first, else a remote-tracking one), so a tag or another
+ *  ref spelled the same never takes its place; null when neither exists. */
+function fullRef(cwd: string, short: string): string | null {
+  for (const full of [`refs/heads/${short}`, `refs/remotes/${short}`]) if (git(cwd, ["rev-parse", "--verify", "--quiet", full]).ok) return full;
+  return null;
+}
+
 /** The repository's main line: origin's HEAD, else main or master. */
 function mainRef(cwd: string): string | null {
   const head = git(cwd, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
   if (head.ok && head.out.trim()) return head.out.trim();
-  for (const r of ["origin/main", "main", "origin/master", "master"]) if (git(cwd, ["rev-parse", "--verify", "--quiet", r]).ok) return r;
+  for (const r of ["origin/main", "main", "origin/master", "master"]) if (fullRef(cwd, r)) return r;
   return null;
+}
+
+/** How many recently committed local branches the base picker offers besides the main line. */
+const MAX_OTHER_BASES = 8;
+
+/**
+ * The refs "Branch vs main" may compare against: the main line (what the scope uses by default), the local
+ * default branch, the current branch's upstream, then the most recently committed local branches. Never the
+ * current branch, never a value git could read as an option.
+ */
+export function baseCandidates(cwd: string): string[] {
+  const main = mainRef(cwd);
+  const current = git(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]).out.trim();
+  const out: string[] = [];
+  const add = (r: string | null | undefined) => {
+    const ref = r?.trim();
+    if (ref && !ref.startsWith("-") && ref !== current && !out.includes(ref)) out.push(ref);
+  };
+  if (main) out.push(main);
+  const localMain = main?.replace(/^origin\//, "");
+  if (localMain && git(cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${localMain}`]).ok) add(localMain);
+  if (current) add(git(cwd, ["for-each-ref", "--format=%(upstream:lstrip=2)", `refs/heads/${current}`]).out);
+  const recent = git(cwd, ["for-each-ref", "--sort=-committerdate", `--count=${MAX_OTHER_BASES + 2}`, "refs/heads", "--format=%(refname:lstrip=2)"]).out;
+  let others = 0;
+  for (const name of recent.split("\n")) {
+    if (others >= MAX_OTHER_BASES) break;
+    const before = out.length;
+    add(name);
+    if (out.length > before) others++;
+  }
+  return out;
+}
+
+/** `base` when it is a listed candidate of Branch vs main, else a refusal naming the allowed ones. */
+function checkedBase(cwd: string, scope: Scope, base: string | undefined): string | undefined {
+  if (base === undefined) return undefined;
+  if (scope !== "worktree") throw new ReviewRefused("--base needs --scope worktree");
+  const allowed = baseCandidates(cwd);
+  if (!allowed.includes(base)) throw new ReviewRefused(`base must be one of: ${allowed.slice(0, 6).join(", ")}${allowed.length > 6 ? ", …" : ""}`);
+  return base;
 }
 
 /** Where "Session" starts: the commit HEAD was on when the session began. */
@@ -265,7 +312,7 @@ function merge(into: Map<string, ReviewFile>, from: Map<string, Part>, layer: La
 }
 
 /** The commit a scope compares against, and its name. Session never falls back to the main line. */
-function baseFor(cwd: string, t: Target, scope: Scope): { base: string | null; baseRef: string | null; note: string | null } {
+function baseFor(cwd: string, t: Target, scope: Scope, chosen?: string): { base: string | null; baseRef: string | null; note: string | null } {
   if (scope === "turn") return { base: null, baseRef: null, note: null };
   if (scope === "uncommitted" || scope === "staged") return { base: null, baseRef: "HEAD", note: null };
   if (scope === "session") {
@@ -274,8 +321,8 @@ function baseFor(cwd: string, t: Target, scope: Scope): { base: string | null; b
       ? { base, baseRef: "session start", note: null }
       : { base: null, baseRef: null, note: "The commit this session started on was not found, so there is nothing to compare with. Branch vs main shows the whole branch." };
   }
-  const main = mainRef(cwd);
-  const mb = main ? git(cwd, ["merge-base", main, "HEAD"]) : null;
+  const main = chosen ?? mainRef(cwd);
+  const mb = main ? git(cwd, ["merge-base", fullRef(cwd, main) ?? main, "HEAD"]) : null;
   if (!main || !mb?.ok) return { base: null, baseRef: main, note: main ? `This branch shares no history with ${main}.` : "No main line (origin/HEAD, main or master) was found to compare with." };
   return { base: mb.out.trim(), baseRef: main, note: null };
 }
@@ -295,12 +342,12 @@ export function insideCheckout(top: string, p: string, platform: NodeJS.Platform
 }
 
 /** The review of one session in one scope. `maxLines` bounds the hunks sent (files past it keep their counts); `maxFiles` the files listed, in `changes` order; `only` reads just that file, for an action. */
-export function review(t: Target, scope: Scope, opts: { maxLines?: number; maxFiles?: number; only?: string } = {}): Review {
+export function review(t: Target, scope: Scope, opts: { maxLines?: number; maxFiles?: number; only?: string; base?: string } = {}): Review {
   const top = git(t.cwd, ["rev-parse", "--show-toplevel"]);
   if (!top.ok) throw new ReviewRefused(`${t.key} does not work in a git repository`);
   const cwd = top.out.trim();
   const files = new Map<string, ReviewFile>();
-  const { base, baseRef, note } = baseFor(cwd, t, scope);
+  const { base, baseRef, note } = baseFor(cwd, t, scope, checkedBase(cwd, scope, opts.base));
   const diff = (args: string[]) => gitRead(cwd, ["diff", "--no-color", "--no-ext-diff", ...args]);
   if (scope === "turn") {
     if (t.transcript) {
@@ -357,19 +404,23 @@ export function review(t: Target, scope: Scope, opts: { maxLines?: number; maxFi
 
 /** The page's answer for one poll: `unchanged` while the token still holds, else the review. The token covers
  *  who else works here too, so a session that joins or leaves the worktree is never hidden by an unchanged diff. */
-export function reviewJson(t: Target, scope: Scope, opts: { since?: string; shared: string[] }): Record<string, unknown> {
-  const fp = `${fingerprint(t, scope)}.${crypto.createHash("sha256").update(opts.shared.join("\0")).digest("hex").slice(0, 8)}`;
+export function reviewJson(t: Target, scope: Scope, opts: { since?: string; shared: string[]; base?: string }): Record<string, unknown> {
+  const fp = `${fingerprint(t, scope, opts.base)}.${crypto.createHash("sha256").update(opts.shared.join("\0")).digest("hex").slice(0, 8)}`;
   if (opts.since === fp) return { key: t.key, scope, unchanged: true, fingerprint: fp };
-  const r = review(t, scope, { maxLines: MAX_REVIEW_LINES, maxFiles: MAX_CHANGED_FILES });
-  return { key: t.key, scope, shared: opts.shared, fingerprint: fp, ...r };
+  const r = review(t, scope, { maxLines: MAX_REVIEW_LINES, maxFiles: MAX_CHANGED_FILES, base: opts.base });
+  // Branch vs main also names the bases it may compare with, the default first.
+  const top = scope === "worktree" ? git(t.cwd, ["rev-parse", "--show-toplevel"]).out.trim() : "";
+  const bases = scope === "worktree" ? { bases: baseCandidates(top), baseDefault: mainRef(top) } : {};
+  return { key: t.key, scope, shared: opts.shared, fingerprint: fp, ...r, ...bases };
 }
 
 /** What a scope's review would show, cheaply: HEAD, the base, the index and each changed file's size and time.
  *  The page re-reads the review only when this moves. */
-export function fingerprint(t: Target, scope: Scope): string {
+export function fingerprint(t: Target, scope: Scope, base?: string): string {
   const top = git(t.cwd, ["rev-parse", "--show-toplevel"]);
   if (!top.ok) throw new ReviewRefused(`${t.key} does not work in a git repository`);
   const cwd = top.out.trim();
+  const chosen = checkedBase(cwd, scope, base);
   const h = crypto.createHash("sha256").update(`${scope}\0${git(cwd, ["rev-parse", "HEAD"]).out}`);
   if (scope === "turn") {
     if (t.transcript) {
@@ -383,8 +434,11 @@ export function fingerprint(t: Target, scope: Scope): string {
     return h.digest("hex").slice(0, 16);
   }
   if (scope === "worktree") {
-    const main = mainRef(cwd);
-    h.update(`${main}\0${main ? git(cwd, ["rev-parse", "--verify", "--quiet", main]).out : ""}`);
+    const main = chosen ?? mainRef(cwd);
+    const full = main ? fullRef(cwd, main) : null;
+    h.update(`${main}\0${full ? git(cwd, ["rev-parse", "--verify", "--quiet", full]).out : ""}`);
+    // The picker's candidates are part of what the page shows: a new branch must not be answered `unchanged`.
+    h.update(`\0${baseCandidates(cwd).join("\n")}`);
   }
   if (scope === "session") h.update(t.transcript ?? "");
   // No optional locks: a poll must not rewrite the index (that would move what it measures).
@@ -593,7 +647,7 @@ function samePathKey(p: string): string {
 }
 
 export function cmdDiff(arg: string | undefined, action: string | undefined, flags: Record<string, string | boolean>): void {
-  const usage = "usage: agent-nexus diff <session> [--scope uncommitted|turn|session|worktree|staged] [--json [--since FINGERPRINT]] [--repo TOPLEVEL] · diff <session> stage|unstage|discard --file F [--hunk HASH | --file-hash HASH] · diff <session> undo · diff <session> commit --message M";
+  const usage = "usage: agent-nexus diff <session> [--scope uncommitted|turn|session|worktree|staged] [--json [--since FINGERPRINT]] [--base REF (worktree scope, one of its `bases`)] [--repo TOPLEVEL] · diff <session> stage|unstage|discard --file F [--hunk HASH | --file-hash HASH] · diff <session> undo · diff <session> commit --message M";
   if (!arg) die(usage);
   const found = target(arg);
   const json = !!flags.json;
@@ -606,9 +660,11 @@ export function cmdDiff(arg: string | undefined, action: string | undefined, fla
     if (!action) {
       const scope = (typeof flags.scope === "string" ? flags.scope : "worktree") as Scope;
       if (!SCOPES.includes(scope)) die(`--scope is one of ${SCOPES.join(", ")}`);
+      if (flags.base !== undefined && (typeof flags.base !== "string" || scope !== "worktree")) die(`--base needs --scope worktree and a ref\n${usage}`);
+      const base = typeof flags.base === "string" ? flags.base : undefined;
       const shared = sharedWorktree(t, sessionsWithGit(20).map((x) => ({ key: x.key, toplevel: x.git?.toplevel ?? null, live: x.row.live })));
-      if (json) return void console.log(JSON.stringify({ ...reviewJson(t, scope, { since: typeof flags.since === "string" ? flags.since : undefined, shared }), repositories: reached.repositories() }));
-      const r = review(t, scope, { maxFiles: MAX_CHANGED_FILES });
+      if (json) return void console.log(JSON.stringify({ ...reviewJson(t, scope, { since: typeof flags.since === "string" ? flags.since : undefined, shared, base }), repositories: reached.repositories() }));
+      const r = review(t, scope, { maxFiles: MAX_CHANGED_FILES, base });
       if (shared.length) console.log(`Also working here: ${shared.join(", ")} — stage and discard affect them too.`);
       if (r.baseRef) console.log(`Compared with ${r.baseRef}${r.base ? ` (${r.base.slice(0, 7)})` : ""}.`);
       if (r.note) console.log(r.note);

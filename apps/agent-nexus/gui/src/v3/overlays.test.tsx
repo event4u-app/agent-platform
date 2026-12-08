@@ -37,6 +37,30 @@ describe("⌘K palette (spec §7.1)", () => {
   });
 });
 
+describe("⌘K palette secondary action (road-to-the-workbench-second-pass 4.1)", () => {
+  const rows: PaletteEntry[] = [
+    { id: "k", group: "sessions", title: "Kept chat", secondary: "resume" },
+    { id: "cmd:end", group: "commands", title: "End Billing…" },
+  ];
+  it("⌘↵ on a resume row asks for the resume; the row and footer say so", () => {
+    const onOpen = vi.fn();
+    render(<Palette entries={rows} onOpen={onOpen} onClose={vi.fn()} />);
+    expect(screen.getByText("⌘↵ Resume…")).toBeTruthy();
+    expect(screen.getByText("resume…")).toBeTruthy();
+    fireEvent.keyDown(screen.getByLabelText("Search"), { key: "Enter", metaKey: true });
+    expect(onOpen).toHaveBeenCalledWith(rows[0], false, "resume");
+  });
+  it("an action command has no ⌘↵ hint and ⌘↵ does what ↵ does", () => {
+    const onOpen = vi.fn();
+    render(<Palette entries={rows} onOpen={onOpen} onClose={vi.fn()} platform="other" />);
+    const input = screen.getByLabelText("Search");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(screen.queryByText("Ctrl+↵")).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+    expect(onOpen).toHaveBeenCalledWith(rows[1], false);
+  });
+});
+
 /** A full owner card whose "always" reaches the session (3.1): only such an approval offers ⇧↵. */
 const SESSION_CARD = { tool: "Bash", summary: "ls", verbs: ["read"], class: "A" as const, target: { class: "local" as const, source: "none" }, loss: null, lossState: "none" as const, undoable: "yes" as const, quote: null, doubt: [], reach: "session" as const, shadow: "allow" };
 

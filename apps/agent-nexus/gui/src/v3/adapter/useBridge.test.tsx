@@ -208,7 +208,7 @@ describe("closing a chat on purpose (road-to-sessions-that-come-back)", () => {
     await flush();
     f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
     await flush();
-    act(() => api!.close());
+    act(() => void api!.close());
     await flush();
     unmount();
     await flush();
@@ -241,7 +241,7 @@ describe("the next-prompt suggestion (prompt-suggestions)", () => {
     await flush();
     f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
     await flush();
-    act(() => api!.command!({ cmd: "clear", carry: { kind: "none" } }));
+    act(() => void api!.command!({ cmd: "clear", carry: { kind: "none" } }));
     await flush();
     expect(f.sent).toContainEqual({ cmd: "clear", carry: { kind: "none" } });
     f.emit({ bridge: "clear-refused", reason: "turn" });
@@ -315,6 +315,35 @@ describe("the next-prompt suggestion (prompt-suggestions)", () => {
     expect(JSON.stringify(f.sent[0])).toBe('{"cmd":"send","text":"typed"}');
     expect(f.sent[1]).toEqual({ cmd: "send", text: "spoken", input: { mode: "voice", seen: true } });
     expect(f.sent[2]).toEqual({ cmd: "send", text: "auto", input: { mode: "voice", seen: false } });
+  });
+
+  it("send says whether the bridge took the write: true once written, false with no bridge or a refused write, never a rejection", async () => {
+    const f = fake();
+    render(<Probe spec={null} deps={f.deps} />);
+    await flush();
+    // No bridge process at all: nothing could take it.
+    await expect(api!.send("nobody")).resolves.toBe(false);
+    cleanup();
+    let refuse = false;
+    const deps: BridgeDeps = {
+      ...f.deps,
+      open: async (...a) => {
+        const p = await f.deps.open(...a);
+        return { ...p, send: async (c: object) => (refuse ? Promise.reject(new Error("pipe closed")) : p.send(c)) };
+      },
+    };
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={deps} />);
+    await flush();
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    await flush();
+    let ok: boolean | void | undefined;
+    await act(async () => void (ok = await api!.send("go")));
+    expect(ok).toBe(true);
+    refuse = true;
+    await act(async () => void (ok = await api!.send("lost")));
+    expect(ok).toBe(false);
+    // The refused write still shows where it happened.
+    expect(api!.events.at(-1)).toEqual({ t: "error", message: "pipe closed" });
   });
 });
 

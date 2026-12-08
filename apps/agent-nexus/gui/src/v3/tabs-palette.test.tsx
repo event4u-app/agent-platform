@@ -118,6 +118,46 @@ describe("the palette (#16, #17, #22)", () => {
     expect(titles()).toEqual(["Event store", "Old migration"]);
   });
 
+  const kept = { ...older, key: "kept", title: "Kept chat", live: false };
+  const libRow = { key: "kept", name: "Kept chat", summary: null, tags: [], color: "teal" as const, project: null, branch: null, pr: null, lastMs: 1, pinned: false, archived: false, vault: { state: "none" as const, cleanupInDays: null }, transcript: true };
+  const withKept = { palette: [{ id: "kept", group: "sessions" as const, title: "Kept chat" }, { id: "s2", group: "sessions" as const, title: "Checkout flow" }], table: [kept, { ...kept, key: "s2", title: "Checkout flow", live: true }], library: [libRow] };
+
+  it("⌘↵ on a kept session row resumes it; on a live row it opens a new tab", () => {
+    const { act } = mount({ tabs: ["s1"], active: "s1" }, withKept);
+    openPalette();
+    enterOn("Kept chat", { metaKey: true });
+    expect(act).toHaveBeenCalledWith({ type: "library", op: "resume", key: "kept" });
+    expect(titles()).toEqual(["Event store"]);
+    openPalette();
+    enterOn("Checkout flow", { metaKey: true });
+    expect(titles()).toEqual(["Event store", "Checkout flow"]);
+  });
+
+  it("the footer names the cursor row's secondary: resume… on a kept row, nothing on an action", () => {
+    mount({ tabs: ["s1"], active: "s1" }, withKept);
+    openPalette();
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "Kept chat" } });
+    expect(screen.getByRole("dialog", { name: "Go to or do" }).textContent).toContain("⌘↵ resume…");
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "> Start a new" } });
+    expect(screen.getByRole("dialog", { name: "Go to or do" }).textContent).not.toContain("⌘↵");
+  });
+
+  it("Start a new session… opens the New-session dialog", () => {
+    mount({ tabs: ["s1"], active: "s1" });
+    openPalette();
+    enterOn("Start a new session");
+    expect(screen.queryByLabelText("Search")).toBeNull();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("End <title>… opens the end dialog for the active live session", () => {
+    mount({ tabs: ["s1"], active: "s1" }, { table: [{ ...kept, key: "s1", title: "Event store", live: true }] });
+    openPalette();
+    enterOn("End Event store");
+    expect(screen.queryByLabelText("Search")).toBeNull();
+    expect(screen.getByRole("dialog", { name: /end/i })).toBeTruthy();
+  });
+
   it("says what it searches: no account results are promised", () => {
     mount({ tabs: ["s1"], active: "s1" });
     openPalette();

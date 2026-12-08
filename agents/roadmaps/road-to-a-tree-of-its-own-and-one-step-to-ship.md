@@ -359,8 +359,8 @@ Recommendation: 3.
   Phase 6 (in the agent-config repository, writer rule); harness 4.x (no member
   above its starter's mode).
 - **Lines added:** `NX:…/road-to-a-swarm-judged-by-its-work.md` (F13 names and
-  2.6 removal route here); `NX:…/later/road-to-the-workbench-second-pass.md` 3.4
-  (branch deletion conflicts with W9; not promoted).
+  2.6 removal route here); `NX:…/road-to-the-workbench-second-pass.md` 3.4
+  (branch deletion conflicts with W9; promoted 2026-12-08 with 3.4 blocked).
 - **Consumes:** boots-ready (birth), ADR-295 (removal), doors 2.4 (attach) and
   OQ-S5 (tiers), harness 2.7 and D4 (push).
 - **Recurrence:** first arrival of this subject in an inbox round; the AC side

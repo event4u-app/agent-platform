@@ -43,6 +43,9 @@ import { markdown } from "./markdown.js";
 import { prConfirm } from "./prConfirm.js";
 import { seatSlots } from "./seatSlots.js";
 import { fixture } from "./fixture.js";
+import { review } from "./review.js";
+import { resume } from "./resume.js";
+import { palette } from "./palette.js";
 import { actions } from "./actions.js";
 
 /** All German namespaces, merged; typed so a missing or extra key fails tsc. */
@@ -91,5 +94,8 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   ...prConfirm,
   ...seatSlots,
   ...fixture,
+  ...review,
+  ...resume,
+  ...palette,
   ...actions,
 };

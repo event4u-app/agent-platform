@@ -64,6 +64,8 @@ export type Overlay =
   | { kind: "reauth"; accountId: string; requestId?: string }
   /** "Browser for this account" (v3 window; road-to-a-browser-that-opens-as-the-account 4.3). */
   | { kind: "browser-seat"; accountId: string }
+  /** The Resume dialog of a past session (v3 window; spec §8.4): its preflight, its way, then the terminal. */
+  | { kind: "resume"; key: string }
   | { kind: "fix"; checkId: string }
   | { kind: "terminal"; toolId: string; action: "install" | "update" }
   /** Any `agent-nexus <args>` run in the built-in terminal (start, take over,
