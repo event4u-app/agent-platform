@@ -35,7 +35,7 @@ function rng(seed) {
   };
 }
 
-function setTimes(file, startMs, lastMs) {
+export function setTimes(file, startMs, lastMs) {
   // macOS: setting mtime before the birthtime moves the birthtime back too,
   // which is what the GUI reads as "started at".
   fs.utimesSync(file, new Date(startMs), new Date(startMs));

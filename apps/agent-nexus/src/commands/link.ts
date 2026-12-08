@@ -25,6 +25,9 @@ import { ROOT, die, readLinkAutoConnect, readLinkExecutor, readPaceSuggest, setL
 import { currentVersion } from "../updates.js";
 import { logActivity } from "./shared.js";
 import { shipPlanFor } from "./ship.js";
+import { findTarget } from "./bridge.js";
+import { spawnSync } from "node:child_process";
+import { canonical } from "../link/door.js";
 import { isProviderId, type ProviderId } from "../providers.js";
 
 export { readLimits } from "../link/ops.js";
@@ -189,6 +192,26 @@ export function whoami(env: NodeJS.ProcessEnv = process.env, parentPid: number =
   return { account: null, session: null, source: "none" };
 }
 
+let pinnedShip: { key: string; target: ReturnType<typeof findTarget> } | null = null;
+/** The scope check's lookup, kept for the plan that follows it in the same call, so a hook event in between cannot move the folder. */
+function lookUpForScope(session: string): ReturnType<typeof findTarget> {
+  const t = findTarget(session);
+  pinnedShip = { key: session, target: t };
+  return t;
+}
+/** The target the plan uses: the one the scope check judged, once; otherwise a fresh lookup. */
+function takeShipTarget(session: string): ReturnType<typeof findTarget> {
+  const p = pinnedShip;
+  pinnedShip = null;
+  return p && p.key === session ? p.target : findTarget(session);
+}
+
+/** The git toplevel of a folder, or the folder itself when it is no checkout. */
+export function shipCheckoutOf(cwd: string): string {
+  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8" });
+  const top = r.status === 0 ? r.stdout.trim() : "";
+  return top ? canonical(top) : cwd;
+}
 
 /** `agent-nexus mcp serve [--tier N] [--groups a,b] [--read-only] [--scope <path>]` — the stdio MCP server agent-config connects to. `act` is never a default group. */
 export async function cmdMcpServe(flags: Record<string, string | boolean> = {}): Promise<void> {
@@ -221,7 +244,13 @@ export async function cmdMcpServe(flags: Record<string, string | boolean> = {}):
       store: requestStore,
       request: requestSwitch,
       decide: decideSwitch,
-      shipPlan: (session, o) => shipPlanFor(session, o),
+      // One lookup serves both the scope check and the plan, so a hook event in between cannot move the folder.
+      shipPlan: (session, o) => shipPlanFor(session, o, takeShipTarget(session)),
+      // The checkout the plan covers (its toplevel, which holds the session's folder), so --scope judges what the plan describes.
+      sessionCwd: (session) => {
+        const t = lookUpForScope(session);
+        return "error" in t ? null : shipCheckoutOf(t.cwd);
+      },
     }),
   );
 }
