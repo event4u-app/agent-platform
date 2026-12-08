@@ -178,6 +178,26 @@ export const RESERVED_COMMAND_FORMS: readonly CommandForm[] = reservedForms(PROT
 
 const nameForms = (n: string) => [`*=${n}*`, `* --env ${n}*`, `* --environment ${n}*`, `* --stage ${n}*`, `* -e ${n}*`];
 const tokenForms = (t: string) => [...nameForms(t), `* --context *${t}*`, `* --kube-context *${t}*`, `* --profile *${t}*`, `*AWS_PROFILE=*${t}*`, `*KUBE_CONTEXT=*${t}*`];
+// A cloud profile is matched only where a command selects it, never as a bare
+// substring: `Bash(*acme*)` also asked on every development host and sibling
+// profile containing the name (4.4 bench, 2026-12-08: 42 of N0's 48 false asks).
+// The value is bounded on the right by the end of the command, a space or a
+// shell operator, so `acme` does not match `acme-dev`. A quoted value
+// (`--profile "acme"`) is not matched: a rule carries no quote character. The
+// effect gate parses the shell words and reads it (test/hostrules.test.mjs pins
+// both). A profile glob also keeps the substring form: its wildcard may end in
+// `:*` (a prefix rule to the host) or run past the argument. The forms have no
+// left boundary (`NOT_AWS_PROFILE=acme` asks): an over-ask, never a miss.
+const PROFILE_FLAGS = ['--profile', '--project', '--subscription'];
+const PROFILE_VARS = ['AWS_PROFILE', 'AWS_DEFAULT_PROFILE', 'CLOUDSDK_CORE_PROJECT', 'CLOUDSDK_ACTIVE_CONFIG_NAME', 'GOOGLE_CLOUD_PROJECT', 'AZURE_SUBSCRIPTION_ID', 'ARM_SUBSCRIPTION_ID'];
+const PROFILE_SWITCHES = ['aws-vault *', 'gcloud config set project', 'gcloud config set core/project', 'gcloud config configurations activate', 'az * -s', 'assume'];
+const bounded = (prefix: string, p: string) => [`${prefix}${p}`, ...[' ', ';', '&', '|', '>', '<'].map((t) => `${prefix}${p}${t}*`)];
+const profileForms = (p: string) => [
+    ...PROFILE_FLAGS.flatMap((f) => [...bounded(`* ${f} `, p), ...bounded(`*${f}=`, p)]),
+    ...PROFILE_VARS.flatMap((v) => bounded(`*${v}=`, p)),
+    ...PROFILE_SWITCHES.flatMap((s) => bounded(`*${s} `, p)),
+    ...(p.includes('*') ? [`*${p}*`] : []),
+];
 const workspaceForms = (w: string) => [`*TF_WORKSPACE=${w}*`, `* workspace select ${w}*`];
 const envFileForms = (e: string) => [`* --env-file ${e}*`, `*--env-file=${e}*`];
 
@@ -251,7 +271,8 @@ export function hostRules(env: unknown, opts: HostRuleOptions = {}): HostRules {
                 refuse(v, f.reason);
                 continue;
             }
-            const bash = (r: string) => ask.add(`Bash(${r.replace(/\*+/g, '*')})`);
+            // A trailing `:*` is the host's legacy prefix form (`:*` = ` *`); `x*` is wider than a literal `x:*`, so it keeps the ask.
+            const bash = (r: string) => ask.add(`Bash(${r.replace(/\*+/g, '*').replace(/:\*$/, '*')})`);
             for (const r of rules(f.ok)) bash(r);
             if (f.ok.toLowerCase() !== f.ok) for (const r of rules(f.ok.toLowerCase())) bash(r);
             extra?.(v as string, f.ok);
@@ -266,7 +287,7 @@ export function hostRules(env: unknown, opts: HostRuleOptions = {}): HostRules {
     each(h.hosts, substring, web);
     each(h.markers, substring, web);
     each(h.contexts, substring);
-    each(h.profiles, substring);
+    each(h.profiles, profileForms);
     each(h.names, nameForms);
     each(h.workspaces, workspaceForms);
     each(h.envFiles, envFileForms);

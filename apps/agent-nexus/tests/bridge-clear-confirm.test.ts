@@ -370,3 +370,28 @@ test("#7 two bridges: after A → B the first reads A's inbox only until another
     fs.rmSync(p.root, { recursive: true, force: true });
   }
 });
+
+// ---------- 3.6: a clear with nothing typed after it says it waits ----------
+
+test("3.6 a clear with nothing typed says once that it waits for the first message; a typed message or a failure ends it", async () => {
+  const r = await rig();
+  r.b.command({ cmd: "clear" });
+  assert.deepEqual(bridgeLines(r.out, "clear-waiting"), [], "not before the successor stood up");
+  await tick(50);
+  const waiting = bridgeLines(r.out, "clear-waiting");
+  assert.equal(waiting.length, 1);
+  assert.deepEqual(checkLine(JSON.stringify(waiting[0])), []);
+  r.b.command({ cmd: "send", text: "now" });
+  r.kids[1].stdout.write(init("sess-2222"));
+  await tick();
+  assert.equal(bridgeLines(r.out, "clear-waiting").length, 1, "said once");
+  assert.equal(sessionLines(r.out).length, 2, "the session line ends the wait");
+});
+
+test("3.6 a clear with a message typed meanwhile never says it waits", async () => {
+  const r = await rig();
+  r.b.command({ cmd: "clear" });
+  r.b.command({ cmd: "send", text: "typed meanwhile" });
+  await tick(50);
+  assert.deepEqual(bridgeLines(r.out, "clear-waiting"), []);
+});
