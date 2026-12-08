@@ -34,6 +34,7 @@ import {
   type PrStatus,
 } from "./v3/adapter/feeds.js";
 type ChangedFileRow = ReturnType<typeof parseChanges>[number];
+import { getLang, t } from "./i18n/index.js";
 import { parseAgentConfigVersion } from "./agent-config.js";
 import { describeCall, errorLine, recentAction, recordDebug } from "./debug-log.js";
 import { parseClaudeSettings, type ClaudeSettingsStatus } from "./claude-settings.js";
@@ -3226,9 +3227,24 @@ export async function showCrowd(id: string): Promise<{ run: CrowdRunJson; card: 
   return JSON.parse(await runCli(["crowd", "show", id, "--json"]));
 }
 
-/** `crowd answer <id> --start|--decline --from-window`: the person's answer, given in the window (the only way in from here). */
-export async function answerCrowd(id: string, answer: "start" | "decline"): Promise<void> {
-  await runCli(["crowd", "answer", id, answer === "start" ? "--start" : "--decline", "--from-window"]);
+/** What the native start gave back: the person did not confirm, or the CLI ran (its own exit code and text). */
+export type CrowdStartResult = { kind: "cancelled" } | { kind: "ran"; code: number | null; stdout: string; stderr: string };
+
+/**
+ * Starts a crowd run through the native confirmation (`crowd_start`): the app shows its own dialog and
+ * runs the CLI itself. The window sends only the id and its language, never facts or `--start`.
+ * Cancelled → `{ kind: "cancelled" }`; a run that exits non-zero throws the CLI's first stderr line.
+ */
+export async function startCrowd(id: string): Promise<CrowdStartResult> {
+  const r = await invoke<CrowdStartResult>("crowd_start", { id, lang: getLang() });
+  if (r.kind === "ran" && r.code !== 0) throw new Error(r.stderr?.trim() || t("crowd.start.silent", { id }));
+  return r;
+}
+
+/** Decline is `crowd answer <id> --decline --from-window`; start goes through `startCrowd` (resolves "cancelled" when the dialog was not confirmed). */
+export async function answerCrowd(id: string, answer: "start" | "decline"): Promise<"cancelled" | void> {
+  if (answer === "start") return (await startCrowd(id)).kind === "cancelled" ? "cancelled" : undefined;
+  await runCli(["crowd", "answer", id, "--decline", "--from-window"]);
 }
 
 /** `crowd stop <id>`: signals the run's process group. */
@@ -3239,6 +3255,47 @@ export async function stopCrowd(id: string): Promise<void> {
 /** `crowd off`: stops every running crowd run and refuses new ones (the way out). */
 export async function crowdOff(): Promise<void> {
   await runCli(["crowd", "off"]);
+}
+
+/** What New crowd run asks with (`crowd ask`); `visit` may be relative to `folder`. */
+export interface CrowdAsk {
+  folder: string;
+  url: string;
+  visitors: number;
+  seconds: number;
+  visit: string;
+  allowHosts: string[];
+}
+
+/**
+ * The visit path as the CLI should get it: absolute as given, else inside `folder`. A POSIX folder
+ * reads only `/` as a separator (a backslash is part of a name). A Windows folder (drive or UNC)
+ * reads both: a path from the root gets the folder's drive or `\\server\share`, and a
+ * drive-relative path on the folder's own drive goes inside the folder. Pure.
+ */
+export function inFolder(folder: string, file: string): string {
+  const root = /^[A-Za-z]:(?=[\\/])/.exec(folder)?.[0] ?? /^[\\/]{2}[^\\/]+[\\/][^\\/]+/.exec(folder)?.[0];
+  const trimmed = folder.replace(root ? /[\\/]+$/ : /\/+$/, "");
+  if (!root) return file.startsWith("/") ? file : `${trimmed}/${file.replace(/^\.\//, "")}`;
+  if (/^(?:[A-Za-z]:[\\/]|[\\/]{2})/.test(file)) return file;
+  if (/^[\\/]/.test(file)) return `${root}${file}`;
+  const driveRel = /^([A-Za-z]:)(?![\\/])/.exec(file);
+  if (driveRel && driveRel[1]!.toLowerCase() !== root.toLowerCase()) return file;
+  const rel = driveRel ? file.slice(2) : file;
+  const sep = folder.includes("\\") && !folder.includes("/") ? "\\" : "/";
+  return `${trimmed}${sep}${rel.replace(/^\.[\\/]/, "")}`;
+}
+
+/**
+ * `crowd ask … --project <folder> --json`: records the run as asked, with its
+ * question card; starts nothing. The person answers the card on the Crowd runs
+ * page (`answerCrowd`), never from here. The visit goes out absolute, because
+ * the CLI reads a relative one against its own working folder.
+ */
+export async function askCrowd(o: CrowdAsk): Promise<{ run: CrowdRunJson; card: CrowdCardJson }> {
+  return JSON.parse(
+    await runCli(["crowd", "ask", "--url", o.url, "--visitors", String(o.visitors), "--seconds", String(o.seconds), "--visit", inFolder(o.folder, o.visit), ...o.allowHosts.flatMap((h) => ["--allow-host", h]), "--project", o.folder, "--json"]),
+  );
 }
 
 /** `crowd on --from-window`: crowd runs may be asked again. */

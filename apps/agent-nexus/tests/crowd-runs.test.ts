@@ -169,6 +169,19 @@ test("2.2: two runs on one host — the second start is refused while the first 
   assert.ok("run" in claimHost(other.id, { file, alive, via: "window", now: new Date(T0) }));
 });
 
+test("a claim takes only the row that was checked: a row changed since is refused and stays asked", () => {
+  const file = tmpFile();
+  const a = add(run(), file);
+  const checked = findRun(a.id, file)!;
+  updateRun(a.id, (r) => ({ ...r, load: { ...r.load, planned: { ...r.load.planned, visitors: r.load.planned.visitors + 1 } } }), file);
+  const out = claimHost(a.id, { file, alive: () => true, via: "window", now: new Date(T0), expect: checked });
+  assert.ok("refused" in out);
+  assert.match(out.refused, /changed since it was confirmed/);
+  assert.equal(findRun(a.id, file)!.state, "asked");
+  const same = findRun(a.id, file)!;
+  assert.ok("run" in claimHost(a.id, { file, alive: () => true, via: "window", now: new Date(T0), expect: same }));
+});
+
 test("2.2: a run whose supervisor is gone is ended supervisor-lost and its host is free again", () => {
   const file = tmpFile();
   const a = add(run(), file);

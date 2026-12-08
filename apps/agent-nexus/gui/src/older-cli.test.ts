@@ -117,7 +117,7 @@ import { useResumeRequests } from "./v3/adapter/resume-requests.js";
 import { useSignInRequests } from "./redesign/engines/sign-in-requests.js";
 import { SwarmsSlot, useNewSwarm } from "./v3/adapter/swarms.js";
 import { SwarmFields } from "./v3/swarm.js";
-import { CrowdsSlot, useCrowdKnown } from "./v3/adapter/crowds.js";
+import { CrowdsSlot, crowdAskOffered, useCrowdKnown, useCrowdProbe, type CrowdProbe } from "./v3/adapter/crowds.js";
 import { BoardPage } from "./v3/board/BoardPage.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./v3/adapter/deliberation.js";
 import { ProjectsSlot, useStoredProjects } from "./v3/adapter/projects.js";
@@ -669,6 +669,19 @@ const LACKS: Record<string, () => Promise<void>> = {
   "swarm end": async () => swarmOnlyList(),
   "swarm remove": async () => swarmOnlyList(),
   // Offered only on the page `crowd list` draws, and its on/off only while that page is not "lacking".
+  // New crowd run is offered only once `crowd list` answered (crowdAskOffered): never on a CLI without `crowd`.
+  "crowd ask": async () => {
+    let probe: CrowdProbe | null = null;
+    function Probe() {
+      probe = useCrowdProbe();
+      return null;
+    }
+    inWindow(h(Probe));
+    await asked("crowd list");
+    await waitFor(() => expect(probe).toBe("lacking"));
+    expect(crowdAskOffered(probe!, "mac")).toBe(false);
+    expect(new Set(callsTo("crowd"))).toEqual(new Set(["list"]));
+  },
   "crowd show": async () => crowdOnlyList(),
   "crowd answer": async () => crowdOnlyList(),
   "crowd stop": async () => crowdOnlyList(),
