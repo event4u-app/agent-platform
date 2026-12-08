@@ -83,10 +83,13 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus statusline on|off|status [profile]   usage from Claude Code's status line instead of polling (opt-in; leaves your own status line alone)
   agent-nexus hooks chat on|off|status [profile]   tell the conversation about a switch request for it (opt-in; silent when agent-config is wired)
   agent-nexus alerts on|off|status [--threshold 80,95]   record context/usage crossings to the notification log (off by default)
-  agent-nexus compact <profile> [--clear] [--dry-run] [--force]   type /compact (or /clear) into the profile's managed tmux pane
+  agent-nexus compact <profile|session> [--clear [--confirmed]] [--dry-run] [--force]   type /compact (or /clear: Clear context, the window keeps the conversation) into a managed tmux pane or hosted session; --confirmed answers the clear, --force also skips the running-turn guard; a session in your own terminal stays read-only
   agent-nexus takeover <session> --to <profile> [--from <profile>] [--keep-source] [--in-place [--hosted <key>]] [--prompt "…"] [--print-only] [--force]   move a session to another profile and resume it (--prompt: its first message there)
   agent-nexus handoff extract <session> [--from <profile>] --to <target-provider> [--print-only] [--json]   continue a session in another provider (writes a brief; lossy)
   agent-nexus handoff seed --to <profile> --brief <path>   start the target agent on an existing brief
+  agent-nexus carry <session> [--json] | carry <session> --prepare --kind handoff|note|none --json   what a clear carries over: the plan (agent-config's handoff where it is installed, else a note the agent writes in one more turn, else nothing; each step with its reason, the pins with their token counts and whether each fits) or, with --prepare, that step's side effects and the carry the chat window hands to the bridge; Nexus writes no summary of its own
+  agent-nexus pin <session> <message-id> [--off] [--json]   pin a message of a conversation so every clear copies it word for word (a reference into the transcript, never its text; --off unpins)
+  agent-nexus pins <session> [--json]   the pinned messages of a conversation with their token counts
   agent-nexus rebind [<account>] [--profile <p>] [--session <id>]   |   rebind --restore [--profile <p>]   |   rebind --reset   switch a RUNNING profile's account (macOS; no <account> = interactive picker; --restore reverses; --reset re-enables after a circuit-breaker trip)
   agent-nexus rebind <account> --when-idle [--profile <p>] [--session <id>]   |   rebind --cancel [--profile <p>]   arm the switch for when the session's turn ends (runs once, expires after 30 min; --cancel drops it)
   agent-nexus web <name>                      claude.ai as that account (same as browser open)

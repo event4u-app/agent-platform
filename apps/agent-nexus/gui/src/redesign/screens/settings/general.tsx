@@ -14,6 +14,8 @@ import {
   setDevModeFlag,
   setHideSummariesFlag,
   setMinimizeToDockFlag,
+  getAutoClearContext,
+  setAutoClearContextFlag,
   setNextUsageRefreshAt,
   setRefreshMinutes,
   setTrayShowDisabledFlag,
@@ -96,6 +98,7 @@ export function GeneralSettings({ appearance = true }: { appearance?: boolean } 
     setAutostartState(actual === "enabled");
   }, [actual]);
   const [minimizeToDock, setMinimizeToDock] = usePref(getMinimizeToDock, writeMinimizeToDock);
+  const [autoClear, setAutoClear] = usePref(getAutoClearContext, setAutoClearContextFlag);
   const [theme, setTheme] = usePref<Theme>(getTheme, applyTheme);
   const [autoRefresh, setAutoRefresh] = usePref(getAutoRefreshLimits, writeAutoRefresh);
   const [refreshMinutes, setRefresh] = usePref(getRefreshMinutes, setRefreshMinutes);
@@ -155,6 +158,9 @@ export function GeneralSettings({ appearance = true }: { appearance?: boolean } 
             <Switch label={t("settings.general.minimizeToDock")} checked={minimizeToDock} onChange={setMinimizeToDock} />
           </SettingRow>
         )}
+        <SettingRow title={t("clearctx.setting.label")} detail={t("clearctx.setting.detail")}>
+          <Switch label={t("clearctx.setting.label")} checked={autoClear} onChange={setAutoClear} />
+        </SettingRow>
         {appearance && (
           <SettingRow title={t("settings.general.appearance")} detail={t("settings.general.appearanceDetail")}>
             <Segmented<Theme>

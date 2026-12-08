@@ -16,7 +16,7 @@ export type TermOp =
   | { kind: "takeover"; session: string; to: string; provider?: TermProvider; from?: string; keepSource?: true; stopSource?: true; continuePrompt?: true }
   | { kind: "resumeRun"; profile: string; provider: "claude" | "codex"; session: string; fork?: true; prompt?: string }
   | { kind: "handoffSeed"; to: string; provider: TermProvider; brief: string }
-  | { kind: "compact"; target: string }
+  | { kind: "compact"; target: string; clear?: true }
   | { kind: "tooling"; action: "install" | "upgrade"; tool: string }
   | { kind: "hostAttach"; key: string }
   | { kind: "sessionsResume"; key: string }
@@ -115,6 +115,8 @@ function parse(a: readonly string[]): TermOp {
       break;
     case "compact":
       if (n === 2) return { kind: "compact", target: a[1]! };
+      // The clear dialog's answer replaces the CLI's `--force`: both flags or none.
+      if (n === 4 && a[2] === "--clear" && a[3] === "--confirmed") return { kind: "compact", target: a[1]!, clear: true };
       break;
     case "tooling":
       if (n === 3 && (a[1] === "install" || a[1] === "upgrade")) return { kind: "tooling", action: a[1], tool: a[2]! };

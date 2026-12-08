@@ -3,6 +3,7 @@
  *  what the chat drew. Pure. */
 
 import type { ChatRow, DiffHunk } from "./timeline.js";
+import { conversationNotice } from "./conversation-notice.js";
 
 /** A fence longer than any backtick run inside `body`, so the body cannot close it. */
 function fence(body: string, lang = ""): string {
@@ -48,8 +49,11 @@ function row(r: ChatRow): string {
       return `**Plan**\n\n${r.text}`;
     case "error":
       return `> **Error:** ${r.message}`;
-    case "notice":
-      return `_${r.text}_`;
+    case "notice": {
+      // A clear and a missing part are worded by the GUI; one plain line each, so the copy covers the whole chain.
+      const own = conversationNotice(r.kind, r.kind === "cleared" ? r.carry : undefined);
+      return `_${own ? (own.detail ? `${own.text}. ${own.detail}` : own.text) : r.text}_`;
+    }
   }
 }
 

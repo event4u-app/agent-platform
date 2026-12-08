@@ -64,7 +64,7 @@ describe("session-bar chips that do not fit move into ⋯ (8.6)", () => {
     const chip = (title: RegExp | string) => screen.getByTitle(title);
     expect(chip(/moving opens the decision sheet/).hidden).toBe(false);
     expect(chip("Model and thinking for the next turn").hidden).toBe(true);
-    expect(chip("Context used").hidden).toBe(true);
+    expect(chip(/^Context: 40% full/).hidden).toBe(true);
     openMenu();
     const labels = menuLabels();
     expect(labels.some((l) => l.startsWith("Model and thinking…"))).toBe(true);

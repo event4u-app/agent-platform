@@ -7,6 +7,7 @@
 
 import type { SessionCache } from "../transforms.js";
 import { formatTokensK } from "../transforms.js";
+import { t } from "../i18n/index.js";
 
 /** Context share from which /clear and /compact are worth naming. */
 export const CONTEXT_HINT_PCT = 60;
@@ -30,18 +31,28 @@ export interface HintInput {
   nowMs: number;
 }
 
-export type HintAction = "compact" | "switch";
+export type HintAction = "compact" | "clear" | "switch";
 
 export interface Hint {
   id: "limit" | "cache-expiring" | "cache-cold" | "context";
   tone: "info" | "warn";
   text: string;
   action: { kind: HintAction; label: string } | null;
+  /** Every action the text names, in the order it names them (Clear, then Compact); absent: just `action`. Clear is Claude's (D9). */
+  actions?: { kind: HintAction; label: string }[];
   /** Same key = same situation: a dismissed hint stays away until this changes. */
   stateKey: string;
 }
 
 const pct = (n: number) => `${Math.round(n)}%`;
+
+/** The providers whose chat bridge takes `clear` and `compact` (D9: Claude first; Codex and ACP once their probes are in).
+ *  A table that grows by a line, not a comparison of a provider's name. */
+const CLEARS_CONTEXT: readonly string[] = ["claude"];
+export const clearsContext = (tool: string | undefined): boolean => CLEARS_CONTEXT.includes(tool ?? "");
+
+/** The buttons for a hint that names /clear and /compact. Clear only for Claude chats; the window decides where it can run. */
+const contextActions = (tool: string): { kind: HintAction; label: string }[] => [...(clearsContext(tool) ? [{ kind: "clear" as const, label: t("clearctx.clear") }] : []), { kind: "compact" as const, label: t("clearctx.compact") }];
 
 /** The hints for one session, most pressing first. */
 export function sessionHints(i: HintInput): Hint[] {
@@ -70,7 +81,8 @@ export function sessionHints(i: HintInput): Hint[] {
       id: "cache-cold",
       tone: "info",
       text: `The prompt cache is cold: the next turn re-sends ~${formatTokensK(c.resendTokens)} tokens. New task? /clear first. Same task: /compact keeps the gist in fewer tokens.`,
-      action: { kind: "compact", label: "Compact" },
+      action: { kind: "compact", label: t("clearctx.compact") },
+      actions: contextActions(i.tool),
       stateKey: `cache-cold:${c.lastResponseAt ?? ""}`,
     });
   } else if ((i.contextPct ?? 0) >= CONTEXT_HINT_PCT && (i.contextTokens ?? 0) >= CONTEXT_HINT_MIN_TOKENS) {
@@ -79,7 +91,8 @@ export function sessionHints(i: HintInput): Hint[] {
       id: "context",
       tone: urgent ? "warn" : "info",
       text: `Context ${pct(i.contextPct!)} full (~${formatTokensK(i.contextTokens!)} tokens). New task? /clear to stop re-sending them. Same task: /compact keeps the gist.${urgent ? " Auto-compact is close." : ""}`,
-      action: { kind: "compact", label: "Compact" },
+      action: { kind: "compact", label: t("clearctx.compact") },
+      actions: contextActions(i.tool),
       stateKey: `context:${urgent ? "urgent" : "full"}`,
     });
   }

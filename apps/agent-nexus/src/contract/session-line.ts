@@ -30,7 +30,9 @@ export interface SessionDiffHunk {
   lines: string[];
 }
 
-export type SessionEvent =
+/** `part`: on any event, the conversation part it came from — `timeline` sets it on every event of a read
+ *  across clears (window roadmap R3); absent on a one-part read and on every live line. */
+export type SessionEvent = { part?: string } & (
   | { t: "turn"; id: string; at: string | null; input?: SessionTurnInput }
   | { t: "message"; id: string; role: "user" | "assistant"; text: string; images: number }
   | { t: "message.delta"; id: string; text: string }
@@ -50,14 +52,35 @@ export type SessionEvent =
   | { t: "turn.end"; ok: boolean; durationMs: number | null; costUsd: number | null }
   | { t: "usage"; id: string; input: number; output: number; cacheRead: number; cacheWrite: number }
   | { t: "error"; message: string }
+  /** `cleared`: the context was cleared here (a conversation's next part starts below), `carry` what went along;
+   *  `part-missing`: an earlier part's transcript is gone (window roadmap C3). */
   | { t: "notice"; id: string; kind: "task" | "compacted"; text: string }
-  | { t: "unknown"; kind: string };
+  | { t: "notice"; id: string; kind: "cleared"; text: string; carry?: SessionCarryMark }
+  | { t: "notice"; id: string; kind: "part-missing"; text: string }
+  | { t: "unknown"; kind: string }
+);
+
+/** Why a clear is refused (window roadmap 3.1); a clear is never queued. */
+export const CLEAR_REFUSALS_V1 = ["turn", "approval", "question", "queued", "subagents", "lease"] as const;
+
+/** Why a compaction is refused: a clear's reasons, or an agent whose chat has none yet (window roadmap fix round R2). */
+export const COMPACT_REFUSALS_V1 = [...CLEAR_REFUSALS_V1, "unsupported"] as const;
+
+/** What a clear carried: a kind and a count, never text. */
+export interface SessionCarryMark {
+  kind: "handoff" | "note" | "none";
+  pins?: number;
+  automatic?: boolean;
+}
 
 /** `v`: absent on every line today, read as 1; a writer that sets it sets 1 (S-D7). */
 export type SessionLine = { v?: 1 } & (
   | { bridge: "ready"; key: string; mode: string }
   | { bridge: "queued"; count: number }
-  | { bridge: "session"; key: string; model: string | null; mode: string | null; commands: string[] }
+  | { bridge: "session"; key: string; model: string | null; mode: string | null; commands: string[]; clearedFrom?: string; carry?: SessionCarryMark }
+  | { bridge: "clear-refused"; reason: (typeof CLEAR_REFUSALS_V1)[number] }
+  | { bridge: "clear-failed"; message: string }
+  | { bridge: "compact-refused"; reason: (typeof COMPACT_REFUSALS_V1)[number] }
   | { bridge: "exit"; code: number | null }
   | { bridge: "error"; message: string }
   | { bridge: "suggestion"; text: string }
@@ -122,6 +145,13 @@ const turnInput: Check = (v) => {
   return (v as SessionTurnInput).mode === "typed" ? "absent for a typed turn (typed is never written)" : null;
 };
 
+/** The notice kinds; `carry` is on a `cleared` notice only. */
+export const NOTICE_KINDS_V1 = ["task", "compacted", "cleared", "part-missing"] as const;
+const carryMark = shape({ kind: oneOf("handoff", "note", "none"), "pins?": count, "automatic?": bool });
+
+/** The fields any event may carry, beside its kind's own. */
+const EVENT_COMMON: Record<string, Check> = { "part?": str };
+
 const EVENTS: Record<SessionEvent["t"], Record<string, Check>> = {
   turn: { id: str, at: nullable(str), "input?": turnInput },
   message: { id: str, role: oneOf("user", "assistant"), text: str, images: count },
@@ -142,14 +172,17 @@ const EVENTS: Record<SessionEvent["t"], Record<string, Check>> = {
   "turn.end": { ok: bool, durationMs: nullable(num), costUsd: nullable(num) },
   usage: { id: str, input: num, output: num, cacheRead: num, cacheWrite: num },
   error: { message: str },
-  notice: { id: str, kind: oneOf("task", "compacted"), text: str },
+  notice: { id: str, kind: oneOf(...NOTICE_KINDS_V1), text: str, "carry?": carryMark },
   unknown: { kind: str },
 };
 
 const BRIDGE: Record<string, Record<string, Check>> = {
   ready: { key: str, mode: str },
   queued: { count },
-  session: { key: str, model: nullable(str), mode: nullable(str), commands: strings },
+  session: { key: str, model: nullable(str), mode: nullable(str), commands: strings, "clearedFrom?": str, "carry?": carryMark },
+  "clear-refused": { reason: oneOf(...CLEAR_REFUSALS_V1) },
+  "clear-failed": { message: str },
+  "compact-refused": { reason: oneOf(...COMPACT_REFUSALS_V1) },
   exit: { code: nullable(int) },
   error: { message: str },
   suggestion: { text: str },
@@ -161,7 +194,9 @@ export function checkEvent(e: unknown): string[] {
   const t = e.t;
   if (typeof t !== "string" || !Object.hasOwn(EVENTS, t)) return [`unknown event "${String(t)}"`];
   const { t: _t, ...rest } = e;
-  return fields_(rest, EVENTS[t as SessionEvent["t"]], `${t}: `);
+  const errs = fields_(rest, { ...EVENTS[t as SessionEvent["t"]], ...EVENT_COMMON }, `${t}: `);
+  if (t === "notice" && "carry" in rest && rest.kind !== "cleared") errs.push("notice: carry is only on a cleared notice");
+  return errs;
 }
 
 /** What is wrong with one parsed line; empty: it is a contract line. Pure. */

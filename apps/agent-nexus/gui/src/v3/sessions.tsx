@@ -17,7 +17,7 @@ import { AccountMark, BatchBar, CheckMark, Chip, Marker, ago, duration, inShell,
 import { AppMono } from "./menus.js";
 import { useEngaged, useHeldOrder } from "./held-order.js";
 
-export type ChildSource = "hook" | "files" | "lineage" | "host" | "counted" | "unknown";
+export type ChildSource = "hook" | "files" | "lineage" | "bridge" | "host" | "counted" | "unknown";
 
 export interface ChildModel {
   id: string;
@@ -53,6 +53,10 @@ export type ChildTool = "claude" | "codex" | "antigravity";
 
 export interface RowSession {
   key: string;
+  /** Every part of the conversation the row stands for, oldest first: a tab saved on any of them opens this row. Absent: one part. */
+  parts?: string[];
+  /** How many times the context was cleared in it. */
+  clears?: number;
   title: string;
   state: SessionState;
   /** `color`: the account's identity colour, the tick before its name. */
@@ -95,7 +99,7 @@ export function childrenFromCli(row: { children?: any[]; childCount?: number; ch
   const out: ChildModel[] = (row.children ?? []).map((c) =>
     c.kind === "subagent"
       ? { id: c.agentId, label: subagentLabel(c), kind: "subagent", state: c.state === "running" ? "working" : "done", source: c.source === "files" ? "files" : "hook" }
-      : { id: c.sessionKey, label: c.label || kindName(c.kind), kind: c.kind, state: c.state === "running" ? "working" : "done", source: c.source === "host" || c.source === "hook" ? c.source : "lineage" },
+      : { id: c.sessionKey, label: c.label || kindName(c.kind), kind: c.kind, state: c.state === "running" ? "working" : "done", source: c.source === "host" || c.source === "hook" || c.source === "bridge" ? c.source : "lineage" },
   );
   const counted = (row.childCount ?? 0) - out.length;
   if (counted > 0 && row.childSource?.includes("counted")) out.push({ id: "counted", label: "subagents", kind: "subagent", state: "done", source: "counted", count: counted });
@@ -281,7 +285,9 @@ export function childrenSlot(s: RowSession, { second = false }: { second?: boole
   return runningOf(s.children) > 0;
 }
 
-const VIA: Record<ChildSource, string> = { hook: "via hook", files: "from Claude Code's files", lineage: "via lineage", host: "via host", counted: "counted", unknown: "relation unknown" };
+const VIA: Record<Exclude<ChildSource, "bridge">, string> = { hook: "via hook", files: "from Claude Code's files", lineage: "via lineage", host: "via host", counted: "counted", unknown: "relation unknown" };
+/** How a child was learned, in words; the bridge one is translated. */
+const viaOf = (source: ChildSource): string => (source === "bridge" ? t("sessions.via.bridge") : VIA[source]);
 const TOOL_NAME: Record<ChildTool, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 /** The same monograms the Open in menu gives the tools' desktop apps. */
 const TOOL_MONO: Record<ChildTool, string> = { claude: "C", codex: "Cx", antigravity: "Ag" };
@@ -302,7 +308,7 @@ export const subagentElapsed = (c: ChildModel, nowMs: number): string | null => 
 
 /** The row's tooltip: identity and provenance in words (D5). `viewable`: a subagent row here opens its transcript. Pure. */
 export function childTitle(c: ChildModel, viewable = false): string {
-  const via = VIA[c.source];
+  const via = viaOf(c.source);
   if (boardOpens(c)) return [c.label, c.kind === "arena-board" ? "arena" : c.kind === "council-board" ? "council" : "workflow run", via, "opens the board"].join(" · ");
   if (viewable && subagentOpens(c)) return [c.label, "subagent", c.doing ?? null, c.worktree ? `worktree ${c.worktree}` : null, via, "opens its transcript, read-only"].filter(Boolean).join(" · ");
   if (!childOpens(c)) return [c.count ? `${c.count} ${c.label}` : c.label, c.kind === "subagent" ? "subagent" : kindName(c.kind), c.worktree ? `worktree ${c.worktree}` : null, via, "runs inside its session — nothing to open"].filter(Boolean).join(" · ");

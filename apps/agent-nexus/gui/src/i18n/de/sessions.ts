@@ -269,6 +269,7 @@ export const sessions: { readonly [K in keyof typeof en]: string } = {
   "sessions.children.swarm_other": "{count} Swarm-Agenten",
   "sessions.children.related_one": "{count} verwandte Sitzung",
   "sessions.children.related_other": "{count} verwandte Sitzungen",
+  "sessions.via.bridge": "über die Bridge",
   "sessions.kind.swarm": "Swarm-Agent",
   "sessions.notices.markRead": "Alle als gelesen markieren",
   "sessions.notices.today": "Heute",

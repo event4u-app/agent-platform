@@ -17,6 +17,7 @@
     { "op": { "kind": "handoffSeed", "to": "home", "provider": "claude", "brief": "/Users/me/.agent-switch/handoff/brief 1.md" }, "argv": ["handoff", "seed", "--to", "home", "--provider", "claude", "--brief", "/Users/me/.agent-switch/handoff/brief 1.md"] },
     { "op": { "kind": "compact", "target": "work" }, "argv": ["compact", "work"] },
     { "op": { "kind": "compact", "target": "claude/work/s-1" }, "argv": ["compact", "claude/work/s-1"] },
+    { "op": { "kind": "compact", "target": "claude/work/s-1", "clear": true }, "argv": ["compact", "claude/work/s-1", "--clear", "--confirmed"] },
     { "op": { "kind": "tooling", "action": "install", "tool": "agent-config" }, "argv": ["tooling", "install", "agent-config"] },
     { "op": { "kind": "tooling", "action": "upgrade", "tool": "claude" }, "argv": ["tooling", "upgrade", "claude"] },
     { "op": { "kind": "hostAttach", "key": "claude/work/s-1" }, "argv": ["host", "attach", "claude/work/s-1"] },

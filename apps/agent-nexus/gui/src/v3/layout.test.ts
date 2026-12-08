@@ -42,6 +42,11 @@ describe("window layout", () => {
     expect(parseLayout(JSON.stringify({ version: 2, tableGroup: "tool" }))?.tableGroup).toBeUndefined();
   });
 
+  it("a tab saved on a part of a cleared conversation comes back as the conversation's row (1.2)", () => {
+    const rows = [s("a", "idle", { parts: ["a", "b", "c"] }), s("z", "idle")];
+    expect(startTabs({ tabs: ["b", "z", "c#2"], pinned: ["c#2"], active: "b" }, rows)).toEqual({ tabs: ["a", "z", "a#2"], pinned: ["a#2"], active: "a" });
+  });
+
   it("restores the saved tabs that still exist, and their active one", () => {
     expect(startTabs({ tabs: ["gone", "b", "a"], active: "a" }, [s("a", "idle"), s("b", "idle")])).toEqual({ tabs: ["b", "a"], active: "a" });
     expect(startTabs({ tabs: ["b"], active: "gone" }, [s("a", "idle"), s("b", "idle")])).toEqual({ tabs: ["b"], active: "b" });

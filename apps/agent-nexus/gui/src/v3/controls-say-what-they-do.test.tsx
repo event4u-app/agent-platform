@@ -248,4 +248,22 @@ describe("the Compact hint is offered only where Compact works (7.6)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Compact" }));
     expect(act).toHaveBeenCalledWith({ type: "session-menu", key: "s1", item: "Compact" });
   });
+
+  it("the hint offers Clear context… beside Compact on a hosted Claude session (F4); its dialog's confirm is the terminal's confirmed clear", () => {
+    const act = mount({ health: READY, bar: full(true), menu: () => ["Rename…", "Compact"] });
+    fireEvent.click(screen.getByRole("button", { name: "Clear context…" }));
+    expect(act).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "Clear context" });
+    expect(dialog.textContent).toMatch(/memory of this chat/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clear context" }));
+    expect(act).toHaveBeenCalledWith({ type: "context", key: "s1", kind: "clear" });
+  });
+
+  it("a session in the user's own terminal gets neither button, and its chip's actions are off with the reason", () => {
+    mount({ health: READY, bar: full(false), menu: () => ["Rename…", "Pin"] });
+    expect(screen.queryByRole("button", { name: "Clear context…" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /ctx 70%/ }));
+    expect(screen.getByRole("menuitem", { name: "Clear context…" }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("menuitem", { name: "Compact" }).getAttribute("title")).toMatch(/your own terminal/);
+  });
 });

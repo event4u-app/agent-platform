@@ -51,6 +51,7 @@ describe("the embedded terminal runs typed operations", () => {
       takeoverArgs("s-1", "home", true, "codex"),
       handoffSeedArgs("claude", "home", "/x/brief.md"),
       compactArgs("work"),
+      compactArgs("claude/work/s-1", { clear: true }),
       // v3 adapter (actions.ts) and the legacy view model (vm/actions.ts)
       ["takeover", "s-1", "--to", "home", "--provider", "claude", "--stop-source", "--prompt", CONTINUE_TEXT],
       ["takeover", "s-1", "--to", "home", "--provider", "codex", "--prompt", CONTINUE_TEXT],
