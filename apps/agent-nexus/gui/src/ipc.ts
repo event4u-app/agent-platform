@@ -2584,14 +2584,37 @@ export interface SwarmJson {
   evaluations: { mode: SwarmMode; note?: string; at: string; key?: string; missing?: number[]; error?: string }[];
   /** Set by `swarm end --yes`. */
   endedAt?: string;
+  /** The member the owner took (`swarm take`; 1-based). Absent when the CLI predates it (older-cli.ts). */
+  taken?: SwarmTakenJson | null;
+  /** The comparison mode picked at the start (`swarm start --compare`); the card opens on it. Absent: none was picked, or the CLI predates it. */
+  compare?: SwarmMode;
   /** Where the bundle is (`swarm bundle`), when one was written. */
   bundle?: { dir: string; at: string };
 }
 
+/** `swarm take`'s record: the 1-based member and when. */
+export interface SwarmTakenJson {
+  member: number;
+  at: string;
+}
+
+/** How each comparison mode stands for the profile that would run it, and why one is not offered. Absent when the CLI predates it (older-cli.ts). */
+export type SwarmModeStates = Partial<Record<SwarmMode, "enforced" | "advisory" | "unavailable">>;
+
+/** Why a mode is unavailable, as data (src/swarm-modes.ts `ModeMissing`): the window words it; `account` and `file` are shown as they are. */
+export type SwarmModeMissing = { code: "no-account"; tool: "claude" | "codex" } | { code: "missing-file" | "not-findable"; tool: "claude" | "codex"; account: string; file: string };
+
+/** What ending a swarm would do, as data (`swarm end` / `swarm take` `steps`): session keys, tree paths, the bundle's path. */
+export interface SwarmEndSteps {
+  end: string[];
+  remove: string[];
+  bundle: string | null;
+}
+
 /** `swarm list --json`: every remembered swarm, newest first, and whether this computer can host one. */
-export async function listSwarms(): Promise<{ hostable: boolean; swarms: SwarmJson[] }> {
-  const o = JSON.parse(await runCli(["swarm", "list", "--json"])) as Partial<{ hostable: boolean; swarms: SwarmJson[] }>;
-  return { hostable: o.hostable !== false, swarms: Array.isArray(o.swarms) ? o.swarms : [] };
+export async function listSwarms(): Promise<{ hostable: boolean; modes?: SwarmModeStates; modeReasons?: Partial<Record<SwarmMode, string>>; modeMissing?: Partial<Record<SwarmMode, SwarmModeMissing>>; swarms: SwarmJson[] }> {
+  const o = JSON.parse(await runCli(["swarm", "list", "--json"])) as Partial<{ hostable: boolean; modes: SwarmModeStates; modeReasons: Partial<Record<SwarmMode, string>>; modeMissing: Partial<Record<SwarmMode, SwarmModeMissing>>; swarms: SwarmJson[] }>;
+  return { hostable: o.hostable !== false, ...(o.modes ? { modes: o.modes } : {}), ...(o.modeReasons ? { modeReasons: o.modeReasons } : {}), ...(o.modeMissing ? { modeMissing: o.modeMissing } : {}), swarms: Array.isArray(o.swarms) ? o.swarms : [] };
 }
 
 /** A member as `--members` takes it: `tool[:model][@effort]`. Pure. */
@@ -2599,15 +2622,13 @@ export function swarmMemberArg(m: { tool: "claude" | "codex"; model: string; eff
   return `${m.tool}${m.model ? `:${m.model}` : ""}${m.effort ? `@${m.effort}` : ""}`;
 }
 
-/** `swarm start …`: every member started hosted with the prompt; resolves to the swarm as stored. */
-/** A flag only when the choice differs from the repository default; an inherited default sends nothing (ADR-012). */
-export function treeFlag(worktree: boolean, treeDefault = false): string[] {
-  if (worktree === treeDefault) return [];
-  return worktree ? ["--worktree"] : ["--no-worktree"];
-}
-
-export async function startSwarm(o: { folder: string; prompt: string; worktree: boolean; treeDefault?: boolean; members: { tool: "claude" | "codex"; model: string; effort: string }[] }): Promise<SwarmJson> {
-  return JSON.parse(await runCli(["swarm", "start", "--cwd", o.folder, "--members", o.members.map(swarmMemberArg).join(","), "--prompt", o.prompt, ...treeFlag(o.worktree, o.treeDefault), "--json"]));
+/**
+ * `swarm start …`: every member started hosted with the prompt; resolves to the swarm as stored.
+ * Unlike a single start it always says where the members work (swarm review 2): with neither flag a
+ * folder that is a tree already keeps every member in it (`in-tree`), so several would share one checkout.
+ */
+export async function startSwarm(o: { folder: string; prompt: string; worktree: boolean; compare?: SwarmMode; members: { tool: "claude" | "codex"; model: string; effort: string }[] }): Promise<SwarmJson> {
+  return JSON.parse(await runCli(["swarm", "start", "--cwd", o.folder, "--members", o.members.map(swarmMemberArg).join(","), "--prompt", o.prompt, o.worktree ? "--worktree" : "--no-worktree", ...(o.compare ? ["--compare", o.compare] : []), "--json"]));
 }
 
 /** `swarm evaluate <id> --mode M [--message TEXT] [--partial]`: a new session compares the members' bundled results under labels; resolves to its key. Refused (an error) while a member is not done, unless `partial`. */
@@ -2650,6 +2671,12 @@ export interface SwarmStatusJson {
   /** A comparison may start when `ready`; `waiting` names the members (1-based) that are not done or gone. */
   gate: { ready: boolean; waiting: { n: number; state: SwarmLiveState }[] };
   modes: Record<SwarmMode, "enforced" | "advisory" | "unavailable">;
+  /** Why a mode is `unavailable`, in the CLI's English; absent when the CLI predates it (older-cli.ts). */
+  modeReasons?: Partial<Record<SwarmMode, string>>;
+  /** The same as data, worded by the window; absent when the CLI predates it (older-cli.ts): the English is shown. */
+  modeMissing?: Partial<Record<SwarmMode, SwarmModeMissing>>;
+  /** The member the owner took, or null; absent when the CLI predates it (older-cli.ts) (no Take button then). */
+  taken?: SwarmTakenJson | null;
   bundle: { dir: string; at: string } | null;
 }
 
@@ -2680,11 +2707,45 @@ export interface SwarmEndJson {
   removed: string[];
   kept: { path: string; reason: string }[];
   plan: string[];
+  /** Without `--yes`: the plan as data. Absent when the CLI predates it (older-cli.ts): `plan` is shown as it is. */
+  steps?: SwarmEndSteps;
   bundleRemoved?: boolean;
 }
 
-export async function endSwarm(id: string, yes: boolean): Promise<SwarmEndJson> {
-  return JSON.parse(await runCli(["swarm", "end", id, ...(yes ? ["--yes"] : []), "--json"]));
+/**
+ * `swarm end <id> [--yes] [--keep N]`. `keep` is the member the window shows as taken (1-based): the CLI
+ * refuses, ending nothing, when that is no longer the stored taken member (taken again elsewhere).
+ */
+export async function endSwarm(id: string, yes: boolean, keep?: number): Promise<SwarmEndJson> {
+  return JSON.parse(await runCli(["swarm", "end", id, ...(yes ? ["--yes"] : []), ...(keep ? ["--keep", String(keep)] : []), "--json"]));
+}
+
+/** `swarm take <id> <n> --json`: records member `n` (1-based) as the one taken; `rest` (and `steps`, as data) is what ending the others would do. Does nothing else. */
+export async function takeSwarm(id: string, n: number): Promise<{ id: string; taken: SwarmTakenJson; rest: string[]; steps?: SwarmEndSteps }> {
+  const o = JSON.parse(await runCli(["swarm", "take", id, String(n), "--json"])) as { id: string; taken: SwarmTakenJson; rest?: string[]; steps?: SwarmEndSteps };
+  return { ...o, rest: Array.isArray(o.rest) ? o.rest : [] };
+}
+
+/** A saved line-up (`swarm-lineups.json`): agents and the comparison mode, never a message, account or folder. */
+export interface SwarmLineupJson {
+  name: string;
+  shape: "compete";
+  members: { tool: "claude" | "codex"; model: string; effort: string }[];
+  mode: SwarmMode;
+}
+
+export async function listLineups(): Promise<SwarmLineupJson[]> {
+  const o = JSON.parse(await runCli(["swarm", "lineup", "list", "--json"])) as { lineups?: SwarmLineupJson[] };
+  return Array.isArray(o.lineups) ? o.lineups : [];
+}
+
+/** `swarm lineup save`: the same name replaces. Takes the agents and the mode only. */
+export async function saveLineup(o: { name: string; members: { tool: "claude" | "codex"; model: string; effort: string }[]; mode: SwarmMode }): Promise<void> {
+  await runCli(["swarm", "lineup", "save", "--name", o.name, "--members", o.members.map(swarmMemberArg).join(","), "--mode", o.mode, "--json"]);
+}
+
+export async function removeLineup(name: string): Promise<void> {
+  await runCli(["swarm", "lineup", "remove", name]);
 }
 
 /** `swarm remove <id>`: off the list; its sessions and worktrees stay. */
