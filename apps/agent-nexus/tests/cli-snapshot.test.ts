@@ -115,9 +115,13 @@ const FIXTURE_CASES: Array<[string, string[]]> = [
   ["hooks-status", ["hooks", "status"]],
   ["os-notify-status--json", ["os-notify", "status", "--json"]],
   ["keep-signed-in-status--json", ["keep-signed-in", "status", "--json"]],
+  // The shape the app reads for an account's agent seat (road-to-a-browser-the-agent-enters-by-its-own-door 2.2).
+  ["browser-agent-seat-show--json", ["browser", "agent-seat", "show", "work", "--json"]],
   ["version", ["version"]],
   ["usage-error-add", ["add"]],
   ["usage-error-tooling", ["tooling", "bogus"]],
+  // Every `browser` subcommand is named, the agent's own ones too.
+  ["usage-error-browser", ["browser"]],
 ];
 
 for (const [name, args] of HELP_CASES) {

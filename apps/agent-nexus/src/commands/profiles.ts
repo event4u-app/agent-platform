@@ -43,6 +43,8 @@ import {
 } from "../profiles.js";
 import { browserWrapperScript, defaultBrowserDeps, firstIsolatable, isIsolatable, isolatedWrapperScript, listBrowsers, locateBrowser, playwrightWrapperScript, wrapperScript } from "../browsers.js";
 import { PLAYWRIGHT_BRAND, planSignIn, readSeatAt, refusalMessage, removalNote, settleBrand, witnessSeatAt } from "../browser-seat.js";
+import { accountUserSeats, agentSeatRemovalNote, defaultAgentSeatDeps, deletionClash, deletionClashMessage, profileRemovalClash, type AgentSeatDeps } from "../agent-seat.js";
+import { acquireAgentSeatLock, agentSeatLockMessage, defaultAgentSeatLockDeps, holdsAgentSeatLock, readAgentSeatLock, releaseAgentSeatLock, type AgentSeatLockDeps } from "../agent-seat-lock.js";
 import { Provider, ProviderId, PROVIDER_IDS, provider } from "../providers.js";
 import { borrowerOf, discardBinding, readBinding, releaseBorrowedAccount, resolveAccountViaApi } from "../rebind.js";
 import { withProperLock } from "../locks.js";
@@ -888,7 +890,13 @@ export async function cmdLogout(providerId: ProviderId, name?: string, yes = fal
   console.log(`Signed ${providerId}/${n} out${who ? ` (${who})` : ""}. Sign in again: agent-nexus login ${n}${providerId === "claude" ? "" : ` --provider ${providerId}`}`);
 }
 
-export async function cmdRemove(providerId: ProviderId, name?: string, force = false, yes = false): Promise<void> {
+export async function cmdRemove(
+  providerId: ProviderId,
+  name?: string,
+  force = false,
+  yes = false,
+  deps: { confirm?: (question: string, yes: boolean) => Promise<boolean>; seat?: AgentSeatDeps; lock?: AgentSeatLockDeps } = {},
+): Promise<void> {
   const n = requireProfile(providerId, name, "remove");
   if (activeFor(providerId) === n && !force) {
     die(`"${n}" is the active ${providerId} profile. Switch away first or use --force.`);
@@ -919,12 +927,51 @@ export async function cmdRemove(providerId: ProviderId, name?: string, force = f
     );
   }
 
+  const seatDeps = deps.seat ?? defaultAgentSeatDeps(HOME);
+  const lockDeps = deps.lock ?? defaultAgentSeatLockDeps;
+  const seatTarget = `${n}${providerId === "claude" ? "" : ` --provider ${providerId}`}`;
+
+  // One driver per agent seat (3.3): never delete the folder under a live one.
+  // A stale or unreadable lock is refused too (a person clears it with
+  // `agent-seat unlock`). After the question the removal takes the seat itself.
+  const refuseWhileAgentSeatDriven = () => {
+    const agentLock = readAgentSeatLock(profileDir(providerId, n), lockDeps);
+    if (agentLock.state === "held" || agentLock.state === "stale") die(agentSeatLockMessage({ ok: false, reason: agentLock.state, holder: agentLock.holder }, `${providerId}/${n}`, seatTarget));
+    if (agentLock.state === "malformed") die(agentSeatLockMessage({ ok: false, reason: "malformed" }, `${providerId}/${n}`, seatTarget));
+  };
+  refuseWhileAgentSeatDriven();
+
+  // Removing the profile folder deletes everything in it: never another
+  // account's user seat folder that was pointed in there (any provider).
+  // Asked again after the question.
+  // Nor a browser's own data (or any linked seat's, this account's included)
+  // that is in there or linked into it.
+  const refuseWhileHoldingAnotherSeat = () => {
+    const seats = accountUserSeats();
+    const clash = profileRemovalClash(profileDir(providerId, n), seats, seatDeps);
+    if (clash) {
+      if (clash.folder === null) die(`${clash.account}'s user seat record cannot be read, so it may name a folder inside "${n}"'s profile folder; nothing was removed. Fix or remove that account's browser seat first.`);
+      die(`${clash.account}'s user seat folder ${clash.folder} lies in "${n}"'s profile folder ${profileDir(providerId, n)}; removing the profile would delete it. Nothing was removed. Give ${clash.account} another browser seat first.`);
+    }
+    const reach = deletionClash(profileDir(providerId, n), seatDeps, seats);
+    if (reach) die(`${deletionClashMessage(reach, profileDir(providerId, n))}. Nothing was removed. Unlink or move that browser data first.`);
+  };
+  refuseWhileHoldingAnotherSeat();
+
   const who = identity(providerId, n);
   const seatNote = removalNote(readSeatAt(profileDir(providerId, n)), profileDir(providerId, n));
-  if (!(await confirmAction(`Remove ${providerId} profile "${n}"${who ? ` (${who})` : ""} and its login?${seatNote ? ` ${seatNote}` : ""} This cannot be undone.`, yes))) {
+  const agentNote = agentSeatRemovalNote(profileDir(providerId, n));
+  if (!(await (deps.confirm ?? confirmAction)(`Remove ${providerId} profile "${n}"${who ? ` (${who})` : ""} and its login?${seatNote ? ` ${seatNote}` : ""}${agentNote ? ` ${agentNote}` : ""} This cannot be undone.`, yes))) {
     console.log("Cancelled — nothing removed.");
     return;
   }
+  refuseWhileAgentSeatDriven();
+  refuseWhileHoldingAnotherSeat();
+  // Take the agent seat for the deletion, so no session can start in it
+  // between this last check and the folder going. Not taken: refused.
+  const seatHeld = acquireAgentSeatLock(profileDir(providerId, n), { pid: process.pid, session: "account-remove" }, lockDeps);
+  if (!seatHeld.ok) die(agentSeatLockMessage(seatHeld, `${providerId}/${n}`, seatTarget));
+  const giveSeatBack = () => releaseAgentSeatLock(profileDir(providerId, n), seatHeld.lock);
 
   // Keychain entries exist only for claude (darwin); codex/antigravity are file-based,
   // so computing a Claude hash for them would be a conceptual no-op — skip it.
@@ -933,14 +980,25 @@ export async function cmdRemove(providerId: ProviderId, name?: string, force = f
     try {
       restoredBorrower = await releaseBorrowedAccount(n);
     } catch (e) {
+      giveSeatBack();
       die(`could not restore "${borrower}" first, so "${n}" was not removed: ${(e as Error).message}`);
     }
     if (restoredBorrower) logActivity("rebind", `claude/${restoredBorrower}`, `restored own account (was on ${n})`, "user ran `agent-nexus remove --force`");
   }
+  if (!holdsAgentSeatLock(profileDir(providerId, n), seatHeld.lock)) die(`"${n}"'s agent seat lock changed hands during the removal; nothing more was removed. Try again: agent-nexus remove ${seatTarget}`);
   const droppedRebind = binding ? discardBinding(n) : false;
   const removedEntry = providerId === "claude" ? credentials.removeEntry(configDir(providerId, n)) : false;
   removeLaunchersFor(providerId, n); // they would start a profile that no longer exists
+  // The lock held goes with the folder; a profile folder that is a link loses
+  // only the link, so the lock is released where the link pointed.
+  let realProfile: string | null = null;
+  try {
+    realProfile = fs.realpathSync.native(profileDir(providerId, n));
+  } catch {
+    /* gone already */
+  }
   fs.rmSync(profileDir(providerId, n), { recursive: true, force: true });
+  if (realProfile) releaseAgentSeatLock(realProfile, seatHeld.lock);
   if (activeFor(providerId) === n) setActive(providerId, null);
   clearLabel(providerId, n); // drop its label so it can't linger as an orphan
   const pruned = pruneMappings(providerId, n);
@@ -949,6 +1007,7 @@ export async function cmdRemove(providerId: ProviderId, name?: string, force = f
   logActivity("remove", `${providerId}/${n}`, "profile removed", yes ? "user ran `agent-nexus remove --yes`" : "user ran `agent-nexus remove`");
 
   console.log(`Removed ${providerId} profile "${n}".`);
+  if (agentNote) console.log("Removed its agent seat with it.");
   if (restoredBorrower) console.log(`Restored "${restoredBorrower}" to its own account first (it was borrowing "${n}").`);
   if (droppedRebind) console.log(`Dropped its active rebind (stashed credentials deleted; "${binding!.boundToProfile}" keeps its own login).`);
   if (removedEntry) console.log("Removed its keychain credential entry.");
