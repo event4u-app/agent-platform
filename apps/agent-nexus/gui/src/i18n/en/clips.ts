@@ -17,6 +17,7 @@ export const clips = {
   "clips.limitFile": "Largest file clip (MB)",
   "clips.honestLimit": "A password copied from an app that marks nothing and is not on this list is not recognised.",
   "clips.loading": "Reading the clip settings…",
+  "clips.lacking": "This Agent Nexus CLI cannot keep a clip history yet. Update it to use Clips.",
   "clips.readFailed": "Couldn't read the clip settings: {error}",
   "clips.saveFailed": "Not saved: {error}",
   "clips.cliSaid": "CLI said: {text}",

@@ -32,6 +32,7 @@ export interface OlderCliRow {
 }
 
 export const OLDER_CLI: readonly OlderCliRow[] = [
+  { readout: "engine status", field: "capabilities", since: "next", absent: "the window cannot tell an older engine and shows no line" },
   { readout: "list", field: "color", since: "2.1.0", absent: "the default identity colour", as: null },
   { readout: "list", field: "disabled", since: "2.1.0", absent: "the account counts as enabled", as: false },
   { readout: "list", field: "agentConfigRoot", since: "next", absent: "the own/shared agent-config switch is not offered", hidden: true },
@@ -103,6 +104,70 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "crowd list", since: "next", absent: "Crowd runs says a newer CLI is needed; the page is not offered" },
   { readout: "project list", since: "next", absent: "no stored project: no header switcher, the Projects page says there is none, the dialog offers folders only" },
   { readout: "project git", since: "next", absent: "the project's Git view says the CLI cannot read it yet" },
+  { readout: "clip settings", since: "next", absent: "Settings › Clips says this CLI cannot keep a clip history yet and to update it; no switch or limit is shown" },
+  { readout: "carry", since: "next", absent: "the clear dialog says this CLI cannot clear a conversation yet and to update it, and offers no clear: its chat bridge has no `clear` either (both reached main in one merge), so a clear sent to it would do nothing" },
+  { readout: "pins", since: "next", absent: "no pin control on a message: nothing is drawn that cannot be stored" },
+  { readout: "pin", since: "next", absent: "no pin control on a message; a pin the CLI refuses as unknown is taken back" },
+];
+
+/**
+ * The top-level commands of the 2.12.0 CLI, with their aliases: the `case` labels of its dispatcher (the same
+ * commit older-cli.test.ts writes OLD from, 1582c34b9, `src/index.ts`). A command ipc.ts runs that is not in this
+ * list and has no row above is one an older CLI answers with its usage text (CliLacksCommand).
+ */
+export const CLI_2_12_0_COMMANDS: readonly string[] = [
+  "activate", "activity", "add", "agents", "alerts", "app-settings", "app-visibility", "apps", "auth-status", "auto-reset", "autoswitch", "bridge",
+  "browsers", "changes", "check-update", "check-updates", "claude-settings", "color", "colour", "compact", "config", "continue", "current", "deactivate",
+  "desktop", "diff", "dir", "disable", "doctor", "enable", "engine", "exec", "files", "focus", "guard", "gui", "gui-settings", "handoff", "help",
+  "hooks", "host", "import", "keep-signed-in", "label", "launcher", "launchers", "limits", "link", "list", "ls", "login", "map", "mappings", "mark-shared",
+  "mcp", "needs", "notifications", "notify", "open", "open-default", "open-targets", "open-terminal", "os-notify", "picks", "pool", "pools", "pr",
+  "protection", "providers", "rebind", "remote", "remove", "rename", "reset", "rm", "run", "service", "sessions", "share", "shellenv", "sign-in-browser",
+  "status", "store", "strategy", "switch", "takeover", "timeline", "tooling", "uninstall", "unmap", "update", "upgrade", "usage", "use", "version",
+  "view", "web", "whoami", "worktrees",
+];
+
+/**
+ * Commands ipc.ts runs that the 2.12.0 CLI lacked and whose places do not yet show an absent state of their own:
+ * an older CLI's usage text reaches them as a failed call. Listed so the check in older-cli.test.ts names every
+ * command the GUI depends on a newer CLI for; a row above (with its case in LACKS) replaces an entry here. Where rows name
+ * subcommands of a command (`clip settings`), an entry names a subcommand the same way (`clip marks`).
+ */
+export const CLI_ABSENCE_PENDING: readonly { command: string; since: string; places: string }[] = [
+  { command: "launches", since: "next", places: "dismissing a paused session the app started" },
+  { command: "workflows", since: "next", places: "the session board; speaking at a council table; naming an arena run; a bracket line's output" },
+  { command: "deliberation", since: "next", places: "the council, arena and panel offer in a session" },
+  { command: "worktree-default", since: "next", places: "the worktree default in New session and the one-time offer" },
+  { command: "ship", since: "next", places: "the ship plan and the ship set in the review" },
+  { command: "logout", since: "next", places: "signing a profile out" },
+  { command: "agent-config-root", since: "next", places: "the own/shared agent-config switch (also not offered without `list` agentConfigRoot)" },
+  { command: "clip marks", since: "next", places: "the image editor's marks (`clip marks get|set`): reading them shows a read error, saving them fails" },
+  { command: "sync confirm", since: "next", places: "the switch that makes new plugins and Desktop extensions wait for approval" },
+  { command: "project relink", since: "next", places: "relinking a moved project folder" },
+  { command: "project import-ide", since: "next", places: "adding the folders a project's IDE files link" },
+  { command: "project set-default", since: "next", places: "making a project the default" },
+  { command: "project show", since: "next", places: "a project's detail view" },
+  { command: "project resolve", since: "next", places: "where a start in a project lands" },
+  { command: "browser open", since: "next", places: "opening a link in a chosen browser" },
+  { command: "browser link", since: "next", places: "opening an account in a native browser profile" },
+  { command: "browser new-folder", since: "next", places: "a fresh browser folder for an account" },
+  { command: "browser agent-seat", since: "next", places: "the agent browser seat: new, open, show, remove, allowed origins" },
+  { command: "mail add", since: "next", places: "adding a login mailbox" },
+  { command: "mail test", since: "next", places: "testing a login mailbox" },
+  { command: "mail remove", since: "next", places: "removing a login mailbox" },
+  { command: "sign-in-request finish", since: "next", places: "the outcome of a taken sign-in request" },
+  { command: "privacy rearm", since: "next", places: "re-running the credential check over what the quarantine holds" },
+  { command: "swarm start", since: "next", places: "starting a swarm run, and where its members would start" },
+  { command: "swarm evaluate", since: "next", places: "evaluating a swarm run" },
+  { command: "swarm status", since: "next", places: "a swarm run's status" },
+  { command: "swarm results", since: "next", places: "a swarm run's results" },
+  { command: "swarm bundle", since: "next", places: "bundling a swarm run" },
+  { command: "swarm end", since: "next", places: "ending a swarm run" },
+  { command: "swarm remove", since: "next", places: "removing a swarm run" },
+  { command: "crowd show", since: "next", places: "a crowd run's detail" },
+  { command: "crowd answer", since: "next", places: "answering in a crowd run" },
+  { command: "crowd stop", since: "next", places: "stopping a crowd run" },
+  { command: "crowd on", since: "next", places: "turning crowd runs on" },
+  { command: "crowd off", since: "next", places: "turning crowd runs off" },
 ];
 
 /** The rows for one readout's fields. Pure. */

@@ -19,6 +19,7 @@ export const clips: { readonly [K in keyof typeof en]: string } = {
   "clips.limitFile": "Größter Datei-Clip (MB)",
   "clips.honestLimit": "Ein Passwort, das aus einer App kopiert wird, die nichts markiert und nicht auf dieser Liste steht, wird nicht erkannt.",
   "clips.loading": "Clip-Einstellungen werden gelesen …",
+  "clips.lacking": "Diese Agent-Nexus-CLI kann noch keinen Clip-Verlauf führen. Aktualisiere sie, um Clips zu nutzen.",
   "clips.readFailed": "Die Clip-Einstellungen konnten nicht gelesen werden: {error}",
   "clips.saveFailed": "Nicht gespeichert: {error}",
   "clips.cliSaid": "Meldung der CLI: {text}",

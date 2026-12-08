@@ -45,6 +45,7 @@ export const clearctx: { readonly [K in keyof typeof en]: string } = {
   "clearctx.dialog.carryNoneBody": "Der Agent fängt leer an. Pins werden auch nicht mitgenommen.",
   "clearctx.dialog.agentWrites": "agent-config ist hier nicht verfügbar, deshalb schreibt der Agent die Notiz selbst, in einer letzten Antwort vor dem Leeren.",
   "clearctx.dialog.planLoading": "Lese, was mitgenommen werden kann…",
+  "clearctx.dialog.carryLacking": "Diese Agent-Nexus-CLI kann ein Gespräch noch nicht leeren. Aktualisiere sie, um den Kontext hier zu leeren.",
   "clearctx.dialog.planFailed": "Was mitgenommen werden kann, ließ sich nicht lesen: {reason}. Du kannst trotzdem ohne Übergabe leeren.",
   "clearctx.dialog.unavailable": "Nicht verfügbar: {reason}",
   "clearctx.kind.handoff": "Übergabe von agent-config",
