@@ -157,3 +157,31 @@ test("G3: a key typed between the text and Enter: no Enter, and only what was ty
   assert.throws(() => leases.type(host, "k", app, "go ön", { enter: true }), /someone typed in it while/);
   assert.deepEqual(sent, [["send-keys", "-t", "@1", "-l", "go ön"], ["send-keys", "-t", "@1", "-N", "5", "BSpace"]]);
 });
+
+test("tmux reads an argument ending in `;` as a separator: every trailing `;` goes as its own escaped `\;`", () => {
+  const typed = (text: string) => {
+    const t = 1_000_000_000_000;
+    const leases = new InputLeases(tmp(), () => t, () => true, () => {});
+    leases.acquire("k", app);
+    const { host, sent } = typingHost(() => []);
+    leases.type(host, "k", app, text, { enter: true });
+    return sent;
+  };
+  const semi = ["send-keys", "-t", "@1", "-l", String.raw`\;`];
+  const enter = ["send-keys", "-t", "@1", "Enter"];
+  assert.deepEqual(typed("fix this;"), [["send-keys", "-t", "@1", "-l", "fix this"], semi, enter]);
+  assert.deepEqual(typed("a;;"), [["send-keys", "-t", "@1", "-l", "a"], semi, semi, enter]);
+  assert.deepEqual(typed(";"), [semi, enter]);
+  // An inner `;` is not at the end of the argument: tmux keeps it, so the text goes unchanged.
+  assert.deepEqual(typed("a; b"), [["send-keys", "-t", "@1", "-l", "a; b"], enter]);
+});
+
+test("a takeback after a trailing `;` counts every character typed, the escaped `;` as one", () => {
+  let t = 1_000_000_000_000;
+  const leases = new InputLeases(tmp(), () => t, () => true, (ms) => void (t += ms));
+  leases.acquire("k", app);
+  let calls = 0;
+  const { host, sent } = typingHost(() => (calls++ === 0 ? [] : [Math.floor(t / 1000)]));
+  assert.throws(() => leases.type(host, "k", app, "go;;", { enter: true }), /someone typed in it while/);
+  assert.deepEqual(sent.at(-1), ["send-keys", "-t", "@1", "-N", "4", "BSpace"]);
+});
