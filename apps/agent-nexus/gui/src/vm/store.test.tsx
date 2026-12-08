@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installMemoryStorage } from "../redesign/engines/test-storage.js";
 import { readSnapshot, saveSnapshot } from "./snapshot.js";
 import { act, cleanup, render } from "@testing-library/react";
@@ -190,5 +190,22 @@ describe("store — opens with the last data read, swaps in fresh data when it i
     expect(s().fromSnapshot).toBe(false);
     await act(async () => (d.reject(new Error("down")), await flush()));
     expect(readSnapshot("vm")).toBeNull();
+  });
+});
+
+describe("store — a toast's dismiss timer", () => {
+  afterEach(cleanup);
+
+  it("is cleared when the provider unmounts, so nothing fires after the window is gone", () => {
+    vi.useFakeTimers();
+    try {
+      const s = harness();
+      act(() => s().toast({ tone: "info", text: "saved" }));
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      cleanup();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
