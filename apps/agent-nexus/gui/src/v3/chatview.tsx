@@ -1,6 +1,7 @@
 /** The chat view of one session (spec §10.8): its timeline over the bridge and the composer. No header line of
  *  its own: model and mode are shown elsewhere in the view, and cost is wrong on a subscription (owner, 2026-11-30). */
 
+import type { VoiceInput } from "../voice/autosend.js";
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { ChatTimeline, copyRows } from "./chat.js";
@@ -104,9 +105,10 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
   // Images this window sent, matched to their rows once they come back; a click opens one in the editor.
   const sent = useRef<Sent[]>([]);
   const byRow = useRef(new Map<string, number>());
-  const send = (text: string, attachments: Attachment[], shots: (string | null)[]) => {
+  const send = (text: string, attachments: Attachment[], shots: (string | null)[], input?: VoiceInput) => {
     if (shots.length) sent.current.push({ text, shots });
-    b.send(text, attachments);
+    if (input) b.send(text, attachments, input);
+    else b.send(text, attachments);
   };
   const imagesOf = (row: { id: string; text: string; images: number }) => {
     let i = byRow.current.get(row.id);
@@ -222,6 +224,7 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
         attachRef={attach}
         onOpenImage={openChip}
         onSlash={agent === "Claude" && chatKey ? (name) => runSlash(chatKey, name, handle) : undefined}
+        sessionKey={sessionKey ?? null}
       />
       </div>
     </div>

@@ -90,14 +90,21 @@ function settleKey(file: string, hash: string, key: string | null, status: "star
 }
 
 /**
- * The label of this run's turn: `mcp` when an MCP server started it (8.3), else
- * the CLI's `remote`. Only `mcp` is honoured, so the variable can never make a
- * turn read as typed. Taken out of the environment so the tool never inherits it.
+ * The label of this run's turn: `mcp` when an MCP server started it (8.3),
+ * `voice` when a voice start did, else the CLI's `remote`. No value makes a turn
+ * read as typed or as seen: an environment variable proves nobody read it.
  */
+export function turnInputFrom(v: string | undefined): TurnInput {
+  if (v === "mcp") return { mode: "mcp", seen: false };
+  if (v === "voice") return { mode: "voice", seen: false };
+  return { mode: "remote", seen: false };
+}
+
+/** {@link turnInputFrom} of the environment, taken out of it so the tool never inherits it. */
 function turnInput(): TurnInput {
   const v = process.env[TURN_INPUT_ENV];
   delete process.env[TURN_INPUT_ENV];
-  return v === "mcp" ? { mode: "mcp", seen: false } : { mode: "remote", seen: false };
+  return turnInputFrom(v);
 }
 
 async function readStdin(): Promise<string> {

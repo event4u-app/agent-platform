@@ -3,7 +3,8 @@
   "product": "agent-nexus",
   "scan_dirs": [
     "src",
-    "gui/src-tauri/src"
+    "gui/src-tauri/src",
+    "voice/src"
   ],
   "reviewed_not_writers": [
     {
@@ -3953,6 +3954,130 @@
         "settings.json"
       ],
       "note": "Written only by a settings change (clip on) or an open with create: true, never by any other open; a missing file reads as the defaults (off), with password-manager bundle ids in ignoreApps. Written through an atomic rename (temp settings.json.<random>.tmp, O_CREAT|O_EXCL|O_NOFOLLOW, 0600, carries this row; purge removes leftovers) inside the settings change's write transaction, before its COMMIT, so an add waiting for the lock reads the new settings; once renamed into place it is the setting, also when the COMMIT then fails (the next write prunes by it). Re-read by every add under its write transaction; a missing file (after purge) refuses every add, and every settings change on a handle opened before the purge (a purge counter in clips.db) or with create: false."
+    },
+    {
+      "name": "voice-owner",
+      "path": ".agent-switch/voice/owner.json",
+      "root": "home",
+      "format": "json {pid, kind, since, beat}; rewritten through owner.json.tmp and a rename, never in place",
+      "writer": [
+        "voice/src/store.rs",
+        "voice/src/lease.rs"
+      ],
+      "readers": [
+        "voice/src/lease.rs"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "removed by the ear on quit or when its stdin closes; the next ear rewrites it when no live process holds voice/owner.lock; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a process id, the owner kind (app or cli) and two timestamps the ear sets; no free text from a person or a session, and never audio"
+      },
+      "markers": [
+        "voice/owner.json"
+      ],
+      "note": "The ear lease (docs/contracts/voice.md, One owner). Written by the ear crate voice/ (binary nexus-voice): voice/src/lease.rs holds the lease logic and voice/src/store.rs does the confined writes; voice/src is in scan_dirs. No audio is ever stored under voice/."
+    },
+    {
+      "name": "voice-owner-lock",
+      "path": ".agent-switch/voice/owner.lock",
+      "root": "home",
+      "format": "an empty file; the live ear holds an exclusive OS lock on it, released when the process ends",
+      "writer": [
+        "voice/src/lease.rs",
+        "voice/src/store.rs"
+      ],
+      "readers": [
+        "voice/src/lease.rs"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "kept between runs on purpose (empty, it holds no data); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "an empty file; its only content is the OS lock a running ear holds"
+      },
+      "markers": [
+        "voice/owner.lock"
+      ],
+      "note": "The ownership proof of the ear lease (docs/contracts/voice.md, One owner): one ear per user, whoever holds the lock owns the microphone; owner.json is only the readable record. No audio is ever stored under voice/."
+    },
+    {
+      "name": "voice-models",
+      "path": ".agent-switch/voice/models/",
+      "root": "home",
+      "format": "folder of speech-model files, each exactly the bytes whose size and sha256 the catalogue names (<id>; <id>.<pid>.<random>.partial only while that download runs)",
+      "writer": [
+        "src/voice/models.ts"
+      ],
+      "readers": [
+        "src/voice/models.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "deleteModel(root, id) removes one model and its partial, deleteAll(root) removes the folder (src/voice/models.ts); an aborted or failed download removes its partial, except after the folder was swapped during the download, when the partial stays in the moved-away folder and is no longer under voice/models; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "third-party model bytes checked against a pinned size and sha256; no free text from a person or a session, and never audio"
+      },
+      "markers": [
+        "voice/models"
+      ],
+      "note": "road-to-a-voice-that-stops-when-you-do 1.7. Downloaded on first use over https only (redirects followed by hand and re-checked), aborted past the catalogue size, renamed into place only after the checksum matches; never extracted here. Paths are confined to <root>/voice/models (no symlinked voice/ or models/). Not in the npm package or Agent Switch. No audio is ever stored here (D10)."
+    },
+    {
+      "name": "voice-mute",
+      "path": ".agent-switch/voice/mute",
+      "root": "home",
+      "format": "a flag file: present means muted; the CLI writes the two bytes on",
+      "writer": [
+        "src/voice/control.ts"
+      ],
+      "readers": [
+        "voice/src/mute.rs",
+        "src/voice/control.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "agent-nexus voice mute off removes it for any caller (setMute(root, false) in src/voice/control.ts; removing it unmutes nothing, the app's main window does); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a fixed two-byte flag the CLI writes; no free text from a person or a session, and never audio"
+      },
+      "markers": [
+        "voice/mute"
+      ],
+      "note": "road-to-a-voice-that-stops-when-you-do 4.5. `agent-nexus voice mute on` writes it (temp file and rename inside a voice/ folder that is not a symlink); the ear only reads it, once per heartbeat (voice/src/mute.rs), and acts on a change of the flag. No audio is ever stored under voice/."
+    },
+    {
+      "name": "voice-start-tokens",
+      "path": ".agent-switch/voice/start-tokens.json",
+      "root": "home",
+      "format": "json: {v:1, tokens:[{hash, bound, until}]}, one entry per announced `voice start` token: the SHA-256 of the token, the SHA-256 of what it was minted for, and its expiry in epoch ms",
+      "writer": [
+        "src/voice/start.ts"
+      ],
+      "readers": [
+        "src/voice/start.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "an entry is removed when its confirm starts it, and every write prunes entries past their 2-minute expiry (src/voice/start.ts updateTokens); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "holds only two hashes and a timestamp per announcement; the token, the prompt, the project and the folder are never written"
+      },
+      "session_text": false,
+      "markers": [
+        "start-tokens.json"
+      ],
+      "note": "`agent-nexus voice start --confirm` starts only a token this machine announced and has not used: the announcement records it here, the confirm removes it before the start runs. Writes run under withFileLockSync and an atomic rename, inside a voice/ folder that is not a symlink. A replay after a start is answered from the headless-starts row, not from here. No audio is ever stored under voice/."
     }
   ]
 }

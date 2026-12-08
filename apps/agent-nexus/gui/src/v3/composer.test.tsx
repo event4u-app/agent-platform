@@ -138,11 +138,11 @@ describe("Composer: /clear and /compact typed alone (3.2)", () => {
     const c = setup({ onSlash, running: true });
     type(c.box, "/clear");
     fireEvent.keyDown(c.box, { key: "Enter" });
-    expect(screen.getByRole("status").textContent).toMatch(/A turn is running/);
+    expect(document.querySelector("[data-composer-refused]")!.textContent).toMatch(/A turn is running/);
     expect(c.box.value).toBe("/clear");
     expect(c.onSend).not.toHaveBeenCalled();
     type(c.box, "/clea");
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(document.querySelector("[data-composer-refused]")).toBeNull();
   });
 
   it("with text around them, or without the hook, they go as ordinary text", () => {

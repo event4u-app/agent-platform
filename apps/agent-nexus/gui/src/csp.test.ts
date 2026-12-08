@@ -113,3 +113,59 @@ describe("the packaged pages need nothing inline", () => {
     }
   });
 });
+
+describe("pinned CSP", () => {
+  it("the production CSP is exactly this; any change to it fails here", () => {
+    expect(security.csp).toEqual({
+      "default-src": "'none'",
+      "script-src": "'self'",
+      "style-src": "'self' 'unsafe-inline'",
+      "img-src": "'self' data:",
+      "font-src": "'self' data:",
+      "connect-src": "ipc: http://ipc.localhost https://api.github.com https://registry.npmjs.org",
+      "object-src": "'none'",
+      "base-uri": "'none'",
+      "form-action": "'none'",
+      "frame-src": "'none'",
+      "frame-ancestors": "'none'",
+      "worker-src": "'none'",
+    });
+  });
+
+  it("the dev CSP is exactly this; any change to it fails here", () => {
+    expect(security.devCsp).toEqual({
+      "default-src": "'none'",
+      "script-src": "'self' 'unsafe-inline'",
+      "style-src": "'self' 'unsafe-inline'",
+      "img-src": "'self' data:",
+      "font-src": "'self' data:",
+      "connect-src": "ipc: http://ipc.localhost https://api.github.com https://registry.npmjs.org http://localhost:1420 ws://localhost:1420",
+      "object-src": "'none'",
+      "base-uri": "'none'",
+      "form-action": "'none'",
+      "frame-src": "'none'",
+      "frame-ancestors": "'none'",
+      "worker-src": "'none'",
+    });
+    expect(security.dangerousDisableAssetCspModification).toEqual(["style-src"]);
+  });
+});
+
+describe("no microphone in the webview", () => {
+  // The ear is a separate process; the webview only ever gets its event lines.
+  const MIC = /\b(getUserMedia|mediaDevices|MediaRecorder|(?:webkit)?AudioContext|(?:webkit)?SpeechRecognition)\b/g;
+
+  it("finds the sources it scans", () => {
+    expect(Object.keys(sources).length).toBeGreaterThan(50);
+    expect(Object.keys(sources)).toContain("./voice/bridge.ts");
+  });
+
+  it("no GUI source uses a browser audio-capture or speech API, in code or in comments", () => {
+    const uses = Object.fromEntries(
+      Object.entries(sources)
+        .map(([file, s]) => [file, s.match(MIC) ?? []] as const)
+        .filter(([, m]) => m.length > 0),
+    );
+    expect(uses).toEqual({});
+  });
+});

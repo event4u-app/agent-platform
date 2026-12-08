@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const shell = vi.hoisted(() => ({ answers: new Map<string, unknown>(), raws: new Map<string, { code: number; stdout: string; stderr: string }>(), calls: [] as string[][] }));
 vi.mock("./cli-command.js", () => ({
   Command: {
-    create: (_prog: string, args: string[]) => ({
+    create: (_prog: string, args: string[]) => withSpawn({
       execute: async () => {
         shell.calls.push(args);
         const key = readoutOf(args);
@@ -25,6 +25,16 @@ vi.mock("./cli-command.js", () => ({
     }),
   },
 }));
+/** `execute` as a spawned child too (ipc.ts writes a line to it on stdin): its stdout and close arrive after the write. */
+function withSpawn(c: { execute: () => Promise<{ stdout: string }> }) {
+  const onOut: Array<(d: string) => void> = [];
+  const onClose: Array<() => void> = [];
+  return Object.assign(c, {
+    stdout: { on: (_e: string, f: (d: string) => void) => void onOut.push(f) },
+    on: (_e: string, f: () => void) => void onClose.push(f),
+    spawn: async () => ({ write: async () => { const r = await c.execute(); onOut.forEach((f) => f(r.stdout)); onClose.forEach((f) => f()); } }),
+  });
+}
 vi.mock("@tauri-apps/api/core", () => ({ invoke: async () => { throw new Error("no tauri in tests"); }, Channel: class {} }));
 vi.mock("@tauri-apps/api/event", () => ({ emitTo: async () => {}, listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/webviewWindow", () => ({ getCurrentWebviewWindow: () => ({ label: "main" }) }));
@@ -57,6 +67,10 @@ import { createElement as h, Fragment, type ReactElement } from "react";
 import { cleanup, fireEvent, render, screen as view, waitFor } from "@testing-library/react";
 import { setLangForTests, t } from "./i18n/index.js";
 import { ClipsSettings } from "./v3/settings-clips.js";
+import { keepClipMarks, loadClipMarks } from "./v3/clip-marks.js";
+import { confirmLogout } from "./redesign/screens/account-actions.js";
+import { AccountSheet } from "./redesign/screens/account-sheet.js";
+import { AcRoot } from "./ui/AcRoot.js";
 import { ClearDialogHost } from "./v3/clear-dialog.js";
 import { closeClearDialog, forgetChats, publishChat, requestClearDialog, usePins } from "./v3/clear-context.js";
 import { CLI_2_12_0_COMMANDS, CLI_ABSENCE_PENDING } from "./older-cli.js";
@@ -77,12 +91,20 @@ import { useResumeRequests } from "./v3/adapter/resume-requests.js";
 import { useSignInRequests } from "./redesign/engines/sign-in-requests.js";
 import { SwarmsSlot, useNewSwarm } from "./v3/adapter/swarms.js";
 import { SwarmFields } from "./v3/swarm.js";
-import { CrowdsSlot, useCrowdKnown } from "./v3/adapter/crowds.js";
+import { CrowdsSlot, crowdAskOffered, useCrowdKnown, useCrowdProbe, type CrowdProbe } from "./v3/adapter/crowds.js";
+import { BoardPage } from "./v3/board/BoardPage.js";
+import { DeliberationChipSlot, DeliberationGlobalSlot } from "./v3/adapter/deliberation.js";
 import { ProjectsSlot, useStoredProjects } from "./v3/adapter/projects.js";
 import { PROVIDER_CAPABILITIES } from "./provider-capabilities.js";
 import { parseAgents } from "./v3/adapter/feeds.js";
 import { trayWeb } from "./v3/adapter/web-seats.js";
 import { V3Window } from "./v3/window.js";
+import { dispatchV3 } from "./v3/adapter/actions.js";
+import { OpenInSettings } from "./v3/settings.js";
+import { AgentSeatSection } from "./v3/agent-seat.js";
+import { WEB_ACTIONS, type WebSeats } from "./v3/web-seat.js";
+import type { DispatchDeps } from "./v3/adapter/actions.js";
+import { NewSessionDialog } from "./v3/dialogs.js";
 import { data as windowData, slots as windowSlots } from "./v3/window-fixture.js";
 
 // Read through Vite, like the i18n lint: gui/src imports no node: builtin.
@@ -359,6 +381,49 @@ const PROJECTS_NAV = { sessions: [], waiting: new Set<string>(), nowMs: 0, accou
 const CLEAR_KEY = "claude/work/s1";
 const LINEUPS = { read: ipc.listLineups, save: ipc.saveLineup, remove: ipc.removeLineup };
 
+/** The words after `top` of every call made to the CLI's `top` command. */
+const callsTo = (top: string) => shell.calls.filter((c) => c[0] === top).map((c) => c[1]);
+
+async function swarmOnlyList() {
+  await LACKS["swarm list"]();
+  // No card, no dialog: nothing but the list was asked.
+  expect(view.queryByRole("button", { name: t("swarm.take.button") })).toBeNull();
+  expect(new Set(callsTo("swarm"))).toEqual(new Set(["list"]));
+}
+async function crowdOnlyList() {
+  await LACKS["crowd list"]();
+  // No Turn off, no Stop, no answer: nothing but the list was asked.
+  expect(view.queryByText(t("crowd.on.turnOff"))).toBeNull();
+  expect(new Set(callsTo("crowd"))).toEqual(new Set(["list"]));
+}
+async function projectOnlyList() {
+  await LACKS["project list"]();
+  expect(new Set(callsTo("project"))).toEqual(new Set(["list"]));
+}
+
+/** The window's web seats against the 2.12.0 CLI, once `browser list` has said the CLI has no `browser`. */
+async function seatsOfOldCli() {
+  const open = vi.fn();
+  let seats!: WebSeats;
+  function Seats() {
+    seats = useWebSeats({ open, toast: vi.fn() }).seats;
+    return null;
+  }
+  inWindow(h(Seats));
+  await asked("browser list");
+  await waitFor(() => expect(seats.absent).toBe(true));
+  return { seats, open };
+}
+/** Settings › Login mail against the 2.12.0 CLI: the page says the CLI cannot, and offers nothing to press or type. */
+async function mailOfOldCli() {
+  inWindow(h(LoginMailSettings));
+  await asked("mail status");
+  await waitFor(() => expect(view.getByText(t("settings.loginMail.lacking"))).toBeTruthy());
+  expect(view.queryAllByRole("button")).toEqual([]);
+  expect(view.queryByRole("textbox")).toBeNull();
+  expect(shell.calls.filter((c) => c[0] === "mail").map((c) => c[1])).toEqual(["status"]);
+}
+
 /** What the GUI shows for each command the 2.12.0 CLI lacks: its row's `absent`, and no error. */
 const LACKS: Record<string, () => Promise<void>> = {
   "terminal-sync status": async () => {
@@ -383,6 +448,23 @@ const LACKS: Record<string, () => Promise<void>> = {
     await asked("sync status");
     expect(view.queryByText(t("settings.claude.follow.approve"))).toBeNull();
   },
+  // Offered only on the card `sync status` draws: without it there is no card and no switch.
+  "sync confirm": async () => {
+    inWindow(h(FollowCard));
+    await asked("sync status");
+    expect(view.queryByRole("switch", { name: t("settings.claude.follow.confirm") })).toBeNull();
+    expect(shell.calls.filter((c) => c[0] === "sync").map((c) => c[1])).toEqual(["status"]);
+  },
+  // Neither voice call has a caller in the window yet; the door itself says "lacking" instead of a raw error.
+  voice: async () => {
+    shell.answers = new Map(Object.entries(OLD));
+    shell.calls = [];
+    const send = ipc.voiceSend("claude/work/s1", "run the tests");
+    await expect(send).rejects.toBeInstanceOf(ipc.CliLacksCommand);
+    await expect(send).rejects.not.toThrow(/failed|Usage|agent-nexus —/);
+    await expect(ipc.voiceStart({ project: "api", prompt: "fix it" })).rejects.toBeInstanceOf(ipc.CliLacksCommand);
+    expect(shell.calls.filter((c) => c[0] === "voice").map((c) => c[1])).toEqual(["send", "start"]);
+  },
   "debug-log status": async () => LACKS["debug-log reveal"](),
   "debug-log reveal": async () => {
     inWindow(h(DebugLogRow));
@@ -405,6 +487,46 @@ const LACKS: Record<string, () => Promise<void>> = {
     // `browser open` came with it: no globe that would fail on a click.
     expect(container.querySelector("button")).toBeNull();
   },
+  // `browser open` runs from the web button's menu (hidden), the tray's web button (the window drops it), and
+  // a session's link with Settings › Open in › "links in the account's browser" (switch not offered; with the
+  // setting left on the link opens as always).
+  "browser open": async () => {
+    const { seats, open } = await seatsOfOldCli();
+    for (const action of WEB_ACTIONS.filter((a) => a !== "sign-in")) seats.act("claude:work", action);
+    trayWeb(seats, [{ id: "claude:work" }], { accountId: "claude:work", action: "usage" }, () => {});
+    expect(open).not.toHaveBeenCalled();
+    expect(shell.calls.filter((c) => c[0] === "browser").map(readoutOf)).toEqual(["browser list"]);
+    cleanup();
+    const on = { setDefault() {}, focusTerminal() {}, linksAsAccount() {} };
+    const label = "Open a session's links in its account's browser";
+    render(h(WebSeatsContext.Provider, { value: seats }, h(OpenInSettings, { targets: [], defaultTarget: null, perRepo: {}, focusTerminal: true, on })));
+    expect(view.queryByRole("switch", { name: label })).toBeNull();
+    cleanup();
+    shell.answers = new Map(Object.entries(OLD));
+    const openUrl = vi.fn();
+    const toast = vi.fn();
+    const rows = () => new Map([["claude/work/s1", { prs: [{ number: 9, url: "https://github.com/o/r/pull/9", lifecycle: "OPEN" }] }]]);
+    await dispatchV3({ type: "open-pr", key: "claude/work/s1" }, { ipc: { browserOpen: ipc.browserOpen }, linksAsAccount: () => true, openUrl, toast, refresh: () => {}, rows } as never);
+    expect(openUrl).toHaveBeenCalledWith("https://github.com/o/r/pull/9");
+    expect(toast).not.toHaveBeenCalled();
+  },
+  // The seat sheet (link, new folder) opens only from the web button's "seat" action, which is inert here.
+  "browser link": async () => {
+    const { seats, open } = await seatsOfOldCli();
+    seats.act("claude:work", "seat");
+    expect(open).not.toHaveBeenCalled();
+    expect(shell.calls.filter((c) => c[0] === "browser").map(readoutOf)).toEqual(["browser list"]);
+  },
+  "browser new-folder": async () => LACKS["browser link"](),
+  // The agent's browser section sits in that sheet; asked on its own it draws nothing.
+  "browser agent-seat": async () => {
+    const { container } = inWindow(h(AgentSeatSection, { provider: "claude", name: "work", toast: vi.fn() }));
+    await waitFor(() => expect(shell.calls.some((c) => c[1] === "agent-seat")).toBe(true));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(container.textContent).toBe("");
+    expect(view.queryAllByRole("button")).toEqual([]);
+    expect(shell.calls.filter((c) => c[0] === "browser").map((c) => c[1])).toEqual(["agent-seat"]);
+  },
   "notify-mute status": async () => {
     shell.answers = new Map(Object.entries(OLD));
     await expect(ipc.getNoticeMutes()).rejects.toBeInstanceOf(ipc.CliLacksCommand);
@@ -423,6 +545,10 @@ const LACKS: Record<string, () => Promise<void>> = {
     expect(document.body.textContent).not.toMatch(/could not read|failed/i);
     expect(view.queryByRole("textbox")).toBeNull();
   },
+  // The mailbox page draws none of them without `mail status`: no list, no Add, no Test, no Remove.
+  "mail add": async () => mailOfOldCli(),
+  "mail test": async () => mailOfOldCli(),
+  "mail remove": async () => mailOfOldCli(),
   "resume-request take": async () => {
     function Resume() {
       useResumeRequests(() => null, 1e9);
@@ -439,6 +565,11 @@ const LACKS: Record<string, () => Promise<void>> = {
     inWindow(h(SignIn));
     await asked("sign-in-request take");
   },
+  // Finished only for a request `sign-in-request take` handed over; none arrives here.
+  "sign-in-request finish": async () => {
+    await LACKS["sign-in-request take"]();
+    expect(shell.calls.filter((c) => c[0] === "sign-in-request").map((c) => c[1])).toEqual(["take"]);
+  },
   "pace status": async () => {
     inWindow(h(PaceSuggestGroup));
     await asked("pace status");
@@ -448,6 +579,12 @@ const LACKS: Record<string, () => Promise<void>> = {
     inWindow(h(StoredDataGroup));
     await asked("privacy status");
     await waitFor(() => expect(view.getByText(t("settings.privacy.notRead"))).toBeTruthy());
+  },
+  // The button sits on the quarantine row of the list `privacy status` draws.
+  "privacy rearm": async () => {
+    await LACKS["privacy status"]();
+    expect(view.queryByText(t("settings.privacy.rearm"))).toBeNull();
+    expect(shell.calls.filter((c) => c[0] === "privacy").map((c) => c[1])).toEqual(["status"]);
   },
   "prompt-suggestions status": async () => {
     inWindow(h(SuggestionsCard));
@@ -495,6 +632,40 @@ const LACKS: Record<string, () => Promise<void>> = {
     expect(view.queryByText(t("swarm.page.new"))).toBeNull();
     expect(toast).not.toHaveBeenCalled();
   },
+  // Every `swarm` action is drawn on a swarm's card or in the New swarm dialog; with no `swarm` there is neither (see
+  // "the screens that call ipc.ts's swarm, crowd and project functions" below), so `list` is the only call made.
+  "swarm start": async () => swarmOnlyList(),
+  "swarm evaluate": async () => swarmOnlyList(),
+  "swarm status": async () => swarmOnlyList(),
+  "swarm results": async () => swarmOnlyList(),
+  "swarm bundle": async () => swarmOnlyList(),
+  "swarm end": async () => swarmOnlyList(),
+  "swarm remove": async () => swarmOnlyList(),
+  // Offered only on the page `crowd list` draws, and its on/off only while that page is not "lacking".
+  // New crowd run is offered only once `crowd list` answered (crowdAskOffered): never on a CLI without `crowd`.
+  "crowd ask": async () => {
+    let probe: CrowdProbe | null = null;
+    function Probe() {
+      probe = useCrowdProbe();
+      return null;
+    }
+    inWindow(h(Probe));
+    await asked("crowd list");
+    await waitFor(() => expect(probe).toBe("lacking"));
+    expect(crowdAskOffered(probe!, "mac")).toBe(false);
+    expect(new Set(callsTo("crowd"))).toEqual(new Set(["list"]));
+  },
+  "crowd show": async () => crowdOnlyList(),
+  "crowd answer": async () => crowdOnlyList(),
+  "crowd stop": async () => crowdOnlyList(),
+  "crowd on": async () => crowdOnlyList(),
+  "crowd off": async () => crowdOnlyList(),
+  // A project is only ever one `project list` returned, and the old CLI returns none.
+  "project show": async () => projectOnlyList(),
+  "project resolve": async () => projectOnlyList(),
+  "project set-default": async () => projectOnlyList(),
+  "project relink": async () => projectOnlyList(),
+  "project import-ide": async () => projectOnlyList(),
   "swarm take": async () => {
     const m = { tool: "claude" as const, model: "opus", effort: "high", account: "work", state: "started" as const, key: "claude/work/1" };
     const swarm = { id: "sw-20261207-abc123", createdAt: "2026-12-07T10:00:00.000Z", folder: "/repo", worktree: true, members: [m], evaluations: [] } as ipc.SwarmJson;
@@ -543,6 +714,41 @@ const LACKS: Record<string, () => Promise<void>> = {
       closeClearDialog();
     }
   },
+  workflows: async () => {
+    for (const lang of ["en", "de"] as const) {
+      setLangForTests(lang);
+      // The board's actions (say at a council table, name an arena run, a bracket line) sit inside a board that read its
+      // data; with no `workflows` there is none, so none is offered, and nothing is sent.
+      const { container } = inWindow(h(BoardPage, { sessionKey: CLEAR_KEY, title: "Task", live: true, read: ipc.sessionBoard, readLine: ipc.bracketLineOutput, speak: ipc.councilSay, rename: ipc.arenaRename }));
+      await asked(`workflows ${CLEAR_KEY}`);
+      await waitFor(() => expect(view.getByText(t("sessions.board.lacking"))).toBeTruthy());
+      expect(t("sessions.board.lacking")).toMatch(lang === "en" ? /cannot read.*Update/ : /nicht lesen.*Aktualisiere/);
+      expect(document.body.textContent).not.toMatch(/not in this CLI|could not be read|nicht gelesen|Reading what/);
+      expect(container.querySelector("[role=tab]")).toBeNull();
+      expect(shell.calls.every((c) => !c.includes("--council") && !c.includes("--arena") && !c.includes("--line"))).toBe(true);
+      cleanup();
+    }
+  },
+  deliberation: async () => {
+    for (const lang of ["en", "de"] as const) {
+      setLangForTests(lang);
+      // A chat's chip is drawn only from an answer: with none, nothing is in the status bar to set.
+      const chip = inWindow(h(DeliberationChipSlot, { sessionKey: CLEAR_KEY }));
+      await asked("deliberation get");
+      await new Promise((r) => setTimeout(r, 0));
+      expect(chip.container.textContent).toBe("");
+      cleanup();
+      inWindow(h(DeliberationGlobalSlot));
+      await asked("deliberation get");
+      await waitFor(() => expect(view.getByText(t("settings.agents.deliberationLacking"))).toBeTruthy());
+      expect(t("settings.agents.deliberationLacking")).toMatch(lang === "en" ? /cannot.*Update/ : /kann.*Aktualisiere/);
+      expect(document.body.textContent).not.toMatch(/not in this CLI|Not available:/);
+      // Nothing can be set: every choice is disabled, and nothing was written.
+      for (const r of view.getAllByRole("radio")) expect((r as HTMLButtonElement).disabled || r.getAttribute("aria-disabled") === "true").toBe(true);
+      expect(shell.calls.some((c) => c[1] === "set")).toBe(false);
+      cleanup();
+    }
+  },
   pin: async () => {
     // A CLI that reads pins but has no `pin`: the pin drawn on the click is taken back, and none is offered again.
     shell.answers = new Map([...Object.entries(OLD), [`pins ${CLEAR_KEY}`, { pins: [] }]]);
@@ -564,10 +770,108 @@ const LACKS: Record<string, () => Promise<void>> = {
     expect([...result.current.pinned]).toEqual([]);
     expect(shell.calls.some((c) => c[0] === "pin")).toBe(false);
   },
+  // The image editor keeps its marks with `clip marks`: reading none is the same as having none, and a save says once
+  // that this CLI cannot keep them, then stops trying.
+  "clip marks": async () => {
+    for (const lang of ["en", "de"] as const) {
+      setLangForTests(lang);
+      shell.answers = new Map(Object.entries(OLD));
+      shell.calls = [];
+      await expect(ipc.clipMarks(7)).rejects.toBeInstanceOf(ipc.CliLacksCommand);
+      expect(await loadClipMarks(7)).toBeNull();
+      expect(await ipc.saveClipMarks(7, { marks: [], crop: null })).toEqual({ ok: false, reason: "lacking", message: "" });
+      const said: string[] = [];
+      const keep = keepClipMarks(7, (x) => said.push(x), 0);
+      keep.save({ marks: [], crop: null });
+      await keep.flush();
+      keep.save({ marks: [], crop: null });
+      await keep.flush();
+      expect(said).toEqual([t("clips.marks.refused", { why: t("clips.marks.lacking") })]);
+      expect(t("clips.marks.lacking")).toMatch(lang === "en" ? /cannot keep.*Update/ : /nicht.*Aktualisiere/);
+      expect(shell.calls.filter((c) => c[1] === "marks" && c[2] === "set")).toHaveLength(2);
+    }
+  },
+  // The sheet draws the switch only for an account whose `list` row names agentConfigRoot, and the CLI that has
+  // `agent-config-root` is the one that prints it (c43fd7411): an older list has none, so the switch is not offered.
+  "agent-config-root": async () => {
+    shell.answers = new Map(Object.entries(OLD));
+    resetSlowCache();
+    const vm = await loadViewModel();
+    expect(vm.accounts.map((a) => a.id)).toContain("claude:work");
+    expect(vm.accounts.every((a) => !("agentConfigRoot" in a))).toBe(true);
+    render(h(AcRoot, null, h(ASProvider, { initial: vm, actions: () => ({}), children: h(AccountSheet, { id: "claude:work" }) })));
+    await waitFor(() => expect(view.getByText(t("accounts.sheet.logoutNote"))).toBeTruthy());
+    expect(view.queryByRole("switch", { name: t("accounts.agentConfig.switch") })).toBeNull();
+    expect(shell.calls.some((c) => c[0] === "agent-config-root")).toBe(false);
+  },
+  // Not knowable before the call (the CLI that has `list` agentConfigRoot may still lack it): the click says so, plainly.
+  logout: async () => {
+    for (const lang of ["en", "de"] as const) {
+      setLangForTests(lang);
+      shell.answers = new Map(Object.entries(OLD));
+      const toasts: { tone?: string; text: string }[] = [];
+      let confirm: (() => void) | undefined;
+      const store = {
+        toast: (x: { tone?: string; text: string }) => void toasts.push(x),
+        open: (o: { onConfirm?: () => void }) => void (confirm = o.onConfirm),
+        act: { logoutAccount: () => ipc.logoutProfile("claude", "work") },
+      };
+      confirmLogout({ id: "claude:work", tool: "claude", name: "work" } as never, store as never);
+      confirm!();
+      await waitFor(() => expect(toasts).toHaveLength(1));
+      expect(toasts[0]).toEqual({ text: t("accounts.actions.logoutLacking", { name: "work" }) });
+      expect(toasts[0]!.text).toMatch(lang === "en" ? /cannot sign.*Update/ : /nicht abmelden.*Aktualisiere/);
+    }
+  },
   "swarm lineup list": async () => {
     inWindow(h(SwarmFields, { draft: { picks: {}, thinking: { claude: "", codex: "" }, prompt: "" }, set: () => {}, options: [], thinkingLevels: { claude: [], codex: [] }, hostable: true, lineups: LINEUPS }));
     await asked("swarm lineup list");
     expect(view.queryByRole("textbox", { name: t("swarm.lineup.name") })).toBeNull();
+  },
+  // Gated by the rows themselves: the 2.12.0 CLI prints no launch record, so no session reads as paused and the
+  // Dismiss that sits on a Paused row is never drawn.
+  launches: async () => {
+    const stopped = { ...session, live: false, status: undefined };
+    const s = (await screen({ ...OLD, sessions: [stopped] })) as any;
+    expect(s.v3.paused ?? []).toEqual([]);
+    await expect(ipc.dismissLaunch("l1")).rejects.toBeInstanceOf(ipc.CliLacksCommand);
+  },
+  // The default line of New session simply is not drawn; the one-time offer is a `needs` item only a newer CLI
+  // writes; the project settings sit on the Projects page, which `project list` already hides.
+  "worktree-default": async () => {
+    shell.answers = new Map(Object.entries(OLD));
+    await expect(ipc.treeDefault("/r/app")).rejects.toBeInstanceOf(ipc.CliLacksCommand);
+    await expect(ipc.setTreeDefaultAll(true)).rejects.toBeInstanceOf(ipc.CliLacksCommand);
+    const needs = await ipc.listNeeds();
+    expect(needs.items.some((i) => i.subject === "worktree-default")).toBe(false);
+    // The dialog as it stands when the read failed (`tree: null`): no default line, no alert, a start that says its own choice.
+    const facts = { terminalApp: "Terminal.app", hosting: "persistent", thinkingLevels: { claude: ["High"], codex: [], antigravity: [] }, account: { name: "work", color: "teal", reason: "", limits: { key: "claude/work", tool: "claude", name: "work", color: "teal", protect: 98, next: true, signIn: false, checkedMs: 0, windows: [] }, why: [], paceText: null }, command: "claude", nowMs: 0, models: { claude: [], codex: [], antigravity: [] }, folders: ["/r/app"], home: "/Users/me", accounts: { claude: [{ name: "work", color: "teal" }], codex: [], antigravity: [] }, tree: null };
+    const onStart = vi.fn();
+    inWindow(h(NewSessionDialog, { initial: { folder: "/r/app", gitState: null, worktree: false, tool: "claude", model: "", thinking: "", where: "terminal" }, facts, onStart, onClose: () => {} } as never));
+    expect(document.body.textContent).not.toMatch(/default for|Standard für/i);
+    expect(view.getByRole("checkbox", { name: /worktree/i })).toBeTruthy();
+  },
+  // The Ship button is drawn for any session with a repository; its first read is `ship`, and the sheet never opens.
+  ship: async () => {
+    const rows = (repositories?: object[]) => () => new Map([[CLEAR_KEY, repositories ? { repositories } : {}]]);
+    for (const lang of ["en", "de"] as const) {
+      setLangForTests(lang);
+      for (const repos of [undefined, [{ toplevel: "/r/a", name: "a", start: true, git: null }, { toplevel: "/r/b", name: "b", start: false, git: null }]]) {
+        shell.answers = new Map(Object.entries(OLD));
+        shell.calls = [];
+        const toast = vi.fn();
+        const open = vi.fn();
+        const d = { ipc: { shipPlan: ipc.shipPlan, ship: ipc.ship, shipSetPlan: ipc.shipSetPlan, shipSet: ipc.shipSet }, open, toast, openUrl: vi.fn(), refresh: vi.fn(), rows: rows(repos), hosted: () => false, titleOf: () => "task" } as unknown as DispatchDeps;
+        await dispatchV3({ type: "ship", key: CLEAR_KEY }, d);
+        // One line, in the language chosen, saying the CLI cannot ship yet and to update it: no sheet, no raw CLI error.
+        expect(toast).toHaveBeenCalledTimes(1);
+        expect(toast.mock.calls[0]![0]).toEqual({ tone: "info", text: t("ship.lacking") });
+        expect(t("ship.lacking")).toMatch(lang === "en" ? /cannot ship.*Update/ : /nicht.*Aktualisiere/);
+        expect(open).not.toHaveBeenCalled();
+        expect(shell.calls.filter((c) => c[0] === "ship")).toHaveLength(1);
+        expect(shell.calls.some((c) => c.includes("--yes"))).toBe(false);
+      }
+    }
   },
 };
 
@@ -785,6 +1089,65 @@ describe("the commands ipc.ts runs", () => {
 
   it("no row's command is one the 2.12.0 CLI has, unless the row is a subcommand it lacked", () => {
     for (const r of OLDER_CLI.filter((x) => !x.field && x.since === "next" && !r_sub(x.readout))) expect(CLI_2_12_0_COMMANDS.includes(r.readout.split(" ")[0]), r.readout).toBe(false);
+  });
+});
+describe("the screens that call ipc.ts's swarm, crowd and project functions", () => {
+  // Each function and the only files outside ipc.ts that name it. A file added here needs the same proof as the
+  // others: that an older CLI never reaches it (the LACKS case of the same command).
+  const CALLERS: Record<string, string[]> = {
+    startSwarm: ["./v3/adapter/actions.ts"], // `swarm-start`, sent only from the New swarm dialog (useNewSwarm)
+    placeSwarm: ["./v3/adapter/V3App.tsx"], // that dialog's preview
+    evaluateSwarm: ["./v3/adapter/swarms.tsx"],
+    swarmStatus: ["./v3/adapter/swarms.tsx"],
+    endSwarm: ["./v3/adapter/swarms.tsx"],
+    removeSwarm: ["./v3/adapter/swarms.tsx"],
+    swarmResults: [],
+    bundleSwarm: [],
+    answerCrowd: ["./v3/adapter/crowds.tsx"],
+    stopCrowd: ["./v3/adapter/crowds.tsx"],
+    crowdOn: ["./v3/adapter/crowds.tsx"],
+    crowdOff: ["./v3/adapter/crowds.tsx"],
+    showCrowd: [],
+    showProject: [],
+    resolveProjectStart: ["./v3/adapter/actions.ts", "./v3/adapter/files.tsx"],
+    setProjectDefault: ["./v3/adapter/actions.ts"],
+    relinkProject: ["./v3/adapter/actions.ts"],
+    importProjectIde: ["./v3/adapter/actions.ts"],
+  };
+  it.each(Object.keys(CALLERS))("%s is named only where the older CLI cannot reach it", (fn) => {
+    const named = Object.entries(SOURCES)
+      .filter(([file, text]) => file !== "./ipc.ts" && new RegExp(`\\b${fn}\\b`).test(text))
+      .map(([file]) => file)
+      .sort();
+    expect(named).toEqual([...CALLERS[fn]!].sort());
+  });
+
+  it("no other file runs a swarm, crowd or project command, or names the window's own surfaces", () => {
+    // Tray and pet are separate webviews: they read sessions and usage, and none of these.
+    for (const [file, text] of Object.entries(SOURCES)) {
+      if (!/\/(tray-main|pet-main)\.tsx?$|\/pet\//.test(file)) continue;
+      expect(text, file).not.toMatch(/\b(swarm|crowd|resolveProjectStart|listProjects|showProject)\w*\(/i);
+    }
+  });
+
+  it("a project's relink and IDE-import offers are made by the CLI's `needs`, never by the window", () => {
+    // The window only acts on the item; the old CLI's `needs` never lists one.
+    const makers = Object.entries(SOURCES).filter(([file, text]) => !file.endsWith("/needs.tsx") && /["'`]project-(relink|drift):/.test(text));
+    expect(makers.map(([file]) => file)).toEqual([]);
+    expect(JSON.stringify(OLD.needs)).not.toMatch(/project-(relink|drift)/);
+  });
+
+  it("the stored project of a start, a default or a files scope comes only from `project list`", async () => {
+    // useStoredProjects is the one source of the window's projects; against the old CLI it reads as none.
+    let seen: ipc.ProjectJson[] | null = null;
+    function Probe() {
+      seen = useStoredProjects().projects;
+      return null;
+    }
+    inWindow(h(Probe), OLD);
+    await asked("project list");
+    await waitFor(() => expect(seen).toEqual([]));
+    expect(callsTo("project")).toEqual(["list"]);
   });
 });
 function r_sub(readout: string): boolean {

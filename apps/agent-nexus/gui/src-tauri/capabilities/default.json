@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: window control, links, notifications, launch at login, and the app commands it uses. CLI calls go through cli_execute / cli_spawn, which run only the calls cli-allowlist.json lists for this window. The main window is trusted with interactive terminal input: term_write types into the agent terminals it opened, so the allowlist bounds which programs start, not what is typed into them.",
+  "description": "Main window: window control, links, notifications, launch at login, and the app commands it uses. The voice process (nexus-voice) is started, driven and stopped only through voice_start, voice_command, voice_mute and voice_stop, which take no path or program from the window; this window hears it only over the channel it passes to voice_start, never through an event. CLI calls go through cli_execute / cli_spawn, which run only the calls cli-allowlist.json lists for this window. The main window is trusted with interactive terminal input: term_write types into the agent terminals it opened, so the allowlist bounds which programs start, not what is typed into them.",
   "windows": [
     "main"
   ],
@@ -49,6 +49,11 @@
     "allow-cli-spawn",
     "allow-cli-write",
     "allow-cli-kill",
+    "allow-voice-start",
+    "allow-voice-command",
+    "allow-voice-mute",
+    "allow-voice-stop",
+    "allow-voice-state",
     "allow-crowd-start"
   ]
 }

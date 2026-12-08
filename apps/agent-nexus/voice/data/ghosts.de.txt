@@ -1,0 +1,13 @@
+# own list (common subtitle/outro hallucinations), not measured
+# One phrase per line. Compared case- and punctuation-insensitively; numbers are ignored.
+Untertitel im Auftrag des ZDF
+Untertitelung im Auftrag des ZDF
+Untertitel im Auftrag des ZDF für funk
+Untertitelung des ZDF für funk
+Untertitel der Amara.org-Community
+Untertitel von Stephanie Geiges
+Vielen Dank fürs Zuschauen
+Danke fürs Zuschauen
+Vielen Dank für's Zuschauen
+Abonniert den Kanal
+Abonniere den Kanal

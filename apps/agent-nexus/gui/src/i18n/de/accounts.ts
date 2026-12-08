@@ -122,6 +122,7 @@ export const accounts: { readonly [K in keyof typeof en]: string } = {
   "accounts.actions.logoutBody": "Die gespeicherte Anmeldung wird entfernt. Das Konto bleibt in Agent Nexus, mit Einstellungen, Sitzungen und E-Mail; beim erneuten Anmelden wird geprüft, dass es dasselbe Konto ist.",
   "accounts.actions.logoutConfirm": "Abmelden",
   "accounts.actions.logoutFailed": "{name} ließ sich nicht abmelden",
+  "accounts.actions.logoutLacking": "Diese Agent-Nexus-CLI kann {name} noch nicht abmelden. Aktualisiere sie, um Abmelden zu nutzen.",
   "accounts.actions.redeemTitle": "Reset-Guthaben einlösen?",
   "accounts.actions.redeemBody_one": "Setzt das Nutzungsfenster von {name} jetzt zurück. Vorher ist noch {count} Guthaben übrig. Eingelöstes Guthaben gibt es nicht zurück.",
   "accounts.actions.redeemBody_other": "Setzt das Nutzungsfenster von {name} jetzt zurück. Vorher sind noch {count} Guthaben übrig. Eingelöstes Guthaben gibt es nicht zurück.",

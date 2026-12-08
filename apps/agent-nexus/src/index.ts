@@ -82,6 +82,7 @@ const mod = {
   updates: () => import("./updates.js"),
   usage: () => import("./commands/usage.js"),
   view: () => import("./commands/view.js"),
+  voice: () => import("./commands/voice.js"),
   workflows: () => import("./commands/workflows.js"),
   worktreeDefault: () => import("./commands/worktree-default.js"),
   worktrees: () => import("./commands/worktrees.js"),
@@ -225,6 +226,7 @@ async function main(): Promise<void> {
     case "continue": return (await mod.continue()).cmdContinue(await (await mod.sessionRef()).refToKey(positional[0], (c) => c.hosted === true, {}, { window: true }), typeof flags.text === "string" ? flags.text : undefined);
     case "clip": return (await mod.clip()).cmdClip(rest);
     case "send": return (await mod.send()).cmdSend(await (await mod.sessionRef()).refToDoorKey(positional[0]), positional[1], flags);
+    case "voice": return (await mod.voice()).cmdVoice(rest);
     case "answer": return (await mod.send()).cmdAnswer(await (await mod.sessionRef()).refToDoorKey(positional[0]), positional[1], positional[2], flags);
     case "strategy": return (await mod.routing()).cmdStrategy(providerId, positional[0], !!flags.json);
     case "exec": {

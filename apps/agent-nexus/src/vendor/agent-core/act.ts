@@ -59,8 +59,8 @@ export interface InboxMessage {
   text: string;
   source: string;
   at: string;
-  /** How the turn is labelled: `mcp` for an accepted MCP proposal; absent: `remote`. Never `typed`. */
-  mode?: "remote" | "mcp";
+  /** How the turn is labelled: `mcp` for an accepted MCP proposal, `voice` for text the owner spoke; absent: `remote`. Never `typed`. */
+  mode?: "remote" | "mcp" | "voice";
 }
 
 export type InboxItem = InboxAnswer | InboxMessage;
@@ -72,6 +72,17 @@ export type BridgeSend = { cmd: "approve"; id: string } | { cmd: "deny"; id: str
 export const INBOX_MAX_AGE_MS = 120_000;
 /** What a message from outside the window is labelled as on its turn: not the owner's typed words. */
 export const OUTSIDE_INPUT: TurnInput = { mode: "remote", seen: false };
+
+/**
+ * The label a message from the inbox carries on its turn: never `typed`, never
+ * seen. Any local process can write the inbox, so a `seen` field in a request
+ * is ignored; only the window's own bridge input marks a turn as seen.
+ */
+export function messageInput(m: Pick<InboxMessage, "mode">): TurnInput {
+  if (m.mode === "mcp") return { mode: "mcp", seen: false };
+  if (m.mode === "voice") return { mode: "voice", seen: false };
+  return OUTSIDE_INPUT;
+}
 
 /** A chat that holds the session wins: its window owns the input. */
 export function routeOf(f: { chat: boolean; hosted: boolean }): Route {
@@ -138,7 +149,7 @@ export function bridgeApplier(open: () => readonly string[], send: (c: BridgeSen
   return (r) => {
     if (r.kind === "message") {
       if (busy()) return null;
-      send({ cmd: "send", text: r.text, input: r.mode === "mcp" ? { mode: "mcp", seen: false } : OUTSIDE_INPUT });
+      send({ cmd: "send", text: r.text, input: messageInput(r) });
       return { status: "applied", reason: "delivered" };
     }
     if (!open().includes(r.approvalId)) return { status: "rejected", reason: "not open in this chat (already answered?)" };

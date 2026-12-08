@@ -21,3 +21,17 @@ test("a test run works on a throw-away state folder, never the user's own", () =
   assert.notEqual(path.resolve(ROOT), path.join(os.userInfo().homedir, ".agent-switch"));
   assert.ok(path.resolve(ROOT).startsWith(path.join(os.tmpdir(), "asw-state-")), ROOT);
 });
+
+test("git in a test run never starts its own background maintenance", () => {
+  // A commit can start `git maintenance run --auto` detached; it writes `.git/objects/maintenance.lock`
+  // while a test is walking the folder (files-refs "read-only" failed on CI that way).
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "asw-gitcfg-"));
+  try {
+    spawnSync("git", ["-C", repo, "init", "-q"]);
+    const get = (k: string) => spawnSync("git", ["-C", repo, "config", "--get", k], { encoding: "utf8" }).stdout.trim();
+    assert.equal(get("maintenance.auto"), "false");
+    assert.equal(get("gc.auto"), "0");
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

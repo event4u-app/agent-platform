@@ -2,6 +2,7 @@
 // command list).
 import mainRs from "../src-tauri/src/main.rs?raw";
 import buildRs from "../src-tauri/build.rs?raw";
+import infoPlist from "../src-tauri/Info.plist?raw";
 import { describe, expect, it } from "vitest";
 
 // Everything tauri-build reads as a capability (./capabilities/**/*, any format), and every config file next to tauri.conf.json.
@@ -78,9 +79,14 @@ const MAIN = [
   "term_open",
   "term_resize",
   "term_write",
+  "voice_command",
+  "voice_mute",
+  "voice_start",
+  "voice_state",
+  "voice_stop",
 ];
-const TRAY = ["cli_execute", "show_window", "tray_hide", "tray_resize"];
-const PET = ["pet_hide", "pet_reset_position", "show_window"];
+const TRAY = ["cli_execute", "show_window", "tray_hide", "tray_resize", "voice_mute", "voice_state"];
+const PET = ["pet_hide", "pet_reset_position", "show_window", "voice_state"];
 const allow = (commands: string[]) => commands.map((c) => `allow-${c.replace(/_/g, "-")}`);
 
 /** Every permission of each capability, core and plugin ones included. */
@@ -172,5 +178,82 @@ describe("Nexus capabilities", () => {
   it("the pet and tray pages invoke only what their windows are granted", () => {
     for (const name of invokesIn("./pet-main.ts")) expect(PET, name).toContain(name);
     for (const name of invokesIn("./redesign/tray/TrayApp.tsx")) expect(TRAY, name).toContain(name);
+  });
+});
+
+describe("voice: who may drive the ear", () => {
+  const VOICE = ["voice_command", "voice_mute", "voice_start", "voice_state", "voice_stop"];
+  const voiceIn = (window: string) => appCommands(window).filter((c) => c.startsWith("voice_"));
+  const voiceRs = import.meta.glob<string>("../src-tauri/src/voice.rs", { query: "?raw", import: "default", eager: true })["../src-tauri/src/voice.rs"]!;
+  const signature = (name: string) => {
+    const at = voiceRs.indexOf(`pub fn ${name}(`);
+    expect(at, name).toBeGreaterThan(-1);
+    return voiceRs.slice(at, voiceRs.indexOf("{", at));
+  };
+
+  it("the main window drives the ear, the tray may only mute it, the pet only reads its state", () => {
+    expect(voiceIn("main")).toEqual(VOICE);
+    expect(voiceIn("tray")).toEqual(["voice_mute", "voice_state"]);
+    expect(voiceIn("pet")).toEqual(["voice_state"]);
+  });
+
+  it("what the tray may call can only close the mic: voice_mute takes no value, and unmuting is a voice_command", () => {
+    expect(signature("voice_mute")).not.toMatch(/\bbool\b|\bon\s*:/);
+    expect(voiceRs).toMatch(/MUTE_LINE: &str = r#"\{"cmd":"mute","on":true\}"#/);
+    expect(voiceIn("tray")).not.toContain("voice_command");
+    expect(signature("voice_state")).toMatch(/-> Option<String>/);
+  });
+
+  it("the main window hears the ear over a channel it passes to voice_start, and no event reaches it", () => {
+    expect(signature("voice_start")).toMatch(/Channel</);
+    expect(/const LISTENERS: \[&str; \d\] = \[([^\]]*)\]/.exec(voiceRs)?.[1]).toBe('"tray", "pet"');
+  });
+
+  // emit_to reaches every listener registered without a target, in any webview: only the
+  // tray and the pet may listen, and the event carries the state alone.
+  it("only the tray and the pet subscribe to the voice event, and Rust sends it nothing but the state", () => {
+    const subscribe = /\bonVoiceLine\b|VOICE_LINE_EVENT|voice:\/\/line/;
+    const users = Object.entries(sources).filter(([, raw]) => subscribe.test(raw)).map(([f]) => f).sort();
+    expect(users).toEqual(["./voice/bridge.ts", "./voice/status.tsx"]);
+    const importers = (mod: RegExp) => Object.entries(sources).filter(([, raw]) => mod.test(raw)).map(([f]) => f).sort();
+    expect(importers(/from "[./]*\/voice\/status(\.js)?"|from "\.\/status(\.js)?"/)).toEqual(["./pet/voice.tsx", "./v3/adapter/V3TrayApp.tsx"]);
+    expect(importers(/from "[./]*\/?pet\/voice(\.js)?"/)).toEqual(["./pet-main.ts"]);
+    const deliver = voiceRs.slice(voiceRs.indexOf("fn deliver("), voiceRs.indexOf("\n}\n", voiceRs.indexOf("fn deliver(")));
+    expect(deliver).toMatch(/for_listeners\(v\)/);
+    expect(deliver).not.toMatch(/emit_to\(label, LINE_EVENT, v\)/);
+  });
+
+  it("every voice command is registered, declared to the ACL and granted only to local windows", () => {
+    for (const c of VOICE) {
+      expect(registered, c).toContain(c);
+      expect(declared, c).toContain(c);
+    }
+    for (const c of capabilities) {
+      expect(c.remote, c.identifier).toBeUndefined();
+      const voice = ids(c).filter((p) => p.startsWith("allow-voice-") || p.startsWith("deny-voice-"));
+      if (voice.some((p) => p !== "allow-voice-state")) for (const w of c.windows ?? []) expect(["main", "tray"], c.identifier).toContain(w);
+    }
+  });
+
+  it("no capability file mentions a remote origin at all", () => {
+    for (const [file, raw] of Object.entries(capabilityFiles)) expect(raw, file).not.toMatch(/"remote"/);
+  });
+});
+
+describe("macOS microphone prompt", () => {
+  const plist = infoPlist.replace(/\r\n/g, "\n");
+
+  it("Info.plist explains the microphone before macOS asks", () => {
+    const m = /<key>NSMicrophoneUsageDescription<\/key>\s*<string>([^<]+)<\/string>/.exec(plist);
+    expect(m, "NSMicrophoneUsageDescription").not.toBeNull();
+    const text = m![1]!;
+    expect(text).toMatch(/Agent Nexus/);
+    expect(text).toMatch(/only while you speak/i);
+    expect(text).toMatch(/on this (computer|Mac)/i);
+    expect(text).toMatch(/no audio/i);
+  });
+
+  it("keeps the existing Apple Events explanation", () => {
+    expect(plist).toMatch(/<key>NSAppleEventsUsageDescription<\/key>/);
   });
 });

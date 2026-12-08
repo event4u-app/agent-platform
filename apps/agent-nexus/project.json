@@ -11,6 +11,7 @@
     "agent-nexus-gui",
     "agent-nexus-docs",
     "agent-nexus-relay",
+    "agent-nexus-voice",
     "packages-agent-core",
     "packages-agent-sdk",
     "packages-harness",
