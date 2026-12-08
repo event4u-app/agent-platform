@@ -1,0 +1,260 @@
+/**
+ * `agent-nexus crowd` — replayed visits sent at a site by several visitors at
+ * once, asked before they arrive (road-to-a-crowd-that-asks-before-it-arrives,
+ * Phase 2).
+ *
+ *   crowd ask --url U --visitors N --seconds S --visit FILE [--allow-host HOST:PORT]… [--project DIR] [--json]
+ *   crowd list [--json]
+ *   crowd show <id> [--json]
+ *   crowd answer <id> --start|--decline [--from-window]
+ *   crowd stop <id>
+ *   crowd remove <id>
+ *   crowd off
+ *   crowd on [--from-window]
+ *   crowd supervise <id>        (internal: spawned by `answer --start`; not in the help)
+ *
+ * `ask` records a run as asked with its card and starts nothing. Only
+ * `answer --start` starts one, and only for the person: on a terminal (stdin and
+ * stdout both TTYs) where the person types the target host back exactly, or
+ * from the Agent Nexus window (`--from-window`, an allowlisted GUI call).
+ *
+ * Residual, stated rather than hidden: an agent running as the same OS user can
+ * pass `--from-window` itself. The harness hook seam for runner command lines
+ * (roadmap 3.5) is where that gets closed; until then the window flag is a
+ * convention between the app and this CLI, not a proof of a person. No MCP tool
+ * and no `remote rpc` method reaches this command.
+ */
+
+import { spawn } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import * as readline from "node:readline";
+
+import { die } from "../profiles.js";
+import { cardOf, cardText } from "../crowd-card.js";
+import { addRun, claimHost, CROWD_FILE, CrowdEvidenceOutside, CrowdEvidenceUsed, CrowdLockLost, CrowdNotSaved, CrowdStoreInvalid, CrowdStoreUnreadable, findRun, processStart, readCrowd, removeRun, setOff, updateRun, type CrowdRun } from "../crowd-runs.js";
+import { findPlaywright, runnerFor } from "../crowd-runner.js";
+import { awaitStart, crowdOff, crowdSupported, reapLost, stopRun, superviseRun, visitRefusal } from "../crowd-supervise.js";
+import { askDecision, checkStart } from "../crowd-target.js";
+import { checkVisit } from "../crowd-visit.js";
+
+const USAGE =
+  "usage: agent-nexus crowd ask --url <url> --visitors <n> --seconds <s> --visit <file> [--allow-host <host:port>]... [--project <dir>] [--json] | list [--json] | show <id> [--json] | answer <id> --start|--decline [--from-window] | stop <id> | remove <id> | off | on [--from-window]";
+
+/** Every `--allow-host` value, in order (the flag repeats; the general parser keeps only the last). A flag without a value is refused. */
+export function allowHosts(argv: readonly string[]): { hosts: string[] } | { refused: string } {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] !== "--allow-host") continue;
+    const v = argv[i + 1];
+    if (v === undefined || v.startsWith("--")) return { refused: "--allow-host needs a host:port after it" };
+    out.push(v);
+    i++;
+  }
+  return { hosts: out };
+}
+
+const terminal = (): boolean => !!process.stdin.isTTY && !!process.stdout.isTTY;
+
+/** Who is answering: the window flag, a terminal, or nobody the crowd may start for. */
+function answerer(flags: Record<string, string | boolean>): "window" | "terminal" | null {
+  if (flags["from-window"] === true) return "window";
+  return terminal() ? "terminal" : null;
+}
+
+async function typedBack(question: string): Promise<string> {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const answer: string = await new Promise((resolve) => rl.question(question, resolve));
+  rl.close();
+  return answer.trim();
+}
+
+function guarded<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (e) {
+    if (e instanceof CrowdNotSaved || e instanceof CrowdStoreUnreadable || e instanceof CrowdStoreInvalid || e instanceof CrowdEvidenceOutside || e instanceof CrowdEvidenceUsed || e instanceof CrowdLockLost) die(e.message);
+    throw e;
+  }
+}
+
+async function guardedAsync<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    return guarded(() => {
+      throw e;
+    });
+  }
+}
+
+function one(id: string | undefined, file: string = CROWD_FILE): CrowdRun {
+  if (!id) die(USAGE);
+  return findRun(id, file) ?? die(`no crowd run ${id}`);
+}
+
+/**
+ * What `answerRun` uses beyond the flags. Tests pass a fixture runner and a
+ * launch through this parameter only — never an env var, flag or file, which
+ * would be a way in for anyone who can set one.
+ */
+export interface AnswerDeps {
+  file?: string;
+  /** Why the project cannot run the runner (no Playwright), or null. */
+  runnerCheck?: (run: CrowdRun) => string | null;
+  launch?: (run: CrowdRun) => void;
+  /** How long `--start` waits for the supervisor to accept or refuse. */
+  waitMs?: number;
+}
+
+const MISSING_RUNNER = "Playwright is not installed in this project";
+
+/** Starts the supervisor for a claimed run, detached, and records its pid and its start time (its identity). */
+function startSupervisor(run: CrowdRun, file: string = CROWD_FILE): void {
+  const child = spawn(process.execPath, [process.argv[1]!, "crowd", "supervise", run.id], { detached: true, stdio: "ignore", windowsHide: true });
+  child.once("error", () => undefined);
+  if (child.pid === undefined) {
+    guarded(() => updateRun(run.id, (r) => ({ ...r, state: "ended", stopReason: "runner-failed", note: "not started: the supervisor could not be started", endedAt: new Date().toISOString() }), file));
+    die(`${run.id}: the supervisor could not be started; the run is ended`);
+  }
+  child.unref();
+  const pid = child.pid;
+  const pidStart = processStart(pid) ?? undefined;
+  guarded(() => updateRun(run.id, (r) => (r.pid === undefined && r.state === "starting" ? { ...r, pid, ...(pidStart ? { pidStart } : {}) } : r), file));
+}
+
+export async function answerRun(id: string | undefined, flags: Record<string, string | boolean>, deps: AnswerDeps = {}): Promise<void> {
+  const file = deps.file ?? CROWD_FILE;
+  const run = one(id, file);
+  const off = !!readCrowd(file).off;
+  if (flags.decline === true) {
+    if (run.state !== "asked") die(`${run.id} is ${run.state}; only an asked run can be declined`);
+    const via = answerer(flags);
+    guarded(() => updateRun(run.id, (r) => (r.state === "asked" ? { ...r, state: "declined", answeredAt: new Date().toISOString(), ...(via ? { answeredVia: via } : {}) } : r), file));
+    return void console.log(`${run.id} declined; it cannot be started later (a new ask is a new run).`);
+  }
+  if (flags.start !== true) die(USAGE);
+  const via = answerer(flags);
+  if (!via) die("crowd answer --start needs the person: run it on a terminal, or answer from the Agent Nexus window");
+  if (off) die("crowd is off (crowd off): starts are refused until `agent-nexus crowd on` from a terminal or the Agent Nexus window");
+  if (run.state !== "asked") die(`${run.id} is ${run.state}; only an asked run can be started, and a new ask is a new run`);
+  const unsupported = crowdSupported();
+  if (unsupported) die(`${run.id} not started: ${unsupported}; it stays asked`);
+  const changed = checkStart(run);
+  if (changed) die(`${run.id} not started: ${changed}; it stays asked (ask again for a new card)`);
+  const visit = visitRefusal(run);
+  if ("refused" in visit) die(`${run.id} not started: ${visit.refused}; it stays asked (ask again for a new card)`);
+  const missing = (deps.runnerCheck ?? ((r: CrowdRun) => (findPlaywright(r.project) ? null : MISSING_RUNNER)))(run);
+  if (missing) die(`${run.id} not started: ${missing}; it stays asked`);
+  if (via === "terminal") {
+    for (const line of cardText(cardOf(run, off))) console.log(line);
+    const typed = await typedBack(`Type the target host (${run.host}) to start this crowd, anything else to leave it asked: `);
+    if (typed !== run.host) return void console.log(`Not started; ${run.id} stays asked.`);
+  }
+  // Runs whose supervisor is gone are ended first, and their runner groups verified gone; one that is not keeps its host.
+  await guardedAsync(() => reapLost({ file }));
+  const claim = guarded(() => claimHost(run.id, { via, file }));
+  if ("refused" in claim) die(claim.refused);
+  (deps.launch ?? ((r: CrowdRun) => startSupervisor(r, file)))(claim.run);
+  // Only what the supervisor recorded is said: running, or the reason it did not start.
+  const out = await awaitStart(run.id, { file, waitMs: deps.waitMs ?? 15_000 });
+  if ("refused" in out) die(`${run.id} not started: ${out.refused}`);
+  if ("pending" in out) die(`${run.id} was handed to its supervisor but has not started yet (${out.pending}); stop it with: agent-nexus crowd stop ${run.id}`);
+  console.log(`${run.id} started on ${run.host}; stop it with: agent-nexus crowd stop ${run.id}`);
+}
+
+/** The visit check at ask time: the file the ask read, by its own bytes. */
+function askVisitRefusal(run: CrowdRun): string | null {
+  let source: string;
+  try {
+    source = fs.readFileSync(path.join(run.project, ...run.visit.file.split("/")), "utf8");
+  } catch (e) {
+    return `--visit ${run.visit.file} could not be read (${(e as NodeJS.ErrnoException).code ?? String(e)})`;
+  }
+  const v = checkVisit(source);
+  return "refused" in v ? `--visit ${run.visit.file} is refused: ${v.refused}` : null;
+}
+
+export async function cmdCrowd(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, argv: readonly string[] = []): Promise<void> {
+  switch (sub) {
+    case "ask": {
+      const hosts = allowHosts(argv);
+      if ("refused" in hosts) die(hosts.refused);
+      const decision = askDecision(
+        {
+          url: flags.url,
+          visitors: flags.visitors,
+          seconds: flags.seconds,
+          visit: flags.visit,
+          allowHosts: hosts.hosts,
+          project: path.resolve(typeof flags.project === "string" ? flags.project : process.cwd()),
+          cwd: process.cwd(),
+        },
+        { now: new Date() },
+      );
+      if ("refused" in decision) die(decision.refused);
+      const visitWhy = askVisitRefusal(decision.run);
+      if (visitWhy) die(visitWhy);
+      const added = guarded(() => addRun(decision.run));
+      if ("refused" in added) die(added.refused);
+      // What the store kept (cleaned), not what was handed to it.
+      const card = cardOf(added.run, false);
+      if (flags.json) return void console.log(JSON.stringify({ run: added.run, card }));
+      for (const line of cardText(card)) console.log(line);
+      console.log(`\nRecorded as asked; nothing has started. The person starts it with: agent-nexus crowd answer ${added.run.id} --start (on a terminal) or from the Agent Nexus window.`);
+      return;
+    }
+    case "list": {
+      await guardedAsync(() => reapLost());
+      const doc = readCrowd();
+      const off = !!doc.off;
+      if (flags.json) return void console.log(JSON.stringify({ off, runs: doc.runs, cards: doc.runs.map((r) => cardOf(r, off)) }));
+      if (off) console.log("Crowd is off (crowd off).");
+      if (!doc.runs.length) return void console.log("No crowd runs yet.");
+      for (const r of doc.runs) console.log(`${r.id}  ${r.state}${r.stopReason ? ` (${r.stopReason})` : ""}  ${r.origin}${r.path}  ${r.load.planned.visitors} visitors × ${r.load.planned.seconds} s  ${r.targetClass}`);
+      return;
+    }
+    case "show": {
+      await guardedAsync(() => reapLost());
+      const run = one(arg);
+      const card = cardOf(run, !!readCrowd().off);
+      if (flags.json) return void console.log(JSON.stringify({ run, card }));
+      for (const line of cardText(card)) console.log(line);
+      console.log(`  State:     ${run.state}${run.stopReason ? ` (${run.stopReason})` : ""}`);
+      return;
+    }
+    case "answer":
+      return answerRun(arg, flags);
+    case "stop": {
+      one(arg);
+      const r = await stopRun(arg!);
+      if (!r.stopped) die(r.message);
+      return void console.log(r.message);
+    }
+    case "remove": {
+      const out = guarded(() => removeRun(one(arg).id));
+      if (out === "active") die(`${arg} is still running; stop it first (crowd stop ${arg})`);
+      return void console.log(`${arg} removed, with its evidence.`);
+    }
+    case "off": {
+      const off = await crowdOff();
+      const stopped = off.stopped.length ? `; stopped ${off.stopped.join(", ")}` : "";
+      if (off.error || off.failed.length)
+        die([`crowd off did not finish${stopped}:`, ...(off.error ? [`  the off flag was not saved: ${off.error}`] : []), ...off.failed.map((m) => `  ${m}`)].join("\n"));
+      return void console.log(`Crowd is off: asks and starts are refused${stopped}.`);
+    }
+    case "on": {
+      if (!answerer(flags)) die("crowd on needs the person: run it on a terminal, or from the Agent Nexus window");
+      guarded(() => setOff(false));
+      return void console.log("Crowd is on: runs can be asked again; each still needs your answer to start.");
+    }
+    case "supervise": {
+      const run = one(arg);
+      // The runner is built once the gate proxy's port and the evidence folder are known.
+      await superviseRun(run.id, runnerFor);
+      return;
+    }
+    default:
+      die(USAGE);
+  }
+}

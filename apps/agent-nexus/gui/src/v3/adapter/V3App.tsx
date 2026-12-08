@@ -36,6 +36,7 @@ import { chatStart, chatStartFrom, hasOpenPr, initialPlan, lastStartFolder, next
 import { ProjectsSlot, useStoredProjects } from "./projects.js";
 import { SessionBody, SubagentTranscript, ToolsSlot, settingsSection } from "./slots.js";
 import { SwarmsSlot, useNewSwarm } from "./swarms.js";
+import { CrowdsSlot, useCrowdKnown } from "./crowds.js";
 import { WorktreesSlot } from "./worktrees.js";
 import { FileViewSlot, FilesSlot } from "./files.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./deliberation.js";
@@ -578,6 +579,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     }
   }, []);
   const newSwarm = useNewSwarm();
+  const crowdKnown = useCrowdKnown();
   const slots: V3Slots = {
     body: (key) => {
       const tab = chats.tabOf(key);
@@ -612,6 +614,8 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     deliberation: { global: () => <DeliberationGlobalSlot />, chip: (key) => <DeliberationChipSlot key={key} sessionKey={key} /> },
     swarms: (nav) => <SwarmsSlot {...nav} openNew={openTab} toast={s.toast} refresh={refresh} />,
     newSwarm,
+    // The Crowd runs page: only where the CLI knows `crowd` (older-cli.ts).
+    ...(crowdKnown ? { crowds: () => <CrowdsSlot toast={s.toast} /> } : {}),
     swarmPlace: ipc.placeSwarm,
     swarmLineups: SWARM_LINEUPS,
     // The project tree and its viewer (road-to-a-project-tree-that-keeps-its-references 1.2–1.5, 2.2, 2.3).
