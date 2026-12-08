@@ -48,6 +48,8 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "protection", field: "hostWaits", since: "2.6.3", absent: "Claude Code's own wait is not shown", as: null },
   { readout: "mappings", field: "paused", since: "2.1.0", absent: "the folder rule is on", as: false },
   { readout: "diff", field: "files[].layers", since: "next", absent: "a file's layers are read from its hunks" },
+  { readout: "diff", field: "bases", since: "next", absent: "Branch vs main shows no base picker and compares with the CLI's own base" },
+  { readout: "diff", field: "baseDefault", since: "next", absent: "the first listed base counts as the default" },
   { readout: "needs", field: "items[].session", since: "next", absent: "a CI item's subject is its session key, as older CLIs wrote it" },
   { readout: "auth-status", field: "schema", since: "next", absent: "nothing reads it" },
   { readout: "auth-status", field: "profiles", since: "next", absent: "the answer is the bare list of rows", reshaped: true },

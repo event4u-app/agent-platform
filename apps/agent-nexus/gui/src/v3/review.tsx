@@ -320,7 +320,7 @@ export function Review({
   /** Branch vs main: the candidate bases, the default first. */
   bases?: readonly string[];
   /** The base the CLI compares with when none is picked; null when there is no main line (nothing is picked until the person picks).
-   *  Absent (an older CLI): the first candidate is the default. */
+   *  Absent (a CLI without `baseDefault`, gui/src/older-cli.ts): the first candidate is the default. */
   baseDefault?: string | null;
   /** The picked base; null or absent is the default. */
   base?: string | null;
