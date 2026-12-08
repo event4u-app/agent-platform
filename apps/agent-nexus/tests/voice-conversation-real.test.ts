@@ -48,6 +48,10 @@ const final = (text: string, at: number, lang: VoiceLang): ConversationEvent => 
   at,
   ev: { v: 1, t: "voice.final", utt: `u${at}`, text, lang, engine: "t", start: at, reason: "silence" },
 });
+const said = (out: Effect[], at: number): ConversationEvent => {
+  const ids = out.flatMap((e) => (e.kind === "ear" && e.cmd.cmd === "say" ? [e.cmd.id] : []));
+  return { t: "ear", at, ev: { v: 1, t: "voice.said", id: ids.at(-1)! } };
+};
 const kinds = (out: Effect[], k: Effect["kind"]) => out.filter((e) => e.kind === k);
 const ears = (out: Effect[], cmd: string) => out.filter((e) => e.kind === "ear" && e.cmd.cmd === cmd);
 
@@ -72,7 +76,9 @@ for (const [lang, second, stop, cancel, yes, allow] of [
     const asked = run(start(lang).s, key(T0 + 20), final(cancel, T0 + 30, lang));
     assert.deepEqual(kinds(asked.out, "interrupt"), [], "no interrupt before the confirmation");
     assert.ok(ears(asked.out, "say").length >= 1, "the confirmation is spoken");
-    const done = run(asked.s, key(T0 + 40), final(yes, T0 + 50, lang));
+    const early = run(asked.s, key(T0 + 40), final(yes, T0 + 50, lang));
+    assert.deepEqual(kinds(early.out, "interrupt"), [], "a yes before the confirmation was heard stops nothing");
+    const done = run(asked.s, said(asked.out, T0 + 35), key(T0 + 40), final(yes, T0 + 50, lang));
     assert.deepEqual(kinds(done.out, "interrupt"), [{ kind: "interrupt", session: "s1" }]);
   });
 
@@ -95,5 +101,40 @@ for (const [lang, second, stop, cancel, yes, allow] of [
     const r = run(off, question, approval, key(T0 + 20), final(second, T0 + 30, lang), { t: "tick", at: T0 + 5000 });
     assert.deepEqual(ears(r.out, "listen"), []);
     assert.deepEqual(kinds(r.out, "answer"), []);
+  });
+}
+
+for (const [lang, sentence, yes, no] of [
+  ["de", "starte eine Sitzung in web mit claude: behebe den Login", "ja", "nein"],
+  ["en", "start a session in web with claude: fix the login", "yes", "no"],
+] as const) {
+  const announcement = (rid: string): ConversationEvent => ({
+    t: "start.result",
+    session: "s1",
+    at: T0 + 100,
+    rid,
+    result: { status: "announced", project: { id: "p-web", name: "web" }, folder: "/work/web", agent: "claude", account: "work", token: "vs1.t.x" },
+  });
+
+  test(`${lang}: "${sentence}" asks for an announcement, and only "${yes}" after it starts`, () => {
+    const asked = run(start(lang).s, key(T0 + 10), final(sentence, T0 + 20, lang));
+    const first = kinds(asked.out, "start");
+    assert.equal(first.length, 1);
+    const e = first[0]!;
+    assert.ok(e.kind === "start");
+    assert.equal(e.project.toLowerCase(), "web");
+    assert.equal(e.agent?.toLowerCase(), "claude");
+    assert.ok(e.prompt.trim().length > 0);
+    assert.equal(e.confirm, null);
+    const before = run(asked.s, key(T0 + 30), final(yes, T0 + 40, lang));
+    assert.ok(kinds(before.out, "start").every((x) => x.kind === "start" && x.confirm === null), "a yes before the announcement starts nothing");
+    const a = run(asked.s, announcement(e.rid));
+    assert.ok(ears(a.out, "say").length >= 1, "the announcement is spoken");
+    const early = run(a.s, key(T0 + 200), final(yes, T0 + 300, lang));
+    assert.deepEqual(kinds(early.out, "start").filter((x) => x.kind === "start" && x.confirm), [], "a yes before the announcement was heard starts nothing");
+    const go = run(a.s, said(a.out, T0 + 150), key(T0 + 200), final(yes, T0 + 300, lang));
+    assert.deepEqual(kinds(go.out, "start").map((x) => x.kind === "start" && x.confirm), ["vs1.t.x"]);
+    const stop = run(a.s, key(T0 + 200), final(no, T0 + 300, lang));
+    assert.deepEqual(kinds(stop.out, "start"), []);
   });
 }

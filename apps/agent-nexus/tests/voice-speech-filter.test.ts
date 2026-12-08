@@ -87,3 +87,61 @@ test("long words and ordinary numbers survive", () => {
 test("markdown decoration is not read out", () => {
   assert.deepEqual(spoken("## Title\n**Bold** and _fine_.\n- item one", speaker), ["Title", "Bold and fine.", "item one"]);
 });
+
+test("a Windows path is dropped whole on a speaker: spaces, drive letters, UNC", () => {
+  const cases: [string, string[]][] = [
+    ["Saved to C:\\Users\\Jane Doe\\Private\\notes.txt now.", ["Jane", "Doe", "Private", "notes", "Users"]],
+    ["Open C:\\Users\\Jane Doe\\Private", ["Jane", "Doe", "Private"]],
+    ["Copied from \\\\server\\share\\Team Folder\\plan.docx today.", ["server", "share", "Team", "Folder", "plan"]],
+    ["Look in d:\\work\\secret-project\\src for it.", ["work", "secret-project", "src"]],
+    ['It is in "C:\\Program Files\\Jane Doe App\\config.ini" somewhere.', ["Program", "Jane", "Doe", "config"]],
+  ];
+  for (const [text, leaks] of cases) {
+    const s = spoken(text, speaker).join(" ");
+    for (const w of leaks) assert.ok(!s.includes(w), `${w} leaked from ${text}: ${s}`);
+    assert.match(s, /path omitted/, text);
+    assert.ok(!s.includes("\\"), s);
+  }
+  // An unquoted Windows path takes the rest of its sentence: its last component can hold spaces, so a
+  // word after it cannot be told from a word of it. Over-redaction is the safe direction.
+  assert.deepEqual(spoken("Saved to C:\\Users\\Jane Doe\\Private\\notes.txt now.", speaker), ["Saved to path omitted."]);
+});
+
+test("an unquoted Windows path takes the rest of its sentence on a speaker, so a last component with a space never leaks", () => {
+  const cases: [string, string[], string][] = [
+    ["Wrote C:\\Projects\\Acquisition Plan", ["Acquisition", "Plan", "Projects"], "Wrote path omitted"],
+    ["Wrote C:\\Projects\\Acquisition Plan. Done.", ["Acquisition", "Plan"], "Wrote path omitted. Done."],
+    ["See \\\\server\\share\\Board Minutes 2026; then reply.", ["Board", "Minutes", "server"], "See path omitted; then reply."],
+    ["(in C:\\Data\\Jane Doe Files) and more", ["Jane", "Doe", "Files"], "(in path omitted) and more"],
+    ["Line one C:\\x\\Secret Name\nNext line.", ["Secret", "Name"], "Line one path omitted Next line."],
+  ];
+  for (const [text, leaks, expected] of cases) {
+    const s = spoken(text, speaker).join(" ");
+    for (const w of leaks) assert.ok(!s.includes(w), `${w} leaked from ${text}: ${s}`);
+    assert.equal(s, expected, text);
+  }
+  // Headphones keep the path.
+  assert.match(spoken("Wrote C:\\Projects\\Acquisition Plan", { ...speaker, output: "headphones" }).join(" "), /Acquisition Plan/);
+});
+
+test("a POSIX path with spaces is dropped whole on a speaker", () => {
+  const cases: [string, string[]][] = [
+    ['Read "/Users/jane doe/Private Notes/plan.md" first.', ["jane", "doe", "Private", "Notes", "plan"]],
+    ["Read '/home/jane doe/secret plans.txt' first.", ["jane", "doe", "secret", "plans"]],
+    ["It lives in /Users/Jane Doe/Private/x.txt for now.", ["Jane", "Doe", "Private", "x.txt"]],
+    ["It lives in ~/Jürgen Müller/Akten/x.txt for now.", ["Jürgen", "Müller", "Akten"]],
+  ];
+  for (const [text, leaks] of cases) {
+    const s = spoken(text, speaker).join(" ");
+    for (const w of leaks) assert.ok(!s.includes(w), `${w} leaked from ${text}: ${s}`);
+    assert.match(s, /path omitted/, text);
+  }
+  // A POSIX path that already crossed a space takes the rest of its sentence, like a Windows one.
+  assert.deepEqual(spoken("It lives in /Users/Jane Doe/Private/x.txt for now.", speaker), ["It lives in path omitted."]);
+  assert.deepEqual(spoken("Wrote /Users/Jane Doe/Acquisition Plan", speaker), ["Wrote path omitted"]);
+  // One without a space stops at its last component, so ordinary prose after it stays.
+  assert.deepEqual(spoken("/tmp is full.", speaker), ["/tmp is full."]);
+  assert.deepEqual(spoken("Copy /tmp/a to /tmp/b/c now.", speaker), ["Copy path omitted to path omitted now."]);
+  assert.deepEqual(spoken("Use yes and/or no.", speaker), ["Use yes and/or no."]);
+  assert.deepEqual(spoken('He said "hello there" twice.', speaker), ['He said "hello there" twice.']);
+});
