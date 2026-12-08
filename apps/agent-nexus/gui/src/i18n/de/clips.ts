@@ -1,0 +1,30 @@
+import type { clips as en } from "../en/clips.js";
+
+/** German copy – `clips` namespace. Informal "du"; every English key, no extras. */
+export const clips: { readonly [K in keyof typeof en]: string } = {
+  "clips.keep": "Clip-Verlauf speichern",
+  "clips.keepHint": "Aus, bis du es einschaltest. Clips bleiben auf diesem Rechner.",
+  "clips.retention": "Clips aufbewahren (Tage)",
+  "clips.retentionHint": "Mit Stern markierte Clips, Clips in einer Sammlung und Clips mit Alias bleiben erhalten.",
+  "clips.ignoreTitle": "Ignorierte Apps",
+  "clips.ignoreHint": "Was aus diesen Apps kopiert wird, wird nicht gespeichert. Füge eine App über ihre Bundle-ID hinzu.",
+  "clips.ignoreEmpty": "Keine Apps auf der Liste.",
+  "clips.ignoreInput": "Bundle-ID einer App, die ignoriert werden soll",
+  "clips.ignorePlaceholder": "com.example.app",
+  "clips.add": "Hinzufügen",
+  "clips.remove": "{app} entfernen",
+  "clips.limitsTitle": "Größenlimits",
+  "clips.limitsHint": "Du kannst sie senken, aber nicht über {text} MB und {file} MB anheben.",
+  "clips.limitText": "Größter Text-Clip (MB)",
+  "clips.limitFile": "Größter Datei-Clip (MB)",
+  "clips.honestLimit": "Ein Passwort, das aus einer App kopiert wird, die nichts markiert und nicht auf dieser Liste steht, wird nicht erkannt.",
+  "clips.loading": "Clip-Einstellungen werden gelesen …",
+  "clips.readFailed": "Die Clip-Einstellungen konnten nicht gelesen werden: {error}",
+  "clips.saveFailed": "Nicht gespeichert: {error}",
+  "clips.cliSaid": "Meldung der CLI: {text}",
+  "clips.err.retention": "Clips werden für eine ganze Zahl von Tagen zwischen 1 und 3650 aufbewahrt.",
+  "clips.err.limit": "Ein Größenlimit muss eine ganze Zahl von Bytes im erlaubten Bereich sein.",
+  "clips.err.bundle": "Die Ignorierliste enthält Bundle-IDs mit jeweils höchstens 200 Zeichen.",
+  "clips.err.unknownKey": "Diese Einstellung gibt es nicht.",
+  "clips.err.on": "Der Clip-Verlauf ist entweder an oder aus.",
+};
