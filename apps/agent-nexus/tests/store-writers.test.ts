@@ -33,6 +33,7 @@ import { writeRunMeta } from "../src/run-names.js";
 import { cleanJson, guardDir, quarantineState, rearmGuard, setGuardForTests, StoreRefused } from "../src/store-guard.js";
 import { Store, storeFile } from "../src/store/store.js";
 import { addSwarm } from "../src/swarms.js";
+import { saveLineup } from "../src/swarm-lineups.js";
 import { HOME_BUNDLES, writeBundle } from "../src/swarm-bundle.js";
 import { guardWrite } from "../src/vendor/secret-guard/index.js";
 
@@ -224,6 +225,8 @@ const CASES: Case[] = [
   },
   // The task is kept as its sha only (swarm 1.1); the folder is still stored text.
   { store: "swarms", kind: "auto", plant: GOOGLE, needle: NEEDLE, throwsWhenHeld: true, run: (t) => addSwarm({ folder: `/w/${t}`, task: "deploy", worktree: false, members: [] }) },
+  // The name and the members' model are what the person types into a saved line-up (swarm 6.3): a credential refuses the write. The name is capped at 40 characters, so the credential rides in a model.
+  { store: "swarm-lineups", kind: "person", plant: PAT, needle: NEEDLE, run: (t) => saveLineup({ name: "pair", shape: "compete", members: [{ tool: "claude", model: t, effort: "" }], mode: "council" }) },
   {
     store: "swarm-bundle",
     kind: "auto",

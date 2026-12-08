@@ -323,7 +323,7 @@ const MAIN: (() => unknown)[] = [
   () => ipc.listSwarms(),
   () => ipc.startSwarm({ folder: "/repo", prompt: "Analyse the cache\nand plan", worktree: true, members: [{ tool: "claude", model: "opus", effort: "max" }, { tool: "codex", model: "", effort: "" }] }),
   () => ipc.startSwarm({ folder: "/repo", prompt: "-starts like a flag", worktree: false, members: [{ tool: "codex", model: "gpt-5", effort: "high" }] }),
-  () => ipc.startSwarm({ folder: "/repo", prompt: "plan", worktree: false, treeDefault: true, members: [{ tool: "claude", model: "", effort: "" }] }),
+  () => ipc.startSwarm({ folder: "/repo", prompt: "plan", worktree: false, members: [{ tool: "claude", model: "", effort: "" }] }),
   () => ipc.evaluateSwarm("sw-20261202-abc123", "arena", "cheapest first"),
   () => ipc.evaluateSwarm("sw-20261202-abc123", "council", ""),
   () => ipc.removeSwarm("sw-20261202-abc123"),
@@ -334,6 +334,13 @@ const MAIN: (() => unknown)[] = [
   () => ipc.bundleSwarm("sw-20261202-abc123"),
   () => ipc.endSwarm("sw-20261202-abc123", false),
   () => ipc.endSwarm("sw-20261202-abc123", true),
+  () => ipc.endSwarm("sw-20261202-abc123", false, 2),
+  () => ipc.endSwarm("sw-20261202-abc123", true, 2),
+  () => ipc.startSwarm({ folder: "/repo", prompt: "plan", worktree: true, compare: "arena", members: [{ tool: "claude", model: "", effort: "" }] }),
+  () => ipc.takeSwarm("sw-20261202-abc123", 2),
+  () => ipc.listLineups(),
+  () => ipc.saveLineup({ name: "Cheap trio", members: [{ tool: "claude", model: "opus", effort: "max" }, { tool: "codex", model: "", effort: "" }], mode: "arena" }),
+  () => ipc.removeLineup("Cheap trio"),
   () => ipc.listWorktrees(),
   () => ipc.treeDefault("/code/my app"),
   () => ipc.setTreeDefaultAll(true),
@@ -529,6 +536,26 @@ describe("the CLI allowlist", () => {
 });
 
 const sources = import.meta.glob<string>(["./**/*.ts", "./**/*.tsx", "!./**/*.test.ts", "!./**/*.test.tsx"], { query: "?raw", import: "default", eager: true });
+
+describe("swarm calls (swarm review 1, 2, 6)", () => {
+  const argsOf = async (f: () => unknown) => (await record("main", [f], ["{}"]))[0]!.args;
+
+  it("a swarm start always names where its members work, also when the box shows the repository default", async () => {
+    expect(await argsOf(() => ipc.startSwarm({ folder: "/repo", prompt: "go", worktree: true, members: [{ tool: "claude", model: "", effort: "" }] }))).toContain("--worktree");
+    expect(await argsOf(() => ipc.startSwarm({ folder: "/repo", prompt: "go", worktree: false, members: [{ tool: "claude", model: "", effort: "" }] }))).toContain("--no-worktree");
+  });
+
+  it("a swarm start carries the comparison mode when one was set, and nothing when not", async () => {
+    const withMode = await argsOf(() => ipc.startSwarm({ folder: "/repo", prompt: "go", worktree: true, compare: "panel", members: [{ tool: "claude", model: "", effort: "" }] }));
+    expect(withMode.slice(withMode.indexOf("--compare"), withMode.indexOf("--compare") + 2)).toEqual(["--compare", "panel"]);
+    expect(await argsOf(() => ipc.startSwarm({ folder: "/repo", prompt: "go", worktree: true, members: [{ tool: "claude", model: "", effort: "" }] }))).not.toContain("--compare");
+  });
+
+  it("ending the others names the member to keep, the one the window shows", async () => {
+    expect(await argsOf(() => ipc.endSwarm("sw-20261202-abc123", true, 2))).toEqual(["swarm", "end", "sw-20261202-abc123", "--yes", "--keep", "2", "--json"]);
+    expect(await argsOf(() => ipc.endSwarm("sw-20261202-abc123", false))).toEqual(["swarm", "end", "sw-20261202-abc123", "--json"]);
+  });
+});
 
 describe("one way to the CLI", () => {
   it("no source starts a process through the shell plugin; links are its only use", () => {
