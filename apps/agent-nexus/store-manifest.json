@@ -60,6 +60,11 @@
       "file": "src/files/ops.ts",
       "root": "undo",
       "reason": "the word undo is in kill-point names (step<i>:undo) and messages next to its renames; ops.ts never writes .agent-switch/undo (row undo, writer src/commands/diff.ts): its undo state lives in the file journal (row file-journal)"
+    },
+    {
+      "file": "src/crowd-runs.ts",
+      "root": ".lock",
+      "reason": "writes crowd-runs.json.lock/owner, the crowd store's own writer lock with its owner token (row crowd-runs; a lock beside a store carries its row), never another store's .lock"
     }
   ],
   "stores": [
@@ -392,6 +397,52 @@
         "swarm-bundles"
       ],
       "note": "The same bundle as swarm-bundles, for a swarm whose folder is not a git repository or whose agents/runtime/swarm is tracked."
+    },
+    {
+      "name": "crowd-runs",
+      "path": ".agent-switch/crowd-runs.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/crowd-runs.ts"
+      ],
+      "readers": [
+        "src/crowd-runs.ts",
+        "src/crowd-supervise.ts",
+        "src/commands/crowd.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "ended and declined runs trimmed to the last 50 (with their evidence folders; at most 200 runs in all); crowd remove <id>; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "crowd-runs.json"
+      ],
+      "note": "road-to-a-crowd-that-asks-before-it-arrives 2.1-2.4, schema 1: target origin and path (no query, fragment or user info), class, entry and its shares, the planned load, the visit file as a project-relative path and its sha-256, commit, runner, state, stop reason, supervisor pid and runner group, and the kill switch flag (off). No bodies, headers, cookies or secrets. A damaged file is moved aside as crowd-runs.json.broken-<time>; one that cannot be read is never written over. Every write passes cleanJson."
+    },
+    {
+      "name": "crowd-evidence",
+      "path": ".agent-switch/crowd-runs/<run id>/",
+      "root": "home",
+      "format": "folder per crowd run, filled by the runner (roadmap CQ5)",
+      "writer": [
+        "src/crowd-runs.ts"
+      ],
+      "readers": [
+        "src/crowd-supervise.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "crowd remove <id> (src/crowd-runs.ts, only a folder named by a run id); trimmed with its run past the last 50 ended runs; uninstall --force removes the whole root",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "crowd-runs"
+      ],
+      "note": "Created by the supervisor when a run starts (mode 0700) and handed to the runner as AGENT_NEXUS_CROWD_EVIDENCE. Empty until the runner slice lands."
     },
     {
       "name": "notifications",
