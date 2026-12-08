@@ -42,6 +42,10 @@ import { sharedWorktree } from "./diff.js";
 import { launchFile } from "./launches.js";
 import { prPlan, runPr, type PrConfirmed, type PrRunner } from "./pr-create.js";
 import { sessionsWithGit } from "./pr.js";
+import { repoFlag, scopeOrRefuse, sessionReach } from "../repo-scope.js";
+import { cmdShipSet } from "./ship-set.js";
+import { repositoriesOf, sessionCheckouts, type Repository } from "../checkouts.js";
+import { gitFacts } from "../git-facts.js";
 import { fetched } from "../provenance.js";
 import { NO_FACTS, readHostFacts, startersFrom, type HostFacts } from "../start-mode.js";
 import {
@@ -144,6 +148,8 @@ export interface ShipPlan {
   floor: ShipFloor;
   /** `later` and `floor` as a hash the confirmation binds (`--expect-effects`); "" when the owner has nothing to answer. */
   effects: string;
+  /** Every checkout the session reaches, with its branch and changed count (projects 4.1); set by the CLI and the MCP read, not by `shipPlan`. */
+  repositories?: Repository[];
 }
 
 /** Why the push passes the floor or not, as a word an app translates (`ShipFloor.reason` is the CLI's English). */
@@ -836,22 +842,29 @@ export function shipContext(t: Target, others?: string[]): ShipContext {
 export function shipPlanFor(key: string, opts: ShipOptions = {}): ShipPlan {
   const t = findTarget(key);
   if ("error" in t) throw new Error(t.error);
-  return shipPlan(shipContext(t), runPr, opts);
+  const repositories = repositoriesOf(sessionCheckouts({ cwd: t.cwd, reach: sessionReach(t) }), (top) => gitFacts(top));
+  return { ...shipPlan(shipContext(t), runPr, opts), repositories };
 }
 
+const SHIP_USAGE =
+  "usage: agent-nexus ship <session> [--repo TOPLEVEL | --repos TOPLEVELS [--expect-set HASH]] [--message M] [--rename B] [--no-pr] [--base B] [--title T] [--body TEXT] [--yes] [--json] [--expect-branch B --expect-head SHA --expect-remote R --expect-ref REF --expect-push-url URL --expect-repo OWNER/NAME --expect-content HASH --expect-base B --expect-stages commit,push,pr --expect-effects HASH]";
+
 export function cmdShip(arg: string | undefined, flags: Record<string, string | boolean>): void {
-  if (!arg)
-    die(
-      "usage: agent-nexus ship <session> [--message M] [--rename B] [--no-pr] [--base B] [--title T] [--body TEXT] [--yes] [--json] [--expect-branch B --expect-head SHA --expect-remote R --expect-ref REF --expect-push-url URL --expect-repo OWNER/NAME --expect-content HASH --expect-base B --expect-stages commit,push,pr --expect-effects HASH]",
-    );
-  const ctx = shipContext(target(arg));
+  if (!arg) die(SHIP_USAGE);
+  const found = target(arg);
+  // `--repos`: a set over several reached checkouts, one confirmation for all (4.3).
+  if (flags.repos !== undefined) return cmdShipSet(found, flags);
+  // `--repo`: one of the checkouts the session reaches, refused before any git runs on anything else (4.1).
+  const reached = scopeOrRefuse(found, repoFlag(flags, SHIP_USAGE), !!flags.json);
+  if (!reached) return;
+  const ctx = shipContext(reached.folder ? { ...found, cwd: reached.folder } : found);
   const str = (k: string) => (typeof flags[k] === "string" ? (flags[k] as string) : undefined);
   const opts: ShipOptions = { message: str("message"), rename: str("rename"), noPr: !!flags["no-pr"], base: str("base"), title: str("title"), body: str("body") };
   const expect: Partial<ShipConfirmed> = { branch: str("expect-branch"), head: str("expect-head"), remote: str("expect-remote"), ref: str("expect-ref"), pushUrl: str("expect-push-url"), repo: str("expect-repo"), content: str("expect-content"), base: str("expect-base"), stages: str("expect-stages"), effects: str("expect-effects") };
   const json = !!flags.json;
   if (!flags.yes) {
     const p = shipPlan(ctx, runPr, opts);
-    if (json) return void console.log(JSON.stringify(p));
+    if (json) return void console.log(JSON.stringify({ ...p, repositories: reached.repositories() }));
     if (p.problem) die(terminalSafe(`${p.problem.message}. Fix: ${p.problem.fix}`));
     return void console.log(shipPreview(p).join("\n"));
   }

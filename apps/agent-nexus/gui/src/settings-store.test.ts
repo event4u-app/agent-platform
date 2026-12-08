@@ -171,6 +171,13 @@ describe("start choice per project", () => {
     expect(getStartChoice("/other")).toEqual({ tool: "claude", model: "opus", thinking: "max", where: "terminal" });
   });
 
+  it("remembers the advisor with the rest (4.3), and nothing when none was chosen", () => {
+    setStartChoice("/r", { tool: "claude", model: "opus", thinking: "high", where: "terminal", advisor: "sonnet" });
+    expect(getStartChoice("/r")).toEqual({ tool: "claude", model: "opus", thinking: "high", where: "terminal", advisor: "sonnet" });
+    setStartChoice("/r", { tool: "claude", model: "opus", thinking: "high", where: "terminal" });
+    expect(getStartChoice("/r")).toEqual({ tool: "claude", model: "opus", thinking: "high", where: "terminal" });
+  });
+
   it("an unreadable or foreign value reads as nothing remembered", () => {
     localStorage.setItem("agent-switch-start-choice", "{nope");
     expect(getStartChoice("/r")).toBeNull();

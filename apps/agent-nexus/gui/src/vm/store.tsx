@@ -31,9 +31,12 @@ export type ToolsTab = "tools" | "apps";
 export interface ConfirmRequest {
   title: string;
   body: ReactNode;
-  confirm: string;
+  /** The button's label; a node when it follows what the body shows (the set Ship sheet's count). */
+  confirm: ReactNode;
   danger?: boolean;
   onConfirm: () => void;
+  /** Runs before the dialog closes; false keeps it open (the body says why) and does not confirm. Absent: closes, then confirms. */
+  check?: () => boolean;
 }
 
 export interface TerminalRun {

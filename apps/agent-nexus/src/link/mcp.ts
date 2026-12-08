@@ -25,7 +25,7 @@ import type { RequestStore, SwitchRequest } from "./requests.js";
 import type { DecideArgs, RequestArgs } from "./ops.js";
 import type { MoveHow } from "./requests.js";
 import { forSession, requestView } from "./summary.js";
-import { DEFAULT_DOOR, effectiveTier, type Door, type Tier } from "./door.js";
+import { DEFAULT_DOOR, effectiveTier, inScope, type Door, type Tier } from "./door.js";
 import type { McpAuditLine, RefusedBy } from "./audit.js";
 import { readTools, type ReadDeps } from "./read.js";
 import { obj, READ, str, type Json, type Tool } from "./tool.js";
@@ -96,6 +96,15 @@ export function notMine(r: Pick<SwitchRequest, "id" | "account" | "session">, me
 
 type LinkTool = Omit<Tool, "tier" | "group"> & { tier?: Tier; listTier?: Tier; callTier?: Tool["callTier"] };
 
+/** A plan's reached checkouts (projects 4.1) without those outside the server's --scope. */
+function inScopeRepositories(plan: unknown, scope: string | null): unknown {
+  if (scope === null || !plan || typeof plan !== "object" || !Array.isArray((plan as { repositories?: unknown }).repositories)) return plan;
+  const repositories = (plan as { repositories: unknown[] }).repositories.filter(
+    (r) => !!r && typeof r === "object" && typeof (r as { toplevel?: unknown }).toplevel === "string" && inScope(scope, (r as { toplevel: string }).toplevel),
+  );
+  return { ...(plan as object), repositories };
+}
+
 function tools(d: McpDeps): Tool[] {
   const link = (t: LinkTool): Tool => ({ tier: 0, ...t, group: "link" });
   const need = (args: Json, k: string): string => {
@@ -120,7 +129,7 @@ function tools(d: McpDeps): Tool[] {
             const session = opt(a, "session") ?? d.whoami().session;
             if (!session) throw new Error("this session is unknown — pass session");
             // A token in the push URL's userinfo or a query must not reach the agent.
-            return stripUrlSecretsIn(shipPlan(session, { noPr: a.no_pr === true }));
+            return stripUrlSecretsIn(inScopeRepositories(shipPlan(session, { noPr: a.no_pr === true }), (d.door ?? DEFAULT_DOOR).scope));
           },
         },
       ]

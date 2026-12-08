@@ -204,7 +204,7 @@ async function main(): Promise<void> {
       try { r = parseRun(rest); } catch (e) { die((e as Error).message); }
       if (r.print) return (await mod.headless()).cmdPrint(r);
       if (r.pick) return (await mod.sessionRef()).cmdRunPick(r);
-      return (await mod.profiles()).cmdRun(r.providerId, r.name, r.args, r.cwd, { tmux: r.tmux, force: r.force, model: r.model, effort: r.effort, worktree: r.worktree, noWorktree: r.noWorktree, newWindow: r.newWindow, base: r.base, treeName: r.treeName, project: r.project, repo: r.repo });
+      return (await mod.profiles()).cmdRun(r.providerId, r.name, r.args, r.cwd, { tmux: r.tmux, force: r.force, model: r.model, effort: r.effort, advisor: r.advisor, worktree: r.worktree, noWorktree: r.noWorktree, newWindow: r.newWindow, base: r.base, treeName: r.treeName, project: r.project, repo: r.repo });
     }
     case "handoff": {
       if (positional[0] !== "extract") return (await mod.takeover()).cmdHandoff(providerId, positional[0], positional.slice(1), flags);

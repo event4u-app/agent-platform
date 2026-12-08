@@ -46,6 +46,42 @@ const refusal = (f: () => unknown): string => {
   assert.fail("not refused");
 };
 
+test("this turn in one checkout: edits in another checkout of the same session are not shown, paths relative to the checkout chosen", () => {
+  const a = repo().r;
+  const b = repo().r;
+  const tr = path.join(a, "..", `t2-${path.basename(a)}.jsonl`);
+  const ts = new Date(Date.now() + 60_000).toISOString();
+  const edit = (id: string, file: string) => [
+    { type: "assistant", timestamp: ts, message: { role: "assistant", content: [{ type: "tool_use", id, name: "Edit", input: { file_path: file, old_string: "x", new_string: "y" } }] } },
+    { type: "user", timestamp: ts, toolUseResult: { filePath: file, structuredPatch: [{ oldStart: 1, newStart: 1, lines: ["-x", "+y"] }] }, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] } },
+  ];
+  // A sibling folder whose name starts with B's: not inside B (a path-segment check, not a prefix).
+  const sibling = `${b}-other`;
+  fs.writeFileSync(
+    tr,
+    [{ type: "user", timestamp: ts, message: { role: "user", content: "go" } }, ...edit("u1", path.join(a, "a.txt")), ...edit("u2", path.join(b, "sub", "b.txt")), ...edit("u3", path.join(sibling, "c.txt"))].map((o) => JSON.stringify(o)).join("\n") + "\n",
+  );
+  const paths = (cwd: string) => d.review(target(cwd, tr), "turn").files.map((f) => f.path);
+  assert.deepEqual(paths(b), ["sub/b.txt"], "only B's edit, relative to B");
+  assert.deepEqual(paths(a), ["a.txt"], "only A's edit, relative to A");
+  // Windows compares without case; elsewhere the case is part of the path.
+  const top = path.join(path.dirname(b), "No-Such-Repo");
+  const under = path.join(path.dirname(b), "no-such-repo", "x.txt");
+  assert.equal(d.insideCheckout(top, under, "win32"), "x.txt");
+  assert.equal(d.insideCheckout(top, under, "linux"), null);
+  assert.equal(d.insideCheckout(top, top, "linux"), null, "the checkout itself is no file in it");
+});
+
+test("this turn: an edit recorded under another spelling of the checkout (a link; on Windows a short name) to a file not on disk yet is inside it", () => {
+  const b = repo().r;
+  const alias = `${b}-alias`;
+  fs.symlinkSync(b, alias, "junction");
+  assert.equal(d.insideCheckout(b, path.join(alias, "sub", "deep", "b.txt")), "sub/deep/b.txt");
+  assert.equal(d.insideCheckout(alias, path.join(b, "sub", "b.txt")), "sub/b.txt");
+  // Windows: the checkout as git prints it (forward slashes, another drive case) against the native path of the edit.
+  assert.equal(d.insideCheckout(b, path.join(b, "sub", "b.txt"), "win32"), "sub/b.txt");
+});
+
 test("worktree vs main: committed, staged, unstaged and new files, each hunk with its layer", () => {
   const { r } = repo();
   const t = target(r);
@@ -376,4 +412,65 @@ test("a whole-file action carries the hash of what was shown and is refused when
   assert.equal(fs.readFileSync(path.join(r, "keep.txt"), "utf8"), "keep.txt\nmine\nand typed after the page was read\n", "nothing was discarded");
   const now = d.review(t, "uncommitted").files.find((f) => f.path === "keep.txt")!;
   assert.match(d.act(t, "discard", "keep.txt", null, now.hash).done, /discarded keep\.txt/);
+});
+
+// road-to-projects-that-know-their-repositories 4.1 and 4.4 over the built CLI: `repositories` and `--repo`.
+const R = await import("./repos-helpers.js");
+
+test("diff --json, one repository: the review as today plus one `repositories` entry", R.gate, () => {
+  const w = R.workspace({ cwd: "app" });
+  const { status, o } = R.json(w.run("diff", R.ID, "--json"));
+  assert.equal(status, 0);
+  const t = { key: R.KEY, provider: "claude" as const, account: "work", sessionId: R.ID, cwd: w.app, transcript: path.join(w.home, "claude", "work", "config", "projects", "-ws", `${R.ID}.jsonl`) };
+  assert.deepEqual(R.withoutRepositories(o), d.reviewJson(t, "worktree", { shared: [] }));
+  assert.deepEqual(Object.keys(o).at(-1), "repositories");
+  assert.deepEqual(o.repositories, [{ toplevel: w.app, name: "app", start: true, branch: "main", changed: 1 }]);
+  const polled = R.json(w.run("diff", R.ID, "--json", "--since", String(o.fingerprint)));
+  assert.equal(polled.o.unchanged, true);
+  assert.deepEqual(polled.o.repositories, o.repositories);
+});
+
+test("diff --repo: the review and every action are for that checkout; the undo of one checkout is not another's", R.gate, () => {
+  const w = R.workspace({ cwd: "app", reach: ["app", "api"] });
+  const api = R.json(w.run("diff", R.ID, "--json", "--repo", w.api));
+  assert.equal(api.status, 0);
+  const files = api.o.files as { path: string; hash: string }[];
+  assert.deepEqual(files.map((f) => f.path), ["b.txt"]);
+  assert.deepEqual(R.json(w.run("diff", R.ID, "stage", "--file", "b.txt", "--file-hash", files[0].hash, "--repo", w.api, "--json")).o, { ok: true, done: "staged b.txt", undo: false });
+  assert.match(R.git(w.api, "diff", "--cached", "--name-only"), /^b\.txt$/);
+  assert.equal(R.git(w.app, "diff", "--cached", "--name-only"), "", "the start checkout's index is untouched");
+  assert.match(w.run("diff", R.ID, "commit", "--message", "api change", "--repo", w.api).stdout, /^Committed [0-9a-f]+\.$/m);
+  assert.equal(R.git(w.api, "log", "-1", "--format=%s"), "api change");
+  fs.writeFileSync(path.join(w.api, "b.txt"), "changed again\n");
+  assert.equal(R.json(w.run("diff", R.ID, "discard", "--file", "b.txt", "--repo", w.api, "--json")).o.undo, true);
+  assert.equal(R.json(w.run("diff", R.ID, "undo", "--json")).o.error, "nothing to undo", "the start checkout has no discard to undo");
+  assert.match(w.run("diff", R.ID, "undo", "--repo", w.api).stdout, /^restored the last discard in b\.txt$/m);
+  assert.equal(fs.readFileSync(path.join(w.api, "b.txt"), "utf8"), "changed again\n");
+});
+
+test("diff --repo refuses a checkout the session does not reach, before git runs: nothing staged, discarded or committed", R.gate, () => {
+  const w = R.workspace({ cwd: "app", reach: ["app"] });
+  const before = R.git(w.api, "rev-parse", "HEAD");
+  for (const bad of [w.api, w.outside, path.join(w.app, ".git"), w.ws]) {
+    for (const args of [["--json"], ["stage", "--file", "b.txt", "--json"], ["discard", "--file", "b.txt", "--json"], ["undo", "--json"], ["commit", "--message", "x", "--json"]]) {
+      const r = R.json(w.run("diff", R.ID, ...args, "--repo", bad));
+      assert.equal(r.status, 2, `${bad} ${args.join(" ")}`);
+      assert.deepEqual(r.o, { ok: false, error: `not-reached: ${bad} is not a checkout this session reaches`, code: "not-reached" });
+    }
+  }
+  assert.equal(fs.readFileSync(path.join(w.api, "b.txt"), "utf8"), "one\nTWO\n");
+  assert.equal(R.git(w.api, "diff", "--cached", "--name-only"), "");
+  assert.equal(R.git(w.api, "rev-parse", "HEAD"), before);
+});
+
+test("diff --json in a parent folder of two repositories: today's refusal plus the repositories it reaches (4.4)", R.gate, () => {
+  const w = R.workspace({ cwd: "ws", reach: ["ws"] });
+  const r = R.json(w.run("diff", R.ID, "--json"));
+  assert.equal(r.status, 2);
+  assert.equal(r.o.ok, false);
+  assert.match(String(r.o.error), /does not work in a git repository/);
+  assert.deepEqual((r.o.repositories as { name: string }[]).map((x) => x.name), ["api", "app"]);
+  const app = R.json(w.run("diff", R.ID, "--json", "--repo", w.app));
+  assert.equal(app.status, 0);
+  assert.deepEqual((app.o.files as { path: string }[]).map((f) => f.path), ["a.txt"]);
 });

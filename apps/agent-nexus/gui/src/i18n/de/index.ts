@@ -22,6 +22,7 @@ import { needs } from "./needs.js";
 import { files } from "./files.js";
 import { projects } from "./projects.js";
 import { clips } from "./clips.js";
+import { changes } from "./changes.js";
 import { clearctx } from "./clearctx.js";
 import { conversation } from "./conversation.js";
 
@@ -50,6 +51,7 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   ...files,
   ...projects,
   ...clips,
+  ...changes,
   ...clearctx,
   ...conversation,
 };

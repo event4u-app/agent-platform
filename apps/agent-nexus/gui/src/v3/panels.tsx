@@ -11,6 +11,9 @@ import { IconButton } from "../ui/Button.js";
 import { Act } from "./kit.js";
 import { ChildGroups, ChildLine, type ChildModel } from "./sessions.js";
 import { moreFiles } from "./review.js";
+import { CheckoutList } from "./checkout-sections.js";
+import type { Checkout } from "./checkouts.js";
+import { t } from "../i18n/index.js";
 
 export function Window({ title, aside, onHide, children }: { title: string; aside?: ReactNode; onHide: () => void; children: ReactNode }) {
   return (
@@ -48,6 +51,8 @@ export interface SummaryFacts {
   next: { text: string; action: string } | null;
   pr: { number: number; url: string; ci: string; lifecycle: string; mergeable: string; review: string; failingChecks: string[] } | null;
   git: { branch: string | null; worktree: boolean; changed: number; ahead: number | null; behind: number | null } | null;
+  /** The checkouts the session reaches, when it reaches several or its folder holds repositories (4.2, 4.4): a line each. */
+  checkouts?: Checkout[];
   /** Only when the account is near its limit. */
   limit: ReactNode | null;
   more: { id: string; host: string; library: string; children: string };
@@ -61,7 +66,7 @@ export function prLine(pr: { lifecycle: string; mergeable: string; review: strin
   return [pr.lifecycle.toLowerCase(), merge, REVIEW[pr.review] ?? ""].filter(Boolean).join(" · ");
 }
 
-export function SummaryWindow({ f, nextBlocked, onNext, onCreatePr, onOpenPr, onHide, moreOpen, onToggleMore, onReview }: { f: SummaryFacts; /** Why the next step cannot run now (the engine is stopped); absent: it can. */ nextBlocked?: string | null; onNext: () => void; onCreatePr: () => void; onOpenPr: () => void; onHide: () => void; moreOpen: boolean; onToggleMore: () => void; /** Opens the review; absent: the count stays plain text. */ onReview?: () => void }) {
+export function SummaryWindow({ f, nextBlocked, onNext, onCreatePr, onOpenPr, onHide, moreOpen, onToggleMore, onReview, onReviewCheckout }: { f: SummaryFacts; /** Why the next step cannot run now (the engine is stopped); absent: it can. */ nextBlocked?: string | null; onNext: () => void; onCreatePr: () => void; onOpenPr: () => void; onHide: () => void; moreOpen: boolean; onToggleMore: () => void; /** Opens the review; absent: the count stays plain text. */ onReview?: () => void; /** Opens one checkout's review (`f.checkouts`). */ onReviewCheckout?: (toplevel: string) => void }) {
   return (
     <Window title="Summary" onHide={onHide}>
       {f.next && (
@@ -101,8 +106,11 @@ export function SummaryWindow({ f, nextBlocked, onNext, onCreatePr, onOpenPr, on
           </div>
         )}
       </Sect>
-      {f.git && (
-        <Sect title="Git" source="git in the session's folder · the changed count is the Changes list's">
+      {(f.git || f.checkouts) && (
+        <Sect title="Git" source={f.checkouts ? t("projects.checkout.source") : "git in the session's folder · the changed count is the Changes list's"}>
+          {f.checkouts ? (
+            <CheckoutList checkouts={f.checkouts} onOpen={onReviewCheckout} />
+          ) : f.git && (
           <div className="flex min-w-0 items-center gap-1.5 text-xs text-ac-soft">
             <GitBranch className="size-3.5 shrink-0 text-ac-muted" aria-hidden />
             <span className="truncate">{f.git.branch ?? "(detached)"}</span>
@@ -120,6 +128,7 @@ export function SummaryWindow({ f, nextBlocked, onNext, onCreatePr, onOpenPr, on
               {f.git.ahead || f.git.behind ? ` · ↑${f.git.ahead ?? 0} ↓${f.git.behind ?? 0}` : ""}
             </span>
           </div>
+          )}
         </Sect>
       )}
       {f.limit && <Sect title="Limit">{f.limit}</Sect>}

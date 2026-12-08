@@ -55,6 +55,7 @@ import { MarkMemo } from "../board-marks.js";
 import { buildTree, childSource, childrenWithHooks, helperIndex, relationUnknown, subagentFacts, subagentsFromFiles, type Child, type TreeNode } from "../lineage.js";
 import { runtimeState, type RuntimeState } from "../runtime-state.js";
 import { gitFacts, gitFactsAsync, type GitFacts } from "../git-facts.js";
+import { scanCheckouts, sessionCheckouts, type Checkout } from "../checkouts.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache } from "../pr-facts.js";
 import { Store, storeFile } from "../store/store.js";
 import { launchFields } from "./launches.js";
@@ -277,6 +278,45 @@ function memoFacts(cwd: string): GitFacts | null {
   return facts;
 }
 
+/** What the memo holds for `cwd` without blocking: its facts (null outside a repository), or undefined
+ *  while a daemon miss waits for the next refresh. A CLI run reads git now. */
+function memoPeek(cwd: string): GitFacts | null | undefined {
+  if (gitMemo.has(cwd) || missPolicy === "sync") return memoFacts(cwd);
+  gitMisses.add(cwd);
+  return undefined;
+}
+
+/** A plain folder's checkouts, scanned once per folder per refresh round (projects 4.4). */
+const scanMemo = new Map<string, { round: number; found: string[] }>();
+function memoScan(root: string): string[] {
+  const hit = scanMemo.get(root);
+  if (hit && hit.round === gitRound) return hit.found;
+  const found = scanCheckouts(root);
+  scanMemo.set(root, { round: gitRound, found });
+  return found;
+}
+
+/**
+ * A row's `repositories` (road-to-projects-that-know-their-repositories 4.1, 4.4): each checkout its launch
+ * reaches with that checkout's git facts — only when that is more than one checkout, or when the folder is no
+ * repository but holds some. A one-repository row gets nothing, so it stays as it was. Git comes from the
+ * memo, so the daemon never waits on it: while a reach root is not read yet the field waits a round.
+ */
+export function repositoriesField(cwd: string | null, git: GitFacts | null, reach: readonly string[] | null): { repositories?: (Checkout & { git: GitFacts | null })[] } {
+  if (!cwd) return {};
+  const roots = reach?.length ? reach : [cwd];
+  if (git && roots.length < 2) return {};
+  let pending = false;
+  const toplevelOf = (dir: string) => {
+    const f = memoPeek(dir);
+    if (f === undefined) pending = true;
+    return f?.toplevel ?? null;
+  };
+  const list = sessionCheckouts({ cwd, reach: roots }, { toplevelOf, scan: memoScan });
+  if (pending || !(list.length > 1 || (git === null && list.length > 0))) return {};
+  return { repositories: list.map((c) => ({ ...c, git: memoPeek(c.toplevel) ?? null })) };
+}
+
 /** Rounds a folder stays remembered after the last session that worked in it. */
 export const GIT_MEMO_EVICT_ROUNDS = 30;
 let gitRefresh: Promise<void> | null = null;
@@ -297,6 +337,7 @@ export function refreshGitMemo(
   gitRefresh = (async () => {
     gitRound++;
     for (const [cwd, e] of gitMemo) if (gitRound - e.seenRound > GIT_MEMO_EVICT_ROUNDS) gitMemo.delete(cwd);
+    for (const [root, e] of scanMemo) if (gitRound - e.round > GIT_MEMO_EVICT_ROUNDS) scanMemo.delete(root);
     const todo = [...new Set([...gitMisses, ...(opts.onlyMisses ? [] : gitMemo.keys())])];
     gitMisses.clear();
     let next = 0;
@@ -317,6 +358,7 @@ export function refreshGitMemo(
 /** Forget every folder's git facts. */
 export function resetGitMemo(): void {
   gitMemo.clear();
+  scanMemo.clear();
   gitMisses.clear();
 }
 
@@ -735,6 +777,7 @@ export async function cmdSessions(
           : null,
         cache: cacheOf(r),
         git,
+        ...repositoriesField(git?.cwd ?? r.cwd ?? null, git, launches.reachOf(r)),
         ...projectOf(git?.repoRoot ?? git?.toplevel ?? r.cwd ?? null),
         // From the cache the background refresh keeps; this call reads no network.
         prs,

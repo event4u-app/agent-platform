@@ -33,7 +33,7 @@ export function ScreenHost() {
 }
 
 /** Generic confirmation for destructive / irreversible actions (bundle `yR`). */
-function ConfirmDialog({ title, body, confirm, danger, onConfirm }: ConfirmRequest) {
+function ConfirmDialog({ title, body, confirm, danger, onConfirm, check }: ConfirmRequest) {
   const s = useAS();
   return (
     <Dialog
@@ -52,6 +52,7 @@ function ConfirmDialog({ title, body, confirm, danger, onConfirm }: ConfirmReque
             size="sm"
             variant={danger ? "danger" : "primary"}
             onClick={() => {
+              if (check && !check()) return;
               s.close();
               onConfirm();
             }}

@@ -224,7 +224,7 @@ export async function cmdPrint(r: RunArgs): Promise<void> {
 
   let choice: string[];
   try {
-    choice = choiceArgs(target.provider, { ...(r.model !== undefined ? { model: r.model } : {}), ...(r.effort !== undefined ? { effort: r.effort } : {}) });
+    choice = choiceArgs(target.provider, { ...(r.model !== undefined ? { model: r.model } : {}), ...(r.effort !== undefined ? { effort: r.effort } : {}), ...(r.advisor !== undefined ? { advisor: r.advisor } : {}) });
   } catch (e) {
     die((e as Error).message);
   }

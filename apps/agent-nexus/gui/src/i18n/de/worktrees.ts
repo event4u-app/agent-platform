@@ -7,6 +7,8 @@ export const worktrees = {
   "worktrees.page.empty": "Noch arbeitet keine Sitzung in einem Git-Repository.",
   "worktrees.page.loading": "Worktrees werden gelesen…",
   "worktrees.page.noTrees": "Kein Worktree außer dem Haupt-Checkout.",
+  "worktrees.page.repos_one": "{count} Repository",
+  "worktrees.page.repos_other": "{count} Repositories",
   "worktrees.page.main": "Haupt-Checkout",
   "worktrees.page.verdictsUnknown": "Ob ein Worktree weg kann, ist bekannt, sobald agent-config installiert ist.",
   "worktrees.maker.nexus": "Agent Nexus",

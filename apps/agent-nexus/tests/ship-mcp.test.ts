@@ -59,3 +59,18 @@ test("the MCP server is wired to the plan alone: no executing ship reaches it", 
   assert.match(link, /import \{ shipPlanFor \} from "\.\/ship\.js";/);
   assert.doesNotMatch(link, /\b(ship|cmdShip)\(/, "only the plan is wired");
 });
+
+test("ship_plan under --scope: a reached checkout outside the scope is left out of `repositories` (projects 4.1)", () => {
+  const scope = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-shipmcp-scope-")));
+  const inside = path.join(scope, "app");
+  const outside = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-shipmcp-out-")));
+  fs.mkdirSync(inside);
+  const plan = { next: "nothing", repositories: [{ toplevel: inside, name: "app", start: true, branch: "main", changed: 0 }, { toplevel: outside, name: "x", start: false, branch: "main", changed: 2 }] };
+  const call = (door?: McpDeps["door"]) => {
+    const h = createMcpHandler({ ...deps(() => plan), ...(door ? { door } : {}) });
+    const r = h({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "ship_plan", arguments: {} } }) as { result: { structuredContent: { repositories: { toplevel: string }[] } } };
+    return r.result.structuredContent.repositories.map((x) => x.toplevel);
+  };
+  assert.deepEqual(call(), [inside, outside], "no scope: every reached checkout");
+  assert.deepEqual(call({ tier: 2, groups: ["link"], readOnly: false, scope }), [inside]);
+});

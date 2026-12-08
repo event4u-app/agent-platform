@@ -80,3 +80,18 @@ test("2.3: the reach travels to the launch writer through one environment variab
   assert.equal(reachFromEnv({ AGENT_NEXUS_REACH: JSON.stringify({ projectId: "p-1", projectRevision: 1, reach: ["relative/path"] }) }), undefined, "only absolute folders");
   assert.equal(reachFromEnv({ AGENT_NEXUS_REACH: JSON.stringify({ projectId: "p-1", projectRevision: 1, reach: [] }) }), undefined);
 });
+
+test("4.5 (J8): a launch whose reach lists two trees keeps both on resume, continue and a re-minted launch", { skip }, () => {
+  const file = tmp();
+  const TREES = { projectId: "p-1a2b3c4d", projectRevision: 4, reach: ["/work/api/.worktrees/set-one", "/work/web/.worktrees/set-one"] };
+  writeLaunch(file, base({ cwd: TREES.reach[0]!, reach: TREES }), { pid: 1, endedAt: "2026-12-07T11:00:00.000Z" });
+  const rec = findLaunch(file, "claude", "work", "s-1")!;
+  assert.deepEqual(rec.reach, TREES.reach);
+  assert.equal(refreshLaunch(file, rec.id, { pid: 2 }), true);
+  const again = new LaunchWriter(file, LaunchWriter.continuing(rec));
+  again.write({ lastAliveAt: "2026-12-07T12:00:00.000Z" });
+  assert.deepEqual(findLaunch(file, "claude", "work", "s-1")!.reach, TREES.reach);
+  const minted = new LaunchWriter(file, { ...again.base, id: "l-2", sessionId: "s-2" });
+  minted.write({});
+  assert.deepEqual(findLaunch(file, "claude", "work", "s-2")!.reach, TREES.reach);
+});
