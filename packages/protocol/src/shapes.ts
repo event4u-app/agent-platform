@@ -6,6 +6,22 @@
 
 export type ProviderId = "claude" | "codex" | "antigravity";
 
+/** The stored profile label values (CLI data, never translated). */
+export type ProfileLabel = "Work" | "Personal" | "Other";
+
+/** Which accounts (by label) auto-switch may switch to; "all" = no filter. */
+export type AutoSwitchTag = "all" | ProfileLabel;
+
+export interface AutoSwitch {
+  enabled: boolean;
+  threshold: number;
+  tag: AutoSwitchTag;
+}
+
+/** Auto-switch is per provider; `status --json` returns every provider's config
+ *  so the UI can show each tab's state at once. */
+export type AutoSwitchMap = Record<ProviderId, AutoSwitch>;
+
 /** Discovery status of the agent-config local server (mirrors Rust `AcStatus`). */
 export type AcStatus =
   | { status: "notInstalled" }
