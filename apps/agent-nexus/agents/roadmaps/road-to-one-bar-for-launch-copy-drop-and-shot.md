@@ -152,13 +152,25 @@ Owner decisions; nothing in the phase each gates starts before its answer.
 
 Spikes, each ending in a note under `NX:agents/evidence/` with a stop rule:
 
+blocked (0.1, 0.2, 0.6, 0.9–0.11, 0.13–0.16): each is measured on the owner's
+macOS with his apps, keys, permissions or Raycast export; 0.7 needs a real
+hosted agent session to show the deny rule holds.
+
 - [ ] **0.1 Non-activating panel** over a full-screen app keeps the front
       app's caret. stop: not reachable → focused window, direct paste
       re-activates the target.
 - [ ] **0.2 Background pasteboard reads** on the owner's macOS: prompts,
       latency. stop: prompts → capture on demand only.
-- [ ] **0.3 Read path speed:** window shows the newest 50 clips of 50,000
+- [x] **0.3 Read path speed:** window shows the newest 50 clips of 50,000
       within budget. stop: over budget → change the read path before 2.3.
+      done (2026-12-08, `scripts/measure-clips-read.mjs`, temp store of 50,000
+      text clips, this Mac under load): the newest 50 read in process cost a
+      median 0.09 ms (p90 0.25); `clip list --json --limit 50` as a new process
+      a median 376 ms, of which ~210 ms is starting the CLI at all; a search
+      with 6,250 hits a median 19 ms in process but p90 195 ms. Stop rule
+      taken: the store is not the cost, a process per read is — 2.3 reads
+      through a resident reader, never a CLI spawn per keystroke, and a broad
+      search gets a bounded ranking before the bar uses it.
 - [x] **0.4 Full-text search** in the installed `node:sqlite`.
       done: FTS5 present in `node:sqlite` (Node 26.7.0); the store runs in
       `fts` mode and falls back to an escaped `LIKE` without it
@@ -240,6 +252,10 @@ Spikes, each ending in a note under `NX:agents/evidence/` with a stop rule:
       round trip, conflicts shown) and its own capability file.
 - [ ] **2.4 Paste/copy** per O4.
 
+blocked (2.1–2.4): the design is drawn for the owner to approve, and capture
+and the window stand on spikes 0.1, 0.2 and 0.3's resident reader, measured
+on the owner's macOS; 2.4 also waits for O4.
+
 ## Phase 3 — Keep, find, configure
 
 - [x] **3.1 Starred, collections, aliases.**
@@ -262,10 +278,17 @@ Spikes, each ending in a note under `NX:agents/evidence/` with a stop rule:
 
 ## Phase 4 — Into sessions and across machines
 
-- [ ] **4.1 Send to session (chat)** through the bridge.
-      blocked: the chat composer and `src/bridge/` are being changed by the
-      window-conversation roadmap; `clip paste` refuses a chat session with
-      `not-hosted` until then.
+- [x] **4.1 Send to session (chat)** through the bridge.
+      done (2026-12-08): `clip paste --into <chat>` writes an inbox request of
+      the new kind `draft` (`packages/agent-core` act.ts); the bridge that holds
+      the chat's input lease emits `{bridge:"draft"}` and the composer appends
+      it to what is typed, never replaces it, never sends. Text cleaned like
+      the terminal path; an image clip travels as its exact blob path, the
+      window reads it into an inline image chip (no `@path` into the clips
+      folder, C8); other file clips `not-image`; no bridge → `no-bridge`,
+      nothing written (`tests/clips-chat.test.ts`, `bridge-inbox.test.ts`,
+      `gui/src/v3/composer-draft.test.tsx`, `useBridge.test.tsx`,
+      agent-core `act.test.mjs`; contract § Into a chat).
 - [x] **4.2 Send to hosted terminal** per C7 and 0.8.
       done: `InputLeases.paste` (`src/host/lease.ts`): lease holder only, G3
       wait, `cleanForTerminal` (`src/clips/terminal-text.ts`) strips C0 except
@@ -274,17 +297,43 @@ Spikes, each ending in a note under `NX:agents/evidence/` with a stop rule:
 - [ ] **4.3 New session on a clip** (⌘N).
       blocked: a key in the clip window, which is 2.3 (owner's machine,
       spikes 0.1/0.2).
-- [ ] **4.4 `clip send|receive`** per C9, against a local `sshd` in tests.
-      blocked: no `sshd` fixture runs on the CI runners today; a receiver
-      tested only against a fake `ssh` would not meet the step's verify.
-- [ ] **4.5 Devices view** (live query); collections merged by an operation log.
-      blocked: asks a paired host over 4.4's channel.
+- [x] **4.4 `clip send|receive`** per C9, against a local `sshd` in tests.
+      done (2026-12-08): `remote clips on|off` (off by default, both sides);
+      `clip send <ID> <HOST>` checks the host (no option injection), caps and
+      the guard again, then `ssh -o BatchMode=yes -- HOST agent-nexus clip
+      receive --json` with the clip on stdin only; the receiver checks frame,
+      sha256 and UTF-8, adds through its own guarded store as `remote:ssh`
+      into the collection "Inbox"; refusals by category only. A user-level
+      `sshd` on loopback with a temp host key is the fixture; CI installs
+      `openssh-server` on Linux and a missing sshd fails on CI
+      (`tests/clips-send.test.ts`, `clips-send-sshd.test.ts`, `remote.test.ts`;
+      contract § To another machine).
+- [x] **4.5 Devices view** (live query); collections merged by an operation log.
+      done (2026-12-08): `clip devices list|add|rm|show|sync`, paired hosts in
+      `clip-devices.json` (0600; pairing grants nothing, both sides still need
+      `remote clips on`); `show` asks the host live (`clip remote-list`,
+      metadata and an 80-character guarded preview, nothing cached); every
+      collection change writes an op in its own transaction (`collection_ops`),
+      `sync` exchanges ops and only the missing members through the guarded
+      add; merge is last-writer-wins on names, tombstoned deletes, add/remove by
+      (time, device, counter) (`src/clips/oplog.ts`). Settings › Clips has a
+      Devices part in English and German, four allowlist entries with cases
+      (`tests/clips-oplog.test.ts`, `clips-devices.test.ts`,
+      `clips-devices-sshd.test.ts` on a real sshd,
+      `gui/src/v3/settings-clip-devices.test.tsx`, `cli-allowlist.test.ts`;
+      contract § Devices and collection merge). No log compaction yet: over
+      20,000 ops a sync is refused `too-large`.
 - [ ] **4.6 Draft into a remote session** only on O6.
 
 ## Phase 5 — The bar (on 0.13)
 
 blocked (whole phase): 0.13 is measured on the owner's machine, and stop
 rule 1 strikes the phase if it misses; nothing here is built before it.
+Re-screened 2026-12-08 (5.1–5.3 had been read as doable): the risk register's
+guard for "the bar is slower than Raycast" is "0.13 before code", and each of
+5.1–5.3 serves only the bar — the registry and the ranking exist for one list
+inside and outside the window (acceptance 2), the rows for the launcher stop
+rule 1 would strike. `⌘K` in the window keeps working without them. Still gated.
 
 - [ ] **5.1 Provider registry**; today's three palette kinds (T7) moved first,
       `⌘K` unchanged for its existing tests.
@@ -302,6 +351,9 @@ rule 1 strikes the phase if it misses; nothing here is built before it.
 - [ ] **6.1 Drop window** per C13 and 0.10.
 - [ ] **6.2 Targets** (one definition, two entrances).
 - [ ] **6.3 Watched folders**, screenshot folder offered at first run.
+
+blocked (6.1–6.3): the drop window stands on 0.10 and the app's window (2.3);
+watched folders are read by the capture side (2.2), both on the owner's macOS.
 
 ## Phase 7 — Shot, step A (no new permission)
 
@@ -332,6 +384,9 @@ rule 1 strikes the phase if it misses; nothing here is built before it.
 - [ ] **7.5 Text in pictures** per 0.11 feeding C4: a picture showing a
       token asks before any send.
 
+blocked (7.3–7.5): the overlay and the pin are windows on the owner's macOS
+(0.1); text in pictures waits for spike 0.11.
+
 ## Phase 8 — Change it on the way out
 
 - [x] **8.1 Transforms** per C10 with previews.
@@ -349,6 +404,8 @@ rule 1 strikes the phase if it misses; nothing here is built before it.
       (`tests/clips-mcp.test.ts`, `mcp-conformance`, `docs/contracts/mcp.md`).
 - [ ] **9.2 Ask the owner for a screenshot** as a "Needs you" item; an agent
       never starts a capture.
+      blocked: the item is answered with a shot, and no shot reaches Nexus yet
+      (watched folder 6.3, overlay 7.3; the window 2.3 on the owner's machine).
 
 ## Phase 10 — Gated
 
@@ -356,6 +413,8 @@ rule 1 strikes the phase if it misses; nothing here is built before it.
 - [ ] **10.2 Standalone host** only on O1 (b)/(c).
 - [ ] **10.3 Phone / relay** only on O5.
 - [ ] **10.4 Windows and Linux desktop** after macOS is in daily use.
+
+blocked (10.1–10.4): each waits for the owner answer or the use named in it.
 
 ## Acceptance criteria
 
