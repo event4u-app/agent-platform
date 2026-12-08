@@ -180,21 +180,73 @@ const tokenForms = (t: string) => [...nameForms(t), `* --context *${t}*`, `* --k
 // A cloud profile is matched only where a command selects it, never as a bare
 // substring: `Bash(*acme*)` also asked on every development host and sibling
 // profile containing the name (4.4 bench, 2026-12-08: 42 of N0's 48 false asks).
-// The value is bounded on the right by the end of the command, a space or a
-// shell operator, so `acme` does not match `acme-dev`. A quoted value
-// (`--profile "acme"`) is not matched: a rule carries no quote character. The
-// effect gate parses the shell words and reads it (test/hostrules.test.mjs pins
-// both). A profile glob also keeps the substring form: its wildcard may end in
-// `:*` (a prefix rule to the host) or run past the argument. The forms have no
-// left boundary (`NOT_AWS_PROFILE=acme` asks): an over-ask, never a miss.
+// Boundaries, in the host's wildcard text (no character classes, so each is its own rule):
+// - Left: a variable, a switcher and the `--flag=` form start the command or follow a
+//   character that cannot continue the name, so `NOT_AWS_PROFILE=acme` and `my-assume acme`
+//   get no rule of their own. For the value endings origin/main's rules read (end, space,
+//   ; & | > <) that is every printable character but A-Z a-z 0-9 _ - and `*` (which would
+//   fold into the wildcard), so nothing those rules asked on passes: `x)AWS_PROFILE=acme` in
+//   a `case` arm, `--env=AWS_PROFILE=acme`, `^@^A=1@AWS_PROFILE=acme`, `/usr/local/bin/assume
+//   acme`, `env \AWS_PROFILE=acme`. A variable glued to a name character asks only in the
+//   syntaxes known to glue it (`GLUED`: a gcloud `--*-env-vars=^ZZ^` custom delimiter, a
+//   short option `-eAWS_PROFILE=`); any other letter or digit before it is read as a longer
+//   name — the one place this trades an old (over-)ask for the suffix fix. The added quoted and closing-quote forms take the common
+//   boundaries only (space ; & | ( ) ` " ' { = , / \). A host that reads `\` in a rule as an
+//   escape reads `*\X` as `*X`: the old unbounded form, an over-ask, never a miss. The spaced
+//   ` --flag ` form carries its own leading space. Other rules may still ask on a longer name:
+//   the built-in production tokens (`*=prod*`) and a profile glob's substring form.
+// - Right: an unquoted value ends the command or is followed by one of
+//   space ; & | > < " ' ) ` } — so `acme` does not match `acme-dev`, and a closing quote
+//   right after the value (`env "AWS_PROFILE=acme" …`, `bash -c "… --profile acme"`) ends it.
+// - Quoted: `"acme"`, `'acme'`, `$'acme'`, `$"acme"` are closed by their quote and may
+//   run on (`"acme"x` asks: an over-ask, never a miss). Likewise a quote inside a word is
+//   read as a boundary: `acme"-dev"`, `NOT_"AWS_PROFILE=acme"`, `acme`…`-dev` and
+//   `acme}dev` ask (over-asks). The quotes are the generator's;
+//   `fragment()` still refuses any value that holds one.
+// Both the plain and the quoted forms are emitted: a host that strips quotes before
+// matching hits the plain ones, one that matches the text as typed hits the quoted ones.
+// Gaps rules cannot express: a backslash inside the value (`ac\me`) and split quoting
+// (`"ac"me`); the effect gate reads the AWS flag and variable forms of these
+// (test/hostrules.test.mjs pins them), not every switcher (`gcloud config set project
+// "ac"me` is read by neither). A value passed through a variable (`--profile "$P"`) is
+// read by neither.
+// A profile glob also keeps the substring form: its wildcard may end in `:*` (a
+// prefix rule to the host) or run past the argument.
 const PROFILE_FLAGS = ['--profile', '--project', '--subscription'];
 const PROFILE_VARS = ['AWS_PROFILE', 'AWS_DEFAULT_PROFILE', 'CLOUDSDK_CORE_PROJECT', 'CLOUDSDK_ACTIVE_CONFIG_NAME', 'GOOGLE_CLOUD_PROJECT', 'AZURE_SUBSCRIPTION_ID', 'ARM_SUBSCRIPTION_ID'];
 const PROFILE_SWITCHES = ['aws-vault *', 'gcloud config set project', 'gcloud config set core/project', 'gcloud config configurations activate', 'az * -s', 'assume'];
-const bounded = (prefix: string, p: string) => [`${prefix}${p}`, ...[' ', ';', '&', '|', '>', '<'].map((t) => `${prefix}${p}${t}*`)];
+// Every printable character that cannot continue the selector's name (not A-Z a-z 0-9 _ -),
+// except `*`, which would fold into the rule's wildcard and drop the boundary.
+const NOT_NAME = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).filter((c) => !/[A-Za-z0-9_*-]/.test(c));
+const LEFT_ALL = ['', ...NOT_NAME.map((c) => `*${c}`)];
+const LEFT = ['', ...[' ', ';', '&', '|', '(', ')', '`', '"', "'", '{', '=', ',', '/', '\\'].map((c) => `*${c}`)];
+/** The value endings origin/main's rules read: end of command, space, a shell operator. */
+const GLUED = ['*-env-vars=^*', '*-e'];
+const RIGHT_OLD = [' ', ';', '&', '|', '>', '<'];
+const RIGHT_NEW = ['"', "'", ')', '`', '}'];
+const QUOTED = [['"', '"'], ["'", "'"], ["$'", "'"], ['$"', '"']];
+const plainForms = (prefix: string, p: string, right: string[]) => right.map((t) => `${prefix}${p}${t}*`);
+const addedForms = (prefix: string, p: string) => [...plainForms(prefix, p, RIGHT_NEW), ...QUOTED.map(([o, c]) => `${prefix}${o}${p}${c}*`)];
+/** `prefix` followed by the value `p`, unquoted (bounded on the right) or quoted. */
+const valueForms = (prefix: string, p: string) => [`${prefix}${p}`, ...plainForms(prefix, p, RIGHT_OLD), ...addedForms(prefix, p)];
+/**
+ * The same, where `word` must start the command or follow a character that cannot
+ * continue its name. The forms origin/main's rules read take every such character, so
+ * nothing they asked on passes; the added forms take the common shell boundaries only.
+ */
+const leftBounded = (word: string, p: string) => [
+    ...LEFT_ALL.flatMap((l) => [`${l}${word}${p}`, ...plainForms(`${l}${word}`, p, RIGHT_OLD)]),
+    ...LEFT.flatMap((l) => addedForms(`${l}${word}`, p)),
+];
 const profileForms = (p: string) => [
-    ...PROFILE_FLAGS.flatMap((f) => [...bounded(`* ${f} `, p), ...bounded(`*${f}=`, p)]),
-    ...PROFILE_VARS.flatMap((v) => bounded(`*${v}=`, p)),
-    ...PROFILE_SWITCHES.flatMap((s) => bounded(`*${s} `, p)),
+    ...PROFILE_FLAGS.flatMap((f) => [...valueForms(`* ${f} `, p), ...leftBounded(`${f}=`, p)]),
+    ...PROFILE_VARS.flatMap((v) => [
+        ...leftBounded(`${v}=`, p),
+        // Syntaxes that glue the variable to a name character: a gcloud custom delimiter
+        // (`--set-env-vars=^ZZ^A=1ZZAWS_PROFILE=p`) and a glued short option (`-eAWS_PROFILE=p`).
+        ...GLUED.flatMap((g) => [`${g}${v}=${p}`, ...plainForms(`${g}${v}=`, p, RIGHT_OLD)]),
+    ]),
+    ...PROFILE_SWITCHES.flatMap((s) => leftBounded(`${s} `, p)),
     ...(p.includes('*') ? [`*${p}*`] : []),
 ];
 const workspaceForms = (w: string) => [`*TF_WORKSPACE=${w}*`, `* workspace select ${w}*`];
