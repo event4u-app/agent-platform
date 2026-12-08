@@ -640,6 +640,13 @@ Where a command takes a `<session>`, it is the full key (`provider/account/id`),
 share one history folder, it also asks for `--ack <session-id>`, because the
 session disappears for all of them.
 
+Pins of the removed Claude part stay when it goes to the trash (a restore finds them
+again) and are removed with `--purge`, and when the trash sweep drops the entry for
+good (only where that session does not live again). Pins of the conversation's
+other parts are never touched. `--json` adds `pinsRemoved` (this part) and
+`pinsSwept` (swept entries); both are `null` when the store could not be opened,
+and the command then says how to unpin by hand.
+
 ### `takeover`
 
 Moves by default. Options:
