@@ -74,6 +74,7 @@ const mod = {
   project: () => import("./commands/project.js"),
   store: () => import("./commands/store.js"),
   swarm: () => import("./commands/swarm.js"),
+  crowd: () => import("./commands/crowd.js"),
   sync: () => import("./commands/sync.js"),
   system: () => import("./commands/system.js"),
   takeover: () => import("./commands/takeover.js"),
@@ -345,6 +346,7 @@ async function main(): Promise<void> {
     case "protection": return (await mod.usage()).cmdProtection(positional[0], positional.slice(1), flags);
     case "pool": case "pools": return (await mod.routing()).cmdPool(positional[0], positional.slice(1), flags);
     case "swarm": case "swarms": return (await mod.swarm()).cmdSwarm(positional[0], positional[1], flags, undefined, undefined, undefined, positional.slice(2));
+    case "crowd": return (await mod.crowd()).cmdCrowd(positional[0], positional[1], flags, rest);
     case "gui-settings": return (await mod.settings()).cmdGuiSettings(positional[0], positional.slice(1), flags);
     case "debug-log": return (await mod.debugLog()).cmdDebugLog(positional[0], positional.slice(1), flags);
     case "privacy": return (await mod.privacy()).cmdPrivacy(positional[0], flags);
