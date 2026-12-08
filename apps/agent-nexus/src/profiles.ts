@@ -234,13 +234,26 @@ export function profileExists(providerId: ProviderId, name: string): boolean {
   return fs.existsSync(configDir(providerId, name));
 }
 
-/** Profile names for one provider (dirs with a `config/` subdir), sorted. */
+/**
+ * Profile names for one provider (dirs with a `config/` subdir), sorted. A
+ * link to a directory counts, as {@link profileExists} accepts it: the
+ * removal guards walk this list.
+ */
 export function listProfiles(providerId: ProviderId): string[] {
   const dir = path.join(ROOT, providerId);
   if (!fs.existsSync(dir)) return [];
+  const isDir = (e: fs.Dirent) => {
+    if (e.isDirectory()) return true;
+    if (!e.isSymbolicLink()) return false;
+    try {
+      return fs.statSync(path.join(dir, e.name)).isDirectory();
+    } catch {
+      return false;
+    }
+  };
   return fs
     .readdirSync(dir, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && fs.existsSync(path.join(dir, e.name, "config")))
+    .filter((e) => isDir(e) && fs.existsSync(path.join(dir, e.name, "config")))
     .map((e) => e.name)
     .sort();
 }

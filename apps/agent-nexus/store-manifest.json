@@ -1612,6 +1612,76 @@
       ]
     },
     {
+      "name": "browser-tool-setting",
+      "path": ".agent-switch/browser-tool.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/agent-seat-session.ts"
+      ],
+      "readers": [
+        "src/agent-seat-session.ts"
+      ],
+      "privacy": "public",
+      "owner": "user",
+      "delete_path": "src/commands/browser-tool-entry.ts (browser tool-entry --public-leg off); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "the setting browser.publicLeg: one browser tool id from a fixed table, or false; no free text from a person or a session"
+      },
+      "markers": [
+        "browser-tool.json"
+      ]
+    },
+    {
+      "name": "host-browser-entry",
+      "path": ".agent-switch/host/browser/<sid>/mcp.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/agent-seat-session.ts"
+      ],
+      "readers": [
+        "src/agent-seat-session.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "src/host/tmux-host.ts end (host end); the next host start sweeps folders of sessions the registry no longer knows (src/agent-seat-session.ts sweepSessionBrowsers); uninstall --force removes the whole root",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a browser tool start entry built from a fixed table (command, pinned package, flags, the session folder); no account data and no free text"
+      },
+      "markers": [
+        "mcp.json"
+      ],
+      "note": "Handed to a hosted Claude session as --mcp-config; never a global host file."
+    },
+    {
+      "name": "host-browser-profile",
+      "path": ".agent-switch/host/browser/<sid>/browser/",
+      "root": "home",
+      "format": "Chromium profile",
+      "writer": [
+        "src/agent-seat-session.ts"
+      ],
+      "readers": [],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "src/host/tmux-host.ts end (host end); the next host start sweeps folders of sessions the registry no longer knows (src/agent-seat-session.ts sweepSessionBrowsers); uninstall --force removes the whole root",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "the public leg temporary browser folder: created empty per session, filled by the host browser tool, its contents never read by Nexus; no sign-in is ever placed there"
+      },
+      "session_text": true,
+      "markers": [
+        "browser"
+      ],
+      "note": "Pages the agent reads on the public leg can leave session text in the browser caches until the session ends."
+    },
+    {
       "name": "bridge-pending",
       "path": ".agent-switch/bridge/pending/<sha>.json",
       "root": "home",
@@ -2019,6 +2089,81 @@
         "browser"
       ],
       "note": "Web chat caches can hold session text."
+    },
+    {
+      "name": "agent-seat",
+      "path": ".agent-switch/<provider>/<name>/agent-seat.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/agent-seat.ts"
+      ],
+      "readers": [
+        "src/agent-seat.ts",
+        "src/doctor.ts",
+        "src/commands/browser-agent-seat.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "src/commands/browser-agent-seat.ts (browser agent-seat remove); src/commands/profiles.ts remove (with the account); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "which folder and origins the agent seat uses; fields are normalized one by one, origins validated; no free text from a person or a session and no cookie, token or storage field"
+      },
+      "markers": [
+        "agent-seat.json"
+      ]
+    },
+    {
+      "name": "agent-browser-profile",
+      "path": ".agent-switch/<provider>/<name>/agent-browser/",
+      "root": "home",
+      "format": "Chromium profile",
+      "writer": [
+        "src/commands/browser-agent-seat.ts"
+      ],
+      "readers": [
+        "src/agent-seat.ts"
+      ],
+      "privacy": "secret",
+      "owner": "user",
+      "delete_path": "src/commands/browser-agent-seat.ts (browser agent-seat remove); src/commands/profiles.ts remove (with the account); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a credential by design (cookies the browser writes when a person signs in there for the agent): the guard would refuse its purpose; owner-only permissions; created by agent-seat new or open (src/commands/browser-agent-seat.ts), its contents never read"
+      },
+      "session_text": true,
+      "markers": [
+        "agent-browser"
+      ],
+      "note": "Pages the agent reads can leave session text in the browser's caches."
+    },
+    {
+      "name": "agent-browser-lock",
+      "path": ".agent-switch/<provider>/<name>/agent-browser.lock",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/agent-seat-lock.ts"
+      ],
+      "readers": [
+        "src/agent-seat-lock.ts",
+        "src/commands/browser-agent-seat.ts",
+        "src/commands/profiles.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "src/agent-seat-lock.ts releaseAgentSeatLock (its holder, at session end); a dead holder's or unreadable lock is cleared only by a person: browser agent-seat unlock or browser agent-seat remove (src/commands/browser-agent-seat.ts, clearStaleAgentSeatLock); temp files (agent-browser.lock.*.tmp) and tombstones (agent-browser.lock.*.tomb) a process left when it died are cleared by browser agent-seat remove (agentSeatLockLeftovers); src/commands/profiles.ts remove (with the account); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "one driver per agent seat: pid, session id and start time only, written field by field; no free text from a person or a session"
+      },
+      "markers": [
+        "agent-browser.lock"
+      ]
     },
     {
       "name": "usage-history",
@@ -3534,7 +3679,7 @@
       "markers": [
         "approvals.jsonl"
       ],
-      "note": "Harness 4.1: one line per approval request and one per answer, recording only. A line holds no command text, summary or quote: only the classification (tool name when a plain identifier, class, verbs, target class and source, loss counts and state, undoable, doubts, reach, shadow verdict, taint) and the first 16 hex digits of the command's SHA-256 for correlation. Each line passes the store guard without quarantine: while the guard fails the line is skipped, never held. Rotation and append run under the file lock approvals.jsonl.lock."
+      "note": "Harness 4.1: one line per approval request and one per answer, recording only. A line holds no command text, summary or quote: only the classification (tool name when a plain identifier, class, verbs, target class and source, loss counts and state, undoable, doubts, reach, shadow verdict, taint, and for a browser tool call the browser gate's leg, landing origin, target class, listed flag, origin count, class and verdict) and the first 16 hex digits of the command's SHA-256 for correlation. Browser roadmap 4.4: one line of kind uncertain per browser write whose response never came (origin, verb, class only). No page text, cookie or form value. Each line passes the store guard without quarantine: while the guard fails the line is skipped, never held. Rotation and append run under the file lock approvals.jsonl.lock."
     },
     {
       "name": "mcp-audit",
