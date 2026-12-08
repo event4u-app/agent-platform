@@ -9,7 +9,8 @@ import { ChevronDown, FileCode, Image, Paperclip, Send, Square, X } from "lucide
 import { cn } from "../lib/utils.js";
 import { Button } from "../ui/Button.js";
 import { Act } from "./kit.js";
-import type { Attachment } from "./adapter/useBridge.js";
+import type { Attachment, Draft } from "./adapter/useBridge.js";
+import { t } from "../i18n/index.js";
 import { useFileDrop, type Dropped } from "./file-drop.js";
 import { dataUrl, readImagePath } from "./image-editor/image-source.js";
 import { slashAction } from "./clear-context.js";
@@ -19,6 +20,8 @@ import { Mic, voiceReason } from "../voice/mic.js";
 import { useVoice } from "../voice/use-voice.js";
 import { display } from "../voice/merge.js";
 import type { AutoSendSettings, VoiceInput } from "../voice/autosend.js";
+
+export type { Draft } from "./adapter/useBridge.js";
 
 export type Mode = "default" | "acceptEdits" | "plan" | "auto";
 export const MODE_LABEL: Record<Mode, string> = { default: "Ask before edits", acceptEdits: "Edit without asking", plan: "Plan only", auto: "Auto mode" };
@@ -98,9 +101,15 @@ export function Composer({
   attachRef,
   onOpenImage,
   onSlash,
+  drafts,
+  onDraftsTaken,
   voiceSettings,
   sessionKey,
 }: {
+  /** Clips put in from outside the window (`clip paste --into`, clips C7) not yet taken, oldest first: each is appended to what is typed, never sent from here. */
+  drafts?: readonly Draft[];
+  /** Every draft up to `seq` is now in the text: the queue lets go of them, so a composer mounted later does not put them in again. */
+  onDraftsTaken?: (seq: number) => void;
   /** The chat this composer writes to; a spoken final started in another chat is never inserted here. */
   sessionKey?: string | null;
   /** What happens after a spoken final (insert, or auto-send with a countdown); default: insert. */
@@ -212,6 +221,7 @@ export function Composer({
   });
   const pick = (s: string) => {
     if (!tok) return;
+    fromDraft.current = false;
     if (tok.kind === "@") {
       setChips((c) => [...c, { id: `@${s}`, label: `@${s}`, kind: "file", size: null, attachment: { path: s } }]);
       setText(text.slice(0, tok.start) + text.slice(caret));
@@ -221,6 +231,37 @@ export function Composer({
   };
   const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => setRefused(null), [text]);
+  // Drafts from outside go after what the person typed, never over it, in order, and are never sent from here.
+  // The queue holds only drafts no composer took yet, so every one in it goes in, also on mount;
+  // `took` keeps this composer from putting one in twice before the queue lets go of it.
+  const took = useRef(0);
+  /** The text came from a draft and the person has not typed since: never run as a local slash action. */
+  const fromDraft = useRef(false);
+  useEffect(() => {
+    const fresh = (drafts ?? []).filter((d) => d.seq > took.current);
+    if (!fresh.length) return;
+    took.current = fresh[fresh.length - 1]!.seq;
+    onDraftsTaken?.(took.current);
+    const text = fresh.flatMap((d) => (d.text ? [d.text] : [])).join("\n");
+    if (text) {
+      fromDraft.current = true;
+      setText((prev) => (prev ? `${prev.endsWith("\n") ? prev : `${prev}\n`}${text}` : text));
+    }
+    for (const a of fresh.flatMap((d) => d.attachments)) {
+      // Read here into an inline image: the agent gets the picture, never a path into the clips folder.
+      void readImagePath(a.path).then(
+        (url) => {
+          const m = /^data:([^;,]+);base64,(.*)$/.exec(url);
+          if (!m) return setRefused(t("clips.draft.imageFailed", { name: a.name }));
+          const chip: Chip = { id: `clip:${a.path}`, label: a.name, kind: "image", size: Math.round((m[2].length * 3) / 4), attachment: { image: { mediaType: m[1], data: m[2] } }, preview: url };
+          setChips((c) => (c.some((x) => x.id === chip.id) ? c : [...c, chip]));
+        },
+        () => setRefused(t("clips.draft.imageFailed", { name: a.name })),
+      );
+    }
+    // onDraftsTaken is a fresh function each render; the drafts decide when this runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drafts]);
   // The ear's lines arrive between renders: they read and write the draft through refs.
   const draftRef = useRef({ text, caret });
   draftRef.current = { text, caret };
@@ -228,6 +269,7 @@ export function Composer({
     draft: () => draftRef.current,
     setDraft: (next, at) => {
       draftRef.current = { text: next, caret: at };
+      fromDraft.current = false;
       setText(next);
       setCaret(at);
       requestAnimationFrame(() => area.current?.setSelectionRange(at, at));
@@ -241,14 +283,16 @@ export function Composer({
   const submit = (body = text, auto?: VoiceInput) => {
     const t = body.trim();
     if ((!t && !chips.length) || disabled) return;
-    const slash = onSlash && !chips.length ? slashAction(t) : null;
+    const slash = onSlash && !chips.length && !fromDraft.current ? slashAction(t) : null;
     if (slash) {
       const why = onSlash!(slash);
       if (why) return setRefused(why);
       return setText("");
     }
     const input = auto ?? voice.takeInput();
-    const args = [t, chips.map((c) => c.attachment), chips.filter((c) => c.kind === "image").map((c) => c.preview ?? null)] as const;
+    // Blank lines around the message and trailing spaces go; the first line's indent stays (a pasted code block).
+    const args = [body.replace(/\s+$/, "").replace(/^(?:[ \t]*\r?\n)+/, ""), chips.map((c) => c.attachment), chips.filter((c) => c.kind === "image").map((c) => c.preview ?? null)] as const;
+    fromDraft.current = false;
     if (input) onSend(...args, input);
     else onSend(...args);
     setText("");
@@ -259,6 +303,7 @@ export function Composer({
     if (e.key === "Escape" && !suggest.length && voice.key("Escape")) return e.preventDefault();
     if (ghost && (e.key === "Tab" || e.key === "ArrowRight")) {
       e.preventDefault();
+      fromDraft.current = false;
       setText(ghost);
       setCaret(ghost.length);
       return;
@@ -269,7 +314,7 @@ export function Composer({
       return setSel((i) => (Math.min(i, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
     }
     // A typed `/clear` or `/compact` is already the whole command: Enter runs it rather than completing it.
-    const whole = !!onSlash && e.key === "Enter" && !e.shiftKey && !!slashAction(text);
+    const whole = !!onSlash && !fromDraft.current && e.key === "Enter" && !e.shiftKey && !!slashAction(text);
     if (suggest.length && !whole && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) {
       e.preventDefault();
       return pick(suggest[Math.min(sel, suggest.length - 1)]);
@@ -281,6 +326,7 @@ export function Composer({
     if (e.key === "Enter" && e.altKey && running && onSteer && text.trim()) {
       e.preventDefault();
       onSteer(text.trim());
+      fromDraft.current = false;
       setText("");
     } else if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -360,7 +406,7 @@ export function Composer({
           value={text}
           disabled={disabled}
           rows={2}
-          onChange={(e) => (setText(e.target.value), setCaret(e.target.selectionStart))}
+          onChange={(e) => ((fromDraft.current = false), setText(e.target.value), setCaret(e.target.selectionStart))}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={onKey}
           onPaste={onPaste}

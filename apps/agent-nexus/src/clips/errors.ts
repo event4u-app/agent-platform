@@ -1,4 +1,4 @@
-export type ClipsErrorReason = "bad-blob" | "bad-input" | "bad-setting" | "bad-name" | "exists" | "not-found" | "closed" | "off" | "incomplete" | "secret";
+export type ClipsErrorReason = "bad-blob" | "bad-input" | "bad-setting" | "bad-name" | "exists" | "not-found" | "closed" | "off" | "incomplete" | "secret" | "too-large";
 
 export class ClipsError extends Error {
   constructor(

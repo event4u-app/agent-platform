@@ -105,6 +105,8 @@ export type BridgeOutput =
   | { bridge: "error"; message: string }
   /** The agent's guess at the next prompt after a turn (`--prompt-suggestions`): shown greyed in the input, never stored. */
   | { bridge: "suggestion"; text: string }
+  /** Text and clip images for the composer, from `clip paste --into` through the inbox (clips C7): appended to what is typed, never sent. */
+  | { bridge: "draft"; text: string; attachments: { path: string; name: string }[] }
   | { event: AsEvent };
 
 export interface ClaudeBridgeOptions {

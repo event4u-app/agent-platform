@@ -47,6 +47,56 @@ Anything else answers `not_implemented`. No remote path can change a permission
 mode, a model, a setting, an agent or an account, turn on "always allow", or
 start or end a session.
 
+### A clip to another machine
+
+`agent-nexus clip send <clip> <host>` puts a clip into the clips of another
+machine of yours, over your own SSH. It is off on both sides until
+`agent-nexus remote clips on` is run on each, and clips must be on where it
+arrives (`agent-nexus clip on`).
+
+```sh
+agent-nexus remote clips on             # here and on devbox
+agent-nexus clip send 42 devbox         # clip 42 to devbox's Inbox
+ssh devbox agent-nexus clip list --collection Inbox
+```
+
+The sender runs `ssh -o BatchMode=yes -- <host> agent-nexus clip receive --json`
+and writes the clip to its stdin, never on the command line, so `agent-nexus`
+must be on the PATH a command run over SSH gets there. BatchMode means it never
+asks for a password: use a key or an agent. Before it leaves, the clip passes
+the credential check again; on arrival it passes the other machine's own check,
+and a refusal keeps nothing there. A received clip lands in the collection
+**Inbox** (made when missing), from the source `remote:ssh`, and like every
+clip in a collection it is kept until you remove it: `clip rm`, removing it from
+Inbox, `clip collection delete Inbox` or `clip purge --yes`. Receiving never
+pastes, sends or runs anything. History is not copied between machines; only the
+one clip you send moves. `agent-nexus remote clips off` stops both directions,
+also for a clip already on its way: the receiving side checks the switch again
+right before it keeps the clip.
+
+### Paired machines and shared collections
+
+Your clip history stays on each machine. What you can do with a machine you
+paired is look at it live and keep your **collections** the same on both:
+
+```sh
+agent-nexus clip devices add devbox      # a local list; it grants nothing by itself
+agent-nexus clip devices show devbox     # devbox's newest clips, asked now, kept nowhere here
+agent-nexus clip devices sync devbox     # collections merged both ways
+agent-nexus clip devices rm devbox       # unpair
+```
+
+Both machines need `agent-nexus remote clips on` and `agent-nexus clip on`.
+`show` lists metadata and a short preview of text; nothing of it is written
+here. `sync` exchanges the changes made to collections (created, renamed,
+deleted, a clip added or removed) and merges them so both machines end with the
+same collections, whichever side changed what. Only the clips a collection
+names travel, each through the credential check on both sides; a clip outside
+every collection never leaves its machine. The same window has this under
+**Settings › Clips › Other machines**. `clip purge` empties the change log with
+the rest; a later sync brings the paired machine's collections back, so unpair
+first if you do not want that.
+
 ### One decision per approval
 
 An approval in a chat the app runs can be answered in the chat card, from the

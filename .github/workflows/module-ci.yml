@@ -69,6 +69,11 @@ jobs:
         run: pnpm install --frozen-lockfile
         working-directory: .
       - run: pnpm run build
+      # tests/clips-send-sshd.test.ts starts its own sshd as the runner's user on a
+      # loopback port; only the binary is needed, the system service is not used.
+      - name: Install sshd for the clip send test
+        if: inputs.module == 'agent-nexus' && runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y openssh-server
       # Contract tests (AGENT_SWITCH_CONTRACT_TESTS) stay opt-in / local — they need
       # a real Claude Code login and live network, so CI runs the unit suite only:
       # on a pull request the selected files, otherwise all (scripts/select-tests.mjs).

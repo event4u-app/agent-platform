@@ -174,7 +174,7 @@ test("a secret is refused and nothing reaches the disk", gate, () => {
   assert.equal(app.json().reason, "ignored-app");
 });
 
-test("paste into a non-hosted session is refused; a file clip is not text", gate, () => {
+test("paste into a non-hosted session is refused; a file clip too, by its route before its kind", gate, () => {
   const f = fixture();
   f.run(["on"]);
   const id = f.run(["add", "paste me", "--json"]).json().clip.id;
@@ -187,7 +187,8 @@ test("paste into a non-hosted session is refused; a file clip is not text", gate
   const src = path.join(f.base, "a.txt");
   fs.writeFileSync(src, "x");
   const fid = f.run(["add", "--file", src, "--json"]).json().clip.id;
-  assert.equal(f.run(["paste", String(fid), "--into", "claude/work/00000000-0000-4000-8000-000000000000", "--json"]).json().reason, "not-text");
+  // `not-text` is only for a hosted terminal: the route is decided first (clips contract § paste).
+  assert.equal(f.run(["paste", String(fid), "--into", "claude/work/00000000-0000-4000-8000-000000000000", "--json"]).json().reason, "not-hosted");
   assert.equal(f.run(["paste", String(id), "--json"]).status, 2);
 });
 

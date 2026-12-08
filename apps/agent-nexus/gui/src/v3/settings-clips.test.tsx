@@ -18,7 +18,7 @@ afterEach(() => {
 
 describe("Settings › Clips", () => {
   it("renders from the CLI's answer: switch off, retention, ignore list, limits in MB, the honest limit", async () => {
-    render(<ClipsSettings read={async () => BASE} write={vi.fn()} />);
+    render(<ClipsSettings devices={false} read={async () => BASE} write={vi.fn()} />);
     const sw = await screen.findByRole("switch", { name: "Keep a clip history" });
     expect(sw.getAttribute("aria-checked")).toBe("false");
     expect((screen.getByLabelText("Keep clips for (days)") as HTMLInputElement).value).toBe("30");
@@ -30,7 +30,7 @@ describe("Settings › Clips", () => {
 
   it("toggling the switch sets on=true and shows the new state", async () => {
     const write = vi.fn(async () => ok({ ...BASE, on: true }));
-    render(<ClipsSettings read={async () => BASE} write={write} />);
+    render(<ClipsSettings devices={false} read={async () => BASE} write={write} />);
     fireEvent.click(await screen.findByRole("switch", { name: "Keep a clip history" }));
     expect(write).toHaveBeenCalledWith("on", "true");
     await waitFor(() => expect(screen.getByRole("switch", { name: "Keep a clip history" }).getAttribute("aria-checked")).toBe("true"));
@@ -38,7 +38,7 @@ describe("Settings › Clips", () => {
 
   it("commits retention on blur and shows the CLI's error for a bad value", async () => {
     const write = vi.fn(async (): Promise<ClipSettingsResult> => ({ ok: false, error: "retentionDays must be a positive whole number" }));
-    render(<ClipsSettings read={async () => BASE} write={write} />);
+    render(<ClipsSettings devices={false} read={async () => BASE} write={write} />);
     const input = await screen.findByLabelText("Keep clips for (days)");
     fireEvent.change(input, { target: { value: "0" } });
     fireEvent.blur(input);
@@ -49,7 +49,7 @@ describe("Settings › Clips", () => {
 
   it("adds and removes an ignored app through ignoreApps", async () => {
     const write = vi.fn(async (_k: string, v: string) => ok({ ...BASE, ignoreApps: v ? v.split(",") : [] }));
-    render(<ClipsSettings read={async () => BASE} write={write} />);
+    render(<ClipsSettings devices={false} read={async () => BASE} write={write} />);
     fireEvent.change(await screen.findByLabelText("Bundle id of an app to ignore"), { target: { value: "com.example.vault" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(write).toHaveBeenLastCalledWith("ignoreApps", "com.agilebits.onepassword,com.example.vault");
@@ -59,7 +59,7 @@ describe("Settings › Clips", () => {
 
   it("limits are sent in bytes", async () => {
     const write = vi.fn(async () => ok({ ...BASE, limits: { textBytes: MB / 2, fileBytes: 20 * MB } }));
-    render(<ClipsSettings read={async () => BASE} write={write} />);
+    render(<ClipsSettings devices={false} read={async () => BASE} write={write} />);
     const input = await screen.findByLabelText("Largest text clip (MB)");
     fireEvent.change(input, { target: { value: "0.5" } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -70,7 +70,7 @@ describe("Settings › Clips", () => {
     const two: ClipSettings = { ...BASE, ignoreApps: ["a.one", "b.two"] };
     const pending: Array<(r: ClipSettingsResult) => void> = [];
     const write = vi.fn((_k: string, _v: string) => new Promise<ClipSettingsResult>((res) => pending.push(res)));
-    render(<ClipsSettings read={async () => two} write={write} />);
+    render(<ClipsSettings devices={false} read={async () => two} write={write} />);
     fireEvent.click(await screen.findByRole("button", { name: "Remove a.one" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove b.two" }));
     await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
@@ -86,7 +86,7 @@ describe("Settings › Clips", () => {
     const two: ClipSettings = { ...BASE, ignoreApps: ["a.one", "b.two"] };
     const pending: Array<(r: ClipSettingsResult) => void> = [];
     const write = vi.fn((_k: string, _v: string) => new Promise<ClipSettingsResult>((res) => pending.push(res)));
-    render(<ClipsSettings read={async () => two} write={write} />);
+    render(<ClipsSettings devices={false} read={async () => two} write={write} />);
     fireEvent.click(await screen.findByRole("button", { name: "Remove a.one" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove b.two" }));
     await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
@@ -102,7 +102,7 @@ describe("Settings › Clips", () => {
     setLangForTests("de");
     const raw = "retentionDays must be a whole number of days from 1 to 3650";
     const write = vi.fn(async (): Promise<ClipSettingsResult> => ({ ok: false, error: raw }));
-    render(<ClipsSettings read={async () => BASE} write={write} />);
+    render(<ClipsSettings devices={false} read={async () => BASE} write={write} />);
     const input = await screen.findByLabelText(de["clips.retention"]);
     fireEvent.change(input, { target: { value: "0" } });
     fireEvent.blur(input);
@@ -122,7 +122,7 @@ describe("Settings › Clips", () => {
     for (const [raw, mapped] of cases) {
       cleanup();
       const write = vi.fn(async (): Promise<ClipSettingsResult> => ({ ok: false, error: raw }));
-      render(<ClipsSettings read={async () => BASE} write={write} />);
+      render(<ClipsSettings devices={false} read={async () => BASE} write={write} />);
       fireEvent.click(await screen.findByRole("switch", { name: "Keep a clip history" }));
       const text = (await screen.findByRole("alert")).textContent!;
       expect(text).toContain(raw);
@@ -132,22 +132,22 @@ describe("Settings › Clips", () => {
   });
 
   it("a failed read says so", async () => {
-    render(<ClipsSettings read={async () => { throw new Error("boom"); }} write={vi.fn()} />);
+    render(<ClipsSettings devices={false} read={async () => { throw new Error("boom"); }} write={vi.fn()} />);
     expect((await screen.findByRole("alert")).textContent).toContain("boom");
   });
 
   it("a new reader starts over: settings read before are not left editable under a CLI that lacks them", async () => {
-    const { rerender } = render(<ClipsSettings read={async () => BASE} write={vi.fn()} />);
+    const { rerender } = render(<ClipsSettings devices={false} read={async () => BASE} write={vi.fn()} />);
     await screen.findByRole("switch", { name: "Keep a clip history" });
-    rerender(<ClipsSettings read={async () => { throw new CliLacksCommand("clip settings"); }} write={vi.fn()} />);
+    rerender(<ClipsSettings devices={false} read={async () => { throw new CliLacksCommand("clip settings"); }} write={vi.fn()} />);
     await waitFor(() => expect(screen.getByText(en["clips.lacking"])).toBeTruthy());
     expect(screen.queryByRole("switch")).toBeNull();
   });
 
   it("a new reader starts over: an earlier CLI's missing command does not hide this reader's error", async () => {
-    const { rerender } = render(<ClipsSettings read={async () => { throw new CliLacksCommand("clip settings"); }} write={vi.fn()} />);
+    const { rerender } = render(<ClipsSettings devices={false} read={async () => { throw new CliLacksCommand("clip settings"); }} write={vi.fn()} />);
     await waitFor(() => expect(screen.getByText(en["clips.lacking"])).toBeTruthy());
-    rerender(<ClipsSettings read={async () => { throw new Error("boom"); }} write={vi.fn()} />);
+    rerender(<ClipsSettings devices={false} read={async () => { throw new Error("boom"); }} write={vi.fn()} />);
     expect((await screen.findByRole("alert")).textContent).toContain("boom");
     expect(screen.queryByText(en["clips.lacking"])).toBeNull();
   });
