@@ -2,6 +2,10 @@
 complexity: structural
 status: open
 tree_pin: 8b75cc0b1
+relates:
+  - slug: road-to-a-browser-the-agent-enters-by-its-own-door
+    relation: informs
+    note: "Its Phase 4 wires Nexus to Phase 9 and Phase 1 here; D19-D20 and the browser gate came from it."
 ---
 
 # Roadmap: one harness under every product
