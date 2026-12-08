@@ -67,7 +67,7 @@ export type Starter = { kind: "person" } | { kind: "session"; key: string | null
 
 const SESSION_KEY = /^[a-z][a-z0-9-]*\/[^/\s]{1,64}\/[A-Za-z0-9][A-Za-z0-9-]{3,63}$/;
 /** Set by the agent programs in every process they run (Claude Code, Codex). */
-const INSIDE_AGENT = ["CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX"];
+export const INSIDE_AGENT: readonly string[] = ["CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX"];
 
 /** What the host itself knows about this process, which no environment variable can change. */
 export interface HostFacts {
@@ -89,7 +89,8 @@ export interface ProcRow {
 
 const AGENT_PACKAGE = /\/@anthropic-ai\/claude-code\/|\/@openai\/codex\//;
 
-function isAgentProgram(args: string): boolean {
+/** A `claude` or `codex` program, or either one's npm package. Pure. */
+export function isAgentProgram(args: string): boolean {
   const bin = path.basename(args.trim().split(/\s+/)[0] ?? "");
   return bin === "claude" || bin === "codex" || AGENT_PACKAGE.test(args);
 }
@@ -107,9 +108,11 @@ function nexusSocket(args: string): string | null {
  * Host facts from a process table: walk `self`'s parents; the parent whose own
  * parent is an Agent Nexus tmux server is the pane, and `paneKey` names its
  * session from that server and the registry (never from the server's command
- * line, which carries its first window's variables). Pure apart from `paneKey`.
+ * line, which carries its first window's variables). `isAgent` decides which
+ * parents count as an agent (default: {@link isAgentProgram}). Pure apart from
+ * `paneKey`.
  */
-export function processFacts(table: Map<number, ProcRow>, self: number, paneKey: (socket: string, panePid: number) => string | null): HostFacts {
+export function processFacts(table: Map<number, ProcRow>, self: number, paneKey: (socket: string, panePid: number) => string | null, isAgent: (args: string) => boolean = isAgentProgram): HostFacts {
   let hostedKey: string | null = null;
   let inPane = false;
   let underAgent = false;
@@ -119,7 +122,7 @@ export function processFacts(table: Map<number, ProcRow>, self: number, paneKey:
     seen.add(pid);
     const row = table.get(pid);
     if (!row) break;
-    if (isAgentProgram(row.args)) underAgent = true;
+    if (isAgent(row.args)) underAgent = true;
     const parent = table.get(row.ppid);
     const socket = parent ? nexusSocket(parent.args) : null;
     if (socket && !inPane) {
@@ -167,13 +170,19 @@ export function hostFactsHere(): HostFacts {
 
 /** This process's host facts, or null where the process table cannot be read (Windows, no `ps`): a caller that must fail closed tells the two apart. */
 export function readHostFacts(platform: NodeJS.Platform = process.platform): HostFacts | null {
+  const table = readProcessTable(platform);
+  return table === null ? null : processFacts(table, process.pid, paneKeyOnServer);
+}
+
+/** The process table, or null where it cannot be read (Windows, no `ps`). */
+export function readProcessTable(platform: NodeJS.Platform = process.platform): Map<number, ProcRow> | null {
   if (platform === "win32") return null;
   // Absolute paths first: a caller's PATH must not hide the process table.
   for (const ps of ["/bin/ps", "/usr/bin/ps", "ps"]) {
     try {
       const r = spawnSync(ps, ["-ax", "-o", "pid=,ppid=,args="], { encoding: "utf8", maxBuffer: 64 << 20 });
       if (r.error || r.status !== 0 || typeof r.stdout !== "string") continue;
-      return processFacts(parsePs(r.stdout), process.pid, paneKeyOnServer);
+      return parsePs(r.stdout);
     } catch {
       // the next one
     }

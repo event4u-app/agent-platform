@@ -11,32 +11,104 @@ pub struct Store {
 }
 
 /// What a path pointed at when it was looked at: on unix the device and inode;
-/// on Windows the creation time, the only identity stable std reads there
-/// (volume serial and file index need an unstable feature).
+/// on Windows the volume serial number and file index. Not the creation time:
+/// NTFS tunneling hands a file created under a just-deleted name the old
+/// file's creation time, so a swapped lock file would read as the same one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ident(u64, u64);
 
+#[cfg(unix)]
 fn ident(m: &fs::Metadata) -> Ident {
+    use std::os::unix::fs::MetadataExt;
+    Ident(m.dev(), m.ino())
+}
+
+/// std reads the volume serial and file index only behind an unstable
+/// feature, so they come straight from `GetFileInformationByHandle`.
+#[cfg(windows)]
+mod win {
+    use super::Ident;
+    use std::ffi::c_void;
+    use std::fs::{File, OpenOptions};
+    use std::io;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use std::path::Path;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct ByHandleFileInformation {
+        attributes: u32,
+        creation: [u32; 2],
+        last_access: [u32; 2],
+        last_write: [u32; 2],
+        volume_serial: u32,
+        size_high: u32,
+        size_low: u32,
+        links: u32,
+        index_high: u32,
+        index_low: u32,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetFileInformationByHandle(file: *mut c_void, info: *mut ByHandleFileInformation) -> i32;
+    }
+
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+
+    pub fn of_open(f: &File) -> io::Result<Ident> {
+        let mut info = ByHandleFileInformation::default();
+        // SAFETY: the handle is valid for as long as `f` lives, and `info` is a
+        // properly laid out, writable BY_HANDLE_FILE_INFORMATION.
+        if unsafe { GetFileInformationByHandle(f.as_raw_handle() as *mut c_void, &mut info) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Ident(info.volume_serial as u64, ((info.index_high as u64) << 32) | info.index_low as u64))
+    }
+
+    /// Opens the path itself without reading or writing it: a dir too (backup
+    /// semantics), and a link as the link, never its target.
+    pub fn of_path(p: &Path) -> io::Result<Ident> {
+        let f = OpenOptions::new()
+            .access_mode(0)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(p)?;
+        of_open(&f)
+    }
+}
+
+/// The identity of what sits at `p`, never following a link.
+fn ident_of_path(p: &Path) -> io::Result<Ident> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
-        Ident(m.dev(), m.ino())
+        fs::symlink_metadata(p).map(|m| ident(&m))
     }
     #[cfg(windows)]
     {
-        use std::os::windows::fs::MetadataExt;
-        Ident(m.creation_time(), 0)
+        win::of_path(p)
     }
     #[cfg(not(any(unix, windows)))]
     {
-        let _ = m;
-        Ident(0, 0)
+        fs::symlink_metadata(p).map(|_| Ident(0, 0))
     }
 }
 
 /// The identity of a file this process holds open.
 pub fn ident_of_open(f: &File) -> io::Result<Ident> {
-    f.metadata().map(|m| ident(&m))
+    #[cfg(unix)]
+    {
+        f.metadata().map(|m| ident(&m))
+    }
+    #[cfg(windows)]
+    {
+        win::of_open(f)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        f.metadata().map(|_| Ident(0, 0))
+    }
 }
 
 impl Store {
@@ -146,12 +218,12 @@ impl Store {
         if !m.is_dir() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} is not a directory", self.dir.display())));
         }
-        Ok(ident(&m))
+        ident_of_path(&self.dir)
     }
 
     /// The identity of what sits at `name`, never following a link.
     pub fn ident(&self, name: &str) -> io::Result<Ident> {
-        fs::symlink_metadata(self.path(name)?).map(|m| ident(&m))
+        ident_of_path(&self.path(name)?)
     }
 
     /// Whether anything at all sits at `name`; never opens or follows it, so a
@@ -211,8 +283,8 @@ pub mod plant {
         }
     }
 
-    pub fn moved(from: &Path, to: &Path) {
-        fs::rename(from, to).unwrap();
+    pub fn moved(from: &Path, to: &Path) -> io::Result<()> {
+        fs::rename(from, to)
     }
 
     #[cfg(unix)]

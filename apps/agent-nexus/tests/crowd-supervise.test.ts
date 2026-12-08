@@ -4,7 +4,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -399,13 +399,28 @@ test("F1-17: the start path end to end, with a fixture runner given to answerRun
   const r = asked(file);
   const runner = node(script(d, "quick.cjs", QUICK));
   let supervised: Promise<unknown> | undefined;
-  await answerRun(r.id, { start: true, "from-window": true }, {
-    file,
-    runnerCheck: () => null,
-    launch: (run: CrowdRun) => {
-      supervised = superviseRun(run.id, runner, { file, graceMs: GRACE, pollMs: 25 });
+  // The window's proof, as the app's Rust side writes it after its native dialog (crowd-confirm.ts).
+  const token = randomBytes(32).toString("hex");
+  const confirmDir = path.join(d, "crowd-confirm");
+  fs.mkdirSync(confirmDir, { mode: 0o700 });
+  const now = Date.now();
+  fs.writeFileSync(
+    path.join(confirmDir, `${r.id}.json`),
+    JSON.stringify({ schema: 1, run: r.id, sha256: createHash("sha256").update(token).digest("hex"), created: now, expires: now + 60_000, origin: r.origin, path: r.path, visitors: r.load.planned.visitors, seconds: r.load.planned.seconds, visitSha: r.visit.sha, hosts: r.hosts }),
+  );
+  await answerRun(
+    r.id,
+    { start: true, "from-window": true },
+    {
+      file,
+      confirmDir,
+      runnerCheck: () => null,
+      launch: (run: CrowdRun) => {
+        supervised = superviseRun(run.id, runner, { file, graceMs: GRACE, pollMs: 25 });
+      },
     },
-  });
+    token,
+  );
   assert.ok(supervised, "the supervisor was launched");
   await supervised;
   const back = findRun(r.id, file)!;

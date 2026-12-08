@@ -24,6 +24,12 @@ regex = "1"
 # Loopback HTTP to the agent-config local server only (plain http, no TLS
 # needed). Blocking client — every call runs on the blocking pool (ac.rs).
 ureq = { version = "2", default-features = false }
+# The native crowd-run confirmation (crowd_confirm.rs), used from Rust only.
+# Exact pins: 2.7.3 is the last dialog release on tauri 2.11 (2.8 needs 2.12).
+# Apache-2.0 OR MIT. sha2 and getrandom are already in the tree at these versions.
+tauri-plugin-dialog = "=2.7.3"
+sha2 = "=0.10.9"
+getrandom = "=0.2.17"
 
 [profile.release]
 strip = true

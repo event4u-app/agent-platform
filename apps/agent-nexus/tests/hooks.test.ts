@@ -210,6 +210,18 @@ test("rotation keeps a session's last Notification/StopFailure until something n
   assert.equal([...readEvents(f)].reverse().find((e) => e.sessionId === "waits"), undefined, "a newer event releases the kept line");
 });
 
+test("rotation keeps a recorded takeover (continued_from SessionStart), every parent of it, whatever came after", () => {
+  const f = eventFile(tmp(), "claude", "home");
+  const rotateBytes = 1_500;
+  const old = "2026-01-01T10:00:00.000Z";
+  appendEvent(f, { event: "SessionStart", sessionId: "tk-1", lineage: { parent: "claude/work/src-1", kind: "continued_from", source: "host" }, at: old }, { rotateBytes });
+  appendEvent(f, { event: "SessionStart", sessionId: "tk-1", lineage: { parent: "claude/other/src-1", kind: "continued_from", source: "host" }, at: old }, { rotateBytes });
+  appendEvent(f, { event: "Stop", sessionId: "tk-1", at: old }, { rotateBytes });
+  for (let round = 0; round < 3; round++) for (let i = 0; i < 300; i++) appendEvent(f, { event: "Stop", sessionId: `noise${i % 7}`, at: old }, { rotateBytes });
+  const kept = readEvents(f).filter((e) => e.event === "SessionStart" && e.lineage?.kind === "continued_from");
+  assert.deepEqual(kept.map((e) => e.lineage?.parent), ["claude/work/src-1", "claude/other/src-1"]);
+});
+
 test("concurrent writers across rotations leave every line readable and no lock behind", async () => {
   const f = eventFile(tmp(), "claude", "work");
   await concurrentWriters(f, 10, 100, 3_000);

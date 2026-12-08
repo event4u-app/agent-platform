@@ -10,13 +10,14 @@
 
 import { t, type TKey } from "./i18n/index.js";
 
-import type { ProviderId } from "./vendor/protocol/index.js";
-export type { ProviderId };
+import type { AutoSwitchTag, ProfileLabel, ProviderId } from "./vendor/protocol/index.js";
+export type { AutoSwitchTag, ProfileLabel, ProviderId };
 
 /** The stored label values (CLI data — never translated); show them through
  *  {@link profileLabelText}. */
-export const PROFILE_LABELS = ["Work", "Personal", "Other"] as const;
-export type ProfileLabel = (typeof PROFILE_LABELS)[number];
+export const PROFILE_LABELS = ["Work", "Personal", "Other"] as const satisfies readonly ProfileLabel[];
+// Compile-time: every ProfileLabel of the shared shape is listed above (a missing one is a type error).
+export const PROFILE_LABELS_COMPLETE: [Exclude<ProfileLabel, (typeof PROFILE_LABELS)[number]>] extends [never] ? true : never = true;
 
 const PROFILE_LABEL_KEY: Record<ProfileLabel, TKey> = {
   Work: "vm.profileLabel.work",
@@ -28,10 +29,6 @@ const PROFILE_LABEL_KEY: Record<ProfileLabel, TKey> = {
 export function profileLabelText(label: ProfileLabel): string {
   return t(PROFILE_LABEL_KEY[label]);
 }
-
-/** Which accounts (by label) auto-switch may switch to; "all" = no filter.
- *  Mirrors the CLI's AutoSwitchTag. */
-export type AutoSwitchTag = "all" | ProfileLabel;
 
 /** Which surfaces of a provider are enabled (mirrors the CLI `providers` map). */
 export interface ProviderSurfaces {
